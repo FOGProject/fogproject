@@ -375,6 +375,9 @@ final class TokenIssueForm
         );
         $html .= '<small class="form-text text-muted d-block">'
             . _('Full access acts with all of the owner\'s permissions. '
+                . 'If you issue it for another user and do not have full '
+                . 'access yourself, it is limited to the permissions you '
+                . 'hold now. '
                 . 'Read-only keeps only the view permissions the owner '
                 . 'holds. Custom keeps the permissions you pick, and never '
                 . 'more than the owner holds. The agent.* scopes are for '
@@ -520,9 +523,10 @@ final class TokenIssueForm
         // With FOG_API_TOKEN_MAX_DAYS set, the last allowed day ends at now
         // plus the cap, not at 23:59:59. Clamp that one day to the cap, so
         // the picker's last day is accepted. A later day stays later than
-        // the cap, and generate() refuses it.
+        // the cap, and generate() refuses it. It also refuses when the cap
+        // could not be read.
         $limit = APIToken::expiryLimit();
-        if (null !== $limit) {
+        if (null !== $limit && APIToken::LIMIT_UNREAD !== $limit) {
             // The day is taken from the limit itself, so a DST change in the
             // display zone cannot put the clamp on a different day.
             $lastDay = FOGBase::toDisplay($limit)->format('Y-m-d');
@@ -538,8 +542,8 @@ final class TokenIssueForm
      *
      * @param mixed $token The return value of generate().
      *
-     * @return string|null Null when $token is not one of the three scope
-     *                     and expiry refusals.
+     * @return string|null Null when $token is not one of the scope and
+     *                     expiry refusals.
      */
     public static function refusal($token)
     {
@@ -557,6 +561,10 @@ final class TokenIssueForm
             return _('The expiry date is not valid, or is later than '
                 . 'FOG_API_TOKEN_MAX_DAYS allows.');
         }
+        if (APIToken::LIMIT_UNREAD === $token) {
+            return _('FOG_API_TOKEN_MAX_DAYS could not be read from the '
+                . 'database, so no token was issued. Try again.');
+        }
         return null;
     }
 
@@ -565,10 +573,14 @@ final class TokenIssueForm
      *
      * @param mixed $token The return value of generate().
      *
-     * @return int 403 for the subset backstop, else 400.
+     * @return int 403 for the subset backstop, 500 for a maximum lifetime
+     *             that could not be read, else 400.
      */
     public static function refusalCode($token)
     {
+        if (APIToken::LIMIT_UNREAD === $token) {
+            return 500;
+        }
         return APIToken::SUBSET_NOT_HELD === $token ? 403 : 400;
     }
 
@@ -664,7 +676,7 @@ final class TokenIssueForm
                 : implode(', ', (array)$row['scopes']),
             'expires' => '' === $expires
                 ? _('Never')
-                : FOGBase::formatTime($expires, 'Y-m-d H:i')
+                : FOGBase::formatTime($expires, FOGBase::displayFormat('datetime-short'))
         ];
     }
 }

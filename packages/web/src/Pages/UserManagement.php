@@ -15,11 +15,11 @@ namespace FOG\Pages;
 
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
-use FOG\Auth\Identity;
 use FOG\Base\FOGPage;
 use FOG\Exception\ServerFault;
 use FOG\Items\APIToken;
 use FOG\Items\OAuthClient;
+use FOG\Items\Site;
 use FOG\Items\User;
 use FOG\Managers\APITokenManager;
 use FOG\Managers\OAuthClientManager;
@@ -354,6 +354,7 @@ class UserManagement extends FOGPage
         }
 
         $serverFault = false;
+        $User = null;
         try {
             if (!preg_match($userPat, $user)) {
                 throw new \Exception($userErr);
@@ -379,16 +380,12 @@ class UserManagement extends FOGPage
                 ->set('apionly', $apionly)
                 ->set('type', 0)
                 ->set('token', $token);
-            if (!self::savePlainInsert($User, _('Add user failed!'))) {
-                $serverFault = true;
-                throw new \Exception(_('Add user failed!'));
-            }
-            $this->siteAddPost('user', $User);
+            $this->saveNewWithSite('user', $User, _('Add user failed!'));
             $code = HTTPResponseCodes::HTTP_CREATED;
             $hook = 'USER_ADD_SUCCESS';
             $msg = json_encode(
                 [
-                    'msg' => _('User added!'),
+                    'msg' => trim(_('User added!') . ' ' . Site::unsitedNote()),
                     'title' => _('User Create Success'),
                     'id' => $User->get('id')
                 ]
@@ -408,16 +405,17 @@ class UserManagement extends FOGPage
                 ]
             );
         }
-        $this->jsonHookResponse(
-            [
-                'User' => &$User,
-                'hook' => &$hook,
-                'code' => &$code,
-                'msg' => &$msg,
-                'serverFault' => &$serverFault
-            ],
-            $hook
-        );
+        $args = [
+            'User' => &$User,
+            'hook' => &$hook,
+            'code' => &$code,
+            'msg' => &$msg,
+            'serverFault' => &$serverFault
+        ];
+        self::$HookManager->processEvent($hook, $args);
+        // The Create New window on a Site page reads the new id from here.
+        $msg = self::attachCreatedObject($msg, $User);
+        $this->jsonSend($code, $msg);
     }
     /**
      * User general div element.
@@ -860,6 +858,9 @@ class UserManagement extends FOGPage
         $tokenPlaceholder = '' !== (string)$this->obj->get('token')
             ? _('Unchanged - use Reset Token to replace')
             : _('User API Token');
+        if (!$this->_mayHandToken()) {
+            $tokenPlaceholder = _('Only a user with full access can set the token of another user');
+        }
 
         $labelClass = 'col-sm-3 col-form-label';
 
@@ -2102,7 +2103,7 @@ class UserManagement extends FOGPage
         );
         // The gate runs only on a real change of another user's token. An
         // empty post, or the stored value posted back by an old cached page,
-        // changes nothing, so a toggle of apienabled alone is never refused.
+        // changes nothing here. User::save() judges a change of apienabled.
         // Every check is before any set(), so a refusal changes nothing.
         $callerID = (int)self::$FOGUser->get('id');
         $targetID = (int)$this->obj->get('id');
@@ -2110,7 +2111,7 @@ class UserManagement extends FOGPage
             && $apitoken !== (string)$this->obj->get('token')
             && $callerID !== $targetID
         ) {
-            $this->_assertMayHandToken($callerID, $targetID);
+            $this->_assertMayHandToken();
         }
         $this->obj->set('api', $apien);
         // Write-only (#2776): an empty field, or one that decodes to
@@ -2128,54 +2129,31 @@ class UserManagement extends FOGPage
     /**
      * Refuses (403) unless the caller may set another user's legacy token.
      *
-     * A legacy token is a working credential for that user. So the caller
-     * needs apitoken.create, and the target's permissions and sites must be
-     * inside the caller's (TokenIssueForm::subsetDenial(), the two subset
-     * checks of the impersonation gate). Authorization::refuses() writes its
-     * own DENIED row; the subset refusal writes one, with the reason.
-     *
-     * @param int $callerID the acting user
-     * @param int $targetID the user whose token would change
+     * A legacy token is a working credential for that user. It has no scope
+     * list, so it cannot keep to what the caller holds when that user gains
+     * more. assertPermission() writes the DENIED row.
      *
      * @throws \Exception 403 on a refusal.
      *
      * @return void
      */
-    private function _assertMayHandToken($callerID, $targetID)
+    private function _assertMayHandToken()
     {
-        if (Authorization::refuses('apitoken.create')) {
-            throw new \Exception(
-                TokenIssueForm::permissionMessage(),
-                HTTPResponseCodes::HTTP_FORBIDDEN
-            );
-        }
-        $message = TokenIssueForm::subsetDenial(
-            $callerID,
-            $targetID,
-            Audit::USER_TOKEN,
-            (string)$this->obj->get('name')
+        Authorization::assertPermission(
+            '*',
+            _('Only a user with full access can set the User API Token of another user. Issue a fog_ token instead.')
         );
-        if ('' !== $message) {
-            throw new \Exception($message, HTTPResponseCodes::HTTP_FORBIDDEN);
-        }
     }
     /**
-     * Whether Reset Token is offered for this user: the caller is the
-     * user, or the same checks as _assertMayHandToken() would pass. Writes
-     * no audit row.
+     * Whether Reset Token is offered for this user: the caller is the user,
+     * or _assertMayHandToken() would pass. Writes no audit row.
      *
      * @return bool
      */
     private function _mayHandToken()
     {
-        $callerID = (int)self::$FOGUser->get('id');
-        $targetID = (int)$this->obj->get('id');
-        if ($callerID === $targetID) {
-            return true;
-        }
-
-        return Authorization::can('apitoken.create')
-            && '' === Identity::subsetRefusal($callerID, $targetID);
+        return (int)self::$FOGUser->get('id') === (int)$this->obj->get('id')
+            || Authorization::can('*');
     }
     /**
      * Issues one API token and returns its plaintext, once.
@@ -2280,7 +2258,7 @@ class UserManagement extends FOGPage
             : false;
         $refusal = TokenIssueForm::refusal($token);
         if (null !== $refusal) {
-            // The backstop of generate() is a 403, the other refusals a 400.
+            // Not one status for all: see refusalCode().
             $this->_jsonExit(
                 TokenIssueForm::refusalCode($token),
                 [
@@ -2355,18 +2333,13 @@ class UserManagement extends FOGPage
         $this->assocPost('addRole', 'removeRole');
         // assocPost only mutates the in-memory list; the save happens in
         // editPost after this returns, so throwing here aborts the change.
-        $adminRemains = Authorization::adminExistsGiven(
+        Authorization::assertAdminRemains(
             [
                 'userRoles' => [
                     (int)$this->obj->get('id') => (array)$this->obj->get('roles')
                 ]
             ]
         );
-        if (!$adminRemains) {
-            throw new \Exception(
-                _('This change would leave no user with administrator access.')
-            );
-        }
     }
     /**
      * Present the user groups tab.
@@ -2392,18 +2365,13 @@ class UserManagement extends FOGPage
         $this->assocPost('addGroup', 'removeGroup');
         // assocPost only mutates the in-memory list; the save happens in
         // editPost after this returns, so throwing here aborts the change.
-        $adminRemains = Authorization::adminExistsGiven(
+        Authorization::assertAdminRemains(
             [
                 'userGroups' => [
                     (int)$this->obj->get('id') => (array)$this->obj->get('usergroups')
                 ]
             ]
         );
-        if (!$adminRemains) {
-            throw new \Exception(
-                _('This change would leave no user with administrator access.')
-            );
-        }
     }
     /**
      * Enable user to edit a user.

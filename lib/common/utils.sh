@@ -17,7 +17,7 @@ handleError() {
 fogprogramdir="${fogprogramdir%/}"
 [[ ! -f $fogprogramdir/.fogsettings ]] && handleError "    No fog settings found so nothing to work from" 1
 resolvedfogprogramdir="$fogprogramdir"
-. $fogprogramdir/.fogsettings
+. "$fogprogramdir/.fogsettings"
 # .fogsettings records fogprogramdir but does not control it -- a stale line in
 # there must not point us at a different tree than the one we just read.
 fogprogramdir="$resolvedfogprogramdir"
@@ -72,7 +72,7 @@ OS=$(uname -s)
 clear
 displayBanner
 dots "Checking running version"
-version=$(awk -F\' /"define\('FOG_VERSION'[,](.*)"/'{print $4}' $configpath | tr -d '[[:space:]]')
+version=$(awk -F\' /"define\('FOG_VERSION'[,](.*)"/'{print $4}' "$configpath" | tr -d '[[:space:]]')
 [[ -z $version ]] && (echo "Failed" && handleError "Could not find version of FOG" 7)
 echo "Done"
 echo " * Running FOG Version: $version"

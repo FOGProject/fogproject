@@ -175,6 +175,14 @@ $scenario = function (
             // The single-object existence check the plugin fragment is
             // evaluated through. Answered from the declared allow list.
             if (false !== strpos($sql, $TOKEN)) {
+                if (!isset($params['oid'])) {
+                    // The whole boundary as ids, for scopedObjectIDs().
+                    $rows = [];
+                    foreach ((array)($tables['pluginObjects'] ?? []) as $oid) {
+                        $rows[] = ['oid' => (string)$oid];
+                    }
+                    return $rows;
+                }
                 $oid = (int)$params['oid'];
                 $ok = in_array(
                     $oid,
@@ -606,6 +614,47 @@ check(
     is_string($nested)
     && false === strpos($nested, '`hosts`.`hostID` IN (1)')
     && ($hm->fired['API_SCOPE_WHERE'] ?? 0) === 1,
+    $failures,
+    $checks
+);
+
+/*
+ * The id list asks the fragment event too. A plugin that answers only
+ * API_SCOPE_WHERE, which the plugin guide prefers, did not bound the callers
+ * that need ids: a group edit removed the hosts its user could not see.
+ */
+$frag = $TOKEN . ' 1=1';
+$never = function () {
+    throw new \Exception('API_SCOPE_IDS was asked after a fragment answer');
+};
+$idCases = [
+    'a fragment-only plugin bounds the ids of an unscoped node' => [
+        'image', ['pluginObjects' => [4, 5]], $frag, [4, 5]
+    ],
+    'the fragment and the sites both narrow the ids' => [
+        'host', ['pluginObjects' => [2, 9]] + $scoped, $frag, [2]
+    ],
+    'a fragment that matches nothing is no ids, not no boundary' => [
+        'image', ['pluginObjects' => []], $frag, []
+    ],
+    'a fragment query that fails is no ids, not no boundary' => [
+        'image', ['pluginObjects' => [4], 'dbError' => true], $frag, []
+    ],
+];
+foreach ($idCases as $label => $case) {
+    list($node, $tables, $where, $want) = $case;
+    $scenario(
+        $tables,
+        [3 => ["$node.view"]],
+        ['API_SCOPE_WHERE' => $whereListener($where), 'API_SCOPE_IDS' => $never]
+    );
+    $got = Authorization::scopedObjectIDs($node, 3);
+    check("$label, got " . json_encode($got), $got === $want, $failures, $checks);
+}
+$scenario($scoped, [3 => ['*']], ['API_SCOPE_WHERE' => $whereListener($frag)]);
+check(
+    "a '*' holder still has no boundary on ids",
+    Authorization::scopedObjectIDs('image', 3) === null,
     $failures,
     $checks
 );

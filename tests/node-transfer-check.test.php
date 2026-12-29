@@ -98,7 +98,8 @@ if ('main' === $mode || 'node' === $mode) {
         }
     }
     echo 'TOKEN_TABLE_READS=' . $reads . "\n";
-    exit(0);
+    // This child reports to the parent below, which decides pass or fail.
+    FogTestHarness::verdict(0);
 }
 
 $fails = [];

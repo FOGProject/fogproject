@@ -676,7 +676,7 @@ $t->check(
 );
 $t->check(
     'it applies the site scope to the session',
-    false !== strpos($post, 'BootPin::sessionInScope(')
+    false !== strpos($post, 'BootPin::requireSession(')
 );
 $t->check(
     'and to every selected host',

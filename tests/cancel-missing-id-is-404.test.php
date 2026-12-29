@@ -124,7 +124,7 @@ function missingIdChild($case)
 foreach ($argv as $arg) {
     if (0 === strpos($arg, '--case=')) {
         runMissingIdChild(substr($arg, 7));
-        exit(0);
+        FogTestHarness::verdict(0);
     }
 }
 

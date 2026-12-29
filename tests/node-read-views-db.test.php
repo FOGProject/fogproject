@@ -231,6 +231,103 @@ $t->check('the settings view shows the allowlisted key', in_array('FOG_WEB_HOST'
 foreach (['FOG_STORAGENODE_MYSQLPASS', 'FOG_NODE_API_KEY', 'FOG_AGENT_CONTENT_SECRET', 'FOG_TFTP_FTP_PASSWORD', 'FOG_API_TOKEN_SALT'] as $k) {
     $t->check("the settings view hides $k", !in_array($k, $keys, true));
 }
+// A condition of the caller can run on a row before the WHERE of the view
+// drops it. So a hidden row holds NULL in every column. First, a condition
+// that collects each value it is given. IFNULL keeps the list when it meets a
+// NULL.
+$collect = static function (string $column) use ($node): string {
+    $node->exec("SET @seen = ''");
+    $node->query("SELECT COUNT(*) FROM `globalSettings` WHERE (@seen := CONCAT(@seen, ',', IFNULL(`$column`, ''))) IS NULL")->fetchAll();
+    return ',' . $node->query('SELECT @seen')->fetchAll(\PDO::FETCH_COLUMN)[0] . ',';
+};
+// Then a question: the subquery gives error 1242 only when the condition
+// holds for some row.
+$holds = static function (string $condition) use ($node): bool {
+    try {
+        $node->query('SELECT 1 FROM `globalSettings` WHERE IF(' . $condition . ', (SELECT 1 UNION SELECT 2), 1) = 5')->fetchAll();
+        return false;
+    } catch (\PDOException $e) {
+        if (1242 !== (int)($e->errorInfo[1] ?? 0)) {
+            throw $e;
+        }
+        return true;
+    }
+};
+$t->check('the condition collects a listed setting', false !== strpos($collect('settingValue'), ',10.0.0.9,'));
+$t->check('the question finds a listed setting', $holds("`settingValue` = '10.0.0.9'"));
+$hidden = array_filter(
+    $pdo->query('SELECT * FROM `globalSettings`')->fetchAll(\PDO::FETCH_ASSOC),
+    static function ($r) {
+        return !in_array($r['settingKey'], NodeReadSchema::SETTINGS, true);
+    }
+);
+$t->check('there are hidden settings to ask about', count($hidden) >= 5);
+foreach (['settingID', 'settingKey', 'settingValue'] as $column) {
+    $got = $collect($column);
+    foreach ($hidden as $r) {
+        $t->check(
+            "a condition collects no $column of {$r['settingKey']}",
+            false === strpos($got, ',' . $r[$column] . ',')
+        );
+        $t->check(
+            "a condition does not find the $column of {$r['settingKey']}",
+            !$holds("`$column` = " . $pdo->quote((string)$r[$column]))
+        );
+    }
+}
+// The server version decides which condition runs first, so the definition is
+// checked too: each column has the filter of the WHERE.
+$definition = (string)$pdo->query("SHOW CREATE VIEW `$nodeDb`.`globalSettings`")->fetch(\PDO::FETCH_ASSOC)['Create View'];
+foreach ($pdo->query('SHOW COLUMNS FROM `globalSettings`')->fetchAll(\PDO::FETCH_COLUMN) as $column) {
+    $t->check(
+        "the settings view filters in the column $column",
+        1 === preg_match(
+            '/\bif\(+[^()]*`settingKey` in \([^()]*\)+,\s*[^(),]*`' . $column . '`,\s*NULL\) AS `' . $column . '`/i',
+            $definition
+        )
+    );
+}
+$t->check('the settings view keeps its WHERE', 1 === preg_match('/ where \(*[^()]*`settingKey` in \(/i', $definition));
+// Every listed setting reads as it does on the main server, value and type.
+$add = $pdo->prepare(
+    'INSERT IGNORE INTO `globalSettings` (`settingKey`, `settingDesc`, `settingValue`, `settingCategory`)'
+    . " VALUES (?, 'about ü', ?, 'added-by-test')"
+);
+foreach (NodeReadSchema::SETTINGS as $n => $k) {
+    // One value is longer than a text column holds, some are empty.
+    $add->execute([$k, 0 === $n % 7 ? '' : (1 === $n ? str_repeat('ü', 70000) : "line $n\nü 'q' \"q\"")]);
+}
+$listed = array_values(array_filter(
+    $pdo->query('SELECT * FROM `globalSettings` ORDER BY `settingID`')->fetchAll(\PDO::FETCH_ASSOC),
+    static function ($r) {
+        return in_array($r['settingKey'], NodeReadSchema::SETTINGS, true);
+    }
+));
+$t->check('every listed setting has a row', count(array_unique(NodeReadSchema::SETTINGS)) === count($listed));
+$t->check(
+    'each listed setting reads with its value and type',
+    $listed === $node->query('SELECT * FROM `globalSettings` ORDER BY `settingID`')->fetchAll(\PDO::FETCH_ASSOC)
+);
+$types = static function (string $db) use ($pdo): array {
+    $st = $pdo->prepare(
+        'SELECT `COLUMN_NAME`, `DATA_TYPE`, `COLLATION_NAME` FROM information_schema.COLUMNS'
+        . " WHERE `TABLE_SCHEMA` = ? AND `TABLE_NAME` = 'globalSettings' ORDER BY `ORDINAL_POSITION`"
+    );
+    $st->execute([$db]);
+    // MySQL gives an IF() of an int column the type bigint. PDO returns an
+    // int for both.
+    return array_map(
+        static function ($r) {
+            return [$r[0], 'bigint' === strtolower($r[1]) ? 'int' : strtolower($r[1]), $r[2]];
+        },
+        $st->fetchAll(\PDO::FETCH_NUM)
+    );
+};
+$t->check(
+    'the settings view has the column types of the table (' . json_encode($types($nodeDb)) . ')',
+    $types($mainDb) === $types($nodeDb)
+);
+$pdo->exec("DELETE FROM `globalSettings` WHERE `settingCategory` = 'added-by-test'");
 $t->check('the token hash column of a task stays readable (content.php needs it)', in_array(
     'taskReadTokenHash',
     $node->query("SHOW COLUMNS FROM `tasks`")->fetchAll(\PDO::FETCH_COLUMN),
@@ -363,6 +460,27 @@ $t->check('a held setting reads as absent', null === FOGBase::getSetting('FOG_ST
 $t->check('the root content secret reads as absent', null === FOGBase::getSetting('FOG_AGENT_CONTENT_SECRET'));
 $t->check('the global signing key reads as absent', null === FOGBase::getSetting('FOG_NODE_API_KEY'));
 $t->check('an allowlisted setting reads', '10.0.0.9' === FOGBase::getSetting('FOG_WEB_HOST'));
+
+// 4b. An update that changes only the list: the view of the older release does
+// not hold the switch of the replicator, and rebuildQuietly(), which every
+// installer run calls, shows it with no schema step and no new grant.
+$pdo->exec("REPLACE INTO `globalSettings` (`settingKey`, `settingValue`) VALUES ('SYNCREPLICATORGLOBALENABLED', '1')");
+$pdo->exec(
+    "CREATE OR REPLACE SQL SECURITY DEFINER VIEW `$nodeDb`.`globalSettings` AS SELECT * FROM `$mainDb`.`globalSettings`"
+    . " WHERE `settingKey` IN ('FOG_WEB_HOST')"
+);
+$switch = static function () use ($node) {
+    $st = $node->query("SELECT `settingValue` FROM `globalSettings` WHERE `settingKey` = 'SYNCREPLICATORGLOBALENABLED'");
+    $value = $st->fetchColumn();
+    $st->closeCursor();
+    return $value;
+};
+$before = $switch();
+$rebuilt = NodeReadSchema::rebuildQuietly($pdo);
+$t->check(
+    'the rebuild shows a setting that the older view did not hold',
+    false === $before && true === $rebuilt && '1' === $switch()
+);
 
 // 5. content.php: a node pull signed with the puller key.
 $now = time();

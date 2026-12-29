@@ -53,4 +53,4 @@ $check(strpos($alert, 'data-bs-target') === false && strpos($alert, ' id=') === 
 $plain = $render(false, true);
 $check(strpos($plain, '<button') === false, 'non-dismissible callout has no button');
 
-exit($fail ? 1 : 0);
+FogTestHarness::verdict($fail ? 1 : 0);

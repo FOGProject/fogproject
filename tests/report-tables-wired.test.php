@@ -75,7 +75,12 @@ foreach (glob($web . '/src/Reports/*.php') ?: [] as $file) {
     }
     preg_match_all("/^\s*'(\w+)' =>/m", $rows[1], $phpKeys);
     preg_match_all("/\{data: '(\w+)'([^}]*)\}/", $block, $jsCols);
-    $php = $phpKeys[1];
+    // A `<key>__display` key is the viewer's date and time format for a
+    // column (#3154). fog.common.js paints it over that column's own cell,
+    // so it has no column of its own.
+    $php = array_values(array_filter($phpKeys[1], function ($k) {
+        return '__display' !== substr($k, -9);
+    }));
     $cols = $jsCols[1];
     sort($php);
     sort($cols);

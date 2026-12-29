@@ -286,12 +286,14 @@ if (in_array($argv[1] ?? '', ['child', 'history'], true)) {
     $prop = $ref->getProperty('obj');
     $prop->setAccessible(true);
     $prop->setValue($page, $host);
+    // The endpoint ends the request with exit, so that exit is the verdict.
+    FogTestHarness::markVerdict();
     if ('history' === $argv[1]) {
         $page->getNetworkConnectionHistory();
     } else {
         $page->getNetworkDiscovery();
     }
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 FogTestHarness::boot('netdiscovery-endpoint');

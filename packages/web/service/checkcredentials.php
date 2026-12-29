@@ -97,10 +97,8 @@ if ($isLocked) {
 }
 
 /**
- * Credentials are read with FOGCore::rawRequestParam(): filter_input() on
- * POST, then GET, so the value arrives as sent and the boot-time trim of
- * Initiator::sanitizeItems() does not apply. The trim below is this
- * endpoint's own, and decodeCredential() trims again.
+ * Read the original POST body, before Initiator::sanitizeItems() changes
+ * the superglobals. Credentials in the query string can appear in access logs.
  */
 
 try {
@@ -118,21 +116,24 @@ try {
      * the lockout.
      */
     $username = FOGCore::decodeCredential(
-        trim((string)FOGCore::rawRequestParam('username', ''))
+        filter_input(INPUT_POST, 'username', FILTER_UNSAFE_RAW)
     );
     if (false === $username) {
         throw new \Exception('#!il');
     }
     $password = FOGCore::decodeCredential(
-        trim((string)FOGCore::rawRequestParam('password', ''))
+        filter_input(INPUT_POST, 'password', FILTER_UNSAFE_RAW)
     );
     if (false === $password) {
         throw new \Exception('#!il');
     }
-    $userTest = (new User())
-        ->passwordValidate($username, $password);
-    if (!$userTest) {
-        $recordBadAttempt();
+    $account = new User();
+    if (!$account->passwordValidate($username, $password)) {
+        // Refused for a database fault: the password was not tested, so it
+        // does not count toward the lockout.
+        if (!FOGCore::$pluginsUnread) {
+            $recordBadAttempt();
+        }
         throw new \Exception('#!il');
     }
     $clearAttempts();
@@ -149,8 +150,8 @@ try {
             'type' => Audit::LOGIN,
             'outcome' => Audit::ALLOWED,
             'subjectType' => 'user',
-            'subjectLabel' => $username,
-            'createdBy' => $username,
+            'subjectLabel' => $account->get('name'),
+            'createdBy' => $account->get('name'),
             'authSource' => 'ipxe',
             'renderable' => 1
         ]

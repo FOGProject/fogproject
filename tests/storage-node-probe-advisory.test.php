@@ -157,12 +157,13 @@ if ($online === '') {
     $failures[] = 'StorageNode::loadOnline() not found';
 } else {
     $checks++;
-    if (preg_match('#isAvailable\([^)]*,(0\.[0-9]+|0),#', $online)) {
-        $failures[] = 'loadOnline() probes with a sub-second timeout again; '
-            . 'a tenth of a second reports unhurried hosts as offline';
+    $ask = probeMethod($node, '_portAnswers');
+    if (strpos($ask, 'isAvailable($ip,1,$port)') === false) {
+        $failures[] = '_portAnswers() no longer probes with a one second '
+            . 'timeout; less reports unhurried hosts as offline';
     }
     $checks++;
-    if (substr_count($online, 'isAvailable(') < 2) {
+    if (substr_count($online, 'self::_portAnswers(') < 2) {
         $failures[] = 'loadOnline() probes only one port, so a node answering '
             . 'FOG over http is reported offline when ssh is shut';
     }

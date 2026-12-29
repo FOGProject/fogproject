@@ -204,6 +204,7 @@ $tamper = [
     'isMaster' => '1', 'ngmIsMasterNode' => '1', 'key' => 'stolen', 'ngmKey' => 'stolen',
     'tlsPin' => 'pinned', 'ngmTlsPin' => 'pinned', 'master' => '1',
 ] + $newFields;
+unset($tamper['bandwidth']);
 list($h, $b) = regMac('newNode', $tamper, $now);
 list($code) = regCall($h, $b, $now, '10.0.5.2');
 $rows = regRows($pdo, '10.0.5.2');
@@ -213,6 +214,7 @@ $t->check(
     && '' === $rows[0]['ngmKey'] && '' === $rows[0]['ngmTlsPin']
 );
 $t->check('a group that does not exist falls back to the lowest', 1 === count($rows) && '2' === (string)$rows[0]['ngmGroupID']);
+$t->check('no bandwidth in the body is no limit (#3443)', 1 === count($rows) && '0' === (string)$rows[0]['ngmBandwidthLimit']);
 $grp = $newFields;
 $grp['ip'] = '10.0.5.3';
 $grp['name'] = 'nodethree';

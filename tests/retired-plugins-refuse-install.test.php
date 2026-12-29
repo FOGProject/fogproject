@@ -42,6 +42,7 @@
  */
 
 use FOG\Items\Plugin;
+use FOG\Items\User;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 
@@ -171,6 +172,9 @@ function buildArchive($dir, $name)
     return $tar . '.gz';
 }
 
+// An upload needs full access.
+FogTestHarness::setStatic('FOGBase', 'FOGUser', (new User())->set('id', 1)->set('name', 'admin'));
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 $scratch = sys_get_temp_dir() . '/fog-retired-' . bin2hex(random_bytes(4));
 @mkdir($scratch, 0700, true);
 $archive = buildArchive($scratch, 'persistentgroups');

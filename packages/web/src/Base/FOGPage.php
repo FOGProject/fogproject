@@ -21,6 +21,7 @@ use FOG\Client\RegisterClient;
 use FOG\Exception\DuplicateKey;
 use FOG\Items\BootFile;
 use FOG\Items\BootPin;
+use FOG\Items\FileDeleteQueue;
 use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\Image;
@@ -28,15 +29,19 @@ use FOG\Items\PxeMenuPassword;
 use FOG\Items\Site;
 use FOG\Items\Snapin;
 use FOG\Items\StorageGroup;
+use FOG\Items\StorageNode;
 use FOG\Items\SyncPath;
 use FOG\Items\User;
-use FOG\Managers\FileDeleteQueueManager;
 use FOG\Managers\HostManager;
 use FOG\Managers\PowerManagementManager;
+use FOG\Net\NodeCertIssuer;
 use FOG\Pages\ReportManagement;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Problem;
 use FOG\Router\Route;
+use FOG\Service\NodeWrites;
 use FOG\Util\PasswordPolicy;
+use FOG\Util\UploadLimit;
 
 /**
  * Presents many defaults for the pages and is
@@ -119,6 +124,54 @@ abstract class FOGPage extends FOGBase
      * @var bool
      */
     public $selectable = true;
+    /**
+     * The sub that this page's "Delete selected" posts to.
+     *
+     * process() draws the button for a user whom that post accepts. A page
+     * whose list script posts somewhere else names that sub here.
+     *
+     * @var string
+     */
+    public $deleteSub = 'deletemulti';
+    /**
+     * Set while tabFields() renders an edit page for a user who cannot edit,
+     * and while drawEditLocked() draws:
+     * makeButton() and makeSplitButton() then hide the buttons that write.
+     *
+     * Covered: a button inside a tab of an edit page whose id ends in -send,
+     * -save or -remove, or is in EDIT_LOCKED_BUTTONS.
+     * Not covered: a -create-send button and tasking-send (both post to
+     * another page), any other id, a button drawn outside tabFields(), and a
+     * control that is not a button.
+     *
+     * @var bool
+     */
+    private static $_editLocked = false;
+    /**
+     * The buttons of an edit tab that post to sub=edit, or open the form that
+     * does, and whose id does not end in -send, -save or -remove. The node
+     * pin and report key buttons post to their own subs, which also need edit.
+     *
+     * @var array
+     */
+    const EDIT_LOCKED_BUTTONS = [
+        'ad-clear',
+        'approve-report-key',
+        'clear-node-key',
+        'confirm-node-pin',
+        'deletepowermanagementConfirm',
+        'macaddress-add',
+        'macaddress-table-delete',
+        'macaddress-table-update-image',
+        'ondemandCreateBtn',
+        'pm-delete',
+        'powermanagement-delete',
+        'read-node-pin',
+        'regenerate-node-key',
+        'scheduleBtn',
+        'scheduleCreateBtn',
+        'storagenode-addresses-add'
+    ];
     /**
      * The menu (always display)
      *
@@ -433,6 +486,10 @@ abstract class FOGPage extends FOGBase
      * by a test against the sub names that actually exist, rather than
      * grepped for. `sub=edit` is the only object sub in the tree -- 27 URLs
      * spell it, and nothing else containing "edit" is an object page.
+     * A request can also name its handler (sub=editPost). With no id that
+     * would create an object, with only the permission to edit.
+     *
+     * FOGPageManager decodes the sub once more, after the page is made.
      *
      * @param mixed $sub the sub from the request
      *
@@ -440,7 +497,7 @@ abstract class FOGPage extends FOGBase
      */
     protected static function subNeedsObjectID($sub)
     {
-        return 'edit' === strtolower(trim((string)$sub));
+        return 1 === preg_match('/^edit(?:ajax|post)*$/iD', trim(urldecode((string)$sub)));
     }
     /**
      * Initializes the page class
@@ -1225,6 +1282,13 @@ abstract class FOGPage extends FOGBase
         $subItems = array_filter(
             self::_buildSubMenuItems($link)
         );
+        // Both add storage nodes, which needs full access
+        // (StorageNode::assertAssignable()). Not in _buildSubMenuItems():
+        // importPost() reads that, and would answer "no import" in place of
+        // the reason.
+        if ('storagenode' === $link && !Authorization::can('*')) {
+            unset($subItems['add'], $subItems['import']);
+        }
         $hasChildren = count($subItems ?: []) > 0;
         // AL4: parents with children get .nav-item (+ .menu-open when active
         // so the treeview JS renders them expanded on load); the link is a
@@ -1583,13 +1647,44 @@ abstract class FOGPage extends FOGBase
     }
 
     /**
+     * The title of this node's list page: the label of its list entry in the
+     * menu. That is a whole phrase, which a plugin sets for its own nodes
+     * with SUB_MENULINK_DATA. Never the class name with an `s`, which gave
+     * "All Oidcs" and "All Softwares".
+     *
+     * @return string
+     */
+    private function _listTitle()
+    {
+        if ('ipxe' === $this->node) {
+            return _('All Boot Menu Items');
+        }
+        return $this->_menuLabel('list') ?? (string)$this->name;
+    }
+
+    /**
+     * The label this node's menu gives one of its entries, whether or not
+     * the menu shows that entry to this user.
+     *
+     * @param string $sub the entry: list, export or import
+     *
+     * @return string|null null when the node has no such entry
+     */
+    private function _menuLabel($sub)
+    {
+        return self::_buildSubMenuItems($this->node, true)[$sub] ?? null;
+    }
+
+    /**
      * Creates the sub menu items.
      *
      * @param string $refNode The node to "append"
+     * @param bool   $all     Every entry, before the ones this user cannot
+     *                        open are dropped. For page titles, not links.
      *
      * @return array
      */
-    private static function _buildSubMenuItems($refNode = '')
+    private static function _buildSubMenuItems($refNode = '', $all = false)
     {
         $node = strtolower($refNode);
         $refNode = ucfirst($refNode);
@@ -1828,6 +1923,10 @@ abstract class FOGPage extends FOGBase
             ]
         );
 
+        if ($all) {
+            return $menu;
+        }
+
         // A node the registry knows, that declares no `create` action, has
         // nothing to create -- so it must not advertise one.
         //
@@ -1986,11 +2085,7 @@ abstract class FOGPage extends FOGBase
                 echo self::stripGridPayload($data);
                 exit;
             }
-            if ($node == 'ipxe') {
-                $this->title = _('All Boot Menu Items');
-            } else {
-                $this->title = sprintf(_('All %s'), $this->childClass . 's');
-            }
+            $this->title = $this->_listTitle();
             $this->indexDivDisplay();
         } else {
             $vals = function ($value, $key) {
@@ -2099,6 +2194,48 @@ abstract class FOGPage extends FOGBase
             $webroot = trim((string)self::getSetting('FOG_WEB_ROOT'), '/');
         }
         return $webroot === '' ? 'fog' : $webroot;
+    }
+    /**
+     * The URL of a script on a storage node.
+     *
+     * @param mixed  $ip      the node's address
+     * @param mixed  $webroot the node's webroot
+     * @param string $script  the script, relative to the webroot
+     *
+     * @return string
+     */
+    public static function nodeUrl($ip, $webroot, string $script): string
+    {
+        return (string)filter_var(
+            sprintf(
+                '%s://%s/%s/%s',
+                self::$httpproto,
+                // Bracket an IPv6 literal: URL host part.
+                self::urlHost($ip),
+                self::webrootPath($webroot),
+                $script
+            ),
+            FILTER_SANITIZE_URL
+        );
+    }
+    /**
+     * Whether a URL is the nodeUrl() of a node that the signed-in user may
+     * see. The whole URL is compared, so no other port, path or query passes.
+     *
+     * @param string $url    the URL from the browser
+     * @param string $script the script, relative to the webroot
+     *
+     * @return bool
+     */
+    public static function isNodeUrl(string $url, string $script): bool
+    {
+        foreach (StorageNode::visibleRows(['ip', 'webroot']) as $node) {
+            if (self::nodeUrl($node['ip'], $node['webroot'], $script) === $url) {
+                return true;
+            }
+        }
+
+        return false;
     }
     /**
      * Makes the action url update with the tab.
@@ -2334,6 +2471,11 @@ abstract class FOGPage extends FOGBase
      */
     public static function makeButton($id, $text, $class, $props = '')
     {
+        // Hidden, not left out: the tab scripts read the post's action and
+        // method from these buttons.
+        if (self::_isEditLocked($id) || self::_isDeleteRefused($id)) {
+            $class .= ' d-none';
+        }
         ob_start();
         echo '<button';
         if ($id) {
@@ -2353,6 +2495,65 @@ abstract class FOGPage extends FOGBase
         echo $text;
         echo '</button>';
         return ob_get_clean();
+    }
+    /**
+     * Whether this is an edit page's Delete for a user whom its post refuses.
+     *
+     * general-delete posts to sub=delete, which needs the delete permission,
+     * not edit. It is checked here so that plugin pages are covered too.
+     *
+     * @param string $id The id of the button.
+     *
+     * @return bool
+     */
+    private static function _isDeleteRefused($id)
+    {
+        global $node;
+        return 'general-delete' === $id
+            && !Authorization::can(
+                Authorization::resolvePagePermission($node, 'delete', true)
+            );
+    }
+    /**
+     * Draws with the edit lock on. See $_editLocked.
+     *
+     * For a page whose post also checks the object, not only the permission.
+     *
+     * @param callable $draw What to draw.
+     *
+     * @return void
+     */
+    protected static function drawEditLocked(callable $draw)
+    {
+        $wasLocked = self::$_editLocked;
+        self::$_editLocked = true;
+        try {
+            $draw();
+        } finally {
+            self::$_editLocked = $wasLocked;
+        }
+    }
+    /**
+     * Whether the edit lock hides this button. See $_editLocked.
+     *
+     * @param string $id The id of the button.
+     *
+     * @return bool
+     */
+    private static function _isEditLocked($id)
+    {
+        if (!self::$_editLocked) {
+            return false;
+        }
+        $id = (string)$id;
+        if (in_array($id, self::EDIT_LOCKED_BUTTONS, true)) {
+            return true;
+        }
+        // tasking-send posts the deploy form to sub=deploy, and a -create-send
+        // button posts to another page (renderAssocCreate()). Each keeps its
+        // own check.
+        return 'tasking-send' !== $id
+            && preg_match('/(?<!-create)-(send|save|remove)$/', $id);
     }
     /**
      * Makes the single pause/resume auto-refresh toggle button.
@@ -2420,8 +2621,10 @@ abstract class FOGPage extends FOGBase
     ) {
         ob_start();
         $float = ('left' === $pull) ? 'float-start' : 'float-end';
+        // The whole group: the dropdown items act as the main button does.
         echo '<div class="btn-group '
             . $float
+            . (self::_isEditLocked($id) ? ' d-none' : '')
             . '">';
         echo '<button type="button" class="btn btn-'
             . $class
@@ -2515,6 +2718,71 @@ abstract class FOGPage extends FOGBase
         echo '</div>';
         echo '</div>';
         return ob_get_clean();
+    }
+    /**
+     * The read-only list dialog behind the clickable counts on the Overview
+     * pages and the group pages ($.overviewListCount in fog.common.js).
+     *
+     * Echo it once per page, outside the pane: a pane is replaced on every
+     * selection. data-can names the kinds of row the viewer may list, so the
+     * script draws no button for a list the viewer could not open from that
+     * kind's own page.
+     *
+     * @param array  $can   Nouns (host, image, snapin, storagenode) the page
+     *                      may list. A noun the user lacks .view on is left
+     *                      out.
+     * @param string $empty What an empty list says. '' is the generic text;
+     *                      the group pages keep their own.
+     *
+     * @return string
+     */
+    public static function overviewListModal(array $can = [], $empty = '')
+    {
+        if ('' === (string)$empty) {
+            $empty = _('Nothing to list.');
+        }
+        $allowed = [];
+        foreach ($can as $noun) {
+            if (Authorization::can((string)$noun . '.view')) {
+                $allowed[] = (string)$noun;
+            }
+        }
+        return self::makeModal(
+            'overview-list-modal',
+            '<h4 class="modal-title" id="overview-list-title">'
+            . \Initiator::e(_('Members')) . '</h4>',
+            '<div id="overview-list-body" data-can="'
+            . \Initiator::e(implode(' ', $allowed))
+            . '" data-title="' . \Initiator::e(_('Members'))
+            . '" data-loading="'
+            . \Initiator::e(_('Loading...')) . '" data-empty="'
+            . \Initiator::e((string)$empty) . '" data-error="'
+            . \Initiator::e(_('Unable to load the list.')) . '"></div>',
+            self::makeButton(
+                'overview-list-close',
+                _('Close'),
+                'btn btn-outline-secondary',
+                'type="button" data-bs-dismiss="modal"'
+            ),
+            '',
+            'default',
+            'modal-sm modal-dialog-scrollable'
+        );
+    }
+    /**
+     * Would the server accept this user's post to a sub? A control that posts
+     * there is drawn only then. The answer is the server check's own.
+     *
+     * @param string $node the node the control posts to
+     * @param string $sub  the sub the control posts to
+     *
+     * @return bool
+     */
+    protected static function mayPost($node, $sub)
+    {
+        return Authorization::can(
+            Authorization::resolvePagePermission($node, $sub, true)
+        );
     }
     /**
      * Texts for a page's JS, as escaped data- attributes.
@@ -2662,11 +2930,26 @@ abstract class FOGPage extends FOGBase
                 // added and was not when Agent Activity arrived, so that
                 // page shipped a red Delete selected it could not honor.
                 if ($this->selectable) {
-                    $actionbox .= self::makeButton(
-                        'deleteSelected',
-                        _('Delete selected'),
-                        'btn btn-danger float-start'
-                    );
+                    // Each control is drawn for a user whom the post behind
+                    // it accepts: the permission comes from the resolver that
+                    // the server check uses.
+                    $may = static function ($action) use ($node) {
+                        return Authorization::can(
+                            Authorization::resolvePagePermission(
+                                $node,
+                                $action,
+                                true
+                            )
+                        );
+                    };
+                    $canDelete = $may($this->deleteSub);
+                    if ($canDelete) {
+                        $actionbox .= self::makeButton(
+                            'deleteSelected',
+                            _('Delete selected'),
+                            'btn btn-danger float-start'
+                        );
+                    }
                     // Same seam as queueTaskActions() below: a page that can
                     // edit its selection in bulk says so by defining the
                     // method, and the toolbar does not learn a second node
@@ -2680,7 +2963,9 @@ abstract class FOGPage extends FOGBase
                     // buttons stack in emission order, so emitting it after
                     // Delete puts it to Delete's right; ms-2 is the gap the
                     // btn-group gives its own children for free.
-                    if (method_exists($this, 'massEditActions')) {
+                    if (method_exists($this, 'massEditActions')
+                        && $may('massedit')
+                    ) {
                         $mass = $this->massEditActions();
                         $actionbox .= $mass['button'];
                         $modals .= $mass['modal'];
@@ -2692,7 +2977,11 @@ abstract class FOGPage extends FOGBase
                     // because this is a btn-group -- a flex container, where
                     // emission order IS left-to-right and the float classes
                     // do nothing -- so the primary "Add" stays rightmost.
-                    if (method_exists($this, 'queueTaskActions')) {
+                    // deployMulti and taskPowerMulti, the two posts behind
+                    // it, take the same permission.
+                    if (method_exists($this, 'queueTaskActions')
+                        && $may('deploymulti')
+                    ) {
                         $queue = $this->queueTaskActions();
                         $actionbox .= $queue['button'];
                         $modals .= $queue['modal'];
@@ -2702,8 +2991,9 @@ abstract class FOGPage extends FOGBase
                         // ones to draw. Empty when the page offers none.
                         $modals .= $queue['quick'] ?? '';
                     }
+                    $editGroups = 'host' === $node && $may('savegroup');
                     if (method_exists($this, 'addModal')) {
-                        if ($node == 'host') {
+                        if ($editGroups) {
                             $actionbox .= self::makeButton(
                                 'addSelectedToGroup',
                                 // Not "Add selected to group" any more: the
@@ -2715,6 +3005,12 @@ abstract class FOGPage extends FOGBase
                                 'btn btn-secondary'
                             );
                         }
+                    }
+                    // A new storage node also needs full access
+                    // (StorageNode::assertAssignable()).
+                    if (method_exists($this, 'addModal') && $may('add')
+                        && ('storagenode' !== $node || Authorization::can('*'))
+                    ) {
                         $actionbox .= self::makeButton(
                             'createnew',
                             _('Add'),
@@ -2743,7 +3039,7 @@ abstract class FOGPage extends FOGBase
                             'modal-lg'
                         );
                     }
-                    if ($node == 'host') {
+                    if ($editGroups) {
                         $modals .= self::makeModal(
                             'addToGroupModal',
                             _('Group Membership'),
@@ -2786,7 +3082,7 @@ abstract class FOGPage extends FOGBase
                         );
                     }
                     $actionbox .= '</div>';
-                    $modals .= self::makeModal(
+                    $modals .= !$canDelete ? '' : self::makeModal(
                         'deleteModal',
                         _('Confirm delete'),
                         // Confirmation, not a password: the confirm button
@@ -3123,56 +3419,16 @@ abstract class FOGPage extends FOGBase
         $serverFault = false;
         try {
             $where = ['id' => $remitems];
+            $files = [];
+            // As delete() does, for the whole request.
+            Route::assertNoneProtected($this->childClass, $where);
+            if (in_array($this->childClass, ['Image', 'image'], true)) {
+                // Refuse the whole request when a host outside the user's
+                // sites uses one of the images (#3299).
+                Image::assertDeleteInScope((array)$remitems);
+            }
             if ($andfiles && in_array($this->childClass, ['Snapin', 'Image', 'snapin', 'image'])) {
-                switch ($this->childClass) {
-                    case 'Snapin':
-                    case 'snapin':
-                        $groupassoc = 'snapingroupassociation';
-                        $pathKey = 'file';
-                        break;
-                    case 'Image':
-                    case 'image':
-                        $groupassoc = 'imageassociation';
-                        $pathKey = 'path';
-                        break;
-                }
-                $insert_fields = [
-                    'path',
-                    'pathtype',
-                    'createdTime',
-                    'stateID',
-                    'createdBy',
-                    'storagegroupID'
-                ];
-                $insert_values = [];
-                $items = Route::getList(
-                    $this->childClass,
-                    $where
-                );
-                foreach ($items as $item) {
-                    $storagegroups[$item->$pathKey] = Route::getIds(
-                        $groupassoc,
-                        [strtolower($this->childClass).'ID' => $item->id],
-                        'storagegroupID'
-                    );
-                }
-                foreach ($storagegroups as $pathItem => $storagegroupIDs) {
-                    foreach ($storagegroupIDs as $storagegroupID) {
-                        $insert_values[] = [
-                            $pathItem,
-                            $this->childClass,
-                            self::storageNow(),
-                            self::getQueuedState(),
-                            self::$FOGUser->get('name'),
-                            $storagegroupID
-                        ];
-                    }
-                }
-                (new FileDeleteQueueManager())
-                    ->insertBatch(
-                        $insert_fields,
-                        $insert_values
-                    );
+                $files = FileDeleteQueue::rowsFor($this->childClass, (array)$remitems);
             }
             // "And hosts" on a group delete: collect the members before the
             // groups go, since deleting a group drops its membership rows.
@@ -3190,6 +3446,10 @@ abstract class FOGPage extends FOGBase
                 $this->_deleteHostsByID($ids, $serverFault, (array)$remitems);
             }
             Route::deletemass($this->childClass, $where);
+            // The item is gone: a failure from here on is the server's.
+            $serverFault = true;
+            FileDeleteQueue::queueRows($files);
+            $serverFault = false;
             $msg = json_encode(
                 [
                     'msg' => _('Successfully deleted'),
@@ -3488,9 +3748,8 @@ abstract class FOGPage extends FOGBase
                 'application/x-www-form-urlencoded',
                 true
             );
-            echo '<div id="'
-                . $node
-                . '-active-directory" class="">';
+            // No ID: the tab pane has $node-active-directory (#3709).
+            echo '<div>';
 
             echo '  <div class="card-body">';
         }
@@ -3569,10 +3828,15 @@ abstract class FOGPage extends FOGBase
     /**
      * Fetches the kernels
      *
+     * The dispatcher checks CSRF only for *Post, *Ajax and delete subs, so
+     * this method checks it itself (#3904).
+     *
      * @return mixed
      */
     public function kernelfetch()
     {
+        self::requirePostMethod();
+        self::checkAuthAndCSRF();
         header('Content-type: application/json');
         try {
             $msg = filter_input(INPUT_POST, 'msg');
@@ -3583,6 +3847,11 @@ abstract class FOGPage extends FOGBase
                 && ($_SESSION['tmp-kernel-file'] ?? '')
                 && ($_SESSION['dl-kernel-file'] ?? '')
             ) {
+                // Here too: the session holds the name before the first request
+                // is refused, so a later one could still use it (#3545).
+                if (self::isFogCode($_SESSION['dest-kernel-file'])) {
+                    throw new \Exception(_('Choose a file name that does not end in .php.'));
+                }
                 if ($msg == 'dl') {
                     $destFilename = $_SESSION['dest-kernel-file'];
                     if (preg_match('/\./', $destFilename)) {
@@ -3938,7 +4207,13 @@ abstract class FOGPage extends FOGBase
                     sprintf(
                         '%s: %s',
                         _('Error: Failed to sign the kernel for Secure Boot'),
-                        implode(' ', $output)
+                        str_replace(
+                            "\n",
+                            ' ',
+                            NodeCertIssuer::withoutSudoWarning(
+                                implode("\n", $output)
+                            )
+                        )
                     )
                 );
             }
@@ -3959,10 +4234,14 @@ abstract class FOGPage extends FOGBase
     /**
      * Fetches the initrds
      *
+     * Checks the method and CSRF itself, as kernelfetch() does (#3904).
+     *
      * @return mixed
      */
     public function initrdfetch()
     {
+        self::requirePostMethod();
+        self::checkAuthAndCSRF();
         header('Content-type: application/json');
         try {
             $msg = filter_input(INPUT_POST, 'msg');
@@ -3973,6 +4252,11 @@ abstract class FOGPage extends FOGBase
                 && $_SESSION['tmp-initrd-file']
                 && $_SESSION['dl-initrd-file']
             ) {
+                // Here too: the session holds the name before the first request
+                // is refused, so a later one could still use it (#3545).
+                if (self::isFogCode($_SESSION['dest-initrd-file'])) {
+                    throw new \Exception(_('Choose a file name that does not end in .php.'));
+                }
                 if ($msg == 'dl') {
                     $destFilename = $_SESSION['dest-initrd-file'];
                     $dlUrl = $_SESSION['dl-initrd-file'];
@@ -4252,17 +4536,19 @@ abstract class FOGPage extends FOGBase
      * Presents the assoc delete modal.
      *
      * @param string $item The item we're working with.
+     * @param string $noun Its name in the text. The item when it is ''.
      *
      * @return string
      */
-    protected function assocDelModal($item = '')
+    protected function assocDelModal($item = '', $noun = '')
     {
+        $name = '' !== $noun ? $noun : $item;
         return self::makeModal(
             "{$item}DelModal",
-            sprintf(_('Remove %s Associations'), $item),
+            sprintf(_('Remove %s Associations'), $name),
             sprintf(
                 _('Please confirm you would like to dissociate the selected %s'),
-                $item . 's'
+                $name . 's'
             ),
             self::makeButton(
                 "close{$item}DeleteModal",
@@ -4748,7 +5034,13 @@ abstract class FOGPage extends FOGBase
             return;
         }
         if ($groupid < 1) {
-            $hosts = $id;
+            // The dispatcher checks the id against the node of the request,
+            // and every node has this sub. A % in the id would be a wildcard.
+            $hosts = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if (false === $hosts) {
+                return;
+            }
+            Authorization::requirePageObjectScope('host', $hosts);
         } else {
             // Only the members the user can reach (#2384).
             $hosts = (new Group($groupid))
@@ -4865,16 +5157,18 @@ abstract class FOGPage extends FOGBase
                     );
                 }
             }
-            if ($this->obj instanceof Image || $this->obj instanceof Snapin) {
-                // == 1, for the reason given on andHosts above. This one
-                // queues the image or snapin file for deletion, so reading
-                // an explicit 0 as yes destroys data the operator kept.
-                if (isset($_POST['andFile']) && $_POST['andFile'] == 1) {
-                    if (!$this->obj->deleteFile()) {
-                        throw new \Exception(_('Unable to delete file data'));
-                    }
-                }
+            if ($this->obj instanceof Image) {
+                // Refuse an image a host outside the user's sites uses
+                // (#3299) before anything is deleted.
+                Image::assertDeleteInScope([$this->obj->get('id')]);
             }
+            // == 1, for the reason given on andHosts above. This one queues
+            // the image or snapin file for deletion, so reading an explicit
+            // 0 as yes destroys data the operator kept.
+            $files = ($this->obj instanceof Image || $this->obj instanceof Snapin)
+                && isset($_POST['andFile']) && $_POST['andFile'] == 1
+                ? FileDeleteQueue::rowsFor($this->childClass, [$this->obj->get('id')])
+                : [];
             if (!$this->obj->destroy()) {
                 $serverFault = true;
                 throw new \Exception(
@@ -4883,6 +5177,10 @@ abstract class FOGPage extends FOGBase
                     . \Initiator::e($this->obj->get('name'))
                 );
             }
+            // The item is gone: a failure from here on is the server's.
+            $serverFault = true;
+            FileDeleteQueue::queueRows($files);
+            $serverFault = false;
             $hook = "{$ucnode}_DELETE_SUCCESS";
             $code = HTTPResponseCodes::HTTP_SUCCESS;
             $msg = json_encode(
@@ -4923,14 +5221,12 @@ abstract class FOGPage extends FOGBase
     public function wakeEmUp()
     {
         // This is an inter-node relay (master -> storage nodes) that runs
-        // without a user session, so it is gated by the shared node secret
+        // without a user session, so it is gated by the node signature
         // rather than checkAuthAndCSRF. No browser flow calls it directly.
-        $provided = $_SERVER['HTTP_X_FOG_NODE_SECRET'] ?? null;
-        $secret = self::getSetting('FOG_NODE_SECRET');
-        if (empty($secret)
-            || !is_string($provided)
-            || !hash_equals($secret, $provided)
-        ) {
+        // FOGURLRequests signs every request to a FOG host with the node's
+        // own key (ADR 0063 D6). It was the shared FOG_NODE_SECRET, which a
+        // node on the read views cannot read, so every relay got 403 (#3168).
+        if (!self::validNodeSignature()) {
             http_response_code(403);
             return;
         }
@@ -4945,17 +5241,14 @@ abstract class FOGPage extends FOGBase
         (new WakeOnLan(implode('|', $macs)))->send();
     }
     /**
-     * The title of the import page. A page with its own noun overrides it.
+     * The title of the import page: the label of its menu entry. A page with
+     * its own noun overrides it.
      *
      * @return string
      */
     protected function importTitle(): string
     {
-        return _('Import')
-            . ' '
-            . $this->childClass
-            . ' '
-            . _('List');
+        return $this->_menuLabel('import') ?? _('Import Items');
     }
     /**
      * Whether the import page offers the "First row is a header" box.
@@ -4992,12 +5285,7 @@ abstract class FOGPage extends FOGBase
             self::makeLabel(
                 'col-sm-3 col-form-label',
                 'import',
-                _('Import CSV or JSON')
-                . '<br/>('
-                . _('Max Size')
-                . ': '
-                . ini_get('post_max_size')
-                . ')'
+                _('Import CSV or JSON') . UploadLimit::maxSizeNote()
             ) => '<div class="input-group">'
             . self::makeLabel(
                 'btn btn-info',
@@ -5249,8 +5537,8 @@ abstract class FOGPage extends FOGBase
                     'storagegroups' => [
                         'class' => 'StorageGroup',
                         'namefield' => 'name',
-                        'get' => 'storagegroups',
-                        'apply' => 'addGroup',
+                        'get' => [self::class, 'exportStorageGroupNames'],
+                        'apply' => [self::class, 'importStorageGroups'],
                     ],
                 ];
                 break;
@@ -5405,13 +5693,16 @@ abstract class FOGPage extends FOGBase
             if ($token === '') {
                 continue;
             }
-            if (ctype_digit($token) && isset($idSet[$token])) {
-                $ids[] = (int)$token;
-                continue;
-            }
-            $nameKey = strtolower($token);
-            if (isset($nameToId[$nameKey])) {
-                $ids[] = $nameToId[$nameKey];
+            $id = ctype_digit($token) && isset($idSet[$token])
+                ? (int)$token
+                : ($nameToId[strtolower($token)] ?? null);
+            // The lookup applies the list limit only. An object a plugin
+            // hides from this user by OBJECT_SCOPE_CHECK counts as not found
+            // (#3536).
+            if (null !== $id
+                && Authorization::objectInScope(strtolower($class), (int)$id)
+            ) {
+                $ids[] = (int)$id;
                 continue;
             }
             $unresolved[] = $token;
@@ -6104,11 +6395,12 @@ abstract class FOGPage extends FOGBase
      * Checks the uploaded import file and opens it, past any BOM.
      *
      * Shared by every importPost(). A file with neither a CSV or JSON mime
-     * type nor extension is refused. An upload error is the server's fault,
-     * so it sets $serverFault, and the caller answers 500 for it and 400 for
+     * type nor extension is refused. An upload error that is the server's
+     * fault sets $serverFault, and the caller answers 500 for it and 400 for
      * every other refusal.
      *
-     * @param bool $serverFault Set true for an upload error.
+     * @param bool $serverFault Set for an upload error; see
+     *                          UploadLimit::isServerFault().
      *
      * @throws \Exception For a file that is not CSV or JSON, an upload
      *                    error, or a missing temp file.
@@ -6117,6 +6409,19 @@ abstract class FOGPage extends FOGBase
      */
     protected function openImportUpload(&$serverFault)
     {
+        // Before the type check: PHP gives a refused file no type, and the
+        // bare code told the user nothing (#3662). The code of `file[]` is an
+        // array: it is not the one file this form sends.
+        $error = $_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE;
+        if (!is_int($error) || UPLOAD_ERR_NO_FILE === $error) {
+            throw new \Exception(_('No file was uploaded.'));
+        }
+        if (UPLOAD_ERR_OK !== $error) {
+            $serverFault = UploadLimit::isServerFault($error);
+            throw new \Exception(
+                UploadLimit::errorMessage($error, _('Import CSV or JSON'))
+            );
+        }
         $fileinfo = pathinfo($_FILES['file']['name']);
         $ext = $fileinfo['extension'] ?? '';
         $mime = $_FILES['file']['type'];
@@ -6127,10 +6432,6 @@ abstract class FOGPage extends FOGBase
             throw new \Exception(
                 _('Only a CSV or JSON file can be imported.')
             );
-        }
-        if ($_FILES['file']['error'] > 0) {
-            $serverFault = true;
-            throw new \Exception($_FILES['file']['error']);
         }
         $tmpf = pathinfo($_FILES['file']['tmp_name']);
         $file = sprintf(
@@ -6290,6 +6591,60 @@ abstract class FOGPage extends FOGBase
         }
     }
     /**
+     * The site an import row names, or 0 when it names none this server has.
+     * The first one, as Site::applyHostSite() and applyGroupSite() take.
+     *
+     * @param array $entry the site entry of getAssociationConfig()
+     * @param mixed $cell  the associations cell of the row
+     *
+     * @return int
+     */
+    protected static function importRowSite(array $entry, $cell): int
+    {
+        $parsed = self::parseAssociationCell($cell);
+        if (!isset($parsed['site'])) {
+            return 0;
+        }
+        $unresolved = [];
+        $ids = self::resolveAssociationIds(
+            $entry['class'],
+            $entry['namefield'],
+            $parsed['site'],
+            $unresolved
+        );
+        return (int)($ids[0] ?? 0);
+    }
+    /**
+     * Saves a new item and puts it in a site, both or neither (#3414). An
+     * item stored without its site is hidden from the user who imported it.
+     *
+     * @param object $item   the new, unsaved item
+     * @param string $node   host, group or user
+     * @param int    $siteID the site, checked by the caller
+     *
+     * @throws \Exception when the item or its site is not stored
+     *
+     * @return bool true
+     */
+    protected static function saveInSite($item, $node, $siteID): bool
+    {
+        try {
+            return self::$DB->transaction(
+                static function () use ($item, $node, $siteID) {
+                    if (!$item->save()) {
+                        throw new \Exception(_('The row could not be saved'));
+                    }
+                    Site::addNewMember($node, $item->get('id'), $siteID);
+                    return true;
+                }
+            );
+        } catch (\PDOException $e) {
+            // The driver's text names the SQL, so it goes to the log.
+            Problem::logInternal($e, 'saveInSite');
+            throw new \Exception(_('The row could not be saved'), 0, $e);
+        }
+    }
+    /**
      * Opens import text as a stream, past any BOM.
      *
      * The row loops read a handle. An upload and an API body both arrive as
@@ -6306,6 +6661,63 @@ abstract class FOGPage extends FOGBase
         rewind($fh);
         self::skipUtf8Bom($fh);
         return $fh;
+    }
+    /**
+     * The association that holds the storage groups of an image or a snapin.
+     *
+     * @param object $Item the item
+     *
+     * @return array [route class, item id field]; '' twice for another class
+     */
+    private static function _storageGroupAssoc($Item): array
+    {
+        if ($Item instanceof Image) {
+            return ['imageassociation', 'imageID'];
+        }
+        if ($Item instanceof Snapin) {
+            return ['snapingroupassociation', 'snapinID'];
+        }
+        return ['', ''];
+    }
+    /**
+     * The storage group names of an image or a snapin for its export cell,
+     * the primary group first (the lowest when none has the flag).
+     * importStorageGroups() reads that order.
+     *
+     * @param object $Item the item
+     *
+     * @return array
+     */
+    public static function exportStorageGroupNames($Item): array
+    {
+        list($assoc, $key) = self::_storageGroupAssoc($Item);
+        $ids = (array)$Item->get('storagegroups');
+        $primary = Route::getIds(
+            $assoc,
+            [$key => $Item->get('id'), 'primary' => 1],
+            'storagegroupID'
+        ) ?: [self::minId($ids)];
+        return self::associationIdsToNames(
+            'StorageGroup',
+            'name',
+            array_unique(array_merge(array_intersect($primary, $ids), $ids))
+        );
+    }
+    /**
+     * Puts an imported image or snapin in the storage groups its row names.
+     *
+     * The first group becomes the primary, the group that replication copies
+     * from. The caller saves the item, which adds the others.
+     *
+     * @param object $Item the saved, imported item
+     * @param array  $ids  the group ids, in the order of the row
+     *
+     * @return void
+     */
+    public static function importStorageGroups($Item, array $ids)
+    {
+        $Item::setPrimaryGroup($ids[0], $Item->get('id'));
+        $Item->addGroup($ids);
     }
     /**
      * Gives an imported image or snapin with no storage group this server's
@@ -6326,13 +6738,8 @@ abstract class FOGPage extends FOGBase
      */
     protected static function importDefaultStorageGroup($Item): string
     {
-        if ($Item instanceof Image) {
-            $assoc = 'imageassociation';
-            $key = 'imageID';
-        } elseif ($Item instanceof Snapin) {
-            $assoc = 'snapingroupassociation';
-            $key = 'snapinID';
-        } else {
+        list($assoc, $key) = self::_storageGroupAssoc($Item);
+        if ('' === $assoc) {
             return '';
         }
         $id = $Item->get('id');
@@ -6372,7 +6779,14 @@ abstract class FOGPage extends FOGBase
             $childClass = self::qualify($this->childClass);
             $Item = new $childClass();
             $numSuccess = $numFailed = $numAlreadExist = 0;
+            // Warnings on rows that imported. A refused row goes to
+            // $failLines or $existLines instead (#3165).
             $uploadErrors = '';
+            // The site of imported users (#3414). Alone it does not replace
+            // the msg of the answer: a client of before reads that key.
+            $siteNotes = '';
+            $failLines = '';
+            $existLines = '';
             $jsonRows = [];
             $jsonErrors = [];
             $jsonHeader = [];
@@ -6590,23 +7004,40 @@ abstract class FOGPage extends FOGBase
                 } else {
                     fseek($fh, $resumeAt);
                 }
+            } elseif ($Item instanceof User) {
+                // A user row cannot name a site, so the file goes to the
+                // importer's only site, if they have just one (#3414).
+                $importDefaultSite = Site::onlySite();
+                $importDefaultSiteName = (string)(new Site($importDefaultSite))->get('name');
             }
+            $siteNode = $isHost ? 'host' : ($isGroup ? 'group' : 'user');
             $data = ($headerMode || $isJson) ? $nextRow() : $firstRow;
             while ($data !== false) {
                 $rowNum++;
                 $importCount = count($data ?: []);
-                if ($importCount > 0
-                    && (
-                        $headerMode ?
-                        $importCount > $headerCols :
-                        $importCount > $maxCols
-                    )
-                ) {
-                    throw new \Exception(
-                        _('Invalid data being parsed')
-                    );
-                }
+                // Set just before a row is refused because the item is
+                // already here, so the result counts it apart from a
+                // failure (#3165).
+                $rowExists = false;
+                // Set once the row's item is saved: an exception after that
+                // still leaves it imported (#3165).
+                $rowSaved = false;
+                $rowError = null;
                 try {
+                    // Inside the row's try: a too-wide row fails that row
+                    // only. It used to abort the import with no counts,
+                    // after the rows before it were saved (#3165).
+                    if ($importCount > 0
+                        && (
+                            $headerMode ?
+                            $importCount > $headerCols :
+                            $importCount > $maxCols
+                        )
+                    ) {
+                        throw new \Exception(
+                            _('Invalid data being parsed')
+                        );
+                    }
                     // Start every row with a fresh object. Reusing one lets a
                     // failed row's fields reach the next row, and a row that
                     // saved but then threw would leave its id behind, so the
@@ -6669,6 +7100,20 @@ abstract class FOGPage extends FOGBase
                     if ($isHost) {
                         $macs = self::parseMacList($rowVals['primac']);
                         self::$Host = $Item;
+                        // The primary MAC alone first: when it is taken, the
+                        // row is a host already here (#3165). One MAC names
+                        // at most one host (hmMAC is unique), so this lookup
+                        // cannot reach the all-MAC lookup's tie-break throw.
+                        (new HostManager())
+                            ->getHostByMacAddresses(array_slice($macs, 0, 1));
+                        if (self::$Host->isValid()) {
+                            $rowExists = true;
+                            throw new \Exception(
+                                _('One or more macs are associated with a host')
+                            );
+                        }
+                        // Then every MAC: an extra MAC another host holds is
+                        // a conflict, and fails the row.
                         (new HostManager())
                             ->getHostByMacAddresses($macs);
                         if (self::$Host->isValid()) {
@@ -6689,6 +7134,7 @@ abstract class FOGPage extends FOGBase
                     if ($ItemMan->exists($rowVals['name'])) {
                         // Names the class: every importer shares this check,
                         // and it used to say "host" for users and images too.
+                        $rowExists = true;
                         throw new \Exception(
                             sprintf(
                                 _('%s "%s" already exists'),
@@ -6713,7 +7159,19 @@ abstract class FOGPage extends FOGBase
                         // a host's sec_tok and sec_vouched from a CSV vouched
                         // for a key with no approval (GHSA-97vv-f7hc-rp5m).
                         if (in_array($field, $importServerOwned, true)) {
-                            if ('' !== trim((string)$rowVals[$lc])) {
+                            // Warn only when a value was really dropped. The
+                            // export writes these columns, so FOG's own file
+                            // carries "0" for every host's authFailCount: the
+                            // value the server stores for a new row anyway,
+                            // which is not an ignored value (#3165).
+                            $ownedRaw = trim((string)$rowVals[$lc]);
+                            $ownedEmpty = self::emptyValueFor(
+                                $ItemMan->getTable(),
+                                (string)($this->databaseFields[$field] ?? '')
+                            );
+                            if ('' !== $ownedRaw
+                                && $ownedRaw !== (string)$ownedEmpty
+                            ) {
                                 $rowWarnings[] = sprintf(
                                     _('%s is set by the server; the imported value was ignored'),
                                     $field
@@ -6856,7 +7314,13 @@ abstract class FOGPage extends FOGBase
                         // owned primary does; addMAC() would move it.
                         $Item->assertMacsFree((array)$macs, 'macs');
                     }
-                    if ($Item->save()) {
+                    // The site the row names, else the importer's only one.
+                    $namedSite = isset($assocConfig['site']) ?
+                        self::importRowSite($assocConfig['site'], $rowVals['associations'] ?? '') :
+                        0;
+                    $rowSite = $namedSite ?: $importDefaultSite;
+                    if ($rowSite > 0 ? self::saveInSite($Item, $siteNode, $rowSite) : $Item->save()) {
+                        $rowSaved = true;
                         $Item->load();
                         // Only after the save, for the same reason as every
                         // other addMAC() caller: it writes the hostMAC rows
@@ -6895,22 +7359,17 @@ abstract class FOGPage extends FOGBase
                                 unset($assocWarning);
                             }
                         }
-                        // #2867: a row that left the object in no site goes
-                        // to the importer's only site, picked before the loop.
-                        if ($importDefaultSite > 0) {
-                            $currentSiteIDs = $isHost ?
-                                Site::hostSiteIDs($Item->get('id')) :
-                                Site::groupSiteIDs($Item->get('id'));
-                            if (count($currentSiteIDs) < 1) {
-                                if ($isHost) {
-                                    Site::applyHostSite($Item, [$importDefaultSite]);
-                                } else {
-                                    Site::applyGroupSite($Item, [$importDefaultSite]);
-                                }
-                                $rowWarnings[] = sprintf(
-                                    _('This row has no site that exists here; assigned %s'),
-                                    $importDefaultSiteName
-                                );
+                        // #2867: the row named no site, so it went to the
+                        // importer's only site, picked before the loop.
+                        if ($rowSite > 0 && $namedSite < 1) {
+                            $assigned = sprintf(
+                                _('This row has no site that exists here; assigned %s'),
+                                $importDefaultSiteName
+                            );
+                            if ($Item instanceof User) {
+                                $siteNotes .= sprintf("%s #%s: %s\n", _('Row'), $rowNum, $assigned);
+                            } else {
+                                $rowWarnings[] = $assigned;
                             }
                         }
                         $defaultGroup = self::importDefaultStorageGroup($Item);
@@ -6945,45 +7404,112 @@ abstract class FOGPage extends FOGBase
                             $arr
                         );
                         $numSuccess++;
+                    } elseif ((int)$Item->get('id') > 0) {
+                        // The item's row is written, but a later part of the
+                        // save failed: Host::save() writes the host, then
+                        // returns false when its primary MAC write fails. The
+                        // item is here, so it counts as imported (#3165).
+                        // The steps after a full save (associations, the
+                        // default site) did not run, so say what to do.
+                        $numSuccess++;
+                        $rowWarnings[] = _(
+                            'The item was saved, but not completely (for a host, '
+                            . 'its primary MAC). Delete it and import the row again.'
+                        );
+                        foreach ($rowWarnings as $rowWarning) {
+                            $uploadErrors .= sprintf(
+                                "%s #%s: %s\n",
+                                _('Row'),
+                                $rowNum,
+                                $rowWarning
+                            );
+                        }
                     } else {
+                        // Counted and named: a failed row with no line left
+                        // the count and the list out of step (#3165).
                         $numFailed++;
+                        $failLines .= sprintf(
+                            "%s #%s: %s\n",
+                            _('Row'),
+                            $rowNum,
+                            _('The row could not be saved')
+                        );
                     }
                 } catch (DuplicateKey $e) {
                     // Names the clashing fields, never the value (#2756).
-                    $numFailed++;
-                    $uploadErrors .= sprintf(
-                        "%s #%s: %s\n",
-                        _('Row'),
-                        $rowNum,
-                        $e->sentence()
-                    );
+                    $rowError = $e->sentence();
                 } catch (\Exception $e) {
-                    $numFailed++;
-                    $uploadErrors .= sprintf(
+                    $rowError = $e->getMessage();
+                }
+                if (null !== $rowError) {
+                    $line = sprintf(
                         "%s #%s: %s\n",
                         _('Row'),
                         $rowNum,
-                        $e->getMessage()
+                        $rowError
                     );
+                    if ($rowSaved) {
+                        // The item is in the database: count it as imported,
+                        // and report what went wrong after the save.
+                        $numSuccess++;
+                        $uploadErrors .= $line;
+                    } elseif ($rowExists) {
+                        $numAlreadExist++;
+                        $existLines .= $line;
+                    } else {
+                        $numFailed++;
+                        $failLines .= $line;
+                    }
                 }
                 $data = $nextRow();
             }
             fclose($fh);
+            if ($Item instanceof User && $numSuccess > 0 && '' !== Site::unsitedNote(true)) {
+                $siteNotes .= _(
+                    'The imported users are in no site. You cannot see them until '
+                    . 'an administrator puts them in a site that you are in.'
+                ) . "\n";
+            }
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'IMPORT_SUCCESS';
-            // Rows can succeed while still carrying association warnings, so
-            // surface $uploadErrors whenever it has content, not just when a
-            // whole row failed.
-            $hasWarnings = trim($uploadErrors) !== '';
+            // The counts first, then the rows that were not imported, then
+            // the warnings on rows that were (#3165). Rows can succeed while
+            // still carrying warnings, so the answer is a warning whenever
+            // any section has content, not just when a whole row failed.
+            $summary = sprintf(
+                _('Imported: %d. Already exist: %d. Failed: %d.'),
+                $numSuccess,
+                $numAlreadExist,
+                $numFailed
+            ) . "\n";
+            $onlySiteNotes = '' === trim($failLines . $existLines . $uploadErrors);
+            $sections = [
+                _('Failed rows') => $failLines,
+                _('Already exist') => $existLines,
+                _('Warnings') => $onlySiteNotes ? '' : $uploadErrors . $siteNotes,
+            ];
+            $details = '';
+            foreach ($sections as $heading => $lines) {
+                if ('' !== trim($lines)) {
+                    $details .= "\n" . $heading . ":\n" . $lines;
+                }
+            }
+            $hasWarnings = '' !== $details;
+            $notImported = $numFailed + $numAlreadExist;
             $body = [
                 $hasWarnings ? 'warning' : 'msg' => (
                     $hasWarnings ?
-                    $uploadErrors :
-                    _('All items imported successfully')
+                    $summary . $details :
+                    _('All items imported successfully') . "\n" . $summary
                 ),
+                // #3731: "partially" is wrong when no row was imported.
                 'title' => (
-                    $numFailed > 0 ?
-                    _('Import Partially Succeeded') :
+                    $notImported > 0 ?
+                    (
+                        0 === $numSuccess ?
+                        _('Import Failed') :
+                        _('Import Partially Succeeded')
+                    ) :
                     (
                         $hasWarnings ?
                         _('Import Succeeded With Warnings') :
@@ -6991,6 +7517,9 @@ abstract class FOGPage extends FOGBase
                     )
                 )
             ];
+            if ($onlySiteNotes && '' !== $siteNotes) {
+                $body['warning'] = $siteNotes;
+            }
         } catch (\Exception $e) {
             // Every refusal in this import is the caller's: 400.
             list($code, $body) = self::importFailure($e, false);
@@ -7412,6 +7941,17 @@ abstract class FOGPage extends FOGBase
         // Allow commonized tab data hooks.
         global $node;
         global $id;
+        global $sub;
+        // Every tab of an edit page posts to sub=edit, so a user whom that
+        // post refuses gets no commit button. Restored at the end, because a
+        // tab can render tabs of its own.
+        $wasLocked = self::$_editLocked;
+        self::$_editLocked = $wasLocked || (
+            'edit' === $sub
+            && !Authorization::can(
+                Authorization::resolvePagePermission($node, 'edit', true)
+            )
+        );
         // Set the obj to the current node and id field if
         // -1 is the value
         if ($obj === -1) {
@@ -7567,6 +8107,7 @@ abstract class FOGPage extends FOGBase
                     . '</script>';
             }
         }
+        self::$_editLocked = $wasLocked;
         return ob_get_clean();
     }
     /**
@@ -8019,6 +8560,7 @@ abstract class FOGPage extends FOGBase
             return $none(_('the web server may not read this file'));
         }
         if (false !== stripos($err, 'no such attribute')
+            || false !== stripos($err, 'no data available')
             || 0 === $code
         ) {
             return $none(_('not recorded on this file'));
@@ -8045,6 +8587,8 @@ abstract class FOGPage extends FOGBase
      * this server (see bootFileXattr), so it is stored the first time it can
      * be read at all and served from the row afterward -- a stored tag is
      * never discarded because a later read failed.
+     *
+     * On a storage node the checksum is '' for a file that no record matches.
      *
      * @param string $path full path to the file
      *
@@ -8145,7 +8689,9 @@ abstract class FOGPage extends FOGBase
         if ('' === $keptTag && $row) {
             $keptTag = (string)$row->get('releaseTag');
         }
-        $checksum = (string)@hash_file('sha256', $path);
+        // The checksum is for the record, and a storage node saves none (#4184).
+        // Without this a node reads each whole file at every view of its page.
+        $checksum = NodeWrites::active() ? '' : (string)@hash_file('sha256', $path);
 
         self::_bootFileStore(
             $row,
@@ -8243,6 +8789,9 @@ abstract class FOGPage extends FOGBase
      * moment to fail a page because a cache write did not land, and the next
      * listing will simply read the file again.
      *
+     * A storage node saves nothing: its database user may only read (ADR 0062),
+     * and the records are those of the main server's files (#4184).
+     *
      * @param mixed $row  existing record or null
      * @param array $data field values to store
      *
@@ -8255,7 +8804,9 @@ abstract class FOGPage extends FOGBase
             foreach ($data as $field => $value) {
                 $obj->set($field, $value);
             }
-            $obj->save();
+            if (!NodeWrites::active()) {
+                $obj->save();
+            }
             // Keep the request's map in step, so a second listing in the same
             // request sees what the first one just inspected rather than
             // inspecting it again.
@@ -8417,6 +8968,35 @@ abstract class FOGPage extends FOGBase
         }
 
         return hash_file('sha256', $a) === hash_file('sha256', $b);
+    }
+    /**
+     * Is this one of FOG's own scripts in the boot directory (#3545)?
+     * boot.php answers every network boot, so the page never lists, deletes
+     * or overwrites one.
+     *
+     * @param string $name file name
+     *
+     * @return bool
+     */
+    protected static function isFogCode($name)
+    {
+        return 'php' === strtolower(pathinfo(trim((string)$name), PATHINFO_EXTENSION));
+    }
+    /**
+     * Is this a file that FOG ships and the boot menu asks for by name
+     * (#3548)? See IpxeBootMenu. No setting points at one, and only the next
+     * installer run brings it back, so the page does not delete it.
+     *
+     * @param string $name file name
+     *
+     * @return bool
+     */
+    protected static function isFogBootAsset($name)
+    {
+        return 1 === preg_match(
+            '/^(refind\.conf|refind(_x64|_ia32|_aa64)?\.efi|grub(_aa64)?\.exe|bg(dark)?\.png|wimboot|memdisk|mt86plus_i586)$/i',
+            trim((string)$name)
+        );
     }
     /**
      * Removes a boot file, and the record that described it.
@@ -8941,16 +9521,19 @@ abstract class FOGPage extends FOGBase
             $this->attributes[] = [];
         }
 
-        // iPXE is the one node whose class name (PXEMenuOptions) is not its
-        // node name, so it would read "Export Pxemenuoptionss".
-        $this->title = 'PXEMenuOptions' == $this->childClass ?
-            _('Export iPXE Menu Items') :
+        $this->title = $this->_menuLabel('export') ?? _('Export Items');
+        // The Excel button names its file after the page title. Keep the
+        // name it had before the title came from the menu.
+        $fileTitle = 'PXEMenuOptions' == $this->childClass ?
+            $this->title :
             sprintf(
                 _('Export %s'),
                 ucfirst(strtolower($this->childClass)) . 's'
             );
 
-        echo '<div class="card">';
+        echo '<div class="card" data-export-file="'
+            . \Initiator::e($fileTitle)
+            . '">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">';
         echo $this->title;
@@ -9184,7 +9767,7 @@ abstract class FOGPage extends FOGBase
                 $filterstr,
                 $totalstr,
                 null,
-                self::_exportScopeWhere($this->_pageScopes(), $table, $tableID)
+                $this->_exportScopeWhere($this->_pageScopes(), $table, $tableID)
             )
         ));
     }
@@ -9323,7 +9906,7 @@ abstract class FOGPage extends FOGBase
             $columns[] = ['db' => $tableID, 'dt' => 'id'];
         }
         if ($scopes) {
-            $scopeWhere = self::_exportScopeWhere($scopes, $table, $tableID);
+            $scopeWhere = $this->_exportScopeWhere($scopes, $table, $tableID);
         }
         if ($onlyID > 0) {
             // An int, so it is safe in the SQL text.
@@ -9373,17 +9956,21 @@ abstract class FOGPage extends FOGBase
      *
      * @return ?string
      */
-    private static function _exportScopeWhere(
+    private function _exportScopeWhere(
         array $scopes,
         string $table,
         string $tableID
     ) {
         $parts = [];
         foreach (array_unique($scopes) as $scope) {
-            $where = Authorization::scopedObjectWhere(
-                $scope,
-                sprintf('`%s`.`%s`', $table, $tableID)
-            );
+            // The class of the page also has the rule for the owner of a row,
+            // as in its list (#3414). A page node is not always a class.
+            $where = strtolower($this->childClass) === $scope
+                ? Route::visibleWhere($scope, $table)
+                : Authorization::scopedObjectWhere(
+                    $scope,
+                    sprintf('`%s`.`%s`', $table, $tableID)
+                );
             if (null !== $where) {
                 $parts[] = '(' . $where . ')';
             }

@@ -19,10 +19,9 @@
  * once (DISTINCT msID), on the enabled master node of the session's group,
  * when Multicast is a used task type (FOG_USED_TASKS; it is not by default).
  *
- * This runs the REAL methods against a fake connection that answers the COUNT
- * on tasks and the three SELECTs from in-memory rows, applying each
- * statement's own conditions, so a missing condition shows as a wrong count.
- * The fake COUNT is real, not a constant, so a double count shows.
+ * This runs the REAL methods against a fake connection that answers the
+ * SELECTs from in-memory rows, applying each statement's own conditions, so a
+ * missing condition, or a double count, shows as a wrong count.
  *
  * Usage: php tests/storagenode-slot-count-multicast-node.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -126,27 +125,8 @@ foreach ($sessions as $id => $group) {
     $sessionRows[$id] = ['msID' => $id, 'msNFSGroupID' => $group];
 }
 
-// A real COUNT on tasks, from the statement's own conditions.
-$db->pdo = new class ($matching, $taskRows) extends FogFakePdo {
-    private $_matching;
-    private $_rows;
-    public function __construct($matching, $rows)
-    {
-        $this->_matching = $matching;
-        $this->_rows = $rows;
-    }
-    public function prepare($sql)
-    {
-        if (1 === preg_match('/^\s*SELECT\s+COUNT.*FROM `tasks`/is', $sql)) {
-            $this->log[] = $sql;
-            $n = count(call_user_func($this->_matching, $sql, [], $this->_rows));
-            return new FogFakeStatement([[0 => $n, 'cnt' => $n]]);
-        }
-        return parent::prepare($sql);
-    }
-};
 $db->responder = function ($sql, $binds) use ($matching, $taskRows, $assoc, $sessionRows) {
-    if (false !== strpos($sql, 'SELECT `taskID` FROM `tasks`')) {
+    if (1 === preg_match('/^SELECT `taskID`.* FROM `tasks`/', $sql)) {
         $out = [];
         foreach ($matching($sql, $binds, $taskRows) as $id) {
             $out[] = ['taskID' => (string)$id];
@@ -214,18 +194,17 @@ $t->check(
         && 1 === $node($A, 1, true, $withMc, false)->getQueuedSlotCount()
 );
 // The per-task count leaves MULTICAST out of its type list.
-$before = count($db->pdo->log);
+$before = count($db->log);
 $node($A, 1, true, $withMc)->getUsedSlotCount();
 $countSql = '';
-foreach (array_slice($db->pdo->log, $before) as $sql) {
-    if (1 === preg_match('/^\s*SELECT\s+COUNT.*WHERE/is', $sql)) {
+foreach (array_slice($db->log, $before) as $sql) {
+    if (false !== strpos($sql, '`taskNFSMemberID` IN (' . $A . ')')) {
         $countSql = $sql;
     }
 }
 $t->check(
-    'the per-task COUNT\'s type list has no multicast type',
-    1 === preg_match("/`taskTypeID` IN \('" . $deploy . "'\)|`taskTypeID` = '" . $deploy . "'/", $countSql)
-        && false === strpos($countSql, "'" . $mc . "'")
+    'the type list of the per-task count has no multicast type',
+    false !== strpos($countSql, '`taskTypeID` IN (' . $deploy . ')')
 );
 
 $t->finish();

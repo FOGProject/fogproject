@@ -49,7 +49,9 @@
     // renderStatTiles() draws, so the color is the card's own class.
     function overviewTile(id, text, warn) {
         var tile = $('#' + id);
-        tile.text(text);
+        if (tile.text() !== String(text)) {
+            tile.text(text);
+        }
         tile.closest('.card')
             .toggleClass('card-danger', !!warn)
             .toggleClass('card-primary', !warn);
@@ -184,11 +186,15 @@
             none = '<span class="text-muted">' + $.escapeHtml(i18n.none || '')
                 + '</span>';
         // 1. Tiles. With no expected count, show the member count alone.
-        var members = String(d.members);
-        if (d.expected > 0) {
-            members += ' / ' + d.expected;
-        }
-        overviewTile('group-overview-tile-members', members, d.missing > 0);
+        $('#group-overview-tile-members').closest('.card')
+            .toggleClass('card-danger', d.missing > 0)
+            .toggleClass('card-primary', !(d.missing > 0));
+        $.groupMemberCount(
+            '#group-overview-tile-members',
+            d.members,
+            $('#group-overview-card').data('group-id'),
+            d.expected > 0 ? ' / ' + d.expected : ''
+        );
         overviewTile(
             'group-overview-tile-online',
             d.pingActive ? d.online : '—',
@@ -206,6 +212,14 @@
             d.diskIssues || 0,
             d.diskIssues > 0
         );
+        if (d.pingActive) {
+            $.groupMemberCount('#group-overview-tile-online', d.online,
+                $('#group-overview-card').data('group-id'), '', 'online');
+            $.groupMemberCount('#group-overview-tile-offline', d.offline,
+                $('#group-overview-card').data('group-id'), '', 'offline');
+        }
+        $.groupMemberCount('#group-overview-tile-disk', d.diskIssues || 0,
+            $('#group-overview-card').data('group-id'), '', 'disk');
         $('#group-overview-ping-off').toggleClass('d-none', !!d.pingActive);
 
         // Site badge (#2400). One element, reset on every poll, so a

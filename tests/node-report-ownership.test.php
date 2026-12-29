@@ -305,7 +305,7 @@ $bl = static function (string $who, int $image, int $gen, array $f) {
     return ownOne($who, ['op' => 'baseline', 'image' => $image, 'gen' => $gen, 'files' => $f]);
 };
 $r = $bl('B', 10, 5, $base);
-$t->check('a baseline from a node that is not the master of a primary group is refused', false === $r['ok']);
+$t->check('a baseline from a node that is not the master of the source group is refused', false === $r['ok']);
 $r = $bl('A', 10, 4, $base);
 $t->check('a baseline for a generation that is not the current one is refused', false === $r['ok']);
 $r = $bl('A', 10, 5, $base);
@@ -324,12 +324,57 @@ $r = $bl('A', 10, 6, $base);
 $t->check('the same baseline again answers ok with no change', true === $r['ok'] && false === $r['changed'] && 2 === $nfiles(10, 6));
 $other = ['f/1' => ['size' => 10, 'sha256' => $sha('different')]];
 $r = $bl('A', 10, 6, $other);
+// The node cannot write auditLog, so the main server writes the row (#3443).
+$t->check(
+    'the one baseline that was written has one audit row, as the server, naming the generation and the node',
+    [['image.baseline.created', '10', 'image10', '(system)', 'image-verify', 'Baseline built for generation 6 on node node1']]
+        === array_map(
+            static function ($row) {
+                return array_map('strval', $row);
+            },
+            $pdo->query('SELECT `alType`, `alSubjectID`, `alSubjectLabel`, `alCreatedBy`, `alAuthSource`, `alText` FROM `auditLog`')->fetchAll(\PDO::FETCH_NUM)
+        )
+);
 $t->check('another baseline over it is refused and replaces nothing', false === $r['ok']
     && 2 === $nfiles(10, 6) && $sha('1') === ownVal($pdo, "SELECT `imfSha256` FROM `imageManifestFiles` WHERE `imfImageID` = 10 AND `imfGeneration` = 6 AND `imfPath` = 'f/1'"));
 $r = $bl('A', 99, 1, $base);
 $t->check('a baseline for an image that does not exist is refused', false === $r['ok']);
 $r = $bl('A', 10, 6, []);
 $t->check('a baseline with no files is refused', false === $r['ok']);
+
+// The source group: the newest copy, else the primary group, else the lowest.
+// Image 40 is in group 1 (master: node 1) and in group 2 (master: node 2).
+nodeReportRigImage($pdo, 40, 1, 1);
+$groups = static function (int $gen, int $primary, int $newestInTwo) use ($pdo) {
+    $pdo->exec('DELETE FROM `imageGroupAssoc` WHERE `igaImageID` = 40');
+    $pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`, `igaNewest`)'
+        . " VALUES (40, 1, $primary, 0), (40, 2, 0, $newestInTwo)");
+    $pdo->exec("UPDATE `images` SET `imageGeneration` = $gen WHERE `imageID` = 40");
+};
+$groups(1, 1, 1);
+$r = $bl('A', 40, 1, $base);
+$t->check('newest copy in group 2: the master of the primary group is refused', false === $r['ok'] && 0 === $nfiles(40, 1));
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '0' WHERE `ngmID` = 2");
+$r = $bl('B', 40, 1, $base);
+$t->check('newest copy in group 2: a disabled master of group 2 is refused', false === $r['ok'] && 0 === $nfiles(40, 1));
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '1' WHERE `ngmID` = 2");
+$r = $bl('B', 40, 1, $base);
+$t->check('newest copy in group 2: the master of group 2 writes the first manifest', true === $r['ok'] && 2 === $nfiles(40, 1));
+$r = $bl('B', 40, 1, $other);
+$t->check('and it cannot replace it', false === $r['ok'] && 2 === $nfiles(40, 1));
+$groups(2, 1, 2);
+$r = $bl('B', 40, 2, $base);
+$t->check('newest copy not in place yet: refused', false === $r['ok'] && 0 === $nfiles(40, 2));
+$groups(3, 0, 0);
+$r = $bl('B', 40, 3, $base);
+$t->check('no primary flag: the master of the higher group is refused', false === $r['ok'] && 0 === $nfiles(40, 3));
+$r = $bl('A', 40, 3, $base);
+$t->check('no primary flag: the master of the lowest group writes the first manifest', true === $r['ok'] && 2 === $nfiles(40, 3));
+// An image in no group has no source group.
+$pdo->exec('DELETE FROM `imageGroupAssoc` WHERE `igaImageID` = 40');
+$pdo->exec('UPDATE `images` SET `imageGeneration` = 4 WHERE `imageID` = 40');
+$r = $bl('A', 40, 4, $base);
+$t->check('an image in no group: refused', false === $r['ok'] && 0 === $nfiles(40, 4));
 
 // ---- shape -----------------------------------------------------------------
 $res = ownSend('A', [['op' => 'nonsense'], 'text', ['op' => 'archived']]);

@@ -15,6 +15,7 @@ use FOG\Agent\MachineIdentity;
 use FOG\Audit\Audit;
 use FOG\Base\FOGCore;
 use FOG\Base\SmbiosIdentity;
+use FOG\Boot\SecureBootState;
 use FOG\Items\Host;
 use FOG\Items\Inventory;
 use FOG\Items\Task;
@@ -43,7 +44,9 @@ define('FOG_MACHINE_REQUEST', true);
 
 require '../commons/base.inc.php';
 header('Content-Type: text/plain');
-// The client base64-encodes every value, so decode (and sanitize) the
+// The observation uses the raw scalar POST field.
+unset($_POST['sbstate'], $_GET['sbstate']);
+// The client base64-encodes inventory values, so decode (and sanitize) the
 // request up front before any field is read. stripAndDecode() takes the
 // array by reference and decodes it in place, so run it on both sources
 // that FOGCore::requestParam() reads.
@@ -298,6 +301,7 @@ try {
         ],
         Audit::SOURCE_ANONYMOUS
     );
+    SecureBootState::recordFosObservation(FOGCore::$Host);
     echo _('Done');
 } catch (\Exception $e) {
     echo Initiator::e($e->getMessage());

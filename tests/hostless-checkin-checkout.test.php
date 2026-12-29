@@ -32,6 +32,7 @@ use FOG\Items\Task;
 use FOG\Items\TaskState;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 require __DIR__ . '/lib/hostless-fixture.php';
 
 const RAW = 'ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12';
@@ -218,7 +219,7 @@ function hostlessChild($case, $body)
     ];
     $pipes = [];
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         // stderr to the null device: unread, a chatty child would block.
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes,
@@ -331,6 +332,17 @@ if ('cli' !== PHP_SAPI) {
     }
     $seen = [];
     $db->responder = responder($tasks, $seen);
+    if ('blame-canceled' === $case) {
+        // Canceled after the request found the task: the locked read is the
+        // first to see it (#3436).
+        $answer = $db->responder;
+        $db->responder = function ($sql, $params) use ($answer, &$tasks) {
+            if (preg_match('/FROM `tasks` .* FOR UPDATE$/', $sql)) {
+                $tasks[7]['taskStateID'] = TaskState::getCancelledState();
+            }
+            return $answer($sql, $params);
+        };
+    }
     $hooks = new EventNameSpy();
     $notes = new NotifyNameSpy();
     FogTestHarness::setStatic('FOGBase', 'HookManager', $hooks);
@@ -622,14 +634,14 @@ $t->check(
 
 // ----- bulk cancel, hostless: TaskManager::cancel() drops the NULL host id
 
-// One active task. The host id the SELECT answers is $cancelHost: NULL for a
-// hostless task, 12 for the control below.
+// One active task. The host id the locked read answers is $cancelHost: NULL
+// for a hostless task, 12 for the control below.
 $cancelHost = null;
 $seen = [];
 $db->responder = function ($sql, $params) use (&$seen, &$cancelHost) {
     $seen[] = [$sql, (array)$params];
-    if (0 === strpos($sql, 'SELECT `taskHostID` FROM `tasks`')) {
-        return [['taskHostID' => $cancelHost]];
+    if (0 === strpos($sql, 'SELECT `taskID`, `taskHostID` FROM `tasks`')) {
+        return [['taskID' => 7, 'taskHostID' => $cancelHost]];
     }
     if (0 === strpos($sql, 'SELECT `taskID` FROM `tasks`')) {
         return [['taskID' => 7]];
@@ -759,6 +771,20 @@ $t->check(
 );
 $t->check(
     "blame still answers '##'",
+    ['##'] === array_map('trim', $found['ACK'] ?? [])
+);
+
+$found = hostlessChild(
+    'blame-canceled',
+    http_build_query(['fogtoken' => RAW, 'mac' => MAC])
+);
+$crash = implode(' | ', $found['CRASH'] ?? []);
+$t->check(
+    "blame does not queue a task that was canceled in the meantime (got: $crash)",
+    '' === $crash && [] === childRows($found, 'tasks')
+);
+$t->check(
+    "and it still answers '##'",
     ['##'] === array_map('trim', $found['ACK'] ?? [])
 );
 

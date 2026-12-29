@@ -77,21 +77,28 @@ class FirmwareManagement extends FOGPage
             _('Decided on')
         ];
         $this->attributes = [[], [], [], [], [], [], [], [], []];
-        $buttons = self::makeButton(
-            'firmware-approve',
-            _('Approve selected'),
-            'btn btn-primary float-end'
-        );
-        $buttons .= self::makeButton(
-            'firmware-exclude',
-            _('Exclude selected'),
-            'btn btn-secondary float-end'
-        );
-        $buttons .= self::makeButton(
-            'firmware-clear',
-            _('Clear selected'),
-            'btn btn-danger float-start'
-        );
+        $buttons = '';
+        if (self::mayPost('firmware', 'approve')) {
+            $buttons .= self::makeButton(
+                'firmware-approve',
+                _('Approve selected'),
+                'btn btn-primary float-end'
+            );
+        }
+        if (self::mayPost('firmware', 'exclude')) {
+            $buttons .= self::makeButton(
+                'firmware-exclude',
+                _('Exclude selected'),
+                'btn btn-secondary float-end'
+            );
+        }
+        if (self::mayPost('firmware', 'clear')) {
+            $buttons .= self::makeButton(
+                'firmware-clear',
+                _('Clear selected'),
+                'btn btn-danger float-start'
+            );
+        }
         echo self::makeFormTag(
             '',
             'firmware-form',

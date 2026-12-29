@@ -21,6 +21,7 @@ use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\DeployRefused;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\ServerFault;
 use FOG\Managers\BundleAssociationManager;
 use FOG\Managers\MACAddressAssociationManager;
 use FOG\Managers\PrinterAssociationManager;
@@ -1141,9 +1142,9 @@ class Host extends FOGController
         $type = trim($type);
         if (in_array($type, $types)) {
             if ($type === 'up') {
-                $find['typeID'] = TaskType::CAPTURETASKS;
+                $find['typeID'] = TaskType::captureIDs();
             } else {
-                $find['typeID'] = TaskType::DEPLOYTASKS;
+                $find['typeID'] = TaskType::deployIDs();
             }
         }
         $taskID = Route::getIds(
@@ -1262,9 +1263,14 @@ class Host extends FOGController
     /**
      * Cancels and tasks/jobs for snapins on this host
      *
+     * @param bool $serverFault set true when a task could not be canceled
+     *
+     * @throws \Exception when a task could not be canceled: the jobs are left
+     *                    open and the new tasking is refused (#3409)
+     *
      * @return void
      */
-    private function _cancelJobsSnapinsForHost()
+    private function _cancelJobsSnapinsForHost(&$serverFault = false)
     {
         $find = [
             'hostID' => $this->get('id'),
@@ -1273,6 +1279,19 @@ class Host extends FOGController
                 (array)self::getProgressState()
             )
         ];
+        $AllTasks = Route::getIds(
+            'task',
+            $find
+        );
+        $MyTask = $this->get('task')->get('id');
+        $fileHosts = [];
+        if (!(new TaskManager())->cancelTaskRows(
+            array_diff((array)$AllTasks, (array)$MyTask),
+            $fileHosts
+        )) {
+            $serverFault = true;
+            throw new \Exception(_('Unable to update task'));
+        }
         $SnapinJobs = Route::getIds(
             'snapinjob',
             $find
@@ -1295,31 +1314,12 @@ class Host extends FOGController
             );
         (new SnapinJobManager())
             ->update(
-                ['id' => $SnapinJobs],
+                ['id' => $SnapinJobs, 'stateID' => $find['stateID']],
                 '',
                 ['stateID' => self::getCancelledState()]
             );
-        $AllTasks = Route::getIds(
-            'task',
-            $find
-        );
-        $MyTask = $this->get('task')->get('id');
-        (new TaskManager())
-            ->update(
-                [
-                    'id' => array_diff(
-                        (array)$AllTasks,
-                        (array)$MyTask
-                    )
-                ],
-                '',
-                [
-                    'stateID' => self::getCancelledState(),
-                    'stateChangedTime' => self::niceDate()->format(
-                        'Y-m-d H:i:s'
-                    )
-                ]
-            );
+        // The host keeps $MyTask, so its U-Boot file is written again.
+        UbootTftpSync::removeMany($fileHosts);
     }
     /**
      * Returns the hosts that still have a queued or in-progress snapin job
@@ -1374,11 +1374,15 @@ class Host extends FOGController
      * behind (forum 18325). This cancels each snapin task, each snapin job,
      * and each active snapin-typed task of the hosts.
      *
-     * @param array $hostIDs The host ids to clean up
+     * @param array $hostIDs     The host ids to clean up
+     * @param bool  $serverFault set true when a task could not be canceled
+     *
+     * @throws \Exception when a task could not be canceled: the jobs are left
+     *                    open and the new tasking is refused (#3409)
      *
      * @return void
      */
-    public static function cancelQueuedSnapins(array $hostIDs)
+    public static function cancelQueuedSnapins(array $hostIDs, &$serverFault = false)
     {
         $hostIDs = self::positiveIntIds($hostIDs);
         if (count($hostIDs) < 1) {
@@ -1388,6 +1392,22 @@ class Host extends FOGController
             self::getQueuedStates(),
             (array)self::getProgressState()
         );
+        $SnapinTasks = Route::getIds(
+            'task',
+            [
+                'hostID' => $hostIDs,
+                'stateID' => $liveStates,
+                'typeID' => [
+                    TaskType::ALL_SNAPINS,
+                    TaskType::SINGLE_SNAPIN
+                ]
+            ]
+        );
+        $fileHosts = [];
+        if (!(new TaskManager())->cancelTaskRows($SnapinTasks, $fileHosts)) {
+            $serverFault = true;
+            throw new ServerFault(_('Unable to update task'));
+        }
         $SnapinJobs = Route::getIds(
             'snapinjob',
             [
@@ -1411,35 +1431,12 @@ class Host extends FOGController
                 );
             (new SnapinJobManager())
                 ->update(
-                    ['id' => $SnapinJobs],
+                    ['id' => $SnapinJobs, 'stateID' => $liveStates],
                     '',
                     ['stateID' => self::getCancelledState()]
                 );
         }
-        $SnapinTasks = Route::getIds(
-            'task',
-            [
-                'hostID' => $hostIDs,
-                'stateID' => $liveStates,
-                'typeID' => [
-                    TaskType::ALL_SNAPINS,
-                    TaskType::SINGLE_SNAPIN
-                ]
-            ]
-        );
-        if (count((array)$SnapinTasks) > 0) {
-            (new TaskManager())
-                ->update(
-                    ['id' => $SnapinTasks],
-                    '',
-                    [
-                        'stateID' => self::getCancelledState(),
-                        'stateChangedTime' => self::niceDate()->format(
-                            'Y-m-d H:i:s'
-                        )
-                    ]
-                );
-        }
+        UbootTftpSync::removeMany($fileHosts);
     }
     /**
      * Creates the snapin tasking as needed
@@ -1489,7 +1486,7 @@ class Host extends FOGController
                         ->format('Y-m-d H:i:s')
                     );
                 if (!$SnapinJob->save()) {
-                    throw new \Exception(_('Failed to create Snapin Job'));
+                    throw new ServerFault(_('Failed to create Snapin Job'));
                 }
             } elseif ((int)$SnapinJob->get('abortOnFail')
                 !== (int)(bool)$abortOnFailure
@@ -1519,7 +1516,7 @@ class Host extends FOGController
             // behind. See the matching guard in Group::createImagePackage().
             $snapinJobID = (int)$SnapinJob->get('id');
             if ($snapinJobID < 1) {
-                throw new \Exception(_('Failed to create Snapin Job'));
+                throw new ServerFault(_('Failed to create Snapin Job'));
             }
             $nextSequence = 1;
             // listem order is ASC by the requested field, so the last row has max sequence.
@@ -1551,8 +1548,12 @@ class Host extends FOGController
             }
         } catch (\Exception $e) {
             if ($error) {
-                $Task->cancel();
-                throw new \Exception($e->getMessage());
+                // Only the task that this call is for. Another task of the
+                // host, such as a waiting deploy, stays (#3524).
+                if (in_array((int)$Task->get('typeID'), TaskType::SNAPINTASKS, true)) {
+                    $Task->cancel();
+                }
+                throw $e;
             }
         }
         return $this;
@@ -1563,7 +1564,9 @@ class Host extends FOGController
      *
      * A deploy asked for in one IP family (#2152) joins only a session of
      * that family. With none, it creates a session in that family. Auto
-     * joins any queued session for the image, as before.
+     * joins any queued session for the image, as before. When sites are in
+     * use, MulticastSession::joinableBySite() then keeps only the sessions
+     * of the host's own sites.
      *
      * @param int   $imageID the image the deploy sends
      * @param array $states  the states a joinable session can be in
@@ -1583,6 +1586,31 @@ class Host extends FOGController
             $filter['family'] = (int)$family;
         }
         return $filter;
+    }
+    /**
+     * The filter for the session a host joins by name.
+     *
+     * One definition, so the join and the scope check of the API
+     * (Route::_assertNamedSessionInScope()) judge the same sessions. Two
+     * sessions of different images can have one name, so the image counts too
+     * (#3431). The name is in a list because a '%' in a plain value is a
+     * wildcard.
+     *
+     * @param string $name    the session name
+     * @param int    $imageID the image the host receives
+     * @param array  $states  the states a joinable session can be in
+     * @param int    $groupID the storage group the host is served from
+     *
+     * @return array
+     */
+    public static function namedSessionFilter($name, $imageID, $states, $groupID)
+    {
+        return [
+            'name' => [(string)$name],
+            'image' => $imageID,
+            'stateID' => $states,
+            'storagegroupID' => $groupID
+        ];
     }
     /**
      * The storage group and node an imaging task for this host is sent to.
@@ -1745,7 +1773,10 @@ class Host extends FOGController
      * @param bool   $isGroupTask     is the tasking a group task
      * @param string $username        the username creating the task
      * @param string $passreset       username that needs password reset
-     * @param bool   $sessionjoin     is this task joining an mc task
+     * @param mixed  $sessionjoin     true joins the session named $taskName
+     *                                that sends the host's image; a
+     *                                MulticastSession joins that one, or its
+     *                                name and image in another storage group
      * @param bool   $wol             should we wake the host up
      * @param bool   $bypassbitlocker bypass bitlocker?
      * @param bool   $snapinAbortOnFailure abort remaining snapins on failure?
@@ -1827,11 +1858,15 @@ class Host extends FOGController
             $taskName .= ' - '
                 . $this->get('name')
                 . ' '
-                . self::niceDate()->format('Y-m-d H:i:s');
+                . self::niceDate()
+                    ->setTimezone(self::defaultDisplayTimeZone())
+                    ->format('Y-m-d H:i:s');
         }
         $serverFault = false;
         // A session this call created, until a task is associated with it.
         $newSession = null;
+        // The task this call saved, for the same reason.
+        $newTask = null;
         try {
             if (!$this->isValid()) {
                 throw new \Exception(_('Host is not valid'));
@@ -1897,6 +1932,16 @@ class Host extends FOGController
 
             // Snapin Tasking
             if ($TaskType->isSnapinTasking) {
+                // Refuse every snapin on a host that has none before the
+                // cancel and the relabel below, so its queued snapins stay
+                // queued (#3801). _createSnapinTasking() refuses it too late.
+                if (-1 == $deploySnapins) {
+                    $hostID = (int)$this->get('id');
+                    $resolved = Resolver::resolveSnapins([$hostID]);
+                    if (!self::positiveIntIds($resolved[$hostID] ?? [])) {
+                        throw new \Exception(_('No snapins associated'));
+                    }
+                }
                 switch ($TaskType->id) {
                     case TaskType::SINGLE_SNAPIN:
                         // CONVERTS an existing task; never creates one.
@@ -1923,7 +1968,13 @@ class Host extends FOGController
                         // 1.5 guarded the whole block on $Task->isValid()
                         // (host.class.php:1359); e959f9d70 lost the guard
                         // while flattening the surrounding branches in 2018.
-                        if (!$Task->isValid()) {
+                        //
+                        // Only a snapin task is relabeled. A Deploy or any
+                        // other task stays as it is, and the snapin goes into
+                        // the host's snapin job (#3524).
+                        if (!$Task->isValid()
+                            || !in_array((int)$Task->get('typeID'), TaskType::SNAPINTASKS, true)
+                        ) {
                             break;
                         }
                         $find = [
@@ -1949,7 +2000,7 @@ class Host extends FOGController
                         }
                         break;
                     case TaskType::ALL_SNAPINS:
-                        $this->_cancelJobsSnapinsForHost();
+                        $this->_cancelJobsSnapinsForHost($serverFault);
                         break;
                 }
             }
@@ -2005,6 +2056,7 @@ class Host extends FOGController
                 // host's own capture task is not a conflict: re-tasking the
                 // same host stays "already a member of an active task".
                 if ($isCapture) {
+                    $Image->assertCapturable();
                     ImageSource::assertNoOtherCapture(
                         (int)$Image->get('id'),
                         (string)$Image->get('name'),
@@ -2116,13 +2168,31 @@ class Host extends FOGController
                 if ($sessionjoin) {
                     $MCSessions = Route::getList(
                         'multicastsession',
-                        [
-                            'name' => $taskName,
-                            'stateID' => $showStates,
-                            'storagegroupID' => $mcGroupID
-                        ]
+                        self::namedSessionFilter(
+                            $taskName,
+                            $Image->get('id'),
+                            $showStates,
+                            $mcGroupID
+                        )
                     );
                     $assoc = true;
+                    // A session of another site does not take this host, and
+                    // no new session takes its place (#3535).
+                    $named = array_filter($MCSessions);
+                    $MCSessions = array_filter(
+                        $named,
+                        function ($session) {
+                            return MulticastSession::acceptsHost(
+                                (int)$session->id,
+                                (int)$this->get('id')
+                            );
+                        }
+                    );
+                    if ($named && !$MCSessions) {
+                        throw new \Exception(
+                            _('That session belongs to another site')
+                        );
+                    }
                 } else {
                     $MCSessions = Route::getList(
                         'multicastsession',
@@ -2133,12 +2203,38 @@ class Host extends FOGController
                             $family
                         )
                     );
+                    $MCSessions = MulticastSession::joinableBySite(
+                        (array)$MCSessions,
+                        (int)$this->get('id')
+                    );
                 }
                 $MultiSessJoin = array_values(
                     array_filter(
                         $MCSessions
                     )
                 );
+                // Two sessions can have one name. A caller that knows its
+                // session gets that one.
+                // When the host is served from another group, the name finds
+                // that group's session, as before.
+                if ($sessionjoin instanceof MulticastSession) {
+                    foreach ($MultiSessJoin as $found) {
+                        if ((int)$found->id === (int)$sessionjoin->get('id')) {
+                            $MultiSessJoin = [$found];
+                            break;
+                        }
+                    }
+                }
+                // Several sessions can match a name: take the first open one. The
+                // refusal below is for when none is open (#3431).
+                if ($sessionjoin && count($MultiSessJoin) > 1) {
+                    foreach ($MultiSessJoin as $found) {
+                        if ((new MulticastSession($found->id))->isJoinable()) {
+                            $MultiSessJoin = [$found];
+                            break;
+                        }
+                    }
+                }
                 if (count($MultiSessJoin ?: [])) {
                     $MulticastSession = array_shift($MultiSessJoin);
                     $MulticastSession = new MulticastSession($MulticastSession->id);
@@ -2185,6 +2281,7 @@ class Host extends FOGController
                 $MulticastSession = $newSession = MulticastSession::withPortLock(
                     function () use (
                         $taskName,
+                        $Image,
                         $StorageNode,
                         $sessExpected,
                         $sessMaxwait,
@@ -2195,8 +2292,11 @@ class Host extends FOGController
                         $Session = (new MulticastSession())
                             ->set('name', $taskName)
                             ->set('port', MulticastSession::allocatePort())
-                            ->set('logpath', $this->getImage()->get('path'))
-                            ->set('image', $this->getImage()->get('id'))
+                            // $Image, not getImage(): the save() above loads
+                            // the host's stored image again, and the boot
+                            // menu joins with the session's image (#3431).
+                            ->set('logpath', $Image->get('path'))
+                            ->set('image', $Image->get('id'))
                             ->set('interface', $StorageNode->get('interface'))
                             // QUEUED, never NULL or 0. Same reason as
                             // Group::createImagePackage()'s session: the
@@ -2207,7 +2307,7 @@ class Host extends FOGController
                             ->set('stateID', self::getQueuedState())
                             ->set('starttime', self::niceDate()->format('Y-m-d H:i:s'))
                             ->set('percent', 0)
-                            ->set('isDD', $this->getImage()->get('imageTypeID'))
+                            ->set('isDD', $Image->get('imageTypeID'))
                             ->set('storagegroupID', $StorageNode->get('storagegroupID'))
                             ->set('clients', -1)
                             // sessclients is what makes a session joinable by
@@ -2222,7 +2322,13 @@ class Host extends FOGController
                                 : self::getSetting('FOG_UDPCAST_MAXWAIT') * 60
                             )
                             ->set('shutdown', (int)$shutdown)
-                            ->set('family', (int)$family);
+                            ->set('family', (int)$family)
+                            ->set(
+                                'siteID',
+                                MulticastSession::siteForHosts(
+                                    [(int)$this->get('id')]
+                                )
+                            );
                         if (!$Session->save()) {
                             $serverFault = true;
                             throw new \Exception(_('Failed to create multicast task'));
@@ -2239,13 +2345,14 @@ class Host extends FOGController
             // above (InTask, image, storage node, multicast session) must not
             // have canceled anything. The same goes for the stale non-imaging
             // task set aside above.
-            if ($staleTask) {
-                $staleTask->cancel();
+            if ($staleTask && !$staleTask->cancel()) {
+                $serverFault = true;
+                throw new \Exception(_('Unable to update task'));
             }
             if ($TaskType->isDeploy
                 || ($TaskType->isCapture && $cancelSnapins)
             ) {
-                self::cancelQueuedSnapins([(int)$this->get('id')]);
+                self::cancelQueuedSnapins([(int)$this->get('id')], $serverFault);
                 $this->set('snapinjob', new SnapinJob());
             }
             $username = ($username ? $username : self::$FOGUser->get('name'));
@@ -2290,6 +2397,7 @@ class Host extends FOGController
                     $serverFault = true;
                     throw new \Exception(_('Failed to create task'));
                 }
+                $newTask = $Task;
                 $this->set('task', $Task);
                 // Best-effort: a wget-less U-Boot board can only find its
                 // task over TFTP (see UbootTftpSync), and this is what
@@ -2344,22 +2452,30 @@ class Host extends FOGController
                 $this->wakeOnLAN();
             }
             if ($TaskType->id == 14) {
-                $Task
-                    ->set('stateID', self::getCompleteState())
-                    ->save();
+                // The row, with its event and log row (#3409).
+                (new TaskManager())->completeTaskRows($Task->get('id'));
+                $Task->set('stateID', self::getCompleteState());
                 // The host still holds its own live task, not the log row.
                 if ($liveTask) {
                     $this->set('task', $liveTask);
                 }
             }
         } catch (\Exception $e) {
+            // A multicast task that did not get its session would sit queued,
+            // refuse its host at check-in and block the next task (#3458).
+            // Before the session goes: the cancel ends what it finds. A
+            // multicast is a Deploy, so the snapin job it cancels is the one
+            // this request made; other types can hold an older job.
+            if ($newTask && $TaskType->isMulticast && !$newTask->cancel()) {
+                self::error(sprintf('%s: %d', _('Unable to cancel task'), (int)$newTask->get('id')));
+            }
             // A session made above that no task joined would sit queued with
             // no client; it goes with the failed request.
             if ($newSession instanceof MulticastSession && $newSession->isValid()) {
                 $newSession->destroy();
             }
             $errcode = HTTPResponseCodes::HTTP_BAD_REQUEST;
-            $message = $e->getMessage();
+            $message = self::taskFailureText($e, $serverFault);
             $title = _('Create Task Fail');
             if ($serverFault) {
                 $errcode = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;

@@ -144,8 +144,10 @@ if ('deploy' === ($argv[1] ?? '')) {
     register_shutdown_function(function () {
         echo "\nCODE=" . http_response_code() . "\n";
     });
+    // The handler ends the request with exit, so that exit is the verdict.
+    FogTestHarness::markVerdict();
     $page->deployPost();
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 /**

@@ -266,8 +266,8 @@ if (count($failures)) {
         STDERR,
         sprintf("%d of %d checks failed\n", count($failures), $checks)
     );
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 
 printf("PASS  foreign-key columns clear to NULL: %d checks\n", $checks);
-exit(0);
+FogTestHarness::verdict(0);

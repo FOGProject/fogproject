@@ -57,6 +57,7 @@ if ('cli' === PHP_SAPI) {
 }
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 
 const FSW_MARK = "\n@@FSW ";
 const FSW_CSRF = 'csrf-token-of-the-session';
@@ -150,7 +151,7 @@ function fswRun(array $case, array $post, array $query = [])
     ];
     $pipes = [];
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes,
         null,
@@ -312,7 +313,7 @@ $t->check(
 );
 $t->check(
     'the list for that role holds no value',
-    array_keys($data[0] ?? []) === ['name', 'variable', 'user', 'date']
+    array_keys($data[0] ?? []) === ['name', 'variable', 'user', 'date', 'date__display']
     && 1 !== preg_match('/[0-9a-f]{32}\|[0-9a-f]{32}/', $run['body'])
 );
 // One permission for one sub.

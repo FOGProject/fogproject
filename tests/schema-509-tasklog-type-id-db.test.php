@@ -191,7 +191,7 @@ if (!preg_match("/define\('FOG_SCHEMA', (\d+)\)/", $sys, $m) || (int)$m[1] < 509
 
 if ($failures) {
     fwrite(STDERR, "FAIL: schema 509 taskLog type id\n  - " . implode("\n  - ", $failures) . "\n");
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "PASS  schema 509 adds taskLog.logTaskTypeID and backfills it by task id, then by recorded name, twice\n";
-exit(0);
+FogTestHarness::verdict(0);

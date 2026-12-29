@@ -3,7 +3,7 @@
  * Auto-merge is armed at OPEN (or, for a pull request that opened
  * conflicted, at the push that resolves it), and only where it is safe.
  *
- * The `working-1.6 pull request gate` ruleset sets the merge method to the
+ * The `long-lived branches: pull request gate` ruleset sets the merge method to the
  * merge queue, which makes merging two steps: green checks are only the
  * precondition, and something still has to ASK before anything is enqueued.
  * A pull request with all nine checks passing sits open forever if nobody

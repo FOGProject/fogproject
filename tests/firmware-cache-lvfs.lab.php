@@ -141,4 +141,4 @@ echo "stored sha256: $stored\n";
 $matched = $best['sha'] === $stored;
 echo ($matched ? 'ok' : 'FAIL') . "    the stored CAB has the SHA-256 the metadata gives\n";
 
-exit($signed && $matched ? 0 : 1);
+FogTestHarness::verdict($signed && $matched ? 0 : 1);

@@ -121,7 +121,7 @@ $pdo->exec("DROP DATABASE IF EXISTS `$db`");
 
 if ($failures) {
     fwrite(STDERR, "FAIL: schema 507 ssl path\n  - " . implode("\n  - ", $failures) . "\n");
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "PASS  schema 507 rewrites only the old default SSL path\n";
-exit(0);
+FogTestHarness::verdict(0);

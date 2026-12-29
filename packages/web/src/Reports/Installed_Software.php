@@ -14,6 +14,7 @@
 namespace FOG\Reports;
 
 use FOG\Pages\ReportManagement;
+use FOG\Router\Route;
 
 /**
  * What the fleet actually has installed, one row per name/version pair.
@@ -131,7 +132,7 @@ class Installed_Software extends ReportManagement
                        `hsVersion` AS `version`,
                        COUNT(DISTINCT `hsHostID`) AS `hostCount`
                   FROM `hostSoftware`
-                 WHERE `hsRemovedAt` IS NULL
+                 WHERE `hsRemovedAt` IS NULL" . Route::visibleSql('hostsoftware') . "
                  GROUP BY `hsOS`, `hsName`, `hsVersion`
                  ORDER BY `hostCount` DESC, `hsName` ASC
                  LIMIT " . (self::MAX_ROWS + 1);

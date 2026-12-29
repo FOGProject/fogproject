@@ -47,6 +47,8 @@ use FOG\Util\FirmwareApproval;
  *   metadata.attempt                         the time of a refresh that
  *                                            has not succeeded
  *   <name>.cab, <name>.cab.lock              a CAB, and the lock of its fetch
+ *   .cab-<digest>.attempt                    a failed fetch time, keyed by
+ *                                            CAB name and expected SHA-256
  *   .<name>.<random>.part                    a download in progress
  * A part name starts with a dot and no served name can, so a download in
  * progress is never sent. A part that a killed request left behind is
@@ -88,7 +90,7 @@ final class FirmwareCache
      */
     const MAX_AGE = 86400;
     /**
-     * The seconds to wait after a refresh that did not succeed.
+     * The seconds to wait before retrying a failed metadata or CAB fetch.
      *
      * @var int
      */
@@ -478,7 +480,7 @@ final class FirmwareCache
                     // Checked again under the lock: the request that held it
                     // may have refreshed the pair, or failed to.
                     if (!$this->_pairIsFresh()
-                        && !$this->_failedRecently()
+                        && !$this->_failedRecently($this->_path('metadata.attempt'))
                         && $this->_hasRoom()
                     ) {
                         $this->_refreshPair();
@@ -551,16 +553,21 @@ final class FirmwareCache
                 if ($this->_holds($path, $sha256)) {
                     return $path;
                 }
-                if (!$this->_hasRoom()) {
+                // Hash both fields to keep the marker name short even for
+                // the longest CAB name. Check and update it under the CAB lock.
+                $attempt = $this->_path('.cab-' . hash('sha256', $file . ':' . $sha256) . '.attempt');
+                if ($this->_failedRecently($attempt) || !$this->_hasRoom()) {
                     return null;
                 }
                 $this->_sweepParts([$file]);
                 $part = $this->_partPath($file);
+                $stored = false;
                 try {
                     if (!$this->_download(self::CDN . $file, $part, $sha256)) {
                         return null;
                     }
-                    if (!@rename($part, $path)) {
+                    $stored = @rename($part, $path);
+                    if (!$stored) {
                         $this->_fault(sprintf('cannot move %s into place', $file));
                         return null;
                     }
@@ -568,6 +575,11 @@ final class FirmwareCache
                 } finally {
                     if (is_file($part)) {
                         @unlink($part);
+                    }
+                    if ($stored) {
+                        @unlink($attempt);
+                    } else {
+                        @file_put_contents($attempt, (string)time());
                     }
                 }
             }
@@ -640,13 +652,15 @@ final class FirmwareCache
     }
 
     /**
-     * Did a refresh start less than RETRY_AFTER ago without succeeding?
+     * Does the attempt marker still block a retry?
+     *
+     * @param string $attempt the absolute path of the marker
      *
      * @return bool
      */
-    private function _failedRecently()
+    private function _failedRecently(string $attempt)
     {
-        $last = trim((string)@file_get_contents($this->_path('metadata.attempt')));
+        $last = trim((string)@file_get_contents($attempt));
         return ctype_digit($last) && time() - (int)$last < self::RETRY_AFTER;
     }
 

@@ -68,9 +68,11 @@ $cfg = $GLOBALS['cfg'];
 /**
  * The child calls this before the request (tests/lib/api-route-cgi.php).
  *
- * LoadGlobals builds FOGURLRequests on a live server. A storage node read
- * asks it whether the node is online: no network here, so it answers "no" at
- * once. Without it the read ends in a fatal on null.
+ * LoadGlobals builds FOGURLRequests and FOGSSH on a live server. A storage
+ * node read asks the first whether the node is online: no network here, so it
+ * answers "no" at once. Without it the read ends in a fatal on null. The
+ * second goes to the TFTP host when an edit ends a task (#3409): here it
+ * cannot connect. Without it the child logs a warning.
  *
  * @param object $db The fake database, unused: this child is on a real one.
  *
@@ -79,6 +81,16 @@ $cfg = $GLOBALS['cfg'];
 function apiRouteRigHook($db)
 {
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
+    FogTestHarness::setStatic('FOGBase', 'FOGSSH', new class extends \FOG\Net\FOGSSH {
+        public function connect(
+            $host = '',
+            $port = 0,
+            $autologin = true,
+            $connectmethod = 'ssh2_connect'
+        ) {
+            throw new \Exception('the walk has no TFTP host');
+        }
+    });
     // GET /bandwidth/{dev} reads one fixed path, /sys/class/net: the child
     // points it at the fake interface the parent made.
     if ('' !== (string)getenv('CFW_SYSNET')) {
@@ -467,7 +479,7 @@ function cfwStart(array $req)
         'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
     ];
     $pipes = [];
-    $cmd = [problemCgiBinary(), '-q', '-d', 'error_log=' . $h['log'], '-d', 'log_errors=1', '-d', 'display_errors=0'];
+    $cmd = array_merge([problemCgiBinary(), '-q', '-d', 'error_log=' . $h['log'], '-d', 'log_errors=1', '-d', 'display_errors=0'], problemCgiCacheOptions());
     if (getenv('CFW_TRACE')) {
         $cmd[] = '-d';
         $cmd[] = 'auto_prepend_file=' . __DIR__ . '/openapi-contract-trace.php';
@@ -940,13 +952,22 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
     if ('imagetype' === $class) {
         $body['type'] = 'cfw' . substr(md5($class), 0, 6);
     }
+    // The template is a fixture image, and two images cannot have one folder (#3629).
+    if ('image' === $class) {
+        $body['path'] = $name;
+    }
     if (array_key_exists('slug', $body)) {
         $body['slug'] = $name;
     }
     // A writeOnly secret never comes back, so the template has no value. Send
     // a recognizable one and watch every later body for it.
+    // A writeOnly reference is no secret (the siteID of a create, #3414): send
+    // the id of a fixture row.
     foreach ($props as $field => $schema) {
-        if (!empty($schema['writeOnly'])) {
+        $ref = $schema['x-fog-references']['class'] ?? null;
+        if (!empty($schema['writeOnly']) && isset($classes[$ref])) {
+            $body[$field] = (int)$spares[$classes[$ref]['table']];
+        } elseif (!empty($schema['writeOnly'])) {
             $body[$field] = 'CNRYW' . substr(md5($class . $field), 0, 12) . 'aA1!';
             $canaries[$body[$field]] = "the $field written to $class";
         }
@@ -1061,16 +1082,36 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
     $target = $new ?: end($ids);
     $edit = $body;
     if (array_key_exists('name', $edit)) {
-        $edit['name'] = $names[1];
+        // A setting keeps its name.
+        $edit['name'] = 'setting' === $class ? $names[0] : $names[1];
+    }
+    // The fixture image is protected, so the edit may not make the task a
+    // capture (2) of it: 400. A deploy (1) is allowed.
+    if ('task' === $class) {
+        yield from $walk('PUT', "$tpl/{id}", "$tpl/$target", ['typeID' => 2] + $edit);
+        $edit['typeID'] = 1;
+        // The fixture task has ended, so another state is refused: 409
+        // (#3448). The edit that is kept sends no state.
+        yield from $walk('PUT', "$tpl/{id}", "$tpl/$target", $edit);
+        unset($edit['stateID']);
     }
     yield from $walk('PUT', "$tpl/{id}", "$tpl/$target", $edit);
     $patch = array_key_exists('name', $edit) ? ['name' => $names[2]] : [];
+    if ('setting' === $class) {
+        $patch = ['description' => $names[2]];
+    }
     yield from $walk('PATCH', "$tpl/{id}", "$tpl/$target", $patch ?: new \stdClass());
     // PUT /{class}/join: the same fields for every id named. The row this job
     // made, and no ids at all (matches nothing, still 202).
     if ($has('PUT', "$tpl/join")) {
         yield from $walk('PUT', "$tpl/join", "$tpl/join", $patch + ['ids' => [$target]]);
         yield from $walk('PUT', "$tpl/join", "$tpl/join", $patch + ['ids' => []]);
+    }
+    // The fixture image and snapin are protected: 409 until that is cleared.
+    if (!empty($edit['protected'])) {
+        yield from $walk('DELETE', "$tpl/{id}", "$tpl/$target");
+        $off = ['string' => '0', 'boolean' => false][gettype($edit['protected'])] ?? 0;
+        yield from $walk('PATCH', "$tpl/{id}", "$tpl/$target", ['protected' => $off]);
     }
     yield from $walk('DELETE', "$tpl/{id}", "$tpl/$target");
     yield from $walk('GET', "$tpl/{id}", "$tpl/$target");
@@ -1116,7 +1157,7 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
     if (isset($doc['paths']['/agent/tokens'])) {
         yield from $walk('GET', '/agent/enrollments', '/agent/enrollments');
         yield from $walk('GET', '/agent/tokens', '/agent/tokens');
-        $r = yield from $walk('POST', '/agent/token', '/agent/token', ['name' => 'cfwtoken', 'uses' => 1, 'expires' => date('Y-m-d H:i:s', time() + 3600)]);
+        $r = yield from $walk('POST', '/agent/token', '/agent/token', ['name' => 'cfwtoken', 'uses' => 1, 'expires' => gmdate('Y-m-d H:i:s', time() + 3600)]);
         $secret = is_object($r['json']) ? (string)($r['json']->token ?? '') : '';
         $minted = is_object($r['json']) ? (int)($r['json']->id ?? 0) : 0;
         if ('' !== $secret) {

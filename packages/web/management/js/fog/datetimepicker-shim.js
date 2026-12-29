@@ -40,9 +40,14 @@
     var format = (opts && opts.format)
       ? momentToTD(opts.format)
       : 'yyyy-MM-dd HH:mm:ss';
+    // The input keeps the machine format above (the server parses it); only
+    // the widget's hour cycle follows the viewer's date and time format. The
+    // page shell stamps it on <html> as the RESOLVED preset's cycle.
+    var cycle = document.documentElement.getAttribute('data-fog-hour-cycle');
     return {
       localization: {
-        format: format
+        format: format,
+        hourCycle: 'h12' === cycle ? 'h12' : 'h23'
       }
     };
   }

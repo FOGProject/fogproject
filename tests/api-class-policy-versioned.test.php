@@ -140,8 +140,7 @@ $t = new FogChecks();
 
 if ('' === problemCgiBinary()) {
     FogTestHarness::failIfCiLacksCgi('the versioned class policy cases did not run');
-    echo "SKIP: no php-cgi binary\n";
-    exit(0);
+    $t->skip("no php-cgi binary");
 }
 
 $run = function ($method, $uri, $perms) {

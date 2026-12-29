@@ -97,7 +97,7 @@ $env = [
     'vlanConfig' => $vlanConfig,
     'serverAddress' => '192.168.1.1',
 ];
-$ask = function ($action, array $input, array $r = null, array $e = []) use ($rows, $env) {
+$ask = function ($action, array $input, ?array $r = null, array $e = []) use ($rows, $env) {
     return NetworkManagement::vlanRequest($action, $input, $r ?? $rows, $e + $env);
 };
 $codes = function (array $res) {

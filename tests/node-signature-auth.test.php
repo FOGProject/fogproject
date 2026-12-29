@@ -63,6 +63,7 @@ $methods = [];
 foreach (
     [
         '_nodeSignaturePayload',
+        'isIPv6',
         'nodeSigningKeyFor',
         '_nodeVerificationKeys',
         'nodeSignatureHeaders',
@@ -70,7 +71,7 @@ foreach (
     ] as $name
 ) {
     if (!preg_match(
-        '#\n    (?:public|private) static function '
+        '#\n    (?:public|protected|private) static function '
         . preg_quote($name, '#')
         . '\(.*?\n    \}#s',
         $base,
@@ -325,6 +326,38 @@ NodeSigFakeDb::$nodes = [
 if (NodeSigProbe::nodeSigningKeyFor('10.0.0.9') !== $peerKey) {
     $fails[] = 'nodeSigningKeyFor() does not return a peer key that is set';
 }
+
+// An IPv6 node (#3295). parse_url() gives the host with brackets, and the row
+// has the address as it was typed: normally without them.
+foreach (['fd00::5', '[fd00::5]', 'FD00:0::5'] as $stored) {
+    NodeSigFakeDb::$nodes = [
+        ['ngmHostname' => 'fd00::55', 'ngmKey' => str_repeat('c3', 32)],
+        ['ngmHostname' => $stored, 'ngmKey' => $peerKey],
+    ];
+    $v6Url = 'http://[' . trim($stored, '[]') . ']/fog/status/getfiles.php?path=x';
+    $v6Headers = NodeSigProbe::nodeSignatureHeaders($v6Url, 'GET');
+    // The node itself accepts its own key and no other.
+    $nodeSigAsNode(true, [$peerKey]);
+    nodeSigPresent('GET', '/fog/status/getfiles.php?path=x', $v6Headers);
+    $accepted = NodeSigProbe::validNodeSignature();
+    $nodeSigAsNode(false, []);
+    if (!$accepted) {
+        $fails[] = "a request to the IPv6 node $stored is not signed with the"
+            . ' key of that node, so the node refuses it';
+    }
+}
+// Another IPv6 host gets no key of a node, and brackets around anything else
+// are not removed.
+NodeSigFakeDb::$nodes[] = ['ngmHostname' => 'node1', 'ngmKey' => $peerKey];
+foreach (['[fd00::6]', '[node1]'] as $other) {
+    if (NodeSigProbe::nodeSigningKeyFor($other) !== '') {
+        $fails[] = "the host $other matches no node and got the key of a node";
+    }
+}
+NodeSigFakeDb::$nodes = [
+    ['ngmHostname' => '10.0.0.9', 'ngmKey' => $peerKey],
+    ['ngmHostname' => '10.0.0.10', 'ngmKey' => ''],
+];
 
 // The node exists but has no key of its own -- the shared-database case,
 // which must keep signing with the installation-wide key.

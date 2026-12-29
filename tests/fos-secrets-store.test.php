@@ -104,10 +104,18 @@ if (isset($argv[1]) && 'child' === $argv[1]) {
         ['FOG_HOSTKEY_ALLOWED_SOURCES' => ['value' => (string)($argv[4] ?? '')]]
     );
     FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
+    // The page draws its form for a user who may add or replace a secret.
+    $admin = (new \FOG\Items\User())->set('id', 3)->set('name', 'admin');
+    foreach (['FOGBase', 'Authorization'] as $cls) {
+        FogTestHarness::setStatic($cls, 'FOGUser', $admin);
+    }
+    FogTestHarness::setStatic('Authorization', '_permCache', [3 => ['*']]);
+    // A handler may end the request with exit, so that exit is the verdict.
+    FogTestHarness::markVerdict();
     $page = new FosSecretManagement();
     $method = (string)$argv[3];
     $page->{$method}();
-    exit;
+    FogTestHarness::verdict(0);
 }
 
 /**

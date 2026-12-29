@@ -452,7 +452,7 @@ if (!preg_match("/define\('FOG_SCHEMA', (\d+)\)/", $sys, $m) || (int)$m[1] < 515
 
 if ($failures) {
     fwrite(STDERR, "FAIL: schema 515 images into sync\n  - " . implode("\n  - ", array_slice($failures, 0, 40)) . "\n");
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "PASS  schema 515 merges the image replicator settings into the sync replicator's, all 81 switch combinations\n";
-exit(0);
+FogTestHarness::verdict(0);

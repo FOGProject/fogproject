@@ -84,7 +84,6 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('edit-field-ratchet');
 FogTestHarness::fakeDb();
-$t = new FogChecks();
 
 /**
  * The starting rows: [count, mechanism, unrendered tabs].
@@ -217,6 +216,8 @@ FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
 // which falls back to the tab-by-tab render or the source scan, rather than
 // the end of this test.
 if ('--render' === ($argv[1] ?? '')) {
+    // A page that exits is the end of this child; the parent reads the markers.
+    FogTestHarness::markVerdict();
     echo "\n<!--RATCHET-BEGIN-->";
     echo ratchetRender(
         $argv[2],
@@ -226,8 +227,10 @@ if ('--render' === ($argv[1] ?? '')) {
         (array)json_decode($argv[6], true)
     );
     echo "<!--RATCHET-END-->\n";
-    exit(0);
+    FogTestHarness::verdict(0);
 }
+
+$t = new FogChecks();
 
 /**
  * The states beyond blank and full, per class: name => [overrides, the

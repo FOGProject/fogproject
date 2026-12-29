@@ -251,6 +251,18 @@ class FosTlsPin
     }
 
     /**
+     * Express a SHA-256 pin in the lowercase hex format used by fog-agent.
+     *
+     * @param string $pin the base64 SHA-256 pin
+     *
+     * @return string the same digest in hex, or ''
+     */
+    public static function pinHex(string $pin): string
+    {
+        return self::isPin($pin) ? bin2hex(base64_decode($pin)) : '';
+    }
+
+    /**
      * The bare pin of the key a REMOTE server presents, or ''.
      *
      * The first look at another FOG server's key, which an admin compares with
@@ -356,12 +368,11 @@ class FosTlsPin
     }
 
     /**
-     * Whether an address belongs to this machine.
+     * Whether an address belongs to this machine: ownsAddress(), for a value
+     * that can be a host name that did not resolve.
      *
-     * Binding a listener succeeds only on an address the kernel owns, so the
-     * bind itself is the test. Port 0 lets the kernel pick a free port, and
-     * the socket is closed at once. A hostname that did not resolve arrives
-     * here unchanged and fails the IP check.
+     * localPin() trusts the key it reads at such an address, so an address of
+     * another machine must never pass.
      *
      * @param string $ip the address to test
      *
@@ -369,9 +380,55 @@ class FosTlsPin
      */
     public static function isLocalAddress($ip)
     {
+        return self::ownsAddress((string)$ip);
+    }
+
+    /**
+     * Whether an address is on an interface of this machine, or is loopback.
+     *
+     * A bind cannot tell. It says yes to every address when the kernel may
+     * bind an address it does not own (ip_nonlocal_bind, which the installer
+     * sets for nginx with IPv6) (#3882). So a bind only answers when PHP
+     * cannot list the interfaces, and only where it can tell.
+     *
+     * @param string $ip the address to test
+     *
+     * @return bool
+     */
+    public static function ownsAddress(string $ip): bool
+    {
         if (!filter_var($ip, FILTER_VALIDATE_IP)) {
             return false;
         }
+        if (self::isLoopback($ip)) {
+            return true;
+        }
+        $interfaces = function_exists('net_get_interfaces') ? @net_get_interfaces() : false;
+        if (!is_array($interfaces)) {
+            // Documentation addresses: no machine owns one.
+            $nobody = false !== strpos($ip, ':') ? '2001:db8::1' : '192.0.2.1';
+            return !self::_canBind($nobody) && self::_canBind($ip);
+        }
+        foreach ($interfaces as $interface) {
+            foreach ($interface['unicast'] ?? [] as $unicast) {
+                if (isset($unicast['address']) && @inet_pton($unicast['address']) === inet_pton($ip)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a listener can bind an address. Port 0 lets the kernel pick a
+     * free port, and the socket is closed at once.
+     *
+     * @param string $ip a valid address
+     *
+     * @return bool
+     */
+    private static function _canBind(string $ip): bool
+    {
         $target = false !== strpos($ip, ':') ? "[$ip]" : $ip;
         $sock = @stream_socket_server("tcp://$target:0", $errno, $errstr);
         if (false === $sock) {

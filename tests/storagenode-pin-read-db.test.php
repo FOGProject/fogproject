@@ -70,7 +70,6 @@ if ('' !== $snpChild) {
     $pdo = efdBoot('snpin');
 }
 $pdo->exec("SET SESSION sql_mode = ''");
-$t = new FogChecks();
 // The page's render reads a node's online state through this probe.
 FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
 
@@ -134,14 +133,18 @@ if ('' !== $snpChild) {
     $GLOBALS['id'] = 1;
     $GLOBALS['filter_input_fixture'][INPUT_POST] = ['pin' => SnpPage::$pin];
     $GLOBALS['filter_input_fixture'][INPUT_GET] = ['pin' => SnpPage::$pin];
+    // The handler may end the request with exit, so that exit is the verdict.
+    FogTestHarness::markVerdict();
     try {
         (new SnpPage())->{$snpChild}();
         echo 'REACHED_THE_END';
     } catch (EfdSent $sent) {
         echo 'REACHED_THE_HANDLER status=' . $sent->status . ' reads=' . SnpPage::reads();
     }
-    exit(0);
+    FogTestHarness::verdict(0);
 }
+
+$t = new FogChecks();
 
 const SNP_PIN_A = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 const SNP_PIN_B = 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=';

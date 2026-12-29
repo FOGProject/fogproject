@@ -25,7 +25,9 @@
  *  - revert() puts the flag back, and only while the flag is what promote()
  *    left;
  *  - promote() into a group the image lacks changes nothing;
- *  - activeCapture() names another host's capture, and skips the asking host.
+ *  - activeCapture() names another host's capture, and skips the asking host;
+ *  - handBackVerified() clears the flag only when the masters of the branch
+ *    group and of the primary group are verified at the current generation.
  *
  * Needs FOG_TEST_DSN. A run without it prints SKIP. The database is
  * fog_named_<pid>, made by tests/lib/named-schema-db.php.
@@ -64,7 +66,7 @@ $web = dirname(__DIR__) . '/packages/web';
 // The tables of the manifest, as they ship.
 $manifest = require $web . '/commons/schema-expected.php';
 // hookEvents: the state getters register their hook events there.
-foreach (['hookEvents', 'os', 'imagePartitionTypes', 'imageTypes', 'architectures', 'nfsGroups', 'nfsGroupMembers', 'images', 'hosts', 'tasks', 'imageGroupAssoc'] as $table) {
+foreach (['hookEvents', 'os', 'imagePartitionTypes', 'imageTypes', 'architectures', 'nfsGroups', 'nfsGroupMembers', 'images', 'hosts', 'tasks', 'imageGroupAssoc', 'imageVerifications'] as $table) {
     $pdo->exec(portableCreate($pdo, $manifest['tables'][$table]['create']));
 }
 // The two keys that make a row leave with its image or its group.
@@ -414,8 +416,8 @@ $t->check(
         && [1 => 0, 2 => 2, 3 => 0] === array_map('intval', $flags(8))
 );
 $t->check(
-    '17-landing b: a landing flag still holds the newest copy (source, flagged list)',
-    ImageSource::isSource(2, 8) && [8] === ImageSource::flaggedImageIDs(2)
+    '17-landing b: a landing flag still holds the newest copy (source, image list)',
+    ImageSource::isSource(2, 8) && in_array(8, ImageSource::sourceImageIDs(2), true)
 );
 $t->check('17-landing c: landed() turns the 2 into a 1', true === ImageSource::landed(8, 2) && [1 => 0, 2 => 1, 3 => 0] === array_map('intval', $flags(8)));
 $t->check('17-landing d: landed() is conditional: a second call changes nothing', false === ImageSource::landed(8, 2) && false === ImageSource::landed(8, 3));
@@ -445,8 +447,9 @@ ImageSource::promote(8, 3);
 ImageSource::landed(8, 3);
 $t->check('17i: the flag moved to group 3: a handBack from group 2 changes nothing', false === ImageSource::handBack(8, 2, 4) && 3 === ImageSource::sourceGroupID(8));
 $t->check(
-    '17j: flaggedImageIDs lists the images whose newest copy is in the group',
-    [8] === ImageSource::flaggedImageIDs(3) && [] === ImageSource::flaggedImageIDs(2)
+    '17j: sourceImageIDs lists the images whose newest copy is in the group',
+    in_array(8, ImageSource::sourceImageIDs(3), true)
+        && !in_array(8, ImageSource::sourceImageIDs(1), true) && !in_array(8, ImageSource::sourceImageIDs(2), true)
 );
 
 // --- a stuck landing (#2961) -------------------------------------------------
@@ -482,7 +485,8 @@ $t->check('18h (*): confirmLanding on the stuck row turns 2 into 1', true === Im
     && [1 => 0, 2 => 1, 3 => 0] === array_map('intval', $flags(9)));
 $t->check('18i (*): a 1 is not stuck: both actions refuse', false === ImageSource::confirmLanding(9, 2)
     && false === ImageSource::usePrimaryCopy(9, 2) && null === ImageSource::stuckLanding(9));
-$t->check('18j: the confirmed copy hands back like any landed one', true === ImageSource::handBack(9, 2, 0)
+$t->check('18i2 (*): the confirmed copy is a new generation', 1 === (int)$pdo->query('SELECT `imageGeneration` FROM `images` WHERE `imageID` = 9')->fetchColumn());
+$t->check('18j: the confirmed copy hands back like any landed one', true === ImageSource::handBack(9, 2, 1)
     && [1 => 0, 2 => 0, 3 => 0] === array_map('intval', $flags(9)));
 ImageSource::promote(9, 3);
 $t->check('18k (*): a fresh 2 refuses both actions', false === ImageSource::confirmLanding(9, 3) && false === ImageSource::usePrimaryCopy(9, 3));
@@ -492,5 +496,85 @@ $t->check('18l (*): usePrimaryCopy on the stuck row clears the flag and the time
     && [1 => 0, 2 => 0, 3 => 0] === array_map('intval', $flags(9))
     && 0 === (int)$pdo->query('SELECT COUNT(*) FROM `imageGroupAssoc` WHERE `igaImageID` = 9 AND `igaNewestSince` IS NOT NULL')->fetchColumn());
 $t->check('18m: a second usePrimaryCopy changes nothing', false === ImageSource::usePrimaryCopy(9, 3));
+
+// --- handBackVerified (D6): the main server decides for a storage node -------
+// Image 10: primary group 1 (master 11), branch group 2 (master 21), group 3.
+$pdo->exec('DELETE FROM `tasks`');
+$pdo->exec('UPDATE `imageGroupAssoc` SET `igaNewest` = 0');
+$newImage(10, [1, 2, 3], 1);
+$row = static function (int $node, array $set = []) use ($pdo): void {
+    $set += ['ivGeneration' => 5, 'ivState' => 'verified', 'ivRequested' => 0, 'ivLastSuccessGeneration' => 5];
+    // After the landing unless the check says otherwise.
+    $time = $set['at'] ?? 'NOW() + INTERVAL 1 MINUTE';
+    unset($set['at']);
+    $pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = 10 AND `ivNodeID` = $node");
+    $pdo->prepare(
+        'INSERT INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivLastSuccess`, `' . implode('`, `', array_keys($set)) . '`) '
+        . "VALUES (10, $node, $time, " . implode(', ', array_fill(0, count($set), '?')) . ')'
+    )->execute(array_values($set));
+};
+// Both copies verified after the landing: the state each case then changes.
+$ready = static function () use ($pdo, $row): void {
+    $pdo->exec('DELETE FROM `tasks`');
+    $pdo->exec('DELETE FROM `imageVerifications`');
+    $pdo->exec('UPDATE `images` SET `imageGeneration` = 5 WHERE `imageID` = 10');
+    $pdo->exec('UPDATE `imageGroupAssoc` SET `igaPrimary` = IF(`igaStorageGroupID` = 1, 1, 0) WHERE `igaImageID` = 10');
+    ImageSource::promote(10, 2);
+    ImageSource::landed(10, 2);
+    $row(11);
+    $row(21);
+};
+$kept = static function () use ($flags): bool {
+    return [] === ImageSource::handBackVerified()
+        && [1 => 0, 2 => 1, 3 => 0] === array_map('intval', $flags(10));
+};
+$ready();
+$t->check(
+    '19 (*): both masters verified at the current generation: the image is handed back, by name',
+    [10 => 'img10'] === ImageSource::handBackVerified()
+        && [1 => 0, 2 => 0, 3 => 0] === array_map('intval', $flags(10)) && 1 === ImageSource::sourceGroupID(10)
+        && 0 === (int)$pdo->query('SELECT COUNT(*) FROM `imageGroupAssoc` WHERE `igaImageID` = 10 AND `igaNewestSince` IS NOT NULL')->fetchColumn()
+);
+$t->check('19b: a second call changes nothing', [] === ImageSource::handBackVerified());
+foreach ([11 => 'primary', 21 => 'branch'] as $node => $which) {
+    foreach ([
+        'has no row' => null,
+        'failed' => ['ivState' => 'failed'],
+        'is pending (a repair or a request)' => ['ivState' => 'pending', 'ivRequested' => 2],
+        'is verified and a check is due' => ['ivRequested' => 2],
+        'is verified for the old generation' => ['ivGeneration' => 4, 'ivLastSuccessGeneration' => 4],
+        'was verified before the copy landed' => ['at' => 'NOW() - INTERVAL 1 DAY'],
+    ] as $why => $set) {
+        $ready();
+        null === $set
+            ? $pdo->exec("DELETE FROM `imageVerifications` WHERE `ivNodeID` = $node")
+            : $row($node, $set);
+        $t->check("19c: the copy of the $which master $why: the branch stays the source", $kept());
+    }
+}
+$ready();
+$pdo->exec('UPDATE `imageGroupAssoc` SET `igaNewest` = 2 WHERE `igaImageID` = 10 AND `igaStorageGroupID` = 2');
+$t->check('19d: the copy is landing: kept', [] === ImageSource::handBackVerified() && [1 => 0, 2 => 2, 3 => 0] === array_map('intval', $flags(10)));
+$ready();
+$newTask(10, 21, TaskType::CAPTURE, $queued, 1);
+$t->check('19e: a capture is pending: kept', $kept());
+$ready();
+$pdo->exec('UPDATE `images` SET `imageGeneration` = 0 WHERE `imageID` = 10');
+$row(11, ['ivGeneration' => 0, 'ivLastSuccessGeneration' => 0]);
+$row(21, ['ivGeneration' => 0, 'ivLastSuccessGeneration' => 0]);
+$t->check('19f: generation 0: kept', $kept());
+$ready();
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '0' WHERE `ngmID` = 11");
+$t->check('19g: the primary group has no enabled master: kept', $kept());
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '1' WHERE `ngmID` = 11");
+$ready();
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = '1' WHERE `ngmID` = 12");
+$t->check('19h: a second enabled master of the primary group is not verified: kept', $kept());
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = '0' WHERE `ngmID` = 12");
+$ready();
+$pdo->exec('UPDATE `imageGroupAssoc` SET `igaPrimary` = IF(`igaStorageGroupID` = 3, 1, 0) WHERE `igaImageID` = 10');
+$t->check('19i: the primary group changed to one that is not verified: kept', $kept());
+$pdo->exec('UPDATE `imageGroupAssoc` SET `igaPrimary` = 0 WHERE `igaImageID` = 10');
+$t->check('19j: no row is marked primary: kept', $kept());
 
 $t->finish();

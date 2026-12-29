@@ -37,7 +37,7 @@ FUNCS="$REPO/lib/common/functions.sh"
 [[ -f $FUNCS ]] || { echo "ERROR: $FUNCS not found" >&2; exit 1; }
 command -v openssl >/dev/null 2>&1 || { echo "SKIP: openssl is not installed"; exit 0; }
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
 PASS=0
@@ -46,7 +46,7 @@ ok()  { PASS=$((PASS + 1)); printf '  ok    %s\n' "$1"; }
 bad() { FAIL=$((FAIL + 1)); printf '  FAIL  %s\n' "$1"; }
 
 # --- the code under test ----------------------------------------------------
-for fn in validip _certDnsNames _certServesAddress _certServesName \
+for fn in validip _isIp4 _certDnsNames _certServesAddress _certServesName \
           _servedCertServes _currentWebHostRow _resolveNetbootHost; do
     body=$(awk "/^${fn}\(\) \{/,/^\}/" "$FUNCS")
     [[ -n $body ]] || { echo "ERROR: could not extract $fn from $FUNCS" >&2; exit 1; }

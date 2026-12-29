@@ -289,7 +289,7 @@ if (!preg_match("/define\('FOG_SCHEMA', (\d+)\)/", $sys, $m) || (int)$m[1] < 550
 
 if ($failures) {
     fwrite(STDERR, "FAIL: schema 550 redact setting audit\n  - " . implode("\n  - ", $failures) . "\n");
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "PASS  schema 550 redacts secret-setting auditChange rows by label and by id, twice\n";
-exit(0);
+FogTestHarness::verdict(0);

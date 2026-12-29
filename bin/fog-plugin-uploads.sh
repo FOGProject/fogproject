@@ -28,6 +28,10 @@
 # Enabling the FOG_PLUGIN_UI_INSTALL_ENABLED setting without running this
 # leaves uploads refused; running this without the setting leaves the route
 # closed. Both are required, and either one alone is reversible.
+#
+# Neither command approves a plugin (#3928). The FOG services that run as root
+# load an external plugin only from the copy that fog-plugin-approve.sh made.
+# So 'disable' giving the folder to root does not make the code in it trusted.
 
 set -u
 
@@ -54,6 +58,9 @@ Usage: $(basename "$0") {enable|disable|status}
 
 After 'enable', also switch on FOG Configuration -> FOG Settings ->
 Plugin System -> FOG_PLUGIN_UI_INSTALL_ENABLED. Both are needed.
+
+None of these approves a plugin for the FOG services that run as root.
+Use fog-plugin-approve.sh for that.
 USAGE
 }
 
@@ -123,6 +130,9 @@ case "${1:-}" in
         chmod 0755 "$plugindir" || exit 1
         relabel httpd_sys_content_t
         echo "$plugindir is back to root ownership. Uploads will be refused."
+        echo "This approves nothing. The web pages keep loading the plugins that are"
+        echo "there. The FOG services that run as root load only the plugins that you"
+        echo "approve with fog-plugin-approve.sh."
         ;;
     status)
         status

@@ -27,6 +27,16 @@ FogTestHarness::boot('snapin-reboot-rerun');
 $db = FogTestHarness::fakeDb();
 // No snapin task left in the job: a completed task takes the "last one" branch.
 $db->pdo->countValue = 0;
+// The locked reads of a live task, snapin job and snapin task (#3447).
+$db->responder = function ($sql, $params) {
+    if (false !== strpos($sql, 'SELECT `taskID`, `taskHostID` FROM `tasks`')) {
+        return [['taskID' => 9, 'taskHostID' => 1]];
+    }
+    if (preg_match('/^SELECT `(sjID|stID)` FROM .* FOR UPDATE$/', $sql, $m)) {
+        return [[$m[1] => (int)$params[':id']]];
+    }
+    return null;
+};
 
 use FOG\Agent\Snapins;
 use FOG\Items\Host;

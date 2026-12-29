@@ -38,6 +38,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 {
     body validip
+    body _isIp4
     body mask2network
     body _dhcpSuggestRoute
     body _dhcpSuggestDns

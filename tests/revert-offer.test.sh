@@ -82,7 +82,7 @@ schemaNamedAppliedInDB() { [[ -n $FAKE_NAMED_NOW ]] && printf '%s\n' $FAKE_NAMED
 . "$root/lib/common/repoowner.sh"
 eval "$snippet"
 
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 
 # offerRevert reads the RECORDED commit out of .fogsettings rather than the
@@ -290,7 +290,7 @@ buildFixture() {
 
 if buildFixture; then
     mkdir -p "$uwork/tmp"
-    out=$( cd "$uwork/bin" && VICTIM="$uwork/bin/updatefog.sh" TMPDIR="$uwork/tmp"            bash ./updatefog.sh --channel beta --yes 2>&1 )
+    out=$( cd "$uwork/bin" && VICTIM="$uwork/bin/updatefog.sh" TMPDIR="$uwork/tmp" fogprogramdir="$uwork/none"            bash ./updatefog.sh --channel beta --yes 2>&1 )
     st=$?
     check "updatefog.sh keeps executing after its own file is emptied mid-run"         "$(grep -q 'No existing FOG install found' <<< "$out"; echo $?)"
     check "and exits deliberately rather than falling off the end of a lost file"         "$([[ $st -eq 1 ]]; echo $?)"

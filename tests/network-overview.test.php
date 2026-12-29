@@ -25,6 +25,7 @@ use FOG\Net\NetworkOverview as O;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 require_once dirname(__DIR__) . '/packages/web/src/Net/NetworkVlans.php';
+require_once dirname(__DIR__) . '/packages/web/src/Net/NetworkScopes.php';
 require_once dirname(__DIR__) . '/packages/web/src/Net/NetworkOverview.php';
 
 FogTestHarness::boot('network-overview');
@@ -120,13 +121,20 @@ $t->check(
 // ---- Reservations and Scopes -------------------------------------------------------------
 foreach (['reservations' => 'netreservations', 'scopes' => 'netscopes'] as $key => $sub) {
     $row = function ($state) {
-        return ['state' => $state, 'enabled' => true, 'kind' => 'direct'];
+        return [
+            'state' => $state, 'enabled' => true, 'kind' => 'direct',
+            'rangeStart' => '10.0.0.10', 'rangeEnd' => '10.0.0.20'
+        ];
     };
     $t->check("$key: applied rows do not flag", 'ok' === $level([$key => [$row('applied')]], $sub));
     $t->check(
         "$key: a pending row is info, with the count",
         'info' === $level([$key => [$row('applied'), $row('pending')]], $sub)
         && ['code' => 'in_progress', 'count' => 1] === $reason([$key => [$row('applied'), $row('pending')]], $sub)
+    );
+    $t->check(
+        "$key: a pending row that is off does not flag",
+        'ok' === $level([$key => [$row('applied'), ['enabled' => false] + $row('pending')]], $sub)
     );
     $t->check(
         "$key: failed is danger and beats pending",
@@ -147,15 +155,26 @@ $t->check(
         ['state' => 'applied', 'enabled' => true],
     ]], 'netreservations')['detail']['params']
 );
+$range = ['rangeStart' => '10.0.0.10', 'rangeEnd' => '10.0.0.20'];
 $scopes = ['scopes' => [
-    ['state' => 'applied', 'kind' => 'relay'],
-    ['state' => 'applied', 'kind' => 'direct'],
-    ['state' => 'failed', 'kind' => 'relay'],
+    ['state' => 'applied', 'kind' => 'relay'] + $range,
+    ['state' => 'applied', 'kind' => 'direct'] + $range,
+    ['state' => 'failed', 'kind' => 'relay'] + $range,
 ]];
 $t->check(
     'Scopes counts every scope; Routing and Relay counts the relay scopes and never flags',
-    3 === $card($scopes, 'netscopes')['count'] && [2, 1] === $card($scopes, 'netscopes')['detail']['params']
+    3 === $card($scopes, 'netscopes')['count'] && [2, 1, 0] === $card($scopes, 'netscopes')['detail']['params']
     && 2 === $card($scopes, 'netrelay')['count'] && 'ok' === $level($scopes, 'netrelay')
+);
+// A site-only scope is stored as a pending relay scope with no range.
+$sites = ['scopes' => [
+    ['state' => 'pending', 'kind' => 'relay', 'rangeStart' => '', 'rangeEnd' => ''],
+    ['state' => 'applied', 'kind' => 'relay'] + $range,
+]];
+$t->check(
+    'a site-only scope counts on its own, is no relay scope and is never in progress',
+    2 === $card($sites, 'netscopes')['count'] && [1, 0, 1] === $card($sites, 'netscopes')['detail']['params']
+    && 'ok' === $level($sites, 'netscopes') && 1 === $card($sites, 'netrelay')['count']
 );
 
 // ---- DNS Records (#2267): the enabled records, by type ---------------------------------------

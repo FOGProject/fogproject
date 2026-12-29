@@ -434,6 +434,12 @@ class RoleManagement extends FOGPage
         echo '</tbody>';
         echo '</table>';
         echo '</div>';
+        if (in_array('export', (array)($registry['system'] ?? []), true)) {
+            echo '<p class="text-muted">'
+                . _('System: Export downloads the whole database, with password hashes and tokens. '
+                    . 'Give it only to people you trust with full access.')
+                . '</p>';
+        }
         echo '</div>';
         echo '<div class="card-footer">';
         echo self::makeButton(
@@ -529,7 +535,7 @@ class RoleManagement extends FOGPage
         // posted list, as before the baseline existed).
         $this->obj->get('permissions');
         $this->obj->set('permissions', $perms);
-        $adminRemains = Authorization::adminExistsGiven(
+        Authorization::assertAdminRemains(
             [
                 'rolePermissions' => [
                     (int)$this->obj->get('id')
@@ -537,11 +543,6 @@ class RoleManagement extends FOGPage
                 ]
             ]
         );
-        if (!$adminRemains) {
-            throw new \Exception(
-                _('This change would leave no user with administrator access.')
-            );
-        }
     }
     /**
      * The permission list the page showed: the baseline a POST carried, or
@@ -773,18 +774,13 @@ class RoleManagement extends FOGPage
         $this->assocPost('addUser', 'removeUser');
         // assocPost only mutates the in-memory list; the save happens in
         // editPost after this returns, so throwing here aborts the change.
-        $adminRemains = Authorization::adminExistsGiven(
+        Authorization::assertAdminRemains(
             [
                 'roleUsers' => [
                     (int)$this->obj->get('id') => (array)$this->obj->get('users')
                 ]
             ]
         );
-        if (!$adminRemains) {
-            throw new \Exception(
-                _('This change would leave no user with administrator access.')
-            );
-        }
     }
     /**
      * Present the user groups tab.
@@ -855,14 +851,7 @@ class RoleManagement extends FOGPage
         }
         // assocPost only mutates the in-memory list; the save happens in
         // editPost after this returns, so throwing here aborts the change.
-        $adminRemains = Authorization::adminExistsGiven(
-            ['groupRoles' => $groupRoles]
-        );
-        if (!$adminRemains) {
-            throw new \Exception(
-                _('This change would leave no user with administrator access.')
-            );
-        }
+        Authorization::assertAdminRemains(['groupRoles' => $groupRoles]);
     }
     /**
      * The edit element.
@@ -876,8 +865,8 @@ class RoleManagement extends FOGPage
         $this->notes = [
             _('Role') => $this->obj->get('name'),
             _('Permissions') => (string)count((array)$this->obj->get('permissions')),
-            _('Users') => (string)count((array)$this->obj->get('users')),
-            _('User Groups') => (string)count((array)$this->obj->get('usergroups'))
+            _('Users') => (string)$this->assocCount('users'),
+            _('User Groups') => (string)$this->assocCount('usergroups')
         ];
         // Info-card notes that mirror a General-tab control, so the card
         // tracks the form instead of going stale until the next page
@@ -961,12 +950,20 @@ class RoleManagement extends FOGPage
      */
     public function roleSites()
     {
-        $this->renderAssocTab(
-            'role-site',
-            _('Sites This Role Grants'),
-            _('Site Name'),
-            'site'
-        );
+        $draw = function () {
+            $this->renderAssocTab(
+                'role-site',
+                _('Sites This Role Grants'),
+                _('Site Name'),
+                'site'
+            );
+        };
+        // The post takes site.edit, not only this page's own edit right.
+        if (Authorization::can('site.edit')) {
+            $draw();
+        } else {
+            self::drawEditLocked($draw);
+        }
     }
     /**
      * Update the sites this role grants.
@@ -1021,7 +1018,8 @@ class RoleManagement extends FOGPage
                     'db' => 'roleAssoc',
                     'dt' => 'association',
                     'removeFromQuery' => true
-                ]
+                ],
+                self::siteLockColumn()
             ]
         );
     }
@@ -1096,9 +1094,8 @@ class RoleManagement extends FOGPage
         parent::deletemulti();
     }
     /**
-     * Refuse role removal that would leave zero effective administrators.
-     * Members of a deleted role fall back to implicit-admin access, so
-     * deletion is only blocked when no implicit or '*'-role admin remains.
+     * Refuse role removal that would leave no administrator, or none who can
+     * sign in.
      *
      * @param array $roleIDs the role ids about to be removed
      *
@@ -1106,24 +1103,22 @@ class RoleManagement extends FOGPage
      */
     private function _guardRoleRemoval($roleIDs)
     {
-        $adminRemains = Authorization::adminExistsGiven(
-            ['removeRoles' => (array)$roleIDs]
-        );
-        if ($adminRemains) {
-            return;
+        try {
+            Authorization::assertAdminRemains(
+                ['removeRoles' => (array)$roleIDs]
+            );
+        } catch (\Exception $e) {
+            header('Content-type: application/json');
+            self::jsonSend(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(
+                    [
+                        'error' => $e->getMessage(),
+                        'title' => _('Delete Fail')
+                    ]
+                )
+            );
         }
-        header('Content-type: application/json');
-        self::jsonSend(
-            HTTPResponseCodes::HTTP_BAD_REQUEST,
-            json_encode(
-                [
-                    'error' => _(
-                        'Removing this role would leave no user with administrator access.'
-                    ),
-                    'title' => _('Delete Fail')
-                ]
-            )
-        );
     }
     /**
      * Gets the user list for the users association tab.

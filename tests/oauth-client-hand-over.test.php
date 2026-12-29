@@ -80,6 +80,8 @@ if (isset($argv[1]) && 'child' === $argv[1]) {
         $obj->setAccessible(true);
     }
     $obj->setValue($page, new User((int)$argv[4]));
+    // A handler may end the request with exit, so that exit is the verdict.
+    FogTestHarness::markVerdict();
     $sub = (string)$argv[2];
     try {
         if ('_' === $sub[0]) {
@@ -89,13 +91,13 @@ if (isset($argv[1]) && 'child' === $argv[1]) {
                 $m->setAccessible(true);
             }
             $m->invoke($page);
-            exit(0);
+            FogTestHarness::verdict(0);
         }
         $page->$sub();
     } catch (\Throwable $e) {
         echo 'THROWN=' . $e->getMessage() . "\n";
     }
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 if (!getenv('FOG_TEST_DSN')) {

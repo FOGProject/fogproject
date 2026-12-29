@@ -109,6 +109,28 @@ $body = Problem::build(409, json_encode(['error' => 'full', 'code' => 'plugin.gh
 $t->check('build() falls back to the generic code for an unregistered one', 'request.conflict' === $body['code']);
 $t->check('build() logs the unregistered code', false !== strpos((string)file_get_contents($log), "unregistered problem code 'plugin.ghostplug.x'"));
 
+// A route names only a registered code. The server replaces any other one with
+// the code of the status, so the client never sees it, and logs a line each
+// time. A code that is built (`'area.' . $reason`) needs a code in that area.
+$bad = [];
+foreach ((array)glob(dirname(__DIR__) . '/packages/web/src/Router/*.php') as $file) {
+    preg_match_all(
+        "/::(?:coded|refuse)\\(\\s*[^,;]+,\\s*'([a-z0-9_.]+)'(\\s*\\.)?/",
+        (string)file_get_contents((string)$file),
+        $named,
+        PREG_SET_ORDER
+    );
+    foreach ($named as $one) {
+        $known = isset($one[2])
+            ? [] !== preg_grep('/^' . preg_quote($one[1], '/') . '/', array_keys(ProblemCode::core()))
+            : ProblemCode::isRegistered($one[1]);
+        if (!$known) {
+            $bad[] = basename((string)$file) . ': ' . $one[1];
+        }
+    }
+}
+$t->check('every code that a route names is registered: ' . implode(', ', $bad), [] === $bad);
+
 // Default codes by status.
 foreach ([
     400 => 'request.invalid', 401 => 'auth.unauthenticated', 403 => 'auth.forbidden',

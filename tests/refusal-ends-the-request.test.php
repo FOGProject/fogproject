@@ -27,6 +27,7 @@ use FOG\Base\FOGBase;
 use FOG\Items\User;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 
 /**
  * Runs one case in a php-cgi child and returns its marker lines.
@@ -49,7 +50,7 @@ function refusalChild($case, $extra)
     ];
     $pipes = [];
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         // stderr goes to the null device: an unread pipe that fills with
         // warnings would block the child forever.
         [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],

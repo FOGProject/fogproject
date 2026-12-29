@@ -34,7 +34,6 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('edit-field-add-pages');
 FogTestHarness::fakeDb();
-$t = new FogChecks();
 
 // A storage group answers "who is your master" through this event. The fake
 // database has no node, and the snapin create form asks.
@@ -99,6 +98,9 @@ function eapRender($class, $node, $method, $admin = false, array $args = [])
             FogTestHarness::setStatic('Authorization', '_permCache', $was[3]);
         }
     }
+    // The upload limit comes from this machine's php.ini, so it is masked.
+    // With no limit the note is left out, so the whole note is masked.
+    $out = preg_replace('#<br/>\(Max Size: \w+\)#', '', $out);
     return sha1($out) . ':' . strlen($out) . ':' . (int)(false !== strpos($out, 'data-fog-'));
 }
 
@@ -114,11 +116,13 @@ const PINNED = [
     'snapin add' => '6b4df449cecc0e8ffa3cfbb43f0d9e57c562218f:10910:0',
     'snapin addModal' => '03774a0ea01a646dd2dc1b8fe1d225bce0f620e3:10578:0',
     // The two ipxe pages are re-pinned for the WinPE media select (#2914),
-    // the only change: a select with a (none) option and its help text.
-    'ipxe add' => 'd64a05539f238a2ec315450355f4fe907bef5d5f:6094:0',
-    'ipxe addModal' => '0c67dbcf52a5ac7aff5078a0141ed31ea010f229:5763:0',
-    'storagenode add' => 'fab88b1cd73c1b9d94628bc0653279c94f1104ca:7905:0',
-    'storagenode addModal' => '0088fce9f0302ec0d186e59e17c74282bfd3b98f:7557:0',
+    // the only change: a select with a (none) option and its help text; and
+    // again for the ids and names in its options, which the fake rows did not
+    // carry before (#3293).
+    'ipxe add' => '930b7e483736d6aec15ca539d2be41568c8688dd:6121:0',
+    'ipxe addModal' => 'a37c35004fe5153cc577e7bff8b0a90958ccfc7f:5790:0',
+    'storagenode add' => '087b8f2fd98290a057c36af999e391a237992d05:7876:0',
+    'storagenode addModal' => '5c0656f8c5f0f55f6c49bc3d3fdb78eb9f34ff5f:7528:0',
     // Taken from dev-branch before slice 4a.
     'bundle add' => 'd59f525d59768b715d9f93b84af9b803fee871fd:1080:0',
     'bundle addModal' => '05ce1a7350be9fe2f74f8dc0df991b32f7aa09bd:748:0',
@@ -204,6 +208,8 @@ if (in_array('--print', $argv, true)) {
     }
     exit(0);
 }
+$t = new FogChecks();
+
 foreach ($pages as $label => $unused) {
     $t->check(
         "$label: the create page renders",

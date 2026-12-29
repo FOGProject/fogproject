@@ -39,7 +39,8 @@ use FOG\Items\Setting;
  * land. Two PUTs of the same field do not: the second overwrites the first,
  * though its tag was stale and it should have failed with 412. So a request
  * that carries If-Match holds a MySQL advisory lock,
- * GET_LOCK('fog_etag_<table>_<id>', 5), around load, compare and save. The
+ * GET_LOCK(<name of the database, table and id>, 5), around load, compare
+ * and save. The
  * second request waits, then loads the row the first one saved, and fails the
  * compare with 412. A lock that is not free in 5 seconds answers 503
  * `server.busy` with Retry-After: 1.
@@ -94,10 +95,9 @@ class ETag extends FOGBase
     /**
      * The per-install key of the entity tags, generated on first use.
      *
-     * Modeled on FOGBase::nodeSecret(). It is not FOG_NODE_SECRET: that secret
-     * authenticates storage nodes, and a tag key is a different power, so one
-     * must not stand in for the other. Changing the setting only invalidates
-     * the tags that clients hold.
+     * It is not a node key: those authenticate storage nodes, and a tag key
+     * is a different power, so one must not stand in for the other. Changing
+     * the setting only invalidates the tags that clients hold.
      *
      * @return string
      */
@@ -151,17 +151,21 @@ class ETag extends FOGBase
     /**
      * Whether a header's list of tags names $tag.
      *
-     * `*` matches any tag. If-Match compares strongly, so a weak tag (W/"x")
-     * never matches there. If-None-Match compares weakly, so the W/ prefix
-     * is dropped first.
+     * `*` matches any tag. Each listed tag is compared after the changes a
+     * web server makes when it compresses the answer (#3238): nginx weakens
+     * the tag to W/"x", Apache's mod_deflate appends -gzip ("x-gzip") and
+     * mod_brotli appends -br. RFC 9110 has If-Match compare strongly, which
+     * would refuse every client that accepts gzip. FOG's tag comes from the
+     * stored row, not the response bytes (see forEntity()), so an altered
+     * copy still names the same version, and If-Match and If-None-Match
+     * compare the same way.
      *
-     * @param string $header The header value.
+     * @param string $header The If-Match or If-None-Match header value.
      * @param string $tag    The current tag, with its quotes.
-     * @param bool   $weak   True for If-None-Match, false for If-Match.
      *
      * @return bool
      */
-    public static function matches($header, $tag, $weak)
+    public static function matches($header, $tag)
     {
         $header = trim((string)$header);
         if ('' === $header) {
@@ -173,11 +177,10 @@ class ETag extends FOGBase
         foreach (explode(',', $header) as $part) {
             $part = trim($part);
             if (0 === strpos($part, 'W/')) {
-                if (!$weak) {
-                    continue;
-                }
                 $part = substr($part, 2);
             }
+            // FOG's own tag is 32 hex characters, so it never ends this way.
+            $part = (string)preg_replace('/-(?:gzip|br)"$/', '"', $part);
             if ($part === $tag) {
                 return true;
             }
@@ -199,7 +202,9 @@ class ETag extends FOGBase
         }
     }
     /**
-     * The lock name for one object. MySQL limits a name to 64 characters.
+     * The lock name for one object. A MySQL lock name is for the whole server,
+     * so the name has the database in it: two FOG databases on one server have
+     * the same ids. It is a hash, because MySQL limits a name to 64 characters.
      *
      * @param string $table The table of the class.
      * @param int    $id    The object id.
@@ -208,9 +213,9 @@ class ETag extends FOGBase
      */
     private static function _lockName($table, $id)
     {
-        $name = 'fog_etag_' . $table . '_' . (int)$id;
+        $db = (string)self::$DB->link()->query('SELECT DATABASE()')->fetchColumn();
 
-        return strlen($name) > 64 ? 'fog_etag_' . md5($name) : $name;
+        return 'fog_etag_' . md5($db . '.' . $table . '.' . (int)$id);
     }
     /**
      * Takes the object lock, or answers 503.
@@ -225,9 +230,10 @@ class ETag extends FOGBase
      */
     public static function lock($table, $id)
     {
-        $name = self::_lockName($table, $id);
+        $name = null;
         $got = null;
         try {
+            $name = self::_lockName($table, $id);
             $statement = self::$DB->link()->prepare('SELECT GET_LOCK(:name, :wait)');
             $statement->execute([':name' => $name, ':wait' => self::LOCK_SECONDS]);
             $got = $statement->fetchColumn();

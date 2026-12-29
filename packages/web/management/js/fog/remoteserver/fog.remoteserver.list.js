@@ -80,6 +80,10 @@
 
   function stateSection(s) {
     var html = '';
+    // The pin and the token boxes belong to buttons that need the edit right.
+    if (!t('may-edit') && s.state !== states.ready) {
+      return html;
+    }
     if (s.state === states.pinNew || s.state === states.pinChanged) {
       html += '<p>' + e(t('pin-compare')) + '</p>';
       if (s.state === states.pinChanged) {
@@ -99,6 +103,9 @@
   }
 
   function stateButton(s) {
+    if (!t('may-edit') && s.state !== states.ready) {
+      return '';
+    }
     if (s.state === states.pinNew || s.state === states.pinChanged) {
       return '<button class="btn btn-primary float-end remoteserver-confirm-pin">'
         + e(s.state === states.pinNew ? t('confirm-pin') : t('confirm-new-pin')) + '</button>';
@@ -125,7 +132,7 @@
     if (s.lastError) {
       parts.push(e(t('last-error')) + ' ' + e(s.lastError));
     }
-    return '<p class="text-muted">' + parts.join(' &middot; ') + '</p>';
+    return '<p class="text-muted remoteserver-status">' + parts.join(' &middot; ') + '</p>';
   }
 
   function draw(servers) {
@@ -143,10 +150,14 @@
         + '<div class="card-body">' + status(s) + '<ul class="list-unstyled remoteserver-test"></ul>'
         + stateSection(s) + '</div>'
         + '<div class="card-footer">'
-        + '<button class="btn btn-danger float-start remoteserver-delete">' + e(t('delete-server')) + '</button>'
+        + (t('may-delete')
+          ? '<button class="btn btn-danger float-start remoteserver-delete">' + e(t('delete-server')) + '</button>'
+          : '')
         // Bare floats in a block footer: the first emitted lands rightmost.
         + stateButton(s)
-        + '<button class="btn btn-secondary float-end me-2 remoteserver-edit">' + e(t('edit')) + '</button>'
+        + (t('may-edit')
+          ? '<button class="btn btn-secondary float-end me-2 remoteserver-edit">' + e(t('edit')) + '</button>'
+          : '')
         + '<button class="btn btn-secondary float-end me-2 remoteserver-test-run">' + e(t('test')) + '</button>'
         + '</div></div>';
     });
@@ -179,6 +190,11 @@
       actions += '<button class="btn btn-sm btn-secondary remoteserver-pull-open"'
         + (img.transferable ? '' : ' disabled') + '>' + e(t('pull')) + '</button>';
     }
+    // Every row action posts to a sub that needs the edit right. Pull makes
+    // an image, so it needs more.
+    if (!t(link ? 'may-edit' : 'may-pull')) {
+      actions = '';
+    }
     return '<tr data-remote="' + e(img.id) + '" data-name="' + e(img.defaultName || '') + '" data-path="'
       + e(img.defaultPath || '') + '" data-title="' + e(img.name) + '"'
       + (link ? ' data-link="' + e(link.id) + '"' : '') + '>' + cells + '<td>' + actions + '</td></tr>';
@@ -199,7 +215,20 @@
         html += imageRow({id: id}, img);
       });
       box.html(html + '</tbody></table>');
+      // The list is open, so its button now closes it (#3042).
+      card.find('.remoteserver-show-images').text(t('hide-images'));
     });
+  }
+
+  // A Show button opens its list; on an open list it reads Hide and closes it.
+  // Returns true when it closed the list, so the caller loads nothing.
+  function closeIfOpen(btn, box, kind) {
+    if (!box.children().length) {
+      return false;
+    }
+    box.empty();
+    btn.text(t('show-' + kind));
+    return true;
   }
 
   addBtn.on('click', function() {
@@ -240,7 +269,11 @@
   });
 
   root.on('click', '.remoteserver-show-images', function() {
-    showImages($(this).closest('.remoteserver-card'));
+    var btn = $(this), card = btn.closest('.remoteserver-card');
+    if (closeIfOpen(btn, card.find('.remoteserver-images'), 'images')) {
+      return;
+    }
+    showImages(card);
   });
 
   // Test: the setup checklist, grouped by where each step is done. A missing
@@ -281,12 +314,27 @@
         });
       });
       box.html(html);
+      // The test can clear an old error, so show the status it left. The
+      // cards can be drawn again meanwhile, so the card is looked up.
+      get('getRemoteServerList', function(err, list) {
+        if (err) {
+          return;
+        }
+        $.each(list.data || [], function(i, s) {
+          if (String(s.id) === String(card.data('id'))) {
+            root.find('.remoteserver-card[data-id="' + Number(s.id) + '"] .remoteserver-status').replaceWith(status(s));
+          }
+        });
+      });
     });
   });
 
   // Slice 3c: the source's host groups, each with a one-shot Pull group.
   root.on('click', '.remoteserver-show-groups', function() {
-    var card = $(this).closest('.remoteserver-card'), box = card.find('.remoteserver-groups');
+    var btn = $(this), card = btn.closest('.remoteserver-card'), box = card.find('.remoteserver-groups');
+    if (closeIfOpen(btn, box, 'groups')) {
+      return;
+    }
     get('getRemoteGroups&id=' + encodeURIComponent(card.data('id')), function(err, res) {
       var html = '';
       if (err) {
@@ -294,7 +342,7 @@
       }
       // #2867: the destination site, offered only while the install has
       // real sites. Blank keeps the source's site names.
-      if ((res.sites || []).length) {
+      if (t('may-pull-group') && (res.sites || []).length) {
         html += '<div class="mb-2"><label class="form-label" for="remoteserver-site-' + e(card.data('id')) + '">'
           + e(t('dest-site')) + '</label><select class="form-select remoteserver-pull-site" id="remoteserver-site-'
           + e(card.data('id')) + '"><option value="">' + e(t('dest-site-source')) + '</option>';
@@ -307,10 +355,14 @@
         + '</th><th></th></tr></thead><tbody>';
       $.each(res.data || [], function(i, g) {
         html += '<tr data-group="' + e(g.name) + '"><td>' + e(g.name) + '</td><td>'
-          + '<button class="btn btn-sm btn-secondary remoteserver-pull-group">'
-          + e(t('pull-group')) + '</button></td></tr>';
+          + (t('may-pull-group')
+            ? '<button class="btn btn-sm btn-secondary remoteserver-pull-group">'
+              + e(t('pull-group')) + '</button>'
+            : '')
+          + '</td></tr>';
       });
       box.html(html + '</tbody></table>');
+      btn.text(t('hide-groups'));
     });
   });
 

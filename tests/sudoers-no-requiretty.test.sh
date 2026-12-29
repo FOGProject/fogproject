@@ -40,7 +40,7 @@ exempt="Defaults!${helper} !requiretty"
 # _webSudoersRule asks visudo whether it knows requiretty. Two stubs stand in
 # for the two answers. Classic sudo accepts the line. The sudo-rs visudo
 # (Ubuntu 26.04) rejects it.
-stubs="$(mktemp -d)"
+stubs="$(mktemp -d)" || exit 1
 trap 'rm -rf "$stubs"' EXIT
 mkdir -p "$stubs/sudo" "$stubs/sudo-rs"
 printf '#!/bin/sh\nexit 0\n' > "$stubs/sudo/visudo"

@@ -330,7 +330,10 @@ class ContentEndpoint extends FOGBase
         if (false === $fh) {
             return self::_text(503, 'unavailable');
         }
-        $io['markSnapin']($hostID, (int)$taskID);
+        // Canceled since the read above: the answer an ended task gets there.
+        if (false === $io['markSnapin']($hostID, (int)$taskID)) {
+            return $unauthorized;
+        }
         if (!$io['sendSnapin']($fh, $abs)) {
             $io['log'](sprintf('FOG content: could not send a snapin to %s', $who));
             return self::_text(500, 'server error');
@@ -768,13 +771,16 @@ class ContentEndpoint extends FOGBase
                 $root = Snapins::contentSecret(false);
                 return '' === $root ? '' : Snapins::nodeContentKey($nodeID, $root);
             },
-            'markSnapin' => function (int $hostID, int $taskID): void {
+            // False when the task has ended (#3447).
+            'markSnapin' => function (int $hostID, int $taskID): ?bool {
                 // A storage node writes nothing (#2988, ADR 0062): the main
-                // server marks the task. The file streams either way.
-                if (!NodeWrites::route(['op' => 'snapinStart', 'task' => $taskID])) {
-                    return;
+                // server marks the task. The file streams when it does not
+                // answer, or refuses for another reason than an ended run.
+                // An older main server does not name the reason.
+                if (!NodeWrites::route(['op' => 'snapinStart', 'task' => $taskID], $result)) {
+                    return empty($result['ended']) ? null : false;
                 }
-                Snapins::markInProgress(new Host($hostID), new SnapinTask($taskID));
+                return Snapins::markInProgress(new Host($hostID), new SnapinTask($taskID));
             },
             'openSnapin' => function (string $path) {
                 return @fopen($path, 'rb');
@@ -979,17 +985,37 @@ class ContentEndpoint extends FOGBase
             $marks[] = ':s' . $i;
             $binds[':s' . $i] = $state;
         }
-        $rows = $io['rows'](
+        return self::_taskByHash(
             'SELECT `taskID`, `taskImageID`, `taskNFSMemberID`, '
             . '`taskReadTokenHash` FROM `tasks` '
             . 'WHERE `taskReadTokenHash` = :hash '
             . 'AND `taskStateID` IN (' . implode(',', $marks) . ')',
-            $binds
+            $binds,
+            'taskReadTokenHash',
+            $io
         );
-        foreach ($rows as $row) {
+    }
+    /**
+     * The first task whose stored hash matches exactly.
+     *
+     * @param string $sql        the task lookup with a bound hash
+     * @param array  $binds      the bound values, including :hash
+     * @param string $hashColumn the selected hash field in the result row
+     * @param array  $io         the seams
+     *
+     * @return array|null
+     */
+    private static function _taskByHash(
+        string $sql,
+        array $binds,
+        string $hashColumn,
+        array $io
+    ): ?array {
+        $hash = $binds[':hash'];
+        foreach ($io['rows']($sql, $binds) as $row) {
             // The SQL match can fold case or trailing space (collation), so
             // this guards against that folding, not against timing.
-            if (hash_equals((string)$row['taskReadTokenHash'], $hash)) {
+            if (hash_equals((string)$row[$hashColumn], $hash)) {
                 return $row;
             }
         }
@@ -1100,7 +1126,8 @@ class ContentEndpoint extends FOGBase
             return $target['response'];
         }
         $folder = $target['folder'];
-        $abs = rtrim(ContentSender::root(), '/') . '/' . $folder . '/' . $path;
+        $base = rtrim(ContentSender::root(), '/') . '/' . $folder;
+        $abs = $base . '/' . $path;
         // A missing file is a 404, so FOS reports a missing file and not a
         // web-server fault. file_exists() is false for a dangling symlink too.
         if (!file_exists($abs)) {
@@ -1113,9 +1140,21 @@ class ContentEndpoint extends FOGBase
             );
             return self::_text(404, 'not found');
         }
-        // The file is there, so a refusal is the web server's (a directory,
-        // an unreadable file, a symlink that leaves the store).
-        if (!ContentSender::send($abs)) {
+        // ContentSender confines the file to the store only. A symlink in
+        // this image's folder must not reach another image's folder in the
+        // same store (#3336), so the real path must sit inside the real path
+        // of the image's own folder.
+        $dir = realpath($base);
+        $real = realpath($abs);
+        if (false === $dir || false === $real || 0 !== strpos($real, $dir . '/')) {
+            self::logFault($refused);
+            return self::_text(500, 'server error');
+        }
+        // The file is there and inside the image's folder, so a refusal is
+        // the web server's (a directory, an unreadable file, an image folder
+        // that resolves outside the store). The resolved path is sent, so
+        // send() resolves a path that has no links in it.
+        if (!ContentSender::send($real)) {
             self::logFault($refused);
             return self::_text(500, 'server error');
         }
@@ -1327,22 +1366,15 @@ class ContentEndpoint extends FOGBase
     private static function _uploadFolder(string $token, array $io): array
     {
         $unauthorized = ['response' => self::_text(401, 'unauthorized')];
-        $hash = hash('sha256', $token);
-        $row = null;
-        foreach ($io['rows'](
+        $row = self::_taskByHash(
             'SELECT `taskID`, `taskHostID`, `taskStateID`, `taskNFSMemberID`, '
             . '`taskTypeID`, `taskUploadTokenHash`, `ttKernelArgs` '
             . 'FROM `tasks` LEFT JOIN `taskTypes` ON `ttID` = `taskTypeID` '
             . 'WHERE `taskUploadTokenHash` = :hash',
-            [':hash' => $hash]
-        ) as $candidate) {
-            // The SQL match can fold case or trailing space (collation), so
-            // this guards against that folding, as _task() does.
-            if (hash_equals((string)$candidate['taskUploadTokenHash'], $hash)) {
-                $row = $candidate;
-                break;
-            }
-        }
+            [':hash' => hash('sha256', $token)],
+            'taskUploadTokenHash',
+            $io
+        );
         if (null === $row) {
             return $unauthorized;
         }
@@ -1353,10 +1385,7 @@ class ContentEndpoint extends FOGBase
         // The capture test of TaskType::isCapture(): the two capture types,
         // or a type whose kernel arguments say so.
         $isCapture = in_array((int)$row['taskTypeID'], TaskType::CAPTURETASKS, true)
-            || 1 === preg_match(
-                '#type=(' . implode('|', TaskType::CAPTURETASKS) . '|up)#i',
-                (string)$row['ttKernelArgs']
-            );
+            || 1 === preg_match(TaskType::CAPTUREPATTERN, (string)$row['ttKernelArgs']);
         if (!$isCapture) {
             return $unauthorized;
         }

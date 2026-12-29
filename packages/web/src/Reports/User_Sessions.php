@@ -14,6 +14,7 @@
 namespace FOG\Reports;
 
 use FOG\Pages\ReportManagement;
+use FOG\Router\Route;
 
 /**
  * Who is logged on across the fleet right now.
@@ -132,7 +133,7 @@ class User_Sessions extends ReportManagement
                        `husRemoteHost`
                   FROM `hostUserSession`
                   LEFT OUTER JOIN `hosts` ON `husHostID` = `hostID`
-                 WHERE `husEndedAt` IS NULL
+                 WHERE `husEndedAt` IS NULL" . Route::visibleSql('hostusersession') . "
                  ORDER BY `husStartedAt` DESC
                  LIMIT " . (self::MAX_ROWS + 1);
 

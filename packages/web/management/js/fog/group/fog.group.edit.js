@@ -118,6 +118,14 @@
         item: 'host',
         sub: 'getHostsList'
     });
+    var memberNote = $('#edit-info-card [data-note-assoc="group-host"]');
+    function updateMemberNote(count) {
+        $.groupMemberCount(memberNote, count, Common.id);
+    }
+    updateMemberNote(memberNote.text());
+    memberNote.on('fog:assoccount', function(e, count) {
+        updateMemberNote(count);
+    });
 
     // GH-1938: mass edit the members. The group id goes to the server, which
     // resolves the membership itself, so no grid paging can cut it short.
@@ -456,24 +464,19 @@
         e.preventDefault();
         scheduleModal.modal('show');
     });
-    scheduleModal.registerModal(
-        function(e) {
-            scheduleModalConfirmBtn.on('click', function() {
-                $(this).prop('disabled', true);
-                scheduleForm.processForm(function(err) {
-                    scheduleModalConfirmBtn.prop('disabled', false);
-                    if (err) {
-                        return;
-                    }
-                    $.hideModal(scheduleModal);
-                    powermanagementTable.draw(false);
-                });
-            });
-        },
-        function(e) {
-            $(this).modal('hide');
-        }
-    );
+    scheduleModal.registerModal();
+    // Outside the dialog events: a handler for each opening sent the form twice.
+    scheduleModalConfirmBtn.on('click', function() {
+        $(this).prop('disabled', true);
+        scheduleForm.processForm(function(err) {
+            scheduleModalConfirmBtn.prop('disabled', false);
+            if (err) {
+                return;
+            }
+            $.hideModal(scheduleModal);
+            powermanagementTable.draw(false);
+        });
+    });
 
     // New immediate task. Still a fan-out, so it changes nothing in the grid
     // above -- no redraw, because no grant was created.
@@ -481,23 +484,18 @@
         e.preventDefault();
         ondemandModal.modal('show');
     });
-    ondemandModal.registerModal(
-        function(e) {
-            ondemandModalConfirmBtn.on('click', function() {
-                $(this).prop('disabled', true);
-                instantForm.processForm(function(err) {
-                    ondemandModalConfirmBtn.prop('disabled', false);
-                    if (err) {
-                        return;
-                    }
-                    $.hideModal(ondemandModal);
-                });
-            });
-        },
-        function(e) {
-            $(this).modal('hide');
-        }
-    );
+    ondemandModal.registerModal();
+    // Outside the dialog events: a handler for each opening sent the form twice.
+    ondemandModalConfirmBtn.on('click', function() {
+        $(this).prop('disabled', true);
+        instantForm.processForm(function(err) {
+            ondemandModalConfirmBtn.prop('disabled', false);
+            if (err) {
+                return;
+            }
+            $.hideModal(ondemandModal);
+        });
+    });
 
     // Revoke the ticked grants.
     pmGrantDelete.on('click', function(e) {

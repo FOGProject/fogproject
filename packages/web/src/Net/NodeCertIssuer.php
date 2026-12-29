@@ -36,6 +36,37 @@ namespace FOG\Net;
 class NodeCertIssuer
 {
     /**
+     * What a root helper printed, without sudo's host name warning.
+     *
+     * sudo warns "unable to resolve host" first on a server whose own name is
+     * not in DNS or /etc/hosts, and then runs the helper (#3905). The warning
+     * is left out unless it is all there is.
+     *
+     * @param string|null $output What sudo and the helper printed, line
+     *                            breaks included.
+     *
+     * @return string The trimmed output, '' when nothing was printed.
+     */
+    public static function withoutSudoWarning($output)
+    {
+        $output = trim((string) $output);
+        $rest = preg_replace('/^sudo: unable to resolve host .*$\R?/m', '', $output);
+        return trim((string) $rest) ?: $output;
+    }
+
+    /**
+     * The reason a storage node prints when the helper failed.
+     *
+     * @param string|null $output What sudo and the helper printed.
+     *
+     * @return string The reason, '' when nothing was printed.
+     */
+    public static function reason($output)
+    {
+        return self::withoutSudoWarning($output);
+    }
+
+    /**
      * Read the helper's refusal out of its output.
      *
      * @param string $output What the helper printed.

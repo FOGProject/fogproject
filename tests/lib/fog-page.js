@@ -1,0 +1,47 @@
+'use strict';
+// A page for a test in jsdom, with the real jQuery and the whole real
+// fog.common.js, and the counter of its checks. Without jsdom the test FAILS
+// if CI is set, and skips otherwise.
+const fs = require('fs');
+const path = require('path');
+const js = path.join(__dirname, '../../packages/web/management/js');
+const jsdom = require('./find-jsdom.js')(path.join(__dirname, '../..'));
+const base = 'https://fog.example/fog/management/index.php';
+let failures = 0;
+
+if (!jsdom) {
+    console.log((process.env.CI ? 'FAIL' : 'SKIP') + ': jsdom was not found (set FOG_JSDOM_PATH)');
+    process.exit(process.env.CI ? 1 : 0);
+}
+// Until finish(): a test that waits for something that never comes just ends.
+process.exitCode = 1;
+
+module.exports = {
+    base,
+    // options.address: what follows index.php. options.tables: load DataTables
+    // and its style sheet.
+    open: (body, options = {}) => {
+        const css = options.tables
+            ? fs.readFileSync(path.join(js, '../css/datatables.min.css'), 'utf8') : '';
+        const win = new jsdom.JSDOM('<!doctype html><head><style>' + css + '</style></head><body>' + body + '</body>', {
+            url: base + (options.address || ''),
+            runScripts: 'outside-only',
+            pretendToBeVisual: true,
+        }).window;
+        const run = file => win.eval(fs.readFileSync(path.join(js, file), 'utf8'));
+        run('jquery.min.js');
+        if (options.tables) {
+            run('datatables.min.js');
+        }
+        win.Pace = {};
+        run('fog/fog.common.js');
+        return win;
+    },
+    check: (name, want, got) => {
+        const ok = JSON.stringify(want) === JSON.stringify(got);
+        failures += ok ? 0 : 1;
+        console.log((ok ? 'ok: ' : 'FAIL: ') + name
+            + (ok ? '' : ': want ' + JSON.stringify(want) + ', got ' + JSON.stringify(got)));
+    },
+    finish: () => process.exit(failures ? 1 : 0),
+};

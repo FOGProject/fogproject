@@ -61,7 +61,7 @@ fi
 snippet=$(awk '
     /^    local retired_web_other=/ { grab = 1 }
     grab { print }
-    grab && /^    done$/ { exit }
+    grab && /^    done / { exit }
 ' "$functions")
 
 if [[ -z $snippet ]]; then
@@ -74,7 +74,7 @@ fi
 # ---------------------------------------------------------------------------
 # Run it against a fixture standing in for one upgrade.
 # ---------------------------------------------------------------------------
-work=$(mktemp -d)
+work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 
 DB_backup_path="$work/backup"
@@ -131,7 +131,7 @@ check "a minted ca.* is never restored over the newly generated one" \
 # explaining why they are no longer named, and a gate its own documentation
 # satisfies is not a gate.
 # ---------------------------------------------------------------------------
-findline=$(printf '%s\n' "$snippet" | sed 's/#.*//' | grep 'for i in')
+findline=$(printf '%s\n' "$snippet" | sed 's/#.*//' | grep 'find "')
 
 check "the restore loop names no individual shipped file" \
     "$(! printf '%s\n' "$findline" | grep -qE 'gpl-3\.0\.txt|index\.php'; echo $?)"

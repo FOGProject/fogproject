@@ -162,7 +162,7 @@ try {
     ]);
 } catch (\PDOException $e) {
     echo "SKIP  cannot connect with FOG_TEST_DSN; repair not executed\n";
-    exit($fails ? 1 : 0);
+    FogTestHarness::verdict($fails ? 1 : 0);
 }
 
 // Each case is the state the row is in BEFORE the steps run, and what it must
@@ -227,11 +227,11 @@ if ($fails) {
     foreach ($fails as $f) {
         echo "FAIL: $f\n";
     }
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 printf(
     "PASS: FOG_VIEW_DEFAULT_SCREEN is a row count, and the repair fixed %d "
     . "cases without touching an admin's own choice\n",
     count($cases)
 );
-exit(0);
+FogTestHarness::verdict(0);

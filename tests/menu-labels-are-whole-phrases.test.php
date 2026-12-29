@@ -156,6 +156,18 @@ foreach ($nodes as $node => $noun) {
 }
 
 /*
+ * The list page takes its title from the menu's list entry. It was the class
+ * name with an `s`: "All Softwares", "All Storagegroups", "All Oidcs". Every
+ * core node that FOGPage::index() lists needs its phrase here.
+ */
+foreach (['bundle', 'hardwaremodel', 'regprofile', 'syncpath'] as $node) {
+    if (!isset(MenuProbe::strings($node)['list'])) {
+        $fails[] = "node '$node' has no written-out list label for its title";
+    }
+}
+// tests/page-titles-come-from-the-menu.test.php runs the title itself.
+
+/*
  * Plugins are NOT in the switch and must keep the composed fallback: a
  * plugin's node name is not knowable from core, and a plugin ships its own
  * catalog. A `default:` arm added to the switch would break every one of them.

@@ -13,6 +13,8 @@
 
 namespace FOG\Audit;
 
+use FOG\Router\Route;
+
 /**
  * Who changed what, who was refused, and when.
  *
@@ -63,7 +65,7 @@ class AuditStats extends WindowedStats
     {
         return "SELECT " . self::daySlot('`alCreatedTime`') . " AS `d`, COUNT(*) AS `c`
                   FROM `auditLog`
-                 WHERE `alCreatedTime` BETWEEN :start AND :end
+                 WHERE `alCreatedTime` BETWEEN :start AND :end" . Route::visibleSql('auditlog') . "
                  GROUP BY " . self::daySlot('`alCreatedTime`');
     }
 
@@ -83,7 +85,7 @@ class AuditStats extends WindowedStats
         return "SELECT " . self::daySlot('`alCreatedTime`') . " AS `d`, COUNT(*) AS `c`
                   FROM `auditLog`
                  WHERE `alCreatedTime` BETWEEN :start AND :end
-                   AND `alOutcome` = 'denied'
+                   AND `alOutcome` = 'denied'" . Route::visibleSql('auditlog') . "
                  GROUP BY " . self::daySlot('`alCreatedTime`');
     }
 
@@ -96,7 +98,7 @@ class AuditStats extends WindowedStats
     {
         return "SELECT `alCreatedBy` AS `label`, COUNT(*) AS `c`
                   FROM `auditLog`
-                 WHERE `alCreatedTime` BETWEEN :start AND :end
+                 WHERE `alCreatedTime` BETWEEN :start AND :end" . Route::visibleSql('auditlog') . "
                  GROUP BY `alCreatedBy`
                  ORDER BY `c` DESC";
     }
@@ -110,7 +112,7 @@ class AuditStats extends WindowedStats
     {
         return "SELECT `alType` AS `label`, COUNT(*) AS `c`
                   FROM `auditLog`
-                 WHERE `alCreatedTime` BETWEEN :start AND :end
+                 WHERE `alCreatedTime` BETWEEN :start AND :end" . Route::visibleSql('auditlog') . "
                  GROUP BY `alType`
                  ORDER BY `c` DESC";
     }
@@ -129,7 +131,8 @@ class AuditStats extends WindowedStats
                        SUM(`alOutcome` = 'failed') AS `failed`,
                        SUM(`alOutcome` = 'partial') AS `partial`
                   FROM `auditLog`
-                 WHERE `alCreatedTime` BETWEEN :start AND :end";
+                 WHERE `alCreatedTime` BETWEEN :start AND :end"
+            . Route::visibleSql('auditlog');
     }
 
     /**
@@ -156,7 +159,7 @@ class AuditStats extends WindowedStats
                        `alOutcome` AS `outcome`,
                        `alAffectedCount` AS `affected`
                   FROM `auditLog`
-                 WHERE `alCreatedTime` BETWEEN :start AND :end
+                 WHERE `alCreatedTime` BETWEEN :start AND :end" . Route::visibleSql('auditlog') . "
                  ORDER BY `alCreatedTime` DESC, `alID` DESC
                  LIMIT " . (self::MAX_ROWS + 1);
     }

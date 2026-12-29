@@ -20,9 +20,10 @@
  *     judged as a group then and as a host otherwise.
  *   - R4. A caller with no bound ('*' holder, or an install with no sites)
  *     sees no fragment and no 404.
- *   - R5. Only the dispatched read is narrowed. A nested, in-process read of
- *     the same class (getIds(), getNames()) sees every row, and the capture
- *     is spent by the first handler that consumes it.
+ *   - R5. Each listem() a signed-in person reaches is narrowed (#3414). A
+ *     nested, in-process read of the same class through getIds() or
+ *     getNames() sees every row, and the capture is spent by the first
+ *     handler that consumes it.
  *   - R6. A class that is itself a site-scoped node gets no extra fragment.
  *
  * The user is in site 7, which holds hosts 1 and 2 and groups 1, 2, 3, 9 and
@@ -38,6 +39,7 @@ use FOG\Items\User;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 
 /**
  * The stored rows, table => id => columns.
@@ -389,7 +391,7 @@ function readRestCall($mode, $cls, $id = 0, $who = 'scoped', array $extra = [])
     $errFile = tempnam(sys_get_temp_dir(), 'assocread');
     $pipes = [];
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
@@ -501,8 +503,7 @@ $checks = new FogChecks();
 // Only when php-cgi is missing: CI fails, a local box without it skips.
 if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
     FogTestHarness::failIfCiLacksCgi('association-read-scope');
-    echo "SKIP: no php-cgi binary\n";
-    exit(0);
+    $checks->skip("no php-cgi binary");
 }
 
 // --- 1. The list routes of snapinassociation carry the fragment -----------
@@ -722,7 +723,7 @@ foreach (['star', 'nosites'] as $who) {
     );
 }
 
-// --- 8. A nested read is not narrowed, and the capture is spent once -------
+// --- 8. A nested getIds() is not narrowed, and the capture is spent once ---
 
 list($line, $sql, $caps) = readRestCall('nested', 'snapinassociation');
 list($nNest, $hitNest) = readFragmentCount($sql, 'getIds', 'snapinAssoc', 'saHostID');
@@ -751,8 +752,8 @@ $checks->check(
     'none' === ($caps['listem'] ?? '')
 );
 $checks->check(
-    "8. a second listem() of the same class is not narrowed ($hitAgain of $nAgain)",
-    $nAgain > 0 && 0 === $hitAgain
+    "8. a second listem() of the same class is narrowed too ($hitAgain of $nAgain)",
+    $nAgain > 0 && $hitAgain === $nAgain
 );
 
 // --- 9. A class that is itself scoped gets no owner fragment ---------------

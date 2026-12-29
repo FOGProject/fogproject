@@ -146,7 +146,7 @@ $pdo->exec("DROP DATABASE IF EXISTS `$db`");
 
 if ($failures) {
     fwrite(STDERR, "FAIL: schema 458 os family\n  - " . implode("\n  - ", $failures) . "\n");
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "PASS  schema 458 backfills osFamily by osID and defaults the rest to other\n";
-exit(0);
+FogTestHarness::verdict(0);

@@ -31,6 +31,7 @@ use FOG\Auth\SiteScope;
 use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\HostNetworkNeighbor;
+use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
 use FOG\Items\Site;
 use FOG\Items\Task;
@@ -180,7 +181,7 @@ trait FOGPageRender
         echo '<div class="card-footer">';
         // Without the button there is nothing to open this, and the confirm
         // modal's own Remove would post the same confirmdel if it were reached.
-        echo $allowRemove ? $this->assocDelModal($delItem) : '';
+        echo $allowRemove ? $this->assocDelModal($delItem, $noun) : '';
         echo $createModal;
         echo '</div>';
         echo '</div>';
@@ -213,7 +214,8 @@ trait FOGPageRender
      * appears.
      *
      * ACCESS CONTROL: the button and modal are suppressed unless the acting user
-     * holds the target node's create permission. This is presentation only and
+     * holds the target node's create permission, and may edit the page that
+     * holds the tab. This is presentation only and
      * grants nothing -- the create still POSTs to the real endpoint, which is
      * gated by Authorization::requirePagePermission() exactly as before. It is
      * here so a user who cannot create groups is not shown a form that would
@@ -246,7 +248,15 @@ trait FOGPageRender
         $ownerId,
         $noun = ''
     ) {
-        if (!Authorization::can($createNode . '.create')) {
+        // Associating the new item posts to the edit of the page that holds
+        // the tab, so that post must be accepted too.
+        global $node;
+        if (self::$_editLocked
+            || !Authorization::can($createNode . '.create')
+            || !Authorization::can(
+                Authorization::resolvePagePermission($node, 'edit', true)
+            )
+        ) {
             return '';
         }
         $label = _('Create New') . ' '
@@ -571,6 +581,31 @@ trait FOGPageRender
     }
 
     /**
+     * Lists one history tab's rows into Route's data, with the tab's own total.
+     *
+     * Route::listem() sets recordsTotal to every row the user can see, so a
+     * new host's tab said "filtered from 465 total entries" (#4078). The cap
+     * is the count for the same filter without the search. It can only lower
+     * the total.
+     *
+     * @param string $route  the Route resource to list (e.g. 'tasklog')
+     * @param array  $filter the tab's own filter, with no search in it
+     *
+     * @return void
+     */
+    private function _listHistory($route, array $filter)
+    {
+        // true: the count ignores the request, so it has no search.
+        Route::count($route, $filter, true);
+        $total = (int)Route::$data['total'];
+        Route::listem($route, $filter);
+        Route::$data['recordsTotal'] = min(
+            (int)Route::$data['recordsTotal'],
+            $total
+        );
+    }
+
+    /**
      * Streams a Login/Image history datatable payload as JSON.
      *
      * Shared by the host and group Login/Image history AJAX endpoints, which
@@ -585,10 +620,7 @@ trait FOGPageRender
     protected function renderHistoryData($scope, $route)
     {
         header('Content-type: application/json');
-        Route::listem(
-            $route,
-            ['hostID' => $scope]
-        );
+        $this->_listHistory($route, ['hostID' => $scope]);
         echo Route::getData();
         exit;
     }
@@ -630,7 +662,7 @@ trait FOGPageRender
             ));
         }
 
-        Route::listem(
+        $this->_listHistory(
             'snapintask',
             [
                 'jobID' => $snapinJobs,
@@ -704,11 +736,36 @@ trait FOGPageRender
     }
 
     /**
+     * The `locked` column of a list of sites on a site grants tab: true for a
+     * site that assocPostInverse() refuses. $.registerSiteGrantTab reads it.
+     *
+     * @return array
+     */
+    protected static function siteLockColumn()
+    {
+        $manageable = [];
+        return [
+            'db' => 'siteID',
+            'dt' => 'locked',
+            'removeFromQuery' => true,
+            'prime' => function ($rows) use (&$manageable) {
+                $manageable = Site::manageable(array_column((array)$rows, 'siteID'));
+            },
+            'formatter' => function ($siteID) use (&$manageable) {
+                return !in_array((int)$siteID, $manageable, true);
+            }
+        ];
+    }
+
+    /**
      * Counts the items the object holds through one of its loaders.
      *
      * The one expression behind both an info-card association note and the
      * recordsAssociated an association tab sends after a change, so the card
      * and the tab cannot disagree about the number.
+     *
+     * The loader reads every item, because a save needs them all. The tab
+     * lists only the ones the user may see, so only those count (#3414).
      *
      * @param string $field the object field that loads the items, e.g. 'hosts'
      *
@@ -716,7 +773,16 @@ trait FOGPageRender
      */
     protected function assocCount($field)
     {
-        return count((array)$this->obj->get($field));
+        $scope = Authorization::scopedObjectIDs(rtrim($field, 's'));
+        if (null === $scope) {
+            return count((array)$this->obj->get($field));
+        }
+        return count(
+            array_intersect(
+                array_map('intval', (array)$this->obj->get($field)),
+                array_map('intval', $scope)
+            )
+        );
     }
 
     /**
@@ -803,7 +869,7 @@ trait FOGPageRender
 
         $isDatetime = 0 !== strpos($type, 'timestamp');
         $out = self::toDisplayStored($value, $isDatetime)
-            ->format('Y-m-d H:i:s');
+            ->format(self::displayFormat('datetime'));
 
         // A pre-boundary value is real and usually means exactly what the
         // reader thinks; what it is NOT is UTC, and nothing else on the page
@@ -1478,7 +1544,7 @@ trait FOGPageRender
         $accordionId,
         $basicHook = '',
         $advancedHook = '',
-        callable $powerAnchor = null
+        ?callable $powerAnchor = null
     ) {
         $items = Route::getList(
             'tasktype',
@@ -2174,7 +2240,10 @@ trait FOGPageRender
                     ) => self::makeInput(
                         'form-control',
                         'scheduleSingleTime',
-                        self::niceDate()->format('Y-m-d H:i:s'),
+                        // The POST reads this with viewerDate(), so seed it in
+                        // the viewer's zone, not the storage zone. Machine
+                        // format: the picker and the server both parse it.
+                        self::toDisplay('now')->format('Y-m-d H:i:s'),
                         'text',
                         'delayedinput',
                         ''
@@ -2309,6 +2378,8 @@ trait FOGPageRender
      *   - real sites exist -- blank. Which site a new object belongs to is
      *     the admin's call at that point, and preselecting the catch-all
      *     would quietly grant every new account sight of everything.
+     *   - a user who is limited to sites -- only the sites the post accepts
+     *     are offered, and their only site is selected (#3414).
      *
      * Returns [] when there are no sites and no catch-all, which is the
      * pre-schema-333 window: rendering a select box out of a table that
@@ -2323,16 +2394,36 @@ trait FOGPageRender
         if (SiteScope::catchAllID() < 1 && !SiteScope::sitesInUse()) {
             return [];
         }
+        // A user who is in no site has nothing to choose (#3414).
+        $note = Site::unsitedNote();
+        if ('' !== $note) {
+            return [
+                self::makeLabel($labelClass, 'site', _('Site')) =>
+                    '<p class="form-control-plaintext" id="site">' . \Initiator::e($note) . '</p>'
+            ];
+        }
+        $mine = MulticastSession::limitedSites();
+        $only = Site::onlySite();
         $siteID = (
             (int)filter_input(INPUT_POST, 'site') ?:
-            (SiteScope::sitesInUse() ? 0 : SiteScope::catchAllID())
+            (SiteScope::sitesInUse() ? $only : SiteScope::catchAllID())
         );
         return [
             self::makeLabel(
                 $labelClass,
                 'site',
                 _('Site')
-            ) => (new SiteManager())->buildSelectBox($siteID, 'site')
+            ) => (new SiteManager())->buildSelectBox(
+                $siteID,
+                'site',
+                'name',
+                // An empty filter means every site, so 0 stands for none.
+                null === $mine ? '' : (Site::manageable($mine) ?: [0]),
+                false,
+                'id',
+                '',
+                count((array)$mine) > 1 ? ' required' : ''
+            )
         ];
     }
     /**
@@ -2365,6 +2456,13 @@ trait FOGPageRender
             (int)reset($current)
         );
 
+        // siteTabPost() refuses every choice when it refuses one of the sites
+        // the object is in now.
+        $mayChange = Site::mayChangeSitesOf($current);
+        // Only the sites that the post accepts. buildSelectBox() adds the
+        // selected one. An empty filter means every site, so 0 stands for none.
+        $offered = Site::manageable((array)Route::getIds('site')) ?: [0];
+
         // The select writes the site membership, not a column of this object,
         // so it opts out (#2748).
         $fields = [
@@ -2376,28 +2474,32 @@ trait FOGPageRender
                 $siteID,
                 'site',
                 'name',
-                '',
+                $offered,
                 false,
                 'id',
                 '',
-                self::fogNoField()
+                self::fogNoField() . ($mayChange ? '' : ' disabled')
             )
         ];
 
         $buttons = self::makeButton(
             'site-send',
             _('Update'),
-            'btn btn-primary float-end'
+            'btn btn-primary float-end' . ($mayChange ? '' : ' d-none')
         );
         // Create-and-associate, same button and modal the grid tabs get.
         // Added before the *_FIELDS event so a listener still sees it, and
         // right after Update so Update stays the rightmost (primary) one.
-        $createModal = self::renderAssocCreate(
-            $node . '-site',
-            'site',
-            $buttons,
-            $objectID
-        );
+        // Only an unrestricted user may put the object in a site made here:
+        // nobody else belongs to it yet.
+        $createModal = Authorization::isUnrestricted()
+            ? self::renderAssocCreate(
+                $node . '-site',
+                'site',
+                $buttons,
+                $objectID
+            )
+            : '';
 
         self::$HookManager->processEvent(
             strtoupper($node) . '_SITE_FIELDS',
@@ -2498,8 +2600,8 @@ trait FOGPageRender
      * form having wiped the page.
      *
      * @param string $slug  id prefix for the form and its fields
-     * @param string $start current lower bound, 'Y-m-d H:i:s'
-     * @param string $end   current upper bound, 'Y-m-d H:i:s'
+     * @param string $start current lower bound, FOG's clock, 'Y-m-d H:i:s'
+     * @param string $end   current upper bound, FOG's clock, 'Y-m-d H:i:s'
      * @param string $extra already-escaped markup for report-specific
      *                      controls, dropped in before the submit button
      *
@@ -2534,11 +2636,14 @@ trait FOGPageRender
                 \Initiator::e($slug),
                 \Initiator::e($key),
                 \Initiator::e($key),
+                // In the zone of the viewer, because ReportWindow reads it
+                // back in that zone.
                 // datetime-local wants the ISO 'T' separator; a space-
                 // separated value is simply ignored by the control, which
                 // then renders blank and posts nothing.
                 \Initiator::e(
-                    str_replace(' ', 'T', 'start' === $key ? $start : $end)
+                    self::toDisplay('start' === $key ? $start : $end)
+                        ->format('Y-m-d\TH:i:s')
                 )
             );
             echo '</div>';

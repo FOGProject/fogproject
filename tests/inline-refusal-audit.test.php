@@ -69,6 +69,8 @@ if (isset($argv[1]) && in_array($argv[1], ['apitoken', 'profile', 'role'], true)
         'profile' => NetworkManagement::class, 'role' => RoleManagement::class];
     $page = (new \ReflectionClass($classes[$argv[1]]))
         ->newInstanceWithoutConstructor();
+    // A refusal ends the request with exit, so that exit is the verdict.
+    FogTestHarness::markVerdict();
     try {
         if ('apitoken' === $argv[1]) {
             $page->userAPITokenListPost();
@@ -83,7 +85,7 @@ if (isset($argv[1]) && in_array($argv[1], ['apitoken', 'profile', 'role'], true)
         // fake gives it, which is "allowed" for this test.
         echo 'THROWN=' . $e->getCode() . '|' . $e->getMessage() . "\n";
     }
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 FogTestHarness::boot('inline-refusal-audit');

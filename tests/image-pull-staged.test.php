@@ -25,7 +25,10 @@
  *  7. a chunked file is built from the old live file, which stays in place;
  *  8. the "moved" line carries the ctime read after the rename;
  *  9. a cut pull keeps its staged files and its id in the sweep; a failed
- *     pull does not.
+ *     pull does not;
+ * 10. the folder of another image inside the image folder: nothing in it is
+ *     deleted, counted or written, also when the manifest names its files; a
+ *     failed read of the images changes nothing (#3549).
  *
  * FOG_TEST_PULL_CHILD names another child script (a red proof against the
  * child before the staged swap).
@@ -38,6 +41,7 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('image-pull-staged');
 
+use FOG\Items\Image;
 use FOG\Service\ImagePull;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImageIntegrity;
@@ -176,6 +180,15 @@ class StagedPull extends ImagePull
     protected function imageRow(int $imageID): ?array
     {
         return ['name' => 'Win11', 'path' => 'win11', 'generation' => 4];
+    }
+    /** @var string[]|null the folders of other images; null for a failed read */
+    public static $nested = [];
+    protected function nestedFolders(int $imageID, string $path): array
+    {
+        if (null === self::$nested) {
+            throw new \RuntimeException('images table is gone');
+        }
+        return self::$nested;
     }
     protected function secret(): string
     {
@@ -476,6 +489,8 @@ $drive = function (array $jobMsg, array $send, $atReady = 'move', ?callable $onM
         }
     }
     list($code, $signaled) = $c->finish();
+    // The child changed files. PHP would answer is_link() from its cache.
+    clearstatcache();
     return ['msgs' => $msgs, 'code' => $code, 'signaled' => $signaled];
 };
 $kinds = function (array $msgs, string $kind) {
@@ -789,6 +804,177 @@ $keep = $pull->pullNode($node);
 $t->check('a 403 is a failed pull, not a cut: the id is not kept', [] === $keep);
 $pull->run([$node]);
 $t->check('a failed pull: the sweep removes .fog-pull/10 with its staged file', !file_exists($root . '/.fog-pull/10'));
+
+// ---------------------------------------------------------------------------
+// 10. The folders of other images inside the image folder (#3549).
+// ---------------------------------------------------------------------------
+$inner = ['lab/i.img' => 'INNER', 'lab/deep/j.img' => 'INNER-2', 'a/b/k.img' => 'INNER-3'];
+$gone = ['lab-old/gone.img' => 'x', 'a/gone.img' => 'x'];
+$keptNew = ['lab-old/n.img' => 'NEW-N'];
+$nestedJob = ['nested' => ['lab', 'a/b'], 'foreign' => Image::foreignPatterns(['lab', 'a/b'])];
+$scene($old + $inner + $gone, $new + $keptNew);
+$r = $drive($job($new + $keptNew) + $nestedJob, $new + $keptNew);
+$t->check(
+    'the child: the folders of other images stay, one and two levels down; the extra files beside them go',
+    $snapOf($new + $keptNew + $inner) === $live()
+);
+$t->check(
+    'the child: their files are not counted as extra: ' . json_encode($kinds($r['msgs'], 'ready')),
+    [3] === array_column($kinds($r['msgs'], 'ready'), 'extra')
+);
+$scene($new + ['LAB/i.img' => 'INNER'], $new);
+mkdir($root . '/elsewhere/b', 0755, true);
+file_put_contents($root . '/elsewhere/b/k.img', 'INNER-3');
+symlink($root . '/elsewhere', $root . '/win11/a');
+symlink($root . '/elsewhere', $root . '/win11/z');
+$drive($job($new) + $nestedJob, []);
+$t->check(
+    'the child: letter case does not matter, and only the symlink on the way to an inner image stays',
+    is_file($root . '/win11/LAB/i.img') && is_link($root . '/win11/a') && !is_link($root . '/win11/z')
+    && is_file($root . '/elsewhere/b/k.img')
+);
+
+// A symlink on the way to an inner image, and the pull has a file behind it,
+// or in its place.
+foreach (['a/own.img' => 'OWN', 'A/own.img' => 'OWN', 'a' => 'OWN'] as $path => $content) {
+    $way = explode('/', (string)$path)[0];
+    $scene($new, $new);
+    mkdir($root . '/elsewhere/b', 0755, true);
+    file_put_contents($root . '/elsewhere/b/k.img', 'INNER-3');
+    symlink($root . '/elsewhere', $root . '/win11/' . $way);
+    $r = $drive($job($new + [$path => $content]) + $nestedJob, $new + [$path => $content]);
+    $t->check(
+        "the child: $path would delete the symlink to the folder of an inner image, so the pull fails and the symlink stays: "
+        . json_encode($r['msgs']),
+        is_link($root . '/win11/' . $way) && is_file($root . '/elsewhere/b/k.img')
+        && 1 === count($r['msgs']) && false !== strpos((string)($r['msgs'][0]['failed'] ?? ''), "/win11/$way is a symlink")
+    );
+}
+$r = $drive($job($new + ['a' => 'OWN']), $new + ['a' => 'OWN']);
+$t->check(
+    'the child: with no inner image, a file replaces the symlink as before',
+    !is_link($root . '/win11/a') && 'OWN' === @file_get_contents($root . '/win11/a')
+);
+// The image folder itself is a symlink, also one to a disk that is not there.
+foreach (['/other' => true, '/no-disk' => false] as $to => $there) {
+    $scene([], $new);
+    rmdir($root . '/win11');
+    $there && mkdir($root . $to . '/lab', 0755, true);
+    symlink($root . $to, $root . '/win11');
+    $r = $drive($job($new) + $nestedJob, $new);
+    $t->check(
+        "the child: the image folder is a symlink to $to: with an inner image the pull fails and the symlink stays",
+        is_link($root . '/win11') && $there === is_dir($root . $to . '/lab')
+        && 1 === count($r['msgs']) && false !== strpos((string)($r['msgs'][0]['failed'] ?? ''), '/win11 is a symlink')
+    );
+    $drive($job($new), $new);
+    $t->check(
+        "the child: the image folder is a symlink to $to: with no inner image, a folder replaces it as before",
+        !is_link($root . '/win11') && $snapOf($new) === $live()
+    );
+}
+
+// The copies that a capture kept (Image::keptName()).
+$copies = [
+    'lab.movetmp.img11.gen3/i.img' => 'K3',
+    'lab.movetmp.img11.gen12.2/deep/j.img' => 'K12',
+    'a/b.movetmp.img12.gen1.drop/k.img' => 'K1',
+    // The copy while a new one lands: it names no image.
+    'lab.movetmp/deep/j.img' => 'K5',
+    'a/b.movetmp.drop/k.img' => 'K6',
+    // Copies of images that have another path now.
+    'lab.movetmp.img12.gen3/o.img' => 'K7',
+    'x/y/old.movetmp.img7.gen3/o.img' => 'K8'
+];
+$alike = [
+    'lab.movetmp.img7.txt' => 'O1',
+    'lab.movetmp.img11.gen3x/o.img' => 'O2',
+    'lab.movetmp.txt' => 'O3',
+    'x/lab.movetmp/o.img' => 'O4'
+];
+$scene($new + $copies + $alike, $new);
+mkdir($root . '/win11/lab.movetmp.img11.gen9', 0755);
+$r = $drive($job($new) + $nestedJob, []);
+$t->check(
+    'the child: the kept copies of inner images stay, an empty one too; names that only look alike go',
+    is_dir($root . '/win11/lab.movetmp.img11.gen9') && rmdir($root . '/win11/lab.movetmp.img11.gen9')
+    && $snapOf($new + $copies) === $live()
+);
+$t->check(
+    'the child: only the names that look alike are counted as extra: ' . json_encode($kinds($r['msgs'], 'ready')),
+    [4] === array_column($kinds($r['msgs'], 'ready'), 'extra')
+);
+StagedPull::$nested = [];
+$here = ['lab.movetmp.img7.gen3/i.img' => 'K3', 'x/y/old.movetmp.img8.gen1.drop/i.img' => 'K4'];
+$scene($old + $here + ['lab.movetmp/o.img' => 'x'], $new + ['z/lab.movetmp.img7.gen2/i.img' => 'FROM-THE-MASTER'] + $alike);
+$newPull()->run([$node]);
+$t->check(
+    'the pull, no inner image: a kept copy with an ID is neither deleted nor written, at any depth; the rest is as before',
+    $snapOf($new + $here + $alike) === $live()
+);
+$scene($old, ['lab.movetmp.img7.gen3/i.img' => 'FROM-THE-MASTER']);
+$original = $live();
+$newPull()->run([$node]);
+$t->check(
+    'the pull, no inner image: a manifest with only kept copies fails, and the live folder is untouched',
+    $original === $live() && ['failed'] === array_column(StagedPull::$records, 'state')
+);
+StagedPull::$nested = ['lab'];
+$here = ['lab.movetmp.img11.gen3/i.img' => 'K3', 'lab.movetmp/i.img' => 'K5'];
+$scene($old + $here, $new + [
+    'lab.movetmp.img11.gen2/i.img' => 'FROM-THE-MASTER',
+    'lab.movetmp/more.img' => 'FROM-THE-MASTER',
+    'lab.movetmp.drop/i.img' => 'FROM-THE-MASTER'
+] + $alike);
+$newPull()->run([$node]);
+$t->check(
+    'the pull: the kept copies of the inner image are neither deleted nor written; names that only look alike are pulled',
+    $snapOf($new + $here + $alike) === $live()
+);
+
+// The daemon: a manifest that names files of the inner image.
+$named = ['lab/i.img' => 'FROM-THE-MASTER', 'lab/only-master.img' => 'M'];
+$scene($old + $inner, $new + $named);
+$log = $plain([]);
+$newPull()->run([$node]);
+$t->check(
+    'the pull: the inner image is neither deleted nor written, and a folder that is no other image\'s is cleaned',
+    $snapOf($new + array_diff_key($inner, ['a/b/k.img' => 1])) === $live()
+);
+$t->check(
+    'the pull: no file of the inner image is asked for',
+    [] === preg_grep('#^lab/#', array_column(StagedMaster::$requests, 'path'))
+);
+$t->check(
+    'the pull: the copy is recorded as verified, and the log names the folder',
+    ['pulling', 'verified'] === array_column(StagedPull::$records, 'state')
+    && 1 === count(preg_grep('/Image Win11: these folders .* are left out: lab$/', $log))
+);
+StagedPull::$records = $plain([]);
+StagedMaster::$requests = $plain([]);
+$newPull()->run([$node]);
+$t->check(
+    'the pull: the next pass finds nothing to do, so it does not loop',
+    ['verified'] === array_column(StagedPull::$records, 'state')
+    && ['manifest'] === array_column(StagedMaster::$requests, 'op')
+);
+$scene($old + $inner, $named);
+$original = $live();
+$newPull()->run([$node]);
+$t->check(
+    'the pull: a manifest with only files of the inner image fails, and the live folder is untouched',
+    $original === $live() && ['failed'] === array_column(StagedPull::$records, 'state')
+);
+StagedPull::$nested = null;
+$scene($old + $inner, $new);
+$original = $live();
+$log = $plain([]);
+$keep = $newPull()->pullNode($node);
+$t->check(
+    'the pull: the images cannot be read: nothing is asked, recorded or changed, and the log says why',
+    [10] === $keep && $original === $live() && [] === StagedMaster::$requests && [] === StagedPull::$records
+    && 1 === count(preg_grep('/Image Win11: waiting, .*images table is gone/', $log))
+);
 
 ImagePull::$fetcher = null;
 $t->finish();

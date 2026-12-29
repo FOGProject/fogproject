@@ -14,6 +14,7 @@ namespace FOG\Service;
 
 use FOG\Base\FOGController;
 use FOG\Router\Route;
+use FOG\Util\ImageSource;
 
 /**
  * Shared group-to-group and group-to-node replication.
@@ -67,7 +68,6 @@ abstract class FOGReplicator extends FOGService
      *
      * Required keys:
      *   prefix      settings-key prefix, e.g. 'SYNCREPLICATOR'
-     *   log         default log filename
      *   dev         default console device
      *   route       route class for the item, e.g. 'image'
      *   assocRoute  route class for the group association
@@ -110,7 +110,7 @@ abstract class FOGReplicator extends FOGService
      * Every descriptor this service runs in one pass, in order.
      *
      * One entry unless a subclass overrides it. The service-level keys
-     * (prefix, log, dev) always come from descriptor(), whatever this
+     * (prefix, dev) always come from descriptor(), whatever this
      * returns, so a service has one switch, one schedule and one log.
      *
      * @return array A list of descriptor arrays.
@@ -211,19 +211,7 @@ abstract class FOGReplicator extends FOGService
                 static::$sleeptime
             ]
         );
-        static::$log = sprintf(
-            '%s%s',
-            (
-                self::$logpath ?
-                self::$logpath :
-                FOG_LOG_DIR . DS
-            ),
-            (
-                $log ?
-                $log :
-                $this->_d('log')
-            )
-        );
+        static::$log = self::serviceLogFile($prefix . 'LOGFILENAME', $log);
         // GH-497: the log is not deleted on start. Rotation is handled by
         // FOGService, so a restart no longer throws away the evidence of
         // whatever made the admin restart the service.
@@ -255,6 +243,7 @@ abstract class FOGReplicator extends FOGService
             if (self::$_repOn < 1) {
                 throw new \Exception($this->_d('msg', 'disabled'));
             }
+            $this->_handBackVerified();
             // A machine that masters no node still runs the image pull pass
             // below (ADR 0046, step 2); "not the master" is logged after it.
             $notMaster = null;
@@ -309,7 +298,8 @@ abstract class FOGReplicator extends FOGService
                 [],
                 [':now' => self::storageNow()]
             );
-            if (false === $done) {
+            // query() returns its object also when the statement failed.
+            if (!empty($done->error)) {
                 throw new \RuntimeException(_('the query failed'));
             }
         } catch (\Throwable $e) {
@@ -320,6 +310,39 @@ abstract class FOGReplicator extends FOGService
                     $e->getMessage()
                 )
             );
+        }
+    }
+    /**
+     * Makes the primary group the source again for each image whose branch
+     * copy and primary copy are verified (ADR 0060, D6), before the push of
+     * the cycle. The main server does this for every group, because a branch
+     * master that is a storage node cannot write the flag. It obeys
+     * SYNCREPLICATORIMAGESENABLED like the image push. A failure is logged
+     * and never ends the cycle: the branch stays the source.
+     *
+     * @return void
+     */
+    private function _handBackVerified()
+    {
+        // As in _purgeExpiredTransfers(): not on a storage-node install.
+        if (!defined('DATABASE_USERNAME') || self::isStorageNodeInstall()) {
+            return;
+        }
+        try {
+            $kindOn = self::getSetting('SYNCREPLICATORIMAGESENABLED');
+            if (null !== $kindOn && (int)$kindOn < 1) {
+                return;
+            }
+            foreach (ImageSource::handBackVerified() as $name) {
+                self::outall(
+                    ' * ' . sprintf(
+                        _('%1$s: the primary group holds the newest copy again'),
+                        addcslashes($name, "\0..\37\177")
+                    )
+                );
+            }
+        } catch (\Throwable $e) {
+            self::outall(' * ' . addcslashes($e->getMessage(), "\0..\37\177"));
         }
     }
     /**

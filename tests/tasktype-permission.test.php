@@ -166,7 +166,7 @@ if ($fails) {
     foreach ($fails as $f) {
         echo "FAIL: $f\n";
     }
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "PASS: tasktype permission\n";
-exit(0);
+FogTestHarness::verdict(0);

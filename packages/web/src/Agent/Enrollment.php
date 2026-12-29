@@ -23,6 +23,7 @@ use FOG\Items\AgentEnrollToken;
 use FOG\Items\Host;
 use FOG\Items\Inventory;
 use FOG\Managers\HostManager;
+use FOG\Net\NodeCertIssuer;
 use FOG\Router\Route;
 
 /**
@@ -625,8 +626,7 @@ class Enrollment extends FOGBase
         if ($hours < 1 || !self::validDate($deployed)) {
             return false;
         }
-        $when = strtotime($deployed);
-        return $when !== false && (time() - $when) <= $hours * 3600;
+        return time() - self::niceDate($deployed)->getTimestamp() <= $hours * 3600;
     }
 
     /**
@@ -648,7 +648,7 @@ class Enrollment extends FOGBase
             return false;
         }
         $expires = (string)$Token->get('expires');
-        if (self::validDate($expires) && strtotime($expires) < time()) {
+        if (self::validDate($expires) && self::niceDate($expires) < self::niceDate()) {
             return false;
         }
         $uses = (int)$Token->get('uses');
@@ -945,7 +945,7 @@ class Enrollment extends FOGBase
             }
         }
         if (!$leaf) {
-            throw new \RuntimeException(trim((string)$output) ?: 'signing failed', 503);
+            throw new \RuntimeException(NodeCertIssuer::reason($output) ?: 'signing failed', 503);
         }
         return [$leaf, $chain];
     }

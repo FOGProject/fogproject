@@ -15,7 +15,7 @@ log=/var/log/fogcustom/fogimagesize.log dev=/dev/tty3 zzz=3600
    * We are group ID: 3. We are group name: GroupOne
    * We are node ID: 7. We are node name: NodeSeven
    * Finding any images associated with this group as its primary group
-  [getIds imageassociation field=imageID find={"primary":1,"storagegroupID":3}]
+  [sourceImageIDs 3]
   [getIds image field=- find={"id":[],"isEnabled":1}]
    * No images associated with this group as master.
    * Completed.
@@ -27,7 +27,7 @@ log=/var/log/fogcustom/fogimagesize.log dev=/dev/tty3 zzz=3600
    * We are group ID: 3. We are group name: GroupOne
    * We are node ID: 7. We are node name: NodeSeven
    * Finding any images associated with this group as its primary group
-  [getIds imageassociation field=imageID find={"primary":1,"storagegroupID":3}]
+  [sourceImageIDs 3]
   [getIds image field=- find={"id":[11,22],"isEnabled":1}]
    * Found 2 images to update size values as needed.
   [getList image]

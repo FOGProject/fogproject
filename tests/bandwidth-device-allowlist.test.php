@@ -24,6 +24,9 @@ if ('1' === (string)getenv('BWA_CHILD')) {
     $net = new \ReflectionProperty(Route::class, '_sysClassNet');
     $net->setAccessible(true);
     $net->setValue(null, (string)getenv('BWA_NET'));
+    // Route::bandwidth() ends this child with its own exit; that is the
+    // child's expected end, not a test verdict.
+    FogTestHarness::markVerdict();
     Route::bandwidth((string)getenv('BWA_DEV'));
     exit(0);
 }
@@ -108,7 +111,7 @@ if ($fails) {
     foreach ($fails as $f) {
         fwrite(STDERR, "FAIL: $f\n");
     }
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "OK: bandwidth() reads only an interface /sys/class/net lists\n";
-exit(0);
+FogTestHarness::verdict(0);

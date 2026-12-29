@@ -92,6 +92,8 @@ blHost
 blReports
 blConstrain
 blExtCA
+blNtp
+blNtpDhcp
 answer
 inextcacert
 inextcakey

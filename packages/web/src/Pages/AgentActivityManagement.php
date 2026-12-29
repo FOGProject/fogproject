@@ -13,6 +13,7 @@
 
 namespace FOG\Pages;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
@@ -212,6 +213,9 @@ class AgentActivityManagement extends FOGPage
         // with SUBSTRING_INDEX -- builds a string of every row's type for
         // every host just to read the first one, and silently truncates at
         // group_concat_max_len on any host with a long history.
+        //
+        // Every row is about a host, so the host decides who sees it (#3414).
+        $hostScope = Authorization::scopedObjectWhere('host', '`auditLog`.`alSubjectID`');
         $rows = self::$DB->query(
             'SELECT a.`alSubjectID` AS `hostID`, h.`hostName` AS `hostName`, '
             . 's.`events` AS `events`, s.`lastTime` AS `lastTime`, '
@@ -223,6 +227,7 @@ class AgentActivityManagement extends FOGPage
             . 'MAX(`alID`) AS `maxID`, MAX(`alCreatedTime`) AS `lastTime` '
             . 'FROM `auditLog` '
             . 'WHERE `alType` LIKE :prefix AND `alSubjectType` = \'host\' '
+            . (null === $hostScope ? '' : 'AND (' . $hostScope . ') ')
             . 'GROUP BY `alSubjectID`'
             . ') s ON s.`alSubjectID` = a.`alSubjectID` '
             . 'AND s.`maxID` = a.`alID` '
@@ -256,6 +261,13 @@ class AgentActivityManagement extends FOGPage
                     : self::toDisplayStored(
                         (string) $row['lastTime']
                     )->format('Y-m-d H:i:s'),
+                // The viewer's date and time format (#3154); lastTime stays
+                // the sortable machine string.
+                'lastTime__display' => '' === (string) ($row['lastTime'] ?? '')
+                    ? ''
+                    : self::toDisplayStored(
+                        (string) $row['lastTime']
+                    )->format(self::displayFormat('datetime')),
                 'lastType' => (string) ($row['lastType'] ?? ''),
                 // The newest row IN FULL, not just its type. It is the one
                 // row of the host that is always on screen -- the anchor its

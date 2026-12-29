@@ -20,7 +20,7 @@
  * @link     https://fogproject.org
  */
 
-use FOG\Base\FOGCore;
+use FOG\Db\DatabaseManager;
 use FOG\Managers\StorageNodeManager;
 
 /**
@@ -76,6 +76,11 @@ $exists = (new StorageNodeManager())
     ->exists($ip, '', 'ip');
 if ($exists) {
     $val = 'exists';
+} elseif (DatabaseManager::getDB()->error) {
+    // exists() answers false for a query that failed too. The installer skips
+    // a node move on "none", so a failed query must not read as one (#3353).
+    echo 'failed: the storage node lookup did not run; see the error log';
+    exit(1);
 }
 echo $val;
 exit(0);

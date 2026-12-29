@@ -18,7 +18,6 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\SnapinSaveException;
-use FOG\Exception\UploadException;
 use FOG\Items\Snapin;
 use FOG\Items\StorageGroup;
 use FOG\Managers\FileDeleteQueueManager;
@@ -27,6 +26,7 @@ use FOG\Managers\SnapinManager;
 use FOG\Managers\StorageGroupManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\UploadLimit;
 
 /**
  * Snapin management page
@@ -364,21 +364,16 @@ class SnapinManagement extends FOGPage
         if ($storagegroup > 0) {
             $sgID = $storagegroup;
         } else {
-            $sgID = self::minId(Route::getIds('storagegroup', false));
+            $sgID = Snapin::defaultStorageGroupID();
         }
         $StorageGroup = new StorageGroup($sgID);
         $StorageGroups = (new StorageGroupManager())
             ->buildSelectBox($sgID, '', 'id');
         self::$selected = '';
         self::$selected = $snapinfileexist;
-        $filelist = [];
-        $StorageNode = $StorageGroup->getMasterStorageNode();
-        $filelist = $StorageNode->get('snapinfiles');
-        natcasesort($filelist);
-        $filelist = array_values(
-            array_unique(
-                array_filter($filelist)
-            )
+        $filelist = self::_snapinFileNames(
+            $StorageGroup->getMasterStorageNode()->get('snapinfiles'),
+            $snapinfileexist
         );
         ob_start();
         array_map(self::$buildSelectBox, $filelist);
@@ -497,7 +492,7 @@ class SnapinManagement extends FOGPage
             self::makeLabel(
                 $labelClass,
                 'snapinfile',
-                _('Snapin File')
+                _('Snapin File') . UploadLimit::maxSizeNote()
             ) => '<div class="input-group">'
             . self::makeLabel(
                 'btn btn-info',
@@ -1091,7 +1086,7 @@ class SnapinManagement extends FOGPage
             self::makeLabel(
                 $labelClass,
                 'snapinfile',
-                _('Snapin File')
+                _('Snapin File') . UploadLimit::maxSizeNote()
             ) => '<div class="input-group">'
             . self::makeLabel(
                 'btn btn-info',
@@ -1447,6 +1442,14 @@ class SnapinManagement extends FOGPage
         if ($uploadfile) {
             $snapinfile = $uploadfile;
         }
+        // PHP names a file it refused (over upload_max_filesize) but stores
+        // nothing, so the error is checked before the name is used (#3662).
+        $error = (int)($_FILES['snapinfile']['error'] ?? UPLOAD_ERR_NO_FILE);
+        if (UPLOAD_ERR_OK !== $error && UPLOAD_ERR_NO_FILE !== $error) {
+            throw new \InvalidArgumentException(
+                UploadLimit::errorMessage($error, _('Snapin File'))
+            );
+        }
         $protected = (int)isset($_POST['protected']);
         $isEnabled = (int)isset($_POST['isEnabled']);
         $toReplicate = (int)isset($_POST['toReplicate']);
@@ -1492,9 +1495,6 @@ class SnapinManagement extends FOGPage
             ->obj
             ->getStorageGroup()
             ->getMasterStorageNode();
-        if (!$snapinfile && $_FILES['snapinfile']['error'] > 0) {
-            throw new UploadException($_FILES['snapinfile']['error']);
-        }
         $src = sprintf(
             '%s/%s',
             dirname($_FILES['snapinfile']['tmp_name']),
@@ -1552,6 +1552,17 @@ class SnapinManagement extends FOGPage
                 );
             }
             self::$FOGSSH->sftp();
+            // Only now: a node that does not answer keeps the queued delete.
+            try {
+                Snapin::takeBackDeletes(
+                    [$snapinfile],
+                    (int)$this->obj->getStorageGroup()->get('id'),
+                    $StorageNode
+                );
+            } catch (\Throwable $e) {
+                self::$FOGSSH->disconnect();
+                throw $e;
+            }
             $rdir = $StorageNode->get('snapinpath');
             if (!self::$FOGSSH->exists($rdir)) {
                 if (false === self::$FOGSSH->sftp_mkdir($rdir)) {
@@ -2157,6 +2168,25 @@ class SnapinManagement extends FOGPage
         ));
     }
     /**
+     * The file names that a snapin file menu offers.
+     *
+     * An offline node gives no list ('' and not an array). The selected file
+     * is then the only option, so that the snapin can still be saved.
+     *
+     * @param mixed  $files    What the node answered for 'snapinfiles'.
+     * @param string $selected The file name the menu has selected.
+     *
+     * @return array
+     */
+    private static function _snapinFileNames($files, $selected)
+    {
+        $files = array_unique(
+            array_filter(is_array($files) ? $files : [$selected])
+        );
+        natcasesort($files);
+        return array_values($files);
+    }
+    /**
      * Builds the "Snapin File (exists)" options from the master storage node.
      *
      * Shared by the general tab and getSnapinFileSelector(), so the list the
@@ -2169,19 +2199,14 @@ class SnapinManagement extends FOGPage
     private function _snapinFileOptions($selected)
     {
         self::$selected = $selected;
-        $filelist = $this
-            ->obj
-            ->getStorageGroup()
-            ->getMasterStorageNode()
-            ->get('snapinfiles');
-        $filelist = array_values(
-            array_unique(
-                array_filter(
-                    $filelist
-                )
-            )
+        $filelist = self::_snapinFileNames(
+            $this
+                ->obj
+                ->getStorageGroup()
+                ->getMasterStorageNode()
+                ->get('snapinfiles'),
+            $selected
         );
-        natcasesort($filelist);
         ob_start();
         array_map(self::$buildSelectBox, $filelist);
         return [
@@ -2247,6 +2272,9 @@ class SnapinManagement extends FOGPage
                 ]
             ]
         );
+        // Once, here, not in the pane: the pane is replaced on every
+        // selection. The list the Hosts Assigned count opens.
+        echo self::overviewListModal(['host']);
     }
 
     /**
@@ -2467,6 +2495,68 @@ class SnapinManagement extends FOGPage
     }
 
     /**
+     * The hosts the Hosts Assigned tile counts, as JSON.
+     *
+     * The get prefix maps to snapin.view. The names are host names, so the
+     * user also needs host.view, the permission of the host list.
+     *
+     * @return void
+     */
+    public function getOverviewHosts()
+    {
+        header('Content-type: application/json');
+        if (Authorization::refuses('host.view')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                json_encode(['error' => _('You do not have permission to list hosts.')])
+            );
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'data' => self::overviewAssignedHosts(
+                        (int)self::requestParam('id', 0),
+                        Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+                    )
+                ]
+            )
+        );
+    }
+
+    /**
+     * The hosts overviewAssigned() counts, by name. No LIMIT.
+     *
+     * @param int         $snapinID The snapin. A non-positive id has no hosts.
+     * @param string|null $where    The host scope fragment, or null for none.
+     *
+     * @return array[] id, name
+     */
+    public static function overviewAssignedHosts($snapinID, $where = null)
+    {
+        if ((int)$snapinID < 1) {
+            return [];
+        }
+        $rows = self::$DB->query(
+            'SELECT `hosts`.`hostID` AS `id`, `hosts`.`hostName` AS `name` '
+            . 'FROM `snapinAssoc` '
+            . 'JOIN `hosts` ON `hosts`.`hostID` = `snapinAssoc`.`saHostID` '
+            . 'WHERE `snapinAssoc`.`saSnapinID` = :snapin'
+            . (null === $where ? '' : ' AND (' . $where . ')')
+            . ' ORDER BY `hosts`.`hostName` ASC',
+            [],
+            [':snapin' => (int)$snapinID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false, and (array)false is [false].
+        $rows = is_array($rows) ? $rows : [];
+        $out = [];
+        foreach ($rows as $row) {
+            $out[] = ['id' => (int)$row['id'], 'name' => (string)$row['name']];
+        }
+        return $out;
+    }
+
+    /**
      * The snapin's storage groups and the enabled master node of each.
      *
      * Named columns only: `nfsGroupMembers` carries the node's credentials
@@ -2588,7 +2678,7 @@ class SnapinManagement extends FOGPage
                 // NULL when the run's job is gone: no host, not host 0.
                 'hostID' => null === $row['hostID'] ? null : (int)$row['hostID'],
                 'host' => (string)$row['hostName'],
-                'completed' => self::formatTime($row['completed'], 'Y-m-d H:i'),
+                'completed' => self::formatTime($row['completed'], self::displayFormat('datetime-short')),
                 'code' => (int)$row['code'],
                 'ok' => 0 === (int)$row['code']
             ];
@@ -2597,7 +2687,7 @@ class SnapinManagement extends FOGPage
             'kinds' => $kinds,
             'last' => null === $last
                 ? ''
-                : self::formatTime($last, 'Y-m-d H:i'),
+                : self::formatTime($last, self::displayFormat('datetime-short')),
             'failureRate' => $runs > 0
                 ? round(($totals['failed'] ?? 0) / $runs * 100, 1)
                 : null,

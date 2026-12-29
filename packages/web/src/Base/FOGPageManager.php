@@ -15,6 +15,7 @@ namespace FOG\Base;
 
 use FOG\Auth\Authorization;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Util\UploadLimit;
 
 /**
  * Manages and presents the page items
@@ -345,6 +346,27 @@ class FOGPageManager extends FOGBase
                     $this->classValue,
                     $id
                 );
+            }
+            // PHP drops the body of a POST over post_max_size, so the handler
+            // would report an empty form (#3662). Answer for every upload here,
+            // after sign-in, CSRF and permission, before the handler.
+            $limit = (string)ini_get('post_max_size');
+            if (!$schemaBootstrap
+                && self::$FOGUser->isValid()
+                && UploadLimit::postDropped($_SERVER, $_POST, $_FILES, $limit)
+            ) {
+                // A handler with no Post or Ajax suffix checks CSRF itself,
+                // and it does not run now.
+                self::checkAuthAndCSRF();
+                header('Content-type: application/json');
+                http_response_code(HTTPResponseCodes::HTTP_PAYLOAD_TOO_LARGE);
+                echo json_encode(
+                    [
+                        'error' => UploadLimit::tooLargeMessage($limit),
+                        'title' => _('Upload Failed')
+                    ]
+                );
+                exit;
             }
             if (self::$post) {
                 self::setRequest();

@@ -136,15 +136,16 @@ class ImageVerificationManager extends FOGManagerController
      * @param int $imageID The image.
      * @param int $nodeID  The storage node.
      *
-     * @return array|null state, generation, repairAt (null when no repair
+     * @return array|null state, generation, requested (0, or a constant of
+     *                    ImageIntegrity), lastSuccessGeneration, repairAt (null when no repair
      *                    window was opened) and repairAttempts; null when
      *                    there is no row
      */
     public function currentRow($imageID, $nodeID)
     {
         $st = self::$DB->link()->prepare(
-            'SELECT `ivState`, `ivGeneration`, `ivRepairAt`,'
-            . ' `ivRepairAttempts`'
+            'SELECT `ivState`, `ivGeneration`, `ivRequested`, `ivRepairAt`,'
+            . ' `ivRepairAttempts`, `ivLastSuccessGeneration`'
             . ' FROM `imageVerifications`'
             . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
         );
@@ -156,6 +157,8 @@ class ImageVerificationManager extends FOGManagerController
         return [
             'state' => (string)$row['ivState'],
             'generation' => (int)$row['ivGeneration'],
+            'requested' => (int)$row['ivRequested'],
+            'lastSuccessGeneration' => (int)$row['ivLastSuccessGeneration'],
             'repairAt' => $row['ivRepairAt'],
             'repairAttempts' => (int)$row['ivRepairAttempts']
         ];

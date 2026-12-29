@@ -30,6 +30,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 require_once __DIR__ . '/lib/assoc-where.php';
 require_once __DIR__ . '/lib/revision-store.php';
 
@@ -295,7 +296,7 @@ function pdhReq($method, $sub, array $params, array $state, $csrf = true)
     // deadlocks once the child's stderr fills a small pipe.
     $errFile = tempnam(sys_get_temp_dir(), 'pdh-err-');
     $proc = proc_open(
-        [trim((string)shell_exec('command -v php-cgi')), '-q'],
+        array_merge([trim((string)shell_exec('command -v php-cgi')), '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,

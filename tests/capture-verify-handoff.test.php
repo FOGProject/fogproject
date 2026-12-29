@@ -2,10 +2,11 @@
 /**
  * The capture hands the new master to FOGImageVerify (#2429, phase 4, slice 4).
  *
- * With IMAGEVERIFYREPAIR on, the replicator holds an image until its master
- * copy is Verified. A capture makes a new generation and purges the old
- * manifests, so without a handoff the master stays unverified until the next
- * full pass (up to an hour) and replication waits that long. TaskQueue's
+ * A capture makes a new generation and purges the old manifests, so without a
+ * handoff the master stays unverified until the next full pass (up to an
+ * hour). Until then an HTTPS deploy falls back to NFS or waits, replication
+ * waits with IMAGEVERIFYREPAIR on, and a generation that the next capture
+ * archives first keeps no checksums on a storage node. TaskQueue's
  * _moveUpload() marks the node the capture wrote to as DUE after the purge, so
  * that node's 60 second look builds the manifest and verifies the master.
  *
@@ -13,10 +14,10 @@
  * collaborators are doubles: the SSH session, the manifest and verification
  * managers, the audit writer). It pins:
  *
- *  1. Setting on: markDue() is called once, for the image and for the node
+ *  1. Image Verify on: markDue() is called once, for the image and for the node
  *     the capture wrote to, AFTER the manifests of the older generations are
  *     purged.
- *  2. Setting off: markDue() is never called, and the purge runs as before.
+ *  2. Image Verify off: markDue() is never called, and the purge runs as before.
  *  3. A markDue() that throws does not fail the capture: the move still
  *     finishes, and the run is marked PARTIAL.
  *  4. A task that is not a capture hands nothing off.
@@ -89,13 +90,20 @@ eval(
     . '  public $username; public $password; public $host;'
     . '  public function connect($a, $port) { return true; }'
     . '  public function exists($p) { return false; }'
+    . '  public function captureDestinationExists($root, $imagePath) { return false; }'
+    // Only the staging folders are there: no image and no copy beside it.
+    . '  public function sftp_lstat($p) { return 0 === strpos($p, "/images/dev") ? ["mode" => 0040775] : false; }'
     . '  public static $renames = []; public static $listing = []; public static $unlinked = [];'
     // $listing answers the staging folder, $destListing the image folder,
     // $order is the sequence of the writes, $failUnlink makes unlinkFile()
     // fail for a name that ends in it.
     . '  public static $destListing = []; public static $order = []; public static $failUnlink = "";'
     . '  public function delete($p) { return true; }'
-    . '  public function listDir($p) { return "/images/img7" === $p ? self::$destListing : self::$listing; }'
+    // No file came over NFS.
+    . '  public function listDir($p) {'
+    . '    if (0 === strpos($p, "/images/dev/")) { return []; }'
+    . '    return "/images/img7" === $p ? self::$destListing : self::$listing;'
+    . '  }'
     . '  public function unlinkFile($p) {'
     . '    self::$order[] = "unlink " . $p;'
     . '    if ("" !== self::$failUnlink && substr($p, -strlen(self::$failUnlink)) === self::$failUnlink) { return false; }'
@@ -125,6 +133,7 @@ eval(
     . '  public static function hasRequestParam($k) { return true; }'
     . '  public static function requestParam($k) { return "aa:bb:cc:dd:ee:ff"; }'
     . '  public static function niceDate() { return new \DateTime("2030-01-01 10:00:00"); }'
+    . FogTestHarness::liftMethod($queue, '_connectNode')
     . FogTestHarness::liftMethod($queue, '_moveUpload')
     // The test calls the private method through this.
     . '  public function run() { $this->_moveUpload(); }'
@@ -134,21 +143,20 @@ eval(
 /**
  * Runs the real _moveUpload() for a capture of image 7 to node 3.
  *
- * @param bool $setting IMAGEVERIFYREPAIR on.
+ * @param bool $setting IMAGEVERIFYGLOBALENABLED on.
  * @param bool $capture True when the task is a capture.
  * @param bool $throw   True when markDue() throws.
- * @param bool $https   True when the capture node has serveHttps on.
  *
  * @return array The events in order, and the exception message ('' for none).
  */
-function runHandoff($setting, $capture = true, $throw = false, $https = false)
+function runHandoff($setting, $capture = true, $throw = false)
 {
     \FOGTest\Q::$events = [];
     \FOGTest\Q::$due = [];
     \FOGTest\Audit::$outcomes = [];
     \FOGTest\Task::$capture = $capture;
     \FOGTest\ImageVerificationManager::$throw = $throw;
-    \FOGTest\Q::$settings = ['IMAGEVERIFYREPAIR' => $setting ? '1' : '0'];
+    \FOGTest\Q::$settings = ['IMAGEVERIFYGLOBALENABLED' => $setting ? '1' : '0'];
     \FOGTest\Q::$FOGSSH = new \FOGTest\Ssh();
     \FOGTest\Q::$DB = new \FOGTest\Db();
     \FOGTest\Q::$Host = new \FOGTest\Row(['archID' => 0, 'mac' => '00:11:22:33:44:55']);
@@ -156,8 +164,7 @@ function runHandoff($setting, $capture = true, $throw = false, $https = false)
     $q->Task = new \FOGTest\Task();
     $q->Image = new \FOGTest\Row(['id' => 7, 'generation' => 2, 'path' => 'img7', 'format' => 0]);
     $q->StorageNode = new \FOGTest\Row(
-        ['id' => 3, 'ftppath' => '/images', 'user' => 'u', 'pass' => 'p', 'ip' => '10.0.0.3',
-            'serveHttps' => $https ? 1 : 0]
+        ['id' => 3, 'ftppath' => '/images', 'user' => 'u', 'pass' => 'p', 'ip' => '10.0.0.3']
     );
     $error = '';
     try {
@@ -188,27 +195,6 @@ list($events, $error) = runHandoff(false);
 $t->check(
     'setting off: markDue() is never called; the purge runs as before',
     '' === $error && [] === \FOGTest\Q::$due && in_array('purge', $events, true)
-);
-
-// An HTTPS deploy needs a verified manifest of the current generation
-// (ADR 0046), so a node that serves HTTPS is handed off with the setting off.
-list($events, $error) = runHandoff(false, true, false, true);
-$t->check(
-    'setting off, node serves HTTPS: markDue() is called once for (7, 3) after the purge',
-    '' === $error && [[7, 3]] === \FOGTest\Q::$due
-        && array_search('purge', $events, true) < array_search('due', $events, true)
-);
-
-list($events, $error) = runHandoff(false, true, false, false);
-$t->check(
-    'setting off, node does not serve HTTPS: markDue() is never called',
-    '' === $error && [] === \FOGTest\Q::$due
-);
-
-list($events, $error) = runHandoff(true, true, false, true);
-$t->check(
-    'setting on, node serves HTTPS: markDue() is called once, not twice',
-    '' === $error && [[7, 3]] === \FOGTest\Q::$due
 );
 
 list($events, $error) = runHandoff(true, true, true);

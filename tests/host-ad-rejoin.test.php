@@ -92,10 +92,21 @@ $childClass = new \ReflectionProperty(FOG\Base\FOGPage::class, 'childClass');
 $childClass->setAccessible(true);
 $childClass->setValue($page, 'Host');
 $GLOBALS['node'] = 'host';
+$user = (new \FOG\Items\User())->set('id', 3)->set('name', 'viewer');
+foreach (['FOGBase', 'Authorization'] as $class) {
+    FogTestHarness::setStatic($class, 'FOGUser', $user);
+}
 
-ob_start();
 $render = new \ReflectionMethod(HostManagement::class, 'hostAD');
 $render->setAccessible(true);
+// The inspect post goes to sub=edit, so a viewer gets no button for it.
+FogTestHarness::setStatic('Authorization', '_permCache', [3 => ['host.view']]);
+ob_start();
+$render->invoke($page);
+$t->check('a viewer gets no Inspect button',
+    false === strpos(ob_get_clean(), 'id="rejoin-inspect"'));
+FogTestHarness::setStatic('Authorization', '_permCache', [3 => ['host.view', 'host.edit']]);
+ob_start();
 $render->invoke($page);
 $html = ob_get_clean();
 

@@ -13,14 +13,18 @@
 
 namespace FOG\Items;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\SnapinSaveException;
 use FOG\Exception\UploadException;
+use FOG\Managers\FileDeleteQueueManager;
 use FOG\Managers\SnapinJobManager;
 use FOG\Managers\SnapinManager;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\SyncPathRules;
+use FOG\Util\UploadLimit;
 
 /**
  * The snapin object.
@@ -255,7 +259,7 @@ class Snapin extends FOGController
         return $this->load();
     }
     /**
-     * Deletes the snapin file.
+     * Queues the delete of the snapin file. Call it before destroy().
      *
      * @return bool
      */
@@ -264,16 +268,7 @@ class Snapin extends FOGController
         if ($this->get('protected')) {
             throw new \Exception(_('Snapin is protected and cannot be deleted'));
         }
-        foreach ($this->get('storagegroups') as $storagegroupID) {
-            (new FileDeleteQueue())
-                ->set('path', $this->get('file'))
-                ->set('pathtype', 'Snapin')
-                ->set('createdTime', self::storageNow())
-                ->set('stateID', self::getQueuedState())
-                ->set('createdBy', self::$FOGUser->get('name'))
-                ->set('storagegroupID', $storagegroupID)
-                ->save();
-        }
+        FileDeleteQueue::queueRows(FileDeleteQueue::rowsFor('Snapin', [$this->get('id')]));
         return true;
     }
     /**
@@ -332,11 +327,7 @@ class Snapin extends FOGController
             $find,
             'storagegroupID'
         );
-        if (count($groups ?: []) < 1) {
-            $groups = Route::getIds('storagegroup', false);
-            $groups = [self::minId($groups)];
-        }
-        $this->set('storagegroups', $groups);
+        $this->_holdStorageGroups((array)$groups);
     }
     /**
      * Adds groups to this object.
@@ -347,11 +338,7 @@ class Snapin extends FOGController
      */
     public function addGroup($addArray)
     {
-        return $this->addRemItem(
-            'storagegroups',
-            (array) $addArray,
-            'merge'
-        );
+        return $this->_addStorageGroups((array)$addArray);
     }
     /**
      * Removes groups from this object.
@@ -362,11 +349,7 @@ class Snapin extends FOGController
      */
     public function removeGroup($removeArray)
     {
-        return $this->addRemItem(
-            'storagegroups',
-            (array) $removeArray,
-            'diff'
-        );
+        return $this->_removeStorageGroups((array)$removeArray);
     }
     /**
      * Gets the storage group.
@@ -411,39 +394,40 @@ class Snapin extends FOGController
      */
     public static function getPrimaryGroup($groupID, $snapinID)
     {
-        $find = [
-            'snapinID' => $snapinID,
-            'primary' => 1
-        ];
-        $primaryCount = Route::getCount(
+        return self::_isPrimaryGroup(
+            $groupID,
+            $snapinID,
+            'snapinID',
             'snapingroupassociation',
-            $find
+            'SnapinGroupAssociation'
         );
-        if ($primaryCount < 1) {
-            unset($find['primary']);
-            $primaryCount = Route::getCount(
-                'snapingroupassociation',
-                $find
-            );
-        }
-        if ($primaryCount < 1) {
-            $groupid = Route::getIds('storagegroup', false);
-            $groupid = self::minId($groupid);
-            if ($groupid > 0) {
-                self::setPrimaryGroup($groupid, $snapinID);
-            }
-        }
-        $find = [
-            'storagegroupID' => $groupID,
-            'snapinID' => $snapinID
-        ];
-        $assocID = Route::getIds(
-            'snapingroupassociation',
-            $find
-        );
-        $assocID = self::minId($assocID);
-
-        return (new SnapinGroupAssociation($assocID))->isPrimary();
+    }
+    /**
+     * The snapins whose primary group is a group.
+     *
+     * The rule of getPrimaryGroup(), for every snapin of the group in one
+     * query: the lowest group with the primary flag, else the lowest one.
+     *
+     * @param int $groupID The storage group.
+     *
+     * @return int[] Snapin ids, lowest first.
+     */
+    public static function primarySnapinIDs(int $groupID): array
+    {
+        $rows = self::$DB->query(
+            'SELECT `a`.`sgaSnapinID` AS `sid` FROM `snapinGroupAssoc` `a` '
+            . 'WHERE `a`.`sgaStorageGroupID` = :group '
+            . 'AND `a`.`sgaStorageGroupID` = ('
+            . 'SELECT `b`.`sgaStorageGroupID` FROM `snapinGroupAssoc` `b` '
+            . 'WHERE `b`.`sgaSnapinID` = `a`.`sgaSnapinID` '
+            . 'ORDER BY (`b`.`sgaPrimary` = 1) DESC, '
+            . '`b`.`sgaStorageGroupID` ASC LIMIT 1) '
+            . 'ORDER BY `a`.`sgaSnapinID` ASC',
+            [],
+            [':group' => $groupID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false.
+        return is_array($rows) ? array_map('intval', array_column($rows, 'sid')) : [];
     }
     /**
      * Sets the primary group for the snapin.
@@ -474,6 +458,22 @@ class Snapin extends FOGController
         $this->set('path', $this->get('file'));
 
         return $this;
+    }
+    /**
+     * The storage group of a snapin when nobody chose one.
+     *
+     * @return int The lowest id that the caller may see, or 0 for none.
+     */
+    public static function defaultStorageGroupID()
+    {
+        return self::minId(
+            array_filter(
+                Route::getIds('storagegroup', false),
+                static function ($id) {
+                    return Authorization::objectInScope('storagegroup', (int)$id);
+                }
+            )
+        );
     }
     /**
      * Validates incoming form data, uploads the file to the Master
@@ -523,7 +523,7 @@ class Snapin extends FOGController
         $runWithArgs = trim((string)($post['rwa'] ?? ''));
         $storagegroup = (int)trim((string)($post['storagegroup'] ?? ''));
         if (!$storagegroup) {
-            $storagegroup = self::minId(Route::getIds('storagegroup', false));
+            $storagegroup = self::defaultStorageGroupID();
         }
         $snapinfile = basename(trim((string)($post['snapinfileexist'] ?? '')));
         $uploadfile = '';
@@ -532,6 +532,13 @@ class Snapin extends FOGController
         }
         if ($uploadfile) {
             $snapinfile = $uploadfile;
+            // Before the name is used or a node is asked (#3662).
+            $error = (int)($files['snapinfile']['error'] ?? UPLOAD_ERR_OK);
+            if (UPLOAD_ERR_OK !== $error) {
+                throw new \InvalidArgumentException(
+                    UploadLimit::errorMessage($error, _('Snapin File'))
+                );
+            }
         }
         $isEnabled = (int)isset($post['isEnabled']);
         $toReplicate = (int)isset($post['toReplicate']);
@@ -566,6 +573,14 @@ class Snapin extends FOGController
         // normalization regex, which let '.' through (035 / 2.3.1).
         $snapinfile = self::sanitizeSnapinFileName($snapinfile);
         $StorageGroup = new StorageGroup($storagegroup);
+        // The body names the group, so the router does not check it.
+        if (!$StorageGroup->isValid()
+            || !Authorization::objectInScope('storagegroup', $storagegroup)
+        ) {
+            throw new \InvalidArgumentException(
+                _('A referenced object does not exist.')
+            );
+        }
         $StorageNode = $StorageGroup->getMasterStorageNode();
         if ($uploadfile) {
             // Scorecard row 22: another snapin row that names this file on
@@ -578,11 +593,6 @@ class Snapin extends FOGController
             if (self::fileNamedAtLocation($snapinfile, $storagegroup, $StorageNode)) {
                 throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['file']);
             }
-        }
-        if ($uploadfile && (int)($files['snapinfile']['error'] ?? 0) > 0) {
-            throw new \InvalidArgumentException(
-                (new UploadException((int)$files['snapinfile']['error']))->getMessage()
-            );
         }
         $src = sprintf(
             '%s/%s',
@@ -610,6 +620,13 @@ class Snapin extends FOGController
                         _('SSH Connection has failed')
                     )
                 );
+            }
+            // Only now: a node that does not answer keeps the queued delete.
+            try {
+                self::takeBackDeletes([$snapinfile], (int)$storagegroup, $StorageNode);
+            } catch (\Throwable $e) {
+                self::$FOGSSH->disconnect();
+                throw $e;
             }
             $rdir = $StorageNode->get('snapinpath');
             if (!self::$FOGSSH->exists($rdir)) {
@@ -749,6 +766,38 @@ class Snapin extends FOGController
         return $count > 0;
     }
     /**
+     * Cancels the queued deletes of files that an upload writes now, so that
+     * the delete of an older snapin never removes the new file. Call it when
+     * the connection to the node is open and before the first write.
+     *
+     * @param string[] $files        the sanitized file names
+     * @param int      $storagegroup the group the upload goes to
+     * @param object   $StorageNode  the node the upload goes to
+     *
+     * @throws \RuntimeException code 409 when FOG deletes one of the old
+     *                           files now
+     *
+     * @return void
+     */
+    public static function takeBackDeletes(array $files, int $storagegroup, $StorageNode): void
+    {
+        $busyFile = (new FileDeleteQueueManager())->releaseSnapinFiles(
+            $files,
+            $storagegroup,
+            (string)$StorageNode->get('ip'),
+            (string)$StorageNode->get('snapinpath')
+        );
+        if (null !== $busyFile) {
+            throw new \RuntimeException(
+                sprintf(
+                    _('The storage server is deleting an old file with the name %s now. Try again later.'),
+                    $busyFile
+                ),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+    }
+    /**
      * Finds another snapin that names a file where a replication would put it.
      *
      * fileNamedAtLocation() is the write-time rule: it guards the place an
@@ -855,7 +904,7 @@ class Snapin extends FOGController
      * snapin with no group row is on the lowest group id. Every snapin row
      * counts: disabled, hidden, any site. The same hash is no exemption: the
      * delete removes the shared bytes. A failed read throws, so the caller
-     * refuses (fails closed).
+     * refuses (fails closed). Letter case does not matter: see plainPath().
      *
      * @param string $file     the file the delete would remove
      * @param int    $exceptId a snapin id that does not count (the deleted
@@ -874,35 +923,39 @@ class Snapin extends FOGController
         string $ip,
         string $path
     ): ?array {
-        $lowest = '(SELECT MIN(`ngID`) FROM `nfsGroups`)';
-        $statement = self::$DB->link()->prepare(
-            'SELECT `s`.`sID`, `s`.`sName` FROM `snapins` `s` '
-            . 'LEFT JOIN `snapinGroupAssoc` `sga` '
-            . 'ON `sga`.`sgaSnapinID` = `s`.`sID` '
-            . 'WHERE `s`.`sFilePath` = :file AND `s`.`sID` <> :self '
-            . 'AND (COALESCE(`sga`.`sgaStorageGroupID`, ' . $lowest . ') = :group '
-            . 'OR EXISTS (SELECT 1 FROM `nfsGroupMembers` `n` '
-            . 'WHERE `n`.`ngmGroupID` = COALESCE(`sga`.`sgaStorageGroupID`, '
-            . $lowest . ') '
-            . 'AND `n`.`ngmHostname` = :ip '
-            . "AND TRIM(BOTH '/' FROM `n`.`ngmSnapinPath`) = :path)) "
-            . 'ORDER BY `s`.`sID` LIMIT 1'
-        );
-        $statement->execute(
-            [
-                ':file' => $file,
-                ':self' => $exceptId,
-                ':group' => $groupId,
-                ':ip' => $ip,
-                ':path' => trim($path, '/')
-            ]
-        );
-        $row = $statement->fetch(\PDO::FETCH_ASSOC);
-        $statement->closeCursor();
-        if (!$row) {
-            return null;
+        $file = StorageNode::plainPath($file);
+        foreach (StorageNode::itemsAt('snapin', $groupId, $ip, $path) as $row) {
+            if ($file === $row['path'] && $exceptId !== $row['id']) {
+                return ['id' => $row['id'], 'name' => $row['name']];
+            }
         }
-        return ['id' => (int)$row['sID'], 'name' => (string)$row['sName']];
+        return null;
+    }
+    /**
+     * Finds a snapin that names a file, on any storage group (#4176).
+     *
+     * FOGFileDeleter asks this after fileNamedByOtherAt(), which answers for
+     * one address. Two nodes with different addresses can use one share, and
+     * nothing in the database says so. So it compares only the names. Uploads
+     * and edits keep their rules: see fileNamedAtLocation().
+     *
+     * @param string $file the file the delete would remove
+     *
+     * @throws \PDOException when the read fails, so the caller keeps the file
+     *
+     * @return array|null ['id' => int, 'name' => string, 'file' => string, as
+     *                    stored] of the lowest snapin ID, or null
+     */
+    public static function fileNamedAnywhere(string $file): ?array
+    {
+        $file = StorageNode::plainPath($file);
+        $rows = self::$DB->link()->query('SELECT `sID`, `sName`, `sFilePath` FROM `snapins` ORDER BY `sID`');
+        foreach ($rows->fetchAll(\PDO::FETCH_NUM) as list($id, $name, $theirs)) {
+            if ($file === StorageNode::plainPath((string)$theirs)) {
+                return ['id' => (int)$id, 'name' => (string)$name, 'file' => (string)$theirs];
+            }
+        }
+        return null;
     }
     /**
      * Removes the temporary file uploadAndCreate() put on a node, after its
@@ -1129,7 +1182,9 @@ class Snapin extends FOGController
      * @throws DuplicateKey              a snapin row names one of the
      *                                   files at this place
      * @throws \RuntimeException         SSH connect / mkdir / delete /
-     *                                   put failure
+     *                                   put failure; code 409 when an old
+     *                                   file of one of the names is being
+     *                                   deleted
      */
     public static function uploadFilesToNode(
         StorageNode $StorageNode,
@@ -1195,6 +1250,13 @@ class Snapin extends FOGController
         try {
             self::$FOGSSH->sftp();
             $rdir = $StorageNode->get('snapinpath');
+            // For every file, before the first node call, so a refusal
+            // writes nothing.
+            self::takeBackDeletes(
+                array_column($transfers, 'basename'),
+                $storagegroup,
+                $StorageNode
+            );
             if (!self::$FOGSSH->exists($rdir)) {
                 if (false === self::$FOGSSH->sftp_mkdir($rdir)) {
                     throw new \RuntimeException(

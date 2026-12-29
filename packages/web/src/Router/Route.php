@@ -29,16 +29,20 @@ use FOG\Base\FOGPage;
 use FOG\Base\StorageEpoch;
 use FOG\Boot\FosTlsPin;
 use FOG\Boot\SecureBootState;
+use FOG\Boot\UbootTftpSync;
 use FOG\Db\ConstraintViolation;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
+use FOG\Db\SchemaReconciler;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\ImageProtected;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Exception\WebhookProblem;
 use FOG\Items\APIToken;
 use FOG\Items\BootPin;
 use FOG\Items\Bundle;
 use FOG\Items\BundleItem;
+use FOG\Items\FileDeleteQueue;
 use FOG\Items\Group;
 use FOG\Items\HardwareManufacturer;
 use FOG\Items\HardwareModel;
@@ -52,14 +56,19 @@ use FOG\Items\NodeAddress;
 use FOG\Items\PXEMenuOptions;
 use FOG\Items\Plugin;
 use FOG\Items\RecycleBin;
+use FOG\Items\Printer;
+use FOG\Items\RegProfile;
+use FOG\Items\ScheduledTask;
 use FOG\Items\Schema;
 use FOG\Items\Setting;
 use FOG\Items\Site;
 use FOG\Items\Snapin;
 use FOG\Items\SnapinJob;
+use FOG\Items\SnapinTask;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
+use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Items\User;
@@ -76,12 +85,15 @@ use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
 use FOG\Net\LeaseImport;
 use FOG\Net\Ping;
+use FOG\Service\RemotePull;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\FOGCron;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\PasswordPolicy;
+use FOG\Util\UploadLimit;
 use FOG\Webhook\Endpoints;
+use FOG\Webhook\Outbox;
 
 class Route extends FOGBase
 {
@@ -272,10 +284,17 @@ class Route extends FOGBase
      * caller's scope with Authorization::objectInScope(), the same check
      * GET /{class}/{id} makes, so a caller can reference only an object it
      * could open. Keyed by FOG's field-name convention, so a plugin model
-     * with a hostID is covered too. Two classes need more than the name, and
+     * with a hostID is covered too. Four classes need more than the name, and
      * _referenceNode() handles them: ScheduledTask's hostID holds a group id
-     * for a group task, and AgentWake keeps host ids in targetID and
-     * senderID.
+     * for a group task, AgentWake keeps host ids in targetID and senderID,
+     * MulticastSession keeps an image id in image, and the settings
+     * FOG_QUICKREG_IMG_ID and FOG_QUICKREG_GROUP_ASSOC keep an image and a
+     * group id in value.
+     *
+     * Core does not scope images; a plugin can. An image is what a row uses,
+     * not its owner, so a row's stored image is checked only when a write
+     * changes the storage groups of that image. It never hides a row that
+     * stores it (_ownerScopeWhere(), _assertReadRowInScope()).
      */
     const REFERENCE_SCOPE_FIELDS = [
         'hostID' => 'host',
@@ -283,6 +302,7 @@ class Route extends FOGBase
         'userID' => 'user',
         'usergroupID' => 'usergroup',
         'taskID' => 'task',
+        'imageID' => 'image',
     ];
     /**
      * The REST classes whose row grants an item to a host or a group (#2708).
@@ -317,14 +337,43 @@ class Route extends FOGBase
      * The REST classes whose row stores no host but a job or task that does
      * (#2708): class => the field that holds the job or task id. A snapin
      * task names a snapin job (snapinJobs.sjHostID); a multicast session
-     * association names a task (tasks.taskHostID). The edit and delete rules
-     * read the host through it, as they read a stored hostID. Each value is
+     * association names a task (tasks.taskHostID). The create, edit and delete
+     * rules read the host through it, as they read a stored hostID. Each value is
      * [the field that holds the id, the class that owns the host].
      */
     const HOST_HOP_FIELDS = [
         'snapintask' => ['jobID', 'SnapinJob'],
         'multicastsessionassociation' => ['taskID', 'Task'],
     ];
+    /**
+     * The classes whose row is about a subject, in subjectType and subjectID
+     * (_subjectScopeWhere()).
+     */
+    const SUBJECT_ROW_CLASSES = ['auditlog', 'auditchange', 'history'];
+    /**
+     * The fields that put a task in a multicast session: class => field. A
+     * session belongs to the hosts of its tasks (_sessionHostIDs()), so a
+     * write of one follows the site rule of the session.
+     */
+    const SESSION_FIELDS = [
+        'multicastsessionassociation' => 'msID',
+        'task' => 'multicastSessionID',
+    ];
+    /**
+     * The fields a create may name and an edit may not change: class =>
+     * fields. A session keeps the site it was made for (#3535). No such class
+     * has a CSV import.
+     */
+    const CREATE_ONLY_FIELDS = [
+        'multicastsession' => ['siteID'],
+    ];
+    /**
+     * The host id _rowHosts() names for a row it cannot trace to any host: a
+     * group task whose group is deleted or empty, a session with no task
+     * host. No site holds it (member tables are int(11)), so a bounded
+     * caller is refused, and a caller with no bound passes as before.
+     */
+    const UNPROVABLE_HOST = PHP_INT_MAX;
     /**
      * Prefix stamped on a plugin route's name before it is registered.
      *
@@ -1082,6 +1131,13 @@ class Route extends FOGBase
         'FOG_ENABLE_SHOW_PASSWORDS',
     ];
     /**
+     * The classes whose create takes an optional siteID (#3414): the objects
+     * that belong to a site through a membership table.
+     *
+     * @var array
+     */
+    const SITE_CREATE_CLASSES = ['host', 'group', 'user', 'usergroup'];
+    /**
      * The classes that have GET /{class}/export and POST /{class}/import
      * (#2279): the classes whose management page offers Import and Export.
      * The page node is not always the class (the iPXE menu items are
@@ -1550,6 +1606,27 @@ class Route extends FOGBase
         return [1, $webrootbase . $rest];
     }
     /**
+     * The answer while FOG_API_ENABLED is off: a 308 to the management page,
+     * and the end of the request. Both switch gates in the constructor give
+     * it.
+     *
+     * @return void
+     */
+    private static function _redirectApiDisabled()
+    {
+        header(
+            sprintf(
+                'Location: %s://%s%smanagement/index.php',
+                self::$httpproto,
+                self::$httphost,
+                self::$_webrootbase
+            ),
+            true,
+            308
+        );
+        exit;
+    }
+    /**
      * Initialize element.
      *
      * @return void
@@ -1694,6 +1771,13 @@ class Route extends FOGBase
          * enroll or poll (forum topic 18241). The agent routes keep their
          * own gate below: enroll issues nothing without an approval, and
          * everything else needs a certificate bound to a host.
+         *
+         * Not a plugin route that declares itself public either. Those are
+         * the pages a browser signs in through (OpenID Connect, Kerberos),
+         * so the switch must not take the sign-in with it. The exact path
+         * only, and not its /api/v1 spelling. A plugin route that needs a
+         * login stays behind the switch. The plugins are asked last, so a
+         * request with the API on runs none of their code here.
          */
         $isAgentRoute = 0 === strpos(
             $requripath,
@@ -1702,18 +1786,31 @@ class Route extends FOGBase
         // The emitter keeps the agent body shape for exactly this test, and
         // not for a path that merely contains the segment (ADR 0049 s3).
         Problem::setAgentRoute($isAgentRoute);
-        if (!self::$ajax && !self::$_enabled && !$isAgentRoute) {
-            header(
-                sprintf(
-                    'Location: %s://%s%smanagement/index.php',
-                    self::$httpproto,
-                    self::$httphost,
-                    $webrootbase
-                ),
-                true,
-                308
+        if (!self::$ajax
+            && !self::$_enabled
+            && !$isAgentRoute
+            && ($apiVersion || !in_array($requripath, self::_publicPluginPaths(), true))
+        ) {
+            self::_redirectApiDisabled();
+        }
+        /**
+         * DatabaseManager lets a plugin route through while a schema update is
+         * pending, so that a sign-in page works (#3547). Only an exact path
+         * that the plugin declares public goes on, and not its /api/v1
+         * spelling. The database is not ready for the others.
+         */
+        if (false !== strpos($requripath, self::PLUGIN_ROUTE_PREFIX)
+            && !self::schemaIsCurrent()
+            && ($apiVersion || !in_array($requripath, self::_publicPluginPaths(), true))
+        ) {
+            // Not sendResponse(): it replaces the text of a 503.
+            HTTPResponseCodes::breakHead(
+                HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
+                json_encode([
+                    'status' => 'schema_update_pending',
+                    'error' => _('A database update is pending. Try again when it is done.')
+                ])
             );
-            exit;
         }
         /**
          * RFC 6749 section 3.2: a token and its secret must not cross the
@@ -1815,12 +1912,7 @@ class Route extends FOGBase
          * carries no permission, so nothing in FOG's data is reachable
          * through it that the plugin did not deliberately expose.
          */
-        foreach (self::pluginRoutes() as $pluginRoute) {
-            if ('public' !== $pluginRoute['auth']) {
-                continue;
-            }
-            $unauthexact[] = $webrootbase . ltrim($pluginRoute['path'], '/');
-        }
+        $unauthexact = array_merge($unauthexact, self::_publicPluginPaths());
         $requribase = dirname($requripath);
         $isunauth = in_array($requribase, $unauthprefixes)
             || in_array(rtrim($requripath, '/'), $unauthexact);
@@ -1880,6 +1972,38 @@ class Route extends FOGBase
             // Authenticated by certificate: the token and session tests
             // below are for humans and API tokens and would only 401 it.
             $isunauth = true;
+        }
+        // The limits that a plugin adds are not there (#3909). Before
+        // RateLimit and every credential test, so the fault counts no failed
+        // sign-in. A 500, which every route documents for a database fault.
+        // LoadGlobals signed nobody in, so a session is refused here too.
+        if (self::$pluginsUnread && (!$isunauth || self::$_oauthTokenPath)) {
+            Problem::logInternal('The list of plugins could not be read.', 'plugins');
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+                Problem::internalBody('server.database')
+            );
+        }
+        /**
+         * The API switch gate near the top lets an AJAX request through, for
+         * the web interface, which reads the API with its browser session.
+         * X-Requested-With is set by the client, so with the API off a
+         * request with no session must not reach a token or password sign-in
+         * through it. A route that needs no sign-in (and a bound agent) tests
+         * no credential, so it keeps its answer whatever the request carries,
+         * such as Basic auth for a proxy. The token endpoint is such a route
+         * but is itself a sign-in, so it is refused whatever the request
+         * presents. A request with no credential keeps its answer, which the
+         * web interface relies on when a session ends. Refused before
+         * RateLimit and every credential test: nothing is looked up or
+         * counted.
+         */
+        if (!self::$_enabled
+            && !$sessionAuthed
+            && (!$isunauth || self::$_oauthTokenPath)
+            && (self::$_oauthTokenPath || self::_presentsApiCredential())
+        ) {
+            self::_redirectApiDisabled();
         }
         /**
          * Rate limits (see RateLimit). Not for /agent/v1/* (certificate
@@ -1951,7 +2075,9 @@ class Route extends FOGBase
                     HTTPResponseCodes::HTTP_FORBIDDEN,
                     json_encode(
                         [
-                            'error' => _('Your role does not allow API access from this network.'),
+                            'error' => self::$FOGUser->networkRefusalText(
+                                _('Your role does not allow API access from this network.')
+                            ),
                             'code' => 'auth.network_denied'
                         ]
                     )
@@ -2134,16 +2260,26 @@ class Route extends FOGBase
      *
      * Set by the dispatcher for the list, count, names, ids, active, search
      * and single-row GET routes, and consumed once by the first handler that reads that
-     * class. The row-owner boundary (_ownerScopeWhere(),
-     * _assertReadRowInScope()) applies only to that read. A nested,
-     * in-process read of the same class while serving the request -- a
-     * group's member check, the bundle lock's grantor count -- must still
-     * see every row, or the check that counts rows outside the caller's
-     * sites would never find one.
+     * class. It turns on the parts that only the route's own read has: ?sort=,
+     * ?fields=, the cursor, the v1 shape and the narrowing of related rows.
+     * The row-owner boundary (_ownerScopeWhere()) is wider: _ownerScopeOn()
+     * applies it to each read a signed-in person makes, unless the code opts
+     * out by name. A group's member check and the bundle lock's grantor count
+     * opt out, or the check that counts rows outside the caller's sites would
+     * never find one. _assertTargetVisible() applies the same
+     * boundary to the row that a write names, and _joinRows() to the rows of a
+     * bulk update.
      *
      * @var string|null
      */
     private static $_ownerScopeClass = null;
+    /**
+     * Nesting depth of the reads that opted out of the row-owner boundary:
+     * the every*() reads and the get*() wrappers.
+     *
+     * @var int
+     */
+    private static $_everyOwnerDepth = 0;
     /**
      * True while the dispatched REST read of listem() or indiv(), or the web
      * UI's group grid read (listemGrid()), builds its payload (#2725).
@@ -2158,9 +2294,9 @@ class Route extends FOGBase
      * narrowed for a bounded caller through count() and listem(), with or
      * without this flag, and no site check uses it.)
      *
-     * Only listem(), indiv() and listemGrid() set it, because only they
-     * build a payload with related rows. The other two _takeOwnerScopeRead() callers, ids()
-     * and names(), return flat lists of the class's own ids and names and
+     * Only listem(), indiv(), listemGrid() and _answerWritten() set it,
+     * because only they build a payload with related rows. The other two
+     * _takeOwnerScopeRead() callers, ids() and names(), return flat lists of the class's own ids and names and
      * have no relation or count to narrow. The row-owner boundary they
      * apply is separate.
      *
@@ -2225,6 +2361,172 @@ class Route extends FOGBase
         return true;
     }
     /**
+     * Whether a list read shows only the rows of the caller's sites (#3414).
+     *
+     * Yes for the dispatched REST read, and for each other read a signed-in
+     * person makes: a page list, a total, a report. No for code that opted
+     * out by name (every*(), getList(), getIds(), getNames(), getCount()),
+     * for a machine request (a daemon, FOS, iPXE, the client, the agent) and
+     * for a process with no signed-in user (the installer, a script).
+     *
+     * @param bool $ownerScope What _takeOwnerScopeRead() answered.
+     *
+     * @return bool
+     */
+    private static function _ownerScopeOn($ownerScope = false)
+    {
+        return $ownerScope
+            || (0 === self::$_everyOwnerDepth
+                && !defined('FOG_MACHINE_REQUEST')
+                && self::_actingUserID() > 0);
+    }
+    /**
+     * Runs a read that must see the rows of every owner.
+     *
+     * @param callable $read The read.
+     *
+     * @return mixed What the read returns.
+     */
+    private static function _everyOwner(callable $read)
+    {
+        self::$_everyOwnerDepth++;
+        try {
+            return $read();
+        } finally {
+            self::$_everyOwnerDepth--;
+        }
+    }
+    /**
+     * The two site rules of a class as one SQL fragment, or null for none:
+     * the object's own site, and the site of the row's owner (#3414).
+     *
+     * For a query that does not go through listem(). A '*' holder and an
+     * install with no sites get null.
+     *
+     * @param string      $class The class to read.
+     * @param string|null $table The table to qualify columns with, or null
+     *                           for the class's own table.
+     * @param bool        $write True for the rows a write changes.
+     *
+     * @return string|null
+     */
+    public static function visibleWhere($class, $table = null, $write = false)
+    {
+        $classname = strtolower((string)$class);
+        $classVars = self::_classVars($classname);
+        $table = $table ?? $classVars['databaseTable'];
+        return self::_andWhere(
+            Authorization::scopedObjectWhere(
+                $classname,
+                sprintf('`%s`.`%s`', $table, $classVars['databaseFields']['id'])
+            ),
+            self::_ownerScopeOn()
+                ? self::_ownerScopeWhere($classname, $classVars, $table, $write)
+                : null
+        );
+    }
+    /**
+     * visibleWhere() as text to append to a statement, or '' for no limit, so
+     * a statement with no limit keeps its text (#3414).
+     *
+     * @param string $class The class to read. The fragment names its table.
+     * @param string $join  AND, or WHERE for a statement that has none.
+     *
+     * @return string
+     */
+    public static function visibleSql($class, $join = 'AND')
+    {
+        $where = self::visibleWhere($class);
+        return null === $where ? '' : " $join ($where)";
+    }
+    /**
+     * Ends the request with a 404 unless the caller may see and change every
+     * row a bulk action names (#3414).
+     *
+     * Call it before the first write. One id that fails refuses the whole
+     * batch. A hidden id and a missing id get the same answer. A row is
+     * judged by visibleWhere() and by each host it reaches (rowHostIDs()),
+     * where a plugin's OBJECT_SCOPE_CHECK has its say too. It sends the
+     * response itself, so a page's catch cannot change the status. For a
+     * caller with no boundary, a missing id passes.
+     *
+     * @param string $class The class of the rows.
+     * @param array  $ids   The ids the request names.
+     *
+     * @return void
+     */
+    public static function assertRowsVisible($class, array $ids)
+    {
+        if (count($ids) < 1) {
+            return;
+        }
+        $where = self::visibleWhere($class, null, true);
+        $rows = self::_positiveIds(array_filter($ids, 'is_scalar'));
+        $visible = true;
+        if (null !== $where || null !== Authorization::scopedObjectWhere('host', '0')) {
+            $whole = array_filter(
+                $ids,
+                static function ($id) {
+                    return self::_isWholeId($id);
+                }
+            );
+            $visible = count($whole) === count($ids)
+                && self::_rowsMatch($class, $rows, $where);
+        }
+        if ($visible) {
+            $node = SiteScope::isScopedNode($class) ? $class : 'host';
+            $objects = $node === $class ? $rows : self::rowHostIDs($class, $rows);
+            foreach ($objects as $id) {
+                if (!Authorization::objectInScope($node, $id)) {
+                    $visible = false;
+                    break;
+                }
+            }
+        }
+        if (!$visible) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                json_encode(
+                    [
+                        'error' => _('An item in this request was not found. Nothing was changed.'),
+                        'title' => _('Not found')
+                    ]
+                )
+            );
+        }
+    }
+    /**
+     * Whether each id is a row of the class that meets the fragment. A failed
+     * read answers no.
+     *
+     * @param string      $class The class of the rows.
+     * @param int[]       $ids   The row ids, each once.
+     * @param string|null $where The fragment, or null for none.
+     *
+     * @return bool
+     */
+    private static function _rowsMatch($class, array $ids, $where)
+    {
+        if (count($ids) < 1) {
+            return false;
+        }
+        $classVars = self::_classVars($class);
+        $res = self::$DB->query(
+            sprintf(
+                'SELECT COUNT(*) AS `cnt` FROM `%1$s` WHERE `%1$s`.`%2$s` IN (%3$s)%4$s',
+                $classVars['databaseTable'],
+                $classVars['databaseFields']['id'],
+                implode(',', $ids),
+                null === $where ? '' : ' AND (' . $where . ')'
+            )
+        );
+        if (false !== $res->error) {
+            return false;
+        }
+        $row = $res->fetch(\PDO::FETCH_ASSOC)->get();
+        return is_array($row) && count($ids) === (int)($row['cnt'] ?? 0);
+    }
+    /**
      * Starts the narrowing of the related rows a dispatched read reports
      * (#2725).
      *
@@ -2248,8 +2550,8 @@ class Route extends FOGBase
      *
      * A relation to a site-scoped node (host, group, user, user group,
      * task) keeps only the ids in the caller's scope. A relation to any
-     * other node, an in-process read other than listemGrid()'s, a '*'
-     * holder and an install with no sites are unchanged.
+     * other node, an in-process read other than listemGrid()'s and
+     * _answerWritten()'s, a '*' holder and an install with no sites are unchanged.
      *
      * @param string $node The related node's class.
      * @param array  $ids  The related ids.
@@ -2351,20 +2653,35 @@ class Route extends FOGBase
      * already carries its own boundary and is left alone. An unset
      * reference (NULL or 0) names nothing and does not hide the row. A
      * group scheduled task keeps its group's id in hostID, so that column
-     * is judged by the row's isGroupTask flag.
+     * is judged by the row's isGroupTask flag. When a row stores a host, the
+     * host decides, and its task counts only when the host is unset: a task
+     * can go while its host stays. A row of the acting person is theirs: only
+     * a stored host can hide it, because a person who reaches a site through
+     * a role or a user group is in no site's user list. Both are rules for
+     * reads. A write is judged by every reference.
+     *
+     * A multicast session has its own rule (#3535), and an audit or a history
+     * row follows its subject (_subjectScopeWhere()).
      *
      * @param string $classname The lowercased class name.
      * @param array  $classVars The class's field definitions.
      * @param string $table     The table to qualify columns with. Always
      *                          qualified: a hop subquery would otherwise
      *                          bind a bare column to its own table.
+     * @param bool   $write     True for the rows a write changes.
      *
      * @return string|null the WHERE fragment, or null for no boundary
      */
-    private static function _ownerScopeWhere($classname, $classVars, $table)
+    private static function _ownerScopeWhere($classname, $classVars, $table, $write = false)
     {
         if (SiteScope::isScopedNode($classname)) {
             return null;
+        }
+        if ('multicastsession' === $classname) {
+            return MulticastSession::scopeWhere();
+        }
+        if (in_array($classname, self::SUBJECT_ROW_CLASSES, true)) {
+            return self::_subjectScopeWhere($classname, $classVars, $table);
         }
         $fields = (array)($classVars['databaseFields'] ?? []);
         $col = function ($column) use ($table) {
@@ -2379,6 +2696,8 @@ class Route extends FOGBase
             return sprintf('(%1$s IS NULL OR %1$s = 0 OR %2$s)', $expr, $where);
         };
         $parts = [];
+        $others = [];
+        $own = null;
         foreach ($fields as $key => $column) {
             if ('scheduledtask' === $classname && 'hostID' === $key) {
                 $flag = $col($fields['isGroupTask'] ?? 'stIsGroup');
@@ -2395,14 +2714,30 @@ class Route extends FOGBase
                 continue;
             }
             $node = self::_referenceNode($classname, $key, (object)[]);
-            if (null === $node) {
+            // An image does not own the row.
+            if (null === $node || 'image' === $node) {
                 continue;
             }
             $part = $ref($node, $col($column));
-            if (null !== $part) {
-                $parts[] = $part;
+            if (null === $part) {
+                continue;
             }
+            if ('host' === $node) {
+                $parts[] = $part;
+                continue;
+            }
+            if ('task' === $node && isset($fields['hostID']) && !$write) {
+                $part = sprintf('(%s > 0 OR %s)', $col($fields['hostID']), $part);
+            }
+            if ('user' === $node && !$write) {
+                $own = sprintf('%s = %d', $col($column), self::_actingUserID());
+            }
+            $others[] = $part;
         }
+        if (null !== $own) {
+            $others = [sprintf('(%s OR (%s))', $own, implode(' AND ', $others))];
+        }
+        $parts = array_merge($parts, $others);
         $hop = self::HOST_HOP_FIELDS[$classname] ?? null;
         if (null !== $hop && isset($fields[$hop[0]])) {
             $owner = self::_classVars($hop[1]);
@@ -2421,6 +2756,146 @@ class Route extends FOGBase
             }
         }
         return count($parts) ? implode(' AND ', $parts) : null;
+    }
+    /**
+     * The site rule of an audit row, an audit change and a history row: each
+     * follows its subject (#3414).
+     *
+     * A subject class that has an owner is judged by the rule of that class,
+     * so the row is hidden when the subject is gone and its owner is unknown.
+     * A class with no owner stays visible. A row that names no subject, such
+     * as the header of a bulk action, or a subject that is deleted, is shown
+     * to the person who made it. The user name decides: these tables store no
+     * user id. A change also needs its audit row to be visible.
+     *
+     * NetworkAuditRows stores a DHCP reservation as a setting, so an audit row
+     * of a netreservation.* event is judged as a reservation.
+     *
+     * @param string $classname One of SUBJECT_ROW_CLASSES.
+     * @param array  $classVars The class's field definitions.
+     * @param string $table     The table to qualify columns with.
+     *
+     * @return string|null The fragment in parentheses, or null for no limit.
+     */
+    private static function _subjectScopeWhere($classname, $classVars, $table)
+    {
+        // Nothing limits this person, so no class has a rule.
+        if (Authorization::isUnrestricted()
+            || (null === MulticastSession::limitedSites() && !MulticastSession::pluginLimitsHosts())
+        ) {
+            return null;
+        }
+        $fields = $classVars['databaseFields'];
+        $type = sprintf('`%s`.`%s`', $table, $fields['subjectType']);
+        $id = sprintf('`%s`.`%s`', $table, $fields['subjectID']);
+        $audit = self::_classVars('auditlog');
+        $change = 'auditchange' === $classname;
+        $header = sprintf(
+            '`%s`.`%s` = `%s`.`%s`',
+            $audit['databaseTable'],
+            $audit['databaseFields']['id'],
+            $table,
+            $fields['auditID'] ?? ''
+        );
+        // A field of the audit row; a change reads it from its header.
+        $entry = static function ($field) use ($audit, $change, $header, $table) {
+            $column = $audit['databaseFields'][$field];
+            return $change
+                ? sprintf('(SELECT `%s` FROM `%s` WHERE %s)', $column, $audit['databaseTable'], $header)
+                : sprintf('`%s`.`%s`', $table, $column);
+        };
+        if ('history' !== $classname) {
+            $type = sprintf(
+                "(CASE WHEN %1\$s = 'setting' AND LEFT(%2\$s, 15) = 'netreservation.'"
+                . " THEN 'networkreservation' ELSE %1\$s END)",
+                $type,
+                $entry('type')
+            );
+        }
+        // A plugin adds its classes here, as it does for the API.
+        $classes = self::$validClasses;
+        self::$HookManager->processEvent(
+            'API_VALID_CLASSES',
+            ['validClasses' => &$classes]
+        );
+        $classes = array_unique(
+            array_map('strtolower', array_merge($classes, SiteScope::OWNED_CLASSES))
+        );
+        $known = ["''"];
+        $rules = [];
+        $gone = [sprintf("%1\$s IS NULL OR %1\$s = '' OR %2\$s IS NULL OR %2\$s = 0", $type, $id)];
+        foreach (array_diff($classes, self::SUBJECT_ROW_CLASSES) as $class) {
+            if (!preg_match('/^\w+$/D', $class) || !class_exists(self::qualify($class))) {
+                continue;
+            }
+            $vars = self::_classVars($class);
+            $from = $vars['databaseTable'];
+            $key = sprintf('`%s`.`%s`', $from, $vars['databaseFields']['id'] ?? 'id');
+            if (SiteScope::isScopedNode($class)) {
+                $rule = Authorization::scopedObjectWhere($class, $id);
+                if (null !== $rule && 'user' === $class) {
+                    // A person is in no site's user list when they reach the
+                    // site through a role or a user group.
+                    $rule = sprintf('(%s OR %s = %d)', $rule, $id, self::_actingUserID());
+                }
+            } else {
+                $rule = self::_andWhere(
+                    Authorization::scopedObjectWhere($class, $key),
+                    self::_ownerScopeWhere($class, $vars, $from)
+                );
+                if (null !== $rule) {
+                    $rule = sprintf('%s IN (SELECT %s FROM `%s` WHERE %s)', $id, $key, $from, $rule);
+                }
+            }
+            if (null !== $rule) {
+                $known[] = "'" . $class . "'";
+                $rules[] = sprintf("(%s = '%s' AND (%s))", $type, $class, $rule);
+                $gone[] = sprintf(
+                    "(%s = '%s' AND NOT EXISTS (SELECT 1 FROM `%s` WHERE %s = %s))",
+                    $type,
+                    $class,
+                    $from,
+                    $key,
+                    $id
+                );
+            }
+        }
+        if (count($rules) < 1) {
+            return null;
+        }
+        $actor = 'history' === $classname
+            ? sprintf('`%s`.`%s`', $table, $fields['createdBy'])
+            : $entry('createdBy');
+        array_unshift($rules, sprintf('%s NOT IN (%s)', $type, implode(', ', $known)));
+        $rules[] = sprintf(
+            '(%s = (SELECT `uName` FROM `users` WHERE `uId` = %d) AND (%s))',
+            $actor,
+            self::_actingUserID(),
+            implode(' OR ', $gone)
+        );
+        $where = '(' . implode(' OR ', $rules) . ')';
+        if ($change) {
+            $where = sprintf(
+                '(%s AND EXISTS (SELECT 1 FROM `%s` WHERE %s AND %s))',
+                $where,
+                $audit['databaseTable'],
+                $header,
+                self::_subjectScopeWhere('auditlog', $audit, $audit['databaseTable'])
+            );
+        }
+        return $where;
+    }
+    /**
+     * The id of the acting person, or -1 when there is none, which no row
+     * holds.
+     *
+     * @return int
+     */
+    private static function _actingUserID()
+    {
+        return self::$FOGUser instanceof User && self::$FOGUser->isValid()
+            ? (int)self::$FOGUser->get('id')
+            : -1;
     }
     /**
      * Joins two optional WHERE fragments with AND; null means none.
@@ -2442,33 +2917,64 @@ class Route extends FOGBase
         return sprintf('(%s) AND (%s)', $first, $second);
     }
     /**
-     * Answers a single-row read of a row whose stored owner is outside the
-     * caller's scope with 404 (#2719).
+     * Answers a single-row read or write of a row whose stored owner is
+     * outside the caller's scope with 404 (#2719).
      *
      * The single-row form of _ownerScopeWhere(): the same fields, the same
-     * hop, the same group scheduled task rule. The same body
-     * _requireFound() sends for a missing row, so a hidden row is not
-     * confirmed to exist. An unset reference names nothing. A class that is
-     * itself a site-scoped node is already judged by the dispatcher and is
-     * left alone.
+     * hop, the same rule for a group scheduled task, and for a read the same
+     * rules for the task of a row that stores a host and for a row of the
+     * acting person. The same body _requireFound() sends for a missing row, so
+     * a hidden row is not confirmed to exist. An unset reference names nothing.
+     * A class that is itself a site-scoped node is already judged by the
+     * dispatcher and is left alone.
      *
      * @param object $class     The loaded row.
      * @param string $classname The lowercased class name.
      * @param array  $classVars The class's field definitions.
+     * @param bool   $write     True for a row a write changes.
      *
      * @return void
      */
-    private static function _assertReadRowInScope($class, $classname, $classVars)
+    private static function _assertReadRowInScope($class, $classname, $classVars, $write = false)
     {
-        if (SiteScope::isScopedNode($classname)) {
+        // A setting belongs to the server, not to the object it names.
+        if (SiteScope::isScopedNode($classname) || 'setting' === $classname) {
+            return;
+        }
+        // These rules are SQL only, so the row is matched with the list's own.
+        if ('multicastsession' === $classname
+            || in_array($classname, self::SUBJECT_ROW_CLASSES, true)
+        ) {
+            $where = self::_ownerScopeWhere(
+                $classname,
+                $classVars,
+                $classVars['databaseTable'],
+                $write
+            );
+            if (null !== $where
+                && !self::_rowsMatch($classname, self::_positiveIds([$class->get('id')]), $where)
+            ) {
+                self::sendResponse(
+                    HTTPResponseCodes::HTTP_NOT_FOUND,
+                    Problem::notFound(Problem::entity())
+                );
+            }
             return;
         }
         $owners = [];
-        foreach (array_keys((array)$classVars['databaseFields']) as $key) {
+        $fields = (array)$classVars['databaseFields'];
+        foreach (array_keys($fields) as $key) {
             $node = self::_referenceNode($classname, $key, (object)[], $class);
-            if (null !== $node) {
+            // An image does not own the row.
+            if (null !== $node && 'image' !== $node) {
                 $owners[$node][] = $class->get($key);
             }
+        }
+        if (!$write && isset($fields['hostID']) && (int)$class->get('hostID') > 0) {
+            unset($owners['task']);
+        }
+        if (!$write && self::_actingUserID() === (int)($owners['user'][0] ?? 0)) {
+            $owners = array_intersect_key($owners, ['host' => 1]);
         }
         $hop = self::HOST_HOP_FIELDS[$classname][0] ?? null;
         if (null !== $hop) {
@@ -2484,6 +2990,61 @@ class Route extends FOGBase
                         Problem::notFound(Problem::entity())
                     );
                 }
+            }
+        }
+    }
+    /**
+     * Refuses an update, a delete, a task start or a cancel of a row the
+     * caller may not see, as a GET does (#3427). A row of the acting person
+     * that names another site's object can be read, but not changed.
+     *
+     * The dispatcher calls it, before the object lock and the If-Match
+     * compare: a wait or a 412 would show that the row exists. Not in edit()
+     * and delete(), which code with no signed-in user calls too. A missing
+     * row passes, and the route answers its 404.
+     *
+     * @param callable $target The target of the matched route.
+     * @param string   $class  The class the path names.
+     * @param int      $id     The id the path names.
+     *
+     * @return void
+     */
+    private static function _assertTargetVisible($target, $class, $id)
+    {
+        $writes = [
+            [__CLASS__, 'edit'],
+            [__CLASS__, 'delete'],
+            [__CLASS__, 'task'],
+            [__CLASS__, 'cancel']
+        ];
+        if (!in_array($target, $writes, true)) {
+            return;
+        }
+        $classname = strtolower($class);
+        self::_assertReadRowInScope(
+            self::_newEntity($classname, $id),
+            $classname,
+            self::_classVars($classname),
+            true
+        );
+    }
+    /**
+     * Reads the object a write answers. The related rows are the ones a GET
+     * shows the caller (#3427).
+     *
+     * @param string $classname The lowercased class name.
+     * @param int    $id        The id of the object.
+     *
+     * @return void
+     */
+    private static function _answerWritten($classname, $id)
+    {
+        $set = self::_beginNarrowRead(true);
+        try {
+            self::indiv($classname, $id);
+        } finally {
+            if ($set) {
+                self::$_narrowRead = false;
             }
         }
     }
@@ -4008,6 +4569,21 @@ class Route extends FOGBase
         return $whereItems;
     }
     /**
+     * The request paths of the plugin routes that declare themselves public.
+     *
+     * @return string[]
+     */
+    private static function _publicPluginPaths()
+    {
+        $paths = [];
+        foreach (self::pluginRoutes() as $route) {
+            if ('public' === $route['auth']) {
+                $paths[] = self::$_webrootbase . ltrim($route['path'], '/');
+            }
+        }
+        return $paths;
+    }
+    /**
      * Routes contributed by plugins, validated and normalized.
      *
      * Closes ADR 0009's first gap: every plugin-facing router hook until now
@@ -4445,7 +5021,20 @@ class Route extends FOGBase
          * which a route and its permission are decided together.
          */
         foreach (self::pluginRoutes() as $route) {
-            self::_registerRoute($r, $route['method'], $route['path'], $route['handler'], $route['name']);
+            $handler = $route['handler'];
+            if ('public' === $route['auth']) {
+                // A public route answers for itself and not for the account
+                // in the browser session. The OIDC callback stores roles
+                // while another account can still be signed in.
+                $handler = static function (...$args) use ($route) {
+                    return Authorization::asSignIn(
+                        static function () use ($route, $args) {
+                            return call_user_func_array($route['handler'], $args);
+                        }
+                    );
+                };
+            }
+            self::_registerRoute($r, $route['method'], $route['path'], $handler, $route['name']);
             if ('public' === $route['auth']) {
                 // Declared public: no permission, because there is no
                 // authenticated user to hold one.
@@ -4707,6 +5296,11 @@ class Route extends FOGBase
             // REST call carries the target id; confirm it is within the acting
             // user's scope. Inert unless a listener registers.
             Authorization::requireApiObjectScope(
+                self::$matches['params']['class'] ?? '',
+                self::$matches['params']['id'] ?? 0
+            );
+            self::_assertTargetVisible(
+                self::$matches['target'],
                 self::$matches['params']['class'] ?? '',
                 self::$matches['params']['id'] ?? 0
             );
@@ -5398,8 +5992,8 @@ class Route extends FOGBase
                     'outcome' => Audit::DENIED,
                     'subjectType' => 'user',
                     'subjectID' => (int)$apiUser->get('id'),
-                    'subjectLabel' => (string)$authUser,
-                    'createdBy' => (string)$authUser,
+                    'subjectLabel' => (string)self::$FOGUser->get('name'),
+                    'createdBy' => (string)self::$FOGUser->get('name'),
                     'authSource' => 'basic',
                     'renderable' => 1
                 ]
@@ -5690,6 +6284,27 @@ class Route extends FOGBase
         );
     }
     /**
+     * _sendCaught() for a write that runs in a transaction. A statement the
+     * database refuses throws there, where it used to fail the save(), and
+     * that answered 500. It still does (#3392).
+     *
+     * @param \Throwable $e The caught exception.
+     *
+     * @return void
+     */
+    private static function _sendWriteCaught(\Throwable $e)
+    {
+        if (!$e instanceof \PDOException) {
+            self::_sendCaught($e);
+            return;
+        }
+        Problem::logInternal($e, '_sendWriteCaught');
+        self::sendResponse(
+            HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+            Problem::internalBody('server.database')
+        );
+    }
+    /**
      * Answers with every preference the calling user holds.
      *
      * @return void
@@ -5910,31 +6525,34 @@ class Route extends FOGBase
      * entirely when the caller lacks it, so this route can disclose nothing
      * they could not already list through /user, /usergroup or /role. A
      * caller who holds none of the three gets three empty lists and can still
-     * save private filters -- there is simply nobody they may name.
+     * save private filters -- there is simply nobody they may name. The users
+     * and groups are only those of the caller's sites (#3414).
      *
      * @return void
      */
     public static function savedfiltertargets()
     {
         $sets = [
-            'users' => ['user.view', 'users', 'uId', 'uName'],
-            'groups' => ['usergroup.view', 'userGroups', 'ugID', 'ugName'],
-            'roles' => ['role.view', 'roles', 'rID', 'rName']
+            'users' => ['users', 'uId', 'uName'],
+            'groups' => ['userGroups', 'ugID', 'ugName'],
+            'roles' => ['roles', 'rID', 'rName']
         ];
         $out = [];
         foreach ($sets as $key => $spec) {
-            list($perm, $table, $idCol, $nameCol) = $spec;
+            list($table, $idCol, $nameCol) = $spec;
             $out[$key] = [];
-            if (!Authorization::can($perm)) {
+            if (!Authorization::can(SavedFilterManager::TARGET_PERMISSIONS[$key])) {
                 continue;
             }
+            $where = SavedFilterManager::targetWhere($key, $table, $idCol);
             $rows = self::$DB
                 ->query(
                     sprintf(
-                        'SELECT `%s`, `%s` FROM `%s` ORDER BY `%s` ASC',
+                        'SELECT `%s`, `%s` FROM `%s`%s ORDER BY `%s` ASC',
                         $idCol,
                         $nameCol,
                         $table,
+                        null === $where ? '' : ' WHERE ' . $where,
                         $nameCol
                     )
                 )
@@ -6139,6 +6757,20 @@ class Route extends FOGBase
 
             return;
         }
+        // Same stance for the date and time format: an unknown key would be
+        // stored and then quietly ignored.
+        if (self::TIME_FORMAT_PREF === $key
+            && '' !== $value
+            && self::TIME_FORMAT_AUTO !== $value
+            && !isset(self::TIME_FORMATS[$value])
+        ) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(['error' => _('Unknown date and time format')])
+            );
+
+            return;
+        }
         if (!(new UserPrefManager())->store($userID, $key, $value)) {
             self::sendResponse(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -6324,7 +6956,7 @@ class Route extends FOGBase
     {
         $verified = \FOG\Agent\Principal::verify(
             $_SERVER,
-            BASEPATH . 'management/other/agent-ca-bundle.pem'
+            FOG_WEB_DIR . '/management/other/agent-ca-bundle.pem'
         );
         if (null === $verified) {
             // No client certificate reached PHP at all, or it does not
@@ -6666,13 +7298,29 @@ class Route extends FOGBase
      * identity, the hostname and where the request came from, not on the
      * key bytes.
      *
+     * A request bound to a host outside the caller's sites is left out, as
+     * agentEnrollmentDecide() refuses it. A request with no host stays: no
+     * site owns it yet.
+     *
      * @return void
      */
     public static function agentEnrollments()
     {
+        $pending = array_map(
+            function ($row) {
+                return (array)$row;
+            },
+            (array)self::getList('agentenrollment', ['state' => 'pending'], 'AND', 'id')
+        );
+        $visible = array_flip(
+            self::_visibleMembers('host', array_map('intval', array_column($pending, 'hostID')))
+        );
         $rows = [];
-        foreach ((array)self::getList('agentenrollment', ['state' => 'pending'], 'AND', 'id') as $row) {
-            $row = (array)$row;
+        foreach ($pending as $row) {
+            $hostID = (int)($row['hostID'] ?? 0);
+            if ($hostID > 0 && !isset($visible[$hostID])) {
+                continue;
+            }
             $identity = json_decode((string)($row['identity'] ?? ''), true);
             $rows[] = [
                 'id' => (int)($row['id'] ?? 0),
@@ -6695,7 +7343,8 @@ class Route extends FOGBase
     /**
      * The other hosts an identity-conflict request names by MAC (forum
      * 18319), so the admin can see who the conflict is with before a
-     * decision. The bound host is left out: the Host column shows it.
+     * decision. The bound host is left out: the Host column shows it. So is
+     * a host outside the caller's sites.
      *
      * @param array      $row      the enrollment row
      * @param array|null $identity the decoded identity the agent sent
@@ -6710,7 +7359,11 @@ class Route extends FOGBase
         $macs = is_array($identity) ? ($identity['macs'] ?? []) : [];
         $bound = (int)($row['hostID'] ?? 0);
         $hosts = [];
-        foreach ((array)\FOG\Agent\MachineIdentity::macHostIDs($macs) as $id) {
+        $ids = self::_visibleMembers(
+            'host',
+            (array)\FOG\Agent\MachineIdentity::macHostIDs($macs)
+        );
+        foreach ($ids as $id) {
             if ($id !== $bound) {
                 $hosts[] = ['id' => $id, 'name' => (string)(new Host($id))->get('name')];
             }
@@ -6732,6 +7385,24 @@ class Route extends FOGBase
     public static function agentEnrollmentDecide($id, $action)
     {
         $by = (string)self::$FOGUser->get('name');
+        // An enrollment is bound to a host: one out of the caller's sites is
+        // not theirs to decide (site scope). 404, as delete(). A plugin can
+        // also hide the enrollment itself (#4153).
+        try {
+            self::_assertReferencesInScope('agentenrollment', [$id]);
+            self::_assertReferencesInScope(
+                'host',
+                self::rowHostIDs('agentenrollment', [$id])
+            );
+        } catch (\Exception $e) {
+            // One answer for a hidden and a missing enrollment.
+            if (HTTPResponseCodes::HTTP_NOT_FOUND === (int)$e->getCode()) {
+                self::_sendRuntime(new \RuntimeException('no such enrollment', 404));
+                return;
+            }
+            self::_sendCaught($e);
+            return;
+        }
         try {
             switch ((string)$action) {
                 case 'approve':
@@ -7198,7 +7869,8 @@ class Route extends FOGBase
     }
     /**
      * Answers a refusal of ImageGenerations: its exception code is the status.
-     * A 400 (Image::save() refusing the derived name or path) stays a 400.
+     * A 400 (Image::save() refusing the derived name or path) stays a 400. It
+     * names no problem code, so the answer has the code of its status.
      *
      * @param \Exception $e the refusal
      *
@@ -7207,19 +7879,14 @@ class Route extends FOGBase
     private static function _generationRefusal(\Exception $e)
     {
         $status = (int)$e->getCode();
-        $names = [
-            HTTPResponseCodes::HTTP_BAD_REQUEST => 'bad_request',
-            HTTPResponseCodes::HTTP_NOT_FOUND => 'not_found',
-            HTTPResponseCodes::HTTP_CONFLICT => 'conflict'
-        ];
-        if (!isset($names[$status])) {
+        if (!in_array($status, [
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            HTTPResponseCodes::HTTP_NOT_FOUND,
+            HTTPResponseCodes::HTTP_CONFLICT
+        ], true)) {
             $status = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
         }
-        self::refuse(
-            $status,
-            'imagegeneration.' . ($names[$status] ?? 'failed'),
-            $e->getMessage()
-        );
+        self::sendResponse($status, json_encode(['error' => $e->getMessage()]));
     }
     /**
      * Replaces the leases of one external DHCP server.
@@ -7514,7 +8181,7 @@ class Route extends FOGBase
             $where .= ' AND (' . $scope . ')';
         }
         $images = ContentToken::rows(
-            'SELECT `imageID`, `imageName`, `imageGeneration` FROM `images`'
+            'SELECT `imageID`, `imageName`, `imageGeneration`, `imageDateTime` FROM `images`'
             . $where . ' ORDER BY `imageID`',
             []
         );
@@ -7549,13 +8216,18 @@ class Route extends FOGBase
                 $nodes,
                 $pins
             );
-            $out[] = [
+            $item = [
                 'id' => $id,
                 'name' => (string)$row['imageName'],
                 'generation' => $generation,
                 'size' => $sizes[$id] ?? 0,
                 'transferable' => isset($node['offer']),
             ];
+            $createdTime = RemotePull::captureTime($row['imageDateTime']);
+            if ($item['transferable'] && null !== $createdTime) {
+                $item['createdTime'] = $createdTime;
+            }
+            $out[] = $item;
         }
         self::printer(
             V1Shape::envelope($out, 0, count($out), null, null),
@@ -7644,7 +8316,8 @@ class Route extends FOGBase
                 ':expires' => $expires->format('Y-m-d H:i:s'),
             ]
         );
-        if (false === $stored) {
+        // query() returns its object also when the statement failed.
+        if (!empty($stored->error)) {
             self::refuse(
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
                 'server.internal',
@@ -8170,6 +8843,8 @@ class Route extends FOGBase
                 );
                 $st->execute([':n' => $groupName]);
                 $groupID = (int)$st->fetchColumn();
+                // The link is unbuffered: an open cursor fails the next query (2014).
+                $st->closeCursor();
                 // A group outside the caller's site scope answers as unknown,
                 // so the name of a group cannot be probed.
                 $inScope = Authorization::scopedObjectIDs('group');
@@ -8844,9 +9519,9 @@ class Route extends FOGBase
                 $classname,
                 sprintf('`%s`.`%s`', $table, $tableID)
             );
-            // The REST list also hides rows on another site's host or
-            // group (#2719). Not an in-process list: see $_ownerScopeClass.
-            if ($ownerScope) {
+            // A list a person sees also hides rows on another site's host or
+            // group (#2719, #3414). An internal read opts out by name.
+            if (self::_ownerScopeOn($ownerScope)) {
                 $scopeWhere = self::_andWhere(
                     $scopeWhere,
                     self::_ownerScopeWhere($classname, $classVars, $table)
@@ -9152,7 +9827,7 @@ class Route extends FOGBase
                         'db' => $real,
                         'dt' => 'pingstatustext',
                         'formatter' => function ($d, $row) {
-                            return socket_strerror((int)$d);
+                            return Ping::errorText($d);
                         }
                     ];
                     $columns[] = [
@@ -9226,7 +9901,7 @@ class Route extends FOGBase
                                     . '</span>';
                             }
                             return '<span class="badge text-bg-secondary">'
-                                . _(socket_strerror((int)$d))
+                                . _(Ping::errorText($d))
                                 . '</span>';
                         }
                     ];
@@ -9710,45 +10385,64 @@ class Route extends FOGBase
                         }
                     }
                 ];
+                // One closure for the value and for its viewer-format sibling,
+                // so the two cannot disagree on the time (#3154).
+                $startTime = function ($d, $row, $display) {
+                    $type = strtolower($row['stType']);
+                    switch ($type) {
+                        case 'c':
+                            $cronstr = sprintf(
+                                '%s %s %s %s %s',
+                                $row['stMinute'],
+                                $row['stHour'],
+                                $row['stDOM'],
+                                $row['stMonth'],
+                                $row['stDOW']
+                            );
+                            try {
+                                $date = FOGCron::parse($cronstr);
+                            } catch (\InvalidArgumentException $e) {
+                                // One bad stored row must not break the grid.
+                                return _('Invalid schedule');
+                            }
+                            break;
+                        default:
+                            $date = $row['stDateTime'];
+                    }
+                    $date = self::niceDate()->setTimestamp((int)$date);
+                    // The grid shows the viewer's zone, as every other
+                    // grid does through displayDates(). That pass skips
+                    // this column: its db key is the integer stID. A
+                    // delayed time is entered in the viewer's zone, so
+                    // it now reads back as entered. REST stays in the
+                    // storage zone (UTC past the boundary), like every
+                    // other API date.
+                    if (!self::$apiRequest) {
+                        $date = self::toDisplay($date);
+                    }
+                    return $date->format(
+                        $display ? self::displayFormat('datetime') : 'Y-m-d H:i:s'
+                    );
+                };
                 $columns[] = [
                     'db' => 'stID',
                     'dt' => 'starttime',
-                    'formatter' => function ($d, $row) {
-                        $type = strtolower($row['stType']);
-                        switch ($type) {
-                            case 'c':
-                                $cronstr = sprintf(
-                                    '%s %s %s %s %s',
-                                    $row['stMinute'],
-                                    $row['stHour'],
-                                    $row['stDOM'],
-                                    $row['stMonth'],
-                                    $row['stDOW']
-                                );
-                                try {
-                                    $date = FOGCron::parse($cronstr);
-                                } catch (\InvalidArgumentException $e) {
-                                    // One bad stored row must not break the grid.
-                                    return _('Invalid schedule');
-                                }
-                                break;
-                            default:
-                                $date = $row['stDateTime'];
-                        }
-                        $date = self::niceDate()->setTimestamp((int)$date);
-                        // The grid shows the viewer's zone, as every other
-                        // grid does through displayDates(). That pass skips
-                        // this column: its db key is the integer stID. A
-                        // delayed time is entered in the viewer's zone, so
-                        // it now reads back as entered. REST stays in the
-                        // storage zone (UTC past the boundary), like every
-                        // other API date.
-                        if (!self::$apiRequest) {
-                            $date = self::toDisplay($date);
-                        }
-                        return $date->format('Y-m-d H:i:s');
+                    'formatter' => function ($d, $row) use ($startTime) {
+                        return $startTime($d, $row, false);
                     }
                 ];
+                if (!self::$apiRequest) {
+                    // Painted over the cell text by fog.common.js; the cell
+                    // data stays the sortable machine string.
+                    $columns[] = [
+                        'do' => 'stID',
+                        'dt' => 'starttime__display',
+                        'removeFromQuery' => true,
+                        'formatter' => function ($d, $row) use ($startTime) {
+                            return $startTime($d, $row, true);
+                        }
+                    ];
+                }
                 $columns[] = self::relColumn(
                     'stTaskTypeID',
                     'taskTypeName',
@@ -9901,6 +10595,10 @@ class Route extends FOGBase
                     'formatter' => function ($d, $row) {
                         $start = $d;
                         $end = $row['stCompleteDate'];
+                        // An unfinished run has no duration (#3744).
+                        if (!self::validDate($start) || !self::validDate($end)) {
+                            return '';
+                        }
                         return self::diff($start, $end);
                     }
                 ];
@@ -10388,9 +11086,56 @@ class Route extends FOGBase
     ) {
         // true, as getList() does: an internal count gets exactly the
         // filter it asked for, never one from the request body. GH-2203.
-        self::count($class, $whereItems, true, $operator, $orderby);
+        self::_everyOwner(
+            static function () use ($class, $whereItems, $operator, $orderby) {
+                self::count($class, $whereItems, true, $operator, $orderby);
+            }
+        );
         $result = json_decode(self::getData());
         return (int)($result->total ?? 0);
+    }
+    /**
+     * getCount() for a check that must count the rows of every owner.
+     *
+     * Only the row-owner rule is off. A host, group, user, user group or task
+     * is still limited to the caller's sites, as in getCount(). Equal to
+     * getCount() for as long as getCount() opts out itself.
+     *
+     * @param string $class      The class to work with.
+     * @param mixed  $whereItems Any special things to search for.
+     * @param string $operator   The operator for the SQL. AND is default.
+     *
+     * @return int
+     */
+    public static function everyCount($class, $whereItems = false, $operator = 'AND')
+    {
+        return self::_everyOwner(
+            static function () use ($class, $whereItems, $operator) {
+                return self::getCount($class, $whereItems, true, $operator);
+            }
+        );
+    }
+    /**
+     * getCount(), without the rows of another site's host or group.
+     *
+     * For a number a user sees. getCount() counts every row, because the
+     * checks that look for rows outside the caller's sites need them. A '*'
+     * holder and an install with no sites get the same number from both.
+     *
+     * @param string $class      The class to work with.
+     * @param mixed  $whereItems Any special things to search for.
+     *
+     * @return int
+     */
+    public static function getVisibleCount($class, $whereItems = false)
+    {
+        // The rule of the REST read of the class (#2719).
+        self::$_ownerScopeClass = strtolower((string)$class);
+        try {
+            return self::getCount($class, $whereItems);
+        } finally {
+            self::$_ownerScopeClass = null;
+        }
     }
     /**
      * Presents the equivalent of a universal search.
@@ -10616,8 +11361,14 @@ class Route extends FOGBase
                 // the two drift nothing fails -- the values just quietly
                 // become findable again. Calling the real predicate keeps
                 // one rule in one place.
-                $w = " OR `settingValue` LIKE :item3 ESCAPE '!'";
+                //
+                // The category is matched too: "Rebranding" lists every
+                // setting in that category. A category is not a secret, so
+                // a credential row it matches is kept (see below).
+                $w = " OR `settingValue` LIKE :item3 ESCAPE '!'"
+                    . " OR `settingCategory` LIKE :item4 ESCAPE '!'";
                 $params['item3'] = $like;
+                $params['item4'] = $like;
                 break;
             case 'storagenode':
                 $w = " OR `ngmHostname` LIKE :item3 ESCAPE '!'";
@@ -10641,7 +11392,10 @@ class Route extends FOGBase
             $class,
             "`{$classVars['databaseTable']}`.`{$idCol}`"
         );
-        $sql = "SELECT `{$idCol}`,`{$nameCol}`
+        // A setting row also returns its category, so the credential
+        // check below can tell a category match from a value match.
+        $catSel = 'setting' === $class ? ',`settingCategory`' : '';
+        $sql = "SELECT `{$idCol}`,`{$nameCol}`{$catSel}
             FROM `{$classVars['databaseTable']}`
         {$j}
         WHERE ({$idArm}`{$nameCol}` LIKE :item2 ESCAPE '!'
@@ -10686,7 +11440,8 @@ class Route extends FOGBase
                 $sid = (string)$val[$idCol];
                 $skey = (string)$val[$nameCol];
                 $visible = false !== stripos($sid, $item)
-                    || false !== stripos($skey, $item);
+                    || false !== stripos($skey, $item)
+                    || false !== stripos((string)($val['settingCategory'] ?? ''), $item);
                 if (!$visible && self::isSensitiveSetting($skey)) {
                     continue;
                 }
@@ -10962,7 +11717,7 @@ class Route extends FOGBase
         $tag = self::_entityTag($entity, $classname);
         ETag::send($tag);
         if ('indiv' === $route
-            && ETag::matches(ETag::ifNoneMatch(), $tag, true)
+            && ETag::matches(ETag::ifNoneMatch(), $tag)
         ) {
             // No body. The headers set so far (ETag, FOG-Request-Id, the
             // rate limit headers) go out with the 304.
@@ -10988,7 +11743,7 @@ class Route extends FOGBase
     private static function _requirePrecondition($entity, $classname, $ifMatch)
     {
         $tag = self::_entityTag($entity, $classname);
-        if (ETag::matches($ifMatch, $tag, false)) {
+        if (ETag::matches($ifMatch, $tag)) {
             return;
         }
         ETag::send($tag);
@@ -11045,9 +11800,7 @@ class Route extends FOGBase
         if (property_exists($vars, 'name')) {
             // The name the writer stores (see _requestName()).
             $name = self::_requestName($vars->name);
-            $exists = self::getClass($classname)
-                ->getManager()
-                ->exists($name);
+            $exists = self::_nameExists($classname, $name);
             $var_name = strtolower($name);
             if (!$var_name) {
                 self::setErrorMessage(
@@ -11069,6 +11822,65 @@ class Route extends FOGBase
         }
     }
     /**
+     * Refuses a new name for a setting.
+     *
+     * FOG finds a setting by its name, so the name is its identity and not a
+     * label. The stored name is accepted, so a GET then PUT still works.
+     *
+     * @param object $class     The loaded object being edited.
+     * @param string $classname The lowercased class name.
+     * @param object $vars      The decoded request body.
+     *
+     * @return void
+     */
+    private static function _assertSettingName($class, $classname, $vars)
+    {
+        if ('setting' !== $classname
+            || !isset($vars->name)
+            || self::_requestName($vars->name) === trim((string)$class->get('name'))
+        ) {
+            return;
+        }
+        $message = _('The name of a setting cannot be changed');
+        self::setErrorMessage(
+            $message,
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            self::_fieldProblem('name', 'validation.invalid', $message)
+        );
+    }
+    /**
+     * Refuses a value for the key of the entity tags.
+     *
+     * The server makes that key (ETag::key()). On an edit and on a create, so
+     * a deleted key cannot come back with a chosen value.
+     *
+     * @param string $classname The lowercased class name.
+     * @param mixed  $name      The name of the setting.
+     * @param object $vars      The decoded request body.
+     *
+     * @return void
+     */
+    private static function _assertTagKeyUnset($classname, $name, $vars)
+    {
+        // The column compares without case.
+        if ('setting' !== $classname
+            || !isset($vars->value)
+            || !is_scalar($name)
+            || 0 !== strcasecmp(trim((string)$name), ETag::KEY_SETTING)
+        ) {
+            return;
+        }
+        $message = sprintf(
+            _('%s is maintained by the server and cannot be set'),
+            ETag::KEY_SETTING
+        );
+        self::setErrorMessage(
+            $message,
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            self::_fieldProblem('value', 'validation.invalid', $message)
+        );
+    }
+    /**
      * The scoped node a body field names, or null when it names none.
      *
      * @param string      $classname The lowercased class name.
@@ -11085,6 +11897,17 @@ class Route extends FOGBase
         ) {
             return 'host';
         }
+        if ('multicastsession' === $classname && 'image' === $key) {
+            return 'image';
+        }
+        // The column of the name compares without case.
+        if ('setting' === $classname && 'value' === $key) {
+            $name = null !== $class ? $class->get('name') : ($vars->name ?? '');
+            return [
+                'FOG_QUICKREG_IMG_ID' => 'image',
+                'FOG_QUICKREG_GROUP_ASSOC' => 'group',
+            ][is_scalar($name) ? strtoupper(trim((string)$name)) : ''] ?? null;
+        }
         if (!isset(self::REFERENCE_SCOPE_FIELDS[$key])) {
             return null;
         }
@@ -11098,6 +11921,29 @@ class Route extends FOGBase
             return $isGroup ? 'group' : 'host';
         }
         return self::REFERENCE_SCOPE_FIELDS[$key];
+    }
+    /**
+     * Refuses the object of a fixed route when the caller may not see it.
+     *
+     * The unversioned API gets the 403 of the generic routes. On /api/v1 the
+     * route must answer as for a missing object, in its own words. Another
+     * text would tell the caller that the object exists.
+     *
+     * @param string $class The class of the object.
+     * @param int    $id    The id from the path.
+     *
+     * @return bool True when the route must answer that nothing is there.
+     */
+    private static function _refuseHidden($class, $id)
+    {
+        if (Authorization::objectInScope($class, (int)$id)) {
+            return false;
+        }
+        if (!Problem::$strict) {
+            Authorization::requireApiObjectScope($class, (int)$id);
+        }
+
+        return true;
     }
     /**
      * Refuses a body that names an object outside the caller's scope.
@@ -11124,10 +11970,10 @@ class Route extends FOGBase
             // A caller whose scope is bounded must send a whole number: the
             // check casts to int, and a value such as 5.9 or an array would
             // be checked as one id and stored as another. A caller with no
-            // bound (scopedObjectIDs() null) keeps the old behavior, so an
+            // bound (mayRefuseObject() false) keeps the old behavior, so an
             // admin or a site-less install sees no change.
             if (!self::_isWholeId($id)
-                && null !== Authorization::scopedObjectIDs($node)
+                && Authorization::mayRefuseObject($node)
             ) {
                 throw new \Exception(
                     _('A referenced id must be a whole number.'),
@@ -11167,6 +12013,32 @@ class Route extends FOGBase
         }
     }
     /**
+     * Refuses a group body that gives its hosts an image outside the caller's
+     * scope.
+     *
+     * A group stores no image: imageID is written to its hosts. An image that
+     * every one of them has already is not a new reference. '' and false
+     * change nothing, see _addGroupImage().
+     *
+     * @param object $vars  The decoded request body.
+     * @param array  $hosts The ids of the hosts that get the image.
+     *
+     * @throws \Exception 400 or 404, as _assertReferencesInScope().
+     *
+     * @return void
+     */
+    private static function _assertGroupImageInScope($vars, array $hosts)
+    {
+        $image = $vars->imageID ?? '';
+        if ('' === $image
+            || false === $image
+            || (self::_isWholeId($image) && !Image::isNewFor((int)$image, $hosts))
+        ) {
+            return;
+        }
+        self::_assertReferencesInScope('image', [$image]);
+    }
+    /**
      * Refuses an edit that would point a field at an object outside the
      * caller's scope (#2295).
      *
@@ -11189,6 +12061,22 @@ class Route extends FOGBase
     {
         // A change to a row of a host out of scope is refused (#2708).
         self::_assertStoredHostInScope($class, $classname, $classVars, $vars);
+        // A new image or storage group takes the stored image out of its
+        // group, and primary moves its primary group, so that image is
+        // checked as for a delete of the row.
+        if ('imageassociation' === $classname) {
+            foreach (['imageID', 'storagegroupID', 'primary'] as $key) {
+                $val = $vars->$key ?? null;
+                // JSON false is 0, not ''.
+                $val = is_bool($val) ? (int)$val : $val;
+                if (null !== $val
+                    && !(is_scalar($val)
+                    && (string)$val === (string)$class->get($key))
+                ) {
+                    self::_assertReferencesInScope('image', [$class->get('imageID')]);
+                }
+            }
+        }
         $stored = (object)[];
         foreach (array_keys($classVars['databaseFields']) as $key) {
             $node = self::_referenceNode($classname, $key, $vars, $class);
@@ -11206,6 +12094,30 @@ class Route extends FOGBase
             }
             self::_assertReferencesInScope($node, [$val]);
         }
+        // After the scope check above (#3392).
+        $bad = [];
+        foreach (array_keys($classVars['databaseFields']) as $key) {
+            $isTaskTarget = 'scheduledtask' === $classname && 'hostID' === $key;
+            if (!isset($vars->$key) && !$isTaskTarget) {
+                continue;
+            }
+            $val = isset($vars->$key) ? $vars->$key : $class->get($key);
+            // A task target sent back unchanged is not a new reference, even
+            // when the host it named is gone.
+            if ($isTaskTarget
+                && is_scalar($val)
+                && !is_bool($val)
+                && (string)$val === (string)$class->get($key)
+                && self::_referenceNode($classname, $key, $vars, $class)
+                === self::_referenceNode($classname, $key, $stored, $class)
+            ) {
+                continue;
+            }
+            if (self::_refusedReference($classname, $classVars, $key, $val, $vars, $class)) {
+                $bad[] = $key;
+            }
+        }
+        self::_sendBadReferences($bad);
     }
     /**
      * Refuses an edit whose hosts or groups list adds an object outside the
@@ -11238,6 +12150,12 @@ class Route extends FOGBase
             self::_assertReferencesInScope(
                 'host',
                 array_diff((array)$vars->hosts, (array)$class->get('hosts'))
+            );
+        }
+        if ('group' === $classname) {
+            self::_assertGroupImageInScope(
+                $vars,
+                isset($vars->hosts) ? (array)$vars->hosts : $class->targetHostIDs()
             );
         }
     }
@@ -11295,12 +12213,15 @@ class Route extends FOGBase
         // v1: dates need a zone and booleans arrive as JSON booleans. Before
         // the checks below, which judge what is stored.
         $vars = self::_v1NormalizeBody($classVars, $vars);
-        // A role's association keys write nothing here: refuse them (#2691).
-        self::_refuseRoleAssociations($classname, $vars);
+        // These lists of links write nothing here: refuse them (#2691).
+        self::_refuseUnwrittenLists($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
+        self::_normalizeGroupFlag($classname, $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
         self::_assertFieldLengths($classname, $classVars, $vars);
         // Before any field is set (#2295).
+        self::_assertSettingName($class, $classname, $vars);
+        self::_assertTagKeyUnset($classname, $class->get('name'), $vars);
         self::_assertEditReferences($class, $classname, $classVars, $vars);
         // Here, not in edit(), so the bulk edit (_joiningUpdate()) is
         // checked too (#2514).
@@ -11316,6 +12237,19 @@ class Route extends FOGBase
             $vars->rerunLimit = Snapin::parseRerunLimit($vars->rerunLimit);
         }
         $serverOwned = self::serverOwnedFields($classname);
+        // A create may name these; an edit never changes them.
+        $createOnly = self::CREATE_ONLY_FIELDS[$classname] ?? [];
+        // The pair that puts a host in a multicast session, before the body.
+        $joinKeys = isset(self::SESSION_FIELDS[$classname])
+            ? [
+                self::SESSION_FIELDS[$classname],
+                'task' === $classname ? 'hostID' : 'taskID'
+            ]
+            : [];
+        $joined = [];
+        foreach ($joinKeys as $joinKey) {
+            $joined[] = (int)$class->get($joinKey);
+        }
         // The loop below rewrites the column names in $classVars into keys;
         // the datetime check needs the columns as declared.
         $columnVars = $classVars;
@@ -11337,13 +12271,38 @@ class Route extends FOGBase
                 unset($key);
                 continue;
             }
-            if (in_array($key, $serverOwned, true)) {
+            // A create stores the catch-all site as none (#3535), so an edit
+            // that sends the same body again changes nothing.
+            if ('siteID' === $key
+                && in_array($key, $createOnly, true)
+                && !$class->get($key)
+                && self::_isWholeId($vars->$key)
+                && SiteScope::sitesInUse()
+                && (int)$vars->$key === SiteScope::catchAllID()
+            ) {
+                unset($key);
+                continue;
+            }
+            if (in_array($key, $serverOwned, true)
+                || in_array($key, $createOnly, true)
+            ) {
                 self::_refuseServerOwned($class, $key, $vars->$key, $columnVars);
                 unset($key);
                 continue;
             }
             $class->set($key, $vars->$key);
             unset($key);
+        }
+        // A body that moves a task or a host into a session (#3535).
+        foreach ($joinKeys as $index => $joinKey) {
+            if ((int)$class->get($joinKey) !== $joined[$index]) {
+                self::_assertSessionAccepts($class, $classname);
+                break;
+            }
+        }
+        // The bulk edit reaches this before its transaction opens too.
+        if ('filedeletequeue' === $classname) {
+            $class->assertObjectDeletable();
         }
     }
     /**
@@ -11376,6 +12335,8 @@ class Route extends FOGBase
     {
         // Before any arm writes (#2295).
         self::_assertEditListsInScope($class, $classname, $vars);
+        // Every new id looked up before anything is written (#3392).
+        self::_assertListIdsExist($classname, $vars, $class);
         switch ($classname) {
             case 'host':
                 // Before any write below: a MAC another host owns refuses
@@ -11519,8 +12480,7 @@ class Route extends FOGBase
                         ->addModule($vars->modules);
                 }
                 if (isset($vars->imageID)) {
-                    $class
-                        ->addImage($vars->imageID);
+                    self::_addGroupImage($class, $vars->imageID);
                 }
                 break;
             case 'image':
@@ -11540,12 +12500,13 @@ class Route extends FOGBase
                         ->addHost($hostsToAdd);
                 }
                 if (isset($vars->storagegroups)) {
+                    $storageGroups = $class->ownStorageGroups();
                     $storageGroupsToAdd = array_diff(
                         (array)$vars->storagegroups,
-                        $class->get('storagegroups')
+                        $storageGroups
                     );
                     $storageGroupsToRem = array_diff(
-                        $class->get('storagegroups'),
+                        $storageGroups,
                         (array)$vars->storagegroups
                     );
                     $class
@@ -11642,13 +12603,91 @@ class Route extends FOGBase
         $vars->firmwareFirst = $flag;
     }
     /**
-     * Refuse a role body that carries `permissions`, `users` or `usergroups`.
+     * Turns a scheduled task body's isGroupTask into int 0 or 1, or refuses
+     * it (#3697).
      *
-     * The generic create and edit paths have no 'role' case in the
-     * association switch, so these keys answered 200 and wrote nothing
-     * (#2691). Making them write would add a second way to grant permissions,
-     * so the generic route refuses them and names the route that does the
-     * work. Runs before any write, for create and edit alike.
+     * Runs before every check that asks whether hostID names a host or a
+     * group, so the checks judge the value that is stored. The refusal is not
+     * collected with the other problems of a create: without this answer
+     * hostID cannot be judged. Other classes, and bodies without the field or
+     * with a null, pass through.
+     *
+     * @param string $classname the lowercased class name
+     * @param object $vars      the decoded request body
+     *
+     * @throws \Exception 400 for any other value
+     *
+     * @return void
+     */
+    private static function _normalizeGroupFlag($classname, $vars)
+    {
+        if ('scheduledtask' !== $classname || !isset($vars->isGroupTask)) {
+            return;
+        }
+        $flag = ScheduledTask::groupFlag($vars->isGroupTask);
+        if (null === $flag) {
+            $message = _('isGroupTask must be true or false');
+            self::setErrorMessage(
+                $message,
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                self::_fieldProblem('isGroupTask', 'validation.invalid', $message)
+            );
+        }
+        $vars->isGroupTask = $flag;
+    }
+    /**
+     * The lists of links the generic create and edit paths do not write.
+     *
+     * Class => list => the class whose route writes the link, or '' when
+     * no route does. A list a GET sends back (a storage group's
+     * nodes) is not here, so a client can send back what it read.
+     *
+     * @var array
+     */
+    private static $_unwrittenLists = [
+        'host' => [
+            'softwares' => 'softwareassociation',
+            'bundles' => 'bundleassociation',
+            'powermanagementtasks' => 'powermanagement',
+        ],
+        'module' => ['hosts' => 'moduleassociation'],
+        'powermanagement' => ['hosts' => ''],
+        'regprofile' => ['groups' => ''],
+        'role' => [
+            'permissions' => 'rolepermission',
+            'users' => 'roleuserassociation',
+            'usergroups' => 'roleusergroupassociation',
+        ],
+        'site' => [
+            'users' => '',
+            'hosts' => '',
+            'groups' => '',
+            'usergroups' => '',
+            'grantroles' => '',
+            'grantusergroups' => '',
+        ],
+        'software' => ['hosts' => 'softwareassociation'],
+        'storagegroup' => [
+            'images' => 'imageassociation',
+            'snapins' => 'snapingroupassociation',
+        ],
+        'user' => [
+            'roles' => 'roleuserassociation',
+            'usergroups' => 'usergroupmember',
+        ],
+        'usergroup' => [
+            'roles' => 'roleusergroupassociation',
+            'users' => 'usergroupmember',
+        ],
+    ];
+    /**
+     * Refuse a body that carries a list of links this route does not write.
+     *
+     * The generic create and edit paths have no case for these keys in the
+     * association switch, so they answered 200 and wrote nothing (#2691).
+     * Making them write would add a second way to grant access, so the
+     * generic route refuses them and names the route that does the work.
+     * Runs before any write, for create and edit alike.
      *
      * @param string $classname The lowercased class name.
      * @param object $vars      The decoded request body.
@@ -11657,25 +12696,15 @@ class Route extends FOGBase
      *
      * @return void
      */
-    private static function _refuseRoleAssociations($classname, $vars)
+    private static function _refuseUnwrittenLists($classname, $vars)
     {
-        if ('role' !== $classname) {
-            return;
-        }
-        $routes = [
-            'permissions' => 'rolepermission',
-            'users' => 'roleuserassociation',
-            'usergroups' => 'roleusergroupassociation',
-        ];
-        foreach ($routes as $key => $route) {
+        foreach (self::$_unwrittenLists[$classname] ?? [] as $key => $route) {
             if (!property_exists($vars, $key)) {
                 continue;
             }
-            $message = sprintf(
-                _('%1$s cannot be set on a role here. Use the %2$s route.'),
-                $key,
-                $route
-            );
+            $message = '' === $route
+                ? sprintf(_('%s cannot be set here. Nothing was written.'), $key)
+                : sprintf(_('%1$s cannot be set here. Use the %2$s route.'), $key, $route);
             self::setErrorMessage(
                 $message,
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -11701,16 +12730,23 @@ class Route extends FOGBase
      * image pages); a one character column would store "9" or "x" without
      * error, so the length check alone does not cover it.
      *
-     * @param string $classname The lowercased class name.
-     * @param array  $classVars The class's reflected variables.
-     * @param object $vars      The decoded request body.
+     * The create passes $problems: each refused field is added to it, by
+     * field, and the check goes on, so the create can name every problem in
+     * one answer (#3294). Without it the first problem is answered at once.
+     *
+     * @param string     $classname The lowercased class name.
+     * @param array      $classVars The class's reflected variables.
+     * @param object     $vars      The decoded request body.
+     * @param array|null $problems  Collects the problems instead, field =>
+     *                              errors[] entry.
      *
      * @throws \Exception 400 for a value that does not fit
      *
      * @return void
      */
-    private static function _assertFieldLengths($classname, $classVars, $vars)
+    private static function _assertFieldLengths($classname, $classVars, $vars, &$problems = null)
     {
+        $collect = is_array($problems);
         $fields = (array)($classVars['databaseFields'] ?? []);
         $table = (string)($classVars['databaseTable'] ?? '');
         foreach ($fields as $property => $column) {
@@ -11746,6 +12782,14 @@ class Route extends FOGBase
                                 && (int)$stored <= Image::FORMAT_MAX));
                 if (!$ok) {
                     $message = _('format must be a number from 0 to 6');
+                    if ($collect) {
+                        $problems[$property] = self::_fieldProblem(
+                            $property,
+                            'validation.invalid',
+                            $message
+                        )['errors'][0];
+                        continue;
+                    }
                     self::setErrorMessage(
                         $message,
                         HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -11769,6 +12813,14 @@ class Route extends FOGBase
                 $classVars
             );
             if ('' !== $problem) {
+                if ($collect) {
+                    $problems[$property] = self::_fieldProblem(
+                        $property,
+                        'validation.invalid',
+                        $problem
+                    )['errors'][0];
+                    continue;
+                }
                 self::setErrorMessage(
                     $problem,
                     HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -11791,12 +12843,44 @@ class Route extends FOGBase
                 $property,
                 $max
             );
+            if ($collect) {
+                $problems[$property] = self::_fieldProblem(
+                    $property,
+                    'validation.invalid',
+                    $message
+                )['errors'][0];
+                continue;
+            }
             self::setErrorMessage(
                 $message,
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 self::_fieldProblem($property, 'validation.invalid', $message)
             );
         }
+    }
+
+    /**
+     * Refuses a printer of a type that does not load: its row would be stored
+     * and read back as "No such printer" (#3392).
+     *
+     * @param object $class The object about to be saved.
+     *
+     * @return void
+     */
+    private static function _assertPrinterType($class)
+    {
+        if (!$class instanceof Printer || $class->hasKnownType()) {
+            return;
+        }
+        $message = sprintf(
+            _('config must be one of: %s'),
+            implode(', ', Printer::TYPES)
+        );
+        self::setErrorMessage(
+            $message,
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            self::_fieldProblem('config', 'validation.invalid', $message)
+        );
     }
 
     /**
@@ -12144,6 +13228,73 @@ class Route extends FOGBase
         }
     }
     /**
+     * What a task or a scheduled task would capture: its type, and its image
+     * or host. For a task also whether it is active. Read before the body is
+     * applied, for _assertCaptureAllowed().
+     *
+     * @param object $class     the entity
+     * @param string $classname the lowercased class name
+     *
+     * @return array [] for another class
+     */
+    private static function _captureKey($class, $classname)
+    {
+        $fields = [
+            'task' => ['typeID', 'imageID'],
+            'scheduledtask' => ['taskTypeID', 'hostID', 'isGroupTask']
+        ];
+        $key = [];
+        foreach ($fields[$classname] ?? [] as $field) {
+            $key[$field] = (int)$class->get($field);
+        }
+        if ('task' === $classname) {
+            $key['active'] = in_array(
+                (int)$class->get('stateID'),
+                array_merge(self::getQueuedStates(), [self::getProgressState()])
+            );
+        }
+        return $key;
+    }
+    /**
+     * Refuse a write that makes a task a capture of a protected image.
+     *
+     * createImagePackage() refuses such a task, so an edit must not make one
+     * either, or make a finished one active again. An edit that leaves the
+     * type and the image alone and does not do that passes: a capture that
+     * was queued before the image was protected goes on, and any task can be
+     * finished or canceled. A scheduled task has the check the host page has
+     * when it schedules one; a group schedule is refused when it runs. With
+     * no such host or image there is nothing to check: the other checks of
+     * the write answer that.
+     *
+     * @param object $class     the entity, after the body is applied
+     * @param string $classname the lowercased class name
+     * @param array  $before    _captureKey() before that; [] on a create
+     *
+     * @throws ImageProtected code 400
+     *
+     * @return void
+     */
+    private static function _assertCaptureAllowed($class, $classname, $before)
+    {
+        $after = self::_captureKey($class, $classname);
+        // Free: nothing changed, or an active task was finished or canceled
+        // and nothing else changed ($before is $after, but active).
+        if ($before == $after || $before == ['active' => true] + $after) {
+            return;
+        }
+        $scheduled = 'scheduledtask' === $classname;
+        $type = new TaskType((int)$class->get($scheduled ? 'taskTypeID' : 'typeID'));
+        if (!$type->isCapture() || ($scheduled && $class->isGroupBased())) {
+            return;
+        }
+        // By id: getImage() of a host that does not exist is no object.
+        $imageID = $scheduled
+            ? (new Host((int)$class->get('hostID')))->get('imageID')
+            : $class->get('imageID');
+        (new Image((int)$imageID))->assertCapturable();
+    }
+    /**
      * The stored firmware policy of a hardware model, read before the body is
      * applied, for _assertFirmwarePolicyOf().
      *
@@ -12305,19 +13456,23 @@ class Route extends FOGBase
      * does (#2384).
      *
      * The task runs later on every member, with no user. On a group task
-     * for a group with a member outside the user's sites, an edit passes
-     * only when every changed field is a name, a description, a schedule
-     * field (type, time or cron), or isActive set to 0. Any other change
-     * (task type, image or other task parameters, hostID, isGroupTask,
-     * reactivating) is refused. A task that is not a group task after the
-     * edit passes.
+     * for a group with a member outside the user's sites (the stored group
+     * or the one the edit names), an edit passes only when every changed
+     * field is the name or the description. Any other change is refused with
+     * 403 and the #2384 message, and writes nothing: isActive in either
+     * direction, the schedule fields, the type, the image, the task
+     * parameters, hostID and isGroupTask. A group that is empty, deleted or
+     * unloadable counts as mixed for a bounded caller. A field sent with its
+     * stored value is not a change. A task that touches no group, and a
+     * caller with no bound, pass.
      *
      * @param object $class     the entity, after the body is applied
      * @param string $classname the lowercased class name
      * @param array  $classVars the reflected class variables
      * @param array  $before    _scheduledKey() before the body was applied
      *
-     * @throws \Exception code 403 when a member is outside the user's sites
+     * @throws \Exception code 403 when a mixed group's task changes a field
+     *                    other than name or description
      *
      * @return void
      */
@@ -12331,21 +13486,44 @@ class Route extends FOGBase
         if ([] === $now) {
             return;
         }
-        $allowed = [
-            'name', 'description', 'type', 'minute', 'hour', 'dayOfMonth',
-            'month', 'dayOfWeek', 'scheduleTime'
-        ];
+        $changed = false;
         foreach ($now as $field => $value) {
-            if (($before[$field] ?? null) === $value) {
-                continue;
+            if (($before[$field] ?? null) !== $value
+                && !in_array($field, ['name', 'description'], true)
+            ) {
+                $changed = true;
+                break;
             }
-            if (in_array($field, $allowed, true)
-                || ('isActive' === $field && !(int)$value)
+        }
+        if (!$changed) {
+            return;
+        }
+        // A caller with no bound is not judged.
+        if (null === Authorization::scopedObjectIDs('host')) {
+            return;
+        }
+        // The stored group counts as well as the one the edit names: moving
+        // a mixed group's task to another group is a change to it.
+        $groups = [];
+        if ($class->isGroupBased()) {
+            $groups[] = (int)$class->get('hostID');
+        }
+        if (!empty($before['isGroupTask'])) {
+            $groups[] = (int)($before['hostID'] ?? 0);
+        }
+        foreach ($groups as $groupID) {
+            $group = new Group($groupID);
+            // A group that is empty, deleted or unloadable cannot be shown
+            // to be in scope, so it counts as mixed (as _rowHosts() does).
+            if ($group->isValid() && [] !== $group->memberHostIDs()
+                && !$group->hasMembersOutsideScope()
             ) {
                 continue;
             }
-            self::_assertScheduledGroupInScope($class, $classname);
-            return;
+            throw new \Exception(
+                $group->scheduleRefusalMessage(),
+                HTTPResponseCodes::HTTP_FORBIDDEN
+            );
         }
     }
     /**
@@ -12692,7 +13870,7 @@ class Route extends FOGBase
     /**
      * The hosts the jobs or tasks of a hop class name (#2708).
      *
-     * The edit and delete rules share this. The read loads each owner row by
+     * The create, edit and delete rules share this. The read loads each owner row by
      * its own id, with no site-scope fragment: a scoped read would drop
      * another site's job or task, and then nothing would refuse.
      *
@@ -12711,6 +13889,246 @@ class Route extends FOGBase
         return self::_positiveIds($hosts);
     }
     /**
+     * Refuses a job or task a body names when its host is outside the
+     * caller's scope (#2708).
+     *
+     * For a hop class, on a create and on an edit that changes the field. An
+     * id that names no host is refused the same way, so the answer does not
+     * say whether the job or task exists. A caller with no bound passes.
+     *
+     * @param string $classname the lowercased class name (a HOST_HOP_FIELDS key)
+     * @param mixed  $id        the job or task id the body names
+     *
+     * @throws \Exception 400 for a value that is not an id, 404 when the host
+     *                    is out of scope
+     *
+     * @return void
+     */
+    private static function _assertHopInScope($classname, $id)
+    {
+        if (null === Authorization::scopedObjectIDs('host')) {
+            return;
+        }
+        self::_assertWholeId($id);
+        $hosts = self::_hopHostIDs($classname, [$id]);
+        self::_assertReferencesInScope(
+            'host',
+            count($hosts) > 0 ? $hosts : [self::UNPROVABLE_HOST]
+        );
+    }
+    /**
+     * Refuses a multicast session a body names, unless every host in it is in
+     * the caller's scope.
+     *
+     * For the SESSION_FIELDS, on a create and on an edit that changes the
+     * field. A session with no task host is refused too, as its own edit and
+     * delete are. 0 names no session: it takes a task out of one. A caller
+     * with no bound passes.
+     *
+     * @param mixed $id the session id the body names
+     *
+     * @throws \Exception 400 for a value that is not an id, 404 when a host is
+     *                    out of scope
+     *
+     * @return void
+     */
+    private static function _assertSessionInScope($id)
+    {
+        // Empty means "no session", as for any other reference.
+        if ('' === $id || null === Authorization::scopedObjectIDs('host')) {
+            return;
+        }
+        self::_assertWholeId($id);
+        if ((int)$id > 0) {
+            self::_assertReferencesInScope('host', self::_sessionHostIDs((int)$id));
+        }
+    }
+    /**
+     * Refuses a multicast task that joins a session by name, when the session
+     * has a host outside the caller's scope.
+     *
+     * The sessions are the ones Host::createImagePackage() would pick from:
+     * this whole name, in any case, the host's image, not finished, in the
+     * storage group the host is served from. Both use
+     * Host::namedSessionFilter().
+     * Another site can use the same name in its own group. A group task never
+     * joins by name.
+     *
+     * @param Host     $Host     the host the task is for
+     * @param object   $TaskType the task type, as the REST read answers it
+     * @param object   $task     the decoded request body
+     *
+     * @throws \Exception 404 when a host of the session is out of scope
+     *
+     * @return void
+     */
+    private static function _assertNamedSessionInScope($Host, $TaskType, $task)
+    {
+        if (empty($task->sessionjoin)
+            || !$TaskType->isMulticast
+            || null === Authorization::scopedObjectIDs('host')
+        ) {
+            return;
+        }
+        try {
+            $target = $Host->resolveStorageTarget($Host->getImage(), $TaskType, true);
+        } catch (\Exception $e) {
+            // createImagePackage() refuses it for the same reason, and joins
+            // nothing.
+            return;
+        }
+        $sessions = self::getList(
+            'multicastsession',
+            Host::namedSessionFilter(
+                $task->taskName ?? '',
+                $Host->getImage()->get('id'),
+                self::fastmerge(
+                    self::getQueuedStates(),
+                    (array)self::getProgressState()
+                ),
+                $target['node']->get('storagegroupID')
+            )
+        );
+        foreach (array_filter($sessions) as $session) {
+            // createImagePackage() never joins one that does not take the
+            // host (#3535).
+            if (MulticastSession::acceptsHost((int)$session->id, (int)$Host->get('id'))) {
+                self::_assertSessionInScope((int)$session->id);
+            }
+        }
+    }
+    /**
+     * Refuses a task or an association that puts a host in a session of
+     * another site (#3535). The rule holds for every caller, not only for one
+     * who is limited to sites.
+     *
+     * @param object $class     the row with the body applied
+     * @param string $classname a SESSION_FIELDS key
+     *
+     * @throws \Exception 400
+     *
+     * @return void
+     */
+    private static function _assertSessionAccepts($class, $classname)
+    {
+        $sessionID = (int)$class->get(self::SESSION_FIELDS[$classname]);
+        if ($sessionID < 1) {
+            return;
+        }
+        $hostID = 'task' === $classname
+            ? (int)$class->get('hostID')
+            : (int)self::_newEntity('task', (int)$class->get('taskID'))->get('hostID');
+        if (!MulticastSession::acceptsHost($sessionID, $hostID)) {
+            throw new \Exception(
+                _('That session belongs to another site'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+    /**
+     * Refuses a site for a new session that a user limited to sites does not
+     * have (#3535). 404, as for another reference out of scope.
+     *
+     * @param mixed $siteID the site the body names
+     *
+     * @throws \Exception 404
+     *
+     * @return void
+     */
+    private static function _assertSessionSite($siteID)
+    {
+        $mine = MulticastSession::writerSites();
+        if ('' === $siteID || null === $mine) {
+            return;
+        }
+        if (!self::_isWholeId($siteID) || !in_array((int)$siteID, $mine, true)) {
+            throw new \Exception(
+                _('A referenced object does not exist.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+    }
+    /**
+     * Sets the site of a session that a create makes (#3535). A body that
+     * names none gets the only site of a user who is limited to one, and a
+     * user limited to several or to none is refused. The catch-all is every
+     * site, so it is stored as none.
+     *
+     * @param object $Session the session with the body applied
+     * @param object $vars    the decoded request body
+     *
+     * @return void
+     */
+    private static function _setSessionSite($Session, $vars)
+    {
+        $posted = $vars->siteID ?? '';
+        if ('' === $posted) {
+            $site = MulticastSession::unnamedSite();
+            if (null !== $site) {
+                $Session->set('siteID', $site);
+            }
+        } elseif (SiteScope::sitesInUse()
+            && (int)$posted === SiteScope::catchAllID()
+        ) {
+            $Session->set('siteID', null);
+        }
+    }
+    /**
+     * The site of a host, group, user or user group that a create makes
+     * (#3414). The class has no siteID field: the caller stores the answer
+     * with Site::addNewMember(), in the transaction of the create. A named
+     * site is also held to the rule of the create page
+     * (Site::assertCanManage()).
+     *
+     * @param string $classname the lowercased class
+     * @param object $vars      the decoded request body
+     *
+     * A body with no siteID, or an empty one (0, null, ''), is never refused:
+     * a client that knows no sites sends none.
+     *
+     * @throws \Exception for a named site only: 400 when it does not exist,
+     *                    404 when it is not the user's, 403 when the create
+     *                    page refuses it
+     *
+     * @return int The site id, or 0 for none.
+     */
+    private static function _newObjectSite($classname, $vars)
+    {
+        if (!in_array($classname, self::SITE_CREATE_CLASSES, true)) {
+            return 0;
+        }
+        $posted = $vars->siteID ?? '';
+        if (in_array($posted, ['', 0, '0'], true)) {
+            return Site::onlySite();
+        }
+        self::_assertSessionSite($posted);
+        if (!self::_isWholeId($posted) || !(new Site((int)$posted))->isValid()) {
+            self::_sendBadReferences(['siteID']);
+        }
+        Site::assertCanManage([$posted], $classname . '.create');
+        return (int)$posted;
+    }
+    /**
+     * Refuses a value that is not a whole number. A check casts to int and
+     * the column can round, so "5.9" would be judged as one id and stored as
+     * another.
+     *
+     * @param mixed $id the id the body names
+     *
+     * @throws \Exception 400
+     *
+     * @return void
+     */
+    private static function _assertWholeId($id)
+    {
+        if (!self::_isWholeId($id)) {
+            throw new \Exception(
+                _('A referenced id must be a whole number.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+    /**
      * Refuses a change to a row whose stored host is outside the caller's
      * scope (#2708).
      *
@@ -12720,10 +14138,12 @@ class Route extends FOGBase
      * the caller's to change. Every class counts, by what _referenceNode()
      * says the stored field names, and the two classes whose host is one hop
      * away (HOST_HOP_FIELDS) count through the job or task they store. A
-     * stored group reference (a group scheduled task) is left to the old
-     * behavior. Same status and message
-     * as a reference to such a host. Re-sending a stored value is not a
-     * change.
+     * multicast session counts through every task host in it (_rowHosts()).
+     * A group scheduled task is not judged here: _assertScheduledEditInScope()
+     * decides what a PUT may change on it (name and description only, when
+     * the group has a member out of scope). Same status and
+     * message as a reference to such a host. Re-sending a stored value is
+     * not a change.
      *
      * @param object $class     the loaded row
      * @param string $classname the lowercased class name
@@ -12755,33 +14175,32 @@ class Route extends FOGBase
                 continue;
             }
             // A change. The stored host decides, not the one the body names.
-            foreach (array_keys($classVars['databaseFields']) as $ref) {
-                if ('host' === self::_referenceNode(
-                    $classname,
-                    $ref,
-                    (object)[],
-                    $class
-                )) {
-                    self::_assertReferencesInScope(
-                        'host',
-                        [(int)$class->get($ref)]
-                    );
-                }
-            }
-            // A host one hop away: the row stores a job or a task, and that
-            // one names the host. The stored one decides, and so does the
-            // one a changed field would move the row to.
+            // _rowHosts() names them all: a stored host, every member of a
+            // stored group (a group scheduled task), the host of a stored
+            // job or task, and every task host of a multicast session.
+            // A group task is judged by _assertScheduledEditInScope(): a
+            // mixed group's task changes only name and description. Its
+            // group is left out here, so a rename still passes.
+            $hosts = self::_rowHosts($classname, $classVars, $class, false);
+            // The one a changed hop field would move the row to counts too.
+            $changes = static function ($field) use ($class, $vars) {
+                return null !== $field
+                    && isset($vars->$field)
+                    && !(is_scalar($vars->$field)
+                    && (string)$vars->$field === (string)$class->get($field));
+            };
             $hop = self::HOST_HOP_FIELDS[$classname][0] ?? null;
-            if (null !== $hop) {
-                $owners = [$class->get($hop)];
-                if (isset($vars->$hop)) {
-                    $owners[] = $vars->$hop;
-                }
-                self::_assertReferencesInScope(
-                    'host',
-                    self::_hopHostIDs($classname, $owners)
-                );
+            if ($changes($hop)) {
+                self::_assertHopInScope($classname, $vars->$hop);
             }
+            // Another task in the same session joins it too.
+            $session = self::SESSION_FIELDS[$classname] ?? null;
+            if ($changes($session)) {
+                self::_assertSessionInScope($vars->$session);
+            } elseif (null !== $session && $changes($hop)) {
+                self::_assertSessionInScope($class->get($session));
+            }
+            self::_assertReferencesInScope('host', $hosts);
             return;
         }
     }
@@ -12797,9 +14216,10 @@ class Route extends FOGBase
      * the in-process callers (the legacy client, a model's destroy(), a
      * group's remove methods) run with no bound user and must not be judged.
      * The row is loaded by its own id and its stored fields are read, with no
-     * site-scope fragment. A group scheduled task keeps its old behavior. The
-     * host or group object itself is not judged here: its own node is
-     * already scope-gated. A caller with no bound is not changed.
+     * site-scope fragment. A group scheduled task counts through every member
+     * of its group, and a multicast session through every task host in it
+     * (_rowHosts()). The host or group object itself is not judged here: its
+     * own node is already scope-gated. A caller with no bound is not changed.
      *
      * @param string $classname the lowercased class name
      * @param array  $classVars the class's field definitions
@@ -12815,25 +14235,14 @@ class Route extends FOGBase
         $classVars,
         $row
     ) {
-        $hosts = [];
-        foreach (array_keys($classVars['databaseFields']) as $ref) {
-            // A group task's hostID names a group: _referenceNode() says so.
-            if ('id' !== $ref
-                && 'host' === self::_referenceNode($classname, $ref, (object)[], $row)
-            ) {
-                $hosts[] = $row->get($ref);
-            }
+        self::_assertReferencesInScope(
+            'host',
+            self::_rowHosts($classname, $classVars, $row)
+        );
+        // The delete takes the image out of its storage group.
+        if ('imageassociation' === $classname) {
+            self::_assertReferencesInScope('image', [$row->get('imageID')]);
         }
-        // A host one hop away: the stored job or task names it.
-        $hop = self::HOST_HOP_FIELDS[$classname][0] ?? null;
-        $hosts = self::_positiveIds($hosts);
-        if (null !== $hop) {
-            $hosts = array_merge(
-                $hosts,
-                self::_hopHostIDs($classname, [$row->get($hop)])
-            );
-        }
-        self::_assertReferencesInScope('host', $hosts);
         if (self::_isGroupGrantClass($classname)) {
             $groupID = (int)$row->get(self::GRANT_CLASS_FIELDS[$classname][1]);
             if ($groupID > 0) {
@@ -12889,6 +14298,10 @@ class Route extends FOGBase
     public static function edit($class, $id)
     {
         $lock = null;
+        // Read by the catch below (#3392).
+        $classname = '';
+        $classVars = [];
+        $vars = null;
         try {
             $classname = strtolower($class);
             $classVars = self::_classVars($class);
@@ -12899,69 +14312,265 @@ class Route extends FOGBase
             if ('' !== $ifMatch) {
                 $lock = ETag::lock($classVars['databaseTable'], $id);
             }
-            $class = self::_newEntity($class, $id);
-            self::_requireFound($class);
-            if ('' !== $ifMatch) {
-                self::_requirePrecondition($class, $classname, $ifMatch);
-            }
-            $vars = self::_requestObject();
-            self::_assertEditName($class, $classname, $vars);
-            // Before any key compare (#2708).
-            self::_assertGrantIdsWhole($classname, $vars);
-            $grantBefore = self::_groupGrantKey($class, $classname);
-            $bundleItemBefore = self::_bundleItemKey($class, $classname);
-            $groupBundleBefore = self::_groupBundleKey($class, $classname);
-            $schedBefore = self::_scheduledKey($class, $classname, $classVars);
-            // Both ends: editing a task of a type the role may not start
-            // is refused, and so is changing one into such a type.
-            self::_assertTaskTypeOf($class, $classname);
-            $policyBefore = self::_firmwarePolicyBefore($class, $classname);
-            self::_applyEditFields($class, $classname, $classVars, $vars);
-            self::_assertTaskTypeOf($class, $classname);
-            self::_assertFirmwarePolicyOf($class, $classname, $policyBefore);
-            self::_assertScheduledMulticastOneGroup($class, $classname);
-            self::_assertScheduledEditInScope(
-                $class,
-                $classname,
-                $classVars,
-                $schedBefore
+            // One transaction for every write: a refusal at any step leaves
+            // the database as it was (#3392). sendResponse() rolls back a
+            // refusal that ends the request inside it.
+            $endedTasks = [];
+            self::$DB->retryTransaction(
+                static function () use (
+                    $class,
+                    $classname,
+                    $classVars,
+                    $id,
+                    $ifMatch,
+                    &$vars,
+                    &$endedTasks
+                ) {
+                    $endedTasks = [];
+                    $class = self::_newEntity($class, $id);
+                    self::_requireFound($class);
+                    if ('' !== $ifMatch) {
+                        self::_requirePrecondition($class, $classname, $ifMatch);
+                    }
+                    $vars = self::_requestObject();
+                    self::_assertEditName($class, $classname, $vars);
+                    // Before any key compare (#2708).
+                    self::_assertGrantIdsWhole($classname, $vars);
+                    $grantBefore = self::_groupGrantKey($class, $classname);
+                    $bundleItemBefore = self::_bundleItemKey($class, $classname);
+                    $groupBundleBefore = self::_groupBundleKey($class, $classname);
+                    $schedBefore = self::_scheduledKey($class, $classname, $classVars);
+                    // Both ends: editing a task of a type the role may not start
+                    // is refused, and so is changing one into such a type.
+                    self::_assertTaskTypeOf($class, $classname);
+                    $policyBefore = self::_firmwarePolicyBefore($class, $classname);
+                    $captureBefore = self::_captureKey($class, $classname);
+                    $stateBefore = self::_editState($class);
+                    self::_applyEditFields($class, $classname, $classVars, $vars);
+                    self::_assertTaskTypeOf($class, $classname);
+                    self::_assertCaptureAllowed($class, $classname, $captureBefore);
+                    self::_assertFirmwarePolicyOf($class, $classname, $policyBefore);
+                    self::_assertScheduledMulticastOneGroup($class, $classname);
+                    self::_assertScheduledEditInScope(
+                        $class,
+                        $classname,
+                        $classVars,
+                        $schedBefore
+                    );
+                    self::_assertGroupGrantRowInScope(
+                        $class,
+                        $classname,
+                        $grantBefore
+                    );
+                    self::_assertBundleItemGrantInScope(
+                        $class,
+                        $classname,
+                        $bundleItemBefore
+                    );
+                    self::_assertGroupBundleGrantInScope(
+                        $class,
+                        $classname,
+                        $groupBundleBefore
+                    );
+                    self::_applyEditAssociations($class, $classname, $vars, $id);
+                    // A bad slug or mask is a refused field value: 400 (v1: 422),
+                    // as on create, not the 406 save() would answer (ADR 0049 §7).
+                    if ($class instanceof RegProfile) {
+                        $formatErrors = [];
+                        foreach ($class->formatProblems() as $field => $message) {
+                            $formatErrors[] = self::_fieldProblem(
+                                $field,
+                                'validation.invalid',
+                                $message
+                            )['errors'][0];
+                        }
+                        self::_sendFieldProblems($formatErrors);
+                    }
+                    self::_assertPrinterType($class);
+                    // Store the data and recreate.
+                    // If failed present so.
+                    if (self::_saveEdited($class, $endedTasks, $stateBefore)) {
+                        // An object that does not read back answers 404 below, so it
+                        // is checked before the COMMIT.
+                        self::_requireFound(new $class($id));
+                    } else {
+                        self::_refuseBadReference($classname, $classVars, $vars);
+                        self::sendResponse(
+                            HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                        );
+                    }
+                }
             );
-            self::_assertGroupGrantRowInScope(
-                $class,
-                $classname,
-                $grantBefore
-            );
-            self::_assertBundleItemGrantInScope(
-                $class,
-                $classname,
-                $bundleItemBefore
-            );
-            self::_assertGroupBundleGrantInScope(
-                $class,
-                $classname,
-                $groupBundleBefore
-            );
-            self::_applyEditAssociations($class, $classname, $vars, $id);
-            // Store the data and recreate.
-            // If failed present so.
-            if ($class->save()) {
-                $class = new $class($id);
-            } else {
-                self::sendResponse(
-                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
-                );
-            }
+            self::_finishEndedTasks($endedTasks);
             // The body of an update is the saved object, shaped as a v1 read.
             self::_armV1('single', $classname);
-            self::indiv($classname, $id);
+            self::_answerWritten($classname, $id);
         } catch (DuplicateKey $e) {
             // A MAC another host owns (#2763): nothing was written.
             self::_sendDuplicate($e);
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            self::_refuseBadReference($classname, $classVars, $vars, $e);
+            self::_sendWriteCaught($e);
         } finally {
             ETag::unlock($lock);
         }
+    }
+    /**
+     * The classes whose run ends once: every class with a task state, except
+     * the task log, which is a record of states. By API name: the model, and
+     * the table, id column and state column that hold the state. OpenAPI
+     * reads the names.
+     *
+     * It is a rule for an edit only. The server itself starts a completed
+     * multicast session again for a host that joins (TaskQueue::checkIn()).
+     *
+     * @var array
+     */
+    const ENDS_ONCE = [
+        'task' => [Task::class, 'tasks', 'taskID', 'taskStateID'],
+        'snapintask' => [SnapinTask::class, 'snapinTasks', 'stID', 'stState'],
+        'snapinjob' => [SnapinJob::class, 'snapinJobs', 'sjID', 'sjStateID'],
+        'multicastsession' => [MulticastSession::class, 'multicastSessions', 'msID', 'msState'],
+        'filedeletequeue' => [FileDeleteQueue::class, 'fileDeleteQueue', 'fdqID', 'fdqState'],
+    ];
+    /**
+     * The ENDS_ONCE columns of an object.
+     *
+     * @param object $class The edited object.
+     *
+     * @return array|null Table, id column and state column; null for others.
+     */
+    private static function _stateColumns($class)
+    {
+        foreach (self::ENDS_ONCE as $columns) {
+            if ($class instanceof $columns[0]) {
+                return array_slice($columns, 1);
+            }
+        }
+        return null;
+    }
+    /**
+     * The state of an object before an edit applies its fields.
+     *
+     * @param object $class The loaded object.
+     *
+     * @return int The state id, or 0 for a class that _stateColumns() skips.
+     */
+    private static function _editState($class)
+    {
+        return null === self::_stateColumns($class)
+            ? 0
+            : (int)$class->get('stateID');
+    }
+    /**
+     * Saves the object of an edit. A task the edit moves to Complete,
+     * Canceled or Failed also gets its webhook event, in the transaction of
+     * the save (ADR 0051 section 6, #3409).
+     *
+     * An object of _stateColumns() that is in one of getTerminalStates() does
+     * not change its state: 409 (#3448). The same state, or no state, is not
+     * a change. A state that an administrator added is not an end state.
+     *
+     * Only the task row is written, as before: its snapin job and its
+     * multicast session are not touched. The cancel route does that.
+     *
+     * @param object $class       The edited object.
+     * @param array  $endedTasks  Takes the host id and the new state of each
+     *                            task that moved, by task id, for
+     *                            _finishEndedTasks().
+     * @param int    $stateBefore The _editState() before the edit's fields.
+     *
+     * @throws DuplicateKey when a unique value is taken, as save() does
+     *
+     * @return bool Whether the object was saved.
+     */
+    private static function _saveEdited($class, array &$endedTasks, $stateBefore)
+    {
+        $columns = self::_stateColumns($class);
+        $stateID = self::_editState($class);
+        // save() writes only the fields that changed, so the stored state
+        // is not touched here.
+        if (null === $columns || $stateID === $stateBefore) {
+            return (bool)$class->save();
+        }
+        $wires = [
+            (int)self::getCompleteState() => Outbox::TASK_COMPLETED,
+            (int)self::getCancelledState() => Outbox::TASK_CANCELED,
+            (int)self::getFailedState() => Outbox::TASK_FAILED
+        ];
+        $wire = $class instanceof Task ? ($wires[$stateID] ?? null) : null;
+        $ends = self::getTerminalStates();
+        $moved = false;
+        $save = static function () use ($class) {
+            return (bool)$class->save();
+        };
+        try {
+            $saved = self::$DB->transaction(
+                static function () use ($class, $columns, $ends, $wire, $stateID, $save, &$moved) {
+                    // The stored state, locked: another process can have
+                    // ended the task since the edit loaded it.
+                    list($table, $idColumn, $stateColumn) = $columns;
+                    $rows = self::$DB->query(
+                        "SELECT `$stateColumn` FROM `$table`"
+                        . " WHERE `$idColumn` = :id FOR UPDATE",
+                        [],
+                        [':id' => (int)$class->get('id')]
+                    )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                    $stored = array_column((array)$rows, $stateColumn);
+                    if ($stateID === (int)($stored[0] ?? 0)) {
+                        return $save();
+                    }
+                    if (isset($stored[0]) && in_array((int)$stored[0], $ends, true)) {
+                        // Ends the request, which rolls back the edit.
+                        self::setErrorMessage(
+                            $class instanceof Task
+                                ? _('It has ended, so its state cannot change. Create a new task instead.')
+                                : _('It has ended, so its state cannot change.'),
+                            HTTPResponseCodes::HTTP_CONFLICT
+                        );
+                    }
+                    if (null === $wire) {
+                        return $save();
+                    }
+                    $moved = true;
+                    return Outbox::transition($class, $wire, $save);
+                }
+            );
+        } catch (\PDOException $e) {
+            // The whole edit is gone, and runs again (#3437).
+            if (PDODB::askedToRestart($e)) {
+                throw $e;
+            }
+            // Rolled back, and PDODB logged the statement. In a bulk edit
+            // the caller rolls back the other objects on this false.
+            $saved = false;
+        }
+        if ($saved && $moved) {
+            $endedTasks[(int)$class->get('id')] = [(int)$class->get('hostID'), $stateID];
+        }
+        return $saved;
+    }
+    /**
+     * Writes the log row of each task an edit ended, and the audit row of
+     * each one it canceled (#3465), and refreshes the U-Boot files of their
+     * hosts. Call it after the COMMIT.
+     *
+     * @param array $endedTasks [host id, state id] by task id, of
+     *                          _saveEdited().
+     *
+     * @return void
+     */
+    private static function _finishEndedTasks(array $endedTasks)
+    {
+        TaskLog::recordStates(array_keys($endedTasks));
+        $canceled = array_filter(
+            $endedTasks,
+            static function ($ended) {
+                return (int)self::getCancelledState() === $ended[1];
+            }
+        );
+        (new TaskManager())->auditCancel(array_keys($canceled));
+        UbootTftpSync::removeMany(array_column($endedTasks, 0));
     }
     /**
      * Generates our task element.
@@ -12990,6 +14599,14 @@ class Route extends FOGBase
         } catch (\Exception $e) {
             self::_sendCaught($e);
             return;
+        }
+        // The other tasking classes have a cancel but nothing to image
+        // (#3429). Before this check the call below was a fatal error.
+        if (!method_exists($class, 'createImagePackage')) {
+            self::setErrorMessage(
+                _('Only a host or a group can start a task'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
         }
         // Group only (#2213): `conflicts` is absent, "exclude" or "replace".
         // Both refusals sit out here with the check above, so no result
@@ -13037,8 +14654,43 @@ class Route extends FOGBase
                 return;
             }
         }
+        // A host that joins by name (#3431): `taskName` is one name, not a
+        // list or an object. Out here with the two above, for the same reason.
+        if ($class instanceof Host
+            && !empty($task->sessionjoin)
+            && isset($task->taskName)
+            && !is_scalar($task->taskName)
+        ) {
+            self::_sendCaught(
+                new \Exception(
+                    _('Invalid value for taskName'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                )
+            );
+            return;
+        }
         Route::indiv('tasktype', $task->taskTypeID);
         $TaskType = json_decode(Route::getData());
+        // A snapin task has snapins to run, or it is refused (#3801). Out
+        // here with the checks above, for the same reason. An All Snapins
+        // task with no `deploySnapins` means every snapin.
+        $typeID = (int)$TaskType->id;
+        if (TaskType::ALL_SNAPINS === $typeID && !isset($task->deploySnapins)) {
+            $task->deploySnapins = true;
+        }
+        if (in_array($typeID, TaskType::SNAPINTASKS, true)
+            && !self::_isUsableDeploySnapins($task->deploySnapins ?? null)
+        ) {
+            self::_sendCaught(
+                new \Exception(
+                    TaskType::SINGLE_SNAPIN === $typeID
+                        ? _('Invalid value for deploySnapins: it must name one snapin')
+                        : _('Invalid value for deploySnapins'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                )
+            );
+            return;
+        }
         // `firmwareFirst` (#2457): absent, or 0 or 1; a Deploy only. A 1
         // needs the Firmware Update permission, as the UI forms and the
         // generic task routes do. Checked here, outside the try below, so
@@ -13053,6 +14705,16 @@ class Route extends FOGBase
                     $task->taskTypeID,
                     $classname,
                     $id
+                );
+            }
+            if ($class instanceof Host) {
+                self::_assertNamedSessionInScope($class, $TaskType, $task);
+            }
+            if ($class instanceof Group) {
+                // The image the task names is checked like the image itself.
+                self::_assertReferencesInScope(
+                    'image',
+                    [($task->imageID ?? null) ?: null]
                 );
             }
         } catch (\Exception $e) {
@@ -13165,6 +14827,13 @@ class Route extends FOGBase
                 ),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
+        } catch (ImageProtected $e) {
+            // Nothing was created. Only a group gets here:
+            // Host::createImagePackage() sends its own 400.
+            self::setErrorMessage(
+                $e->getMessage(),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
         } catch (\Exception $e) {
             // The multicast port lock stayed busy (#2892). Nothing was
             // created and the same request can succeed: answer it the way
@@ -13185,6 +14854,27 @@ class Route extends FOGBase
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
             );
         }
+    }
+    /**
+     * Whether `deploySnapins` of a snapin task gives it snapins to run
+     * (#3801): true or -1 for every snapin, or the ID of a snapin that exists.
+     *
+     * @param mixed $value The value from the request body.
+     *
+     * @return bool
+     */
+    private static function _isUsableDeploySnapins($value)
+    {
+        if (true === $value) {
+            return true;
+        }
+        // Loose on purpose: "7" and 7.0 are the ID 7, and 7.5 is none.
+        if (!is_numeric($value) || (int)$value != $value) {
+            return false;
+        }
+        $id = (int)$value;
+        return -1 === $id
+            || ($id > 0 && count(self::getIds('snapin', ['id' => $id])) > 0);
     }
     /**
      * The ids of the tasks a task create made, from what it returned.
@@ -13314,9 +15004,10 @@ class Route extends FOGBase
         $exists = false;
         if (property_exists($vars, 'name')) {
             // The name the writer stores (see _requestName()).
-            $exists = self::getClass($classname)
-                ->getManager()
-                ->exists(self::_requestName($vars->name));
+            $exists = self::_nameExists(
+                $classname,
+                self::_requestName($vars->name)
+            );
         }
         $uniqueNames = !in_array($classname, self::$nonUniqueNameClasses);
         if ($exists && $uniqueNames) {
@@ -13324,6 +15015,41 @@ class Route extends FOGBase
                 _('Already created'),
                 HTTPResponseCodes::HTTP_CONFLICT
             );
+        }
+    }
+    /**
+     * Whether a row of the class has this name. A class with no name field
+     * has none: exists() would build a query on an empty column, which the
+     * database refuses, and in a transaction that fails the request (#3392).
+     *
+     * @param string $classname The lowercased class name.
+     * @param string $name      The name, as the writer stores it.
+     *
+     * @return bool
+     */
+    private static function _nameExists($classname, $name)
+    {
+        if (!isset(self::_classVars($classname)['databaseFields']['name'])) {
+            return false;
+        }
+        return (bool)self::getClass($classname)->getManager()->exists($name);
+    }
+    /**
+     * Sets the image of a group's hosts for an edit or a create.
+     *
+     * '' and false are not ids and change nothing. The foreign key refused
+     * them, so a database without that key lost the images (#3392).
+     * PUT /group/join answers an error for them and does not use this.
+     *
+     * @param Group $class   The group.
+     * @param mixed $imageID The sent value.
+     *
+     * @return void
+     */
+    private static function _addGroupImage($class, $imageID)
+    {
+        if ('' !== $imageID && false !== $imageID) {
+            $class->addImage($imageID);
         }
     }
     /**
@@ -13443,25 +15169,35 @@ class Route extends FOGBase
      * @param array  $classVars The class's reflected variables.
      * @param object $vars      The decoded request body.
      *
-     * @return void
+     * @return array The fields refused for length or type, field => errors[]
+     *               entry. Not set on the object; create() answers them with
+     *               the required fields (#3294).
      */
     private static function _applyCreateFields($class, $classname, $classVars, $vars)
     {
         self::_signalColumnKeys($classVars, $vars);
+        // Collected, so the create names every problem at once (#3294).
+        $problems = [];
         // v1: dates need a zone and booleans arrive as JSON booleans. Before
-        // the checks below, which judge what is stored.
-        $vars = self::_v1NormalizeBody($classVars, $vars);
-        // A role's association keys write nothing here: refuse them (#2691).
-        self::_refuseRoleAssociations($classname, $vars);
+        // the checks below, which judge what is stored. A date without a
+        // zone is collected too.
+        $vars = self::_v1NormalizeBody($classVars, $vars, $problems);
+        // These lists of links write nothing here: refuse them (#2691).
+        self::_refuseUnwrittenLists($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
+        self::_normalizeGroupFlag($classname, $vars);
+        self::_assertTagKeyUnset($classname, $vars->name ?? '', $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
-        self::_assertFieldLengths($classname, $classVars, $vars);
+        self::_assertFieldLengths($classname, $classVars, $vars, $problems);
         // Max reboot re-runs has a fixed range (Snapin::REBOOT_RERUNS_*);
         // set() would store any value. An empty value becomes the default.
         if ('snapin' === $classname && isset($vars->rerunLimit)) {
             $vars->rerunLimit = Snapin::parseRerunLimit($vars->rerunLimit);
         }
         $serverOwned = self::serverOwnedFields($classname);
+        // The loop below rewrites the column names in $classVars into keys;
+        // the reference check needs the columns as declared.
+        $columnVars = $classVars;
         foreach ($classVars['databaseFields'] as &$key) {
             $key = $class->key($key);
             if (property_exists($vars, $key)) {
@@ -13469,8 +15205,10 @@ class Route extends FOGBase
             } else {
                 $val = null;
             }
+            // A refused value is never set.
             if ('id' == $key
                 || null === $val
+                || isset($problems[$key])
             ) {
                 continue;
             }
@@ -13488,6 +15226,25 @@ class Route extends FOGBase
             if (null !== $node) {
                 self::_assertReferencesInScope($node, [$val]);
             }
+            if ($key === (self::HOST_HOP_FIELDS[$classname][0] ?? null)) {
+                self::_assertHopInScope($classname, $val);
+            }
+            if ($key === (self::SESSION_FIELDS[$classname] ?? null)) {
+                self::_assertSessionInScope($val);
+            }
+            // Before the reference check, so another site and a missing one
+            // answer alike for a limited user (#3535).
+            if ('multicastsession' === $classname && 'siteID' === $key) {
+                self::_assertSessionSite($val);
+            }
+            // After the scope check, so a hidden object and a missing one
+            // answer alike for a bounded caller (#3392). '' stays "required".
+            if ('' !== $val
+                && self::_refusedReference($classname, $columnVars, $key, $val, $vars)
+            ) {
+                $problems[$key] = self::_badReference($key);
+                continue;
+            }
             $class->set($key, $val);
             unset($key);
         }
@@ -13498,6 +15255,7 @@ class Route extends FOGBase
         if ('user' === $classname && !property_exists($vars, 'api')) {
             $class->set('api', 0);
         }
+        return $problems;
     }
     /**
      * Signals a body key that is spelled as a COLUMN of the class (ADR 0050
@@ -13549,12 +15307,19 @@ class Route extends FOGBase
      * Returns a clone: the bulk edit applies one shared body to many
      * objects, and a second pass over a converted value would refuse it.
      *
-     * @param array  $classVars The class's reflected variables.
-     * @param object $vars      The decoded request body.
+     * The create passes $problems: each refused field is added to it, by
+     * field, and left out of the returned body, so the create can name every
+     * problem in one answer (#3294). Without it the first problem is
+     * answered at once.
+     *
+     * @param array      $classVars The class's reflected variables.
+     * @param object     $vars      The decoded request body.
+     * @param array|null $problems  Collects the problems instead, field =>
+     *                              errors[] entry.
      *
      * @return object The body to use: the same object off v1, a clone on v1.
      */
-    private static function _v1NormalizeBody($classVars, $vars)
+    private static function _v1NormalizeBody($classVars, $vars, &$problems = null)
     {
         if (!Problem::$strict) {
             return $vars;
@@ -13576,6 +15341,16 @@ class Route extends FOGBase
                     _('%s must be a date and time with a zone, for example 2026-12-12T14:03:00Z'),
                     $property
                 );
+                if (is_array($problems)) {
+                    $problems[$property] = self::_fieldProblem(
+                        (string)$property,
+                        'validation.invalid',
+                        $message
+                    )['errors'][0];
+                    // Not judged again by the checks that follow.
+                    unset($vars->$property);
+                    continue;
+                }
                 self::setErrorMessage(
                     $message,
                     HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -13608,6 +15383,12 @@ class Route extends FOGBase
     private static function _applyCreateAssociations($class, $classname, $vars)
     {
         self::_assertListsInScope($vars);
+        // A new group reads imageID only with hosts.
+        if ('group' === $classname && isset($vars->hosts)) {
+            self::_assertGroupImageInScope($vars, (array)$vars->hosts);
+        }
+        // Every id looked up before anything is written (#3392).
+        self::_assertListIdsExist($classname, $vars, null, true);
         switch ($classname) {
             case 'host':
                 // A MAC another host owns refuses the create with 409,
@@ -13675,7 +15456,7 @@ class Route extends FOGBase
                 if (isset($vars->hosts)) {
                     $class->addHost($vars->hosts);
                     if (isset($vars->imageID)) {
-                        $class->addImage($vars->imageID);
+                        self::_addGroupImage($class, $vars->imageID);
                     }
                 }
                 break;
@@ -13696,35 +15477,495 @@ class Route extends FOGBase
         }
     }
     /**
-     * Refuses a create that leaves a required column null.
+     * The body lists that write a link row, by the table each one names.
      *
-     * Runs after the associations rather than straight after the field loop,
-     * because an arm such as host's `modules` sets a column of its own -- so
-     * a body that only names it there would otherwise be refused for a field
-     * it did in fact supply.
+     * @var array
+     */
+    private static $_listsByParent = [
+        'groups' => 'groups',
+        'hosts' => 'hosts',
+        'modules' => 'modules',
+        'nfsgroups' => 'storagegroups',
+        'printers' => 'printers',
+        'snapins' => 'snapins',
+    ];
+    /**
+     * The body lists of link ids, by class: list field => the class each id
+     * names.
      *
-     * @param object $class     The populated object, not yet saved.
-     * @param array  $classVars The class's reflected variables.
+     * @var array
+     */
+    private static $_listReferences = [
+        'group' => [
+            'hosts' => 'host',
+            'modules' => 'module',
+            'printers' => 'printer',
+            'snapins' => 'snapin',
+        ],
+        'host' => [
+            'groups' => 'group',
+            'modules' => 'module',
+            'printers' => 'printer',
+            'snapins' => 'snapin',
+        ],
+        'image' => ['hosts' => 'host', 'storagegroups' => 'storagegroup'],
+        'printer' => ['hosts' => 'host'],
+        'snapin' => ['hosts' => 'host', 'storagegroups' => 'storagegroup'],
+    ];
+    /**
+     * Refuses a body whose list, or a group's imageID, names no object
+     * (#3392).
+     *
+     * Runs before anything of the request is written: the list writes are
+     * separate statements, so a failure on one of them left the earlier ones
+     * done. It comes after the scope check, which answers for an object out of
+     * scope and a missing one alike. So the query here asks only whether the
+     * row is there.
+     *
+     * @param string      $classname The lowercased class name.
+     * @param object      $vars      The decoded request body.
+     * @param object|null $class     The stored object on an edit: an id it
+     *                               already links is not looked up.
+     * @param bool        $create    A group create reads imageID only with
+     *                               hosts.
      *
      * @return void
      */
-    private static function _assertCreateRequired($class, $classVars)
+    private static function _assertListIdsExist($classname, $vars, $class = null, $create = false)
     {
-        foreach ($classVars['databaseFieldsRequired'] as &$key) {
-            $key = $class->key($key);
+        $problems = [];
+        foreach (self::$_listReferences[$classname] ?? [] as $field => $node) {
+            if (!isset($vars->$field)) {
+                continue;
+            }
+            // The ids the writers keep: they drop 0 and blanks.
+            $ids = self::positiveIntIds((array)$vars->$field);
+            if (null !== $class && count($ids) > 0) {
+                $ids = array_diff(
+                    $ids,
+                    self::positiveIntIds(self::_linkedIds($class, $classname, $field))
+                );
+            }
+            if (!self::_idsExist($node, $ids)) {
+                $problems[] = $field;
+            }
+        }
+        if ('group' === $classname
+            && isset($vars->imageID)
+            && (!$create || isset($vars->hosts))
+        ) {
+            $image = $vars->imageID;
+            // '' and false are not ids. See _addGroupImage().
+            if ('' !== $image
+                && false !== $image
+                && !((is_int($image) || (is_scalar($image) && ctype_digit((string)$image)))
+                && self::_idsExist('image', [(int)$image]))
+            ) {
+                $problems[] = 'imageID';
+            }
+        }
+        self::_sendBadReferences($problems);
+    }
+    /**
+     * The ids an object already links in one of its lists.
+     *
+     * @param object $class     The stored object.
+     * @param string $classname The lowercased class name.
+     * @param string $field     The list field.
+     *
+     * @return array
+     */
+    private static function _linkedIds($class, $classname, $field)
+    {
+        // A group's grants are not fields of the group.
+        $grants = [
+            'modules' => ['groupmoduleassociation', 'moduleID'],
+            'printers' => ['groupprinterassociation', 'printerID'],
+            'snapins' => ['groupsnapinassociation', 'snapinID'],
+        ];
+        if ('group' === $classname && isset($grants[$field])) {
+            return (array)self::getIds(
+                $grants[$field][0],
+                ['groupID' => $class->get('id')],
+                $grants[$field][1]
+            );
+        }
+        return (array)$class->get($field);
+    }
+    /**
+     * Whether every id names a row of the class. One query.
+     *
+     * Not a scoped read: the scope check has answered before this.
+     *
+     * @param string $node The class.
+     * @param array  $ids  Integer ids.
+     *
+     * @return bool
+     */
+    private static function _idsExist($node, array $ids)
+    {
+        $ids = array_values(array_unique($ids));
+        if (count($ids) < 1) {
+            return true;
+        }
+        $classVars = self::_classVars($node);
+        $column = $classVars['databaseFields']['id'];
+        $params = [];
+        foreach ($ids as $i => $id) {
+            $params['ref_' . $i] = $id;
+        }
+        $rows = self::$DB->query(
+            'SELECT `' . $column . '` FROM `' . $classVars['databaseTable']
+            . '` WHERE `' . $column . '` IN (:' . implode(',:', array_keys($params)) . ')',
+            [],
+            $params
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() ?: [];
+        return count($rows) === count($ids);
+    }
+    /**
+     * The validation answer for fields that name no object. Returns when the
+     * list is empty.
+     *
+     * @param array $fields The field names.
+     *
+     * @return void
+     */
+    private static function _sendBadReferences(array $fields)
+    {
+        $errors = [];
+        foreach ($fields as $field) {
+            $errors[] = self::_badReference($field);
+        }
+        self::_sendFieldProblems($errors);
+    }
+    /**
+     * One errors[] entry for a field that names no object.
+     *
+     * @param string $field The field name.
+     *
+     * @return array
+     */
+    private static function _badReference($field)
+    {
+        return self::_fieldProblem(
+            $field,
+            'validation.invalid',
+            _('A referenced object does not exist.')
+        )['errors'][0];
+    }
+    /**
+     * Whether a sent reference is refused before the write (#3392).
+     *
+     * A scheduled task's hostID names a host, or a group when isGroupTask is
+     * set, so it has no foreign key and a wrong id was stored. A boolean in a
+     * required reference stored 1.
+     *
+     * @param string      $classname The lowercased class name.
+     * @param array       $classVars The class's field definitions.
+     * @param string      $key       The field.
+     * @param mixed       $value     The value sent, or the stored one.
+     * @param object      $vars      The decoded request body.
+     * @param object|null $class     The stored object on an edit, else null.
+     *
+     * @return bool
+     */
+    private static function _refusedReference($classname, $classVars, $key, $value, $vars, $class = null)
+    {
+        if ('scheduledtask' === $classname && 'hostID' === $key) {
+            return !self::_isReferenceId($value)
+                || !self::_idsExist(
+                    self::_referenceNode($classname, $key, $vars, $class),
+                    [(int)$value]
+                );
+        }
+        return is_bool($value)
+            && in_array($key, self::_requiredReferenceFields($classname, $classVars), true);
+    }
+    /**
+     * Whether a value is a whole number of 1 or more, as save() reads a
+     * required reference. A boolean is not one.
+     *
+     * @param mixed $value The value.
+     *
+     * @return bool
+     */
+    private static function _isReferenceId($value)
+    {
+        return !is_bool($value)
+            && false !== filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    }
+    /**
+     * The reference fields a row cannot do without: NOT NULL ones, and the
+     * ones the model requires.
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's field definitions.
+     *
+     * @return array Field names.
+     */
+    private static function _requiredReferenceFields($classname, $classVars)
+    {
+        $columns = self::_referenceColumns((string)$classVars['databaseTable']);
+        return array_merge(
+            self::createReferenceFields($classname, $classVars),
+            array_filter(
+                (array)$classVars['databaseFieldsRequired'],
+                function ($key) use ($classVars, $columns) {
+                    return isset($columns[$classVars['databaseFields'][$key] ?? '']);
+                }
+            )
+        );
+    }
+    /**
+     * Every body field of a class that answers validation.invalid when it
+     * names no object. The API document lists them.
+     *
+     * Three of them answer request.invalid instead, from a rule of their own
+     * with no field list: host.hardwareModelID, host.siteScopeID and
+     * pxemenuoptions.winpeID.
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's field definitions.
+     *
+     * @return array Field names.
+     */
+    public static function checkedReferenceFields($classname, $classVars)
+    {
+        $columns = self::_referenceColumns((string)($classVars['databaseTable'] ?? ''));
+        $server = array_merge(
+            ['id'],
+            (array)($classVars['databaseFieldsToIgnore'] ?? []),
+            self::serverOwnedFields($classname),
+            // A rule of the class answers these first, with another status.
+            [
+                'pxemenuoptions' => ['parent'],
+                'rolepermission' => ['roleID'],
+                'scheduledtask' => ['taskTypeID'],
+                'task' => ['typeID'],
+            ][$classname] ?? []
+        );
+        $fields = [];
+        foreach ((array)($classVars['databaseFields'] ?? []) as $field => $column) {
+            if (isset($columns[$column]) && !in_array($field, $server, true)) {
+                $fields[] = $field;
+            }
+        }
+        if ('scheduledtask' === $classname) {
+            $fields[] = 'hostID';
+        }
+        if ('group' === $classname) {
+            $fields[] = 'imageID';
+        }
+        return array_merge($fields, array_keys(self::$_listReferences[$classname] ?? []));
+    }
+    /**
+     * Answers a failed write whose cause is a bad id that the client sent
+     * (#3392). Returns when the cause is anything else, so the caller's own
+     * answer stands.
+     *
+     * The database says which column it refused (PDODB), so no lookup is made
+     * before a write. A zero id in a required reference fails in save()
+     * before the database, so the sent value is read for that one.
+     * The scope checks have already run: a caller bound to sites never gets
+     * here with an id it may not see.
+     *
+     * @param string          $classname The lowercased class name.
+     * @param array           $classVars The class's reflected variables.
+     * @param object|null     $vars      The decoded request body.
+     * @param \Throwable|null $e         What was caught, if anything.
+     *
+     * @return void
+     */
+    private static function _refuseBadReference($classname, $classVars, $vars, ?\Throwable $e = null)
+    {
+        // A refusal with a status of its own keeps it.
+        if (null !== $e && $e->getCode() >= 400 && $e->getCode() < 500) {
+            return;
+        }
+        if (!is_object($vars)) {
+            return;
+        }
+        $field = null;
+        $violation = PDODB::$foreignKeyViolation;
+        if (null !== $violation) {
+            if (0 === strcasecmp($violation['table'], (string)$classVars['databaseTable'])) {
+                $key = array_search($violation['column'], $classVars['databaseFields'], true);
+            } else {
+                $key = self::$_listsByParent[strtolower($violation['parent'])] ?? false;
+            }
+            if (false !== $key && isset($vars->$key)) {
+                $field = $key;
+            }
+        }
+        if (null === $field) {
+            // save() refuses a required reference that is no whole number of
+            // 1 or more, where the column takes NULL too (images.imageOSID).
+            foreach (self::_requiredReferenceFields($classname, $classVars) as $key) {
+                if (isset($vars->$key) && !self::_isReferenceId($vars->$key)) {
+                    $field = $key;
+                    break;
+                }
+            }
+        }
+        if (null !== $field) {
+            self::_sendBadReferences([$field]);
+        }
+    }
+    /**
+     * The columns of a table that have a declared foreign key.
+     *
+     * @param string $table The database table.
+     *
+     * @return array column => true
+     */
+    private static function _referenceColumns($table)
+    {
+        $columns = [];
+        foreach (SchemaReconciler::constraints() as $key) {
+            if (!empty($key['enabled']) && $key['child'] === $table) {
+                $columns[$key['column']] = true;
+            }
+        }
+        return $columns;
+    }
+    /**
+     * The fields of a class that are NOT NULL references (#3392).
+     *
+     * A create that leaves one out writes a 0 that no parent row has, and the
+     * foreign key answers 500. So a create requires it. Not in
+     * $databaseFieldsRequired: save() and the pages read that list too. A
+     * field the server writes is left out, because a client cannot send it.
+     * Core tables only: the manifest has no plugin table.
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's reflected variables.
+     *
+     * @return string[] The field names.
+     */
+    public static function createReferenceFields($classname, $classVars)
+    {
+        $table = (string)($classVars['databaseTable'] ?? '');
+        $manifest = SchemaReconciler::manifest();
+        $columns = (array)($manifest['tables'][$table]['columns'] ?? []);
+        $references = self::_referenceColumns($table);
+        $server = array_merge(
+            ['id'],
+            (array)($classVars['databaseFieldsToIgnore'] ?? []),
+            self::serverOwnedFields($classname)
+        );
+        $fields = [];
+        foreach ((array)($classVars['databaseFields'] ?? []) as $field => $column) {
+            if (isset($references[$column])
+                && !in_array($field, $server, true)
+                && isset($columns[$column])
+                && !V1Shape::nullable($columns[$column])
+            ) {
+                $fields[] = $field;
+            }
+        }
+        return $fields;
+    }
+    /**
+     * Refuses a create that leaves a required column null.
+     *
+     * Required is $databaseFieldsRequired and createReferenceFields().
+     *
+     * create() calls it at two points. When _applyCreateFields() refused a
+     * field, it runs straight after the field loop, before the checks on the
+     * populated object and the associations, with those $problems: the
+     * create is refused there, so nothing after it runs. A scope or
+     * server-owned refusal in the field loop still answers first, alone.
+     * Otherwise it runs after the
+     * associations, with no $problems, because an arm such as host's
+     * `modules` sets a column of its own -- so a body that only names it
+     * there would otherwise be refused for a field it did in fact supply.
+     * At the early call such a field can be named missing beside the
+     * refused ones.
+     *
+     * $problems are the fields _applyCreateFields() refused for length,
+     * type or (v1) a date without a zone. They lead errors[], and a field
+     * among them is not also called missing.
+     *
+     * @param object $class     The populated object, not yet saved.
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's reflected variables.
+     * @param array  $problems  Refused fields, field => errors[] entry.
+     *
+     * @return void
+     */
+    private static function _assertCreateRequired($class, $classname, $classVars, array $problems = [])
+    {
+        // Every problem in one answer, so a client fixes the payload once
+        // (#3294). One missing field answers exactly as it always did.
+        $errors = $problems;
+        $needed = array_merge(
+            (array)$classVars['databaseFieldsRequired'],
+            self::createReferenceFields($classname, $classVars)
+        );
+        foreach ($needed as $required) {
+            $key = (string)$class->key($required);
+            if (isset($errors[$key])) {
+                continue;
+            }
             $val = $class->get($key);
             // get() answers '' for a field nobody set, never null, so a
             // null-only test never fired and save() failed later as a 500.
             // A missing required field is the client's error: 400. GH-1952.
             if (null === $val || (is_string($val) && '' === trim($val))) {
-                $message = _('Required database field is empty') . ": " . $key;
-                self::setErrorMessage(
-                    $message,
-                    HTTPResponseCodes::HTTP_BAD_REQUEST,
-                    self::_fieldProblem($key, 'validation.required', $message)
-                );
+                $errors[$key] = [
+                    'field' => $key,
+                    'code' => 'validation.required',
+                    'message' => _('Required database field is empty') . ": " . $key
+                ];
             }
         }
+        // A registration profile's slug and mask have a format of their
+        // own, which save() would refuse one at a time.
+        if ($class instanceof RegProfile) {
+            foreach ($class->formatProblems() as $field => $message) {
+                if (isset($errors[$field])) {
+                    continue;
+                }
+                $errors[$field] = [
+                    'field' => $field,
+                    'code' => 'validation.invalid',
+                    'message' => $message
+                ];
+            }
+        }
+        self::_sendFieldProblems($errors);
+    }
+    /**
+     * Answers 400 (v1: 422) naming every refused field, or returns if none.
+     *
+     * One field answers the body _fieldProblem() builds. More fields answer
+     * one body: the shared code when every field has it, else
+     * validation.invalid, and the messages joined with "; " (ADR 0049).
+     *
+     * @param array $errors errors[] entries, keyed by field or not.
+     *
+     * @return void
+     */
+    private static function _sendFieldProblems(array $errors)
+    {
+        if (0 === count($errors)) {
+            return;
+        }
+        $errors = array_values($errors);
+        if (1 === count($errors)) {
+            $message = $errors[0]['message'];
+            $code = $errors[0]['code'];
+        } else {
+            $codes = array_unique(array_column($errors, 'code'));
+            $code = 1 === count($codes) ? $codes[0] : 'validation.invalid';
+            // Every field is named in the text, as in errors[].
+            $message = implode('; ', array_column($errors, 'message'));
+        }
+        self::setErrorMessage(
+            $message,
+            HTTPResponseCodes::HTTP_BAD_REQUEST,
+            ['code' => $code, 'errors' => $errors]
+        );
     }
     /**
      * The problem members for a refusal that names one field (ADR 0049).
@@ -13785,60 +16026,101 @@ class Route extends FOGBase
         // An Idempotency-Key makes a retry of this create safe: the same
         // key and request replays the first answer (see Idempotency).
         self::_idempotencyBegin();
+        // Read by the catch below (#3392).
+        $classname = '';
+        $classVars = [];
+        $vars = null;
         try {
             $classname = strtolower($class);
             $classVars = self::_classVars($class);
-            $class = self::_newEntity($class);
-            // #2756: a create never overwrites. A duplicate unique key
-            // throws DuplicateKey, answered below as 409 resource.duplicate.
-            $class->plainInsert();
+            // One transaction for every write: a refusal at any step leaves
+            // nothing stored (#3392). sendResponse() rolls back a refusal
+            // that ends the request inside it.
+            $id = self::$DB->retryTransaction(
+                static function () use (
+                    $class,
+                    $classname,
+                    $classVars,
+                    &$vars
+                ) {
+                    $class = self::_newEntity($class);
+                    // #2756: a create never overwrites. A duplicate unique key
+                    // throws DuplicateKey, answered below as 409 resource.duplicate.
+                    $class->plainInsert();
 
-            $vars = self::_requestObject();
+                    $vars = self::_requestObject();
 
-            self::_assertCreateName($classname, $vars);
-            self::_assertUserPassword($classname, $vars);
-            self::_assertStorageNodeAddress($class, $classname, $vars);
-            // Before any key compare (#2708).
-            self::_assertGrantIdsWhole($classname, $vars);
-            self::_applyCreateFields($class, $classname, $classVars, $vars);
-            self::_assertTaskTypeOf($class, $classname);
-            self::_assertFirmwarePolicyOf($class, $classname, '');
-            self::_assertScheduledMulticastOneGroup($class, $classname);
-            self::_assertScheduledGroupInScope($class, $classname);
-            self::_assertGroupGrantRowInScope($class, $classname);
-            self::_assertBundleItemGrantInScope($class, $classname);
-            self::_assertGroupBundleGrantInScope($class, $classname);
-            self::_applyCreateAssociations($class, $classname, $vars);
-            self::_assertCreateRequired($class, $classVars);
-            // Store the data and recreate.
-            // If failed present so.
-            if ($class->save()) {
-                $id = $class->get('id');
-                $class = new $class($id);
-                if ('host' === $classname && !empty($vars->macs)) {
-                    $class->addMAC($vars->macs);
+                    self::_assertCreateName($classname, $vars);
+                    self::_assertUserPassword($classname, $vars);
+                    self::_assertStorageNodeAddress($class, $classname, $vars);
+                    // Before any key compare (#2708).
+                    self::_assertGrantIdsWhole($classname, $vars);
+                    $problems = self::_applyCreateFields($class, $classname, $classVars, $vars);
+                    // A value that cannot be stored is answered now, with every
+                    // missing or invalid field beside it (#3294). The checks below
+                    // would judge an object that lacks the refused value.
+                    if ([] !== $problems) {
+                        self::_assertCreateRequired($class, $classname, $classVars, $problems);
+                    }
+                    self::_assertTaskTypeOf($class, $classname);
+                    if ('multicastsession' === $classname) {
+                        self::_setSessionSite($class, $vars);
+                    }
+                    if (isset(self::SESSION_FIELDS[$classname])) {
+                        self::_assertSessionAccepts($class, $classname);
+                    }
+                    self::_assertCaptureAllowed($class, $classname, []);
+                    self::_assertFirmwarePolicyOf($class, $classname, '');
+                    self::_assertScheduledMulticastOneGroup($class, $classname);
+                    self::_assertScheduledGroupInScope($class, $classname);
+                    self::_assertGroupGrantRowInScope($class, $classname);
+                    self::_assertBundleItemGrantInScope($class, $classname);
+                    self::_assertGroupBundleGrantInScope($class, $classname);
+                    self::_applyCreateAssociations($class, $classname, $vars);
+                    self::_assertCreateRequired($class, $classname, $classVars);
+                    if ('filedeletequeue' === $classname) {
+                        $class->assertObjectDeletable();
+                    }
+                    self::_assertPrinterType($class);
+                    $site = self::_newObjectSite($classname, $vars);
+                    // Store the data and recreate.
+                    // If failed present so.
+                    if ($class->save()) {
+                        $id = $class->get('id');
+                        Site::addNewMember($classname, $id, $site);
+                        $class = new $class($id);
+                        if ('host' === $classname && !empty($vars->macs)) {
+                            $class->addMAC($vars->macs);
+                        }
+                        // A group's grants need its id; see the group arm of
+                        // _applyCreateAssociations() (#2395).
+                        if ('group' === $classname) {
+                            if (isset($vars->snapins)) {
+                                $class->addSnapin($vars->snapins);
+                            }
+                            if (isset($vars->printers)) {
+                                $class->addPrinter($vars->printers);
+                            }
+                            if (isset($vars->modules)) {
+                                $class->addModule($vars->modules);
+                            }
+                        }
+                        // An object that does not read back answers 404 below,
+                        // so it is checked before the COMMIT.
+                        self::_requireFound(self::_newEntity($classname, $id));
+                    } else {
+                        self::_refuseBadReference($classname, $classVars, $vars);
+                        self::sendResponse(
+                            HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                        );
+                    }
+
+                    return $id;
                 }
-                // A group's grants need its id; see the group arm of
-                // _applyCreateAssociations() (#2395).
-                if ('group' === $classname) {
-                    if (isset($vars->snapins)) {
-                        $class->addSnapin($vars->snapins);
-                    }
-                    if (isset($vars->printers)) {
-                        $class->addPrinter($vars->printers);
-                    }
-                    if (isset($vars->modules)) {
-                        $class->addModule($vars->modules);
-                    }
-                }
-            } else {
-                self::sendResponse(
-                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
-                );
-            }
+            );
             // The body of a create is the new object, shaped as a v1 read.
             self::_armV1('single', $classname);
-            self::indiv($classname, $id);
+            self::_answerWritten($classname, $id);
             // v1 only: 201 and where the new object lives. Printed here,
             // which ends the request, because the dispatcher's own print
             // sends 200 (see createSnapinWithFile()).
@@ -13852,7 +16134,8 @@ class Route extends FOGBase
         } catch (DuplicateKey $e) {
             self::_sendDuplicate($e);
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            self::_refuseBadReference($classname, $classVars, $vars, $e);
+            self::_sendWriteCaught($e);
         }
     }
     /**
@@ -13920,6 +16203,22 @@ class Route extends FOGBase
             . rawurlencode((string)$classname) . '/' . rawurlencode((string)$id);
     }
     /**
+     * Answers 413 when PHP dropped the body of an upload over post_max_size,
+     * so the handler does not report that no file was sent (#3662).
+     *
+     * @return void
+     */
+    private static function _refuseDroppedUpload()
+    {
+        $limit = (string)ini_get('post_max_size');
+        if (UploadLimit::postDropped($_SERVER, $_POST, $_FILES, $limit)) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_PAYLOAD_TOO_LARGE,
+                json_encode(['error' => UploadLimit::tooLargeMessage($limit)])
+            );
+        }
+    }
+    /**
      * Creates a Snapin from a multipart/form-data POST that includes
      * the snapin file. The UI's snapin add flow accepts an uploaded
      * file; the generic JSON `create` endpoint does not, so this is
@@ -13936,6 +16235,7 @@ class Route extends FOGBase
     public static function createSnapinWithFile()
     {
         try {
+            self::_refuseDroppedUpload();
             if (empty($_FILES['snapinfile']['name'])
                 || (int)($_FILES['snapinfile']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE
             ) {
@@ -13969,6 +16269,15 @@ class Route extends FOGBase
                 json_encode(['error' => $e->getMessage()])
             );
         } catch (\RuntimeException $e) {
+            // 409: FOG deletes an old file of this name now. Nothing was
+            // written, and the text names only the file that was sent.
+            if (HTTPResponseCodes::HTTP_CONFLICT === $e->getCode()) {
+                self::sendResponse(
+                    HTTPResponseCodes::HTTP_CONFLICT,
+                    json_encode(['error' => $e->getMessage()])
+                );
+                return;
+            }
             // Covers SnapinSaveException (subclass) and any SSH/SFTP failure.
             // The text names a storage node address and a remote path, so
             // it goes to the log and the emitter redacts the body.
@@ -13993,6 +16302,8 @@ class Route extends FOGBase
      * refused with 409 resource.duplicate, field snapinfiles, and nothing is
      * written (scorecard row 62), by the rule createwithfile uses (row 22).
      * A file at that name that no snapin row names is overwritten.
+     * A queued delete of one of the names is canceled first; one that is
+     * running refuses the upload with 409, and nothing is written.
      *
      * @param int $id Storage Group ID
      *
@@ -14001,8 +16312,11 @@ class Route extends FOGBase
     public static function uploadSnapinFiles($id)
     {
         try {
+            self::_refuseDroppedUpload();
             $StorageGroup = new StorageGroup((int)$id);
-            if (!$StorageGroup->isValid()) {
+            if (self::_refuseHidden('storagegroup', $id)
+                || !$StorageGroup->isValid()
+            ) {
                 self::sendResponse(
                     HTTPResponseCodes::HTTP_NOT_FOUND,
                     Problem::notFound('storagegroup')
@@ -14053,6 +16367,16 @@ class Route extends FOGBase
                 json_encode(['error' => $e->getMessage()])
             );
         } catch (\RuntimeException $e) {
+            // 409: a queued delete of one of the names is running. Nothing
+            // was written and the caller can try again, so it is not a
+            // server fault and the text stays in the body.
+            if (HTTPResponseCodes::HTTP_CONFLICT === $e->getCode()) {
+                self::sendResponse(
+                    HTTPResponseCodes::HTTP_CONFLICT,
+                    json_encode(['error' => $e->getMessage()])
+                );
+                return;
+            }
             Problem::logInternal($e, 'snapin upload');
             self::sendResponse(
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
@@ -14119,7 +16443,7 @@ class Route extends FOGBase
     {
         try {
             $Plugin = new Plugin((int)$id);
-            if (!$Plugin->isValid()) {
+            if (self::_refuseHidden('plugin', $id) || !$Plugin->isValid()) {
                 // setErrorMessage(), not sendResponse(): every error this
                 // route can answer with is documented as the Error schema,
                 // and sendResponse() writes the bare string into a body
@@ -14233,10 +16557,150 @@ class Route extends FOGBase
             );
         }
     }
+    /**
+     * The host ids a write on these rows reaches.
+     *
+     * A bulk cancel, approve or delete is a write, so the caller's scope
+     * decides it, as for a REST delete (#2708). The management pages pass
+     * the result to Authorization::requirePageObjectScopeMass('host', ...),
+     * and cancel() to _assertReferencesInScope(). The resolver is _rowHosts().
+     *
+     * @param string $classname the class, such as snapintask, scheduledtask,
+     *                          multicastsession, macaddressassociation or
+     *                          agentenrollment
+     * @param array  $ids       the ids the request names
+     *
+     * @return int[] host ids to judge, 0 left out
+     */
+    public static function rowHostIDs($classname, array $ids)
+    {
+        $classname = strtolower($classname);
+        $classVars = self::_classVars($classname);
+        $hosts = [];
+        foreach (self::_positiveIds(array_filter($ids, 'is_scalar')) as $id) {
+            $hosts = array_merge(
+                $hosts,
+                self::_rowHosts(
+                    $classname,
+                    $classVars,
+                    self::_newEntity($classname, $id)
+                )
+            );
+        }
+        return self::_positiveIds($hosts);
+    }
+    /**
+     * The host ids one loaded row reaches.
+     *
+     * The one resolver that rowHostIDs() (the bulk pages), delete(), the PUT
+     * edit rules and cancel() share. The row is loaded by its own id with no
+     * site-scope fragment, so another site's row is still read and judged.
+     * It names:
+     *  - each stored field that _referenceNode() says holds a host;
+     *  - for a group scheduled task, every member of its group;
+     *  - for a class whose host is one hop away (HOST_HOP_FIELDS), the host
+     *    of the stored job or task;
+     *  - for a multicast session, the host of every task in it.
+     * A group task whose group is deleted or empty, and a session with no
+     * task host, name UNPROVABLE_HOST: a bounded caller cannot be shown to
+     * reach them, and unprovable is denied, as SiteScope::inScope() does for
+     * a task. A caller with no bound passes it.
+     *
+     * @param string $classname the lowercased class name
+     * @param array  $classVars the class's field definitions
+     * @param object $row       the loaded row
+     * @param bool   $groups    false leaves a group task's group out: the PUT
+     *                          judges it in _assertScheduledEditInScope()
+     *
+     * @return int[] host ids, 0 left out
+     */
+    private static function _rowHosts($classname, $classVars, $row, $groups = true)
+    {
+        $hosts = [];
+        foreach (array_keys($classVars['databaseFields']) as $ref) {
+            if ('id' === $ref) {
+                continue;
+            }
+            $node = self::_referenceNode($classname, $ref, (object)[], $row);
+            if ('host' === $node) {
+                $hosts[] = (int)$row->get($ref);
+            } elseif ($groups && 'group' === $node && 'scheduledtask' === $classname) {
+                // A group task's hostID names a group: every member counts.
+                $group = new Group((int)$row->get($ref));
+                $members = $group->isValid() ? $group->memberHostIDs() : [];
+                $hosts = array_merge(
+                    $hosts,
+                    count($members) > 0 ? $members : [self::UNPROVABLE_HOST]
+                );
+            }
+        }
+        // A host one hop away: the stored job or task names it.
+        $hop = self::HOST_HOP_FIELDS[$classname][0] ?? null;
+        if (null !== $hop) {
+            $hosts = array_merge(
+                $hosts,
+                self::_hopHostIDs($classname, [$row->get($hop)])
+            );
+        }
+        if ('multicastsession' === $classname) {
+            $hosts = array_merge(
+                $hosts,
+                self::_sessionHostIDs((int)$row->get('id'))
+            );
+        }
+        return self::_positiveIds($hosts);
+    }
+    /**
+     * The host of every task in a multicast session.
+     *
+     * A session stores no host. Its tasks are linked by taskMulticastSessionID
+     * and by multicastSessionsAssoc rows, and both are read here. Read with
+     * plain SQL by the session id, not through getIds(): that read applies
+     * the caller's scope (and a plugin's API_SCOPE_WHERE), which could drop
+     * another site's task and leave nothing to refuse, as _hopHostIDs()
+     * explains. A session with no task host, or a read that fails, names
+     * UNPROVABLE_HOST. The exception is a session of one of the acting user's
+     * sites (#3535, MulticastSession::userSiteHosts()): its hosts in no site
+     * are left out, and it may name nothing at all, so nothing refuses.
+     *
+     * @param int $sessionID the multicast session
+     *
+     * @return int[] host ids
+     */
+    private static function _sessionHostIDs($sessionID)
+    {
+        $res = self::$DB->query(
+            'SELECT DISTINCT `taskHostID` AS `hid` FROM `tasks` '
+            . 'WHERE `taskMulticastSessionID` = :ms OR `taskID` IN ('
+            . 'SELECT `tID` FROM `multicastSessionsAssoc` WHERE `msID` = :ms2)',
+            [],
+            ['ms' => $sessionID, 'ms2' => $sessionID]
+        );
+        if (false !== $res->error) {
+            return [self::UNPROVABLE_HOST];
+        }
+        $hosts = [];
+        foreach ((array)$res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() as $row) {
+            if ((int)($row['hid'] ?? 0) > 0) {
+                $hosts[] = (int)$row['hid'];
+            }
+        }
+        $own = MulticastSession::userSiteHosts((int)$sessionID, $hosts);
+        if (null !== $own) {
+            return $own;
+        }
+        return count($hosts) > 0 ? $hosts : [self::UNPROVABLE_HOST];
+    }
     public static function cancel($class, $id)
     {
         try {
             $classname = strtolower($class);
+            // The hosts the row reaches decide, as for delete() (#2708): a
+            // row out of scope answers 404 with the class's not-found body.
+            self::_assertReferencesInScope(
+                'host',
+                self::rowHostIDs($classname, [$id])
+            );
             $class = self::_newEntity($class, $id);
             // The states a task can be canceled FROM. This is the same
             // allowlist every "is this task live" test in the tree uses --
@@ -14247,6 +16711,7 @@ class Route extends FOGBase
                 (array)self::getQueuedStates(),
                 (array)self::getProgressState()
             );
+            $done = true;
             switch ($classname) {
                 case 'group':
                     self::_requireFound($class);
@@ -14286,7 +16751,7 @@ class Route extends FOGBase
                             _('No active tasks to cancel for this group')
                         );
                     }
-                    (new TaskManager())->cancel($taskIDs);
+                    $done = (new TaskManager())->cancel($taskIDs);
                     break;
                 case 'host':
                     self::_requireFound($class);
@@ -14306,7 +16771,7 @@ class Route extends FOGBase
                             _('Host has no active task to cancel')
                         );
                     }
-                    $Task->cancel();
+                    $done = $Task->cancel();
                     break;
                 case 'scheduledtask':
                     // Has no stateID at all -- it carries isActive -- so it
@@ -14356,10 +16821,20 @@ class Route extends FOGBase
                             )
                         );
                     }
-                    $class->cancel();
+                    $done = $class->cancel();
+            }
+            // Only false is a failure: the cancel() of a plugin's class can
+            // return nothing.
+            if (false === $done) {
+                throw new \Exception(
+                    _('The cancel did not finish. Try again.'),
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                );
             }
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            // A 404 from the scope check answers the class's own not-found
+            // body.
+            self::_sendCaughtFor($e, $classname);
         }
     }
     /**
@@ -14521,6 +16996,7 @@ class Route extends FOGBase
             )) {
                 self::_assertBundleDeleteInScope($classname, $whereItems, 'AND');
             }
+            self::assertNoneProtected($classname, $whereItems);
             // Funnel REST single-delete through the shared cascade authority so it
             // runs the same removeItems map and fires DELETEMASS_API for plugins,
             // instead of a bare row delete that orphaned every association.
@@ -16154,9 +18630,9 @@ class Route extends FOGBase
                         $classname,
                         '`' . $classVars['databaseFields']['id'] . '`'
                     ),
-                    // The /ids route only (#2719). Qualified, so a hop
+                    // Not for getIds() (#2719, #3414). Qualified, so a hop
                     // subquery cannot bind the column to its own table.
-                    $ownerScope
+                    self::_ownerScopeOn($ownerScope)
                         ? self::_ownerScopeWhere(
                             $classname,
                             $classVars,
@@ -16851,14 +19327,47 @@ class Route extends FOGBase
         $orderby = 'name'
     ) {
         self::$_internalReadDepth++;
+        self::$_everyOwnerDepth++;
         try {
             self::ids($class, $whereItems, $getField, $operator, $orderby);
         } finally {
+            self::$_everyOwnerDepth--;
             self::$_internalReadDepth--;
         }
         $data = self::$data;
         self::$data = '';
         return self::unwrapData($data);
+    }
+    /**
+     * getIds() for a check or a save that must see the rows of every owner:
+     * uniqueness, members outside the caller's sites, a cascade.
+     *
+     * Only the row-owner rule is off. A host, group, user, user group or task
+     * is still limited to the caller's sites, as in getIds(). A check that
+     * needs every one of those reads its table with plain SQL, as
+     * _sessionHostIDs() does. Equal to getIds() for as long as getIds() opts
+     * out itself.
+     *
+     * @param string      $class      The class to get list of.
+     * @param array|false $whereItems The items to filter.
+     * @param mixed       $getField   The field or fields to get.
+     * @param string      $operator   The operator for the SQL. AND is default.
+     * @param string      $orderby    How to order the returned values.
+     *
+     * @return array
+     */
+    public static function everyIds(
+        $class,
+        $whereItems = [],
+        $getField = 'id',
+        $operator = 'AND',
+        $orderby = 'name'
+    ) {
+        return self::_everyOwner(
+            static function () use ($class, $whereItems, $getField, $operator, $orderby) {
+                return self::getIds($class, $whereItems, $getField, $operator, $orderby);
+            }
+        );
     }
     /**
      * Returns the matching names directly as a PHP object list.
@@ -16889,6 +19398,7 @@ class Route extends FOGBase
         $orderby = 'name'
     ) {
         self::$_internalReadDepth++;
+        self::$_everyOwnerDepth++;
         try {
             $data = self::asValue(
                 function () use ($class, $whereItems, $operator, $orderby) {
@@ -16896,12 +19406,39 @@ class Route extends FOGBase
                 }
             );
         } finally {
+            self::$_everyOwnerDepth--;
             self::$_internalReadDepth--;
         }
         if (is_object($data) && isset($data->data)) {
             $data = $data->data;
         }
         return is_array($data) ? $data : [];
+    }
+    /**
+     * getNames() for a check that must see the rows of every owner.
+     *
+     * Only the row-owner rule is off. A host, group, user, user group or task
+     * is still limited to the caller's sites, as in getNames(). Equal to
+     * getNames() for as long as getNames() opts out itself.
+     *
+     * @param string $class      The class to get the names of.
+     * @param array  $whereItems The items to filter.
+     * @param string $operator   The operator for the SQL. AND is default.
+     * @param string $orderby    How to order the returned values.
+     *
+     * @return array
+     */
+    public static function everyNames(
+        $class,
+        $whereItems = [],
+        $operator = 'AND',
+        $orderby = 'name'
+    ) {
+        return self::_everyOwner(
+            static function () use ($class, $whereItems, $operator, $orderby) {
+                return self::getNames($class, $whereItems, $operator, $orderby);
+            }
+        );
     }
     /**
      * Strips the `data` envelope off a route payload.
@@ -16965,6 +19502,7 @@ class Route extends FOGBase
         $orderby = 'name'
     ) {
         self::$_rethrowDepth++;
+        self::$_everyOwnerDepth++;
         try {
             // inputoverride stays true: an internal caller is not answering a
             // DataTables POST, and without it listem() would read pagination
@@ -16974,6 +19512,7 @@ class Route extends FOGBase
             $data = self::$data;
             self::$data = '';
         } finally {
+            self::$_everyOwnerDepth--;
             self::$_rethrowDepth--;
         }
         if (is_array($data) && isset($data['data'])) {
@@ -16982,6 +19521,34 @@ class Route extends FOGBase
             $rows = is_array($data) ? $data : [];
         }
         return self::objectify($rows);
+    }
+    /**
+     * getList() for a check or a save that must see the rows of every owner.
+     *
+     * Only the row-owner rule is off. A host, group, user, user group or task
+     * is still limited to the caller's sites, as in getList(). Equal to
+     * getList() for as long as getList() opts out itself.
+     *
+     * @param string $class      The class to list.
+     * @param mixed  $whereItems The items to filter on.
+     * @param string $operator   The operator for the SQL. AND is default.
+     * @param string $orderby    How to order the returned rows.
+     *
+     * @throws \Exception When the underlying query fails.
+     *
+     * @return array The rows, or an empty array.
+     */
+    public static function everyList(
+        $class,
+        $whereItems = false,
+        $operator = 'AND',
+        $orderby = 'name'
+    ) {
+        return self::_everyOwner(
+            static function () use ($class, $whereItems, $operator, $orderby) {
+                return self::getList($class, $whereItems, $operator, $orderby);
+            }
+        );
     }
     /**
      * Builds the object graph json_decode() would have produced, without the
@@ -17252,7 +19819,10 @@ class Route extends FOGBase
                     'snapintask' => $snapinjobIDs,
                     'snapinjob' => $findWhere,
                     'task' => $findWhere,
-                    'scheduledtask' => $findWhere,
+                    // stGroupHostID holds a group ID when stIsGroup is 1,
+                    // so match host schedules only. Without the filter,
+                    // deleting host N deleted group N's schedules (#3206).
+                    'scheduledtask' => $findWhere + ['isGroupTask' => 0],
                     'hostautologout' => $findWhere,
                     'groupassociation' => $findWhere,
                     'snapinassociation' => $findWhere,
@@ -17274,7 +19844,11 @@ class Route extends FOGBase
                 $removeItems = [
                     'groupassociation' => $findWhere,
                     // The bundles the group grants (#2707).
-                    'groupbundleassociation' => $findWhere
+                    'groupbundleassociation' => $findWhere,
+                    // The group's own schedules. stGroupHostID holds a host
+                    // ID when stIsGroup is 0, so match group schedules only,
+                    // or deleting group N would delete host N's (#3208).
+                    'scheduledtask' => ['hostID' => $itemIDs, 'isGroupTask' => 1]
                 ];
                 break;
             case 'image':
@@ -17519,6 +20093,17 @@ class Route extends FOGBase
                     // to nothing, which reads as deny-all.
                     'siterolegrant' => $findWhere,
                     'siteusergroupgrant' => $findWhere
+                ];
+                break;
+            case 'storagegroup':
+                // The records of file deletions that ended (#3727). One that
+                // must still run stays, and its RESTRICT key refuses the
+                // delete: the files are on the nodes of this group.
+                $removeItems = [
+                    'filedeletequeue' => [
+                        'storagegroupID' => $itemIDs,
+                        'stateID' => TaskState::getTerminalStates()
+                    ]
                 ];
                 break;
             default:
@@ -17801,6 +20386,34 @@ class Route extends FOGBase
         );
     }
     /**
+     * Refuses the delete when an item is protected (an image or a snapin).
+     *
+     * FOGPage::deletemulti() and delete() call it. Not deletemass(), which a
+     * cascade, a rollback and a service with no user reach.
+     *
+     * @param string $class      the class of the items
+     * @param array  $whereItems the filter that the delete itself uses
+     *
+     * @throws \Exception code 409 when one is protected, or cannot be read
+     *
+     * @return void
+     */
+    public static function assertNoneProtected($class, $whereItems)
+    {
+        $classVars = self::_classVars($class);
+        if (!isset($classVars['databaseFields']['protected'])) {
+            return;
+        }
+        $protected = self::getIds($class, $whereItems, 'protected');
+        // getIds() answers [] for a failed read, so ask the database too.
+        if (self::$DB->error || count(array_filter((array)$protected)) > 0) {
+            throw new \Exception(
+                _('Unable to remove protected items'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+    }
+    /**
      * Delete items in mass.
      *
      * Four phases, in order: announce what is going, work out what else has
@@ -17828,6 +20441,11 @@ class Route extends FOGBase
         // Set when this call deletes the catch-all site, so the ALLOWED
         // audit row is written only once the delete has landed.
         $catchAllDeleted = null;
+        // Set when this call holds the last-administrator guard lock. A site
+        // delete holds it too: Site::assertCatchAllDeletable() counts the
+        // sites that remain, so two deletes must not count each other's.
+        $adminLocked = false;
+        $adminClass = in_array(strtolower($class), Authorization::ADMIN_GUARD_CLASSES, true);
         try {
             if (empty($operator)) {
                 $operator = 'AND';
@@ -17838,6 +20456,17 @@ class Route extends FOGBase
             $data = [];
             $classname = strtolower($class);
             $classVars = self::_classVars($class);
+            // #3351: the lockout guard and the DELETE it judges run under one
+            // named lock, so two deletes of the last two administrators
+            // cannot each see the other one. Taken before the ids are read;
+            // released in the finally below. A site at every depth, as for
+            // the last-site check below; a nested lock only counts.
+            if ('site' === $classname
+                || ($adminClass && self::$_deleteDepth < 1)
+            ) {
+                Authorization::lockAdminGuard();
+                $adminLocked = true;
+            }
             $vars = self::_requestBody();
 
             // getIds(), not ids()+getData(): the payload carries a `data`
@@ -17845,6 +20474,15 @@ class Route extends FOGBase
             // the envelope rather than the ids -- which every cascade below
             // then uses as a WHERE value.
             $itemIDs = self::getIds($classname, $whereItems);
+            // #3351: getIds() turns a rejected query into [], and the guard
+            // then judges an empty delete and allows it. For a class the
+            // guard judges, a failed read refuses. A read that matches no
+            // row is not an error and keeps its result. ->error, not the
+            // rows: query() sets it, and fetch() only ever adds to it, so a
+            // fetch that answers [] for a failed statement cannot hide it.
+            if ($adminLocked && $adminClass && self::$DB->error) {
+                Authorization::refuseGuardUnreadable($classVars['databaseTable']);
+            }
             // Lockout guard. Only at the outermost call: the cascade below
             // re-enters deletemass() for each dependent table, and those
             // intermediate states are part of one operation that has
@@ -17891,6 +20529,30 @@ class Route extends FOGBase
                         )
                     );
                 }
+                if ('image' === $classname) {
+                    // A bounded caller cannot delete an image that a host
+                    // outside their sites uses (#3299): the cascade below
+                    // clears hostImage on every host and cancels its tasks
+                    // and boot PINs. Before any write, over the ids the
+                    // delete itself resolves, as the group case does.
+                    $imageWhere = count($whereItems ?: []) < 1
+                        ? self::getsearchbody($classname)
+                        : $whereItems;
+                    Image::assertDeleteInScope(
+                        (array)self::getIds(
+                            $classname,
+                            $imageWhere,
+                            'id',
+                            $operator,
+                            $orderby
+                        )
+                    );
+                }
+                if ('nodeaddress' === $classname) {
+                    // At the outermost call only: the delete of a node takes
+                    // its addresses with it.
+                    NodeAddress::assertMayChange();
+                }
                 if ('hardwaremanufacturer' === $classname) {
                     // A rule that still names the manufacturer refuses the
                     // delete with a 409 that counts them (#2651). The
@@ -17908,80 +20570,143 @@ class Route extends FOGBase
                     $binned = RecycleBin::captureMenus((array)$itemIDs);
                 }
             }
-            if ('site' === $classname) {
-                // Deleting the catch-all site clears the flag, so only an
-                // unrestricted user may. The whole call is refused when its
-                // ids include it, before any write. At every depth, not only
-                // the outermost: a plugin's DELETEMASS_API listener can add
-                // 'site' to removeItems, and that cascade deletes sites too.
-                // Every site delete funnels here: REST DELETE, the UI single
-                // and mass delete, and Site::destroy(). The ids come from the
-                // same filter the delete itself uses, as the group case does.
-                $siteWhere = count($whereItems ?: []) < 1
-                    ? self::getsearchbody($classname)
-                    : $whereItems;
-                $catchAllDeleted = Site::assertCatchAllDeletable(
-                    (array)self::getIds(
-                        $classname,
-                        $siteWhere,
-                        'id',
-                        $operator,
-                        $orderby
-                    )
-                );
-            }
-            self::$_deleteDepth++;
-
-            // Deleting the FOG_DEBUG_SSH_KEYS row removes every debug SSH key,
-            // and _deleteRows() is a raw DELETE that never reaches
-            // Setting::save(). Read the keys now, while the row exists, so the
-            // audit row below can name the fingerprints that were removed.
-            $debugKeys = 'setting' === $classname
-                ? Setting::storedDebugSshKeys((array)$itemIDs)
-                : null;
-
-            // The hosts a person pinned to a model about to go (#2651), read
-            // while the id is still on the host. Here and not only in
-            // HardwareModel::destroy(), which is the UI path: the REST
-            // delete funnels to deletemass() without building the object.
-            $pinnedHosts = 'hardwaremodel' === $classname
-                ? HardwareModel::pinnedHostIDs((array)$itemIDs)
-                : [];
-            self::_fireDestroyEvents($classname, $itemIDs);
-            $removeItems = self::_removeItemsFor($classname, $itemIDs);
-
-            if (count($whereItems ?: []) < 1) {
-                $whereItems = self::getsearchbody($classname);
-            }
-
-            $removeItems = self::_withSiteCleanup(
-                $removeItems,
-                $classname,
-                $itemIDs
-            );
-
-            self::$HookManager->processEvent(
-                'DELETEMASS_API',
-                [
-                    'classname' => &$classname,
-                    'itemIDs' => &$itemIDs,
-                    'removeItems' => &$removeItems
-                ]
-            );
-            foreach ((array)$removeItems as $item => &$vals) {
-                Route::deletemass(
-                    $item,
-                    $vals
-                );
-                unset($vals);
-            }
-
-            $deleted = self::_deleteRows(
-                $classVars,
-                $whereItems,
+            $debugKeys = null;
+            $pinnedHosts = [];
+            // Everything from the catch-all check to the DELETE. A site
+            // delete runs it in one transaction (#3377), so the check and
+            // the DELETE see the same locked rows.
+            $deleteWork = static function () use (
+                &$catchAllDeleted,
+                &$debugKeys,
+                &$pinnedHosts,
+                &$classname,
+                &$classVars,
+                &$itemIDs,
+                &$whereItems,
                 $operator,
                 $orderby
-            );
+            ) {
+                if ('site' === $classname) {
+                    // Deleting the catch-all site clears the flag, so only an
+                    // unrestricted user may. The whole call is refused when its
+                    // ids include it, before any write. At every depth, not only
+                    // the outermost: a plugin's DELETEMASS_API listener can add
+                    // 'site' to removeItems, and that cascade deletes sites too.
+                    // Every site delete funnels here: REST DELETE, the UI single
+                    // and mass delete, and Site::destroy(). The ids come from the
+                    // same filter the delete itself uses, read FOR UPDATE inside
+                    // the delete's transaction (#3377): a concurrent change of
+                    // the catch-all flag waits for this delete, or is seen here.
+                    $siteWhere = count($whereItems ?: []) < 1
+                        ? self::getsearchbody($classname)
+                        : $whereItems;
+                    $selection = self::_buildSql(
+                        'SELECT `'
+                        . $classVars['databaseFields']['id']
+                        . '` FROM `' . $classVars['databaseTable'] . '`',
+                        $classVars,
+                        $siteWhere,
+                        false,
+                        $operator,
+                        $orderby
+                    );
+                    $lockRead = self::$DB->query(
+                        $selection['sql'] . ' FOR UPDATE',
+                        [],
+                        $selection['params']
+                    );
+                    $locked = false === $lockRead->error
+                        ? $lockRead->fetch(\PDO::FETCH_COLUMN, 'fetch_all')->get()
+                        : null;
+                    // Fails closed: a locking read that failed (a lock wait
+                    // timeout, MariaDB error 1020) refuses the delete. An
+                    // empty answer would judge no site and allow it.
+                    if (false !== $lockRead->error || !is_array($locked)) {
+                        throw new \PDOException(
+                            self::stripQueryDebug(
+                                (string)($lockRead->error ?: 'locking read failed')
+                            )
+                        );
+                    }
+                    $catchAllDeleted = Site::assertCatchAllDeletable($locked);
+                }
+                self::$_deleteDepth++;
+
+                // Deleting the FOG_DEBUG_SSH_KEYS row removes every debug SSH key,
+                // and _deleteRows() is a raw DELETE that never reaches
+                // Setting::save(). Read the keys now, while the row exists, so the
+                // audit row below can name the fingerprints that were removed.
+                $debugKeys = 'setting' === $classname
+                    ? Setting::storedDebugSshKeys((array)$itemIDs)
+                    : null;
+
+                // The hosts a person pinned to a model about to go (#2651), read
+                // while the id is still on the host. Here and not only in
+                // HardwareModel::destroy(), which is the UI path: the REST
+                // delete funnels to deletemass() without building the object.
+                $pinnedHosts = 'hardwaremodel' === $classname
+                    ? HardwareModel::pinnedHostIDs((array)$itemIDs)
+                    : [];
+                self::_fireDestroyEvents($classname, $itemIDs);
+                $removeItems = self::_removeItemsFor($classname, $itemIDs);
+
+                if (count($whereItems ?: []) < 1) {
+                    $whereItems = self::getsearchbody($classname);
+                }
+
+                $removeItems = self::_withSiteCleanup(
+                    $removeItems,
+                    $classname,
+                    $itemIDs
+                );
+
+                self::$HookManager->processEvent(
+                    'DELETEMASS_API',
+                    [
+                        'classname' => &$classname,
+                        'itemIDs' => &$itemIDs,
+                        'removeItems' => &$removeItems
+                    ]
+                );
+                foreach ((array)$removeItems as $item => &$vals) {
+                    Route::deletemass(
+                        $item,
+                        $vals
+                    );
+                    unset($vals);
+                }
+
+                return self::_deleteRows(
+                    $classVars,
+                    $whereItems,
+                    $operator,
+                    $orderby
+                );
+            };
+            // PDODB::transaction() joins a transaction that is already open,
+            // so a nested site delete (a plugin cascade) does not open a
+            // second top-level one. A storage group runs in one too: a node
+            // can refuse the delete, and the cascade must then come back
+            // (#3727).
+            // transaction() makes every query in it throw. The cascade, the
+            // DELETEMASS_API listeners and _deleteRows() keep the error
+            // handling they had outside it (a refused DELETE is a 409 with
+            // its explained text), so the closure puts the caller's value
+            // back and restores transaction()'s own on the way out.
+            $priorThrow = PDODB::$throwOnQueryError;
+            $deleted = in_array($classname, ['site', 'storagegroup'], true)
+                ? self::$DB->transaction(
+                    static function () use ($deleteWork, $priorThrow) {
+                        $inTx = PDODB::$throwOnQueryError;
+                        PDODB::$throwOnQueryError = $priorThrow;
+                        try {
+                            return $deleteWork();
+                        } finally {
+                            PDODB::$throwOnQueryError = $inTx;
+                        }
+                    }
+                )
+                : $deleteWork();
             // After the delete: _deleteRows() throws when the DELETE fails,
             // so an audit row is written only for a change that landed.
             // $binned is empty below depth 0, so a cascade writes none.
@@ -18012,10 +20737,18 @@ class Route extends FOGBase
         } catch (\Exception $e) {
             // The delete did not finish, so the copies are not "deleted".
             RecycleBin::discard($binned);
+            // #3437: an edit deletes links in its own transaction, which is
+            // gone. retryTransaction() runs that edit again.
+            if (PDODB::askedToRestart($e) && self::$DB->hasActiveTransaction()) {
+                throw $e;
+            }
             self::_sendCaught($e);
         } finally {
             // max() because the guard above can throw before the increment.
             self::$_deleteDepth = max(0, self::$_deleteDepth - 1);
+            if ($adminLocked) {
+                Authorization::unlockAdminGuard();
+            }
         }
         // Only reachable if _sendCaught() ever stops throwing. Explicit
         // because the method now declares what it hands back, and falling
@@ -18522,8 +21255,8 @@ class Route extends FOGBase
                         $classname,
                         '`' . $classVars['databaseFields']['id'] . '`'
                     ),
-                    // The /names route only (#2719). Qualified, as in ids().
-                    $ownerScope
+                    // Not for getNames() (#2719, #3414). Qualified, as in ids().
+                    self::_ownerScopeOn($ownerScope)
                         ? self::_ownerScopeWhere(
                             $classname,
                             $classVars,
@@ -18647,13 +21380,59 @@ class Route extends FOGBase
         return $ids;
     }
     /**
+     * The rows a bulk update writes: the named ids that a GET of the list
+     * shows the caller, with the same two site rules (#3427). A row of the
+     * acting person is judged by every reference, as in _assertTargetVisible().
+     *
+     * Its own query and not listem(): a list takes ?start= and ?length= from
+     * the request, so a write left rows out, and it builds every column of
+     * every row, so many ids ran out of memory (#3434).
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's reflected variables.
+     * @param int[]  $ids       The ids the body names.
+     *
+     * @return object `data`: one object with an `id` for each row
+     */
+    private static function _joinRows($classname, $classVars, array $ids)
+    {
+        $table = $classVars['databaseTable'];
+        $column = $classVars['databaseFields']['id'];
+        $rows = [];
+        // An id named twice is one row, also when a chunk lies between.
+        foreach (array_chunk(array_unique($ids), 1000) as $chunk) {
+            $sql = self::_buildSql(
+                sprintf('SELECT `%s` FROM `%s`', $column, $table),
+                $classVars,
+                ['id' => $chunk],
+                false,
+                'AND',
+                'id',
+                self::_andWhere(
+                    self::_requestScopeWhere($classname, "`$column`"),
+                    self::_ownerScopeWhere($classname, $classVars, $table, true)
+                )
+            );
+            $res = self::$DB->query($sql['sql'], [], $sql['params']);
+            // No rows would answer 202 for a write that did nothing.
+            if (false !== $res->error) {
+                throw new \RuntimeException('bulk update: the row query failed');
+            }
+            foreach ((array)$res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() as $row) {
+                $rows[] = (object)['id' => (int)$row[$column]];
+            }
+        }
+
+        return (object)['data' => $rows];
+    }
+    /**
      * Applies one PUT body to every item the join names.
      *
-     * The bulk half of joining(): re-reads the named ids through listem()
+     * The bulk half of joining(): re-reads the named ids through _joinRows()
      * rather than loading them directly, then copies the body onto each and
-     * saves it. That indirection is load-bearing -- listem() runs
-     * _applySiteScope(), so a PUT naming an id outside the caller's site
-     * scope simply gets a shorter list back rather than writing to it.
+     * saves it. That indirection is load-bearing -- _joinRows() applies the
+     * site rules, so a PUT naming an id outside the caller's site scope
+     * simply gets a shorter list back rather than writing to it.
      *
      * Each object then goes through the same guards and field copy as
      * edit(), in the same order: the name check, the task-type check on
@@ -18677,16 +21456,25 @@ class Route extends FOGBase
         // this path (expandSearchWildcards() runs only for URL and search
         // input), so they would have matched nothing.
         $ids = self::_joinIds($vars);
+        // Before _assertEditReferences() below reads it.
+        self::_normalizeGroupFlag($classname, $vars);
         // Before the first object is touched (#2295).
         self::_assertListsInScope($vars);
+        if ('group' === $classname && isset($vars->imageID)) {
+            foreach ($ids as $id) {
+                self::_assertGroupImageInScope(
+                    $vars,
+                    array_merge(
+                        (new Group($id))->targetHostIDs(),
+                        (array)($vars->hosts ?? [])
+                    )
+                );
+            }
+        }
         self::_assertGrantIdsWhole($classname, $vars);
-        Route::listem(
-            $classname,
-            ['id' => $ids]
-        );
-        $classes = json_decode(
-            Route::getData()
-        );
+        // Every id looked up before anything is written (#3392).
+        self::_assertListIdsExist($classname, $vars);
+        $classes = self::_joinRows($classname, $classVars, $ids);
         // One MAC belongs to one host: a MAC list for two or more hosts
         // would give the same MAC to each, moving it from the first to the
         // next. Refused before any write (#2763).
@@ -18701,7 +21489,7 @@ class Route extends FOGBase
         // manage is refused once, for every site the loop below will save,
         // before the first one is saved: Site::save() would refuse the second
         // site only after the first was renamed (#2748). It checks the ids
-        // listem() resolved, not the raw body ids. The body ids are whole
+        // _joinRows() found, not the raw body ids. The body ids are whole
         // numbers (_joinIds()), so they no longer resolve to many sites.
         if ('site' === $classname
             && (isset($vars->name) || isset($vars->description))
@@ -18715,7 +21503,7 @@ class Route extends FOGBase
         // refusal on the second object must not leave the first changed.
         foreach ($classes->data as $row) {
             $copy = self::getClass($classname, $row->id);
-            // A row deleted since listem() answers 404 before anything is
+            // A row deleted since _joinRows() answers 404 before anything is
             // written (#2929).
             self::_requireFound($copy);
             self::_assertEditReferences(
@@ -18774,8 +21562,10 @@ class Route extends FOGBase
                 self::_assertEditName($copy, $classname, $vars);
                 self::_assertTaskTypeOf($copy, $classname);
                 $policyBefore = self::_firmwarePolicyBefore($copy, $classname);
+                $captureBefore = self::_captureKey($copy, $classname);
                 self::_applyEditFields($copy, $classname, $classVars, $vars);
                 self::_assertTaskTypeOf($copy, $classname);
+                self::_assertCaptureAllowed($copy, $classname, $captureBefore);
                 self::_assertFirmwarePolicyOf($copy, $classname, $policyBefore);
                 self::_assertScheduledMulticastOneGroup($copy, $classname);
                 self::_assertScheduledEditInScope(
@@ -18801,6 +21591,19 @@ class Route extends FOGBase
                 );
             }
         }
+        // A grant the caller may not make is refused here, before the
+        // transaction: the rollback would discard the audit row of the
+        // refusal. A class with such a rule declares assertAssignable(), a
+        // plugin's class too. The name is checked first, as in edit().
+        if (method_exists(self::qualify($classname), 'assertAssignable')) {
+            foreach ($classes->data as $row) {
+                $copy = self::getClass($classname, $row->id);
+                self::_requireFound($copy);
+                self::_assertEditName($copy, $classname, $vars);
+                self::_applyEditFields($copy, $classname, $classVars, $vars);
+                $copy->assertAssignable();
+            }
+        }
         // One transaction for every object (scorecard row 66): a clash, or
         // any other failure, on object N rolls back objects 1 to N-1, so a
         // 409 means nothing changed. The history and audit rows save() writes
@@ -18810,18 +21613,21 @@ class Route extends FOGBase
         // transaction open; sendResponse() rolls it back through
         // PDODB::rollBackOpen() before it writes the audit row.
         $saveFailed = false;
+        $endedTasks = [];
         try {
-            self::$DB->transaction(
+            self::$DB->retryTransaction(
                 static function () use (
                     $classes,
                     $classname,
                     $classVars,
                     $vars,
-                    &$saveFailed
+                    &$saveFailed,
+                    &$endedTasks
                 ) {
-                    foreach ($classes->data as &$c) {
-                        $c = self::getClass($classname, $c->id);
-                        // A row deleted after listem() is not found here, and
+                    $endedTasks = [];
+                    foreach ($classes->data as $row) {
+                        $c = self::getClass($classname, $row->id);
+                        // A row deleted after _joinRows() is not found here, and
                         // save() would re-create it, or overwrite another row
                         // that holds the body's unique value. Answer 404
                         // instead; sendResponse() rolls back every row, as
@@ -18833,6 +21639,7 @@ class Route extends FOGBase
                         self::_assertEditName($c, $classname, $vars);
                         self::_assertTaskTypeOf($c, $classname);
                         $policyBefore = self::_firmwarePolicyBefore($c, $classname);
+                        $stateBefore = self::_editState($c);
                         self::_applyEditFields(
                             $c,
                             $classname,
@@ -18848,7 +21655,7 @@ class Route extends FOGBase
                         );
                         // Store the data and recreate.
                         // If failed present so.
-                        if (!$c->save()) {
+                        if (!self::_saveEdited($c, $endedTasks, $stateBefore)) {
                             $saveFailed = true;
                             throw new \RuntimeException('save failed');
                         }
@@ -18856,6 +21663,7 @@ class Route extends FOGBase
                     }
                 }
             );
+            self::_finishEndedTasks($endedTasks);
         } catch (\RuntimeException $e) {
             // Rolled back. Any other failure (DuplicateKey, a PDOException)
             // is rolled back by transaction() and reaches joining() as it
@@ -18863,6 +21671,7 @@ class Route extends FOGBase
             if (!$saveFailed) {
                 throw $e;
             }
+            self::_refuseBadReference($classname, $classVars, $vars);
             self::sendResponse(
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
             );
@@ -18935,6 +21744,10 @@ class Route extends FOGBase
                 // converter. Only reachable at all since the
                 // route stopped answering 501 (#919).
                 if (isset($vars->imageID)) {
+                    // See _addGroupImage().
+                    if ('' === $vars->imageID || false === $vars->imageID) {
+                        throw new \Exception(_('Select a valid image'));
+                    }
                     $c->addImage($vars->imageID);
                 }
                 break;
@@ -19006,15 +21819,41 @@ class Route extends FOGBase
         }
         // Before any group is created (#2295).
         self::_assertListsInScope($vars);
+        // Only `hosts` is applied here. A bad id refuses before the first
+        // group is made (#3392).
+        self::_assertListIdsExist(
+            $classname,
+            (object)['hosts' => ($vars->hosts ?? null) ?: []]
+        );
         // Every name as the writer stores it (see _requestName()), all of
         // them before the first save, so a bad name refuses the request with
         // nothing written. " lab" is saved as "lab", so an untrimmed lookup
         // would miss the existing group and skip the group.edit check below.
         $names = [];
+        $classVars = self::_classVars($classname);
         foreach ($vars->names as $raw) {
-            $names[] = self::_requestName($raw);
+            $name = self::_requestName($raw);
+            // A name the column cannot hold (#3392).
+            $problems = [];
+            self::_assertFieldLengths(
+                $classname,
+                $classVars,
+                (object)['name' => $name],
+                $problems
+            );
+            if (isset($problems['name'])) {
+                $message = $problems['name']['message'];
+                self::setErrorMessage(
+                    $message,
+                    HTTPResponseCodes::HTTP_BAD_REQUEST,
+                    self::_fieldProblem('names', 'validation.invalid', $message)
+                );
+            }
+            $names[] = $name;
         }
         $ids = [];
+        // The site of the groups made here (#3414), read for the first one.
+        $site = null;
         foreach ($names as &$name) {
             $exists = $classman->exists($name);
             // A one-element list compiles to IN, an exact match. A scalar
@@ -19039,6 +21878,7 @@ class Route extends FOGBase
                 }
                 continue;
             }
+            $site = $site ?? self::_newObjectSite($classname, $vars);
             $c = self::getClass($classname)
                 ->set('name', $name);
             // #2756: the name was found missing above. A request that
@@ -19049,6 +21889,8 @@ class Route extends FOGBase
                     HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
                 );
             }
+            // Before the list below, which holds only what the caller sees.
+            Site::addNewMember($classname, $c->get('id'), $site);
             $ids[] = $c->get('id');
             unset($name);
         }
@@ -19093,6 +21935,10 @@ class Route extends FOGBase
      */
     public static function joining($class)
     {
+        // Read by the catch below (#3392).
+        $classname = '';
+        $classVars = [];
+        $vars = null;
         try {
             $classname = strtolower($class);
             $classVars = self::_classVars($class);
@@ -19116,7 +21962,13 @@ class Route extends FOGBase
                     $code = HTTPResponseCodes::HTTP_ACCEPTED;
                     break;
                 case 'POST':
-                    self::_joiningCreate($classname, $classman, $vars);
+                    // One transaction: a refusal or a failure for one name
+                    // leaves no group (#3392).
+                    self::$DB->retryTransaction(
+                        static function () use ($classname, $classman, $vars) {
+                            self::_joiningCreate($classname, $classman, $vars);
+                        }
+                    );
                     $code = HTTPResponseCodes::HTTP_CREATED;
                     break;
                 default:
@@ -19126,7 +21978,11 @@ class Route extends FOGBase
         } catch (DuplicateKey $e) {
             self::_sendDuplicate($e);
         } catch (\Exception $e) {
-            self::_sendCaught($e);
+            self::_refuseBadReference($classname, $classVars, $vars, $e);
+            // PUT was in a transaction before, and keeps its answer.
+            'POST' === self::$reqmethod
+                ? self::_sendWriteCaught($e)
+                : self::_sendCaught($e);
         }
     }
     /**
@@ -19287,7 +22143,8 @@ class Route extends FOGBase
     {
         $assetsInfo = self::$FOGURLRequests->process(
             //'https://fogproject.org/kernels/kernelupdate_datatables_fog2.php'
-            'https://api.github.com/repos/FOGProject/fos/releases'
+            // GitHub answers 30 without per_page, and 100 at most.
+            'https://api.github.com/repos/FOGProject/fos/releases?per_page=100'
         );
 
         // Wrapped in `data`, like every list route already is. See
@@ -19308,7 +22165,8 @@ class Route extends FOGBase
     {
         $assetsInfo = self::$FOGURLRequests->process(
             //'https://fogproject.org/kernels/kernelupdate_datatables_fog2.php'
-            'https://api.github.com/repos/FOGProject/fos/releases'
+            // GitHub answers 30 without per_page, and 100 at most.
+            'https://api.github.com/repos/FOGProject/fos/releases?per_page=100'
         );
 
         // Wrapped in `data`, like every list route already is. See
@@ -19329,7 +22187,7 @@ class Route extends FOGBase
     {
         $node = new StorageNode($id);
         // A missing node read as 200 with an empty body. GH-1952.
-        if (!$node->isValid()) {
+        if (self::_refuseHidden('storagenode', $id) || !$node->isValid()) {
             self::setErrorMessage(
                 _('Not found'),
                 HTTPResponseCodes::HTTP_NOT_FOUND

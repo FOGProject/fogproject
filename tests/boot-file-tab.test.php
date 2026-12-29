@@ -104,7 +104,8 @@ foreach ($subs as $sub) {
 // Each handler, in its own slice of the file, has to do all three things.
 foreach ($subs as $sub) {
     $at = strpos($page, 'function ' . $sub . 'Post()');
-    $body = false === $at ? '' : substr($page, $at, 2600);
+    $end = false === $at ? false : strpos($page, "\n    }\n", $at);
+    $body = false === $end ? '' : substr($page, $at, $end - $at);
     $t->check(
         $sub . 'Post checks auth and CSRF',
         false !== strpos($body, 'self::checkAuthAndCSRF();')
@@ -126,7 +127,7 @@ foreach ($subs as $sub) {
 // --- delete refuses what it must ----------------------------------------
 
 $at = strpos($page, 'function bootfiledeletePost()');
-$deleteBody = false === $at ? '' : substr($page, $at, 3000);
+$deleteBody = false === $at ? '' : substr($page, $at, 3600);
 $t->check(
     'delete refuses a file that is marked kept',
     false !== strpos($deleteBody, "\$info['pinned']")
@@ -158,6 +159,63 @@ $t->check(
     false !== strpos($namedBody, 'is_file(')
     && false !== strpos($namedBody, 'FOG_TFTP_PXE_KERNEL_DIR')
 );
+
+// --- FOG's own scripts (#3545) ---------------------------------------------
+
+$isCode = new \ReflectionMethod('FOG\Pages\KernelManagement', 'isFogCode');
+$isCode->setAccessible(true);
+$got = [];
+foreach (['boot.php', 'BOOT.PHP', ' index.php ', 'bzImage', 'init.xz', 'php', 'bzImage.php.1.8'] as $name) {
+    $got[$name] = $isCode->invoke(null, $name);
+}
+$t->check(
+    'boot.php and index.php are FOG scripts, a kernel and an init are not: ' . json_encode($got),
+    ['boot.php' => true, 'BOOT.PHP' => true, ' index.php ' => true, 'bzImage' => false,
+        'init.xz' => false, 'php' => false, 'bzImage.php.1.8' => false] === $got
+);
+$named = new \ReflectionMethod('FOG\Pages\KernelManagement', '_bootFileNamed');
+$named->setAccessible(true);
+$t->check('no action finds boot.php', null === $named->invoke(null, 'boot.php'));
+foreach ([
+    '_bootFileNamed' => 'no action takes a FOG script',
+    '_bootFileTable' => 'the list leaves FOG scripts out',
+    '_downloadPost' => 'a download cannot replace a FOG script'
+] as $method => $what) {
+    $at = strpos($page, "function $method(");
+    $end = false === $at ? false : strpos($page, "\n    }\n", $at);
+    $t->check($what, false !== $end && false !== strpos(substr($page, $at, $end - $at), 'self::isFogCode('));
+}
+// A file that FOG ships for the boot menu has no Delete (#3548).
+$isAsset = new \ReflectionMethod('FOG\Pages\KernelManagement', 'isFogBootAsset');
+$isAsset->setAccessible(true);
+$menu = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php');
+preg_match_all("/'((?:refind|grub)[a-z0-9_]*\\.(?:efi|exe))'/", $menu, $named);
+foreach (array_unique(array_merge($named[1], ['refind.conf', 'bg.png', 'bgdark.png', 'wimboot', 'memdisk', 'mt86plus_i586'])) as $name) {
+    $t->check("$name is a file of the boot menu", $isAsset->invoke(null, $name));
+}
+foreach (['bzImage', 'init.xz', 'refind.conf.new', 'mybg.png', 'memtest.bin'] as $name) {
+    $t->check("$name can be deleted", !$isAsset->invoke(null, $name));
+}
+$t->check('the menu names at least five such files', count(array_unique($named[1])) >= 5);
+$t->check('delete refuses a file of the boot menu', false !== strpos($deleteBody, 'self::isFogBootAsset('));
+$row = ['name' => 'refind.conf', 'role' => 'unclassified', 'pinned' => false];
+$actions = new \ReflectionMethod('FOG\Pages\KernelManagement', '_bootFileActions');
+$actions->setAccessible(true);
+$bare = (new \ReflectionClass('FOG\Pages\KernelManagement'))->newInstanceWithoutConstructor();
+$t->check('refind.conf has no Delete button', false === strpos($actions->invoke($bare, $row, []), 'fog-bootfile-delete'));
+$t->check('another file has one', false !== strpos($actions->invoke($bare, ['name' => 'old.bin'] + $row, []), 'fog-bootfile-delete'));
+// The first request stores the name before it refuses it, so the request that
+// writes the file must refuse it as well.
+$base = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Base/FOGPage.php');
+foreach (['kernel', 'initrd'] as $type) {
+    $at = strpos($base, "function {$type}fetch()");
+    $guard = strpos($base, "self::isFogCode(\$_SESSION['dest-{$type}-file'])", (int)$at);
+    $first = strpos($base, "if (\$msg == 'dl')", (int)$at);
+    $t->check(
+        "{$type}fetch refuses a FOG script before both of its steps",
+        false !== $at && false !== $guard && $guard < $first
+    );
+}
 
 // --- the role to setting map, exercised ---------------------------------
 

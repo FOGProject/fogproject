@@ -2537,7 +2537,37 @@ class OpenAPI extends FOGBase
             }
         }
         $properties += $shape['fields'];
+        // #3535: who may set it, which the column does not say.
+        if ('multicastsession' === $class && isset($properties['siteID'])) {
+            $properties['siteID']['description'] = _(
+                'The site of the session, null for all sites. Only a host of '
+                . 'that site, or of no site, may join. A create may name it; '
+                . 'an edit cannot change it. A user who is limited to sites '
+                . 'may name one of their own. Without it, a create takes their '
+                . 'only site, and is refused (400) when they have several or '
+                . 'none. A limited user never makes a session of all sites.'
+            );
+        }
+        if (in_array($class, Route::SITE_CREATE_CLASSES, true)) {
+            $properties['siteID'] = self::_newObjectSiteSchema();
+        }
         $properties += self::_listOnlyColumns($fields);
+        // #3392: a create also requires each NOT NULL reference. v1 lists
+        // it. The unversioned document is frozen and takes no new `required`
+        // entry, so the field says it there.
+        $references = Route::createReferenceFields($class, $vars);
+        if (self::$_v1) {
+            $required = array_values(
+                array_unique(array_merge($required, $references))
+            );
+        } else {
+            foreach (array_diff($references, $required) as $property) {
+                $properties[$property]['description'] = trim(
+                    ($properties[$property]['description'] ?? '')
+                    . ' ' . _('A create must send this field.')
+                );
+            }
+        }
         // additionalProperties is stated rather than left to the default.
         //
         // The default is already true -- an object schema that says nothing
@@ -2673,7 +2703,7 @@ class OpenAPI extends FOGBase
             'macaddressassociation' => ['mac_vendor'],
             'plugin' => ['hash'],
             'pxemenuoptions' => ['regMenuText', 'networks'],
-            'scheduledtask' => ['group', 'tasktype', 'runtime', 'starttime', 'taskTypeName'],
+            'scheduledtask' => ['group', 'host', 'tasktype', 'runtime', 'starttime', 'taskTypeName'],
             'storagenode' => ['storagegroupName', 'clientload'],
             'site' => ['hostcount', 'usercount', 'groupcount', 'usergroupcount'],
             'snapin' => ['storagegroupname'],
@@ -3121,6 +3151,18 @@ class OpenAPI extends FOGBase
                         . 'PUT or a create that sends it is accepted but the '
                         . 'value is ignored.'
                 ]
+            ],
+            // The column is a varchar, so its type names no values (#3697).
+            'scheduledtask' => [
+                'isgrouptask' => [
+                    'enum' => ['0', '1'],
+                    'description' => 'What hostID names: a group (1) or a '
+                        . 'host (0). A write also takes true, yes, y and on '
+                        . 'for 1, and false, no, n, off and an empty string '
+                        . 'for 0, in any letter case. A create without it '
+                        . 'stores 0. Any other value answers 400 '
+                        . '`validation.invalid` (422 on /api/v1).'
+                ]
             ]
         ];
 
@@ -3435,7 +3477,7 @@ class OpenAPI extends FOGBase
                 $class,
                 'create',
                 sprintf(_('Create a %s'), $class),
-                _('Also reachable as /create and /new.'),
+                _('Also reachable as /create and /new.') . self::_writeRuleNote($class),
                 self::_createdResponse($ref)
                 + self::_errorResponse(
                     '400',
@@ -3497,7 +3539,8 @@ class OpenAPI extends FOGBase
                         _('Also reachable as /update and /edit. Send only the fields '
                             . 'being changed. On 1.x PUT is also a partial update. '
                             . 'That is a known deviation from RFC 9110, and PATCH '
-                            . 'is the verb to use for it.'),
+                            . 'is the verb to use for it.') . self::_writeRuleNote($class)
+                            . self::_lastAdminNote($class),
                         self::_withHeaders(
                             self::_withDeprecationHeaders(self::_entityResponse($ref)),
                             '200',
@@ -3509,6 +3552,8 @@ class OpenAPI extends FOGBase
                             '409',
                             self::_nameTaken() . self::_macOwned($class, true)
                             . self::_nodeAddressTaken($class)
+                            . self::_stateEnded($class)
+                            . self::_adminCheckBusy($class)
                             . self::_duplicateUpdate()
                         )
                         + self::_preconditionResponses(),
@@ -3524,12 +3569,21 @@ class OpenAPI extends FOGBase
                 sprintf(_('Delete a %s'), $class),
                 _('Also reachable as /delete and /remove. A success answers '
                     . '200 with no object or message; the body is a '
-                    . 'placeholder to ignore.'),
+                    . 'placeholder to ignore.')
+                . ('site' === $class ? ' ' . _('Only a caller with full access can delete the last site '
+                    . 'that is not the catch-all. Otherwise the answer is 403 and nothing is deleted.') : '')
+                // assertAdminRemainsAfterDelete() refuses these (#3719).
+                . (in_array($class, Authorization::ADMIN_GUARD_CLASSES, true) ? ' ' . _('A delete that would leave no administrator, or none who can sign in to the web interface, '
+                    . 'answers 406, or 422 on `/api/v1`, and nothing is deleted.') : '')
+                . ('user' === $class ? ' ' . _('The same answer protects the last administrator who can sign in without an identity provider.') : '')
+                . self::_takesAwayNote($class),
                 self::_emptyResponse() + self::_conflictResponse(
                     _('Another record still refers to this one and the '
                         . 'database refused the delete. The message names '
                         . 'what is holding it; retry once that is reassigned '
                         . 'or removed.')
+                    . (in_array($class, ['image', 'snapin'], true) ? ' ' . _('Also the answer when protected is set on the object. '
+                        . 'Nothing is deleted.') : '')
                 ) + self::_preconditionResponses(),
                 [['$ref' => '#/components/parameters/IfMatch']]
             );
@@ -3547,7 +3601,7 @@ class OpenAPI extends FOGBase
                         'schema' => ['type' => 'string'],
                         'description' => _('Text to match against the id and name. A few '
                             . 'classes match more: host also on MAC, storagenode '
-                            . 'on node hostname, setting on value.')
+                            . 'on node hostname, setting on value and category.')
                     ]
                 ],
                 'get' => self::_op(
@@ -3770,20 +3824,25 @@ class OpenAPI extends FOGBase
                         . 'than replaces. It never creates anything, and it '
                         . 'matches on nothing but the ids given: a body with '
                         . 'no ids matches nothing and succeeds without '
-                        . 'changing anything.'),
+                        . 'changing anything.') . self::_writeRuleNote($class)
+                        . self::_lastAdminNote($class),
                     self::_acceptedResponse()
                     + self::_errorResponse(
                         '400',
                         self::_bodyNotObject() . ' ' . _('Or ids holds an id '
                             . 'that is not a whole number, such as "%". '
                             . 'Nothing is read or written.')
+                        . self::_badReferenceNote($class)
                         . self::_storageNodeMoveNote($class)
+                        . self::_protectedCaptureNote($class)
                     )
                     + self::_storageNodeMoveResponse($class)
                     + self::_errorResponse(
                         '409',
                         ('host' === $class ? self::_macOwnedJoin() . ' ' : '')
                         . ltrim(self::_nodeAddressTaken($class) . ' ')
+                        . ltrim(self::_stateEnded($class) . ' ')
+                        . ltrim(self::_adminCheckBusy($class) . ' ')
                         . ltrim(self::_duplicateUpdate(true))
                     ),
                     [],
@@ -3811,7 +3870,9 @@ class OpenAPI extends FOGBase
                     + self::_errorResponse(
                         self::$_v1 ? '422' : '400',
                         self::_joinHostsInvalid() . ' '
-                        . self::_joinNamesInvalid()
+                        . self::_joinNamesInvalid() . ' '
+                        . _('Also answered when one of these names no object: '
+                            . 'hosts.')
                     )
                     + self::_errorResponse(
                         '409',
@@ -3921,6 +3982,10 @@ class OpenAPI extends FOGBase
                     + self::_errorResponse(
                         '400',
                         self::_bodyNotObject() . self::_idempotencyKeyInvalid()
+                        . (in_array($class, ['host', 'group'], true)
+                            ? ' ' . _('A capture of a protected image also '
+                                . 'answers 400. Nothing was created.')
+                            : '')
                     )
                     + self::_errorResponse(
                         '409',
@@ -4064,6 +4129,14 @@ class OpenAPI extends FOGBase
         $permission = self::_permission($routeName, $class);
         if (null !== $permission) {
             $op['x-fog-permission'] = $permission;
+        }
+        // The gate asks for more than the one permission here (#4216).
+        if ('tasktype' === $class && '.view' !== substr((string)$permission, -5)) {
+            $op['description'] = trim(
+                $desc . ' ' . _('The caller also needs tasktype.*. A list of '
+                    . 'single task types is not enough; without tasktype.* the '
+                    . 'answer is 403.')
+            );
         }
         // The explicit agent.* scope a scoped or client token also needs
         // (ADR 0052 D10). Additive: sessions and unscoped tokens ignore it.
@@ -4931,9 +5004,20 @@ class OpenAPI extends FOGBase
                 'taskName' => ['type' => 'string'],
                 'shutdown' => self::_oneOfTypes(['string', 'boolean']),
                 'debug' => self::_oneOfTypes(['string', 'boolean']),
+                // Read at Route::task() (#3801), which refuses a snapin task
+                // that would have no snapin to run.
                 'deploySnapins' => self::_oneOfTypes(
                     ['string', 'integer', 'boolean']
-                ),
+                ) + [
+                    'description' => _('The snapins to run: true or -1 for '
+                        . 'every snapin of each host, or the ID of one '
+                        . 'snapin. An All Snapins task (12) without it runs '
+                        . 'every snapin. A Single Snapin task (13) must name '
+                        . 'one snapin. For both, a value that is not usable, '
+                        . 'such as false, 0 or an ID that does not exist, '
+                        . 'answers 400. For any other task type, false, 0 or '
+                        . 'no value means no snapins.')
+                ],
                 // Read at Route::task() as (bool), so any value is accepted
                 // and a false-ish one means false. Default false.
                 'snapinAbortOnFailure' => self::_oneOfTypes(
@@ -5057,8 +5141,32 @@ class OpenAPI extends FOGBase
                     'items' => ['type' => 'string'],
                     'description' => _('Names to resolve. Each is created '
                         . 'if no object already has it.')
-                ]
+                ],
+                'siteID' => self::_newObjectSiteSchema()
             ]
+        ];
+    }
+
+    /**
+     * The site a create puts its new object in (#3414). It is no field of
+     * the class, so no response has it.
+     *
+     * @return array
+     */
+    private static function _newObjectSiteSchema()
+    {
+        return [
+            'type' => 'integer',
+            'writeOnly' => true,
+            'x-fog-references' => ['class' => 'site', 'field' => 'id'],
+            'description' => _(
+                'Optional. The site of the new object. Only a create reads '
+                . 'it: an edit ignores it, and no response has it. A user who '
+                . 'is limited to sites may name one of their own. Without it, '
+                . 'the server uses the site of a limited user who has just '
+                . 'one. Otherwise the object is in no site, and a limited '
+                . 'user cannot see it.'
+            )
         ];
     }
 
@@ -5224,8 +5332,12 @@ class OpenAPI extends FOGBase
     {
         return _('The request body is not a JSON object, a required field '
             . 'is missing or empty, or a string is longer than its column '
-            . '(see maxLength). The message names the field.')
-            . self::_passwordRuleNote($class);
+            . '(see maxLength). One answer names every missing or refused '
+            . 'field, each in `errors`.')
+            . self::_badReferenceNote($class, true)
+            . self::_passwordRuleNote($class)
+            . self::_regProfileFormatNote($class)
+            . self::_protectedCaptureNote($class);
     }
 
     /**
@@ -5238,8 +5350,80 @@ class OpenAPI extends FOGBase
         return _('The request body is not a JSON object, it sets name to '
             . 'an empty value, or a string is longer than its column '
             . '(see maxLength). The message names the field.')
+            . self::_badReferenceNote($class)
             . self::_passwordRuleNote($class)
-            . self::_storageNodeMoveNote($class);
+            . self::_regProfileFormatNote($class)
+            . self::_storageNodeMoveNote($class)
+            . self::_protectedCaptureNote($class);
+    }
+
+    /**
+     * The 400 cause of a bad reference id (#3392). It names the fields that
+     * are checked, and is empty for a class that has none.
+     *
+     * @param string $class  The class the operation writes.
+     * @param bool   $create True for a create.
+     *
+     * @return string
+     */
+    private static function _badReferenceNote($class, $create = false)
+    {
+        $vars = self::_classVars($class);
+        $fields = null === $vars
+            ? []
+            : Route::checkedReferenceFields($class, $vars);
+        if (count($fields) < 1) {
+            return '';
+        }
+        // A new group reads imageID only with hosts.
+        if ($create && 'group' === $class) {
+            $fields = str_replace('imageID', _('imageID (with hosts)'), $fields);
+        }
+        return ' ' . sprintf(
+            _('Also answered when one of these names no object: %s.'),
+            implode(', ', $fields)
+        );
+    }
+
+    /**
+     * The extra 400 cause of a write of a task or a scheduled task.
+     *
+     * @param string $class The class the operation writes.
+     *
+     * @return string
+     */
+    private static function _protectedCaptureNote($class)
+    {
+        if ('task' === $class) {
+            return ' ' . _('Also answered when the write makes the task a '
+                . 'capture of a protected image, or makes a finished or '
+                . 'canceled one active again. Nothing is written.');
+        }
+        if ('scheduledtask' === $class) {
+            return ' ' . _('Also answered when the write makes it a capture '
+                . 'of a host whose image is protected. Nothing is written.');
+        }
+        return '';
+    }
+
+    /**
+     * The extra 400 cause of a registration profile write (#3294).
+     *
+     * Route::create() and Route::edit() refuse a bad slug or mask with
+     * validation.invalid, before RegProfile::save() would refuse it.
+     *
+     * @param string $class The class the operation writes.
+     *
+     * @return string
+     */
+    private static function _regProfileFormatNote($class)
+    {
+        if ('regprofile' !== $class) {
+            return '';
+        }
+        return ' ' . _('A slug that is not lower case letters, digits and '
+            . 'hyphens starting with a letter or a digit, or a mask with '
+            . 'no *, is refused with `validation.invalid`.');
     }
 
     /**
@@ -5262,6 +5446,65 @@ class OpenAPI extends FOGBase
             . ' ' . _('It answers `validation.invalid`, with `pass` in '
                 . '`errors`. Nothing is written.')
         );
+    }
+
+    /**
+     * The grant rule of the classes that give a user a role or a role a
+     * permission, and of a setting that names a role (Authorization::assertCanAssignRoles(), assertCanGrant()).
+     * Also the rule of a class whose write needs more than its own
+     * permission (assertAssignable()).
+     * It starts with a space, to follow the text before it.
+     *
+     * @param string $class The class the operation writes.
+     *
+     * @return string
+     */
+    private static function _writeRuleNote($class)
+    {
+        if ('rolepermission' === $class) {
+            return ' ' . _('The caller must hold the permission. '
+                . 'Otherwise the answer is 403 and nothing is written. '
+                . 'Only an administrator can grant `*`: for another caller '
+                . 'the answer is 406, or 422 on `/api/v1`.');
+        }
+        if ('user' === $class) {
+            return ' ' . _('To change the name, password, type or API fields of another account, '
+                . 'the caller must hold every permission and site of that account. '
+                . 'The sign-in source, and the name of an account that has one, need full access. '
+                . 'A token with a scope list can change these fields of its own account only when the list covers the whole account. '
+                . 'Otherwise the answer is 403 and nothing is written.');
+        }
+        if ('setting' === $class) {
+            return ' ' . _('A plugin setting named FOG_PLUGIN_..._ROLE gives users the role it names. '
+                . 'The caller must hold every permission of that role. '
+                . 'Otherwise the answer is 403 and nothing is written.');
+        }
+        if ('storagenode' === $class) {
+            return ' ' . _('Only a caller with full access can create a storage node, or change its '
+                . 'path, ftppath, snapinpath, sslpath, ip, webroot, user, pass or key. '
+                . 'Otherwise the answer is 403 and nothing is written. '
+                . 'A snapinpath that is the FOG web folder or a folder that FOG uses for its own files (programs, sessions, cache, PKI and others), a folder in one, or a folder above one, is refused for every caller.');
+        }
+        if ('filedeletequeue' === $class) {
+            return ' ' . _('The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. '
+                . 'A path that is not exactly the path of an image or the file of a snapin needs full access. '
+                . 'Otherwise the answer is 403 and nothing is written. '
+                . 'The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. '
+                . 'An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. '
+                . 'To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check. '
+                . 'The files stay when an image of any storage node has the path, a path inside it or a path around it, or when a snapin of any storage node names the file. The row is still completed.');
+        }
+        if (!in_array(
+            $class,
+            ['roleuserassociation', 'roleusergroupassociation', 'usergroupmember'],
+            true
+        )) {
+            return '';
+        }
+        return ' ' . _('The caller must hold every permission that the role grants. '
+            . 'For a user group, that is every role of the group. '
+            . 'The caller must also be in every site that the role or the user group grants. '
+            . 'Otherwise the answer is 403 and nothing is written.');
     }
 
     /**
@@ -5291,7 +5534,8 @@ class OpenAPI extends FOGBase
      *
      * Route::_assertUserPassword() refuses a user password that breaks the
      * rules, and Setting::save() refuses a FOG_USER_VALIDPASSCHARS pattern
-     * that no password matches (#2514). Other classes have neither.
+     * that no password matches (#2514). Other classes have neither. A setting
+     * has a second rule: Setting::assertLogFileName() (#3924).
      *
      * @param string $class The class the operation writes.
      *
@@ -5307,6 +5551,10 @@ class OpenAPI extends FOGBase
             case 'setting':
                 return ' ' . _('A FOG_USER_VALIDPASSCHARS value that no '
                     . 'password can match, or that does not compile, is '
+                    . 'refused.')
+                    . ' ' . _('A value of a setting whose name ends in '
+                    . 'LOGFILENAME must be a plain file name, with no slash, '
+                    . 'backslash or control character. Any other value is '
                     . 'refused.');
         }
         return '';
@@ -5425,6 +5673,99 @@ class OpenAPI extends FOGBase
             . '(compared without case or surrounding spaces) answers '
             . '`resource.duplicate`, with `ip` in `errors`. A node keeps '
             . 'its own address on update.');
+    }
+    /**
+     * The sentence an edit adds for a task that has ended (#3448). It starts
+     * with a space, to follow the text before it, and is empty for a class
+     * that has no such state. Route::_saveEdited() refuses it.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _stateEnded($class)
+    {
+        if (!isset(Route::ENDS_ONCE[$class])) {
+            return '';
+        }
+        $text = ' ' . _('A `stateID` that would move an object out of an end '
+            . 'state (complete, canceled, failed or no report) answers this '
+            . 'too, and nothing is written. The same `stateID`, or a body '
+            . 'without it, is not refused.');
+        if ('task' !== $class) {
+            return $text;
+        }
+        return $text . ' ' . _('Create a new task instead. An edit to canceled '
+            . 'changes the task only: it does not end the snapin job or the '
+            . 'multicast session of the task.');
+    }
+    /**
+     * The refusal of a delete that takes away more access than the caller
+     * holds (#3767). It starts with a space, to follow the text before it.
+     * Authorization::assertAdminRemainsAfterDelete() refuses it.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _takesAwayNote($class)
+    {
+        if ('user' === $class) {
+            return ' ' . _('Deleting an account that holds a permission or a site the caller does not hold '
+                . 'answers 403, and nothing is deleted.');
+        }
+        if ('rolepermission' !== $class && isset(Authorization::ADMIN_GUARD_LINKS[$class])) {
+            return ' ' . _('Taking away a role or a user group that gives a permission or a site the caller '
+                . 'does not hold answers 403, and nothing is deleted.');
+        }
+        return '';
+    }
+    /**
+     * The refusals of an edit of a permission, role or membership row: it
+     * takes more access away than the caller holds (#3767), or it takes the
+     * last administrator away (#3719). It starts with a space, to
+     * follow the text before it. Authorization::writeAdminLink() refuses it.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _lastAdminNote($class)
+    {
+        if (!isset(Authorization::ADMIN_GUARD_LINKS[$class])) {
+            return '';
+        }
+        // The edit takes the stored link away (#3767).
+        $takes = 'rolepermission' === $class ? '' : ' ' . _('An edit that changes the link also takes the stored role '
+            . 'or user group away. The caller must hold what that one gives too. '
+            . 'Otherwise the answer is 403 and nothing is written.');
+        return $takes . ' ' . _('An edit that would leave no administrator, or none who can sign in to the web interface, '
+            . 'answers 406, or 422 on `/api/v1`, and nothing is written.');
+    }
+    /**
+     * The sentence an edit adds when it can take an administrator away while
+     * another change holds the administrator check (#3719). It starts with a
+     * space, to follow the text before it. User::save() and
+     * Authorization::writeAdminLink() refuse it.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _adminCheckBusy($class)
+    {
+        if (isset(Authorization::ADMIN_GUARD_LINKS[$class])) {
+            return ' ' . _('An edit that changes the row answers this too while another '
+                . 'change to administrator access is in progress. '
+                . 'Nothing is written; try again.');
+        }
+        if ('user' !== $class) {
+            return '';
+        }
+        return ' ' . _('An edit that sets `apionly`, `authsource` or a `type` that '
+            . 'does not allow sign-in answers this too while another change '
+            . 'to administrator access is in progress. '
+            . 'Nothing is written; try again.');
     }
     /**
      * The 409 of PUT /host/join (#2763). It stands alone, so it has no
@@ -6680,7 +7021,8 @@ class OpenAPI extends FOGBase
                     '',
                     'agentenrollments',
                     _('Pending agent enrollments'),
-                    _('Every enrollment still waiting for a decision, '
+                    _('The enrollments of the hosts in the caller\'s sites, and '
+                        . 'those with no host, that still wait for a decision, '
                         . 'without the CSR. What the Pending Agents page reads.'),
                     $json(
                         [
@@ -6804,7 +7146,9 @@ class OpenAPI extends FOGBase
                             ]]]
                         ],
                         '400' => ['description' => self::_pinBadMinutes()],
-                        '404' => ['description' => _('No such multicast session.')]
+                        '404' => [
+                            'description' => _('No such multicast session, or it has hosts outside your sites.')
+                        ]
                     ] + self::_conflictResponse(
                         _('The session was canceled, has finished, or '
                             . 'has started and takes no one else.')
@@ -7447,7 +7791,10 @@ class OpenAPI extends FOGBase
                         . 'FOG offers (for example fr or pl) and answers 400 '
                         . 'for any other; storing it also switches the '
                         . 'calling session to that language, and clearing '
-                        . 'it switches back to FOG_DEFAULT_LOCALE.'),
+                        . 'it switches back to FOG_DEFAULT_LOCALE. The key '
+                        . 'display.timeformat takes auto or a preset key '
+                        . '(iso, iso12, dmy, dmy-dot, mdy12) and answers 400 '
+                        . 'for any other.'),
                     $json(
                         [
                             'type' => 'object',
@@ -7484,7 +7831,9 @@ class OpenAPI extends FOGBase
                         . 'empty value clears the preference, a request '
                         . 'with no value at all answers 400, and '
                         . 'display.language takes only a language code FOG '
-                        . 'offers.'),
+                        . 'offers, and display.timeformat takes auto or a '
+                        . 'preset key (iso, iso12, dmy, dmy-dot, mdy12) and '
+                        . 'answers 400 for any other.'),
                     $json(
                         [
                             'type' => 'object',
@@ -7660,11 +8009,16 @@ class OpenAPI extends FOGBase
                         . 'EMPTY: a body with no "shares" key leaves the '
                         . 'share list alone, while one carrying empty lists '
                         . 'means "shared with nobody" and clears it. The '
-                        . 'whole list is replaced rather than added to. '
-                        . 'Sharing needs no permission -- it can only add one '
-                        . 'named entry to the picker of somebody you could '
-                        . 'already name -- but editing a GLOBAL filter '
-                        . 'requires savedfilter.edit.'),
+                        . 'whole list is replaced rather than added to: '
+                        . 'inside "shares", a missing users, groups or roles '
+                        . 'clears that list, so send back the ids that the '
+                        . 'GET gave to keep them. A share with a user or '
+                        . 'group outside your sites always stays, and you cannot '
+                        . 'add one. Sharing needs no permission -- it can '
+                        . 'only add one named entry to the picker of somebody '
+                        . 'you could already name -- but editing a GLOBAL '
+                        . 'filter requires '
+                        . 'savedfilter.edit.'),
                     $json(
                         [
                             'type' => 'object',
@@ -7843,7 +8197,8 @@ class OpenAPI extends FOGBase
                     '',
                     'pendingmacs',
                     _('Pending MAC addresses'),
-                    '',
+                    _('The pending MAC addresses of the hosts in the caller\'s '
+                        . 'sites, and those with no host.'),
                     // Route::pendingmacs() delegates straight to
                     // Route::listem(), so this route has always answered
                     // with a full page. The bare array documented here was
@@ -8194,6 +8549,10 @@ class OpenAPI extends FOGBase
                 'id' => ['type' => 'integer'],
                 'name' => $string,
                 'generation' => ['type' => 'integer'],
+                'createdTime' => $string + [
+                    'description' => _('The original capture time in UTC (YYYY-MM-DD HH:MM:SS), '
+                        . 'when recorded and the current generation is transferable.')
+                ],
                 'size' => [
                     'type' => 'integer',
                     'description' => _('The sum of the file sizes of the '
@@ -8726,7 +9085,10 @@ class OpenAPI extends FOGBase
                 ] : []),
                 '409' => [
                     'description' => ltrim(self::_duplicateResource())
-                        . ' ' . _('The fields are `name` and `file`.'),
+                        . ' ' . _('The fields are `name` and `file`.')
+                        . ' ' . _('`request.conflict`: the storage server is '
+                        . 'deleting an old file with this name now. Nothing '
+                        . 'was written. Try again later.'),
                     'content' => self::_problemContent()
                 ],
                 '500' => [
@@ -8735,7 +9097,7 @@ class OpenAPI extends FOGBase
                         . 'had landed.'),
                     'content' => self::_problemContent()
                 ]
-            ],
+            ] + self::_uploadTooLargeResponse(),
             [],
             [
                 'required' => true,
@@ -8835,6 +9197,22 @@ class OpenAPI extends FOGBase
     }
 
     /**
+     * The 413 of the two upload routes (#3662). v1 only: the unversioned
+     * document gains no status code (ADR 0050).
+     *
+     * @return array
+     */
+    private static function _uploadTooLargeResponse()
+    {
+        return self::$_v1 ? [
+            '413' => [
+                'description' => _('The upload is larger than post_max_size in php.ini. Nothing is written.'),
+                'content' => self::_problemContent()
+            ]
+        ] : [];
+    }
+
+    /**
      * POST /storagegroup/{id}/uploadsnapinfiles.
      *
      * @return array
@@ -8862,7 +9240,10 @@ class OpenAPI extends FOGBase
                         . 'storage group, or a group with a node at the same '
                         . 'address and snapin path). The field in `errors` is '
                         . '`snapinfiles`. No file was written. Upload under '
-                        . 'another name, or change that snapin first.'),
+                        . 'another name, or change that snapin first. '
+                        . '`request.conflict`: the storage server is deleting '
+                        . 'an old file with one of the names now. No file was '
+                        . 'written. Try again later.'),
                     'content' => self::_problemContent()
                 ],
                 '500' => [
@@ -8870,7 +9251,7 @@ class OpenAPI extends FOGBase
                         . 'reachable master node.'),
                     'content' => self::_problemContent()
                 ]
-            ],
+            ] + self::_uploadTooLargeResponse(),
             [],
             [
                 'required' => true,

@@ -258,7 +258,10 @@ function writesTo(array $list, $table)
 
 // ---- 1. cancelSnapins = 1: the snapins are canceled, the capture starts ---
 
+FogTestHarness::setStatic('SiteScope', '_userSites', [7 => [1]]);
 $log = runPass(1);
+check('a pass drops the site memberships the last one read',
+    !isset(FogTestHarness::getStatic('SiteScope', '_userSites')[7]), $fails, $checks);
 check('fixture: the scheduled capture was found and run',
     false !== strpos($log, 'Found a scheduled task that should run'), $fails, $checks);
 check('cancelSnapins=1: the queued snapin job is canceled',
@@ -335,7 +338,7 @@ $GLOBALS['reported'] = true;
 if ($fails) {
     fwrite(STDERR, "FAIL: scheduled capture cancel snapins (" . count($fails) . " of $checks)\n  - "
         . implode("\n  - ", $fails) . "\n");
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "PASS  scheduled capture cancel snapins ($checks checks)\n";
-exit(0);
+FogTestHarness::verdict(0);

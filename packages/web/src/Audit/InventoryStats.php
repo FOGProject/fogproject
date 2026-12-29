@@ -13,6 +13,8 @@
 
 namespace FOG\Audit;
 
+use FOG\Router\Route;
+
 /**
  * What hardware the fleet is actually made of.
  *
@@ -88,7 +90,7 @@ class InventoryStats extends WindowedStats
                             THEN NULL
                             ELSE TRIM(`inventory`.`$column`) END AS `label`,
                        COUNT(*) AS `c`
-                  FROM `inventory`
+                  FROM `inventory`" . Route::visibleSql('inventory', 'WHERE') . "
                  GROUP BY `label`
                  ORDER BY `c` DESC";
     }
@@ -102,7 +104,7 @@ class InventoryStats extends WindowedStats
     {
         return "SELECT " . self::daySlot('`iCreateDate`') . " AS `d`, COUNT(*) AS `c`
                   FROM `inventory`
-                 WHERE `iCreateDate` BETWEEN :start AND :end
+                 WHERE `iCreateDate` BETWEEN :start AND :end" . Route::visibleSql('inventory') . "
                  GROUP BY " . self::daySlot('`iCreateDate`');
     }
 
@@ -124,7 +126,7 @@ class InventoryStats extends WindowedStats
                            AS `models`,
                        SUM(`iCreateDate` BETWEEN :start AND :end) AS `recorded`,
                        SUM(TRIM(`iSysserial`) = '') AS `noSerial`
-                  FROM `inventory`";
+                  FROM `inventory`" . Route::visibleSql('inventory', 'WHERE');
     }
 
     /**

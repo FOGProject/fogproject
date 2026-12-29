@@ -45,10 +45,11 @@ pinned `fog-plugins` release, so putting a plugin there means opening a PR
 against that repository and waiting for FOG to pin a release containing it.
 Ship your own archive instead — see §11a.
 
-Discovery, the class autoloader and the routing all treat the two roots
-identically; the only difference an external plugin sees is that its `js/`,
-`css/` and `images/` are reached through a symlink FOG maintains for it (see
-§10).
+On the web pages, discovery, the class autoloader and the routing treat the two
+roots identically; the only difference an external plugin sees is that its
+`js/`, `css/` and `images/` are reached through a symlink FOG maintains for it
+(see §10). The FOG services that run as root load an external plugin only from
+a copy that root approved — see §11a.
 
 A typical plugin provides:
 
@@ -837,6 +838,7 @@ self::$HookManager->register('API_PLUGIN_ROUTES', function ($args) {
 | Route name is registered as `ext:<name>` | The name is what the permission layer keys on; without a prefix a route called `status` would inherit core's "no check" |
 | `auth` is `'public'` only when it is exactly that string | A typo, or a truthy value someone thought meant "needs auth", must not open a route |
 | A public route must be a literal path | The unauthenticated test is an exact string match, so a path with `[i:id]` in it cannot be expressed there |
+| A public route works with the REST API switched off (`FOG_API_ENABLED`) | It is a page a browser signs in through, not an API call. Its exact path only, and not the `/api/v1` spelling. Every other plugin route stays behind the switch |
 | No `permission` and not public → **403**, not 404 | The route still registers, so you get a log line telling you what to declare instead of a silent miss |
 
 Registered after every core route, so a core path always matches first.
@@ -925,6 +927,25 @@ convert on a fresh install, which is usually `fog`, is exactly the one that
 will be refused. Let the exception reach the user with your own context added;
 do not catch and continue, because continuing means reporting a sign-in that
 did not happen.
+
+Core refuses to assign a role that grants more than the signed-in user holds
+(`Authorization::assertCanAssignRoles()`, 403). It also refuses to change the
+name, password, type, API fields or `authsource` of an account that holds more
+than the signed-in user (`Authorization::assertCanChangeSignIn()`, 403). It
+refuses to delete such an account, and to take away a role or a user group that
+gives more than the signed-in user holds (403). A sign-in does not act for the
+account that still holds the browser session, so these checks are off inside the
+`USER_LOGGING_IN` event and inside a route declared `'auth' => 'public'`. If
+your plugin writes an account at a sign-in anywhere else, wrap that write in
+`Authorization::asSignIn()`. Never wrap a write that a person asked for.
+
+A row that maps a directory group to a role is an assignment too. Declare a
+public `assertAssignable()` on its model that calls the same check, and call it
+from `save()`: the bulk edit asks it before its transaction. Make the check in
+the manager's `insertBatch()` too, because an association tab writes there. Name
+a setting that holds a role id `FOG_PLUGIN_<NAME>_ROLE`, and core checks it in
+FOG Settings and in the REST API. Your own page must check before it calls
+`setSetting()`, which does not ask.
 
 **Record what you granted, or you cannot take it back.** A directory is
 authoritative and is re-read on every login, so removing somebody from a group
@@ -1045,6 +1066,10 @@ public function scopeWhere($arguments)
 `API_SCOPE_IDS` reads every object the user may see into PHP on every request,
 and is only consulted when nothing answered the fragment event. Register both
 if you like — the fragment wins and the id list is not even asked for.
+
+Some core callers need ids and not SQL, for example the group edit that keeps
+the members its user cannot see. Core runs your fragment for them, so
+`API_SCOPE_WHERE` alone is enough.
 
 **Mind the tri-states. They are not the same tri-state.**
 
@@ -1322,7 +1347,8 @@ an error.
 2. Deploy to the web root (e.g. `copybacktrunk.sh "" "" "1.6"`) — only needed
    for a bundled plugin; `/opt/fog/plugins/` is already live.
 3. In the UI: **Plugin System → Plugin Management → install/activate** your
-   plugin.
+   plugin. If its hooks or events must run in the FOG services too, approve it
+   after every change (§11a).
 4. Confirm: the sidebar entry appears, **Create New** saves a row (check the
    table exists and `pSchema` advanced), **list** shows it, **edit** updates it,
    **delete** removes it.
@@ -1386,9 +1412,12 @@ Two independent switches, both required:
    writable by the web server (and relabels it for SELinux). `disable` and
    `status` do what they say.
 
-The upload route also needs the **`plugin.install`** permission, which is
-deliberately *not* part of `plugin.edit`: activating a plugin that is already
-on disk and adding new executable code to the server are different authorities.
+The upload route also needs **full access** (`*`) as well as the
+**`plugin.install`** permission: an archive is PHP that the server runs, so it
+can do anything a full-access user can. With `plugin.install` alone the form
+says that full access is needed. `plugin.install` is deliberately *not* part of `plugin.edit`: activating a plugin that is
+already on disk and adding new executable code to the server are different
+authorities.
 
 > **Understand what you are turning on.** A plugin is PHP that FOG autoloads
 > and runs as the web user. Making its directory web-writable means any
@@ -1396,6 +1425,75 @@ on disk and adding new executable code to the server are different authorities.
 > why step 2 is a root command rather than something the settings page can do
 > for itself — and why leaving uploads off and using `git clone` is a perfectly
 > good answer.
+
+### Approving a plugin for the services that run as root (admins)
+
+The web pages run a plugin as the web server user. Most FOG services, for
+example `FOGScheduler` and `FOGMulticastManager`, run as root, and those load an
+external plugin only from a copy that root approved. So a plugin that
+is in `/opt/fog/plugins` and is active works on the web pages at once. Its
+hooks, events and `vendor/` do not run in those services before this:
+
+```
+sudo /opt/fog/bin/fog-plugin-approve.sh approve <name>
+```
+
+Its `Tasks/` need no approval: `FOGPluginRunner` runs them as the web server
+user (ADR 0010).
+
+The command shows the name, the version, the number of files and a hash, and
+asks. It then copies the plugin to `/opt/fog/plugins-approved/<name>`, which
+belongs to root. Restart the services after it; the command offers that. Until
+then, a service has the old code in memory and can load a new file beside it.
+`--yes` asks nothing, and does not restart them.
+
+| | |
+|---|---|
+| `list` | every external plugin with its version, and `approved`, `changed since` or `not approved` |
+| `approve [--yes] <name>` | approve the files as they are now |
+| `remove <name>` | take the approval back |
+
+- **This is for every external plugin**, also one that you copied with
+  `git clone`. FOG cannot tell it from one that somebody planted while uploads
+  were on. A plugin that ships with FOG in `lib/plugins` needs no approval.
+- **A link of your own in `lib/plugins`** works on the web pages only. Move the
+  plugin to `/opt/fog/plugins` and approve it.
+- **An update needs a new approval.** The web pages load the new version at
+  once and the services keep the approved one. `list` says `changed since`, and
+  a service logs one line at its start when the two versions differ. Write a
+  plugin so that both versions can use the same tables for a while.
+- **The services refuse a copy** when it, a folder above it or a file in it
+  does not belong to root, can be written by another user, or is a symbolic
+  link. Do not edit the copy. Change the plugin and approve it again.
+- A link or a special file in the plugin is refused, and so is a plugin of
+  512 MB or more, or with more than 50,000 files and folders. Composer makes
+  links in `vendor/bin`. Delete that folder before you approve: FOG does not
+  use it.
+- **If you delete the folder of a plugin by hand**, the services keep the
+  approved copy and say so in their log. Run `remove <name>` too.
+- `fog-plugin-uploads.sh disable` approves nothing.
+- **The services that run as root do not run code from the web folder.** They
+  load FOG, and the plugins that ship with it, from the copy in
+  `/opt/fog/lib/web`, which the installer builds
+  ([ADR 0069](adr/0069-the-services-of-root-run-a-copy-of-the-code.md)). So a
+  plugin of your own in `lib/plugins` of the web folder works on the web pages
+  only, like a link there. Those services name it in their log when they start.
+  The Plugins page does not.
+
+When you develop FOG itself or a plugin that ships with it, those services see a
+change in `packages/web` only after you build their copy again:
+
+```
+sudo bin/fog-service-code.sh            # from this checkout
+sudo bin/fog-service-code.sh <source>   # from another checkout
+```
+
+It takes the passwords from `.fogsettings`, and restarts the FOG services that
+run.
+
+A plugin that is installed and not approved says so on the Plugins page, in the
+log of each service that runs as root when it starts, and in the output of the
+installer, each time with the command.
 
 ---
 

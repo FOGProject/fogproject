@@ -13,6 +13,7 @@
 
 namespace FOG\Service;
 
+use FOG\Auth\SiteScope;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\Group;
@@ -20,6 +21,7 @@ use FOG\Items\NodeAddress;
 use FOG\Items\PowerManagement;
 use FOG\Items\ScheduledTask;
 use FOG\Items\Task;
+use FOG\Items\TaskType;
 use FOG\Managers\GroupPowerManagementManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\Route;
@@ -84,15 +86,7 @@ class TaskScheduler extends FOGService
             $log,
             $zzz
         ) = self::getSetting($schedulerkeys);
-        static::$log = sprintf(
-            '%s%s',
-            self::$logpath ?
-            self::$logpath :
-            FOG_LOG_DIR . DS,
-            $log ?
-            $log :
-            'fogscheduler.log'
-        );
+        static::$log = self::serviceLogFile('SCHEDULERLOGFILENAME', $log);
         // GH-497: the log used to be deleted here on every start, which threw
         // away the run that led up to a restart -- exactly the one worth
         // reading -- and made `tail -f` useless across a service restart. The
@@ -131,6 +125,9 @@ class TaskScheduler extends FOGService
             $since = max(self::$_lastPass, $passStart - $maxBack);
         }
         self::$_lastPass = $passStart;
+        // This process lives for days. A site edit made in the UI must reach
+        // MulticastSession::joinableBySite() on the next pass.
+        SiteScope::forgetCaches();
         try {
             self::$_schedOn = (int) self::getSetting('SCHEDULERGLOBALENABLED');
             if (self::$_schedOn < 1) {
@@ -229,10 +226,9 @@ class TaskScheduler extends FOGService
                     ' * '
                     . _('Checking for expired checked-in tasks...')
                 );
-                $used = explode(',', (string)self::getSetting('FOG_USED_TASKS'));
                 $find = [
                     'stateID' => self::getCheckedInState(),
-                    'typeID' => $used
+                    'typeID' => TaskType::slotIDs()
                 ];
                 $Tasks = Route::getList('task', $find);
                 foreach ($Tasks as $Task) {

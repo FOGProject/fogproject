@@ -18,6 +18,8 @@
  *   an error report for a multicast task in a session sized for 3
  *                      deletes its association row and lowers sessclients to
  *                      2. Only that task's row goes.
+ *   an error report for a task that another request ended after it was read
+ *                      changes nothing (#3436).
  *   a warning report   changes neither: FOS carried on.
  *   an error report for a task that is not multicast
  *                      leaves the session rows alone.
@@ -35,6 +37,7 @@
 use FOG\Items\TaskState;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 require __DIR__ . '/lib/hostless-fixture.php';
 require __DIR__ . '/lib/multicast-session-tables.php';
 
@@ -86,7 +89,13 @@ if ('cli' !== PHP_SAPI) {
     ];
     $seen = [];
     $fixture = hostlessResponder($tasks, $seen);
-    $db->responder = function ($sql, $params) use ($tables, $fixture) {
+    $ended = 'ended' === ($_GET['case'] ?? '');
+    $db->responder = function ($sql, $params) use ($tables, $fixture, $ended) {
+        // Another request ended the task after TaskError read it, so the
+        // locked read of the live task finds none (#3436).
+        if ($ended && ' FOR UPDATE' === substr($sql, -11)) {
+            return [];
+        }
         $answer = $tables->answer($sql, $params);
         if (null !== $answer) {
             return $answer;
@@ -160,7 +169,7 @@ function reportChild($case, $type)
     ];
     $pipes = [];
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes,
         null,
@@ -211,6 +220,19 @@ $t->check(
 $t->check(
     'an error report for a multicast task lowers sessclients from 3 to 2',
     '2' === ($found['SESS'] ?? '')
+);
+
+// --- an error report for a task that ended in the meantime ------------------
+$found = reportChild('ended', 'error');
+$crash = $found['CRASH'] ?? '';
+$t->check("the late error report ran to its end (got: $crash)", '' === $crash);
+$t->check(
+    'an error report for a task that has ended writes no state and no log row',
+    'no' === ($found['FAILED'] ?? '') && 'no' === ($found['LOGGED'] ?? '')
+);
+$t->check(
+    'and leaves the session rows alone',
+    '[7,8,9]' === ($found['ASSOC'] ?? '') && '3' === ($found['SESS'] ?? '')
 );
 
 // --- a warning report -------------------------------------------------------

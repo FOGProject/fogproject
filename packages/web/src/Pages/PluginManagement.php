@@ -20,6 +20,7 @@ use FOG\Items\Plugin;
 use FOG\Managers\PluginManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\UploadLimit;
 
 /**
  * Plugin management page
@@ -63,7 +64,7 @@ class PluginManagement extends FOGPage
             _('Plugin Name'),
             _('Description'),
             _('Version'),
-            _('Location'),
+            _('Path'),
             _('Activated'),
             _('Installed')
         ];
@@ -116,6 +117,22 @@ class PluginManagement extends FOGPage
                 $row->missing = Plugin::isMissing((string)$row->location)
                     ? 1
                     : 0;
+                // Installed, but the services that run as root do not load it
+                // (#3928). Asked with their own check, as a service that starts
+                // now would answer it. No button: only root approves.
+                $row->unapproved = '';
+                if ($row->installed && '' !== Plugin::rootFault($row->name)) {
+                    $row->unapproved = Plugin::isExternal($row->name)
+                        ? sprintf(
+                            _('Its hooks do not run in the FOG services that run as root. To approve this version, run this as root on the server, then restart the FOG services: %s'),
+                            Plugin::approveCommand($row->name)
+                        )
+                        : sprintf(
+                            _('Its hooks do not run in the FOG services that run as root, because its folder is a symbolic link. Move the plugin to %1$s, run this as root on the server, then restart the FOG services: %2$s'),
+                            FOG_PLUGIN_DIR,
+                            Plugin::approveCommand($row->name)
+                        );
+                }
                 unset($row);
             }
             $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($data));
@@ -158,13 +175,14 @@ class PluginManagement extends FOGPage
         // action is emitted first and "Activate selected" stays the one
         // primary on this side. Secondary, not primary, for the same reason.
         //
-        // The button is rendered whenever the caller holds plugin.install --
-        // not only when uploads are switched on -- so an admin who has the
-        // permission is told what to turn on rather than left looking for a
-        // button that is not there. The modal body says which half is missing.
+        // The button is rendered whenever the caller may upload, which takes
+        // full access (Plugin::stageArchive()) -- not only when uploads are
+        // switched on -- so an admin who has it is told what to turn on
+        // rather than left looking for a button that is not there. The modal
+        // body says which half is missing.
         $uploadModal = '';
         $buttons = '';
-        if (Authorization::can('plugin.install')) {
+        if (Authorization::can('*')) {
             $buttons .= self::makeButton(
                 'plugin-upload',
                 _('Upload plugin'),
@@ -194,51 +212,54 @@ class PluginManagement extends FOGPage
             );
         }
 
-        // Activate/Deactivate Plugins
-        $buttons .= '<div class="btn-group float-end">';
-        $buttons .= self::makeSplitButton(
-            'activate',
-            _('Activate selected'),
-            [
+        // Every button below posts to a sub that takes the edit right.
+        if (self::mayPost('plugin', 'activate')) {
+            // Activate/Deactivate Plugins
+            $buttons .= '<div class="btn-group float-end">';
+            $buttons .= self::makeSplitButton(
+                'activate',
+                _('Activate selected'),
                 [
-                    'id' => 'deactivate',
-                    'text' => _('Deactivate selected'),
-                    'props' => $deactivate
-                ]
-            ],
-            'right',
-            'primary',
-            $activate
-        );
-        $buttons .= '</div>';
+                    [
+                        'id' => 'deactivate',
+                        'text' => _('Deactivate selected'),
+                        'props' => $deactivate
+                    ]
+                ],
+                'right',
+                'primary',
+                $activate
+            );
+            $buttons .= '</div>';
 
-        // Install/Uninstall Plugins
-        $buttons .= '<div class="btn-group float-start">';
-        $buttons .= self::makeSplitButton(
-            'install',
-            _('Install selected'),
-            [
+            // Install/Uninstall Plugins
+            $buttons .= '<div class="btn-group float-start">';
+            $buttons .= self::makeSplitButton(
+                'install',
+                _('Install selected'),
                 [
-                    'id' => 'remove',
-                    'text' => _('Uninstall selected'),
-                    'props' => $remove
+                    [
+                        'id' => 'remove',
+                        'text' => _('Uninstall selected'),
+                        'props' => $remove
+                    ],
+                    [
+                        'id' => 'update',
+                        'text' => _('Update selected'),
+                        'props' => $update
+                    ],
+                    [
+                        'id' => 'forget',
+                        'text' => _('Forget selected'),
+                        'props' => $forget
+                    ]
                 ],
-                [
-                    'id' => 'update',
-                    'text' => _('Update selected'),
-                    'props' => $update
-                ],
-                [
-                    'id' => 'forget',
-                    'text' => _('Forget selected'),
-                    'props' => $forget
-                ]
-            ],
-            'left',
-            'success',
-            $install
-        );
-        $buttons .= '</div>';
+                'left',
+                'success',
+                $install
+            );
+            $buttons .= '</div>';
+        }
 
         echo '<div class="card card-primary card-outline">';
         echo '<div id="plugins" class="">';
@@ -299,10 +320,24 @@ class PluginManagement extends FOGPage
      */
     public function installArchive()
     {
+        // plugin.install opens this form; the upload needs full access.
+        if (!Authorization::can('*')) {
+            echo '<div class="alert alert-warning mb-0">'
+                . \Initiator::e(_('Only a user with full access can upload a plugin.'))
+                . '</div>';
+            exit;
+        }
         $blocked = self::uploadsBlocked();
         if ('' !== $blocked) {
             echo '<div class="alert alert-warning mb-0">'
                 . \Initiator::e($blocked)
+                // The setting the reason names opens filtered to it.
+                . (
+                    self::getSetting('FOG_PLUGIN_UI_INSTALL_ENABLED')
+                    ? ''
+                    : ' <a href="?node=about&sub=settings&search=FOG_PLUGIN_UI_INSTALL_ENABLED">'
+                        . _('Open the setting') . '</a>'
+                )
                 . '</div>';
             exit;
         }
@@ -310,8 +345,7 @@ class PluginManagement extends FOGPage
             self::makeLabel(
                 'col-sm-3 col-form-label',
                 'pluginarchive',
-                _('Plugin archive')
-                . '<br/>(' . _('Max Size') . ': ' . ini_get('post_max_size') . ')'
+                _('Plugin archive') . UploadLimit::maxSizeNote()
             ) => '<div class="input-group">'
             . self::makeLabel(
                 'btn btn-info',
@@ -376,19 +410,27 @@ class PluginManagement extends FOGPage
             if ('' !== $blocked) {
                 throw new \Exception($blocked);
             }
-            if (!isset($_FILES['pluginarchive'])
-                || !is_uploaded_file((string)$_FILES['pluginarchive']['tmp_name'])
-            ) {
-                throw new \Exception(_('No archive was uploaded.'));
+            // The error comes first: PHP gives a refused file no temporary
+            // name, so the received-file check cannot say why (#3662).
+            $error = (int)($_FILES['pluginarchive']['error'] ?? UPLOAD_ERR_NO_FILE);
+            if (UPLOAD_ERR_INI_SIZE === $error) {
+                throw new \Exception(
+                    UploadLimit::fileTooLargeMessage(_('Plugin archive'))
+                );
             }
-            if ($_FILES['pluginarchive']['error'] > 0) {
+            if (UPLOAD_ERR_OK !== $error && UPLOAD_ERR_NO_FILE !== $error) {
                 throw new \Exception(
                     sprintf(
                         _('The upload failed (error %s). It may be larger than post_max_size, currently %s.'),
-                        $_FILES['pluginarchive']['error'],
+                        $error,
                         ini_get('post_max_size')
                     )
                 );
+            }
+            if (UPLOAD_ERR_NO_FILE === $error
+                || !is_uploaded_file((string)$_FILES['pluginarchive']['tmp_name'])
+            ) {
+                throw new \Exception(_('No archive was uploaded.'));
             }
             $staged = Plugin::stageArchive(
                 (string)$_FILES['pluginarchive']['tmp_name'],
@@ -401,11 +443,7 @@ class PluginManagement extends FOGPage
             $hook = 'PLUGIN_ARCHIVE_STAGED';
             $msg = json_encode($staged);
         } catch (\Exception $e) {
-            $code = (
-                $serverFault ?
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
+            $code = self::failureCode($e, $serverFault);
             $hook = 'PLUGIN_ARCHIVE_FAIL';
             $msg = json_encode(
                 [
@@ -479,11 +517,7 @@ class PluginManagement extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
-            $code = (
-                $serverFault ?
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
+            $code = self::failureCode($e, $serverFault);
             $hook = 'PLUGIN_ARCHIVE_FAIL';
             $msg = json_encode(
                 [
@@ -872,6 +906,32 @@ class PluginManagement extends FOGPage
     {
     }
     /**
+     * Refuses an uninstall whose account delete would be refused (#3767).
+     *
+     * The LDAP uninstall deletes every LDAP account, after the plugin is off
+     * and its settings are gone. A refusal there stops halfway, so the same
+     * question comes first, before anything changes. LDAP is the only plugin
+     * whose uninstall deletes accounts.
+     *
+     * @param array $pluginIDs the plugins to uninstall
+     *
+     * @throws \Exception when the accounts may not be deleted
+     * @return void
+     */
+    private static function _assertUsersRemovable(array $pluginIDs)
+    {
+        $find = ['id' => $pluginIDs, 'name' => 'ldap', 'installed' => 1];
+        if (count($pluginIDs) < 1 || !Route::getCount('plugin', $find)) {
+            return;
+        }
+        $userIDs = Route::getIds('user', ['authsource' => 'ldap']);
+        // getIds() answers [] for a failed read, and [] passes the guard.
+        if (self::$DB->error) {
+            Authorization::refuseGuardUnreadable('users');
+        }
+        Authorization::assertAdminRemainsAfterDelete('user', $userIDs);
+    }
+    /**
      * Actually perform uninstall.
      *
      * @return void
@@ -905,6 +965,7 @@ class PluginManagement extends FOGPage
             // "Base table or view not found".
             $install = ['installed' => 0, 'schema' => 0];
             $PluginManager = new PluginManager();
+            self::_assertUsersRemovable((array)$plugins);
             if (!$PluginManager->update($ids, '', $state)) {
                 $serverFault = true;
                 throw new \Exception(_('Deactivate plugins failed!'));
@@ -958,11 +1019,7 @@ class PluginManagement extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
-            $code = (
-                $serverFault ?
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
+            $code = self::failureCode($e, $serverFault);
             $hook = 'PLUGIN_UNINSTALL_FAIL';
             $msg = json_encode(
                 [

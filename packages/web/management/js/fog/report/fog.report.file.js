@@ -40,7 +40,7 @@
           ],
           rowGroup: {
             dataSrc: function(row) {
-              return moment(row.createdTime, moment.ISO_8601).format('MMM DD YYYY');
+              return moment(row.createdTime, moment.ISO_8601).format(document.documentElement.getAttribute('data-fog-date-format') || 'YYYY-MM-DD');
             }
           },
           buttons: reportFileButtons,
@@ -72,7 +72,7 @@
           ],
           rowGroup: {
             dataSrc: function(row) {
-              return moment(row.createdTime, moment.ISO_8601).format('MMM DD YYYY');
+              return moment(row.createdTime, moment.ISO_8601).format(document.documentElement.getAttribute('data-fog-date-format') || 'YYYY-MM-DD');
             }
           },
           buttons: reportFileButtons,

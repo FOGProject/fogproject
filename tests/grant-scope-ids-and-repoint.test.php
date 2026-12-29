@@ -46,6 +46,7 @@ use FOG\Items\User;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 
 const GRANT_GROUP_MSG = 'This group has hosts outside your sites. A printer, '
     . 'snapin, software, module or bundle added to a group reaches every '
@@ -87,7 +88,7 @@ function grantSpecs()
  * A group-keyed row 70 belongs to group 10 (all members in the site) and row
  * 71 to group 9 (mixed); both hold item 5. A host-keyed row 80 belongs to
  * host 5 (another site) and row 81 to host 1; both hold item 5. Rows 1 to 3
- * are the ones a join loads (the fake database lists ids 1, 2 and 3): the
+ * are the ones a join loads (the bodies name ids 1, 2 and 3): the
  * second row is the one a scoped user may not change.
  *
  * @return array
@@ -216,9 +217,9 @@ function grantStoredRows()
 function grantInstallResponder($db, array &$calls)
 {
     $rows = grantStoredRows();
-    // who=hidden: the scoped user, with every group-keyed row a join lists
-    // (ids 1 to 3) stored on hidden group 11 (#2727). The fake database lists
-    // fixed ids for a join, so the rows are moved instead of asked for.
+    // who=hidden: the scoped user, with every group-keyed row a join loads
+    // (ids 1 to 3) stored on hidden group 11 (#2727). The bodies name ids 1
+    // to 3, so the rows are moved instead of asked for.
     if ('hidden' === ($_GET['who'] ?? '')) {
         foreach (grantSpecs() as $hs) {
             if ('groupID' === $hs[5]) {
@@ -230,6 +231,23 @@ function grantInstallResponder($db, array &$calls)
     }
     $db->responder = function ($sql, $params) use (&$calls, $rows) {
         $calls[] = [preg_replace('/\s+/', ' ', trim($sql)), $params];
+        // A bulk update's row query: the stored rows with an id it names. The
+        // site clause is not applied, so the per-row refusals are what these
+        // cases test.
+        foreach ($rows as $table => $byId) {
+            $column = array_key_first(reset($byId));
+            $asked = fogFakeJoinIds($sql, $params, $table, $column);
+            if (null === $asked) {
+                continue;
+            }
+            $out = [];
+            foreach ($byId as $id => $row) {
+                if (in_array($id, $asked, true)) {
+                    $out[] = [$column => $id];
+                }
+            }
+            return $out;
+        }
         // A read of a task or a snapin job that carries the request's site
         // scope fragment finds nothing, as the real database does for another
         // site's row: the hop read must carry none (#2708).
@@ -237,6 +255,10 @@ function grantInstallResponder($db, array &$calls)
             && 1 === preg_match('/FROM `(tasks|snapinJobs)`/', $sql)
         ) {
             return [];
+        }
+        // Every multicast session holds one task, of host 1 (in site).
+        if (0 === strpos($sql, 'SELECT DISTINCT `taskHostID` AS `hid`')) {
+            return [['hid' => 1]];
         }
         // Group 9's software grant row, which Group::removeSoftware(9) takes.
         if (0 === strpos($sql, 'SELECT `gswaID` FROM `groupSoftwareAssoc`')) {
@@ -463,7 +485,7 @@ function grantRestCall($call, $cls, $id, $method, array $body, $who = 'scoped')
     // deadlocks once the child's stderr fills a small pipe.
     $errFile = tempnam(sys_get_temp_dir(), 'gsir-err-');
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
@@ -628,10 +650,13 @@ foreach (grantSpecs() as $cls => $s) {
             [$ownerField => 9, $itemField => '5.6'],
             'star'
         );
-        // Not the whole-number 400: the ORM's own save() check answers (500).
+        // Not the whole-number 400: the ORM's own save() check refuses it,
+        // and the API answers that as a bad reference (#3392).
         $t->check(
             "R1 a '*' user's POST $cls with \"5.6\" is not refused by R1",
-            400 !== grantStatusOf($line) && 403 !== grantStatusOf($line)
+            !grantRefusedAs($line, 400, GRANT_WHOLE_MSG)
+            && 403 !== grantStatusOf($line)
+            && 0 === grantWritesTo($w, $table)
         );
 
         // --- R2: a new item on a mixed group --------------------------------

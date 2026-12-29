@@ -23,6 +23,28 @@
     csrBtn = $('#pki-make-csr'),
     csrInstallBtn = $('#pki-install-csr');
 
+  $('#pki-copy-web-spki').on('click', async function() {
+    var field = document.getElementById('pki-web-spki'),
+      status = $('#pki-web-spki-copy-status'),
+      copied = false;
+
+    status.text('');
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(field.value);
+        copied = true;
+      } else {
+        // The Clipboard API is unavailable on an HTTP management page.
+        field.focus();
+        field.select();
+        copied = document.execCommand('copy');
+      }
+    } catch (e) {
+      copied = false;
+    }
+    status.text(this.getAttribute(copied ? 'data-copied' : 'data-copy-failed'));
+  });
+
   rootForm.on('submit', function(e) {
     e.preventDefault();
   });

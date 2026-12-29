@@ -485,7 +485,8 @@ try {
     // sent, empty unless FOS asked with contentup=1 and the task, the node
     // and the node's staging folder allow it: no listener and no kernel
     // argument decides them. An older FOS never asks, so it gets them empty.
-    // Minting it replaces the task's stored hash.
+    // Minting it replaces the task's stored hash. A call that does not ask
+    // ends no token. It only marks the task, from the same address (#4130).
     foreach (UploadToken::forTask(
         $Task,
         $TaskType,

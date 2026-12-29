@@ -442,7 +442,8 @@ class Seat extends FOGBase
                     ]
                 );
             }
-            self::$DB->query('COMMIT');
+            // A refused COMMIT must not reach the audit row below.
+            self::_run('COMMIT');
         } catch (\Exception $e) {
             self::$DB->query('ROLLBACK');
             throw $e;

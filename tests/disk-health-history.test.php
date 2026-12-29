@@ -302,8 +302,10 @@ if ('child' === ($argv[1] ?? '')) {
     $prop = $ref->getProperty('obj');
     $prop->setAccessible(true);
     $prop->setValue($page, $host);
+    // The endpoint ends the request with exit, so that exit is the verdict.
+    FogTestHarness::markVerdict();
     $page->getDiskHealth();
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 FogTestHarness::boot('disk-health-history');
@@ -905,7 +907,7 @@ $t->check(
         'id', 'date', 'disk', 'model', 'serial', 'result', 'tempc', 'wearpct',
         'mediaerrors', 'reallocated', 'pending', 'poweronhours', 'selftest',
         'source',
-    ] === array_values(array_diff(array_keys($byId[1] ?? []), ['DT_RowId']))
+    ] === array_values(array_diff(array_keys($byId[1] ?? []), ['DT_RowId', 'date__display']))
 );
 $t->check(
     'text arrives as stored, for the grid to escape',

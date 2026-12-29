@@ -13,18 +13,25 @@
 
 namespace FOG\Boot;
 
+use FOG\Base\FOGCore;
+use FOG\Items\Host;
+use FOG\Managers\HostManager;
+use FOG\Service\NodeWrites;
+
 /**
  * A machine's reported Secure Boot posture, as one word
  *
  * Two things report this and they must agree, so the vocabulary and the
  * comparison live here rather than at either reporting site:
  *
- *   - iPXE, via `${efi/SecureBoot}` and `${efi/SetupMode}` posted to
- *     boot.php. default.ipxe does not send them at present: the iPXE lookup
- *     hung some firmware (ADR 0029, amendment), so nothing reports them
- *     until fog-ipxe reads those variables directly.
- *   - FOS, when the enrollment task runs, via sbState() in
- *     usr/share/fog/lib/secureboot-funcs.sh.
+ *   - iPXE, on every PXE boot, via `${efi/SecureBoot}` and
+ *     `${efi/SetupMode}` posted by default.ipxe. fog-ipxe v2.0.0-fog.12
+ *     reads both directly, without the variable walk that hung some
+ *     firmware (ADR 0029, amendments).
+ *   - FOS, via sbState() in usr/share/fog/lib/secureboot-funcs.sh: when the
+ *     enrollment task reports, on the inventory post of a registration or
+ *     an inventory task, and on the check-in at the start of every task
+ *     (#3176). Classified by fromFosReport().
  *
  * The five machine states below are FOS's names, taken verbatim from that
  * function so the two reporters cannot drift into two vocabularies for the
@@ -200,6 +207,51 @@ class SecureBootState
         return self::NOEFIVARS;
     }
     /**
+     * Classify the `sbstate` word FOS posted into one of the six words above.
+     *
+     * FOS sends the output of its own sbState(), whose five answers are the
+     * machine states of this class, so the mapping is a check and not a
+     * translation. Anything else -- an absent param (an older FOS), an empty
+     * one, a word this build does not know, or UNKNOWN itself, which FOS never
+     * sends -- comes back as UNKNOWN. Callers write nothing for UNKNOWN, so an
+     * older FOS leaves the last observation as it was (#3176).
+     *
+     * @param mixed $raw the raw posted value, null when absent
+     *
+     * @return string one of the constants above
+     */
+    public static function fromFosReport($raw)
+    {
+        $state = strtolower(trim((string)$raw));
+        if (self::UNKNOWN === $state || !self::isKnown($state)) {
+            return self::UNKNOWN;
+        }
+        return $state;
+    }
+    /**
+     * Record the advisory observation for a host the FOS endpoint accepted.
+     *
+     * @param Host $host The resolved host.
+     *
+     * @return void
+     */
+    public static function recordFosObservation(Host $host): void
+    {
+        $state = self::fromFosReport(filter_input(INPUT_POST, 'sbstate'));
+        if (self::UNKNOWN === $state) {
+            return;
+        }
+
+        $id = (int)$host->get('id');
+        if (NodeWrites::route(['op' => 'hostBoot', 'host' => $id, 'sbstate' => $state])) {
+            (new HostManager())->update(
+                ['id' => $id],
+                '',
+                ['sbstate' => $state, 'sbstatetime' => FOGCore::niceDate()->format('Y-m-d H:i:s')]
+            );
+        }
+    }
+    /**
      * Whether the enrollment task can do anything useful on this host.
      *
      * True for the two states where FOS can boot and has somewhere to put
@@ -365,15 +417,15 @@ class SecureBootState
      * IpxeBootMenu. A path written in four places is a path that moves in
      * three.
      *
-     * @return string '' when BASEPATH is not defined (CLI tests, tooling)
+     * @return string '' when FOG_WEB_DIR is not defined (CLI tests, tooling)
      */
     public static function certPath()
     {
-        if (!defined('BASEPATH')) {
+        if (!defined('FOG_WEB_DIR')) {
             return '';
         }
 
-        return BASEPATH . 'service/secureboot' . DS . 'MOK.der';
+        return FOG_WEB_DIR . DS . 'service/secureboot' . DS . 'MOK.der';
     }
     /**
      * Canonicalize a SHA-256 fingerprint, or reject it.

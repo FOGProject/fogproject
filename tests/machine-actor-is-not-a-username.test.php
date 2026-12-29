@@ -87,8 +87,7 @@ $t->check(
 $reg = (string)file_get_contents($web . '/src/Boot/Registration.php');
 $t->check(
     'quick registration records the machine actor, not the fog account',
-    false !== strpos($reg, '$username = ($username ?: Audit::MACHINE_ACTOR);')
-        && false === strpos($reg, "\$username ?: 'fog'")
+    1 === preg_match("/\\\$creator = \\\$registrant->isValid\\(\\)\\s*\\? \\\$registrant->get\\('name'\\)\\s*: Audit::MACHINE_ACTOR;/", $reg)
 );
 // The task e-mail builds an address from the creator; the machine actor is
 // not a mailbox, so it must keep the address it reached before.

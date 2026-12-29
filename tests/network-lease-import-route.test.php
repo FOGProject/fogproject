@@ -28,6 +28,7 @@ use FOG\Items\User;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 
 $childPerms = isset($_GET['perms']) ? (string)$_GET['perms'] : null;
 if (null !== $childPerms) {
@@ -150,7 +151,7 @@ function leaseImportChild(array $perms, $body)
     // deadlocks once the child's stderr fills a small pipe.
     $errFile = tempnam(sys_get_temp_dir(), 'nlir-err-');
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
@@ -181,13 +182,11 @@ $t = new FogChecks();
 
 if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
     FogTestHarness::failIfCiLacksCgi('the request cases did not run');
-    echo "SKIP: no php-cgi binary\n";
-    exit(0);
+    $t->skip("no php-cgi binary");
 }
 
 if (!extension_loaded('pdo_sqlite')) {
-    echo "SKIP: no pdo_sqlite\n";
-    exit(0);
+    $t->skip("no pdo_sqlite");
 }
 
 $body = json_encode(

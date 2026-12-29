@@ -23,9 +23,13 @@
  *   - Route::create('scheduledtask') with isGroupTask=1 answers 403 with the
  *     message and writes no row (php-cgi child: Route reads php://input);
  *   - only a grant that ADDS reach is refused: re-sending a held grant (the
- *     printer tab's "set default") passes, and so does deactivating or
- *     renaming an existing group task; reactivating one, turning a host task
- *     into a group task, or pointing one at a mixed group is refused;
+ *     printer tab's "set default") passes. A REST edit of a group task whose
+ *     group has a member outside the user's sites passes only when it changes
+ *     the name or the description (site scope). Any
+ *     other change is refused 403 and writes nothing: isActive in either
+ *     direction, the schedule fields, the type, the image, the task
+ *     parameters, a host task turned into a group task, a task pointed at a
+ *     mixed group. A field re-sent with its stored value is not a change;
  *   - REST PUT /group/{id}, PUT /group/join, PUT /scheduledtask/join and
  *     POST /groupsoftwareassociation refuse with 403 and the message, and
  *     write nothing. A join refuses before the first object is saved. A
@@ -48,6 +52,7 @@ use FOG\Pages\GroupManagement;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 require_once __DIR__ . '/lib/pages-filter-input-fixture.php';
 require_once __DIR__ . '/lib/filter-input-fixture.php';
 
@@ -79,6 +84,31 @@ function installResponder($db, array &$world, array &$calls)
 {
     $db->responder = function ($sql, $params) use (&$calls, &$world) {
         $calls[] = [preg_replace('/\s+/', ' ', trim($sql)), $params];
+        // The check that each id a body names has a row (#3392): every one
+        // does here.
+        if (false !== strpos($sql, 'IN (:ref_0')) {
+            return array_values($params);
+        }
+        // A bulk update's row query: every scheduled task it names, and every
+        // named group the site holds that is not deleted.
+        $ids = fogFakeJoinIds($sql, $params, 'scheduledTasks', 'stID');
+        if (null !== $ids) {
+            return array_map(function ($id) {
+                return ['stID' => $id];
+            }, $ids);
+        }
+        $ids = fogFakeJoinIds($sql, $params, 'groups', 'groupID');
+        if (null !== $ids) {
+            $held = array_diff(
+                array_intersect($ids, [1, 2, 3, 9, 10]),
+                $world['groupMissing'] ?? []
+            );
+            $out = [];
+            foreach ($held as $id) {
+                $out[] = ['groupID' => $id];
+            }
+            return $out;
+        }
         // The host list's group names (not the group itself). Before the
         // scope answers: its own scope clause carries AS `oid`.
         if (0 === strpos($sql, 'SELECT `groupID`,`groupName` FROM `groups`')) {
@@ -109,8 +139,8 @@ function installResponder($db, array &$world, array &$calls)
         if (false !== strpos($sql, 'FROM `siteUserMembers` WHERE')) {
             return [['siteID' => 7]];
         }
-        // The site's groups are 1, 2, 3, 9 and 10 (the fake PDO lists three
-        // default groups, 1 to 3, for a join); its hosts are $world[members].
+        // The site's groups are 1, 2, 3, 9 and 10 (a join body names groups
+        // 1 to 3); its hosts are $world[members].
         $scopeIDs = false !== strpos($sql, 'siteGroupMembers')
             ? [1, 2, 3, 9, 10]
             : $world['members'];
@@ -165,6 +195,10 @@ function installResponder($db, array &$world, array &$calls)
             }
         }
         if (false !== strpos($sql, 'FROM `groups`')) {
+            // A deleted group: the table has no row for it.
+            if (in_array($gid, $world['groupMissing'] ?? [], true)) {
+                return [];
+            }
             $groupRow = function ($id) {
                 return [
                     'groupID' => $id, 'groupName' => 'lab' . $id,
@@ -330,7 +364,7 @@ function restCall($call, $cls, $id, $method, array $body, array $world = [])
     // deadlocks once the child's stderr fills a small pipe.
     $errFile = tempnam(sys_get_temp_dir(), 'gsgr-err-');
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
@@ -420,9 +454,22 @@ function refusedWith($line, $msg)
         && isset($body['error']) && $msg === $body['error'];
 }
 
+/**
+ * True when a REST child refused a scheduled task edit: 403 with the #2384
+ * message, for a field other than name or description on a task whose group
+ * has a member outside the user's sites.
+ *
+ * @param string $line the child's marker line
+ *
+ * @return bool
+ */
+function refusedTaskEdit($line)
+{
+    return refusedWith($line, REFUSAL_TASK_MSG);
+}
+
 FogTestHarness::boot('group-schedule-grant-refusal');
 $db = FogTestHarness::fakeDb();
-$t = new FogChecks();
 
 /** Every statement the fake database saw, with its bound values. */
 $calls = [];
@@ -480,9 +527,13 @@ if ('deploy' === ($argv[1] ?? '')) {
         }
         echo "\nCODE=" . http_response_code() . "\nINSERTS=" . $inserts . "\n";
     });
+    // The handler ends the request with exit, so that exit is the verdict.
+    FogTestHarness::markVerdict();
     $page->deployPost();
-    exit(0);
+    FogTestHarness::verdict(0);
 }
+
+$t = new FogChecks();
 
 /**
  * A group that is not saved, holding the given members.
@@ -881,9 +932,9 @@ $editTask = function (array $row, array $body) use ($stRow) {
 };
 list($line, $writes) = $editTask(['stActive' => 1], ['isActive' => 0]);
 $t->check(
-    'edit: deactivating a group task on a mixed group is allowed (row written)',
-    1 === writesMatching($writes, 'INTO `scheduledTasks`')
-    && 403 !== markerStatus($line)
+    'edit: deactivating a group task on a mixed group is refused 403, no row',
+    refusedTaskEdit($line)
+    && 0 === writesMatching($writes, 'INTO `scheduledTasks`')
 );
 list($line, $writes) = $editTask(['stActive' => 1], ['name' => 'renamed']);
 $t->check(
@@ -891,16 +942,34 @@ $t->check(
     1 === writesMatching($writes, 'INTO `scheduledTasks`')
     && 403 !== markerStatus($line)
 );
+list($line, $writes) = $editTask(['stActive' => 1], ['name' => 'renamed', 'isActive' => 0]);
+$t->check(
+    'edit: a rename plus an isActive change on a mixed group is refused 403, nothing written',
+    refusedTaskEdit($line)
+    && 0 === writesMatching($writes, 'INTO `scheduledTasks`')
+);
+list($line, $writes) = $editTask(['stActive' => 1], ['description' => 'a new description']);
+$t->check(
+    'edit: describing a group task on a mixed group is allowed (row written)',
+    1 === writesMatching($writes, 'INTO `scheduledTasks`')
+    && 404 !== markerStatus($line) && 403 !== markerStatus($line)
+);
+list($line, $writes) = $editTask(['stActive' => 1], ['name' => 'renamed', 'isActive' => 1]);
+$t->check(
+    'edit: re-sending an unchanged isActive beside a rename is not a change (row written)',
+    1 === writesMatching($writes, 'INTO `scheduledTasks`')
+    && 404 !== markerStatus($line) && 403 !== markerStatus($line)
+);
 list($line, $writes) = $editTask(['stActive' => 1], ['taskTypeID' => 5]);
 $t->check(
-    'edit: changing the task type of an active mixed-group task is refused',
-    refusedWith($line, REFUSAL_TASK_MSG)
+    'edit: changing the task type of an active mixed-group task is refused 403',
+    refusedTaskEdit($line)
     && 0 === writesMatching($writes, 'INTO `scheduledTasks`')
 );
 list($line, $writes) = $editTask(['stActive' => 1], ['shutdown' => 1]);
 $t->check(
-    'edit: changing a task parameter (shutdown) on a mixed-group task is refused',
-    refusedWith($line, REFUSAL_TASK_MSG)
+    'edit: changing a task parameter (shutdown) on a mixed-group task is refused 403',
+    refusedTaskEdit($line)
     && 0 === writesMatching($writes, 'INTO `scheduledTasks`')
 );
 list($line, $writes) = $editTask(
@@ -908,14 +977,14 @@ list($line, $writes) = $editTask(
     ['type' => 'C', 'minute' => '5', 'hour' => '3', 'description' => 'd']
 );
 $t->check(
-    'edit: rescheduling and describing a mixed-group task is allowed',
-    1 === writesMatching($writes, 'INTO `scheduledTasks`')
-    && 403 !== markerStatus($line)
+    'edit: rescheduling a mixed-group task is refused 403, nothing written',
+    refusedTaskEdit($line)
+    && 0 === writesMatching($writes, 'INTO `scheduledTasks`')
 );
 list($line, $writes) = $editTask(['stActive' => 0], ['isActive' => 1]);
 $t->check(
-    'edit: reactivating a group task on a mixed group is refused, no row',
-    refusedWith($line, REFUSAL_TASK_MSG)
+    'edit: reactivating a group task on a mixed group is refused 403, no row',
+    refusedTaskEdit($line)
     && 0 === writesMatching($writes, 'INTO `scheduledTasks`')
 );
 list($line, $writes) = $editTask(
@@ -923,8 +992,8 @@ list($line, $writes) = $editTask(
     ['isGroupTask' => 1, 'hostID' => 9]
 );
 $t->check(
-    'edit: turning a host task into a task for a mixed group is refused',
-    refusedWith($line, REFUSAL_TASK_MSG)
+    'edit: turning a host task into a task for a mixed group is refused 403',
+    refusedTaskEdit($line)
     && 0 === writesMatching($writes, 'INTO `scheduledTasks`')
 );
 list($line, $writes) = $editTask(
@@ -932,10 +1001,53 @@ list($line, $writes) = $editTask(
     ['hostID' => 9]
 );
 $t->check(
-    'edit: pointing a group task at a mixed group is refused',
-    refusedWith($line, REFUSAL_TASK_MSG)
+    'edit: pointing a group task at a mixed group is refused 403',
+    refusedTaskEdit($line)
     && 0 === writesMatching($writes, 'INTO `scheduledTasks`')
 );
+
+// A group that is empty or deleted cannot be shown to be in scope: a bounded
+// caller may not reactivate or reschedule its task. An unbound one may.
+foreach (
+    [
+        'an empty group' => ['groupHostsBy' => [9 => []]],
+        'a deleted group' => ['groupMissing' => [9]],
+    ] as $what => $shape
+) {
+    foreach (
+        [
+            'reactivating' => [['stActive' => 0], ['isActive' => 1]],
+            'rescheduling' => [['stActive' => 1], ['minute' => '5']],
+        ] as $act => $spec
+    ) {
+        list($line, $writes) = restCall(
+            'edit',
+            'scheduledtask',
+            20,
+            'PUT',
+            $spec[1],
+            ['st' => $spec[0] + $stRow] + $shape
+        );
+        $t->check(
+            "edit: $act a task on $what is refused 403 when bounded, no row",
+            refusedTaskEdit($line)
+            && 0 === writesMatching($writes, 'INTO `scheduledTasks`')
+        );
+        list($line, $writes) = restCall(
+            'edit',
+            'scheduledtask',
+            20,
+            'PUT',
+            $spec[1],
+            ['st' => $spec[0] + $stRow, 'siteCount' => 0] + $shape
+        );
+        $t->check(
+            "edit: $act a task on $what is allowed when unbound (row written)",
+            1 === writesMatching($writes, 'INTO `scheduledTasks`')
+            && 403 !== markerStatus($line)
+        );
+    }
+}
 
 // --- caller: REST PUT /group/{id} ------------------------------------------
 
@@ -998,7 +1110,7 @@ $t->check(
 
 // --- caller: REST PUT /group/join ------------------------------------------
 
-// The fake PDO lists three groups (1 to 3) for a join. Group 1 is all in
+// The body names three groups (1 to 3). Group 1 is all in
 // scope, group 2 is mixed. The grant is refused for group 2 and must not
 // have been written for group 1 first.
 list($line, $writes) = restCall(
@@ -1039,7 +1151,7 @@ list($line, $writes) = restCall(
 );
 $t->check(
     'PUT /scheduledtask/join changing the task type on a mixed group: 403, none saved',
-    refusedWith($line, REFUSAL_TASK_MSG)
+    refusedTaskEdit($line)
     && 0 === writesMatching($writes, 'INTO `scheduledTasks`')
 );
 list($line, $writes) = restCall(

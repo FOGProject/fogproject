@@ -13,9 +13,13 @@
 
 namespace FOG\Items;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
+use FOG\Boot\FosTlsPin;
 use FOG\Net\ContentToken;
 use FOG\Net\FOGURLRequests;
+use FOG\Net\NetworkScopes;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
 use FOG\Util\FOGLogPaths;
@@ -58,6 +62,23 @@ class StorageNode extends FOGController
      */
     const BUDGET_FETCH_TIMEOUT = 5;
     /**
+     * The fields only a user with full access may set: where the root services
+     * read and write files, and the address and account they sign in with.
+     *
+     * @var string[]
+     */
+    const FULL_ACCESS_FIELDS = [
+        'path',
+        'ftppath',
+        'snapinpath',
+        'sslpath',
+        'ip',
+        'webroot',
+        'user',
+        'pass',
+        'key'
+    ];
+    /**
      * Builds the request object imagingBudgetMbps() fetches with. Null builds
      * a new FOGURLRequests. A test sets a callable that returns a stub.
      *
@@ -79,6 +100,21 @@ class StorageNode extends FOGController
      * @var array
      */
     private static $_budgetCache = [];
+    /**
+     * How long _portAnswers() keeps an answer, in seconds. Long enough that a
+     * page or a pass of a service tests a port once, short enough that a
+     * service, which runs for days, sees a node go down.
+     *
+     * @var int
+     */
+    const PORT_ANSWER_SECONDS = 30;
+    /**
+     * The answers of _portAnswers(): the time and the answer, by address and
+     * port. Static, because one page builds several objects for a node.
+     *
+     * @var array
+     */
+    private static $_portAnswers = [];
     /**
      * The storage node table.
      *
@@ -216,6 +252,153 @@ class StorageNode extends FOGController
         }
     }
     /**
+     * Stores the node. The check is here, so the page, the REST routes, the
+     * bulk edit and the import all pass it.
+     *
+     * @throws \Exception as assertAssignable()
+     *
+     * @return bool|object
+     */
+    public function save()
+    {
+        $this->assertAssignable();
+        return parent::save();
+    }
+    /**
+     * Refuses a node the caller may not store.
+     *
+     * The bulk edit asks this before its transaction, so the audit row of a
+     * refusal is kept (Route::_joiningUpdate()).
+     *
+     * @throws \Exception code 403 when a new node, or a change of one of
+     *                    FULL_ACCESS_FIELDS, comes from a user without full
+     *                    access; code 400 for a snapin path in FOG's own
+     *                    folders
+     *
+     * @return void
+     */
+    public function assertAssignable()
+    {
+        $changed = $this->_changedFullAccessFields();
+        if (count($changed) < 1) {
+            return;
+        }
+        Authorization::assertActorPermission(
+            '*',
+            _('Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields.')
+        );
+        if (in_array('snapinpath', $changed, true)
+            // The value as sent: get() reads '//' as no path.
+            && self::_isProgramPath($this->data['snapinpath'] ?? '')
+        ) {
+            throw new \Exception(
+                _('The snapin path cannot be the FOG web folder or a folder that FOG uses for its own files, such as its programs, sessions, cache or PKI. It also cannot be a folder in one or above one.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+    /**
+     * Which of FULL_ACCESS_FIELDS this save changes; all of them for a new
+     * node.
+     *
+     * '', '0' and NULL are one value here. A field the edit page sent back as
+     * it showed it is not a change: the parent's save() skips it too.
+     *
+     * @return string[]
+     */
+    private function _changedFullAccessFields()
+    {
+        $id = (int)$this->get('id');
+        $stored = $id > 0 ? new self($id) : null;
+        if (null === $stored || !$stored->isValid()) {
+            return self::FULL_ACCESS_FIELDS;
+        }
+        $text = static function ($value) {
+            $value = trim((string)$value);
+            return '0' === $value ? '' : $value;
+        };
+        $changed = [];
+        foreach (self::FULL_ACCESS_FIELDS as $field) {
+            $value = $this->get($field);
+            if ($text($value) === $text($stored->get($field))
+                || (isset($this->editBaseline[$field])
+                && self::editHashMatches($value, $this->editBaseline[$field]))
+            ) {
+                continue;
+            }
+            $changed[] = $field;
+        }
+        return $changed;
+    }
+    /**
+     * Is this path in, or above, the web root or a folder FOG uses itself?
+     *
+     * BASEPATH is listed beside the web root: a service may run its code from
+     * another folder, and that folder is no place for an upload either.
+     *
+     * A snapin upload writes files to the snapin path, and those folders hold
+     * code that the web server or root runs. A folder above the web root can
+     * be the document root. The sessions, cache and PKI folders hold
+     * sign-ins, unpacked plugins and private keys.
+     *
+     * These are the folders of this server. A remote node's own folders are
+     * not known here, so a different layout on that node is not checked.
+     *
+     * @param string $path the path
+     *
+     * @return bool
+     */
+    private static function _isProgramPath($path)
+    {
+        if ('' === trim((string)$path)) {
+            return false;
+        }
+        $path = self::_resolvePath($path) . '/';
+        $roots = [FOG_WEB_DIR, BASEPATH, FOG_PLUGIN_DIR, FOG_SESSION_DIR, FOG_CACHE_DIR, FOG_PKI_DIR];
+        // The folders that FOG itself makes under its program folder. Not
+        // every folder there: an install may keep its snapins in its own.
+        foreach ([
+            '.fogvlans.d', 'agent', 'bin', 'customizations', 'firmware',
+            'fos-scripts', 'ipxe', 'lib', 'log', 'nodecert-staging',
+            'pkiadmin-staging', 'plugins-approved', 'reporting', 'secureboot',
+            'secureboot-staging', 'service', 'softwarecache',
+            'softwarecache-work', 'utils', 'winpe'
+        ] as $dir) {
+            $roots[] = FOG_BASE_DIR . '/' . $dir;
+        }
+        foreach ($roots as $root) {
+            $root = self::_resolvePath($root) . '/';
+            if (0 === strpos($path, $root) || 0 === strpos($root, $path)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * An absolute path with '.', '..' and links resolved. realpath() alone
+     * answers false for a folder that does not exist yet.
+     *
+     * @param string $path the path
+     *
+     * @return string with no trailing slash; '' for the file system root
+     */
+    private static function _resolvePath($path)
+    {
+        $real = '';
+        foreach (explode('/', trim((string)$path)) as $part) {
+            if ('' === $part || '.' === $part) {
+                continue;
+            }
+            if ('..' === $part) {
+                $real = rtrim(dirname($real), '/');
+                continue;
+            }
+            $real .= '/' . $part;
+            $real = rtrim(realpath($real) ?: $real, '/');
+        }
+        return $real;
+    }
+    /**
      * Gets an item from the key sent, if no key all object data is returned.
      *
      * @param mixed $key the key to get
@@ -269,7 +452,9 @@ class StorageNode extends FOGController
                 $this->_getData('logfiles')
             )
         );
-        @natcasesort($paths);
+        // The order of natcasesort(), which keeps the keys: the API documents
+        // a list (#3695).
+        usort($paths, 'strnatcasecmp');
         $this->set('logfiles', (array)$paths);
     }
     /**
@@ -372,6 +557,88 @@ class StorageNode extends FOGController
         return null;
     }
     /**
+     * The storage nodes that the signed-in user may see.
+     *
+     * A server route that sends a request to an address or a URL from the
+     * browser compares it with these first, so a user cannot aim it at
+     * another machine (GHSA-84gg-3hfm-x6c5).
+     *
+     * @param string[] $fields the fields to read, beside the id
+     *
+     * @return array one array per node, the fields as keys
+     */
+    public static function visibleRows(array $fields): array
+    {
+        return array_filter(
+            Route::getIds('storagenode', false, array_merge(['id'], $fields)),
+            static function ($row) {
+                return Authorization::objectInScope('storagenode', (int)$row['id']);
+            }
+        );
+    }
+    /**
+     * Whether the signed-in user may see the storage node at an address.
+     *
+     * @param string $address the address or name, as a node row stores it
+     * @param bool   $here    the address is this server's own. Its node row
+     *                        can hold a name or another address of it.
+     *
+     * @return bool|null null when no node has the address
+     */
+    public static function visibleAt(string $address, bool $here = false): ?bool
+    {
+        $want = strtolower(self::canonicalIP($address));
+        if ('' === $want) {
+            return null;
+        }
+        // Every node, so a hidden one is told apart from an unknown address.
+        $nodes = (array)self::$DB
+            ->query('SELECT `ngmID`, `ngmHostname` FROM `nfsGroupMembers`')
+            ->fetch('', 'fetch_all')
+            ->get();
+        $shown = static function (array $node): bool {
+            return Authorization::objectInScope('storagenode', (int)$node['ngmID']);
+        };
+        $visible = null;
+        $others = [];
+        foreach ($nodes as $node) {
+            if (strtolower(self::canonicalIP((string)$node['ngmHostname'])) !== $want) {
+                $others[] = $node;
+            } elseif ($shown($node)) {
+                return true;
+            } else {
+                $visible = false;
+            }
+        }
+        if (!$here) {
+            return $visible;
+        }
+        // The slow part: a name in a row needs a DNS lookup. Only a hidden node
+        // changes the answer, so a user who sees every node waits for none.
+        $hidden = array_filter($others, static function (array $node) use ($shown): bool {
+            return !$shown($node);
+        });
+        foreach ($hidden as $node) {
+            if (false === $visible) {
+                break;
+            }
+            // null: nobody can tell. This node may be this server.
+            if (false !== self::sameMachine((string)$node['ngmHostname'], $address)) {
+                $visible = false;
+            }
+        }
+        if (false === $visible) {
+            // This server can have a second row, and the user may see that one.
+            foreach (array_diff_key($others, $hidden) as $node) {
+                if (true === self::sameMachine((string)$node['ngmHostname'], $address)) {
+                    return true;
+                }
+            }
+        }
+
+        return $visible;
+    }
+    /**
      * The SSH port to use for this node.
      *
      * The node's own port when set, else FOG_SSH_PORT, else 22. 0 on the
@@ -455,8 +722,12 @@ class StorageNode extends FOGController
         // <proto>://<ip>/fog/status/getfiles.php. Probing only ssh reported a
         // node offline that FOG was in the middle of talking to over http,
         // which is what a NAS with ssh switched off looks like (forums
-        // 18217). Try ssh first because it is the transport tasking needs,
-        // then fall back rather than declaring the node dead on one port.
+        // 18217). Try both before declaring the node dead.
+        //
+        // The web port goes first, and ssh only when it does not answer. A
+        // port test closes the connection with no sign-in, and OpenSSH 9.8
+        // and later refuses an address that does that too often, so FOG
+        // locked itself out of the node (#3628).
         //
         // sshPort() resolves this node's own port, then FOG_SSH_PORT, then
         // 22; hardcoding 22 reported every node offline whenever ssh was
@@ -480,14 +751,33 @@ class StorageNode extends FOGController
             $this->set('online', true);
             return;
         }
-        $test = self::$FOGURLRequests->isAvailable($ip, 1, $this->sshPort());
-        $online = array_shift($test);
+        $webPort = 'https' === self::$httpproto ? 443 : 80;
+        $online = self::_portAnswers($ip, $webPort);
         if (!$online) {
-            $webPort = 'https' === self::$httpproto ? 443 : 80;
-            $test = self::$FOGURLRequests->isAvailable($ip, 1, $webPort);
-            $online = array_shift($test);
+            $online = self::_portAnswers($ip, $this->sshPort());
         }
         $this->set('online', $online);
+    }
+    /**
+     * Whether a port of a node answers, asked once in PORT_ANSWER_SECONDS.
+     *
+     * @param string $ip   The node address.
+     * @param int    $port The port.
+     *
+     * @return bool
+     */
+    private static function _portAnswers($ip, $port)
+    {
+        $key = $ip . '|' . $port;
+        list($at, $answer) = self::$_portAnswers[$key] ?? [0, false];
+        // A clock that was set back makes the age negative: ask again.
+        $age = time() - $at;
+        if ($age < 0 || $age >= self::PORT_ANSWER_SECONDS) {
+            $test = self::$FOGURLRequests->isAvailable($ip, 1, $port);
+            $answer = (bool)array_shift($test);
+            self::$_portAnswers[$key] = [time(), $answer];
+        }
+        return $answer;
     }
     /**
      * Load the location url for us.
@@ -546,12 +836,12 @@ class StorageNode extends FOGController
      *
      * @param string $item The item to get.
      *
-     * @return void
+     * @return array|null The paths; null for an offline node.
      */
     private function _getData($item)
     {
         if (!$this->get('online')) {
-            return;
+            return null;
         }
         // Owned by FOGLogPaths, which getfiles.php reads too -- the two used
         // to be separate copies that had to agree, with nothing checking.
@@ -562,7 +852,7 @@ class StorageNode extends FOGController
             'logfiles' => urlencode(implode(':', $logPaths))
         ];
         if (!array_key_exists($item, $items)) {
-            return;
+            return null;
         }
         $imagePaths = [$this->get('path')];
         $snapinPaths = [$this->get('snapinpath')];
@@ -595,7 +885,9 @@ class StorageNode extends FOGController
             false,
             false,
             false,
-            false
+            // Seconds. The default is a day, and a node that hangs would
+            // hold the page or the API request that long.
+            10
         );
         // array_values, because preg_grep PRESERVES KEYS. Every entry it
         // filters out leaves a gap, and json_encode renders an array with
@@ -603,9 +895,12 @@ class StorageNode extends FOGController
         // {"0":"a","2":"b"} whenever the node held anything matching the
         // filter, while `images` looked fine only because it is mapped
         // through Route::getIds() and rebuilt on the way out.
+        //
+        // The whole last name counts, so `win-dev` and `ssl-kiosk` stay
+        // (#3695).
         return array_values(
             preg_grep(
-                '#dev|postdownloadscripts|ssl#',
+                '#(^|/)(ssl|' . implode('|', Image::RESERVED_FOLDERS) . ')$#D',
                 json_decode($response[0], true) ?? [],
                 PREG_GREP_INVERT
             )
@@ -667,28 +962,7 @@ class StorageNode extends FOGController
      */
     protected function loadUsedtasks()
     {
-        // explode() always returns at least one element -- on an unset or
-        // blank setting it returns [''] -- so the old `count($used) < 1`
-        // guard could never be true and this fallback had never run. Which
-        // is just as well: TaskType::DEPLOY_CAPTURE does not exist, so
-        // reaching it would have been fatal. 1/15/17 is what the setting
-        // ships as (schema step 142) and what StorageGroup falls back to.
-        $used = array_values(
-            array_filter(
-                explode(',', (string) self::getSetting('FOG_USED_TASKS')),
-                static function ($taskTypeId) {
-                    return trim($taskTypeId) !== '';
-                }
-            )
-        );
-        if (count($used) < 1) {
-            $used = [
-                TaskType::DEPLOY,
-                TaskType::DEPLOY_DEBUG,
-                TaskType::DEPLOY_NO_SNAPINS
-            ];
-        }
-        $this->set('usedtasks', $used);
+        $this->set('usedtasks', TaskType::slotIDs());
     }
     /**
      * Gets this node's used count.
@@ -709,19 +983,48 @@ class StorageNode extends FOGController
         return $this->_slotCount(self::getQueuedStates());
     }
     /**
+     * The tasks that can take a slot, of every site (#3414).
+     *
+     * Plain SQL, because Route::getIds() and Route::getCount() leave out the
+     * tasks of other sites for a user who is limited to sites, and a slot is
+     * taken whoever looks. A caller that shows a name must judge it itself.
+     *
+     * @param int|array $states The task state id(s).
+     * @param array     $types  The task type ids.
+     * @param int       $nodeID The node the task records, 0 for any node.
+     *
+     * @return array[] taskID, taskHostID, taskTypeID of each task
+     */
+    public static function slotTasks($states, array $types, int $nodeID = 0): array
+    {
+        $states = array_map('intval', (array)$states);
+        $types = array_map('intval', $types);
+        if (!$states || !$types) {
+            return [];
+        }
+        $rows = self::$DB->query(
+            'SELECT `taskID`, `taskHostID`, `taskTypeID` FROM `tasks`'
+            . ' WHERE `taskStateID` IN (' . implode(',', $states) . ')'
+            . ' AND `taskTypeID` IN (' . implode(',', $types) . ')'
+            . ($nodeID > 0 ? ' AND `taskNFSMemberID` IN (' . $nodeID . ')' : '')
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false, and (array)false is [false].
+        return is_array($rows) ? $rows : [];
+    }
+    /**
      * Counts this node's slots in the given task state(s).
      *
      * A task takes one slot on the node it records, except a multicast task.
      * A multicast SESSION takes ONE slot, on the master node of the session's
      * storage group, whatever number of hosts it serves:
-     *   - The per-task count leaves MULTICAST out of its type list. A
+     *   - The per-task count leaves the multicast types out of its list. A
      *     queued multicast task made for one host carries the group's optimal
      *     node until check-in rewrites it to the master, and counting the
      *     tasks would add one slot per host besides.
      *   - The sessions are found from the multicast tasks of ALL nodes, then
      *     counted once each (DISTINCT msID), when this node is the master of
-     *     the session's group. Only when Multicast is one of the used task
-     *     types (FOG_USED_TASKS); it is not by default.
+     *     the session's group. Only when a multicast type is one of the used
+     *     task types (FOG_USED_TASKS); none is by default.
      *   - A session pinned to a site node (msNodeID, #2892) counts on that
      *     node instead, and not on the master of its group.
      *
@@ -731,41 +1034,19 @@ class StorageNode extends FOGController
      */
     private function _slotCount($states)
     {
-        $usedtasks = $this->get('usedtasks');
-        $taskTypes = array_values(
-            array_filter(
-                $usedtasks,
-                static function ($typeID) {
-                    return (int)$typeID !== TaskType::MULTICAST;
-                }
-            )
-        );
-        // With no type left, skip the count: an empty filter matches
-        // nothing, so the query would only cost a round trip.
-        $countTasks = 0;
-        if (count($taskTypes) > 0) {
-            $countTasks = Route::getCount(
-                'task',
-                [
-                    'stateID' => $states,
-                    'storagenodeID' => $this->get('id'),
-                    'typeID' => $taskTypes
-                ]
-            );
-        }
-        if (!in_array(TaskType::MULTICAST, array_map('intval', (array)$usedtasks), true)
+        $multicast = array_intersect((array)$this->get('usedtasks'), TaskType::multicastIDs());
+        $taskTypes = array_diff((array)$this->get('usedtasks'), $multicast);
+        // Node 0 would mean any node, so a node with no id has no tasks.
+        $countTasks = (int)$this->get('id') > 0
+            ? count(self::slotTasks($states, $taskTypes, (int)$this->get('id')))
+            : 0;
+        if (count($multicast) < 1
             || '1' !== (string)$this->get('isEnabled')
         ) {
             return $countTasks;
         }
         $isMaster = '1' === (string)$this->get('isMaster');
-        $taskids = Route::getIds(
-            'task',
-            [
-                'stateID' => $states,
-                'typeID' => TaskType::MULTICAST
-            ]
-        );
+        $taskids = array_column(self::slotTasks($states, $multicast), 'taskID');
         $msids = array_unique(
             (array)Route::getIds(
                 'multicastsessionassociation',
@@ -818,7 +1099,7 @@ class StorageNode extends FOGController
      * The host of each unicast deploy that runs on this node now (#2506).
      *
      * One host id per in-progress task that records this node and has a
-     * deploy type. MULTICAST is left out: a session counts once, by its own
+     * deploy type. A multicast is left out: a session counts once, by its own
      * rate, through MulticastManager::runningDemands(). A task with no host
      * gives 0. No dedupe: each task is one transfer.
      *
@@ -826,10 +1107,6 @@ class StorageNode extends FOGController
      */
     public function runningDeployHostIDs(): array
     {
-        // TaskType::DEPLOYTASKS is the list TaskType::isDeploy(true) returns.
-        $types = array_values(
-            array_diff(TaskType::DEPLOYTASKS, [TaskType::MULTICAST])
-        );
         return array_map(
             'intval',
             (array)Route::getIds(
@@ -837,7 +1114,7 @@ class StorageNode extends FOGController
                 [
                     'stateID' => self::getProgressState(),
                     'storagenodeID' => $this->get('id'),
-                    'typeID' => $types
+                    'typeID' => TaskType::unicastDeployIDs()
                 ],
                 'hostID'
             )
@@ -1080,5 +1357,206 @@ class StorageNode extends FOGController
             . 'AND `ngmIsEnabled` = \'1\' ORDER BY `ngmID` LIMIT 1',
             [':group' => $groupID]
         )[0] ?? null;
+    }
+    /**
+     * The images or snapins at a node's location, the lowest id first.
+     *
+     * An item is there when it is on the node's group, or on a group with a
+     * node at the same address and path. An item with no group row is on the
+     * lowest group id. Every row counts: disabled, any site. A failed read
+     * throws. The caller compares the paths in PHP, as plainPath() gives them.
+     *
+     * @param string $type    'image' or 'snapin'
+     * @param int    $groupId the node's group
+     * @param string $ip      the node's address
+     * @param string $path    the node's path for the type
+     *
+     * @return array rows of ['id' => int, 'name' => string, 'path' => string],
+     *               the path as plainPath() gives it
+     */
+    public static function itemsAt(
+        string $type,
+        int $groupId,
+        string $ip,
+        string $path
+    ): array {
+        list($table, $id, $name, $file, $assoc, $item, $group, $nodePath) = 'image' === $type
+            ? ['images', 'imageID', 'imageName', 'imagePath', 'imageGroupAssoc', 'igaImageID', 'igaStorageGroupID', 'ngmFTPPath']
+            : ['snapins', 'sID', 'sName', 'sFilePath', 'snapinGroupAssoc', 'sgaSnapinID', 'sgaStorageGroupID', 'ngmSnapinPath'];
+        $on = "COALESCE(`a`.`$group`, (SELECT MIN(`ngID`) FROM `nfsGroups`))";
+        $statement = self::$DB->link()->prepare(
+            "SELECT DISTINCT `o`.`$id`, `o`.`$name`, `o`.`$file` FROM `$table` `o` "
+            . "LEFT JOIN `$assoc` `a` ON `a`.`$item` = `o`.`$id` "
+            . "WHERE $on = :group OR EXISTS (SELECT 1 FROM `nfsGroupMembers` `n` "
+            . "WHERE `n`.`ngmGroupID` = $on AND `n`.`ngmHostname` = :ip "
+            . "AND REPLACE(TRIM(BOTH '/' FROM `n`.`$nodePath`), '//', '/') = :path) "
+            . "ORDER BY `o`.`$id`"
+        );
+        $statement->execute(
+            [':group' => $groupId, ':ip' => $ip, ':path' => str_replace('//', '/', trim($path, '/'))]
+        );
+        $rows = [];
+        foreach ($statement->fetchAll(\PDO::FETCH_NUM) as $row) {
+            $rows[] = [
+                'id' => (int)$row[0],
+                'name' => (string)$row[1],
+                'path' => self::plainPath((string)$row[2])
+            ];
+        }
+        return $rows;
+    }
+    /**
+     * Whether two node addresses are one machine (#3882).
+     *
+     * A name is resolved, and the extra addresses of a node (NodeAddress) are
+     * its own too. All addresses of the server that asks are one machine, with
+     * loopback: a hosts file can give its own name 127.0.1.1.
+     *
+     * Two addresses of another machine look like two machines, unless a record
+     * with one of them has the other as an extra address.
+     *
+     * @param string $one a node's address or name, as stored
+     * @param string $two the other one
+     *
+     * @throws \PDOException when the read fails, so the caller refuses
+     *
+     * @return bool|null null when nobody can tell: one does not resolve, or
+     *                   one is known by IPv4 only and the other by IPv6 only
+     */
+    public static function sameMachine(string $one, string $two): ?bool
+    {
+        if (0 === strcasecmp(self::canonicalIP($one), self::canonicalIP($two))) {
+            return true;
+        }
+        $extra = self::$DB->link()->prepare(
+            'SELECT `naAddress` FROM `nodeAddresses`'
+            . ' JOIN `nfsGroupMembers` ON `ngmID` = `naStorageNodeID` WHERE `ngmHostname` = ?'
+        );
+        // One spelling, and an IPv4-mapped address is the IPv4 address in it.
+        $binary = [NetworkScopes::class, 'addressBinary'];
+        $known = [];
+        $resolved = true;
+        foreach ([$one, $two] as $host) {
+            $found = NetworkScopes::nodeAddresses(self::canonicalIP($host));
+            $resolved = $resolved && $found;
+            $extra->execute([$host]);
+            $all = array_merge($found, $extra->fetchAll(\PDO::FETCH_COLUMN));
+            $known[] = array_map('inet_ntop', array_filter(array_map($binary, $all)));
+        }
+        list($ones, $twos) = $known;
+        $isHere = [FosTlsPin::class, 'ownsAddress'];
+        if (array_intersect($ones, $twos)
+            || (array_filter($ones, $isHere) && array_filter($twos, $isHere))
+        ) {
+            return true;
+        }
+        $family = [NodeAddress::class, 'familyOf'];
+        return $resolved && array_intersect(array_map($family, $ones), array_map($family, $twos)) ? false : null;
+    }
+    /**
+     * Takes the locks for writing the files of an image: one for the image,
+     * and one for the folder on the node, because two images can have one
+     * path. A capture that lands and a pull that moves files hold both, so
+     * neither writes over the other, in this storage group or in another one.
+     *
+     * The folder lock is the last one: MySQL before 5.7.5 and MariaDB before
+     * 10.0.2 keep only the last lock of a connection.
+     *
+     * @param int    $imageID The image.
+     * @param string $ip      The address of the node.
+     * @param string $folder  The full path of the folder.
+     * @param int    $wait    Seconds to wait for both locks together.
+     *
+     * @return callable|null releases both; null when one is busy or the
+     *                       database cannot lock
+     */
+    public static function lockImageFiles(int $imageID, string $ip, string $folder, int $wait): ?callable
+    {
+        $until = time() + $wait;
+        $image = self::_lock('image|' . $imageID, $wait, true);
+        if (null === $image) {
+            return null;
+        }
+        $files = self::_lock(strtolower($ip) . '|' . self::plainPath($folder), max(0, $until - time()));
+        if (null === $files) {
+            $image();
+            return null;
+        }
+        return static function () use ($image, $files) {
+            $files();
+            $image();
+        };
+    }
+    /**
+     * Takes one lock, server-wide: the key names the database when it needs to.
+     *
+     * @param string $key  What it locks.
+     * @param int    $wait Seconds to wait for it.
+     * @param bool   $own  True for a key that is unique in this database only,
+     *                     such as an ID.
+     *
+     * @return callable|null releases the lock; null when it is busy or the
+     *                       database cannot lock. It keeps the connection that
+     *                       has the lock, so a reconnect does not lose it.
+     */
+    private static function _lock(string $key, int $wait, bool $own = false): ?callable
+    {
+        $link = self::$DB->link();
+        $got = null;
+        $name = '';
+        try {
+            if ($own) {
+                $key = $link->query('SELECT DATABASE()')->fetchColumn() . '|' . $key;
+            }
+            // A lock name has 64 characters at the most.
+            $name = 'fog_landing_' . md5($key);
+            $lock = $link->prepare('SELECT GET_LOCK(:name, :wait)');
+            $lock->execute([':name' => $name, ':wait' => $wait]);
+            $got = $lock->fetchColumn();
+            $lock->closeCursor();
+        } catch (\Throwable $e) {
+            self::logFault('Image file lock: ' . $e->getMessage());
+        }
+        // 0 is a timeout, NULL is a database that cannot lock.
+        if ('1' !== (string)$got) {
+            return null;
+        }
+        return static function () use ($link, $name) {
+            try {
+                $free = $link->prepare('SELECT RELEASE_LOCK(:name)');
+                $free->execute([':name' => $name]);
+                $free->closeCursor();
+            } catch (\Throwable $e) {
+                // The lock goes with the connection.
+                unset($e);
+            }
+        };
+    }
+    /**
+     * A stored or queued path in one spelling, to ask whether two paths can
+     * name the same file: no slash around it, no doubled slash, no '.' part,
+     * and in lower case. A node's disk can ignore letter case (SMB, exFAT),
+     * and a delete that keeps too much is safer than one that keeps too
+     * little. Never use the answer as a path on the disk.
+     *
+     * @param string $path the path
+     *
+     * @return string
+     */
+    public static function plainPath(string $path): string
+    {
+        return mb_strtolower(implode('/', self::pathParts($path)), 'UTF-8');
+    }
+    /**
+     * The folder names of a stored path, as plainPath() counts them, with
+     * their letter case.
+     *
+     * @param string $path the path
+     *
+     * @return string[]
+     */
+    public static function pathParts(string $path): array
+    {
+        return array_values(array_diff(explode('/', str_replace('\\', '/', trim($path))), ['', '.']));
     }
 }

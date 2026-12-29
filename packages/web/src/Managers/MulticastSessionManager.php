@@ -14,6 +14,7 @@
 namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
+use FOG\Boot\UbootTftpSync;
 use FOG\Router\Route;
 
 /**
@@ -28,18 +29,26 @@ use FOG\Router\Route;
 class MulticastSessionManager extends FOGManagerController
 {
     /**
-     * Cancels all passed tasks.
+     * Cancels all passed sessions, with their tasks.
+     *
+     * When a task could not be canceled, every passed session stays open
+     * with its tasks, so the next cancel finds them (#3409).
+     *
+     * A session that has ended keeps its state and its time (#3508).
      *
      * @param mixed $multicastsessionids the id's to cancel
      *
-     * @return void
+     * @return bool False when a session is still open.
      */
     public function cancel($multicastsessionids)
     {
         /**
          * Setup for our finding needs.
          */
-        $findWhere = ['id' => (array)$multicastsessionids];
+        $findWhere = ['id' => self::positiveIntIds($multicastsessionids)];
+        if ([] === $findWhere['id']) {
+            return true;
+        }
         /**
          * Get the current id for canceled state.
          */
@@ -49,49 +58,69 @@ class MulticastSessionManager extends FOGManagerController
          */
         $taskIDs = Route::getIds(
             'multicastsessionassociation',
-            ['msID' => $multicastsessionids],
+            ['msID' => $findWhere['id']],
             'taskID'
         );
         /**
-         * Set tasks to canceled as the main session was canceled.
+         * Set tasks to canceled as the main session was canceled. A session
+         * whose tasks could not be canceled stays open (#3409).
          */
-        (new TaskManager())
-            ->update(
-                ['id' => $taskIDs],
+        $fileHosts = [];
+        if (!(new TaskManager())->cancelTaskRows($taskIDs, $fileHosts)) {
+            return false;
+        }
+        /*
+         * Set our canceled state and remove the association rows, in one
+         * transaction: a refused update must not leave a live session with
+         * no association row.
+         */
+        $run = function () use ($findWhere, $canceled) {
+            // The lock keeps a session from completing before the update.
+            $open = self::$DB->query(
+                'SELECT `msID` FROM `multicastSessions`'
+                . ' WHERE `msID` IN (' . implode(',', $findWhere['id']) . ')'
+                . ' AND (`msState` IS NULL OR `msState` NOT IN (' . implode(',', self::getTerminalStates()) . '))'
+                . ' FOR UPDATE'
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            $open = self::positiveIntIds(array_column((array)$open, 'msID'));
+            if ($open && !$this->update(
+                ['id' => $open],
                 '',
                 [
                     'stateID' => $canceled,
-                    'checkInTime' => self::niceDate()->format('Y-m-d H:i:s'),
-                    'stateChangedTime' => self::niceDate()->format('Y-m-d H:i:s')
+                    'name' => '',
+                    'clients' => 0,
+                    'completetime' => self::niceDate()->format('Y-m-d H:i:s')
                 ]
+            )) {
+                throw new \PDOException('the update was refused');
+            }
+            Route::asValue(
+                static function () use ($findWhere) {
+                    Route::deletemass(
+                        'multicastsessionassociation',
+                        ['msID' => $findWhere['id']]
+                    );
+                }
             );
-        /*
-         * Set our canceled state
-         */
-        $this->update(
-            $findWhere,
-            '',
-            [
-                'stateID' => $canceled,
-                'name' => '',
-                'clients' => 0,
-                'completetime' => self::niceDate()->format('Y-m-d H:i:s')
-            ]
-        );
-        /*
-         * Perform change for alternative data
-         */
-        self::arrayChangeKey(
-            $findWhere,
-            'id',
-            'msID'
-        );
-        /*
-         * Remove the other entries
-         */
-        Route::deletemass(
-            'multicastsessionassociation',
-            $findWhere
-        );
+            return true;
+        };
+        try {
+            $saved = self::$DB->retryTransaction($run);
+        } catch (\Exception $e) {
+            if (self::$DB->hasActiveTransaction()) {
+                throw $e;
+            }
+            self::logFault(
+                sprintf(
+                    'Multicast sessions %s were not canceled: %s',
+                    implode(', ', $findWhere['id']),
+                    $e->getMessage()
+                )
+            );
+            $saved = false;
+        }
+        UbootTftpSync::removeMany($fileHosts);
+        return $saved;
     }
 }

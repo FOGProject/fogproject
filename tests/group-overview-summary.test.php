@@ -560,7 +560,7 @@ if ($fails) {
     foreach ($fails as $f) {
         echo "  - $f\n";
     }
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "PASS: group overview summary ($checks checks)\n";
-exit(0);
+FogTestHarness::verdict(0);

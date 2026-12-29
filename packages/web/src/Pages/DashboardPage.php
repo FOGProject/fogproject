@@ -24,6 +24,7 @@ use FOG\Net\CertExpiry;
 use FOG\Net\NetworkServices;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\VersionLabel;
 
 /**
  * Presents the home/dashboard page.
@@ -110,23 +111,6 @@ class DashboardPage extends FOGPage
             if (!($StorageNode->isEnabled && $StorageNode->isGraphEnabled)) {
                 continue;
             }
-            $ip = $StorageNode->ip;
-            /**
-             * GH-529: was a literal '/fog/', so a node served from any other
-             * webroot was graphed against a URL that does not exist. Each node
-             * carries its own webroot (ngmWebroot) and they need not agree with
-             * this server's, so use the node's. The collapse below tidies the
-             * slashes whichever way the value was stored.
-             */
-            // Bracket an IPv6 literal: it becomes the host of a URL below.
-            $url = self::urlHost($ip)
-                . '/' . self::webrootPath($StorageNode->webroot ?? null) . '/';
-            $url = preg_replace(
-                '#/+#',
-                '/',
-                $url
-            );
-            $url = self::$httpproto.'://' . $url;
             self::$_nodeOpts[] = sprintf(
                 '<option value="%s" data-name="%s"%s>%s</option>',
                 \Initiator::e($StorageNode->id),
@@ -135,9 +119,9 @@ class DashboardPage extends FOGPage
                 \Initiator::e($StorageNode->name)
             );
             self::$_nodeNames[] = $StorageNode->name;
-            self::$_nodeURLs[] = sprintf(
-                '%sstatus/bandwidth.php?dev=%s',
-                $url,
+            self::$_nodeURLs[] = self::_bandwidthUrl(
+                $StorageNode->ip,
+                $StorageNode->webroot ?? null,
                 $StorageNode->interface
             );
             self::$_nodeColors[] = $StorageNode->graphcolor;
@@ -156,6 +140,80 @@ class DashboardPage extends FOGPage
         self::$_tftp = self::getSetting('FOG_TFTP_HOST');
     }
     /**
+     * The URL where a node reports its bandwidth.
+     *
+     * @param mixed $ip        the node's address
+     * @param mixed $webroot   the node's webroot
+     * @param mixed $interface the node's network interface
+     *
+     * @return string
+     */
+    private static function _bandwidthUrl($ip, $webroot, $interface)
+    {
+        /**
+         * GH-529: was a literal '/fog/', so a node served from any other
+         * webroot was graphed against a URL that does not exist. Each node
+         * carries its own webroot (ngmWebroot) and they need not agree with
+         * this server's, so use the node's. The collapse below tidies the
+         * slashes whichever way the value was stored.
+         */
+        // Bracket an IPv6 literal: it is the host of the URL.
+        $url = preg_replace(
+            '#/+#',
+            '/',
+            self::urlHost($ip) . '/' . self::webrootPath($webroot) . '/'
+        );
+
+        return sprintf(
+            '%s://%sstatus/bandwidth.php?dev=%s',
+            self::$httpproto,
+            $url,
+            $interface
+        );
+    }
+    /**
+     * The posted URLs that are the bandwidth URL of a node the user may see,
+     * each with its posted name.
+     *
+     * This server sends the requests, so the browser must not choose where
+     * they go (GHSA-84gg-3hfm-x6c5).
+     *
+     * @return array [string[] $urls, array $names], with the same indexes
+     */
+    private static function _postedNodeUrls()
+    {
+        // With no storage node on the graph the browser posts neither list.
+        $sent = (array)filter_input(
+            INPUT_POST,
+            'url',
+            FILTER_DEFAULT,
+            FILTER_REQUIRE_ARRAY
+        );
+        $sentNames = (array)filter_input(
+            INPUT_POST,
+            'names',
+            FILTER_DEFAULT,
+            FILTER_REQUIRE_ARRAY
+        );
+        if (count($sent) < 1) {
+            return [[], []];
+        }
+        $known = [];
+        foreach (StorageNode::visibleRows(['ip', 'webroot', 'interface']) as $node) {
+            $known[] = self::_bandwidthUrl($node['ip'], $node['webroot'], $node['interface']);
+        }
+        $urls = [];
+        $names = [];
+        foreach ($sent as $i => $url) {
+            if (in_array($url, $known, true)) {
+                $urls[] = $url;
+                $names[] = $sentNames[$i] ?? '';
+            }
+        }
+
+        return [$urls, $names];
+    }
+    /**
      * The index to display.
      *
      * @return void
@@ -167,7 +225,7 @@ class DashboardPage extends FOGPage
             ['pending' => 1]
         );
         if (DatabaseManager::getColumns('hostMAC', 'hmMAC')) {
-            $pendingMACs = Route::getCount(
+            $pendingMACs = Route::getVisibleCount(
                 'macaddressassociation',
                 ['pending' => 1]
             );
@@ -208,7 +266,7 @@ class DashboardPage extends FOGPage
         // table arrives with schema step 416; before it, there is nothing
         // to count.
         if (DatabaseManager::getColumns('agentEnrollment', 'aeState')) {
-            $pendingAgents = Route::getCount(
+            $pendingAgents = Route::getVisibleCount(
                 'agentenrollment',
                 ['state' => 'pending']
             );
@@ -231,26 +289,7 @@ class DashboardPage extends FOGPage
                 self::displayAlert($title, $agentPend, 'warning', true, true);
             }
         }
-        $pluginsNeedingUpdate = (new PluginManager())
-            ->getPluginsNeedingUpdate();
-        $pluginUpdateCount = count($pluginsNeedingUpdate);
-        if ($pluginUpdateCount > 0) {
-            $title = $pluginUpdateCount
-                . ' '
-                . (
-                    $pluginUpdateCount != 1 ?
-                    _('plugins need a database update') :
-                    _('plugin needs a database update')
-                );
-            $pluginPend = sprintf(
-                '%s <a href="?node=%s"><b>%s</b></a> %s',
-                _('Click'),
-                'plugin',
-                _('here'),
-                _('to apply the update.')
-            );
-            self::displayAlert($title, $pluginPend, 'warning', true, true);
-        }
+        self::_pluginUpdateNotice();
         self::_userTrackingRetentionNotice();
         self::_certExpiryNotice();
         $SystemUptime = self::$FOGCore->systemUptime();
@@ -720,7 +759,15 @@ class DashboardPage extends FOGPage
         // The day's total across the kinds: the single "Computers Imaged"
         // line the chart had before #2371, drawn over the bars (#2382).
         $totals = [];
-        foreach (ImagingStats::runsPerDayByKind($start, $end) as $kind => $series) {
+        // The runs the person may see, as in the Imaging Report (#3414).
+        $byKind = ImagingStats::runsPerDayByKind(
+            $start,
+            $end,
+            null,
+            null,
+            Route::visibleWhere('tasklog')
+        );
+        foreach ($byKind as $kind => $series) {
             $points = [];
             foreach ($series as $point) {
                 $totals[$point['date']] = ($totals[$point['date']] ?? 0)
@@ -765,27 +812,8 @@ class DashboardPage extends FOGPage
     public function bandwidth()
     {
         header('Content-type: application/json');
-        $sent = filter_input(
-            INPUT_POST,
-            'url',
-            FILTER_DEFAULT,
-            FILTER_REQUIRE_ARRAY
-        );
-        $names = filter_input(
-            INPUT_POST,
-            'names',
-            FILTER_DEFAULT,
-            FILTER_REQUIRE_ARRAY
-        );
-        $urls = [];
-        foreach ((array)$sent as &$url) {
-            $urls[] = $url;
-            unset($url);
-        }
-        $urls = array_values(
-            array_filter($urls)
-        );
-        $datas = self::$FOGURLRequests->process(
+        list($urls, $names) = self::_postedNodeUrls();
+        $datas = count($urls) < 1 ? [] : self::$FOGURLRequests->process(
             $urls,
             'GET',
             null,
@@ -817,20 +845,9 @@ class DashboardPage extends FOGPage
     public function testUrls()
     {
         header('Content-type: application/json');
-        $sent = filter_input(
-            INPUT_POST,
-            'url',
-            FILTER_DEFAULT,
-            FILTER_REQUIRE_ARRAY
-        );
-        $names = filter_input(
-            INPUT_POST,
-            'names',
-            FILTER_DEFAULT,
-            FILTER_REQUIRE_ARRAY
-        );
+        list($sent, $names) = self::_postedNodeUrls();
         $testurls = [];
-        foreach ((array)$sent as &$url) {
+        foreach ($sent as &$url) {
             $testurls[] = parse_url($url, PHP_URL_HOST);
             unset($url);
         }
@@ -842,7 +859,7 @@ class DashboardPage extends FOGPage
         // the client is never used. A name that matches no node falls back to
         // the global FOG_FTP_PORT, then 21.
         $ftpPorts = [];
-        $wanted = array_values(array_filter((array)$names));
+        $wanted = array_values(array_filter($names));
         if (count($wanted) > 0) {
             foreach (Route::getList('storagenode', ['name' => $wanted]) as $row) {
                 $ftpPorts[$row->name] = $row->ftpport ?? 0;
@@ -927,12 +944,52 @@ class DashboardPage extends FOGPage
                 // Only accept a plausible version string; otherwise leave it
                 // blank (unreachable node returns empty/garbage).
                 if ($ver !== '' && preg_match('#^[0-9][0-9A-Za-z._-]*$#', $ver)) {
-                    $versions[$id] = $ver;
+                    // A node on this same build gets the label. Another build
+                    // keeps its number, because the label would hide that the
+                    // node does not match.
+                    $versions[$id] = $ver === FOG_VERSION
+                        ? VersionLabel::label(FOG_VERSION, FOG_CHANNEL)
+                        : $ver;
                 }
             }
         }
         unset($ids, $urls, $datas);
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($versions));
+    }
+    /**
+     * Says that installed plugins need a database update, to a user whom the
+     * update's post accepts.
+     *
+     * @return void
+     */
+    private static function _pluginUpdateNotice()
+    {
+        if (!Authorization::can(
+            Authorization::resolvePagePermission('plugin', 'upgrade', true)
+        )) {
+            return;
+        }
+        $pluginsNeedingUpdate = (new PluginManager())
+            ->getPluginsNeedingUpdate();
+        $pluginUpdateCount = count($pluginsNeedingUpdate);
+        if ($pluginUpdateCount < 1) {
+            return;
+        }
+        $title = $pluginUpdateCount
+            . ' '
+            . (
+                $pluginUpdateCount != 1 ?
+                _('plugins need a database update') :
+                _('plugin needs a database update')
+            );
+        $pluginPend = sprintf(
+            '%s <a href="?node=%s"><b>%s</b></a> %s',
+            _('Click'),
+            'plugin',
+            _('here'),
+            _('to apply the update.')
+        );
+        self::displayAlert($title, $pluginPend, 'warning', true, true);
     }
     /**
      * Tells an upgrading admin that host login records are kept forever.
@@ -975,7 +1032,9 @@ class DashboardPage extends FOGPage
         self::displayAlert(
             _('Host login records are kept forever'),
             sprintf(
-                '%s <a href="?node=about&sub=settings"><b>%s</b></a> %s',
+                // The link opens FOG Settings filtered to the retention
+                // setting this notice is about.
+                '%s <a href="?node=about&sub=settings&search=FOG_USERTRACKING_RETENTION_DAYS"><b>%s</b></a> %s',
                 _('This server records which person signed in to which '
                     . 'machine, and when, and no retention window is set. '
                     . 'Click'),

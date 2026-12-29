@@ -49,6 +49,12 @@ class WebhookManagement extends FOGPage
      */
     public $node = 'webhooks';
     /**
+     * Where the list script posts "Delete selected".
+     *
+     * @var string
+     */
+    public $deleteSub = 'webhookdelete';
+    /**
      * Initializes the webhooks page.
      *
      * @param string $name the name to construct with.

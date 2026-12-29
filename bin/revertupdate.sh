@@ -46,8 +46,8 @@
 # database, so a mismatch is refused before anything is stopped or dropped.
 #
 # See docs/development/reverting-an-upgrade.md.
-bindir=$(dirname $(readlink -f "$BASH_SOURCE"))
-cd $bindir
+bindir=$(dirname "$(readlink -f "$BASH_SOURCE")")
+cd "$bindir"
 workingdir=$(pwd)
 
 if [[ ! $EUID -eq 0 ]]; then
@@ -178,8 +178,16 @@ schemaOfCommit() {
     schema=$(repoGit "$gitpath" show "$1:packages/web/src/Base/System.php" 2>/dev/null \
         | awk -F'[(),]' '/define\(.FOG_SCHEMA.,/ {gsub(/[[:space:]]/, "", $3); print $3; exit}')
     [[ -z $schema ]] && return 0
-    ids=$(repoGit "$gitpath" show "$1:packages/web/commons/schema-named.php" 2>/dev/null \
-        | schemaNamedIdsFromText | LC_ALL=C sort | paste -sd, -)
+    # The frozen file, then each file of the steps directory (#3193).
+    ids=$({
+        repoGit "$gitpath" show "$1:packages/web/commons/schema-named.php" 2>/dev/null
+        repoGit "$gitpath" ls-tree --name-only "$1" packages/web/commons/schema-named/ 2>/dev/null \
+            | while IFS= read -r stepfile; do
+                if [[ $stepfile == *.php ]]; then
+                    repoGit "$gitpath" show "$1:$stepfile" 2>/dev/null
+                fi
+            done
+    } | schemaNamedIdsFromText | LC_ALL=C sort | paste -sd, -)
     echo "${schema}${ids:+"+$ids"}"
 }
 # The schemaVersion row a dump would put back. mysqldump-php wrote it as
@@ -266,7 +274,10 @@ dumps=()
 while IFS= read -r f; do
     [[ -n $f ]] && dumps+=("$f")
 done < <(ls -t "${dumpdir}"/fog_sql_*.sql 2>/dev/null)
-if [[ ${#dumps[@]} -eq 0 ]]; then
+dumpsUnreadable=$(_unreadableFolder "$dumpdir")
+if [[ -n $dumpsUnreadable ]]; then
+    echo " |   cannot read ${dumpsUnreadable}"
+elif [[ ${#dumps[@]} -eq 0 ]]; then
     echo " |   none"
 fi
 for f in "${dumps[@]}"; do
@@ -284,14 +295,19 @@ for f in "${dumps[@]}"; do
     echo " |   $(basename "$f")  schema ${s:-?}  ($note)"
 done
 
+# An admin pastes the commands below, so each path is quoted for the shell.
+# %q leaves a path with only plain characters as it is (#3885).
+printf -v selfarg '%q' "$0"
+printf -v binarg '%q' "${gitpath}/bin"
+
 if [[ $doCheckout -eq 0 && -z $dumpfile ]]; then
     echo
     echo " * Nothing was changed. To go back:"
     if [[ -n $recorded && $head != "$recorded" ]]; then
-        echo " |     $0 --checkout"
+        echo " |     ${selfarg} --checkout"
     fi
-    echo " |     $0 --restore-db <dump>"
-    echo " |     cd ${gitpath}/bin && ./installfog.sh"
+    echo " |     ${selfarg} --restore-db <dump>"
+    echo " |     cd ${binarg} && ./installfog.sh"
     echo " | The installer run is what puts the checked-out code back in service;"
     echo " | neither step above touches the deployed web tree."
     exit 0
@@ -343,8 +359,13 @@ if [[ $doCheckout -eq 1 ]]; then
     # checkout may be on a different branch than the recorded commit belongs
     # to, and moving a branch ref at a foreign commit leaves a diverged branch
     # behind. Detaching moves only HEAD.
+    #
+    # Under sudo git writes as root here (#3971). A trap, so that the give-back
+    # runs at the end of the script on every exit from here on. It is not set
+    # any earlier: a run that only reports changes nothing.
+    trap 'giveBackCheckout "$gitpath"' EXIT
     dots "Checking out $(short "$recorded")"
-    if repoGit "$gitpath" checkout --detach "$recorded" >>$error_log 2>&1; then
+    if repoGit "$gitpath" checkout --detach "$recorded" >>"$error_log" 2>&1; then
         errorStat 0
         head="$recorded"
         headSchema="$recordedSchema"
@@ -368,6 +389,11 @@ if [[ -n $dumpfile ]]; then
     fi
     [[ $dumpfile != /* ]] && dumpfile="${workingdir}/${dumpfile}"
     if [[ ! -s $dumpfile ]]; then
+        unreadable=$(_unreadableFolder "$(dirname "$dumpfile")")
+        if [[ -n $unreadable ]]; then
+            echo " * ${dumpfile} cannot be read: ${unreadable} is not readable. Nothing done."
+            exit 1
+        fi
         echo " * ${dumpfile} does not exist or is empty. Nothing done."
         exit 1
     fi
@@ -438,13 +464,13 @@ if [[ -n $dumpfile ]]; then
     fi
 
     dots "Dumping the current database first"
-    mkdir -p "$dumpdir" >>$error_log 2>&1
+    mkdir -p "$dumpdir" >>"$error_log" 2>&1
     # Not $sqloptionsuser: it carries -s, which mysqldump rejects. Found by
     # revertfog.sh's rehearsal, not by reading.
     if command -v $sqldump >/dev/null 2>&1 \
         && $sqldump ${host} --user="${DB_user}" ${mysqlsslopt:-} \
-            --password="${DB_password}" "${DB_name}" > "$predump" 2>>$error_log; then
-        chmod 600 "$predump" >>$error_log 2>&1
+            --password="${DB_password}" "${DB_name}" > "$predump" 2>>"$error_log"; then
+        chmod 600 "$predump" >>"$error_log" 2>&1
         errorStat 0
     else
         echo "Failed"
@@ -460,12 +486,12 @@ if [[ -n $dumpfile ]]; then
     # By name rather than DROP DATABASE, so the database object and the FOG
     # user's grants survive; FOREIGN_KEY_CHECKS off because 1.6 declares
     # constraints (ADR 0031) and SHOW TABLES is not dependency order.
-    tables=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B --execute="SHOW TABLES" "${DB_name}" 2>>$error_log)
+    tables=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B --execute="SHOW TABLES" "${DB_name}" 2>>"$error_log")
     if [[ -n $tables ]]; then
         droplist=$(printf '%s\n' "$tables" | sed 's/^/`/; s/$/`/' | paste -sd, -)
         if ! $sqlclient $sqloptionsuser --password="${DB_password}" \
             --execute="SET FOREIGN_KEY_CHECKS=0; DROP TABLE IF EXISTS ${droplist}; SET FOREIGN_KEY_CHECKS=1;" \
-            "${DB_name}" >>$error_log 2>&1; then
+            "${DB_name}" >>"$error_log" 2>&1; then
             echo "Failed"
             echo " * Could not drop the existing tables. See $error_log."
             echo " * The database is half-dropped at best. Restore from ${predump}"
@@ -476,7 +502,7 @@ if [[ -n $dumpfile ]]; then
     errorStat 0
 
     dots "Restoring $(basename "$dumpfile")"
-    if $sqlclient $sqloptionsuser --password="${DB_password}" "${DB_name}" < "$dumpfile" >>$error_log 2>&1; then
+    if $sqlclient $sqloptionsuser --password="${DB_password}" "${DB_name}" < "$dumpfile" >>"$error_log" 2>&1; then
         errorStat 0
     else
         echo "Failed"
@@ -490,6 +516,6 @@ fi
 
 echo
 echo " * Now re-run the installer from the checked-out code:"
-echo " |     cd ${gitpath}/bin && ./installfog.sh"
+echo " |     cd ${binarg} && ./installfog.sh"
 echo " | That redeploys the web tree to match, and starts the daemons again."
 exit 0

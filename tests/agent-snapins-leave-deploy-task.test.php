@@ -27,6 +27,33 @@ FogTestHarness::boot('agent-snapins-leave-deploy-task');
 $db = FogTestHarness::fakeDb();
 // No snapin task left in the job: close() takes its "last one" branch.
 $db->pdo->countValue = 0;
+// The host's active task, which TaskManager looks up before it moves the row.
+$taskUpdates = [];
+$activeType = 0;
+$db->responder = function ($sql, $params) use (&$taskUpdates, &$activeType) {
+    // The reads of SnapinTaskManager::surplusTasks(): the host of the job, and
+    // its active tasks of the types that the query names.
+    if (0 === strpos($sql, 'SELECT `sjHostID` AS `host`')) {
+        return [['host' => 1]];
+    }
+    if (preg_match('/^SELECT `taskID`, `taskHostID` FROM `tasks`.*`taskTypeID` IN \(([\d,]+)\)/', $sql, $m)
+        && !in_array((string)$activeType, explode(',', $m[1]), true)
+    ) {
+        return [];
+    }
+    if (preg_match('/^\s*UPDATE `tasks`/', $sql)) {
+        $taskUpdates[] = array_map('intval', array_values($params));
+        return [];
+    }
+    if (false !== strpos($sql, 'SELECT `taskID`, `taskHostID` FROM `tasks`')) {
+        return [['taskID' => 9, 'taskHostID' => 1]];
+    }
+    // The locked reads of a live snapin job and snapin task (#3447).
+    if (preg_match('/^SELECT `(sjID|stID)` FROM .* FOR UPDATE$/', $sql, $m)) {
+        return [[$m[1] => (int)$params[':id']]];
+    }
+    return null;
+};
 
 use FOG\Agent\Snapins;
 use FOG\Items\Host;
@@ -122,20 +149,28 @@ $complete = (int)Snapins::getCompleteState();
  *    this fails, the fixture does not reach the branch, and check 2 proves
  *    nothing.
  */
-list($Host, $Task, $SnapinTask) = snapinFixture(TaskType::ALL_SNAPINS);
+$activeType = TaskType::ALL_SNAPINS;
+list($Host, $Task, $SnapinTask) = snapinFixture($activeType);
 $t->check('the fixture task is valid', $Task->isValid());
 Snapins::close($Host, $SnapinTask, 0, 'ok');
 $t->check(
     'the last snapin completes a snapin-only task',
-    in_array($complete, $Task->saved, true)
+    1 === count($taskUpdates)
+    && in_array($complete, $taskUpdates[0], true)
+    && in_array(9, $taskUpdates[0], true)
 );
 
 /*
  * 2. The bug: the same close with a deploy active leaves the deploy alone.
  */
-list($Host, $Task, $SnapinTask) = snapinFixture(TaskType::DEPLOY);
+$activeType = TaskType::DEPLOY;
+list($Host, $Task, $SnapinTask) = snapinFixture($activeType);
+$before = count($taskUpdates);
 Snapins::close($Host, $SnapinTask, 0, 'ok');
-$t->check('close() writes nothing to a deploy task', [] === $Task->saved);
+$t->check(
+    'close() writes nothing to a deploy task',
+    [] === $Task->saved && $before === count($taskUpdates)
+);
 $t->check(
     'the deploy task is still queued',
     $queued === (int)$Task->get('stateID')

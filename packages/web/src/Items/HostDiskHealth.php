@@ -327,12 +327,11 @@ class HostDiskHealth extends FOGController
         if (TaskState::getProgressState() != $Task->get('stateID')) {
             return 'The task has not checked in';
         }
-        $typeID = (int)$Task->get('typeID');
-        if (TaskType::DISK_DIAGNOSTICS === $typeID) {
+        if (TaskType::DISK_DIAGNOSTICS === (int)$Task->get('typeID')) {
             $source = 'diagnostics';
-        } elseif (in_array($typeID, TaskType::DEPLOYTASKS, true)) {
+        } elseif ($Task->isDeploy()) {
             $source = 'deploy';
-        } elseif (in_array($typeID, TaskType::CAPTURETASKS, true)) {
+        } elseif ($Task->isCapture()) {
             $source = 'capture';
         } else {
             return 'The task type does not report disk health';

@@ -344,9 +344,14 @@ $bootstrap->exec('UPDATE `schemaVersion` SET `vValue` = 2147483647');
 $namedFile = rtrim($web, '/') . '/commons/schema-named.php';
 $namedIds = [];
 if (is_readable($namedFile)) {
+    // The frozen file, then the steps directory (#3193).
+    $namedText = (string)file_get_contents($namedFile);
+    foreach (glob(rtrim($web, '/') . '/commons/schema-named/*.php') ?: [] as $stepFile) {
+        $namedText .= "\n" . (string)file_get_contents($stepFile);
+    }
     preg_match_all(
         "/^[ \\t]*'id' => '([a-z][a-z0-9]*(?:-[a-z0-9]+)*)',?[ \\t]*\$/m",
-        (string)file_get_contents($namedFile),
+        $namedText,
         $namedFound
     );
     $namedIds = array_filter($namedFound[1], static function ($id) {

@@ -175,7 +175,6 @@
             newmacField.off('keypress');
             newmacField.val('');
             $('#newMacDesc').val('');
-            $(this).modal('hide');
         }
     );
 
@@ -246,6 +245,11 @@
                 render: function(data, type, row) {
                     if (type !== 'display') {
                         return data;
+                    }
+                    // The pencil opens a form whose Update is locked for a
+                    // user who may not edit the host.
+                    if ($('#macdesc-send').hasClass('d-none')) {
+                        return $.escapeHtml(data);
                     }
                     // The tooltip reuses the modal's own title, which PHP
                     // translated, so this script carries no English.
@@ -358,6 +362,11 @@
         $('#host-macaddresses-table input.imageIgnore').on('change', onMacsCheckboxSelect);
         $('#host-macaddresses-table input.clientIgnore').on('change', onMacsCheckboxSelect);
         $('#host-macaddresses-table input.pending').on('change', onMacsCheckboxSelect);
+        // These save on change. The server hides the description Update from a
+        // user who may not edit (EDIT_LOCKED_BUTTONS), so the cells lock with it.
+        if ($('#macdesc-send').hasClass('d-none')) {
+            $('#host-macaddresses-table tbody :input').prop('disabled', true);
+        }
     });
     disableMacButtons(true);
 
@@ -562,11 +571,13 @@
         ajax: {
             delay: 250,
             url: function(params) {
-                // `*` is the route's wildcard. A `%` here is decoded a
-                // second time on the server, so a term starting with two
-                // hex digits ("7550" -> "%75" -> "u") matched nothing.
-                return '../host/names/name='
-                    + encodeURIComponent('*' + params.term + '*');
+                // `*` is the route's wildcard. The value is encoded twice:
+                // the filter is itself a query string (#3709).
+                return '../host/names?filter='
+                    + encodeURIComponent(
+                        'name='
+                        + encodeURIComponent('*' + params.term + '*')
+                    );
             },
             dataType: 'json',
             processResults: function(data) {
@@ -758,7 +769,7 @@
                     $('.fogcron').cron({
                         initial: '* * * * *',
                         onChange: function() {
-                            vals = $(this).cron('value').split(' ');
+                            var vals = $(this).cron('value').split(' ');
                             minutes.val(vals[0]);
                             hours.val(vals[1]);
                             dom.val(vals[2]);
@@ -1601,7 +1612,7 @@
             ADClearBtn.prop('disabled', false);
             ADFormBtn.prop('disabled', false);
             for (var i = 0; i < restoreMap.length; i++) {
-                field = restoreMap[i];
+                var field = restoreMap[i];
                 if (field.checkbox) {
                     if (err) {
                         $(field.e).prop('checked', !!field.val).trigger('change');
@@ -1639,7 +1650,7 @@
     $('.fogcron').cron({
         initial: '* * * * *',
         onChange: function() {
-            vals = $(this).cron('value').split(' ');
+            var vals = $(this).cron('value').split(' ');
             minutes.val(vals[0]);
             hours.val(vals[1]);
             dom.val(vals[2]);
@@ -1692,24 +1703,19 @@
         e.preventDefault();
         scheduleModal.modal('show');
     });
-    scheduleModal.registerModal(
-        function(e) {
-            scheduleModalCreateBtn.on('click', function() {
-                $(this).prop('disabled', true);
-                scheduleForm.processForm(function(err) {
-                    scheduleModalCreateBtn.prop('disabled', false);
-                    if (err) {
-                        return;
-                    }
-                    $.hideModal(scheduleModal);
-                    powermanagementTable.draw(false);
-                });
-            });
-        },
-        function(e) {
-            $(this).modal('hide');
-        }
-    );
+    scheduleModal.registerModal();
+    // Outside the dialog events: a handler for each opening sent the form twice.
+    scheduleModalCreateBtn.on('click', function() {
+        $(this).prop('disabled', true);
+        scheduleForm.processForm(function(err) {
+            scheduleModalCreateBtn.prop('disabled', false);
+            if (err) {
+                return;
+            }
+            $.hideModal(scheduleModal);
+            powermanagementTable.draw(false);
+        });
+    });
 
     pmdelete.on('click', function(e) {
         scheduleBtn.prop('disabled', true);
@@ -1843,7 +1849,6 @@
             {
                 responsivePriority: -1,
                 render: function(data, type, row) {
-                    console.log(row);
                     return data;
                 },
                 targets: 0

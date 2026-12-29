@@ -426,6 +426,22 @@ class HardwareModelManagement extends FOGPage
         return self::dataAttributes($data);
     }
     /**
+     * The row controls the user may use, for the scripts that draw them: one
+     * data-may-<sub> attribute for each sub, "1" when its post would pass.
+     *
+     * @param string[] $subs the subs the row controls post to
+     *
+     * @return string
+     */
+    private static function _mayAttributes(array $subs)
+    {
+        $data = [];
+        foreach ($subs as $sub) {
+            $data['may-' . $sub] = self::mayPost('hardwaremodel', $sub) ? '1' : '';
+        }
+        return self::dataAttributes($data);
+    }
+    /**
      * The Apply rules now button, or '' for a user who may not run it.
      *
      * @return string
@@ -772,7 +788,8 @@ class HardwareModelManagement extends FOGPage
     {
         echo '<div id="hardwaremodel-rules" data-model="'
             . (int)$this->obj->get('id') . '"'
-            . self::_scriptTexts() . '>';
+            . self::_scriptTexts()
+            . self::_mayAttributes(['deleterule']) . '>';
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header"><h4 class="card-title">'
             . _('Rules') . '</h4></div>';
@@ -804,20 +821,29 @@ class HardwareModelManagement extends FOGPage
         echo '</tr></thead><tbody></tbody></table>';
         echo '</div>';
         echo '</div>';
-        echo '<div class="card card-primary card-outline">';
-        echo '<div class="card-header"><h4 class="card-title">'
-            . _('Add a rule') . '</h4></div>';
-        echo '<div class="card-body" id="hardwaremodel-rule-form">';
-        echo self::_ruleFields('hwm-rule', (string)$this->obj->get('id'));
-        echo '</div>';
-        echo '<div class="card-footer">';
-        echo self::makeButton(
-            'hardwaremodel-rule-add',
-            _('Add rule'),
-            'btn btn-primary float-end'
-        );
-        echo '</div>';
-        echo '</div>';
+        // Add rule posts to sub=addrule, which needs create, not edit.
+        if (Authorization::can(
+            Authorization::resolvePagePermission(
+                'hardwaremodel',
+                'addrule',
+                true
+            )
+        )) {
+            echo '<div class="card card-primary card-outline">';
+            echo '<div class="card-header"><h4 class="card-title">'
+                . _('Add a rule') . '</h4></div>';
+            echo '<div class="card-body" id="hardwaremodel-rule-form">';
+            echo self::_ruleFields('hwm-rule', (string)$this->obj->get('id'));
+            echo '</div>';
+            echo '<div class="card-footer">';
+            echo self::makeButton(
+                'hardwaremodel-rule-add',
+                _('Add rule'),
+                'btn btn-primary float-end'
+            );
+            echo '</div>';
+            echo '</div>';
+        }
         echo '</div>';
     }
     /**
@@ -1074,6 +1100,66 @@ class HardwareModelManagement extends FOGPage
     public function manufacturers()
     {
         $this->title = _('Manufacturers and Aliases');
+        if (self::mayPost('hardwaremodel', 'addmanufacturer')) {
+            $this->_addManufacturerCard();
+        }
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header"><h4 class="card-title">'
+            . _('Manufacturers') . '</h4></div>';
+        echo '<div class="card-body" id="hardwaremanufacturer-list"'
+            . self::_scriptTexts()
+            . self::_mayAttributes(
+                ['deletemanufacturer', 'editmanufacturer', 'addalias', 'deletealias']
+            )
+            . '>';
+        echo '<table id="hardwaremanufacturer-table" class="display table '
+            . 'table-bordered table-striped"><thead><tr>';
+        foreach (
+            [_('Name'), _('Aliases'), _('Rules'), ''] as $title
+        ) {
+            echo '<th>' . \Initiator::e($title) . '</th>';
+        }
+        echo '</tr></thead><tbody></tbody></table>';
+        echo '</div>';
+        echo '</div>';
+        echo self::makeModal(
+            'hardwaremanufacturer-text-modal',
+            '<h4 class="modal-title" id="hardwaremanufacturer-text-title"></h4>',
+            self::makeInput(
+                'form-control',
+                'hardwaremanufacturer-text',
+                '',
+                'text',
+                'hardwaremanufacturer-text',
+                '',
+                false,
+                false,
+                -1,
+                HardwareModelMatcher::MAX_LENGTH,
+                'spellcheck="false"'
+            ),
+            self::makeButton(
+                'hardwaremanufacturer-text-cancel',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'hardwaremanufacturer-text-commit',
+                _('Update'),
+                'btn btn-primary float-end'
+            ),
+            '',
+            'default'
+        );
+    }
+    /**
+     * The Add a manufacturer card.
+     *
+     * @return void
+     */
+    private function _addManufacturerCard()
+    {
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header"><h4 class="card-title">'
             . _('Add a manufacturer') . '</h4></div>';
@@ -1117,51 +1203,6 @@ class HardwareModelManagement extends FOGPage
             )
             . '</div>';
         echo '</div>';
-        echo '<div class="card card-primary card-outline">';
-        echo '<div class="card-header"><h4 class="card-title">'
-            . _('Manufacturers') . '</h4></div>';
-        echo '<div class="card-body" id="hardwaremanufacturer-list"'
-            . self::_scriptTexts() . '>';
-        echo '<table id="hardwaremanufacturer-table" class="display table '
-            . 'table-bordered table-striped"><thead><tr>';
-        foreach (
-            [_('Name'), _('Aliases'), _('Rules'), ''] as $title
-        ) {
-            echo '<th>' . \Initiator::e($title) . '</th>';
-        }
-        echo '</tr></thead><tbody></tbody></table>';
-        echo '</div>';
-        echo '</div>';
-        echo self::makeModal(
-            'hardwaremanufacturer-text-modal',
-            '<h4 class="modal-title" id="hardwaremanufacturer-text-title"></h4>',
-            self::makeInput(
-                'form-control',
-                'hardwaremanufacturer-text',
-                '',
-                'text',
-                'hardwaremanufacturer-text',
-                '',
-                false,
-                false,
-                -1,
-                HardwareModelMatcher::MAX_LENGTH,
-                'spellcheck="false"'
-            ),
-            self::makeButton(
-                'hardwaremanufacturer-text-cancel',
-                _('Cancel'),
-                'btn btn-outline-secondary float-start',
-                'data-bs-dismiss="modal"'
-            )
-            . self::makeButton(
-                'hardwaremanufacturer-text-commit',
-                _('Update'),
-                'btn btn-primary float-end'
-            ),
-            '',
-            'default'
-        );
     }
     /**
      * Serves the manufacturers, with aliases and rule counts, as one list.
@@ -1420,7 +1461,8 @@ class HardwareModelManagement extends FOGPage
         echo '<div class="card-header"><h4 class="card-title">'
             . $this->title . '</h4></div>';
         echo '<div class="card-body" id="hardwaremodel-unassigned"'
-            . self::_scriptTexts() . '>';
+            . self::_scriptTexts()
+            . self::_mayAttributes(['addrule']) . '>';
         echo '<p>'
             . \Initiator::e(
                 _(

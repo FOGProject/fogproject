@@ -11,8 +11,10 @@
  * @link     https://fogproject.org
  */
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGCore;
 use FOG\Base\FOGPage;
+use FOG\Util\VersionLabel;
 
 /**
  * Reports the boot files this node actually holds.
@@ -50,6 +52,9 @@ $url = filter_input(INPUT_POST, 'url');
 if (isset($_POST['url'])) {
     // Prevent an unauthenticated user from making arbitrary requests.
     FOGCore::checkAuthAndCSRF();
+    // FOG Version Information is the page that asks, so its view permission.
+    // 'list', because any other sub needs edit on a POST.
+    Authorization::requirePagePermission('about', 'list');
 
     $url = filter_input(INPUT_POST, 'url');
     if (!$url || !filter_var($url, FILTER_VALIDATE_URL)) {
@@ -64,6 +69,13 @@ if (isset($_POST['url'])) {
     if (!in_array($scheme, $allowed_schemes, true)) {
         http_response_code(400);
         echo _('Unsupported URL Scheme');
+        exit;
+    }
+
+    // This server sends the request, so only to a node (GHSA-84gg-3hfm-x6c5).
+    if (!FOGPage::isNodeUrl($url, 'status/kernelvers.php')) {
+        http_response_code(403);
+        echo _('Host not allowed');
         exit;
     }
 
@@ -177,7 +189,7 @@ if (isset($_POST['ko'])) {
     echo '</h4>';
     echo '</div>';
     echo '<div class="card-body">';
-    echo $e(FOG_VERSION);
+    echo VersionLabel::installedHtml();
     echo '</div>';
     echo '</div>';
     echo '<div class="card">';
@@ -234,6 +246,8 @@ if (isset($_POST['ko'])) {
 }
 $send_vars = [
     'node_vers' => FOG_VERSION,
+    'node_label' => VersionLabel::label(FOG_VERSION, FOG_CHANNEL),
+    'node_build' => VersionLabel::build((string)FOG_COMMIT, (string)FOG_COMMIT_TIME),
     'node_version_lang' => _('Node Version'),
     'boot_files_lang' => _('Boot Files'),
     'file_lang' => _('File'),

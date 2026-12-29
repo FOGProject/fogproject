@@ -452,6 +452,10 @@ class MACAddress extends FOGBase
          * Assume return will be true for now.
          */
         $ret = true;
+        // No packet can be sent without the sockets extension (#3416).
+        if (!function_exists('socket_create')) {
+            return false;
+        }
         /**
          * Create our socket resource
          */

@@ -45,9 +45,12 @@
           }
           return $.map(list, function(a) {
             return '<span class="badge text-bg-secondary me-1">' + e(a.alias)
-              + ' <a href="#" class="text-reset hardwaremanufacturer-alias-remove" '
-              + 'title="' + e(t('remove')) + '" data-id="' + (parseInt(a.id, 10) || 0)
-              + '"><i class="fas fa-xmark"></i></a></span>';
+              + (t('may-deletealias')
+                ? ' <a href="#" class="text-reset hardwaremanufacturer-alias-remove" '
+                  + 'title="' + e(t('remove')) + '" data-id="' + (parseInt(a.id, 10) || 0)
+                  + '"><i class="fas fa-xmark"></i></a>'
+                : '')
+              + '</span>';
           }).join('');
         }
       },
@@ -58,17 +61,29 @@
         // Responsive folds the other columns first, so the actions stay in
         // the row.
         responsivePriority: 1,
+        // The grid's own width pass does not see button width, and the cell
+        // clip rule cut the buttons off (#3204). The column gets a fixed
+        // width that holds the three buttons on one line. The row stays one
+        // line high: a scrolling grid needs a uniform row height.
+        className: 'fog-row-action text-nowrap',
+        width: '16rem',
         render: function(d, type, row) {
           var id = parseInt(d, 10) || 0;
-          return '<button type="button" class="btn btn-sm btn-danger me-1 '
-            + 'hardwaremanufacturer-delete" data-id="' + id + '">'
-            + e(t('remove')) + '</button>'
-            + '<button type="button" class="btn btn-sm btn-secondary me-1 '
-            + 'hardwaremanufacturer-rename" data-id="' + id + '" data-name="'
-            + e(row.name) + '">' + e(t('rename')) + '</button>'
-            + '<button type="button" class="btn btn-sm btn-secondary '
-            + 'hardwaremanufacturer-alias" data-id="' + id + '">'
-            + e(t('add-alias')) + '</button>';
+          return (t('may-deletemanufacturer')
+            ? '<button type="button" class="btn btn-sm btn-danger me-1 '
+              + 'hardwaremanufacturer-delete" data-id="' + id + '">'
+              + e(t('remove')) + '</button>'
+            : '')
+            + (t('may-editmanufacturer')
+              ? '<button type="button" class="btn btn-sm btn-secondary me-1 '
+                + 'hardwaremanufacturer-rename" data-id="' + id + '" data-name="'
+                + e(row.name) + '">' + e(t('rename')) + '</button>'
+              : '')
+            + (t('may-addalias')
+              ? '<button type="button" class="btn btn-sm btn-secondary '
+                + 'hardwaremanufacturer-alias" data-id="' + id + '">'
+                + e(t('add-alias')) + '</button>'
+              : '');
         }
       }
     ],

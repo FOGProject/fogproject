@@ -149,7 +149,7 @@ if (null !== $scratch) {
 
 if ($failures) {
     fwrite(STDERR, "FAIL: schema 467 scheduled cancel snapins\n  - " . implode("\n  - ", $failures) . "\n");
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "PASS  schema 467 adds the column and sets 1 only on Capture rows\n";
-exit(0);
+FogTestHarness::verdict(0);

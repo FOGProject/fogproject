@@ -206,3 +206,4 @@ try {
 } finally {
     proc_terminate($process); proc_close($process); unlink($log); unlink($cookie);
 }
+FogTestHarness::verdict(0);

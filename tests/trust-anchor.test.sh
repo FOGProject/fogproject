@@ -39,7 +39,7 @@ command -v openssl >/dev/null 2>&1 || {
     exit 0
 }
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
 PASS=0
@@ -86,7 +86,7 @@ EXTINT_FP=$(fpof "$WORK/ext/int.pem")
 # Fingerprints of every certificate in a bundle, one per line.
 bundlefps() {
     local d f
-    d=$(mktemp -d)
+    d=$(mktemp -d) || exit 1
     awk -v d="$d" '/-----BEGIN CERTIFICATE-----/{n++} n{print > (d "/c" n ".pem")}' "$1"
     for f in "$d"/c*.pem; do
         [[ -f $f ]] && fpof "$f"

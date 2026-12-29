@@ -85,7 +85,7 @@ class ProcessLogin extends FOGPage
             self::$HookManager->processEvent(
                 'LoginSuccess',
                 [
-                    'username' => $uname
+                    'username' => self::$FOGUser->get('name')
                 ]
             );
         } catch (\Exception $e) {
@@ -108,6 +108,7 @@ class ProcessLogin extends FOGPage
     {
         if (self::$reqmethod == 'POST') {
             if (isset($_POST['login'])) {
+                self::requirePlugins();
                 self::loginPost();
             }
         } else {
@@ -115,7 +116,10 @@ class ProcessLogin extends FOGPage
                 return;
             } else {
                 $id = filter_input(INPUT_COOKIE, 'foguserauthid');
-                if (!$id) {
+                // While the plugins are not known the cookie signs nobody in.
+                // Not a 503: this runs for the schema page too, and that
+                // page must open for a browser with no session.
+                if (!$id || self::$pluginsUnread) {
                     return self::mainLoginForm();
                 }
                 $selector = filter_input(INPUT_COOKIE, 'foguserauthsel');
@@ -154,7 +158,7 @@ class ProcessLogin extends FOGPage
                 // isValid(). Testing the return as a boolean accepted every
                 // account the cookie named, which made the API-only and role
                 // network refusals in _isLoggedIn() dead on this path.
-                if (self::$FOGUser->isLoggedIn()->isValid()) {
+                if (self::$FOGUser->isLoggedIn(true)->isValid()) {
                     // A remember-me return starts a fresh session without
                     // establishSession(), so the preferred language is
                     // applied here too. This page was already built in the

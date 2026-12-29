@@ -107,6 +107,9 @@
       hostName: host.hostName,
       events: host.events,
       createdTime: host.lastTime,
+      // The viewer's date and time format; the cell text is painted from it
+      // by fog.common.js while createdTime stays the sortable value.
+      createdTime__display: host.lastTime__display,
       type: host.lastType,
       text: host.lastText,
       outcome: host.lastOutcome,

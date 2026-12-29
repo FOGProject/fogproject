@@ -139,7 +139,7 @@ foreach (['src/Items/Image.php', 'src/Items/Snapin.php'] as $rel) {
     $t->check(
         sprintf('%s::deleteFile() queues a FileDeleteQueue row', basename($rel, '.php')),
         (bool)preg_match(
-            '/function deleteFile\(\).{0,800}?new FileDeleteQueue\(\)/',
+            '/function deleteFile\(\).{0,800}?FileDeleteQueue::queueRows\(/',
             $src
         )
     );

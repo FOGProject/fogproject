@@ -3,14 +3,18 @@
  * What a signed node report may write to the database (#2988, ADR 0062).
  *
  * Runs the real FOG\Net\NodeReportEndpoint::handle() and NodeReportOps against
- * a scratch database, with two keys. Key A is bound to node 1, the master of
+ * a scratch database, with three keys. Key A is bound to node 1, the master of
  * group 1 (node 3 is a plain member of group 1). Key B is bound to node 2, the
- * master of group 2 (node 4 is a member). Image 10 and sync path 5 belong to
- * group 1; image 11 and sync path 6 belong to group 2. For each operation it
+ * master of group 2 (node 4 is a member). Key C is bound to node 3. Image 10
+ * and sync path 5 belong to group 1; image 11 and sync path 6 belong to group
+ * 2; image 12, sync path 7 and snapin 8 belong to both. For each operation it
  * checks:
  *  - a row of the key's own node is written;
  *  - a row of a node in a group the key's node masters is written (the target
- *    rule), and a row of the master of a group the item belongs to is written;
+ *    rule), and a row of the master of a group the item belongs to is written
+ *    when the key's node is the enabled master of another group of the item;
+ *  - a result a node reads from its own files is written for the own node only;
+ *  - each caller that reports for a node it does not own is accepted;
  *  - a row of a node outside both is refused and changes nothing;
  *  - an unknown field, or a bad value, is refused.
  *
@@ -36,8 +40,14 @@ if (!getenv('FOG_TEST_DSN')) {
 
 require __DIR__ . '/lib/node-report-rig.php';
 
+use FOG\Items\Image;
+use FOG\Managers\ImageVerificationManager;
+use FOG\Managers\SyncStateManager;
 use FOG\Net\NodeIdentity;
 use FOG\Net\NodeReportEndpoint;
+use FOG\Service\FOGService;
+use FOG\Service\ImagePull;
+use FOG\Service\NodeReportClient;
 use FOG\Service\NodeWrites;
 
 $pdo = nodeReportRigOpen('wr');
@@ -64,19 +74,20 @@ nodeReportRigNode($pdo, 2, 2, true, '10.0.0.2');
 nodeReportRigNode($pdo, 4, 2, false, '10.0.0.4');
 list($fileA, $pemA, $fpA) = nodeReportRigKey($dir, 'a.key');
 list($fileB, $pemB, $fpB) = nodeReportRigKey($dir, 'b.key');
+list($fileC, $pemC, $fpC) = nodeReportRigKey($dir, 'c.key');
 NodeIdentity::enroll([1], $pemA);
 NodeIdentity::enroll([2], $pemB);
+NodeIdentity::enroll([3], $pemC);
 
 /**
  * Sends one operation as a node; returns its result.
  */
 function wrOne(string $who, array $op): array
 {
-    global $fileA, $fpA, $fileB, $fpB;
     $now = ++$GLOBALS['clock'];
     list($h, $b) = nodeReportRigRequest(
-        'A' === $who ? $fileA : $fileB,
-        'A' === $who ? $fpA : $fpB,
+        $GLOBALS['file' . $who],
+        $GLOBALS['fp' . $who],
         PATH,
         ['ops' => [$op]],
         $now
@@ -95,13 +106,19 @@ function wrVal(\PDO $pdo, string $sql)
 
 nodeReportRigImage($pdo, 10, 1, 1);
 nodeReportRigImage($pdo, 11, 1, 1);
-$pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (10, 1, 1), (11, 2, 1)');
+// Image 12, sync path 7 and snapin 8 belong to both groups.
+nodeReportRigImage($pdo, 12, 1, 1);
 $pdo->exec(
-    "INSERT INTO `syncPaths` (`spID`, `spName`, `spPath`) VALUES (5, 'five', '/five'), (6, 'six', '/six')"
+    'INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`)'
+    . ' VALUES (10, 1, 1), (11, 2, 1), (12, 1, 1), (12, 2, 0)'
+);
+$pdo->exec('INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`, `sgaPrimary`) VALUES (8, 1, 1), (8, 2, 0)');
+$pdo->exec(
+    "INSERT INTO `syncPaths` (`spID`, `spName`, `spPath`) VALUES (5, 'five', '/five'), (6, 'six', '/six'), (7, 'seven', '/seven')"
 );
 $pdo->exec(
     'INSERT INTO `syncPathGroupAssoc` (`spgaSyncPathID`, `spgaStorageGroupID`, `spgaPrimary`)'
-    . ' VALUES (5, 1, 1), (6, 2, 1)'
+    . ' VALUES (5, 1, 1), (6, 2, 1), (7, 1, 1), (7, 2, 0)'
 );
 
 // ---- verify ----------------------------------------------------------------
@@ -114,16 +131,12 @@ $rec = static function (int $image, int $node, array $values = ['state' => 'veri
 $r = wrOne('A', $rec(10, 1));
 $t->check('verify record of the own node works', true === $r['ok'] && 1 === $iv(10, 1));
 $t->check('and writes the state', 'verified' === wrVal($pdo, 'SELECT `ivState` FROM `imageVerifications` WHERE `ivNodeID` = 1'));
-$r = wrOne('A', $rec(10, 3));
-$t->check('verify record of a member of a group the node masters works', true === $r['ok'] && 1 === $iv(10, 3));
-$r = wrOne('A', $rec(10, 2));
-$t->check('verify record of the master of a group the image is not in is refused', false === $r['ok'] && 0 === $iv(10, 2));
-$r = wrOne('A', $rec(10, 4));
-$t->check('verify record of a node of another group is refused', false === $r['ok'] && 0 === $iv(10, 4));
-$r = wrOne('A', $rec(11, 2));
-$t->check('verify record of the master of a group the image belongs to works', true === $r['ok'] && 1 === $iv(11, 2));
-$r = wrOne('A', $rec(11, 4));
-$t->check('but not of a plain member of that group', false === $r['ok'] && 0 === $iv(11, 4));
+// A result is what the node read from its own files.
+foreach ([[10, 3], [10, 2], [10, 4], [11, 2], [11, 4], [12, 2], [12, 3]] as list($image, $node)) {
+    $r = wrOne('A', $rec($image, $node));
+    $t->check("verify record of image $image on node $node, another node, is refused", false === $r['ok'] && 0 === $iv($image, $node));
+}
+$t->check('verify record of a member by its own key works', true === wrOne('C', $rec(10, 3))['ok'] && 1 === $iv(10, 3));
 $r = wrOne('A', $rec(10, 1, ['state' => 'verified', 'bogus' => 1]));
 $t->check('verify record with an unknown value is refused', false === $r['ok']);
 $r = wrOne('A', $rec(10, 1, ['state' => 'nonsense']));
@@ -156,12 +169,81 @@ $r = wrOne('B', ['op' => 'verify', 'kind' => 'clearRequested', 'image' => 10, 'n
 $t->check('verify clearRequested for a node of another key is refused', false === $r['ok'] && 3 === $req3());
 $r = wrOne('A', ['op' => 'verify', 'kind' => 'clearRequested', 'image' => 10, 'node' => 1, 'passStart' => '2099-01-01 00:00:00']);
 $t->check('verify clearRequested of the own node works', true === $r['ok'] && 0 === (int)wrVal($pdo, 'SELECT `ivRequested` FROM `imageVerifications` WHERE `ivImageID` = 10 AND `ivNodeID` = 1'));
+foreach (['demote' => [], 'clearRequested' => ['passStart' => '2099-01-01 00:00:00']] as $kind => $more) {
+    $r = wrOne('A', ['op' => 'verify', 'kind' => $kind, 'image' => 10, 'node' => 3] + $more);
+    $t->check("verify $kind of a member of the mastered group is refused", false === $r['ok'] && 3 === $req3());
+}
+// The marks of the replicator, for a copy it changes: a member of the mastered
+// group, or the master of another group of the image.
+foreach (['due' => [], 'repairing' => ['generation' => 1]] as $kind => $more) {
+    $mark = static function (string $who, int $image, int $node) use ($kind, $more) {
+        return wrOne($who, ['op' => 'verify', 'kind' => $kind, 'image' => $image, 'node' => $node] + $more)['ok'];
+    };
+    $pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` IN (11, 12)');
+    $t->check("verify $kind of a member of the mastered group works", true === $mark('A', 12, 3) && 1 === $iv(12, 3));
+    $t->check("verify $kind of the master of another group of the image works", true === $mark('A', 12, 2) && 1 === $iv(12, 2));
+    $t->check("verify $kind of a plain member of that group is refused", false === $mark('A', 12, 4) && 0 === $iv(12, 4));
+    $t->check("verify $kind is refused when no group of the key holds the image", false === $mark('A', 11, 2) && 0 === $iv(11, 2));
+    $pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` = 12');
+    $t->check("verify $kind is refused when the key's node is no master", false === $mark('C', 12, 2) && 0 === $iv(12, 2));
+    foreach ([1 => "the key's master", 2 => 'the target'] as $off => $name) {
+        $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '0' WHERE `ngmID` = $off");
+        $t->check("verify $kind is refused when $name is disabled", false === $mark('A', 12, 2) && 0 === $iv(12, 2));
+        $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '1' WHERE `ngmID` = $off");
+    }
+}
 $r = wrOne('A', ['op' => 'verify', 'kind' => 'scheduled', 'nodeIDs' => [1, 3]]);
 $t->check('verify scheduled names own nodes only', false === $r['ok']);
 $r = wrOne('A', ['op' => 'verify', 'kind' => 'scheduled', 'nodeIDs' => [1]]);
 $t->check('verify scheduled of the own node works', true === $r['ok']);
 $r = wrOne('A', ['op' => 'verify', 'kind' => 'nonsense', 'image' => 10, 'node' => 1]);
 $t->check('verify with an unknown kind is refused', false === $r['ok']);
+
+// ---- the audit rows of verify (#3443) --------------------------------------
+// The node cannot write auditLog, so the main server writes the row when it
+// applies the operation, by the rules of ImageVerify::serveImage().
+$pdo->exec('DELETE FROM `auditLog`');
+$pdo->exec('DELETE FROM `imageVerifications`');
+$audits = static function () use ($pdo) {
+    $rows = $pdo->query('SELECT `alType`, `alSubjectID`, `alSubjectLabel`, `alCreatedBy`, `alAuthSource`, `alOutcome`, `alText` FROM `auditLog` ORDER BY `alID`')->fetchAll(\PDO::FETCH_NUM);
+    $pdo->exec('DELETE FROM `auditLog`');
+    return array_map(
+        static function ($row) {
+            return implode('|', $row);
+        },
+        $rows
+    );
+};
+$failedAt = static function (int $generation, array $failures) {
+    return [
+        'state' => 'failed', 'generation' => $generation,
+        'failures' => \FOG\Util\ImageIntegrity::encodeFailures($failures),
+    ];
+};
+$two = [['path' => 'd1.img', 'problem' => 'checksum'], ['path' => 'd2.img', 'problem' => 'missing']];
+$oneFailed = ['image.verify.failed|10|image10|(system)|image-verify|failed|Verification failed on node node1: 2 problem(s), first: checksum d1.img'];
+$t->check('a verify record that is Verified and ends no repair writes no audit row', true === wrOne('A', $rec(10, 1))['ok'] && [] === $audits());
+$t->check('a verify record that changes to Failed writes one row with the first problem', true === wrOne('A', $rec(10, 1, $failedAt(1, $two)))['ok'] && $oneFailed === $audits());
+$t->check('a repeated Failed at the generation writes none', true === wrOne('A', $rec(10, 1, $failedAt(1, $two)))['ok'] && [] === $audits());
+$t->check('a Failed at a new generation writes one', true === wrOne('A', $rec(10, 1, $failedAt(2, $two)))['ok'] && $oneFailed === $audits());
+$t->check('a refused verify record writes none', false === wrOne('B', $rec(10, 1, $failedAt(3, $two)))['ok'] && [] === $audits());
+// A pull that stops records Failed with no problem: it checked nothing.
+$t->check('a Failed of a pull, with no problem, writes none', true === wrOne('A', $rec(10, 1, $failedAt(3, [])))['ok'] && [] === $audits());
+$repairOp = ['op' => 'verify', 'kind' => 'repairing', 'image' => 10, 'node' => 3, 'generation' => 1];
+$t->check('verify repairing for a new capture writes no audit row', false === wrOne('A', $repairOp)['repair'] && [] === $audits());
+wrOne('C', $rec(10, 3, ['state' => 'verified', 'generation' => 1, 'lastSuccess' => '2026-01-01 00:00:00', 'lastSuccessGeneration' => 1, 'repairAt' => null]));
+$audits();
+$t->check(
+    'verify repairing that is a repair writes one row, naming the target',
+    true === wrOne('A', $repairOp)['repair'] && ['image.repair.started|10|image10|(system)|replicator|allowed|Repair started on node node3'] === $audits()
+);
+$done = $rec(10, 3, ['state' => 'verified', 'generation' => 1, 'repairAt' => null, 'repairAttempts' => 0]);
+$t->check('a Verified record that the repair mark withholds writes none', true === wrOne('C', ['unless' => '2020-01-01 00:00:00'] + $done)['ok'] && [] === $audits());
+$t->check(
+    'a Verified record that ends a repair writes one row',
+    true === wrOne('C', $done)['ok'] && ['image.repair.succeeded|10|image10|(system)|image-verify|allowed|Repair verified on node node3'] === $audits()
+);
+$t->check('and the next Verified record writes none', true === wrOne('C', $done)['ok'] && [] === $audits());
 
 // ---- hashStore, hashForget -------------------------------------------------
 $sha = str_repeat('a', 64);
@@ -189,6 +271,48 @@ $r = wrOne('B', ['op' => 'hashForget', 'node' => 1, 'pathHash' => $h]);
 $t->check('hashForget of a node of another key is refused', false === $r['ok'] && 1 === $fh(1));
 $r = wrOne('A', ['op' => 'hashForget', 'node' => 1, 'pathHash' => $h]);
 $t->check('hashForget of the own node works', true === $r['ok'] && 0 === $fh(1));
+// The master of another group of the item: node 2 for image 12, sync path 7 and
+// snapin 8. The stored path must be one of the item (#3443).
+$pdo->exec("INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`) VALUES (8, 'eight', 'eight.zip')");
+$pathOf = [
+    'image' => [12, '/images/' . wrVal($pdo, 'SELECT `imagePath` FROM `images` WHERE `imageID` = 12') . '/d1.img'],
+    'syncpath' => [7, '/mnt/store/seven/sub/file'],
+    'snapin' => [8, '/opt/fog/snapins/eight.zip'],
+];
+foreach ($pathOf as $kind => list($item, $path)) {
+    $forget = static function (string $who, string $path, array $of = [], int $node = 2) {
+        return wrOne($who, ['op' => 'hashForget', 'node' => $node, 'pathHash' => hash('sha256', $path)] + $of)['ok'];
+    };
+    $of = ['kind' => $kind, 'item' => $item];
+    foreach ([$path, '/images/other/d1.img', $path . 'x/y'] as $p) {
+        wrOne('B', ['op' => 'hashStore', 'rows' => [$row(2, $p)]]);
+    }
+    $t->check("hashForget of a $kind with no item is refused", false === $forget('A', $path) && 3 === $fh(2));
+    $t->check("hashForget of a file that is not of the $kind is refused", false === $forget('A', '/images/other/d1.img', $of) && 3 === $fh(2));
+    $longer = str_replace(['/path12/', '/seven/', '/eight.zip'], ['/xpath12/', '/xseven/', '/xeight.zip'], $path);
+    wrOne('B', ['op' => 'hashStore', 'rows' => [$row(2, $longer)]]);
+    $t->check("hashForget of a longer name than the $kind is refused", $longer !== $path && false === $forget('A', $longer, $of) && 4 === $fh(2));
+    $pdo->exec("DELETE FROM `fileHashes` WHERE `fhPathHash` = '" . hash('sha256', $longer) . "'");
+    $t->check("hashForget of a $kind by a key that masters no group is refused", false === $forget('C', $path, $of) && 3 === $fh(2));
+    $t->check("hashForget of a $kind on a plain member of the other group is refused", false === $forget('A', $path, $of, 4));
+    $t->check("hashForget of a $kind of the other group works", true === $forget('A', $path, $of) && 2 === $fh(2));
+    $t->check("and again, with no row, is no refusal", true === $forget('A', $path, $of) && 2 === $fh(2));
+    $pdo->exec('DELETE FROM `fileHashes`');
+}
+// The item path in another place of the stored path is not the item.
+$imageFolder = explode('/', $pathOf['image'][1])[2];
+foreach (['image' => "/images/other/$imageFolder/d1.img", 'snapin' => '/images/eight.zip/d1.img'] as $kind => $p) {
+    wrOne('B', ['op' => 'hashStore', 'rows' => [$row(2, $p)]]);
+    $r = wrOne('A', ['op' => 'hashForget', 'node' => 2, 'pathHash' => hash('sha256', $p), 'kind' => $kind, 'item' => $pathOf[$kind][0]]);
+    $t->check("hashForget of a path that only holds the $kind name is refused", false === $r['ok'] && 1 === $fh(2));
+    $pdo->exec('DELETE FROM `fileHashes`');
+}
+foreach ([['kind' => ['image'], 'item' => 12], ['kind' => 'nonsense', 'item' => 12], ['kind' => 'image'], ['item' => 12], ['kind' => 'image', 'item' => 'zz']] as $of) {
+    $r = wrOne('A', ['op' => 'hashForget', 'node' => 1, 'pathHash' => $h] + $of);
+    $t->check('hashForget with bad item fields is refused: ' . json_encode($of), false === $r['ok']);
+}
+$r = wrOne('A', ['op' => 'hashForget', 'node' => 2, 'pathHash' => $h, 'kind' => 'image', 'item' => 11]);
+$t->check('hashForget is refused when no group of the key holds the image', false === $r['ok']);
 
 // ---- syncState -------------------------------------------------------------
 $ss = static function (int $item, int $node) use ($pdo) {
@@ -201,11 +325,104 @@ $r = wrOne('A', $st(5, 3));
 $t->check('syncState of a member of the mastered group works', true === $r['ok'] && 1 === $ss(5, 3));
 $r = wrOne('A', $st(5, 2));
 $t->check('syncState of the master of a group the item is not in is refused', false === $r['ok'] && 0 === $ss(5, 2));
+$r = wrOne('A', $st(7, 2));
+$t->check('syncState of the master of another group of the item works', true === $r['ok'] && 1 === $ss(7, 2));
 $r = wrOne('A', $st(6, 2));
-$t->check('syncState of the master of a group the item belongs to works', true === $r['ok'] && 1 === $ss(6, 2));
+$t->check('syncState is refused when no group of the key holds the item', false === $r['ok'] && 0 === $ss(6, 2));
 $r = wrOne('A', $st(6, 4));
 $t->check('syncState of a plain member of another group is refused', false === $r['ok'] && 0 === $ss(6, 4));
 $t->check('syncState with a bad state is refused', false === wrOne('A', $st(5, 1, 'bogus'))['ok']);
+
+// ---- the callers that report for a node they do not own ---------------------
+// The code of a storage node, with its requests answered by the endpoint above.
+$asNode = static function (string $who, callable $call) {
+    $client = null;
+    $sent = [];
+    $client = new NodeReportClient(
+        [],
+        [
+            'keyFile' => static function () use ($who) {
+                return $GLOBALS['file' . $who];
+            },
+            'url' => static function () {
+                return 'https://10.0.0.9' . PATH;
+            },
+            'pin' => static function () {
+                return str_repeat('a', 64);
+            },
+            'now' => static function () {
+                return ++$GLOBALS['clock'];
+            },
+            'log' => static function () {
+            },
+            'post' => static function ($url, $headers, $body) use (&$client, &$sent) {
+                $h = [];
+                foreach ($headers as $line) {
+                    list($name, $value) = explode(':', $line, 2);
+                    $h[strtolower($name)] = trim($value);
+                }
+                NodeWrites::useForTest(null, false);
+                list($code, $out) = NodeReportEndpoint::handle($h, 'POST', PATH, $body, $GLOBALS['clock']);
+                NodeWrites::useForTest($client, true);
+                $sent = array_merge($sent, array_column((array)($out['results'] ?? []), 'ok'));
+                return [$code, json_encode($out)];
+            },
+        ]
+    );
+    NodeWrites::useForTest($client, true);
+    try {
+        $call();
+    } finally {
+        NodeWrites::useForTest(null, false);
+    }
+    return $sent;
+};
+$hidden = static function (string $class, string $method) {
+    $m = new \ReflectionMethod($class, $method);
+    if (PHP_VERSION_ID < 80100) {
+        $m->setAccessible(true);
+    }
+    return $m;
+};
+$shared = new Image(12);
+$due = $hidden(FOGService::class, '_markImageDue');
+$repair = $hidden(FOGService::class, '_markImageRepairing');
+foreach ([2 => 'the group pass, to the master of another group', 3 => 'the node pass, to a member of its group'] as $node => $pass) {
+    $pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` = 12');
+    $t->check(
+        "replicator, $pass: the recopy mark is accepted",
+        [true] === $asNode('A', static function () use ($due, $shared, $node) {
+            $due->invoke(null, 'Image', $shared, $node);
+        }) && 1 === $iv(12, $node)
+    );
+    $t->check(
+        "replicator, $pass: the repair mark is accepted",
+        [true] === $asNode('A', static function () use ($repair, $shared, $node) {
+            $marked = false;
+            $repair->invokeArgs(null, [$shared, $node, &$marked, 'node']);
+        }) && 'pending' === wrVal($pdo, "SELECT `ivState` FROM `imageVerifications` WHERE `ivImageID` = 12 AND `ivNodeID` = $node")
+    );
+    foreach (['syncpath' => 7, 'snapin' => 8] as $kind => $item) {
+        $t->check(
+            "replicator, $pass: the state of a $kind is accepted",
+            [true] === $asNode('A', static function () use ($kind, $item, $node) {
+                (new SyncStateManager())->record($kind, $item, $node, 'copying');
+            }) && 1 === $ss($item, $node)
+        );
+    }
+}
+$t->check(
+    'replicator, the node pass of a sync path its group is not in: the state is accepted',
+    [true] === $asNode('A', static function () {
+        (new SyncStateManager())->record('syncpath', 6, 3, 'insync');
+    }) && 1 === $ss(6, 3)
+);
+$t->check(
+    'the pull of a member records its own verified copy',
+    [true] === $asNode('C', static function () {
+        (new ImageVerificationManager())->record(12, 3, ImagePull::verifiedValues(1, 1, 2, null));
+    }) && 'verified' === wrVal($pdo, 'SELECT `ivState` FROM `imageVerifications` WHERE `ivImageID` = 12 AND `ivNodeID` = 3')
+);
 
 // ---- cacheNode -------------------------------------------------------------
 $scn = static function (int $node) use ($pdo) {
@@ -274,6 +491,9 @@ $r = wrOne('A', ['op' => 'mcClaim', 'session' => 3, 'node' => 1]);
 $r = wrOne('A', ['op' => 'mcCancel', 'session' => 3]);
 $t->check('mcCancel on its own session works', true === $r['ok']
     && (int)\FOG\Base\FOGBase::getCancelledState() === (int)wrVal($pdo, 'SELECT `msState` FROM `multicastSessions` WHERE `msID` = 3'));
+$r = wrOne('A', ['op' => 'mcRelease', 'session' => 3]);
+$t->check('mcRelease after mcCancel works, so a node can end first and release last (#3462)', true === $r['ok'] && null === $sender(3));
+$pdo->exec('UPDATE `multicastSessions` SET `msSenderNode` = 1 WHERE `msID` = 3');
 $r = wrOne('A', ['op' => 'mcComplete', 'session' => 3, 'await' => 'yes']);
 $t->check('mcComplete with a bad flag is refused', false === $r['ok']);
 
@@ -309,6 +529,18 @@ $t->check('mcState whose write fails answers not ok', false === $r['ok']);
 $r = wrOne('B', ['op' => 'mcRelease', 'session' => 4]);
 $t->check('mcRelease whose write fails answers not ok', false === $r['ok']);
 $pdo->exec('DROP TRIGGER `nodereport_refuse`');
+
+$pdo->exec('UPDATE `multicastSessions` SET `msSenderNode` = NULL WHERE `msID` = 4');
+// An empty session with no sender: claim, cancel and release in one request.
+$pdo->exec('DELETE FROM `multicastSessionsAssoc` WHERE `msID` = 4');
+$canceled = (int)\FOG\Base\FOGBase::getCancelledState();
+foreach ([['op' => 'mcClaim', 'session' => 4, 'node' => 2],
+    ['op' => 'mcState', 'session' => 4, 'fields' => ['stateID' => $canceled, 'name' => '']],
+    ['op' => 'mcRelease', 'session' => 4]] as $op) {
+    $t->check("an empty session is canceled by a node that claims it first: {$op['op']} (#3462)", true === wrOne('B', $op)['ok']);
+}
+$t->check('and it ends canceled and free', $canceled === (int)wrVal($pdo, 'SELECT `msState` FROM `multicastSessions` WHERE `msID` = 4') && null === $sender(4));
+
 // The first clear sets the flag to 0, so the second one changes no row.
 $clear = ['op' => 'verify', 'kind' => 'clearRequested', 'image' => 10, 'node' => 1, 'passStart' => '2099-01-01 00:00:00'];
 wrOne('A', $clear);
@@ -368,9 +600,20 @@ $sb = static function (int $host) use ($pdo) {
 $r = wrOne('A', ['op' => 'hostBoot', 'host' => 100, 'arch' => 'x86_64']);
 $t->check('hostBoot writes the architecture', true === $r['ok'] && 1 === $arch(100));
 $t->check('hostBoot with an architecture outside the enum is refused', false === wrOne('A', ['op' => 'hostBoot', 'host' => 100, 'arch' => 'sparc'])['ok']);
+$pdo->exec(
+    "UPDATE `hosts` SET `hostSbEnrolled` = '2026-01-01 02:03:04', "
+    . "`hostSbEnrollCert` = 'AA:BB', `hostSbEnrollVia` = 'db' WHERE `hostID` = 100"
+);
+$host = static function () use ($pdo): array {
+    return $pdo->query('SELECT * FROM `hosts` WHERE `hostID` = 100')->fetch(\PDO::FETCH_ASSOC);
+};
+$before = $host();
 $r = wrOne('A', ['op' => 'hostBoot', 'host' => 100, 'sbstate' => 'enforcing']);
 $t->check('hostBoot writes the Secure Boot state, and the time comes from the main server', true === $r['ok'] && 'enforcing' === $sb(100)
     && null !== wrVal($pdo, 'SELECT `hostSbStateTime` FROM `hosts` WHERE `hostID` = 100'));
+$after = $host();
+unset($before['hostSbState'], $before['hostSbStateTime'], $after['hostSbState'], $after['hostSbStateTime']);
+$t->check('hostBoot leaves the rest of the host row intact, including enrollment', $before === $after);
 $t->check('hostBoot with a state outside the enum is refused', false === wrOne('A', ['op' => 'hostBoot', 'host' => 100, 'sbstate' => 'bogus'])['ok']);
 $t->check('hostBoot of "unknown" writes nothing and is refused', false === wrOne('A', ['op' => 'hostBoot', 'host' => 100, 'sbstate' => 'unknown'])['ok']);
 $t->check('hostBoot of a host that does not exist is refused', false === wrOne('A', ['op' => 'hostBoot', 'host' => 999, 'sbstate' => 'enforcing'])['ok']);
@@ -388,6 +631,14 @@ $r = wrOne('B', ['op' => 'snapinStart', 'task' => 500]);
 $t->check('snapinStart of a snapin no node of the key holds is refused', false === $r['ok'] && 1 === $stState(500));
 $r = wrOne('A', ['op' => 'snapinStart', 'task' => 501]);
 $t->check('snapinStart of a snapin task that is complete is refused', false === $r['ok'] && 4 === $stState(501));
+// The node sends no file for an ended run, so the refusal names it (#3447).
+$t->check('and the refusal says that the run has ended', true === ($r['ended'] ?? null));
+$t->check('but not to a key that holds no copy', !isset(wrOne('B', ['op' => 'snapinStart', 'task' => 501])['ended']));
+$t->check('nor for a task that does not exist', !isset(wrOne('A', ['op' => 'snapinStart', 'task' => 999])['ended']));
+$pdo->exec('INSERT INTO `snapinJobs` (`sjID`, `sjHostID`, `sjStateID`) VALUES (403, 101, 5)');
+$pdo->exec('INSERT INTO `snapinTasks` (`stID`, `stJobID`, `stState`, `stSnapinID`) VALUES (503, 403, 1, 300)');
+$r = wrOne('A', ['op' => 'snapinStart', 'task' => 503]);
+$t->check('a run whose job has ended says so too', false === $r['ok'] && true === ($r['ended'] ?? null) && 1 === $stState(503));
 $r = wrOne('A', ['op' => 'snapinStart', 'task' => 500]);
 $t->check('snapinStart of a queued snapin task a node of the key holds works', true === $r['ok'] && 3 === $stState(500));
 $t->check('snapinStart with an unknown field is refused', false === wrOne('A', ['op' => 'snapinStart', 'task' => 500, 'state' => 4])['ok']);
@@ -401,6 +652,7 @@ $pdo->exec(
 );
 $r = wrOne('A', ['op' => 'snapinStart', 'task' => 502]);
 $t->check('snapinStart whose save fails answers not-ok', false === $r['ok'] && 1 === $stState(502));
+$t->check('and does not call the run ended', !isset($r['ended']));
 $pdo->exec('DROP TRIGGER `snapinStartFails`');
 
 // ---- ipxeLog, hostMok, hostIdentity, bootToken (the boot menu of a node) -----

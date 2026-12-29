@@ -501,7 +501,13 @@ $check(
     'and is case-insensitive about it',
     true === $needsID->invoke(null, 'Edit')
 );
-foreach (['massedit', 'masseditform'] as $listSub) {
+foreach (['editPost', 'EDITPOST', 'editAjax', 'editAjaxPost', '%65ditPost', '%65dit', ' edit '] as $handler) {
+    $check(
+        "and for the name of its handler: $handler",
+        true === $needsID->invoke(null, $handler)
+    );
+}
+foreach (['massedit', 'masseditform', 'masseditPost', 'editor'] as $listSub) {
     $check(
         "the object guard does NOT fire for sub=$listSub,"
         . ' which acts on a POSTed selection and has no id',
@@ -786,6 +792,38 @@ $check(
 $check(
     'the form endpoint renders through the tab builder',
     false !== strpos($body, 'massEditTabbedFields(')
+);
+
+// The hint shows the label of the picker, never the stored id or code.
+$picker = $call('massEditSelect', ['v', 'v', ['0' => 'No "x" & y', '1' => 'Yes']]);
+foreach (['0' => 'No "x" & y', '1' => 'Yes', '7' => '7'] as $value => $label) {
+    $got = $call('massEditLabel', [$picker, (string)$value]);
+    $check("a stored $value is shown as $label, got " . var_export($got, true), $label === $got);
+}
+$check(
+    'a select that marks its choice is read too, and a text box shows the value',
+    'Lab' === $call('massEditLabel', ['<option value="">- none -</option><option selected value="2" >Lab</option>', '2'])
+        && 'abc' === $call('massEditLabel', ['<input type="text" value="abc"/>', 'abc'])
+);
+$check(
+    'the hint asks the control of its own field',
+    1 === preg_match(
+        '/massEditLabel\(\s*\$this->massEditValueControl\(\$key, \$spec, \$shared\[\$key\]\[\'value\'\]\),/',
+        (string)$hintBody
+    )
+);
+
+// A disabled image, or one the user may not see, is in the list only as the
+// current value. So the hint has to give the picker the shared value.
+$controlBody = (string)$methodBody($source, 'private function massEditValueControl(');
+$check(
+    'the image and architecture pickers get the shared value',
+    1 === preg_match('/->buildSelectBox\(\$shared,/', $controlBody)
+        && 1 === preg_match('/self::hostArchSelector\(\$shared,/', $controlBody)
+);
+$check(
+    'the control that posts gets no value, so it still starts empty',
+    1 === preg_match_all('/massEditValueControl\(\$key, \$spec\)/', $source)
 );
 
 if (count($failures)) {

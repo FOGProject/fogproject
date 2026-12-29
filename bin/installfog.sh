@@ -130,11 +130,16 @@ fi
 # their version. An explicit --fos-channel release still wins (downloadfiles()).
 unreleasedCheckout=0
 if [[ -e ../.git && ! -f ../packages/web/commons/version.php ]]; then
-    sourceBranch="$(repoGit "$fogRepoDir" branch --show-current 2>/dev/null)"
+    # A git that refuses the clone still leaves the branch in .git/HEAD.
+    sourceBranch="$(repoGit "$fogRepoDir" branch --show-current 2>/dev/null)" ||
+        sourceBranch="$(sed -n 's#^ref: refs/heads/##p' ../.git/HEAD 2>/dev/null)"
     [[ -n $sourceBranch && $sourceBranch != master ]] && unreleasedCheckout=1
 fi
 [[ ! -d ./error_logs/ ]] && mkdir -p ./error_logs >/dev/null 2>&1
 error_log=${workingdir}/error_logs/fog_error_${version}.log
+# The version file step above wrote as root under sudo (#3971). Here and not
+# beside it, because a failure goes to $error_log.
+giveBackCheckout "$fogRepoDir"
 timestamp=$(date +%s)
 backupconfig=""
 # Set only by _authorizeFogSshKey in this run; an exported value from the
@@ -186,6 +191,12 @@ usage() {
     echo -e "\t      --boot-delay\t\tseconds to sleep before the first DHCP"
     echo -e "\t\t\t\t\tattempt, for switches slow out of STP or"
     echo -e "\t\t\t\t\tpowersave. 0 (default) writes no sleep."
+    echo -e "\t      --ipxe-ntp\t\tSERVER: an IPv4 address or host name that"
+    echo -e "\t\t\t\t\tdefault.ipxe uses as the NTP server when"
+    echo -e "\t\t\t\t\tDHCP sends no option 42 (ProxyDHCP sites)"
+    echo -e "\t\t\t\t\tor that server does not answer. Kept"
+    echo -e "\t\t\t\t\tacross upgrades. Clear it with"
+    echo -e "\t\t\t\t\t--ipxe-ntp no or an empty value"
     echo -e "\t      --uefi-bootfile\t\tsnponly or ipxe: the UEFI loader DHCP"
     echo -e "\t\t\t\t\thands out. snponly (default) uses the"
     echo -e "\t\t\t\t\tfirmware's NIC driver; ipxe uses iPXE's"
@@ -392,7 +403,7 @@ sextraServerNames=()
 sextraServerIps=()
 
 shortopts="h?odEUHSCKYyXTFf:c:W:D:B:s:e:N:l"
-longopts="help,uninstall,purge-db,purge-images,purge-snapins,purge-ssl,purge-user,purge-all,dry-run,force,mysqldbname:,ssl-path:,oldcopy,no-vhost,no-defaults,no-upgrade,no-htmldoc,force-https,no-force-https,https-redirect,no-https-redirect,public-web-cert,no-public-web-cert,rebuild-ipxe-with-my-ca,no-rebuild-ipxe-with-my-ca,install-mode:,recreate-keys,recreate-CA,recreate-Ca,recreate-cA,recreate-ca,external-ca,ca-cert:,ca-key:,ca-root:,autoaccept,file:,docroot:,webroot:,backuppath:,startrange:,endrange:,no-exportbuild,exitFail,skip-php-check,no-tftpbuild,list-packages,fogprogramdir:,secure-boot-key:,secure-boot-cert:,no-secure-boot,hostname:,server-ip:,update-dhcp-subnet,extra-server-name:,extra-server-ip:,kernel-backup-count:,restore-kernel-backup,fos-channel:,channel:,netboot-proto:,boot-delay:,uefi-bootfile:,dhcp6-range:,dhcp6-dns:,dhcp-engine:,dhcp-proxy,no-dhcp-proxy,dnsmasq-dns,no-dnsmasq-dns,dnsmasq-domain:,no-dnsmasq-domain,dhcp6-stateless,no-dhcp6-stateless,dhcp6-ra:,no-dhcp6-ra,dhcp6-slaac,no-dhcp6-slaac,dhcp6-boot-only,no-dhcp6-boot-only,reissue-web-ca,web-ca-cert:,web-ca-key:,web-ca-root:,secureboot-ca-cert:,internal-domain:,internal-subnet:"
+longopts="help,uninstall,purge-db,purge-images,purge-snapins,purge-ssl,purge-user,purge-all,dry-run,force,mysqldbname:,ssl-path:,oldcopy,no-vhost,no-defaults,no-upgrade,no-htmldoc,force-https,no-force-https,https-redirect,no-https-redirect,public-web-cert,no-public-web-cert,rebuild-ipxe-with-my-ca,no-rebuild-ipxe-with-my-ca,install-mode:,recreate-keys,recreate-CA,recreate-Ca,recreate-cA,recreate-ca,external-ca,ca-cert:,ca-key:,ca-root:,autoaccept,file:,docroot:,webroot:,backuppath:,startrange:,endrange:,no-exportbuild,exitFail,skip-php-check,no-tftpbuild,list-packages,fogprogramdir:,secure-boot-key:,secure-boot-cert:,no-secure-boot,hostname:,server-ip:,update-dhcp-subnet,extra-server-name:,extra-server-ip:,kernel-backup-count:,restore-kernel-backup,fos-channel:,channel:,netboot-proto:,boot-delay:,ipxe-ntp:,uefi-bootfile:,dhcp6-range:,dhcp6-dns:,dhcp-engine:,dhcp-proxy,no-dhcp-proxy,dnsmasq-dns,no-dnsmasq-dns,dnsmasq-domain:,no-dnsmasq-domain,dhcp6-stateless,no-dhcp6-stateless,dhcp6-ra:,no-dhcp6-ra,dhcp6-slaac,no-dhcp6-slaac,dhcp6-boot-only,no-dhcp6-boot-only,reissue-web-ca,web-ca-cert:,web-ca-key:,web-ca-root:,secureboot-ca-cert:,internal-domain:,internal-subnet:"
 
 optargs=$(getopt -o $shortopts -l $longopts -n "$0" -- "$@")
 [[ $? -ne 0 ]] && { usage; exit 3; }
@@ -783,6 +794,21 @@ while :; do
             sBOOT_dhcp_delay_seconds="$2"
             shift 2
             ;;
+        --ipxe-ntp)
+            # Validated here: the value is written into default.ipxe, an iPXE
+            # script. An empty value is the clear, held as "no" so it can be
+            # told from "flag not given" (as --no-dnsmasq-domain does).
+            if [[ -z $2 ]]; then
+                sBOOT_ipxe_ntp_server="no"
+            elif ! _validIpxeNtpServer "$2"; then
+                echo "$1 requires an IPv4 address or a host name after, like 192.168.1.1 or pool.ntp.org"
+                usage
+                exit 3
+            else
+                sBOOT_ipxe_ntp_server="$2"
+            fi
+            shift 2
+            ;;
         --uefi-bootfile)
             # Closed set rather than a free path: the value picks a loader
             # family, and _uefiBootFile still decides the directory, the shim
@@ -1115,6 +1141,7 @@ resolvedfoggitpath="${FOG_git_path}"
 #clearScreen
 if [[ -z $* || $* != +(-h|-?|--help|--uninstall) ]]; then
     echo > "$workingdir/error_logs/foginstall.log"
+    _scrubLoggedPasswords "$workingdir"/error_logs/*.log
     exec &> >(tee -a "$workingdir/error_logs/foginstall.log")
 fi
 displayBanner
@@ -1476,6 +1503,9 @@ fi
 # value one run derived went on overriding the keys it was derived from.
 [[ -n ${sBOOT_url_proto} ]] && BOOT_url_proto=${sBOOT_url_proto}
 [[ -n ${sBOOT_dhcp_delay_seconds} ]] && BOOT_dhcp_delay_seconds=${sBOOT_dhcp_delay_seconds}
+# An explicit empty --ipxe-ntp arrives as "no" and clears the saved value.
+[[ -n ${sBOOT_ipxe_ntp_server} && ${sBOOT_ipxe_ntp_server} != no ]] && BOOT_ipxe_ntp_server=${sBOOT_ipxe_ntp_server}
+[[ ${sBOOT_ipxe_ntp_server} == no ]] && BOOT_ipxe_ntp_server=""
 [[ -n ${sBOOT_uefi_bootfile} ]] && BOOT_uefi_bootfile=${sBOOT_uefi_bootfile}
 # Record the shape, AFTER the discrete flags above have had their say.
 #
@@ -1715,7 +1745,12 @@ case ${FOG_install_type} in
                     echo " * Addresses come from your network's own DHCP server."
                 else
                     echo " * Using FOG DHCP: Yes"
-                    echo " * DHCP router Address: ${DHCP_router}"
+                    # A declined router is empty, or a "#   No router ..."
+                    # note for the config file. Show both as None.
+                    case ${DHCP_router} in
+                        ""|\#*) echo " * DHCP router Address: None" ;;
+                        *)      echo " * DHCP router Address: ${DHCP_router}" ;;
+                    esac
                 fi
                 ;;
             *)
@@ -1752,6 +1787,7 @@ esac
 # it resolved rather than only what was passed.
 echo " * Web protocol: ${WEB_url_proto}"
 echo " * Netboot (PXE) protocol: ${BOOT_url_proto}"
+echo " * Fallback NTP server for iPXE: ${BOOT_ipxe_ntp_server:-None}"
 echo -n " * Force HTTP->HTTPS redirect: "; [[ ${WEB_https_redirect} == yes ]] && echo "Yes" || echo "No"
 echo -n " * Web certificate chains to a public root: "; [[ ${PKI_web_cert_publicly_trusted} == yes ]] && echo "Yes" || echo "No"
 echo -n " * Rebuild iPXE with your CA: "; [[ ${BOOT_rebuild_ipxe_with_my_ca} == yes ]] && echo "Yes (adds 10-25 min)" || echo "No"
@@ -1810,6 +1846,8 @@ while [[ -z $blGo ]]; do
             # changed. Both the normal and the storage-node branch below run
             # configureTFTPandPXE, so this one call covers both.
             checkIpxeBuildTools
+            # #3929: the same, for the folder of the code that root runs.
+            checkRootCodeParent
             echo
             echo " * Configuring services"
             echo
@@ -1843,6 +1881,9 @@ while [[ -z $blGo ]]; do
                 [Ss])
                     checkDatabaseConnection
                     backupReports
+                    # #3869: a node serves service/ipxe to its own PXE clients,
+                    # and configureMinHttpd removes it with the web root.
+                    backupPreservedCustomizations
                     # Before configureMinHttpd, for the same reason as on the
                     # full-server branch: it re-lays the web root from
                     # packages/web, and the plugins are fetched into that
@@ -1851,6 +1892,15 @@ while [[ -z $blGo ]]; do
                     # never loads there and the task is pointed back at the
                     # image's primary group (forum 18301).
                     downloadplugins
+                    # #3929: after the plugins, which are part of the copy, and
+                    # before anything changes: a failure here stops the run
+                    # with the old code still in place and running.
+                    buildRootCode
+                    # A running service keeps the code it started with, and
+                    # startInitScript leaves a running service alone. A full
+                    # server stops them in configureMySql; a node has no such
+                    # step, so they stop here, before the web root changes.
+                    stopInitScript
                     configureMinHttpd
                     # GH-1580: configureMinHttpd calls configureHttpd, so the
                     # rm -rf $webdirdest applies to a storage node as well --
@@ -1871,6 +1921,10 @@ while [[ -z $blGo ]]; do
                     # Does nothing unless --dhcp6-range was given.
                     configureDHCP6
                     configureTFTPandPXE
+                    # After configureTFTPandPXE, as on the full server.
+                    restorePreservedCustomizations
+                    # #3824: directly after the last restore, not earlier.
+                    _finishWebBackup
                     configureFTP
                     configureSnapins
                     # After configureSnapins, whose recursive chown over $snapindir
@@ -1879,6 +1933,8 @@ while [[ -z $blGo ]]; do
                     _hardenPkiPermissions
                     configureUDPCast
                     installInitScript
+                    # Beside the services that load it (#3929).
+                    installRootCode
                     installFOGServices
                     configureFOGService
                     configureNFS
@@ -1951,7 +2007,10 @@ while [[ -z $blGo ]]; do
                     echo "   IP Address:          ${NET_fog_server_ip}"
                     echo "   Interface:           ${NET_interface}"
                     echo "   Management Username: ${SVC_user}"
-                    echo "   Management Password: ${SVC_password}"
+                    _showPasswordLine "   Management Password: ${SVC_password}" \
+                        "   Management Password: see SVC_password in ${fogpriorconfig}"
+                    echo
+                    _reportWebCertificateSpki "${NET_hostname:-$NET_fog_server_ip}"
                     echo
                     ;;
                 [Nn])
@@ -1990,6 +2049,9 @@ while [[ -z $blGo ]]; do
                     # packages/web into the web root. The plugins are fetched
                     # into that package, so they have to be there first.
                     downloadplugins
+                    # #3929: the same two steps as on a node, for the same
+                    # reasons. Here configureMySql stopped the services.
+                    buildRootCode
                     configureHttpd
                     # Straight after configureHttpd, not beside
                     # configureFOGService. The daemons require the web root's
@@ -1999,6 +2061,9 @@ while [[ -z $blGo ]]; do
                     # new web root under old daemon code, and every daemon then
                     # died at startup on a class the new tree no longer
                     # provides (a bare FOGCore after ADR 0013's aliases went).
+                    # The daemons of root have that code in a folder of their
+                    # own, so it goes in at the same point.
+                    installRootCode
                     installFOGServices
                     # GH-1580: straight after the rm -rf/rebuild that removed
                     # them. Unlike restorePreservedCustomizations, this has no
@@ -2034,6 +2099,8 @@ while [[ -z $blGo ]]; do
                     # the admin's own files back on top of fresh defaults
                     # rather than being overwritten by them.
                     restorePreservedCustomizations
+                    # #3824: directly after the last restore, not earlier.
+                    _finishWebBackup
                     # AFTER the restore, not with the kernels inside
                     # downloadfiles(): the restore above copies the preserved
                     # refind set back unconditionally, so anything signed
@@ -2174,6 +2241,8 @@ while [[ -z $blGo ]]; do
                     echo "   is only if this is the first install."
                     echo
                     _managementUrls
+                    echo
+                    _reportWebCertificateSpki "$(_currentWebHostRow)"
                     echo
                     echo "   Default User Information"
                     echo "   Username: fog"

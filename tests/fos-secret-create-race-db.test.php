@@ -116,13 +116,15 @@ if ($fsrChild) {
             ['status' => $GLOBALS['fsrStatus'] ?? http_response_code(), 'body' => $body]
         ) . "\n";
     });
+    // A success ends the request with exit, so that exit is the verdict.
+    FogTestHarness::markVerdict();
     try {
         $fsrAdd((string)getenv('FSR_NAME'), (string)getenv('FSR_VALUE'));
     } catch (\FsrSent $sent) {
         $GLOBALS['fsrStatus'] = $sent->status;
         echo json_encode($sent->body);
     }
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 $t = new FogChecks();

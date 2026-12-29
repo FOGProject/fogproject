@@ -1,4 +1,14 @@
 (function($) {
+    // Update posts the form. The page has no native submit.
+    var archForm = $('#architectures-form'),
+        archSendBtn = $('#architectures-send');
+    archSendBtn.on('click', function(e) {
+        e.preventDefault();
+        archSendBtn.prop('disabled', true);
+        archForm.processForm(function() {
+            archSendBtn.prop('disabled', false);
+        });
+    });
     // The images report on Image Management -> Architectures.
     //
     // WHY THIS FILE EXISTS AT ALL: Page::_setJavascripts() resolves a page's

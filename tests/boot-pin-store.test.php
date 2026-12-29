@@ -163,10 +163,10 @@ $respond = function ($sql, $params) use ($world) {
         $GLOBALS['db']->nextInsertId = $id;
         return [];
     }
-    if (0 === strpos($sql, 'SELECT `bpScope`,`bpTargetID` FROM `bootPins`')) {
+    if (0 === strpos($sql, 'SELECT `bpScope`,`bpTargetID`,`bpCreatedBy` FROM `bootPins`')) {
         $row = $world->pins[$p[':id']] ?? null;
         return $row
-            ? ['bpScope' => $row['bpScope'], 'bpTargetID' => $row['bpTargetID']]
+            ? ['bpScope' => $row['bpScope'], 'bpTargetID' => $row['bpTargetID'], 'bpCreatedBy' => $row['bpCreatedBy']]
             : [];
     }
     if (0 === strpos($sql, 'SELECT `bpScope`,`bpTargetID`,`bpRevoked`')) {

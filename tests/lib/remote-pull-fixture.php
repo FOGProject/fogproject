@@ -42,12 +42,16 @@ class RpfWorld
     public $name = 'win11';
     /** @var bool the list's transferable flag */
     public $transferable = true;
+    /** @var array optional fields the source adds to its listing */
+    public $listFields = [];
     /** @var bool whether the list names the image */
     public $listed = true;
     /** @var array class => the body of the source's /{class}/export */
     public $exports = [];
     /** @var string[] export classes the token may not read: the source answers 403 */
     public $exportDenied = [];
+    /** @var bool whether the source's host export times out */
+    public $hostExportTimesOut = false;
     /** @var bool the source is older than slice 3c: it ignores ?group= */
     public $ignoreGroupFilter = false;
     /** @var int the list's HTTP status */
@@ -167,7 +171,7 @@ class RpfWorld
             $rows = $this->listed ? [[
                 'id' => $this->remoteID, 'name' => $this->name, 'generation' => $this->generation,
                 'size' => array_sum(array_map('strlen', $this->files)), 'transferable' => $this->transferable,
-            ]] : [];
+            ] + $this->listFields] : [];
             return $deliver(json_encode(['data' => $rows, 'page' => [], 'links' => []]), 200);
         }
         if (1 === preg_match('#/api/v1/imagetransfer/(\d+)$#', $path, $m)) {

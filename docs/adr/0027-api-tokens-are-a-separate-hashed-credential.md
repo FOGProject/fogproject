@@ -174,3 +174,11 @@ The maintainer directed this change on 2026-12-14.
 - OAuth client create, rotate and enable for another user follow it too.
 - `APIToken::generate()` enforces the rule as a backstop.
 - The REST API needs no gate. `user.token` is server-owned, so a write that changes it is refused.
+
+### 2026-12-22: the legacy token of another user needs full access
+
+- The legacy token has no scope list, so it cannot keep to what its issuer holds.
+- A caller sets another user's legacy token only with `*`. This replaces `apitoken.create` and the two subset checks for this token.
+- A user's own legacy token needs no check, as before.
+- Switching the API on for an account with no token still mints one. The value is never shown, so it needs no more than `user.edit`.
+- `fog_` tokens keep the rule of 2026-12-14. ADR 0052 records what such a token stores.

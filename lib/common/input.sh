@@ -84,7 +84,8 @@ testInterface() {
         if [[ -z $autoaccept ]]; then
             echo
             echo "  We found the following interfaces on your system:"
-            for i in $allinterfaces; do
+            # An array: $allinterfaces alone is only its first entry.
+            for i in "${allinterfaces[@]}"; do
                 iip=$(ip -4 addr show $i | awk '$1 == "inet" {print $2}')
                 echo "     * $i - $iip"
             done

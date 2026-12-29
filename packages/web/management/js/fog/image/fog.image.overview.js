@@ -52,7 +52,15 @@
 
     function renderImageOverview(d) {
         var i18n = $('#image-overview-card').data('i18n') || {};
-        $.fogOverview.setTile('image-overview-tile-hosts', d.hosts);
+        // The count opens the list of those hosts (needs host.view).
+        $.overviewListCount('#image-overview-tile-hosts', d.hosts, {
+            url: '../management/index.php?node=image&sub=getOverviewHosts&id='
+                + encodeURIComponent($('#image-overview-card').data('image-id')),
+            href: function(row) {
+                return '?node=host&sub=edit&id=' + encodeURIComponent(row.id);
+            },
+            perm: 'host'
+        });
         // The look-back is a year, so say so: a dash would read as "never".
         $.fogOverview.setTile(
             'image-overview-tile-capture',

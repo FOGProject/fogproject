@@ -22,6 +22,8 @@ param memserial4 ${smbios/4.17.24.0}
 param memserial5 ${smbios/5.17.24.0}
 param memserial6 ${smbios/6.17.24.0}
 param memserial7 ${smbios/7.17.24.0}
+param secureboot ${efi/SecureBoot}
+param setupmode ${efi/SetupMode}
 isset ${netX/mac} && param macboot ${netX/mac} ||
 isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme
 isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme
@@ -31,4 +33,5 @@ isset ${net5/mac} && param mac5 ${net5/mac} || goto bootme
 isset ${net6/mac} && param mac6 ${net6/mac} || goto bootme
 isset ${net7/mac} && param mac7 ${net7/mac} || goto bootme
 :bootme
+isset ${ntp} && ntp ${ntp} ||
 chain http://10.0.0.1/fog/service/ipxe/boot.php##params

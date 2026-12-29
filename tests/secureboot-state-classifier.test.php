@@ -338,7 +338,7 @@ foreach ($rejects as $why => $input) {
 // -------------------------------------------------------------- freshness --
 // The comparison the column exists for (ADR 0029 decision 5). Asserted with
 // the server value INJECTED rather than read off disk, so these cases run
-// anywhere -- serverFingerprint() reads BASEPATH, which a DB-free test has no
+// anywhere -- serverFingerprint() reads FOG_WEB_DIR, which a DB-free test has no
 // business defining.
 $other = str_replace(':', '', $canonical);
 $other = implode(':', str_split(str_repeat('11', 32), 2));
@@ -402,6 +402,49 @@ $sbCheck(
     'the stale label says to re-run the enrollment task',
     true,
     false !== stripos($stale, 're-run')
+);
+
+// fromFosReport() (#3176): the word FOS's sbState() posts on inventory and
+// check-in. Each of the five machine states passes through. Everything else
+// is UNKNOWN, which the endpoints write nothing for, so an older FOS (no
+// param) leaves the last observation alone.
+foreach ([
+    SecureBootState::NONEFI,
+    SecureBootState::NOEFIVARS,
+    SecureBootState::SETUP,
+    SecureBootState::ENFORCING,
+    SecureBootState::DISABLED,
+] as $word) {
+    $sbCheck("FOS word '$word' is kept", $word, SecureBootState::fromFosReport($word));
+}
+$sbCheck('a FOS word is trimmed and lowercased', SecureBootState::ENFORCING, SecureBootState::fromFosReport(" Enforcing\n"));
+$sbCheck('an absent FOS param is unknown', SecureBootState::UNKNOWN, SecureBootState::fromFosReport(null));
+$sbCheck('an empty FOS param is unknown', SecureBootState::UNKNOWN, SecureBootState::fromFosReport(''));
+$sbCheck('an unrecognized FOS word is unknown', SecureBootState::UNKNOWN, SecureBootState::fromFosReport('on'));
+$sbCheck("FOS sending 'unknown' is unknown", SecureBootState::UNKNOWN, SecureBootState::fromFosReport('unknown'));
+$sbCheck('a base64 FOS word is not decoded into a state', SecureBootState::UNKNOWN, SecureBootState::fromFosReport(base64_encode('setup')));
+
+// The observation writer and the enrollment endpoint both read the raw POST.
+// The check-in write sits after the task save because queued hosts poll.
+foreach ([
+    'service/secureboot.report.php',
+    'src/Boot/SecureBootState.php',
+] as $rel) {
+    $src = (string)file_get_contents($webroot . '/' . $rel);
+    $sbCheck(
+        "$rel classifies the raw POST sbstate with fromFosReport()",
+        1,
+        preg_match("/(?:self|SecureBootState)::fromFosReport\(\s*filter_input\(INPUT_POST, 'sbstate'\)\s*\)/", $src)
+    );
+}
+$queue = (string)file_get_contents($webroot . '/src/TaskHandling/TaskQueue.php');
+$save = strpos($queue, "throw new \\Exception(_('Failed to update Task'));");
+$read = strpos($queue, 'SecureBootState::recordFosObservation(');
+$go = strpos($queue, "echo '##@GO';");
+$sbCheck(
+    'the check-in write sits between the task save and ##@GO',
+    true,
+    false !== $save && false !== $read && false !== $go && $save < $read && $read < $go
 );
 
 // ------------------------------------------------------------------ result --

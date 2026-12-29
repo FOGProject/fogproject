@@ -152,8 +152,7 @@ $t = new FogChecks();
 
 if ('' === problemCgiBinary()) {
     FogTestHarness::failIfCiLacksCgi('the leak cases did not run');
-    echo "SKIP: no php-cgi binary\n";
-    exit(0);
+    $t->skip("no php-cgi binary");
 }
 
 $generic = 'An internal error occurred. Quote the reference in instance to the administrator.';

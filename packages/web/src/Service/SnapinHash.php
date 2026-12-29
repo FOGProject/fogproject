@@ -12,6 +12,8 @@
  */
 namespace FOG\Service;
 
+use FOG\Items\Snapin;
+
 /**
  * Hashing service for snapins
  *
@@ -46,12 +48,9 @@ class SnapinHash extends FOGItemScanner
     {
         return [
             'prefix' => 'SNAPINHASH',
-            'log' => 'fogsnapinhash.log',
             'dev' => '/dev/tty6',
             'zzz' => 1800,
             'route' => 'snapin',
-            'assocRoute' => 'snapingroupassociation',
-            'assocField' => 'snapinID',
             'model' => 'Snapin',
             'nodePathField' => 'snapinpath',
             'itemFileField' => 'file',
@@ -67,6 +66,17 @@ class SnapinHash extends FOGItemScanner
                 'getting' => _('Getting snapin hash and size for')
             ]
         ];
+    }
+    /**
+     * The snapins this group is the primary group of.
+     *
+     * @param int $groupID The storage group.
+     *
+     * @return int[]
+     */
+    protected function sourceItemIDs(int $groupID): array
+    {
+        return Snapin::primarySnapinIDs($groupID);
     }
     /**
      * Records the hash and size of the snapin file.

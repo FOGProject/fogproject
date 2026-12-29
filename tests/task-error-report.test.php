@@ -413,9 +413,9 @@ if (false === $mark) {
 }
 // The call sits ahead of the warning return (the report row after it has
 // to carry the Failed state), so it is held back by its own error guard: the
-// guard's block holds the call and nothing else.
+// call is the second half of the guard's condition.
 $guarded = preg_match(
-    '#if \(TaskLog::TYPE_ERROR === \$type\) \{\s*self::_markFailed\(\$Task\);\s*\}#',
+    '#if \(TaskLog::TYPE_ERROR === \$type\s*&& !self::_markFailed\(\$Task\)\s*\) \{#',
     $src
 );
 if (false === $mark || !$guarded) {

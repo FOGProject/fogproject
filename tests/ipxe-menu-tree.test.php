@@ -787,15 +787,15 @@ $t->check('the add page resolves to the same permission as clone',
 
 /*
  * The order save is one transaction. orderPost() ends in exit, so the source
- * is read: saveTree() must sit between beginTransaction() and commit(), and
- * the failure path must roll back.
+ * is read: saveTree() must run inside PDODB::transaction(), which commits,
+ * rolls back, and notices a transaction the server ended.
  */
 $page = (string)file_get_contents(
     dirname(__DIR__) . '/packages/web/src/Pages/IpxeManagement.php'
 );
-$t->check('orderPost: saveTree() runs between beginTransaction() and commit()',
+$t->check('orderPost: saveTree() runs inside PDODB::transaction()',
     1 === preg_match(
-        '/beginTransaction\(\);\s*try\s*\{\s*\$warnings = PXEMenuOptions::saveTree\(\$plan\);\s*\$db->commit\(\);/',
+        '/self::\$DB->transaction\(\s*static function \(\) use \(\$plan\) \{\s*return PXEMenuOptions::saveTree\(\$plan\);/',
         $page
     ));
 $t->check('clonemenuPost: the success message carries the copy\'s warnings',
@@ -803,7 +803,5 @@ $t->check('clonemenuPost: the success message carries the copy\'s warnings',
         '/handleAddPost\(\s*\'Ipxe\',\s*\'IPXE_ADD\',\s*self::_cloneMessage\(\$this->obj\)/',
         $page
     ));
-$t->check('orderPost: a failure rolls back',
-    false !== strpos($page, '$db->rollBack();'));
 
 $t->finish();

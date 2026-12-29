@@ -57,7 +57,7 @@ $row = function (array $over = []) {
         'hostname' => 'pc-01',
     ];
 };
-$v = function (array $over, array $cfg = null, array $others = []) use ($row, $config) {
+$v = function (array $over, ?array $cfg = null, array $others = []) use ($row, $config) {
     return N::validate($row($over), null === $cfg ? $config() : $cfg, $others, []);
 };
 $err = function (array $r) {
@@ -95,7 +95,7 @@ $t->check('a DUID of 131 bytes is invalid', 'invalid' === ($err($v(['family' => 
 $t->check('six bytes are a valid DUID (the length is the only test)', [] === $err($v(['family' => 'v6', 'client' => 'aa:bb:cc:dd:ee:01', 'address' => 'fd00::150'])));
 
 // ---- B: the IPv4 address -----------------------------------------------
-$code = function (array $over, array $cfg = null, array $others = []) use ($v) {
+$code = function (array $over, ?array $cfg = null, array $others = []) use ($v) {
     return $v($over, $cfg, $others)['errors']['address'] ?? '';
 };
 $t->check('an address that is not IPv4 is invalid', 'invalid' === $code(['address' => 'fd00::1']));
@@ -120,7 +120,7 @@ $t->check('just outside the pool is fine on isc', '' === $code(['address' => '19
 // A reservation in the subnet of an enabled scope (#2313).
 $scopeRow = ['id' => 2, 'name' => 'lab-a-net', 'network' => '172.18.0.0', 'prefix' => 24,
     'rangeStart' => '172.18.0.100', 'rangeEnd' => '172.18.0.200', 'router' => '172.18.0.1'];
-$sv = function (array $over, array $cfg = null, array $scopes = null) use ($row, $config, $scopeRow) {
+$sv = function (array $over, ?array $cfg = null, ?array $scopes = null) use ($row, $config, $scopeRow) {
     return N::validate(
         $row($over),
         null === $cfg ? $config() : $cfg,
@@ -140,7 +140,7 @@ $t->check('a scope range address is fine on dnsmasq', '' === $sv(['address' => '
 $t->check('a scope range address is fine on kea', '' === $sv(['address' => '172.18.0.150'], $config(['DHCP_engine' => 'kea'])));
 $t->check('a scope range address is in_pool_isc_scope on isc', 'in_pool_isc_scope' === $sv(['address' => '172.18.0.150'], $isc));
 $t->check('the scope range ends are in_pool_isc_scope on isc', 'in_pool_isc_scope' === $sv(['address' => '172.18.0.100'], $isc) && 'in_pool_isc_scope' === $sv(['address' => '172.18.0.200'], $isc));
-$full = function (array $over, array $cfg = null, array $scopes = null) use ($row, $config, $scopeRow) {
+$full = function (array $over, ?array $cfg = null, ?array $scopes = null) use ($row, $config, $scopeRow) {
     return N::validate($row($over), null === $cfg ? $config() : $cfg, [], [], null === $scopes ? [$scopeRow] : $scopes);
 };
 $t->check(
@@ -217,7 +217,7 @@ $t->check(
 $t->check('a lease that is not IPv4 text is prefilled as it is', 'nope' === N::suggestV4('nope', $isc, [], []));
 
 // ---- C: the IPv6 address -----------------------------------------------
-$c6 = function (array $over, array $cfg = null, array $others = []) use ($v) {
+$c6 = function (array $over, ?array $cfg = null, array $others = []) use ($v) {
     return $v(['family' => 'v6', 'client' => '00:01:02:03:04'] + $over, $cfg, $others)['errors'];
 };
 $r = $v(['family' => 'v6', 'client' => '00:01:02:03:04', 'address' => 'FD00:0:0:0:0:0:0:150']);
@@ -351,7 +351,7 @@ $if6 = [
     ['name' => 'eth0', 'mac' => '', 'up' => true, 'ipv4' => ['192.0.2.10/24'], 'ipv6' => ['fd00::1/64', 'fe80::1/64'], 'fog' => true],
     ['name' => 'eth0.20', 'mac' => '', 'up' => true, 'ipv4' => [], 'ipv6' => ['2001:db8:50::1/64'], 'fog' => false],
 ];
-$r6 = function (array $over, array $scopes = null, array $cfg = null) use ($config, $scope6, $if6) {
+$r6 = function (array $over, ?array $scopes = null, ?array $cfg = null) use ($config, $scope6, $if6) {
     return N::validate(
         $over + ['family' => 'v6', 'client' => '00:01:02:03:04', 'address' => 'fd00::5', 'hostname' => ''],
         null === $cfg ? $config() : $cfg,
@@ -360,7 +360,7 @@ $r6 = function (array $over, array $scopes = null, array $cfg = null) use ($conf
         null === $scopes ? [$scope6] : $scopes
     );
 };
-$a6 = function (array $over, array $scopes = null, array $cfg = null) use ($r6) {
+$a6 = function (array $over, ?array $scopes = null, ?array $cfg = null) use ($r6) {
     return $r6($over, $scopes, $cfg)['errors']['address'] ?? '';
 };
 $t->check('an address in the /64 of an IPv6 scope passes', [] === $r6(['address' => '2001:db8:50::77'])['errors']);

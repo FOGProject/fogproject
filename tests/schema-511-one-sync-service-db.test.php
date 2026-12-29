@@ -372,7 +372,7 @@ if (!preg_match("/define\('FOG_SCHEMA', (\d+)\)/", $sys, $m) || (int)$m[1] < 512
 
 if ($failures) {
     fwrite(STDERR, "FAIL: schema 511 one sync service\n  - " . implode("\n  - ", $failures) . "\n");
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "PASS  schema 511 merges the snapin replicator settings into the sync replicator's, all four switch combinations\n";
-exit(0);
+FogTestHarness::verdict(0);

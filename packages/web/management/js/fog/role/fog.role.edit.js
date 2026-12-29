@@ -94,11 +94,7 @@ $(function() {
     // so guard on the table existing rather than assuming the tab is here.
     var roleSitesTable = null;
     if ($('#role-site').length > 0) {
-        roleSitesTable = $.registerAssociationTab({
-            slug: 'role-site',
-            item: 'site',
-            sub: 'getSitesList'
-        });
+        roleSitesTable = $.registerSiteGrantTab('role-site');
     }
 
     if (Common.search && Common.search.length > 0) {

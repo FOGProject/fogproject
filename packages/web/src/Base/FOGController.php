@@ -29,6 +29,7 @@ use FOG\Items\AuditLog;
 use FOG\Items\History;
 use FOG\Items\Plugin;
 use FOG\Router\Route;
+use FOG\Service\NodeWrites;
 
 /**
  * FOGController, individual SQL getters/setters.
@@ -1061,6 +1062,20 @@ abstract class FOGController extends FOGBase
         return false !== $hash && hash_equals((string)$base, $hash);
     }
     /**
+     * Does this key still hold what the edit page showed? save() does not
+     * write such a column.
+     *
+     * @param string $key the friendly key
+     *
+     * @return bool
+     */
+    protected function editUntouched($key)
+    {
+        return $this->found
+            && array_key_exists($key, $this->editBaseline)
+            && self::_editSame($this->get($key), $this->editBaseline[$key]);
+    }
+    /**
      * One conflicting column, for EditConflict (resolvable conflicts).
      *
      * The two hashes let the page resolve it: Keep mine sends theirsHash
@@ -1815,6 +1830,12 @@ abstract class FOGController extends FOGBase
             if ($e instanceof DuplicateKey) {
                 throw $e;
             }
+            // #3437: the whole transaction is gone, not this row alone, so
+            // the error is for whoever opened it. retryTransaction() runs
+            // the work again.
+            if (PDODB::askedToRestart($e) && self::$DB->hasActiveTransaction()) {
+                throw $e;
+            }
             if (!$this->_isLogTable()) {
                 $msg = $this->_historyText(
                     'has failed to save',
@@ -1826,14 +1847,25 @@ abstract class FOGController extends FOGBase
                 // this is where all three are in hand. Same two fields the
                 // sentence above uses, so the row and its prose cannot
                 // disagree.
-                self::logHistory(
-                    $msg,
-                    [
-                        'type' => History::TYPE_UPDATE_FAILED,
-                        'subjectType' => strtolower(self::shortName($this)),
-                        'subjectID' => (int)$this->get('id'),
-                        'subjectLabel' => (string)$this->get('name')
-                    ]
+                $write = function () use ($msg) {
+                    self::logHistory(
+                        $msg,
+                        [
+                            'type' => History::TYPE_UPDATE_FAILED,
+                            'subjectType' => strtolower(self::shortName($this)),
+                            'subjectID' => (int)$this->get('id'),
+                            'subjectLabel' => (string)$this->get('name')
+                        ]
+                    );
+                };
+                $write();
+                // A rollback takes the row with it. Write it again (#3392).
+                PDODB::afterTransaction(
+                    static function ($committed) use ($write) {
+                        if (!$committed) {
+                            $write();
+                        }
+                    }
                 );
             }
 
@@ -2202,6 +2234,8 @@ abstract class FOGController extends FOGBase
      */
     public function destroy($key = 'id')
     {
+        // Set when this call holds the last-administrator guard lock.
+        $adminLocked = false;
         try {
             if (empty($key)) {
                 $key = 'id';
@@ -2233,6 +2267,18 @@ abstract class FOGController extends FOGBase
             // arbitrary keys to ids here would cost a query on every
             // destroy() in the system.
             if ('id' === $key) {
+                // #3351: the guard and the DELETE below run under one named
+                // lock, as in Route::deletemass(), so two deletes of the
+                // last two administrators cannot each see the other one.
+                // Released in the finally below.
+                if (in_array(
+                    strtolower(self::shortName($this)),
+                    Authorization::ADMIN_GUARD_CLASSES,
+                    true
+                )) {
+                    Authorization::lockAdminGuard();
+                    $adminLocked = true;
+                }
                 // Short name: the callee switches on 'user'/'role'/
                 // 'usergroup' with a `default: return;`, so a namespaced
                 // FQCN here would silently skip the lockout guard.
@@ -2353,6 +2399,10 @@ abstract class FOGController extends FOGBase
             self::logFault($msg);
 
             return false;
+        } finally {
+            if ($adminLocked) {
+                Authorization::unlockAdminGuard();
+            }
         }
 
         return $this;
@@ -2488,6 +2538,135 @@ abstract class FOGController extends FOGBase
             '',
             ['primary' => 1]
         );
+    }
+    /**
+     * Is a storage group the primary one of an image or a snapin?
+     *
+     * With no primary flag on any association row, the primary group is the
+     * lowest associated group, else the lowest group, as ImageSource reads
+     * it. The main server then sets the flag. A storage node only reads the
+     * database (NodeReadSchema), so it gives the answer and writes nothing.
+     *
+     * @param int    $groupID    the storage group id to check
+     * @param int    $entityID   the owning entity id
+     * @param string $field      the entity id field (e.g. 'imageID')
+     * @param string $assocRoute the association route to query
+     * @param string $assocClass the association class name
+     *
+     * @return bool
+     */
+    protected static function _isPrimaryGroup(
+        $groupID,
+        $entityID,
+        $field,
+        $assocRoute,
+        $assocClass
+    ) {
+        $primary = Route::getIds(
+            $assocRoute,
+            [$field => $entityID, 'primary' => 1],
+            'storagegroupID'
+        );
+        if (count($primary) < 1) {
+            $groupids = Route::getIds(
+                $assocRoute,
+                [$field => $entityID],
+                'storagegroupID'
+            );
+            if (count($groupids) < 1) {
+                $groupids = Route::getIds('storagegroup', false);
+            }
+            $primary = [self::minId($groupids)];
+            if ($primary[0] > 0 && !NodeWrites::active()) {
+                self::_setPrimaryGroup(
+                    $primary[0],
+                    $entityID,
+                    $field,
+                    $assocRoute,
+                    $assocClass
+                );
+            }
+        }
+
+        // Two flagged rows: only the lowest counts, as in ImageSource and
+        // Snapin::primarySnapinIDs().
+        return (int)$groupID > 0
+            && (int)$groupID === (int)self::minId($primary);
+    }
+    /**
+     * The storage groups this image or snapin is really in.
+     *
+     * The 'storagegroups' list of an item with no association row holds the
+     * lowest group, so that a reader always has a group to use. That group
+     * is no membership. A caller that works out which groups to add needs
+     * this list: compared with the other, the lowest group looks present
+     * and is never written.
+     *
+     * @return array
+     */
+    public function ownStorageGroups()
+    {
+        $groups = (array)$this->get('storagegroups');
+        if ($this->isDirty('storagegroups')) {
+            return $groups;
+        }
+        return $this->assocBaseline['storagegroups'] ?? $groups;
+    }
+    /**
+     * Holds the storage groups read for an image or a snapin.
+     *
+     * With no association row the list is the lowest group, for the readers,
+     * and the baseline is empty, for assocSetter(). A second read replaces
+     * the list, so it replaces the baseline too.
+     *
+     * @param array $groups the associated group ids
+     *
+     * @return void
+     */
+    protected function _holdStorageGroups(array $groups)
+    {
+        unset($this->assocBaseline['storagegroups']);
+        if (count($groups) < 1) {
+            $groups = [self::minId(Route::getIds('storagegroup', false))];
+            $this->assocBaseline['storagegroups'] = [];
+        }
+        $this->set('storagegroups', $groups);
+    }
+    /**
+     * Adds storage groups to an image or a snapin.
+     *
+     * The first groups of an item start an empty list, so the group that
+     * _holdStorageGroups() filled in is not saved with them.
+     *
+     * @param array $addArray the group ids to add
+     *
+     * @return object
+     */
+    protected function _addStorageGroups(array $addArray)
+    {
+        if (count(array_filter($addArray)) > 0
+            && [] === $this->ownStorageGroups()
+        ) {
+            $this->set('storagegroups', []);
+        }
+        return $this->addRemItem('storagegroups', $addArray, 'merge');
+    }
+    /**
+     * Removes storage groups from an image or a snapin.
+     *
+     * An item in no group has none to remove. Its list is the group that
+     * _holdStorageGroups() filled in, and an edit of that list would save it.
+     *
+     * @param array $removeArray the group ids to remove
+     *
+     * @return object
+     */
+    protected function _removeStorageGroups(array $removeArray)
+    {
+        if ([] === $this->ownStorageGroups()) {
+            return $this;
+        }
+        return $this->addRemItem('storagegroups', $removeArray, 'diff');
     }
     /**
      * Adds or removes items from key field.
@@ -2761,6 +2940,125 @@ abstract class FOGController extends FOGBase
         return new $man;
     }
     /**
+     * Will a save change one of these id fields, or make a new row?
+     *
+     * Compared by value: set() marks a field dirty even when a client sends
+     * back the value it read.
+     *
+     * @param array $fields the id fields to compare
+     *
+     * @return bool
+     */
+    protected function differsFromStored(array $fields)
+    {
+        $id = (int)$this->get('id');
+        $stored = $id > 0 ? self::getClass(self::shortName($this), $id) : null;
+        if (null === $stored || !$stored->isValid()) {
+            return true;
+        }
+        foreach ($fields as $field) {
+            if ((int)$this->get($field) !== (int)$stored->get($field)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * The links the next assocSetter() of this association will add.
+     *
+     * For a check that must refuse before save() writes the row.
+     *
+     * @param string $assocItem    the association, as for assocSetter()
+     * @param string $alterItem    the other end, as for assocSetter()
+     * @param bool   $implicitCall as for assocSetter()
+     *
+     * @return array the other end's ids; empty when the caller changed nothing
+     */
+    protected function assocAdded($assocItem, $alterItem = '', $implicitCall = false)
+    {
+        return $this->_assocChange($assocItem, $alterItem, $implicitCall)[0];
+    }
+    /**
+     * The ids assocSetter() would unlink, for a check before the save.
+     *
+     * @param string $assocItem    as for assocSetter()
+     * @param string $alterItem    as for assocSetter()
+     * @param bool   $implicitCall as for assocSetter()
+     *
+     * @return array
+     */
+    protected function assocDropped($assocItem, $alterItem = '', $implicitCall = false)
+    {
+        return $this->_assocChange($assocItem, $alterItem, $implicitCall)[1];
+    }
+    /**
+     * What assocSetter() would do now.
+     *
+     * @param string $assocItem    as for assocSetter()
+     * @param string $alterItem    as for assocSetter()
+     * @param bool   $implicitCall as for assocSetter()
+     *
+     * @return array the ids to link, and the ids to unlink
+     */
+    private function _assocChange($assocItem, $alterItem, $implicitCall)
+    {
+        $alterItem = strtolower($alterItem ?: $assocItem);
+        $plural = "{$alterItem}s";
+        if (!$this->isDirty($plural)) {
+            return [[], []];
+        }
+        $id = (int)$this->get('id');
+        $cur = $id < 1 ? [] : Route::getIds(
+            $implicitCall ? $assocItem : "{$assocItem}Association",
+            [strtolower(self::shortName($this)) . 'ID' => $id],
+            "{$alterItem}ID"
+        );
+        $items = self::positiveIntIds($this->get($plural));
+
+        return [
+            $this->_assocToAdd($plural, $items, $cur),
+            $this->_assocToRemove($plural, $items, $cur)
+        ];
+    }
+    /**
+     * The ids to add to an association: what the caller added to the list as
+     * first read, less what the table already holds. See assocSetter().
+     *
+     * @param string $plural the association's list key
+     * @param array  $items  the list to store
+     * @param mixed  $cur    the ids the table holds
+     *
+     * @return array
+     */
+    private function _assocToAdd($plural, $items, $cur)
+    {
+        return array_diff(
+            array_key_exists($plural, $this->assocBaseline)
+                ? array_diff($items, self::positiveIntIds($this->assocBaseline[$plural]))
+                : (array)$items,
+            (array)$cur
+        );
+    }
+    /**
+     * The ids to unlink: in the table and not in $items. With a list as
+     * first read, only what this object dropped; see assocSetter().
+     *
+     * @param string $plural the association list
+     * @param array  $items  the list this object holds, positive integers
+     * @param array  $cur    the ids linked in the database now
+     *
+     * @return array
+     */
+    private function _assocToRemove($plural, $items, $cur)
+    {
+        return array_key_exists($plural, $this->assocBaseline)
+            ? array_intersect(
+                array_diff(self::positiveIntIds($this->assocBaseline[$plural]), $items),
+                (array)$cur
+            )
+            : array_diff((array)$cur, (array)$items);
+    }
+    /**
      * Sets values for associative fields.
      *
      * @param string $assocItem    the assoc item to work from/with
@@ -2824,19 +3122,14 @@ abstract class FOGController extends FOGBase
         // list was read lazily and edited in memory, so any link another
         // writer added after that read is in $cur and not in $items: diffing
         // $cur against $items would delete it. With the list as first read
-        // ($base) the caller's own work is $items against $base: the links
+        // (assocBaseline) the caller's own work is $items against it: the links
         // it dropped, and the links it added. A link it dropped that is
         // already gone, or one it added that is already there, is left alone.
         // An object with no read of this list (new, or built from an array)
-        // has no $base and diffs the whole table as it always did.
-        $base = array_key_exists($plural, $this->assocBaseline)
-            ? self::positiveIntIds($this->assocBaseline[$plural])
-            : null;
-
+        // has no baseline and diffs the whole table as it always did.
+        //
         // Determine items to remove (in $cur but not in $items).
-        $rem = null === $base
-            ? array_diff((array)$cur, (array)$items)
-            : array_intersect(array_diff($base, $items), (array)$cur);
+        $rem = $this->_assocToRemove($plural, $items, $cur);
         if (count($rem ?: [])) {
             Route::deletemass(
                 $classCall,
@@ -2848,10 +3141,7 @@ abstract class FOGController extends FOGBase
         }
 
         // Determine items to add (in $items but not in $cur).
-        $diff = array_diff(
-            null === $base ? (array)$items : array_diff($items, $base),
-            (array)$cur
-        );
+        $diff = $this->_assocToAdd($plural, $items, $cur);
         // The list is now what the table holds for this object's own edits.
         $this->assocBaseline[$plural] = $items;
         if (!count($diff ?: [])) {
@@ -2919,16 +3209,28 @@ abstract class FOGController extends FOGBase
         if (!count($added ?: []) && !count($removed ?: [])) {
             return $this;
         }
-        self::$HookManager->processEvent(
-            'ASSOCIATION_UPDATED',
-            [
-                'association' => $classCall,
-                'owner' => $this,
-                'item' => $alterItem,
-                'added' => array_values(array_map('intval', (array)$added)),
-                'removed' => array_values(array_map('intval', (array)$removed))
-            ]
+        $event = [
+            'association' => $classCall,
+            'owner' => $this,
+            'item' => $alterItem,
+            'added' => array_values(array_map('intval', (array)$added)),
+            'removed' => array_values(array_map('intval', (array)$removed))
+        ];
+        $fire = static function () use ($event) {
+            self::$HookManager->processEvent('ASSOCIATION_UPDATED', $event);
+        };
+        // Inside a transaction the rows can still be rolled back, so the
+        // listeners hear of them after the COMMIT, or not at all (#3392).
+        $held = PDODB::afterTransaction(
+            static function ($committed) use ($fire) {
+                if ($committed) {
+                    $fire();
+                }
+            }
         );
+        if (!$held) {
+            $fire();
+        }
         return $this;
     }
     /**
@@ -3098,6 +3400,19 @@ abstract class FOGController extends FOGBase
             unset($column);
         }
 
+        // Only the items the user may see (#3414), in the rows and in both
+        // counts. complex() adds the last argument to the total as a WHERE,
+        // so a caller's own total, which can hold a WHERE, does not get it.
+        $visible = Route::visibleWhere($primary);
+        if (null !== $visible) {
+            $visible = '(' . $visible . ')';
+            if ('' !== $qTotalStr) {
+                $where = '' === (string)$where
+                    ? $visible
+                    : '(' . $where . ') AND ' . $visible;
+                $visible = null;
+            }
+        }
         // $extra adds keys beside the DataTables ones, such as
         // recordsAssociated for an association tab's info-card count. It
         // never replaces a key complex() set.
@@ -3110,7 +3425,8 @@ abstract class FOGController extends FOGBase
                 $sqlStr,
                 $sqlFilterStr,
                 $sqlTotalStr,
-                $where
+                $where,
+                $visible
             ) + $extra
         );
         exit;

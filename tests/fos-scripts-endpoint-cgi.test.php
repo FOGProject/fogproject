@@ -26,6 +26,7 @@
  */
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 
 // ---------------------------------------------------------------- child mode
 
@@ -81,7 +82,7 @@ function fsRun($bin, $base, array $query)
     ];
     $pipes = [];
     $proc = proc_open(
-        [$bin],
+        array_merge([$bin], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes,
         null,

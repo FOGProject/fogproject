@@ -59,6 +59,15 @@ class FOGURLRequests extends FOGBase
      */
     private $_timeout = 86400;
     /**
+     * The timeout that the settings give.
+     *
+     * One object serves every request of a process. _reset() puts this back,
+     * so a caller's own timeout ends with its request.
+     *
+     * @var int
+     */
+    private $_baseTimeout = 86400;
+    /**
      * Defines a specific call back request.
      *
      * TODO: Fixup more appropriately to get data
@@ -170,7 +179,8 @@ class FOGURLRequests extends FOGBase
         $this->_aconntimeout = $override($aconntimeout, $this->_aconntimeout)
             ?? $this->_aconntimeout;
         $this->_conntimeout = $override($conntimeout) ?? $this->_conntimeout;
-        $this->_timeout = $override($timeout) ?? $this->_timeout;
+        $this->_baseTimeout = $override($timeout) ?? $this->_baseTimeout;
+        $this->_timeout = $this->_baseTimeout;
         $this->_callback = $callback;
         $this->options = $this->_baseOptions();
     }
@@ -207,6 +217,7 @@ class FOGURLRequests extends FOGBase
     private function _reset()
     {
         $this->_windowSize = 20;
+        $this->_timeout = $this->_baseTimeout;
         $this->_callback = '';
         $this->_headers = [];
         $this->_response = [];
@@ -513,21 +524,35 @@ class FOGURLRequests extends FOGBase
          * applied on an install that had none.
          */
         return [
-            'hosts' => array_values(
-                array_unique(
-                    array_filter(
-                        array_map(
-                            function ($host) {
-                                return strtolower(trim((string)$host));
-                            },
-                            $IPs
-                        ),
-                        'strlen'
-                    )
-                )
-            ),
+            'hosts' => self::ownHosts($IPs),
             'options' => $options,
         ];
+    }
+    /**
+     * The stored addresses in the form isFogHost() compares.
+     *
+     * An IPv6 address can be saved with brackets, and isFogHost() removes
+     * them from the URL, so they are removed here too (#3303). Brackets
+     * around anything else stay, and the rest of the text is not changed.
+     *
+     * @param array $addresses the addresses as stored
+     *
+     * @return array lowercase, no empty value, no duplicate
+     */
+    public static function ownHosts(array $addresses)
+    {
+        $hosts = [];
+        foreach ($addresses as $address) {
+            $host = strtolower(trim((string)$address));
+            $bare = trim($host, '[]');
+            if ("[$bare]" === $host && self::isIPv6($bare)) {
+                $host = $bare;
+            }
+            if ('' !== $host) {
+                $hosts[] = $host;
+            }
+        }
+        return array_values(array_unique($hosts));
     }
     /**
      * Whether a URL addresses a host this FOG install owns.
@@ -541,7 +566,7 @@ class FOGURLRequests extends FOGBase
      * database, and the cases that matter are the ones that must NOT match.
      *
      * @param string $url   the URL about to be requested
-     * @param array  $hosts the hosts this install owns, already lowercased
+     * @param array  $hosts the hosts this install owns, from ownHosts()
      *
      * @return bool
      */
@@ -551,8 +576,8 @@ class FOGURLRequests extends FOGBase
         if (!is_string($host) || '' === $host) {
             return false;
         }
-        // parse_url keeps the brackets on an IPv6 literal; the stored value
-        // has none.
+        // parse_url keeps the brackets on an IPv6 literal; ownHosts() has
+        // removed them from the stored value.
         $host = strtolower(trim($host, '[]'));
 
         return in_array($host, $hosts, true);
@@ -739,8 +764,8 @@ class FOGURLRequests extends FOGBase
      * @param mixed  $data       post/get data possibly
      * @param bool   $sendAsJSON Send data as json if needed
      * @param mixed  $auth       Any authorization data needed
-     * @param string $callback   A callback to use if needed
-     * @param string $file       A filename to use to download a file
+     * @param mixed  $callback   A callback to use if needed
+     * @param mixed  $file       A filename to use to download a file
      * @param mixed  $timeout    allow updating timeout values
      * @param array  $headers    Send specific headers.
      *
@@ -864,7 +889,9 @@ class FOGURLRequests extends FOGBase
             $sshPort = (int)$sshPort ?: self::$FOGSSH->port;
         }
         foreach ((array) $urls as $url) {
-            $url = parse_url($url);
+            // A bare IPv6 address needs brackets, or parse_url() and
+            // fsockopen() read its colons as a port (#3295).
+            $url = parse_url(self::urlHost($url));
             if (!isset($url['host']) && isset($url['path'])) {
                 $url['host'] = $url['path'];
             }

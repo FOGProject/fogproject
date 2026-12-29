@@ -244,6 +244,7 @@ namespace {
         public function taskCheckIn()
         {
             $this->fields['stateID'] = 2;
+            return true;
         }
         public function isCapture($nums = false)
         {
@@ -271,6 +272,17 @@ namespace {
                 $this->saved = true;
             }
             return true;
+        }
+        /** @var bool whether another request ended the task (#3436) */
+        public $ended = false;
+        // No row to lock.
+        public function saveLive(array $fields, ?callable $also = null)
+        {
+            if ($this->ended) {
+                return false;
+            }
+            $this->fields = $fields + $this->fields;
+            return $this->save();
         }
         public function getInFrontOfHostCount()
         {
@@ -380,6 +392,14 @@ namespace {
     $t->check(
         'require: and it is put back to queued, so it holds no place in the node\'s line',
         [1] === $Task->savedStates && 1 === $Task->get('stateID')
+    );
+    // Canceled while the check ran: it stays canceled, and FOS is told.
+    $Task = taskOn(4, false);
+    $Task->ended = true;
+    $out = policyCheckIn($Task);
+    $t->check(
+        "require: a refused task that was canceled is not put back (got: $out)",
+        [] === $Task->savedStates && 0 === strpos($out, 'No Active Task found for Host')
     );
     // A task already waiting in line (checked in, 2) or already started (in
     // progress, 3) goes back to queued too, not to the state it came in with.

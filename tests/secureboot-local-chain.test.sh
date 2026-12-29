@@ -301,6 +301,7 @@ FLOW='
 BOOT_url_proto=https; BOOT_rebuild_ipxe_with_my_ca=yes
 downloadipxesecureboot() { :; }; configureTFTPandPXE() { :; }
 restorePreservedCustomizations() { :; }; _resignRefind() { :; }
+_finishWebBackup() { :; }
 _resignCustomKernels() { :; }; _signLocalIpxe() { :; }
 eval "_realStage() $(declare -f _stageLocalSbChain | tail -n +2)"
 _stageLocalSbChain() { _realStage >/dev/null; }

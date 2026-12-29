@@ -576,6 +576,12 @@ function cfxOverrides($table)
                 return '00:00:0' . $k;
             },
         ],
+        // The column holds only 0 or 1 (#3697), so a filler string is refused.
+        'scheduledTasks' => [
+            'stIsGroup' => static function ($k) {
+                return (string)($k % 2);
+            },
+        ],
         'tasks' => [
             // Complete or Canceled: never queued or in progress.
             'taskStateID' => static function ($k) {

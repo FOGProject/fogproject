@@ -14,8 +14,7 @@
 namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
-use FOG\Items\SnapinJob;
-use FOG\Items\TaskType;
+use FOG\Boot\UbootTftpSync;
 use FOG\Router\Route;
 
 /**
@@ -59,11 +58,12 @@ class SnapinJobManager extends FOGManagerController
      *
      * Refs https://github.com/FOGProject/fogproject/issues/885
      *
-     * @param array $snapinjobids The jobs to cancel.
+     * @param array       $snapinjobids The jobs to cancel.
+     * @param string|null $authSource   As for TaskManager::auditCancel().
      *
      * @return bool
      */
-    public function cancel($snapinjobids)
+    public function cancel($snapinjobids, $authSource = null)
     {
         $snapinjobids = array_filter((array) $snapinjobids);
         if (!count($snapinjobids)) {
@@ -82,7 +82,7 @@ class SnapinJobManager extends FOGManagerController
         );
         if (count($snapintaskids ?: [])) {
             (new SnapinTaskManager())
-                ->cancel($snapintaskids);
+                ->cancel($snapintaskids, $authSource);
         }
         // Only jobs still queued or running, so a job that already finished is
         // not rewritten to Canceled after the fact.
@@ -96,56 +96,24 @@ class SnapinJobManager extends FOGManagerController
         if (!count($toCancel ?: [])) {
             return true;
         }
-        $this->update(
-            ['id' => $toCancel],
+        // A host sitting on a snapin-ONLY task has nothing left to do once its
+        // last job is canceled, so the task goes with it. SnapinTaskManager
+        // already does this on the path where tasks exist; mirrored here for
+        // the path where they have been deleted, or the host would keep an
+        // active task pointing at a canceled job.
+        $hostTasks = (new SnapinTaskManager())->surplusTasks($toCancel);
+        // Before the jobs, so that a job stays open while its task could not
+        // be canceled (#3409).
+        $fileHosts = [];
+        if (!(new TaskManager())->cancelTaskRows($hostTasks, $fileHosts, $authSource)) {
+            return false;
+        }
+        $saved = $this->update(
+            ['id' => $toCancel, 'stateID' => $activeStates],
             '',
             ['stateID' => $canceled]
         );
-        // A host sitting on a snapin-ONLY task has nothing left to do once its
-        // job is canceled, so the task goes with it. SnapinTaskManager already
-        // does this on the path where tasks exist; mirrored here for the path
-        // where they have been deleted, or the host would keep an active task
-        // pointing at a canceled job.
-        //
-        // Guarded rather than trusted: get('host') on a job whose host row is
-        // gone returns a string, and calling into that is the same fatal that
-        // breaks the snapintask list endpoint.
-        $hostTasks = [];
-        foreach ((array) $toCancel as $jobID) {
-            $left = Route::getCount(
-                'snapintask',
-                [
-                    'jobID' => $jobID,
-                    'stateID' => $activeStates
-                ]
-            );
-            if ($left > 0) {
-                continue;
-            }
-            $Host = (new SnapinJob($jobID))->get('host');
-            if (!is_object($Host) || !$Host->isValid()) {
-                continue;
-            }
-            $Task = $Host->get('task');
-            if (!is_object($Task) || !$Task->isValid()) {
-                continue;
-            }
-            if (in_array($Task->get('typeID'), TaskType::SNAPINTASKS)) {
-                $hostTasks[] = $Task->get('id');
-            }
-        }
-        if (count($hostTasks ?: [])) {
-            (new TaskManager())
-                ->update(
-                    ['id' => $hostTasks],
-                    '',
-                    [
-                        'stateID' => $canceled,
-                        'stateChangedTime' => self::niceDate()
-                            ->format('Y-m-d H:i:s')
-                    ]
-                );
-        }
-        return true;
+        UbootTftpSync::removeMany($fileHosts);
+        return $saved;
     }
 }

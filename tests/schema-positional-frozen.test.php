@@ -78,7 +78,7 @@ if ($failures) {
     }
     fwrite(
         STDERR,
-        "  Add a schema step as a NAMED step in commons/schema-named.php.\n"
+        "  Add a schema step as a NAMED step: commons/schema-named/<id>.php.\n"
         . "  Do not append to commons/schema.php or raise FOG_SCHEMA (#2894).\n"
     );
     exit(1);

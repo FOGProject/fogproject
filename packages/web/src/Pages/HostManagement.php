@@ -23,6 +23,7 @@ use FOG\Assign\Resolver;
 use FOG\Assign\SoftwareGrid;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Boot\SecureBootState;
@@ -37,10 +38,13 @@ use FOG\Items\HostFirmware;
 use FOG\Items\HostImagingRate;
 use FOG\Items\HostNetworkNeighbor;
 use FOG\Items\HostPerfTest;
+use FOG\Items\Image;
+use FOG\Items\Inventory;
 use FOG\Items\MACAddress;
 use FOG\Items\PowerManagement;
 use FOG\Items\ScheduledTask;
 use FOG\Items\Setting;
+use FOG\Items\Site;
 use FOG\Items\Software;
 use FOG\Items\Task;
 use FOG\Items\TaskType;
@@ -410,6 +414,74 @@ class HostManagement extends FOGPage
         echo '</div>';
         echo '</div>';
         echo '</div>';
+        // The list the Online, Offline and Agents Enrolled counts open.
+        echo self::overviewListModal(['host']);
+    }
+    /**
+     * The hosts behind the Online or Offline tile, as JSON.
+     *
+     * The get prefix maps to host.view in Authorization, the permission of
+     * this page. A state that is not online or offline is a 400.
+     *
+     * @return void
+     */
+    public function getOverviewPingHosts()
+    {
+        header('Content-type: application/json');
+        $state = (string)self::requestParam('state', '');
+        if (!in_array($state, ['online', 'offline'], true)) {
+            // jsonSend() exits.
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(['error' => _('Invalid request.')])
+            );
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(
+                [
+                    'data' => self::overviewPingHosts(
+                        $state,
+                        Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+                    )
+                ]
+            )
+        );
+    }
+    /**
+     * The hosts the Online or Offline tile counts: the non-pending hosts
+     * whose ping code GroupManagement::overviewPingState() classifies as
+     * $state, the rule overviewCounts() counts them by.
+     *
+     * Every host, no LIMIT: the popup lists what the tile counts.
+     *
+     * @param string      $state 'online' or 'offline'.
+     * @param string|null $where The host scope fragment, or null for none.
+     *
+     * @return array[] id, name, by name
+     */
+    public static function overviewPingHosts($state, $where)
+    {
+        $rows = self::$DB->query(
+            'SELECT `hostID` AS `id`, `hostName` AS `name`, '
+            . '`hostPingCode` AS `code` FROM `hosts` '
+            . 'WHERE `hostPending` = 0'
+            . (null === $where ? '' : ' AND (' . $where . ')')
+            . ' ORDER BY `hostName` ASC'
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false, and (array)false is [false].
+        $rows = is_array($rows) ? $rows : [];
+        $out = [];
+        foreach ($rows as $row) {
+            if ($state !== GroupManagement::overviewPingState($row['code'], true)) {
+                continue;
+            }
+            $out[] = [
+                'id' => (int)$row['id'],
+                'name' => (string)$row['name']
+            ];
+        }
+        return $out;
     }
     /**
      * The enrolled agent hosts for the Agent Versions table, as JSON
@@ -583,7 +655,9 @@ class HostManagement extends FOGPage
                     'ip' => (string)$row['ip'],
                     // The host list's own formatter for this column.
                     'lastseen' => self::validDate($row['lastseen'])
-                        ? self::niceDate($row['lastseen'])->format('Y-m-d H:i:s')
+                        ? self::toDisplayStored($row['lastseen'])->format(
+                            self::displayFormat('datetime')
+                        )
                         : ''
                 ];
             }
@@ -768,16 +842,26 @@ class HostManagement extends FOGPage
             []
         ];
 
-        $buttons = self::makeButton(
-            'approve',
-            _('Approve selected'),
-            'btn btn-primary float-end'
-        );
-        $buttons .= self::makeButton(
-            'delete',
-            _('Delete selected'),
-            'btn btn-danger float-start'
-        );
+        // Approve posts to sub=pending, Delete selected to sub=deletemulti.
+        $buttons = '';
+        if (Authorization::can(
+            Authorization::resolvePagePermission('host', 'pending', true)
+        )) {
+            $buttons .= self::makeButton(
+                'approve',
+                _('Approve selected'),
+                'btn btn-primary float-end'
+            );
+        }
+        if (Authorization::can(
+            Authorization::resolvePagePermission('host', 'deletemulti', true)
+        )) {
+            $buttons .= self::makeButton(
+                'delete',
+                _('Delete selected'),
+                'btn btn-danger float-start'
+            );
+        }
 
         $modalApprovalBtns = self::makeButton(
             'confirmApproveModal',
@@ -862,6 +946,25 @@ class HostManagement extends FOGPage
         );
         $remitems = $items['remitems'];
         $pending = $items['pending'];
+        // Check every posted id before any write (site scope): one
+        // host out of scope refuses the whole request. These checks are
+        // separate blocks, ahead of the delete and the approve below, so that
+        // a delete cannot run before the approve ids are judged.
+        if (isset($_POST['confirmdel'])) {
+            // The route needs host.edit. A delete needs host.delete too.
+            try {
+                Authorization::assertPermission(
+                    'host.delete',
+                    _('You do not have permission to delete hosts. Nothing was deleted.')
+                );
+            } catch (\Exception $e) {
+                self::sendFail($e, _('Delete Host Fail'), HTTPResponseCodes::HTTP_FORBIDDEN, Audit::DENIED);
+            }
+            Route::assertRowsVisible('host', (array)$remitems);
+        }
+        if (isset($_POST['approvepending'])) {
+            Route::assertRowsVisible('host', (array)$pending);
+        }
         if (isset($_POST['confirmdel'])) {
             Route::deletemass(
                 'host',
@@ -921,23 +1024,29 @@ class HostManagement extends FOGPage
             ['headerData' => &$this->headerData]
         );
 
-        $buttons = self::makeButton(
-            'approve',
-            _('Approve selected'),
-            'btn btn-primary float-end'
-        );
-        // Select All can only select the page the browser holds; this
-        // approves every row matching the grid's filter, on the server.
-        $buttons .= self::makeButton(
-            'approveAll',
-            _('Approve all matching'),
-            'btn btn-secondary float-end'
-        );
-        $buttons .= self::makeButton(
-            'delete',
-            _('Delete selected'),
-            'btn btn-danger float-start'
-        );
+        // All three post to sub=pendingMacs.
+        $buttons = '';
+        if (Authorization::can(
+            Authorization::resolvePagePermission('host', 'pendingMacs', true)
+        )) {
+            $buttons .= self::makeButton(
+                'approve',
+                _('Approve selected'),
+                'btn btn-primary float-end'
+            );
+            // Select All can only select the page the browser holds; this
+            // approves every row matching the grid's filter, on the server.
+            $buttons .= self::makeButton(
+                'approveAll',
+                _('Approve all matching'),
+                'btn btn-secondary float-end'
+            );
+            $buttons .= self::makeButton(
+                'delete',
+                _('Delete selected'),
+                'btn btn-danger float-start'
+            );
+        }
 
         $modalApprovalBtns = self::makeButton(
             'confirmApproveModal',
@@ -952,8 +1061,8 @@ class HostManagement extends FOGPage
         );
         $approvalModal = self::makeModal(
             'approveModal',
-            _('Approve Pending Hosts'),
-            _('Approving the selected pending hosts.'),
+            _('Approve Pending MACs'),
+            _('Approving the selected pending MACs.'),
             $modalApprovalBtns,
             '',
             'success'
@@ -1035,6 +1144,8 @@ class HostManagement extends FOGPage
                     'MULTI_REMOVE',
                     ['removing' => &$remitems]
                 );
+                // A MAC is judged by its host, one id out of scope refuses all.
+                Route::assertRowsVisible('macaddressassociation', (array)$remitems);
                 Route::deletemass(
                     'macaddressassociation',
                     [
@@ -1052,6 +1163,7 @@ class HostManagement extends FOGPage
             }
             if (isset($_POST['approvepending'])) {
                 $errt = _('Approve MAC Fail');
+                Route::assertRowsVisible('macaddressassociation', (array)$pending);
                 (new MACAddressAssociationManager())->update(
                     [
                         'id' => $pending,
@@ -1078,7 +1190,14 @@ class HostManagement extends FOGPage
                 // anything past the cap stays pending for the next click.
                 Route::listem('macaddressassociation', ['pending' => 1]);
                 $listed = json_decode(Route::getData(), true);
-                $ids = array_column($listed['data'] ?? [], 'id');
+                // A plugin can refuse a host that the list shows, as for a
+                // selected MAC. That MAC stays pending (#3414).
+                $ids = [];
+                foreach ($listed['data'] ?? [] as $row) {
+                    if (Authorization::objectInScope('host', $row['hostID'] ?? 0)) {
+                        $ids[] = $row['id'];
+                    }
+                }
                 if (count($ids) > 0) {
                     (new MACAddressAssociationManager())->update(
                         [
@@ -1153,16 +1272,19 @@ class HostManagement extends FOGPage
             []
         ];
 
-        $buttons = self::makeButton(
-            'approve',
-            _('Approve selected'),
-            'btn btn-primary float-end'
-        );
-        $buttons .= self::makeButton(
-            'deny',
-            _('Deny selected'),
-            'btn btn-danger float-start'
-        );
+        $buttons = '';
+        if (self::mayPost('host', 'pendingAgents')) {
+            $buttons .= self::makeButton(
+                'approve',
+                _('Approve selected'),
+                'btn btn-primary float-end'
+            );
+            $buttons .= self::makeButton(
+                'deny',
+                _('Deny selected'),
+                'btn btn-danger float-start'
+            );
+        }
 
         $modalApprovalBtns = self::makeButton(
             'confirmApproveModal',
@@ -1249,6 +1371,9 @@ class HostManagement extends FOGPage
             ['pending' => $flags]
         );
         $pending = array_map('intval', (array)($items['pending'] ?? []));
+        // An enrollment is bound to a host. Every row first: one host out of
+        // scope refuses the request, before any approve or deny.
+        Route::assertRowsVisible('agentenrollment', $pending);
         $by = (string)self::$FOGUser->get('name');
         $approve = isset($_POST['approvepending']);
         $errt = $approve ? _('Approve Agent Fail') : _('Deny Agent Fail');
@@ -1324,7 +1449,7 @@ class HostManagement extends FOGPage
             self::methodNotAllowed();
         }
         $hostID = (int)filter_input(INPUT_GET, 'id');
-        Authorization::requirePageObjectScope('host', $hostID);
+        Route::assertRowsVisible('host', [$hostID]);
         // The OS must be sent, as a string. An empty string names the seat a
         // migration left blank. A missing key, or an array, is refused.
         $os = filter_input(INPUT_POST, 'os');
@@ -1397,19 +1522,24 @@ class HostManagement extends FOGPage
             []
         ];
 
-        $buttons = self::makeButton(
-            'mint',
-            _('Create token'),
-            'btn btn-primary float-end'
-        );
-        $buttons .= self::makeButton(
-            'revoke',
-            _('Revoke selected'),
-            'btn btn-danger float-start'
-        );
+        $buttons = '';
+        if (self::mayPost('host', 'createAgentToken')) {
+            $buttons .= self::makeButton(
+                'mint',
+                _('Create token'),
+                'btn btn-primary float-end'
+            );
+        }
+        if (self::mayPost('host', 'deleteAgentTokens')) {
+            $buttons .= self::makeButton(
+                'revoke',
+                _('Revoke selected'),
+                'btn btn-danger float-start'
+            );
+        }
 
         $labelClass = 'col-sm-3 col-form-label';
-        $default = self::niceDate()->modify('+7 days')->format('Y-m-d\\TH:i');
+        $default = self::toDisplay()->modify('+7 days')->format('Y-m-d\\TH:i');
         $fields = [
             self::makeLabel($labelClass, 'tokenName', _('Name'))
             => self::makeInput('form-control', 'tokenName', _('What this token is for'), 'text', 'tokenName', '', true, false, -1, 191),
@@ -1551,8 +1681,12 @@ class HostManagement extends FOGPage
         $uses = filter_input(INPUT_POST, 'tokenUnlimited')
             ? \FOG\Agent\Token::UNLIMITED
             : (int)filter_input(INPUT_POST, 'tokenUses');
-        // datetime-local sends 'Y-m-d\TH:i'; mint() wants a space.
-        $expires = str_replace('T', ' ', (string)filter_input(INPUT_POST, 'tokenExpires'));
+        // datetime-local sends 'Y-m-d\TH:i' in the viewer's time zone; mint()
+        // wants a space and the storage time zone.
+        $expires = trim(str_replace('T', ' ', (string)filter_input(INPUT_POST, 'tokenExpires')));
+        if ('' !== $expires) {
+            $expires = self::displayToStorage($expires);
+        }
         try {
             $minted = \FOG\Agent\Token::mint(
                 (string)filter_input(INPUT_POST, 'tokenName'),
@@ -1828,6 +1962,7 @@ class HostManagement extends FOGPage
                 _('Host EFI Exit Type')
             ) => $this->exitEfi
         ];
+        $fields = self::fastmerge($fields, self::_hostSiteField($labelClass));
 
         $buttons = self::makeButton(
             'send',
@@ -1947,7 +2082,7 @@ class HostManagement extends FOGPage
 
         $labelClass = 'col-sm-3 col-form-label';
 
-        return [
+        $fields = [
             self::makeLabel(
                 $labelClass,
                 'host',
@@ -2078,6 +2213,21 @@ class HostManagement extends FOGPage
                 _('Host EFI Exit Type')
             ) => $this->exitEfi
         ];
+
+        return self::fastmerge($fields, self::_hostSiteField($labelClass));
+    }
+    /**
+     * The Site field of the two create forms (#3414). Nothing on a server
+     * with no sites: siteAddField() selects the catch-all there, and a new
+     * host was in no site.
+     *
+     * @param string $labelClass the form's label class
+     *
+     * @return array fields fragment to merge onto the create form
+     */
+    private static function _hostSiteField($labelClass)
+    {
+        return SiteScope::sitesInUse() ? self::siteAddField($labelClass) : [];
     }
     /**
      * Handles the forum submission process.
@@ -2122,6 +2272,8 @@ class HostManagement extends FOGPage
                 $productKey = self::productKeyResolve($key, '');
                 $enforce = filter_has_var(INPUT_POST, 'enforce') ? 1 : 0;
                 $image = (int)filter_input(INPUT_POST, 'image');
+                // The id comes from the browser: checked like the image page.
+                Authorization::requirePageObjectScope('image', $image);
                 $kernel = trim(
                     (string)filter_input(INPUT_POST, 'kernel')
                 );
@@ -2164,6 +2316,8 @@ class HostManagement extends FOGPage
                         )
                     );
                 }
+                // Before the insert, so a refused post creates nothing.
+                $this->assertPostedSiteAllowed('host');
                 self::$Host
                     ->set('name', $host)
                     ->set('description', $description)
@@ -2187,10 +2341,7 @@ class HostManagement extends FOGPage
                         true,
                         $productKey
                     );
-                if (!self::savePlainInsert(self::$Host, _('Add host failed!'))) {
-                    $serverFault = true;
-                    throw new \Exception(_('Add host failed!'));
-                }
+                $this->saveNewWithSite('host', self::$Host, _('Add host failed!'));
                 return self::$Host;
             }
         );
@@ -2996,6 +3147,14 @@ class HostManagement extends FOGPage
         $imageID = trim(
             (string)filter_input(INPUT_POST, 'image')
         );
+        // A new image is checked like the image page. The stored one stays
+        // allowed. An integer, so the id checked is the id saved.
+        if ('' !== $imageID) {
+            $imageID = (int)$imageID;
+            if ($imageID !== (int)$this->obj->get('imageID')) {
+                Authorization::requirePageObjectScope('image', $imageID);
+            }
+        }
         $key = trim(
             (string)filter_input(INPUT_POST, 'key')
         );
@@ -3136,6 +3295,11 @@ class HostManagement extends FOGPage
         $archIds = array_keys(Architecture::pickable('host'));
         if (count($archIds) < 1) {
             $archIds = [0];
+        }
+        // The stored one stays in the list when hosts can no longer pick it.
+        // Without its option the form would post an empty value.
+        if ((int)$matchID > 0) {
+            $archIds[] = (int)$matchID;
         }
 
         return (new ArchitectureManager())
@@ -4060,10 +4224,13 @@ class HostManagement extends FOGPage
                 . ' proves the key belongs to this machine. It is not sent'
                 . ' the domain join password until you approve it.'
                 . ' Approve only if you know this machine checked in just now.'
-            )) . '</p><button type="button" id="approve-client"'
-                . ' class="btn btn-success" data-client-key="'
-                . \Initiator::e(self::_legacyClientKeyId($this->obj)) . '">'
-                . \Initiator::e(_('Approve FOG Client')) . '</button>';
+            )) . '</p>';
+            if (self::mayPost('host', 'edit')) {
+                $out .= '<button type="button" id="approve-client"'
+                    . ' class="btn btn-success" data-client-key="'
+                    . \Initiator::e(self::_legacyClientKeyId($this->obj)) . '">'
+                    . \Initiator::e(_('Approve FOG Client')) . '</button>';
+            }
         }
         return $out . '</div></details>';
     }
@@ -4339,9 +4506,13 @@ class HostManagement extends FOGPage
         $candidatePanel = '<details class="mb-3"><summary>'
             . \Initiator::e(_('Target computer account')) . '</summary><div class="pt-2">'
             . $confirmedHtml
-            . '<p>' . \Initiator::e(_('Inspect the current directory candidate before confirming it.'))
-            . '</p><button type="button" id="rejoin-inspect" class="btn btn-secondary">'
-            . \Initiator::e(_('Inspect target candidate')) . '</button>'
+            . (
+                self::mayPost('host', 'edit')
+                ? '<p>' . \Initiator::e(_('Inspect the current directory candidate before confirming it.'))
+                . '</p><button type="button" id="rejoin-inspect" class="btn btn-secondary">'
+                . \Initiator::e(_('Inspect target candidate')) . '</button>'
+                : ''
+            )
             . '<div id="rejoin-target-candidate"></div>'
             . '</div></details>';
 
@@ -4613,7 +4784,8 @@ class HostManagement extends FOGPage
             'application/x-www-form-urlencoded',
             true
         );
-        echo '<div id="' . $node . '-active-directory" class="">';
+        // No ID: the tab pane has $node-active-directory (#3709).
+        echo '<div>';
         echo '<div class="card-body">' . $rendered . '</div>';
         echo '<div class="card-footer">' . $buttons . '</div>';
         echo '</form></div></div>';
@@ -5763,8 +5935,17 @@ class HostManagement extends FOGPage
                 INPUT_POST,
                 ['rempowermanagements' => $flags]
             );
-            $pmid = $pmid['rempowermanagements'];
-            Route::deletemass('powermanagement', ['id' => $pmid]);
+            $pmid = (array)$pmid['rempowermanagements'];
+            Route::assertRowsVisible('powermanagement', $pmid);
+            // Only the schedules of the host this page edits (#3485).
+            $own = [
+                'id' => $pmid,
+                'hostID' => $this->obj->get('id')
+            ];
+            if (!Route::getIds('powermanagement', $own)) {
+                throw new \Exception(_('This host has none of the selected schedules.'));
+            }
+            Route::deletemass('powermanagement', $own);
         }
     }
     /**
@@ -5833,10 +6014,7 @@ class HostManagement extends FOGPage
         $casever = $Inv->get('casever');
         $caseser = $Inv->get('caseserial');
         $caseast = $Inv->get('caseasset');
-        $gpuvendors = $Inv->get('gpuvendors');
-        $gpuproducts = $Inv->get('gpuproducts');
-        $gpuvendorsArray = explode(',', $gpuvendors);
-        $gpuproductsArray = explode(',', $gpuproducts);
+        $gpus = Inventory::getGpus($Inv->get('gpuvendors'), $Inv->get('gpuproducts'));
 
         $labelClass = 'col-sm-3 col-form-label';
 
@@ -6383,7 +6561,7 @@ class HostManagement extends FOGPage
                     true
                 )
             ];
-            for ($i = 0; $i < count($gpuvendorsArray); $i++) {
+            foreach ($gpus as $i => list($gpuVendor, $gpuProduct)) {
                 $fields[
                     self::makeLabel(
                         $labelClass,
@@ -6396,7 +6574,7 @@ class HostManagement extends FOGPage
                     '',
                     'text',
                     '',
-                    $gpuvendorsArray[$i],
+                    $gpuVendor,
                     false,
                     false,
                     -1,
@@ -6416,7 +6594,7 @@ class HostManagement extends FOGPage
                     '',
                     'text',
                     '',
-                    $gpuproductsArray[$i],
+                    $gpuProduct,
                     false,
                     false,
                     -1,
@@ -7117,7 +7295,7 @@ class HostManagement extends FOGPage
                 // new, so it never predates the UTC boundary and needs none
                 // of dateOrNever()'s marker.
                 self::toDisplayStored($lastRate['recordedAt'])
-                    ->format('Y-m-d H:i')
+                    ->format(self::displayFormat('datetime-short'))
             );
         }
         // Info-card notes that mirror a General-tab control, so the card
@@ -8131,12 +8309,15 @@ class HostManagement extends FOGPage
      * is no honest answer when they differ. What the hosts currently hold is
      * reported by the hint beside it instead, where "(varies)" is sayable.
      *
-     * @param string $key  the field key
-     * @param array  $spec that field's entry
+     * @param string $key    the field key
+     * @param array  $spec   that field's entry
+     * @param string $shared the value the hosts share, only to read its label:
+     *                       a picker lists a disabled image, or one the user
+     *                       may not see, only when it is the current value
      *
      * @return string
      */
-    private function massEditValueControl($key, array $spec)
+    private function massEditValueControl($key, array $spec, $shared = '')
     {
         $name = 'value[' . $key . ']';
         $id = self::massEditControlId('value', $key);
@@ -8144,7 +8325,7 @@ class HostManagement extends FOGPage
         switch ($kind) {
             case 'image':
                 return (new ImageManager())
-                    ->buildSelectBox('', $name, 'name', '', false, 'id', $id);
+                    ->buildSelectBox($shared, $name, 'name', '', false, 'id', $id);
                 /**
                  * The same picker the single-host form uses. Mass edit was left on
                  * a free-text box when the dropdowns landed, so the one place a
@@ -8177,7 +8358,7 @@ class HostManagement extends FOGPage
             case 'efiexit':
                 return Setting::buildExitSelector($name, '', true, $id);
             case 'arch':
-                return self::hostArchSelector('', $name, $id);
+                return self::hostArchSelector($shared, $name, $id);
             case 'textarea':
                 return self::makeTextarea('form-control', $name, '', $id);
             case 'datetime':
@@ -8311,6 +8492,33 @@ class HostManagement extends FOGPage
     }
 
     /**
+     * The label a picker shows for a stored value.
+     *
+     * Read from the rendered control, so each kind of picker is covered and
+     * none can show one name in its list and another in its hint.
+     *
+     * @param string $control the HTML of the value control
+     * @param string $value   the stored value
+     *
+     * @return string the label, or the value when the control has none for it
+     */
+    private static function massEditLabel($control, $value)
+    {
+        preg_match_all(
+            '/<option\b[^>]*\bvalue="([^"]*)"[^>]*>(.*?)<\/option>/s',
+            (string)$control,
+            $options,
+            PREG_SET_ORDER
+        );
+        foreach ($options as $option) {
+            if (html_entity_decode($option[1], ENT_QUOTES, 'UTF-8') === (string)$value) {
+                return trim(html_entity_decode($option[2], ENT_QUOTES, 'UTF-8'));
+            }
+        }
+        return (string)$value;
+    }
+
+    /**
      * What the selection currently holds, per field, ready to render.
      *
      * Mixed values are SHOWN, never resolved (ADR 0038 decision 11): forty
@@ -8342,6 +8550,17 @@ class HostManagement extends FOGPage
                 $shared[$key]['value'] = self::toDisplayStored(
                     $shared[$key]['value']
                 )->format('Y-m-d H:i:s');
+            }
+            // A picker stores an id or a code and shows a name. The hint says
+            // what the picker beside it says, not "2" for an image.
+            if (empty($spec['secret'])
+                && !empty($shared[$key]['uniform'])
+                && '' !== $shared[$key]['value']
+            ) {
+                $shared[$key]['value'] = self::massEditLabel(
+                    $this->massEditValueControl($key, $spec, $shared[$key]['value']),
+                    $shared[$key]['value']
+                );
             }
             // A credential reports agreement and not the value. Both
             // secrets here match Redaction::CREDENTIAL_PATTERN, and a form
@@ -8714,6 +8933,14 @@ class HostManagement extends FOGPage
             }
 
             $updates = MassEdit::columnUpdates($resolved, $coreFields);
+            // An image that is new to a selected host is checked like the
+            // image page. An integer, so the id checked is the id saved.
+            if (!empty($updates['imageID'])) {
+                $updates['imageID'] = (int)$updates['imageID'];
+                if (Image::isNewFor($updates['imageID'], $hosts)) {
+                    Authorization::requirePageObjectScope('image', $updates['imageID']);
+                }
+            }
             $affected = 0;
             if (count($updates) > 0) {
                 // One statement over the whole selection. Guarded on being
@@ -8952,6 +9179,10 @@ class HostManagement extends FOGPage
                     )
                 );
             }
+            // The site of the groups made here (#3414). This window has no
+            // Site field, so a user with several sites cannot choose: the
+            // group is in no site, and the answer below says so.
+            $siteID = count($groups_new) ? Site::onlySite() : 0;
             $touched = [];
             foreach ($groups as $group) {
                 $Group = new Group($group);
@@ -8987,9 +9218,7 @@ class HostManagement extends FOGPage
                 // have dropped its other members. The refusal starts with
                 // this text and answers 400 below.
                 $failText = sprintf(_('Could not create the group "%s"'), $group);
-                if (!self::savePlainInsert($New, $failText)) {
-                    throw new \Exception($failText);
-                }
+                $this->saveNewWithSite('group', $New, $failText, $siteID);
                 $touched[] = $group;
             }
             // Membership is the label, and ADR 0038 makes this the surface it
@@ -9020,7 +9249,9 @@ class HostManagement extends FOGPage
                             _('Added %1$d host(s) to %2$d group(s).'),
                             count($hosts),
                             count($touched)
-                        ),
+                        ) . (count($groups_new) && '' !== Site::unsitedNote(true)
+                            ? ' ' . _('The new groups are in no site. You cannot see them until an administrator puts them in a site that you are in.')
+                            : ''),
                     'title' => $remove
                         ? _('Remove Hosts from Groups Success')
                         : _('Add Hosts to Groups Success')
@@ -9217,14 +9448,11 @@ class HostManagement extends FOGPage
      */
     public function getPendingList()
     {
-        Route::listem(
-            'host',
-            ['pending' => 1]
-        );
+        $listed = self::_pendingRows('host');
         // listem() returns host rows whole, secrets included: strip them
         // as the REST emitter does. The pending grid shows name, primac
         // and description only.
-        echo self::stripGridPayload(Route::getData());
+        echo self::stripGridPayload($listed);
         exit;
     }
     /**
@@ -9234,12 +9462,29 @@ class HostManagement extends FOGPage
      */
     public function getPendingMacList()
     {
-        Route::listem(
-            'macaddressassociation',
-            ['pending' => 1]
-        );
-        echo Route::getData();
+        echo self::_pendingRows('macaddressassociation');
         exit;
+    }
+    /**
+     * The pending rows of a class as a grid payload.
+     *
+     * listem() counts the whole table in recordsTotal, so the grid said that
+     * its rows were "filtered from" every host. Here the total is the pending
+     * rows too, before the search of the grid (#3486), and only those that
+     * the person can see.
+     *
+     * @param string $class host or macaddressassociation
+     *
+     * @return string JSON
+     */
+    private static function _pendingRows($class)
+    {
+        Route::listem($class, ['pending' => 1]);
+        $listed = json_decode((string)Route::getData());
+        if (is_object($listed)) {
+            $listed->recordsTotal = Route::getVisibleCount($class, ['pending' => 1]);
+        }
+        return (string)json_encode($listed, JSON_UNESCAPED_UNICODE);
     }
     /**
      * The pending agents grid's rows.
@@ -9346,7 +9591,8 @@ class HostManagement extends FOGPage
             'success'
         );
 
-        echo '<div class="card" id="host-tasks">';
+        // No ID: the tab pane has host-tasks (#3709).
+        echo '<div class="card">';
         echo '<div class="card-body">';
         echo $accordion;
         echo '</div>';
@@ -9990,6 +10236,8 @@ class HostManagement extends FOGPage
                 if ($imageID < 1) {
                     throw new \Exception(_('Select an image to deploy'));
                 }
+                // The id comes from the browser: checked like the image page.
+                Authorization::requirePageObjectScope('image', $imageID);
             } elseif ($TaskType->isImagingTask()) {
                 $withImage = [];
                 foreach (Route::getList('host', ['id' => $hosts]) as $Host) {
@@ -10145,25 +10393,16 @@ class HostManagement extends FOGPage
             $hook = 'HOST_DEPLOY_FAIL';
             $msg = self::multicastSpeedSplitBody($e);
         } catch (\Exception $e) {
-            // 400, unlike deployPost(), except a task type the role may not
-            // start, which is 403. Everything else this method can
-            // refuse is a property of the REQUEST -- an empty or
-            // out-of-scope selection, a task type the selection size cannot
-            // support, hosts with no image -- and all of it is checked
-            // before anything is written. What createImagePackage() itself
-            // throws is configuration the caller has to fix as well (image
-            // not enabled, not replicated to the group), so there is no arm
-            // here that means "the server failed". $serverFault stays in the
-            // hook payload because a listener may still set it.
-            $code = (
-                HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode() ?
-                HTTPResponseCodes::HTTP_FORBIDDEN :
-                HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
+            // A refusal is a property of the request or of configuration the
+            // caller has to fix (image not enabled, not replicated to the
+            // group): 400, or 403 for a task type the role may not start.
+            // A write createImagePackage() could not make is a 500 (#3459).
+            $error = self::taskFailureText($e, $serverFault);
+            $code = self::failureCode($e, $serverFault);
             $hook = 'HOST_DEPLOY_FAIL';
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $error,
                     'title' => _('Create Task Fail')
                 ]
             );
@@ -10469,10 +10708,8 @@ class HostManagement extends FOGPage
                 if (!$Image->get('isEnabled')) {
                     throw new \Exception(_('Image is not enabled'));
                 }
-                if ($TaskType->isCapture
-                    && $Image->get('protected')
-                ) {
-                    throw new \Exception(_('Image is protected'));
+                if ($TaskType->isCapture) {
+                    $Image->assertCapturable();
                 }
             }
 

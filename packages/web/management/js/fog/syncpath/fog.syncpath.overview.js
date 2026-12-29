@@ -103,13 +103,42 @@
                 ? String(i18n.cycle || '').replace('%s', d.cycle)
                 : (i18n.noCycle || '')
         );
-        $.fogOverview.setTile(
-            'syncpath-overview-tile-insync',
-            (parseInt(d.insync, 10) || 0) + ' / ' + (parseInt(d.total, 10) || 0)
+        // Each count opens the nodes it counts, from the same getOverview
+        // request the pane uses (the item, kind and filters it was loaded with).
+        var card = document.querySelector('#syncpath-overview-card'),
+            listOpts = {
+                url: '../management/index.php?node=syncpath&sub=getOverview&' + $.param(
+                    $.extend(
+                        {
+                            item: parseInt(card.getAttribute('data-item-id'), 10),
+                            kind: overview.selectedKind() || card.getAttribute('data-kind')
+                        },
+                        overview.filters()
+                    )
+                ),
+                rows: function(json) { return json.rows; },
+                perm: 'storagenode',
+                href: function(row) {
+                    return '?node=storagenode&sub=edit&id=' + encodeURIComponent(row.id);
+                }
+            };
+        $.overviewListCount(
+            '#syncpath-overview-tile-insync',
+            parseInt(d.insync, 10) || 0,
+            $.extend({}, listOpts, {
+                filter: function(row) { return row.state === 'insync'; },
+                suffix: ' / ' + (parseInt(d.total, 10) || 0)
+            })
         );
-        $.fogOverview.setTile(
-            'syncpath-overview-tile-problems',
-            parseInt(d.problems, 10) || 0
+        $.overviewListCount(
+            '#syncpath-overview-tile-problems',
+            parseInt(d.problems, 10) || 0,
+            $.extend({}, listOpts, {
+                filter: function(row) {
+                    return row.state === 'failed' || row.state === 'offline'
+                        || row.state === 'refused';
+                }
+            })
         );
         $.fogOverview.setTile('syncpath-overview-tile-lastcopy', d.lastCopy || '—');
         renderNodes(d, i18n);

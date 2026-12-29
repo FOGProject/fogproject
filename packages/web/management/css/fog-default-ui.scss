@@ -745,6 +745,19 @@ dd {
   }
 }
 
+// Placeholder of an empty multi-select (#3709). select2 measures the width of
+// the box when it builds it. In a dialog that is not open yet that width is 0,
+// so the placeholder did not show. With nothing selected, the search field is
+// the only item and can take the whole row.
+.select2-container .select2-search--inline:only-child {
+  float: none;
+  width: 100%;
+
+  .select2-search__field[placeholder]:not([placeholder=""]) {
+    width: 100% !important;
+  }
+}
+
 // ===========================================================================
 // Main-pane compact density
 //
@@ -828,12 +841,32 @@ dd {
     margin-top: 0.25rem;
   }
 
+  // Some headers put a <br> and plain text after the title instead. The line
+  // break is shorter than the floated title, so the first line of the text
+  // started beside the title. Left only: .card-tools floats right.
+  .card-header > .card-title + br {
+    clear: left;
+  }
+
   // displayAlert() emits an un-classed <h4> title inside alerts — and inside
   // callouts when called with $isCallout=true (the dashboard notices use
   // this); unpinned it renders at raw-h4 scale (~1.4rem) against 14px body.
   .alert h4,
   .callout h4 {
     font-size: 1.1rem;
+  }
+
+  // AdminLTE's .callout has no margin and no position, unlike .alert. Without
+  // a position the close button lands beside the page title, not in the box.
+  .callout {
+    margin-bottom: 1rem;
+
+    // The padding keeps the text out from under the button: .callout sets its
+    // own padding after .alert-dismissible does.
+    &.alert-dismissible {
+      position: relative;
+      padding-right: 3rem;
+    }
   }
 
   // Edit-page tab strips: match the sidebar's tighter link padding (the text
@@ -857,6 +890,12 @@ dd {
   .input-group-text {
     font-size: 0.875rem;
     padding: 0.3rem 0.625rem;
+  }
+  // The arrow of a select is drawn in its right padding, so that side keeps
+  // Bootstrap's width. Else the arrow lies on the text of a select that is as
+  // wide as its longest option.
+  .form-select {
+    padding-right: 2.25rem;
   }
   // Labels stay vertically centered against the shorter controls.
   .col-form-label {
@@ -963,6 +1002,12 @@ body:not(.login-page) .select2-container--default .select2-dropdown {
     flex: 1 1 auto;
     min-width: 0;
   }
+}
+// The row count wraps. datatables.min.css sets nowrap on the same selector, and
+// on a phone the text then runs out of the card (#4081). This file loads after
+// it, so the same specificity wins.
+div.dt-container div.dt-info {
+  white-space: normal;
 }
 // -- Per-column search row ---------------------------------------------
 // A second header row of boxes, one per filterable column, built by
@@ -1201,21 +1246,27 @@ div.fog-colsearch {
 
   // -- list groups --
   // Bootstrap paints .list-group-item #fff with #555 text and a #f5f5f5 hover —
-  // used by the snapin-order lists on the host/group edit Snapins tab. Re-surface
-  // the items; the .active state is accent blue (#337ab7) and reads fine on dark.
-  .list-group-item {
+  // used by the snapin-order lists on the host/group edit Snapins tab and by the
+  // list on the Overview pages. Re-surface the items, but not the selected one:
+  // these selectors outrank Bootstrap's .list-group-item.active, so without the
+  // :not() the selected entry lost its blue fill and only its text was bold.
+  .list-group-item:not(.active) {
     background-color: var(--fog-surface);
     border-color: var(--fog-border);
     color: var(--fog-text);
   }
+  // The a:not(.btn) rule above also repaints the selected link, blue on blue.
+  .list-group-item.active {
+    color: var(--bs-list-group-active-color);
+  }
   .list-group-item-heading {
     color: var(--fog-heading);
   }
-  .list-group-item:focus,
-  a.list-group-item:hover,
-  a.list-group-item:focus,
-  button.list-group-item:hover,
-  button.list-group-item:focus {
+  .list-group-item:not(.active):focus,
+  a.list-group-item:not(.active):hover,
+  a.list-group-item:not(.active):focus,
+  button.list-group-item:not(.active):hover,
+  button.list-group-item:not(.active):focus {
     background-color: var(--fog-surface-2);
     color: var(--fog-text);
   }
@@ -1706,6 +1757,43 @@ table.dataTable {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  // A badge is smaller text than the cell, and inline-block, so it sits on the
+  // cell's baseline and its padding makes the line box 0.17 px taller than the
+  // 21 px line. The row is then 33.17 px, and DataTables Scroller counts whole
+  // pixels (33), so the body falls short and the last row is clipped (#3215).
+  // Top alignment keeps the badge inside the line box. The margin centers it.
+  td .badge {
+    margin-top: 0.15em;
+    vertical-align: top;
+  }
+
+  // The details row holds the folded columns, which the reader opened it to
+  // read. It is not a data row, so it wraps instead of clipping. `tbody` is
+  // there to beat the vendored `div.dts tbody td { white-space: nowrap }`.
+  tbody tr.child > td {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+// Scroller sizes its box from row height x row count, on a filler div beside an
+// absolutely positioned table, so an open details row is not counted and shows
+// through a slot one row high. While one is open, swap the two: the table goes
+// into the flow and sets the height (the inline max-height still caps it), and
+// the filler leaves the flow but still gives the scroll range for the rows not
+// yet drawn. Both positions are inline styles, hence !important. The inline
+// `top` of the table still applies to a relative box.
+div.dts div.dt-scroll-body:has(tr.child) {
+  > table {
+    position: relative !important;
+  }
+
+  > table + div {
+    position: absolute !important;
   }
 }
 

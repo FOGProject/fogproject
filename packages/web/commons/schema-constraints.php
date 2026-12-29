@@ -277,6 +277,9 @@ return [
     ['child' => 'ldapGroupUserGroupAssoc', 'column' => 'lgugGroupID', 'parent' => 'LDAPGroups', 'pcolumn' => 'lgID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 'ldap'],
     ['child' => 'ldapGroupUserGroupAssoc', 'column' => 'lgugUserGroupID', 'parent' => 'userGroups', 'pcolumn' => 'ugID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 'ldap'],
     ['child' => 'ldapUserGrant', 'column' => 'lugUserID', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 'ldap'],
+    ['child' => 'ldapIdentity', 'column' => 'liServerID', 'parent' => 'LDAPServers', 'pcolumn' => 'lsID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 'ldap'],
+    ['child' => 'ldapIdentity', 'column' => 'liUserID', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 'ldap'],
+    ['child' => 'ldapPastLink', 'column' => 'plUserID', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 'ldap'],
     ['child' => 'OIDCGroups', 'column' => 'ogProviderID', 'parent' => 'OIDCProviders', 'pcolumn' => 'opID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 'oidc'],
     ['child' => 'oidcIdentity', 'column' => 'oiProviderID', 'parent' => 'OIDCProviders', 'pcolumn' => 'opID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 'oidc'],
     ['child' => 'oidcIdentity', 'column' => 'oiUserID', 'parent' => 'users', 'pcolumn' => 'uId', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 'oidc'],
@@ -641,6 +644,9 @@ return [
     ['child' => 'hardwareModelRules', 'column' => 'hwrModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 23],
     ['child' => 'hardwareModelRules', 'column' => 'hwrManufacturerID', 'parent' => 'hardwareManufacturers', 'pcolumn' => 'hwfID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 23],
     ['child' => 'hosts', 'column' => 'hostHardwareModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 23],
+    // The site of a multicast session (#3535). It decides who may join and
+    // who may act, so a deleted site's id must not pass to another.
+    ['child' => 'multicastSessions', 'column' => 'msSiteID', 'parent' => 'sites', 'pcolumn' => 'siteID', 'class' => 'config', 'action' => 'SET NULL', 'enabled' => true, 'group' => 28],
     // The site scope a host is pinned to (gh2959-host-site-scope, #2959).
     // `config` and SET NULL: a host has a life of its own and stays when its
     // scope is deleted, with no pin (uses its address). The column is new and

@@ -216,6 +216,15 @@ class IpxeBootMenu extends BootMenuBase
      */
     private $_notices = [];
     /**
+     * The name of the FOG account that signed in on this request, '' when
+     * nobody did. The posted username does not say it: a directory plugin can
+     * sign a person in to an account that has another name. The name of a task
+     * creator is also an address for mail and a link to the account.
+     *
+     * @var string
+     */
+    private $_signedInName = '';
+    /**
      * The menu items that have a password (#2254), read once per request.
      * Null until _protectedIDs() reads it.
      *
@@ -848,7 +857,7 @@ class IpxeBootMenu extends BootMenuBase
          */
         $refindfile = $arch['refindBinary'];
         if ('refind_x64.efi' === $refindfile
-            && file_exists(BASEPATH . '/service/ipxe/refind.efi')
+            && file_exists(FOG_WEB_DIR . '/service/ipxe/refind.efi')
         ) {
             $refindfile = 'refind.efi';
         }
@@ -1472,8 +1481,7 @@ class IpxeBootMenu extends BootMenuBase
                 'params',
                 'param mac0 ${net0/mac}',
                 'param arch ${arch}',
-                'param platform ${platform}',
-                'param buildarch ${buildarch}',
+                ...self::_platformParams(),
                 'param product ${product}',
                 'param manufacturer ${manufacturer}',
                 'param ipxever ${version}',
@@ -1481,11 +1489,7 @@ class IpxeBootMenu extends BootMenuBase
             ],
             $params,
             [
-                'param sysuuid ${uuid}',
-                'param sysserial ${serial}',
-                'param mbserial ${board-serial}',
-                'param caseasset ${asset}',
-                ...self::_memserialParams(),
+                ...self::_smbiosParams(),
                 'isset ${netX/mac} && param macboot ${netX/mac} ||',
                 'isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme',
                 'isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme',
@@ -1577,6 +1581,20 @@ class IpxeBootMenu extends BootMenuBase
     private function _bootTarget(array $params)
     {
         return $this->_postsPass($params) ? 'goto bootlogin' : 'goto bootme';
+    }
+    /**
+     * The labels above the one chain that several no-tail blocks share.
+     *
+     * A block with a carried menu password jumps to :bootlogin, not :bootme.
+     * The chain below these labels must go to the main server.
+     *
+     * @return string[]
+     */
+    private function _bootmeLabels(): array
+    {
+        return $this->_postsPass([])
+            ? [':bootme', ':bootlogin']
+            : [':bootme'];
     }
     /**
      * Whether a chain block posts a menu password that the main server must
@@ -1894,7 +1912,8 @@ class IpxeBootMenu extends BootMenuBase
             return;
         }
         $findWhere = [
-            'name' => $sessname,
+            // In a list: a '%' in a plain value is a wildcard (#3431).
+            'name' => [$sessname],
             'stateID' => self::fastmerge(
                 self::getQueuedStates(),
                 (array)self::getProgressState()
@@ -1904,18 +1923,41 @@ class IpxeBootMenu extends BootMenuBase
             'multicastsession',
             $findWhere
         );
-        $MulticastSessionID = 0;
-        foreach ($Sessions as &$MulticastSession) {
-            if ($MulticastSession->sessclients < 1) {
-                $MulticastSessionID = 0;
-                unset($MulticastSession);
+        $MulticastSession = new MulticastSession(0);
+        // The image this host is set to receive; 0 for a host with none.
+        $ownImage = self::$Host->isValid() && !self::$Host->get('pending')
+            ? (int)self::$Host->get('imageID')
+            : 0;
+        $hostID = self::$Host->isValid() ? (int)self::$Host->get('id') : 0;
+        $best = 16;
+        foreach ($Sessions as $Found) {
+            if ($Found->sessclients < 1) {
                 continue;
             }
-            $MulticastSessionID = $MulticastSession->id;
-            unset($MulticastSession);
-            break;
+            // Several sessions can have this name (#3431). One that sends the
+            // host's own image comes first: any other would write the wrong
+            // image. Then one in the storage group this host is served from,
+            // because the join looks there. Then an open one: a started one
+            // is kept only for the refusal below.
+            $Session = new MulticastSession($Found->id);
+            $taken = !$hostID
+                || MulticastSession::acceptsHost((int)$Found->id, $hostID);
+            $serves = $this->_servesHost($Session);
+            // Another site's session in another storage group is not this
+            // host's to join, so the name is free for its own (#3535).
+            if (!$taken && !$serves) {
+                continue;
+            }
+            // One of another site comes last: it is kept only for the refusal.
+            $rank = ($taken ? 0 : 8)
+                + ($ownImage > 0 && (int)$Session->get('image') !== $ownImage ? 4 : 0)
+                + ($serves ? 0 : 2)
+                + ($Session->isJoinable() ? 0 : 1);
+            if ($rank < $best) {
+                $best = $rank;
+                $MulticastSession = $Session;
+            }
         }
-        $MulticastSession = new MulticastSession($MulticastSessionID);
         if (!$MulticastSession->isValid()) {
             // No such session. Rather than dumping the operator back out,
             // offer to create it -- but only with a size and a wait, since
@@ -1926,8 +1968,9 @@ class IpxeBootMenu extends BootMenuBase
                     'echo -n Clients expected to join, including this one '
                     . '(0 to re-enter the name) > ',
                     'read sessclients',
-                    'echo -n Minutes to wait for them before starting > ',
-                    'read sessminutes',
+                    // 0 goes back to the name, so it needs no wait.
+                    'iseq ${sessclients} 0 || echo -n Minutes to wait for them before starting > ',
+                    'iseq ${sessclients} 0 || read sessminutes',
                 ],
                 [
                     'param sessname ${sessname}',
@@ -1948,6 +1991,50 @@ class IpxeBootMenu extends BootMenuBase
             return;
         }
         $this->multijoin($MulticastSession->get('id'), null, $userID);
+    }
+    /**
+     * Is a session in the storage group that serves this host its image?
+     *
+     * @param MulticastSession $Session the session
+     *
+     * @return bool true for a host that is not registered too: it takes the
+     *              session itself, whatever the group is
+     */
+    private function _servesHost(MulticastSession $Session)
+    {
+        if (!self::$Host->isValid() || self::$Host->get('pending')) {
+            return true;
+        }
+        $tasktype = Route::getItem('tasktype', TaskType::MULTICAST);
+        if (!$tasktype) {
+            return false;
+        }
+        try {
+            $target = self::$Host->resolveStorageTarget(
+                $Session->getImage(),
+                $tasktype,
+                true
+            );
+        } catch (\Exception $e) {
+            // No group serves the host this image.
+            return false;
+        }
+        return (int)$target['node']->get('storagegroupID')
+            === (int)$Session->get('storagegroupID');
+    }
+    /**
+     * Shows why a session was not joined or created, and returns to the menu.
+     *
+     * @param \Exception $e what createImagePackage() refused with
+     *
+     * @return void
+     */
+    private function _sessFailed(\Exception $e)
+    {
+        $this->_say(
+            'sessfail',
+            [sprintf('echo %s', self::_setSafe($e->getMessage()))]
+        );
     }
     /**
      * Builds and sends an iPXE chain back into the session join flow.
@@ -2109,22 +2196,27 @@ class IpxeBootMenu extends BootMenuBase
             $this->_noTaskType(TaskType::MULTICAST);
             return;
         }
-        self::$Host->createImagePackage(
-            $tasktype,
-            $sessname,
-            $shutdown,
-            $isdebug,
-            -1,
-            false,
-            (string)IpxeForm::param('username', ''),
-            '',
-            true,
-            true,
-            false,
-            false,
-            $expected,
-            $minutes * 60
-        );
+        try {
+            self::$Host->createImagePackage(
+                $tasktype,
+                $sessname,
+                $shutdown,
+                $isdebug,
+                -1,
+                false,
+                $this->_signedInName,
+                '',
+                true,
+                true,
+                false,
+                false,
+                $expected,
+                $minutes * 60
+            );
+        } catch (\Exception $e) {
+            $this->_sessFailed($e);
+            return;
+        }
         $this->_chainBoot(false, true);
     }
     /**
@@ -2134,14 +2226,16 @@ class IpxeBootMenu extends BootMenuBase
      * Host::createImagePackage() joins by name inside the host's own storage
      * group. That is not always the session this menu found or showed, so
      * every joinable session with the name is checked. A session whose image
-     * is gone (id 0) has no image to scope and is not refused.
+     * is gone (id 0) has no image to scope and is not refused. A session that
+     * does not take the host is skipped: the join never picks it (#3535).
      *
      * @param string   $name   the session name the join uses
      * @param int|null $userID the signed-in account; null skips the check
+     * @param int      $image  the image of the chosen session, checked too
      *
      * @return bool true when refused; the refusal is already printed
      */
-    private function _refuseSessionNameOutOfScope($name, $userID)
+    private function _refuseSessionNameOutOfScope($name, $userID, $image = 0)
     {
         if (null === $userID) {
             return false;
@@ -2149,17 +2243,25 @@ class IpxeBootMenu extends BootMenuBase
         $Sessions = Route::getList(
             'multicastsession',
             [
-                'name' => $name,
+                // In a list: a '%' in a plain value is a wildcard (#3431).
+                'name' => [(string)$name],
                 'stateID' => self::fastmerge(
                     self::getQueuedStates(),
                     (array)self::getProgressState()
                 ),
             ]
         );
+        $imageIDs = [$image];
+        $hostID = (int)self::$Host->get('id');
         foreach ((array)$Sessions as $Session) {
-            $imageID = (int)(new MulticastSession($Session->id))
+            if ($hostID && !MulticastSession::acceptsHost((int)$Session->id, $hostID)) {
+                continue;
+            }
+            $imageIDs[] = (int)(new MulticastSession($Session->id))
                 ->getImage()
                 ->get('id');
+        }
+        foreach (array_unique($imageIDs) as $imageID) {
             if ($imageID >= 1 && !BootPin::imageInScope($imageID, $userID)) {
                 $this->_say(
                     'sessimageoutofscope',
@@ -2296,6 +2398,20 @@ class IpxeBootMenu extends BootMenuBase
                 $mac,
                 'host outside the requester site scope',
                 'This host is not in a site this account manages.'
+            );
+            return;
+        }
+        if (self::$Host->isValid()
+            && !MulticastSession::acceptsHost(
+                (int)$session->get('id'),
+                (int)self::$Host->get('id')
+            )
+        ) {
+            $this->_pinRefused(
+                $row,
+                $mac,
+                'session of another site',
+                'That session belongs to another site.'
             );
             return;
         }
@@ -2516,7 +2632,7 @@ class IpxeBootMenu extends BootMenuBase
             ],
             $this->_chainParams([], false),
             [
-                ':bootme',
+                ...$this->_bootmeLabels(),
                 // The PIN session join makes a tasking: the main server does.
                 $this->_bootChain(true),
             ]
@@ -2808,7 +2924,7 @@ class IpxeBootMenu extends BootMenuBase
             ],
             $this->_chainParams([], false),
             [
-                ':bootme',
+                ...$this->_bootmeLabels(),
                 // The PIN deploy makes a tasking: the main server does.
                 $this->_bootChain(true),
             ]
@@ -2823,9 +2939,9 @@ class IpxeBootMenu extends BootMenuBase
      * @param mixed       $mc       If the task is a multicast or not
      * @param mixed       $Image    The image to use for this false tasking
      * @param string|null $username Who the task is for. Null takes the
-     *                              username the menu posted. A deploy by
-     *                              boot PIN posts none, and passes the
-     *                              account that requested the PIN.
+     *                              account that signed in at the menu. A boot
+     *                              PIN has no sign-in, and passes the account
+     *                              that requested the PIN.
      * @param bool        $askDisk  false for an unattended Boot PIN: the
      *                              deploy never asks for the target disk
      *                              (#2640)
@@ -2989,7 +3105,7 @@ class IpxeBootMenu extends BootMenuBase
         // read as a pipeline rather than as a value.
         $mac = self::$Host->isValid()
             ? (string) self::$Host->get('mac')
-            : (string) (self::$requestMacs[0] ?? '');
+            : (string) (self::$requestMacs[0] ?? self::$postedMacs[0] ?? '');
         // A false tasking is a real hostless Task found by a single-use
         // boot token, so FOS can report progress for it (forum 18086). It
         // comes before _printTasking() because that call may end the
@@ -3001,7 +3117,7 @@ class IpxeBootMenu extends BootMenuBase
             $StorageNode,
             $mac,
             null === $username
-                ? (string)IpxeForm::param('username', '')
+                ? $this->_signedInName
                 : (string)$username,
             $mc ?: null,
             // The first IP that boots the task owns its FOS secrets (#2607).
@@ -3105,9 +3221,13 @@ class IpxeBootMenu extends BootMenuBase
             'menu',
         ];
         $defItem = 'choose target && goto ${target}';
-        /**
-         * Sort a list.
-         */
+        // The menu item and its :label. Never the image path: two images can
+        // have one path, and iPXE goes to the first of two equal labels, so
+        // the second image would deploy the first. A path can also be the
+        // name of another label ("return") or have a space.
+        $label = static function ($Image): string {
+            return 'image' . (int)$Image->id;
+        };
         $imgFind = ['isEnabled' => 1];
         if (!self::getSetting('FOG_IMAGE_LIST_MENU')) {
             if (!self::$Host->isValid()
@@ -3127,8 +3247,8 @@ class IpxeBootMenu extends BootMenuBase
             );
             // Only the images the account may deploy, by the same rule
             // setTasking() refuses with. scopedObjectIDs() does not read
-            // OBJECT_SCOPE_CHECK or API_SCOPE_WHERE, so it could list an
-            // image the deploy then refuses.
+            // OBJECT_SCOPE_CHECK, so it could list an image the deploy then
+            // refuses.
             if (null !== $userID) {
                 $Images = array_values(
                     array_filter(
@@ -3150,10 +3270,10 @@ class IpxeBootMenu extends BootMenuBase
             );
         } else {
             array_map(
-                function ($Image) use (&$Send, &$defItem) {
+                function ($Image) use (&$Send, &$defItem, $label) {
                     $Send['ImageListing'][] = sprintf(
                         'item %s %s (%s)',
-                        $Image->path,
+                        $label($Image),
                         $Image->name,
                         $Image->id
                     );
@@ -3167,7 +3287,7 @@ class IpxeBootMenu extends BootMenuBase
                         $defItem = sprintf(
                             'choose --default %s --timeout %d target && '
                             . 'goto ${target}',
-                            $Image->path,
+                            $label($Image),
                             $this->_timeout
                         );
                     }
@@ -3177,7 +3297,7 @@ class IpxeBootMenu extends BootMenuBase
             $Send['ImageListing'][] = 'item return Return to menu';
             $Send['ImageListing'][] = $defItem;
             array_map(
-                function ($Image) use (&$Send) {
+                function ($Image) use (&$Send, $label) {
                     $Send[sprintf(
                         'pathofimage%s',
                         $Image->name
@@ -3185,15 +3305,15 @@ class IpxeBootMenu extends BootMenuBase
                         [
                             sprintf(
                                 ':%s',
-                                $Image->path
+                                $label($Image)
                             ),
                             sprintf(
                                 'set imageID %d',
                                 $Image->id
                             ),
                         ],
-                        // No tail: every image block falls through to the
-                        // single :bootme emitted once below.
+                        // No tail: every image block jumps to the single
+                        // :bootme emitted once below.
                         $this->_chainParams(
                             [
                                 'param imageID ${imageID}',
@@ -3202,7 +3322,10 @@ class IpxeBootMenu extends BootMenuBase
                                 'param password ${password}',
                             ],
                             false
-                        )
+                        ),
+                        // A machine with net1 to net7 takes none of the
+                        // jumps above, and would run on into the next image.
+                        ['goto bootme']
                     );
                 },
                 (array)$Images
@@ -3212,7 +3335,7 @@ class IpxeBootMenu extends BootMenuBase
                 $this->_chainParams([], false)
             );
             $Send['bootmefunc'] = [
-                ':bootme',
+                ...$this->_bootmeLabels(),
                 // The session list carries the login: the main server.
                 $this->_bootChain(true),
                 'goto MENU',
@@ -3225,9 +3348,9 @@ class IpxeBootMenu extends BootMenuBase
      *
      * @param int    $msid     the session to join
      * @param string $username who the tasking is for. Null takes the
-     *                         username the menu posted. A join by boot PIN
-     *                         posts none, and passes the account that
-     *                         requested the PIN.
+     *                         account that signed in at the menu. A join by
+     *                         boot PIN has no sign-in, and passes the account
+     *                         that requested the PIN.
      * @param int|null $userID The account that signed in at the menu, whose
      *                         site scope the session's image has to be in
      *                         (#2641). A join by boot PIN passes the account
@@ -3243,9 +3366,26 @@ class IpxeBootMenu extends BootMenuBase
         }
         $msImage = $MultiSess->getImage()->get('id');
         // Before the host is changed and before any task, for a registered
-        // host and for falseTasking() alike. The join goes by name, so every
-        // session with this name is checked, not only this one.
-        if ($this->_refuseSessionNameOutOfScope($MultiSess->get('name'), $userID)) {
+        // host and for falseTasking() alike. A host served from another storage
+        // group joins by name, so every session with this name is checked,
+        // not only this one.
+        if ($this->_refuseSessionNameOutOfScope($MultiSess->get('name'), $userID, (int)$msImage)) {
+            return;
+        }
+        // Here too, so a pending host, which takes falseTasking(), is refused
+        // like any other (#3535). A session of another storage group is not
+        // the one a registered host joins by name, so it does not refuse.
+        if (self::$Host->isValid()
+            && !MulticastSession::acceptsHost(
+                (int)$MultiSess->get('id'),
+                (int)self::$Host->get('id')
+            )
+            && $this->_servesHost($MultiSess)
+        ) {
+            $this->_say(
+                'sessothersite',
+                ['echo That session belongs to another site.']
+            );
             return;
         }
         if (self::$Host->isValid() && !self::$Host->get('pending')) {
@@ -3268,23 +3408,28 @@ class IpxeBootMenu extends BootMenuBase
                 $this->_noTaskType(TaskType::MULTICAST);
                 return;
             }
-            self::$Host->createImagePackage(
-                $tasktype,
-                $MultiSess->get('name'),
-                $shutdown,
-                $isdebug,
-                -1,
-                false,
-                null === $username
-                    ? (string)IpxeForm::param('username', '')
-                    : (string)$username,
-                '',
-                true,
-                true
-            );
+            try {
+                self::$Host->createImagePackage(
+                    $tasktype,
+                    $MultiSess->get('name'),
+                    $shutdown,
+                    $isdebug,
+                    -1,
+                    false,
+                    null === $username
+                        ? $this->_signedInName
+                        : (string)$username,
+                    '',
+                    $MultiSess,
+                    true
+                );
+            } catch (\Exception $e) {
+                $this->_sessFailed($e);
+                return;
+            }
             $this->_chainBoot(false, true);
         } else {
-            $this->falseTasking($MultiSess);
+            $this->falseTasking($MultiSess, false, $username);
         }
     }
     /**
@@ -3642,7 +3787,7 @@ class IpxeBootMenu extends BootMenuBase
                 false,
                 -1,
                 false,
-                (string)IpxeForm::param('username', '')
+                $this->_signedInName
             );
             $this->_chainBoot(false, true);
         } catch (\Exception $e) {
@@ -3692,6 +3837,7 @@ class IpxeBootMenu extends BootMenuBase
             IpxeForm::param('password', '')
         );
         if ($tmpUser->isValid()) {
+            $this->_signedInName = (string)$tmpUser->get('name');
             self::$HookManager
                 ->processEvent('ALTERNATE_LOGIN_BOOT_MENU_PARAMS');
             if ($advLogin && self::hasRequestParam('advLog') && self::requestParam('advLog')) {
@@ -3872,7 +4018,7 @@ class IpxeBootMenu extends BootMenuBase
                 $isdebug,
                 -1,
                 false,
-                (string)IpxeForm::param('username', ''),
+                $this->_signedInName,
                 '',
                 false,
                 false,
@@ -4085,14 +4231,18 @@ class IpxeBootMenu extends BootMenuBase
                     );
                 }
             }
-            // The passwords go in right after `params`, with the rest.
+            // The passwords and the platform and SMBIOS fields go in right
+            // after `params`. The script jumps to :bootme at the first
+            // absent NIC, so a line after its NIC lines is not sent (#3553).
+            $lines = array_values($params);
             $withPass = [];
-            foreach ($params as $line) {
+            foreach ($lines as $i => $line) {
                 $withPass[] = $line;
                 if ('params' === $line) {
                     $withPass = array_merge(
                         $withPass,
-                        self::_passLines($this->_carry)
+                        self::_passLines($this->_carry),
+                        self::_missingParams(array_slice($lines, $i + 1))
                     );
                 }
             }
@@ -4120,13 +4270,12 @@ class IpxeBootMenu extends BootMenuBase
             // sysuuid VALUE. That is why the UUID regex on the write side
             // never matched a menu-item request and only the first request
             // of a boot (default.ipxe) ever recorded anything (#198).
-            $params .= "\n"
-                . 'param sysuuid ${uuid}' . "\n"
-                . 'param sysserial ${serial}' . "\n"
-                . 'param mbserial ${board-serial}' . "\n"
-                . 'param caseasset ${asset}' . "\n"
-                . implode("\n", self::_memserialParams()) . "\n"
-                . ($toMain ? 'goto bootlogin' : 'goto bootme');
+            // A script with no plain `params` line has no place for the
+            // fields above, so its SMBIOS lines stay here at the end.
+            if (!in_array('params', $withPass, true)) {
+                $params .= "\n" . implode("\n", self::_smbiosParams());
+            }
+            $params .= "\n" . ($toMain ? 'goto bootlogin' : 'goto bootme');
             $Send = self::fastmerge($Send, [$params]);
         }
         // Keyed on pxeName, NOT pxeID.
@@ -4284,7 +4433,7 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _enrollSecureBootRefusal()
     {
-        if (!file_exists(BASEPATH . 'service/secureboot' . DS . 'MOK.der')) {
+        if (!file_exists(FOG_WEB_DIR . DS . 'service/secureboot' . DS . 'MOK.der')) {
             return [
                 'echo Secure Boot signing is not configured on this FOG '
                 . 'server.',
@@ -4489,7 +4638,7 @@ class IpxeBootMenu extends BootMenuBase
          * The attended item is unaffected: it only ever needed MOK.der,
          * checked separately inside _enrollSecureBootChoice().
          */
-        $authDir = BASEPATH . 'service/secureboot' . DS;
+        $authDir = FOG_WEB_DIR . DS . 'service/secureboot' . DS;
         if (!file_exists($authDir . 'PK.auth')
             || !file_exists($authDir . 'KEK.auth')
             || !file_exists($authDir . 'db.auth')
@@ -6269,6 +6418,72 @@ class IpxeBootMenu extends BootMenuBase
             }
         }
         return 'memory serials [' . implode(', ', $list) . ']';
+    }
+    /**
+     * The iPXE param lines that send the firmware platform and the
+     * architecture of the iPXE binary.
+     *
+     * @return string[]
+     */
+    private static function _platformParams()
+    {
+        return [
+            'param platform ${platform}',
+            'param buildarch ${buildarch}',
+        ];
+    }
+    /**
+     * The iPXE param lines that send the SMBIOS identity of the computer.
+     *
+     * @return string[]
+     */
+    private static function _smbiosParams()
+    {
+        return array_merge(
+            [
+                'param sysuuid ${uuid}',
+                'param sysserial ${serial}',
+                'param mbserial ${board-serial}',
+                'param caseasset ${asset}',
+            ],
+            self::_memserialParams()
+        );
+    }
+    /**
+     * The platform and SMBIOS lines that a menu item script does not have.
+     *
+     * iPXE sends a repeated param twice and PHP keeps the last one, so a
+     * field the script sends itself is left to the script.
+     *
+     * @param string[] $lines the script lines after a `params` line
+     *
+     * @return string[]
+     */
+    private static function _missingParams(array $lines)
+    {
+        // The next `params` line starts a new, empty list.
+        $next = array_search('params', $lines, true);
+        if (false !== $next) {
+            $lines = array_slice($lines, 0, $next);
+        }
+        // A line after a jump is not sent by a computer that jumps there. One
+        // that goes on sends both lines, and PHP keeps the script's own.
+        $jump = array_key_first(preg_grep('/^[^#]*\bgoto\b/', $lines));
+        if (null !== $jump) {
+            $lines = array_slice($lines, 0, $jump);
+        }
+        return array_values(
+            array_filter(
+                array_merge(self::_platformParams(), self::_smbiosParams()),
+                function ($param) use ($lines) {
+                    $name = explode(' ', $param)[1];
+                    return !preg_grep(
+                        '/^[^#]*\bparam\s+' . $name . '(\s|$)/',
+                        $lines
+                    );
+                }
+            )
+        );
     }
     /**
      * The iPXE param lines that send the memory-module serials (#2329).

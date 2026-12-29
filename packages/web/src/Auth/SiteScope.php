@@ -86,6 +86,24 @@ class SiteScope extends FOGBase
      */
     const TABLE_MISSING = 1146;
     /**
+     * The classes that name an owner (Route::REFERENCE_SCOPE_FIELDS) and have
+     * no REST route, so Route::$validClasses does not hold them. An audit row
+     * can be about one, and then follows its owner (#3414).
+     * tests/task-report-audit-scope-db.test.php fails when a model is missing.
+     *
+     * @var string[]
+     */
+    const OWNED_CLASSES = [
+        'agentenrollment', 'apitoken', 'bootpin', 'firmwareoffer',
+        'groupmoduleassociation', 'grouppowermanagement',
+        'groupprinterassociation', 'groupsnapinassociation', 'hostdiskhealth',
+        'hostfirmware', 'hostnetworkconnection', 'hostnetworkneighbor',
+        'hostperftest', 'networkreservation', 'oauthclient', 'regprofilegroup',
+        'savedfilter', 'sitegroupmember', 'sitehostmember',
+        'siteusergroupmember', 'siteusermember', 'userauth', 'userpref',
+        'webhookevent',
+    ];
+    /**
      * Scoped node => [membership table, site column, object column].
      *
      * A node absent from this map is not scoped and is always allowed.
@@ -325,6 +343,43 @@ class SiteScope extends FOGBase
             . 'FROM `siteHostMembers` '
             . 'WHERE `shmHostID` IN (' . implode(',', $hostIDs) . ')'
         );
+    }
+    /**
+     * The sites of each host.
+     *
+     * The catch-all is left out: every host is in it by meaning, listed or
+     * not, so it does not set one host apart from another. The ids are not
+     * scoped here.
+     *
+     * @param int[] $hostIDs the host ids
+     *
+     * @return array|null host id => its site ids in order, an empty list for
+     *                    a host in no site; null when the read failed
+     */
+    public static function sitesOfHosts(array $hostIDs)
+    {
+        $hostIDs = array_values(array_unique(array_filter(array_map('intval', $hostIDs))));
+        if (!$hostIDs) {
+            return [];
+        }
+        $res = self::$DB->query(
+            'SELECT `shmHostID`, `shmSiteID` FROM `siteHostMembers` '
+            . 'INNER JOIN `sites` ON `siteID` = `shmSiteID` '
+            . 'WHERE `siteCatchAll` IS NULL '
+            . 'AND `shmHostID` IN (' . implode(',', $hostIDs) . ') '
+            . 'ORDER BY `shmSiteID`'
+        );
+        $rows = false === $res->error
+            ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
+            : false;
+        if (!is_array($rows)) {
+            return null;
+        }
+        $sites = array_fill_keys($hostIDs, []);
+        foreach ($rows as $row) {
+            $sites[(int)$row['shmHostID']][] = (int)$row['shmSiteID'];
+        }
+        return $sites;
     }
     /**
      * Is this user a member of a catch-all site?

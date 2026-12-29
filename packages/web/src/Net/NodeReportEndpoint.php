@@ -15,10 +15,15 @@ namespace FOG\Net;
 
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Items\Image;
+use FOG\Items\StorageNode;
+use FOG\Managers\FileHashManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Service\ArchiveWrites;
 use FOG\Service\DbArchiveWrites;
+use FOG\Service\ImageVerify;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImageSource;
 
 /**
  * Checks a signed report from a storage node, then runs each operation in it
@@ -501,7 +506,7 @@ class NodeReportEndpoint extends FOGBase
             $path = (string)$path;
             $size = is_array($info) ? NodeReportOps::int($info['size'] ?? null) : null;
             $sha = is_array($info) ? (string)($info['sha256'] ?? '') : '';
-            if ('' === $path || strlen($path) > 1024 || false !== strpos($path, "\0")
+            if ('' === $path || !FileHashManager::storablePath($path) || false !== strpos($path, "\0")
                 || null === $size || 1 !== preg_match('/^[0-9a-f]{64}$/', $sha)
             ) {
                 return null;
@@ -590,18 +595,23 @@ class NodeReportEndpoint extends FOGBase
         if (false === $current || (int)$current !== $gen) {
             return NodeReportOps::no('the generation is not the current one');
         }
-        // A node of N that is the master of a primary group of the image.
+        // A node of N that is the enabled master of the group replication
+        // copies the image from. ImageVerify builds the manifest by the same
+        // rule.
+        $source = ImageSource::sourceGroupID($image);
         $marks = implode(',', array_fill(0, count($nodes), '?'));
         $st = $db->prepare(
-            'SELECT 1 FROM `nfsGroupMembers` n JOIN `imageGroupAssoc` g'
-            . ' ON g.`igaStorageGroupID` = n.`ngmGroupID` WHERE n.`ngmID` IN (' . $marks . ')'
-            . " AND n.`ngmIsMasterNode` = '1' AND g.`igaImageID` = ? AND g.`igaPrimary` = 1 LIMIT 1"
+            'SELECT `ngmID` FROM `nfsGroupMembers` WHERE `ngmID` IN (' . $marks . ')'
+            . " AND `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' AND `ngmGroupID` = ? LIMIT 1"
         );
-        $st->execute(array_merge($nodes, [$image]));
-        $isMaster = $st->fetchColumn();
+        $st->execute(array_merge($nodes, [$source]));
+        $master = $st->fetchColumn();
         $st->closeCursor();
-        if (false === $isMaster) {
-            return NodeReportOps::no('no node of this key is the master of a primary group of the image');
+        if ($source < 1 || false === $master) {
+            return NodeReportOps::no('no node of this key is the master of the source group of the image');
+        }
+        if (ImageSource::isLanding($image)) {
+            return NodeReportOps::no('the newest copy is not in place yet');
         }
         if (ImageIntegrity::isBeingCaptured($image)) {
             return NodeReportOps::no('a capture is queued or running');
@@ -634,6 +644,15 @@ class NodeReportEndpoint extends FOGBase
             }
             return NodeReportOps::no('refused');
         }
+        // The node cannot write the audit row, so the main server writes it
+        // (#3443).
+        ImageVerify::auditBaseline(
+            $image,
+            (string)(new Image($image))->get('name'),
+            $gen,
+            (int)$master,
+            (string)(new StorageNode((int)$master))->get('name')
+        );
         return NodeReportOps::yes(true);
     }
 }

@@ -71,8 +71,10 @@ if ('' !== $hmiChild) {
         echo 'MARKER ' . http_response_code() . "\n";
     });
     ob_start();
+    // The handler ends the request with exit, so that exit is the verdict.
+    FogTestHarness::markVerdict();
     (new \FOG\Base\FOGPageManager())->render();
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 $pdo = efdBoot('hwminv');

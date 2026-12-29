@@ -18,6 +18,7 @@ use FOG\Items\Printer;
 use FOG\Managers\PrinterAssociationManager;
 use FOG\Managers\PrinterManager;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Route;
 
 /**
  * Printer management page.
@@ -938,6 +939,8 @@ class PrinterManagement extends FOGPage
                 ]
             );
             $hosts = $hosts['additems'];
+            // A host of another site refuses the request (#3414).
+            Route::assertRowsVisible('host', (array)$hosts);
             $hostsToAssoc = array_diff(
                 $hosts,
                 $this->obj->get('hosts')
@@ -978,6 +981,7 @@ class PrinterManagement extends FOGPage
                 ]
             );
             $hosts = $hosts['remitems'];
+            Route::assertRowsVisible('host', (array)$hosts);
             if (count($hosts ?: []) > 0) {
                 (new PrinterAssociationManager())->update(
                     [

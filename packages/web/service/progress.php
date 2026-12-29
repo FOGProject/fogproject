@@ -12,8 +12,10 @@
  */
 
 use FOG\Base\FOGCore;
+use FOG\Items\Image;
 use FOG\Items\Task;
 use FOG\Items\TaskType;
+use FOG\Net\ReportToken;
 use FOG\TaskHandling\BootToken;
 
 /**
@@ -38,6 +40,7 @@ require '../commons/base.inc.php';
 try {
     // Token first, then host. A token that finds an active hostless task
     // leaves the host empty; the host flow is unchanged when none was posted.
+    // A token that finds no active task throws.
     $Task = BootToken::resolve();
     if (null === $Task) {
         FOGCore::getHostItem(false);
@@ -111,17 +114,13 @@ try {
         if (empty($str[6]) || !$Task->isCapture()) {
             return;
         }
-        if (strpos($Image->get('size'), $str[6]) !== false) {
+        // The partition size goes into the image record, so it needs the
+        // report token of the host's task (#2549). The progress fields above
+        // do not: a FOS that does not send the token still shows progress.
+        if ('' !== ReportToken::refusalForPost(FOGCore::$Host)) {
             return;
         }
-        $Image->set(
-            'size',
-            sprintf(
-                '%s%s:',
-                trim($Image->get('size')),
-                $str[6]
-            )
-        )->save();
+        Image::addCapturedSize((int)$Image->get('id'), $str[6]);
     }
 } catch (\Exception $e) {
     echo Initiator::e($e->getMessage());

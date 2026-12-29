@@ -694,12 +694,16 @@ function fogBindTimezonePicker() {
     fogPrefFetch('display.language', function(err, value) {
       $('#langSelect').val(err ? '' : (value || ''));
     });
+    fogPrefFetch('display.timeformat', function(err, value) {
+      $('#timeFormatSelect').val(err ? '' : (value || ''));
+    });
   });
   // One Save for both selects. The language is stored first: the server
   // also puts it into the session, so the reload is already in it.
   $('#tzSave').on('click', function() {
     var language = $('#langSelect').val() || '';
     var chosen = $('#tzSelect').val() || '';
+    var timeFormat = $('#timeFormatSelect').val() || '';
     var button = $(this);
     button.prop('disabled', true);
     function failed(storeErr) {
@@ -724,7 +728,13 @@ function fogBindTimezonePicker() {
           failed(storeErr);
           return;
         }
-        window.location.reload();
+        fogPrefStore('display.timeformat', timeFormat, function(fmtErr) {
+          if (fmtErr) {
+            failed(fmtErr);
+            return;
+          }
+          window.location.reload();
+        });
       });
     });
   });
@@ -838,6 +848,55 @@ var fogFormulaSafeExport = {
     });
   }
 };
+
+// The Excel file name of an export page: the browser title, with the page's own
+// part replaced by data-export-file. Elsewhere '*', the DataTables default,
+// which is the browser title.
+function fogExcelFilename() {
+  var name = $('[data-export-file]').attr('data-export-file');
+  if (!name) {
+    return '*';
+  }
+  return document.title.replace(/^.*?(?= \| |$)/, function() {
+    return name;
+  });
+}
+
+/**
+ * Shows a new name in the page heading and in the browser tab.
+ *
+ * The tab title holds the heading's text with more around it, for example
+ * " | FOG Project". Only the heading's part changes. The browser squeezes the
+ * spaces of document.title, so the heading is compared in the same form. The
+ * replacements are functions: "$&" in a name is text.
+ */
+function fogRenameTitle(oldName, newName) {
+  var heading = $('#pageTitle'),
+    before = heading.text(),
+    after = before.replace(': ' + oldName, function() {
+      return ': ' + newName;
+    });
+  document.title = document.title.replace(before.trim().replace(/\s+/g, ' '), function() {
+    return after;
+  });
+  heading.text(after);
+}
+
+/**
+ * The toolbar's Refresh: one request for each click.
+ *
+ * On a server-side grid every draw is a request, so emptying it first sent
+ * two (#3744). Any other grid is emptied and then loaded again, which the
+ * Agent Activity page depends on.
+ *
+ * @param {Object} dt the DataTables API of the grid.
+ */
+function fogRefreshGrid(dt) {
+  if (!dt.page.info().serverSide) {
+    dt.clear().draw();
+  }
+  dt.ajax.reload();
+}
 
 var deleteConfirmModal,
   deleteConfirmButton,
@@ -982,7 +1041,8 @@ var deleteConfirmModal,
     },
     {
       extend: 'excel',
-      text: '<i class="far fa-file-excel"></i> Excel'
+      text: '<i class="far fa-file-excel"></i> Excel',
+      filename: fogExcelFilename
     },
     {
       extend: 'print',
@@ -1003,8 +1063,7 @@ var deleteConfirmModal,
     {
       text: '<i class="fas fa-arrows-rotate"></i> Refresh',
       action: function(e, dt, node, config) {
-        dt.clear().draw();
-        dt.ajax.reload();
+        fogRefreshGrid(dt);
       }
     }
   ],
@@ -1045,8 +1104,7 @@ var deleteConfirmModal,
     {
       text: '<i class="fas fa-arrows-rotate"></i> Refresh',
       action: function(e, dt, node, config) {
-        dt.clear().draw();
-        dt.ajax.reload();
+        fogRefreshGrid(dt);
       }
     }
   ],
@@ -1351,7 +1409,14 @@ $.hideModal = function(modal) {
     inst = window.bootstrap && bootstrap.Modal
       && bootstrap.Modal.getInstance($m[0]);
   if (inst && inst._isShown && inst._isTransitioning) {
-    $m.one('shown.bs.modal', function() { $m.modal('hide'); });
+    // The clicks in it do not count any more: see bootstrap-jquery-shim.js.
+    inst._fogClosing = true;
+    $m[0].addEventListener('shown.bs.modal', function() {
+      if (inst._fogClosing) {
+        inst._fogClosing = false;
+        $m.modal('hide');
+      }
+    }, {once: true});
     return;
   }
   $m.modal('hide');
@@ -2221,6 +2286,10 @@ $.deleteSelected = function(table, cb, opts) {
         }
       },
       error: function(res) {
+        // A server fault can come after the items are gone.
+        if (res.status >= 500 && table !== undefined) {
+          table.draw(false);
+        }
         $.finishConfirmDelete(opts.modal || deleteConfirmModal);
         $.notifyFromAPI(res.responseJSON, res);
         if (cb && typeof(cb) === 'function') {
@@ -2375,10 +2444,7 @@ $.registerGeneralTab = function(opts) {
     if (!updateTitle) {
       return;
     }
-    var e = $('#pageTitle'),
-      text = e.text().replace(': ' + originalName, ': ' + newName);
-    document.title = text;
-    e.text(text);
+    fogRenameTitle(originalName, newName);
   }
 
   form.on('submit', function(e) {
@@ -2643,7 +2709,8 @@ $.registerAssociationTab = function(opts) {
       return;
     }
     $('#edit-info-card [data-note-assoc="' + slug + '"]')
-      .text(String(json.recordsAssociated));
+      .text(String(json.recordsAssociated))
+      .trigger('fog:assoccount', [json.recordsAssociated]);
   });
 
   // The direction persists with the rest of the layout (stateSaveCallback in
@@ -2769,12 +2836,47 @@ $.registerAssociationTab = function(opts) {
     $(tableSel + ' input.associated')
       .off('change', onCheckboxSelect)
       .on('change', onCheckboxSelect);
+    // A cell control saves on change. The server hides Add selected from a user
+    // who may not edit (EDIT_LOCKED_BUTTONS), so the cells lock with it.
+    if (updateBtn.hasClass('d-none')) {
+      $(tableSel + ' tbody :input').prop('disabled', true);
+    }
     onSelect(table.rows({selected: true}));
     if (typeof opts.onDraw === 'function') {
       opts.onDraw(table);
     }
   });
 
+  return table;
+};
+// -----------------------------------------------------------------------
+// $.registerSiteGrantTab(slug) - the association tab that lists the sites a
+// role or a user group grants. The server refuses a change of a site that the
+// user may not manage, and a post that names one such site is refused whole.
+// Those rows carry `locked` (FOGPageRender::siteLockColumn()): their checkbox
+// is disabled, and they cannot stay selected for Add or Remove selected.
+// Returns the DataTable API instance.
+$.registerSiteGrantTab = function(slug) {
+  var table = $.registerAssociationTab({
+    slug: slug,
+    item: 'site',
+    sub: 'getSitesList',
+    onDraw: function(dt) {
+      dt.rows().data().each(function(row) {
+        if (row.locked) {
+          $('#' + slug + '-associate-' + row.id).prop('disabled', true);
+        }
+      });
+    }
+  });
+  table.on('select', function(e, dt, type) {
+    if (type !== 'row') {
+      return;
+    }
+    dt.rows(function(idx, row) {
+      return row.locked === true;
+    }, {selected: true}).deselect();
+  });
   return table;
 };
 // -----------------------------------------------------------------------
@@ -4128,7 +4230,7 @@ function fogRememberColWidths(parts, widths) {
 // Rebuild a width row from what was remembered, or null when this table has
 // nothing stored for any column currently showing.
 //
-// The shares are renormalized over the showing columns, and that renormalizing
+// The shares are renormalized over the remembered columns that show, and that
 // is the whole trick for carrying a layout across a breakpoint: hide two of
 // five columns and the surviving three keep the same proportions to each other
 // that the user gave them, spread over the full table width.
@@ -4137,15 +4239,16 @@ function fogRememberColWidths(parts, widths) {
 // happens routinely in normal use -- searching the host list down to a few
 // rows narrows the content enough that Responsive brings a previously hidden
 // column BACK, and refusing to restore then meant a search silently undid the
-// user's sizing. Such a column is given its own freshly measured width as its
-// share, so it slots in at its natural size while every remembered column
-// keeps its proportions relative to the others.
+// user's sizing. Such a column keeps its own freshly measured width, and the
+// remembered columns split the rest in their own proportions. It must keep that
+// width exactly: this runs on every sizing pass, and a column that gives up a
+// part of its width each time shrinks to the floor (#3802).
 function fogRestoredColWidths(parts, widths) {
   var store = fogColWidthStore[fogTableKey(parts)],
     shares = [],
     sumShare = 0,
     total = 0,
-    known = 0,
+    rest = 0,
     out = [],
     widest = 0,
     drift,
@@ -4165,19 +4268,19 @@ function fogRestoredColWidths(parts, widths) {
     ck = fogColKey(parts, i);
     if (ck !== undefined && store[ck] !== undefined) {
       shares[i] = store[ck];
-      known++;
-    } else {
-      shares[i] = widths[i] / total;
+      sumShare += shares[i];
+      rest += widths[i];
     }
-    sumShare += shares[i];
   }
   // Nothing remembered about any showing column: leave the seeded widths be.
-  if (!known || sumShare <= 0 || total <= 0) {
+  if (sumShare <= 0) {
     return null;
   }
   drift = total;
   for (i = 0; i < widths.length; i++) {
-    out[i] = Math.max(40, Math.round(total * shares[i] / sumShare));
+    out[i] = Math.max(40, Math.round(
+      shares[i] === undefined ? widths[i] : rest * shares[i] / sumShare
+    ));
     drift -= out[i];
     if (out[i] > out[widest]) {
       widest = i;
@@ -4376,6 +4479,35 @@ function fogSeedColWidths(parts) {
   return widths;
 }
 
+// DataTables keeps the <col> of a column that is switched off, with its width.
+// The other columns take that space, so the old width would make the table too
+// wide when the column comes back. Clear it, so that makeColumnsResizable()
+// measures the column as a new one (#3802).
+function fogForgetHiddenColWidth(settings, column, visible) {
+  if (!visible) {
+    settings.aoColumns[column].colEl[0].style.width = '';
+  }
+}
+
+// Responsive folds a column away and brings it back the same way: the <col>
+// leaves the table with its width and returns with it, and the other columns
+// have taken the space. Clearing the width at the fold does not help, because
+// DataTables writes a width into the <col> of a folded column too. So release
+// the whole table when a column returns, and let DataTables measure (#4081).
+//
+// `shown` and `last` hold one boolean per column, false for a folded one.
+// `last` is undefined on the first event: the table may have been drawn with
+// the column folded, so every column that shows counts as returned.
+function fogForgetReturnedColWidths(api, shown, last) {
+  var returned = shown.some(function(on, i) {
+    return on && (!last || !last[i]);
+  });
+  if (returned) {
+    fogReleaseColWidths(api.table().node());
+    api.columns.adjust();
+  }
+}
+
 // `api` is the table's DataTables API, and it is optional only so that this
 // stays a plain jQuery plugin any caller can use. With it, a column is
 // remembered by name and the layout is saved through the table's state (so it
@@ -4417,6 +4549,34 @@ $.fn.makeColumnsResizable = function(api) {
       parts.tables.removeClass('fog-table-fixed')
         .find('colgroup > col').css('width', '');
       return;
+    }
+
+    // A column switched on since the last pass has no share of a fixed layout:
+    // the other columns hold the full width, so it measures as nothing. Release
+    // the table before the seeding below, so that it measures real widths
+    // (#3802).
+    //
+    // Under 1px, not only empty: on a scrolling table DataTables measures the
+    // body and writes the near-zero width (0px, 0.015625px) into the <col>
+    // before this runs. A drag stops at 40px, so no user width is this small.
+    //
+    // A table in a tab that is not visible measures zero for every column.
+    // Leave it alone: the pass that fires when the tab is shown handles it.
+    if (parts.tables.hasClass('fog-table-fixed') &&
+      parts.body.is(':visible') &&
+      fogCurrentColWidths(parts).some(function(width) {
+        return width < 1;
+      })
+    ) {
+      fogReleaseColWidths(this);
+      // Let DataTables measure: on a scrolling table it reads the rows, and the
+      // header table that the seeding reads has only the headings. The
+      // column-sizing event it fires runs this function again, now with no
+      // fixed layout to release, and that run does the rest.
+      if (api) {
+        api.columns.adjust();
+        return;
+      }
     }
 
     // Seed BEFORE switching to a fixed layout, never after. A fixed layout
@@ -4897,7 +5057,10 @@ $.notifyFromAPI = function(res, isError) {
     type = 'warning';
     msg = res.warning;
   }
-  if (res.msg) {
+  if (res.msg && res.warning) {
+    // It worked, and there is something to know (#3414): show both.
+    msg = res.msg.trim() + '\n' + res.warning;
+  } else if (res.msg) {
     type = 'success';
     msg = res.msg;
   }
@@ -4940,7 +5103,8 @@ $.confirmDelete = function(count, cb, opts) {
       ? (confirmBtn.data('reauthLang')
         || confirmBtn.data('reauthLang', confirmBtn.text()).data('reauthLang'))
       : deleteLang,
-    noun = opts.noun || Common.node;
+    noun = opts.noun || Common.node,
+    confirmed = false;
 
   confirmBtn.text(lang.replace('{0}', count).replace('{node}', noun + (count != 1 ? 's' : '')));
   // enable all buttons in case the modal is already being shown
@@ -4948,7 +5112,10 @@ $.confirmDelete = function(count, cb, opts) {
   modal.registerModal(
     // On show
     function(e) {
-      modal.setContainerDisable(false);
+      // After a confirm in the fade-in the buttons stay off: one delete only.
+      if (!confirmed) {
+        modal.setContainerDisable(false);
+      }
     },
     // On close
     function(e) {
@@ -4958,6 +5125,7 @@ $.confirmDelete = function(count, cb, opts) {
 
   confirmBtn.off('click');
   confirmBtn.on('click', function(e) {
+    confirmed = true;
     modal.setContainerDisable(true);
     cb(null);
   });
@@ -5241,11 +5409,27 @@ $.fn.initPrinterFormUI = function(opts) {
 $.fn.finishReAuth = function() {
   $.hideModal(this);
 };
+/**
+ * Copies the value of a field to another one while the user types.
+ *
+ * It stops when the user changes the other field, and starts again when that
+ * field is empty. A value that field has at the start stays too (#3629).
+ */
 $.fn.mirror = function(selector, regex, replace) {
   return this.each(function() {
     var start = $(this),
-      mirror = $(selector);
-    start.on('keyup', function() {
+      mirror = $(selector),
+      follow = !mirror.val();
+    // Only the user fires this one: val() below fires no event.
+    mirror.on('input', function() {
+      follow = false;
+    });
+    start.on('input change blur', function() {
+      // Read here too: the reset of a form empties the field with no event.
+      follow = follow || !mirror.val();
+      if (!follow) {
+        return;
+      }
       if (regex) {
         if (typeof replace === 'undefined') {
           replace = '';
@@ -5510,6 +5694,165 @@ function fogFetchIfShort(dt, waited) {
   dt.draw(false);
 }
 /**
+ * Re-measure a Scroller table without a redraw, and say whether it needs one.
+ *
+ * Scroller sizes its scroll body from heights.row * the record count, and it
+ * writes that height only during a draw. measure(false) takes a new row height
+ * but leaves the body at the height from the old one. A grid whose first
+ * measure saw the 33 px "No data" row, or that was drawn in a hidden tab, then
+ * keeps a body shorter than its 43 px button rows, and the last row is cut off
+ * (#3210: 99 px of body for 129 px of rows).
+ *
+ * So the answer is true only when the table has rows and its body was sized
+ * with a different row height. A match needs no draw, which keeps the
+ * measure(false) calls in fogSizeScroller() free of the redraws #1486 removed.
+ *
+ * A server-side table never gets that draw: on a server-side table a draw is
+ * a full request. Scroller's own _scrollForce() rewrites the body height
+ * here instead, and the rows already on the page stay as they are.
+ *
+ * @param {object} dt  the DataTables API for the table
+ *
+ * @return {bool} true when the caller must redraw
+ */
+function fogMeasureScroller(dt) {
+  var settings = dt.settings()[0],
+    scroller = settings ? settings.oScroller : null,
+    heights,
+    virtual;
+  dt.scroller.measure(false);
+  if (!scroller || !scroller.dom || !scroller.dom.force ||
+    !dt.rows().count()
+  ) {
+    return false;
+  }
+  // Compare the row height Scroller last sized the body with to the one it
+  // has now, not the row height before and after this call. Scroller runs its
+  // own measure(false) on init, after the first rows are drawn, so by the time
+  // this runs the row height has often changed already while the body still
+  // has the old height. heights.virtual is row height * records as of the last
+  // _scrollForce(), and it is not capped, so the compare still works past the
+  // 1,000,000 px cap on the body height.
+  heights = scroller.s.heights;
+  virtual = heights.row * dt.page.info().recordsDisplay;
+  if (Math.abs((heights.virtual || 0) - virtual) <= 0.5) {
+    return false;
+  }
+  if (settings.oFeatures.bServerSide) {
+    // Scroller's own writer, so heights.virtual and heights.scroll (which the
+    // scroll position math reads) move with the body height.
+    if (typeof scroller._scrollForce === 'function') {
+      scroller._scrollForce();
+    } else {
+      heights.virtual = virtual;
+      heights.scroll = Math.min(virtual, 1e6);
+      scroller.dom.force.style.height =
+        Math.max(heights.scroll, heights.row) + 'px';
+    }
+    return false;
+  }
+  return true;
+}
+/**
+ * Keep the row height Scroller measured from real rows when there are none.
+ *
+ * Scroller's measure() takes its row height from the first rows in the
+ * table. With no rows to show -- a search that matches nothing -- that is the
+ * 33 px "No matching records" row. Scroller measures on every window resize,
+ * and FOG on every sizing pass, so a resize during an empty search left the
+ * 33 px height behind, and clearing the search cut off the last 43 px button
+ * row again (#3210).
+ *
+ * So while the table shows no rows, measure() skips the row height if it
+ * already has one from real rows. Everything else it does (the viewport, the
+ * page length) runs as before. Installed once, on the prototype, the same way
+ * as fogMemoizeResponsiveMeasure().
+ *
+ * The row height is skipped too while a details row is open. Scroller clones
+ * the first rows and takes the height of the second one, which can be the
+ * details row. It then sizes the scroll range as rows x that height, and the
+ * list ends in blank space. Scroller measures on every window resize, a phone
+ * that rotates or hides its address bar included, so the guard is here and not
+ * in FOG's own callers.
+ *
+ * The info line is corrected for the same row. Scroller reads "Showing N" off
+ * the scroll position as if everything above it were rows, so the height of a
+ * details row put N past the last row ("Showing 13 to 3 of 3"). While a
+ * details row is open, _info() is told the row that is at the top of the box.
+ *
+ * @return {void}
+ */
+function fogGuardScroller() {
+  var Scroller = $.fn.dataTable ? $.fn.dataTable.Scroller : null;
+  if (!Scroller || !Scroller.prototype ||
+    typeof Scroller.prototype.measure !== 'function' ||
+    Scroller.prototype._fogGuarded
+  ) {
+    return;
+  }
+  Scroller.prototype._fogGuarded = true;
+  var original = Scroller.prototype.measure;
+  Scroller.prototype.measure = function() {
+    var auto = this.s.autoHeight,
+      empty = !this.s.dt.aiDisplay.length,
+      // Children of this body only: a table nested in a details row has its
+      // own Scroller, or none.
+      open = $(this.s.dt.nTBody).children('tr.child').length > 0;
+    if ((empty || open) && this.s._fogRowHeight) {
+      this.s.autoHeight = false;
+    }
+    try {
+      return original.apply(this, arguments);
+    } finally {
+      this.s.autoHeight = auto;
+      if (!empty) {
+        this.s._fogRowHeight = this.s.heights.row;
+      }
+    }
+  };
+  var info = Scroller.prototype._info;
+  Scroller.prototype._info = function() {
+    // Most lists: nothing is open, and no row is measured.
+    if (!$(this.s.dt.nTBody).children('tr.child').length) {
+      return info.apply(this, arguments);
+    }
+    var rows = this.s.dt.nTBody.children,
+      view = this.dom.scroller.getBoundingClientRect(),
+      place = -1,
+      first = null,
+      last = this.s.lastScrollTop,
+      topRow = this.s.topRowFloat,
+      rect, i;
+    // Read the first row off the drawn rows, not off the scroll position:
+    // Scroller moves the table by its height, which holds the details too.
+    // A details row belongs to the parent row above it.
+    for (i = 0; i < rows.length && first === null; i++) {
+      place += rows[i].classList.contains('child') ? 0 : 1;
+      rect = rows[i].getBoundingClientRect();
+      if (rect.bottom > view.top + 1 && rect.top < view.bottom) {
+        first = this.s.dt._iDisplayStart + place;
+      }
+    }
+    // No drawn row in view: a jump that has not been redrawn yet.
+    if (first === null) {
+      return info.apply(this, arguments);
+    }
+    try {
+      // Both of Scroller's ways to the first row are pointed at it. The small
+      // fractions keep its floor() from losing a row to float error. The last
+      // number still counts the rows that fit in the box, the ones the details
+      // push out of view included.
+      this.s.lastScrollTop = this.s.baseScrollTop +
+        (first - this.s.baseRowTop) * this.s.heights.row + 0.001;
+      this.s.topRowFloat = first + 0.000001;
+      return info.apply(this, arguments);
+    } finally {
+      this.s.lastScrollTop = last;
+      this.s.topRowFloat = topRow;
+    }
+  };
+}
+/**
  * Measure a table's natural column widths the cheap way.
  *
  * This is a like-for-like replacement for DataTables Responsive's own
@@ -5674,6 +6017,15 @@ function fogMemoizeResponsiveMeasure() {
     if (!node) {
       return original.apply(this, arguments);
     }
+    // A table in a hidden tab measures every column as 0 px wide. Do not keep
+    // that answer: when the tab is shown, the markup is the same, so a cached
+    // 0 would tell Responsive that every column fits, and none would fold
+    // (#3210: the Rules tab at 375 px, 507 px of table in a 267 px body,
+    // until a window resize dropped the cache).
+    if (!node.offsetWidth) {
+      this._fogSignature = null;
+      return original.apply(this, arguments);
+    }
     footer = dt.table().footer();
     signature = String(node.className).split(/\s+/).sort().join(' ') + '\u0000' +
       dt.columns().indexes().filter(function(index) {
@@ -5797,6 +6149,26 @@ function fogColumnsAligned(dt) {
   }
   return true;
 }
+/**
+ * The top of a node in the window when nothing around it is scrolled.
+ *
+ * getBoundingClientRect() alone answers for the present scroll position, so a
+ * height taken from it grows by the scrolled distance (#4133). The page is not
+ * the only scroller: a modal scrolls by itself, and does not move with the
+ * page behind it.
+ *
+ * @param {Element} node the node to measure
+ *
+ * @return {number} the top in px
+ */
+function fogTopUnscrolled(node) {
+  var top = node.getBoundingClientRect().top;
+  while (window.getComputedStyle(node).position !== 'fixed' && node.parentElement) {
+    node = node.parentElement;
+    top += node.scrollTop;
+  }
+  return top;
+}
 function fogSizeScroller(dt, release) {
   // dt.init() can be null for nodes the table.dataTable selector also matches
   // but that aren't fully-initialized Scroller tables (e.g. the scrollY split
@@ -5842,7 +6214,7 @@ function fogSizeScroller(dt, release) {
   var bodyRect = body[0].getBoundingClientRect(),
     belowBody = outer.getBoundingClientRect().bottom - bodyRect.bottom,
     gap = 20, // breathing room above the window bottom
-    avail = window.innerHeight - bodyRect.top - belowBody - gap;
+    avail = window.innerHeight - fogTopUnscrolled(body[0]) - belowBody - gap;
   if (avail < 150) {
     avail = 150; // sane floor
   }
@@ -5895,15 +6267,20 @@ function fogSizeScroller(dt, release) {
   // same 86 rows and ~2.4s before the grid settled, against 22ms of server
   // time. Measured 2026-08-29 on 10.255.20.1.
   //
-  // The only thing measure() changes that a redraw is needed for is the page
+  // measure() changes two things a redraw is needed for. One is the page
   // length: viewportRows * displayBuffer, derived from the height just set. So
   // measure without redrawing, and redraw only when the new height genuinely
   // asks for MORE rows than are already loaded. A shorter viewport needs none
-  // -- the rows for it are already there.
+  // -- the rows for it are already there. The other is the row height: a new
+  // one reaches the scroll body only through a draw, so redraw when the body
+  // height does not match it (fogMeasureScroller(), #3210). That draw also
+  // takes the new page length, so it replaces the fetch check. This is also
+  // the path that fixes a grid drawn in a hidden tab once the tab is shown.
   if (dt.scroller && typeof dt.scroller.measure === 'function') {
     var lenBefore = dt.page.len();
-    dt.scroller.measure(false);
-    if (dt.page.len() > lenBefore) {
+    if (fogMeasureScroller(dt)) {
+      dt.draw(false);
+    } else if (dt.page.len() > lenBefore) {
       fogFetchIfShort(dt);
     }
   }
@@ -6157,6 +6534,137 @@ if ($.fn.dataTable) {
 
     $.notify(tableId, detail || message, 'error');
   };
+  fogDetailsControl();
+}
+/**
+ * Does a cell show the arrow that opens the details of its row?
+ *
+ * The style sheet of Responsive draws it only while columns are folded.
+ *
+ * @param {Element} cell the cell
+ *
+ * @return {boolean}
+ */
+function fogHasDetailsArrow(cell) {
+  var arrow;
+  if (!$(cell).hasClass('dtr-control')) {
+    return false;
+  }
+  arrow = window.getComputedStyle(cell, '::before');
+  return arrow.content !== 'none' && arrow.display !== 'none';
+}
+/**
+ * Is a click in a cell a click on the control of its details?
+ *
+ * In a list where a click selects no row, the whole cell is the control. In
+ * any other list only the arrow is. The arrow is a ::before of the cell, so it
+ * is never the target of a click: only the position tells. Its part of the
+ * cell is the space up to the start of the text, and at least 24 px, which a
+ * finger can hit. A link or a field in the cell keeps its own click.
+ *
+ * @param {object}  dt    the DataTables API for the table
+ * @param {Element} cell  the cell
+ * @param {Event}   event the click
+ *
+ * @return {boolean}
+ */
+function fogOnDetailsControl(dt, cell, event) {
+  var width = 24,
+    rtl,
+    box,
+    range,
+    text;
+  if (!fogHasDetailsArrow(cell)
+    || $(event.target).closest('a, button, input, select, textarea, label', cell).length
+  ) {
+    return false;
+  }
+  // The style of a table without selection, or with selection by code only.
+  if (dt.select.style() === 'api') {
+    return true;
+  }
+  rtl = window.getComputedStyle(cell).direction === 'rtl';
+  box = cell.getBoundingClientRect();
+  range = document.createRange();
+  range.selectNodeContents(cell);
+  text = $.grep($.makeArray(range.getClientRects()), function(rect) {
+    return rect.width > 0;
+  })[0];
+  if (text) {
+    width = Math.max(width, rtl ? box.right - text.right : text.left - box.left);
+  }
+  return (rtl ? box.right - event.clientX : event.clientX - box.left) < width;
+}
+/**
+ * Make the details arrow of a row open and close the details, and only that.
+ *
+ * Responsive makes the whole first cell of a row the control while columns are
+ * folded, and Select takes a click in the same cell. A row that is selected
+ * by opening its details can be deleted or tasked by mistake (#4134). On a
+ * phone that cell can be the only one, so it must do both: the
+ * arrow is the control, and the rest is a cell like any other. Where a click
+ * selects nothing, the whole cell stays the control.
+ *
+ * Responsive also opens the details on Enter, but it makes the control
+ * focusable before it marks the control on the rows of a new draw. A list that
+ * gets its rows from the server has new rows on each draw, so the keyboard
+ * never reached the control there.
+ *
+ * @return {void}
+ */
+function fogDetailsControl() {
+  // Every table asks before a click selects.
+  $(document).on('user-select.dt', function(e, dt, type, cell, click) {
+    if (fogOnDetailsControl(dt, cell.node(), click)) {
+      e.preventDefault();
+    }
+  });
+  var proto = ($.fn.dataTable.Responsive || {}).prototype,
+    detailsInit = proto && proto._detailsInit,
+    controlClass = proto && proto._controlClass;
+  if (!detailsInit || !controlClass || !proto._tabIndexes) {
+    return;
+  }
+  proto._detailsInit = function() {
+    var responsive = this,
+      dt = this.s.dt;
+    detailsInit.apply(this, arguments);
+    if (this.c.details.type !== 'inline') {
+      return;
+    }
+    function toggle(cell) {
+      var tr = $(cell).closest('tr')[0],
+        row = dt.row(tr);
+      // Not a row of a table inside the details.
+      if (row.any() && row.node() === tr) {
+        responsive._detailsDisplay(row, false);
+      }
+    }
+    // Responsive's own two handlers, with our answer to what the control is.
+    $(dt.table().body()).off('click.dtr keyup.dtr')
+      .on('click.dtr', 'td.dtr-control, th.dtr-control', function(e) {
+        if (fogOnDetailsControl(dt, this, e)) {
+          toggle(this);
+        }
+      })
+      .on('keyup.dtr', 'td, th', function(e) {
+        // Enter on a link or a field in the cell is not for the cell.
+        if (e.keyCode !== 13 || e.target !== this || !$(this).data('dtr-keyboard')) {
+          return;
+        }
+        if (fogHasDetailsArrow(this)) {
+          toggle(this);
+        } else {
+          $(this).trigger('click');
+        }
+      });
+  };
+  proto._controlClass = function() {
+    controlClass.apply(this, arguments);
+    if ($(this.s.dt.table().node()).hasClass('collapsed')) {
+      this._tabIndexes();
+    }
+  };
 }
 /**
  * Suffix FOGManagerController::UNADJUSTED_SUFFIX appends to a date column's
@@ -6226,11 +6734,131 @@ function fogMarkUnadjusted(api, tr, data, note) {
   }
 }
 
+/**
+ * Suffix FOGManagerController::DISPLAY_SUFFIX appends to a date column's key.
+ * It holds the date as the viewer chose to see it (#3154).
+ */
+var FOG_DISPLAY_SUFFIX = '__display';
+
+/**
+ * Paints the viewer's date and time format over the date cells of a row.
+ *
+ * The cell DATA stays the sortable `Y-m-d H:i:s` string, so sorting,
+ * filtering and the CSV/Excel export are untouched. The server sends the
+ * formatted string as a SIBLING key (`hostLastDeploy__display`) and only the
+ * cell's text node is replaced here, for the same reason fogMarkUnadjusted()
+ * decorates the DOM and not the value. Run it BEFORE fogMarkUnadjusted() so
+ * the marker is appended after the new text.
+ *
+ * @param {object} api  the DataTables API for the table
+ * @param {Node}   tr   the row's <tr>
+ * @param {object} data the row's data object
+ *
+ * @return {void}
+ */
+function fogApplyDisplayDates(api, tr, data) {
+  if (!data || typeof data !== 'object') {
+    return;
+  }
+  var columns = api.settings()[0].aoColumns,
+    rowIndex = api.row(tr).index(),
+    suffixLen = FOG_DISPLAY_SUFFIX.length,
+    key,
+    base,
+    i,
+    j,
+    cell,
+    nodes;
+  for (key in data) {
+    if (!data[key] || key.slice(-suffixLen) !== FOG_DISPLAY_SUFFIX) {
+      continue;
+    }
+    base = key.slice(0, -suffixLen);
+    for (i = 0; i < columns.length; i++) {
+      if (columns[i].data !== base) {
+        continue;
+      }
+      // A hidden column has no node; the Responsive child row is handled by
+      // fogApplyDisplayDatesChild().
+      cell = api.cell(rowIndex, i).node();
+      if (!cell) {
+        continue;
+      }
+      nodes = cell.childNodes;
+      for (j = 0; j < nodes.length; j++) {
+        if (nodes[j].nodeType === 3
+          && $.trim(nodes[j].nodeValue) === String(data[base])) {
+          nodes[j].nodeValue = data[key];
+          break;
+        }
+      }
+    }
+  }
+}
+
+/**
+ * The same paint for a Responsive child row, which Responsive builds from the
+ * cell DATA and so shows the machine string.
+ *
+ * @param {object} api the DataTables API for the table
+ * @param {object} row the DataTables row API Responsive passed
+ *
+ * @return {void}
+ */
+function fogApplyDisplayDatesChild(api, row) {
+  var data = row.data(),
+    child = row.child(),
+    columns = api.settings()[0].aoColumns,
+    suffixLen = FOG_DISPLAY_SUFFIX.length,
+    key,
+    base,
+    i;
+  if (!data || !child || !child.length) {
+    return;
+  }
+  for (key in data) {
+    if (!data[key] || key.slice(-suffixLen) !== FOG_DISPLAY_SUFFIX) {
+      continue;
+    }
+    base = key.slice(0, -suffixLen);
+    for (i = 0; i < columns.length; i++) {
+      if (columns[i].data !== base) {
+        continue;
+      }
+      child.find('li[data-dtr-index="' + i + '"] .dtr-data').each(function() {
+        if ($.trim($(this).text()) === String(data[base])) {
+          $(this).text(data[key]);
+        }
+      });
+    }
+  }
+}
+
+// Holds a draw until the saved layout of the table has arrived.
+//
+// A page that opens with ?search= calls search().draw() right after it made
+// the table. The layout can still be on its way then, and DataTables has no
+// table body to draw into: "Cannot read properties of undefined (reading
+// 'replaceChildren')" (#3506). The search is kept, and the first draw, which
+// DataTables does itself when the layout is there, uses it.
+function fogHoldEarlyDraw(table) {
+  var settings = table.settings()[0],
+    draw = table.draw;
+  if (!settings || settings.bInitialised) {
+    return table;
+  }
+  table.draw = function() {
+    return settings.bInitialised ? draw.apply(this, arguments) : this;
+  };
+  return table;
+}
+
 $.fn.registerTable = function(onSelect, opts) {
   opts = opts || {};
 
   // Idempotent; every grid calls this and only the first does any work.
   fogMemoizeResponsiveMeasure();
+  fogGuardScroller();
 
   // Resolved on the first rowCallback; see the note there.
   var unadjustedTable = null;
@@ -6281,6 +6909,7 @@ $.fn.registerTable = function(onSelect, opts) {
     (opts.scroller !== false) &&
     !opts.rowGroup &&
     (($('#scrollMode').val() || 'infinite').toLowerCase() !== 'paged');
+  var pagingMode = infiniteScroll ? 'infinite' : 'paged';
 
   var defaults = {
     paging: true,
@@ -6314,6 +6943,8 @@ $.fn.registerTable = function(onSelect, opts) {
       if (!unadjustedTable) {
         unadjustedTable = this.api();
       }
+      // Before the marker, so the glyph lands after the formatted text.
+      fogApplyDisplayDates(unadjustedTable, tr, data);
       var note = unadjustedTable.settings()[0].fogUnadjustedNote;
       // No note means nothing to mark: an install that has not crossed the
       // boundary does not send one, and neither does a client-side table.
@@ -6356,6 +6987,9 @@ $.fn.registerTable = function(onSelect, opts) {
       // resized, and JSON.stringify drops the key entirely in that case, so
       // this costs a saved state nothing until someone drags a border.
       data.fogColWidths = fogColWidthStore[settings.sTableId];
+      // Separate the configured default from DataTables' current length,
+      // which can come from the length menu or Scroller's viewport size.
+      data.fogPaging = {mode: pagingMode, pageLength: opts.pageLength};
       value = JSON.stringify(fogStripVolatileState(data));
       if (!key) {
         return;
@@ -6397,6 +7031,15 @@ $.fn.registerTable = function(onSelect, opts) {
           // search, and restoring one invisibly is the failure this whole
           // arrangement is written to avoid.
           var state = fogStripVolatileState(JSON.parse(raw));
+          // Both preference sources can contain a length and position from
+          // before an admin changed the default or scroll mode. Old layouts
+          // without paging metadata also need to use the current defaults.
+          if (!state.fogPaging || state.fogPaging.mode !== pagingMode ||
+              state.fogPaging.pageLength !== opts.pageLength) {
+            delete state.length;
+            delete state.start;
+            delete state.scroller;
+          }
           // Put the column widths back before the table exists, which is what
           // makes them available to the very first sizing pass: DataTables
           // waits for this callback, and makeColumnsResizable() reads the
@@ -6427,6 +7070,9 @@ $.fn.registerTable = function(onSelect, opts) {
     buttons: [
       {
         extend: 'selectAll',
+        // Only the rows that match the search: a grid that holds all its
+        // rows would also select, and then delete, the hidden ones (#3526).
+        selectorModifier: {search: 'applied'},
         text: '<i class="far fa-square-check"></i> Select All'
       },
       {
@@ -6454,8 +7100,7 @@ $.fn.registerTable = function(onSelect, opts) {
         name: 'fogRefresh',
         text: '<i class="fas fa-arrows-rotate"></i> Refresh',
         action: function(e, dt, node, config) {
-          dt.clear().draw();
-          dt.ajax.reload();
+          fogRefreshGrid(dt);
         }
       }
     ],
@@ -6522,7 +7167,10 @@ $.fn.registerTable = function(onSelect, opts) {
   // Dropped rather than disabled: a permanently grayed-out control still asks
   // the reader what would enable it. The PHP half of the same statement is
   // FOGPage::$selectable, which suppresses "Delete selected".
-  if (opts.select === false) {
+  //
+  // A grid that selects one row only does not get them either: Select All
+  // there picks one row by itself (#3526).
+  if (opts.select === false || (opts.select && opts.select.style === 'single')) {
     defaults.buttons = defaults.buttons.filter(function(b) {
       return !b || (b.extend !== 'selectAll' && b.extend !== 'selectNone');
     });
@@ -6656,7 +7304,15 @@ $.fn.registerTable = function(onSelect, opts) {
     }
   });
 
-  var table = $(this).DataTable(opts);
+  var table = fogHoldEarlyDraw($(this).DataTable(opts));
+
+  // Responsive builds its child rows from cell data, so the date shows the
+  // machine string there; repaint it when a child row is shown (#3154).
+  $(this).off('responsive-display.dt.fogdisp').on('responsive-display.dt.fogdisp', function(e, dtApi, row, showHide) {
+    if (showHide) {
+      fogApplyDisplayDatesChild(table, row);
+    }
+  });
 
   // Delegated off the table's container so the handlers survive the row being
   // rebuilt -- which it is on every draw, and again whenever a column is
@@ -6751,6 +7407,24 @@ $.fn.registerTable = function(onSelect, opts) {
     table.on('column-sizing.dt', function() {
       tableNode.makeColumnsResizable(table);
     });
+    table.on('column-visibility.dt', function(e, settings, column, visible) {
+      fogForgetHiddenColWidth(settings, column, visible);
+    });
+    // The columns that were folded at the last event. Kept as columns, not as
+    // positions: a drag can fold one column and bring another back in the same
+    // position.
+    var lastFolded;
+    table.on('responsive-resize.dt', function(e, api, shown) {
+      var columns = api.settings()[0].aoColumns,
+        last = lastFolded && columns.map(function(column) {
+          return lastFolded.indexOf(column) === -1;
+        });
+      // Stored first: the adjust can fire this event again.
+      lastFolded = columns.filter(function(column, i) {
+        return !shown[i];
+      });
+      fogForgetReturnedColWidths(api, shown, last);
+    });
     // First pass deferred: at this point an ajax table has not drawn yet and
     // the scroll header clone may not exist.
     setTimeout(function() {
@@ -6768,6 +7442,25 @@ $.fn.registerTable = function(onSelect, opts) {
     // Size the scroll body to fill the available height now, deferred so the
     // table is laid out in the DOM first.
     setTimeout(function() { fogSizeScroller(table); }, 0);
+    // Measure the row height again on the first draw that has rows (#3210).
+    // Scroller first measures the "No data" or "Loading" row, which is shorter
+    // than a row with buttons. A grid that loads empty gets its first rows
+    // from an Add, long after the sizing passes above, so this handler stays
+    // bound until rows exist and then removes itself. Every later draw costs
+    // only the count. A hidden grid is left to the tab-shown sizing pass.
+    table.on('draw.dt.fogRowHeight', function() {
+      if (!table.rows().count()) {
+        return;
+      }
+      table.off('draw.dt.fogRowHeight');
+      setTimeout(function() {
+        if ($(table.table().container()).is(':visible') &&
+          fogMeasureScroller(table)
+        ) {
+          table.draw(false);
+        }
+      }, 0);
+    });
   }
 
   if (onSelect !== undefined && typeof(onSelect) === 'function') {
@@ -7917,6 +8610,10 @@ function setupPasswordReveal() {
     } else {
       $('.filedisp').val(numFiles + ' files selected');
     }
+  }).on('click.fogReveal', 'label [data-bs-trigger="click"]', function(e) {
+    // The help icon sits inside the label of its field. Without this, opening
+    // the help also clicks the field, which ticks or clears a checkbox.
+    e.preventDefault();
   }).on('mouseover.fogReveal', function() {
     if ($.fn.tooltip) {
       $('[data-bs-toggle="tooltip"]').tooltip({
@@ -7985,15 +8682,25 @@ var AJAX_PAGE_LOADING_ENABLED = true;
  */
 $.xhrPool = { pool: [] };
 
-$.xhrPool.abortAll = function() {
-  $(this.pool).each(function(i, jqXHR) {   //  cycle through list of recorded connection
-    jqXHR.abort();  //  aborts connection
-    $.xhrPool.pool.splice(i, 1); //  removes from list by index
+$.xhrPool.abortAll = function(readsOnly) {
+  // The list is emptied first: an abort runs the handlers of that request,
+  // and one that starts a new request must not lose it from the list.
+  var pool = this.pool, kept = [];
+  this.pool = kept;
+  pool.forEach(function(jqXHR) {
+    if (readsOnly && jqXHR.fogMethod !== 'GET') {
+      kept.push(jqXHR);
+      return;
+    }
+    jqXHR.abort();
   });
 };
 
 $.ajaxSetup({
-  beforeSend: function(jqXHR) { $.xhrPool.pool.push(jqXHR); }, //  annd connection to list
+  beforeSend: function(jqXHR, options) { //  add connection to list
+    jqXHR.fogMethod = options.type;
+    $.xhrPool.pool.push(jqXHR);
+  },
   complete: function(jqXHR) {
     if($.xhrPool == null) return;
     var i = $.xhrPool.pool.indexOf(jqXHR);   //  get index for current connection completed
@@ -8239,7 +8946,8 @@ function fogEditConflictSettable(input) {
     return false;
   }
   // The record holds prop('disabled') only. A disabled <fieldset> ancestor is
-  // not considered: FOG markup never disables a fieldset.
+  // not considered: only FOG Settings disables one, for a viewer, who saves
+  // nothing.
   var prior = input.data('fogPriorDisabled');
   return !(prior === undefined ? input.is(':disabled') : prior);
 }
@@ -8581,16 +9289,43 @@ function clearAllIntervals(){
   if(!AJAX_PAGE_LOADING_ENABLED) return;
 
   var ajaxPageLoading = false;
+  // Back and Forward change the address before the page. True from then until
+  // a page is shown: the address and the page on the screen do not agree.
+  var addressMoved = false;
+  // The address, without its #, of the page on the screen.
+  var shownPage = pageAddress();
+  // A page can also change its own address: an overview page names the
+  // selected item there. It stays the page on the screen.
+  var replaceState = history.replaceState;
+  history.replaceState = function(){
+    replaceState.apply(history, arguments);
+    if(!addressMoved) shownPage = pageAddress();
+  };
 
   reinitialize();
 
+  function pageAddress(){
+    return window.location.pathname + window.location.search;
+  }
+
   window.onpopstate = function(event){
-    // Ignore history entries we did not create. Tab navigation (fog.js) pushes
-    // a null state, search pushes { path: ... }, and the initial page-load
-    // entry has a null state. Only our AJAX page links push { target: ... }.
-    if(!event.state || !event.state.target) return;
-    var target = event.state.target;
-    var targetElement = $(".ajax-page-link[href='" + target + "']");
+    // Only the # changed: a jump on the page that is on the screen. A menu
+    // click that still loads goes on. While Back or Forward loads, the screen
+    // is about to change, so the same address loads again.
+    if(!addressMoved && pageAddress() === shownPage) return;
+    var target = event.state && event.state.target;
+    var targetElement;
+    if(target){
+      targetElement = $(".ajax-page-link[href='" + target + "']");
+    } else {
+      // An entry without a target: the first page of this browser tab, or a
+      // jump to an anchor (#) on a page that is no longer on the screen.
+      target = pageAddress();
+      targetElement = $('.ajax-page-link').filter(function(){
+        return this.href === window.location.href.split('#')[0];
+      });
+    }
+    addressMoved = true;
     doPageLoad(target, targetElement, false);
   };
 
@@ -8614,21 +9349,9 @@ function clearAllIntervals(){
     $("body").addClass("scroll-lock");
     $("html, body").animate({ scrollTop: 0 }, 300);
 
-    // Prepare to display new page
-    clearAllIntervals();
+    // Cancels an earlier page load too. The timers of the old page run on until
+    // the new one is here, because the old page stays when the load fails.
     $.xhrPool.abortAll();
-
-    // AL4 treeview visibility is gated purely by the .menu-open class on the
-    // parent .nav-item (CSS shows .menu-open > .nav-treeview). Collapse any open
-    // branch that does not contain the target link. AL4's own expand animation
-    // leaves an inline "display:block" on the .nav-treeview; removing the class
-    // alone would leave that inline style winning over the CSS, so strip it too.
-    $(".sidebar-menu .nav-item.menu-open").each(function(){
-      if($(this).find(targetElement).length === 0){
-        $(this).removeClass('menu-open')
-          .children('.nav-treeview').removeAttr('style');
-      }
-    });
 
     // Load the page asynchronously.
     $.ajax(targetPage, {
@@ -8640,6 +9363,17 @@ function clearAllIntervals(){
       },
       data: { 'contentOnly': true }
     }).done(function(data, status, req){
+      // A signed-out response has no page assets. Let a full navigation
+      // run the normal login flow before touching the current page.
+      if (req.getResponseHeader('X-FOG-Stylesheets') === null) {
+        window.location.assign(targetPage);
+        return;
+      }
+      // End the old page: what it started while this one loaded, then its
+      // timers, so that neither meets the new content. Reads only: a save that
+      // the user started meanwhile ends, and says how it ended.
+      $.xhrPool.abortAll(true);
+      clearAllIntervals();
       var ajaxPageWrapper = $("#ajaxPageWrapper");
       ajaxPageWrapper.empty().html(data);
 
@@ -8647,6 +9381,8 @@ function clearAllIntervals(){
       var pageTitle = req.getResponseHeader('X-FOG-PageTitle');
       if(pageTitle !== null) document.title = decodeURIComponent(pageTitle);
       if(shouldPushState) history.pushState({ target: targetPage }, document.title, targetPage);
+      addressMoved = false;
+      shownPage = pageAddress();
 
       // Reinitialize, render and display the new page.
       reinitialize();
@@ -8658,6 +9394,18 @@ function clearAllIntervals(){
 
       ajaxPageLoading = false;
 
+      // AL4 treeview visibility is gated purely by the .menu-open class on the
+      // parent .nav-item (CSS shows .menu-open > .nav-treeview). Collapse any open
+      // branch that does not contain the target link. AL4's own expand animation
+      // leaves an inline "display:block" on the .nav-treeview; removing the class
+      // alone would leave that inline style winning over the CSS, so strip it too.
+      $(".sidebar-menu .nav-item.menu-open").each(function(){
+        if($(this).find(targetElement).length === 0){
+          $(this).removeClass('menu-open')
+            .children('.nav-treeview').removeAttr('style');
+        }
+      });
+
       // Update the sidebar. AL4: active highlights the .nav-link; parent
       // branches get .menu-open (which the CSS expands) and their own .nav-link
       // marked active so the open ancestor is visibly highlighted too.
@@ -8668,6 +9416,28 @@ function clearAllIntervals(){
       // Clear any inline style AL4 left from a prior collapse (display:none)
       // so the CSS .menu-open rule can expand this branch.
       $branch.children('.nav-treeview').removeAttr('style');
+    }).fail(function(req, status){
+      // The next page load aborted this one, and the loading state is its.
+      if (status === 'abort') return;
+
+      $("#ajaxPageWrapper").setLoading(false);
+      $("body").removeClass("scroll-lock");
+      ajaxPageLoading = false;
+
+      // The page's own scripts read the node and the id from the address, so
+      // the old page must not stay under another one. The reload shows the
+      // page of the address, or the server's own answer to it.
+      if (addressMoved) {
+        window.location.reload();
+        return;
+      }
+
+      var res = req.responseJSON || {};
+      $.notify(
+        res.title || 'Error',
+        res.error || 'The page could not be loaded. Try again.',
+        'error'
+      );
     });
   }
 
@@ -8801,3 +9571,108 @@ function clearAllIntervals(){
     });
   }
 })(jQuery);
+
+// A count that opens a read-only list of what it counts (#3161, and every
+// Overview pane). The shared dialog is FOGPage::overviewListModal(), echoed
+// once per page.
+//   opts.url     the JSON endpoint, relative to the page.
+//   opts.rows    fn(json) -> array. Default json.data.
+//   opts.filter  fn(row) -> bool. Optional.
+//   opts.href    fn(row) -> link, or '' for a row with no page to open.
+//   opts.label   fn(row) -> text. Default row.name.
+//   opts.suffix  text after the count, for example ' / 12'.
+//   opts.text    what the count reads as. Default String(count).
+//   opts.perm    noun the dialog's data-can must name, or no button.
+// The dialog title is the tile's own label, else the dialog's default.
+$.overviewListCount = function(element, count, opts) {
+  var target = $(element),
+      list = $('#overview-list-body');
+  opts = opts || {};
+  count = parseInt(count, 10) || 0;
+  var suffix = opts.suffix || '',
+      shown = (opts.text === undefined ? String(count) : String(opts.text)),
+      allowed = !opts.perm
+        || (' ' + String(list.data('can') || '') + ' ').indexOf(' ' + opts.perm + ' ') !== -1;
+  if (target.text() === shown + suffix
+      && (count === 0 || !allowed || target.find('button').length)) {
+    return;
+  }
+  target.empty();
+  if (count > 0 && allowed) {
+    $('<button type="button" class="btn btn-link p-0 align-baseline" style="font: inherit"></button>')
+      .text(shown)
+      .on('click', function() {
+        var modal = $('#overview-list-modal'),
+            body = $('#overview-list-body'),
+            request = (modal.data('list-request') || 0) + 1;
+        modal.data('list-request', request);
+        $('#overview-list-title').text(
+          target.siblings('p').first().text() || body.data('title') || ''
+        );
+        body.text(body.data('loading'));
+        modal.modal('show');
+        $.ajax({
+          url: opts.url,
+          dataType: 'json',
+          success: function(data) {
+            if (!body[0] || !document.body.contains(body[0])
+                || modal.data('list-request') !== request) {
+              return;
+            }
+            var label = opts.label || function(row) { return row.name; },
+                rows = (opts.rows ? opts.rows(data) : (data && data.data)) || [];
+            rows = rows.filter(function(row) {
+              return !opts.filter || opts.filter(row);
+            }).sort(function(a, b) {
+              return String(label(a)).localeCompare(String(label(b)));
+            });
+            body.empty();
+            if (!rows.length) {
+              body.text(body.data('empty'));
+              return;
+            }
+            var ul = $('<ul class="list-unstyled mb-0"></ul>').appendTo(body);
+            rows.forEach(function(row) {
+              var li = $('<li></li>').appendTo(ul),
+                  href = opts.href ? opts.href(row) : '';
+              if (href) {
+                $('<a></a>').attr('href', href).text(label(row)).appendTo(li);
+              } else {
+                li.text(label(row));
+              }
+            });
+          },
+          error: function() {
+            if (modal.data('list-request') === request) {
+              body.text(body.data('error'));
+            }
+          }
+        });
+      })
+      .appendTo(target);
+  } else {
+    target.text(shown);
+  }
+  if (suffix) {
+    target.append(document.createTextNode(suffix));
+  }
+};
+
+// The group member count and the group overview's online, offline and disk
+// counts: one group's hosts from getOverview.
+$.groupMemberCount = function(element, count, groupId, suffix, filter) {
+  $.overviewListCount(element, count, {
+    url: '../management/index.php?node=group&sub=getOverview&id=' + encodeURIComponent(groupId),
+    rows: function(json) { return json.hosts; },
+    filter: function(row) {
+      if (filter === 'online' || filter === 'offline') {
+        return row.ping === filter;
+      }
+      return filter !== 'disk' || row.diskIssue === true;
+    },
+    href: function(row) {
+      return '?node=host&sub=edit&id=' + encodeURIComponent(row.id);
+    },
+    suffix: suffix
+  });
+};

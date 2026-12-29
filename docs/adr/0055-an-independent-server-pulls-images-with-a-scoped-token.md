@@ -130,7 +130,7 @@ Both need `imagetransfer.pull`.
 
 | Route | Answer |
 |---|---|
-| `GET /api/v1/imagetransfer` | The images that the caller may pull: id, name, current generation, total size, and `transferable`. An image is transferable when at least one node holds a verified copy of its current generation and can serve it (D3a). |
+| `GET /api/v1/imagetransfer` | The images that the caller may pull: id, name, current generation, total size, and `transferable`. An image is transferable when at least one node holds a verified copy of its current generation and can serve it (D3a). A transferable image can also include `createdTime`, its recorded UTC capture time in `YYYY-MM-DD HH:MM:SS`. |
 | `POST /api/v1/imagetransfer/{id}` | A transfer grant for one image (D4). `201 Created`, because it writes a token row. |
 
 **The grant route takes a Bearer API token only.** A session, basic auth or
@@ -303,7 +303,7 @@ manifest comparison is what catches a changed file.
 |---|---|
 | A local image already has the same name, and no `remoteImages` row links it | Refused at pick time: Conflict. The admin renames one of the two. |
 | A reference (an OS, an image type) does not exist locally | Refused at pick time: Conflict, with the missing name. |
-| The linked image has a new local generation, or a manifest that differs from the one pulled | The pull stops: Conflict. The admin either unlinks the image, which keeps it as a local image, or accepts the source's copy, which replaces it. |
+| The linked image has a new local generation, or a manifest that differs from the one pulled | The pull stops: Conflict. The admin either unlinks the image, which keeps it as a local image, or accepts the source's copy, which replaces it. FOG checks this until the first file moves, also when a pull resumes. A picked image that was captured before its first pull is a Conflict too (#3635). So is a first pull into a folder that holds files that no pull put there; an empty folder is not (#3647). |
 | The source no longer offers the image (404, 403, or 409) | The local image stays as it is. State: Gone at source. Nothing is deleted. If this happens during a pull, the image stays disabled (D9). |
 | An image with no `remoteImages` row | The pull never reads, writes or removes it. |
 
@@ -346,22 +346,35 @@ works in three phases, in the shared child (`FOGSyncReplicator/imagepull.php`):
   names the space needed and the space free. There is no fallback to an
   in-place pull. When every file is staged and checked, the child reports
   `ready` and waits for the parent to answer `move`.
+- **Files before the first pull.** Nothing is on record to compare with, so the
+  child looks in the image folder itself: before the listing, and again before
+  `ready`. If the folder holds a file, the child reports `occupied`, changes
+  nothing there, and the link is a Conflict (#3647). The check does not run after
+  **Accept source copy**, and not for a link that is `moving`.
 - **Move.** The child renames each staged file into place, then removes the
   files that the manifest does not name, then removes its staging folder. A
   move is idempotent: a file already moved is `have` on a re-run.
 
 For the remote pull, the parent answers `move` through `beforeMove()`:
 
-- If `riState` is not `moving`, FOG records the image's `isEnabled` value in
-  `riWasEnabled` and sets `isEnabled = 0` and `riState = moving`. A resume
-  never overwrites `riWasEnabled`. `Host::createImagePackage()` then refuses a
-  deploy with "Image is not enabled".
-- Then FOG checks for an active task on the image (a task or a multicast
-  session). If one exists, it puts `isEnabled` back to the value it read, sets
-  `riState` back to `pulling` with the message "Waiting: a task uses this
-  image", and waits for the next pass. The disable comes first, so no task can
-  be created between the check and the disable. A first pull reads `0`, so a
-  wait leaves the empty image disabled.
+- FOG takes the lock of the image and the lock of its folder, and holds both
+  until the pull ends. A capture holds them while its files land. If one is
+  busy, the pull waits for the next pass (#3635).
+- FOG sets `isEnabled = 0`. `Host::createImagePackage()` then refuses a deploy
+  with "Image is not enabled". The disable comes before the checks, so no task
+  can be created between a check and the disable.
+- FOG checks for an active task on the image (a task or a multicast session).
+  If one exists, the pull waits with the message "Waiting: a task uses this
+  image".
+- FOG compares the local copy with the last pull again (D7), because a capture
+  can end during the download. A difference is a Conflict. A pull that is
+  already `moving` skips this check: its folder holds files of two generations,
+  and only the pull can repair it.
+- After a wait or a Conflict, `isEnabled` goes back to the value that FOG read.
+  A first pull reads `0`, so the empty image stays disabled.
+  A pull that is already `moving` stays disabled.
+- Only after every check does FOG set `riState = moving` and record the value
+  in `riWasEnabled`. A resume never overwrites `riWasEnabled`.
 - It sets the local master's verification row to `pulling`, so the Integrity
   tab says why.
 - While `riState` is `moving`, or the image was never pulled, the image edit
@@ -401,7 +414,12 @@ the daemon runs one sweep per root, after both passes, with the union of
 both keep lists.
 
 When `riAuto = 1` and the source's generation is the one already pulled, the
-pass reads the list route only. It mints no grant.
+pass reads the list route only. An idle link can use `createdTime` from that
+list to fill a missing local capture time if the local generation and manifest
+still match the last successful pull. An older source can omit the field.
+This pass mints no grant and changes neither the image files nor the generation.
+**Pull now** still checks the remote manifest and can use the capture time in
+its grant. A new source generation continues to refresh the capture metadata.
 
 ### D9. An unreachable source is an expected state
 
@@ -512,7 +530,7 @@ manifest whose hash differs from the grant and expects the image to fail.
 | `RemotePull::urlAllowed()`, `UrlGuard::addressClass()` | Narrows: https, no userinfo, no loopback, link-local or unspecified address. |
 | `ImagePullRemoteSource::checkManifest()` | The manifest body must match the SHA-256 in the grant. |
 | `RemotePull::localPathAllowed()`, `RemotePull::conflict()`, `RemotePull::localMaster()` | Narrow: a safe local folder, no overwrite of local work, a target on this machine. |
-| `ImagePullRemoteSource::beforeMove()` | Disables the image, checks for tasks, and restores. |
+| `ImagePullRemoteSource::beforeMove()` | Locks the image files, disables the image, checks for tasks and for a local change (D7), and restores. |
 | The child's `_staged()` (amended 2026-12-14) | Accepts a staged file when its sidecar path and size match the manifest and its SHA-256 matches. |
 
 ## Paths around the checks

@@ -201,9 +201,9 @@ found in the build):
 
 | Wire name | Where the state changes |
 |---|---|
-| `task.completed` | `TaskQueue::checkout()`, the one save that moves a task to Complete. `HOST_TASKING_COMPLETE`, `HOST_IMAGE_COMPLETE` and `HOST_IMAGEUP_COMPLETE` all follow it |
-| `task.failed` | `TaskError::_markFailed()`, imaging and non-imaging alike. `TaskManager::reapUnrunnable()` (a task that can never run) and `TaskManager::reapSilentHostless()` (a hostless task that never reported, moved to No Report, with that state id in the payload) |
-| `task.canceled` | `Task::cancel()`, and `TaskManager::cancel()`, the bulk path the UI and `Route::cancel()` use |
+| `task.completed` | `TaskQueue::checkout()`, the one save that moves a task to Complete. `HOST_TASKING_COMPLETE`, `HOST_IMAGE_COMPLETE` and `HOST_IMAGEUP_COMPLETE` all follow it. (Amended 2026-12-22, #3409) Not the one save: `TaskManager::completeTaskRows()` moves a task that ends without a checkout (a snapin job that ends, a multicast session that the server completes, a Wake Up task). A REST edit that sets `stateID` fires all three names, in `Route::_saveEdited()` |
+| `task.failed` | `TaskError::_markFailed()`, imaging and non-imaging alike. `TaskManager::reapUnrunnable()` (a task that can never run) and `TaskManager::reapSilentHostless()` (a hostless task that never reported, moved to No Report, with that state id in the payload). (Amended 2026-12-22, #3409) A REST edit that sets `stateID` to Failed, in `Route::_saveEdited()` |
+| `task.canceled` | `Task::cancel()`, and `TaskManager::cancel()`, the bulk path the UI and `Route::cancel()` use. (Amended 2026-12-22, #3409) A REST edit that sets `stateID` to Canceled, in `Route::_saveEdited()` |
 
 The row the original table cited at `TaskQueue.php:1371` (`HOST_IMAGE_FAIL`
 in the checkout) is not a fire point: that catch path logs and does not save
@@ -231,6 +231,11 @@ Two facts in the code shape the mapping:
   in one `PDODB::transaction()` (`Outbox::transition()` for one task,
   `Outbox::transitionMany()` for a bulk move). A failed insert logs a fault
   and the task still commits; a deadlock rolls back both and is rethrown.
+- (Amended 2026-12-22, #3436.) A cancel, a checkout, an error report and the
+  bulk moves end a task once. `Task::endOnce()` and `TaskManager` read the
+  stored state under a row lock in that transaction, and one that comes after
+  the end sends no event. An API edit of `stateID` can still move a task that
+  has ended to another end state, and that sends a second event.
 
 The task transition writes only the `webhookEvents` row. It never reads the
 endpoint list and never writes a delivery row. `FOGWebhookSender` fans each
@@ -397,6 +402,13 @@ Each item has a provisional call. A later ADR or the 2.0 design may change it.
 - **Does `task.completed` fire once per snapin or once per job?** Provisional:
   `snapin.completed` fires once per snapin task, and `task.completed` does not
   fire for a snapin job. This matches the two existing internal names.
+  **Amended 2026-12-22 (#3409):** `task.completed` fires once for the task that
+  carries a snapin job (All Snapins, Single Snapin), when its last snapin ends.
+  It does not fire for each snapin, or for a job that a deploy task carries.
+  The completions outside `TaskQueue::checkout()` go through
+  `TaskManager::completeTaskRows()`: a snapin job that ends, a multicast session
+  that the server completes, and a Wake Up task. `snapin.completed` is still not
+  sent in 1.x.
 - **Does a plugin plan to ship the 1.x webhook?** Provisional: not in this
   workstream. If a plugin author asks, the four fire points are enough to
   build it.

@@ -1174,7 +1174,28 @@ $checks = [
                 ],
             ],
         ],
-        'expectLine' => [' osid=0 osfamily= irqpoll '],
+        'expectLine' => [' osid= osfamily= irqpoll '],
+    ],
+    'getTasking sends an empty osid for a Debug task with no image (fos#300)' => [
+        'scenario' => [
+            'request' => ['arch' => 'x86_64', 'platform' => 'bios'],
+            'host' => [
+                'id' => 1,
+                'name' => 'testhost',
+                'task' => [
+                    'id' => 1,
+                    'typeID' => 3,
+                    'tasktype' => [
+                        'id' => 3,
+                        'imaging' => false,
+                        'initneeded' => true,
+                        'kernelArgs' => 'mode=onlydebug',
+                    ],
+                ],
+            ],
+        ],
+        'expectLine' => [' osid= osfamily= irqpoll '],
+        'refuteLine' => ['osid=0', 'Fatal error', 'Uncaught'],
     ],
     'getTasking sends an empty family for a task with no image' => [
         'scenario' => [
@@ -1318,6 +1339,34 @@ $checks = [
         'scenario' => array_merge($qihost, ['extraItems' => ['fog.deployimage' => 0]]),
         'expectLine' => [' capone=1 fogtoken=fixedtoken0123456789abcdef'],
         'refuteLine' => ['must be registered', 'Fatal error'],
+    ],
+    /*
+     * The Deploy Image list. Each item and its :label come from the image
+     * ID: two images with one path had one label, and iPXE goes to the first
+     * of two equal labels, so the second image deployed the first.
+     */
+    'the image list gives two images with one path a label each' => [
+        'scenario' => [
+            'request' => ['imageID' => ''] + $qihost['request'],
+            'requestMacs' => ['aa:bb:cc:dd:ee:ff'],
+            'login' => true,
+            'regMenu' => ['fog.deployimage' => 0],
+            'settings' => ['FOG_IMAGE_LIST_MENU' => '1'],
+            'imageRows' => [
+                ['id' => 7, 'name' => 'Home', 'path' => 'win11'],
+                ['id' => 8, 'name' => 'Pro', 'path' => 'win11'],
+                ['id' => 9, 'name' => 'Old', 'path' => 'return'],
+            ],
+        ],
+        'expectLine' => [
+            'item image7 Home (7)',
+            ":image7\nset imageID 7\n",
+            'item image8 Pro (8)',
+            ":image8\nset imageID 8\n",
+            ":image9\nset imageID 9\n",
+            'item return Return to menu',
+        ],
+        'refuteLine' => ['item win11', ':win11', 'item return Old', 'Fatal error'],
     ],
     'sessionJoin is refused for an unregistered host the menu hides it from' => [
         'scenario' => [

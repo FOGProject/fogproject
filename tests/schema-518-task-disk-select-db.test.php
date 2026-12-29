@@ -171,7 +171,7 @@ if (!preg_match("/define\('FOG_SCHEMA', (\d+)\)/", $sys, $m) || (int)$m[1] < 518
 
 if ($failures) {
     fwrite(STDERR, "FAIL: schema 518 task disk select\n  - " . implode("\n  - ", $failures) . "\n");
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "PASS  schema 518 adds tasks.taskDiskSelect after taskBypassBitlocker, default 0, twice\n";
-exit(0);
+FogTestHarness::verdict(0);

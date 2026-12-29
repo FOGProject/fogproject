@@ -142,7 +142,8 @@ namespace {
         foreach ($failures as $failure) {
             fwrite(STDERR, '  - ' . $failure . "\n");
         }
-        exit(1);
+        \FogTestHarness::verdict(1);
     }
     echo 'ok  ' . $checkCount . " checks passed\n";
+    \FogTestHarness::verdict(0);
 }

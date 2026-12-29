@@ -29,8 +29,23 @@ require __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('regprofile-managed-menu');
 $db = FogTestHarness::fakeDb();
+// The menu list prints a label for pxeRegOnly, so a fake row holds a real one.
+$db->pdo->rowFactory = function ($columns, $n) {
+    $row = FogFakePdo::defaultRow($columns, $n);
+    if (isset($row['pxeRegOnly'])) {
+        $row['pxeRegOnly'] = 0;
+    }
+    return $row;
+};
 
 $t = new FogChecks();
+// A warning means the page read a column its row does not have (#3293).
+$warnings = [];
+set_error_handler(static function ($level, $message, $file, $line) use (&$warnings) {
+    $warnings[] = $message . ' in ' . basename($file) . ':' . $line;
+    // Report it normally too.
+    return false;
+}, E_WARNING);
 
 // The two tables. An object, so static analysis does not freeze the values.
 $world = new class {
@@ -190,7 +205,8 @@ $db->responder = function ($sql, $params) use ($db, $world) {
         $db->nextInsertId = $id;
         $row = ['pxeID' => $id, 'pxeDesc' => '', 'pxeParams' => '',
             'pxeRegOnly' => 0, 'pxeArgs' => null, 'pxeDefault' => 0,
-            'pxeHotKeyEnable' => 0, 'pxeKeySequence' => '', 'pxeOrder' => null];
+            'pxeHotKeyEnable' => 0, 'pxeKeySequence' => '', 'pxeOrder' => null,
+            'pxeSubmenu' => 0, 'pxeWinpeID' => null];
         foreach ($params as $key => $value) {
             $col = preg_replace('/^:|_insert$/', '', $key);
             if ('pxeID' !== $col) {
@@ -630,6 +646,11 @@ $profile($base)->save();
 $t->check(
     'with two fog.reg rows, the new row has no parent',
     null === ($world->menu[20]['pxeParentID'] ?? null)
+);
+
+$t->check(
+    'no page or save raised a warning: ' . implode('; ', array_unique($warnings)),
+    [] === $warnings
 );
 
 $t->finish();

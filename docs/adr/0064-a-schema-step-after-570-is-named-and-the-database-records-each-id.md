@@ -104,6 +104,27 @@ one that did not.
 - Plugins are not covered. A plugin's tables use the separate mechanism in
   fog-docs `development/plugin-schema-migrations.md`.
 
+## Amendment (2026-12-20, #3193): one file per step
+
+Every new step went at the end of `commons/schema-named.php`, so two branches
+that each added a step always conflicted on the same lines. On 2026-12-20,
+#3189, #3190 and #3191 conflicted with each other three times, and each
+conflict dropped auto-merge and ejected a pull request from the merge queue.
+
+`commons/schema-named.php` is now frozen, as `schema.php` was at 570. A new
+step is the file `commons/schema-named/<id>.php`, returning one step array.
+Two branches then add two files, and git merges them without a conflict.
+Rails, Django, Laravel and Flyway keep migrations the same way.
+
+- The loader (`Schema::_loadNamedFile()`) appends the directory's steps to
+  the frozen file's list. Every check in this ADR then reads one list.
+- Directory order: each step after the steps it `requires`, file name as the
+  tiebreak. A cycle is reported as a `requires` of a later step.
+- The file name must be the step's ID, so one directory cannot hold an ID
+  twice. The loader refuses a file that disagrees.
+- The text readers (the installer's `schemaNamedIds()`, `revertupdate.sh`,
+  the upgrade rehearsal, the schema manifest) read the directory too.
+
 ## Where the rule is enforced
 
 | File | What it checks |

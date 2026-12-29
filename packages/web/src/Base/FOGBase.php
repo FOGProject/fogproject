@@ -20,6 +20,7 @@ use FOG\Auth\CSRF;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Db\SchemaReconciler;
+use FOG\Exception\ServerFault;
 use FOG\Items\History;
 use FOG\Items\Host;
 use FOG\Items\MACAddress;
@@ -35,6 +36,7 @@ use FOG\Managers\UserPrefManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\OwnedFile;
+use FOG\Util\ServiceLog;
 
 /**
  * FOGBase, the base class for pretty much all of fog.
@@ -83,6 +85,14 @@ abstract class FOGBase
      * @var array
      */
     public static $pluginsinstalled = [];
+    /**
+     * Whether the read of the installed plugins failed in this process.
+     * $pluginsinstalled is empty then, but plugins can be installed, so the
+     * limits they add are missing. See requirePlugins().
+     *
+     * @var bool
+     */
+    public static $pluginsUnread = false;
     /**
      * Plugin system available
      *
@@ -243,6 +253,38 @@ abstract class FOGBase
      * every account has until someone deliberately chooses otherwise.
      */
     const TIMEZONE_PREF = 'display.timezone';
+    /**
+     * The user preference holding a viewer's chosen date and time format.
+     *
+     * An empty or unknown value means "use FOG_TIME_FORMAT".
+     */
+    const TIME_FORMAT_PREF = 'display.timeformat';
+    /**
+     * The date and time format presets: key => [date, time, short time].
+     *
+     * Numeric dates only. DateTime::format() month names are always English,
+     * so M or F would show English beside a translated page. 'auto' is not
+     * in this table: it is resolved to one of these by language, see
+     * resolveTimeFormat().
+     */
+    const TIME_FORMATS = [
+        'iso' => ['Y-m-d', 'H:i:s', 'H:i'],
+        'iso12' => ['Y-m-d', 'g:i:s A', 'g:i A'],
+        'dmy' => ['d/m/Y', 'H:i:s', 'H:i'],
+        'dmy-dot' => ['d.m.Y', 'H:i:s', 'H:i'],
+        'mdy12' => ['m/d/Y', 'g:i:s A', 'g:i A'],
+    ];
+    /**
+     * The key that means "pick by the language the viewer sees".
+     */
+    const TIME_FORMAT_AUTO = 'auto';
+    /**
+     * The format KEY the viewer chose, or the install default; 'auto' is
+     * resolved later, by resolveTimeFormat(). Memoized like the zone.
+     *
+     * @var string|null
+     */
+    private static $_displayTimeFormat = null;
     /**
      * Resolved once per request, same as $_displayTimeZone.
      *
@@ -517,6 +559,16 @@ abstract class FOGBase
      */
     public static $requestMacs = [];
     /**
+     * Every valid MAC address the request posted, before any filter (#3599).
+     *
+     * requestMacs drops filtered, ignored and pending addresses. A boot token
+     * is matched against these, and a hostless task takes the first one when
+     * the filter leaves none. Lower case, colon separated.
+     *
+     * @var array
+     */
+    public static $postedMacs = [];
+    /**
      * Initializes the FOG System if needed.
      *
      * @return void
@@ -553,7 +605,7 @@ abstract class FOGBase
         // to a string function, such as stripos() or basename(). On the CLI
         // the variables are absent, so filter_input() answers null. PHP 8.1
         // deprecates a null argument there, and PHP 9 makes it an error.
-        self::$scriptname = (string)filter_input(INPUT_SERVER, 'SCRIPT_NAME');
+        self::$scriptname = self::runningScript((string)filter_input(INPUT_SERVER, 'SCRIPT_NAME'));
         self::$httpreqwith = (string)filter_input(
             INPUT_SERVER,
             'HTTP_X_REQUESTED_WITH'
@@ -1070,6 +1122,17 @@ abstract class FOGBase
         $mac = self::stripAndDecodeMac($mac);
         // Trim the mac list.
         $mac = trim($mac);
+        // The posted list, before parseMacList() drops any of it (#3599).
+        $posted = [];
+        foreach (explode('|', $mac) as $one) {
+            $one = trim($one);
+            if (!preg_match(MACAddress::PATTERN, $one)) {
+                continue;
+            }
+            $hex = strtolower(str_replace([':', '-', '.'], '', $one));
+            $posted[] = implode(':', str_split($hex, 2));
+        }
+        self::$postedMacs = array_values(array_unique($posted));
         // Parsing the macs
         $MACs = self::parseMacList(
             $mac,
@@ -1182,14 +1245,31 @@ abstract class FOGBase
     /**
      * Returns array of plugins installed.
      *
-     * @return array
+     * A failed read is not "no plugins" (#3909). A setting with no row, and
+     * a table that does not exist (a server before its first schema step),
+     * still are: the installer and the schema page must load there.
+     *
+     * @return array|null null when the read failed
      */
     protected static function getActivePlugins()
     {
-        if (!self::getSetting('FOG_PLUGINSYS_ENABLED')) {
+        $enabled = self::getSetting('FOG_PLUGINSYS_ENABLED');
+        if (null === $enabled
+            && !self::settingHasNoRow('FOG_PLUGINSYS_ENABLED')
+        ) {
+            return self::_tableIsMissing() ? [] : null;
+        }
+        if (!$enabled) {
             return [];
         }
-        (new Plugin())->getPlugins();
+        $found = [];
+        try {
+            $found = (new Plugin())->getPlugins();
+        } catch (\Exception $e) {
+            // This looks for new plugins on disk. The read below says which
+            // ones are installed, and whether the database answers.
+            self::logFault('Plugin discovery failed: ' . $e->getMessage());
+        }
         $find = [
             'installed' => 1,
             'state' => 1,
@@ -1199,7 +1279,130 @@ abstract class FOGBase
             $find,
             'name'
         );
-        return array_map('strtolower', $plugins);
+        if (!empty(self::$DB->error)) {
+            return self::_tableIsMissing() ? [] : null;
+        }
+        $plugins = array_map('strtolower', $plugins);
+        if (!\Initiator::isRootProcess()) {
+            return $plugins;
+        }
+        // Not active for root (#3928): a plugin that root did not approve,
+        // because another plugin can ask for it here and then use a class of
+        // it; and one that does not fit this FOG. getPlugins() turned that one
+        // off, but as root it writes no row, so the row still says active.
+        $off = [];
+        foreach ($found as $plugin) {
+            if ('0' === (string)$plugin->get('state')) {
+                $off[] = $plugin->get('name');
+            }
+        }
+        foreach ($plugins as $name) {
+            if ('' !== Plugin::rootFault($name)) {
+                $off[] = $name;
+            }
+        }
+        return array_values(array_diff($plugins, $off));
+    }
+    /**
+     * Whether the last statement failed because its table does not exist.
+     *
+     * @return bool
+     */
+    private static function _tableIsMissing(): bool
+    {
+        return !empty(self::$DB->error)
+            && 1146 === (int)self::$DB->errorCode;
+    }
+    /**
+     * Ends the request with a 503 when the installed plugins are not known.
+     *
+     * A plugin can limit what a person may see and do, so a request that
+     * needs a sign-in must not go on without the plugins (#3909). A request
+     * that needs none goes on. Route answers for the API.
+     *
+     * @param bool $page Whether a person can be reading the answer, so that a
+     *                   request without X-Requested-With gets an HTML page.
+     *                   The header has any value: the page loader
+     *                   of fog.common.js sends its own, and shows the JSON
+     *                   error as a toast.
+     *
+     * @return void
+     */
+    protected static function requirePlugins($page = false)
+    {
+        if (!self::$pluginsUnread) {
+            return;
+        }
+        if ($page && !isset($_SERVER['HTTP_X_REQUESTED_WITH'])) {
+            try {
+                $html = self::_unavailablePage();
+            } catch (\Throwable $e) {
+                // The request must still end here, so it gets the JSON.
+                $html = '';
+                // error_log(), not logFault(): that one reads the storage zone
+                // from the database, which just failed.
+                error_log('FOG requirePlugins: ' . $e->getMessage());
+            }
+            if ('' !== $html) {
+                HTTPResponseCodes::breakHead(
+                    HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
+                    $html,
+                    'text/html; charset=utf-8'
+                );
+            }
+        }
+        HTTPResponseCodes::breakHead(
+            HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
+            json_encode(
+                [
+                    'error' => _('The list of plugins could not be read from the database. Try again.'),
+                    'title' => _('Service unavailable')
+                ]
+            )
+        );
+    }
+    /**
+     * The page a person gets when the installed plugins are not known.
+     *
+     * It stands alone: the page shell reads settings and runs hooks, and
+     * those need the database and the plugins that are missing here.
+     *
+     * @return string
+     */
+    private static function _unavailablePage(): string
+    {
+        // The browser follows this address, so it must stay on this server:
+        // a second slash or a backslash would name another host.
+        $again = (string)($_SERVER['REQUEST_URI'] ?? '');
+        if (1 !== preg_match('#^/(?![/\\\\])[^\x00-\x20\x7f]*$#D', $again)) {
+            $again = '../management/index.php';
+        }
+        return '<!DOCTYPE html>'
+            . '<html lang="' . \Initiator::e(\Initiator::languageCode((string)($_SESSION['FOG_LANG'] ?? 'en'))) . '">'
+            . '<head><meta charset="utf-8"/>'
+            . '<meta name="viewport" content="width=device-width, initial-scale=1"/>'
+            . '<title>' . \Initiator::e(_('Service unavailable')) . '</title>'
+            . '<style>'
+            . ':root{color-scheme:light dark}'
+            . 'body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;'
+            . 'background:#eef1f5;color:#212529;font:16px/1.5 system-ui,sans-serif}'
+            . 'main{box-sizing:border-box;width:100%;max-width:32rem;margin:1rem;padding:2rem;'
+            . 'background:#fff;border-top:3px solid #3c8dbc;border-radius:.375rem}'
+            . 'h1{margin:0 0 .5rem;font-size:1.5rem}p{margin:0 0 1.5rem}'
+            . 'nav{display:flex;flex-wrap:wrap;gap:.75rem}'
+            . 'a{padding:.5rem 1rem;border:1px solid #2e6f96;border-radius:.375rem;color:#2e6f96;text-decoration:none}'
+            . 'a:first-child{background:#2e6f96;color:#fff}'
+            . '@media (prefers-color-scheme:dark){'
+            . 'body{background:#1b1f23;color:#dee2e6}main{background:#272c31}'
+            . 'a:last-child{border-color:#8ec5e6;color:#8ec5e6}}'
+            . '</style></head>'
+            . '<body><main>'
+            . '<h1>' . \Initiator::e(_('Service unavailable')) . '</h1>'
+            . '<p>' . \Initiator::e(_('The list of plugins could not be read from the database. Try again.')) . '</p>'
+            . '<nav>'
+            . '<a href="' . \Initiator::e($again) . '">' . \Initiator::e(_('Try again')) . '</a>'
+            . '<a href="../management/index.php?node=logout">' . \Initiator::e(_('Sign out')) . '</a>'
+            . '</nav></main></body></html>';
     }
     /**
      * Converts our string if needed.
@@ -1330,15 +1533,12 @@ abstract class FOGBase
                 . DS . $prefix . '_'
                 . $date->format('d-m-Y')
                 . '.log';
-            // Whoever creates the day's file owns it, and file_put_contents
-            // creates 0666 masked by the umask -- 0644 under systemd. A root
-            // daemon that logs first therefore locks the web user out of
-            // today's file even when the DIRECTORY is right. Only the creator
-            // can chmod it, so widen it here, at creation, rather than trying
-            // to repair it from the side that has already been denied.
+            // Whoever creates the day's file owns it, and a new file is 0666
+            // masked by the umask -- 0644 under systemd. Only the creator
+            // can chmod it, so widen it to the group here, at creation, for
+            // a process of the web tier that runs as another account.
             $isNew = !file_exists($log_file_data);
-            file_put_contents($log_file_data, $string."\n", FILE_APPEND);
-            if ($isNew) {
+            if (ServiceLog::append($log_file_data, $string."\n") && $isNew) {
                 @chmod($log_file_data, 0664);
             }
         }
@@ -1352,20 +1552,30 @@ abstract class FOGBase
      *
      * The daily error/debug/info logs, the hook and event logs, and the
      * schema updater's error log. Outside the web tree on purpose: the web
-     * server serves any file under BASEPATH, with no session, and these logs
+     * server serves any file under FOG_WEB_DIR, with no session, and these logs
      * can carry bound values.
      *
      * Deliberately NOT in FOGLogPaths::FOG_SUBDIRS. Those directories are
      * offered by the Log Viewer, and these logs are not for every account.
      *
-     * Both tiers write here: the web user, and root for the daemons that boot
-     * this web tree. The installer creates it for the web user, mode 2750, so
-     * a file a root daemon creates carries the web group; the writers widen
-     * the file mode to 0664 to match.
+     * The installer creates it for the web user, mode 2750. A root daemon that
+     * boots this web tree writes the same logs to its own folder, see
+     * ROOT_LOG_PREFIX.
      *
      * @var string
      */
     const WEB_LOG_SUBDIR = 'web';
+    /**
+     * What the name of root's own copy of a log subdirectory starts with.
+     *
+     * The web user owns web/ and faults/, so it can put a symbolic link there,
+     * and a root daemon that appended to a file in them wrote wherever the
+     * link pointed (#3924). So a root process writes to root-web/ and
+     * root-faults/, which the installer creates for root.
+     *
+     * @var string
+     */
+    const ROOT_LOG_PREFIX = 'root-';
     /**
      * The web tree's log directory, when it can be written.
      *
@@ -1378,7 +1588,9 @@ abstract class FOGBase
     /**
      * A subdirectory of FOG_LOG_DIR, when it exists and can be written.
      *
-     * Never created here. The installer creates each one, for the web user
+     * For a root process, root's own one: the name with ROOT_LOG_PREFIX.
+     *
+     * Never created here. The installer creates each one, for its owner
      * and with the right SELinux label: httpd_t may read /opt/fog but not
      * write it, so an unlabeled mkdir would swallow every write.
      *
@@ -1391,7 +1603,8 @@ abstract class FOGBase
         if (!defined('FOG_LOG_DIR')) {
             return '';
         }
-        $dir = rtrim(FOG_LOG_DIR, DS) . DS . $sub;
+        $dir = rtrim(FOG_LOG_DIR, DS) . DS
+            . (ServiceLog::isRoot() ? self::ROOT_LOG_PREFIX : '') . $sub;
         if (!is_dir($dir) || !is_writable($dir)) {
             return '';
         }
@@ -1594,7 +1807,7 @@ abstract class FOGBase
             $file = self::_faultLogPath();
             if ('' !== $file) {
                 self::_rotateFaultLog($file);
-                if (false !== @file_put_contents($file, $stamped, FILE_APPEND)) {
+                if (ServiceLog::append($file, $stamped)) {
                     return;
                 }
             }
@@ -1634,19 +1847,44 @@ abstract class FOGBase
         return $raw;
     }
     /**
+     * The error text for a task that was not created (#3459).
+     *
+     * A refusal keeps its own text. A server fault sets $serverFault and goes
+     * to the fault log. The text of a database error holds the SQL, so a
+     * plain phrase answers for it.
+     *
+     * @param \Throwable $e           What stopped the task.
+     * @param bool       $serverFault Set true when the server is at fault.
+     *
+     * @return string
+     */
+    public static function taskFailureText(\Throwable $e, &$serverFault): string
+    {
+        $message = $e->getMessage();
+        // insertBatch() and the assignment reads throw the database error as
+        // a plain exception, and a failed list read throws the API's JSON
+        // error, so the text is the only mark.
+        $database = $e instanceof \PDOException
+            || false !== strpos($message, 'SQLSTATE')
+            || false !== strpos($message, '"code":"server.');
+        if (!$database && !$e instanceof ServerFault && 500 !== $e->getCode()) {
+            return $message;
+        }
+        $serverFault = true;
+        self::logFault('Task not created: ' . $message);
+
+        return $database ? _('Failed to create task') : $message;
+    }
+    /**
      * The fault log's path, or '' if there is nowhere to write.
      *
-     * Split by SAPI, into faults-web.log and faults-service.log. This is the
-     * one FOG log directory written by BOTH tiers -- the web user, and root
-     * for the eight daemons -- and a single shared file would be owned by
-     * whichever wrote first. A root-owned file appears the moment any daemon
-     * hits a failed write, and from then on every web-tier fault would fall
-     * silently to error_log(). Silently diverting to a worse destination is
-     * the exact failure this whole path exists to end, so the two writers get
-     * two files instead.
+     * Split by SAPI, into faults-web.log and faults-service.log, so a line
+     * says which tier it came from. A daemon that runs as root writes
+     * faults-service.log in root's own folder (ROOT_LOG_PREFIX), and one that
+     * runs as the web user writes it beside faults-web.log.
      *
      * The directory is never created here. It is the installer's, which gives
-     * it to the web user with the right SELinux label (GH-964: /opt/fog
+     * it to its owner with the right SELinux label (GH-964: /opt/fog
      * inherits usr_t and httpd_t may read it but not write it, so an
      * unlabeled mkdir would produce a directory that looks right and
      * silently swallows every write on an enforcing host).
@@ -1732,7 +1970,10 @@ abstract class FOGBase
         if (self::$service) {
             return;
         }
-        header('Strict-Transport-Security: "max-age=15768000"');
+        // Over HTTPS only (RFC 6797 section 7.2), as commons/base.inc.php.
+        if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
+            header('Strict-Transport-Security: max-age=31536000');
+        }
         header('X-Content-Type-Options: nosniff');
         header('X-XSS-Protection: 1; mode=block');
         header('X-Robots-Tag: none');
@@ -2340,7 +2581,179 @@ abstract class FOGBase
     public static function forgetDisplayPreferences()
     {
         self::$_displayTimeZone = null;
+        self::$_displayTimeFormat = null;
         self::$_displayTheme = null;
+    }
+    /**
+     * The format key an install uses when the reader has no preference.
+     *
+     * FOG_TIME_FORMAT if it names a known preset or 'auto', else 'auto'.
+     *
+     * @return string
+     */
+    public static function defaultTimeFormat()
+    {
+        try {
+            $key = trim((string)self::getSetting('FOG_TIME_FORMAT'));
+        } catch (\Exception $e) {
+            // A settings store that cannot be read is not a reason to stop
+            // rendering dates; auto is the documented default.
+            return self::TIME_FORMAT_AUTO;
+        }
+        if (self::TIME_FORMAT_AUTO === $key
+            || isset(self::TIME_FORMATS[$key])
+        ) {
+            return $key;
+        }
+        return self::TIME_FORMAT_AUTO;
+    }
+    /**
+     * Turn a format key into a key of TIME_FORMATS.
+     *
+     * 'auto' follows the language the viewer sees, the same one gettext is
+     * bound to: the session's FOG_LANG (set from the user's display.language
+     * preference at sign-in), else FOG_DEFAULT_LOCALE. English gets the
+     * 12-hour pieces, every other language the 24-hour ones. The date order
+     * stays Y-m-d in both, so only the hour cycle follows the language.
+     *
+     * @param string $key a TIME_FORMATS key or 'auto'
+     *
+     * @return string a TIME_FORMATS key
+     */
+    public static function resolveTimeFormat($key)
+    {
+        if (isset(self::TIME_FORMATS[$key])) {
+            return $key;
+        }
+        $lang = '';
+        if (session_status() === PHP_SESSION_ACTIVE
+            && isset($_SESSION['FOG_LANG'])
+        ) {
+            $lang = (string)$_SESSION['FOG_LANG'];
+        }
+        if ('' === $lang) {
+            try {
+                $lang = (string)self::getSetting('FOG_DEFAULT_LOCALE');
+            } catch (\Exception $e) {
+                // Unreadable settings: English, as language() would apply.
+                $lang = '';
+            }
+        }
+        // The same mapping Initiator::language() applies, so an empty or
+        // unknown FOG_DEFAULT_LOCALE is English here as it is in the UI.
+        return 'en' === \Initiator::languageCode($lang) ? 'iso12' : 'iso';
+    }
+    /**
+     * True when there is no signed-in user to hold a display preference.
+     *
+     * Unset before LoadGlobals has run, and invalid for anyone not signed
+     * in. The same guard displayTheme() uses.
+     *
+     * @return bool
+     */
+    private static function _noDisplayUser()
+    {
+        $user = self::$FOGUser;
+        return !($user instanceof User) || !$user->isValid();
+    }
+    /**
+     * The format key the viewer sees, before 'auto' is resolved.
+     *
+     * The signed-in user's own preference if set and known, otherwise
+     * defaultTimeFormat(). Memoized only once a valid user exists, for the
+     * reason displayTimeZone() gives: before then the answer may be computed
+     * before settings and the session are in place.
+     *
+     * @return string a TIME_FORMATS key or 'auto'
+     */
+    public static function displayTimeFormatKey()
+    {
+        if (null !== self::$_displayTimeFormat) {
+            return self::$_displayTimeFormat;
+        }
+        $default = self::defaultTimeFormat();
+        $user = self::$FOGUser;
+        if (self::_noDisplayUser()) {
+            return $default;
+        }
+        self::$_displayTimeFormat = $default;
+        try {
+            $pref = trim((string)(new UserPrefManager())
+                ->fetch((int)$user->get('id'), self::TIME_FORMAT_PREF));
+        } catch (\Exception $e) {
+            // A preference store that cannot be read is not a reason to stop
+            // rendering dates; the install-wide default still applies.
+            return self::$_displayTimeFormat;
+        }
+        if (self::TIME_FORMAT_AUTO === $pref || isset(self::TIME_FORMATS[$pref])) {
+            self::$_displayTimeFormat = $pref;
+        }
+        return self::$_displayTimeFormat;
+    }
+    /**
+     * The TIME_FORMATS key in effect for the viewer, 'auto' resolved.
+     *
+     * Not memoized after resolution: the language can change within a
+     * request (sign-in applies the account's language).
+     *
+     * @return string
+     */
+    public static function displayTimeFormat()
+    {
+        return self::resolveTimeFormat(self::displayTimeFormatKey());
+    }
+    /**
+     * The DATE part of the viewer's format in moment tokens, for the JS that
+     * groups or labels by day (the page shell exposes it on <html>).
+     *
+     * @return string for example YYYY-MM-DD
+     */
+    public static function displayDateMomentFormat()
+    {
+        return strtr(
+            self::displayFormat('date'),
+            ['Y' => 'YYYY', 'm' => 'MM', 'd' => 'DD']
+        );
+    }
+    /**
+     * What "now" looks like in one format key, in the viewer's zone.
+     *
+     * For the pickers: the label of each option is a live example, so the
+     * person sees the result and not a pattern. 'auto' shows what it
+     * resolves to for this viewer.
+     *
+     * @param string $key a TIME_FORMATS key or 'auto'
+     *
+     * @return string
+     */
+    public static function timeFormatExample($key)
+    {
+        list($date, $time) = self::TIME_FORMATS[self::resolveTimeFormat($key)];
+        return self::toDisplay('now')->format($date . ' ' . $time . ' T');
+    }
+    /**
+     * A date, time or datetime pattern in the viewer's format.
+     *
+     * @param string $part 'datetime' (with zone), 'datetime-short' (no
+     *                     seconds, with zone), 'date', 'time' or 'time-short'
+     *
+     * @return string a DateTime::format() pattern
+     */
+    public static function displayFormat($part = 'datetime')
+    {
+        list($date, $time, $short) = self::TIME_FORMATS[self::displayTimeFormat()];
+        switch ($part) {
+            case 'date':
+                return $date;
+            case 'time':
+                return $time;
+            case 'time-short':
+                return $short;
+            case 'datetime-short':
+                return $date . ' ' . $short . ' T';
+            default:
+                return $date . ' ' . $time . ' T';
+        }
     }
     /**
      * A datetime the VIEWER typed, as a DateTime the database can be
@@ -2651,9 +3064,9 @@ abstract class FOGBase
         $dayAhead = clone $now;
         $dayAhead->modify('+1 day');
         if ($dayAgo->format('Y/m/d') == $date) {
-            return 'Ran Yesterday at '.$time->format('H:i');
+            return 'Ran Yesterday at '.$time->format(self::displayFormat('time-short'));
         } elseif ($dayAhead->format('Y/m/d') == $date) {
-            return 'Runs today at '.$time->format('H:i');
+            return 'Runs today at '.$time->format(self::displayFormat('time-short'));
         } elseif ($absolute / 86400 <= 7) {
             return self::humanify($diff / 86400, 'day');
         } elseif ($absolute / 604800 <= 5) {
@@ -2963,6 +3376,26 @@ abstract class FOGBase
         return $sbin;
     }
     /**
+     * Whether the database says that a setting has no row.
+     *
+     * getSetting() answers null for a row that is missing and for a read
+     * that failed. Ask this after a null, before taking it for "not set".
+     * It asks for the row: only a read that worked and found none is true. A
+     * row that is there holds a value the caller did not get, so it is false.
+     *
+     * @param string $key The setting's name, never a value from a request.
+     *
+     * @return bool
+     */
+    protected static function settingHasNoRow($key): bool
+    {
+        $rows = self::$DB->query(
+            "SELECT `settingKey` FROM `globalSettings` "
+            . "WHERE `settingKey` = '" . $key . "'"
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        return [] === $rows && empty(self::$DB->error);
+    }
+    /**
      * Tells whether a caller may be issued a host token.
      *
      * Aisle 016. status/hostgetkey.php is unauthenticated by necessity -- FOS
@@ -2985,6 +3418,9 @@ abstract class FOGBase
      * before calling here: this method's "empty = allow" is right for the
      * token and wrong for the secrets.
      *
+     * A failed read of the setting is not "empty": it refuses (#3878). A
+     * database with no row for the setting allows, like an empty value.
+     *
      * Accepts a comma/whitespace separated list of IPv4 CIDR ranges and/or
      * literal addresses (v4 or v6).
      *
@@ -2994,7 +3430,12 @@ abstract class FOGBase
      */
     public static function hostKeySourceAllowed($ip)
     {
-        $allowed = trim((string)self::getSetting('FOG_HOSTKEY_ALLOWED_SOURCES'));
+        $allowed = self::getSetting('FOG_HOSTKEY_ALLOWED_SOURCES');
+        if (null === $allowed) {
+            // Only a missing row is "unconfigured".
+            return self::settingHasNoRow('FOG_HOSTKEY_ALLOWED_SOURCES');
+        }
+        $allowed = trim((string)$allowed);
         if ($allowed === '') {
             // Unconfigured: any source gets a token (see the docblock).
             return true;
@@ -3268,9 +3709,15 @@ abstract class FOGBase
      *
      * Three shapes have to read back, because FOG's own settings accept all
      * of them: what an admin types (raw), what a script may store (base64),
-     * and an aesdecrypt-able value written by an older tool. aesdecrypt()
-     * returns anything without a `|` unchanged, so it is safe to run over
-     * all of them. A value aesdecrypt() cannot decrypt comes back as ''.
+     * and an aesdecrypt-able value written by an older tool.
+     *
+     * A sealed value starts with its IV: 32 hex digits, then a `|`. Only that
+     * shape goes to aesdecrypt(), and one it cannot decrypt comes back as ''.
+     * Any other text with a `|` in it is a password that somebody typed.
+     *
+     * FOG 1.9 seals with a key file and marks the value `fogsec1:`. A server
+     * that went back to this release cannot open it, so it reads as '': a
+     * client must not try to join a domain with the ciphertext.
      *
      * The base64 test is STRICT, deliberately. The older copies of this idiom
      * asked `if ($x = base64_decode($test))`, and non-strict base64_decode
@@ -3293,7 +3740,12 @@ abstract class FOGBase
         if ('' === $pass) {
             return '';
         }
-        $pass = (string)self::aesdecrypt($pass);
+        if (1 === preg_match('/^fogsec1:[0-9a-f]{32}\|/i', $pass)) {
+            return '';
+        }
+        if (1 === preg_match('/^[0-9a-f]{32}\|/i', $pass)) {
+            $pass = (string)self::aesdecrypt($pass);
+        }
         $decoded = base64_decode($pass, true);
         if (false !== $decoded
             && '' !== $decoded
@@ -3323,6 +3775,13 @@ abstract class FOGBase
             return $encdata;
         }
         $data = explode('|', $encdata);
+        // pack() warns for each character that is not hex and names it, so a
+        // value that is not a ciphertext ended up in the PHP error log.
+        foreach (array_slice($data, 0, $key ? 2 : 3) as $part) {
+            if ('' !== $part && (!ctype_xdigit($part) || strlen($part) % 2)) {
+                return '';
+            }
+        }
         // An IV of the wrong length is not a ciphertext of this cipher:
         // openssl would pad it and warn (#2831).
         if (!($iv = pack('H*', $data[0])) || strlen($iv) !== $iv_size) {
@@ -5026,30 +5485,6 @@ abstract class FOGBase
         return is_numeric($size) ? $size : 0;
     }
     /**
-     * Returns the shared inter-node secret, lazily generating it if absent.
-     *
-     * Storage nodes read the master's globalSettings (shared DB), so this
-     * value is common to all nodes and is used to authenticate server-to-server
-     * requests that cannot carry a user session -- e.g. the Wake-on-LAN relay
-     * (see wakeUp()/FOGPage::wakeEmUp()).
-     *
-     * @return string
-     */
-    public static function nodeSecret()
-    {
-        $secret = self::getSetting('FOG_NODE_SECRET');
-        if (empty($secret)) {
-            $secret = bin2hex(random_bytes(32));
-            (new Setting())
-                ->set('name', 'FOG_NODE_SECRET')
-                ->set('description', 'Auto-generated shared secret used to authenticate inter-node requests (e.g. the Wake-on-LAN relay). Do not edit.')
-                ->set('value', $secret)
-                ->set('category', 'FOG Boot Settings')
-                ->save();
-        }
-        return $secret;
-    }
-    /**
      * Perform enmass wake on lan.
      *
      * @param array $macs The macs to send
@@ -5109,16 +5544,11 @@ abstract class FOGBase
             self::$httpproto,
             self::urlHost($gHost)
         );
-        $ret = self::$FOGURLRequests->process(
+        // FOGURLRequests adds the node signature that wakeEmUp() checks.
+        self::$FOGURLRequests->process(
             $nodeURLs,
             'POST',
-            ['mac' => $macStr],
-            false,
-            false,
-            false,
-            false,
-            false,
-            ['X-FOG-Node-Secret: ' . self::nodeSecret()]
+            ['mac' => $macStr]
         );
     }
     /**
@@ -5154,21 +5584,28 @@ abstract class FOGBase
      *
      * @param string $file The file to get hash of.
      *
-     * @return string
+     * @return string Empty when the file cannot be read.
      */
     public static function getHash($file)
     {
         $filesize = self::getFilesize($file);
+        $want = 0;
         $fp = fopen($file, 'r');
         if ($fp) {
+            $want = min(fstat($fp)['size'] ?? 0, 10485760);
             $data = fread($fp, 10485760);
             if ($filesize >=  20971529) {
                 fseek($fp, -10485760, SEEK_END);
                 $data .= fread($fp, 10485760);
+                $want += 10485760;
             }
             fclose($fp);
         }
-        return isset($data) ? hash('sha256', $data) : '';
+        // A read that failed gives less than the file has. The hash of that
+        // part would be the hash of another file (#3475).
+        return isset($data) && strlen((string)$data) >= $want
+            ? hash('sha256', $data)
+            : '';
     }
     /**
      * Attempts to login
@@ -6008,6 +6445,12 @@ abstract class FOGBase
         if ($host === '') {
             return '';
         }
+        // parse_url() keeps the brackets on an IPv6 literal, and a node row
+        // normally has none, so both forms are asked for (#3295).
+        $bare = trim($host, '[]');
+        if (!self::isIPv6($bare)) {
+            $bare = $host;
+        }
         // fetch_all rather than fetch()->get('ngmKey'): on a host that
         // matches no node the single-row form hands back the empty result
         // set itself, which casts to the string 'Array' -- a non-empty
@@ -6017,8 +6460,9 @@ abstract class FOGBase
         $rows = self::$DB->query(
             sprintf(
                 'SELECT `ngmKey` FROM `nfsGroupMembers` '
-                . 'WHERE `ngmHostname` = %s AND `ngmKey` <> %s LIMIT 1',
+                . 'WHERE `ngmHostname` IN (%s, %s) AND `ngmKey` <> %s LIMIT 1',
                 self::$DB->escape($host),
+                self::$DB->escape($bare),
                 self::$DB->escape('')
             )
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
@@ -6312,6 +6756,22 @@ abstract class FOGBase
         return self::$_hasFogUsers;
     }
     /**
+     * SCRIPT_NAME without the path that a caller can add behind the script.
+     *
+     * For /service/hostname.php/jobs.php, nginx runs hostname.php and gives
+     * the whole path as SCRIPT_NAME. FOG decides by the last part which
+     * answers a script may give, so the caller could pick another script's
+     * (GHSA-84gg-3hfm-x6c5).
+     *
+     * @param string $name SCRIPT_NAME, as the web server gives it
+     *
+     * @return string
+     */
+    public static function runningScript(string $name): string
+    {
+        return (string)preg_replace('#(\.php)/.*$#isU', '$1', $name);
+    }
+    /**
      * Is Authorized to perform action simplified
      *
      * @param $return_bool Defaults to false, but can return bool
@@ -6320,9 +6780,10 @@ abstract class FOGBase
      */
     public static function is_authorized($return_bool = false)
     {
+        /** @var Host|null $host null until getHostItem() runs */
+        $host = self::$Host;
         $authorized = (self::$FOGUser && self::$FOGUser->isValid())
-            || ((self::$newService || filter_input(INPUT_GET, 'clientver')) && basename(self::$scriptname) == 'getversion.php')
-            || (self::$newService && self::$Host->isValid() && self::$Host->get('pub_key'));
+            || (self::$newService && $host && $host->isValid() && $host->get('pub_key'));
         if ($return_bool) {
             return $authorized;
         }

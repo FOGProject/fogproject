@@ -308,4 +308,13 @@ $t->check(
     ['host.delete', 'host.view'] === efoPerms($pdo)
 );
 
+// The warning about System: Export shows only when the registry has it.
+$note = 'System: Export downloads the whole database, with password hashes and tokens.';
+$t->check('role-permission: the System: Export warning is shown', false !== strpos((string)efdGeneralForm(efoTab('role-permission'))->textContent, $note));
+$registry = \FOG\Auth\Authorization::registry();
+$registry['system'] = ['pki'];
+FogTestHarness::setStatic('Authorization', '_registry', $registry);
+$t->check('role-permission: no warning without system.export', false === strpos((string)efdGeneralForm(efoTab('role-permission'))->textContent, $note));
+\FOG\Auth\Authorization::resetCache();
+
 $t->finish();

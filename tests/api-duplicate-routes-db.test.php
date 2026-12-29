@@ -687,6 +687,9 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $raced = $random('race-');
     $r = $req('POST', $prefix . '/group/join', json_encode(['names' => [$raced], 'hosts' => []]), [
         'SNAP_RACE_MATCH' => '/^\s*INSERT INTO `groups`/',
+        // The join is one transaction (#3392): a rival on the route's own
+        // connection would be rolled back with it.
+        'SNAP_RACE_OWN_CONN' => '1',
         'SNAP_RACE_SQL' => 'INSERT INTO `groups` (`groupName`, `groupDesc`) VALUES (' . $pdo->quote($raced) . ", 'rival')",
     ]);
     $body = json_decode($r['body'], true) ?: [];

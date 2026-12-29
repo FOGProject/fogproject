@@ -83,16 +83,16 @@ function braceBody($code, $from)
 
 // The gate itself: a real password check whose failure refuses, then the
 // host.create permission for the same account.
-$validate = strpos($gate, 'if (!self::_registrantLoginValid()) {');
-$perm = strpos($gate, "->can('host.create')");
+$validate = strpos($gate, 'if (!$registrant->isValid()) {');
+$perm = strpos($gate, "\$registrant->can('host.create')");
 if (false === $validate) {
     $fails[] = '_registrantMayJoinDomain() does not refuse on a failed login';
 } elseif (!preg_match('/^\s*return false;\s*$/', braceBody($gate, $validate))) {
     $fails[] = '_registrantMayJoinDomain() checks the login but does not return false on a failure';
 }
-$loginCheck = methodBody($code, '_registrantLoginValid');
-if (!preg_match('/\(new User\(\)\)\s*->passwordValidate\(\$username, \$password\)/', $loginCheck)) {
-    $fails[] = '_registrantLoginValid() does not call passwordValidate() on the posted login';
+$loginCheck = methodBody($code, '_registrant');
+if (!preg_match('/\(new User\(\)\)\s*->authenticate\(\$username, \$password\)/', $loginCheck)) {
+    $fails[] = '_registrant() does not call authenticate() on the posted login';
 }
 if (false === $perm) {
     $fails[] = "_registrantMayJoinDomain() does not check can('host.create')";
@@ -100,7 +100,9 @@ if (false === $perm) {
 if (false !== $validate && false !== $perm && $perm < $validate) {
     $fails[] = '_registrantMayJoinDomain() checks the permission before the password';
 }
-if (false === strpos($gate, '_postedCredentials()')) {
+if (false === strpos($gate, '$registrant = self::_registrant();')
+    || false === strpos($loginCheck, '_postedCredentials()')
+) {
     $fails[] = '_registrantMayJoinDomain() does not read the login through'
         . ' _postedCredentials(), so it can decode differently from imaging';
 }
@@ -122,8 +124,8 @@ if (false === $guardAt) {
 }
 
 // Imaging and domain join decode the login the same way.
-if (false === strpos(methodBody($code, '_deployHost'), 'self::_postedCredentials()')) {
-    $fails[] = '_deployHost() no longer reads its login through _postedCredentials()';
+if (false === strpos(methodBody($code, '_deployHost'), '$registrant = self::_registrant();')) {
+    $fails[] = '_deployHost() does not take the login from _registrant()';
 }
 
 if ($fails) {

@@ -13,6 +13,7 @@
 
 namespace FOG\Base;
 
+use FOG\Auth\Authorization;
 use FOG\Db\DatabaseManager;
 use FOG\Items\Schema;
 use FOG\Router\HTTPResponseCodes;
@@ -316,6 +317,14 @@ abstract class FOGManagerController extends FOGBase
      * @var string
      */
     const UNADJUSTED_SUFFIX = '__unadjusted';
+    /**
+     * Appended to a date column's output key for the string shown to the
+     * viewer in their chosen date and time format (#3154). Same namespace
+     * rule as UNADJUSTED_SUFFIX.
+     *
+     * @var string
+     */
+    const DISPLAY_SUFFIX = '__display';
     public static function displayDates($rows, $table, $columns)
     {
         if (class_exists('\\FOG\\Router\\Route')
@@ -360,6 +369,13 @@ abstract class FOGManagerController extends FOGBase
                 if (!self::validDate($row[$key])) {
                     continue;
                 }
+                // A date column's formatter can return other text, such as a
+                // duration. validDate() reads "1 second" as a time relative
+                // to now, so only a value shaped like a stored date is
+                // converted (#3744).
+                if (!preg_match('/^\d{4}-\d{2}-\d{2}(?:[ T]|$)/', (string)$row[$key])) {
+                    continue;
+                }
                 // The flag goes in BEFORE the value is rewritten, because
                 // isPreBoundary() classifies the STORED value and the next
                 // line replaces it with a display one.
@@ -385,6 +401,13 @@ abstract class FOGManagerController extends FOGBase
                     (string)$row[$key],
                     $isDatetime
                 )->format('Y-m-d H:i:s');
+                // The cell DATA stays the sortable machine string above; the
+                // viewer's chosen format rides in a sibling key that
+                // fog.common.js paints over the cell text (#3154). The value
+                // is already in the display zone, so it is read back there.
+                $row[$key . self::DISPLAY_SUFFIX] = (
+                    new \DateTime($row[$key], self::displayTimeZone())
+                )->format(self::displayFormat('datetime'));
             }
         }
         unset($row);
@@ -2630,6 +2653,7 @@ abstract class FOGManagerController extends FOGBase
         } else {
             $Items = Route::getList($this->childClass);
         }
+        $listed = [];
         foreach ($Items as &$Item) {
             // A disabled item is not offered, except the one that is
             // selected now. Dropping it would render "Please select" (an
@@ -2670,7 +2694,28 @@ abstract class FOGManagerController extends FOGBase
                     $Item->name . ' - (' . $Item->id . ')'
                 )
                 . '</option>';
+            $listed[] = (string)$Item->{$useKey};
             unset($Item);
+        }
+        // An image or group the user may not see stays selected, as a disabled
+        // item does above: without an option the form would post an empty
+        // value and a save would clear the stored id. The text names only the
+        // id.
+        $class = strtolower($this->childClass);
+        $phrases = [
+            'image' => _('Image %d (not visible to you)'),
+            'group' => _('Group %d (not visible to you)')
+        ];
+        if (
+            isset($phrases[$class])
+            && 'id' === $useKey
+            && is_numeric($matchID)
+            && !in_array((string)(int)$matchID, $listed, true)
+            && !Authorization::objectInScope($class, $matchID)
+        ) {
+            $hidden = \Initiator::e(sprintf($phrases[$class], $matchID));
+            echo '<option value="' . (int)$matchID . '" selected'
+                . ' data-label="' . $hidden . '">' . $hidden . '</option>';
         }
         $objOpts = ob_get_clean();
         $objOpts = trim($objOpts);

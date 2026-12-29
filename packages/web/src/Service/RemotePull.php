@@ -14,6 +14,7 @@ namespace FOG\Service;
 
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Items\Image;
 use FOG\Items\RemoteImage;
 use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
@@ -262,13 +263,50 @@ class RemotePull extends FOGBase
         return null;
     }
     /**
+     * Why a pull stops for a new local generation.
+     *
+     * @return string
+     */
+    public static function changedReason(): string
+    {
+        return _('The local copy was changed since the last pull. Accept the source copy to replace it.');
+    }
+    /**
+     * Why the first pull stops for files in the image folder (#3647).
+     *
+     * @return string
+     */
+    public static function occupiedReason(): string
+    {
+        return _('The image folder holds files that no pull put there. Accept the source copy to replace them.');
+    }
+    /**
+     * Whether a pull may replace files that are in the image folder (#3647).
+     *
+     * Before its first pull a link has put no file there, so the files are
+     * somebody else's. It may replace them when it is moving (a pull stopped
+     * half way and they are its own), or when an admin accepted the source
+     * copy: that records the local generation, which is NULL until then.
+     *
+     * @param array $link The remoteImages row.
+     *
+     * @return bool
+     */
+    public static function mayReplace(array $link): bool
+    {
+        return null !== $link['riLastSuccess']
+            || null !== $link['riLocalGeneration']
+            || RemoteImage::STATE_MOVING === (string)$link['riState'];
+    }
+    /**
      * Whether a new generation would overwrite local work.
      *
      * A linked image that has pulled before has a generation and a manifest
      * hash on record. When the local generation or the local manifest differs
      * from them, the image was captured, replaced or changed since, and a
-     * pull would overwrite that work. Only when starting a new generation: a
-     * pull in progress is not asked.
+     * pull would overwrite that work. An image that never pulled starts at
+     * generation 0. Asked until the first file moves: after that the folder
+     * holds files of two generations, and only the pull can repair it.
      *
      * @param array       $link            The remoteImages row.
      * @param int         $localGeneration The local image's generation.
@@ -279,12 +317,13 @@ class RemotePull extends FOGBase
      */
     public static function conflict(array $link, int $localGeneration, ?string $localManifest): ?string
     {
-        // Never pulled: there is no earlier result to differ from.
+        // Never pulled: no manifest is on record to compare with.
         if (null === $link['riLastSuccess']) {
-            return null;
+            return $localGeneration === (int)$link['riLocalGeneration'] ? null
+                : _('The local image was captured before its first pull. Accept the source copy to replace it.');
         }
         if ($localGeneration !== (int)$link['riLocalGeneration']) {
-            return _('The local copy was changed since the last pull. Accept the source copy to replace it.');
+            return self::changedReason();
         }
         if (null === $localManifest || !hash_equals((string)$link['riManifestSha256'], hash('sha256', $localManifest))) {
             return _('The files of the local copy changed since the last pull. Accept the source copy to replace it.');
@@ -389,13 +428,50 @@ class RemotePull extends FOGBase
         if (is_string($image['size'] ?? null) && strlen($image['size']) <= self::IMAGE_SIZE_MAX) {
             $out['size'] = $image['size'];
         }
-        if (is_string($image['createdTime'] ?? null)) {
-            $when = \DateTime::createFromFormat('!Y-m-d H:i:s', $image['createdTime']);
-            if (false !== $when && $when->format('Y-m-d H:i:s') === $image['createdTime']) {
-                $out['createdTime'] = $image['createdTime'];
-            }
+        $createdTime = self::captureTime($image['createdTime'] ?? null);
+        if (null !== $createdTime) {
+            $out['createdTime'] = $createdTime;
         }
         return $out;
+    }
+    /**
+     * Validates a capture time in the format shared by the list and grant.
+     *
+     * @param mixed $value The source's UTC imageDateTime.
+     *
+     * @return string|null The original value if it fits a portable SQL TIMESTAMP.
+     */
+    public static function captureTime($value): ?string
+    {
+        if (!is_string($value)
+            || $value < '1970-01-01 00:00:01' || $value > '2038-01-19 03:14:07'
+            || false !== strpos($value, "\0")
+        ) {
+            return null;
+        }
+        $when = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $value, new \DateTimeZone('UTC'));
+        return false !== $when && $when->format('Y-m-d H:i:s') === $value ? $value : null;
+    }
+    /**
+     * Fills a missing capture time after checking the granted generation.
+     * Called by the main server inside the remote pull's finish transaction.
+     *
+     * @param int   $imageID    The local image.
+     * @param int   $generation Its local generation.
+     * @param mixed $value      The capture time in the grant.
+     *
+     * @return void
+     */
+    public static function backfillGrantedCaptureTime(int $imageID, int $generation, $value): void
+    {
+        $createdTime = self::captureTime($value);
+        if (null !== $createdTime) {
+            self::write(
+                'UPDATE `images` SET `imageDateTime` = :created '
+                . 'WHERE `imageID` = :id AND `imageGeneration` = :g AND ' . self::noDateSql('`imageDateTime`'),
+                [':created' => $createdTime, ':id' => $imageID, ':g' => $generation]
+            );
+        }
     }
     /**
      * Whether a picked image may be stored under a local path.
@@ -427,24 +503,17 @@ class RemotePull extends FOGBase
         if ('.' === $path || '..' === $path || \FOG\Util\SyncPathRules::hasDotFolder($path)) {
             return _('The image path has a . or .. folder. Use a path without them.');
         }
-        $reserved = [
-            'dev',
-            'postdownloadscripts',
-            'postinitscripts',
-            ImagePull::PULL_DIR,
-            \FOG\Util\ImageChunker::CHUNK_DIR
-        ];
+        $reserved = array_merge(
+            Image::RESERVED_FOLDERS,
+            [ImagePull::PULL_DIR, \FOG\Util\ImageChunker::CHUNK_DIR]
+        );
         if (in_array(strtolower($path), $reserved, true)) {
             return _('Please choose a different filename/path as this is reserved');
         }
         if ('' !== $root && file_exists(rtrim($root, '/') . '/' . $path)) {
             return _('A folder with this path exists on the storage node already.');
         }
-        $taken = self::rows(
-            'SELECT `imageID` FROM `images` WHERE `imagePath` = :p AND `imageID` <> :id LIMIT 1',
-            [':p' => $path, ':id' => $ownerID]
-        );
-        if ([] !== $taken) {
+        if (Image::pathInUse($path, $ownerID)) {
             return _('The path requested is already in use by another image!');
         }
         return \FOG\Util\SyncPathRules::overlapReason(
@@ -502,6 +571,22 @@ class RemotePull extends FOGBase
         self::write(
             'UPDATE `' . $table . '` SET ' . implode(', ', $sets) . ' WHERE `' . $keyCol . '` = :key',
             $binds
+        );
+    }
+    /**
+     * Records that a source answered and accepted the token.
+     *
+     * @param int $serverID The remoteServers id.
+     *
+     * @return void
+     */
+    public static function recordContact(int $serverID): void
+    {
+        self::set(
+            'remoteServers',
+            'rsID',
+            $serverID,
+            ['rsLastContact' => self::storageNow(), 'rsUnreachableSince' => null, 'rsLastError' => '']
         );
     }
     /**
@@ -617,7 +702,7 @@ class RemotePull extends FOGBase
      *
      * @return string|null
      */
-    protected function localManifest(int $imageID, int $generation): ?string
+    public function localManifest(int $imageID, int $generation): ?string
     {
         return ContentEndpoint::manifestBody(
             $imageID,
@@ -793,7 +878,13 @@ class RemotePull extends FOGBase
             return null;
         }
         if (401 === $status || 403 === $status) {
-            self::set('remoteServers', 'rsID', $srv['id'], ['rsLastError' => 'http_' . $status]);
+            // It answered, so it is not unreachable (#3451).
+            self::set(
+                'remoteServers',
+                'rsID',
+                $srv['id'],
+                ['rsUnreachableSince' => null, 'rsLastError' => 'http_' . $status]
+            );
             $this->_messageAll(
                 $srv['id'],
                 sprintf(_('The source server refused the API token (HTTP %d).'), $status)
@@ -806,16 +897,16 @@ class RemotePull extends FOGBase
                 'remoteServers',
                 'rsID',
                 $srv['id'],
-                ['rsLastError' => '' !== $error ? $error : ($status > 0 ? 'http_' . $status : 'no_answer')]
+                // The handler above stops the body of any other status, so
+                // curl's error says nothing there: name the status.
+                ['rsLastError' => $status > 0 && ('' === $error || 200 !== $status)
+                    ? 'http_' . $status
+                    : ('' !== $error ? $error : 'no_answer')]
+                + ($status > 0 ? ['rsUnreachableSince' => null] : [])
             );
             return null;
         }
-        self::set(
-            'remoteServers',
-            'rsID',
-            $srv['id'],
-            ['rsLastContact' => $now, 'rsUnreachableSince' => null, 'rsLastError' => '']
-        );
+        self::recordContact((int)$srv['id']);
         $listed = [];
         foreach ($doc['data'] as $item) {
             if (is_array($item) && is_int($item['id'] ?? null)) {
@@ -865,19 +956,37 @@ class RemotePull extends FOGBase
         $auto = 1 === (int)$link['riAuto']
             && !$failedHere
             && (null === $link['riRemoteGeneration'] || $generation !== (int)$link['riRemoteGeneration']);
-        // An auto image at the source's generation, idle: list only.
+        // An idle auto link can fill in a missing capture time from the list.
         if (!$resume && 1 !== (int)$link['riPullRequested'] && !$auto) {
+            if (RemoteImage::STATE_IDLE === $state && 1 === (int)$link['riAuto']
+                && null !== $link['riLastSuccess'] && null !== $link['riRemoteGeneration']
+                && ($listed['generation'] ?? null) === (int)$link['riRemoteGeneration']
+                && true === ($listed['transferable'] ?? null)
+            ) {
+                $createdTime = self::captureTime($listed['createdTime'] ?? null);
+                if (null !== $createdTime) {
+                    $this->_backfillCaptureTime($link, $createdTime);
+                }
+            }
             return;
         }
         if (empty($listed['transferable'])) {
             $this->_message($linkID, _('The source has no verified copy of this image now.'));
             return;
         }
-        if (!$resume) {
+        // A pull that waited can resume after a local capture.
+        if (RemoteImage::STATE_MOVING !== $state) {
             $localGeneration = self::imageGeneration($localID);
             $reason = self::conflict($link, $localGeneration, $this->localManifest($localID, $localGeneration));
             if (null !== $reason) {
                 self::set('remoteImages', 'riID', $linkID, ['riState' => RemoteImage::STATE_CONFLICT, 'riMessage' => $reason]);
+                return;
+            }
+            // Files in the folder stopped the first pull. It waits for Accept
+            // and does not ask the source for a grant at each pass (#3647).
+            // The reason is written again: a source error can replace it.
+            if (RemoteImage::STATE_CONFLICT === $state && !self::mayReplace($link)) {
+                $this->_message($linkID, self::occupiedReason());
                 return;
             }
         }
@@ -931,7 +1040,53 @@ class RemotePull extends FOGBase
             ]
         );
         $link['riState'] = RemoteImage::STATE_MOVING === $state ? RemoteImage::STATE_MOVING : RemoteImage::STATE_PULLING;
-        $this->_puller->pullImage($target, $this->source($srv, $link, $grant, $target), $localID);
+        $source = $this->source($srv, $link, $grant, $target);
+        try {
+            $this->_puller->pullImage($target, $source, $localID);
+        } finally {
+            $source->release();
+        }
+    }
+    /**
+     * Fills a missing capture time for the copy left by the last pull.
+     *
+     * @param array  $link        The completed remote link.
+     * @param string $createdTime The validated source capture time.
+     *
+     * @return void
+     */
+    private function _backfillCaptureTime(array $link, string $createdTime): void
+    {
+        $imageID = (int)$link['riLocalImageID'];
+        $generation = (int)$link['riLocalGeneration'];
+        $missing = self::noDateSql('`images`.`imageDateTime`');
+        if ([] === self::rows(
+            'SELECT `imageID` FROM `images` WHERE `imageID` = :id AND `imageGeneration` = :g AND ' . $missing,
+            [':id' => $imageID, ':g' => $generation]
+        ) || null !== self::conflict($link, $generation, $this->localManifest($imageID, $generation))) {
+            return;
+        }
+        // A capture, link change, or metadata edit can happen during the pass.
+        self::write(
+            'UPDATE `images` JOIN `remoteImages` ON `riLocalImageID` = `imageID` '
+            . 'JOIN `remoteServers` ON `rsID` = `riRemoteServerID` '
+            . 'SET `imageDateTime` = :created WHERE `imageID` = :image AND `riID` = :link '
+            . 'AND `rsEnabled` = 1 AND `rsID` = :server AND `riRemoteImageID` = :source '
+            . 'AND `riState` = :idle AND `riAuto` = 1 AND `riPullRequested` = 0 AND `riLastSuccess` IS NOT NULL '
+            . 'AND `riRemoteGeneration` = :remote AND `riLocalGeneration` = :local '
+            . 'AND `imageGeneration` = `riLocalGeneration` AND `riManifestSha256` = :manifest AND ' . $missing,
+            [
+                ':created' => $createdTime,
+                ':image' => $imageID,
+                ':link' => (int)$link['riID'],
+                ':server' => (int)$link['riRemoteServerID'],
+                ':source' => (int)$link['riRemoteImageID'],
+                ':idle' => RemoteImage::STATE_IDLE,
+                ':remote' => (int)$link['riRemoteGeneration'],
+                ':local' => $generation,
+                ':manifest' => (string)$link['riManifestSha256']
+            ]
+        );
     }
     /**
      * The generation of a local image.

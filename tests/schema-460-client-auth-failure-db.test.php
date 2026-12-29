@@ -196,7 +196,7 @@ if (null !== $scratch) {
 
 if ($failures) {
     fwrite(STDERR, "FAIL: schema 460 client auth failure\n  - " . implode("\n  - ", $failures) . "\n");
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "PASS  schema 460 matches the manifest, and the run is counted, kept and cleared\n";
-exit(0);
+FogTestHarness::verdict(0);

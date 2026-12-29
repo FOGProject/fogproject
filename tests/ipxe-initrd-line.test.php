@@ -64,6 +64,7 @@ $check(
 
 if ($fail > 0) {
     echo "FAIL $fail check(s)\n";
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "ok all checks passed\n";
+FogTestHarness::verdict(0);

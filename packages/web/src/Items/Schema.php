@@ -376,7 +376,16 @@ class Schema extends FOGController
         set_time_limit($orig_exec_time);
 
         try {
-            self::$DB->query($error ? 'ROLLBACK' : 'COMMIT');
+            $end = self::$DB->query($error ? 'ROLLBACK' : 'COMMIT');
+            // A refused COMMIT stored nothing since the last implicit one.
+            if (!$error && false !== $end->error) {
+                $error = sprintf(
+                    "%s '<strong>%s': %s</strong><br/><br/>",
+                    _('Error performing query'),
+                    'COMMIT',
+                    \Initiator::e(strtok((string)$end->error, "\n"))
+                );
+            }
         } catch (\Throwable $e) { /* ignore */
         }
         try {
@@ -1458,7 +1467,103 @@ class Schema extends FOGController
         } catch (\Throwable $e) {
             return ['data' => null, 'error' => $e->getMessage()];
         }
+        // The steps directory (#3193) follows the frozen file. The checks
+        // below then read one list, so a duplicate across the two, or a
+        // requires that names a later step, is refused as before.
+        if (is_array($data) && is_array($data['steps'] ?? null)) {
+            $dir = self::_loadNamedDir();
+            if (null !== $dir['error']) {
+                return ['data' => null, 'error' => $dir['error']];
+            }
+            // No array_values(): a keyed steps array must stay keyed, so
+            // namedFileProblems() still refuses it. array_merge() keeps a
+            // string key and renumbers a list.
+            $data['steps'] = array_merge($data['steps'], $dir['steps']);
+        }
         return ['data' => $data, 'error' => null];
+    }
+    /**
+     * The directory of named steps, one file per step (#3193).
+     *
+     * commons/schema-named.php is frozen. A new step is the file
+     * commons/schema-named/<id>.php, which returns one step array. Two
+     * branches that each add a step then add two files, and git merges them
+     * without a conflict. It sits beside the frozen file, so a test that
+     * points $namedFile at a fixture gets that fixture's directory.
+     *
+     * @return string
+     */
+    public static function namedDirPath(): string
+    {
+        return dirname(self::namedFilePath()) . DS . 'schema-named';
+    }
+    /**
+     * Load the steps directory, in run order.
+     *
+     * Files are read in name order. A step runs after every step it
+     * requires, so a step whose requires are not loaded yet waits for them;
+     * name order breaks every tie. A requires that never loads is left for
+     * namedFileProblems() to name. The file name must be the step's ID, so
+     * one directory cannot hold one ID twice.
+     *
+     * @return array ['steps' => array, 'error' => string|null]
+     */
+    private static function _loadNamedDir(): array
+    {
+        $dir = self::namedDirPath();
+        $files = is_dir($dir) ? (glob($dir . DS . '*.php') ?: []) : [];
+        sort($files, SORT_STRING);
+        $pending = [];
+        foreach ($files as $file) {
+            try {
+                $step = (static function ($file) {
+                    return include $file;
+                })($file);
+            } catch (\Throwable $e) {
+                return ['steps' => [], 'error' => $e->getMessage()];
+            }
+            $name = basename($file, '.php');
+            if (!is_array($step) || ($step['id'] ?? null) !== $name) {
+                return [
+                    'steps' => [],
+                    'error' => sprintf(
+                        'schema-named/%s.php does not return a step with the ID %s',
+                        $name,
+                        $name
+                    ),
+                ];
+            }
+            $pending[$name] = $step;
+        }
+        $steps = [];
+        while ($pending) {
+            $ready = null;
+            foreach ($pending as $name => $step) {
+                $needs = is_array($step['requires'] ?? null)
+                    ? $step['requires']
+                    : [];
+                $waiting = false;
+                foreach ($needs as $need) {
+                    // A requires that is not a string is left for
+                    // namedFileProblems() to name, as in the frozen file.
+                    if (is_string($need) && isset($pending[$need])) {
+                        $waiting = true;
+                        break;
+                    }
+                }
+                if (!$waiting) {
+                    $ready = $name;
+                    break;
+                }
+            }
+            // A cycle: keep name order, and the requires check reports it.
+            if (null === $ready) {
+                $ready = array_key_first($pending);
+            }
+            $steps[] = $pending[$ready];
+            unset($pending[$ready]);
+        }
+        return ['steps' => $steps, 'error' => null];
     }
     /**
      * Whether a value is a well-formed named step ID.
@@ -1660,6 +1765,12 @@ class Schema extends FOGController
         ];
     }
     /**
+     * Whether this process took the schema update lock.
+     *
+     * @var bool
+     */
+    private static $_updateLock = false;
+    /**
      * Take the schema update lock for this database, without waiting.
      *
      * The lock is per database, so two FOG servers on one MySQL server do not
@@ -1675,7 +1786,34 @@ class Schema extends FOGController
         $res = self::$DB->query(
             "SELECT GET_LOCK(CONCAT('fog_schema_update.', DATABASE()), 0) AS `l`"
         );
-        return false !== $res->error || 1 === (int)$res->fetch()->get('l');
+        if (false !== $res->error) {
+            return true;
+        }
+        self::$_updateLock = 1 === (int)$res->fetch()->get('l');
+        return self::$_updateLock;
+    }
+    /**
+     * Whether the lock acquireUpdateLock() took is gone.
+     *
+     * A connection that drops takes the lock and its sql_mode with it, and
+     * PDODB can open a new one in the middle of the update. Another updater
+     * may hold the lock by then, so nothing more may run.
+     *
+     * @return string|null The error for the administrator. Null when this
+     *                     connection holds the lock, or never took it.
+     */
+    public static function updateLockLost(): ?string
+    {
+        if (!self::$_updateLock) {
+            return null;
+        }
+        $res = self::$DB->query(
+            "SELECT IS_USED_LOCK(CONCAT('fog_schema_update.', DATABASE())) = CONNECTION_ID() AS `l`"
+        );
+        if (false === $res->error && 1 === (int)$res->fetch()->get('l')) {
+            return null;
+        }
+        return _('The database connection was lost during the update. The update stopped there. Run it again to finish it.');
     }
     /**
      * Release the lock acquireUpdateLock() took.
@@ -1684,6 +1822,7 @@ class Schema extends FOGController
      */
     public static function releaseUpdateLock()
     {
+        self::$_updateLock = false;
         self::$DB->query(
             "SELECT RELEASE_LOCK(CONCAT('fog_schema_update.', DATABASE()))"
         );
@@ -1732,7 +1871,9 @@ class Schema extends FOGController
      * be read, or when it holds an ID this code does not know (a database
      * from a newer line). A step records its ID only after every statement
      * passed. The first failing statement, or a failed record, stops the
-     * run: the steps after it do not run.
+     * run: the steps after it do not run. So does an update lock that is
+     * gone (updateLockLost()): the statement that lost it may have reported
+     * success.
      *
      * The caller runs each statement, so it keeps one way to tolerate an
      * error code, repair a table, and log. $exec takes the statement, the
@@ -1785,6 +1926,12 @@ class Schema extends FOGController
             foreach ($statements as $statement) {
                 if (!$exec($statement, $id, $statements)) {
                     $out['failed'] = $id;
+                    return $out;
+                }
+                $lost = self::updateLockLost();
+                if (null !== $lost) {
+                    $out['failed'] = $id;
+                    $out['error'] = sprintf('%s: %s', $id, $lost);
                     return $out;
                 }
             }

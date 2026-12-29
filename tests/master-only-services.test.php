@@ -93,6 +93,9 @@ if ('main' === $mode || 'node' === $mode) {
         }
     };
     echo 'KEEP=' . implode(',', $pull->keep()) . "\n";
+    // The probe service ends this child with its own exit(0), as in
+    // production; the parent reads that code. It is not a test verdict.
+    FogTestHarness::markVerdict();
     (new MasterOnlyProbeService())->run();
     exit(0);
 }

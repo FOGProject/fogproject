@@ -54,6 +54,16 @@ class FOGLdap
      * error, never its check-in.
      */
     const TIMEOUT = 5;
+    /**
+     * Seconds to wait for an answer.
+     *
+     * TIMEOUT limits the connect, and the search time on the server. Neither
+     * ends the wait for a server that accepts the connection and then says
+     * nothing. Longer than TIMEOUT, so the server's own limit answers first.
+     *
+     * @var int
+     */
+    const ANSWER_TIMEOUT = 10;
 
     /**
      * Seconds a Move may wait for the directory's answer.
@@ -148,6 +158,7 @@ class FOGLdap
         ldap_set_option($ld, LDAP_OPT_REFERRALS, 0);
         ldap_set_option($ld, LDAP_OPT_NETWORK_TIMEOUT, self::TIMEOUT);
         ldap_set_option($ld, LDAP_OPT_TIMELIMIT, self::TIMEOUT);
+        ldap_set_option($ld, LDAP_OPT_TIMEOUT, self::ANSWER_TIMEOUT);
 
         // A plain ldap:// is promoted rather than used. The bind carries the
         // credential in the clear otherwise, and Active Directory refuses a

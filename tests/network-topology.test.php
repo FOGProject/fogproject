@@ -313,6 +313,8 @@ if ($topoIsChild) {
     register_shutdown_function(function () {
         echo TOPO_MARK . json_encode($GLOBALS['topoLog']) . "\n";
     });
+    // A handler may end the request with exit, so that exit is the verdict.
+    FogTestHarness::markVerdict();
     $page = new NetworkManagement();
     if ('grid' === $mode) {
         $_POST = $input;
@@ -326,7 +328,7 @@ if ($topoIsChild) {
         $page->nettopology();
         echo ob_get_clean();
     }
-    exit(0);
+    FogTestHarness::verdict(0);
 }
 
 /**
@@ -683,7 +685,8 @@ $t->check(
         'hostName' => 'C0936-01', 'interface' => 'eth0', 'mac' => 'aa:bb:cc:00:00:01',
         'portDescr' => '', 'vlan' => '30', 'speed' => '1000 Mbps', 'duplex' => 'full',
         'date' => '2026-12-01 09:00:00',
-    ] === ($byId[1] ?? null)
+    ] === array_diff_key($byId[1] ?? [], ['date__display' => 1])
+        && is_string($byId[1]['date__display'] ?? null)
 );
 $t->check(
     'a row that heard nothing shows No LLDP heard; an Autoneg-0-only row is heard, as Unknown switch',
@@ -923,11 +926,11 @@ $t->check(
 $saved = topoZone();
 $t->check(
     'the host Network Discovery tab converts hnnDate the same way (displayDates())',
-    [['date' => '2026-12-01 03:00:00']] === FOGManagerController::displayDates(
+    '2026-12-01 03:00:00' === (FOGManagerController::displayDates(
         [['date' => '2026-12-01 09:00:00']],
         'hostNetworkNeighbor',
         [['db' => 'hnnDate', 'dt' => 'date']]
-    )
+    )[0]['date'] ?? null)
 );
 $t->check(
     'a date after the boundary carries no unadjusted flag',

@@ -36,6 +36,7 @@ use FOG\Items\User;
 use FOG\Service\MulticastManager;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 
 $root = dirname(__DIR__);
 $web = $root . '/packages/web';
@@ -105,7 +106,7 @@ function nodeChild($body)
     // deadlocks once the child's stderr fills a small pipe.
     $errFile = tempnam(sys_get_temp_dir(), 'mba-err-');
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
@@ -245,9 +246,10 @@ function braceBlock($src, $open)
 
 $t->check('the loop reads the setting into $budgetOn', 1 === preg_match("/\\\$budgetOn = \\(int\\)self::getSetting\\(\\s*'FOG_MULTICAST_BUDGET_ADMISSION'\\s*\\) > 0;/", $loop));
 $t->check('the loop calls admit() exactly once', 1 === substr_count($loop, 'self::admit('));
-$branchAt = strpos($loop, 'if ($budgetOn) {');
-$branch = false === $branchAt ? '' : braceBlock($loop, $branchAt + strlen('if ($budgetOn) '));
-$t->check('admit() is called only inside if ($budgetOn) { ... }', '' !== $branch && 1 === substr_count($branch, 'self::admit('));
+// A session whose image path is missing sends nothing, so no budget holds it.
+$branchAt = strpos($loop, 'if ($budgetOn && !$imageGone) {');
+$branch = false === $branchAt ? '' : braceBlock($loop, $branchAt + strlen('if ($budgetOn && !$imageGone) '));
+$t->check('admit() is called only inside if ($budgetOn && !$imageGone) { ... }', '' !== $branch && 1 === substr_count($branch, 'self::admit('));
 $policyAt = strpos($loop, '$this->_deployPolicyRefusal(');
 $knownAt = strpos($loop, '$KnownTasks[] = $curTask;');
 $startAt = strpos($loop, '$curTask->startTask()');

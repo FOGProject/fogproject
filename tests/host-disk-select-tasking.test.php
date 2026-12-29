@@ -389,7 +389,7 @@ $GLOBALS['hostImageMpa'] = false;
 $GLOBALS['reported'] = true;
 if ($fails) {
     fwrite(STDERR, "FAIL: host disk select tasking\n  - " . implode("\n  - ", $fails) . "\n");
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "PASS  host disk select tasking ($checks checks)\n";
-exit(0);
+FogTestHarness::verdict(0);

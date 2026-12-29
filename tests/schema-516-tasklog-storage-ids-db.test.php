@@ -285,7 +285,7 @@ if (!preg_match("/define\('FOG_SCHEMA', (\d+)\)/", $sys, $m) || (int)$m[1] < 516
 
 if ($failures) {
     fwrite(STDERR, "FAIL: schema 516 taskLog storage ids\n  - " . implode("\n  - ", $failures) . "\n");
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "PASS  schema 516 adds taskLog.logStorageGroupID and logStorageNodeID and backfills them from the task, twice\n";
-exit(0);
+FogTestHarness::verdict(0);

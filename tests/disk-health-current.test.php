@@ -45,8 +45,7 @@ $db = FogTestHarness::fakeDb();
 $t = new FogChecks();
 
 if (!extension_loaded('pdo_sqlite')) {
-    echo "SKIP: pdo_sqlite is not loaded\n";
-    exit(0);
+    $t->skip("pdo_sqlite is not loaded");
 }
 
 $lite = new \PDO('sqlite::memory:');

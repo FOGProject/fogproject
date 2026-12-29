@@ -185,6 +185,20 @@ function apiRouteRigHook($db)
     $writes = '1' === (string)getenv('SNAP_V1_WRITES');
     $taskTypes = '1' === (string)getenv('SNAP_V1_TASKTYPES');
     $db->responder = function ($sql, $params) use ($db, $base, $over, $keys, $epoch, $writes, $taskTypes, $textIds) {
+        // A bulk update's row query: the class holds ids 1 to rowCount.
+        $asked = null === $keys
+            ? null
+            : fogFakeJoinIds($sql, $params, $keys[0], $keys[1]);
+        if (null !== $asked) {
+            $rows = [];
+            foreach ($asked as $id) {
+                if ($id >= 1 && $id <= $db->pdo->rowCount) {
+                    $rows[] = [$keys[1] => $id];
+                }
+            }
+
+            return $rows;
+        }
         // SNAP_V1_TASKTYPES=1: task type 1 exists, so the task-type gate
         // (a permission per ttID) lets a task row through.
         if ($taskTypes && false !== strpos($sql, 'FROM `taskTypes`')) {
@@ -242,6 +256,18 @@ function apiRouteRigHook($db)
             $cols = explode(',', str_replace('`', '', $m[1]));
             for ($n = 1; $n <= 2; $n++) {
                 $rows[] = call_user_func($db->pdo->rowFactory, $cols, $n);
+            }
+
+            return $rows;
+        }
+        // The storage nodes of a list, loaded in one statement.
+        if ('nfsGroupMembers' === ($keys[0] ?? '')
+            && false !== strpos($sql, 'FROM `nfsGroupMembers`')
+            && false !== strpos($sql, ':loadmany')
+        ) {
+            $rows = [];
+            foreach ((array)$params as $id) {
+                $rows[] = ['ngmID' => (int)$id] + (array)$over + v1GoldenMarkerRow('nfsGroupMembers');
             }
 
             return $rows;

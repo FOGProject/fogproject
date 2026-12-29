@@ -345,7 +345,7 @@ fi
 # from a live server, where every PXE client then stopped at "Permission
 # denied". The leaf is FOG's when it chains to ${PKI_root_ca_cert}.
 if command -v openssl >/dev/null 2>&1; then
-    PWC="$(mktemp -d)"
+    PWC="$(mktemp -d)" || exit 1
     openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=FOG Server CA" \
         -keyout "$PWC/ca.key" -out "$PWC/ca.pem" >/dev/null 2>&1
     openssl req -newkey rsa:2048 -nodes -subj "/CN=fog.example.org" \
@@ -423,7 +423,7 @@ done
 # has no effect on what gets checked out, so having the installer overwrite an
 # admin's value is correct rather than a loss.
 modelKeys="
-    BOOT_dhcp_delay_seconds BOOT_external_tftp_server BOOT_fos_channel BOOT_kernel_backups_kept BOOT_rebuild_ipxe_with_my_ca
+    BOOT_dhcp_delay_seconds BOOT_external_tftp_server BOOT_fos_channel BOOT_ipxe_ntp_server BOOT_kernel_backups_kept BOOT_rebuild_ipxe_with_my_ca
     BOOT_tftp_options BOOT_uefi_bootfile BOOT_url_proto BOOT_url_proto_forced DB_backup_path
     DB_external DB_host DB_name DB_password
     DB_user

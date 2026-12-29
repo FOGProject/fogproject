@@ -110,8 +110,7 @@ $t->check('the default Allow of /host lists neither (got [' . implode(', ', $all
 
 if ('' === problemCgiBinary()) {
     FogTestHarness::failIfCiLacksCgi('the PATCH cases did not run');
-    echo "SKIP: no php-cgi binary\n";
-    exit(0);
+    $t->skip("no php-cgi binary");
 }
 
 $env = ['SNAP_V1_CLASS' => 'image', 'SNAP_V1_WRITES' => '1'];

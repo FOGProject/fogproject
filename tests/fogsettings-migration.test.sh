@@ -36,7 +36,7 @@ ok()  { PASS=$((PASS + 1)); printf '  ok    %s\n' "$1"; }
 bad() { FAIL=$((FAIL + 1)); printf '  FAIL  %s\n' "$1"; }
 is()  { [[ "$1" == "$2" ]] && ok "$3" || bad "$3 (expected '$2', got '$1')"; }
 
-WORK=$(mktemp -d)
+WORK=$(mktemp -d) || exit 1
 trap 'rm -rf "$WORK"' EXIT
 error_log="$WORK/error.log"
 : > "$error_log"
@@ -250,7 +250,9 @@ while read -r k; do
 done < <(sed -n '/local -a managedKeys=(/,/^    )/p' "$FUNCS" \
     | sed -e 's/#.*$//' -e 's/local -a managedKeys=(//' -e 's/)//' \
     | tr -s ' \n' '\n\n' | grep -vE '^$')
-is "$missing" "" "every managed key was written"
+# BOOT_ipxe_ntp_server is unset here: nobody answered its question, so the
+# writer leaves it out and the next interactive run asks (#3179).
+is "$missing" " BOOT_ipxe_ntp_server" "every managed key was written, except the unanswered NTP question"
 is "$dupes"   "" "no managed key was written twice"
 
 # The values survived the round trip.

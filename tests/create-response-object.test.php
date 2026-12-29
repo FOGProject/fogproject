@@ -64,6 +64,27 @@ $check(
     'Menu cloned!' === ($out['msg'] ?? null)
 );
 
+// A new user. The Create New window on a Site page reads object.id to add the
+// user to the site. The answer must not carry the sign-in secrets.
+$user = (new User())->set('id', 43)->set('name', 'new-user')
+    ->set('password', 'the-password-hash')->set('token', 'the-api-token');
+$out = $attach->invoke(null, json_encode(['msg' => 'User added!']), $user);
+$check(
+    'a user create answers with the new id',
+    43 === (int)(json_decode($out, true)['object']['id'] ?? 0)
+);
+$check(
+    'without the password or the token',
+    false === strpos($out, 'the-password-hash') && false === strpos($out, 'the-api-token')
+);
+$source = (string)file_get_contents(
+    dirname(__DIR__) . '/packages/web/src/Pages/UserManagement.php'
+);
+$check(
+    'the user page adds it',
+    1 === preg_match('/USER_ADD_FAIL.*?attachCreatedObject\(\$msg, \$User\)/s', $source)
+);
+
 // A failed create is answered as it was built: no object.
 $err = json_encode(['error' => 'nope', 'title' => 'Fail']);
 $check(
@@ -76,7 +97,7 @@ if ($failures) {
     foreach ($failures as $f) {
         fwrite(STDERR, "  - $f\n");
     }
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 fwrite(STDERR, "ok  $checks checks passed\n");
-exit(0);
+FogTestHarness::verdict(0);

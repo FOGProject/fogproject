@@ -121,6 +121,14 @@ class APIToken extends FOGController
     const INVALID_EXPIRY = 'invalid-expiry';
 
     /**
+     * expiryLimit()'s and generate()'s answer when FOG_API_TOKEN_MAX_DAYS
+     * could not be read, so it is not known whether a maximum is set.
+     *
+     * @var string
+     */
+    const LIMIT_UNREAD = 'limit-unread';
+
+    /**
      * checkClientScopes()'s answer for a scope a machine client may never
      * hold: '*', or a scope that equals or lies under one of
      * Authorization::CLIENT_EXCLUDED_NODES (ADR 0054 D3).
@@ -214,6 +222,9 @@ class APIToken extends FOGController
      * gets more than the owner holds, more than the token this request came
      * in on holds, or more than the issuer holds (#2737).
      *
+     * With no scope list, and an issuer who is not the owner and has no full
+     * access, the token stores the issuer's own permissions as its scopes.
+     *
      * @param int         $userID   The owner.
      * @param string      $name     What the token is for.
      * @param array|null  $scopes   The scope list; null for full access.
@@ -223,7 +234,8 @@ class APIToken extends FOGController
      * @return string|false The plaintext token, false if it did not store,
      *                      or self::DUPLICATE_NAME if the owner already has
      *                      one by that name, or INVALID_SCOPE,
-     *                      SCOPE_NOT_HELD, SUBSET_NOT_HELD or INVALID_EXPIRY.
+     *                      SCOPE_NOT_HELD, SUBSET_NOT_HELD, INVALID_EXPIRY or
+     *                      LIMIT_UNREAD.
      */
     public static function generate(
         $userID,
@@ -264,16 +276,29 @@ class APIToken extends FOGController
         // a caller that does not. The owner may always issue their own. It
         // runs after the scope check, so a scope the issuer lacks keeps its
         // more specific SCOPE_NOT_HELD answer. Nothing is written before it.
-        if (null !== $issuerID
-            && 0 !== (int)$issuerID
-            && (int)$issuerID !== $userID
+        $forAnother = 0 !== (int)$issuerID && (int)$issuerID !== $userID;
+        if ($forAnother
             && '' !== Identity::subsetRefusal((int)$issuerID, $userID)
         ) {
             return self::SUBSET_NOT_HELD;
         }
         $expires = self::_checkExpiry($expires);
-        if (self::INVALID_EXPIRY === $expires) {
-            return self::INVALID_EXPIRY;
+        if (self::INVALID_EXPIRY === $expires
+            || self::LIMIT_UNREAD === $expires
+        ) {
+            return $expires;
+        }
+        // The owner may gain permissions later. Without a list the token
+        // would follow them past what its issuer could give.
+        if (null === $scopes && $forAnother) {
+            $held = Authorization::getPermissions((int)$issuerID);
+            if (!in_array('*', $held, true)) {
+                // A permission that is not a valid scope is left out.
+                $scopes = array_filter(
+                    self::normalizeScopes($held),
+                    [self::class, 'scopeParses']
+                );
+            }
         }
         // 512 bits, the same generator users.uAPIToken uses. The prefix is
         // part of the token and therefore part of what gets hashed.
@@ -687,16 +712,23 @@ class APIToken extends FOGController
      * The latest expiry FOG_API_TOKEN_MAX_DAYS allows. The web form clamps
      * its last day to this value, so both read it from here.
      *
-     * @return string|null Storage-zone 'Y-m-d H:i:s', or null for no cap.
+     * A failed read is not "no cap" (#3909): it answers LIMIT_UNREAD, and
+     * the caller issues no token. An empty value or a missing row is no cap.
+     *
+     * @return string|null Storage-zone 'Y-m-d H:i:s', null for no cap, or
+     *                     LIMIT_UNREAD.
      */
     public static function expiryLimit()
     {
-        $days = (int)self::getSetting('FOG_API_TOKEN_MAX_DAYS');
-        if ($days < 1) {
+        $days = self::getSetting('FOG_API_TOKEN_MAX_DAYS');
+        if (null === $days && !self::settingHasNoRow('FOG_API_TOKEN_MAX_DAYS')) {
+            return self::LIMIT_UNREAD;
+        }
+        if ((int)$days < 1) {
             return null;
         }
         return self::niceDate('now')
-            ->modify('+' . $days . ' days')
+            ->modify('+' . (int)$days . ' days')
             ->format('Y-m-d H:i:s');
     }
 
@@ -705,7 +737,7 @@ class APIToken extends FOGController
      *
      * @param string|null $expires Storage-zone 'Y-m-d H:i:s', or null.
      *
-     * @return string|null The value to store, or INVALID_EXPIRY.
+     * @return string|null The value to store, INVALID_EXPIRY or LIMIT_UNREAD.
      */
     private static function _checkExpiry($expires)
     {
@@ -724,6 +756,9 @@ class APIToken extends FOGController
             }
         }
         $limit = self::expiryLimit();
+        if (self::LIMIT_UNREAD === $limit) {
+            return $limit;
+        }
         if (null !== $limit) {
             if (null === $expires) {
                 return $limit;
@@ -1023,7 +1058,7 @@ class APIToken extends FOGController
         // sql_mode stores it as 0000-00-00, which would make "never used"
         // indistinguishable from "used at the epoch" -- the fact this column
         // exists to record.
-        if ('' !== $last && strtotime($last) > (time() - self::LAST_USED_TTL)) {
+        if ('' !== $last && self::niceDate($last)->getTimestamp() > time() - self::LAST_USED_TTL) {
             return;
         }
         $this

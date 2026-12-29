@@ -9,7 +9,7 @@ environment tests/lib/api-write-safety-db.php gives a request, and sends the
 child's status, headers and body back. It adds no behavior of its own: no
 header is added, removed or rewritten except the CGI Status line.
 
-Usage: oauth-cgi-bridge.py <test-file> <database>
+Usage: oauth-cgi-bridge.py <test-file> <database> [php-cgi option...]
 Prints "PORT <n>" on its first line, then serves until it is killed. It binds
 127.0.0.1 and port 0, so two runs never collide.
 
@@ -24,6 +24,8 @@ import sys
 
 TEST_FILE = sys.argv[1]
 DATABASE = sys.argv[2]
+# The test passes problemCgiCacheOptions() here.
+CGI_OPTIONS = sys.argv[3:]
 PHP_CGI = shutil.which("php-cgi")
 
 
@@ -58,7 +60,7 @@ class Bridge(http.server.BaseHTTPRequestHandler):
         if self.headers.get("Authorization"):
             env["HTTP_AUTHORIZATION"] = self.headers["Authorization"]
         proc = subprocess.run(
-            [PHP_CGI, "-q", "-d", "display_errors=0"],
+            [PHP_CGI, "-q", "-d", "display_errors=0"] + CGI_OPTIONS,
             input=body,
             env=env,
             stdout=subprocess.PIPE,

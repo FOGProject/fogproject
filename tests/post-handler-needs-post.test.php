@@ -32,6 +32,7 @@ use FOG\Base\FOGPageManager;
 use FOG\Items\User;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 
 /** The session every child shares. */
 const PHN_SESSION_ID = 't2882postprobe';
@@ -134,7 +135,7 @@ function phnRequest($method, $sub)
     // deadlocks once the child's stderr fills a small pipe.
     $errFile = tempnam(sys_get_temp_dir(), 'phn-err-');
     $proc = proc_open(
-        [$cgiBin],
+        array_merge([$cgiBin], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
@@ -160,8 +161,7 @@ $t = new FogChecks();
 $cgiBin = trim((string)@shell_exec('command -v php-cgi 2>/dev/null'));
 if ('' === $cgiBin) {
     FogTestHarness::failIfCiLacksCgi('the request cases did not run');
-    echo "SKIP: no php-cgi binary\n";
-    exit(0);
+    $t->skip("no php-cgi binary");
 }
 
 // A unique name from tempnam(), turned into a directory, so two runs at once

@@ -189,7 +189,10 @@
   }
 
   function showDetail(row) {
-    var html = pair('When', $.escapeHtml(row.createdTime || ''))
+    // The viewer's date and time format, as the grid paints it over the
+    // cell (fogApplyDisplayDates). The raw value is the fallback (#3709).
+    var when = row['createdTime' + FOG_DISPLAY_SUFFIX] || row.createdTime;
+    var html = pair('When', $.escapeHtml(when || ''))
       + pair('Who', $.escapeHtml(row.createdBy || ''))
       + pair('From', $.escapeHtml(row.ip || ''))
       + pair('Authenticated by', $.escapeHtml(row.authSource || ''))

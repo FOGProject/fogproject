@@ -306,7 +306,7 @@ class BootFileProbe extends FOGBase
                 return FosTlsPin::isLocalHost($host);
             },
             'ca' => function (): string {
-                return BASEPATH . '/management/other/ca.cert.pem';
+                return FOG_WEB_DIR . '/management/other/ca.cert.pem';
             },
             // A fresh empty directory for CURLOPT_CAPATH, made for one pass,
             // or '' for none (https then fails closed).
@@ -395,7 +395,7 @@ class BootFileProbe extends FOGBase
         }
         $dir = trim((string)self::getSetting('FOG_TFTP_PXE_KERNEL_DIR'));
         if ('' === $dir) {
-            $dir = BASEPATH . '/service/ipxe';
+            $dir = FOG_WEB_DIR . '/service/ipxe';
         }
         $out = [];
         foreach (array_unique($names) as $name) {

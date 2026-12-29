@@ -31,7 +31,7 @@ block="$(awk '/^fosChannelArgs=\(\)$/ { on = 1 } on { print } on && /bash instal
 if [[ -z $block ]]; then
     bad "no fosChannelArgs block ending in the installer call"
 else
-    work="$(mktemp -d)"
+    work="$(mktemp -d)" || exit 1
     trap 'rm -rf "$work"' EXIT
     mkstub() {
         # $1: 1 = the stub declares the option, as a current installfog.sh does.

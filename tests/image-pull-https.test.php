@@ -803,7 +803,7 @@ $onRequest = function ($q) {
 $pass();
 $t->check(
     'the node stops pulling mid-image: no row, one log line',
-    [] === TestPull::$records && [' * Image Win11: no longer eligible, pull stopped'] === $log
+    [] === TestPull::$records && [' * Image Win11: no longer eligible or changed on this server, pull stopped'] === $log
 );
 $reset();
 $serve[':manifest'] = function () {
@@ -813,7 +813,7 @@ $serve[':manifest'] = function () {
 $pass();
 $t->check(
     'a failure after the image stopped being eligible: no Failed row',
-    [] === TestPull::$records && [' * Image Win11: no longer eligible, pull stopped'] === $log
+    [] === TestPull::$records && [' * Image Win11: no longer eligible or changed on this server, pull stopped'] === $log
 );
 $reset();
 TestPull::$eligible = false;

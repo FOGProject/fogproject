@@ -36,6 +36,13 @@ class MulticastTask extends FOGService
      */
     const NEW_SESSION_GRACE = 60;
     /**
+     * senderExitCode() of a sender for which no process was ever made. Below
+     * -1, which means "could not be determined".
+     *
+     * @var int
+     */
+    const NOT_STARTED = -2;
+    /**
      * Whether a session was created under NEW_SESSION_GRACE seconds ago.
      * starttime is written in FOG's time zone by niceDate(), so it is read
      * back the same way. An empty or unreadable time is not new.
@@ -219,7 +226,11 @@ class MulticastTask extends FOGService
                 continue;
             }
             if ($count < 1) {
-                MulticastSessionWrites::cancelEmpty((int)$Task->id, (int)self::getCancelledState());
+                MulticastSessionWrites::cancelEmpty(
+                    (int)$Task->id,
+                    (int)self::getCancelledState(),
+                    (int)$myStorageNodeID
+                );
                 self::outall(
                     _('Task not created as there are no associated Tasks')
                 );
@@ -267,7 +278,13 @@ class MulticastTask extends FOGService
                 $Task->image
             );
             $fullPath = sprintf('%s/%s', $root, $Task->logpath);
-            if (!file_exists($fullPath)) {
+            // A missing path can be a mount that comes back, so the session
+            // waits as long as its sender would. After that it goes on to the
+            // manager, which ends it. See mayEndWithoutImage() for which
+            // node may do that.
+            if (!file_exists($fullPath)
+                && !(new MulticastSession($Task->id))->mayEndWithoutImage((int)$myStorageNodeID)
+            ) {
                 self::outall(
                     sprintf(
                         ' | ' . _('Session %d (%s): unable to find the image path %s; skipping'),
@@ -521,6 +538,14 @@ class MulticastTask extends FOGService
      */
     private $_isNameSess;
     /**
+     * The exit code of a sender that did not run right after its start, or
+     * null for one that did. A task the manager refuses before startTask(),
+     * for an odd port for example, never had a sender.
+     *
+     * @var int|null
+     */
+    private $_startExit = self::NOT_STARTED;
+    /**
      * Has this sender's transfer start been written to the session?
      *
      * @var bool
@@ -753,13 +778,12 @@ class MulticastTask extends FOGService
         // record of where the installer put the logs, not a second control
         // over it. This file has to land beside the other service logs or the
         // log viewer cannot reach it.
-        $filenam = self::getSetting('MULTICASTLOGFILENAME');
-        return $this->altLog = sprintf(
-            '%s%s.udpcast.%s',
-            rtrim(FOG_LOG_DIR, DS) . DS,
-            $filenam,
-            $this->getID()
+        $file = self::serviceLogFile(
+            'MULTICASTLOGFILENAME',
+            self::getSetting('MULTICASTLOGFILENAME'),
+            rtrim(FOG_LOG_DIR, DS) . DS
         );
+        return $this->altLog = $file . '.udpcast.' . $this->getID();
     }
     /**
      * The master node of the group this session streams from.
@@ -1585,7 +1609,13 @@ class MulticastTask extends FOGService
         }
         $this->startTasking($this->getCMD(), $this->getUDPCastLogFile());
         $this->procRef = array_shift($this->procRef);
-        $running = $this->isRunning($this->procRef);
+        // One status call: PHP before 8.3 gives the exit code to the first
+        // one only, and a sender that ended at once lost it here (#3470).
+        $status = $this->getProcStatus($this->procRef);
+        $running = false !== $status && $status['running'];
+        $this->_startExit = $running
+            ? null
+            : (false === $status ? self::NOT_STARTED : (int)$status['exitcode']);
         // Persist who owns this sender. procRef alone is in-process memory,
         // so without this a daemon restart cannot tell an orphaned sender
         // from a session that never started.
@@ -1595,13 +1625,10 @@ class MulticastTask extends FOGService
         $fields = [
             'stateID' => self::getQueuedState(),
             'senderpid' => $running ? (int)$this->getPID($this->procRef) : 0,
-            // A failed spawn releases the claim to NULL, a reference's
-            // "none" (never 0, which the foreign key refuses). A session
-            // pinned to a site node keeps its claim: no other node may
-            // send it (#2892).
-            'sendernode' => ($running || $this->_MultiSess->isPinned())
-                ? $this->_intNodeID
-                : null,
+            // A failed spawn keeps the claim: the next pass of the manager
+            // ends the session, and a storage node may end only a session
+            // it holds (#3462). The manager releases it after that.
+            'sendernode' => $this->_intNodeID,
             'transferstart' => null,
         ];
         if ($running) {
@@ -1612,21 +1639,45 @@ class MulticastTask extends FOGService
         return $running;
     }
     /**
+     * The exit code of a sender that no longer runs.
+     *
+     * A sender that was not running right after its start keeps what that
+     * first look found (#3470).
+     *
+     * @param array|bool $status What getProcStatus() returned.
+     *
+     * @return int The code, NOT_STARTED when no process was ever made, or
+     *             -1 when it could not be determined.
+     */
+    public function senderExitCode($status)
+    {
+        if (null !== $this->_startExit) {
+            return $this->_startExit;
+        }
+        return false !== $status ? (int)$status['exitcode'] : -1;
+    }
+    /**
      * Kills the tasking as needed
+     *
+     * @param bool $release Release the sender reference too. False when the
+     *                      caller ends the session next: a storage node may
+     *                      end only a session it still holds (#3462).
      *
      * @return bool
      */
-    public function killTask()
+    public function killTask($release = true)
     {
         $gone = $this->killTasking();
         if (file_exists($this->getUDPCastLogFile())) {
             unlink($this->getUDPCastLogFile());
         }
-        // clearSenderRef() self-guards on liveness, so this stays
-        // unconditional: on a successful kill it releases the row, and on a
+        // clearSenderRef() self-guards on liveness, so there is no check of
+        // $gone here: on a successful kill it releases the row, and on a
         // sender that survived it deliberately does nothing, leaving the
         // reference for _reconcileOrphanedSenders() to find.
-        $this->clearSenderRef();
+        if ($release) {
+            $this->clearSenderRef();
+        }
         return $gone;
     }
     /**
@@ -1758,8 +1809,9 @@ class MulticastTask extends FOGService
         if (!is_readable($logfile)) {
             return false;
         }
-        $state = self::senderLogState(file_get_contents($logfile));
-        if (!$state['started']) {
+        // The whole log, which is of this sender only: a small first stream can
+        // start and end between two passes, and the next one then waits.
+        if (false === strpos((string)file_get_contents($logfile), 'Starting transfer')) {
             return false;
         }
         // Written by id, not saved from the first-sighting copy.

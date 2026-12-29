@@ -110,6 +110,10 @@ function declaredTables($root)
             $src .= "\n" . file_get_contents($root . $rel);
         }
     }
+    // The steps directory, one file per step (#3193).
+    foreach (glob($root . '/commons/schema-named/*.php') ?: [] as $file) {
+        $src .= "\n" . file_get_contents($file);
+    }
     // Join the PHP string concatenation the schema file is written in, so
     // a CREATE TABLE split across source lines still matches.
     $src = preg_replace('/"\s*\.\s*"/', '', $src);

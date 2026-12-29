@@ -108,8 +108,7 @@ $t = new FogChecks();
 
 if ('' === problemCgiBinary()) {
     FogTestHarness::failIfCiLacksCgi('the snapshot cases did not run');
-    echo "SKIP: no php-cgi binary\n";
-    exit(0);
+    $t->skip("no php-cgi binary");
 }
 
 foreach (snapshotCases() as $name => $case) {

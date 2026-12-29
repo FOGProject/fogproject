@@ -56,6 +56,46 @@ linkIfAbsent() {
     [[ -e $link || -L $link ]] && return 0
     ln -s "$target" "$link" >>$error_log 2>&1
 }
+# Give installed copies Unix line endings (#3905).
+#
+# A checkout made on Windows (core.autocrlf=true) can hold Windows line endings.
+# Linux cannot start a script whose first line ends in a carriage return. Pass
+# INSTALLED copies only, never a file of the source tree.
+#
+# A file that holds a control byte no text file has is binary. It is not changed.
+_unixLineEndings() {
+    local f st=0
+    for f in "$@"; do
+        [[ -f $f ]] || continue
+        LC_ALL=C grep -q $'\r$' "$f" || continue
+        [[ $(LC_ALL=C tr -d '\011\012\014\015\033\040-\176\200-\377' < "$f" | wc -c) -eq 0 ]] || continue
+        LC_ALL=C sed -i 's/\r$//' "$f" >>$error_log 2>&1 || st=1
+    done
+    return $st
+}
+# Install one of FOG's own scripts, owned by root, with Unix line endings.
+_installScript() {
+    local mode="$1" src="$2" dest="$3"
+    install -o root -g root -m "$mode" "$src" "$dest" >>$error_log 2>&1 || return 1
+    _unixLineEndings "$dest"
+}
+# Finish an "Installing ... helper" line: "Done" only if the helper can start.
+#
+# SHELLOPTS=noexec starts the helper the way sudo does, through its first line.
+# bash then reads the whole script but runs none of it, so the call changes
+# nothing. fog-sign-kernel needs that: it takes no arguments, and a plain call
+# signs whatever is staged.
+_reportHelperStart() {
+    local helper="$1" effect="$2"
+    if env SHELLOPTS=noexec "$helper" </dev/null >>$error_log 2>&1; then
+        echo "Done"
+        return 0
+    fi
+    echo "Failed"
+    echo " * $helper is installed but cannot start,"
+    echo "   so $effect."
+    echo "   See $error_log."
+}
 # ONE channel vocabulary, shared by the update track and the version label.
 #
 # FOG used to have two things called a channel that shared the word and shared
@@ -298,6 +338,9 @@ markInstallCommit() {
 offerRevert() {
     local status=$1 head recorded
     [[ $status -eq 0 ]] && return 0
+    # _backupWebTree() stopped this run and said what to do. An older installer
+    # deletes the web folder when its backup fails (#3824), so do not name one.
+    [[ -n $webbackupstopped ]] && return 0
     [[ -d ${FOG_git_path}/.git ]] || return 0
 
     # Read back off disk, NOT from $FOG_last_good_commit in memory.
@@ -320,6 +363,12 @@ offerRevert() {
 
     head=$(repoGit "${FOG_git_path}" rev-parse HEAD 2>/dev/null) || return 0
     [[ -z $head || $head == $recorded ]] && return 0
+    # An admin pastes the commands below, so each path is quoted for the shell.
+    # %q leaves a path with only plain characters as it is (#3861).
+    local gitarg binarg dumparg
+    printf -v gitarg '%q' "${FOG_git_path}"
+    printf -v binarg '%q' "${FOG_git_path}/bin"
+    printf -v dumparg '%q' "$fogPreUpgradeDump"
     echo
     # --detach, not `reset --hard`. The case this exists for is an update that
     # switched channels and then failed, so the checkout is on (say)
@@ -335,8 +384,8 @@ offerRevert() {
     echo " * This install did not finish, and the checkout has moved since the"
     echo " | last one that did. To put the code back where it was and re-run:"
     echo " |"
-    echo " |     git -C ${FOG_git_path} checkout --detach ${recorded}"
-    echo " |     cd ${FOG_git_path}/bin && ./installfog.sh"
+    echo " |     git -C ${gitarg} checkout --detach ${recorded}"
+    echo " |     cd ${binarg} && ./installfog.sh"
     echo " |"
     echo " | bin/revertupdate.sh does the same checkout for you, and it can be run"
     echo " | later -- this message appears only now, the script reads the same record."
@@ -378,9 +427,9 @@ offerRevert() {
             echo " | Restore the dump taken immediately before the migration, after"
             echo " | the checkout above so the code matches it:"
             echo " |"
-            echo " |     cd ${FOG_git_path}/bin && ./revertupdate.sh --checkout --restore-db ${fogPreUpgradeDump}"
+            echo " |     cd ${binarg} && ./revertupdate.sh --checkout --restore-db ${dumparg}"
             echo " |"
-            echo " | or by hand:  ${sqlclient} -u ${DB_user} -p ${DB_name} < ${fogPreUpgradeDump}"
+            echo " | or by hand:  ${sqlclient} -u ${DB_user} -p ${DB_name} < ${dumparg}"
         else
             echo " |"
             echo " | No pre-migration dump was written for this run, so there is"
@@ -388,6 +437,38 @@ offerRevert() {
         fi
     fi
     echo
+    return 0
+}
+# Echoes the path that stops the caller from listing folder $1, or nothing when
+# $1 can be listed or is not there at all. bin/revertfog.sh and
+# bin/revertupdate.sh ask before they say that no dump exists (#3825).
+#
+# Walks up to the first folder that exists. Below a folder that cannot be
+# entered, every path looks as if it is not there. A link to nothing, such as a
+# disk that is not mounted, counts as unreadable. So does a folder that fails
+# with any other error, such as a stale NFS mount: the shell tests call that
+# "not there", and only the text from ls tells the two apart.
+_unreadableFolder() {
+    local want="${1%/}" d="${1%/}" parent
+    while [[ ! -d ${d:-/} ]]; do
+        [[ -e $d || -L $d ]] && { echo "$d"; return 0; }
+        [[ $d == */* ]] || return 0
+        parent="${d%/*}"
+        case $(LC_ALL=C ls -d "$d" 2>&1) in
+            *"No such file"* | *"Not a directory"*) ;;
+            *"Permission denied"*)
+                # The parent can be entered, so $d itself refuses: another
+                # user's FUSE mount does that to root.
+                [[ -d ${parent:-/} && -x ${parent:-/} ]] && { echo "$d"; return 0; }
+                ;;
+            *) echo "$d"; return 0 ;;
+        esac
+        d="$parent"
+    done
+    # Really list $1: on a failing disk the permission bits still look right.
+    if [[ ! -x ${d:-/} ]] || { [[ $d == "$want" ]] && ! ls "$d/" >/dev/null 2>&1; }; then
+        echo "${d:-/}"
+    fi
     return 0
 }
 # Which of FOG's four packaging families this box belongs to, so a caller can
@@ -452,7 +533,14 @@ backupReports() {
     # the next one, undeleting itself.
     rm -rf ../rpttmp >>$error_log 2>&1
     mkdir -p ../rpttmp >>$error_log 2>&1
-    [[ -d $webdirdest/management/reports/ ]] && cp -a $webdirdest/management/reports/. ../rpttmp/ >>$error_log 2>&1
+    asidefailed=""
+    if [[ -d $webdirdest/management/reports/ ]] \
+        && ! cp -a "$webdirdest/management/reports/." ../rpttmp/ >>$error_log 2>&1; then
+        # configureHttpd() still copies the whole web folder. That backup then
+        # keeps its marker: see _finishWebBackup().
+        asidefailed=1
+        echo -n "(some reports could not be copied, look in ${DB_backup_path%/}/fog_web_${version}.BACKUP) "
+    fi
     echo "Done"
     return 0
 }
@@ -545,17 +633,35 @@ backupPreservedCustomizations() {
     #
     # On a first-ever install globalSettings does not exist yet -- updateDB()
     # runs after configureHttpd() -- so this errors into $error_log and leaves
-    # $bgfile empty, which is treated exactly like "nothing customized". No
-    # special-casing needed for a fresh install.
-    bgfile=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B \
-        --execute="SELECT settingValue FROM globalSettings WHERE settingKey='FOG_IPXE_BG_FILE'" \
-        ${DB_name} 2>>$error_log)
+    # $bgfile empty, which a full server treats exactly like "nothing
+    # customized". No special-casing needed for a fresh install.
+    #
+    # A storage node reads the settings from the views in ${DB_name}_node, and
+    # from ${DB_name} only while the main server has not built the views
+    # (ADR 0063).
+    local db node="" warn=0
+    local -a settingsdbs=("${DB_name}")
+    if [[ ${FOG_install_type} == [Ss] ]]; then
+        node=1
+        settingsdbs=("${DB_name}_node" "${DB_name}")
+    fi
+    for db in "${settingsdbs[@]}"; do
+        bgfile=$($sqlclient $sqloptionsuser --password="${DB_password}" -N -B \
+            --execute="SELECT settingValue FROM globalSettings WHERE settingKey='FOG_IPXE_BG_FILE'" \
+            "$db" 2>>$error_log) && break
+    done
+    # No database answered, so the name can be another one than the default
+    # below. The web backup then keeps its marker.
+    [[ $? -ne 0 && -n $node && -d $ipxedir ]] && warn=1
     # Strip surrounding whitespace, and treat mysql's literal NULL output as
     # empty -- an unset settingValue comes back as the four characters "NULL"
     # under -N, which would otherwise be looked for as a filename.
     bgfile="${bgfile#"${bgfile%%[![:space:]]*}"}"
     bgfile="${bgfile%"${bgfile##*[![:space:]]}"}"
     [[ $bgfile == NULL ]] && bgfile=""
+    # A node that gets no name keeps the file with the default name. FOG ships
+    # one too, so the kernel snapshot below skips it and it would be lost.
+    [[ -z $bgfile && -n $node ]] && bgfile="bg.png"
     # basename guards against a settingValue containing a path: this string
     # reaches a cp destination, and "../../something" would write outside the
     # backup directory entirely.
@@ -567,7 +673,6 @@ backupPreservedCustomizations() {
         _svcCopyOut "${ipxedir}/${bgfile}" "${customizationsDir}/ipxe-bg/${bgfile}" || st=1
     fi
 
-    local warn=0
     for f in refind.conf refind.efi refind_x64.efi refind_ia32.efi refind_aa64.efi; do
         [[ -f "${ipxedir}/${f}" ]] && { _svcCopyOut "${ipxedir}/${f}" "${customizationsDir}/ipxe-legacy/${f}" || warn=1; }
     done
@@ -696,6 +801,9 @@ backupPreservedCustomizations() {
             case $bn in
                 bzImage.*|bzImage32.*|arm_Image.*|init.xz.*|init_32.xz.*|arm_init.cpio.gz.*) continue ;;
             esac
+            # cp -a kept a link that the storage account planted. A later copy
+            # of a plain file would write through it, as root.
+            [[ -L "${kbdir}/gen-1/${bn}" ]] && rm -f -- "${kbdir}/gen-1/${bn}"
             cp -a "$kf" "${kbdir}/gen-1/${bn}" >>$error_log 2>&1 || warn=1
         done
         # A custom kernel installed under a DEFAULT name is the case none of
@@ -722,7 +830,11 @@ backupPreservedCustomizations() {
         done
     fi
 
-    [[ $warn -ne 0 ]] && echo -n "(some optional files could not be backed up) "
+    if [[ $warn -ne 0 ]]; then
+        # The web backup then keeps its marker: see _finishWebBackup().
+        asidefailed=1
+        echo -n "(some optional files could not be backed up, look in ${DB_backup_path%/}/fog_web_${version}.BACKUP) "
+    fi
     errorStat 0
 }
 # Restores what backupPreservedCustomizations() saved, AFTER
@@ -738,6 +850,11 @@ restorePreservedCustomizations() {
     _resolveCustomizationsDir
     local ipxedir="${webdirdest}service/ipxe"
     local f st=0
+
+    # The storage account reads the copies through $fogprogramdir, which an
+    # install under umask 027 left closed. installFOGServices() opens it, but on
+    # a storage node that runs after this step.
+    chmod a+x "$fogprogramdir" >>$error_log 2>&1
 
     # Every copy into $ipxedir runs as the storage account, which owns it
     # (configureTFTPandPXE). cp writes through a link at its destination, so a
@@ -845,6 +962,8 @@ restorePreservedCustomizations() {
         echo " * One or more customizations could not be restored to ${ipxedir}."
         echo " * Nothing was lost -- your files are still in ${customizationsDir}."
         echo "   Copy them back by hand once the install finishes. See $error_log."
+        # The web backup then keeps its marker: see _finishWebBackup().
+        webrestorefailed=1
         return 0
     fi
     errorStat 0
@@ -1311,8 +1430,10 @@ registerStorageNode() {
         # know the field.
         local groupArg=()
         [[ -n ${nodeGroupID} ]] && groupArg=(--storagegroupID="${nodeGroupID}")
+        # --bandwidth is the replication limit in Kbps. 0 is no limit, as the
+        # web form stores an empty field (#3443).
         # The password goes on stdin (--pass=-), not in the argument list.
-        regbody=$(_maintenanceStdin="${SVC_password}" _runMaintenanceScript create_update_node.php newNode "${groupArg[@]}" --name="$nodeRegName" --path="${STORAGE_image_share_path}" --ftppath="${STORAGE_image_share_path}" --snapinpath="$snapindir" --sslpath="${PKI_client_cert_dir}" --ip="${NET_fog_server_ip}" --maxClients="$maxClients" --user="${SVC_user}" --pass=- --interface="${NET_interface}" --bandwidth=1 --webroot="${WEB_root}")
+        regbody=$(_maintenanceStdin="${SVC_password}" _runMaintenanceScript create_update_node.php newNode "${groupArg[@]}" --name="$nodeRegName" --path="${STORAGE_image_share_path}" --ftppath="${STORAGE_image_share_path}" --snapinpath="$snapindir" --sslpath="${PKI_client_cert_dir}" --ip="${NET_fog_server_ip}" --maxClients="$maxClients" --user="${SVC_user}" --pass=- --interface="${NET_interface}" --bandwidth=0 --webroot="${WEB_root}")
         regstatus=$?
         # A failed registration sets _nodeRegisterFailed, so the credential
         # update that follows skips itself: with no node record there is
@@ -1578,8 +1699,17 @@ checkServerAddress() {
 # GH-2529: run as the web user, not posted over HTTP -- see
 # _runMaintenanceScript. Not fatal, like the other node calls: say what failed
 # and how to recover by hand, then carry on.
+#
+# #3353: the old address can be only a guess, from a first install or a
+# --no-upgrade run with --server-ip. Then no record holds it and there is
+# nothing to move, but the move would be refused and reported as Failed. So ask
+# first. Only a clean "no node there" skips the move: a lookup that failed goes
+# on to the move, which reports what is wrong.
 updateStorageNodeAddress() {
+    local atOld
     [[ -n $serverIpWas ]] || return 0
+    atOld=$(_runMaintenanceScript check_node_exists.php --ip="${serverIpWas}") \
+        && [[ -z $atOld ]] && return 0
     dots "Moving this node's record from ${serverIpWas} to ${NET_fog_server_ip}"
     movebody=$(_runMaintenanceScript create_update_node.php nodeIp --oldip="${serverIpWas}" --ip="${NET_fog_server_ip}" --interface="${NET_interface}")
     movestatus=$?
@@ -1994,10 +2124,10 @@ backupDB() {
     # Ask the database whether there is anything to dump, rather than asking
     # the filesystem whether configureHttpd happened to leave a
     # fog_web_<ver>.BACKUP behind. That directory was only ever a proxy for
-    # "this is an upgrade", and it is a broken one: configureHttpd removes
-    # ${WEB_docroot}fog when it is a SYMLINK and then tests `-d $webdirdest` --
-    # the same path -- to decide whether to make the backup, so on any
-    # install whose web root is a symlink the directory never appears and the
+    # "this is an upgrade", and it was a broken one: configureHttpd removed
+    # ${WEB_docroot}fog when it was a SYMLINK and then tested `-d $webdirdest`
+    # -- the same path -- to decide whether to make the backup, so on any
+    # install whose web root is a symlink the directory never appeared and the
     # pre-upgrade dump was silently skipped on every run.
     #
     # SHOW TABLES is also the honest question. The dump has nothing to do with
@@ -2007,16 +2137,21 @@ backupDB() {
     # ${DB_password} are settled; a fresh install has no tables and still skips.
     local dbhastables=""
     dbhastables=$($sqlclient $sqloptionsuser --password="${DB_password}" --skip-column-names --execute="SHOW TABLES" ${DB_name} 2>>$error_log | head -n 1)
-    if [[ -n $dbhastables ]]; then
-        [[ ! -d ${DB_backup_path}/fogDBbackups ]] && mkdir -p ${DB_backup_path}/fogDBbackups >>$error_log 2>&1
+    local dbdumpdir="${DB_backup_path}/fogDBbackups"
+    local dbmkdirerr=""
+    if [[ -n $dbhastables ]] && ! dbmkdirerr=$(mkdir -p "$dbdumpdir" 2>&1); then
+        dbbackupstat=1
+        dbwhy="could not make the folder ${dbdumpdir}: ${dbmkdirerr}"
+        echo "Database backup failed: $dbwhy" >>$error_log 2>&1
+    elif [[ -n $dbhastables ]]; then
         # Root-only: each dump is the whole database, users and hashes
         # included. Set every run, so a directory an older install left open
         # is closed too. revertfog.sh and revertupdate.sh read it as root.
-        chmod 0700 "${DB_backup_path}/fogDBbackups" >>$error_log 2>&1
+        chmod 0700 "$dbdumpdir" >>$error_log 2>&1
         # %H, not %I: %I is the 12-hour clock with no AM/PM marker, so an
         # update run at 05:57 and one at 17:57 on the same day produced the
         # same filename and the second silently overwrote the first.
-        dbbackupfile="${DB_backup_path}/fogDBbackups/fog_sql_${version}_$(date +"%Y%m%d_%H%M%S").sql"
+        dbbackupfile="${dbdumpdir}/fog_sql_${version}_$(date +"%Y%m%d_%H%M%S").sql"
         # GH-2529: mysqldump directly, with the credentials this installer
         # already holds, the same way the SHOW TABLES probe above reaches the
         # database. This used to fetch maintenance/backup_db.php over HTTPS --
@@ -2058,7 +2193,7 @@ backupDB() {
         fi
         rm -f "$dbdumperr" >/dev/null 2>&1
     fi
-    if [[ -z $dbbackupfile ]]; then
+    if [[ -z $dbbackupfile && $dbbackupstat -eq 0 ]]; then
         # No prior install to back up. Saying "Done" over a step that never ran
         # is the same misreport this function was just fixed for.
         echo "Skipped"
@@ -2076,6 +2211,9 @@ backupDB() {
             echo "    restore from. Press [Enter] to proceed anyway, or Ctrl+C"
             echo "    to stop the installer."
             read
+        else
+            # -y asks nothing, but the reason still belongs on screen.
+            echo "    Reason: $dbwhy"
         fi
     else
         # Published for offerRevert(). A failed install AFTER updateDB() cannot
@@ -2214,7 +2352,7 @@ checkWebTier() {
         echo "   fatal in the FOG boot chain rather than a database problem. In a"
         echo "   browser this looks like a blank white page. Check your web"
         echo "   server's error log."
-        echo "   PHP in use: $(php -v 2>/dev/null | head -1)"
+        echo "   PHP in use: $("$(_nodeCertPhp)" -v 2>/dev/null | head -1)"
     elif [[ $advice == tls ]]; then
         echo "   The certificate was rejected AND the page did not render with"
         echo "   verification skipped, so nothing usable is served on"
@@ -2297,7 +2435,16 @@ schemaNamedIdFilter() {
 # file cannot be read.
 schemaNamedIds() {
     [[ -r $webdirdest/commons/schema-named.php ]] || return 0
-    schemaNamedIdsFromText < $webdirdest/commons/schema-named.php
+    # The frozen file, then the steps directory, one file per step (#3193).
+    {
+        cat "$webdirdest/commons/schema-named.php"
+        local stepfile
+        for stepfile in "$webdirdest"/commons/schema-named/*.php; do
+            if [[ -r $stepfile ]]; then
+                cat "$stepfile"
+            fi
+        done
+    } | schemaNamedIdsFromText
 }
 # The named step IDs the database has recorded, one on each line. Returns 1
 # when the probe cannot run (external database mode, credentials we do not
@@ -3225,22 +3372,27 @@ fogstorageStaleGrantRevokes() {
     done
 }
 validip() {
-    local ip=$1
     local stat=1
-    if [[ $ip =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]]; then
-        OIFS=$IFS
-        IFS='.'
-        ip=($ip)
-        IFS=$OIFS
-        [[ ${ip[0]} -le 255 && ${ip[1]} -le 255 && ${ip[2]} -le 255 && ${ip[3]} -le 255 ]]
-        stat=$?
-    fi
+    _isIp4 "$1" && stat=0
     echo $stat
+}
+# validip as an exit status. A reader that checks thousands of lines calls this:
+# $(validip ...) starts a subshell for each one.
+_isIp4() {
+    [[ $1 =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+    [[ ${BASH_REMATCH[1]} -le 255 && ${BASH_REMATCH[2]} -le 255 \
+        && ${BASH_REMATCH[3]} -le 255 && ${BASH_REMATCH[4]} -le 255 ]]
 }
 # Same calling convention as validip(): echo 0 for a valid IPv6 literal, 1
 # otherwise. Hex groups of at most four digits, eight of them, or fewer with one
 # "::". No zone id, no brackets, no embedded IPv4.
 validip6() {
+    local stat=1
+    _isIp6 "$1" && stat=0
+    echo $stat
+}
+# validip6 as an exit status, for the same reason as _isIp4.
+_isIp6() {
     local ip=$1 stat=1 g n=0 bad=0
     local -a groups=()
     if [[ $ip =~ ^[0-9A-Fa-f:]+$ && $ip != *:::* && $ip != *::*::* \
@@ -3258,7 +3410,7 @@ validip6() {
         fi
         [[ $bad -eq 0 ]] && stat=0
     fi
-    echo $stat
+    return $stat
 }
 # Same calling convention as validip(): echo 0/1, checked via
 # [[ $(validhostname "$x") -ne 0 ]]. RFC-1123-ish: dot-separated labels of
@@ -3268,6 +3420,10 @@ validip6() {
 # validated what an admin types, but a CLI flag's value reaches a vhost config
 # and an OpenSSL CSR config file unchecked, so it must be checked before either.
 validhostname() {
+    # The C locale keeps [a-zA-Z] to ASCII. Under en_US.UTF-8 the ranges match
+    # letters such as a-umlaut, sharp s and fullwidth p, which DNS names and
+    # the config files these names reach do not take.
+    local LC_ALL=C
     local h=$1
     [[ $h =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$ ]]
     echo $?
@@ -3955,7 +4111,258 @@ restoreReports() {
     # Cleared on the way out, for the same reason it is cleared on the way in.
     [[ $warn -eq 0 ]] && rm -rf ../rpttmp >>$error_log 2>&1
     [[ $warn -ne 0 ]] && echo -n "(some reports could not be restored) "
+    # The web backup then keeps its marker: see _finishWebBackup().
+    [[ $warn -ne 0 ]] && webrestorefailed=1
     errorStat 0
+}
+# The folder with the web code that the services of root load (#3929, ADR 0069).
+# The web server user owns the web folder, so a service of root that loaded its
+# code from there would let that user run code as root.
+_rootCodeDir() {
+    echo "${fogprogramdir%/}/lib/web"
+}
+# Makes the parent of _rootCodeDir ready, and prints why root cannot trust it,
+# or nothing.
+#
+# The services make the same check up to / (Service_root_code_fault() in
+# service_lib.php). Without it here, the install would end well and leave nine
+# services that refuse to start.
+_prepareRootCodeParent() {
+    local lib="${fogprogramdir%/}/lib" path
+    # Before the chown, which follows a link.
+    if ! mkdir -p "$fogprogramdir" >>$error_log 2>&1 || ! _rootSafePath "$fogprogramdir"; then
+        echo "$fogprogramdir is not a folder, or is reached through a link that an account other than root can change"
+        return
+    fi
+    # The program folder first: nobody else can put a link in it after that.
+    # installUtilities always replaced a link at lib/ with a folder.
+    if ! chown root "$fogprogramdir" >>$error_log 2>&1 \
+        || ! chmod a+x,go-w "$fogprogramdir" >>$error_log 2>&1 \
+        || { [[ -L $lib ]] && ! rm -f "$lib" >>$error_log 2>&1; } \
+        || ! mkdir -p "$lib" >>$error_log 2>&1 \
+        || ! chown root "$lib" >>$error_log 2>&1 \
+        || ! chmod a+rx,go-w "$lib" >>$error_log 2>&1; then
+        echo "$lib could not be made a folder that only root can change"
+        return
+    fi
+    _notRootOnlyUpward "$(readlink -f "$lib")"
+}
+# Prints why root cannot trust folder $1 or a folder above it, or nothing.
+_notRootOnlyUpward() {
+    local path="$1"
+    while [[ $path == /* ]]; do
+        if ! _rootOnlyDir "$path"; then
+            echo "$path can be changed by an account other than root. Give it to root (chown root) and close it for others (chmod go-w)"
+            return
+        fi
+        [[ $path == / ]] && return
+        path=$(dirname "$path")
+    done
+    echo "The path '$1' cannot be resolved"
+}
+# Stops the install before anything changes, when a folder above $fogprogramdir
+# can be changed by an account other than root. buildRootCode refuses it too, but
+# a full server has its services stopped by then. This changes nothing, so it
+# does not judge $fogprogramdir itself: _prepareRootCodeParent repairs that one.
+checkRootCodeParent() {
+    local path="${fogprogramdir%/}" fault=""
+    dots "Checking the folders above the FOG folder"
+    while [[ ! -e $path && ! -L $path ]]; do
+        path=$(dirname "$path")
+    done
+    if ! _rootSafePath "$path"; then
+        fault="$path is not a folder, or is reached through a link that an account other than root can change"
+    else
+        [[ $path == "${fogprogramdir%/}" ]] && path=$(dirname "$(readlink -f "$path")") || path=$(readlink -f "$path")
+        fault=$(_notRootOnlyUpward "$path")
+    fi
+    if [[ -z $fault ]]; then
+        echo "OK"
+        return 0
+    fi
+    echo "Failed!"
+    echo " * $fault." | tee -a "$error_log"
+    echo " * The FOG services that run as root load their code from $(_rootCodeDir)."
+    echo " * No database or FOG file changes have been made yet."
+    [[ -z $exitFail ]] && exit 1
+    return 1
+}
+# Builds the code folder of the root services beside the one in use (#3929).
+# installRootCode puts it in place.
+#
+# $1 is the packages/web folder to copy, by default the installer's own. Never
+# the web folder: the web server user can write there, and --oldcopy leaves the
+# files of an older release in it.
+#
+# It runs before the web folder is laid down. So when it fails, the web folder,
+# the services and the copy in use are all still the old ones.
+buildRootCode() {
+    dots "Building the code folder of the root services"
+    rootCodeStage=""
+    rootCodeFault=""
+    if _stageRootCode "${1:-$webdirsrc}"; then
+        errorStat 0
+        return 0
+    fi
+    [[ -n $rootCodeStage ]] && rm -rf "$rootCodeStage" >>$error_log 2>&1
+    rootCodeStage=""
+    # Guidance first: errorStat exits before returning unless $exitFail is set.
+    echo "Failed!"
+    echo " * $rootCodeFault." | tee -a "$error_log"
+    echo " * The FOG services that run as root load their code from"
+    echo "   $(_rootCodeDir). What was there is not changed."
+    echo " * Full error in $error_log"
+    [[ -z $exitFail ]] && exit 1
+    return 1
+}
+# The steps of buildRootCode. Sets rootCodeStage, and rootCodeFault on a failure.
+_stageRootCode() {
+    local src="$1" lib="${fogprogramdir%/}/lib" item bad count
+    rootCodeFault=$(_prepareRootCodeParent)
+    [[ -z $rootCodeFault ]] || return 1
+    # What a killed run left. A newer one can belong to an installer that runs
+    # at the same time.
+    find "$lib" -maxdepth 1 -name '.web.new.*' -mmin +1440 -exec rm -rf {} + >>$error_log 2>&1
+    rootCodeFault="A folder could not be made in $lib"
+    # Beside the copy in use, so that installRootCode only renames. mktemp makes
+    # it 0700: nobody else sees it before it is complete.
+    rootCodeStage=$(mktemp -d "$lib/.web.new.XXXXXX" 2>>$error_log) || return 1
+    # The services read no page and no asset. bindtextdomain() needs the folder
+    # of the catalogs, and a service always speaks English, so it stays empty.
+    mkdir -p "$rootCodeStage/maintenance" "$rootCodeStage/management/languages" >>$error_log 2>&1 || return 1
+    for item in commons src vendor lib maintenance/node_creds.php; do
+        rootCodeFault="$src/$item could not be copied to $rootCodeStage"
+        cp -RP "$src/$item" "$rootCodeStage/$item" >>$error_log 2>&1 || return 1
+    done
+    # A checkout can hold those of another server.
+    rm -f "$rootCodeStage/commons/config.class.php" "$rootCodeStage/commons/fogpaths.php" >>$error_log 2>&1
+    # A link to a plugin elsewhere. Root loads none (Initiator::mayLoadPlugin()).
+    [[ -d $rootCodeStage/lib/plugins ]] \
+        && find "$rootCodeStage/lib/plugins" -mindepth 1 -maxdepth 1 -type l -exec rm -f {} + >>$error_log 2>&1
+    bad=$(find "$rootCodeStage" ! -type d ! -type f -print | awk 'NR == 1')
+    rootCodeFault="$src${bad#"$rootCodeStage"} is a link or a special file"
+    [[ -z $bad ]] || return 1
+    rootCodeFault="The owner or the mode of $rootCodeStage could not be set"
+    # Five digits: with four, chmod keeps a setgid bit on a folder.
+    chown -R root:root "$rootCodeStage" >>$error_log 2>&1 \
+        && find "$rootCodeStage" -type d -exec chmod 00755 {} + >>$error_log 2>&1 \
+        && find "$rootCodeStage" -type f -exec chmod 00644 {} + >>$error_log 2>&1 \
+        || return 1
+    # Closed before the password goes in. No program that a service starts as
+    # another user reads it. An empty token is refused by the schema page, which
+    # these services do not serve.
+    rootCodeFault="The configuration could not be written to $rootCodeStage"
+    : > "$rootCodeStage/commons/config.class.php" 2>>$error_log \
+        && chmod 0600 "$rootCodeStage/commons/config.class.php" >>$error_log 2>&1 \
+        && writeFogConfig "$rootCodeStage/commons/config.class.php" "" 2>>$error_log \
+        && writeFogPaths "$rootCodeStage/commons/fogpaths.php" 2>>$error_log \
+        && chmod 0644 "$rootCodeStage/commons/fogpaths.php" >>$error_log 2>&1 \
+        || return 1
+    for item in commons/base.inc.php commons/init.php commons/config.class.php commons/fogpaths.php \
+        src/Base/System.php vendor/autoload.php maintenance/node_creds.php; do
+        rootCodeFault="The copy of $src has no $item"
+        [[ -s $rootCodeStage/$item ]] || return 1
+    done
+    # Last: the number of files and folders. A service counts them, so it sees
+    # that a part of the copy is gone.
+    count=$(find "$rootCodeStage" -print0 | tr -cd '\0' | wc -c)
+    rootCodeFault="$rootCodeStage could not be completed"
+    echo "$((count))" 2>>$error_log > "$rootCodeStage/.fog-root-code" \
+        && chmod 0644 "$rootCodeStage/.fog-root-code" >>$error_log 2>&1 \
+        || return 1
+    rootCodeFault=""
+}
+# Puts the folder of buildRootCode in place (#3929). A service that runs during
+# the change would load classes of both releases, so all of them are stopped
+# first, also one that somebody started since the installer stopped them.
+installRootCode() {
+    local st=0
+    dots "Installing the code folder of the root services"
+    # Only with -X: without it, buildRootCode ended the installer.
+    if [[ -z $rootCodeStage ]]; then
+        echo "Skipped (it was not built)"
+        return 1
+    fi
+    stopInitScript >/dev/null 2>&1
+    _swapRootCode "$rootCodeStage" "$(_rootCodeDir)" || st=1
+    [[ $st -ne 0 ]] && rm -rf "$rootCodeStage" >>$error_log 2>&1
+    rootCodeStage=""
+    errorStat $st
+}
+# Moves folder $1 to $2, and what was at $2 away. When that fails, $2 is as
+# before. One installer at a time, and no signal ends it between two renames.
+_swapRootCode() (
+    lib=$(dirname "$2")
+    trap '' HUP INT TERM
+    umask 077
+    exec 9>"$lib/.web.lock" || exit 1
+    flock 9 || exit 1
+    old=$(mktemp -d "$lib/.web.old.XXXXXX") || exit 1
+    if [[ -e $2 || -L $2 ]] && ! mv -T "$2" "$old/web"; then
+        rm -rf "$old"
+        exit 1
+    fi
+    if ! mv -T "$1" "$2"; then
+        # Not put back: then $old holds the only copy, so it stays.
+        [[ ! -e $old/web && ! -L $old/web ]] || mv -T "$old/web" "$2" || exit 1
+        rm -rf "$old"
+        exit 1
+    fi
+    # Also those of a run that was killed here. With the lock, none is in use.
+    rm -rf "$lib"/.web.old.*
+    exit 0
+) >>$error_log 2>&1
+# Writes $servicedst/etc/config.php, which tells a service where FOG's code is
+# (#3929). The user decides: root gets the copy that only root can change, and
+# the services of the web server user get the web folder.
+#
+# The path of the copy has no link in it, because a service of root accepts none.
+writeServiceConfig() {
+    local etc="${servicedst%/}/etc" lib tmp
+    lib=$(readlink -f "${fogprogramdir%/}/lib")
+    [[ -n $lib ]] || lib="${fogprogramdir%/}/lib"
+    mkdir -p "$etc" >>$error_log 2>&1 || return 1
+    chown root "$etc" >>$error_log 2>&1 || return 1
+    # Forum 18335: the daemons of $apacheuser require this file. etc/ gets
+    # traverse only, not list: it can hold a 1.5-era pki/ with private keys.
+    chmod a+x,go-w "$etc" >>$error_log 2>&1 || return 1
+    # A new file and a rename: `>` would keep the owner of an old one, and would
+    # write through a link.
+    tmp=$(mktemp "$etc/.config.XXXXXX" 2>>$error_log) || return 1
+    echo "<?php
+/**
+ * The folder that a FOG service loads FOG's code from.
+ *
+ * GENERATED BY THE FOG INSTALLER -- DO NOT EDIT.
+ *
+ * The web server user can change the web folder. So a service that runs as root,
+ * or as a user that cannot be read, gets the copy that only root can change.
+ */
+define(
+    'WEBROOT',
+    function_exists('posix_geteuid') && 0 !== posix_geteuid()
+        ? '${webdirdest}'
+        : '${lib}/web'
+);" 2>>$error_log > "$tmp" \
+        && chmod 0644 "$tmp" >>$error_log 2>&1 \
+        && mv -f "$tmp" "$etc/config.php" >>$error_log 2>&1 \
+        && return 0
+    rm -f "$tmp"
+    return 1
+}
+# For revertfog.sh: takes the copy away, and writes the etc/config.php of a
+# release before #3929. The copy is code of this release, and must not run on
+# the database of an older one. What an installer that stopped halfway left beside
+# it goes too, because it has the database password.
+removeRootCode() {
+    local st=0 etc="${servicedst%/}/etc" lib="${fogprogramdir%/}/lib"
+    rm -rf "$(_rootCodeDir)" "$lib"/.web.new.* "$lib"/.web.old.* >>$error_log 2>&1 || st=1
+    if [[ -d $etc ]]; then
+        rm -f "$etc/config.php" >>$error_log 2>&1
+        { echo "<?php define('WEBROOT','${webdirdest}');" > "$etc/config.php"; } 2>>$error_log || st=1
+        chmod 0644 "$etc/config.php" >>$error_log 2>&1 || st=1
+    fi
+    return $st
 }
 installFOGServices() {
     dots "Setting up FOG Services"
@@ -3974,10 +4381,18 @@ installFOGServices() {
     # umask, so under 027 it never reached "other". It covers only the trees
     # copied from $servicesrc. The old "chmod +x -R $servicedst/" also walked
     # $servicedst/etc, which can hold a 1.5-era pki/ with private keys.
-    local svcitem permrc=0
-    chmod a+rx "$servicedst" >>$error_log 2>&1 || permrc=1
+    #
+    # cp also keeps the owner and the group write of a file that was there.
+    # Root runs these files, so only root may change them (#3929).
+    local svcitem svcfile permrc=0
+    chown root "$servicedst" >>$error_log 2>&1 || permrc=1
+    chmod a+rx,go-w "$servicedst" >>$error_log 2>&1 || permrc=1
     for svcitem in "$servicesrc"/*; do
-        chmod -R a+rx "$servicedst/$(basename "$svcitem")" >>$error_log 2>&1 || permrc=1
+        chown -hR root "$servicedst/$(basename "$svcitem")" >>$error_log 2>&1 || permrc=1
+        chmod -R a+rx,go-w "$servicedst/$(basename "$svcitem")" >>$error_log 2>&1 || permrc=1
+        while IFS= read -r -d '' svcfile; do
+            _unixLineEndings "$svcfile" || permrc=1
+        done < <(find "$servicedst/$(basename "$svcitem")" -type f -print0 2>>$error_log)
     done
     # Traverse only, not list. $servicelogs: $apacheuser must reach its own
     # subdirectories below (plugins/, retention/, agentreleasesync/, fos/).
@@ -3985,10 +4400,26 @@ installFOGServices() {
     # A parent outside it (servicelogs=/var/log/fog) belongs to the host, and
     # its mode is the admin's choice, so it is left alone.
     chmod a+x "$fogprogramdir" "$servicelogs" >>$error_log 2>&1 || permrc=1
+    # Only root may add or rename a file in $servicelogs itself. Who can do
+    # that can put a symlink there, so a root daemon writes no log in a
+    # directory that another account owns (#3924, ServiceLog::isSafe()).
+    # The mode changes only below $fogprogramdir: servicelogs=/var/log is the
+    # host's, and on Debian its group write is how syslog makes its files.
+    chown root "$servicelogs" >>$error_log 2>&1 || permrc=1
+    if [[ $servicelogs == "$fogprogramdir"/* ]]; then
+        chmod go-w "$servicelogs" >>$error_log 2>&1 || permrc=1
+    fi
     # Warn, never exit: this runs before updateDB, and stopping the install
-    # here costs more than the three web-user daemons failing to start.
-    [[ $permrc -ne 0 ]] && echo -n "(some modes could not be set, see $error_log) "
+    # here costs more than the three web-user daemons failing to start, or
+    # the root daemons writing no log.
+    [[ $permrc -ne 0 ]] && echo -n "(some modes, owners or line endings could not be set, see $error_log) "
     errorStat 0
+    # With the services and not in configureFOGService, which runs after updateDB
+    # on a full server: the new service_lib.php refuses the etc/config.php of a
+    # release before #3929 in every service of root.
+    dots "Writing the FOG service configuration"
+    writeServiceConfig
+    errorStat $?
     # ADR 0010: FOGPluginRunner runs as the web user, so it cannot write into
     # $servicelogs, which is root's. It gets its own subdirectory instead of
     # group-write on the shared one -- log rotation renames and unlinks, so
@@ -4064,22 +4495,25 @@ installFOGServices() {
     # Where FOGBase::logFault() records database writes that did not land.
     # Its own subdirectory for the same reason the two above have theirs.
     #
-    # Unlike those two, BOTH tiers write here -- the web user, and root for
-    # the eight daemons -- so logFault() writes faults-web.log and
-    # faults-service.log rather than one shared file, whose owner would be
-    # whichever tier hit a failed write first. The directory is the web
-    # user's; root writes into it regardless of mode.
+    # The web user and the daemons that run as the web user write here. The
+    # daemons that run as root write to root-faults/ below (#3924): the owner
+    # of a directory can put a symlink in it, and root must not follow one.
     dots "Creating FOG fault log directory"
     mkdir -p $servicelogs/faults >>$error_log 2>&1
     chown ${apacheuser}:${apacheuser} $servicelogs/faults >>$error_log 2>&1
     # 0750, not the 0755 the other log directories carry. A fault line names
     # the class, the table and the shape of the statement that failed, which
     # is more than any local account needs; #1261 already cut the bound
-    # values out of it, and this stops the rest being world-readable. The web
-    # user owns the directory and root ignores the mode, so both writers are
-    # unaffected.
+    # values out of it, and this stops the rest being world-readable.
     chmod 0750 $servicelogs/faults >>$error_log 2>&1
     errorStat $?
+    # An earlier release let root daemons create this file, so the daemons of
+    # the web user cannot append to it. Rename it, and they make their own.
+    # Never chown it: the web user could put a link there. -T, so a name that
+    # leads to a directory is replaced and not entered.
+    if [[ -f $servicelogs/faults/faults-service.log && -O $servicelogs/faults/faults-service.log ]]; then
+        mv -fT "$servicelogs/faults/faults-service.log" "$servicelogs/faults/faults-service.log.1" >>$error_log 2>&1
+    fi
     # Outside the dots/errorStat pair, like every other caller, and the _rw_
     # label is as load-bearing here as it is for fos above (GH-964).
     setSELinuxContext "$servicelogs/faults" httpd_sys_rw_content_t
@@ -4090,9 +4524,8 @@ installFOGServices() {
     # values. Not in FOGLogPaths::FOG_SUBDIRS, so the Log Viewer never lists
     # it.
     #
-    # Both tiers write here, like faults/. 2750: setgid, so a file a root
-    # daemon creates first carries the web group, and the writers widen it
-    # to 0664; no access for other accounts.
+    # The web tier writes here, like faults/, and root daemons write to
+    # root-web/ below. 2750: no access for other accounts.
     dots "Creating FOG web log directory"
     mkdir -p $servicelogs/web >>$error_log 2>&1
     chown ${apacheuser}:${apacheuser} $servicelogs/web >>$error_log 2>&1
@@ -4101,6 +4534,21 @@ installFOGServices() {
     # Outside the dots/errorStat pair, like every other caller, and the _rw_
     # label matters here as it does for faults/ above.
     setSELinuxContext "$servicelogs/web" httpd_sys_rw_content_t
+    # FOGBase::ROOT_LOG_PREFIX: where a daemon that runs as root writes what
+    # the web tier writes to faults/ and web/ (#3924). Both are root's, so no
+    # other account can put a symlink in them. The web group may read
+    # root-faults/, because the Log Viewer lists it; 2750 gives each file that
+    # group. root-web/ is for root only, as the Log Viewer never lists web/.
+    dots "Creating FOG root log directories"
+    mkdir -p $servicelogs/root-faults $servicelogs/root-web >>$error_log 2>&1 &&
+        chown root:${apacheuser} $servicelogs/root-faults >>$error_log 2>&1 &&
+        chown root:root $servicelogs/root-web >>$error_log 2>&1 &&
+        chmod 2750 $servicelogs/root-faults >>$error_log 2>&1 &&
+        chmod 0750 $servicelogs/root-web >>$error_log 2>&1
+    errorStat $?
+    # Read only for the web server: usr_t would do, and this keeps the label
+    # the same when the logs are not under /opt.
+    setSELinuxContext "$servicelogs/root-faults" httpd_sys_content_t
     # servicemaster.log is where service_lib.php writes every daemon's start,
     # stop and fatal lines, and where PHP's own error_log is pointed. The
     # runner has to be able to append to it or its supervisor lines silently
@@ -4285,6 +4733,80 @@ installFOGServices() {
     # web tier only reads here unless uploads have been enabled. See the GH-964
     # note above for why /opt/fog's inherited usr_t is not left alone.
     setSELinuxContext "$fogprogramdir/plugins" "$plugincontext"
+    _installPluginApproval
+}
+# The folder of the external plugins that root approved, and the command that
+# fills it (#3928). The services that run as root load an external plugin only
+# from there, because $fogprogramdir/plugins can belong to the web server user.
+#
+# The installer approves nothing: it cannot tell a plugin that an admin copied
+# from one that somebody planted. _reportUnapprovedPlugins names them.
+#
+# A folder that is already there stays as it is. With a wrong owner or mode the
+# services refuse it, and the command says why. A chown here would make the
+# copies that another user put in it look approved.
+_installPluginApproval() {
+    dots "Creating FOG approved plugin directory"
+    if [[ ! -e $fogprogramdir/plugins-approved && ! -L $fogprogramdir/plugins-approved ]]; then
+        install -d -o root -g root -m 0755 "$fogprogramdir/plugins-approved" >>$error_log 2>&1
+    fi
+    [[ -d $fogprogramdir/plugins-approved ]]
+    errorStat $?
+    dots "Installing plugin approval command"
+    mkdir -p "$fogprogramdir/bin" >>$error_log 2>&1
+    _installScript 0755 fog-plugin-approve.sh "$fogprogramdir/bin/fog-plugin-approve.sh"
+    errorStat $?
+    # A storage node has no last report (_reportNetbootProto), so it says this
+    # as soon as the command is there.
+    [[ ${FOG_install_type} == [Ss] ]] && _reportUnapprovedPlugins
+    return 0
+}
+# Names each installed external plugin that the services of root do not load,
+# with the command that approves it (#3928). It says nothing on a server with
+# none, and it never stops the install.
+#
+# The command reads a folder that the web server user may own, so it gets a
+# time limit. With no full list, the report says how to get one.
+_reportUnapprovedPlugins() {
+    local command="$fogprogramdir/bin/fog-plugin-approve.sh"
+    local name state installed db list partial="" found=""
+    local -a pluginsdbs=("${DB_name}")
+    [[ -x $command ]] || return 0
+    # A storage node reads the views in ${DB_name}_node, and ${DB_name} only
+    # while the main server has not built them (ADR 0063).
+    [[ ${FOG_install_type} == [Ss] ]] && pluginsdbs=("${DB_name}_node" "${DB_name}")
+    for db in "${pluginsdbs[@]}"; do
+        # With no client, bash would take --password for the command, and log it.
+        installed=$([[ -n $sqlclient ]] \
+            && $sqlclient $sqloptionsuser --password="${DB_password}" -N -B \
+                --execute="SELECT LOWER(pName) FROM plugins WHERE pInstalled='1'" \
+                "$db" 2>>$error_log) && break
+        # No answer: name every plugin that is not approved, not none of them.
+        installed="*"
+    done
+    list=$(FOG_program_dir="$fogprogramdir" timeout 300 "$command" list 2>>$error_log) || partial=1
+    while read -r name _ state; do
+        [[ $state == "not approved"* ]] || continue
+        # A plugin that ships with FOG wins over one of the same name.
+        [[ -d $webdirdest/lib/plugins/$name && ! -L $webdirdest/lib/plugins/$name ]] && continue
+        [[ $installed == "*" ]] || grep -qxF -- "$name" <<< "$installed" || continue
+        if [[ -z $found ]]; then
+            echo
+            echo " * The FOG services that run as root do not load these plugins, because"
+            echo "   root has not approved them. The web pages use them as before."
+            echo "   Approve a plugin only if you trust its code. Run as root:"
+            found=1
+        fi
+        echo "     $command approve $name"
+    done <<< "$list"
+    if [[ -n $partial ]]; then
+        echo
+        echo " * Not every external plugin could be checked. To see which ones root has"
+        echo "   approved, run as root: $command list"
+        found=1
+    fi
+    [[ -n $found ]] && echo
+    return 0
 }
 configureUDPCast() {
     dots "Setting up UDPCast"
@@ -4468,6 +4990,24 @@ configureFTP() {
         echo " * $ftpv6note"
     fi
 }
+# Is $1 safe to write after "ntp" in default.ipxe (#3179)? Succeeds for an IPv4
+# address (_ip4Item) or a lowercase ASCII DNS host name of 253 characters or
+# fewer (_domainItem). Anything else fails: the value lands in an iPXE script,
+# so no space, "$", quote, brace, uppercase or non-ASCII letter may pass.
+# A value of digits and dots must be a real IPv4 address, so 999.1.1.1 fails
+# rather than passing as a host name. No part may start with a zero: some
+# readers take 010 as octal 8. Never evaluates the value.
+_validIpxeNtpServer() {
+    # The C locale keeps every range and class below to ASCII.
+    local LC_ALL=C
+    local v="$1"
+    [[ -n $v ]] || return 1
+    if [[ $v =~ ^[0-9.]+$ ]]; then
+        [[ ! $v =~ (^|\.)0[0-9] ]] && _ip4Item "$v"
+    else
+        _domainItem "$v"
+    fi
+}
 configureDefaultiPXEfile() {
     dots 'Configuring default iPXE file'
     [[ -z ${WEB_root} ]] && WEB_root='/fog/'   # see registerStorageNode, GH-529
@@ -4539,17 +5079,40 @@ configureDefaultiPXEfile() {
     # The enumeration used to stop at net2. Anything past three NICs was
     # invisible to the host lookup, so a machine registered under only its
     # fourth NIC could not be found at all.
-    # No ${efi/...} setting is read here. default.ipxe used to send
-    # ${efi/SecureBoot} and ${efi/SetupMode} for the Secure Boot ledger, and
-    # that hung some UEFI machines before the menu (forum topic 18271, a Dell
-    # Latitude E7240 with Secure Boot off). iPXE resolves an ${efi/<name>}
-    # setting by walking the whole variable store with GetNextVariableName()
-    # (interface/efi/efi_settings.c, efivars_find()), and that loop has no
-    # guard against firmware that never reports the end of the list. A hung
-    # PXE boot costs far more than a missing observation, so hosts read as
-    # "never reported" until the iPXE binaries read those two variables
-    # directly. boot.php still accepts both params for when they come back.
-    echo -e "#!ipxe\nset arch \${buildarch}\niseq \${arch} i386 && cpuid --ext 29 && set arch x86_64 ||\nparams\nparam mac0 \${net0/mac}\nparam arch \${arch}\nparam platform \${platform}\nparam buildarch \${buildarch}\nparam product \${product}\nparam manufacturer \${manufacturer}\nparam ipxever \${version}\nparam filename \${filename}\nparam sysuuid \${uuid}\nparam sysserial \${serial}\nparam mbserial \${board-serial}\nparam caseasset \${asset}\nparam memserial0 \${smbios/0.17.24.0}\nparam memserial1 \${smbios/1.17.24.0}\nparam memserial2 \${smbios/2.17.24.0}\nparam memserial3 \${smbios/3.17.24.0}\nparam memserial4 \${smbios/4.17.24.0}\nparam memserial5 \${smbios/5.17.24.0}\nparam memserial6 \${smbios/6.17.24.0}\nparam memserial7 \${smbios/7.17.24.0}\nisset \${netX/mac} && param macboot \${netX/mac} ||\nisset \${net1/mac} && param mac1 \${net1/mac} || goto bootme\nisset \${net2/mac} && param mac2 \${net2/mac} || goto bootme\nisset \${net3/mac} && param mac3 \${net3/mac} || goto bootme\nisset \${net4/mac} && param mac4 \${net4/mac} || goto bootme\nisset \${net5/mac} && param mac5 \${net5/mac} || goto bootme\nisset \${net6/mac} && param mac6 \${net6/mac} || goto bootme\nisset \${net7/mac} && param mac7 \${net7/mac} || goto bootme\n:bootme\n${chainline}" > "$tftpdirdst/default.ipxe"
+    # secureboot/setupmode are ${efi/SecureBoot} and ${efi/SetupMode}, for the
+    # Secure Boot ledger (ADR 0029). They were dropped once because iPXE
+    # resolved an ${efi/<name>} setting by walking the whole variable store
+    # with GetNextVariableName(), and that hung a Dell Latitude E7240 before
+    # the menu (forum topic 18271). fog-ipxe v2.0.0-fog.12 (fog-ipxe#17) reads
+    # these two names with one direct GetVariable() under the EFI global GUID
+    # and never walks, even when the variable is absent. On a legacy BIOS
+    # build the efi scope does not exist, so both params arrive empty.
+    # Advisory only: boot.php is unauthenticated, see ADR 0029.
+    #
+    # The ntp line sets the clock iPXE checks certificates against (#3179).
+    # A machine whose clock is more than 12.5 hours off fails the HTTPS chain
+    # with 0216eb8f "No usable certificates" (#3177). ${ntp} is DHCP option
+    # 42. With no option 42 the line does nothing. With a server that does not
+    # answer, iPXE retries for about 15 seconds (net/retry.c: 1+2+4+8), and the
+    # trailing || lets the chain run with the clock it has. It sits after
+    # :bootme so the IPv4 and the IPv6 paths both run it.
+    #
+    # ProxyDHCP sites cannot send option 42, because the site's own DHCP
+    # server answers the lease and FOG only answers the boot file. So
+    # --ipxe-ntp <server> (BOOT_ipxe_ntp_server) adds a fallback: when ${ntp} is not
+    # set, iPXE asks that server instead. The value goes into an iPXE script,
+    # so it is written only when _validIpxeNtpServer accepts it. A stale or
+    # hand-edited value that fails gets a warning and the line without a
+    # fallback. The value is never evaluated.
+    local ntpline='isset ${ntp} && ntp ${ntp} ||'
+    if [[ -n ${BOOT_ipxe_ntp_server} ]]; then
+        if _validIpxeNtpServer "${BOOT_ipxe_ntp_server}"; then
+            ntpline="isset \${ntp} && ntp \${ntp} || ntp ${BOOT_ipxe_ntp_server} ||"
+        else
+            echo " * Warning: BOOT_ipxe_ntp_server is not an IPv4 address or a host name; default.ipxe gets no fallback NTP server." >&2
+        fi
+    fi
+    echo -e "#!ipxe\nset arch \${buildarch}\niseq \${arch} i386 && cpuid --ext 29 && set arch x86_64 ||\nparams\nparam mac0 \${net0/mac}\nparam arch \${arch}\nparam platform \${platform}\nparam buildarch \${buildarch}\nparam product \${product}\nparam manufacturer \${manufacturer}\nparam ipxever \${version}\nparam filename \${filename}\nparam sysuuid \${uuid}\nparam sysserial \${serial}\nparam mbserial \${board-serial}\nparam caseasset \${asset}\nparam memserial0 \${smbios/0.17.24.0}\nparam memserial1 \${smbios/1.17.24.0}\nparam memserial2 \${smbios/2.17.24.0}\nparam memserial3 \${smbios/3.17.24.0}\nparam memserial4 \${smbios/4.17.24.0}\nparam memserial5 \${smbios/5.17.24.0}\nparam memserial6 \${smbios/6.17.24.0}\nparam memserial7 \${smbios/7.17.24.0}\nparam secureboot \${efi/SecureBoot}\nparam setupmode \${efi/SetupMode}\nisset \${netX/mac} && param macboot \${netX/mac} ||\nisset \${net1/mac} && param mac1 \${net1/mac} || goto bootme\nisset \${net2/mac} && param mac2 \${net2/mac} || goto bootme\nisset \${net3/mac} && param mac3 \${net3/mac} || goto bootme\nisset \${net4/mac} && param mac4 \${net4/mac} || goto bootme\nisset \${net5/mac} && param mac5 \${net5/mac} || goto bootme\nisset \${net6/mac} && param mac6 \${net6/mac} || goto bootme\nisset \${net7/mac} && param mac7 \${net7/mac} || goto bootme\n:bootme\n${ntpline}\n${chainline}" > "$tftpdirdst/default.ipxe"
     errorStat $?
 }
 prepareiPXEsource() {
@@ -5715,7 +6278,8 @@ configureTFTPandPXE() {
     [[ -d ${tftpdirdst}.prev ]] && rm -rf ${tftpdirdst}.prev >>$error_log 2>&1
     [[ -e ${tftpdirdst}.fogbackup ]] && rm -rf ${tftpdirdst}.fogbackup >>$error_log 2>&1
     [[ -d $tftpdirdst && ! -d ${tftpdirdst}.prev ]] && mkdir -p ${tftpdirdst}.prev >>$error_log 2>&1
-    [[ -d ${tftpdirdst}.prev ]] && cp -Rf $tftpdirdst/* ${tftpdirdst}.prev/ >>$error_log 2>&1
+    # A fresh install has an empty folder, and cp then reports a file named "*".
+    [[ -d ${tftpdirdst}.prev ]] && compgen -G "$tftpdirdst/*" >/dev/null && cp -Rf $tftpdirdst/* ${tftpdirdst}.prev/ >>$error_log 2>&1
     _copyIpxeTree
     if [[ -n $ipxeBuildStampPending ]]; then
         printf '%s' "$ipxeBuildStampPending" > "${tftpdirdst%/}/.fog-ipxe-build" 2>>$error_log
@@ -6974,6 +7538,8 @@ installSELinuxModule() {
     # checkmodule writes its outputs beside its input, so build in the temp
     # directory rather than dropping fog.mod/fog.pp into the source tree.
     cp -f "$src" "$workdir/fog.te" >>$error_log 2>&1
+    # checkmodule stops at a carriage return.
+    _unixLineEndings "$workdir/fog.te"
     if ! (cd "$workdir" && checkmodule -M -m -o fog.mod fog.te \
         && semodule_package -o fog.pp -m fog.mod) >>$error_log 2>&1 \
         || ! semodule -i "$workdir/fog.pp" >>$error_log 2>&1; then
@@ -7695,14 +8261,29 @@ errorStat() {
     # being a trap for the first caller that does.
     return 0
 }
+# True when service $1 runs, or when systemd is about to start it again. A service
+# that ended with an error is "activating" until then, and is-active is false for
+# it. All services of root are in that state when their code folder is refused
+# (#3929), and they would start in the middle of the install.
+#
+# One question, not two: the service can start between them.
+_serviceRuns() {
+    local state
+    if [[ $systemctl == yes ]]; then
+        state=$(systemctl is-active "$1" 2>/dev/null) || [[ $state == activating ]]
+    else
+        [[ -x $initdpath/$1 ]] && "$initdpath/$1" status >/dev/null 2>&1
+    fi
+}
 stopInitScript() {
     for serviceItem in $serviceList; do
         dots "Stopping $serviceItem Service"
-        if [ "$systemctl" == "yes" ]; then
-            systemctl is-active --quiet $serviceItem && systemctl stop $serviceItem >>$error_log 2>&1 || true
-        else
-            [[ ! -x $initdpath/$serviceItem ]] && echo "OK" && continue
-            $initdpath/$serviceItem status >/dev/null 2>&1 && $initdpath/$serviceItem stop >>$error_log 2>&1
+        if _serviceRuns "$serviceItem"; then
+            if [[ $systemctl == yes ]]; then
+                systemctl stop $serviceItem >>$error_log 2>&1
+            else
+                $initdpath/$serviceItem stop >>$error_log 2>&1
+            fi
         fi
         echo "OK"
     done
@@ -7839,6 +8420,9 @@ installInitScript() {
     dots "Installing FOG System Scripts"
     cp -f $initdsrc/* $initdpath/ >>$error_log 2>&1
     local cpstat=$? unitfile
+    for unitfile in $initdsrc/*; do
+        _unixLineEndings "$initdpath/$(basename $unitfile)" || cpstat=1
+    done
     # GH-850: the shipped unit and init scripts hard-code /opt/fog/service in
     # their ExecStart/DAEMON/command lines and used to be copied verbatim, so a
     # non-default $servicedst installed cleanly and then every daemon failed to
@@ -7935,6 +8519,10 @@ configureMySql() {
         fi
 
         echo "OK"
+
+        # The services stop here too, so that they start again with the new
+        # code: startInitScript leaves a running service alone.
+        stopInitScript
 
         # Return early to skip local DB configuration, preserving existing logic
         return 0
@@ -8118,7 +8706,13 @@ configureMySql() {
                 echo "   you save the following password in an appropriate place as"
                 echo "   the installer won't store it for you."
                 echo
-                echo "   Database root password: $snmysqlrootpass"
+                # Nothing stores this password, so without a terminal it goes
+                # into a file that only root can read.
+                if ! { : >/dev/tty; } 2>/dev/null; then
+                    (umask 077; printf '%s\n' "$snmysqlrootpass" >/root/fog-database-root-password)
+                fi
+                _showPasswordLine "   Database root password: $snmysqlrootpass" \
+                    "   Database root password: see /root/fog-database-root-password"
                 echo
                 echo "   Press [Enter] to procede..."
                 read -rs procede
@@ -8252,7 +8846,8 @@ configureMySql() {
         echo "   on all your storage nodes' $fogprogramdir/.fogsettings configuration"
         echo "   files and re-run (!) the FOG installer:"
         echo "   DB_user='fogstorage'"
-        echo "   DB_password='${snmysqlstoragepass}'"
+        _showPasswordLine "   DB_password='${snmysqlstoragepass}'" \
+            "   DB_password: see FOG_STORAGENODE_MYSQLPASS in FOG Settings"
         echo
         if [[ -z $autoaccept ]]; then
             echo "   Press [Enter] to proceed after you noted down the credentials."
@@ -8307,15 +8902,6 @@ EOF
     errorStat $?
 }
 configureFOGService() {
-    [[ ! -d $servicedst ]] && mkdir -p $servicedst >>$error_log 2>&1
-    [[ ! -d $servicedst/etc ]] && mkdir -p $servicedst/etc >>$error_log 2>&1
-    echo "<?php define('WEBROOT','${webdirdest}');" > $servicedst/etc/config.php
-    # Forum 18335: the three $apacheuser daemons require this file. An install
-    # made under a hardened umask, before installfog.sh set its own, left it
-    # (and etc/) root-only, and `>` keeps an existing file's mode. It holds
-    # only the web root path, no credential. etc/ gets traverse only, not list.
-    chmod a+x "$servicedst/etc" >>$error_log 2>&1
-    chmod 0644 "$servicedst/etc/config.php" >>$error_log 2>&1
     startInitScript
 }
 # True when the image staging export (<share>/dev) carries no_root_squash.
@@ -8696,7 +9282,7 @@ _installNodeCertSigner() {
 
     dots "Installing node certificate signing helper"
     mkdir -p "$bindir" >>$error_log 2>&1
-    install -o root -g root -m 0755 ../packages/pki/fog-sign-node-cert "$helper" >>$error_log 2>&1 || {
+    _installScript 0755 ../packages/pki/fog-sign-node-cert "$helper" || {
         echo "Failed"
         return 0
     }
@@ -8761,7 +9347,7 @@ _installNodeCertSigner() {
     if visudo -cqf "${sudoersfile}.tmp" >>$error_log 2>&1; then
         mv -f "${sudoersfile}.tmp" "$sudoersfile" >>$error_log 2>&1
         chown root:root "$sudoersfile" >>$error_log 2>&1
-        echo "Done"
+        _reportHelperStart "$helper" "storage nodes and agents cannot get certificates from this server"
     else
         rm -f "${sudoersfile}.tmp" >>$error_log 2>&1
         echo "Failed"
@@ -8829,7 +9415,7 @@ _installPkiAdminHelper() {
     # root:root, and mkdir -p keeps it. Traverse only, not list;
     # fog-build-sb-authvars in the same directory stays 0700.
     chmod a+x "$bindir" >>$error_log 2>&1
-    install -o root -g root -m 0755 ../packages/pki/fog-pki-admin "$helper" >>$error_log 2>&1 || {
+    _installScript 0755 ../packages/pki/fog-pki-admin "$helper" || {
         echo "Failed"
         return 0
     }
@@ -8919,7 +9505,7 @@ _installPkiAdminHelper() {
     if visudo -cqf "${sudoersfile}.tmp" >>$error_log 2>&1; then
         mv -f "${sudoersfile}.tmp" "$sudoersfile" >>$error_log 2>&1
         chown root:root "$sudoersfile" >>$error_log 2>&1
-        echo "Done"
+        _reportHelperStart "$helper" "the Certificates page cannot show or change the chain"
     else
         rm -f "${sudoersfile}.tmp" >>$error_log 2>&1
         echo "Failed"
@@ -9028,14 +9614,22 @@ _installNodeWebCert() {
             echo " * This node keeps the certificate the master issued earlier. It"
             echo "   ${verb} $(openssl x509 -in "${PKI_web_vhost_cert}" -noout -enddate | cut -d= -f2),"
             echo "   and the master did not issue a new one."
-            echo " * Check that the master is reachable, then re-run the installer here"
-            echo "   before that date."
+            if [[ -n ${nodeCertDeclined:-} ]]; then
+                _nodeCertDeclinedHint "$nodeCertDeclined"
+            else
+                echo " * Check that the master is reachable, then re-run the installer here"
+                echo "   before that date."
+            fi
         else
             echo " * This node keeps the certificate the master issued earlier. It"
             echo "   does not name ${NET_fog_server_ip}, so a client that connects by"
             echo "   that address rejects it."
-            echo " * Make sure Storage Management lists this node at"
-            echo "   ${NET_fog_server_ip}, then re-run the installer here."
+            if [[ -n ${nodeCertDeclined:-} ]]; then
+                _nodeCertDeclinedHint "$nodeCertDeclined"
+            else
+                echo " * Make sure Storage Management lists this node at"
+                echo "   ${NET_fog_server_ip}, then re-run the installer here."
+            fi
         fi
     else
         echo "Skipped"
@@ -9043,9 +9637,35 @@ _installNodeWebCert() {
         echo "   storage nodes have always used and works exactly as before. It"
         echo "   just means the certificate is trusted only where it has been"
         echo "   installed by hand."
-        echo " * Update the master to this version and re-run the installer here"
-        echo "   to have it issued from the FOG Web CA instead."
+        if [[ -n ${nodeCertDeclined:-} ]]; then
+            _nodeCertDeclinedHint "$nodeCertDeclined"
+        else
+            echo " * Update the master to this version and re-run the installer here"
+            echo "   to have it issued from the FOG Web CA instead."
+        fi
     fi
+}
+# What to do when the master declined this node's certificate (#3481).
+#
+# $1 is the reason the master gave, which _requestNodeCert has printed. The one
+# that needs more is a name outside the Web CA (NodeCertIssuer::issue). The
+# names a CA permits are fixed when it is made, so the web UI cannot add one:
+# the node gets a name the CA permits, or the master gets a new Web CA.
+_nodeCertDeclinedHint() {
+    local names="${1#*does not permit the name(s) }"
+    if [[ $names == "$1" ]]; then
+        echo " * Correct what the master reported above, then re-run the installer"
+        echo "   here."
+        return 0
+    fi
+    echo " * The master's FOG Web CA does not permit ${names%%. It permits*}."
+    echo "   Give this node a name that the CA permits: on the master, open"
+    echo "   Storage Management, select this node and change its Storage Node"
+    echo "   Name. A PTR record with such a name works too. Then re-run the"
+    echo "   installer here."
+    echo " * To permit the refused name instead, the master needs a new Web CA."
+    echo "   On the master, remove its Web CA folder (/etc/fog/pki/web by"
+    echo "   default) and re-run the installer with --internal-domain <domain>."
 }
 # Add one public key line to ${SVC_user}'s authorized_keys.
 #
@@ -9095,7 +9715,7 @@ _authorizeFogSshKey() {
 _fogHmacHex() {
     local secret="$1" data="$2"
     printf '%s' "$data" \
-        | FOG_HMAC_KEY="$secret" php -n -d display_errors=stderr -r \
+        | FOG_HMAC_KEY="$secret" "$(_nodeCertPhp)" -n -d display_errors=stderr -r \
             'echo hash_hmac("sha256", stream_get_contents(STDIN), getenv("FOG_HMAC_KEY"));' \
             2>>$error_log
 }
@@ -9182,7 +9802,7 @@ _fetchFogSshKey() {
         || ! command -v curl >/dev/null 2>&1 \
         || ! command -v jq >/dev/null 2>&1 \
         || ! command -v openssl >/dev/null 2>&1 \
-        || ! command -v php >/dev/null 2>&1; then
+        || ! _nodeCertPhp >/dev/null; then
         echo "Skipped"
         return 0
     fi
@@ -9487,6 +10107,27 @@ _servedCertName() {
     [[ -n ${NET_hostname} ]] && { echo "${NET_hostname}"; return 0; }
     echo "${NET_fog_server_ip}"
 }
+# Report the key presented by the local TLS listener for this web host.
+# An empty host (no web host row yet, or the read failed) falls back to the
+# name the certificate was issued for, as _resolveNetbootHost does.
+_reportWebCertificateSpki() {
+    local host="${1:-$(_servedCertName)}" spki
+    if spki=$("$(_nodeCertPhp)" -r '
+        require $argv[1];
+        $host = $argv[2];
+        if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+            $host = "[$host]";
+        }
+        $pin = \FOG\Boot\FosTlsPin::localPin("https://$host/");
+        echo \FOG\Boot\FosTlsPin::pinHex($pin);
+    ' -- "${workingdir}/../packages/web/src/Boot/FosTlsPin.php" "$host" 2>>"$error_log") \
+        && [[ $spki =~ ^[0-9a-f]{64}$ ]]; then
+        echo "   Web certificate SPKI (SHA-256): $spki"
+    else
+        echo "   Web certificate SPKI (SHA-256): unavailable (could not read the certificate from the configured HTTPS address)"
+    fi
+}
+
 # The management-portal URLs to print when the install finishes.
 #
 # This used to be one line naming ${NET_fog_server_ip}, which on an HTTPS
@@ -10179,15 +10820,15 @@ _hardenPkiPermissions() {
     [[ ${PKI_client_cert_dir} == "${snapindir%/}"/* ]] \
         && setSELinuxContext "${PKI_client_cert_dir}" fog_share_t
     mkdir -p "${fogprogramdir}/bin" >>$error_log 2>&1
-    install -o root -g root -m 0755 ../packages/pki/fog-offline-ca-key \
-        "${fogprogramdir}/bin/fog-offline-ca-key" >>$error_log 2>&1
+    _installScript 0755 ../packages/pki/fog-offline-ca-key \
+        "${fogprogramdir}/bin/fog-offline-ca-key"
     mkdir -p "$(_pkiRootDir)" >>$error_log 2>&1
-    install -o root -g root -m 0755 ../packages/pki/renewal-helper \
-        "$(_pkiRootDir)/renewal-helper" >>$error_log 2>&1
+    _installScript 0755 ../packages/pki/renewal-helper \
+        "$(_pkiRootDir)/renewal-helper"
     # renewal-helper sources this beside itself on a storage node (#2592). It is
     # a library, not a command, so 0644.
-    install -o root -g root -m 0644 ../packages/pki/node-cert-request.sh \
-        "$(_pkiRootDir)/node-cert-request.sh" >>$error_log 2>&1
+    _installScript 0644 ../packages/pki/node-cert-request.sh \
+        "$(_pkiRootDir)/node-cert-request.sh"
     # The daily --if-due job (#2590). A failure here must not fail the install.
     _installCertRenewalJob \
         || echo " * WARNING: could not install the daily web certificate renewal job. See $error_log"
@@ -10383,6 +11024,38 @@ EOF
     unset cnt
     unset ret
 }
+# Show a line that holds a password on the terminal only.
+#
+#   _showPasswordLine <line> <line without a terminal>
+#
+# installfog.sh and updatefog.sh copy what the installer prints into
+# error_logs/, and people attach those logs when they ask for help. /dev/tty
+# goes past the copy. Without a terminal, print the second line, which says
+# where the value is.
+_showPasswordLine() {
+    # The lines before this one go through tee: let them reach the screen.
+    sleep 1
+    if { printf '%s\n' "$1" >/dev/tty; } 2>/dev/null; then
+        echo "   (The password is on the screen only, not in the install log.)"
+    else
+        printf '%s\n' "$2"
+    fi
+}
+# Remove the passwords that an earlier install wrote to a log.
+#
+# Rewrites the file in place: updatefog.sh can have its log open, and a new
+# file would take the rest of the log away from it.
+_scrubLoggedPasswords() {
+    local file text
+    local lines='^( +(Management Password: |Database root password: |DB_password=))[^ ]+$'
+    for file in "$@"; do
+        [[ -f $file && ! -L $file ]] || continue
+        grep -qaE "$lines" "$file" || continue
+        text=$(sed -E "s/$lines/\\1(removed)/" "$file") || continue
+        printf '%s\n' "$text" >"$file"
+    done
+    return 0
+}
 # _warnSshPasswordAuth -- warn when sshd refuses password login to the service
 # account (GH-1945).
 #
@@ -10489,26 +11162,58 @@ installUtilities() {
     #
     # Removed first rather than copied over: these are installer-owned trees, so
     # a file dropped from a later release should not survive as a stale copy.
-    local st=0
-    rm -rf "$fogprogramdir/utils" "$fogprogramdir/lib" >>$error_log 2>&1
+    #
+    # All but lib/web and .web.*, the code folder of the root services (#3929).
+    # They run from it by now, and the chmod below would open its password file.
+    local st=0 item
+    local -a trees=("$fogprogramdir/utils")
+    rm -rf "$fogprogramdir/utils" >>$error_log 2>&1
+    [[ -L $fogprogramdir/lib ]] && rm -f "$fogprogramdir/lib" >>$error_log 2>&1
     mkdir -p "$fogprogramdir/utils" "$fogprogramdir/lib" >>$error_log 2>&1 || st=1
+    find "$fogprogramdir/lib" -mindepth 1 -maxdepth 1 ! -name web ! -name '.web.*' \
+        -exec rm -rf {} + >>$error_log 2>&1 || st=1
     cp -a "$workingdir/../utils/." "$fogprogramdir/utils/" >>$error_log 2>&1 || st=1
-    cp -a "$workingdir/../lib/." "$fogprogramdir/lib/" >>$error_log 2>&1 || st=1
+    # Not "lib/.": that would give lib/ itself the owner of the checkout, and a
+    # service of root that starts then would refuse its code folder.
+    for item in "$workingdir"/../lib/*; do
+        cp -a "$item" "$fogprogramdir/lib/" >>$error_log 2>&1 || st=1
+        trees+=("$fogprogramdir/lib/$(basename "$item")")
+    done
     # Forum 18336: cp -a keeps the checkout's modes. A checkout cloned under
     # umask 027 is 0750/0640, where a default install has 0755/0644. The
     # rm -rf above removed both trees, and root made them again. So no link in
     # them can steer this chmod.
-    chmod -R go+rX "$fogprogramdir/utils" "$fogprogramdir/lib" >>$error_log 2>&1 || st=1
+    chmod -R go+rX "${trees[@]}" >>$error_log 2>&1 || st=1
     # cp -a also keeps the checkout's OWNER, so a sudo install from a
     # user-owned clone left these trees writable by that user. Root runs
     # them: FOGNetworkServices runs lib/common/apply-network.sh as root, and
     # an admin runs the utils with sudo. A user who can write them can run
     # code as root. Root owns them, and only root may write them. GH-2267.
-    chown -R root:root "$fogprogramdir/utils" "$fogprogramdir/lib" >>$error_log 2>&1 || st=1
-    chmod -R go-w "$fogprogramdir/utils" "$fogprogramdir/lib" >>$error_log 2>&1 || st=1
-    find "$fogprogramdir/utils" "$fogprogramdir/lib" -type f -name '*.sh' \
+    chown -R root:root "${trees[@]}" >>$error_log 2>&1 || st=1
+    chmod -R go-w "${trees[@]}" >>$error_log 2>&1 || st=1
+    find "${trees[@]}" -type f -name '*.sh' \
         -exec chmod 755 {} \; >>$error_log 2>&1 || st=1
     errorStat $st
+}
+# writeBasePathConf <dest>
+#
+# Writes fog.conf, the file that tells the next installer run where this install
+# lives, to <dest>. Reads fogprogramdir. Returns the status of the write.
+#
+# Sourced by the installer before lib/common/config.sh on the next run, so a
+# non-default base path survives an upgrade without having to be re-supplied
+# on the command line. Deliberately holds fogprogramdir and nothing else --
+# every other setting stays in $fogprogramdir/.fogsettings.
+writeBasePathConf() {
+    local base=${fogprogramdir%/}
+    # A ' becomes '\'', as in .fogsettings. bin/bootstrap.sh reads that form.
+    base=${base//\'/\'\\\'\'}
+    {
+        echo "## Written by the FOG installer -- DO NOT EDIT."
+        echo "## Records where this FOG install lives so the installer can find"
+        echo "## it again. To move it, re-run the installer with --fogprogramdir."
+        echo "fogprogramdir='${base}'"
+    } > "$1"
 }
 linkOptFogDir() {
     # GH-850: guard on `! -e` rather than the old `! -h`, and go through
@@ -10563,16 +11268,7 @@ linkOptFogDir() {
     linkIfAbsent "$servicedst/etc/config.php" /etc/fog/config.php
     errorStat $?
     dots "Recording FOG base path"
-    # Sourced by the installer before lib/common/config.sh on the next run, so a
-    # non-default base path survives an upgrade without having to be re-supplied
-    # on the command line. Deliberately holds fogprogramdir and nothing else --
-    # every other setting stays in $fogprogramdir/.fogsettings.
-    {
-        echo "## Written by the FOG installer -- DO NOT EDIT."
-        echo "## Records where this FOG install lives so the installer can find"
-        echo "## it again. To move it, re-run the installer with --fogprogramdir."
-        echo "fogprogramdir='${fogprogramdir%/}'"
-    } > /etc/fog/fog.conf 2>>$error_log
+    writeBasePathConf /etc/fog/fog.conf 2>>$error_log
     errorStat $?
     # Forum 18336: `>` keeps an existing file's mode, so an install made under
     # umask 027 left it 0640. It holds only the base path.
@@ -10862,7 +11558,7 @@ _ip4ListValid() { _listValid _ip4Item 4 "$1"; }
 # Succeeds when $1 is 1 to 6 domains, comma separated, each as the single
 # domain rule below (DHCP_dnsmasq_domain). No empty entry and no repeat.
 _domainListValid() { _listValid _domainItem 6 "$1"; }
-_ip4Item() { [[ $(validip "$1" 2>/dev/null) -eq 0 ]]; }
+_ip4Item() { _isIp4 "$1" 2>/dev/null; }
 _domainItem() { [[ ${#1} -le 253 && $1 != *[!a-z0-9.-]* && $(validhostname "$1") -eq 0 ]]; }
 # The one list check: $3 is 1 to $2 comma separated items, each passing the
 # function named by $1. No empty entry (",a", "a,", "a,,b") and no repeat.
@@ -10912,18 +11608,18 @@ _networkValueValid() {
         yesno)   [[ -z $val || $val == yes || $val == no ]] ;;
         engine)  [[ -z $val || $val == isc || $val == kea || $val == dnsmasq ]] ;;
         service) [[ -z $val || $val =~ $reService ]] ;;
-        ip4)     [[ -z $val ]] || [[ $(validip "$val" 2>/dev/null) -eq 0 ]] ;;
+        ip4)     [[ -z $val ]] || _isIp4 "$val" 2>/dev/null ;;
         # The "#   No router address added" placeholder is a state, not an
         # address: it records that the admin declined, so the installer does not
         # ask again. Letters, digits and spaces after the #, nothing else.
-        ip4note) [[ -z $val || $val =~ $reNote ]] || [[ $(validip "$val" 2>/dev/null) -eq 0 ]] ;;
+        ip4note) [[ -z $val || $val =~ $reNote ]] || _isIp4 "$val" 2>/dev/null ;;
         # The placeholder alone, or 1 to 4 addresses. Never both: the
         # placeholder fails _ip4ListValid and an address fails $reNote.
         ip4notelist) [[ -z $val || $val =~ $reNote ]] || _ip4ListValid "$val" ;;
         ip4list)     [[ -z $val ]] || _ip4ListValid "$val" ;;
         domainlist)  [[ -z $val ]] || _domainListValid "$val" ;;
         seconds)     [[ -z $val ]] || _leaseTimeValid "$val" ;;
-        ip6)     [[ -z $val ]] || [[ $(validip6 "$val") -eq 0 ]] ;;
+        ip6)     [[ -z $val ]] || _isIp6 "$val" ;;
         ip6list)
             [[ -z $val ]] && return 0
             # The same shape --dhcp6-dns accepts. read -a drops an empty field,
@@ -10931,7 +11627,7 @@ _networkValueValid() {
             [[ $val != ,* && $val != *, && $val != *,,* ]] || return 1
             IFS=, read -ra list <<< "$val"
             for item in "${list[@]}"; do
-                [[ $(validip6 "$item") -eq 0 ]] || return 1
+                _isIp6 "$item" || return 1
             done
             ;;
         ra)      [[ -z $val || $val == prefix || $val == router ]] ;;
@@ -11101,9 +11797,9 @@ loadReservations() {
         addr="${BASH_REMATCH[3]}"
         host="${BASH_REMATCH[4]}"
         if [[ $fam == v4 ]]; then
-            [[ $client =~ $reMac && $addr =~ $reIp4 && $(validip "$addr" 2>/dev/null) -eq 0 ]] || client=""
+            [[ $client =~ $reMac && $addr =~ $reIp4 ]] && _isIp4 "$addr" || client=""
         else
-            [[ $client =~ $reDuid && $addr =~ ^[0-9a-f:]+$ && $(validip6 "$addr") -eq 0 ]] || client=""
+            [[ $client =~ $reDuid && $addr =~ ^[0-9a-f:]+$ ]] && _isIp6 "$addr" || client=""
         fi
         [[ -n $client && ( $host == - || ( $host =~ $reHost && $host != ignore && $host != infinite ) ) ]] || {
             echo " * Warning: ${file} line ${n} is not a valid reservation; skipped."
@@ -11176,8 +11872,8 @@ loadDnsRecords() {
             host)
                 # Both addresses are fields: "-" is none, and one is needed.
                 if _dnsRecNameValid "$a" && [[ -n $c && ( $b != - || $c != - ) ]]; then
-                    [[ $b == - || ( $b =~ $reIp4 && $(validip "$b" 2>/dev/null) -eq 0 ) ]] \
-                        && [[ $c == - || ( $c =~ $reIp6 && $(validip6 "$c") -eq 0 ) ]] && ok=1
+                    { [[ $b == - ]] || { [[ $b =~ $reIp4 ]] && _isIp4 "$b"; }; } \
+                        && { [[ $c == - ]] || { [[ $c =~ $reIp6 ]] && _isIp6 "$c"; }; } && ok=1
                 fi
                 ;;
             cname)
@@ -11185,8 +11881,8 @@ loadDnsRecords() {
                 ;;
             forward)
                 if [[ -z $c ]] && _dnsRecNameValid "$a"; then
-                    [[ $b =~ $reIp4 && $(validip "$b" 2>/dev/null) -eq 0 ]] && ok=1
-                    [[ $b =~ $reIp6 && $(validip6 "$b") -eq 0 ]] && ok=1
+                    [[ $b =~ $reIp4 ]] && _isIp4 "$b" && ok=1
+                    [[ $b =~ $reIp6 ]] && _isIp6 "$b" && ok=1
                 fi
                 ;;
         esac
@@ -11484,7 +12180,7 @@ _scopeRowOk() {
     # The id plus 1 is the Kea subnet id, so the id stays well under 2^32.
     [[ $id =~ ^[1-9][0-9]{0,8}$ && $pfx =~ ^[1-9][0-9]?$ && $pfx -ge 8 && $pfx -le 30 ]] || return 1
     for item in "$net" "$start" "$end"; do
-        [[ $item =~ $reIp4 && $(validip "$item" 2>/dev/null) -eq 0 ]] || return 1
+        { [[ $item =~ $reIp4 ]] && _isIp4 "$item"; } || return 1
     done
     m=$(( (0xFFFFFFFF << (32 - pfx)) & 0xFFFFFFFF ))
     n=$(_resIp4Int "$net")
@@ -11496,7 +12192,7 @@ _scopeRowOk() {
     [[ $(( n & m )) -eq $n ]] || return 1
     [[ $(( s & m )) -eq $n && $(( e & m )) -eq $n && $s -gt $n && $e -lt $bc && $s -le $e ]] || return 1
     if [[ $router != - ]]; then
-        [[ $router =~ $reIp4 && $(validip "$router" 2>/dev/null) -eq 0 ]] || return 1
+        { [[ $router =~ $reIp4 ]] && _isIp4 "$router"; } || return 1
         r=$(_resIp4Int "$router")
         [[ $(( r & m )) -eq $n && $r -gt $n && $r -lt $bc ]] || return 1
     fi
@@ -11511,7 +12207,7 @@ _scopeRowOk() {
     [[ $iface == - || $iface =~ ^[A-Za-z0-9_.-]{1,15}$ ]] || return 1
     return 0
 }
-_ip6Item() { [[ $(validip6 "$1") -eq 0 ]]; }
+_ip6Item() { _isIp6 "$1"; }
 # The low 64 bits of IPv6 address $1 as 16 lower case hex digits. Two of them
 # compare as text, which a 64 bit number in bash does not (it is signed).
 _ip6Low64() {
@@ -11534,7 +12230,7 @@ _scopeRowOk6() {
     local item lo hi
     [[ $id =~ ^[1-9][0-9]{0,8}$ && $pfx == 64 ]] || return 1
     for item in "$net" "$start" "$end"; do
-        [[ $item =~ ^[0-9A-Fa-f:]{2,39}$ && $(validip6 "$item") -eq 0 ]] || return 1
+        { [[ $item =~ ^[0-9A-Fa-f:]{2,39}$ ]] && _isIp6 "$item"; } || return 1
     done
     # The network has no host bits. The range is inside it and in order.
     [[ $(_ip6Low64 "$net") == 0000000000000000 ]] || return 1
@@ -12253,6 +12949,12 @@ writeUpdateFile() {
         # upgrade brings back the intermittent "no DHCP answer" boots it was set
         # to cure. 0 (the default) writes no sleep at all.
         BOOT_dhcp_delay_seconds
+        # The fallback NTP server default.ipxe asks when DHCP sent no option 42
+        # (--ipxe-ntp, #3179). A genuine preference: ProxyDHCP sites cannot
+        # send option 42, and losing the value on upgrade brings back the
+        # "No usable certificates" boots it cured. Empty (the default) writes
+        # no fallback. See configureDefaultiPXEfile.
+        BOOT_ipxe_ntp_server
         # The UEFI loader DHCP hands out: snponly or ipxe. A genuine preference,
         # set by --uefi-bootfile: it is the admin's answer to their own client
         # firmware, and configureDHCP rewrites the whole DHCP config every run,
@@ -12478,6 +13180,9 @@ writeUpdateFile() {
         local key="$1" val
         case "$key" in
             FOG_installed) printf 'FOG_installed=%s\n' "${FOG_installed:-1}"; return ;;
+            # Unset means nobody answered the installer's question yet (#3179).
+            # A -y run must not save that as an empty answer, so write no line.
+            BOOT_ipxe_ntp_server) [[ -n ${BOOT_ipxe_ntp_server+x} ]] || return 0; val="${!key}" ;;
             *) val="${!key}" ;;
         esac
         printf "%s='%s'\n" "$key" "${val//\'/\'\\\'\'}"
@@ -14752,6 +15457,9 @@ _resolveNetbootProto() {
 # that runs from configureDefaultiPXEfile() in the middle of writing a file and
 # has no business owning several lines of output.
 _reportNetbootProto() {
+    # The install of a main server ends with this report, so the reminder is
+    # said here (#3928). _installPluginApproval says it on a storage node.
+    _reportUnapprovedPlugins
     local leaf
     if [[ ${BOOT_url_proto} == https ]]; then
         # The leaf the vhost serves, else FOG's canonical path -- the same
@@ -17244,7 +17952,7 @@ createSSLCA() {
                     # further down actually detect a change; nginx was calling
                     # diffconfig without ever taking this backup first, so it was
                     # comparing the new file to nothing and never fired.
-                    mv -fv "${etcconf}" "${etcconf}.${timestamp}" >>$workingdir/error_logs/fog_error_${version}.log 2>&1
+                    [[ -e $etcconf ]] && mv -fv "${etcconf}" "${etcconf}.${timestamp}" >>$workingdir/error_logs/fog_error_${version}.log 2>&1
                     # Everything below writes to the scratch file; endManagedVhost
                     # splices it into the real one before nginx -t sees it.
                     beginManagedVhost
@@ -17710,7 +18418,9 @@ createSSLCA() {
                     if [[ ${FOG_os_id} -eq 2 ]]; then
                         # Before a2dissite: neither a2* tool touches a real file.
                         _unshadowVhostSite "$etcconf" "$timestamp"
-                        a2dissite 001-fog >>$workingdir/error_logs/fog_error_${version}.log 2>&1
+                        if [[ -e /etc/apache2/sites-available/001-fog.conf ]]; then
+                            a2dissite 001-fog >>$workingdir/error_logs/fog_error_${version}.log 2>&1
+                        fi
                         a2ensite 000-default >>$workingdir/error_logs/fog_error_${version}.log 2>&1
                         # A switch from nginx: drop FOG's own nginx site link,
                         # so no FOG nginx site stays enabled. The nginx service
@@ -17728,7 +18438,7 @@ createSSLCA() {
                     # exactly one name; the extras go on ServerAlias, which is
                     # variadic, so a multi-homed server still answers to every
                     # address it has.
-                    mv -fv "${etcconf}" "${etcconf}.${timestamp}" >>$workingdir/error_logs/fog_error_${version}.log 2>&1
+                    [[ -e $etcconf ]] && mv -fv "${etcconf}" "${etcconf}.${timestamp}" >>$workingdir/error_logs/fog_error_${version}.log 2>&1
                     # See the nginx branch above -- same scratch-file swap, so
                     # none of the write sites below change.
                     beginManagedVhost
@@ -18420,8 +19130,8 @@ _stripRetiredPlugins() {
         [[ -d $dir ]] && retiredpluginsstripped="${retiredpluginsstripped} ${name}"
         rm -rf "$dir"
     done
-    # Never fatal, and never the step's exit status: this sits between a cp and
-    # an errorStat $? that is reporting on the BACKUP, not on this.
+    # Never fatal: _backupWebTree has already checked the backup, and this
+    # reports nothing about it.
     return 0
 }
 # Detection only -- nothing here copies, deletes or blocks anything.
@@ -18495,8 +19205,8 @@ _warnUnrecognizedPlugins() {
 }
 # Keep a web backup that holds a DIFFERENT release, instead of deleting it.
 #
-# The backup is named after the version being installed, and configureHttpd()
-# removes any existing one of that name before copying the current tree in. On
+# The backup is named after the version being installed, and _backupWebTree()
+# replaces any existing one of that name with a copy of the current tree. On
 # the first 1.5 -> 1.6 run that directory holds the 1.5 tree. A second run of
 # the same release then finds the 1.6 tree it laid down, and replacing the
 # backup deleted the only copy of 1.5 -- the tree bin/revertfog.sh needs
@@ -18504,9 +19214,19 @@ _warnUnrecognizedPlugins() {
 #
 # So a backup whose own FOG_VERSION is not $version is renamed after its own
 # version, with a timestamp if that name is taken. bin/revertfog.sh finds it by
-# its fog_web_*.BACKUP glob. A backup of the same release is still replaced,
-# exactly as before. The files are the version file of each layout: the
-# generated 1.6 one, its tracked fallback, and 1.5's lib/fog/.
+# its fog_web_*.BACKUP glob. An unmarked backup of the same release is still
+# replaced. The files are the version file of each layout: the generated 1.6
+# one, its tracked fallback, and 1.5's lib/fog/.
+#
+# A backup that holds $webbackupmarker is always renamed, and always with a
+# timestamp. The run that made it did not finish, so it can be the only good
+# copy, and the live folder can be half built (#3824). After such a run
+# offerRevert() names the older installer, and that one deletes the backup
+# named after its own version.
+#
+# Prints the new name when it renames. Returns the status of the rename, and
+# leaves its error on stderr: a backup that could not be set aside must not be
+# replaced (#3824).
 _setAsideOtherVersionWebBackup() {
     local backup="${DB_backup_path}/fog_web_${version}.BACKUP"
     [[ -d $backup ]] || return 0
@@ -18516,16 +19236,219 @@ _setAsideOtherVersionWebBackup() {
         held="$(awk -F\' /"define\('FOG_VERSION'[,](.*)"/'{print $4}' "$backup/$f" | tr -d '[[:space:]]')"
         [[ -n $held ]] && break
     done
-    [[ -z $held || $held == "$version" ]] && return 0
-    local dest="${DB_backup_path}/fog_web_${held}.BACKUP"
-    [[ -e $dest ]] && dest="${DB_backup_path}/fog_web_${held}_$(date +%Y%m%d_%H%M%S).BACKUP"
-    mv "$backup" "$dest" >>$error_log 2>&1
+    held="${held:-$version}"
+    [[ $held == "$version" && ! -f $backup/$webbackupmarker ]] && return 0
+    local dest="${DB_backup_path%/}/fog_web_${held}.BACKUP"
+    [[ -e $dest || -f $backup/$webbackupmarker ]] && dest=$(_datedWebBackup "$held")
+    mv "$backup" "$dest" && echo "$dest"
+}
+# _datedWebBackup <release>
+#
+# Prints a free name with a timestamp for a backup that holds <release>. mv
+# would put the backup inside a folder that has the name already.
+_datedWebBackup() {
+    local dest="${DB_backup_path%/}/fog_web_$1_$(date +%Y%m%d_%H%M%S).BACKUP"
+    while [[ -e $dest ]]; do
+        sleep 1
+        dest="${DB_backup_path%/}/fog_web_$1_$(date +%Y%m%d_%H%M%S).BACKUP"
+    done
+    echo "$dest"
+}
+# A file with this name in a web backup means that the run which made it has
+# not restored everything from it yet. _finishWebBackup() removes it.
+# It must never be in a live web folder. --oldcopy copies with a *, which skips
+# a dot name, and bin/revertfog.sh removes it from the folder it restores.
+webbackupmarker=".fog-web-incomplete"
+# The marker becomes this in the backup of an earlier stopped run, once a later
+# run is complete. That backup can be the only one with some of the admin's
+# files. FOG 1.9 removes old backups, and it never removes one with this mark.
+webbackupkept=".fog-web-kept"
+# The end of a name that _datedWebBackup() gave. No run replaces such a backup.
+webbackupdated='_[0-9]{8}_[0-9]{6}\.BACKUP$'
+# _dateKeptWebBackups <backup of this run>
+#
+# Gives every other marked backup a dated name. _setAsideOtherVersionWebBackup()
+# does that only for the name of this release, and a stopped run of another
+# build leaves its own. That build would replace it once the marker is gone.
+_dateKeptWebBackups() {
+    local kept held
+    for kept in "${DB_backup_path%/}"/fog_web_*.BACKUP; do
+        [[ -f $kept/$webbackupmarker && $kept != "$1" && ! $kept =~ $webbackupdated ]] || continue
+        held="${kept##*/fog_web_}"
+        mv "$kept" "$(_datedWebBackup "${held%.BACKUP}")" >>$error_log 2>&1
+    done
+}
+# Removes $webbackupmarker, so the next run of the same release can replace the
+# backup. bin/installfog.sh calls it directly after the last step that puts the
+# admin's files back, restorePreservedCustomizations(). Until then a stopped
+# run keeps its backup, because the next run makes the other copies of those
+# files again from the half-built web folder.
+#
+# In the dated backups, which this run named, it becomes $webbackupkept: a later
+# run does not name them again. The date of the folder stays, because
+# bin/revertfog.sh picks the newest backup by it. After a failed restore, or a
+# failed copy in backupReports() or backupPreservedCustomizations(), all markers
+# stay. They also stay on a node that cannot read the name of its background.
+_finishWebBackup() {
+    local kept own="${DB_backup_path%/}/fog_web_${version}.BACKUP"
+    [[ -z $webrestorefailed && -z $asidefailed ]] || return 0
+    for kept in "${DB_backup_path%/}"/fog_web_*.BACKUP; do
+        if [[ $kept == "$own" ]]; then
+            rm -f "$kept/$webbackupmarker" >>$error_log 2>&1
+        elif [[ $kept =~ $webbackupdated && -f $kept/$webbackupmarker ]]; then
+            # The marker holds the date of the folder while the rename changes it.
+            touch -r "$kept" "$kept/$webbackupmarker" >>$error_log 2>&1
+            mv -f "$kept/$webbackupmarker" "$kept/$webbackupkept" >>$error_log 2>&1 \
+                && touch -r "$kept/$webbackupkept" "$kept" >>$error_log 2>&1
+        fi
+    done
+    return 0
+}
+# _reportKeptWebBackup [backup of this run]
+#
+# Names every backup of a stopped run, except the one given. No run restores
+# from them, so the admin has to know where they are.
+_reportKeptWebBackup() {
+    local kept found=""
+    for kept in "${DB_backup_path%/}"/fog_web_*.BACKUP; do
+        [[ -f $kept/$webbackupmarker && $kept != "$1" ]] || continue
+        if [[ -z $found ]]; then
+            echo "   An earlier run of the installer did not finish. The web files from"
+            echo "   before that run are in:"
+        fi
+        found=1
+        echo "     $kept ($(du -sh "$kept" 2>/dev/null | cut -f1))"
+    done
+    [[ -n $found ]] || return 0
+    echo "   Files that you added, such as a logo or a report, can be only there."
+    echo "   FOG does not delete these folders. Delete them when you do not need them."
+    echo
+}
+# _backupWebTree <web folder>
+#
+# Copies the web folder to fog_web_${version}.BACKUP, or stops the installer
+# with that folder untouched (#3824). The caller can delete the live folder
+# next, so a return from here means that the backup is complete and holds
+# $webbackupmarker.
+#
+# The copy is made inside a folder of this run. The name of that folder does
+# not match fog_web_*.BACKUP, the pattern bin/revertfog.sh reads, so a copy
+# that a killed installer leaves behind cannot pass for a backup either.
+#
+# The exit does not depend on $exitFail. Under -X errorStat returns, and the
+# caller would then delete the only good copy.
+_backupWebTree() {
+    local src="$1"
+    local backup="${DB_backup_path%/}/fog_web_${version}.BACKUP"
+    local work err left found=""
+    # The backup path can be gone since the last run. backupDB() makes it too.
+    if work=$(mkdir -p "$DB_backup_path" 2>&1 && mktemp -d "${backup%.BACKUP}.partial.XXXXXX" 2>&1); then
+        if err=$(_replaceWebBackup "$src" "$work" "$backup" 2>&1); then
+            rm -rf "$work" >>$error_log 2>&1
+            return 0
+        fi
+        # rmdir, not rm -rf: an earlier backup that could not go back to its
+        # name is still in there.
+        rm -rf "$work/new" >>$error_log 2>&1
+        rmdir "$work" >>$error_log 2>&1
+    else
+        err="$work"
+    fi
+    printf '%s\n' "$err" >>$error_log
+    echo "Failed!"
+    echo
+    echo "   The web folder could not be backed up, so the installer stops here."
+    echo "     Web folder: $src"
+    echo "     Backup:     $backup"
+    echo "     Error:      ${err##*$'\n'}"
+    echo
+    if [[ -d $work/earlier ]]; then
+        echo "   The earlier backup could not be moved back. It is now here:"
+        echo "     $work/earlier"
+        echo
+    fi
+    for left in "${backup%/*}"/fog_web_*.partial.*; do
+        [[ -d $left && $left != "$work" ]] || continue
+        [[ -z $found ]] && echo "   Another run left these folders. FOG does not delete them:"
+        found=1
+        echo "     $left"
+    done
+    [[ -n $found ]] && echo
+    # Here too: a next run with -B looks in another folder.
+    _reportKeptWebBackup
+    # Both callers stop the FOG services before configureHttpd: a full server
+    # in configureMySql, a storage node in installfog.sh.
+    echo "   The web folder was not changed. The web service, PHP-FPM and the FOG"
+    echo "   services are stopped. The next complete run of the installer starts them."
+    echo "   Free disk space, or fix the error above, then run the installer again."
+    echo "   To use another disk, add -B <folder> (--backuppath). That folder"
+    echo "   must exist."
+    # Read by offerRevert().
+    webbackupstopped=1
+    exit 1
+}
+# _replaceWebBackup <web folder> <work folder> <backup>
+#
+# The steps of _backupWebTree() that can fail. Errors go to stderr. An earlier
+# backup moves into the work folder only when the new copy is complete, and
+# moves back when the new copy cannot take its name. So does a backup that was
+# set aside.
+_replaceWebBackup() {
+    local src="$1" work="$2" backup="$3" aside
+    cp -RT "$src" "$work/new" || return 1
+    # Removed first: the web user can put a link with this name in the web
+    # folder, and root would then write to the target of the link.
+    rm -rf "$work/new/$webbackupmarker" "$work/new/$webbackupkept" || return 1
+    : > "$work/new/$webbackupmarker" || return 1
+    aside=$(_setAsideOtherVersionWebBackup) || return 1
+    if [[ -d $backup ]]; then
+        mv "$backup" "$work/earlier" || return 1
+    fi
+    mv "$work/new" "$backup" && return 0
+    [[ -d $work/earlier ]] && mv "$work/earlier" "$backup"
+    [[ -n $aside ]] && mv "$aside" "$backup"
+    return 1
+}
+# writeFogPaths <dest>
+#
+# Writes the generated fogpaths.php to <dest>. It is the one template for the
+# web folder (configureHttpd) and for the code folder of the root services
+# (_stageRootCode). Reads fogprogramdir, webdirdest and PKI_root_dir. Returns
+# the status of the write.
+writeFogPaths() {
+    # The values go into PHP single quotes, where \ and ' need a backslash.
+    local base=${fogprogramdir%/} web=$webdirdest pki=${PKI_root_dir:-/etc/fog/pki}
+    base=${base//\\/\\\\}
+    base=${base//\'/\\\'}
+    web=${web//\\/\\\\}
+    web=${web//\'/\\\'}
+    pki=${pki//\\/\\\\}
+    pki=${pki//\'/\\\'}
+    echo "<?php
+/**
+ * Filesystem paths chosen at install time.
+ *
+ * GENERATED BY THE FOG INSTALLER -- DO NOT EDIT.
+ * Rewritten on every install/upgrade from \$fogprogramdir. To change the base
+ * path, re-run the installer; editing this file alone will not move anything.
+ *
+ * Loaded by commons/init.php before the autoloader, so it must contain
+ * defines and nothing else.
+ */
+define('FOG_BASE_DIR', '${base}');
+// The folder the web server serves, also for code that runs from another one.
+define('FOG_WEB_DIR', rtrim('${web}', '/'));
+// The PKI root, read by PHP for secrets/bootpin.key and secrets/webhook.key
+// only. PKI_root_dir and not _pkiRootDir: that accessor also runs the PKI
+// migration.
+define('FOG_PKI_DIR', '${pki}');" > "$1"
 }
 # writeFogConfig <dest> <token>
 #
 # Writes the generated config.class.php to <dest>. It is the one template for
-# the installer (configureHttpd) and for copybacktrunk.sh, so a deploy cannot
-# lag the installer. It writes the file only: no chown, no chmod, no output.
+# the web folder (configureHttpd), for the code folder of the root services
+# (_stageRootCode) and for copybacktrunk.sh, so a deploy cannot lag the
+# installer. It writes the file only: no chown, no chmod, no output.
 # The caller sets owner and mode, and the file holds credentials.
 #
 # <token> is the value of FOG_SCHEMA_INSTALL_TOKEN. The caller generates it.
@@ -18696,6 +19619,120 @@ class Config
     }
 }" > "$dest"
 }
+# The upload size PHP must accept. The web server allows the same (#3662).
+_phpUploadTarget="3000M"
+# A php.ini size in bytes: plain bytes, or a number with K, M or G.
+# Returns 1 for anything else.
+_phpIniBytes() {
+    # A negative size is no limit to PHP, the same as 0.
+    [[ $1 =~ ^-[0-9]+[KkMmGg]?$ ]] && { echo 0; return 0; }
+    [[ $1 =~ ^([0-9]+)([KkMmGg]?)$ ]] || return 1
+    local num=$((10#${BASH_REMATCH[1]}))
+    case ${BASH_REMATCH[2]} in
+        [Kk]) num=$((num * 1024)) ;;
+        [Mm]) num=$((num * 1048576)) ;;
+        [Gg]) num=$((num * 1073741824)) ;;
+    esac
+    echo $num
+}
+# The line of the first [PATH=] or [HOST=] header, or nothing. PHP reads what
+# follows for that path or host only, up to the end of the file: a later plain
+# header does not return to the global part. PHP looks at the first four
+# letters of a longer name, so [PATH /x] and [Hosting] count, and [PATH] and
+# "[ PATH=" do not.
+# sed, not grep: grep prints no line of a file that holds a NUL byte.
+_phpSectionLine() {
+    sed -n "/^[[:space:]]*\[[\"']\{0,1\}[Pp][Aa][Tt][Hh][^]]/{=;q;}; /^[[:space:]]*\[[\"']\{0,1\}[Hh][Oo][Ss][Tt][^]]/{=;q;}" "$1" 2>/dev/null
+}
+# The global part of the ini file $1: the lines before that header. With $2 set
+# the file is an FPM pool file, where [name] is a pool, so all of it counts.
+# sed, not head: BusyBox sed counts a NUL as a line end, and the two must agree.
+_phpIniGlobal() {
+    local header=""
+    [[ -n $2 ]] || header=$(_phpSectionLine "$1")
+    sed -n "${header:+1,${header}}p" "$1" 2>/dev/null | if [[ -n $header ]]; then sed '$d'; else cat; fi
+}
+# True when file $2 sets the key $1, a sed pattern, in its global part. $3 is
+# set for a pool file.
+_phpIniHas() {
+    _phpIniGlobal "$2" "$3" | grep "^[[:space:]]*$1[[:space:]]*=" >/dev/null
+}
+# The last uncommented global value of a key in an ini or FPM pool file, with
+# no comment, quotes or spaces. $1 is the key as a sed pattern, $2 the file, $3
+# is set for a pool file.
+_phpIniValue() {
+    _phpIniGlobal "$2" "$3" | sed -n "s/^[[:space:]]*$1[[:space:]]*=//p" | tail -1 | sed "s/;.*//; s/[\"']//g; s/[[:space:]]//g"
+}
+# The folder this PHP scans for more .ini files. RHEL keeps php.ini in /etc and
+# scans /etc/php.d. The others scan conf.d beside php.ini.
+_phpScanDir() {
+    local dir
+    dir=$(dirname "$1")
+    if [[ $1 == /etc/php.ini || ( -d $dir/php.d && ! -d $dir/conf.d ) ]]; then
+        echo "$dir/php.d"
+    else
+        echo "$dir/conf.d"
+    fi
+}
+# True when the size $1 is large enough. 0 is no limit for both keys.
+_phpUploadEnough() {
+    local bytes
+    bytes=$(_phpIniBytes "$1") || return 1
+    [[ $bytes -eq 0 ]] && return 0
+    [[ $bytes -ge $(_phpIniBytes "$_phpUploadTarget") ]]
+}
+# Raises key $2 in php.ini $1 to the target, or adds it. A value that is
+# already large enough stays. The stock text is not the only low value (#3662).
+_raisePhpUploadLimit() {
+    local ini="$1" key="$2" header range=""
+    # Bytes, not characters: in a UTF-8 locale the .* below stops at a Latin-1
+    # letter and leaves the rest of the line behind the new value.
+    local -x LC_ALL=C
+    header=$(_phpSectionLine "$ini")
+    if ! _phpIniHas "$key" "$ini"; then
+        # A line after a [PATH=] or [HOST=] header is not global.
+        if [[ -n $header ]]; then
+            sed -i "${header}i\\"$'\n'"${key} = ${_phpUploadTarget}" "$ini"
+        else
+            printf '\n%s = %s\n' "$key" "$_phpUploadTarget" >>"$ini"
+        fi
+        return
+    fi
+    _phpUploadEnough "$(_phpIniValue "$key" "$ini")" && return 0
+    [[ -n $header ]] && range="1,$((header - 1))"
+    sed -i "${range}s/^[[:space:]]*${key}[[:space:]]*=.*/${key} = ${_phpUploadTarget}/" "$ini"
+}
+# Warns when the value PHP uses is too low. Edits nothing and never fails the
+# install. $1 php.ini, $2 the FPM pool file, $3 the scan folder. The last file
+# wins: php.ini, then the folder in name order, then the pool file, where
+# php_admin_value beats php_value.
+_warnPhpUploadOverrides() {
+    local ini="$1" pool="$2" scan="$3" file key line value from name found=""
+    local -x LC_ALL=C
+    for key in post_max_size upload_max_filesize; do
+        from=""
+        for file in "$ini" "$scan"/*.ini; do
+            [[ -f $file ]] && _phpIniHas "$key" "$file" || continue
+            value=$(_phpIniValue "$key" "$file")
+            from=$file
+            name=$key
+        done
+        for line in php_value php_admin_value; do
+            [[ -f $pool ]] && _phpIniHas "${line}\\[${key}\\]" "$pool" pool || continue
+            value=$(_phpIniValue "${line}\\[${key}\\]" "$pool" pool)
+            from=$pool
+            name="${line}[${key}]"
+        done
+        # An empty value is no limit to PHP.
+        [[ -n $from && -n $value ]] || continue
+        _phpUploadEnough "$value" || found+="       ${from}: ${name} = ${value}"$'\n'
+    done
+    [[ -z $found ]] && return 0
+    echo " * Warning: PHP uploads are limited below ${_phpUploadTarget} by:"
+    printf '%s' "$found"
+    echo "       Raise or remove these values to upload large files."
+    return 0
+}
 configureHttpd() {
     normalizeWebroot
     # Both customizations trees, before anything below needs either of them.
@@ -18815,26 +19852,26 @@ configureHttpd() {
     if [[ ${FOG_os_id} -eq 3 || ${FOG_os_id} -eq 4 ]]; then
         sed -i 's/^open_basedir\ =/;open_basedir\ =/g' $phpini >>$error_log 2>&1
     fi
-    sed -i 's/post_max_size\ \=\ 8M/post_max_size\ \=\ 3000M/g' $phpini >>$error_log 2>&1
-    sed -i 's/upload_max_filesize\ \=\ 2M/upload_max_filesize\ \=\ 3000M/g' $phpini >>$error_log 2>&1
+    _raisePhpUploadLimit "$phpini" post_max_size >>$error_log 2>&1
+    _raisePhpUploadLimit "$phpini" upload_max_filesize >>$error_log 2>&1
     sed -i 's/.*max_input_vars\ \=.*$/max_input_vars\ \=\ 250000/g' $phpini >>$error_log 2>&1
     errorStat $?
-    dots "Testing and removing symbolic links if found"
-    # GH-1146: $webdirdest IS ${WEB_docroot}fog/, so unlinking it here left the
-    # "Backing up old data" test below with nothing to find. No
-    # fog_web_<ver>.BACKUP was written, and the management/other/ carry-forward
-    # further down -- which reads that directory -- silently did nothing, on
-    # every install whose web root is a symlink. The only trace was a find(1)
-    # complaint in the error log. Remember where the link pointed so the tree
-    # is still reachable once the link itself is gone.
+    dots "Testing for symbolic links"
+    # GH-1146: $webdirdest IS ${WEB_docroot}fog/, so on an install whose web
+    # root is a symlink the tree to back up is where the link points. Without
+    # this, no fog_web_<ver>.BACKUP was written there, and the
+    # management/other/ carry-forward further down -- which reads that
+    # directory -- silently did nothing.
+    #
+    # The links themselves go after the backup (#3824). A failed copy stops the
+    # installer, and with the link already gone the next run would find no web
+    # folder and back up nothing.
     priorwebdir=""
     if [[ -h ${WEB_docroot}fog ]]; then
         priorwebdir=$(readlink -f "${WEB_docroot}fog" 2>>$error_log)
-        rm -f ${WEB_docroot}fog >>$error_log 2>&1
     fi
     if [[ -h ${WEB_docroot}${WEB_root} ]]; then
         [[ -z $priorwebdir ]] && priorwebdir=$(readlink -f "${WEB_docroot}${WEB_root}" 2>>$error_log)
-        rm -f ${WEB_docroot}${WEB_root} >>$error_log 2>&1
     fi
     # A link pointing at the document root itself, or at one of its parents,
     # is not a FOG tree to copy aside -- it is somebody's whole web server.
@@ -18851,22 +19888,25 @@ configureHttpd() {
     dots "Backing up old data"
     # Whether either branch below actually copied anything. Both can be false:
     # $webdirdest may not exist at all, and $priorwebdir is only set when
-    # ${WEB_docroot}fog was a symlink this run removed. See the report at the end
-    # of this step for why that has to be said out loud.
+    # ${WEB_docroot}fog is a symlink. See the report at the end of this step for
+    # why that has to be said out loud.
     webbackedup=""
+    # Set when a copy from the backup fails. The backup then keeps its marker,
+    # so the next run does not delete it. See _finishWebBackup().
+    webrestorefailed=""
     # Which retired plugins were actually in the tree just backed up. Set by
     # _stripRetiredPlugins below, read by _warnUnrecognizedPlugins, because by
     # the time that runs the evidence has been deleted. The list itself is
     # $retiredplugins, defined at the top level beside those two functions.
     retiredpluginsstripped=""
-    _setAsideOtherVersionWebBackup
-    if [[ -d ${DB_backup_path}/fog_web_${version}.BACKUP ]]; then
-        rm -rf ${DB_backup_path}/fog_web_${version}.BACKUP >>$error_log 2>&1
-    fi
-    if [[ -d $webdirdest ]]; then
-        cp -RT "$webdirdest" "${DB_backup_path}/fog_web_${version}.BACKUP" >>$error_log 2>&1
+    # A $webdirdest that is itself the link belongs to the second branch.
+    if [[ -d $webdirdest && ! ( -h ${WEB_docroot}fog && ${webdirdest%/} == "${WEB_docroot}fog" ) ]]; then
+        _backupWebTree "$webdirdest"
         webbackedup=1
         _stripRetiredPlugins
+        # Here a link can only be inside $webdirdest: ${WEB_docroot} is the web
+        # folder itself. --oldcopy would lay it over the link made below.
+        [[ -h ${WEB_docroot}fog ]] && rm -f "${DB_backup_path}/fog_web_${version}.BACKUP/fog" >>$error_log 2>&1
         rm -rf "$webdirdest" >>$error_log 2>&1
     elif [[ -n $priorwebdir && -d $priorwebdir ]]; then
         # Copy only, no removal. The branch above deletes $webdirdest because
@@ -18874,10 +19914,23 @@ configureHttpd() {
         # $priorwebdir is somewhere else the admin chose, and it was already
         # being left behind before this fix -- backing it up is the gain here,
         # and deleting it would be a new behavior nobody asked for.
-        cp -RT "$priorwebdir" "${DB_backup_path}/fog_web_${version}.BACKUP" >>$error_log 2>&1
+        _backupWebTree "$priorwebdir"
         webbackedup=1
         _stripRetiredPlugins
+    else
+        # Nothing to copy, so an earlier backup may be the only copy left, and
+        # it is not deleted (#3824). It gets a dated name, because the steps
+        # below read fog_web_<ver>.BACKUP as the web folder of this run. If it
+        # keeps that name, the installer stops, also with -X.
+        _setAsideOtherVersionWebBackup >>$error_log 2>&1
+        if [[ -d ${DB_backup_path}/fog_web_${version}.BACKUP ]] \
+            && ! mv "${DB_backup_path}/fog_web_${version}.BACKUP" "$(_datedWebBackup "$version")" >>$error_log 2>&1; then
+            errorStat 1
+            exit 1
+        fi
     fi
+    [[ -h ${WEB_docroot}fog ]] && rm -f ${WEB_docroot}fog >>$error_log 2>&1
+    [[ -h ${WEB_docroot}${WEB_root} ]] && rm -f ${WEB_docroot}${WEB_root} >>$error_log 2>&1
     if [[ ${FOG_os_id} -eq 2 ]]; then
         # GH-953: this removed ${WEB_docroot} -- the whole document root, taking any
         # other site sharing it with FOG. It only reaches the rm when the
@@ -18907,9 +19960,9 @@ configureHttpd() {
     # the link work above it, so an install that found nothing to preserve
     # still told the admin their web root had been backed up. It is reachable
     # on any server whose webroot is moved aside between installs -- the tree
-    # is neither at $webdirdest nor behind a symlink this run removed, so both
-    # branches are skipped -- and the only trace was the absence of a directory
-    # nobody looks for until they need it.
+    # is neither at $webdirdest nor behind a symlink, so both branches are
+    # skipped -- and the only trace was the absence of a directory nobody looks
+    # for until they need it.
     webbackupstat=$?
     errorStat $webbackupstat skip
     if [[ -n $webbackedup ]]; then
@@ -18917,6 +19970,8 @@ configureHttpd() {
     else
         echo "Skipped"
     fi
+    _dateKeptWebBackups "${DB_backup_path%/}/fog_web_${version}.BACKUP"
+    _reportKeptWebBackup "${DB_backup_path%/}/fog_web_${version}.BACKUP"
     # Independent of --oldcopy: the backup this step just took is where a
     # hand-placed plugin now only exists, whether or not anything copies it
     # back automatically.
@@ -18924,8 +19979,12 @@ configureHttpd() {
     if [[ ${FOG_copy_back_old} == yes ]]; then
         if [[ -d ${DB_backup_path}/fog_web_${version}.BACKUP ]]; then
             dots "Copying back old web folder as is";
-            cp -Rf ${DB_backup_path}/fog_web_${version}.BACKUP/* $webdirdest/
-            errorStat $?
+            cp -Rf "${DB_backup_path}/fog_web_${version}.BACKUP"/* "$webdirdest/" || webrestorefailed=1
+            errorStat ${webrestorefailed:-0}
+            # The new tree is laid over this one, and a step file the new
+            # tree does not carry would stay and run (#3193). The steps come
+            # from the new tree only.
+            rm -rf "$webdirdest/commons/schema-named"
             # GH-1136: this runs on the tree just restored from the backup,
             # and the new tree is laid over it below -- so anything left
             # CamelCase here reappears beside its own lowercased copy, and
@@ -19025,6 +20084,9 @@ configureHttpd() {
             errorStat $?
         fi
     fi
+    # --oldcopy restored these from the old release. The new source may bring
+    # neither, and they would then name the old build.
+    rm -f "$webdirdest/commons/version.php" "$webdirdest/commons/commit.php" >>$error_log 2>&1
     dots "Copying new files to web folder"
     cp -Rf $webdirsrc/* $webdirdest/
     errorStat $?
@@ -19104,7 +20166,7 @@ configureHttpd() {
     # in the same commit that removes the file from packages/web.
     local retired_web_other=(_variables.scss)
     local otherfile
-    for i in $(find ${DB_backup_path}/fog_web_${version}.BACKUP/management/other/ -maxdepth 1 -type f -not -name 'ca.*' 2>>$error_log); do
+    while IFS= read -r -d '' i; do
         otherfile=$(basename "$i")
         if [[ -e ${webdirsrc}/management/other/${otherfile} ]]; then
             continue
@@ -19114,8 +20176,8 @@ configureHttpd() {
                 continue
                 ;;
         esac
-        cp -Rf $i ${webdirdest}/management/other/ >>$error_log 2>&1
-    done
+        cp -Rf "$i" "${webdirdest}/management/other/" >>$error_log 2>&1 || webrestorefailed=1
+    done < <([[ -d ${DB_backup_path}/fog_web_${version}.BACKUP/management/other/ ]] && find "${DB_backup_path}/fog_web_${version}.BACKUP/management/other/" -maxdepth 1 -type f -not -name 'ca.*' -print0 2>>$error_log)
     if [[ ${FOG_install_lang} == yes ]]; then
         dots "Creating the language binaries"
         langpath="${webdirdest}/management/languages"
@@ -19173,22 +20235,7 @@ configureHttpd() {
     # Regenerated on every install/upgrade. If it is missing (pre-850 install,
     # or a hand-copied web tree) the PHP side falls back to /opt/fog, which is
     # exactly the behavior before this change.
-    echo "<?php
-/**
- * Filesystem paths chosen at install time.
- *
- * GENERATED BY THE FOG INSTALLER -- DO NOT EDIT.
- * Rewritten on every install/upgrade from \$fogprogramdir. To change the base
- * path, re-run the installer; editing this file alone will not move anything.
- *
- * Loaded by commons/init.php before the autoloader, so it must contain
- * defines and nothing else.
- */
-define('FOG_BASE_DIR', '${fogprogramdir%/}');
-// The PKI root, read by PHP for secrets/bootpin.key and secrets/webhook.key
-// only. PKI_root_dir and not _pkiRootDir: that accessor also runs the PKI
-// migration.
-define('FOG_PKI_DIR', '${PKI_root_dir:-/etc/fog/pki}');" > "${webdirdest}/commons/fogpaths.php"
+    writeFogPaths "${webdirdest}/commons/fogpaths.php"
     errorStat $?
     dots "Creating redirection index file"
     if [[ ! -f ${WEB_docroot}/index.php ]]; then
@@ -19235,6 +20282,8 @@ die();
     fi
     errorStat $?
     createSSLCA
+    # After createSSLCA, which sets $phpfpmconf.
+    _warnPhpUploadOverrides "$phpini" "$phpfpmconf" "$(_phpScanDir "$phpini")"
     # Engine-neutral label: this step runs on nginx installs too (#2564).
     dots "Changing permissions on web server log files"
     chmod +rx $apachelogdir
@@ -19626,8 +20675,11 @@ downloadfiles() {
         tries=10
         [[ $internet_ok -ne 1 ]] && tries=1
         while [[ $checksum -ne 0 && $cnt -lt $tries ]]; do
-            [[ -f $hashfile ]] && sha256sum -c $hashfile >>$error_log 2>&1
-            checksum=$?
+            # With either file missing, checksum keeps its non-zero value.
+            if [[ -f $hashfile && -f $filename ]]; then
+                sha256sum -c $hashfile >>$error_log 2>&1
+                checksum=$?
+            fi
             if [[ $checksum -ne 0 ]]; then
                 # No -k, same reasoning as fetchipxeasset(): the hash file
                 # travels the same connection as the payload, so skipping
@@ -20267,6 +21319,7 @@ _publishSecureBootKit() {
     fi
     cp -f ../packages/secureboot/fog-enroll-mok.sh "${kitdir}/" >>$error_log 2>&1
     cp -f ../packages/secureboot/fog-enroll-mok.desktop "${kitdir}/" >>$error_log 2>&1
+    _unixLineEndings "${kitdir}/fog-enroll-mok.sh" "${kitdir}/fog-enroll-mok.desktop"
     # MokManager (mmx64.efi / mmaa64.efi) is NOT copied here. It comes from
     # $tftpdirdst/secureboot, which downloadipxesecureboot and
     # configureTFTPandPXE fill AFTER this runs -- see _publishMokManager().
@@ -20549,8 +21602,7 @@ _publishSecureBootAuthVars() {
     # 0700 and no sudoers rule, unlike fog-sign-kernel: nothing but root ever
     # runs this, so the web user should not even be able to execute it.
     mkdir -p "${fogprogramdir}/bin" >>$error_log 2>&1
-    install -o root -g root -m 0700 ../packages/secureboot/fog-build-sb-authvars \
-        "$helper" >>$error_log 2>&1 || {
+    _installScript 0700 ../packages/secureboot/fog-build-sb-authvars "$helper" || {
         echo "Failed"
         # The only arm here that used to print a bare "Failed" with no cause,
         # which is the same complaint as GH-1266 one line down.
@@ -20660,7 +21712,7 @@ _installSecureBootSigner() {
     # umask fails that test, and kernels then download unsigned with no error.
     # Traverse only.
     chmod a+x "$bindir" >>$error_log 2>&1
-    install -o root -g root -m 0755 ../packages/secureboot/fog-sign-kernel "$helper" >>$error_log 2>&1 || {
+    _installScript 0755 ../packages/secureboot/fog-sign-kernel "$helper" || {
         echo "Failed"
         return 0
     }
@@ -20720,7 +21772,7 @@ _installSecureBootSigner() {
     if visudo -cqf "${sudoersfile}.tmp" >>$error_log 2>&1; then
         mv -f "${sudoersfile}.tmp" "$sudoersfile" >>$error_log 2>&1
         chown root:root "$sudoersfile" >>$error_log 2>&1
-        echo "Done"
+        _reportHelperStart "$helper" "the web Kernel Update page cannot sign kernels"
     else
         rm -f "${sudoersfile}.tmp" >>$error_log 2>&1
         echo "Failed"
@@ -20859,8 +21911,7 @@ _resignKernels() {
 # followed rEFInd's own Secure Boot documentation may have enrolled Rod's
 # certificate. Removing it would break them for no gain.
 #
-# Master only. Storage nodes get configureMinHttpd, which never lays down the
-# web package's service/ipxe tree, so there is no rEFInd there to sign.
+# Master only. The storage-node path of installfog.sh does not call it.
 #
 # PEM path of the certificate an image signed by this server VERIFIES against,
 # which in split-PKI mode is NOT the certificate it is signed WITH.
@@ -23028,9 +24079,27 @@ writeKeaSample() {
     optdata="${optdata}$(_keaListOptions)"
     # Full reference: base classes + Apple BSDP, plus the commented-out
     # boot-file fallbacks. The admin can trim as needed.
-    _writeKeaConfig "$target" "$(_keaBaseClasses),
+    # #3731: this write runs after configureHttpd set the owner of the web
+    # folder, so set the owner here. The web user owns that folder and can put
+    # a link at this name, and root would follow it. So write and set the
+    # owner in a new folder beside the web folder that only root can enter,
+    # then rename over the name. A rename replaces a link; it does not follow
+    # it. -T: never move into a folder that is at the name.
+    local out="$target" stage="" moved
+    if [[ -n $webdirdest ]]; then
+        stage=$(mktemp -d "${webdirdest%/}.kea.XXXXXX" 2>>$error_log) || return 0
+        out="$stage/kea-dhcp4.conf.fog-sample"
+    fi
+    _writeKeaConfig "$out" "$(_keaBaseClasses),
 $(_keaAppleClass)
 $(_keaBootFileFallbackComment)"
+    if [[ -n $stage ]]; then
+        chown ${apacheuser}:${apacheuser} "$out" >>$error_log 2>&1
+        mv -fT -- "$out" "$target" >>$error_log 2>&1
+        moved=$?
+        rm -rf -- "$stage"
+        [[ $moved -eq 0 ]] || return 0
+    fi
     if [[ -s $target ]]; then
         echo
         echo " * A sample Kea DHCP config for a dedicated/external DHCP server was"
@@ -24315,7 +25384,10 @@ setupFogReporting() {
     mkdir -p /var/log/fog >>$error_log 2>&1
     # If the report settings file does not exist, create it.
     if [[ ! -f $reportingdir/settings ]]; then
-        /usr/bin/awk -f $workingdir/../utils/reporting/reportingcronrandom.awk >> $reportingdir/settings
+        # This runs from the source tree, and busybox awk refuses the carriage
+        # returns of a checkout made on Windows.
+        tr -d '\r' < "$workingdir/../utils/reporting/reportingcronrandom.awk" \
+            | /usr/bin/awk -f - >> $reportingdir/settings
     fi
     # Pull in our reporting settings
     source $reportingdir/settings >>$error_log 2>&1
@@ -24328,7 +25400,7 @@ setupFogReporting() {
     if [[ ${FOG_os_id} -eq 3 ]]; then
         crondfile="/etc/crontabs/${user_to_run_as}"
         mkdir -p /etc/crontabs >>$error_log 2>&1
-        mv -fv "${crondfile}" "${crondfile}.${timestamp}" >>$error_log 2>&1
+        [[ -e $crondfile ]] && mv -fv "${crondfile}" "${crondfile}.${timestamp}" >>$error_log 2>&1
         # APPEND to that file, never replace it. On the other distros the
         # cron.d file below is FOG's own and rewriting it whole is correct;
         # /etc/crontabs/root is the host's, and Alpine ships it carrying
@@ -24365,7 +25437,7 @@ setupFogReporting() {
         rc-service crond status >/dev/null 2>&1 || rc-service crond start >>$error_log 2>&1
     else
         crondfile="/etc/cron.d/fog_reporting"
-        mv -fv "${crondfile}" "${crondfile}.${timestamp}" >>$error_log 2>&1
+        [[ -e $crondfile ]] && mv -fv "${crondfile}" "${crondfile}.${timestamp}" >>$error_log 2>&1
         # Build the cron.d file
         cat > ${crondfile} <<END_OF_REPORTING_FILE
 SHELL=/bin/bash
@@ -24375,7 +25447,7 @@ END_OF_REPORTING_FILE
     fi
     diffconfig "${crondfile}"
     # If the reporting script exists, create a backup of it.
-    mv -fv "${rreports}" "${rreports}.${timestamp}" >>$error_log 2>&1
+    [[ -e $rreports ]] && mv -fv "${rreports}" "${rreports}.${timestamp}" >>$error_log 2>&1
     # Copy the new reporting script
     cp $workingdir/../utils/reporting/report.sh ${rreports} >>$error_log 2>&1
     # List change into backupconfig variable

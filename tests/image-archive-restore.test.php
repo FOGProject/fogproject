@@ -654,6 +654,12 @@ $t->check(
     . ' log: ' . substr((string)($p['log'] ?? ''), -600),
     200 === ($p['code'] ?? 0) && 13 === count($pl['generations'] ?? []) && 4 === count($pl['restores'] ?? [])
 );
+$zone = '/^(?!2026-12-14 08:00:00$).+ [A-Z+-][A-Z0-9:+-]*$/';
+$times = array_merge(array_column($pl['generations'] ?? [], 'created'), array_column($pl['restores'] ?? [], 'created'));
+$t->check(
+    'page generations: each time is in the time zone and format of the viewer, got ' . json_encode($times),
+    17 === count($times) && [] === preg_grep($zone, $times, PREG_GREP_INVERT)
+);
 $p = $page('generationsPost', 3, 0);
 $t->check('page generations: an image out of scope is 404, got ' . ($p['code'] ?? '?'), 404 === ($p['code'] ?? 0));
 $p = $page('generationsPost', 99, 0);

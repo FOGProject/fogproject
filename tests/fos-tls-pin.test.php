@@ -14,7 +14,7 @@
  * nothing on 127.0.0.1:443 -- which an earlier loopback read never pinned.
  * Cases 5 and 7 cover addresses and names that are not this machine.
  *
- * Needs openssl and curl on the PATH. Binds 127.0.0.1 and 127.0.0.2 only.
+ * Needs openssl, curl, php and bash on the PATH. Binds only loopback sockets.
  *
  * Usage: php tests/fos-tls-pin.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -37,7 +37,7 @@ namespace {
         . ' public static function urlAllowed(string $url): ?array { return self::$answer; } }'
     );
 
-    foreach (['openssl', 'curl'] as $tool) {
+    foreach (['openssl', 'curl', 'php', 'bash'] as $tool) {
         if ('' === trim((string)shell_exec('command -v ' . $tool))) {
             fwrite(STDERR, "FAIL: $tool is required\n");
             exit(1);
@@ -60,16 +60,19 @@ namespace {
     );
 
     /**
-     * Make a self-signed key pair named $name and return its pin, computed
-     * by the openssl CLI rather than by the code under test.
+     * Issue a fixture certificate and return its independently computed pin.
+     * Pass $reuseKey to issue a fresh certificate with an existing key.
      */
-    $makeCert = function ($name) use ($dir) {
+    $makeCert = function ($name, $reuseKey = null) use ($dir) {
+        $key = null === $reuseKey
+            ? '-newkey rsa:2048 -nodes -keyout ' . escapeshellarg("$dir/$name.key")
+            : '-key ' . escapeshellarg("$dir/$reuseKey.key");
         exec(
             sprintf(
-                'openssl req -x509 -newkey rsa:2048 -nodes -days 1 '
-                . '-subj /CN=%1$s -keyout %2$s/%1$s.key -out %2$s/%1$s.pem 2>/dev/null',
-                $name,
-                $dir
+                'openssl req -new -x509 -days 1 %s -subj %s -out %s 2>/dev/null',
+                $key,
+                escapeshellarg("/CN=$name"),
+                escapeshellarg("$dir/$name.pem")
             ),
             $out,
             $rc
@@ -106,12 +109,13 @@ namespace {
      * Start openssl s_server with certificate $name on $addr:$port and wait
      * until it accepts.
      */
-    $serve = function ($name, $addr, $port) use ($dir, &$servers) {
+    $serve = function ($name, $addr, $port, $key = null) use ($dir, &$servers) {
+        $key = $key ?? $name;
         $proc = proc_open(
             [
                 'openssl', 's_server', '-quiet', '-www',
                 '-accept', "$addr:$port",
-                '-cert', "$dir/$name.pem", '-key', "$dir/$name.key",
+                '-cert', "$dir/$name.pem", '-key', "$dir/$key.key",
             ],
             [['file', '/dev/null', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']],
             $pipes
@@ -165,6 +169,46 @@ namespace {
         "got '" . \FOG\Boot\FosTlsPin::localPin("https://127.0.0.1:$p1/fog/") . "'"
     );
 
+    $check(
+        '1c. Agent format is the same SHA-256 digest in lowercase hex',
+        bin2hex(base64_decode($pinA))
+            === \FOG\Boot\FosTlsPin::pinHex(substr($got, strlen(' fogpin=')))
+    );
+    $check(
+        '1d. No digest is displayed for a missing or malformed pin',
+        '' === \FOG\Boot\FosTlsPin::pinHex('')
+            && '' === \FOG\Boot\FosTlsPin::pinHex('invalid')
+    );
+
+    // Exercise the same installer report used after a fresh install and an
+    // update. Loading its function definitions leaves the installer idle.
+    $report = function ($port, $address = '127.0.0.1') use ($root, $dir) {
+        $script = 'source "$1/lib/common/functions.sh"; workingdir="$1/bin"; '
+            . 'error_log="$2"; _reportWebCertificateSpki "$3"';
+        return trim((string)shell_exec(
+            'bash -c ' . escapeshellarg($script) . ' bash '
+                . escapeshellarg($root) . ' ' . escapeshellarg("$dir/report.log") . ' '
+                . escapeshellarg("$address:$port")
+        ));
+    };
+    $prefix = 'Web certificate SPKI (SHA-256): ';
+    $hexA = bin2hex(base64_decode($pinA));
+    $check(
+        '1e. Installer reports the served leaf while a different key is on disk',
+        $prefix . $hexA === $report($p1)
+    );
+    $makeCert('renewed', 'a');
+    $renewedPort = $freePort();
+    $serve('renewed', '127.0.0.1', $renewedPort, 'a');
+    $check(
+        '1f. A reissued certificate with the same key keeps the installer SPKI',
+        $prefix . $hexA === $report($renewedPort)
+    );
+    $check(
+        '1g. Installer reports unavailability when HTTPS cannot be reached',
+        0 === strpos($report($freePort()), $prefix . 'unavailable')
+    );
+
     // 2. The consumer agrees: curl accepts the pin the way FOS passes it.
     exec(
         sprintf(
@@ -191,6 +235,10 @@ namespace {
         " fogpin=$pinB" === $got,
         "got '$got', want ' fogpin=$pinB'"
     );
+    $check(
+        '4b. The installer reports the replacement key in lowercase hex',
+        $pinA !== $pinB && $prefix . bin2hex(base64_decode($pinB)) === $report($p4, '127.0.0.2')
+    );
 
     // 5. An address that is not this machine is refused before any
     //    connection. 192.0.2.0/24 is TEST-NET-1, never assigned to a host.
@@ -201,6 +249,54 @@ namespace {
     $check(
         '5b. a loopback address is local',
         true === \FOG\Boot\FosTlsPin::isLocalAddress('127.0.0.2')
+    );
+    // The installer sets ip_nonlocal_bind for nginx with IPv6. A bind then
+    // says yes to every address, so the interfaces answer (#3882).
+    $owns = [\FOG\Boot\FosTlsPin::class, 'ownsAddress'];
+    $first = array_filter(explode(' ', trim((string)shell_exec('hostname -I 2>/dev/null'))));
+    $check(
+        '5d. an address on an interface and loopback are own, another is not',
+        $owns('127.0.1.1') && $owns('::1') && (!$first || $owns(reset($first)))
+        && !$owns('192.0.2.10') && !$owns('2001:db8::1') && !$owns('no-address')
+    );
+    $child = tempnam($dir, 'owns');
+    file_put_contents(
+        $child,
+        '<?php require ' . var_export($root . '/packages/web/src/Boot/FosTlsPin.php', true) . ';'
+        . ' $bind = @stream_socket_server("tcp://[2001:db8::1]:0");'
+        . ' echo json_encode([is_resource($bind), \FOG\Boot\FosTlsPin::isLocalAddress("192.0.2.10"),'
+        . ' \FOG\Boot\FosTlsPin::isLocalAddress("2001:db8::1"), \FOG\Boot\FosTlsPin::isLocalHost("2001:db8::1"),'
+        . ' \FOG\Boot\FosTlsPin::ownsAddress("2001:db8::1"), \FOG\Boot\FosTlsPin::isLocalAddress("::1")]);'
+    );
+    foreach (['' => '5e', '-d disable_functions=net_get_interfaces ' => '5f'] as $options => $n) {
+        $got = trim((string)shell_exec(
+            'unshare -rn sh -c ' . escapeshellarg(
+                'echo 1 > /proc/sys/net/ipv4/ip_nonlocal_bind && echo 1 > /proc/sys/net/ipv6/ip_nonlocal_bind && exec '
+                . escapeshellarg(PHP_BINARY) . ' ' . $options . escapeshellarg($child)
+            ) . ' 2>/dev/null'
+        ));
+        if ('' === $got) {
+            echo "SKIP: $n needs a user and network namespace\n";
+            continue;
+        }
+        $check(
+            "$n. with ip_nonlocal_bind an address of another machine is not own"
+            . ('' === $options ? '' : ', also when PHP cannot list the interfaces'),
+            '[true,false,false,false,false,true]' === $got,
+            "got '$got'"
+        );
+    }
+    $got = trim((string)shell_exec(
+        escapeshellarg(PHP_BINARY) . ' -d disable_functions=net_get_interfaces -r ' . escapeshellarg(
+            'require ' . var_export($root . '/packages/web/src/Boot/FosTlsPin.php', true) . ';'
+            . ' echo json_encode(array_map(["FOG\\Boot\\FosTlsPin", "ownsAddress"], array_slice($argv, 1)));'
+        ) . ' 127.0.0.1 192.0.2.10 ' . escapeshellarg((string)($first ? reset($first) : '127.0.0.1')) . ' 2>/dev/null'
+    ));
+    $bindTells = !@stream_socket_server('tcp://' . (false !== strpos((string)reset($first), ':') ? '[2001:db8::1]' : '192.0.2.1') . ':0');
+    $check(
+        '5g. without the list of the interfaces a server still knows its own address',
+        '[true,false,' . json_encode($bindTells) . ']' === $got,
+        "got '$got'"
     );
     // Timed, because the answer alone cannot tell "refused as non-local"
     // from "tried, and nothing answered": with a default route, a connect to

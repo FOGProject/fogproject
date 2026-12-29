@@ -39,7 +39,9 @@ use FOG\Service\NodeWrites;
  * (tasks.taskTokenHash, indexed), so a database read does not give a usable
  * token. The token is single-use in scope, not in count: it finds exactly one
  * active hostless task, and only from a request that also names that task's
- * MAC. When the task leaves the active states the token finds nothing.
+ * MAC. When the task leaves the active states, or its row is deleted, the
+ * token finds nothing, and a report that still carries it is refused: see
+ * resolve() (#3877, #3898).
  *
  * @category BootToken
  * @package  FOGProject
@@ -188,8 +190,7 @@ class BootToken extends FOGBase
      * Finds the active hostless task a token belongs to.
      *
      * The token alone is not enough: the request must also come from the
-     * MAC the task was issued for. Anything else returns an empty Task, and
-     * the caller carries on with the normal host flow.
+     * MAC the task was issued for. Anything else returns an empty Task.
      *
      * @param array  $macs the MACs the request names.
      * @param string $raw  the raw token FOS sent.
@@ -220,16 +221,16 @@ class BootToken extends FOGBase
     /**
      * Finds the newest hostless task for a token, a MAC and a state clause.
      *
-     * The one place that normalizes the MACs, checks the token is 64 hex
-     * characters, binds the values and builds the SELECT, so taskFor() and
-     * completedTask() cannot drift. Only the state clause differs.
+     * The one place that normalizes the MACs, binds the values and builds the
+     * SELECT, so taskFor() and completedTask() cannot drift. Only the state
+     * clause differs.
      *
      * @param array  $macs        the MACs the request names.
      * @param string $raw         the raw token FOS sent.
      * @param string $stateClause SQL for the state test, no user data in it.
      * @param array  $stateParams values bound for the state clause.
      *
-     * @return int the task id, or 0 when nothing matches.
+     * @return int the task id, 0 when nothing matches or the query failed.
      */
     private static function _findTaskID(
         array $macs,
@@ -245,7 +246,7 @@ class BootToken extends FOGBase
                 $lowered[$mac] = $mac;
             }
         }
-        if (!preg_match('/^[0-9a-f]{64}$/', $raw) || count($lowered) < 1) {
+        if (!self::isToken($raw) || count($lowered) < 1) {
             return 0;
         }
         $params = array_merge(
@@ -267,7 +268,26 @@ class BootToken extends FOGBase
             [],
             $params
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (self::$DB->error) {
+            return 0;
+        }
         return (int)($rows[0]['taskID'] ?? 0);
+    }
+    /**
+     * Tells whether a posted value has the form of a boot token.
+     *
+     * Only a hostless deploy has one: IpxeBootMenu::falseTasking() is the one
+     * place that writes `fogtoken=` on a kernel line, and it runs only for an
+     * unregistered or a pending host. So a request with a token is never about
+     * the task of a registered host, whatever the token finds (#3898).
+     *
+     * @param string $raw the value FOS sent.
+     *
+     * @return bool
+     */
+    public static function isToken($raw)
+    {
+        return 1 === preg_match('/^[0-9a-f]{64}$/i', trim((string)$raw));
     }
     /**
      * Resolves the posted token to its hostless task, if there is one.
@@ -276,30 +296,39 @@ class BootToken extends FOGBase
      * and it finds an active task for the MAC that came with it, the normal
      * host lookup is skipped and self::$Host is an EMPTY Host, so no write
      * further down can land on a registered host by accident. When no token
-     * was posted, or it finds nothing, this returns null and leaves the
-     * request for the normal host flow, untouched.
+     * was posted, or the value is not a token, this returns null and leaves
+     * the request for the normal host flow, untouched.
+     *
+     * A token that finds no active task throws: its deploy has ended (#3877),
+     * or its task was deleted and nothing is left to tell that (#3898). The
+     * machine can be registered by now, with a task of its own, and a late
+     * report of the old deploy must not act on that one. A lookup that fails
+     * throws too, so no answer never means the host flow.
+     *
+     * @throws \Exception
      *
      * @return Task|null the hostless task, or null to use the host flow.
      */
     public static function resolve()
     {
         $raw = self::posted();
-        if ('' === $raw) {
+        if (!self::isToken($raw)) {
             return null;
         }
-        try {
-            // Parses the MACs into self::$requestMacs and does not throw for
-            // an unregistered machine. The host it may find is discarded
-            // below when the token wins.
-            self::getHostItem(false, false, true);
-        } catch (\Exception $e) {
-            return null;
-        }
-        $Task = self::taskFor(self::$requestMacs, $raw);
-        if (!$Task->isValid()) {
-            return null;
-        }
+        // Parses the MACs into self::$postedMacs and does not throw for an
+        // unregistered machine. The host it may find is discarded below.
+        self::getHostItem(false, false, true);
+        // What the machine sent, not requestMacs: the pending filter or an
+        // ignore flag can drop the address of the task (#3599). The token and
+        // the address of the task must still match.
+        $Task = self::taskFor(self::$postedMacs, $raw);
         self::$Host = new Host();
+        if (!$Task->isValid()) {
+            throw TaskingElement::noActiveTask(
+                '',
+                implode('|', self::$postedMacs)
+            );
+        }
         return $Task;
     }
     /**
@@ -333,7 +362,7 @@ class BootToken extends FOGBase
         // Only a deploy is issued a token, and only a deploy is acked here,
         // as the host variant does for type=down.
         if (!$Task->isValid()
-            || !in_array((int)$Task->get('typeID'), TaskType::DEPLOYTASKS)
+            || !in_array((int)$Task->get('typeID'), TaskType::deployIDs(), true)
         ) {
             return null;
         }
@@ -363,13 +392,24 @@ class BootToken extends FOGBase
     public static function label($Task, $Host)
     {
         if ($Task->isHostless()) {
-            // Untranslated on purpose: it is stored in audit rows and sent in
-            // notifications, so a stored row must not depend on the viewer's
-            // language. The UI label is translated in
-            // TaskManagement::_unregisteredLabel().
-            return sprintf('%s (unregistered)', $Task->get('mac'));
+            return self::hostlessLabel($Task->get('mac'));
         }
         return (string)$Host->get('name');
+    }
+    /**
+     * Names the machine of a hostless task, by the MAC it was issued for.
+     *
+     * @param string $mac the MAC of the task.
+     *
+     * @return string
+     */
+    public static function hostlessLabel($mac)
+    {
+        // Untranslated on purpose: it is stored in audit rows and sent in
+        // notifications, so a stored row must not depend on the viewer's
+        // language. The UI label is translated in
+        // TaskManagement::_unregisteredLabel().
+        return sprintf('%s (unregistered)', $mac);
     }
     /**
      * Returns the token FOS posted, or an empty string.

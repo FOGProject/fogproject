@@ -149,6 +149,9 @@ ImagePull::$fetcher = function ($url, $options, $onBody) use ($world, &$imageDef
             $onBody('x', 403);
             return ['status' => 403, 'error' => '', 'errno' => 0, 'headers' => []];
         }
+        if ('host' === $m[1] && $world->hostExportTimesOut) {
+            return ['status' => 0, 'error' => 'Operation timed out', 'errno' => 28, 'headers' => []];
+        }
         // A source on this slice answers 404 for a group it does not have.
         parse_str((string)parse_url($url, PHP_URL_QUERY), $query);
         if (!$world->ignoreGroupFilter && isset($query['group']) && 'lab' !== $query['group']) {
@@ -491,6 +494,9 @@ $t->check('pick: a folder that exists on the storage node is refused', 409 === $
 $pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`, `imagePartitionTypeID`, `imageOSID`) VALUES (900, 'other', 'usedpath', 1, 1, 1)");
 list($status) = $call('pickPost', ['path' => 'usedpath'] + $pick);
 $t->check('pick: another image\'s path is refused', 409 === $status && 1 === $count('images'));
+$pdo->exec("UPDATE `images` SET `imagePath` = 'usedpath/' WHERE `imageID` = 900");
+list($status) = $call('pickPost', ['path' => 'usedpath'] + $pick);
+$t->check('pick: another image\'s folder is refused in any spelling', 409 === $status && 1 === $count('images'));
 list($status, $body) = $call('pickPost', ['name' => 'other'] + $pick);
 $t->check('pick: a name that exists is 409 and the answer names it', 409 === $status && false !== strpos((string)($body['error'] ?? ''), 'other') && 1 === $count('images'));
 // images.imageName is varchar(40): a longer name is refused, naming the limit.
@@ -545,6 +551,32 @@ $armID = (int)$pdo->query("SELECT `archID` FROM `architectures` WHERE `archName`
 $imageDef += ['archID' => 'arm64', 'sectorsize' => '4096', 'size' => '1:2:3', 'createdTime' => '2026-03-04 05:06:07'];
 
 $seen->reset();
+// The database gives up on every try: the page says so in plain words (#3490).
+$pdo->exec(
+    'CREATE TRIGGER rsp_refuse_image BEFORE INSERT ON images FOR EACH ROW '
+    . "SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO = 1213, MESSAGE_TEXT = 'rsp driver text'"
+);
+list($status, $body) = $call('pickPost', $pick);
+$t->check(
+    'pick: a database that refuses is 500 with a plain text (' . json_encode($body) . ')',
+    500 === $status && 'Add image failed!' === ($body['error'] ?? '') && 1 === $count('images')
+);
+$pdo->exec('DROP TRIGGER rsp_refuse_image');
+// A read that fails reaches sendFail() itself: a plain text there too, and the
+// database text in the fault log.
+@mkdir(FOG_LOG_DIR . '/' . \FOG\Base\FOGBase::FAULT_LOG_SUBDIR, 0700, true);
+$pdo->exec('RENAME TABLE remoteServers TO rspAway');
+list($status, $body) = $call('getRemoteImages', [], ['id' => 1]);
+$pdo->exec('RENAME TABLE rspAway TO remoteServers');
+$faults = '';
+foreach (glob(FOG_LOG_DIR . '/' . \FOG\Base\FOGBase::FAULT_LOG_SUBDIR . '/faults-*.log') ?: [] as $file) {
+    $faults .= (string)file_get_contents($file);
+}
+$t->check(
+    "a failed read shows no database text, got $status " . json_encode($body),
+    500 === $status && '' !== (string)($body['error'] ?? '') && false === strpos((string)$body['error'], 'remoteServers')
+);
+$t->check('... and the fault log holds it', false !== strpos($faults, 'remoteServers'));
 list($status, $body) = $call('pickPost', $pick);
 $imageID = (int)($body['imageid'] ?? 0);
 $pickedImageID = $imageID;
@@ -567,6 +599,7 @@ $t->check(
     && 1 === (int)$link['riAuto'] && 1 === (int)$link['riPullRequested'] && 1 === (int)$link['riWasEnabled'] && 'new' === $link['riState']
     && null === $link['riLastSuccess']
 );
+$t->check('pick: no local generation is recorded, so files in the folder stop the first pull (#3647)', null === $link['riLocalGeneration']);
 $assoc = rpfRow($pdo, "SELECT * FROM imageGroupAssoc WHERE igaImageID = $imageID");
 $t->check('pick: the image replicates like any image (imageReplicate keeps its default, 1)', 1 === (int)$img['imageReplicate']);
 $t->check('pick: the storage group is associated and primary', 1 === (int)($assoc['igaStorageGroupID'] ?? 0) && 1 === (int)($assoc['igaPrimary'] ?? 0));
@@ -644,9 +677,22 @@ $t->check('setauto: clears the auto flag', 202 === $status && 0 === (int)rpfRow(
 $pdo->exec("UPDATE remoteImages SET riPullRequested = 0 WHERE riID = $linkID");
 list($status) = $call('pullnowPost', ['link' => $linkID]);
 $t->check('pullnow: asks for a pull at the next pass', 202 === $status && 1 === (int)rpfRow($pdo, "SELECT riPullRequested FROM remoteImages WHERE riID = $linkID")['riPullRequested']);
+$t->check(
+    'setauto and pullnow do not record a local generation: only accept does (#3647)',
+    null === rpfRow($pdo, "SELECT riLocalGeneration FROM remoteImages WHERE riID = $linkID")['riLocalGeneration']
+);
 $pdo->exec("UPDATE remoteImages SET riState = 'conflict', riPullRequested = 0 WHERE riID = $linkID");
 list($status) = $call('pullnowPost', ['link' => $linkID]);
 $t->check('pullnow: a conflict is not pulled until the source copy is accepted', 409 === $status && 0 === (int)rpfRow($pdo, "SELECT riPullRequested FROM remoteImages WHERE riID = $linkID")['riPullRequested']);
+$pdo->exec("UPDATE remoteImages SET riLastSuccess = NULL WHERE riID = $linkID");
+list($status) = $call('acceptPost', ['link' => $linkID]);
+$l = rpfRow($pdo, "SELECT * FROM remoteImages WHERE riID = $linkID");
+$t->check('accept: before the first pull no verified file list is needed', 202 === $status && 'idle' === $l['riState'] && 1 === (int)$l['riPullRequested']);
+$t->check(
+    'accept: before the first pull it records generation 0, not NULL, so the pull may replace the files (#3647)',
+    '0' === (string)$l['riLocalGeneration'] && \FOG\Service\RemotePull::mayReplace($l)
+);
+$pdo->exec("UPDATE remoteImages SET riState = 'conflict', riPullRequested = 0, riLastSuccess = '2026-01-01 00:00:00' WHERE riID = $linkID");
 list($status) = $call('acceptPost', ['link' => $linkID]);
 $t->check('accept: a local copy with no verified file list is refused', 409 === $status);
 $gen1 = ['A.img' => str_repeat('a1', 40)];
@@ -777,6 +823,39 @@ $names = function (string $doc): array {
 };
 $t->check('source: the group export narrowed to lab is lab alone', ['lab'] === $names($exported['group']));
 $t->check('source: the host export narrowed to lab is its hosts, not pc9', ['pc1', 'pc2'] === $names($exported['host']));
+// The same export through the route, as GET /{class}/export?group=lab. The
+// route reads the group's id on the PDODB link, which is unbuffered: a read
+// that leaves its cursor open fails the export's next query with 2014. The
+// test's link is buffered, so it is set unbuffered here, as PDODB opens it.
+$routeLink = FogTestHarness::getStatic('FOGBase', 'DB')->link();
+$routeLink->setAttribute(\PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
+$t->check(
+    'route export: the link under test is unbuffered, as PDODB opens it',
+    false === (bool)$routeLink->getAttribute(\PDO::MYSQL_ATTR_USE_BUFFERED_QUERY)
+);
+FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
+// Route::queryParam() reads filter_input() (null under the CLI), then the query string.
+$_SERVER['QUERY_STRING'] = 'group=lab';
+$routeExport = [];
+foreach (['group', 'host'] as $cls) {
+    try {
+        \FOG\Router\Route::classExport($cls);
+        $routeExport[$cls] = [null, ''];
+    } catch (\RuntimeException $e) {
+        $routeExport[$cls] = [$e->getCode(), $e->getMessage()];
+    }
+}
+FogTestHarness::setStatic('Route', '_rethrowDepth', 0);
+unset($_SERVER['QUERY_STRING']);
+$routeLink->setAttribute(\PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, true);
+$t->check(
+    'route export: ?group=lab on the group export answers 200 with lab alone',
+    200 === $routeExport['group'][0] && ['lab'] === $names($routeExport['group'][1])
+);
+$t->check(
+    'route export: ?group=lab on the host export answers 200 with pc1 and pc2',
+    200 === $routeExport['host'][0] && ['pc1', 'pc2'] === $names($routeExport['host'][1])
+);
 $pdo->exec('DELETE FROM `groupMembers`');
 $pdo->exec('DELETE FROM `hostMAC` WHERE `hmHostID` IN (81, 82, 89)');
 $pdo->exec('DELETE FROM `hosts` WHERE `hostID` IN (81, 82, 89)');
@@ -814,6 +893,17 @@ $seen->reset();
 list($status, $body) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
 $members = $inGroup('lab');
 $t->check('pull group imports the group and its hosts, as members: ' . json_encode([$status, $body, $members]), 202 === $status && ['pc1', 'pc2'] === $members && 2 === $count('hosts'));
+$t->check(
+    'pull group does not warn that the hosts it imported are unknown',
+    false === strpos((string)($body['msg'] ?? ''), 'Skipped unknown hosts')
+);
+// #3165: each import's answer starts with its counts, so the message says
+// which counts are the groups' and which are the hosts'.
+$t->check(
+    'pull group labels the counts of each import: ' . json_encode($body['msg'] ?? ''),
+    1 === preg_match('/^Groups: (All items imported successfully\n)?Imported: 1\./', (string)($body['msg'] ?? ''))
+        && 1 === preg_match('/\nHosts: (All items imported successfully\n)?Imported: 2\./', (string)($body['msg'] ?? ''))
+);
 $urls = array_column($seen->all(), 'url');
 $t->check('a pulled host joins the pulled group only, not a local group of another source group', [] === $inGroup('lab2'));
 $t->check(
@@ -827,6 +917,43 @@ $t->check(
     'pull group again skips the names that exist and adds nothing',
     202 === $status && 2 === $count('hosts') && 1 === $labGroups()
 );
+// A re-pull is add-only, even if a source changes the same host's
+// configuration or its primary MAC, or sends a different name for its MAC.
+$pdo->exec("UPDATE hosts SET hostDesc = 'receiver description' WHERE hostName = 'pc1'");
+$pdo->exec("UPDATE `groups` SET groupDesc = 'receiver group' WHERE groupName = 'lab'");
+$pdo->exec(
+    "INSERT INTO groupMembers (gmHostID, gmGroupID) "
+    . "SELECT h.hostID, g.groupID FROM hosts h, `groups` g WHERE h.hostName = 'pc1' AND g.groupName = 'lab2'"
+);
+$receiver = function () use ($pdo): array {
+    $out = [];
+    foreach ([
+        'hosts' => 'hostID', 'groups' => 'groupID',
+        'hostMAC' => 'hmID', 'groupMembers' => 'gmID'
+    ] as $table => $id) {
+        $out[$table] = $pdo->query("SELECT * FROM `$table` ORDER BY `$id`")->fetchAll(\PDO::FETCH_ASSOC);
+    }
+    return $out;
+};
+$before = $receiver();
+$source = json_decode($exported['host'], true);
+foreach ($source['rows'] as $i => $item) {
+    if ('pc1' === $item['name']) {
+        $source['rows'][$i]['description'] = 'source description';
+        $source['rows'][$i]['primac'] = '02:00:00:00:89:01';
+    }
+    if ('pc2' === $item['name']) {
+        $source['rows'][$i]['name'] = 'pc2-source-name';
+    }
+}
+$world->exports['host'] = (string)json_encode($source);
+list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
+$t->check(
+    'pull group preserves local host and group settings, MAC ownership and memberships on conflicts',
+    202 === $status && $before === $receiver() && ['pc1'] === $inGroup('lab2')
+);
+$world->exports = $exported;
+
 $cut = json_decode($exported['host'], true);
 $cut['truncated'] = true;
 $world->exports['host'] = (string)json_encode($cut);
@@ -839,6 +966,19 @@ $t->check(
     'a host export the source cut short imports nothing, the group neither',
     502 === $status && 0 === $count('hosts') && 0 === $labGroups()
 );
+// A timeout or source-side authorization failure after the group response
+// also leaves the destination untouched.
+$world->exports = $exported;
+$before = $receiver();
+$world->hostExportTimesOut = true;
+list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
+$t->check('host export timeout commits nothing after the group response', 502 === $status && $before === $receiver());
+$world->hostExportTimesOut = false;
+$world->exportDenied = ['host'];
+list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
+$t->check('host export denied at source commits nothing after the group response', 409 === $status && $before === $receiver());
+$world->exportDenied = [];
+
 // A source that ignores ?group= answers every row: only the group and its
 // hosts are imported.
 $world->exports = $unfiltered;
@@ -853,6 +993,22 @@ $pdo->exec('DELETE FROM `hosts`');
 $pdo->exec("DELETE FROM `groups` WHERE groupName = 'lab'");
 list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'nosuch']);
 $t->check('a group the source does not have imports nothing', 404 === $status && 0 === $count('hosts'));
+
+// A new group must get members from host rows that were imported. A name
+// match in the group export must not enroll an existing, different host.
+$pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostDesc`) VALUES (81, 'pc1', 'receiver host')");
+$pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (81, '02:00:00:00:89:02', 1)");
+$pdo->exec("INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (81, 72)");
+$world->exports = $exported;
+list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
+$t->check(
+    'pull group only associates newly imported hosts, preserving the existing host membership',
+    202 === $status && ['pc2'] === $inGroup('lab') && ['pc1'] === $inGroup('lab2')
+);
+$pdo->exec('DELETE FROM `groupMembers`');
+$pdo->exec('DELETE FROM `hostMAC`');
+$pdo->exec('DELETE FROM `hosts`');
+$pdo->exec("DELETE FROM `groups` WHERE groupName = 'lab'");
 
 // #2867: a site-limited user with two sites. The source names no site, so
 // without a destination the import cannot choose one and refuses. With one
@@ -917,7 +1073,7 @@ $pdo->exec('DELETE FROM `sites` WHERE `siteID` IN (5, 6, 7)');
 $pdo->exec("DELETE FROM `groups` WHERE groupName = 'lab2'");
 
 // Test: each check is a line with a level. A view holder may run it: it
-// writes nothing here and only reads on the source.
+// writes only the contact status here and only reads on the source.
 $levels = function (array $body): array {
     return array_column((array)($body['data'] ?? []), 'level');
 };
@@ -927,19 +1083,48 @@ $texts = function (array $body): string {
 $setPerms(['remoteserver.view']);
 RspPage::$pin = RSP_PIN_A;
 $snapshot = function () use ($pdo, $server): array {
-    $out = ['row' => $server(9)];
+    $row = $server(9);
+    unset($row['rsLastContact'], $row['rsUnreachableSince'], $row['rsLastError']);
+    $out = ['row' => $row];
     foreach (['remoteServers', 'remoteImages', 'groups', 'hosts', 'globalSettings'] as $table) {
         $out[$table] = (int)$pdo->query("SELECT COUNT(*) FROM `$table`")->fetchColumn();
     }
     return $out;
 };
 $before = $snapshot();
+$oldStatus = "UPDATE `remoteServers` SET `rsLastContact` = '2026-02-02 02:02:02',"
+    . " `rsUnreachableSince` = '2026-02-02 03:03:03', `rsLastError` = 'http_403' WHERE `rsID` = 9";
+$pdo->exec($oldStatus);
 list($status, $body) = $call('testServer', [], ['id' => 9]);
+$row = $server(9);
+$t->check(
+    'test: a source that accepts the token clears an old error and sets the last contact (#3451)',
+    '' === (string)$row['rsLastError'] && null === $row['rsUnreachableSince'] && '2026-02-02 02:02:02' < (string)$row['rsLastContact']
+);
 $t->check(
     'test: a ready server passes every check, ' . $texts($body),
-    200 === $status && ['ok', 'ok', 'ok', 'ok', 'ok', 'ok'] === $levels($body)
+    200 === $status && ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok'] === $levels($body)
 );
-$t->check('test: it changes nothing here: the server row and the counts of the tables a pull writes', $before === $snapshot());
+$t->check(
+    'test: it counts the groups the token sees on the source',
+    false !== strpos((string)($body['data'][4]['message'] ?? ''), 'sees 1 group ')
+);
+// A source with sites answers an empty list, with no error, to a user in
+// no site: group.view passes, and the count step warns and names sites.
+$savedGroups = $world->exports['group'];
+$emptyDoc = json_decode($savedGroups, true);
+$emptyDoc['rows'] = [];
+$world->exports['group'] = (string)json_encode($emptyDoc);
+list($status, $body) = $call('testServer', [], ['id' => 9]);
+$world->exports['group'] = $savedGroups;
+$countCheck = $body['data'][4] ?? [];
+$t->check(
+    'test: a token that sees no groups warns, names sites and links to the source users',
+    200 === $status && 'ok' === ($levels($body)[2] ?? '') && 'warn' === ($countCheck['level'] ?? '')
+    && false !== strpos((string)($countCheck['fix'] ?? ''), 'site')
+    && RSP_URL . '/management/index.php?node=user&sub=list' === ($countCheck['link'] ?? '')
+);
+$t->check('test: it changes nothing else here: the server row and the counts of the tables a pull writes', $before === $snapshot());
 $world->exportDenied = ['host'];
 list($status, $body) = $call('testServer', [], ['id' => 9]);
 $t->check(
@@ -955,7 +1140,13 @@ $t->check(
 $world->exportDenied = [];
 RspPage::$pin = RSP_PIN_B;
 $seen->reset();
+$pdo->exec($oldStatus);
 list($status, $body) = $call('testServer', [], ['id' => 9]);
+$row = $server(9);
+$t->check(
+    'test: a source that is not reached keeps the old status',
+    'http_403' === (string)$row['rsLastError'] && '2026-02-02 03:03:03' === (string)$row['rsUnreachableSince']
+);
 $bearers = array_filter(array_column($seen->all(), 'bearer'));
 $t->check(
     'test: a changed pin fails, and the token is not sent to that key',
@@ -985,13 +1176,15 @@ $t->check(
 $replCheck = array_slice((array)($body['data'] ?? []), -1)[0] ?? [];
 $t->check(
     'test: the replication step is here and links to FOG Settings',
-    'here' === ($replCheck['side'] ?? '') && '?node=about&sub=settings' === ($replCheck['link'] ?? '')
+    'here' === ($replCheck['side'] ?? '') && '?node=about&sub=settings&search=SYNCREPLICATORIMAGESENABLED' === ($replCheck['link'] ?? '')
 );
 $pdo->exec("DELETE FROM `globalSettings` WHERE `settingKey` = 'SYNCREPLICATORIMAGESENABLED'");
 \FOG\Base\FOGBase::clearSettingsCache();
 $pdo->exec('DELETE FROM `remoteServers` WHERE `rsID` = 9');
 
-// The page markup: every button follows the repo's colors and sides.
+// The page markup: every button follows the repo's colors and sides. The add
+// card shows only to a user who may add.
+$setPerms(['remoteserver.view', 'remoteserver.create']);
 ob_start();
 efdRequest('remoteserver', '', []);
 $page = new RspPage();

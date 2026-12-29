@@ -16,6 +16,7 @@ namespace FOG\Reports;
 use FOG\Agent\DirectoryRejoin;
 use FOG\Items\HostDirectory;
 use FOG\Pages\ReportManagement;
+use FOG\Router\Route;
 
 /**
  * Where the fleet actually is, against where it is supposed to be.
@@ -143,7 +144,7 @@ class Directory_Membership extends ReportManagement
                        `hdRejoinState`
                   FROM `hosts`
                   LEFT OUTER JOIN `hostDirectory` ON `hdHostID` = `hostID`
-                 WHERE `hostUseAD` = 1
+                 WHERE `hostUseAD` = 1" . Route::visibleSql('host') . "
                  ORDER BY `hostName` ASC
                  LIMIT " . (self::MAX_ROWS + 1);
 

@@ -19,9 +19,11 @@ use FOG\Base\FOGPage;
 use FOG\Boot\FosTlsPin;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\EditConflict;
+use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
+use FOG\Items\TaskType;
 use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\StorageGroupManager;
 use FOG\Managers\StorageNodeManager;
@@ -30,6 +32,7 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\RemotePull;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\VersionLabel;
 
 /**
  * Displays the storage node information.
@@ -114,7 +117,7 @@ class StorageNodeManagement extends FOGPage
             '/images/';
         $ftppath = filter_input(INPUT_POST, 'ftppath') ?:
             '/images/';
-        $snapinpath = filter_input(INPUT_POST, 'snapinppath') ?:
+        $snapinpath = filter_input(INPUT_POST, 'snapinpath') ?:
             '/opt/fog/snapins/';
         $sslpath = filter_input(INPUT_POST, 'sslpath') ?:
             '/opt/fog/pki/client/';
@@ -307,8 +310,7 @@ class StorageNodeManagement extends FOGPage
                 . _('On Dashboard')
                 . ')'
             ) => self::makeInput(
-                'jscolor {required:false} {refine: false} '
-                    . 'form-control storagenodecolor-input',
+                'fog-jscolor form-control storagenodecolor-input',
                 'graphcolor',
                 'FFFFFF',
                 'text',
@@ -712,6 +714,8 @@ class StorageNodeManagement extends FOGPage
             $sshPort = self::_postPort('sshport', _('SSH Port'));
             $ftpPort = self::_postPort('ftpport', _('FTP Port'));
             $imagingBudget = self::_postImagingBudget();
+            // Before the connection check: a refused user opens none.
+            (new StorageNode())->assertAssignable();
             $warning = self::_connectionWarning($ip, $user, $pass, $sshPort);
             $exists = (new StorageNodeManager())
                 ->exists($storagenode);
@@ -806,11 +810,7 @@ class StorageNodeManagement extends FOGPage
                 );
             }
         } catch (\Exception $e) {
-            $code = (
-                $serverFault ?
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
+            $code = self::failureCode($e, $serverFault);
             $hook = 'STORAGENODE_ADD_FAIL';
             $msg = json_encode(
                 [
@@ -900,6 +900,9 @@ class StorageNodeManagement extends FOGPage
             filter_input(INPUT_POST, 'sslpath') ?:
             $this->obj->get('sslpath')
         );
+        // A node can have no web root, snapin path or SSL path: the model does
+        // not require them (#4237). Each input below is required only when a
+        // value is stored, so nobody empties one by accident.
         $bitrate = (
             filter_input(INPUT_POST, 'bitrate') ?:
             $this->obj->get('bitrate')
@@ -1061,7 +1064,7 @@ class StorageNodeManagement extends FOGPage
                 'text',
                 'webroot',
                 $webroot,
-                true,
+                '' !== (string)$this->obj->get('webroot'),
                 false,
                 -1,
                 -1,
@@ -1298,8 +1301,7 @@ class StorageNodeManagement extends FOGPage
                 . _('On Dashboard')
                 . ')'
             ) => self::makeInput(
-                'jscolor {required:false} {refine: false} '
-                    . 'form-control storagenodecolor-input',
+                'fog-jscolor form-control storagenodecolor-input',
                 'graphcolor',
                 'FFFFFF',
                 'text',
@@ -1468,7 +1470,7 @@ class StorageNodeManagement extends FOGPage
                 'text',
                 'snapinpath',
                 $snapinpath,
-                true,
+                '' !== (string)$this->obj->get('snapinpath'),
                 false,
                 -1,
                 -1,
@@ -1485,7 +1487,7 @@ class StorageNodeManagement extends FOGPage
                 'text',
                 'sslpath',
                 $sslpath,
-                true,
+                '' !== (string)$this->obj->get('sslpath'),
                 false,
                 -1,
                 -1,
@@ -1589,12 +1591,16 @@ class StorageNodeManagement extends FOGPage
             // Remove node key mirrors IpxeManagement's Remove password: a
             // small outline button, type="button" so Enter in a field never
             // presses it, hidden once no key is stored. fog.storagenode.edit.js
-            // saves the form with clearapikey set.
+            // saves the form with clearapikey set. `key` is in
+            // StorageNode::FULL_ACCESS_FIELDS, so both buttons are hidden
+            // without full access. Hidden, not left out: the script reads the
+            // texts on this one.
             . '<div class="d-flex align-items-center gap-2 mt-1">'
             . self::makeButton(
                 'clear-node-key',
                 _('Remove node key'),
-                'btn btn-sm btn-outline-danger',
+                'btn btn-sm btn-outline-danger'
+                . (Authorization::can('*') ? '' : ' d-none'),
                 'type="button"' . ($hasKey ? '' : ' style="display:none"')
                 . ' data-stored-placeholder="'
                 . \Initiator::e($unchangedText) . '"'
@@ -1606,7 +1612,8 @@ class StorageNodeManagement extends FOGPage
             . self::makeButton(
                 'regenerate-node-key',
                 _('Regenerate node key'),
-                'btn btn-sm btn-outline-warning',
+                'btn btn-sm btn-outline-warning'
+                . (Authorization::can('*') ? '' : ' d-none'),
                 'type="button"'
             )
             . '</div>'
@@ -1704,7 +1711,25 @@ class StorageNodeManagement extends FOGPage
         }
         // Before the connection checks: a refusal needs no network.
         $imagingBudget = self::_postImagingBudget();
-        $warning = self::_connectionWarning($ip, $user, $pass, $sshPort);
+        $posted = clone $this->obj;
+        $posted
+            ->set('ip', $ip)
+            ->set('user', $user)
+            ->set('pass', $pass)
+            ->assertAssignable();
+        // An old page can post an old address that save() then skips. Without
+        // full access, only the stored node is contacted.
+        $stored = new StorageNode($this->obj->get('id'));
+        $contact = Authorization::can('*')
+            || [$ip, $user, $pass, $sshPort] == [
+                $stored->get('ip'),
+                $stored->get('user'),
+                $stored->get('pass'),
+                $stored->get('sshport')
+            ];
+        $warning = $contact
+            ? self::_connectionWarning($ip, $user, $pass, $sshPort)
+            : '';
         $bandwidth = trim(
             (string)filter_input(INPUT_POST, 'bandwidth')
         );
@@ -1876,36 +1901,98 @@ class StorageNodeManagement extends FOGPage
         echo '<div class="card">';
         echo '<div class="card-body">';
         if (!$this->obj->get('online')) {
-            echo $this->obj->get('name');
+            echo \Initiator::e($this->obj->get('name'));
             echo ' ';
             echo _('is not currently online');
         } else {
-            $url = filter_var(
-                sprintf(
-                    '%s://%s/%s/status/kernelvers.php',
-                    self::$httpproto,
-                    // Bracket an IPv6 literal: URL host part.
-                    self::urlHost($this->obj->get('ip')),
-                    self::webrootPath($this->obj->get('webroot'))
-                ),
-                FILTER_SANITIZE_URL
+            $url = self::nodeUrl(
+                $this->obj->get('ip'),
+                $this->obj->get('webroot'),
+                'status/kernelvers.php'
             );
-            $data = ['ko' => 1];
-            $res = self::$FOGURLRequests->process(
-                $url,
-                'POST',
-                $data,
-                false,
-                false,
-                false,
-                false,
-                false
-            );
-            $res = array_shift($res);
-            echo $res;
+            // The JSON form: the node sends data, and this server draws it. The
+            // node keeps the HTML form (ko=1) for a server that is older.
+            $res = self::$FOGURLRequests->process($url);
+            echo self::_nodeVersionHtml((string)array_shift($res));
         }
         echo '</div>';
         echo '</div>';
+    }
+    /**
+     * The version and the boot files that a node reports, as HTML.
+     *
+     * The same table as fog.about.home.js draws. Each value is from another
+     * machine, so each one is escaped.
+     *
+     * @param string $answer What status/kernelvers.php of the node answered.
+     *
+     * @return string
+     */
+    private static function _nodeVersionHtml(string $answer): string
+    {
+        $data = json_decode($answer, true);
+        if (!is_array($data) || !is_array($data['rows'] ?? null)) {
+            return '<div class="alert alert-warning">'
+                . _('Storage Node did not return boot file information')
+                . '</div>';
+        }
+        $text = static function ($value): string {
+            return is_scalar($value) ? (string)$value : '';
+        };
+        // A node on an older release sends node_vers alone.
+        $label = $text($data['node_label'] ?? '') ?: $text($data['node_vers'] ?? '');
+        $commit = $text($data['node_build']['commit'] ?? '');
+        $date = $text($data['node_build']['date'] ?? '');
+        $time = '' !== $date ? (string)strtotime($date . ' UTC') : '';
+        $html = '<div class="card">'
+            . '<div class="card-header">'
+            . '<h4 class="card-title">' . _('Node Version') . '</h4>'
+            . '</div>'
+            . '<div class="card-body">'
+            . (
+                '' !== $commit ?
+                VersionLabel::html($label, '', $commit, $time) :
+                \Initiator::e($label)
+            )
+            . '</div>'
+            . '</div>'
+            . '<div class="card">'
+            . '<div class="card-header">'
+            . '<h4 class="card-title">' . _('Boot Files') . '</h4>'
+            . '</div>'
+            . '<div class="card-body">';
+        if (!count($data['rows'])) {
+            return $html
+                . '<div class="alert alert-warning">'
+                . _('No boot files found. Check FOG_TFTP_PXE_KERNEL_DIR.')
+                . '</div></div></div>';
+        }
+        $html .= '<table class="table table-striped"><tbody><tr>'
+            . '<th>' . _('File') . '</th>'
+            . '<th>' . _('Role') . '</th>'
+            . '<th>' . _('Version') . '</th>'
+            . '<th>' . _('FOS Release') . '</th>'
+            . '<th>' . _('Installed Date') . '</th>'
+            . '</tr>';
+        foreach ($data['rows'] as $row) {
+            $cell = static function (string $key) use ($row, $text): string {
+                return \Initiator::e($text($row[$key] ?? ''));
+            };
+            $html .= '<tr>'
+                . '<td>' . $cell('name') . '</td>'
+                . '<td>' . ($cell('role_label') ?: $cell('role')) . '</td>'
+                . '<td>' . (
+                    $cell('version') ?:
+                    '<span class="text-muted">' . _('not readable') . '</span>'
+                ) . '</td>'
+                . '<td>' . (
+                    $cell('release') ?:
+                    '<span class="text-muted">' . $cell('note') . '</span>'
+                ) . '</td>'
+                . '<td>' . $cell('installed') . '</td>'
+                . '</tr>';
+        }
+        return $html . '</tbody></table></div></div>';
     }
     /**
      * The node's extra addresses (#2152).
@@ -1924,6 +2011,8 @@ class StorageNodeManagement extends FOGPage
             'AND',
             'id'
         ) ?: [];
+        // NodeAddress::assertMayChange() refuses the rest.
+        $mayChange = Authorization::can('*');
         echo self::makeFormTag(
             '',
             'storagenode-addresses-form',
@@ -1965,9 +2054,13 @@ class StorageNodeManagement extends FOGPage
         foreach ((array)$rows as $row) {
             $row = (array)$row;
             echo '<tr>';
-            echo '<td><input type="checkbox" name="removeaddresses[]" value="'
-                . (int)($row['id'] ?? 0)
-                . '"' . self::fogNoField() . '/></td>';
+            echo '<td>';
+            if ($mayChange) {
+                echo '<input type="checkbox" name="removeaddresses[]" value="'
+                    . (int)($row['id'] ?? 0)
+                    . '"' . self::fogNoField() . '/>';
+            }
+            echo '</td>';
             echo '<td>' . \Initiator::e($row['address'] ?? '') . '</td>';
             echo '<td>IPv' . (int)($row['family'] ?? 0) . '</td>';
             echo '<td>' . \Initiator::e($row['interface'] ?? '') . '</td>';
@@ -1975,6 +2068,15 @@ class StorageNodeManagement extends FOGPage
         }
         echo '</tbody>';
         echo '</table>';
+        if (!$mayChange) {
+            echo '<p class="text-muted">'
+                . _('Only a user with full access can change these addresses.')
+                . '</p>';
+            echo '</div>';
+            echo '</div>';
+            echo '</form>';
+            return;
+        }
         $labelClass = 'col-sm-3 col-form-label';
         echo self::formFields(
             [
@@ -2649,6 +2751,9 @@ class StorageNodeManagement extends FOGPage
                 ]
             ]
         );
+        // Once, here, not in the pane: the pane is replaced on every
+        // selection. The list the Active Now and Queued counts open.
+        echo self::overviewListModal(['host']);
     }
 
     /**
@@ -2970,6 +3075,207 @@ class StorageNodeManagement extends FOGPage
         ];
     }
 
+    /**
+     * The slots behind the Active Now or Queued tile, as JSON.
+     *
+     * The get prefix maps to storagenode.view. The rows name hosts, so the
+     * user also needs host.view. A state that is not active or queued is a
+     * 400.
+     *
+     * @return void
+     */
+    public function getOverviewTasks()
+    {
+        header('Content-type: application/json');
+        $state = (string)self::requestParam('state', '');
+        if (!in_array($state, ['active', 'queued'], true)) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(['error' => _('Invalid request.')])
+            );
+        }
+        if (Authorization::refuses('host.view')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                json_encode(['error' => _('You do not have permission to list hosts.')])
+            );
+        }
+        // No such node: an empty list, as an invalid id gets everywhere.
+        $rows = $this->obj->isValid()
+            ? self::overviewSlotRows(
+                $this->obj,
+                $state,
+                Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+            )
+            : [];
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(['data' => $rows])
+        );
+    }
+    /**
+     * One row per slot the node's Active Now or Queued tile counts.
+     *
+     * Mirrors StorageNode::_slotCount(): a unicast task of a type the node
+     * uses (Multicast left out) takes one slot, and a multicast session takes
+     * one slot, on the master of its group or on the site node it is pinned
+     * to. A unicast row is the host and the task type, and links to the host.
+     * A session row is the session's name and links nowhere.
+     *
+     * With a host scope fragment, a unicast task whose host is outside it,
+     * or a hostless one, still takes its slot: it is one row named "A host
+     * outside your sites" that links nowhere, so the list matches the tile.
+     * A session the user may not see keeps its slot the same way (#3414).
+     *
+     * @param StorageNode $node  The node.
+     * @param string      $state 'active' or 'queued'; anything else has none.
+     * @param string|null $where The host scope fragment, or null for none.
+     *
+     * @return array[] id, name, href. href is 'host' for a host row, else ''.
+     */
+    public static function overviewSlotRows(StorageNode $node, $state, $where = null)
+    {
+        if ('active' === $state) {
+            $states = StorageNode::getProgressState();
+        } elseif ('queued' === $state) {
+            $states = StorageNode::getQueuedStates();
+        } else {
+            return [];
+        }
+        $nodeID = (int)$node->get('id');
+        $usedtasks = (array)$node->get('usedtasks');
+        $multicast = array_intersect($usedtasks, TaskType::multicastIDs());
+        $taskTypes = array_diff($usedtasks, $multicast);
+        $out = [];
+        if ($nodeID > 0 && count($taskTypes) > 0) {
+            $tasks = StorageNode::slotTasks($states, $taskTypes, $nodeID);
+            $hostIDs = [];
+            $typeIDs = [];
+            foreach ($tasks as $task) {
+                $hostIDs[] = (int)$task['taskHostID'];
+                $typeIDs[] = (int)$task['taskTypeID'];
+            }
+            $hostNames = [];
+            $hostIDs = array_values(array_unique(array_filter($hostIDs)));
+            if (count($hostIDs) > 0) {
+                $rows = self::$DB->query(
+                    'SELECT `hostID` AS `id`, `hostName` AS `name` FROM `hosts` '
+                    . 'WHERE `hostID` IN (' . implode(',', $hostIDs) . ')'
+                    . (null === $where ? '' : ' AND (' . $where . ')')
+                )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                // PDODB answers no rows with false, and (array)false is [false].
+                foreach (is_array($rows) ? $rows : [] as $row) {
+                    $hostNames[(int)$row['id']] = (string)$row['name'];
+                }
+            }
+            $typeNames = [];
+            $typeIDs = array_values(array_unique($typeIDs));
+            if (count($typeIDs) > 0) {
+                $rows = self::$DB->query(
+                    'SELECT `ttID` AS `id`, `ttName` AS `name` FROM `taskTypes` '
+                    . 'WHERE `ttID` IN (' . implode(',', $typeIDs) . ')'
+                )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                foreach (is_array($rows) ? $rows : [] as $row) {
+                    $typeNames[(int)$row['id']] = (string)$row['name'];
+                }
+            }
+            foreach ($tasks as $task) {
+                $hostID = (int)$task['taskHostID'];
+                // A host outside the user's scope still takes a slot, and the
+                // tile counts it: keep the row so the list matches the tile,
+                // but name no host and link nowhere.
+                if (null !== $where && !isset($hostNames[$hostID])) {
+                    $out[] = [
+                        'id' => 0,
+                        'name' => _('A host outside your sites'),
+                        'href' => ''
+                    ];
+                    continue;
+                }
+                $typeName = $typeNames[(int)$task['taskTypeID']] ?? '';
+                $name = isset($hostNames[$hostID]) ? $hostNames[$hostID] : '#' . (int)$task['taskID'];
+                $out[] = [
+                    'id' => $hostID,
+                    'name' => '' === $typeName ? $name : $name . ' (' . $typeName . ')',
+                    'href' => $hostID > 0 && isset($hostNames[$hostID]) ? 'host' : ''
+                ];
+            }
+        }
+        foreach (self::overviewSessionRows($node, $states, $multicast) as $row) {
+            $out[] = $row;
+        }
+        return $out;
+    }
+    /**
+     * The multicast sessions that take a slot on the node, one row each.
+     *
+     * The same test as the second half of StorageNode::_slotCount(): only
+     * when a multicast type is used and the node is enabled; a session
+     * pinned to a site node counts on that node, and any other on the master
+     * of its storage group.
+     *
+     * @param StorageNode $node      The node.
+     * @param int|array   $states    The task state id(s).
+     * @param int[]       $multicast The node's used multicast types.
+     *
+     * @return array[] id, name, href ('')
+     */
+    private static function overviewSessionRows(StorageNode $node, $states, array $multicast)
+    {
+        if (count($multicast) < 1
+            || '1' !== (string)$node->get('isEnabled')
+        ) {
+            return [];
+        }
+        $taskids = array_column(StorageNode::slotTasks($states, $multicast), 'taskID');
+        $msids = array_unique(
+            (array)Route::getIds(
+                'multicastsessionassociation',
+                ['taskID' => $taskids],
+                'msID'
+            )
+        );
+        if (count($msids) < 1) {
+            return [];
+        }
+        $nodeID = (int)$node->get('id');
+        $isMaster = '1' === (string)$node->get('isMaster');
+        // The rule of the session list. A read that fails names no session.
+        $where = MulticastSession::scopeWhere();
+        $visible = null;
+        if (null !== $where) {
+            $rows = self::$DB->query(
+                'SELECT `msID` FROM `multicastSessions` WHERE `msID` IN ('
+                . implode(',', array_map('intval', $msids)) . ') AND ' . $where
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            $visible = array_map('intval', array_column(is_array($rows) ? $rows : [], 'msID'));
+        }
+        $out = [];
+        foreach ((array)Route::getIds(
+            'multicastsession',
+            ['id' => array_values($msids)],
+            ['id', 'nodeID', 'storagegroupID', 'name']
+        ) as $row) {
+            $pinned = (int)($row['nodeID'] ?? 0);
+            if ($pinned > 0) {
+                $mine = $pinned === $nodeID;
+            } else {
+                $mine = $isMaster
+                    && (int)$row['storagegroupID'] === (int)$node->get('storagegroupID');
+            }
+            if ($mine) {
+                $named = null === $visible || in_array((int)$row['id'], $visible, true);
+                $out[] = [
+                    'id' => $named ? (int)$row['id'] : 0,
+                    'name' => $named
+                        ? (string)$row['name']
+                        : _('A multicast session outside your sites'),
+                    'href' => ''
+                ];
+            }
+        }
+        return $out;
+    }
     /**
      * Sends the overview numbers as JSON.
      *

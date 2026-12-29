@@ -113,13 +113,33 @@
 
     function renderStoragegroupOverview(d, groupID) {
         var i18n = $('#storagegroup-overview-card').data('i18n') || {};
-        $.fogOverview.setTile(
-            'storagegroup-overview-tile-nodes',
-            (parseInt(d.nodesEnabled, 10) || 0) + ' / '
-                + (parseInt(d.nodesTotal, 10) || 0)
+        // Each count opens the list it counts. The enabled nodes come from
+        // this pane's own data; the images and snapins from their endpoint.
+        $.overviewListCount(
+            '#storagegroup-overview-tile-nodes',
+            parseInt(d.nodesEnabled, 10) || 0,
+            {
+                rows: function(json) { return json.nodes; },
+                filter: function(row) { return row.enabled; },
+                perm: 'storagenode',
+                url: '../management/index.php?node=storagegroup&sub=getOverview&id='
+                    + encodeURIComponent(groupID),
+                href: function(row) {
+                    return '?node=storagenode&sub=edit&id=' + encodeURIComponent(row.id);
+                },
+                suffix: ' / ' + (parseInt(d.nodesTotal, 10) || 0)
+            }
         );
-        $.fogOverview.setTile('storagegroup-overview-tile-images', d.images);
-        $.fogOverview.setTile('storagegroup-overview-tile-snapins', d.snapins);
+        $.each({images: 'image', snapins: 'snapin'}, function(key, kind) {
+            $.overviewListCount('#storagegroup-overview-tile-' + key, d[key], {
+                url: '../management/index.php?node=storagegroup&sub=getOverviewAssigned&id='
+                    + encodeURIComponent(groupID) + '&kind=' + kind,
+                href: function(row) {
+                    return '?node=' + kind + '&sub=edit&id=' + encodeURIComponent(row.id);
+                },
+                perm: kind
+            });
+        });
         $.fogOverview.renderStackedChart(
             '#storagegroup-overview-chart',
             '#storagegroup-overview-legend',

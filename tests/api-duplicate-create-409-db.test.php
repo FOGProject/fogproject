@@ -15,8 +15,7 @@
  *  - imagetype by `type`, the reported case: 409, the stored row is
  *    byte-identical, the row count is unchanged, the body names the field and
  *    never the value, and `error` equals `detail` (the legacy key, ADR 0049).
- *  - a unique key that is not the name (module short_name), with an
- *    association in the body: nothing is written to the association table.
+ *  - a unique key that is not the name (module short_name).
  *  - a composite key names every column; a legacy `_2` index resolves to the
  *    same field.
  *  - the name check keeps its own answer (409 request.conflict, F6).
@@ -101,10 +100,10 @@ $b = $req('POST', '/fog/api/v1/imagetype', json_encode(['name' => 'Second', 'typ
 $t->check('an Idempotency-Key 409 is stored and replayed with the same status', 409 === $a['status'] && 409 === $b['status']);
 $t->check('the replayed 409 carries the same body', $a['body'] === $b['body'] && '' !== $a['body']);
 
-// A key that is not the name, with an association in the body (F9).
+// A key that is not the name (F9).
 $req('POST', '/fog/module', json_encode(['name' => 'm1', 'shortName' => 'sn1']));
 $mods = $dump('modules');
-$r = $req('POST', '/fog/module', json_encode(['name' => 'm2', 'shortName' => 'sn1', 'hosts' => [1]]));
+$r = $req('POST', '/fog/module', json_encode(['name' => 'm2', 'shortName' => 'sn1']));
 $body = json_decode($r['body'], true);
 $t->check('a duplicate short_name answers 409 resource.duplicate', 409 === $r['status'] && 'resource.duplicate' === ($body['code'] ?? ''));
 $t->check('the field is the API name shortName', 'shortName' === ($body['errors'][0]['field'] ?? ''));

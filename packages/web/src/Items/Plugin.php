@@ -13,6 +13,7 @@
 
 namespace FOG\Items;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Db\NodeReadSchema;
 use FOG\Router\Route;
@@ -78,13 +79,17 @@ class Plugin extends FOGController
      *
      * Bundled is listed first and wins a name collision -- see _getDirs().
      *
+     * A process of root has the approved copies in place of FOG_PLUGIN_DIR
+     * (#3928) -- see Initiator::externalPluginRoot().
+     *
      * @return array absolute paths, each with a trailing separator
      */
     public static function pluginRoots()
     {
         $roots = [self::bundledRoot()];
-        if (defined('FOG_PLUGIN_DIR') && is_dir(FOG_PLUGIN_DIR)) {
-            $roots[] = rtrim(FOG_PLUGIN_DIR, DS) . DS;
+        $external = \Initiator::externalPluginRoot();
+        if ('' !== $external && is_dir($external)) {
+            $roots[] = $external;
         }
         return $roots;
     }
@@ -98,7 +103,9 @@ class Plugin extends FOGController
         return rtrim(BASEPATH, DS) . DS . 'lib' . DS . 'plugins' . DS;
     }
     /**
-     * The same directory as bundledRoot(), spelled as the browser sees it.
+     * lib/plugins in the web folder, spelled as the browser sees it. It is the
+     * directory of bundledRoot() when the code runs from the web folder, as
+     * every page does.
      *
      * Plugin assets are fetched by URL, not read off disk, so the path a
      * <script src> needs is relative to the document root -- management/ --
@@ -186,6 +193,135 @@ class Plugin extends FOGController
         return '' === $location || !is_dir($location);
     }
     /**
+     * True if this server holds an external plugin of this name.
+     *
+     * A bundled plugin of the same name wins, see _getDirs().
+     *
+     * @param string $name the plugin's directory name
+     *
+     * @return bool
+     */
+    public static function isExternal($name)
+    {
+        $name = strtolower((string)$name);
+        return 1 === preg_match(\Initiator::PLUGIN_NAME, $name)
+            && !self::isBundled($name)
+            && defined('FOG_PLUGIN_DIR')
+            && is_dir(rtrim(FOG_PLUGIN_DIR, DS) . DS . $name);
+    }
+    /**
+     * Why a process of root does not load a plugin that the web pages load, or
+     * '' (#3928).
+     *
+     * An external plugin with no good approved copy, or what an admin put in
+     * lib/plugins of the web folder: a link to a folder of their own, or a
+     * plugin that did not come with FOG. The services of root run from a copy
+     * that has neither (#3929), so for the plugin they look in the web folder.
+     *
+     * @param string $name the plugin's directory name
+     *
+     * @return string
+     */
+    public static function rootFault($name)
+    {
+        $name = strtolower((string)$name);
+        if (self::isExternal($name)) {
+            return \Initiator::approvedPluginFault($name);
+        }
+        $code = self::bundledRoot() . $name;
+        $path = FOG_WEB_DIR . DS . 'lib' . DS . 'plugins' . DS . $name;
+        if (1 !== preg_match(\Initiator::PLUGIN_NAME, $name)
+            || (is_dir($code) && !is_link($code))
+            || !is_dir($path)
+        ) {
+            return '';
+        }
+        return $path . (is_link($path) ? ' is a symbolic link' : ' did not come with FOG');
+    }
+    /**
+     * The command with which root approves a plugin (#3928).
+     *
+     * The installer puts it in this folder.
+     *
+     * @param string $name   the plugin's directory name
+     * @param string $action approve, or remove to take the approval back
+     *
+     * @return string
+     */
+    public static function approveCommand($name, $action = 'approve')
+    {
+        return FOG_BASE_DIR . '/bin/fog-plugin-approve.sh ' . $action . ' ' . strtolower((string)$name);
+    }
+    /**
+     * What a service that runs as root logs at its start about the external
+     * plugins (#3928): the installed ones it does not load, the ones it loads
+     * in another version than the web pages, and the ones whose folder is gone.
+     *
+     * @return string[] none when this process does not run as root
+     */
+    public static function approvalNotices()
+    {
+        if (!\Initiator::isRootProcess()
+            || !self::getSetting('FOG_PLUGINSYS_ENABLED')
+        ) {
+            return [];
+        }
+        try {
+            $rows = Route::getList('plugin', ['installed' => 1]);
+        } catch (\Exception $e) {
+            return ['The installed plugins could not be read: ' . $e->getMessage()];
+        }
+        // The web server user can write the row, and this goes into a log.
+        $clean = static function ($version) {
+            $version = preg_replace('#[^\w.+-]#', '?', trim((string)$version));
+            return '' === $version ? 'unknown' : $version;
+        };
+        $notices = [];
+        foreach ($rows as $row) {
+            $name = strtolower((string)$row->name);
+            $fault = self::rootFault($name);
+            if ('' !== $fault) {
+                $notices[] = sprintf(
+                    'The services that run as root do not load the plugin %s: %s.'
+                    . ' To approve it, %srun this as root: %s',
+                    $name,
+                    $fault,
+                    self::isExternal($name) ? '' : 'move it to ' . FOG_PLUGIN_DIR . ' and ',
+                    self::approveCommand($name)
+                );
+                continue;
+            }
+            if (!self::isExternal($name)) {
+                // Its folder is gone, so the web pages do not run it any more.
+                if (!self::isBundled($name) && '' === \Initiator::approvedPluginFault($name)) {
+                    $notices[] = sprintf(
+                        'The services that run as root still load the plugin %s, which root approved.'
+                        . ' It is not in %s any more. To stop that, run this as root: %s',
+                        $name,
+                        FOG_PLUGIN_DIR,
+                        self::approveCommand($name, 'remove')
+                    );
+                }
+                continue;
+            }
+            // The row holds the version of the copy that the web pages load.
+            // That copy's own manifest is PHP that root must not run.
+            $current = $clean($row->version);
+            $approved = $clean(self::readManifest(\Initiator::externalPluginRoot() . $name)['version']);
+            if ($approved !== $current) {
+                $notices[] = sprintf(
+                    'The services that run as root load version %s of the plugin %s, which root approved.'
+                    . ' The web pages load version %s. To approve that one, run this as root: %s',
+                    $approved,
+                    $name,
+                    $current,
+                    self::approveCommand($name)
+                );
+            }
+        }
+        return $notices;
+    }
+    /**
      * Points lib/plugins/<name> at each external plugin, so the browser can
      * fetch its js/css.
      *
@@ -213,14 +349,22 @@ class Plugin extends FOGController
      * failure here is degraded, not fatal -- the plugin still runs, its
      * assets just 404 -- so it logs and carries on.
      *
+     * A process of root makes no link (#3928): it does not load the plugins
+     * that the links are for, and the next page load makes them.
+     *
      * @return void
      */
     public static function syncAssetLinks()
     {
+        if (\Initiator::isRootProcess()) {
+            return;
+        }
         if (!defined('FOG_PLUGIN_DIR') || !is_dir(FOG_PLUGIN_DIR)) {
             return;
         }
-        $webRoot = self::bundledRoot();
+        // Not bundledRoot(): that is where the code is, and the browser reads
+        // the links from the web folder.
+        $webRoot = FOG_WEB_DIR . DS . 'lib' . DS . 'plugins' . DS;
         $extRoot = rtrim(FOG_PLUGIN_DIR, DS) . DS;
 
         // Sweep links whose external plugin has gone away. Left in place they
@@ -304,6 +448,9 @@ class Plugin extends FOGController
         foreach (self::pluginRoots() as $root) {
             foreach ((array)glob($root . '*' . DS . 'config' . DS . 'plugin.config.php') as $config) {
                 $dir = dirname(dirname($config)) . DS;
+                if (!\Initiator::mayLoadPlugin($dir)) {
+                    continue;
+                }
                 // Skip our own asset links. glob() resolves symlinks, so an
                 // external plugin linked into the web tree by
                 // syncAssetLinks() matches under BOTH roots -- and the
@@ -312,7 +459,8 @@ class Plugin extends FOGController
                 // check would then refuse its real one, logging a clash on
                 // every boot. Matched on the link TARGET rather than "is a
                 // symlink" so a link an admin made themselves, pointing
-                // outside the external root, still works as it always did.
+                // outside the external root, still works on the web pages as
+                // it always did. Root does not get here with it (#3928).
                 if (is_link(rtrim($dir, DS))) {
                     $target = @readlink(rtrim($dir, DS));
                     $extRoot = defined('FOG_PLUGIN_DIR')
@@ -369,6 +517,9 @@ class Plugin extends FOGController
      * declared 'html/run.php' and not one of them ships that file; nothing
      * has ever loaded it. Routing goes through the node -> page-class map.
      *
+     * The file is PHP, so a process of root reads only the manifest of a
+     * plugin it may load (#3928). Any other gives the empty manifest.
+     *
      * @param string $dir the plugin directory
      *
      * @return array
@@ -377,7 +528,7 @@ class Plugin extends FOGController
     {
         $file = rtrim($dir, DS) . DS . 'config' . DS . 'plugin.config.php';
         $fog_plugin = [];
-        if (is_readable($file)) {
+        if (is_readable($file) && \Initiator::mayLoadPlugin((string)$dir)) {
             include $file;
         }
         $manifest = (array)$fog_plugin;
@@ -550,6 +701,21 @@ class Plugin extends FOGController
         return rtrim(FOG_CACHE_DIR, DS) . DS . 'plugin-staging' . DS;
     }
     /**
+     * Refuses a plugin upload by anyone without full access: the archive is
+     * PHP code, and both upload steps run its manifest.
+     *
+     * @throws \Exception code 403
+     *
+     * @return void
+     */
+    private static function _assertMayUpload()
+    {
+        Authorization::assertPermission(
+            '*',
+            _('Only a user with full access can upload a plugin.')
+        );
+    }
+    /**
      * Unpacks an uploaded archive into staging and describes what is in it.
      *
      * Two passes, and the order matters. The archive's entry list is checked
@@ -560,17 +726,20 @@ class Plugin extends FOGController
      *
      * Reading the manifest means `include`ing PHP out of the archive, which
      * is why extraction lands in staging rather than the plugin root: the code
-     * runs either way (the caller holds plugin.install, whose entire meaning
-     * is "may introduce executable code"), but a refused install leaves
-     * nothing behind where the autoloader would find it.
+     * runs either way, so the caller needs full access, checked first, but a
+     * refused install leaves nothing behind where the autoloader would find
+     * it.
      *
      * @param string $file path to the uploaded temporary file
      * @param string $name the client-supplied file name, for the error text
+     *
+     * @throws \Exception code 403 when the caller has no full access
      *
      * @return array ['error' => string] or a description of the staged plugin
      */
     public static function stageArchive($file, $name = '')
     {
+        self::_assertMayUpload();
         self::purgeStaging();
         // $dir is captured by reference so every failure below cleans up the
         // staging directory without each return having to remember to. Before
@@ -783,10 +952,13 @@ class Plugin extends FOGController
      *
      * @param string $token the staging token from stageArchive()
      *
+     * @throws \Exception code 403 when the caller has no full access
+     *
      * @return array ['error' => string] or ['name' => string]
      */
     public static function commitStaged($token)
     {
+        self::_assertMayUpload();
         // Hex only. The token names a directory, so anything else is a path
         // traversal attempt rather than a typo.
         if (!preg_match('#^[a-f0-9]{32}$#', (string)$token)) {
@@ -1046,6 +1218,7 @@ class Plugin extends FOGController
     {
         $Plugins = [];
         $existing = [];
+        $isRoot = \Initiator::isRootProcess();
         // Before discovery, so an external plugin added or removed since the
         // last boot has its asset link in step with the row written below.
         self::syncAssetLinks();
@@ -1109,7 +1282,9 @@ class Plugin extends FOGController
                 error_log(
                     sprintf(
                         '%s: %s %s',
-                        _('Deactivated an incompatible plugin'),
+                        $isRoot
+                            ? _('Not loading an incompatible plugin')
+                            : _('Deactivated an incompatible plugin'),
                         $name,
                         $compat
                     )
@@ -1127,6 +1302,10 @@ class Plugin extends FOGController
                     $changed = true;
                 }
             }
+            // A process of root writes no row (#3928). It reads the approved
+            // copy, the web pages read FOG_PLUGIN_DIR, and the two would
+            // change the same row in turn.
+            $changed = $changed && !$isRoot;
             $id = (int)($row->id ?? 0);
             if ($changed && !$id) {
                 // Never insert on the strength of the row being absent from

@@ -146,3 +146,5 @@ echo json_encode([
     'softwareQuery' => false !== strpos($all, 'FROM `software` WHERE'),
     'idleLogged' => false !== strpos($log, 'FOG_SOFTWARECACHE_NODES'),
 ]) . "\n";
+// This child reports to the parent above, which decides pass or fail.
+FogTestHarness::verdict(0);

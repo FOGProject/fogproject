@@ -76,7 +76,7 @@ CUSTOM="$FOGDIR/customizations/pki"
 mkdir -p "$FOGDIR" "$STAGING" "$ZONE/ca" "$ZONE/leaf" "$FOGDIR/pki/root/ca" \
     "$FOGDIR/pki/client/leaf" "$CUSTOM"
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 PASS=0; FAIL=0
 ok()    { PASS=$((PASS + 1)); printf '  ok    %s\n' "$1"; }
 bad()   { FAIL=$((FAIL + 1)); printf '  FAIL  %s\n' "$1"; }

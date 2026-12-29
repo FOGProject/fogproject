@@ -5,7 +5,7 @@
  * IpxeBootMenu extends FOGBase and reaches storage only through FOGBase's statics
  * and the Route facade, so replacing those two replaces the entire world it
  * can see. Nothing here talks to MySQL, the network, or the filesystem outside
- * a caller-supplied BASEPATH, which is what lets the boot menu be rendered
+ * a caller-supplied FOG_WEB_DIR, which is what lets the boot menu be rendered
  * byte-for-byte in a test.
  *
  * Fidelity notes -- these are the places where a lazy stub would silently
@@ -834,6 +834,18 @@ class MulticastSession extends StubModel
         return true;
     }
     /**
+     * These scenarios have no sites (#3535).
+     *
+     * @param int $sessionID the session
+     * @param int $hostID    the host
+     *
+     * @return bool
+     */
+    public static function acceptsHost($sessionID, $hostID)
+    {
+        return true;
+    }
+    /**
      * The parent's window (#2892): open unless the scenario closes it.
      *
      * @return bool
@@ -1050,6 +1062,20 @@ class StubHost extends StubModel
     public function getManager()
     {
         return new HostManager();
+    }
+    /**
+     * The storage that serves the host. No session here names a storage
+     * group, so the node names none either and every session matches.
+     *
+     * @param object $Image      unused
+     * @param object $TaskType   unused
+     * @param bool   $masterNode unused
+     *
+     * @return array
+     */
+    public function resolveStorageTarget($Image, &$TaskType, $masterNode = false)
+    {
+        return ['node' => new StubModel(['id' => 1, 'storagegroupID' => 0])];
     }
     /**
      * Reads a field, materialising the nested objects IpxeBootMenu expects.
@@ -1439,6 +1465,12 @@ class FOGBase
      * @var array
      */
     public static $requestMacs = [];
+    /**
+     * Every address the request posted, before any filter (#3599).
+     *
+     * @var array
+     */
+    public static $postedMacs = [];
     /**
      * The address the request came from, as FOGBase reads it from
      * REMOTE_ADDR. A scenario sets it; unset, it is null, like a CLI run.
@@ -2037,15 +2069,16 @@ class StubLogin
         return self::$valid;
     }
     /**
-     * The account id.
+     * The account id, and the stored name of the account. The scenarios post
+     * the name `menuuser`, so a test can tell the two apart.
      *
      * @param string $key the field
      *
-     * @return int
+     * @return int|string
      */
     public function get($key = '')
     {
-        return 1;
+        return 'name' === $key ? 'storedname' : 1;
     }
     /**
      * The permissions the account lacks (#2645). Empty by default.

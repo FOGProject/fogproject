@@ -74,15 +74,6 @@ ReplicateItemsHarness::load(
     . "        return \$lines;\n"
     . "    }\n"
 );
-// The single-file branch asks file_exists() for the target file over ftp://.
-// No server answers here, so that URL reads as not there; every other path
-// is the real file_exists().
-eval(
-    "namespace FOGTest;\n"
-    . "function file_exists(\$p) {\n"
-    . "    return 0 === strpos((string)\$p, 'ftp://') ? false : \\file_exists(\$p);\n"
-    . "}\n"
-);
 
 // The master side: a small tree in the system temp directory.
 $work = sys_get_temp_dir() . '/fog-risn-' . getmypid();
@@ -283,8 +274,9 @@ $t->check(
     'a normal snapin: lftp sends the one file from the master real folder to the node snapin path',
     1 <= count($started)
         // lftp reads -i as an unanchored regex, so the name is anchored and
-        // escaped (the script text doubles the backslash for lftp).
-        && false !== strpos($started[0], 'mirror -c --parallel=20 -R -i "^setup\\\\.exe$" --ignore-time -vvv --exclude ".srvprivate" --no-symlinks "')
+        // escaped (the script text doubles the backslash for lftp). lftp
+        // writes a name that starts with ~ as ./~name.
+        && false !== strpos($started[0], 'mirror -c --parallel=20 -R -i "^(\\\\./)?setup\\\\.exe$" --ignore-time -vvv --exclude ".srvprivate" --no-symlinks "')
         && false !== strpos($started[0], '"' . $rmsn . '" "/opt/fog/snapins";exit')
 );
 list($started, $out) = runSnapin('setup.exe', [1 => $work . '/m/snaplink'], $goodTrees);
@@ -379,6 +371,21 @@ $t->check(
         === snapRefusals($out)
 );
 $t->check('target symlink at the file: only the other node gets lftp', onlyNode3($started));
+// The probe drops a leading space of each name, so it must find this one.
+file_put_contents($msn . '/ lead.exe', 'x');
+list($started, $out) = runSnapin(
+    ' lead.exe',
+    [],
+    [
+        '10.0.0.2' => ['/opt/fog/snapins' => [[' lead.exe', 'l', 7]]],
+        '10.0.0.3' => $good,
+    ]
+);
+$t->check(
+    'target symlink whose name starts with a space: that node is skipped, the other proceeds',
+    [' * Not syncing snapin App (id 3) to node2: The snapin file  lead.exe on the target is a symlink.']
+        === snapRefusals($out) && onlyNode3($started)
+);
 // A listing that cannot be proven skips the node too.
 foreach ([
     'an unreadable snapin folder' => [
@@ -496,16 +503,16 @@ $t->check(
 // ---------------------------------------------------------------------------
 list($started, $out) = runSnapin('a.exe', [], $goodTrees);
 $t->check(
-    'snapin a.exe: lftp carries the anchored pattern ^a\\.exe$ and --no-symlinks',
+    'snapin a.exe: lftp carries the anchored pattern ^(\\./)?a\\.exe$ and --no-symlinks',
     [] === snapRefusals($out) && 2 === count($started)
-        && false !== strpos($started[0], ' -i "^a\\\\.exe$" ')
+        && false !== strpos($started[0], ' -i "^(\\\\./)?a\\\\.exe$" ')
         && false !== strpos($started[0], '--no-symlinks ')
 );
 list($started, $out) = runSnapin('a+b(1).exe', [], $goodTrees);
 $t->check(
     'snapin a+b(1).exe: every regex metacharacter is escaped',
     2 === count($started)
-        && false !== strpos($started[0], ' -i "^a\\\\+b\\\\(1\\\\)\\\\.exe$" ')
+        && false !== strpos($started[0], ' -i "^(\\\\./)?a\\\\+b\\\\(1\\\\)\\\\.exe$" ')
 );
 list($started, $out) = runImage('Img');
 $t->check(

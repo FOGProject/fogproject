@@ -30,6 +30,7 @@
 
 use FOG\Base\FOGCore;
 use FOG\Items\Host;
+use FOG\Items\MulticastSession;
 use FOG\Router\Route;
 
 require __DIR__ . '/lib/fog-test-harness.php';
@@ -111,16 +112,22 @@ $fixture = [
             'ttType' => 'down', 'ttIsAccess' => 'both']),
     ],
 ];
-// The session row is built per read so the responder sees the live flag.
-$sessionRow = function () {
-    return row('MulticastSession', ['msID' => 9, 'msName' => 'lab',
+// The session rows are built per read so the responder sees the live flag.
+// With $GLOBALS['twin'], session 8 has the same name, comes first, and has its
+// Shutdown box clear, so the shutdown value tells which session was joined.
+$GLOBALS['twin'] = false;
+$sessionRows = function () {
+    $one = row('MulticastSession', ['msID' => 9, 'msName' => 'lab',
         'msImage' => 7, 'msNFSGroupID' => 3, 'msState' => 0,
         'msSessClients' => 2, 'msClients' => 0,
         'msShutdown' => $GLOBALS['msShutdown']]);
+    return $GLOBALS['twin']
+        ? [array_merge($one, ['msID' => 8, 'msShutdown' => 0]), $one]
+        : [$one];
 };
 // Route::getList() prepares on the raw PDO handle, not on query(). Answer
 // those from the same fixture.
-$db->pdo = new class($fixture, $sessionRow) extends FogFakePdo {
+$db->pdo = new class($fixture, $sessionRows) extends FogFakePdo {
     private $fx;
     private $session;
     public function __construct(array $fx, $session)
@@ -134,7 +141,7 @@ $db->pdo = new class($fixture, $sessionRow) extends FogFakePdo {
         preg_match('/FROM `(\w+)`/', $sql, $m);
         $table = $m[1] ?? '';
         $rows = 'multicastSessions' === $table
-            ? [($this->session)()]
+            ? ($this->session)()
             : ($this->fx[$table] ?? []);
         if (preg_match('/^\s*SELECT\s+COUNT/i', $sql)) {
             $n = count($rows);
@@ -153,7 +160,7 @@ $db->pdo = new class($fixture, $sessionRow) extends FogFakePdo {
 };
 
 $inserts = [];
-$db->responder = function ($sql, $params) use ($fixture, $sessionRow, &$inserts) {
+$db->responder = function ($sql, $params) use ($fixture, $sessionRows, &$inserts) {
     if (preg_match('/^\s*INSERT INTO `(\w+)`/i', $sql, $m)) {
         $inserts[] = ['table' => $m[1], 'sql' => $sql, 'params' => $params];
         return [];
@@ -175,7 +182,7 @@ $db->responder = function ($sql, $params) use ($fixture, $sessionRow, &$inserts)
         return [];
     }
     $rows = 'multicastSessions' === $table
-        ? [$sessionRow()]
+        ? $sessionRows()
         : ($fixture[$table] ?? []);
     // A single-entity load reads fetch()->get() as ONE row; a manager find
     // reads a list. Tell them apart by the load's shape.
@@ -197,10 +204,11 @@ $db->responder = function ($sql, $params) use ($fixture, $sessionRow, &$inserts)
  *
  * @param mixed $flag   msShutdown as the database returns it
  * @param bool  $caller the $shutdown argument the caller passes
+ * @param mixed $join   the $sessionjoin argument the caller passes
  *
  * @return mixed
  */
-function joinLab($flag, $caller)
+function joinLab($flag, $caller, $join = true)
 {
     global $inserts;
     $GLOBALS['msShutdown'] = $flag;
@@ -217,7 +225,7 @@ function joinLab($flag, $caller)
             false,
             'user',
             '',
-            true
+            $join
         );
     } catch (\Exception $e) {
         return 'threw: ' . $e->getMessage();
@@ -263,6 +271,17 @@ $t->check(
     'caller asks for shutdown, session box not ticked: still shutdown (got: '
     . var_export($got, true) . ')',
     1 === $got
+);
+
+// Two sessions named "lab". The boot menu knows which one the PIN opens.
+$GLOBALS['twin'] = true;
+$t->check('the name alone takes the first of two sessions', 0 === joinLab(1, false));
+$got = joinLab(1, false, new MulticastSession(9));
+$t->check('a known session is joined, not its namesake (got: ' . var_export($got, true) . ')', 1 === $got);
+$got = joinLab(1, false, (new MulticastSession())->set('id', 99));
+$t->check(
+    'a session of another storage group falls back to the name (got: ' . var_export($got, true) . ')',
+    0 === $got
 );
 
 $GLOBALS['reported'] = true;

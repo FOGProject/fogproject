@@ -6,7 +6,7 @@
  * A storage node runs the service classes under packages/web/src/Service/,
  * the daemons under packages/service/, the web entry points under
  * packages/web/service/, and the classes they load from packages/web/src/Net,
- * Agent, Boot and TaskHandling. Its database account holds SELECT only. The
+ * Agent, Boot, TaskHandling and Util. Its database account holds SELECT only. The
  * check reads the source and refuses:
  *  - an INSERT, UPDATE, DELETE or REPLACE statement, or an ORM write (save(),
  *    destroy(), a manager's update()/add()), in those trees, unless the file
@@ -65,6 +65,7 @@ const WIDENED = [
     // Routed in this round (ADR 0062).
     'web/src/Agent/SoftwareCache.php' => [5, true, 'routed: cacheNode record and restamp'],
     'web/src/Boot/BootMenuBase.php' => [1, true, 'routed: taskBind (the task save)'],
+    'web/src/Boot/SecureBootState.php' => [1, true, 'routed: hostBoot (FOS Secure Boot state)'],
     'web/src/Net/TaskBootArm.php' => [4, true, 'arm() routed as bootArm; release() runs in fossecrets.php on the main server'],
     'web/src/Boot/IpxeBootMenu.php' => [12, true, 'routed: hostBoot (arch, Secure Boot state), ipxeLog (the iPXE product record), hostMok (the mok-pending stamp), hostIdentity (the two inventory writes). The five createImagePackage() calls and the product key change need an account that only the main server can check: main server only, login-gated, redirected (every chain that leads to them goes to the main server on a node; the check below)'],
     'web/src/TaskHandling/TaskingElement.php' => [1, false, 'FOS check-in and error endpoints, main server (web=)'],
@@ -80,9 +81,8 @@ const WIDENED = [
     'web/service/secureboot.report.php' => [2, false, 'FOS report endpoint, main server (web=)'],
     'web/src/TaskHandling/TaskError.php' => [4, false, 'FOS check-in and error endpoints, main server (web=)'],
     'web/src/TaskHandling/TaskQueue.php' => [14, false, 'FOS check-in and check-out, main server (web=)'],
-    'web/src/Net/ReportToken.php' => [1, false, 'mints a report token in hostinfo.php, main server'],
-    'web/src/Net/UploadToken.php' => [1, false, 'mints an upload token in hostinfo.php, main server'],
-    'web/src/Net/ContentToken.php' => [1, false, 'mints a read token in hostinfo.php, main server'],
+    'web/src/Net/ContentToken.php' => [1, false, 'stores read, report and upload token hashes in hostinfo.php, main server'],
+    'web/src/Net/UploadToken.php' => [2, false, 'binds an upload token to an address and marks a later call in hostinfo.php, main server'],
     'web/src/Net/NetworkProfileDbWriter.php' => [1, false, 'the web UI import of a network profile, main server'],
     'web/src/Net/NodeIdentity.php' => [5, false, 'the key rows of nodereport.php and noderegister.php, main server'],
     'web/src/Net/NodeRegisterEndpoint.php' => [4, false, 'noderegister.php, main server'],
@@ -91,6 +91,12 @@ const WIDENED = [
     'web/src/Net/NodeCreds.php' => [1, false, 'nodereport.php, main server: nodeCreds mints the ngmKey of the asking node (ADR 0063)'],
     'web/src/Boot/FosTlsPin.php' => [1, false, 'nodecert.php, main server: saves the pin of a node'],
     'web/src/Agent/Snapins.php' => [9, false, 'the agent API, main server; markInProgress() runs through ContentEndpoint snapinStart on a node'],
+    // The rules that the services, the pages and the endpoints share.
+    'web/src/Util/ImageSource.php' => [8, false, 'handBack() and handBackVerified(): the replicator of the main server (checked below); promote(), landed(), revert(): the FOS check-out and the pull, main server; confirmLanding(), usePrimaryCopy(): the web UI'],
+    'web/src/Util/DeployPolicy.php' => [1, false, 'warnIfUnverified(): the task log line of a FOS check-in, main server; the multicast daemon passes no task'],
+    'web/src/Util/ImageIntegrity.php' => [2, false, 'request(): the web UI and the REST API, main server'],
+    'web/src/Util/ImageGenerations.php' => [4, false, 'restore(): the web UI and the REST API, main server'],
+    'web/src/Util/HardwareModelAssignment.php' => [1, false, 'the inventory reports of FOS and the agent API, main server'],
     // The fog-client agent API: its server address is the main server.
     'web/src/Agent/DirectoryFacts.php' => [1, false, 'the agent API, main server'],
     'web/src/Agent/DirectoryJoin.php' => [2, false, 'the agent API, main server'],
@@ -126,6 +132,7 @@ foreach ([
     $root . '/web/src/Agent',
     $root . '/web/src/Boot',
     $root . '/web/src/TaskHandling',
+    $root . '/web/src/Util',
 ] as $tree) {
     if (!is_dir($tree)) {
         continue;
@@ -139,7 +146,7 @@ foreach ([
 }
 sort($files);
 $fail = [];
-$write = '/\b(?:INSERT\s+(?:IGNORE\s+)?INTO|UPDATE\s+`|DELETE\s+FROM|REPLACE\s+INTO)|->\s*(?:save|destroy)\s*\(\)|Manager\(\)\)?\s*->\s*(?:update|add|delete)\s*\(|deletemass\s*\(|(?:->|::)\s*(?:createImagePackage|addMAC|addPendMAC|addSnapin|setAD|taskCheckIn|expireTaskCheckin|leaveMulticastSession|recordState|recordStates)\s*\(/i';
+$write = '/\b(?:INSERT\s+(?:IGNORE\s+)?INTO|UPDATE\s+`|DELETE\s+FROM|REPLACE\s+INTO)|->\s*(?:save|destroy)\s*\(\)|Manager\(\)\)?\s*->\s*(?:update|add|delete)\s*\(|deletemass\s*\(|(?:->|::)\s*(?:createImagePackage|addMAC|addPendMAC|addSnapin|setAD|taskCheckIn|expireTaskCheckin|leaveMulticastSession|recordState|recordStates|addCapturedSize)\s*\(/i';
 // The methods of src/Items that save, as a write: the call is a write at its
 // call site, not only inside the model (which the scan does not read).
 $counts = [];
@@ -248,6 +255,26 @@ if (substr_count($sc, 'NodeWrites::route') < 2) {
 $fr = (string)file_get_contents($root . '/web/src/Service/FOGReplicator.php');
 if (1 !== preg_match('/NodeWrites::route\(\[\'op\' => \'syncCycle\'/', $fr)) {
     $fail[] = 'FOGReplicator::_stampCycle does not ask NodeWrites::route()';
+}
+// The hand-back of an image writes imageGroupAssoc, which no node may: each of
+// its two callers is a replicator pass that a storage node install leaves first.
+$svc = (string)file_get_contents($root . '/web/src/Service/FOGService.php');
+if (1 !== substr_count($svc, 'ImageSource::handBack(')
+    || 1 !== preg_match('/&& static::onStorageNodeInstall\(\)\s*\) \{[^{}]*\} elseif \(\$branchHubGroupID > 0\s*&& ImageSource::handBack\(/', $svc)
+) {
+    $fail[] = 'FOGService calls ImageSource::handBack() without the storage-node gate before it';
+}
+if (1 !== substr_count($fr, 'ImageSource::handBackVerified(')
+    || 1 !== preg_match('/function _handBackVerified\(\)\s*\{[^{}]*self::isStorageNodeInstall\(\)\) \{\s*return;/', $fr)
+) {
+    $fail[] = 'FOGReplicator::_handBackVerified() does not return first on a storage node install';
+}
+foreach ($files as $file) {
+    if (!in_array(basename($file), ['ImageSource.php', 'FOGService.php', 'FOGReplicator.php'], true)
+        && 1 === preg_match('/ImageSource::handBack(?:Verified)?\(/', (string)file_get_contents($file))
+    ) {
+        $fail[] = substr($file, strlen($root) + 1) . ' hands an image back and is not a gated caller';
+    }
 }
 // The web paths a node serves ask the main server by operation name.
 foreach ([

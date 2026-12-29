@@ -7,10 +7,10 @@
  * keep only the live generation. This pins that the image replicator cannot
  * reach that folder:
  *
- *  1. the REAL FOGService::globrecursive(), with the pattern
- *     replicateItems() lists an image folder with, run on an image folder
- *     whose storage root holds .chunks/fog-<ID>/store, archive and
- *     pending, lists every file of the image and no .chunks path;
+ *  1. the REAL FOGService::syncLocalFiles(), which replicateItems() lists an
+ *     image folder with, run on an image folder whose storage root holds
+ *     .chunks/fog-<ID>/store, archive and pending, lists every file of the
+ *     image and no .chunks path;
  *  2. replicateItems() lists and mirrors <ftppath>/<image path>, never the
  *     ftppath itself, for an image folder;
  *  3. an image path whose first part is .chunks is refused on save
@@ -80,21 +80,23 @@ foreach ([
     file_put_contents($root . '/' . $rel, 'x');
 }
 
-// 1. The list replicateItems() builds for an image folder: the same
-// pattern, by the real globrecursive().
+// 1. The list replicateItems() builds for an image folder, by the real
+// syncLocalFiles().
 $verifySrc = (string)file_get_contents($repo . '/packages/web/src/Service/FOGService.php');
 $t->check(
-    'replicateItems() lists an image folder with globrecursive("$path/**{,.}*[!.,!..]", GLOB_BRACE)',
-    1 === preg_match('/\$localfilescheck = self::globrecursive\(\s*"\$path\/\*\*\{,\.\}\*\[!\.,!\.\.\]",\s*GLOB_BRACE\s*\);/', $verifySrc)
+    'replicateItems() lists an image folder with syncLocalFiles($path, ...)',
+    1 === preg_match('/\$localfilescheck = array_filter\(\s*self::syncLocalFiles\(\$path, \'\', \$incomplete, true, \$notFiles\),/', $verifySrc)
 );
-$list = FOGService::globrecursive("$root/img7/**{,.}*[!.,!..]", GLOB_BRACE);
+$walk = new \ReflectionMethod(FOGService::class, 'syncLocalFiles');
+$walk->setAccessible(true);
+$incomplete = false;
+$list = $walk->invokeArgs(null, ["$root/img7", '', &$incomplete, true]);
 $t->check(
     'the list of an image folder holds no .chunks path, though its storage root holds .chunks/fog-<ID>/store, archive and pending',
     [] === preg_grep('/\.chunks/', $list)
 );
-// The glob also never lists a name that starts with a dot, so the line
-// above holds for any folder. This one pins the scope: every path is inside
-// the image folder, never beside it in the storage root.
+// The scope: every path is inside the image folder, never beside it in the
+// storage root.
 $t->check(
     'every listed path is inside the image folder',
     count($list) > 0

@@ -291,6 +291,25 @@ class Role extends FOGController
             self::normalizeNetworks($this->get('allowednetworks'))
         );
         $this->_assertNetworksKeepActingUser();
+        // Before the row is written, so a refusal changes nothing.
+        if (count($this->assocAdded('RoleUser', 'user'))
+            || count($this->assocAdded('RoleUserGroup', 'usergroup'))
+        ) {
+            Authorization::assertCanAssignRoles([$this->get('id')]);
+        }
+        if (count($this->assocDropped('RoleUser', 'user'))
+            || count($this->assocDropped('RoleUserGroup', 'usergroup'))
+        ) {
+            Authorization::assertCanAssignRoles([$this->get('id')], true);
+        }
+        if ($this->isDirty('permissions')) {
+            $isNew = (int)$this->get('id') < 1;
+            $this->_assertCanGrant(
+                $isNew
+                    ? self::normalizePermissions($this->get('permissions'))
+                    : $this->_permissionDelta()['add']
+            );
+        }
         // Propagate a failed write rather than reporting success; the
         // association work below has no row to attach to either. See
         // tests/save-propagates-failure.test.php.
@@ -331,8 +350,10 @@ class Role extends FOGController
         );
         if (!$allowed) {
             throw new \Exception(
-                // One literal, so xgettext can extract it.
-                _('This change would lock you out: your current address is not in the allowed networks of a role you hold.')
+                self::$FOGUser->networkRefusalText(
+                    // One literal, so xgettext can extract it.
+                    _('This change would lock you out: your current address is not in the allowed networks of a role you hold.')
+                )
             );
         }
     }
@@ -506,7 +527,7 @@ class Role extends FOGController
                     );
                 }
                 $result = self::_keepUntouchedNodes(
-                    self::_collapsePermissions($result, $registry),
+                    self::_collapsePermissions($result, $registry, $cur),
                     $cur,
                     array_merge($removed, array_diff($ePosted, $eBase))
                 );
@@ -570,12 +591,16 @@ class Role extends FOGController
      * 'tasktype.*' itself is in the list, it is stored alone, as the tab
      * stores it.
      *
+     * A node also stays as its actions when the caller may grant each action
+     * but not '<node>.*', which covers actions a later release adds.
+     *
      * @param array $list     an expanded list
      * @param array $registry node => actions
+     * @param array $cur      the rows stored now
      *
      * @return array
      */
-    private static function _collapsePermissions(array $list, array $registry)
+    private static function _collapsePermissions(array $list, array $registry, array $cur)
     {
         foreach ($registry as $node => $actions) {
             $actions = (array)$actions;
@@ -586,7 +611,9 @@ class Role extends FOGController
             foreach ($actions as $action) {
                 $names[] = "{$node}.{$action}";
             }
-            if (count(array_diff($names, $list))) {
+            if (count(array_diff($names, $list))
+                || !Authorization::mayGrant("{$node}.*", $cur)
+            ) {
                 continue;
             }
             $list = array_merge(array_diff($list, $names), ["{$node}.*"]);
@@ -724,6 +751,28 @@ class Role extends FOGController
         return $keyOk || is_array($lists['permissions'] ?? null);
     }
     /**
+     * Refuses new permission rows the caller may not grant.
+     *
+     * save() asks before it writes the role, so a refusal changes nothing.
+     * _syncPermissions() asks again beside the write itself.
+     *
+     * @param array $add the permissions to add
+     *
+     * @throws \Exception when one may not be granted
+     *
+     * @return void
+     */
+    private function _assertCanGrant(array $add)
+    {
+        if (!count($add)) {
+            return;
+        }
+        $have = RolePermission::storedNames($this->get('id'));
+        foreach ($add as $permission) {
+            Authorization::assertCanGrant($permission, $have);
+        }
+    }
+    /**
      * Sync the rolePermissions rows to the in-memory permission list.
      *
      * Permission rows carry payload strings ('host.edit', 'image.*', '*'),
@@ -758,9 +807,7 @@ class Role extends FOGController
         // deleted, so a refused grant changes nothing. It used to run after
         // the deletes, and a refused '*' left the role with its removals
         // applied and nothing added.
-        foreach ($add as $permission) {
-            Authorization::assertCanGrant($permission);
-        }
+        $this->_assertCanGrant($add);
         if (count($rem ?: [])) {
             Route::deletemass(
                 'rolepermission',

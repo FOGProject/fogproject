@@ -185,7 +185,7 @@ if ($after !== $before) {
 
 if ($failures) {
     fwrite(STDERR, "FAIL:\n  " . implode("\n  ", $failures) . "\n");
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo "PASS: a zero-date default no longer blocks a schema step's ALTER (forum 18266)\n";
-exit(0);
+FogTestHarness::verdict(0);

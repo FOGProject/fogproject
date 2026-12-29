@@ -273,9 +273,13 @@ $t->check(
     1 === preg_match('/\$this->multijoin\(\s*\(int\)\$row\[\'targetID\'\],\s*\(string\)\$requester->get\(\'name\'\),\s*\(int\)\$requester->get\(\'id\'\)\s*\)/', $boot)
 );
 $t->check(
-    'multijoin() takes the owner and falls back to the posted username',
+    'multijoin() takes the owner and falls back to the account that signed in',
     false !== strpos(methodBody($menuSrc, 'multijoin'), "null === \$username")
-    && false !== strpos(methodBody($menuSrc, 'multijoin'), "IpxeForm::param('username', '')")
+    && false !== strpos(methodBody($menuSrc, 'multijoin'), '$this->_signedInName')
+);
+$t->check(
+    'multijoin() passes the owner on for a host with no record',
+    false !== strpos(methodBody($menuSrc, 'multijoin'), '$this->falseTasking($MultiSess, false, $username)')
 );
 $t->check('bootPin() audits BOOTPIN_USED', false !== strpos($boot, 'Audit::BOOTPIN_USED'));
 $t->check(
@@ -389,9 +393,11 @@ $t->check(
     false !== strpos(methodBody($taskSrc, 'requestpinPost'), 'BootPin::issueForSession(')
 );
 $t->check(
-    'the column and the modal are both gated on task.task',
-    false !== strpos(methodBody($taskSrc, '_multicastPane'), "Authorization::can('task.task')")
-    && false !== strpos(methodBody($taskSrc, '_tabbed'), "Authorization::can('task.task')")
+    'the column and the modal are both gated on task.task and the Multi-Cast type',
+    false !== strpos(methodBody($taskSrc, '_multicastPane'), 'if (self::_mayTaskMulticast()) {')
+    && false !== strpos(methodBody($taskSrc, '_tabbed'), "if (self::_mayTaskMulticast()) {\n            echo \$this->_bootPinModal();")
+    && false !== strpos(methodBody($taskSrc, '_mayTaskMulticast'), "Authorization::can('task.task')")
+    && false !== strpos(methodBody($taskSrc, '_mayTaskMulticast'), 'Authorization::canTaskType(TaskType::MULTICAST)')
 );
 $t->check(
     'the JS adds the column only when the modal is on the page',
@@ -507,8 +513,8 @@ $t->check(
 
 // The site-scope check lives in one place.
 $t->check(
-    'issueForSession() checks the session is visible, answering 404',
-    false !== strpos(methodBody($pinSrc, 'issueForSession'), 'self::sessionInScope(')
+    'issueForSession() checks the session and its hosts, answering 404',
+    false !== strpos(methodBody($pinSrc, 'issueForSession'), 'self::requireSession(')
 );
 $t->check(
     'the site-scope test exists once, in BootPin::sessionInScope()',
@@ -518,7 +524,8 @@ $t->check(
 );
 $t->check(
     'and the manager seam delegates to it',
-    false !== strpos(methodBody($src('src/Managers/BootPinManager.php'), 'sessionVisible'), 'BootPin::sessionInScope(')
+    false !== strpos(methodBody($src('src/Managers/BootPinManager.php'), 'sessionVisible'), 'BootPin::mayUseSession(')
+    && false !== strpos(methodBody($pinSrc, 'mayUseSession'), 'self::sessionInScope(')
 );
 $t->check(
     'and the route and the page no longer carry a copy of it',
@@ -750,13 +757,13 @@ $t->check(
     && false !== strpos($deployBody, "falseTasking('', \$Image, \$username, \$askDisk)")
 );
 $t->check(
-    'falseTasking() takes the owner, and falls back to the posted username',
+    'falseTasking() takes the owner, and falls back to the account that signed in',
     1 === preg_match(
         '/function falseTasking\(\s*\$mc = false,\s*\$Image = false,\s*\$username = null,\s*\$askDisk = true\s*\)/',
         $menuSrc
     )
     && false !== strpos(methodBody($menuSrc, 'falseTasking'), "null === \$username")
-    && false !== strpos(methodBody($menuSrc, 'falseTasking'), "IpxeForm::param('username', '')")
+    && false !== strpos(methodBody($menuSrc, 'falseTasking'), '$this->_signedInName')
 );
 $confirmImg = methodBody($menuSrc, '_pinImageConfirm');
 foreach ([

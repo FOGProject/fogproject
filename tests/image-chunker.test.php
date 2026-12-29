@@ -1346,8 +1346,8 @@ $t->check(
         && 1 === preg_match('/\|\| \(int\)self::getSetting\(\'IMAGECHUNKINDEX\'\) < 1\s*\) \{\s*return;/', $body('_chunkIndexSweep'))
 );
 $t->check(
-    'the hook is in _verifyNode(), after its loop over the images; the sweep is in _commonOutput(), after its loop over the nodes and the archive step (#2331); they and the archive step are the only starts',
-    1 === preg_match('/foreach \(\$imageIDs as \$imageID\) \{\s*\$this->_verifyImage\(\$StorageNode, \(int\)\$imageID\);\s*\}\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexNode\(\$StorageNode, \$imageIDs\);/', $body('_verifyNode'))
+    'the hook is in _verifyNode(), after verifyImages(); the sweep is in _commonOutput(), after its loop over the nodes and the archive step (#2331); they and the archive step are the only starts',
+    1 === preg_match('/\$this->verifyImages\(\$StorageNode, \$imageIDs\);\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexNode\(\$StorageNode, \$imageIDs\);/', $body('_verifyNode'))
         && 1 === preg_match('/foreach \(\$nodes as \$StorageNode\) \{\s*\$this->_verifyNode\(\$StorageNode\);\s*\}\s*(?:\/\/[^\n]*\n\s*)*\$this->_archivePass\(\$nodes\);\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexSweep\(\);/', $body('_commonOutput'))
         && 1 === substr_count($iv, '->_chunkIndexNode(')
         && 1 === substr_count($iv, '->_chunkIndexSweep(')
@@ -1362,7 +1362,7 @@ $t->check(
         && 3 === substr_count($body('_restoreStart'), '->startChunkIndex(')
 );
 $look = $body('waitUntilDue') . $body('serveNodeRequests') . $body('_serveRequests')
-    . $body('serveImage') . $body('_verifyImage');
+    . $body('serveImage') . $body('_verifyImage') . $body('verifyImages');
 $t->check(
     'serveImage(), _verifyImage() and the $tick look never start the child; the look only reaps',
     0 === preg_match('/startChunkIndex|_chunkIndexNode|_chunkIndexSweep/', $look)
@@ -1415,7 +1415,7 @@ $imageRow = ['imageID' => 5, 'imageName' => 'Legacy', 'imagePath' => 'legacy',
 foreach (['Image', 'OS', 'ImagePartitionType', 'ImageType', 'Architecture'] as $class) {
     $imageRow += array_fill_keys(array_values($columnsOf('FOG\Items\\' . $class)), '');
 }
-$db->responder = function ($sql, $params) use ($imageRow) {
+$db->responder = function ($sql, $params) use (&$imageRow) {
     if (preg_match('/FROM `images`.*WHERE `imageID`/s', $sql)) {
         return $imageRow;
     }
@@ -1466,15 +1466,54 @@ $t->check(
         return (new FOG\Items\Image(5))->set('path', '.fog-pull/legacy');
     })
 );
-foreach (['win10/.chunks', 'chunks', '.chunksx', 'win10/.fog-pull', 'fog-pull', '.fog-pullx'] as $path) {
+// A capture keeps replaced copies beside the image under these names (#3494).
+foreach (['win10.movetmp', 'win10.movetmp.img5.gen3', 'win10.MOVETMP.img5.gen3.2.drop', 'lab/win10.movetmp.drop', 'win10.movetmp/x'] as $path) {
     $t->check(
-        "Image::save() takes $path: only a first folder named .chunks or .fog-pull is reserved",
+        "Image::save() refuses a new image at $path",
+        0 === strpos(
+            $save(function () use ($path) {
+                return (new FOG\Items\Image())->set('name', 'New image')->set('path', $path)
+                    ->set('imageTypeID', 1)->set('osID', 9);
+            }),
+            "The image path $path has a folder name that FOG gives to replaced copies"
+        )
+    );
+}
+foreach (
+    ['win10/.chunks', 'chunks', '.chunksx', 'win10/.fog-pull', 'fog-pull', '.fog-pullx', 'win10.movetmpx', 'win10.movetmp.genx'] as $path
+) {
+    $t->check(
+        "Image::save() takes $path: only the reserved names are refused",
         'wrote' === $save(function () use ($path) {
             return (new FOG\Items\Image())->set('name', 'New image')->set('path', $path)
                 ->set('imageTypeID', 1)->set('osID', 9);
         })
     );
 }
+
+// The longest name of a replaced copy must fit in the last folder name (#3494).
+$longest = strlen('.movetmp.img2147483647.gen4294967295.999.drop');
+foreach (['x' => 1, 'é' => 2] as $char => $bytes) {
+    $fits = str_repeat($char, intdiv(255 - $longest, $bytes));
+    foreach (['wrote' => $fits, 'The last folder name of the image path' => $fits . $char] as $want => $name) {
+        $got = $save(function () use ($name) {
+            return (new FOG\Items\Image())->set('name', 'New image')->set('path', 'lab/' . $name)
+                ->set('imageTypeID', 1)->set('osID', 9);
+        });
+        $t->check(
+            'Image::save(), a last folder name of ' . strlen($name) . ' bytes: ' . ('wrote' === $want ? 'taken' : 'refused'),
+            0 === strpos($got, $want)
+        );
+    }
+}
+$imageRow['imagePath'] = str_repeat('x', 250);
+$t->check(
+    'Image::save() takes a stored image with a longer name when its path does not change',
+    'wrote' === $save(function () {
+        return (new FOG\Items\Image(5))->set('description', 'other');
+    })
+);
+$imageRow['imagePath'] = 'legacy';
 
 // Regression pin (passed before this change): the SEGMENT rule of
 // SyncPathRules already refuses a folder that starts with a dot.

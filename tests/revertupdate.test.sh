@@ -31,6 +31,8 @@
 #   I  --restore-db, the checked-out commit cannot be read -> says so, nothing
 #                             invoked
 #   J  --checkout to a commit with no 1.6 System.php -> points at revertfog.sh
+#   L  a linked dump folder in a path with a space -> listed; a dump folder that
+#                             cannot be read -> says that, not "none" (#3825)
 #
 # Root: the script refuses to run as anyone else, so this uses `unshare -r`.
 # If unprivileged user namespaces are unavailable the test SKIPS.
@@ -56,7 +58,7 @@ check() { [[ $1 == "$2" ]] && ok "$3" || bad "$3 (expected '$2', got '$1')"; }
 has()   { [[ "$1" == *"$2"* ]] && ok "$3" || bad "$3 (missing: $2)"; }
 hasnt() { [[ "$1" != *"$2"* ]] && ok "$3" || bad "$3 (unexpectedly present: $2)"; }
 
-WORK=$(mktemp -d)
+WORK=$(mktemp -d) || exit 1
 trap 'rm -rf "$WORK"' EXIT
 STUB="$WORK/stub"
 LOG="$WORK/calls.log"
@@ -326,18 +328,25 @@ return [
             'run' => function (): array { return []; },
         ],
         [
-            'id' => 'gh2-b',
-            'requires' => ['gh1-a'],
-            'run' => function (): array { return []; },
-        ],
-        [
             'id' => 'Bad_ID',
             'run' => function (): array { return []; },
         ],
     ],
 ];
 EOF
-git -C "$WORK/checkout-k" commit -q -am "k2"
+# gh2-b is a file of the steps directory (#3193), so schemaOfCommit() must
+# read it with ls-tree at the commit. A README there is not a step.
+mkdir -p "$WORK/checkout-k/packages/web/commons/schema-named"
+cat > "$WORK/checkout-k/packages/web/commons/schema-named/gh2-b.php" <<'EOF'
+<?php
+return [
+    'id' => 'gh2-b',
+    'requires' => ['gh1-a'],
+    'run' => function (): array { return []; },
+];
+EOF
+printf "    'id' => 'gh8-readme',\n" > "$WORK/checkout-k/packages/web/commons/schema-named/README.md"
+git -C "$WORK/checkout-k" add -A && git -C "$WORK/checkout-k" commit -q -m "k2"
 K2=$(git -C "$WORK/checkout-k" rev-parse HEAD)
 mkdump2() { # <file> <insert lines...>
     local f="$1"; shift
@@ -371,6 +380,34 @@ LIVEIDS=$'gh1-a' PROGDIR="$WORK/fog-k" run --restore-db "$DUMPS/fog_sql_4702_202
 check "$rc" "1" "--restore-db of a dump that lacks a step the code carries is refused"
 has "$out" "REFUSED" "says so"
 hasnt "$calls" "DROP TABLE" "and drops nothing"
+
+echo "== L: a linked dump folder, and one that cannot be read (#3825) =="
+useBackups() { # <DB_backup_path>
+    mkdir -p "$WORK/fog-l"
+    sed "s|^DB_backup_path=.*|DB_backup_path='$1'|" "$PROG/.fogsettings" > "$WORK/fog-l/.fogsettings"
+}
+mkdir "$WORK/with space"
+ln -s "$DUMPS" "$WORK/with space/fogDBbackups"
+ln -s "$WORK/with space" "$WORK/linked"
+useBackups "$WORK/linked"
+PROGDIR="$WORK/fog-l" run
+has "$out" "fog_sql_4600_20260901_120000.sql  schema 410" "a dump behind a link is listed"
+useBackups "$WORK/with space"
+PROGDIR="$WORK/fog-l" run
+has "$out" "fog_sql_4600_20260901_120000.sql  schema 410" "and so is one in a path with a space"
+mkdir "$WORK/dangling"
+ln -s "$WORK/not-mounted" "$WORK/dangling/fogDBbackups"
+useBackups "$WORK/dangling"
+PROGDIR="$WORK/fog-l" run
+has "$out" "|   cannot read $WORK/dangling/fogDBbackups" "a link to nothing is reported as unreadable"
+hasnt "$out" "|   none" "and not as a folder with no dump"
+PROGDIR="$WORK/fog-l" run --restore-db "$WORK/dangling/fogDBbackups/fog_sql_4650_20260902_120000.sql" --yes
+check "$rc" "1" "--restore-db from that folder is refused"
+has "$out" "$WORK/dangling/fogDBbackups is not readable" "and names the folder"
+hasnt "$out" "does not exist or is empty" "and does not call the dump missing"
+useBackups "$WORK/never-made"
+PROGDIR="$WORK/fog-l" run
+has "$out" "|   none" "a folder that is not there still has no dump"
 
 echo
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"

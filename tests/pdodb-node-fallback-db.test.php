@@ -66,7 +66,8 @@ if (in_array($case, ['missing', 'denied', 'empty', 'views', 'revoked'], true)) {
     $link->setValue(null, false);
     $name->setValue(null, DATABASE_NAME);
     $again = new FOG\Db\PDODB();
-    exit(0);
+    // This child reports to the parent below, which decides pass or fail.
+    FogTestHarness::verdict(0);
 }
 
 if (!getenv('FOG_TEST_DSN')) {

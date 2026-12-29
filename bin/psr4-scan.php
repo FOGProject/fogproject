@@ -189,6 +189,8 @@ const TABLE = [
     'WinpeStore' => 'Util',
     'WinpeTransport' => 'Util',
     'WinpeSshTransport' => 'Util',
+    // The PHP upload limits (#3662). Static, extends nothing.
+    'UploadLimit' => 'Util',
     // The chunk index of a storage node (#2487). It extends nothing, so no
     // RULES ancestry rule places it, and chunk-index.php requires it by its
     // installed path, src/Util/ImageChunker.php. Util: no entity, no page.
@@ -205,6 +207,7 @@ const TABLE = [
     // no parent, so no RULES ancestry rule places it. Util: both
     // UserManagement and FOGConfigurationPage draw it, and neither owns it.
     'TokenIssueForm' => 'Util',
+    'VersionLabel' => 'Util',
     // The reader of a key file under FOG_PKI_DIR/secrets (boot PIN and
     // webhook keys). Static, no parent, so no RULES ancestry rule places it.
     // Util: BootPin and SecretBox both read through it, and neither owns it.
@@ -584,6 +587,9 @@ const TABLE = [
     // and the Storage Sync page and SyncPath::save() will. None owns it
     // (#2336).
     'SyncPathRules' => 'Util',
+    // Util for the same reason: every service, service_lib.php, FOGBase's own
+    // logs, the Log Viewer and Setting::save() use it (#3924).
+    'ServiceLog' => 'Util',
     'StorageScriptConflict' => 'Exception',
     // The refusal of a group multicast deploy that spans storage groups
     // (#2313). No class it extends is placed by RULES.
@@ -594,6 +600,9 @@ const TABLE = [
     // The refusal DeployPolicy throws (#2429). No class it extends is placed
     // by RULES.
     'DeployRefused' => 'Exception',
+    // The refusal of a capture of a protected image. No class it extends is
+    // placed by RULES.
+    'ImageProtected' => 'Exception',
     'SnapinSaveException' => 'Exception',
     'UploadException' => 'Exception',
     // The 409 an edit POST answers when two writers changed one column

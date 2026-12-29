@@ -215,6 +215,15 @@ $r = NodeCertIssuer::issue(
 );
 $check('A refused name in another case still matches the PTR', 200 === $r['code'] && 2 === count($runs));
 
+// 8. The reason a node prints leaves out sudo's host name warning, unless the
+// warning is all there is (#3905).
+$warning = 'sudo: unable to resolve host fog: Name or service not known';
+$error = 'sudo: unable to execute /opt/fog/bin/fog-sign-node-cert: No such file or directory';
+$check('Reason, one line: kept', $error === NodeCertIssuer::reason("$error\n"));
+$check('Reason, warning then error: only the error', $error === NodeCertIssuer::reason("$warning\n$error\n"));
+$check('Reason, only the warning: kept', $warning === NodeCertIssuer::reason("$warning\n"));
+$check('Reason, no output: empty', '' === NodeCertIssuer::reason(null));
+
 // ---------------------------------------------------------------------------
 // The real service/nodecert.php, run in php-fpm.
 //
@@ -329,7 +338,7 @@ namespace FOG\Router {
 namespace {
     define('FOG_BASE_DIR', getenv('NC_TREE'));
     define('DS', '/');
-    define('BASEPATH', getenv('NC_TREE') . '/');
+    define('FOG_WEB_DIR', getenv('NC_TREE'));
     require getenv('NC_ISSUER');
 }
 STUB
@@ -339,6 +348,10 @@ file_put_contents(
     <<<'SUDO'
 #!/bin/bash
 # sudo -n <helper> <type> <reqid>: acts as fog-sign-node-cert.
+if [[ -s $NC_TREE/case.fail ]]; then
+    cat "$NC_TREE/case.fail" >&2
+    exit 1
+fi
 reqid="$4"
 san="$NC_TREE/nodecert-staging/$reqid.san"
 echo "$(tr '\n' ' ' < "$san")" >> "$NC_TREE/runs.log"
@@ -548,5 +561,16 @@ $check(
     'real script, first run succeeds: the PTR is what was issued',
     in_array('DNS:' . $ptr, $r['json']['names'] ?? [], true)
 );
+
+// sudo warns about the host name, then cannot start the helper (#3905).
+file_put_contents("$tree/case.fail", "$warning\n$error\n");
+$r = $runScript('node1.lab.test', '');
+$check('real script, sudo warning then error: 500', 500 === $r['status'], $r['raw']);
+$check(
+    'real script, sudo warning then error: the node gets the error only',
+    $error === ($r['json']['error'] ?? ''),
+    $r['raw']
+);
+$check('real script, sudo warning then error: the log keeps both', false !== strpos($r['log'], $warning));
 
 exit($failures > 0 ? 1 : 0);

@@ -39,6 +39,20 @@ use FOG\Base\FOGController;
 class ImageArchive extends FOGController
 {
     /**
+     * The characters that iaPendingPath holds. A database server that is not
+     * strict cuts a longer path without an error, and the row would then
+     * name no folder (#3494).
+     *
+     * @var int
+     */
+    const PENDING_PATH_LENGTH = 255;
+    /**
+     * Why a copy with a longer pending path is not archived (#3494). It does
+     * not end by itself, so the capture names the way out with it.
+     * Untranslated: it goes into the audit row (ADR 0021).
+     */
+    const PATH_TOO_LONG = 'the image path is too long for the history';
+    /**
      * The table.
      *
      * @var string

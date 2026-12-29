@@ -375,23 +375,45 @@ $t->check('reported: memserials becomes the fingerprint', $fp === SmbiosIdentity
 $t->check('reported: memserials from a string', $fp === SmbiosIdentity::reported('memserials', "A1B2C3D4\nE5F6A7B8"));
 $t->check('reported: another field is unchanged', ' ab ' === SmbiosIdentity::reported('sysserial', ' ab '));
 
-// 12. A fingerprint scores like a serial.
+// 12. A fingerprint is a tiebreaker only (#1902): it scores beside a UUID or
+// a serial, never alone.
 $other = SmbiosIdentity::memoryFingerprint(['99887766']);
 $rows = [
     ['hostID' => 1, 'memserials' => $fp],
     ['hostID' => 2, 'memserials' => $other],
 ];
-$t->check('pick: a unique fingerprint identifies a host alone', 1 === SmbiosIdentity::pick(SmbiosIdentity::usable(['memserials' => $fp]), $rows));
+$t->check('pick: a unique fingerprint alone picks nothing', null === SmbiosIdentity::pick(SmbiosIdentity::usable(['memserials' => $fp]), $rows));
 $shared = [['hostID' => 1, 'memserials' => $fp], ['hostID' => 2, 'memserials' => strtoupper($fp)]];
 $t->check(
     'pick: a fingerprint two hosts share is a tie',
     null === SmbiosIdentity::pick(SmbiosIdentity::usable(['memserials' => $fp]), $shared)
 );
-// Positive control for the tie: the same rows, one host holds the fingerprint.
+// Positive control for the tie: the same rows, one host holds the fingerprint
+// beside a matching board serial, so it picks that host.
+$shared[0]['mbserial'] = 'BOARD-1';
 $shared[1]['memserials'] = $other;
 $t->check(
-    'pick: the same rows, one holder of the fingerprint, picks that host',
-    1 === SmbiosIdentity::pick(SmbiosIdentity::usable(['memserials' => $fp]), $shared)
+    'pick: the same rows, one holder of the fingerprint and the board serial, picks that host',
+    1 === SmbiosIdentity::pick(SmbiosIdentity::usable(['memserials' => $fp, 'mbserial' => 'BOARD-1']), $shared)
+);
+// #1902: the fingerprint breaks a tie between hosts that share a serial.
+$t->check(
+    'pick: the fingerprint breaks a system-serial tie',
+    1 === SmbiosIdentity::pick(
+        SmbiosIdentity::usable(['memserials' => $fp, 'sysserial' => 'SN-SHARED']),
+        [
+            ['hostID' => 1, 'sysserial' => 'SN-SHARED', 'memserials' => $fp],
+            ['hostID' => 2, 'sysserial' => 'SN-SHARED', 'memserials' => $other],
+        ]
+    )
+);
+// #1902: the fingerprint and an asset tag together are still no identity.
+$t->check(
+    'pick: a fingerprint and an asset tag with no UUID or serial pick nothing',
+    null === SmbiosIdentity::pick(
+        SmbiosIdentity::usable(['memserials' => $fp, 'caseasset' => 'TAG-ONE']),
+        [['hostID' => 1, 'memserials' => $fp, 'caseasset' => 'TAG-ONE']]
+    )
 );
 $uuidA = '4C4C4544-0042-3510-8051-B4C04F4B4D32';
 $rows = [
@@ -431,26 +453,39 @@ $t->check(
         ]
     )
 );
-// onlyMovedModules(): a row found only through a withheld fingerprint is no
-// candidate, so MachineIdentity::resolve() does not call the answer ambiguous.
+// primaryMatch(): only a row that matches the UUID or a serial is a candidate,
+// so MachineIdentity::resolve() does not call the answer ambiguous for a row
+// found through the fingerprint or the asset tag alone (#1902).
 $t->check(
-    'onlyMovedModules: a row found only by moved modules',
-    true === SmbiosIdentity::onlyMovedModules($reportB, ['hostID' => 1, 'memserials' => $fp, 'sysserial' => 'SERIAL-A'])
+    'primaryMatch: a row found only by moved modules is no candidate',
+    false === SmbiosIdentity::primaryMatch($reportB, ['hostID' => 1, 'memserials' => $fp, 'sysserial' => 'SERIAL-A'])
 );
 $t->check(
-    'onlyMovedModules: a matching serial keeps the row a candidate',
-    false === SmbiosIdentity::onlyMovedModules($reportB, ['hostID' => 1, 'memserials' => $fp, 'sysserial' => 'SERIAL-B'])
+    'primaryMatch: a row found only by the fingerprint, with a blank stored serial, is no candidate',
+    false === SmbiosIdentity::primaryMatch($reportB, ['hostID' => 1, 'memserials' => $fp, 'sysserial' => ''])
 );
 $t->check(
-    'onlyMovedModules: a row that also matches the UUID stays a candidate',
-    false === SmbiosIdentity::onlyMovedModules(
+    'primaryMatch: a row found only by the asset tag is no candidate',
+    false === SmbiosIdentity::primaryMatch(SmbiosIdentity::usable(['caseasset' => 'TAG-T']), ['hostID' => 1, 'caseasset' => 'TAG-T'])
+);
+$t->check(
+    'primaryMatch: a matching serial makes the row a candidate, in any case',
+    true === SmbiosIdentity::primaryMatch($reportB, ['hostID' => 1, 'memserials' => $fp, 'sysserial' => 'serial-b'])
+);
+$t->check(
+    'primaryMatch: a matching UUID makes the row a candidate',
+    true === SmbiosIdentity::primaryMatch(
         SmbiosIdentity::usable(['sysuuid' => $uuidA, 'memserials' => $fp, 'sysserial' => 'SERIAL-B']),
         ['hostID' => 1, 'sysuuid' => $uuidA, 'memserials' => $fp, 'sysserial' => 'SERIAL-A']
     )
 );
-// A moved-modules host that holds the reported asset tag stays a row: pick()
-// counts the tag's holders, and a tag that two hosts hold scores nothing.
-// Dropping host 1 here would leave host 2 the only holder, and its tag would
+$t->check(
+    'primaryMatch: a matching board serial makes the row a candidate',
+    true === SmbiosIdentity::primaryMatch(SmbiosIdentity::usable(['mbserial' => 'BOARD-1']), ['hostID' => 1, 'mbserial' => 'BOARD-1'])
+);
+// pick() sees every row, so it counts every holder of the reported asset tag:
+// a tag that two hosts hold scores nothing. Host 1 matches only the tag and
+// the fingerprint, and still counts as a holder, so host 2's tag does not
 // break the UUID tie with host 3.
 $tagReport = SmbiosIdentity::usable(['sysuuid' => $uuidA, 'sysserial' => 'SER-B', 'caseasset' => 'TAG-T', 'memserials' => $fp]);
 $tagRows = [
@@ -459,27 +494,23 @@ $tagRows = [
     ['hostID' => 3, 'sysuuid' => $uuidA],
 ];
 $t->check(
-    'onlyMovedModules: a host that holds the reported tag stays a row',
-    false === SmbiosIdentity::onlyMovedModules($tagReport, $tagRows[0])
-);
-$kept = array_values(array_filter($tagRows, function ($row) use ($tagReport) {
-    return !SmbiosIdentity::onlyMovedModules($tagReport, $row);
-}));
-$t->check(
-    'pick: after the filter, a tag two hosts hold still breaks no UUID tie',
-    null === SmbiosIdentity::pick($tagReport, $kept)
+    'pick: a tag two hosts hold breaks no UUID tie, though one holder is no candidate',
+    null === SmbiosIdentity::pick($tagReport, $tagRows)
+        && false === SmbiosIdentity::primaryMatch($tagReport, $tagRows[0])
 );
 $t->check(
     'pick: the serial comparison ignores case, so a case-only difference still picks',
     1 === SmbiosIdentity::pick($reportB, [['hostID' => 1, 'memserials' => $fp, 'sysserial' => 'serial-b']])
 );
+// #1902: with a placeholder or empty stored serial, nothing proves a move,
+// but the fingerprint is then the only match, and it never picks alone.
 $t->check(
-    'pick: the same fingerprint, a placeholder stored serial, still picks',
-    1 === SmbiosIdentity::pick($reportB, [['hostID' => 1, 'memserials' => $fp, 'sysserial' => 'To Be Filled By O.E.M.']])
+    'pick: the same fingerprint, a placeholder stored serial, picks nothing',
+    null === SmbiosIdentity::pick($reportB, [['hostID' => 1, 'memserials' => $fp, 'sysserial' => 'To Be Filled By O.E.M.']])
 );
 $t->check(
-    'pick: the same fingerprint, an empty stored serial, still picks',
-    1 === SmbiosIdentity::pick($reportB, [['hostID' => 1, 'memserials' => $fp, 'sysserial' => '']])
+    'pick: the same fingerprint, an empty stored serial, picks nothing',
+    null === SmbiosIdentity::pick($reportB, [['hostID' => 1, 'memserials' => $fp, 'sysserial' => '']])
 );
 $t->check(
     'pick: the same fingerprint, a matching serial, still picks',

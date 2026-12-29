@@ -93,6 +93,9 @@ function efuSeed(\PDO $pdo, $authSource, $apiOnly, $api)
         . " VALUES (1, 'efuser', ?, 'original display', ?, ?, ?, ?)"
     );
     $q->execute([$efuHash, $api, EFU_TOKEN, $authSource, $apiOnly]);
+    // The administrator guard fires these. The first firing on an empty
+    // database records the name, and that is no write of the edit.
+    $pdo->exec("INSERT IGNORE INTO `hookEvents` (`heName`) VALUES ('USER_TYPE_HOOK'), ('USER_TYPE_VALID')");
 }
 
 $base = [

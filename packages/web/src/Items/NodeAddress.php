@@ -13,6 +13,7 @@
 
 namespace FOG\Items;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Router\Route;
 
@@ -162,6 +163,56 @@ class NodeAddress extends FOGController
         return '';
     }
     /**
+     * Refuses to add, change or delete a node's address without full access:
+     * a node's address says which machine the server trusts as that node, as
+     * StorageNode::FULL_ACCESS_FIELDS does for the primary one. A run with no
+     * signed-in user is not limited.
+     *
+     * @throws \Exception code 403
+     *
+     * @return void
+     */
+    public static function assertMayChange()
+    {
+        Authorization::assertActorPermission(
+            '*',
+            _('Only a user with full access can add, change or remove a storage node address.')
+        );
+    }
+    /**
+     * assertMayChange() for a new row, or a change of the address or the node.
+     *
+     * @throws \Exception code 403
+     *
+     * @return void
+     */
+    public function assertAssignable()
+    {
+        $id = (int)$this->get('id');
+        $stored = $id > 0 ? new self($id) : null;
+        if (null === $stored
+            || !$stored->isValid()
+            || self::canonicalIP($this->get('address')) !== self::canonicalIP($stored->get('address'))
+            || (int)$this->get('storagenodeID') !== (int)$stored->get('storagenodeID')
+        ) {
+            self::assertMayChange();
+        }
+    }
+    /**
+     * Deletes the address. Route::deletemass() makes the same check.
+     *
+     * @param string $key the key to remove
+     *
+     * @throws \Exception code 403
+     *
+     * @return bool|object
+     */
+    public function destroy($key = 'id')
+    {
+        self::assertMayChange();
+        return parent::destroy($key);
+    }
+    /**
      * Stores the address, refusing one that is not an IP literal or that
      * the node already holds.
      *
@@ -173,6 +224,7 @@ class NodeAddress extends FOGController
      */
     public function save()
     {
+        $this->assertAssignable();
         if ((int)$this->get('storagenodeID') < 1) {
             throw new \Exception(_('A storage node is required'));
         }

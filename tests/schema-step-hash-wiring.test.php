@@ -146,15 +146,12 @@ $t->check(
 );
 $t->check(
     'indexPost() records only the applied range, and the changed labels',
-    false !== strpos($post, "\$recorded = \$check['changed'];")
-        && (bool)preg_match(
-            '/\$label\s*>\s*\$start\s*&&\s*\$label\s*<=\s*\$lastApplied/',
-            $post
-        )
-        && (bool)preg_match(
-            '/\$recorded\[\$label\]\s*=\s*\$hash/',
-            $post
-        )
+    (bool)preg_match(
+        '/\$label\s*>\s*\$start\s*&&\s*\$label\s*<=\s*\$lastApplied/',
+        $post
+    )
+        && false !== strpos($post, '$applied[$label] = $hash')
+        && false !== strpos($post, "_recordSteps(\$applied + \$check['changed'])")
         && 1 === substr_count($post, '_recordSteps(')
 );
 $t->check(

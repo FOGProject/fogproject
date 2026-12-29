@@ -138,7 +138,9 @@
         if (window.matchMedia) {
             var mq = window.matchMedia('(prefers-color-scheme: dark)');
             var onChange = function () {
-                if ((toggle.getAttribute('data-theme-pref') || '') === '') {
+                // The carrier holds the current choice; apply() keeps it in
+                // step when the user picks another one.
+                if ((carrier.getAttribute('data-theme-pref') || '') === '') {
                     apply('');
                 }
             };

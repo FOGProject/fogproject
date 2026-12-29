@@ -176,6 +176,50 @@ class RegProfile extends FOGController
         return (int) ($rows[0]['total'] ?? 0);
     }
     /**
+     * The refusal text for a slug that breaks SLUG_PATTERN.
+     *
+     * @return string
+     */
+    public static function slugMessage()
+    {
+        return _(
+            'The slug may hold lower case letters, digits and '
+            . 'hyphens, must start with a letter or a digit, and '
+            . 'may be 64 characters at most.'
+        );
+    }
+    /**
+     * The refusal text for a mask with no * in it.
+     *
+     * @return string
+     */
+    public static function maskMessage()
+    {
+        return _(
+            'The hostname mask needs at least one * for the '
+            . 'host number.'
+        );
+    }
+    /**
+     * Every format problem in the slug and the mask, by field.
+     *
+     * The REST create reports these together with the missing required
+     * fields (#3294). save() still refuses the first one it meets.
+     *
+     * @return array field name => message
+     */
+    public function formatProblems()
+    {
+        $problems = [];
+        if (!preg_match(self::SLUG_PATTERN, (string) $this->get('slug'))) {
+            $problems['slug'] = self::slugMessage();
+        }
+        if (Registration::maskPaddingLength($this->get('mask')) < 1) {
+            $problems['mask'] = self::maskMessage();
+        }
+        return $problems;
+    }
+    /**
      * Refuses a profile registration cannot use.
      *
      * Here and not only on the page, because the REST API sets fields
@@ -191,13 +235,7 @@ class RegProfile extends FOGController
     {
         $slug = (string) $this->get('slug');
         if (!preg_match(self::SLUG_PATTERN, $slug)) {
-            throw new \InvalidArgumentException(
-                _(
-                    'The slug may hold lower case letters, digits and '
-                    . 'hyphens, must start with a letter or a digit, and '
-                    . 'may be 64 characters at most.'
-                )
-            );
+            throw new \InvalidArgumentException(self::slugMessage());
         }
         if ((new RegProfileManager())->exists(
             $slug,
@@ -209,12 +247,7 @@ class RegProfile extends FOGController
             );
         }
         if (Registration::maskPaddingLength($this->get('mask')) < 1) {
-            throw new \InvalidArgumentException(
-                _(
-                    'The hostname mask needs at least one * for the '
-                    . 'host number.'
-                )
-            );
+            throw new \InvalidArgumentException(self::maskMessage());
         }
         $next = $this->get('nextNumber');
         if ('' !== (string) $next

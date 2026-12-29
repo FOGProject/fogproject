@@ -228,11 +228,7 @@ class GroupManagement extends FOGPage
                     ->set('name', $group)
                     ->set('description', $description)
                     ->set('order', $order);
-                if (!self::savePlainInsert($Group, _('Add group failed!'))) {
-                    $serverFault = true;
-                    throw new \Exception(_('Add group failed!'));
-                }
-                $this->siteAddPost('group', $Group);
+                $this->saveNewWithSite('group', $Group, _('Add group failed!'));
                 return $Group;
             }
         );
@@ -1228,6 +1224,7 @@ class GroupManagement extends FOGPage
         // Once, here, not in the pane: the pane is replaced on every group
         // switch. The task form modal that Deploy and Multi-Cast open.
         echo $this->_groupTaskModal();
+        echo self::overviewListModal(['host'], _('No hosts in this group.'));
     }
     /**
      * One group's summary, as an HTML fragment for the Overview page.
@@ -1873,7 +1870,12 @@ class GroupManagement extends FOGPage
                 ),
                 'deployed' => (string)($host['deployed'] ?? ''),
                 // failing, hot, unknown or passed. '' is no report yet.
-                'disk' => (string)($health[$hostID]['result'] ?? '')
+                'disk' => (string)($health[$hostID]['result'] ?? ''),
+                // The disk popup filters on this, so the health rule lives
+                // in one place (HostDiskHealthManager::isIssue()).
+                'diskIssue' => HostDiskHealthManager::isIssue(
+                    $health[$hostID]['result'] ?? ''
+                )
             ];
         }
         return $rows;
@@ -1979,7 +1981,7 @@ class GroupManagement extends FOGPage
                     // Empty for a host never deployed (NULL or a zero date).
                     'deployed' => (
                         '' === $deployed || 0 === strpos($deployed, '0000')
-                    ) ? '' : self::formatTime($deployed, 'Y-m-d H:i')
+                    ) ? '' : self::formatTime($deployed, self::displayFormat('datetime-short'))
                 ];
                 $imageIDs[(int)$host['imageID']] = true;
             }
@@ -2089,7 +2091,7 @@ class GroupManagement extends FOGPage
             $logShaped = [];
             foreach ($logRows as $row) {
                 $logShaped[] = [
-                    'time' => self::formatTime($row['createTime'], 'Y-m-d H:i'),
+                    'time' => self::formatTime($row['createTime'], self::displayFormat('datetime-short')),
                     'host' => $row['logHostName'],
                     'type' => $row['logTaskTypeName'],
                     'image' => $row['logImageName'],
@@ -2137,7 +2139,6 @@ class GroupManagement extends FOGPage
             $pingActive
         );
         // Deploy and capture types are the ones that report a percent.
-        $taskType = new TaskType();
         $data['hosts'] = self::overviewHostRows(
             $hosts,
             $macs,
@@ -2146,7 +2147,7 @@ class GroupManagement extends FOGPage
             $imageNames,
             $queuedStates,
             $progressState,
-            array_merge($taskType->isDeploy(true), $taskType->isCapture(true)),
+            TaskType::imagingIDs(),
             $pingActive,
             $health
         );
@@ -2251,20 +2252,21 @@ class GroupManagement extends FOGPage
      */
     public function groupInventory()
     {
-        // Get this group's Host Inventory items.
-        $inventories = Route::getList(
+        // Only the members the user may see (#3414). An empty filter would
+        // read every host, so an empty group reads nothing.
+        $hostIDs = $this->obj->targetHostIDs();
+        $inventories = !$hostIDs ? [] : Route::getList(
             'inventory',
-            ['hostID' => $this->obj->get('hosts')],
+            ['hostID' => $hostIDs],
             'AND',
             'hostID'
         );
 
-        // Get the host names
-        $hostnames = Route::getIds(
-            'host',
-            ['id' => $this->obj->get('hosts')],
+        // The host names by id. A host with no inventory has no row above, so
+        // the position in the list does not pair the two.
+        $hostnames = !$hostIDs ? [] : array_column(
+            (array)Route::getIds('host', ['id' => $hostIDs], ['id', 'name']),
             'name',
-            'AND',
             'id'
         );
 
@@ -2285,22 +2287,23 @@ class GroupManagement extends FOGPage
             return;
         }
         // Loop and print the inventory data broken out by host names.
-        foreach ($inventories as $i => &$inventory) {
+        foreach ($inventories as &$inventory) {
+            $i = (int)$inventory->hostID;
             if (!isset($hostnames[$i])) {
                 continue;
             }
             echo '<div class="card card-primary card-outline">';
             echo '<div class="card-header">';
             echo '<h4 class="card-title">';
-            echo '<a data-bs-toggle="collapse" data-bs-parent="#accordion" href="#'
-                . $hostnames[$i]
+            echo '<a data-bs-toggle="collapse" data-bs-parent="#accordion" href="#inventory-host-'
+                . $i
                 . '">';
-            echo $hostnames[$i] . ' ' . _('Inventory Data');
+            echo \Initiator::e($hostnames[$i]) . ' ' . _('Inventory Data');
             echo '</a>';
             echo '</h4>';
             echo '</div>';
-            echo '<div id="'
-                . $hostnames[$i]
+            echo '<div id="inventory-host-'
+                . $i
                 . '" class="collapse">';
             $puser = $inventory->primaryUser;
             $other1 = $inventory->other1;
@@ -2313,7 +2316,7 @@ class GroupManagement extends FOGPage
             $sysuuid = $inventory->sysuuid;
             $biosven = $inventory->biosvendor;
             $biosver = $inventory->biosversion;
-            $biosdate = $inventory->biosversion;
+            $biosdate = $inventory->biosdate;
             $mbman = $inventory->mbman;
             $mbprod = $inventory->mbproductname;
             $mbver = $inventory->mbversion;
@@ -2860,7 +2863,7 @@ class GroupManagement extends FOGPage
             echo '<div class="card-body">';
             echo self::makeFormTag(
                 '',
-                'group-inventory-form-' . $hostnames[$i],
+                'group-inventory-form-' . $i,
                 '#',
                 'get',
                 'application/x-www-form-urlencoded',
@@ -3189,6 +3192,7 @@ class GroupManagement extends FOGPage
         // was hidden whenever another tab was active, so the info card's
         // Deploy and Multi-Cast opened an invisible modal over a backdrop.
         echo $this->_taskModal;
+        echo self::overviewListModal(['host'], _('No hosts in this group.'));
     }
     /**
      * Submit the edit function.
@@ -3342,7 +3346,7 @@ class GroupManagement extends FOGPage
         unset($items);
         $taskModal = $this->_groupTaskModal();
 
-        echo '<div class="card" id="host-tasks">';
+        echo '<div class="card">';
         echo '<div class="card-body">';
         echo '<div id="taskAccordian">';
 
@@ -3944,6 +3948,8 @@ class GroupManagement extends FOGPage
                 if ($imageID < 1) {
                     throw new \Exception(_('Select an image to deploy'));
                 }
+                // The id comes from the browser: checked like the image page.
+                Authorization::requirePageObjectScope('image', $imageID);
             } elseif ($TaskType->isImagingTask()) {
                 $imaged = 0;
                 foreach (Route::getList('host', ['id' => $hosts]) as $host) {
@@ -4276,19 +4282,14 @@ class GroupManagement extends FOGPage
             $hook = 'GROUP_DEPLOY_FAIL';
             $msg = self::multicastSpeedSplitBody($e);
         } catch (\Exception $e) {
+            // Before the status: a server fault sets $serverFault here.
+            $error = self::taskFailureText($e, $serverFault);
             // 403 for a task type the role may not start.
-            $code = (
-                HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode() ?
-                HTTPResponseCodes::HTTP_FORBIDDEN : (
-                    $serverFault ?
-                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                    HTTPResponseCodes::HTTP_BAD_REQUEST
-                )
-            );
+            $code = self::failureCode($e, $serverFault);
             $hook = 'GROUP_DEPLOY_FAIL';
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $error,
                     'title' => _('Create Task Fail')
                 ]
             );

@@ -77,8 +77,9 @@ abstract class TaskingElement extends FOGBase
         try {
             // Token first, then host. A posted boot token that finds an
             // active hostless task skips the host lookup and leaves
-            // self::$Host an empty Host; with no token, or one that finds
-            // nothing, the host flow runs exactly as it always has.
+            // self::$Host an empty Host; with no token the host flow runs
+            // exactly as it always has. A token that finds no active task
+            // throws, and FOS gets the message.
             $this->Task = BootToken::resolve();
             if (null === $this->Task) {
                 self::getHostItem(false);
@@ -185,6 +186,25 @@ abstract class TaskingElement extends FOGBase
         }
     }
     /**
+     * The answer for a machine with no active task.
+     *
+     * @param string $name the host name.
+     * @param string $mac  the mac address of the host.
+     *
+     * @return \Exception
+     */
+    public static function noActiveTask($name, $mac)
+    {
+        return new \Exception(
+            sprintf(
+                '%s: %s (%s)',
+                _('No Active Task found for Host'),
+                $name,
+                $mac
+            )
+        );
+    }
+    /**
      * Checks the tasking of the current task.
      *
      * @param object $Task the task to check.
@@ -201,15 +221,28 @@ abstract class TaskingElement extends FOGBase
         $mac
     ) {
         if (!$Task->isValid()) {
-            throw new \Exception(
-                sprintf(
-                    '%s: %s (%s)',
-                    _('No Active Task found for Host'),
-                    $name,
-                    $mac
-                )
-            );
+            throw self::noActiveTask($name, $mac);
         }
+    }
+    /**
+     * One line of a listing for FOS.
+     *
+     * FOS expands the text with `echo -e`. So the \t and \n stay literal, and
+     * a backslash in the name is doubled: "Lab\new" would split its line, and
+     * "Lab\cad" would hide every line after it.
+     *
+     * @param int|string $id   the ID of the item
+     * @param string     $name the name of the item
+     *
+     * @return string
+     */
+    public static function listingLine($id, $name)
+    {
+        return sprintf(
+            '\tID# %s\t-\t%s\n',
+            $id,
+            str_replace('\\', '\\\\', (string)$name)
+        );
     }
     /**
      * Returns item listings more dynamically
@@ -233,11 +266,7 @@ abstract class TaskingElement extends FOGBase
                 );
             }
             foreach ($names as $item) {
-                printf(
-                    '\tID# %s\t-\t%s\n',
-                    $item->id,
-                    $item->name
-                );
+                echo self::listingLine($item->id, $item->name);
             }
         } catch (\Exception $e) {
             echo $e->getMessage();

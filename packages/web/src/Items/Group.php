@@ -21,6 +21,7 @@ use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
+use FOG\Exception\ServerFault;
 use FOG\Managers\GroupBundleAssociationManager;
 use FOG\Managers\GroupModuleAssociationManager;
 use FOG\Managers\GroupPrinterAssociationManager;
@@ -255,12 +256,24 @@ class Group extends FOGController
         ) > 0;
     }
     /**
+     * Every member host id, unscoped.
+     *
+     * Route::rowHostIDs() judges a group scheduled task by each of these
+     * hosts, so one member outside the caller's sites refuses the write.
+     *
+     * @return int[]
+     */
+    public function memberHostIDs()
+    {
+        return $this->_uniqueMemberIDs();
+    }
+    /**
      * The group's member host ids, as unique positive ints.
      *
      * addHost() appends without a dedupe, so get('hosts') can list a member
-     * twice. Both targetHostIDs() and hasMembersOutsideScope() read this one
-     * list, so a member is never tasked twice and a repeat can never hide a
-     * member outside the scope (#2384).
+     * twice. targetHostIDs(), hasMembersOutsideScope() and memberHostIDs()
+     * read this one list, so a member is never tasked twice and a repeat can
+     * never hide a member outside the scope (#2384).
      *
      * @return int[]
      */
@@ -386,12 +399,20 @@ class Group extends FOGController
      */
     public function assertScheduleInScope()
     {
-        $this->assertNoMembersOutsideScope(
-            _(
-                'This group has hosts outside your sites. A scheduled task '
-                . 'runs on every member, so you cannot schedule one for this '
-                . 'group. Run the task now, or ask an administrator.'
-            )
+        $this->assertNoMembersOutsideScope($this->scheduleRefusalMessage());
+    }
+    /**
+     * The refusal text for a scheduled task on a group with a member outside
+     * the user's sites (#2384).
+     *
+     * @return string
+     */
+    public function scheduleRefusalMessage()
+    {
+        return _(
+            'This group has hosts outside your sites. A scheduled task '
+            . 'runs on every member, so you cannot schedule one for this '
+            . 'group. Run the task now, or ask an administrator.'
         );
     }
     /**
@@ -1567,6 +1588,9 @@ class Group extends FOGController
      * hosts a group task would skip, with no second definition to drift
      * (#2259).
      *
+     * The init ids name shipped types only, so the imaging types are added
+     * here, custom types included (#3809).
+     *
      * @param array $hostids The host ids to check.
      * @param array $typeIDs The task type's init ids.
      *
@@ -1580,7 +1604,11 @@ class Group extends FOGController
                 self::getQueuedStates(),
                 (array)self::getProgressState()
             ),
-            'typeID' => $typeIDs
+            'typeID' => array_values(
+                array_unique(
+                    array_merge($typeIDs, TaskType::imagingIDs())
+                )
+            )
         ];
     }
     /**
@@ -1800,7 +1828,9 @@ class Group extends FOGController
         $taskName .= ' - '
             . $this->get('name')
             . ' '
-            . self::niceDate()->format('Y-m-d H:i:s');
+            . self::niceDate()
+                ->setTimezone(self::defaultDisplayTimeZone())
+                ->format('Y-m-d H:i:s');
         // Only the members the user can reach are tasked (#2384). The list is
         // read once and passed on: the helpers below take it, they do not
         // read get('hosts') again.
@@ -1822,23 +1852,27 @@ class Group extends FOGController
                 _('A host marked slow is not one of the hosts to task')
             );
         }
+        $imagingTypes = $TaskType->isImagingTask;
         // A host is skipped when it holds an active task, unless every such
-        // task is one to replace (canceled later, past the checks).
-        $busy = [];
-        foreach (Route::getIds(
-            'task',
-            self::activeTaskFilter($hostids, $TaskType->initIDs),
-            ['id', 'hostID']
-        ) as $active) {
-            if (!in_array((int)$active['id'], $replaceTaskIDs, true)) {
-                $busy[] = $active['hostID'];
+        // task is one to replace (canceled later, past the checks). Imaging
+        // types only: the other arms task every member, so a Wake-Up of a
+        // group whose members all hold a task must not be refused (#3583).
+        if ($imagingTypes) {
+            $busy = [];
+            foreach (Route::getIds(
+                'task',
+                self::activeTaskFilter($hostids, $TaskType->initIDs),
+                ['id', 'hostID']
+            ) as $active) {
+                if (!in_array((int)$active['id'], $replaceTaskIDs, true)) {
+                    $busy[] = $active['hostID'];
+                }
+            }
+            $hostids = array_diff($hostids, $busy);
+            if (count($hostids ?: []) < 1) {
+                throw new \Exception(_('No hosts available to task'));
             }
         }
-        $hostids = array_diff($hostids, $busy);
-        if (count($hostids ?: []) < 1) {
-            throw new \Exception(_('No hosts available to task'));
-        }
-        $imagingTypes = $TaskType->isImagingTask;
         // A host with a queued snapin task is not excluded above, because its
         // task type is not an init type. Refuse a capture over its snapins
         // unless the caller asked to cancel them (forum 18325). The refusal
@@ -1996,6 +2030,8 @@ class Group extends FOGController
                     // session standing, with its tasks, and the later groups get
                     // none. Capacity and the ports are checked above so that the
                     // failures that can be expected leave nothing behind.
+                    // The sites too (#3535): a failed read cancels nothing.
+                    $hostSites = MulticastSession::hostSites($hostids);
                     $hostids = $this->_cancelReplaced(
                         $hostids,
                         $TaskType->initIDs,
@@ -2051,7 +2087,8 @@ class Group extends FOGController
                                 HostImagingRate::predictSeconds(
                                     $bucketHosts,
                                     $imageBytes
-                                )
+                                ),
+                                MulticastSession::siteForHosts($bucketHosts, $hostSites)
                             );
                             $stat['sessions'][] = [
                                 'sessionID' => $made['sessionID'],
@@ -2101,6 +2138,7 @@ class Group extends FOGController
                 // conflict. Refused before the cancels below, so it changes
                 // nothing.
                 if ($TaskType->isCapture) {
+                    $Image->assertCapturable();
                     ImageSource::assertNoOtherCapture(
                         (int)$Image->get('id'),
                         (string)$Image->get('name'),
@@ -2377,7 +2415,8 @@ class Group extends FOGController
      * @param array $replaceTaskIDs The task ids to replace.
      * @param array $dropped        Set to hostID => true for each host dropped.
      *
-     * @throws \Exception When no host is left.
+     * @throws \Exception When no host is left, or a task to replace could not
+     *                    be canceled: the new tasking is refused (#3409).
      *
      * @return array The hosts still to task.
      */
@@ -2409,8 +2448,8 @@ class Group extends FOGController
         if (count($hostids) < 1) {
             throw new \Exception(_('No hosts available to task'));
         }
-        if ($cancelIDs) {
-            (new TaskManager())->cancel($cancelIDs);
+        if ($cancelIDs && !(new TaskManager())->cancel($cancelIDs)) {
+            throw new ServerFault(_('Unable to update task'));
         }
         return $hostids;
     }
@@ -2469,7 +2508,7 @@ class Group extends FOGController
      *                              drawn from targetHostIDs() (#2384). Never
      *                              get('hosts'), which is not site-scoped.
      *
-     * @return array
+     * @return array The hosts that got a snapin job.
      */
     private function _createSnapinTasking(
         $now,
@@ -2595,7 +2634,9 @@ class Group extends FOGController
             }
         }
 
-        return $hostIDs;
+        // Only the hosts with a job: a snapin-only task without one has
+        // nothing to run and would stay queued (#3447).
+        return array_keys($snapins);
     }
     /**
      * Sets all hosts AD information.

@@ -153,8 +153,7 @@ check(
 );
 check(
     'and "imaging" comes from TaskType, not a list written down here',
-    false !== strpos($reap, 'TaskType::DEPLOYTASKS')
-    && false !== strpos($reap, 'TaskType::CAPTURETASKS'),
+    false !== strpos($reap, '$imaging = TaskType::imagingIDs();'),
     $failures,
     $checks
 );
@@ -181,7 +180,9 @@ check(
 
 check(
     'it records the state transition like every other one',
-    false !== strpos($reap, 'TaskLog::recordStates('),
+    // _endTaskRows() writes the state row of each task it moved (#3436).
+    // tests/task-ends-once-db.test.php reads that row.
+    1 === preg_match('/\$this->_endTaskRows\(\s*array_keys\(\$reasons\),\s*\$failed,/', $reap),
     $failures,
     $checks
 );

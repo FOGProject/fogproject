@@ -41,8 +41,7 @@ require __DIR__ . '/lib/fog-test-harness.php';
 $t = new FogChecks();
 
 if ('' === trim((string)shell_exec('command -v openssl 2>/dev/null'))) {
-    echo "SKIP  no openssl command; the daemon's CA check is not run\n";
-    exit(0);
+    $t->skip("no openssl command; the daemon's CA check is not run");
 }
 $work = (getenv('FOG_TEST_WORK') ?: sys_get_temp_dir()) . '/fog-namesd-' . getmypid();
 mkdir($work, 0700, true);
@@ -167,7 +166,7 @@ $t->check('B: the removal is applied and the list is empty', 'applied' === $res[
 $t->check('B: the script ran once', 1 === $runs($tree));
 
 // ---- C: the refusals ---------------------------------------------------------------------------
-$refuse = function ($label, array $request, array $cfg = null, $needle = null) use ($tree, $base, $io, $log, $runs, $read, $t) {
+$refuse = function ($label, array $request, ?array $cfg = null, $needle = null) use ($tree, $base, $io, $log, $runs, $read, $t) {
     makeTree($tree, $cfg ?? $base);
     $before = $read($tree . '/.fognetwork');
     $res = R::namesApply($request, $io, $log);

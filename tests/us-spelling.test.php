@@ -36,7 +36,7 @@
 $root = dirname(__DIR__);
 
 /*
- * FOG's own source. `docs` and `CLAUDE.md` are in because they are read by
+ * FOG's own source. `docs`, `CLAUDE.md` and `AGENTS.md` are in because they are read by
  * people and by agents working here; `packages/web/management` is out apart
  * from js/fog, because everything else under it is vendored.
  */
@@ -52,6 +52,7 @@ $scope = [
     'tests',
     'docs',
     'CLAUDE.md',
+    'AGENTS.md',
 ];
 
 /*
@@ -86,6 +87,9 @@ $allowed = [
     // the string cannot be rewritten without the assertion ceasing to mean
     // anything.
     'cancelled()',
+    // DataTables' own flag on a table's settings object. fog.common.js reads
+    // it to know that the saved layout has arrived (#3506).
+    'bInitialised',
     // Sender and receiver for the task list's Recent pane, in one file.
     // Rewriting either alone empties the pane.
     'value="cancelled"',
@@ -274,6 +278,17 @@ function collectFiles($root, array $scope)
 $problems = [];
 $scanned = 0;
 
+/*
+ * The words a text holds, by plain substring search. It has no boundary
+ * rules, so it finds everything the patterns find and more.
+ */
+$held = static function ($text, array $words) {
+    $lower = strtolower($text);
+    return array_filter($words, static function ($word) use ($lower) {
+        return false !== strpos($lower, $word);
+    });
+};
+
 foreach (collectFiles($root, $scope) as $path) {
     // This file names every UK spelling there is; it cannot scan itself.
     if ($path === __FILE__) {
@@ -289,8 +304,17 @@ foreach (collectFiles($root, $scope) as $path) {
         continue;
     }
     ++$scanned;
+    // Most files, and most lines of the others, hold none of the words. A
+    // substring search is far cheaper than two patterns on every line.
+    $words = $held($body, $uk);
+    if (!$words) {
+        continue;
+    }
     $rel = substr($path, strlen($root) + 1);
     foreach (explode("\n", $body) as $n => $line) {
+        if (!$held($line, $words)) {
+            continue;
+        }
         $stripped = str_replace($allowed, '', $line);
         $found = [];
         foreach ($patterns as $pattern) {

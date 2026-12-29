@@ -149,14 +149,18 @@ class FileHashCache
      *
      * @param int    $nodeID The storage node.
      * @param string $path   The path text on that node.
+     * @param string $kind   image, syncpath or snapin: what the file is of.
+     * @param int    $itemID That item.
      *
      * @return void
      */
-    public static function forget($nodeID, $path)
+    public static function forget($nodeID, $path, $kind = '', $itemID = 0)
     {
         self::_manager()->forget(
             (int)$nodeID,
-            hash('sha256', self::normalizePath($path))
+            hash('sha256', self::normalizePath($path)),
+            $kind,
+            (int)$itemID
         );
     }
     /**

@@ -52,7 +52,7 @@ command -v openssl >/dev/null 2>&1 || {
     exit 0
 }
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
 PASS=0

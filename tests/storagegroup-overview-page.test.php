@@ -514,7 +514,9 @@ $t->check(
 $t->check(
     'the chart and the tiles are the shared ones, with no copy here',
     false !== strpos($js, '$.fogOverview.renderStackedChart(')
-        && false !== strpos($js, '$.fogOverview.setTile(')
+        // All three tiles are clickable counts now, so none goes through
+        // setTile(); the shared count script draws them.
+        && false !== strpos($js, '$.overviewListCount(')
         && false === strpos($js, 'function renderChart')
 );
 $t->check(

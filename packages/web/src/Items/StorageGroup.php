@@ -14,6 +14,7 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Db\PDODB;
 use FOG\Exception\DeployRefused;
 use FOG\Managers\StorageNodeManager;
 use FOG\Net\NetworkScopes;
@@ -120,25 +121,7 @@ class StorageGroup extends FOGController
      */
     protected function loadUsedtasks()
     {
-        // Same unreachable guard as StorageNode::loadUsedtasks() -- see the
-        // comment there. 1/15/17 are DEPLOY, DEPLOY_DEBUG and
-        // DEPLOY_NO_SNAPINS, matching the setting's shipped default.
-        $used = array_values(
-            array_filter(
-                explode(',', (string) self::getSetting('FOG_USED_TASKS')),
-                static function ($taskTypeId) {
-                    return trim($taskTypeId) !== '';
-                }
-            )
-        );
-        if (count($used) < 1) {
-            $used = [
-                1,
-                15,
-                17
-            ];
-        }
-        $this->set('usedtasks', $used);
+        $this->set('usedtasks', TaskType::slotIDs());
     }
     /**
      * Loads all the images in the group.
@@ -235,14 +218,7 @@ class StorageGroup extends FOGController
      */
     public function getUsedSlots()
     {
-        return Route::getCount(
-            'task',
-            [
-                'stateID' => self::getProgressState(),
-                'storagenodeID' => $this->get('enablednodes'),
-                'typeID' => $this->get('usedtasks')
-            ]
-        );
+        return $this->_slotCount(self::getProgressState());
     }
     /**
      * Returns total queued slots
@@ -251,14 +227,25 @@ class StorageGroup extends FOGController
      */
     public function getQueuedSlots()
     {
-        return Route::getCount(
-            'task',
-            [
-                'stateID' => self::getQueuedStates(),
-                'storagenodeID' => $this->get('enablednodes'),
-                'typeID' => $this->get('usedtasks')
-            ]
-        );
+        return $this->_slotCount(self::getQueuedStates());
+    }
+    /**
+     * Counts the tasks on the enabled nodes, of every site (#3414).
+     *
+     * @param int|array $states The task state id(s).
+     *
+     * @return int
+     */
+    private function _slotCount($states)
+    {
+        $count = 0;
+        foreach ((array)$this->get('enablednodes') as $nodeID) {
+            // Node 0 would mean any node.
+            if ((int)$nodeID > 0) {
+                $count += count(StorageNode::slotTasks($states, (array)$this->get('usedtasks'), (int)$nodeID));
+            }
+        }
+        return $count;
     }
     /**
      * Returns total supported clients
@@ -805,6 +792,21 @@ class StorageGroup extends FOGController
         );
     }
     /**
+     * Deletes the storage group.
+     *
+     * Through the one cascade, as Site::destroy() does, so the page delete
+     * and the REST delete clear the same rows (#3727).
+     *
+     * @param string $key the key to match for removing
+     *
+     * @return bool|object
+     */
+    public function destroy($key = 'id')
+    {
+        Route::deletemass('storagegroup', ['id' => $this->get('id')]);
+        return parent::destroy($key);
+    }
+    /**
      * Saves the storage group elements.
      *
      * @return object
@@ -825,7 +827,19 @@ class StorageGroup extends FOGController
         // server with no script store (a storage node) has nothing to make,
         // and the save does not depend on it.
         if ($isNew) {
-            FosScriptStore::ensureGroup((int)$this->get('id'));
+            $id = (int)$this->get('id');
+            // Inside a transaction the group can still be rolled back, so
+            // the folders wait for the COMMIT (#3392).
+            $held = PDODB::afterTransaction(
+                static function ($committed) use ($id) {
+                    if ($committed) {
+                        FosScriptStore::ensureGroup($id);
+                    }
+                }
+            );
+            if (!$held) {
+                FosScriptStore::ensureGroup($id);
+            }
         }
         // No assocSetter('StorageGroup', 'storagenode') here: it derived the
         // plural 'storagenodes', which is not in $additionalFields and has no

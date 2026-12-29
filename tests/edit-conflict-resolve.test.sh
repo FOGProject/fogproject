@@ -48,7 +48,7 @@ command -v node >/dev/null 2>&1 || missing "node is not installed"
 
 [ -f "$JS" ] || { bad "fog.common.js not found at $JS"; exit 1; }
 
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
 # Lift the resolver (from its first helper to the modal) and the prefilter.

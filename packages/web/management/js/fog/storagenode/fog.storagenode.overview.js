@@ -71,8 +71,19 @@
 
     function renderStoragenodeOverview(d, id) {
         var i18n = $('#storagenode-overview-card').data('i18n') || {};
-        $.fogOverview.setTile('storagenode-overview-tile-used', d.used);
-        $.fogOverview.setTile('storagenode-overview-tile-queued', d.queued);
+        // Each count opens one row per slot it counts (needs host.view).
+        $.each({used: 'active', queued: 'queued'}, function(key, state) {
+            $.overviewListCount('#storagenode-overview-tile-' + key, d[key], {
+                url: '../management/index.php?node=storagenode&sub=getOverviewTasks&id='
+                    + encodeURIComponent(id) + '&state=' + state,
+                href: function(row) {
+                    return row.href === 'host'
+                        ? '?node=host&sub=edit&id=' + encodeURIComponent(row.id)
+                        : '';
+                },
+                perm: 'host'
+            });
+        });
         $.fogOverview.setTile('storagenode-overview-tile-max', d.max);
         $.fogOverview.renderStackedChart(
             '#storagenode-overview-chart',

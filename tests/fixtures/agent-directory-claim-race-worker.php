@@ -75,7 +75,7 @@ try {
         'host_id' => (int)$input['host_id'],
         'connection_id' => $connectionID
     ]), "\n";
-    exit(0);
+    FogTestHarness::verdict(0);
 } catch (\Throwable $e) {
     fwrite(STDERR, json_encode(['class' => get_class($e), 'reason' => $e->getMessage()]) . "\n");
     exit(1);

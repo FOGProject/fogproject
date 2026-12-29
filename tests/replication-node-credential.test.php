@@ -135,21 +135,34 @@ class FakeFtp
     {
         return false;
     }
+
+    // The target has a file of the same size, so the method asks for its
+    // hash over ftp://.
+    public function exists($path) { return true; }
+    public function size($path) { return filesize($path); }
+    public function mdtm($path) { return -1; }
+    public function delete($path) {}
+}
+
+class SyncPath
+{
+    const EXCLUDED_REGEX = '.srvprivate';
 }
 
 /**
- * Answers file_exists() for the ftp:// URL the method builds, and records
- * the URL instead of dialing it. This is the namespaced function the eval'd
- * method body resolves, ahead of the global one.
+ * Answers hash_file() for the ftp:// URL the method builds, and records the
+ * URL instead of dialing it. The hash is another one, so lftp starts. This is
+ * the namespaced function the eval'd method body resolves, ahead of the
+ * global one.
  */
-function file_exists($path)
+function hash_file($algo, $path)
 {
-    // Only the ftp:// URL is faked; the method also checks a real local file.
+    // Only the ftp:// URL is faked; the local file has its real hash.
     if (0 !== strpos($path, 'ftp://')) {
-        return \file_exists($path);
+        return \hash_file($algo, $path);
     }
     Svc::$urls[] = $path;
-    return false;
+    return str_repeat('0', 64);
 }
 
 /**
@@ -242,6 +255,9 @@ class Svc
     public static function outall($s) { self::$out[] = $s; }
     public static function shortName($o) { return 'Snapin'; }
     public static function byteconvert($v) { return 0; }
+    public static function getFilesize($f) { return filesize($f); }
+    // The local file is readable (#3475), so it has a hash.
+    public static function getHash($f) { return hash_file('sha256', $f); }
     public static function globrecursive($p, $f = 0) { return []; }
     // Merges for real: the method needs the local file to stay in the list.
     public static function fastmerge() { return array_merge(...func_get_args()); }
@@ -260,9 +276,14 @@ class Svc
         return ['uid' => 4242, 'gid' => 4343, 'name' => 'fakeacct', 'dir' => '/home/fakeacct'];
     }
     protected static function _setprivPath() { return '/usr/bin/setpriv'; }
+    // The storage account reads every file here (#3475).
+    protected static function _unreadableByAccount($p, array $r, $s) { return []; }
     // The account above is valid, so there is no refusal. The refusal lines
     // are tested in tests/replicate-items-run-as-account.test.php.
     public static function runAsRefusal($r, $s, $t, $n) { return ''; }
+    // The due mark of a recopied image (#2429) is tested in
+    // tests/replicator-item-hash-keys.test.php.
+    protected static function _markImageDue($t, $o, $n) {}
     // The Failed-source guard (#2429) is tested in
     // tests/replicator-failed-source.test.php.
     protected static function _sourceFailed($t, $o, $n) { return false; }
@@ -298,6 +319,8 @@ $harness .= "\n" . $method . "\n}\n";
 // A snapin now runs the path rules, so load the real class they live in.
 require_once __DIR__ . '/../packages/web/src/Util/SyncPathRules.php';
 // Each file's hash key comes from FileHashCache::remoteKey() (#2429).
+require_once __DIR__ . '/lib/file-hash-fakes.php';
+FileHashFakes::install();
 require_once __DIR__ . '/../packages/web/src/Service/FileHashCache.php';
 eval($harness);
 
@@ -426,8 +449,8 @@ try {
 
 // Per-node FTP port (forum 18303). Run the method past the FTP login to the
 // lftp command, and check the node's port reaches all three places that dial
-// the node: the FOGFTP connect, the ftp:// URL the existence and hash checks
-// open, and lftp's -p. Row ftpport 0 must fall back to the global setting.
+// the node: the FOGFTP connect, the ftp:// URL the hash check
+// opens, and lftp's -p. Row ftpport 0 must fall back to the global setting.
 \FOGTest\Svc::$running = null;
 \FOGTest\FakeFtp::$stop = false;
 \FOGTest\Svc::$FOGURLRequests = new \FOGTest\FakeUrlRequests();

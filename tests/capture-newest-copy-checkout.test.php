@@ -48,6 +48,7 @@ use FOG\Items\TaskType;
 
 require __DIR__ . '/lib/fog-test-harness.php';
 require __DIR__ . '/lib/hostless-fixture.php';
+require __DIR__ . '/lib/no-rand-wait.php';
 
 FogTestHarness::boot('capture-newest-copy-checkout');
 $db = FogTestHarness::fakeDb();
@@ -148,6 +149,9 @@ class NewestNode extends StorageNode
 /** The storage node's filesystem, as FOGSSH shows it. */
 class NewestFs extends \FOG\Net\FOGSSH
 {
+    public const ROOT_MOUNT = "25 20 8:1 / / rw - ext4 /dev/root rw\n";
+    public const STORAGE_MOUNT = "26 25 8:2 / /images rw - ext4 /dev/storage rw\n";
+
     public $host = '';
     public $username = '';
     public $password = '';
@@ -155,6 +159,21 @@ class NewestFs extends \FOG\Net\FOGSSH
     public $renameFails = false;
     public $moves = 0;
     public $tries = 0;
+    public $mountInfo = self::ROOT_MOUNT;
+    public $symlinks = [];
+    public $lookupDenied = false;
+    /** @var string where realpath() puts /images; '' leaves it as is */
+    public $realRoot = '';
+    /** @var array path => the time the node says it changed */
+    public $mtimes = [];
+
+    /** The tree path of a path the node reports under its real root. */
+    private function _local($path)
+    {
+        return '' !== $this->realRoot && 0 === strpos($path, $this->realRoot)
+            ? '/images' . substr($path, strlen($this->realRoot))
+            : $path;
+    }
 
     public function reset(array $paths, $fails = false)
     {
@@ -162,6 +181,11 @@ class NewestFs extends \FOG\Net\FOGSSH
         $this->renameFails = $fails;
         $this->moves = 0;
         $this->tries = 0;
+        $this->mountInfo = self::ROOT_MOUNT;
+        $this->symlinks = [];
+        $this->lookupDenied = false;
+        $this->realRoot = '';
+        $this->mtimes = [];
     }
 
     public function has($path)
@@ -181,7 +205,55 @@ class NewestFs extends \FOG\Net\FOGSSH
 
     public function exists($path)
     {
+        if (array_key_exists($path, $this->symlinks)) {
+            return $this->symlinks[$path];
+        }
         return isset($this->tree[$path]);
+    }
+
+    public function sftp_realpath($path)
+    {
+        return '' !== $this->realRoot && 0 === strpos($path, '/images')
+            ? $this->realRoot . substr($path, strlen('/images'))
+            : $path;
+    }
+
+    public function sftp_lstat($path)
+    {
+        $path = $this->_local($path);
+        if ($this->lookupDenied) {
+            return false;
+        }
+        if (array_key_exists($path, $this->symlinks)) {
+            return ['mode' => 0120777];
+        }
+        return '/images/.' === $path || isset($this->tree[$path])
+            ? ['mode' => 0040775, 'mtime' => $this->mtimes[rtrim($path, '/')] ?? 0]
+            : false;
+    }
+
+    public function listDir($remote_dir)
+    {
+        $remote_dir = $this->_local($remote_dir);
+        if (($this->lookupDenied && '/images' === $remote_dir)
+            || (0 === strpos($remote_dir, '/images/dev') && !isset($this->tree[$remote_dir]))
+        ) {
+            return null;
+        }
+        $names = [];
+        foreach (array_keys($this->tree) as $path) {
+            if (dirname($path) === $remote_dir) {
+                $names[] = basename($path);
+            }
+        }
+        return $names;
+    }
+
+    public function sftpUrl($path)
+    {
+        return '/proc/self/mountinfo' === $path
+            ? 'data://text/plain;base64,' . base64_encode($this->mountInfo)
+            : '';
     }
 
     public function delete($path)
@@ -192,7 +264,7 @@ class NewestFs extends \FOG\Net\FOGSSH
 
     public function sftp_rename($from, $to)
     {
-        if (0 === strpos($from, '/images/dev/')) {
+        if (0 === strpos($from, '/images/dev/') || 0 === strpos($from, '/images/dev-https/')) {
             ++$this->tries;
             if ($this->renameFails || !isset($this->tree[$from])) {
                 return false;
@@ -205,8 +277,8 @@ class NewestFs extends \FOG\Net\FOGSSH
         if (!isset($this->tree[$from])) {
             return false;
         }
+        $this->tree[$to] = $this->tree[$from];
         unset($this->tree[$from]);
-        $this->tree[$to] = true;
         return true;
     }
 
@@ -313,8 +385,8 @@ function newestModelSave($sql, $table)
             && false !== strpos($sql, ':fog_pk_id'));
 }
 
-/** @var array what each table is told to refuse */
-$refuse = ['tasks' => false, 'images' => false];
+/** @var array what each table is told to refuse; hash: the clear of the upload token hash */
+$refuse = ['tasks' => false, 'images' => false, 'hash' => false];
 /** @var array the model of the task table */
 $tasks = [];
 /** @var array every [sql, params] the database saw */
@@ -333,7 +405,7 @@ $assoc = [];
 function newestWorld($typeID, array $fields = [])
 {
     global $refuse, $tasks, $seen, $assoc, $db;
-    $refuse = ['tasks' => false, 'images' => false];
+    $refuse = ['tasks' => false, 'images' => false, 'hash' => false];
     $seen = [];
     $db->error = false;
     $db->log = [];
@@ -388,15 +460,26 @@ $db->responder = function ($sql, $params) use (&$base, &$refuse, &$tasks, &$seen
                     $row['newest'] = 1;
                 }
             } elseif (false !== strpos($sql, 'IF(')) {
-                // promote() into a group that is not the primary group, and
-                // revert(), which puts the previous group back as 2: both
-                // send the same IF(... 2, 0) statement.
-                $row['newest'] = (int)$params[':group'] === $gid ? 2 : 0;
+                // promote() uses 2. revert() restores the previous flag.
+                $flag = false !== strpos($sql, 'IF(`igaStorageGroupID` = :group, 1, 0)') ? 1 : 2;
+                $row['newest'] = (int)$params[':group'] === $gid ? $flag : 0;
             } else {
                 $row['newest'] = 0;
             }
         }
         unset($row);
+        return [];
+    }
+    // The mark of a later boot, and the clear of the hash (#4130).
+    if (0 === strpos($sql, 'SELECT `taskUploadIP` FROM `tasks`')) {
+        return [['taskUploadIP' => $tasks[7]['taskUploadIP'] ?? '']];
+    }
+    if (0 === strpos($sql, 'UPDATE `tasks` SET `taskUploadTokenHash` = :hash')) {
+        if ($refuse['hash']) {
+            $db->error = 'refused';
+            return [];
+        }
+        $tasks[7]['taskUploadTokenHash'] = $params[':hash'];
         return [];
     }
     // The image row save (the new generation) fails without a throw, as
@@ -405,6 +488,11 @@ $db->responder = function ($sql, $params) use (&$base, &$refuse, &$tasks, &$seen
         $db->error = 'refused';
         $seen[] = [$sql, $params];
         return [];
+    }
+    // The locked read before a failed move puts the task back (#3447).
+    if (0 === strpos($sql, 'SELECT `taskID` FROM `tasks` WHERE `taskID` = :id AND `taskStateID`')) {
+        $seen[] = [$sql, $params];
+        return (int)$tasks[7]['taskStateID'] === (int)$params[':state'] ? [['taskID' => 7]] : [];
     }
     if (newestModelSave($sql, 'tasks') && $refuse['tasks']) {
         $db->error = 'refused';
@@ -506,6 +594,24 @@ function newestAudit($value)
     return false;
 }
 
+/**
+ * Whether one audit row of this request carries every given column value.
+ *
+ * @param array $want auditLog column (alType, alOutcome, ...) => value
+ *
+ * @return bool
+ */
+function newestAuditRow(array $want)
+{
+    global $seen;
+    foreach (newestWrites($seen, 'auditLog') as $row) {
+        if ($want === array_intersect_key($row, $want)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 $t = new FogChecks();
 $progress = TaskState::getProgressState();
 $complete = TaskState::getCompleteState();
@@ -536,7 +642,7 @@ $t->check(
 // The flag becomes 1 (landed) only after the upload moved and the new
 // generation is saved, so handBack() cannot clear it in between.
 $moved = newestAt($db->log, 'FS UPLOAD MOVED', $commit);
-$generationSave = newestAt($db->log, 'INSERT INTO `images`', $moved);
+$generationSave = newestAt($db->log, 'UPDATE `images` SET', $moved);
 $landedWrite = newestAt($db->log, 'UPDATE `imageGroupAssoc` SET `igaNewest` = 1 WHERE', $commit);
 $t->check(
     "a. the flag turns 1 only after the move and the generation save, both after the COMMIT (commit $commit, move $moved, generation $generationSave, landed $landedWrite)",
@@ -684,6 +790,230 @@ $t->check(
     'g. the flag is where it was (' . json_encode(newestFlags()) . ')',
     [1 => 0, 2 => 1] === newestFlags()
         && -1 === newestAt($db->log, 'UPDATE `imageGroupAssoc`')
+);
+
+$httpsDev = '/images/dev-https/aabbccddeeff';
+$recovery = $dest . '.movetmp';
+$mountedRoot = NewestFs::ROOT_MOUNT . NewestFs::STORAGE_MOUNT;
+foreach ([
+    'symbolic link' => ['symbolic link', [$dest => true], $mountedRoot, false],
+    'dangling symbolic link' => ['symbolic link', [$dest => false], $mountedRoot, false],
+    'mount point' => ['mount point', [], $mountedRoot . "27 26 8:3 / $dest rw - ext4 /dev/other rw\n", false],
+    'same-device bind mount' => [
+        'mount point', [], $mountedRoot . "27 26 8:2 /another $dest rw - ext4 /dev/storage rw\n", false,
+    ],
+    'mount below the destination' => [
+        'mount point', [], $mountedRoot . "27 26 8:2 /another $dest/child rw - ext4 /dev/storage rw\n", false,
+    ],
+    'permission denied' => ['Unable to verify the capture destination', [], $mountedRoot, true],
+] as $case => [$reason, $links, $mountInfo, $denied]) {
+    foreach ([$dev, $httpsDev] as $staging) {
+        newestWorld(TaskType::CAPTURE);
+        $assoc[3] = ['primary' => 0, 'newest' => 1];
+        if ($staging === $httpsDev) {
+            $tasks[7]['taskUploadTokenHash'] = str_repeat('a', 64);
+        }
+        $fs->reset([$dest, $recovery, $staging, $staging . '/image.img']);
+        $fs->tree[$dest] = 'old image';
+        $fs->tree[$staging] = 'new capture';
+        $fs->tree[$recovery] = 'previous recovery';
+        $fs->mountInfo = $mountInfo;
+        $fs->lookupDenied = $denied;
+        $fs->symlinks = $links;
+        $before = $fs->tree;
+        $label = $case . ' over ' . ($staging === $dev ? 'NFS' : 'HTTPS');
+        $attempts = 'symbolic link' === $case ? 2 : 1;
+        for ($attempt = 1; $attempt <= $attempts; ++$attempt) {
+            $out = newestCheckout();
+            $t->check("$label ($attempt): checkout reports $reason (got: $out)", false !== strpos($out, $reason));
+            $t->check(
+                "$label ($attempt): image, staging, recovery, task and replication source are preserved",
+                $before === $fs->tree && 0 === $fs->tries
+                    && $progress === (int)$tasks[7]['taskStateID']
+                    && [1 => 0, 2 => 0, 3 => 1] === newestFlags()
+                    && [] === newestWrites($seen, 'images')
+            );
+        }
+    }
+}
+
+// A node whose SFTP cannot read a full Linux mount table (a FreeBSD NAS, a
+// chrooted SFTP user) skips the mount check: the capture lands as it did
+// before the check existed. The symbolic-link refusal still applies there.
+foreach (['mount table unavailable' => '', 'mount table truncated' => rtrim($mountedRoot, "\n")] as $case => $mountInfo) {
+    foreach ([$dev, $httpsDev] as $staging) {
+        newestWorld(TaskType::CAPTURE);
+        if ($staging === $httpsDev) {
+            $tasks[7]['taskUploadTokenHash'] = str_repeat('a', 64);
+        }
+        $fs->reset([$dest, $staging, $staging . '/image.img']);
+        $fs->tree[$dest] = 'old image';
+        $fs->tree[$staging] = 'new capture';
+        $fs->mountInfo = $mountInfo;
+        $fs->symlinks = [];
+        $out = newestCheckout();
+        $t->check(
+            "$case over " . ($staging === $dev ? 'NFS' : 'HTTPS') . ': the mount check is skipped and the capture lands',
+            '##' === $out && 'new capture' === ($fs->tree[$dest] ?? null) && !$fs->has($staging)
+        );
+        $fs->symlinks = [$dest => true];
+        $fs->tree[$staging] = 'new capture';
+        // The next capture: a task that has ended moves nothing (#3436).
+        $tasks[7]['taskStateID'] = $progress;
+        $t->check(
+            "$case over " . ($staging === $dev ? 'NFS' : 'HTTPS') . ': a symbolic link is still refused',
+            false !== strpos(newestCheckout(), 'symbolic link')
+        );
+    }
+}
+
+foreach ([$dev, $httpsDev] as $staging) {
+    newestWorld(TaskType::CAPTURE);
+    if ($staging === $httpsDev) {
+        $tasks[7]['taskUploadTokenHash'] = str_repeat('a', 64);
+    }
+    $fs->reset([$dest, $staging, $staging . '/image.img']);
+    $fs->tree[$staging] = 'new capture';
+    $fs->mountInfo = $mountedRoot;
+    $fs->symlinks = [$dest => true];
+    $refused = newestCheckout();
+    $fs->symlinks = [];
+    $out = newestCheckout();
+    $t->check(
+        'retry after path correction: a regular directory on the mounted storage root is replaced from ' . $staging,
+        false !== strpos($refused, 'symbolic link') && '##' === $out && 1 === $fs->moves
+            && 'new capture' === ($fs->tree[$dest] ?? null)
+            && !$fs->has($staging) && !$fs->has($recovery)
+            && [1 => 0, 2 => 1] === newestFlags() && $complete === (int)$tasks[7]['taskStateID']
+    );
+}
+
+// Which folder lands (#4130). The task has a hash, except in the last case.
+// The mark says that the PC called hostinfo.php again. The times are the
+// node's: 5000 is any clock, and a time of 0 is unknown. The HTTPS folder has
+// a committed file, so without the compare a partial upload would land.
+$pcAddress = '10.0.0.50';
+$mark = \FOG\Net\UploadToken::ASKED_AGAIN;
+$partial = [$httpsDev => 5000, "$httpsDev/image.img" => 4900, "$httpsDev/next.img.part" => 5000];
+$newer = [$dev => 5100, "$dev/image.img" => 5200];
+$older = [$dev => 1000, "$dev/image.img" => 1001];
+$unsure = 'FOG cannot tell which upload is the new capture';
+$notUsed = 'No file was uploaded over HTTPS';
+foreach ([
+    'no NFS folder' => [[], $partial, $mark, 'HTTPS files'],
+    'an NFS folder with no files' => [[$dev => 9000], $partial, $mark, 'HTTPS files'],
+    'older NFS files, a normal HTTPS capture' => [$older, $partial, $pcAddress, 'HTTPS files'],
+    'older NFS files, a post-init script set the mark' => [$older, $partial, $mark, 'HTTPS files'],
+    'a second boot over NFS' => [$newer, $partial, $mark, 'NFS files'],
+    'a second boot over NFS, a file with an old time' => [[$dev => 5100, "$dev/image.img" => 12], $partial, $mark, 'NFS files'],
+    'a second boot over NFS, an empty HTTPS folder' => [$newer, [$httpsDev => 5000], $mark, 'NFS files'],
+    'newer NFS files without the mark' => [$newer, $partial, $pcAddress, $unsure],
+    'newer NFS files, a token with no address' => [$newer, $partial, '', $unsure],
+    'the same time' => [[$dev => 5000, "$dev/image.img" => 4000], $partial, $mark, $unsure],
+    'an unknown time over NFS' => [[$dev => 5100, "$dev/image.img" => 0], $partial, $mark, $unsure],
+    'an unknown time over HTTPS' => [$newer, [$httpsDev => 0] + $partial, $mark, $unsure],
+    'a second boot over NFS, the hash cannot be cleared' => [$newer, $partial, $mark, $unsure, 'refuse'],
+    'newer NFS files, the HTTPS folder landed before' => [$newer, [], $mark, $notUsed],
+    'no hash, an old HTTPS folder' => [$older, $partial, '', 'NFS files', 'no hash'],
+] as $case => $row) {
+    [$nfs, $https, $from, $result] = $row;
+    $extra = $row[4] ?? '';
+    newestWorld(TaskType::CAPTURE);
+    $assoc[3] = ['primary' => 0, 'newest' => 1];
+    $refuse['hash'] = 'refuse' === $extra;
+    $tasks[7]['taskUploadTokenHash'] = 'no hash' === $extra ? '' : str_repeat('a', 64);
+    $tasks[7]['taskUploadIP'] = $from;
+    $fs->reset(array_merge([$dest], array_keys($nfs), array_keys($https)));
+    $fs->tree[$dest] = 'old image';
+    if ($nfs) {
+        $fs->tree[$dev] = 'NFS files';
+    }
+    if ($https) {
+        $fs->tree[$httpsDev] = 'HTTPS files';
+    }
+    $fs->mountInfo = $mountedRoot;
+    $fs->mtimes = $nfs + $https;
+    $before = $fs->tree;
+    $out = newestCheckout();
+    if ('HTTPS files' === $result || 'NFS files' === $result) {
+        $t->check("$case: the $result land (got: $out)", '##' === $out && $result === ($fs->tree[$dest] ?? null));
+        if ('NFS files' === $result) {
+            // The same checkout again, as after a lost answer.
+            $tasks[7]['taskStateID'] = $progress;
+            newestCheckout();
+            $t->check("$case: a retry does not put the HTTPS folder over it", 'NFS files' === ($fs->tree[$dest] ?? null));
+        }
+        continue;
+    }
+    $t->check("$case: checkout says why (got: $out)", false !== strpos($out, $result));
+    $t->check(
+        "$case: the image, both folders, the task and the replication source stay",
+        $before === $fs->tree && 0 === $fs->tries && $progress === (int)$tasks[7]['taskStateID']
+            && [1 => 0, 2 => 0, 3 => 1] === newestFlags()
+    );
+}
+
+// The skipped mount check is visible: the capture's audit row is PARTIAL
+// with the reason as its text.
+newestWorld(TaskType::CAPTURE);
+$fs->reset([$dest, $dev, $dev . '/image.img']);
+$fs->tree[$dest] = 'old image';
+$fs->tree[$dev] = 'new capture';
+$fs->mountInfo = '';
+$out = newestCheckout();
+$t->check(
+    "an unreadable mount table: the capture lands and the audit row is PARTIAL (got: $out)",
+    '##' === $out && 'new capture' === ($fs->tree[$dest] ?? null)
+        && newestAuditRow(['alType' => 'capture.mountcheck', 'alOutcome' => Audit::PARTIAL, 'alText' => 'The storage node mount table could not be read, so mount points under /images were not checked.'])
+);
+// The skipped check is a side row, so a move that fails afterward still
+// marks the checkout FAILED with its own reason, not the mount-check text.
+newestWorld(TaskType::CAPTURE);
+$fs->reset([$dest, $dev, $dev . '/image.img'], true);
+$fs->tree[$dest] = 'old image';
+$fs->tree[$dev] = 'new capture';
+$fs->mountInfo = '';
+$out = newestCheckout();
+$t->check(
+    "an unreadable mount table, then a failed move: FAILED keeps its own reason (got: $out)",
+    'old image' === ($fs->tree[$dest] ?? null)
+        && newestAudit(Audit::FAILED)
+        && newestAuditRow(['alType' => 'capture.mountcheck', 'alOutcome' => Audit::PARTIAL])
+        && !newestAuditRow(['alOutcome' => Audit::FAILED, 'alText' => 'The storage node mount table could not be read, so mount points under /images were not checked.'])
+);
+
+// A mount at the storage root itself is allowed, even when the node's
+// realpath() puts the configured root somewhere else.
+newestWorld(TaskType::CAPTURE);
+$fs->reset([$dest, $dev, $dev . '/image.img']);
+$fs->tree[$dest] = 'old image';
+$fs->tree[$dev] = 'new capture';
+$fs->realRoot = '/data/images';
+$fs->mountInfo = NewestFs::ROOT_MOUNT . "26 25 8:2 / /data/images rw - ext4 /dev/storage rw\n";
+$out = newestCheckout();
+$t->check(
+    "a mount at the real storage root does not block the capture (got: $out)",
+    '##' === $out && 'new capture' === ($fs->tree[$dest] ?? null)
+);
+
+// A mount point with a space is escaped as \040 in mountinfo. It is still
+// the destination's mount point, so the capture is refused.
+newestWorld(TaskType::CAPTURE);
+$tasks[7]['imagePath'] = 'my img';
+$spaced = '/images/my img';
+$fs->reset([$spaced, $dev, $dev . '/image.img']);
+$fs->tree[$spaced] = 'old image';
+$fs->tree[$dev] = 'new capture';
+$fs->mountInfo = $mountedRoot . "27 26 8:3 / /images/my\\040img rw - ext4 /dev/other rw\n";
+$before = $fs->tree;
+$out = newestCheckout();
+$t->check(
+    "an escaped mount point is refused with the checkout error (got: $out)",
+    false !== strpos($out, 'overlaps a mount point: /images/my img')
+);
+$t->check(
+    'an escaped mount point: the old image and the upload are untouched',
+    $before === $fs->tree && 0 === $fs->tries
 );
 
 $t->finish();
