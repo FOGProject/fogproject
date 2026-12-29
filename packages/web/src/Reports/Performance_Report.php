@@ -342,22 +342,10 @@ class Performance_Report extends ReportManagement
      */
     private static function _modelTable(array $models)
     {
-        echo '<div class="table-responsive">';
-        echo '<table class="table table-sm table-striped mb-0"><thead><tr>';
-        foreach ([
-            _('Model'),
-            _('Computers'),
-            _('Median disk'),
-            _('Median network (on the wire)'),
-            _('Median decompression'),
-            _('Slow computers')
-        ] as $heading) {
-            echo '<th>' . \Initiator::e($heading) . '</th>';
-        }
-        echo '</tr></thead><tbody>';
+        $rows = '';
         foreach ($models as $model) {
-            echo '<tr><td>' . \Initiator::e($model['label']) . '</td>';
-            echo '<td>' . (int)$model['computers'] . '</td>';
+            $rows .= '<tr><td>' . \Initiator::e($model['label']) . '</td>'
+                . sprintf('<td data-order="%1$d">%1$d</td>', $model['computers']);
             foreach ($model['medians'] as $medians) {
                 $lines = [];
                 foreach ($medians as $set) {
@@ -371,10 +359,28 @@ class Performance_Report extends ReportManagement
                         . ('' === $image ? '' : ' (' . $image . ')')
                     );
                 }
-                echo '<td>' . (implode('<br>', $lines) ?: '-') . '</td>';
+                $cell = implode('<br>', $lines) ?: '-';
+                // Sorted by the first median, as the cell shows it.
+                $rows .= sprintf(
+                    '<td data-order="%d" data-search="%s">%s</td>',
+                    '-' === $cell ? -1 : round($medians[0]['median']),
+                    str_replace('<br>', ' ', $cell),
+                    $cell
+                );
             }
-            echo '<td>' . (int)$model['slow'] . '</td></tr>';
+            $rows .= sprintf('<td data-order="%1$d">%1$d</td></tr>', $model['slow']);
         }
-        echo '</tbody></table></div>';
+        echo self::listTable(
+            'performanceModelsTable',
+            [
+                _('Model'),
+                _('Computers'),
+                _('Median disk'),
+                _('Median network (on the wire)'),
+                _('Median decompression'),
+                _('Slow computers')
+            ],
+            $rows
+        );
     }
 }

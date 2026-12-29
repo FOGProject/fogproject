@@ -42,11 +42,13 @@ function page(catalogs, copyWorks, setup) {
     const state = {w: w, $: $, copied: [], errors: []}, late = {};
     w.addEventListener('error', event => state.errors.push(event.message));
     $.fn.dataTable.ext.errMode = 'throw';
-    state.layout = () => {};
+    // More than one table waits for its layout.
+    const layouts = [];
+    state.layout = () => layouts.splice(0).forEach(done => done(null, ''));
     w.fogPrefStore = () => {};
     w.fogPrefFetch = (key, done) => {
         if (setup.lateLayout) {
-            state.layout = () => done(null, '');
+            layouts.push(done);
         } else {
             done(null, '');
         }
@@ -297,7 +299,7 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
     const before = page({});
     check('a node that sends no backup mark keeps one table',
         before.$('.kernvers details').length === 0
-        && before.$('.kernvers tr').length === data.files.length + 1);
+        && before.$('.kernvers tbody tr').length === data.files.length);
 
     process.exit(failed ? 1 : 0);
 })();

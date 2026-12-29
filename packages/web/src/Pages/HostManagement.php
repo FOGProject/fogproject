@@ -470,19 +470,19 @@ class HostManagement extends FOGPage
                 $firmware[(int)$item->hostID][] = sprintf('%s · %s %s', $label, $item->name, $item->version);
             }
         }
-        echo '<table class="table"><thead><tr><th>' . \Initiator::e(_('Host ID')) . '</th><th>'
-            . \Initiator::e(_('Boot MAC')) . '</th><th>' . \Initiator::e(_('Site ID')) . '</th><th>'
-            . \Initiator::e(_('Firmware Report')) . '</th><th></th></tr></thead><tbody>';
         $statusLabels = [
             'firmware.maintenance.inventory-reported' => _('Inventory reported'),
             'firmware.maintenance.metadata-verified' => _('Signed metadata verified'),
             'firmware.maintenance.metadata-unavailable' => _('Firmware metadata unavailable'),
         ];
+        $list = '';
         foreach ($rows as $row) {
             $report = $firmware[(int)$row['hostID']] ?? [];
             array_unshift($report, $statusLabels[$row['reportStatus'] ?? ''] ?? _('Waiting for a firmware report'));
-            echo '<tr><td>' . (int)$row['hostID'] . '</td><td>' . \Initiator::e((string)$row['hmMAC'])
-                . '</td><td>' . \Initiator::e((string)($row['hostMaintenanceSiteID'] ?? ''))
+            $list .= sprintf('<tr><td data-order="%1$d">%1$d</td><td>', $row['hostID'])
+                . \Initiator::e((string)$row['hmMAC'])
+                . '</td><td data-order="' . (int)($row['hostMaintenanceSiteID'] ?? -1) . '">'
+                . \Initiator::e((string)($row['hostMaintenanceSiteID'] ?? ''))
                 . '</td><td>' . implode('<br>', array_map([\Initiator::class, 'e'], $report))
                 . '</td><td>'
                 . self::makeButton(
@@ -494,7 +494,12 @@ class HostManagement extends FOGPage
                 )
                 . '</td></tr>';
         }
-        echo '</tbody></table></div>';
+        echo self::listTable(
+            'maintenanceHostsTable',
+            [_('Host ID'), _('Boot MAC'), _('Site ID'), _('Firmware Report'), ''],
+            $list
+        );
+        echo '</div>';
         echo self::makeModal(
             'maintenanceReleaseModal',
             _('Release Reservation'),
@@ -5535,16 +5540,12 @@ class HostManagement extends FOGPage
                 )
                 . '</p>';
         } else {
-            echo '<table class="table table-sm" '
-                . 'id="host-bundle-model-grants-table"><thead><tr><th>'
-                . \Initiator::e(_('Bundle')) . '</th><th>'
-                . \Initiator::e(_('Hardware model'))
-                . '</th></tr></thead><tbody>';
+            $rows = '';
             foreach ($grants as $grant) {
                 $bundleID = $grant['bundleID'];
                 $modelID = $grant['modelID'];
                 $modelName = $modelNames[$modelID] ?? '';
-                echo '<tr><td>'
+                $rows .= '<tr><td>'
                     . self::entityLink(
                         'bundle',
                         $bundleID,
@@ -5558,7 +5559,11 @@ class HostManagement extends FOGPage
                     )
                     . '</td></tr>';
             }
-            echo '</tbody></table>';
+            echo self::listTable(
+                'host-bundle-model-grants-table',
+                [_('Bundle'), _('Hardware model')],
+                $rows
+            );
         }
         echo '</div>';
         echo '</div>';

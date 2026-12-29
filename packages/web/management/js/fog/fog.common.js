@@ -6852,6 +6852,117 @@ function fogFetchIfShort(dt, waited) {
   dt.draw(false);
 }
 /**
+ * Keep a list at its place while a draw(false) waits for the server.
+ *
+ * DataTables marks each draw as "sorted and searched", and goes to the top on
+ * the next layout of such a list, unless the draw holds its place. It forgets
+ * the hold as soon as the request is sent. So a column adjust in the time of
+ * the request moved the box to the top, and the rows were drawn at the old
+ * place: an empty list. A draw that holds its place has no new sort and no new
+ * search to show from the top, so it needs no mark. The mark stays when a sort
+ * or a search still waits for its answer: this draw then brings that one too.
+ *
+ * @param {DataTable.Api} table the table
+ *
+ * @return {void}
+ */
+function fogHoldPlace(table) {
+  var toTop = false; // a new sort or search has no answer yet
+  table.on('preXhr.dt.fogHold', function(e, settings) {
+    if (settings !== table.settings()[0]) {
+      return; // a table inside a row of this one
+    }
+    if (settings._drawHold !== true) {
+      toTop = toTop || settings.bSorted || settings.bFiltered;
+    } else if (!toTop) {
+      settings.bSorted = settings.bFiltered = false;
+    }
+  }).on('draw.dt.fogHold', function(e, settings) {
+    if (settings === table.settings()[0]) {
+      toTop = false;
+    }
+  });
+}
+/**
+ * Keep the place in a list when its number of rows changes.
+ *
+ * A list opens at the place where the person left it, and a refresh keeps the
+ * place. Scroller works that place out from the old number of rows. When rows
+ * are gone since, the list said "Showing 212 to 180 of 180 entries" and could
+ * show no row. When rows were added, it could show a gap. So after a change,
+ * Scroller reads the place again, and goes no further than the last rows. A
+ * list with pages goes to its first page when its own page is gone.
+ *
+ * @param {DataTable.Api} table the table
+ *
+ * @return {void}
+ */
+function fogStayInList(table) {
+  var own = table.settings()[0],
+    settled = null, // the number of rows that the place is right for
+    kept = null; // the first row in view of a list in a hidden tab
+  if (!own) {
+    return; // the page of this person has no such list
+  }
+  function check(e, settings) {
+    if (settings !== own) {
+      return; // a table inside a row of this one
+    }
+    var info = table.page.info(),
+      scroller = settings.oScroller;
+    if (!info.serverSide || !info.recordsDisplay) {
+      return;
+    }
+    if (!scroller) {
+      if (info.start >= info.recordsDisplay) {
+        table.draw();
+      }
+      return;
+    }
+    if (info.recordsDisplay === settled) {
+      return;
+    }
+    // After Scroller's own work on this draw, which ends in two timers.
+    setTimeout(function() {
+      var place = scroller.s,
+        box = scroller.dom.scroller,
+        height = place.heights.row,
+        count = settings.fnRecordsDisplay(),
+        start = settings._iDisplayStart,
+        row;
+      // A hidden box has no scroll position, and Scroller forgets the place
+      // when the tab opens. fogSizeScroller() comes here again then.
+      if (!$(box).is(':visible')) {
+        kept = kept === null ? place.topRowFloat : kept;
+        return;
+      }
+      // A new sort or search is on its way: its own draw comes here again.
+      if (!height || settings.bSorted || settings.bFiltered) {
+        return;
+      }
+      row = Math.min(
+        kept === null ? place.topRowFloat : kept,
+        Math.max(0, count - Math.floor(box.clientHeight / height))
+      );
+      box.scrollTop = scroller._domain('virtualToPhysical', row * height);
+      // Scroller asks the server only when it needs other rows. The box can be
+      // at this position already, and then it sends no event of its own.
+      place.ingnoreScroll = false; // Scroller's own spelling
+      place.forceReposition = true;
+      place.lastScrollTop = -1;
+      $(box).trigger('scroll');
+      // Scroller wants the rows that are here, so the place is right. If not,
+      // it has asked for others, and their draw is looked at again.
+      if (place.targetTop === start) {
+        settled = count;
+        kept = null;
+      }
+    }, 20);
+  }
+  own._fogStayInList = check;
+  table.on('draw.dt.fogInList', check);
+}
+/**
  * Re-measure a Scroller table without a redraw, and say whether it needs one.
  *
  * Scroller sizes its scroll body from heights.row * the record count, and it
@@ -7460,6 +7571,10 @@ function fogSizeScroller(dt, release) {
     } else if (dt.page.len() > lenBefore) {
       fogFetchIfShort(dt);
     }
+  }
+  // The list was in a hidden tab until now: go to the place it was left at.
+  if (settings && settings._fogStayInList) {
+    settings._fogStayInList(null, settings);
   }
   // Re-sync the scrollY header/body column widths. measure() only recomputes
   // the virtual viewport height, so a table first laid out in a hidden tab
@@ -9422,6 +9537,9 @@ $.fn.registerTable = function(onSelect, opts) {
     table.on('init.dt', sizeSoon);
   }
 
+  fogHoldPlace(table);
+  fogStayInList(table);
+
   if (onSelect !== undefined && typeof(onSelect) === 'function') {
     table.on('select deselect', function( e, dt, type, indexes) {
       onSelect(dt.rows({selected: true}));
@@ -9465,6 +9583,12 @@ function fogStartLists(root) {
           }) ? 'num' : 'string';
           // DataTables aligns a number to the right.
           def.className = 'text-start';
+        }
+        // A column of buttons. The column menu has no name for it.
+        if (!$(this).text().trim()) {
+          def.orderable = false;
+          def.searchable = false;
+          def.className = 'noVis';
         }
         return def;
       }).get();

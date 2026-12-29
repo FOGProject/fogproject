@@ -329,25 +329,54 @@
   // Keep the installed version and channel request independent of peer
   // latency. Limit concurrent requests and never poll an offline server.
   var peers = $('#fog-peer-versions'),
-    pending = peers.find('[data-peer-id]').toArray(),
+    peerList = peerTable(),
+    pending = peerList ? peerList.rows().nodes().toArray() : peers.find('[data-peer-id]').toArray(),
     unavailable = peers.attr('data-unavailable');
+
+  // The DataTable of the paired servers, or null while its saved layout still
+  // loads. Until then all rows are in the page, and the table reads them later.
+  function peerTable() {
+    var node = $('#fogPeerVersionsTable');
+    return $.fn.dataTable.isDataTable(node) && node.DataTable().ready() ? node.DataTable() : null;
+  }
+
+  // Changes cells of a row: `write` gets a function that finds a cell by name.
+  // A search or a hidden column takes a cell out of the page, so the cells come
+  // from the table. It then reads the row again, for the sort and the search.
+  function writePeer(row, write) {
+    var table = peerTable(),
+      cells;
+    if (!document.body.contains(peers[0])) {
+      return;
+    }
+    cells = table ? $(table.cells(row, '').nodes().toArray()) : row.children();
+    write(function(name) { return cells.filter('.peer-' + name); });
+    if (table) {
+      table.row(row).invalidate('dom').draw(false);
+    }
+  }
 
   function showPeer(row, data) {
     var versions = data.versions;
-    row.find('.peer-status').text(data.status || unavailable);
+    writePeer(row, function(cell) {
+      cell('status').text(data.status || unavailable);
+      if (!versions) {
+        return;
+      }
+      cell('version').html(versionHtml(versions.label, versions.build.commit, versions.build.date));
+      cell('time').text(data.checkedAt || unavailable);
+      if (versions.files.length) {
+        var files = $('<ul class="list-unstyled mb-0">');
+        versions.files.forEach(function(file) {
+          var metadata = [file.version, file.release].filter(Boolean).join(' · ');
+          $('<li>').append($('<strong>').text(file.name), ' ', $('<span>').text(metadata || unavailable))
+            .appendTo(files);
+        });
+        cell('fos').empty().append(files);
+      }
+    });
     if (!versions) {
       return;
-    }
-    row.find('.peer-version').html(versionHtml(versions.label, versions.build.commit, versions.build.date));
-    row.find('.peer-time').text(data.checkedAt || unavailable);
-    if (versions.files.length) {
-      var files = $('<ul class="list-unstyled mb-0">');
-      versions.files.forEach(function(file) {
-        var metadata = [file.version, file.release].filter(Boolean).join(' · ');
-        $('<li>').append($('<strong>').text(file.name), ' ', $('<span>').text(metadata || unavailable))
-          .appendTo(files);
-      });
-      row.find('.peer-fos').empty().append(files);
     }
     published.done(function(available) {
       var comparable = available.filter(function(release) {
@@ -356,9 +385,11 @@
       var updatesFound = comparable.filter(function(release) {
         return release.key > versions.key;
       });
-      row.find('.peer-updates').html(updatesFound.length
-        ? updatesFound.map(function(release) { return versionHtml(release.version, release.commit); }).join('<br>')
-        : esc(comparable.length ? peers.attr('data-no-update') : unavailable));
+      writePeer(row, function(cell) {
+        cell('updates').html(updatesFound.length
+          ? updatesFound.map(function(release) { return versionHtml(release.version, release.commit); }).join('<br>')
+          : esc(comparable.length ? peers.attr('data-no-update') : unavailable));
+      });
     });
   }
 
@@ -378,7 +409,9 @@
     }).done(function(data) {
       showPeer(row, data || {});
     }).fail(function(xhr) {
-      row.find('.peer-status').text((xhr.responseJSON || {}).status || unavailable);
+      writePeer(row, function(cell) {
+        cell('status').text((xhr.responseJSON || {}).status || unavailable);
+      });
     }).always(loadPeer);
   }
 
@@ -400,23 +433,25 @@
     return $('<div>').text(v === null || v === undefined ? '' : v).html();
   }
 
-  function bootFileTable(data, rows) {
-    var html = '',
+  function bootFileTable(data, rows, id) {
+    // An older node sends no mtime. Then the date sorts by its text.
+    var dated = rows.some(function(row) { return Number.isInteger(row.mtime); }),
+      html = '',
       i,
       row;
     if (!rows.length) {
       return '<div class="alert alert-warning">' + esc(data.empty_lang)
         + '</div>';
     }
-    html = '<table class="table table-striped">'
-      + '<tbody>'
+    html = '<table id="' + id + '" class="display table table-bordered table-striped" data-fog-list>'
+      + '<thead>'
       + '<tr>'
       + '<th>' + esc(data.file_lang) + '</th>'
       + '<th>' + esc(data.role_lang) + '</th>'
       + '<th>' + esc(data.version_lang) + '</th>'
       + '<th>' + esc(data.release_lang) + '</th>'
       + '<th>' + esc(data.ins_lang) + '</th>'
-      + '</tr>';
+      + '</tr></thead><tbody>';
     for (i = 0; i < rows.length; i++) {
       row = rows[i];
       html += '<tr>'
@@ -431,7 +466,8 @@
         + '<td>' + (row.release
           ? esc(row.release)
           : '<span class="text-muted">' + esc(row.note) + '</span>') + '</td>'
-        + '<td>' + esc(row.installed) + '</td>'
+        + '<td' + (dated ? ' data-order="' + (Number.isInteger(row.mtime) ? row.mtime : -1) + '"' : '')
+          + '>' + esc(row.installed) + '</td>'
         + '</tr>';
     }
 
@@ -439,22 +475,26 @@
   }
 
   // The active files, then the backup copies in a closed section.
-  function bootFileTables(data) {
+  function bootFileTables(data, n) {
     var rows = data.rows || [],
       backups = rows.filter(function(row) { return row.backup; }),
-      html = bootFileTable(data, rows.filter(function(row) { return !row.backup; }));
+      html = bootFileTable(data, rows.filter(function(row) { return !row.backup; }), 'nodeBootFiles' + n);
     return backups.length
       ? html + '<details><summary>' + esc(data.backup_lang) + '</summary>'
-        + bootFileTable(data, backups) + '</details>'
+        + bootFileTable(data, backups, 'nodeBootBackups' + n) + '</details>'
       : html;
   }
 
   // Storage Node version and boot file information.
-  $('.kernvers').each(function() {
+  $('.kernvers').each(function(i) {
     // Declared, because a bare URL = ... replaces the browser's own URL for
     // every later page of this tab.
     var nodeurl = $(this).attr('urlcall'),
       newelement = document.createElement('a'),
+      // The panel around it has the ID of the node, for the IDs of its tables.
+      panel = $(this).closest('[id^="nodekernvers-"]'),
+      box = /^nodekernvers-(\d+)$/.exec(panel.attr('id')),
+      n = box ? box[1] : i + 1,
       mainurl;
     newelement.href = nodeurl;
     mainurl = '..'+newelement.pathname+newelement.search;
@@ -504,10 +544,17 @@
             + '<h4 class="card-title">' + esc(data.boot_files_lang) + '</h4>'
             + '</div>'
             + '<div class="card-body">'
-            + bootFileTables(data)
+            + bootFileTables(data, n)
             + '</div>'
             + '</div>'
         );
+        // The user can leave the page before the answer.
+        if (document.body.contains(this)) {
+          fogStartLists(this);
+          // A table in a closed section or panel has no width to measure.
+          $(this).find('details').on('toggle', fogAdjustAllTables);
+          panel.on('shown.bs.collapse', fogAdjustAllTables);
+        }
       },
       error: function(jqXHR, textStatus, errorThrown) {
         $(this).text(textStatus);
