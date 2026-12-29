@@ -38,7 +38,20 @@ const fog = require('./tests/lib/fog-page.js');
 const { check, finish } = fog;
 const js = './packages/web/management/js/';
 const read = (file) => fs.readFileSync(js + file, 'utf8');
-const wait = (ms) => new Promise((done) => setTimeout(done, ms || 40));
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+// Waits a moment, and then until the newest page has every answer and has
+// drawn every table. A busy machine needs longer than any fixed time. A page
+// that is never ready goes on after 10 seconds, and its checks fail.
+let newest = null;
+const wait = async (ms) => {
+  await pause(ms || 40);
+  for (let quiet = 0, i = 0; quiet < 3 && i < 1000; i++) {
+    const ready = !newest || (newest.waiting === 0
+      && newest.$.fn.dataTable.tables().every((node) => newest.$(node).DataTable().settings()[0]._bInitComplete));
+    quiet = ready ? quiet + 1 : 0;
+    await pause(10);
+  }
+};
 const copy = (value) => JSON.parse(JSON.stringify(value));
 
 // The raw time is the time of the server, and <key>__display is the time of
@@ -112,7 +125,7 @@ async function open(server, options = {}) {
   ['bootstrap5.bundle.min.js', 'moment.min.js', 'dataTables.dateTime.min.js'].forEach((file) => win.eval(read(file)));
   win.document.documentElement.setAttribute('data-fog-date-format', 'DD.MM.YYYY');
   const $ = win.$;
-  const page = {win, $, sent: [], reloads: 0, toasts: [], asked: [], errors: []};
+  const page = {win, $, sent: [], waiting: 0, reloads: 0, toasts: [], asked: [], errors: []};
   win.addEventListener('error', (e) => page.errors.push(e.message));
   $.fx.off = true;
   $.fn.dataTable.ext.errMode = 'throw';
@@ -121,8 +134,11 @@ async function open(server, options = {}) {
   win.bootbox = {confirm: (text, answer) => page.asked.push({text, answer})};
   $.ajaxTransport('+*', (request) => ({
     send: (headers, complete) => {
-      const answer = (status, body) => setTimeout(() => complete(status, 'x', {text: JSON.stringify(body)},
-        'Content-Type: application/json'), 1);
+      page.waiting++;
+      const answer = (status, body) => setTimeout(() => {
+        page.waiting--;
+        complete(status, 'x', {text: JSON.stringify(body)}, 'Content-Type: application/json');
+      }, 1);
       const pref = /userpref\/(.*)$/.exec(request.url);
       if (!pref) {
         answer(200, list(page, new win.URLSearchParams(request.data)));
@@ -174,6 +190,7 @@ async function open(server, options = {}) {
     return $(this).text().trim() === 'Group by';
   });
   page.scrolls = () => !!page.api().settings()[0].oScroller;
+  newest = page;
   return page;
 }
 const fromServer = {data: undefined, serverSide: true, processing: true, ajax: {url: 'index.php?node=host&sub=list', type: 'POST'}};
