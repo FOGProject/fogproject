@@ -342,18 +342,8 @@ function ratchetExtraStates()
         ],
         // StorageNode renders tab by tab, so each state draws every rendered
         // tab: the General boxes all unchecked (blank) and all checked (full)
-        // are the base states, and this state adds the Addresses rows.
+        // are the base states.
         'StorageNode' => [
-            'addresses' => [
-                [
-                    '@rows' => [
-                        'nodeAddresses' => [
-                            ['naID' => 1, 'naAddress' => '2001:db8::10', 'naFamily' => 6, 'naInterface' => 'eth0']
-                        ]
-                    ]
-                ],
-                'the Addresses tab with one stored address and its remove checkbox'
-            ],
             'unchecked' => [
                 [
                     'isMaster' => 0, 'isEnabled' => 0, 'isGraphEnabled' => 0,
@@ -1317,7 +1307,7 @@ function ratchetRender($class, $model, $full, $mode = 'edit', array $overrides =
     }
     // '@rows' is not a model key either: a statement that holds the table
     // name answers these rows, for a state that depends on stored rows (the
-    // iPXE menu password, a node's extra addresses).
+    // iPXE menu password).
     $rows = (array)($overrides['@rows'] ?? []);
     unset($overrides['@rows']);
     // The Storage Pools tab loads the node again, through StoragePools.
@@ -2155,8 +2145,8 @@ foreach ($classes as $class => $model) {
     }
     if ('StorageNode' === $class) {
         $t->check(
-            'StorageNode: a state drew the Addresses remove checkbox',
-            in_array('removeaddresses[]', $optOut, true)
+            'StorageNode: a render drew the address field of the Add dialog, and none declares it',
+            in_array('address', $optOut, true) && !in_array('address', $declared, true)
         );
     }
     // A zero record is only worth what the render reached: each converted

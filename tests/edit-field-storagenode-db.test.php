@@ -423,7 +423,7 @@ foreach ([true, false] as $checked) {
     // The disabled pin is not in the rows: it posts nothing.
     $t->check("$state: the general form posts no element named tlsPin", !isset($seenNames['tlsPin']));
 
-    // 3. The Addresses tab: every element opts out and the node row never
+    // 3. The dialog of the Addresses tab: every element opts out and the node row never
     // changes. A new address, posted whole, writes a nodeAddresses row only.
     $arows = efdElements($forms['storagenode-addresses']);
     $aSeen = [];
@@ -447,7 +447,7 @@ foreach ([true, false] as $checked) {
             [] === array_diff($other, EFN_ADDRESS_SIBLINGS)
         );
     }
-    foreach (['addressaction', 'address', 'interface', 'removeaddresses[]'] as $name) {
+    foreach (['addressaction', 'address', 'interface'] as $name) {
         $t->check("$state addresses: the form posts an element named $name", isset($aSeen[$name]));
     }
 }

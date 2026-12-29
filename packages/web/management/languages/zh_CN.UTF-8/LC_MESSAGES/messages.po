@@ -2638,6 +2638,10 @@ msgid "Absent removes the package if it is installed."
 msgstr ""
 
 #, fuzzy
+msgid "Accept"
+msgstr "删除的文件数据"
+
+#, fuzzy
 msgid "Accept Fail"
 msgstr "删除的文件数据"
 
@@ -2657,6 +2661,9 @@ msgid "Accept new key"
 msgstr "去除"
 
 msgid "Accept source copy"
+msgstr ""
+
+msgid "Accept the source copy of each image below? The next pass replaces the local copy, and the changes in it are lost."
 msgstr ""
 
 msgid "Accepted for v6."
@@ -2845,6 +2852,10 @@ msgstr "添加管理单元失败！"
 #, fuzzy
 msgid "Add a storage pool to a storage node"
 msgstr "|这不是主节点"
+
+#, fuzzy
+msgid "Add address"
+msgstr "IP地址"
 
 #, fuzzy
 msgid "Add alias"
@@ -3108,6 +3119,9 @@ msgstr "图像名是必需的！"
 #, fuzzy
 msgid "Adopt the certificate in that directory"
 msgstr "无法创建管理单元工作"
+
+msgid "Advanced"
+msgstr "高级"
 
 msgid "Advanced Login Required"
 msgstr "高级需要登录"
@@ -4709,6 +4723,10 @@ msgstr ""
 msgid "Bash Script"
 msgstr ""
 
+#, fuzzy
+msgid "Basic"
+msgstr "基本任务"
+
 msgid "Basic Tasks"
 msgstr "基本任务"
 
@@ -5397,6 +5415,9 @@ msgid "Case Version"
 msgstr "最新版本"
 
 msgid "Catch-All Site"
+msgstr ""
+
+msgid "Category"
 msgstr ""
 
 #, fuzzy
@@ -6140,6 +6161,10 @@ msgstr ""
 #, fuzzy
 msgid "Command"
 msgstr "管理单元命令"
+
+#, fuzzy
+msgid "Commands to run on the node"
+msgstr "图片没有节点发现"
 
 #, fuzzy
 msgid "Commit"
@@ -10940,6 +10965,10 @@ msgstr "图片"
 msgid "Hide source images"
 msgstr "图片"
 
+#, fuzzy
+msgid "Hide source snapins"
+msgstr "图片"
+
 msgid "Hide this notice"
 msgstr ""
 
@@ -14873,10 +14902,6 @@ msgid "New"
 msgstr "新"
 
 #, fuzzy
-msgid "New Address"
-msgstr "IP地址"
-
-#, fuzzy
 msgid "New image"
 msgstr "图片"
 
@@ -14945,10 +14970,6 @@ msgstr ""
 
 #, fuzzy
 msgid "Next due"
-msgstr "不是一个数字"
-
-#, fuzzy
-msgid "Next page"
 msgstr "不是一个数字"
 
 #, fuzzy
@@ -15421,10 +15442,6 @@ msgstr ""
 #, fuzzy
 msgid "No module matches."
 msgstr "主机位置"
-
-#, fuzzy
-msgid "No more addresses"
-msgstr "IP地址"
 
 msgid "No need to sync"
 msgstr ""
@@ -16727,10 +16744,6 @@ msgid "On reboot we will try to find a new node"
 msgstr ""
 
 #, fuzzy
-msgid "On the node"
-msgstr "去除"
-
-#, fuzzy
 msgid "On the source server"
 msgstr "我不是雾Web服务器"
 
@@ -16877,10 +16890,6 @@ msgstr ""
 
 msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
 msgstr ""
-
-#, fuzzy
-msgid "Only a user with full access can change these addresses."
-msgstr "无法创建管理单元工作"
 
 msgid "Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields."
 msgstr ""
@@ -18334,12 +18343,19 @@ msgstr "访问"
 msgid "Pull again when the source has a new generation"
 msgstr ""
 
+msgid "Pull each group below and its hosts? A group or host whose name exists here is skipped."
+msgstr ""
+
 #, fuzzy
 msgid "Pull firmware cache"
 msgstr "打印机名称"
 
 #, fuzzy
 msgid "Pull group"
+msgstr "组"
+
+#, fuzzy
+msgid "Pull host groups"
 msgstr "组"
 
 #, fuzzy
@@ -18354,9 +18370,6 @@ msgid "Pull now"
 msgstr ""
 
 msgid "Pull recorded, activity unconfirmed"
-msgstr ""
-
-msgid "Pull this group and its hosts? A group or host whose name exists here is skipped."
 msgstr ""
 
 #, fuzzy
@@ -18398,7 +18411,7 @@ msgstr ""
 msgid "Put a rule for a few machines above a general rule that matches them too. A new order changes no host until the inventory is read again or you press Apply rules now."
 msgstr ""
 
-msgid "Put the group and its hosts in site"
+msgid "Put each group and its hosts in site"
 msgstr ""
 
 #, fuzzy
@@ -18954,6 +18967,10 @@ msgid "Remove a storage pool"
 msgstr "主存储组"
 
 #, fuzzy
+msgid "Remove addresses"
+msgstr "IP地址"
+
+#, fuzzy
 msgid "Remove agent seat"
 msgstr "去除"
 
@@ -19027,6 +19044,9 @@ msgstr "去除"
 msgid "Remove the organization logo in FOG Configuration."
 msgstr ""
 
+msgid "Remove the selected addresses from this node?"
+msgstr ""
+
 msgid "Remove the selected bundle grants? Hosts of this model lose the bundles."
 msgstr ""
 
@@ -19035,6 +19055,10 @@ msgstr ""
 
 msgid "Remove the selected rules? Hosts keep their model until the rules run again."
 msgstr ""
+
+#, fuzzy
+msgid "Remove {0} selected"
+msgstr "删除选定snapins"
 
 msgid "Removed"
 msgstr "去除"
@@ -20614,6 +20638,10 @@ msgid "Select one host only"
 msgstr "选择一个cron类型"
 
 #, fuzzy
+msgid "Select one image"
+msgstr "新建%s"
+
+#, fuzzy
 msgid "Select one image that is not a WIM image"
 msgstr "图片未启用"
 
@@ -20628,11 +20656,23 @@ msgstr "无法创建主机"
 msgid "Select one or more enabled rows"
 msgstr "无法创建主机"
 
+#, fuzzy
+msgid "Select one or more images whose local copy changed"
+msgstr "无法创建主机"
+
+#, fuzzy
+msgid "Select one or more linked images"
+msgstr "无法创建主机"
+
 msgid "Select one or more rows first"
 msgstr ""
 
 #, fuzzy
 msgid "Select one row"
+msgstr "新建%s"
+
+#, fuzzy
+msgid "Select one snapin"
 msgstr "新建%s"
 
 #, fuzzy
@@ -21206,6 +21246,10 @@ msgstr "图片"
 #, fuzzy
 msgid "Show source snapins"
 msgstr "图片"
+
+#, fuzzy, php-format
+msgid "Show the whole description of %s"
+msgstr "存储节点描述"
 
 msgid "Show with"
 msgstr ""
@@ -22535,6 +22579,10 @@ msgstr "存储组创建"
 #, fuzzy
 msgid "Storage pool updated."
 msgstr "存储节点更新"
+
+#, fuzzy
+msgid "Storage pools"
+msgstr "主机ID"
 
 #, fuzzy
 msgid "Storage pools must be added on the main server."
@@ -25563,6 +25611,10 @@ msgstr ""
 msgid "The last folder name of the image path %1$s is too long. Use %2$d bytes or fewer, so FOG can give a name to the replaced copies of the image."
 msgstr ""
 
+#, fuzzy
+msgid "The last pick of this snapin is not finished."
+msgstr "存储组更新"
+
 #, php-format
 msgid "The last run failed. A retry is scheduled, and the schedule pauses after %d failures."
 msgstr ""
@@ -27364,6 +27416,10 @@ msgstr "无法读取临时文件"
 msgid "The source answers with the confirmed pin."
 msgstr "|这不是主节点"
 
+#, fuzzy
+msgid "The source cannot send this snapin."
+msgstr "方法不存在"
+
 msgid "The source cleared its image assignment. Review the local image."
 msgstr ""
 
@@ -27446,6 +27502,10 @@ msgstr "私钥不可读"
 msgid "The source image uses another imaging engine than the local image. Pick the image again."
 msgstr ""
 
+#, fuzzy
+msgid "The source is not ready to send this image."
+msgstr "方法不存在"
+
 msgid "The source must be sysproduct, sysversion, mbproductname, sysserial or caseasset."
 msgstr ""
 
@@ -27510,6 +27570,10 @@ msgstr "请选择一个图像"
 #, fuzzy
 msgid "The source sent duplicate settings keys."
 msgstr "方法不存在"
+
+#, fuzzy
+msgid "The source sent too many snapins to list."
+msgstr "请选择一个图像"
 
 #, fuzzy
 msgid "The source server cut the export short. Nothing was imported."
@@ -28175,6 +28239,10 @@ msgid "There is no shim for arm64 here. An arm64 computer with Secure Boot on ne
 msgstr ""
 
 #, fuzzy
+msgid "There is no storage group to pick this snapin into."
+msgstr "存储组更新"
+
+#, fuzzy
 msgid "There is no such field."
 msgstr "未能保存"
 
@@ -28706,6 +28774,10 @@ msgstr ""
 
 #, fuzzy
 msgid "This image is enabled."
+msgstr "图片未启用"
+
+#, fuzzy
+msgid "This image is linked already."
 msgstr "图片未启用"
 
 #, fuzzy
@@ -29252,6 +29324,9 @@ msgstr "无法读取临时文件"
 msgid "This should ease migration or mass import new items."
 msgstr ""
 
+msgid "This snapin is already here. Delete the local snapin to pick it again."
+msgstr ""
+
 msgid "This snapin is disabled. FOG starts no new copy of it."
 msgstr ""
 
@@ -29689,6 +29764,9 @@ msgstr ""
 msgid "Turn off All task types and click Update first."
 msgstr ""
 
+msgid "Turn off Auto"
+msgstr ""
+
 msgid "Turn off Fast Startup"
 msgstr ""
 
@@ -29705,6 +29783,9 @@ msgstr ""
 
 #, php-format
 msgid "Turn on %s here. The source needs both IMAGECHUNKINDEX and IMAGEVERIFYGLOBALENABLED on too, to serve the index of each file. Chunk index needs 64-bit PHP."
+msgstr ""
+
+msgid "Turn on Auto"
 msgstr ""
 
 #, fuzzy
@@ -30224,6 +30305,17 @@ msgstr "服务器外壳"
 msgid "Unlink Success"
 msgstr "安装/升级成功！"
 
+msgid "Unlink each image below? It stays on this server as a local image."
+msgstr ""
+
+#, php-format
+msgid "Unlink each image below? It stays on this server as a local image. The files of an image marked \"%s\" are moving now: that image stays disabled, and its folder holds files of two generations."
+msgstr ""
+
+#, fuzzy
+msgid "Unlink images"
+msgstr "图片"
+
 msgid "Unlink its images before you change the address."
 msgstr ""
 
@@ -30231,11 +30323,9 @@ msgstr ""
 msgid "Unlink its images before you change the storage group."
 msgstr "管理单元存储组"
 
-msgid "Unlink this image? It stays on this server as a local image."
-msgstr ""
-
-msgid "Unlink this image? Its files are moving now: the image stays disabled and its folder holds files of two generations."
-msgstr ""
+#, fuzzy
+msgid "Unlink selected"
+msgstr "删除所选"
 
 #, fuzzy
 msgid "Unmark selected client ignore"
@@ -33868,9 +33958,6 @@ msgstr "找不到存储节点是否有什么这个存储组中启用"
 #~ msgid "Add module failed!"
 #~ msgstr "添加管理单元失败！"
 
-#~ msgid "Advanced"
-#~ msgstr "高级"
-
 #, fuzzy
 #~ msgid "Alias removed!"
 #~ msgstr "去除"
@@ -34743,8 +34830,16 @@ msgstr "找不到存储节点是否有什么这个存储组中启用"
 #~ msgid "Network  Settings"
 #~ msgstr "网络打印机"
 
+#, fuzzy
+#~ msgid "New Address"
+#~ msgstr "IP地址"
+
 #~ msgid "New Search"
 #~ msgstr "新搜索"
+
+#, fuzzy
+#~ msgid "Next page"
+#~ msgstr "不是一个数字"
 
 #, fuzzy
 #~ msgid "No API tokens have been issued."
@@ -34803,8 +34898,16 @@ msgstr "找不到存储节点是否有什么这个存储组中启用"
 #~ msgstr "图像协会"
 
 #, fuzzy
+#~ msgid "On the node"
+#~ msgstr "去除"
+
+#, fuzzy
 #~ msgid "Online State"
 #~ msgstr "状态"
+
+#, fuzzy
+#~ msgid "Only a user with full access can change these addresses."
+#~ msgstr "无法创建管理单元工作"
 
 #, fuzzy
 #~ msgid "Only allowed to have"
@@ -35387,10 +35490,6 @@ msgstr "找不到存储节点是否有什么这个存储组中启用"
 
 #, fuzzy
 #~ msgid "not found on disk"
-#~ msgstr "图片没有节点发现"
-
-#, fuzzy
-#~ msgid "not found on this node"
 #~ msgstr "图片没有节点发现"
 
 #, fuzzy

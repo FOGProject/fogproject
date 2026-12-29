@@ -2527,6 +2527,10 @@ msgid "Absent removes the package if it is installed."
 msgstr "「未インストール」を指定すると、パッケージがインストール済みの場合は削除されます。"
 
 #, fuzzy
+msgid "Accept"
+msgstr "削除に失敗しました"
+
+#, fuzzy
 msgid "Accept Fail"
 msgstr "削除に失敗しました"
 
@@ -2547,6 +2551,9 @@ msgstr "取得元のコピーを採用"
 
 msgid "Accept source copy"
 msgstr "取得元のコピーを採用"
+
+msgid "Accept the source copy of each image below? The next pass replaces the local copy, and the changes in it are lost."
+msgstr ""
 
 #, fuzzy
 msgid "Accepted for v6."
@@ -2713,6 +2720,10 @@ msgstr "新しいルールを追加"
 #, fuzzy
 msgid "Add a storage pool to a storage node"
 msgstr " | これはマスターノードではありません"
+
+#, fuzzy
+msgid "Add address"
+msgstr "アドレス"
 
 msgid "Add alias"
 msgstr "別名を追加"
@@ -2931,6 +2942,9 @@ msgstr "権限名は必須です。"
 
 msgid "Adopt the certificate in that directory"
 msgstr "そのディレクトリ内の証明書を採用"
+
+msgid "Advanced"
+msgstr "詳細"
 
 msgid "Advanced Login Required"
 msgstr "詳細メニューにはログインが必要です"
@@ -4469,6 +4483,10 @@ msgstr ""
 msgid "Bash Script"
 msgstr "Bash スクリプト"
 
+#, fuzzy
+msgid "Basic"
+msgstr "基本タスク"
+
 msgid "Basic Tasks"
 msgstr "基本タスク"
 
@@ -5093,6 +5111,9 @@ msgstr "ケースバージョン"
 
 msgid "Catch-All Site"
 msgstr "その他すべてを対象とするサイト"
+
+msgid "Category"
+msgstr ""
 
 msgid "Certificate"
 msgstr "証明書"
@@ -5801,6 +5822,10 @@ msgstr ""
 
 msgid "Command"
 msgstr "コマンド"
+
+#, fuzzy
+msgid "Commands to run on the node"
+msgstr "このノード上に見つかりません"
 
 #, fuzzy
 msgid "Commit"
@@ -10191,6 +10216,10 @@ msgstr "該当するユーザーが存在しません。"
 msgid "Hide source images"
 msgstr "該当するユーザーが存在しません。"
 
+#, fuzzy
+msgid "Hide source snapins"
+msgstr "該当するユーザーが存在しません。"
+
 msgid "Hide this notice"
 msgstr ""
 
@@ -13778,10 +13807,6 @@ msgstr ""
 msgid "New"
 msgstr "新規"
 
-#, fuzzy
-msgid "New Address"
-msgstr "アドレス"
-
 msgid "New image"
 msgstr "新しいイメージ"
 
@@ -13847,10 +13872,6 @@ msgstr "次回実行日時"
 
 #, fuzzy
 msgid "Next due"
-msgstr "数値ではありません"
-
-#, fuzzy
-msgid "Next page"
 msgstr "数値ではありません"
 
 #, fuzzy
@@ -14300,10 +14321,6 @@ msgstr ""
 #, fuzzy
 msgid "No module matches."
 msgstr "グループ別の一致結果。"
-
-#, fuzzy
-msgid "No more addresses"
-msgstr "自宅住所"
 
 msgid "No need to sync"
 msgstr "同期は不要です"
@@ -15541,10 +15558,6 @@ msgid "On reboot we will try to find a new node"
 msgstr "再起動後、新しいノードの検出を試みます"
 
 #, fuzzy
-msgid "On the node"
-msgstr "削除 "
-
-#, fuzzy
 msgid "On the source server"
 msgstr "このサーバーは FOG Web サーバーではありません"
 
@@ -15691,10 +15704,6 @@ msgstr ""
 
 msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
 msgstr ""
-
-#, fuzzy
-msgid "Only a user with full access can change these addresses."
-msgstr "キャッチオールサイトを作成できませんでした"
 
 msgid "Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields."
 msgstr ""
@@ -17022,12 +17031,19 @@ msgstr "アクセス"
 msgid "Pull again when the source has a new generation"
 msgstr ""
 
+msgid "Pull each group below and its hosts? A group or host whose name exists here is skipped."
+msgstr ""
+
 #, fuzzy
 msgid "Pull firmware cache"
 msgstr "ソフトウェア名"
 
 #, fuzzy
 msgid "Pull group"
+msgstr "グループ"
+
+#, fuzzy
+msgid "Pull host groups"
 msgstr "グループ"
 
 #, fuzzy
@@ -17041,9 +17057,6 @@ msgid "Pull now"
 msgstr ""
 
 msgid "Pull recorded, activity unconfirmed"
-msgstr ""
-
-msgid "Pull this group and its hosts? A group or host whose name exists here is skipped."
 msgstr ""
 
 #, fuzzy
@@ -17084,7 +17097,7 @@ msgid "Put a rule for a few machines above a general rule that matches them too.
 msgstr ""
 
 #, fuzzy
-msgid "Put the group and its hosts in site"
+msgid "Put each group and its hosts in site"
 msgstr "このモジュールには設定可能な項目がありません。"
 
 msgid "Queue Deletion Cancel Fail"
@@ -17607,6 +17620,10 @@ msgid "Remove a storage pool"
 msgstr "イメージをストレージグループへ"
 
 #, fuzzy
+msgid "Remove addresses"
+msgstr "自宅住所"
+
+#, fuzzy
 msgid "Remove agent seat"
 msgstr "イメージを削除"
 
@@ -17676,6 +17693,9 @@ msgstr "削除 "
 msgid "Remove the organization logo in FOG Configuration."
 msgstr ""
 
+msgid "Remove the selected addresses from this node?"
+msgstr ""
+
 msgid "Remove the selected bundle grants? Hosts of this model lose the bundles."
 msgstr ""
 
@@ -17684,6 +17704,10 @@ msgstr ""
 
 msgid "Remove the selected rules? Hosts keep their model until the rules run again."
 msgstr ""
+
+#, fuzzy
+msgid "Remove {0} selected"
+msgstr "選択した項目を削除"
 
 msgid "Removed"
 msgstr "削除済み"
@@ -19140,6 +19164,10 @@ msgid "Select one host only"
 msgstr "cron の種類を選択してください"
 
 #, fuzzy
+msgid "Select one image"
+msgstr "イメージを選択"
+
+#, fuzzy
 msgid "Select one image that is not a WIM image"
 msgstr "イメージが有効ではありません"
 
@@ -19155,11 +19183,23 @@ msgid "Select one or more enabled rows"
 msgstr "保持期間に基づいてレコードを削除した対象:"
 
 #, fuzzy
+msgid "Select one or more images whose local copy changed"
+msgstr "保持期間に基づいてレコードを削除した対象:"
+
+#, fuzzy
+msgid "Select one or more linked images"
+msgstr "保持期間に基づいてレコードを削除した対象:"
+
+#, fuzzy
 msgid "Select one or more rows first"
 msgstr "保持期間に基づいてレコードを削除した対象:"
 
 #, fuzzy
 msgid "Select one row"
+msgstr "Webhook を作成"
+
+#, fuzzy
+msgid "Select one snapin"
 msgstr "Webhook を作成"
 
 #, fuzzy
@@ -19698,6 +19738,10 @@ msgstr "該当するユーザーが存在しません。"
 #, fuzzy
 msgid "Show source snapins"
 msgstr "該当するユーザーが存在しません。"
+
+#, fuzzy, php-format
+msgid "Show the whole description of %s"
+msgstr "ストレージノードの説明"
 
 msgid "Show with"
 msgstr "次を使用して表示"
@@ -20886,6 +20930,10 @@ msgstr "ストレージグループを作成しました"
 #, fuzzy
 msgid "Storage pool updated."
 msgstr "ストレージノードを更新しました！"
+
+#, fuzzy
+msgid "Storage pools"
+msgstr "ストレージレポート"
 
 #, fuzzy
 msgid "Storage pools must be added on the main server."
@@ -23815,6 +23863,10 @@ msgstr ""
 msgid "The last folder name of the image path %1$s is too long. Use %2$d bytes or fewer, so FOG can give a name to the replaced copies of the image."
 msgstr ""
 
+#, fuzzy
+msgid "The last pick of this snapin is not finished."
+msgstr "グループに有効なマスターノードがありません"
+
 #, php-format
 msgid "The last run failed. A retry is scheduled, and the schedule pauses after %d failures."
 msgstr ""
@@ -25605,6 +25657,10 @@ msgstr "アーカイブを読み取れませんでした。"
 msgid "The source answers with the confirmed pin."
 msgstr "取得元は確認済みのピンで応答しています。"
 
+#, fuzzy
+msgid "The source cannot send this snapin."
+msgstr "ファイルが存在しません"
+
 msgid "The source cleared its image assignment. Review the local image."
 msgstr ""
 
@@ -25685,6 +25741,10 @@ msgstr "リリースマニフェストを読み取れません"
 msgid "The source image uses another imaging engine than the local image. Pick the image again."
 msgstr ""
 
+#, fuzzy
+msgid "The source is not ready to send this image."
+msgstr "ファイルが存在しません"
+
 msgid "The source must be sysproduct, sysversion, mbproductname, sysserial or caseasset."
 msgstr ""
 
@@ -25748,6 +25808,10 @@ msgstr "ID トークンに指定された発行者が一致しません"
 #, fuzzy
 msgid "The source sent duplicate settings keys."
 msgstr "ファイルが存在しません"
+
+#, fuzzy
+msgid "The source sent too many snapins to list."
+msgstr "ID トークンに指定された発行者が一致しません"
 
 #, fuzzy
 msgid "The source server cut the export short. Nothing was imported."
@@ -26399,6 +26463,10 @@ msgid "There is no shim for arm64 here. An arm64 computer with Secure Boot on ne
 msgstr ""
 
 #, fuzzy
+msgid "There is no storage group to pick this snapin into."
+msgstr "グループに有効なマスターノードがありません"
+
+#, fuzzy
 msgid "There is no such field."
 msgstr "保存するフィルターがありません"
 
@@ -26931,6 +26999,10 @@ msgstr ""
 
 #, fuzzy
 msgid "This image is enabled."
+msgstr "イメージが有効ではありません"
+
+#, fuzzy
+msgid "This image is linked already."
 msgstr "イメージが有効ではありません"
 
 #, fuzzy
@@ -27479,6 +27551,9 @@ msgstr "インポート済みのルート CA 証明書を削除しました。"
 msgid "This should ease migration or mass import new items."
 msgstr "これにより、移行や新しい項目の一括インポートが容易になります。"
 
+msgid "This snapin is already here. Delete the local snapin to pick it again."
+msgstr ""
+
 msgid "This snapin is disabled. FOG starts no new copy of it."
 msgstr ""
 
@@ -27903,6 +27978,9 @@ msgstr ""
 msgid "Turn off All task types and click Update first."
 msgstr ""
 
+msgid "Turn off Auto"
+msgstr ""
+
 msgid "Turn off Fast Startup"
 msgstr ""
 
@@ -27919,6 +27997,9 @@ msgstr ""
 
 #, php-format
 msgid "Turn on %s here. The source needs both IMAGECHUNKINDEX and IMAGEVERIFYGLOBALENABLED on too, to serve the index of each file. Chunk index needs 64-bit PHP."
+msgstr ""
+
+msgid "Turn on Auto"
 msgstr ""
 
 #, fuzzy
@@ -28397,6 +28478,18 @@ msgstr "識別情報"
 msgid "Unlink Success"
 msgstr "ログインに成功しました"
 
+#, fuzzy
+msgid "Unlink each image below? It stays on this server as a local image."
+msgstr "このイメージのリンクを解除しますか？イメージはローカルイメージとしてこのサーバーに残ります。"
+
+#, php-format
+msgid "Unlink each image below? It stays on this server as a local image. The files of an image marked \"%s\" are moving now: that image stays disabled, and its folder holds files of two generations."
+msgstr ""
+
+#, fuzzy
+msgid "Unlink images"
+msgstr "該当するユーザーが存在しません。"
+
 msgid "Unlink its images before you change the address."
 msgstr ""
 
@@ -28404,11 +28497,9 @@ msgstr ""
 msgid "Unlink its images before you change the storage group."
 msgstr "スナップインファイルをストレージグループへアップロード"
 
-msgid "Unlink this image? It stays on this server as a local image."
-msgstr "このイメージのリンクを解除しますか？イメージはローカルイメージとしてこのサーバーに残ります。"
-
-msgid "Unlink this image? Its files are moving now: the image stays disabled and its folder holds files of two generations."
-msgstr ""
+#, fuzzy
+msgid "Unlink selected"
+msgstr "選択した項目をアンインストール"
 
 msgid "Unmark selected client ignore"
 msgstr "選択した項目のクライアント処理対象外設定を解除"
@@ -31816,9 +31907,6 @@ msgstr "このストレージグループに割り当てられたストレージ
 #~ msgid "Admin Group"
 #~ msgstr "管理者グループ"
 
-#~ msgid "Advanced"
-#~ msgstr "詳細"
-
 #~ msgid "Advanced Actions"
 #~ msgstr "詳細操作"
 
@@ -33340,6 +33428,10 @@ msgstr "このストレージグループに割り当てられたストレージ
 #~ msgid "Network  Settings"
 #~ msgstr "ネットワークインターフェイス"
 
+#, fuzzy
+#~ msgid "New Address"
+#~ msgstr "アドレス"
+
 #~ msgid "New Client and Utilities"
 #~ msgstr "新しいクライアントとユーティリティ"
 
@@ -33387,6 +33479,10 @@ msgstr "このストレージグループに割り当てられたストレージ
 
 #~ msgid "New User"
 #~ msgstr "新しいユーザー"
+
+#, fuzzy
+#~ msgid "Next page"
+#~ msgstr "数値ではありません"
 
 #~ msgid "No API tokens have been issued."
 #~ msgstr "API トークンはまだ発行されていません。"
@@ -33498,11 +33594,19 @@ msgstr "このストレージグループに割り当てられたストレージ
 #~ msgstr "旧クライアントは、従来の FOG に同梱されていたクライアントです"
 
 #, fuzzy
+#~ msgid "On the node"
+#~ msgstr "削除 "
+
+#, fuzzy
 #~ msgid "Online State"
 #~ msgstr "スナップイン状態"
 
 #~ msgid "Only Assigned Printers"
 #~ msgstr "割り当てられたプリンターのみ"
+
+#, fuzzy
+#~ msgid "Only a user with full access can change these addresses."
+#~ msgstr "キャッチオールサイトを作成できませんでした"
 
 #~ msgid "Only allowed to have"
 #~ msgstr "使用できるのは次のみです"
@@ -33876,9 +33980,6 @@ msgstr "このストレージグループに割り当てられたストレージ
 
 #~ msgid "Secure Boot does not need to be enabled on a client to enroll its key -- either route works the same way with it off, which lets you stage enrollment fleet-wide before ever turning it on."
 #~ msgstr "クライアントの鍵を登録する際、Secure Boot が有効である必要はありません。どちらの登録方法も Secure Boot が無効な状態で同じように動作するため、有効化する前に管理対象の全端末で登録を済ませておくことができます。"
-
-#~ msgid "Select Image"
-#~ msgstr "イメージを選択"
 
 #~ msgid "Select a sync item or snapin to see where it is copied."
 #~ msgstr "コピー先を表示する同期項目またはスナップインを選択してください。"
@@ -34860,9 +34961,6 @@ msgstr "このストレージグループに割り当てられたストレージ
 
 #~ msgid "not found on disk"
 #~ msgstr "ディスク上に見つかりません"
-
-#~ msgid "not found on this node"
-#~ msgstr "このノード上に見つかりません"
 
 #~ msgid "off means an account must already exist"
 #~ msgstr "オフの場合、アカウントがあらかじめ存在している必要があります"

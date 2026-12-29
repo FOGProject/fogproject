@@ -166,7 +166,6 @@ const RATCHET_OPTOUTS = [
         'tlsPin' => ['shown disabled and never posted; service/nodecert.php writes the pin', 'none'],
         'regeneratekey' => ['a command the Regenerate node key button adds to the post; the server makes the key (write-only secret)', 'columns: key'],
         'addressaction' => ['the Addresses tab writes a nodeAddress row (another model)', 'tables: nodeAddresses'],
-        'removeaddresses[]' => ['the Addresses tab writes a nodeAddress row (another model)', 'tables: nodeAddresses'],
         'address' => ['the Addresses tab writes a nodeAddress row (another model)', 'tables: nodeAddresses'],
         // The allowlist is by name, so this entry would also excuse an
         // undeclared General `interface`. It does not: the General `interface`

@@ -663,14 +663,15 @@
 
     // ---------------------------------------------------------------
     // TASKING TAB
-    var taskItem = $('.taskitem'),
+    var taskTable = $('#host-tasks-table'),
         taskModal = $('#task-modal');
+    $.registerTaskTable('#host-tasks-table');
 
     // Shut down, restart and wake take no options, so there is no form to
     // fetch and no modal to open -- the click IS the action. They post to the
     // same endpoint the Hosts list uses, with a selection of one, so the two
     // surfaces cannot drift into behaving differently.
-    $('.powertaskitem').on('click', function(e) {
+    taskTable.on('click', '.powertaskitem', function(e) {
         e.preventDefault();
         var action = $(this).attr('data-power'),
             $item = $(this);
@@ -684,9 +685,9 @@
             }
         );
     });
-    taskItem.on('click', function(e) {
+    taskTable.on('click', '.taskitem', function(e) {
         e.preventDefault();
-        var taskName = $(this).text();
+        var taskName = $(this).text().trim();
         var method = $(this).attr('href');
 
         // Show Modal loading

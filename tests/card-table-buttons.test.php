@@ -224,9 +224,14 @@ $rows = [
         [['role.view', 'role.edit'], 'secondary tasktype-allow=Allow selected [tasktype-deny=Do not allow selected] | '],
         [['role.view'], 'no row']
     ]],
-    ['storagenode', 'edit', 'StorageNodeManagement', '_poolsCard', [
-        [['*'], 'danger storagenode-pools-remove=Remove selected | primary storagenode-pools-add=Add storage pool'],
+    ['storagenode', 'edit', 'StorageNodeManagement', 'storagenodeAddresses', [
+        [['*'], 'danger storagenode-addresses-remove=Remove selected | primary storagenode-addresses-add=Add address'],
         [['storagenode.view', 'storagenode.edit'], 'no row'],
+        [['storagenode.view'], 'no row']
+    ]],
+    ['storagenode', 'edit', 'StorageNodeManagement', '_poolsCard', [
+        [['*'], 'danger storagenode-pools-remove=Remove selected, secondary storagenode-pools-edit=Edit selected | primary storagenode-pools-add=Add storage pool'],
+        [['storagenode.view', 'storagenode.edit'], 'secondary storagenode-pools-edit=Edit selected | '],
         [['storagenode.view'], 'no row']
     ], [[], 'fogproject']],
     // The page decides who may edit, and draws the table for that. The

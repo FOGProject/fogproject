@@ -2627,6 +2627,10 @@ msgid "Absent removes the package if it is installed."
 msgstr ""
 
 #, fuzzy
+msgid "Accept"
+msgstr "Cancellare i file"
+
+#, fuzzy
 msgid "Accept Fail"
 msgstr "Cancellare i file"
 
@@ -2646,6 +2650,9 @@ msgid "Accept new key"
 msgstr "Rimozione fallita"
 
 msgid "Accept source copy"
+msgstr ""
+
+msgid "Accept the source copy of each image below? The next pass replaces the local copy, and the changes in it are lost."
 msgstr ""
 
 msgid "Accepted for v6."
@@ -2832,6 +2839,10 @@ msgstr "Aggiunta fallita"
 #, fuzzy
 msgid "Add a storage pool to a storage node"
 msgstr " | Questo non è il nodo master"
+
+#, fuzzy
+msgid "Add address"
+msgstr "Indirizzo IP"
 
 #, fuzzy
 msgid "Add alias"
@@ -3085,6 +3096,9 @@ msgstr "È richiesto un nome di gruppo!"
 #, fuzzy
 msgid "Adopt the certificate in that directory"
 msgstr "Impossibile creare Snapin lavoro"
+
+msgid "Advanced"
+msgstr "Avanzate"
 
 msgid "Advanced Login Required"
 msgstr "Avanzata Login Richiesto"
@@ -4686,6 +4700,10 @@ msgstr ""
 msgid "Bash Script"
 msgstr ""
 
+#, fuzzy
+msgid "Basic"
+msgstr "Operazioni di base"
+
 msgid "Basic Tasks"
 msgstr "Operazioni di base"
 
@@ -5365,6 +5383,9 @@ msgid "Case Version"
 msgstr "Ultima versione"
 
 msgid "Catch-All Site"
+msgstr ""
+
+msgid "Category"
 msgstr ""
 
 #, fuzzy
@@ -6102,6 +6123,10 @@ msgstr ""
 
 msgid "Command"
 msgstr "Comando"
+
+#, fuzzy
+msgid "Commands to run on the node"
+msgstr "Non trovato su questo nodo"
 
 #, fuzzy
 msgid "Commit"
@@ -10865,6 +10890,10 @@ msgstr "Non sincronizzare l'immagine"
 msgid "Hide source images"
 msgstr "Non sincronizzare l'immagine"
 
+#, fuzzy
+msgid "Hide source snapins"
+msgstr "Non sincronizzare l'immagine"
+
 msgid "Hide this notice"
 msgstr ""
 
@@ -14734,10 +14763,6 @@ msgid "New"
 msgstr "Nuovo"
 
 #, fuzzy
-msgid "New Address"
-msgstr "Indirizzo IP"
-
-#, fuzzy
 msgid "New image"
 msgstr "Immagine"
 
@@ -14805,10 +14830,6 @@ msgstr ""
 
 #, fuzzy
 msgid "Next due"
-msgstr "Non è un numero"
-
-#, fuzzy
-msgid "Next page"
 msgstr "Non è un numero"
 
 #, fuzzy
@@ -15276,10 +15297,6 @@ msgstr ""
 #, fuzzy
 msgid "No module matches."
 msgstr "Host Luoghi"
-
-#, fuzzy
-msgid "No more addresses"
-msgstr "Indirizzo IP"
 
 msgid "No need to sync"
 msgstr "Non è necessario sincronizzare"
@@ -16575,10 +16592,6 @@ msgid "On reboot we will try to find a new node"
 msgstr "Al riavvio cercheremo di trovare un nuovo nodo"
 
 #, fuzzy
-msgid "On the node"
-msgstr "Rimozione fallita"
-
-#, fuzzy
 msgid "On the source server"
 msgstr "Io non sono il server web fog"
 
@@ -16724,10 +16737,6 @@ msgstr ""
 
 msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
 msgstr ""
-
-#, fuzzy
-msgid "Only a user with full access can change these addresses."
-msgstr "Impossibile creare Snapin lavoro"
 
 msgid "Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields."
 msgstr ""
@@ -18166,12 +18175,19 @@ msgstr "Accesso"
 msgid "Pull again when the source has a new generation"
 msgstr ""
 
+msgid "Pull each group below and its hosts? A group or host whose name exists here is skipped."
+msgstr ""
+
 #, fuzzy
 msgid "Pull firmware cache"
 msgstr "Nome sito"
 
 #, fuzzy
 msgid "Pull group"
+msgstr "gruppo"
+
+#, fuzzy
+msgid "Pull host groups"
 msgstr "gruppo"
 
 #, fuzzy
@@ -18186,9 +18202,6 @@ msgid "Pull now"
 msgstr ""
 
 msgid "Pull recorded, activity unconfirmed"
-msgstr ""
-
-msgid "Pull this group and its hosts? A group or host whose name exists here is skipped."
 msgstr ""
 
 #, fuzzy
@@ -18230,7 +18243,7 @@ msgstr ""
 msgid "Put a rule for a few machines above a general rule that matches them too. A new order changes no host until the inventory is read again or you press Apply rules now."
 msgstr ""
 
-msgid "Put the group and its hosts in site"
+msgid "Put each group and its hosts in site"
 msgstr ""
 
 #, fuzzy
@@ -18786,6 +18799,10 @@ msgid "Remove a storage pool"
 msgstr "Immagini in un gruppo di archiviazione"
 
 #, fuzzy
+msgid "Remove addresses"
+msgstr "Indirizzo IP"
+
+#, fuzzy
 msgid "Remove agent seat"
 msgstr "Rimozione fallita"
 
@@ -18858,6 +18875,9 @@ msgstr "Rimozione fallita"
 msgid "Remove the organization logo in FOG Configuration."
 msgstr ""
 
+msgid "Remove the selected addresses from this node?"
+msgstr ""
+
 msgid "Remove the selected bundle grants? Hosts of this model lose the bundles."
 msgstr ""
 
@@ -18866,6 +18886,10 @@ msgstr ""
 
 msgid "Remove the selected rules? Hosts keep their model until the rules run again."
 msgstr ""
+
+#, fuzzy
+msgid "Remove {0} selected"
+msgstr "Rimuovi i selezionati"
 
 msgid "Removed"
 msgstr "Rimosso"
@@ -20432,6 +20456,10 @@ msgid "Select one host only"
 msgstr "Selezionare un tipo di cron"
 
 #, fuzzy
+msgid "Select one image"
+msgstr "Crea nuovo %s"
+
+#, fuzzy
 msgid "Select one image that is not a WIM image"
 msgstr "L'immagine non è abilitato"
 
@@ -20446,11 +20474,23 @@ msgstr "Impossibile creare Host"
 msgid "Select one or more enabled rows"
 msgstr "Impossibile creare Host"
 
+#, fuzzy
+msgid "Select one or more images whose local copy changed"
+msgstr "Impossibile creare Host"
+
+#, fuzzy
+msgid "Select one or more linked images"
+msgstr "Impossibile creare Host"
+
 msgid "Select one or more rows first"
 msgstr ""
 
 #, fuzzy
 msgid "Select one row"
+msgstr "Crea nuovo %s"
+
+#, fuzzy
+msgid "Select one snapin"
 msgstr "Crea nuovo %s"
 
 #, fuzzy
@@ -21019,6 +21059,10 @@ msgstr "Non sincronizzare l'immagine"
 #, fuzzy
 msgid "Show source snapins"
 msgstr "Non sincronizzare l'immagine"
+
+#, fuzzy, php-format
+msgid "Show the whole description of %s"
+msgstr "Storage Node Descrizione"
 
 msgid "Show with"
 msgstr ""
@@ -22314,6 +22358,10 @@ msgstr "Storage Group Creato"
 #, fuzzy
 msgid "Storage pool updated."
 msgstr "Nodo di archiviazione aggiornato!"
+
+#, fuzzy
+msgid "Storage pools"
+msgstr "Grafico storico"
 
 #, fuzzy
 msgid "Storage pools must be added on the main server."
@@ -25328,6 +25376,10 @@ msgstr ""
 msgid "The last folder name of the image path %1$s is too long. Use %2$d bytes or fewer, so FOG can give a name to the replaced copies of the image."
 msgstr ""
 
+#, fuzzy
+msgid "The last pick of this snapin is not finished."
+msgstr "Aggiornamento Gruppo di archiviazione fallito"
+
 #, php-format
 msgid "The last run failed. A retry is scheduled, and the schedule pauses after %d failures."
 msgstr ""
@@ -27129,6 +27181,10 @@ msgstr "Impossibile leggere il file temporaneo"
 msgid "The source answers with the confirmed pin."
 msgstr " | Questo non è il nodo master"
 
+#, fuzzy
+msgid "The source cannot send this snapin."
+msgstr "Metodo non esiste"
+
 msgid "The source cleared its image assignment. Review the local image."
 msgstr ""
 
@@ -27211,6 +27267,10 @@ msgstr "chiave privata non leggibile"
 msgid "The source image uses another imaging engine than the local image. Pick the image again."
 msgstr ""
 
+#, fuzzy
+msgid "The source is not ready to send this image."
+msgstr "Metodo non esiste"
+
 msgid "The source must be sysproduct, sysversion, mbproductname, sysserial or caseasset."
 msgstr ""
 
@@ -27275,6 +27335,10 @@ msgstr "Scegliere un nome diverso"
 #, fuzzy
 msgid "The source sent duplicate settings keys."
 msgstr "Metodo non esiste"
+
+#, fuzzy
+msgid "The source sent too many snapins to list."
+msgstr "Scegliere un nome diverso"
 
 #, fuzzy
 msgid "The source server cut the export short. Nothing was imported."
@@ -27936,6 +28000,10 @@ msgid "There is no shim for arm64 here. An arm64 computer with Secure Boot on ne
 msgstr ""
 
 #, fuzzy
+msgid "There is no storage group to pick this snapin into."
+msgstr "Aggiornamento Gruppo di archiviazione fallito"
+
+#, fuzzy
 msgid "There is no such field."
 msgstr "fallito il salvataggio"
 
@@ -28467,6 +28535,10 @@ msgstr ""
 
 #, fuzzy
 msgid "This image is enabled."
+msgstr "L'immagine non è abilitato"
+
+#, fuzzy
+msgid "This image is linked already."
 msgstr "L'immagine non è abilitato"
 
 #, fuzzy
@@ -29011,6 +29083,9 @@ msgstr "Impossibile leggere il file temporaneo"
 msgid "This should ease migration or mass import new items."
 msgstr ""
 
+msgid "This snapin is already here. Delete the local snapin to pick it again."
+msgstr ""
+
 msgid "This snapin is disabled. FOG starts no new copy of it."
 msgstr ""
 
@@ -29447,6 +29522,9 @@ msgstr ""
 msgid "Turn off All task types and click Update first."
 msgstr ""
 
+msgid "Turn off Auto"
+msgstr ""
+
 msgid "Turn off Fast Startup"
 msgstr ""
 
@@ -29463,6 +29541,9 @@ msgstr ""
 
 #, php-format
 msgid "Turn on %s here. The source needs both IMAGECHUNKINDEX and IMAGEVERIFYGLOBALENABLED on too, to serve the index of each file. Chunk index needs 64-bit PHP."
+msgstr ""
+
+msgid "Turn on Auto"
 msgstr ""
 
 #, fuzzy
@@ -29977,6 +30058,17 @@ msgstr "Server Shell"
 msgid "Unlink Success"
 msgstr "Modifica posizione riuscita"
 
+msgid "Unlink each image below? It stays on this server as a local image."
+msgstr ""
+
+#, php-format
+msgid "Unlink each image below? It stays on this server as a local image. The files of an image marked \"%s\" are moving now: that image stays disabled, and its folder holds files of two generations."
+msgstr ""
+
+#, fuzzy
+msgid "Unlink images"
+msgstr "Non sincronizzare l'immagine"
+
 msgid "Unlink its images before you change the address."
 msgstr ""
 
@@ -29984,11 +30076,9 @@ msgstr ""
 msgid "Unlink its images before you change the storage group."
 msgstr "Snap in un gruppo di archiviazione"
 
-msgid "Unlink this image? It stays on this server as a local image."
-msgstr ""
-
-msgid "Unlink this image? Its files are moving now: the image stays disabled and its folder holds files of two generations."
-msgstr ""
+#, fuzzy
+msgid "Unlink selected"
+msgstr "Cancella selezionato"
 
 #, fuzzy
 msgid "Unmark selected client ignore"
@@ -33568,9 +33658,6 @@ msgstr "c'è uno abilitato all'interno di questo gruppo di archiviazione"
 #~ msgid "Add module failed!"
 #~ msgstr "Aggiunta utente fallita!"
 
-#~ msgid "Advanced"
-#~ msgstr "Avanzate"
-
 #, fuzzy
 #~ msgid "Alias removed!"
 #~ msgstr "Rimosso"
@@ -34471,8 +34558,16 @@ msgstr "c'è uno abilitato all'interno di questo gruppo di archiviazione"
 #~ msgid "Network  Settings"
 #~ msgstr "Installazione via rete"
 
+#, fuzzy
+#~ msgid "New Address"
+#~ msgstr "Indirizzo IP"
+
 #~ msgid "New Search"
 #~ msgstr "Nuova ricerca"
+
+#, fuzzy
+#~ msgid "Next page"
+#~ msgstr "Non è un numero"
 
 #, fuzzy
 #~ msgid "No API tokens have been issued."
@@ -34535,8 +34630,16 @@ msgstr "c'è uno abilitato all'interno di questo gruppo di archiviazione"
 #~ msgstr "Associazione Sito"
 
 #, fuzzy
+#~ msgid "On the node"
+#~ msgstr "Rimozione fallita"
+
+#, fuzzy
 #~ msgid "Online State"
 #~ msgstr "Stato"
+
+#, fuzzy
+#~ msgid "Only a user with full access can change these addresses."
+#~ msgstr "Impossibile creare Snapin lavoro"
 
 #~ msgid "Only allowed to have"
 #~ msgstr "Permesso solo di avere"
@@ -35201,9 +35304,6 @@ msgstr "c'è uno abilitato all'interno di questo gruppo di archiviazione"
 
 #, fuzzy
 #~ msgid "not found on disk"
-#~ msgstr "Non trovato su questo nodo"
-
-#~ msgid "not found on this node"
 #~ msgstr "Non trovato su questo nodo"
 
 #, fuzzy

@@ -2594,6 +2594,10 @@ msgid "Absent removes the package if it is installed."
 msgstr "Absent supprime le paquet s'il est installé."
 
 #, fuzzy
+msgid "Accept"
+msgstr "Échec de la suppression"
+
+#, fuzzy
 msgid "Accept Fail"
 msgstr "Échec de la suppression"
 
@@ -2613,6 +2617,9 @@ msgid "Accept new key"
 msgstr "Échec de la suppression"
 
 msgid "Accept source copy"
+msgstr ""
+
+msgid "Accept the source copy of each image below? The next pass replaces the local copy, and the changes in it are lost."
 msgstr ""
 
 msgid "Accepted for v6."
@@ -2780,6 +2787,10 @@ msgstr "Échec de l'ajout"
 #, fuzzy
 msgid "Add a storage pool to a storage node"
 msgstr " | Ce n’est pas le nœud maître"
+
+#, fuzzy
+msgid "Add address"
+msgstr "Adresse"
 
 #, fuzzy
 msgid "Add alias"
@@ -3010,6 +3021,9 @@ msgstr "Le nom de l'autorisation est obligatoire."
 
 msgid "Adopt the certificate in that directory"
 msgstr "Adoptez le certificat dans ce répertoire"
+
+msgid "Advanced"
+msgstr "Avancé"
 
 msgid "Advanced Login Required"
 msgstr "Connexion avancée requise"
@@ -4562,6 +4576,10 @@ msgstr ""
 msgid "Bash Script"
 msgstr "Script Bash"
 
+#, fuzzy
+msgid "Basic"
+msgstr "Tâches de base"
+
 msgid "Basic Tasks"
 msgstr "Tâches de base"
 
@@ -5210,6 +5228,9 @@ msgstr "Version du châssis"
 
 msgid "Catch-All Site"
 msgstr "Site par défaut"
+
+msgid "Category"
+msgstr ""
 
 msgid "Certificate"
 msgstr "Certificat"
@@ -5938,6 +5959,10 @@ msgstr ""
 
 msgid "Command"
 msgstr "Commande"
+
+#, fuzzy
+msgid "Commands to run on the node"
+msgstr "introuvable sur ce nœud"
 
 #, fuzzy
 msgid "Commit"
@@ -10424,6 +10449,10 @@ msgstr "Utilisateur inexistant."
 msgid "Hide source images"
 msgstr "Utilisateur inexistant."
 
+#, fuzzy
+msgid "Hide source snapins"
+msgstr "Utilisateur inexistant."
+
 msgid "Hide this notice"
 msgstr ""
 
@@ -14053,10 +14082,6 @@ msgid "New"
 msgstr "Nouveau"
 
 #, fuzzy
-msgid "New Address"
-msgstr "Adresse"
-
-#, fuzzy
 msgid "New image"
 msgstr "image"
 
@@ -14124,10 +14149,6 @@ msgstr ""
 
 #, fuzzy
 msgid "Next due"
-msgstr "Ce n'est pas un nombre"
-
-#, fuzzy
-msgid "Next page"
 msgstr "Ce n'est pas un nombre"
 
 #, fuzzy
@@ -14582,10 +14603,6 @@ msgstr ""
 #, fuzzy
 msgid "No module matches."
 msgstr "Correspondances regroupées."
-
-#, fuzzy
-msgid "No more addresses"
-msgstr "Adresse de départ"
 
 msgid "No need to sync"
 msgstr "Pas besoin de synchroniser"
@@ -15840,10 +15857,6 @@ msgid "On reboot we will try to find a new node"
 msgstr "Au redémarrage, nous essaierons de trouver un nouveau nœud"
 
 #, fuzzy
-msgid "On the node"
-msgstr "Échec de la suppression"
-
-#, fuzzy
 msgid "On the source server"
 msgstr "Je ne suis pas le serveur web de FOG"
 
@@ -15988,10 +16001,6 @@ msgstr ""
 
 msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
 msgstr ""
-
-#, fuzzy
-msgid "Only a user with full access can change these addresses."
-msgstr "Impossible de créer le site par défaut"
 
 msgid "Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields."
 msgstr ""
@@ -17334,12 +17343,19 @@ msgstr "accès"
 msgid "Pull again when the source has a new generation"
 msgstr ""
 
+msgid "Pull each group below and its hosts? A group or host whose name exists here is skipped."
+msgstr ""
+
 #, fuzzy
 msgid "Pull firmware cache"
 msgstr "Nom du logiciel"
 
 #, fuzzy
 msgid "Pull group"
+msgstr "groupe"
+
+#, fuzzy
+msgid "Pull host groups"
 msgstr "groupe"
 
 #, fuzzy
@@ -17354,9 +17370,6 @@ msgid "Pull now"
 msgstr ""
 
 msgid "Pull recorded, activity unconfirmed"
-msgstr ""
-
-msgid "Pull this group and its hosts? A group or host whose name exists here is skipped."
 msgstr ""
 
 #, fuzzy
@@ -17397,7 +17410,7 @@ msgid "Put a rule for a few machines above a general rule that matches them too.
 msgstr ""
 
 #, fuzzy
-msgid "Put the group and its hosts in site"
+msgid "Put each group and its hosts in site"
 msgstr "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
 
 msgid "Queue Deletion Cancel Fail"
@@ -17935,6 +17948,10 @@ msgid "Remove a storage pool"
 msgstr "images vers un groupe de stockage"
 
 #, fuzzy
+msgid "Remove addresses"
+msgstr "Adresse de départ"
+
+#, fuzzy
 msgid "Remove agent seat"
 msgstr "Supprimer les données du fichier"
 
@@ -18005,6 +18022,9 @@ msgstr "Échec de la suppression"
 msgid "Remove the organization logo in FOG Configuration."
 msgstr ""
 
+msgid "Remove the selected addresses from this node?"
+msgstr ""
+
 msgid "Remove the selected bundle grants? Hosts of this model lose the bundles."
 msgstr ""
 
@@ -18013,6 +18033,10 @@ msgstr ""
 
 msgid "Remove the selected rules? Hosts keep their model until the rules run again."
 msgstr ""
+
+#, fuzzy
+msgid "Remove {0} selected"
+msgstr "Supprimer la sélection"
 
 msgid "Removed"
 msgstr "Supprimé"
@@ -19536,6 +19560,10 @@ msgid "Select one host only"
 msgstr "Sélectionnez un type de cron"
 
 #, fuzzy
+msgid "Select one image"
+msgstr "Créez un %s"
+
+#, fuzzy
 msgid "Select one image that is not a WIM image"
 msgstr "L'image n'est pas activée."
 
@@ -19551,11 +19579,23 @@ msgid "Select one or more enabled rows"
 msgstr "La purge des données anciennes a supprimé des lignes de"
 
 #, fuzzy
+msgid "Select one or more images whose local copy changed"
+msgstr "La purge des données anciennes a supprimé des lignes de"
+
+#, fuzzy
+msgid "Select one or more linked images"
+msgstr "La purge des données anciennes a supprimé des lignes de"
+
+#, fuzzy
 msgid "Select one or more rows first"
 msgstr "La purge des données anciennes a supprimé des lignes de"
 
 #, fuzzy
 msgid "Select one row"
+msgstr "Créez un %s"
+
+#, fuzzy
+msgid "Select one snapin"
 msgstr "Créez un %s"
 
 #, fuzzy
@@ -20099,6 +20139,10 @@ msgstr "Utilisateur inexistant."
 #, fuzzy
 msgid "Show source snapins"
 msgstr "Utilisateur inexistant."
+
+#, fuzzy, php-format
+msgid "Show the whole description of %s"
+msgstr "Description du nœud de stockage"
 
 msgid "Show with"
 msgstr "Afficher avec"
@@ -21306,6 +21350,10 @@ msgstr "Groupe de stockage créé"
 #, fuzzy
 msgid "Storage pool updated."
 msgstr "Nœud de stockage mis à jour !"
+
+#, fuzzy
+msgid "Storage pools"
+msgstr "Rapport de stockage"
 
 #, fuzzy
 msgid "Storage pools must be added on the main server."
@@ -24266,6 +24314,10 @@ msgstr ""
 msgid "The last folder name of the image path %1$s is too long. Use %2$d bytes or fewer, so FOG can give a name to the replaced copies of the image."
 msgstr ""
 
+#, fuzzy
+msgid "The last pick of this snapin is not finished."
+msgstr "Le groupe ne possède aucun nœud maître activé."
+
 #, php-format
 msgid "The last run failed. A retry is scheduled, and the schedule pauses after %d failures."
 msgstr ""
@@ -26080,6 +26132,10 @@ msgstr "L’approbation n’a pas pu être enregistrée."
 msgid "The source answers with the confirmed pin."
 msgstr " | Cela ne veut pas le nœud maître"
 
+#, fuzzy
+msgid "The source cannot send this snapin."
+msgstr "Le fichier n'existe pas."
+
 msgid "The source cleared its image assignment. Review the local image."
 msgstr ""
 
@@ -26162,6 +26218,10 @@ msgstr "Le manifeste de la version est illisible"
 msgid "The source image uses another imaging engine than the local image. Pick the image again."
 msgstr ""
 
+#, fuzzy
+msgid "The source is not ready to send this image."
+msgstr "Le fichier n'existe pas."
+
 msgid "The source must be sysproduct, sysversion, mbproductname, sysserial or caseasset."
 msgstr ""
 
@@ -26226,6 +26286,10 @@ msgstr "Le jeton d'identification désigne un émetteur différent"
 #, fuzzy
 msgid "The source sent duplicate settings keys."
 msgstr "Le fichier n'existe pas."
+
+#, fuzzy
+msgid "The source sent too many snapins to list."
+msgstr "Le jeton d'identification désigne un émetteur différent"
 
 #, fuzzy
 msgid "The source server cut the export short. Nothing was imported."
@@ -26882,6 +26946,10 @@ msgid "There is no shim for arm64 here. An arm64 computer with Secure Boot on ne
 msgstr ""
 
 #, fuzzy
+msgid "There is no storage group to pick this snapin into."
+msgstr "Le groupe ne possède aucun nœud maître activé."
+
+#, fuzzy
 msgid "There is no such field."
 msgstr "Il n'y a pas de filtre à enregistrer"
 
@@ -27420,6 +27488,10 @@ msgstr ""
 
 #, fuzzy
 msgid "This image is enabled."
+msgstr "L'image n'est pas activée."
+
+#, fuzzy
+msgid "This image is linked already."
 msgstr "L'image n'est pas activée."
 
 #, fuzzy
@@ -27967,6 +28039,9 @@ msgstr "L'autorité de certification racine importée a été supprimée."
 msgid "This should ease migration or mass import new items."
 msgstr "Cela devrait faciliter la migration ou l'importation massive de nouveaux éléments."
 
+msgid "This snapin is already here. Delete the local snapin to pick it again."
+msgstr ""
+
 msgid "This snapin is disabled. FOG starts no new copy of it."
 msgstr ""
 
@@ -28397,6 +28472,9 @@ msgstr ""
 msgid "Turn off All task types and click Update first."
 msgstr ""
 
+msgid "Turn off Auto"
+msgstr ""
+
 msgid "Turn off Fast Startup"
 msgstr ""
 
@@ -28413,6 +28491,9 @@ msgstr ""
 
 #, php-format
 msgid "Turn on %s here. The source needs both IMAGECHUNKINDEX and IMAGEVERIFYGLOBALENABLED on too, to serve the index of each file. Chunk index needs 64-bit PHP."
+msgstr ""
+
+msgid "Turn on Auto"
 msgstr ""
 
 #, fuzzy
@@ -28903,6 +28984,17 @@ msgstr "Identité"
 msgid "Unlink Success"
 msgstr "Connexion réussie"
 
+msgid "Unlink each image below? It stays on this server as a local image."
+msgstr ""
+
+#, php-format
+msgid "Unlink each image below? It stays on this server as a local image. The files of an image marked \"%s\" are moving now: that image stays disabled, and its folder holds files of two generations."
+msgstr ""
+
+#, fuzzy
+msgid "Unlink images"
+msgstr "Utilisateur inexistant."
+
 msgid "Unlink its images before you change the address."
 msgstr ""
 
@@ -28910,11 +29002,9 @@ msgstr ""
 msgid "Unlink its images before you change the storage group."
 msgstr "Téléverser les fichiers du snapin dans un groupe de stockage"
 
-msgid "Unlink this image? It stays on this server as a local image."
-msgstr ""
-
-msgid "Unlink this image? Its files are moving now: the image stays disabled and its folder holds files of two generations."
-msgstr ""
+#, fuzzy
+msgid "Unlink selected"
+msgstr "Désinstaller la sélection"
 
 msgid "Unmark selected client ignore"
 msgstr "Ne plus ignorer le client sélectionné"
@@ -32365,9 +32455,6 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "Add module failed!"
 #~ msgstr "L'ajout du module a échoué !"
 
-#~ msgid "Advanced"
-#~ msgstr "Avancé"
-
 #, fuzzy
 #~ msgid "Alias removed!"
 #~ msgstr "Supprimé"
@@ -33288,8 +33375,16 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "Network  Settings"
 #~ msgstr "Interface réseau"
 
+#, fuzzy
+#~ msgid "New Address"
+#~ msgstr "Adresse"
+
 #~ msgid "New Search"
 #~ msgstr "Nouvelle recherche"
+
+#, fuzzy
+#~ msgid "Next page"
+#~ msgstr "Ce n'est pas un nombre"
 
 #, fuzzy
 #~ msgid "No API tokens have been issued."
@@ -33357,8 +33452,16 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgstr "OU"
 
 #, fuzzy
+#~ msgid "On the node"
+#~ msgstr "Échec de la suppression"
+
+#, fuzzy
 #~ msgid "Online State"
 #~ msgstr "En ligne"
+
+#, fuzzy
+#~ msgid "Only a user with full access can change these addresses."
+#~ msgstr "Impossible de créer le site par défaut"
 
 #~ msgid "Only allowed to have"
 #~ msgstr "Autorisé uniquement à avoir"
@@ -34119,9 +34222,6 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #, fuzzy
 #~ msgid "not found on disk"
 #~ msgstr "Image not found sur le noeud"
-
-#~ msgid "not found on this node"
-#~ msgstr "introuvable sur ce nœud"
 
 #~ msgid "off means an account must already exist"
 #~ msgstr "« Off » signifie qu'un compte doit déjà exister."

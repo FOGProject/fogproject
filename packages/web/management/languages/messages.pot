@@ -2494,6 +2494,9 @@ msgstr ""
 msgid "Absent removes the package if it is installed."
 msgstr ""
 
+msgid "Accept"
+msgstr ""
+
 msgid "Accept Fail"
 msgstr ""
 
@@ -2510,6 +2513,9 @@ msgid "Accept new key"
 msgstr ""
 
 msgid "Accept source copy"
+msgstr ""
+
+msgid "Accept the source copy of each image below? The next pass replaces the local copy, and the changes in it are lost."
 msgstr ""
 
 msgid "Accepted for v6."
@@ -2668,6 +2674,9 @@ msgid "Add a rule"
 msgstr ""
 
 msgid "Add a storage pool to a storage node"
+msgstr ""
+
+msgid "Add address"
 msgstr ""
 
 msgid "Add alias"
@@ -2876,6 +2885,9 @@ msgid "Administrator permission is required."
 msgstr ""
 
 msgid "Adopt the certificate in that directory"
+msgstr ""
+
+msgid "Advanced"
 msgstr ""
 
 msgid "Advanced Login Required"
@@ -4278,6 +4290,9 @@ msgstr ""
 msgid "Bash Script"
 msgstr ""
 
+msgid "Basic"
+msgstr ""
+
 msgid "Basic Tasks"
 msgstr ""
 
@@ -4874,6 +4889,9 @@ msgid "Case Version"
 msgstr ""
 
 msgid "Catch-All Site"
+msgstr ""
+
+msgid "Category"
 msgstr ""
 
 msgid "Certificate"
@@ -5515,6 +5533,9 @@ msgid "Comma-separated, for example CORP.EXAMPLE.COM"
 msgstr ""
 
 msgid "Command"
+msgstr ""
+
+msgid "Commands to run on the node"
 msgstr ""
 
 msgid "Commit"
@@ -9645,6 +9666,9 @@ msgstr ""
 msgid "Hide source images"
 msgstr ""
 
+msgid "Hide source snapins"
+msgstr ""
+
 msgid "Hide this notice"
 msgstr ""
 
@@ -13006,9 +13030,6 @@ msgstr ""
 msgid "New"
 msgstr ""
 
-msgid "New Address"
-msgstr ""
-
 msgid "New image"
 msgstr ""
 
@@ -13067,9 +13088,6 @@ msgid "Next Run"
 msgstr ""
 
 msgid "Next due"
-msgstr ""
-
-msgid "Next page"
 msgstr ""
 
 msgid "Next problem"
@@ -13467,9 +13485,6 @@ msgid "No menu items were sent."
 msgstr ""
 
 msgid "No module matches."
-msgstr ""
-
-msgid "No more addresses"
 msgstr ""
 
 msgid "No need to sync"
@@ -14602,9 +14617,6 @@ msgstr ""
 msgid "On reboot we will try to find a new node"
 msgstr ""
 
-msgid "On the node"
-msgstr ""
-
 msgid "On the source server"
 msgstr ""
 
@@ -14740,9 +14752,6 @@ msgid "Only a user with full access can change how an account is linked to an id
 msgstr ""
 
 msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
-msgstr ""
-
-msgid "Only a user with full access can change these addresses."
 msgstr ""
 
 msgid "Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields."
@@ -16001,10 +16010,16 @@ msgstr ""
 msgid "Pull again when the source has a new generation"
 msgstr ""
 
+msgid "Pull each group below and its hosts? A group or host whose name exists here is skipped."
+msgstr ""
+
 msgid "Pull firmware cache"
 msgstr ""
 
 msgid "Pull group"
+msgstr ""
+
+msgid "Pull host groups"
 msgstr ""
 
 msgid "Pull images over HTTPS"
@@ -16017,9 +16032,6 @@ msgid "Pull now"
 msgstr ""
 
 msgid "Pull recorded, activity unconfirmed"
-msgstr ""
-
-msgid "Pull this group and its hosts? A group or host whose name exists here is skipped."
 msgstr ""
 
 msgid "Pull this image"
@@ -16056,7 +16068,7 @@ msgstr ""
 msgid "Put a rule for a few machines above a general rule that matches them too. A new order changes no host until the inventory is read again or you press Apply rules now."
 msgstr ""
 
-msgid "Put the group and its hosts in site"
+msgid "Put each group and its hosts in site"
 msgstr ""
 
 msgid "Queue Deletion Cancel Fail"
@@ -16533,6 +16545,9 @@ msgstr ""
 msgid "Remove a storage pool"
 msgstr ""
 
+msgid "Remove addresses"
+msgstr ""
+
 msgid "Remove agent seat"
 msgstr ""
 
@@ -16594,6 +16609,9 @@ msgstr ""
 msgid "Remove the organization logo in FOG Configuration."
 msgstr ""
 
+msgid "Remove the selected addresses from this node?"
+msgstr ""
+
 msgid "Remove the selected bundle grants? Hosts of this model lose the bundles."
 msgstr ""
 
@@ -16601,6 +16619,9 @@ msgid "Remove the selected images from this model? The boot menu no longer deplo
 msgstr ""
 
 msgid "Remove the selected rules? Hosts keep their model until the rules run again."
+msgstr ""
+
+msgid "Remove {0} selected"
 msgstr ""
 
 msgid "Removed"
@@ -17958,6 +17979,9 @@ msgstr ""
 msgid "Select one host only"
 msgstr ""
 
+msgid "Select one image"
+msgstr ""
+
 msgid "Select one image that is not a WIM image"
 msgstr ""
 
@@ -17970,10 +17994,19 @@ msgstr ""
 msgid "Select one or more enabled rows"
 msgstr ""
 
+msgid "Select one or more images whose local copy changed"
+msgstr ""
+
+msgid "Select one or more linked images"
+msgstr ""
+
 msgid "Select one or more rows first"
 msgstr ""
 
 msgid "Select one row"
+msgstr ""
+
+msgid "Select one snapin"
 msgstr ""
 
 msgid "Select one webhook"
@@ -18459,6 +18492,10 @@ msgid "Show source images"
 msgstr ""
 
 msgid "Show source snapins"
+msgstr ""
+
+#, php-format
+msgid "Show the whole description of %s"
 msgstr ""
 
 msgid "Show with"
@@ -19572,6 +19609,9 @@ msgid "Storage pool removed."
 msgstr ""
 
 msgid "Storage pool updated."
+msgstr ""
+
+msgid "Storage pools"
 msgstr ""
 
 msgid "Storage pools must be added on the main server."
@@ -22238,6 +22278,9 @@ msgstr ""
 msgid "The last folder name of the image path %1$s is too long. Use %2$d bytes or fewer, so FOG can give a name to the replaced copies of the image."
 msgstr ""
 
+msgid "The last pick of this snapin is not finished."
+msgstr ""
+
 #, php-format
 msgid "The last run failed. A retry is scheduled, and the schedule pauses after %d failures."
 msgstr ""
@@ -23827,6 +23870,9 @@ msgstr ""
 msgid "The source answers with the confirmed pin."
 msgstr ""
 
+msgid "The source cannot send this snapin."
+msgstr ""
+
 msgid "The source cleared its image assignment. Review the local image."
 msgstr ""
 
@@ -23897,6 +23943,9 @@ msgstr ""
 msgid "The source image uses another imaging engine than the local image. Pick the image again."
 msgstr ""
 
+msgid "The source is not ready to send this image."
+msgstr ""
+
 msgid "The source must be sysproduct, sysversion, mbproductname, sysserial or caseasset."
 msgstr ""
 
@@ -23948,6 +23997,9 @@ msgid "The source sent an invalid settings row."
 msgstr ""
 
 msgid "The source sent duplicate settings keys."
+msgstr ""
+
+msgid "The source sent too many snapins to list."
 msgstr ""
 
 msgid "The source server cut the export short. Nothing was imported."
@@ -24532,6 +24584,9 @@ msgstr ""
 msgid "There is no shim for arm64 here. An arm64 computer with Secure Boot on needs the certificate of this server in %s. The MOK list is not enough."
 msgstr ""
 
+msgid "There is no storage group to pick this snapin into."
+msgstr ""
+
 msgid "There is no such field."
 msgstr ""
 
@@ -25018,6 +25073,9 @@ msgid "This image is disabled. FOG refuses a deploy of it and starts no new copy
 msgstr ""
 
 msgid "This image is enabled."
+msgstr ""
+
+msgid "This image is linked already."
 msgstr ""
 
 msgid "This image is picked already."
@@ -25516,6 +25574,9 @@ msgstr ""
 msgid "This should ease migration or mass import new items."
 msgstr ""
 
+msgid "This snapin is already here. Delete the local snapin to pick it again."
+msgstr ""
+
 msgid "This snapin is disabled. FOG starts no new copy of it."
 msgstr ""
 
@@ -25909,6 +25970,9 @@ msgstr ""
 msgid "Turn off All task types and click Update first."
 msgstr ""
 
+msgid "Turn off Auto"
+msgstr ""
+
 msgid "Turn off Fast Startup"
 msgstr ""
 
@@ -25925,6 +25989,9 @@ msgstr ""
 
 #, php-format
 msgid "Turn on %s here. The source needs both IMAGECHUNKINDEX and IMAGEVERIFYGLOBALENABLED on too, to serve the index of each file. Chunk index needs 64-bit PHP."
+msgstr ""
+
+msgid "Turn on Auto"
 msgstr ""
 
 msgid "Turn on Serve images over HTTPS on the master node."
@@ -26358,16 +26425,23 @@ msgstr ""
 msgid "Unlink Success"
 msgstr ""
 
+msgid "Unlink each image below? It stays on this server as a local image."
+msgstr ""
+
+#, php-format
+msgid "Unlink each image below? It stays on this server as a local image. The files of an image marked \"%s\" are moving now: that image stays disabled, and its folder holds files of two generations."
+msgstr ""
+
+msgid "Unlink images"
+msgstr ""
+
 msgid "Unlink its images before you change the address."
 msgstr ""
 
 msgid "Unlink its images before you change the storage group."
 msgstr ""
 
-msgid "Unlink this image? It stays on this server as a local image."
-msgstr ""
-
-msgid "Unlink this image? Its files are moving now: the image stays disabled and its folder holds files of two generations."
+msgid "Unlink selected"
 msgstr ""
 
 msgid "Unmark selected client ignore"
