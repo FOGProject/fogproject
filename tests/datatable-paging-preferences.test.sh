@@ -26,11 +26,12 @@ function init(mode, length, {server, local, failed, reset, tableOptions} = {}) {
   const initialized = Symbol('DataTables initialized');
   const settings = {sTableId: 'dataTable'};
   let saved, restored, initializedOptions, copied = false, dropped = false;
+  const classes = [];
   const values = {'#scrollMode': mode, '#pageLength': length};
   const $ = target => ({
     find: () => ({map: () => ({get: () => []})}),
     val: () => values[target],
-    addClass() { return this; },
+    addClass(name) { classes.push(name); return this; },
     off() { return this; },
     on() { return this; },
     DataTable(options) {
@@ -69,6 +70,7 @@ function init(mode, length, {server, local, failed, reset, tableOptions} = {}) {
   assert.throws(() => $.fn.registerTable(null, tableOptions), caught => caught === initialized);
   return {
     options: initializedOptions,
+    classes,
     restored,
     dropped,
     copied: () => copied,
@@ -121,5 +123,39 @@ assert.equal(init('paged', '-1').options.pageLength, -1);
 assert.equal(init('infinite', '-1').options.pageLength, 50);
 assert.equal(init('infinite', '25', {tableOptions: {scroller: false}}).options.scroller, false);
 assert.ok(!init('infinite', '25', {tableOptions: {rowGroup: {dataSrc: 0}}}).options.scroller);
+
+// #4290: a table that holds all its rows, with tall rows, scrolls with all of
+// them in the page.
+function start(mode, tableOptions) {
+  const {options, classes} = init(mode, '25', {tableOptions});
+  return {paging: options.paging, lengthChange: options.lengthChange, scrollY: options.scrollY,
+    scrollCollapse: options.scrollCollapse, scroller: options.scroller, clip: classes.includes('fog-table-clip'),
+    pageBar: options.dom.includes('p>'), lengthMenu: options.dom.includes("'lB")};
+}
+const pages = {paging: true, lengthChange: true, scrollY: undefined, scrollCollapse: undefined,
+  scroller: false, clip: false, pageBar: true, lengthMenu: true};
+const all = {paging: false, lengthChange: false, scrollY: '55vh', scrollCollapse: true,
+  scroller: false, clip: false, pageBar: false, lengthMenu: false};
+for (const mode of [undefined, '', 'infinite']) {
+  assert.deepEqual(start(mode, {scroller: false}), all);
+  assert.deepEqual(start(mode, {scroller: false, serverSide: false}), all);
+  assert.deepEqual(start(mode, {}), {...all, paging: true, scroller: true, clip: true});
+  assert.deepEqual(start(mode, {scroller: false, serverSide: true}), pages);
+  assert.deepEqual(start(mode, {scroller: false, rowGroup: {dataSrc: 0}}), pages);
+  assert.deepEqual(start(mode, {rowGroup: {dataSrc: 0}}), {...pages, scroller: undefined});
+  assert.deepEqual(start(mode, {scroller: false, paging: true}), pages);
+  assert.deepEqual(start(mode, {scroller: false, paging: false}), {...pages, paging: false});
+}
+assert.deepEqual(start('paged', {scroller: false}), pages);
+// A layout of another mode loses its length and its position, and only those.
+const tall = {scroller: false};
+checkReset(init('infinite', '25', {server: saved, tableOptions: tall}), 25);
+const allSaved = init('infinite', '25', {tableOptions: tall}).save(state);
+assert.equal(allSaved.fogPaging.mode, 'all');
+checkReset(init('paged', '25', {server: allSaved, tableOptions: tall}), 25);
+checkReset(init('infinite', '25', {server: allSaved}), 25);
+// Reservations can be thousands of rows, and keeps its pages.
+const reservations = fs.readFileSync('packages/web/management/js/fog/network/fog.network.netreservations.js', 'utf8');
+assert.match(reservations, /#reservationsTable'\)\.registerTable\(syncButtons, \{[^}]*\bpaging: true,/);
 console.log('PASS: grid paging follows current settings and keeps compatible saved layouts');
 NODEEOF

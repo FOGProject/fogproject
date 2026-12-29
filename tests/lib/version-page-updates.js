@@ -263,19 +263,23 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
     same('an answer reaches a row that the search hides', cells(waiting, 'bzImage').slice(1), want);
     same('the table is not read out', waiting.$('#fos-files-table').closest('[aria-live]').length, 0);
 
-    const paged = page(both, true, {late: true, pageLength: 2});
-    paged.table.page(1).draw(false);
-    paged.answer('release');
-    paged.answer('latest');
-    same('an answer keeps page 2, and fills it', [paged.table.page(), cells(paged, 'bzImage32.1.8.0').slice(1)], [1, want]);
-    paged.table.page(0).draw(false);
-    same('an answer reaches a row of another page', cells(paged, 'bzImage').slice(1), want);
+    const files = JSON.parse(p.$('#fos-files-table').attr('data-rows'));
+    const extra = [];
+    for (let i = 0; i < 40; i++) {
+        extra.push(Object.assign({}, files.find(row => row.name === 'bzImage_Custom'), {name: 'custom' + i}));
+    }
+    const long = page(both, true, {late: true, pageLength: 2, rows: extra.concat(files)});
+    same('a long list shows all its rows, with no pages', [long.$('#fos-files-table tbody tr').length,
+        long.$('#fog-fos-versions').find('.dt-paging, .dt-length').length], [40 + files.length, 0]);
+    long.answer('release');
+    long.answer('latest');
+    same('an answer fills a row that is far down the list', cells(long, 'bzImage32.1.8.0').slice(1), want);
 
     const beforeDraw = page(both, true, {lateLayout: true});
     same('there is no draw before the saved layout', cells(beforeDraw, 'bzImage'), []);
     beforeDraw.layout();
     same('an answer before the first draw', cells(beforeDraw, 'bzImage').slice(1), want);
-    same('no error in the page', [p, waiting, paged, beforeDraw].map(state => state.errors), [[], [], [], []]);
+    same('no error in the page', [p, waiting, long, beforeDraw].map(state => state.errors), [[], [], [], []]);
 
     // ------------------------------------------------- the storage node table
     const panel = p.$('.kernvers');

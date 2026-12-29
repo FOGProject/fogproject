@@ -105,6 +105,9 @@
       serverSide: false,
       responsive: false,
       scroller: false,
+      // One row for each computer can be thousands. With all of them in the
+      // page, each redraw then takes seconds.
+      paging: true,
       rowId: 'id',
       order: [],
       ajax: {

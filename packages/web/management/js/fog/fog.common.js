@@ -4809,6 +4809,8 @@ function fogTableParts(node, api) {
     // The table's column definitions, when the caller has an API to hand.
     // Only used to name a column (see fogColKey); resizing works without it.
     columns: api ? api.settings()[0].aoColumns : null,
+    // All rows are in the page and the cells wrap: see fogWholeColWidths().
+    scrollAll: !!(api && api.init().scrollAll),
     // The header the user actually sees and grabs.
     visibleHead: visibleHead,
     // The table holding the actual rows.
@@ -5186,6 +5188,36 @@ function fogSeedColWidths(parts) {
   return widths;
 }
 
+// The same widths in whole pixels, or null for a table that measures zero.
+//
+// On each draw of a scrolling table DataTables measures the columns and writes
+// them back. The browser rounds the text of a width (66.65625px reads 66.6562px),
+// so a column loses 1/64 px, and the word that just fitted it breaks in two
+// (#4290). Whole pixels stay the same. A Scroller table has one-line cells,
+// where nothing breaks.
+//
+// The widest column pays for the rounding. A table that is wider than its box
+// has no column with room, so there the table grows by it. In a layout that is
+// fixed already the fraction is only noise: rounding that up would add 1 px on
+// each pass.
+function fogWholeColWidths(parts, widths) {
+  var isFixed = parts.tables.hasClass('fog-table-fixed'),
+    out = widths.map(isFixed ? Math.round : Math.ceil),
+    widest = widths.indexOf(Math.max.apply(null, widths)),
+    box = parts.body.parent()[0],
+    i;
+  if (!(Math.min.apply(null, widths) > 0)) {
+    return null;
+  }
+  if (box.scrollWidth <= box.clientWidth) {
+    out[widest] = widths[widest];
+    for (i = 0; i < widths.length; i++) {
+      out[widest] -= i === widest ? 0 : out[i] - widths[i];
+    }
+  }
+  return out;
+}
+
 // DataTables keeps the <col> of a column that is switched off, with its width.
 // The other columns take that space, so the old width would make the table too
 // wide when the column comes back. Clear it, so that makeColumnsResizable()
@@ -5292,7 +5324,8 @@ $.fn.makeColumnsResizable = function(api) {
     // the content-based sizing the table actually had. Measure what the
     // browser worked out, write it down, and only then make it authoritative.
     var seeded = fogSeedColWidths(parts),
-      restored = fogRestoredColWidths(parts, seeded);
+      restored = fogRestoredColWidths(parts, seeded) ||
+        (parts.scrollAll ? fogWholeColWidths(parts, seeded) : null);
     parts.tables.addClass('fog-table-fixed');
     // Put a hand-set layout back on top of the freshly measured one. This runs
     // on every column-sizing pass, so it covers the Responsive rebuild that
@@ -6690,7 +6723,8 @@ if ($.fn.dataTable) {
   };
 }
 /**
- * Adaptive height for infinite-scroll (Scroller) tables (#853).
+ * Adaptive height for the tables that scroll in their card (#853): infinite
+ * scroll (Scroller), and scroll all rows (scrollAll, #4290).
  *
  * Instead of a hard-coded scrollY, size the scroll body to the space actually
  * available between the top of the rows and the bottom of the viewport, minus
@@ -7225,8 +7259,8 @@ function fogSizeScroller(dt, release) {
   // table's cloned header). Guard it so we skip them instead of throwing on
   // null.scroller, which would abort the caller's loop before the real table.
   var init = (dt && typeof dt.init === 'function') ? dt.init() : null;
-  if (!init || !init.scroller) {
-    return; // only Scroller-enabled tables
+  if (!init || !(init.scroller || init.scrollAll)) {
+    return; // only tables that scroll in their card
   }
   // container() is null for a table whose wrapper is not in the document
   // yet. registerTable() calls this on a setTimeout(0) right after init, and
@@ -7268,7 +7302,14 @@ function fogSizeScroller(dt, release) {
   if (avail < 150) {
     avail = 150; // sane floor
   }
-  body.css('max-height', avail + 'px');
+  // Several lists in one card (a remote FOG server): each one would subtract
+  // the lists below it, so each gets its start height instead. Only the boxes
+  // that show count: a card can hold one table in each of its tabs.
+  if (init.scrollAll && $('div.dt-scroll-body', outer).filter(':visible').length > 1) {
+    body.css('max-height', init.scrollY);
+  } else {
+    body.css('max-height', avail + 'px');
+  }
   // A table first laid out in a hidden tab renders its rows at zero width;
   // measure() below schedules a redraw at the real (now-visible) width, but that
   // redraw can land after this call returns, so the synchronous columns.adjust()
@@ -7326,7 +7367,7 @@ function fogSizeScroller(dt, release) {
   // height does not match it (fogMeasureScroller(), #3210). That draw also
   // takes the new page length, so it replaces the fetch check. This is also
   // the path that fixes a grid drawn in a hidden tab once the tab is shown.
-  if (dt.scroller && typeof dt.scroller.measure === 'function') {
+  if (init.scroller && dt.scroller && typeof dt.scroller.measure === 'function') {
     var lenBefore = dt.page.len();
     if (fogMeasureScroller(dt)) {
       dt.draw(false);
@@ -7356,8 +7397,8 @@ function fogSizeScroller(dt, release) {
   dt.columns.adjust();
 }
 /**
- * Re-sync every initialized table to the width (and, for Scroller tables, the
- * height) it now has.
+ * Re-sync every initialized table to the width (and, for a table that scrolls
+ * in its card, the height) it now has.
  *
  * A scrolling table is TWO tables: DataTables puts the header in its own
  * .dt-scroll-head table and pins that table's width in a style attribute, while
@@ -7468,7 +7509,7 @@ function fogAdjustAllTables() {
     if (!init) {
       return;
     }
-    if (init.scroller) {
+    if (init.scroller || init.scrollAll) {
       // Height as well as width, and it does its own visibility check. The
       // width release goes with it rather than happening here: it is only
       // correct paired with the adjust that follows, and fogSizeScroller() is
@@ -8011,11 +8052,15 @@ $.fn.registerTable = function(onSelect, opts) {
   // Paging style is admin-selectable via FOG_TABLE_SCROLL_MODE (hidden
   // #scrollMode). Default is infinite (virtual-scroll) when unset.
   //
-  // Two things force classic paging regardless of that setting:
+  // Scroller needs one row height for all rows, and cuts each cell to one line.
+  // Two things turn it off regardless of that setting:
   //  - rowGroup: grouped tables inject category header rows that Scroller's
   //    virtual row-height math can't reconcile, so any table using rowGroup is
   //    auto-paged (no per-table flag needed).
-  //  - scroller:false: an explicit per-table opt-out for any other reason.
+  //  - scroller:false: a table whose rows can be tall. It scrolls in its card
+  //    too, with all its rows in the page at once (scrollAll below, #4290).
+  //    It has pages only when the server holds the rows (serverSide), or when
+  //    it passes paging:true because its rows can be thousands.
   //
   // In-tab edit tables (MACs, snapins, printers, history, ...) are hidden at
   // init, where Scroller's scrollY measures a display:none table as zero width
@@ -8026,11 +8071,16 @@ $.fn.registerTable = function(onSelect, opts) {
   // the real widths exist. Selection/association is unaffected by deferRender —
   // checkbox toggles POST per-row immediately ($.checkItemUpdate) and bulk
   // actions read the DataTables API (rows({selected:true})), never the DOM.
-  var infiniteScroll =
-    (opts.scroller !== false) &&
+  var mayScroll =
     !opts.rowGroup &&
     (($('#scrollMode').val() || 'infinite').toLowerCase() !== 'paged');
-  var pagingMode = infiniteScroll ? 'infinite' : 'paged';
+  var infiniteScroll = mayScroll && opts.scroller !== false;
+  var scrollAll =
+    mayScroll &&
+    opts.scroller === false &&
+    !opts.serverSide &&
+    opts.paging === undefined;
+  var pagingMode = infiniteScroll ? 'infinite' : (scrollAll ? 'all' : 'paged');
 
   var defaults = {
     paging: true,
@@ -8266,21 +8316,29 @@ $.fn.registerTable = function(onSelect, opts) {
     }
   };
 
+  if (infiniteScroll || scrollAll) {
+    // The table scrolls in its card, with no page-number bar and no length
+    // menu. scrollCollapse keeps small tables (e.g. association lists in edit
+    // views) from showing an empty viewport.
+    defaults.scrollY = '55vh';
+    defaults.scrollCollapse = true;
+    defaults.lengthChange = false;
+    defaults.dom = "<'fog-dt-toolbar d-flex flex-wrap align-items-center gap-2'B<'fog-dt-search ms-auto'f>><'row'<'col-sm-12'tr>><'row'<'col-sm-12'i>>";
+  }
+  if (scrollAll) {
+    defaults.paging = false;
+    // Not a DataTables option: it marks the table for fogSizeScroller() and
+    // fogAdjustAllTables(), which read it from dt.init().
+    defaults.scrollAll = true;
+  }
   if (infiniteScroll) {
-    // Virtual-scroll: rows load in chunks as you scroll, replacing the
-    // page-number bar and length menu. scrollCollapse keeps small tables
-    // (e.g. association lists in edit views) from showing an empty viewport.
-    // Scroller needs a finite chunk size, so fall back when pageLength is
-    // "All" (-1) or unset.
+    // Virtual-scroll: rows load in chunks as you scroll. Scroller needs a finite
+    // chunk size, so fall back when pageLength is "All" (-1) or unset.
     if (!pageLength || pageLength < 1) {
       defaults.pageLength = 50;
     }
     defaults.scroller = true;
     defaults.deferRender = true;
-    defaults.scrollY = '55vh';
-    defaults.scrollCollapse = true;
-    defaults.lengthChange = false;
-    defaults.dom = "<'fog-dt-toolbar d-flex flex-wrap align-items-center gap-2'B<'fog-dt-search ms-auto'f>><'row'<'col-sm-12'tr>><'row'<'col-sm-12'i>>";
   }
 
   // Page-specific buttons, APPENDED to the shared set rather than replacing
@@ -8322,13 +8380,14 @@ $.fn.registerTable = function(onSelect, opts) {
   if (infiniteScroll) {
     // Clip overlong cells to an ellipsis rather than letting them run on.
     //
-    // Scoped to scrolling tables on purpose. Scroller sizes its virtual
+    // Scoped to Scroller tables on purpose. Scroller sizes its virtual
     // viewport from a UNIFORM row height, so rows there have to stay one line
     // -- and DataTables' own scroll CSS already forces white-space:nowrap for
     // that reason, which today means long text simply overflows its column.
     // Clipping is what turns that into something readable. A paged or grouped
-    // table has no such constraint and keeps wrapping, which is the better
-    // behavior when rows are allowed to be tall.
+    // table, and one with all its rows in the page (scrollAll), has no such
+    // constraint and keeps wrapping, which is the better behavior when rows
+    // are allowed to be tall.
     $(this).addClass('fog-table-clip');
   }
 
@@ -8602,6 +8661,15 @@ $.fn.registerTable = function(onSelect, opts) {
         }
       }, 0);
     });
+  } else if (scrollAll) {
+    // All tables and not only this one: a second list in a card changes the
+    // height of the first (see fogSizeScroller()). Again after init, because
+    // the table has no wrapper to size until its saved layout has arrived.
+    var sizeSoon = function() {
+      setTimeout(fogAdjustAllTables, 0);
+    };
+    sizeSoon();
+    table.on('init.dt', sizeSoon);
   }
 
   if (onSelect !== undefined && typeof(onSelect) === 'function') {
@@ -9610,7 +9678,7 @@ function setupBootFiles() {
         return names.indexOf(row.name) === -1 || changed.indexOf(row.name) !== -1;
       }, {selected: true}).deselect();
       syncButtons();
-      // The page number and the search text stay.
+      // The scroll position and the search text stay.
       table.ajax.reload(function() {
         // The widths are fixed after the first draw. Measure again, so that a
         // new value does not break inside a word.
