@@ -59,6 +59,7 @@ function openPage(headers) {
         history: { pushState: (state, title, url) => history.push(url) },
         redirectedPage() { return null; },
         pageAddress() { return ''; },
+        showInMenu() {},
         clearAllIntervals() {},
         reinitialize() {},
         renderPage() {
