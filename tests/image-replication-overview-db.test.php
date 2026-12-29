@@ -63,6 +63,13 @@ $t->check('The native Recently Deleted reason is shared with the image view and 
     && Image::refusalText('deleted', 'example-image') === $byNode['Replica A']['message']
     && $integrity[12]['message'] === $byNode['Replica A']['message']
     && 'unknown' === $byNode['Replica B']['status']);
+// The table sorts by the stored time and shows the text (#4293).
+$t->check('Only a refused row has a last attempt, as a sortable time and as text',
+    1 === preg_match('/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/', (string)$byNode['Replica A']['lastAttempt'])
+    && $integrity[12]['lastAttempt'] === $byNode['Replica A']['lastAttempt']
+    && $integrity[12]['lastAttempt__display'] === $byNode['Replica A']['lastAttempt__display']
+    && '' !== $byNode['Replica A']['lastAttempt__display']
+    && null === $byNode['Replica B']['lastAttempt'] && null === $byNode['Replica B']['lastAttempt__display']);
 $db->exec('UPDATE images SET imageGeneration = 8 WHERE imageID = 1');
 $byNode = $rows();
 $t->check('A prior generation cannot confirm a current wait',
