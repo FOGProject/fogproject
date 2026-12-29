@@ -2600,6 +2600,9 @@ msgstr ""
 msgid "Another storage node already uses this address."
 msgstr ""
 
+msgid "Another update of the list runs now. Try again when it is done."
+msgstr ""
+
 #, php-format
 msgid "Another user changed %s since you opened this page. Reload to see the change."
 msgstr ""
@@ -6107,6 +6110,9 @@ msgstr ""
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
 
+msgid "FOG deletes the list."
+msgstr ""
+
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
 msgstr ""
 
@@ -6134,6 +6140,9 @@ msgstr ""
 msgid "FOG does not serve DNS on this server. Turn on \"FOG DNS (dnsmasq)\" in the Network Settings, and DNS records work."
 msgstr ""
 
+msgid "FOG downloads the list and imports it. This can take a minute or two. Keep this page open."
+msgstr ""
+
 msgid "FOG found no LDAP server to delete. Load the page again."
 msgstr ""
 
@@ -6144,6 +6153,10 @@ msgid "FOG has no network settings for this server. Re-run the installer."
 msgstr ""
 
 msgid "FOG host"
+msgstr ""
+
+#, php-format
+msgid "FOG imported %s makers."
 msgstr ""
 
 msgid "FOG interface"
@@ -9663,6 +9676,18 @@ msgstr ""
 msgid "MAC or DUID"
 msgstr ""
 
+msgid "MAC vendor list deleted"
+msgstr ""
+
+msgid "MAC vendor list not deleted"
+msgstr ""
+
+msgid "MAC vendor list not updated"
+msgstr ""
+
+msgid "MAC vendor list updated"
+msgstr ""
+
 msgid "MSI -- Network Installer"
 msgstr ""
 
@@ -10423,6 +10448,9 @@ msgid "No agent has reported a version yet."
 msgstr ""
 
 msgid "No aliases"
+msgstr ""
+
+msgid "No answer from the server"
 msgstr ""
 
 msgid "No architecture was sent, so nothing was saved."
@@ -16321,6 +16349,9 @@ msgstr ""
 msgid "The LDAP server or the link was removed."
 msgstr ""
 
+msgid "The MAC vendor list is empty now."
+msgstr ""
+
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
 
@@ -16476,6 +16507,9 @@ msgid "The allowed networks list is longer than %d characters."
 msgstr ""
 
 msgid "The answer carries `secret`, the plaintext signing secret, once. Only its hash and its ciphertext are stored, so no later answer can show it again."
+msgstr ""
+
+msgid "The answer of the site had no list in it. The old list stays."
 msgstr ""
 
 msgid "The approval could not be saved."
@@ -16723,6 +16757,12 @@ msgid "The database connection was lost during the update. The update stopped th
 msgstr ""
 
 msgid "The database could not be read"
+msgstr ""
+
+msgid "The database could not delete the list. The PHP error log has the cause."
+msgstr ""
+
+msgid "The database could not save the list. The old list stays. The PHP error log has the cause."
 msgstr ""
 
 msgid "The database did not store the change. The FOG fault log has the details."
@@ -18161,6 +18201,9 @@ msgstr ""
 msgid "The server creates these rows, so a create over REST is always refused: %s `validation.invalid` when hostID is sent (it is server-owned), and %s `validation.required` when it is not (it is required)."
 msgstr ""
 
+msgid "The server gave no answer. Reload this page to see the count."
+msgstr ""
+
 msgid "The server has no key to protect a secret, so nothing was saved."
 msgstr ""
 
@@ -18226,6 +18269,13 @@ msgid "The site of the same name as on the source"
 msgstr ""
 
 msgid "The site of the session, null for all sites. Only a host of that site, or of no site, may join. A create may name it; an edit cannot change it. A user who is limited to sites may name one of their own. Without it, a create takes their only site, and is refused (400) when they have several or none. A limited user never makes a session of all sites."
+msgstr ""
+
+#, php-format
+msgid "The site standards-oui.ieee.org answered with the error %d. The old list stays."
+msgstr ""
+
+msgid "The site standards-oui.ieee.org did not answer. The old list stays."
 msgstr ""
 
 msgid "The sites of the hosts could not be read. Try again."
