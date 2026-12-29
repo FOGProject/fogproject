@@ -20,6 +20,7 @@ use FOG\Auth\SiteScope;
 use FOG\Base\FOGPage;
 use FOG\Base\WimReadinessPage;
 use FOG\Db\DatabaseManager;
+use FOG\Db\PDODB;
 use FOG\Exception\ServerFault;
 use FOG\Items\Architecture;
 use FOG\Items\BootPin;
@@ -2781,6 +2782,8 @@ class ImageManagement extends FOGPage
             'states' => $states,
             'colors' => ImageIntegrity::STATES,
             'none' => _('No storage node is assigned to this image.'),
+            'loading' => _('Loading...'),
+            'loadFail' => _('The list could not be read. Click Refresh to try again.'),
             'never' => _('Never'),
             'seconds' => _('seconds'),
             'noFailures' => _('None'),
@@ -2834,19 +2837,46 @@ class ImageManagement extends FOGPage
         return $rows;
     }
     /**
-     * Creates the image integrity tab: one row for each storage node, and the
-     * button that asks every node to verify the image again.
+     * The rows of the Integrity tab, as {"data": [...]}.
      *
-     * The tab holds no form. fog.image.edit.js draws the rows from the
-     * data attribute and binds the click; the Content Security Policy refuses
-     * an inline handler. The service does the hashing, so the button only
-     * asks and the rows say Pending until the service next runs.
+     * The dispatcher asked for image.view and the scope of the image.
+     *
+     * @return void
+     */
+    public function getIntegrityList()
+    {
+        header('Content-type: application/json');
+        try {
+            // Without this, a failed read answers no rows, and the tab would
+            // say that the image has no storage node.
+            $throwing = PDODB::$throwOnQueryError;
+            PDODB::$throwOnQueryError = true;
+            try {
+                $rows = self::_integrityRows((int)$this->obj->get('id'));
+            } finally {
+                PDODB::$throwOnQueryError = $throwing;
+            }
+        } catch (\Exception $e) {
+            self::sendFail($e, _('Image Integrity'));
+        }
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            (string)json_encode(['data' => $rows], JSON_INVALID_UTF8_SUBSTITUTE)
+        );
+    }
+    /**
+     * Creates the image integrity tab: one row for each storage node, and the
+     * button that asks each enabled node to verify the image again.
+     *
+     * The tab holds no form. fog.image.edit.js loads the rows from
+     * getIntegrityList() and binds the click; the Content Security Policy
+     * refuses an inline handler. The service does the hashing, so the button
+     * only asks and the rows say Pending until the service next runs.
      *
      * @return void
      */
     public function imageIntegrity()
     {
-        $rows = self::_integrityRows((int)$this->obj->get('id'));
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">';
@@ -2857,13 +2887,12 @@ class ImageManagement extends FOGPage
         echo ' ';
         echo _('Each storage node compares the files it holds with that record.');
         echo '</div>';
-        echo '<div class="card-body table-responsive">';
+        // Not table-responsive: DataTables puts the table in its own scroll box.
+        echo '<div class="card-body">';
         echo '<table id="image-integrity-table" '
-            . 'class="table table-sm table-striped mb-0" data-rows="'
-            . \Initiator::e((string)json_encode($rows))
-            . '" data-i18n="'
-            . \Initiator::e((string)json_encode(self::_integrityI18n()))
-            . '">';
+            . 'class="display table table-bordered table-striped"'
+            . self::dataAttributes(['i18n' => (string)json_encode(self::_integrityI18n())])
+            . '>';
         echo '<thead><tr>';
         foreach (
             [
@@ -2882,7 +2911,7 @@ class ImageManagement extends FOGPage
         }
         echo '</tr></thead><tbody></tbody></table>';
         echo '<p class="form-text mb-0">';
-        echo _('A node checks its images on a schedule. Verify Image asks every node to check this image again now.');
+        echo _('A node checks its images on a schedule. Verify Image asks each enabled node to check this image again now. Click Refresh to see the result.');
         echo '</p>';
         echo '</div>';
         if (Authorization::can('image.edit')) {
@@ -3745,8 +3774,8 @@ class ImageManagement extends FOGPage
         return (int)filter_input(INPUT_POST, 'imageid', FILTER_VALIDATE_INT);
     }
     /**
-     * Asks every storage node of the image to verify it, and answers with
-     * the rows so the tab can redraw.
+     * Asks each enabled storage node of the image to verify it, and answers
+     * with the rows so the tab can redraw.
      *
      * The route-level permission is image.edit (Authorization::SUB_OVERRIDES).
      *
