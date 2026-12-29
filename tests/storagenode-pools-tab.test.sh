@@ -9,6 +9,11 @@
 #    one request at a time, and never for a user who may only view the node;
 #  - after a failed request the rows stay and the state is Unknown;
 #  - Add is off until a check passed for the text that is in the field;
+#  - each user gets the ticks and the buttons that they may use, and Edit
+#    selected is on for exactly one ticked row;
+#  - Space, Images and Minimum free space sort by number;
+#  - an answer keeps the ticked rows, the page and the search, also when it
+#    comes before the saved layout of the table;
 #  - Edit posts only what the user changed;
 #  - Remove selected removes the ticked pools one at a time, and a refusal shows
 #    its reason and its path in the modal;
@@ -81,6 +86,16 @@ foreach (['all' => ['*'], 'edit' => ['storagenode.view', 'storagenode.edit'], 'v
     $out[$name] = $call('_poolsCard', $pools, 'fogproject');
 }
 $out['now'] = $call('_poolsView', $now, 'fogproject', true);
+// As text, 1000 is before 50, and 50 before 9.
+$sized = static function (int $id, string $path, ?int $size) use ($pool): array {
+    $row = $pool($id, $path, null === $size ? 'unknown' : 'ready', ['images' => (int)$size, 'minFree' => (int)$size * 1024 ** 3]);
+    $row['state'] = array_merge($row['state'], null === $size ? ['total' => null, 'used' => null, 'free' => null] : ['free' => $size * 1024 ** 3]);
+    return $row;
+};
+FogTestHarness::setStatic('Authorization', '_permCache', [3 => ['*']]);
+$out['sort'] = $call('_poolsCard', [
+    $sized(2, '/p/50', 50), $sized(3, '/p/1000', 1000), $sized(4, '/p/none', null), $sized(5, '/p/9', 9)
+], 'fogproject');
 while (ob_get_level()) {
     ob_end_clean();
 }
@@ -104,6 +119,7 @@ if (!jsdom) {
   console.log((process.env.CI ? 'FAIL' : 'SKIP') + ': jsdom is not installed');
   process.exit(process.env.CI ? 1 : 0);
 }
+const fogPage = require(ROOT + '/tests/lib/fog-page.js');
 const pages = JSON.parse(fs.readFileSync(PAGES, 'utf8'));
 
 let failures = 0;
@@ -118,12 +134,13 @@ function check(name, cond, got) {
 function same(name, want, got) {
   check(name, JSON.stringify(want) === JSON.stringify(got), got);
 }
-const settle = function(ms) {
-  return new Promise(function(done) { setTimeout(done, ms || 30); });
-};
+// The page that open() made last.
+let current;
+const settle = function() { return fogPage.settle(current.win); };
 
-/** The page for one user, with every request that it sends. */
-function open(html, hash) {
+/** The page for one user, with every request that it sends. holdLayout keeps
+ *  the answer for the saved layout of the table back: see page.layout. */
+function open(html, hash, holdLayout) {
   const dom = new jsdom.JSDOM('<!doctype html><body>'
     + '<ul class="nav nav-tabs"><li><a data-bs-toggle="tab" class="active" href="#storagenode-general">General</a></li>'
     + '<li><a data-bs-toggle="tab" href="#storagenode-pools">Storage Pools</a></li></ul>'
@@ -150,6 +167,10 @@ function open(html, hash) {
     return {
       send: function(headers, complete) {
         const sub = (/sub=(\w+)/.exec(opts.url) || [])[1];
+        if (holdLayout && opts.url.includes('storagenode-pools-table')) {
+          page.layout = function() { complete(200, 'x', {text: '{}'}, 'Content-Type: application/json'); };
+          return;
+        }
         if (!/^pool/.test(sub || '')) {
           complete(200, 'x', {text: '{}'}, 'Content-Type: application/json');
           return;
@@ -172,6 +193,14 @@ function open(html, hash) {
   page.states = function() {
     return page.rows().map(function(tr) { return $(tr).find('.badge').first().text(); });
   };
+  page.paths = function() {
+    return page.rows().map(function(tr) { return $(tr).find('td:not(.noVis)').first().contents().first().text(); });
+  };
+  page.table = function() { return $('#storagenode-pools-table').DataTable(); };
+  page.ticked = function() { return page.table().rows({selected: true}).data().toArray().map(function(row) { return row.id; }); };
+  page.toolbar = function() {
+    return $('.fog-dt-toolbar .dt-button, .fog-dt-toolbar .btn').toArray().map(function(b) { return $(b).text().trim(); });
+  };
   page.last = function() { return page.sent[page.sent.length - 1]; };
   // A real click: jQuery's trigger() also runs the handlers of a button that is off.
   page.click = function(sel) { $(sel)[0].click(); };
@@ -179,6 +208,7 @@ function open(html, hash) {
   page.tick = function(at) { $(page.rows()[at]).find('td').first().trigger('click'); };
   page.shows = function(sel) { return $(sel).closest('.d-none').length === 0; };
   page.isOff = function(sel) { return $(sel).prop('disabled'); };
+  current = page;
   return page;
 }
 
@@ -194,17 +224,33 @@ function open(html, hash) {
   check('a path with a tag is text', p.$(p.rows()[1]).text().includes('/data/<b>two</b>') && !p.$('#storagenode-pools-table b').length);
   same('the images, and the generations when there are any', ['3', '32 generations'],
     [p.$(p.rows()[0]).find('td').eq(4).text(), p.$(p.rows()[1]).find('td').eq(4).text()]);
-  check('the commands are closed', !p.$('#storagenode-pools-node').prop('open'));
-  same('the own folder with no record has no checkbox and no Edit', [0, 0],
-    [p.$(p.rows()[0]).find('.select-checkbox').length, p.$(p.rows()[0]).find('button').length]);
-  same('the others have both', [3, 3], [p.$('#storagenode-pools-table td.select-checkbox').length, p.$('.storagenode-pool-edit').length]);
+  const second = p.$('#storagenode-pools-card').next();
+  same('the commands are in a card of their own, below the pools', ['storagenode-pools-node', true, 'Commands to run on the node', 0],
+    [second.attr('id'), second.hasClass('card'), second.find('.card-header').text(), p.$('details').length]);
+  same('the own folder with no record has no checkbox', 0, p.$(p.rows()[0]).find('.select-checkbox').length);
+  same('the others have one, and no row has a button', [3, 0],
+    [p.$('#storagenode-pools-table td.select-checkbox').length, p.$('#storagenode-pools-table button').length]);
+  same('the table has its search, its count line and its pages', [1, 1, 1],
+    ['.dt-search input', '.dt-info', '.dt-paging'].map(function(sel) { return p.$('#storagenode-pools-card ' + sel).length; }));
+  check('and no Refresh of its own, because the rows do not come from ajax', p.toolbar().includes('Select All') && !p.toolbar().includes('Refresh'), p.toolbar());
   check('the table is in its own scroll box', p.$('#storagenode-pools-table').closest('.table-responsive').length === 1);
   same('the row of buttons is right after the table', 1, p.$('#storagenode-pools-table').closest('.dt-container').nextAll('.btn-actionbox').length);
   check('Remove selected is off', p.isOff('#storagenode-pools-remove'));
   p.tick(0);
   check('a click on the own folder ticks nothing', p.isOff('#storagenode-pools-remove'));
+  const off = function() { return [p.isOff('#storagenode-pools-remove'), p.isOff('#storagenode-pools-edit')]; };
+  same('with no row ticked, Remove and Edit are off', [true, true], off());
+  await settle();
+  same('and Edit says why', 'Select one row', p.$('#storagenode-pools-edit').attr('title'));
+  p.tick(1);
+  same('one ticked row turns both on', [false, false], off());
   p.tick(3);
-  check('a ticked row turns it on', !p.isOff('#storagenode-pools-remove'));
+  same('with two, Edit is off', [false, true], off());
+  p.click('.buttons-select-all');
+  same('Select All leaves the own folder out', [[2, 3, 4], [false, true]], [p.ticked(), off()]);
+  p.click('.buttons-select-none');
+  same('Deselect All turns both off', [[], [true, true]], [p.ticked(), off()]);
+  p.tick(3);
 
   p.$(tabLink).tab('show');
   await settle();
@@ -216,15 +262,12 @@ function open(html, hash) {
   p.last().reply(200, pages.now);
   await settle();
   same('the answer is drawn', ['Ready', 'Ready', 'Not exported'], p.states());
-  check('the part On the node opens for a pool that is not exported', p.$('#storagenode-pools-node').prop('open'));
   check('the tick stays', !p.isOff('#storagenode-pools-remove') && p.$(p.rows()[2]).hasClass('selected'));
   same('an answer gives no toast', 0, p.toasts.length);
-  p.$('#storagenode-pools-node').prop('open', false);
   p.click('#storagenode-pools-refresh');
   same('Refresh asks again', 2, p.sent.length);
   p.last().reply(200, pages.now);
   await settle();
-  check('what the user closed stays closed', !p.$('#storagenode-pools-node').prop('open'));
   p.click('#storagenode-pools-refresh');
   p.last().reply(500, {error: 'broken'});
   await settle();
@@ -250,27 +293,77 @@ function open(html, hash) {
   same('and when the page stays, Refresh works', 2, p.sent.length);
   p.last().reply(200, pages.now);
   await settle();
-  p.$('#storagenode-pools-node').prop('open', false);
-  p.click('#storagenode-pools-refresh');
-  p.last().reply(200, Object.assign({}, pages.now, {rows: pages.now.rows.map(function(row) {
-    return row.id === 2 ? Object.assign({}, row, {key: 'notready', needsNode: true}) : row;
-  })}));
+
+  // ------------------------------------------------------- the sort and the search
+  p = open(pages.sort);
   await settle();
-  check('a second pool that needs it opens the part again', p.$('#storagenode-pools-node').prop('open'));
+  same('at first the order is that of the server', ['/p/50', '/p/1000', '/p/none', '/p/9'], p.paths());
+  for (const title of ['Space', 'Images', 'Minimum free space']) {
+    const head = p.$('#storagenode-pools-table thead th').filter(function() { return p.$(this).text().trim() === title; });
+    head[0].click();
+    await settle();
+    same(title + ' sorts by number', ['/p/none', '/p/9', '/p/50', '/p/1000'], p.paths());
+    head[0].click();
+    await settle();
+    same(title + ' sorts by number, largest first', ['/p/1000', '/p/50', '/p/9', '/p/none'], p.paths());
+  }
+  p.$(tabLink).tab('show');
+  await settle();
+  p.last().reply(500, null);
+  await settle();
+  same('after a failed read no space is known to sort by', [null, null, null, null], p.table().rows().data().toArray().map(function(row) { return row.freeBytes; }));
+
+  p = open(pages.sort);
+  await settle();
+  p.$('.dt-search input').val('/p/').trigger('input');
+  p.table().page.len(2).draw();
+  p.table().page(1).draw(false);
+  same('the second page', ['/p/none', '/p/9'], p.paths());
+  p.tick(1);
+  p.$(tabLink).tab('show');
+  await settle();
+  const answer = JSON.parse(p.$('#storagenode-pools-view').text());
+  answer.rows[3].state = '<span class="badge">Changed</span>';
+  p.last().reply(200, answer);
+  await settle();
+  same('an answer keeps the page, the search and the tick', [['/p/none', '/p/9'], ['Unknown', 'Changed'], '/p/', '/p/', [5], [false, false]],
+    [p.paths(), p.states(), p.table().search(), p.$('.dt-search input').val(), p.ticked(), [p.isOff('#storagenode-pools-remove'), p.isOff('#storagenode-pools-edit')]]);
+  check('and the ticked row shows it', p.$(p.rows()[1]).hasClass('selected'));
+  p.table().search('/p/1000').draw();
+  same('a search leaves the rows that match', ['/p/1000'], p.paths());
+
+  p = open(pages.all, '', true);
+  p.$(tabLink).tab('show');
+  await settle();
+  same('the saved layout is still on its way', ['function', false], [typeof p.layout, p.table().settings()[0].bInitialised]);
+  p.last().reply(200, pages.now);
+  await settle();
+  same('and an answer waits for it', [0, ''], [p.table().rows().count(), p.$('#storagenode-pools-at').text()]);
+  p.layout();
+  await settle();
+  same('the table then shows the last answer', [['Ready', 'Ready', 'Not exported'], true],
+    [p.states(), /^Read at /.test(p.$('#storagenode-pools-at').text())]);
 
   // ----------------------------------------------------------------- view only
   p = open(pages.view);
   p.$(tabLink).tab('show');
   await settle();
-  same('view only: the rows, no request and no button', [['Ready', 'Ready', 'Disabled', 'Ready'], 0, 0],
-    [p.states(), p.sent.length, p.$('#storagenode-pools button').length]);
+  same('view only: the rows, no request, no row of buttons and no Refresh', [['Ready', 'Ready', 'Disabled', 'Ready'], 0, 0, 0],
+    [p.states(), p.sent.length, p.$('#storagenode-pools .btn-actionbox').length, p.$('#storagenode-pools-refresh').length]);
+  check('view only: the toolbar stays, with nothing that ticks', p.toolbar().includes('Column Visibility') && !p.toolbar().some(function(text) { return /Select|Refresh/.test(text); }), p.toolbar());
+  same('view only: no row has a checkbox', 0, p.$('#storagenode-pools-table .select-checkbox').length);
   p.tick(1);
   same('view only: no row can be ticked', 0, p.$('#storagenode-pools-table tr.selected').length);
   p = open(pages.edit);
   p.$(tabLink).tab('show');
   await settle();
-  same('storagenode.edit: the state, Edit, and no Add', [1, 3, 0],
-    [p.sent.length, p.$('.storagenode-pool-edit').length, p.$('#storagenode-pools-add').length]);
+  same('storagenode.edit: the state, the ticks, and Edit selected alone', [1, 3, ['Edit selected']],
+    [p.sent.length, p.$('#storagenode-pools-table td.select-checkbox').length,
+      p.$('#storagenode-pools .btn-actionbox button').toArray().map(function(b) { return p.$(b).text(); })]);
+  p.tick(1);
+  p.click('#storagenode-pools-edit');
+  await settle();
+  same('and it opens the dialog', '/data/<b>two</b>', p.$('#storagenode-pool-path').text());
 
   // ----------------------------------------------------------------------- Add
   const good = {passed: true, needsShared: false, problems: [], type: 'ext4 (abcd-1234)', mount: '/da<b>ta', size: '1.00 TiB'};
@@ -336,10 +429,14 @@ function open(html, hash) {
 
   // ---------------------------------------------------------------------- Edit
   p = open(pages.all);
-  const edit = function(at) { p.$(p.rows()[at]).find('.storagenode-pool-edit').trigger('click'); };
+  const edit = function(at) {
+    p.table().rows().deselect();
+    p.tick(at);
+    p.click('#storagenode-pools-edit');
+  };
   edit(1);
   await settle();
-  same('Edit shows the values of its row, the path as text', ['/data/<b>two</b>', '50', 'GB', true, false],
+  same('Edit selected shows the values of the ticked row, the path as text', ['/data/<b>two</b>', '50', 'GB', true, false],
     [p.$('#storagenode-pool-path').text(), p.$('#pooleditminfree').val(), p.$('#pooleditunit').val(),
       p.$('#poolenabled').prop('checked'), p.$('#pooldefault').prop('checked')]);
   const note = '#storagenode-pool-export-note p';
