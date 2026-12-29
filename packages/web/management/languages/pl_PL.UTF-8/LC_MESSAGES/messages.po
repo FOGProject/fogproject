@@ -8820,6 +8820,15 @@ msgstr ""
 msgid "FOG DNS runs on the dnsmasq engine only, and this server uses another DHCP engine."
 msgstr ""
 
+msgid "FOG Errors (services of root)"
+msgstr ""
+
+msgid "FOG Errors (services)"
+msgstr ""
+
+msgid "FOG Errors (web pages)"
+msgstr ""
+
 msgid "FOG Forums"
 msgstr "Forum FOG"
 
@@ -14547,6 +14556,10 @@ msgstr "Brak raportu"
 msgid "No WinPE boot media is selected."
 msgstr "Nie udało się dodać: lokalizacja!"
 
+#, fuzzy, php-format
+msgid "No SSH session is open to %s"
+msgstr "Limit czasu sesji"
+
 msgid "No access is allowed"
 msgstr "Dostęp jest zabroniony"
 
@@ -18573,6 +18586,10 @@ msgstr "Treść żądania musi być obiektem JSON"
 #, fuzzy
 msgid "Request body must be a JSON object with source and leases"
 msgstr "Treść żądania musi być obiektem JSON"
+
+#, fuzzy
+msgid "Request refused"
+msgstr "Zażądano"
 
 msgid "Requested"
 msgstr "Zażądano"

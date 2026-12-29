@@ -136,16 +136,21 @@ class ImageSize extends FOGItemScanner
     /**
      * Where an image is on a remote master, as SFTP sees it.
      *
-     * The caller resolves the node's SFTP alias for this image first.
+     * The caller resolves the node's SFTP alias for this image first. The
+     * whole stored path, as FOGItemScanner::itemFile() (#4366).
      *
      * @param string $ftppath  The node's storage directory.
      * @param string $itemPath The image's path column.
      *
-     * @return string
+     * @return string|null null for an empty path or one with a `..` part
      */
-    public static function remoteImagePath(string $ftppath, string $itemPath): string
+    public static function remoteImagePath(string $ftppath, string $itemPath): ?string
     {
-        return rtrim($ftppath, '/') . '/' . basename($itemPath);
+        $rel = trim($itemPath, '/');
+        if ('' === $rel || in_array('..', explode('/', $rel), true)) {
+            return null;
+        }
+        return rtrim($ftppath, '/') . '/' . $rel;
     }
     /**
      * The size of an image on a remote master, over SFTP.
@@ -171,6 +176,9 @@ class ImageSize extends FOGItemScanner
             return null;
         }
         $path = self::remoteImagePath($ftppath, $itemPath);
+        if (null === $path) {
+            return null;
+        }
         return $ssh instanceof FOGSSH && $ssh->isPoolAliasPath($path) ? null : self::_sumRemote($ssh, $path, true);
     }
     /**

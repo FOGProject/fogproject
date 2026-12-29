@@ -9201,6 +9201,15 @@ msgstr ""
 msgid "FOG DNS runs on the dnsmasq engine only, and this server uses another DHCP engine."
 msgstr ""
 
+msgid "FOG Errors (services of root)"
+msgstr ""
+
+msgid "FOG Errors (services)"
+msgstr ""
+
+msgid "FOG Errors (web pages)"
+msgstr ""
+
 msgid "FOG Forums"
 msgstr "FOG-Forum"
 
@@ -15373,6 +15382,10 @@ msgstr "Bericht"
 msgid "No WinPE boot media is selected."
 msgstr "Hinzufügen eines Hosts fehlgeschlagen!"
 
+#, fuzzy, php-format
+msgid "No SSH session is open to %s"
+msgstr "Session-Timeout"
+
 msgid "No access is allowed"
 msgstr "Kein Zugriff erlaubt"
 
@@ -19635,6 +19648,10 @@ msgstr ""
 
 msgid "Request body must be a JSON object with source and leases"
 msgstr ""
+
+#, fuzzy
+msgid "Request refused"
+msgstr "Keine Datei wurde hochgeladen"
 
 msgid "Requested"
 msgstr ""

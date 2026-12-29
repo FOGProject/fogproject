@@ -230,15 +230,14 @@ $pdo = new \PDO(
     false === $pass ? '' : $pass,
     [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
 );
-// A DSN with no database: a TEMPORARY table still needs one.
-if (!preg_match('/dbname=/i', $dsn)) {
-    $scratch = 'fog_groupoverview_test_' . getmypid();
-    $pdo->exec("DROP DATABASE IF EXISTS `$scratch`");
-    $pdo->exec("CREATE DATABASE `$scratch`");
-    register_shutdown_function(static function () use ($pdo, $scratch) {
-        $pdo->exec("DROP DATABASE IF EXISTS `$scratch`");
+// A TEMPORARY table needs a database too, and the DSN may name none.
+if (false === stripos($dsn, 'dbname=')) {
+    $dbName = 'fog_group_overview_' . getmypid();
+    $pdo->exec('CREATE DATABASE `' . $dbName . '`');
+    register_shutdown_function(static function () use ($pdo, $dbName) {
+        $pdo->exec('DROP DATABASE IF EXISTS `' . $dbName . '`');
     });
-    $pdo->exec("USE `$scratch`");
+    $pdo->exec('USE `' . $dbName . '`');
 }
 $pdo->exec("SET SESSION sql_mode = ''");
 foreach (['groups', 'groupMembers', 'hosts'] as $table) {

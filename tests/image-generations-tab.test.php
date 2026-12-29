@@ -392,10 +392,10 @@ $t->check(
     'node 6: only a pending row is kept 0, not null; more on disk than the full copies shows no saving (got ' . json_encode($nodes[1]['archive'] ?? false) . ')',
     [
         'kept' => 0,
-        'size' => '0.00 iB',
+        'size' => '0.00 B',
         'pending' => 1,
         'store' => ['bytes' => '2.00 KiB', 'chunks' => 3, 'saving' => null],
-        'text' => 'Archive: 0 kept, 0.00 iB; 1 waiting; store 2.00 KiB on disk, 3 chunks'
+        'text' => 'Archive: 0 kept, 0.00 B; 1 waiting; store 2.00 KiB on disk, 3 chunks'
     ] === ($nodes[1]['archive'] ?? false)
 );
 $t->check(
@@ -406,10 +406,10 @@ $t->check(
     'node 8: no statistics row: the S4 line alone (got ' . json_encode($nodes[3]['archive'] ?? false) . ')',
     [
         'kept' => 1,
-        'size' => '512.00 iB',
+        'size' => '512.00 B',
         'pending' => 0,
         'store' => null,
-        'text' => 'Archive: 1 kept, 512.00 iB; 0 waiting'
+        'text' => 'Archive: 1 kept, 512.00 B; 0 waiting'
     ] === ($nodes[3]['archive'] ?? false)
 );
 $t->check(
@@ -424,7 +424,7 @@ $zero = (new \FOG\Managers\ImageArchiveManager())->nodeSummaries([9]);
 $t->check(
     'a store with no full size ends at the chunk count (got ' . json_encode($zero) . ')',
     isset($zero[9]) && null === $zero[9]['store']['saving']
-        && 'Archive: 0 kept, 0.00 iB; 1 waiting; store 0.00 iB on disk, 0 chunks'
+        && 'Archive: 0 kept, 0.00 B; 1 waiting; store 0.00 B on disk, 0 chunks'
             === \FOG\Managers\ImageArchiveManager::summaryText($zero[9])
 );
 $sgJs = (string)file_get_contents(
@@ -497,7 +497,7 @@ $t->check(
 $t->check(
     'a node with rows and no statistics row shows the S4 line alone',
     1 === preg_match(
-        '#<span[^>]*id="storagenode-overview-archive">Archive: 1 kept, 512\.00 iB; 0 waiting</span>#',
+        '#<span[^>]*id="storagenode-overview-archive">Archive: 1 kept, 512\.00 B; 0 waiting</span>#',
         drawNodePane(8)
     )
 );
