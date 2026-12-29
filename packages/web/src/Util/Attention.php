@@ -193,6 +193,11 @@ class Attention extends FOGBase
      */
     private static function _read(string $key, callable $work): ?int
     {
+        // The flags last for the request. An earlier line that could not read
+        // the sites must not hide this one.
+        if (self::_sitesUnread()) {
+            SiteScope::forgetCaches();
+        }
         $failed = PDODB::$failedQueries;
         // A failed read of Route throws here. It ends the request otherwise.
         Route::$_rethrowDepth++;
@@ -205,15 +210,19 @@ class Attention extends FOGBase
             Route::$_rethrowDepth--;
         }
 
+        return PDODB::$failedQueries === $failed && !self::_sitesUnread() ? $count : null;
+    }
+    /**
+     * Whether a read of the sites of the user failed. SiteScope then shows
+     * nothing, which is not the same as "there is nothing".
+     *
+     * @return bool
+     */
+    private static function _sitesUnread(): bool
+    {
         $userID = (int)self::$FOGUser->get('id');
-        if (PDODB::$failedQueries !== $failed
-            || SiteScope::sitesUnreadable($userID)
-            || SiteScope::boundaryUnreadable($userID)
-        ) {
-            return null;
-        }
 
-        return $count;
+        return SiteScope::sitesUnreadable($userID) || SiteScope::boundaryUnreadable($userID);
     }
     /**
      * One count, of the rows that the signed-in user may see.

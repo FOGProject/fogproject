@@ -133,7 +133,6 @@ $as = static function ($id, ?array $permissions = null) use ($everything) {
         '_sitesInUse' => null,
         '_userSites' => [],
         '_unreadableSites' => [],
-        '_unreadableBoundary' => [],
         '_catchAll' => []
     ] as $prop => $value) {
         FogTestHarness::setStatic('SiteScope', $prop, $value);
@@ -460,7 +459,7 @@ $got = $counts();
 AttentionDb::$broken = '';
 $t->check(
     'the sites of the user are lost at the fetch: null, got ' . json_encode($got),
-    array_key_exists('hosts', $got) && null === $got['hosts'] && array_key_exists('disks', $got) && null === $got['disks']
+    ['tasks' => null, 'disks' => null, 'images' => 1, 'hosts' => null, 'macs' => null, 'agents' => null] === $got
 );
 // Nobody knows what the user may see: no key, and no "all is well".
 $pdo->exec('RENAME TABLE `rolePermissions` TO `gone`');
