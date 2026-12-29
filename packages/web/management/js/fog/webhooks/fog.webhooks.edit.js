@@ -160,9 +160,9 @@
   // rows. Built the first time the tab is shown: a DataTable made inside a
   // hidden tab pane measures its columns at zero width.
   //
-  // The leading checkbox column and Redeliver selected are drawn for a
-  // viewer who holds webhook.edit, and this page is that viewer's alone. A
-  // row click opens the attempts, so a row is picked at its first cell only.
+  // A click on a row selects it, as in every list. The arrow in the first cell
+  // opens the attempts. Redeliver selected is drawn for a viewer who holds
+  // webhook.edit, and this page is that viewer's alone.
   // Redeliver applies to a dead or a delivered delivery; the button is live
   // when every selected one is.
   function redeliverable(row) {
@@ -189,7 +189,7 @@
       {
         order: [[1, 'desc']],
         rowId: 'id',
-        select: {style: 'multi', selector: 'td:first-child'},
+        select: {style: 'multi+shift', selector: 'td:not(.webhook-attempts)'},
         responsive: false,
         scroller: false,
         colReorder: false,
@@ -205,7 +205,12 @@
             orderable: false,
             searchable: false,
             defaultContent: '',
-            className: 'select-checkbox'
+            className: 'webhook-attempts noVis',
+            render: function() {
+              return '<button type="button" class="btn btn-sm btn-link p-0" aria-expanded="false" aria-label="'
+                + $.escapeHtml(String(texts.showattempts || ''))
+                + '"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>';
+            }
           },
           $.escapedColumn('eventId'),
           $.escapedColumn('type'),
@@ -253,24 +258,19 @@
     });
     return html + '</tbody></table>';
   }
-  $('#webhookDeliveriesTable tbody').on('click', 'tr', function(e) {
-    var tr = $(this),
-      row;
-    // The checkbox cell picks the row for Redeliver selected, and only that.
-    if (!deliveries || $(e.target).closest('td.select-checkbox').length > 0) {
-      return;
-    }
-    row = deliveries.row(tr);
-    if (!row.data()) {
-      return;
-    }
-    if (row.child.isShown()) {
+  $('#webhookDeliveriesTable tbody').on('click', 'td.webhook-attempts', function() {
+    var tr = $(this).closest('tr'),
+      row = deliveries.row(tr),
+      open = !row.child.isShown();
+    // Whole icon names: the icon audit reads the string as it is written.
+    $(this).find('button').attr('aria-expanded', open ? 'true' : 'false')
+      .find('i').attr('class', open ? 'fas fa-chevron-down' : 'fas fa-chevron-right');
+    if (open) {
+      row.child(attemptsHtml(row.data())).show();
+    } else {
       row.child.hide();
-      tr.removeClass('shown');
-      return;
     }
-    row.child(attemptsHtml(row.data())).show();
-    tr.addClass('shown');
+    tr.toggleClass('shown', open);
   });
   redeliverBtn.on('click', function(e) {
     e.preventDefault();

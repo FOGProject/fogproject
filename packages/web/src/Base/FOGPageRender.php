@@ -528,7 +528,7 @@ trait FOGPageRender
      * @param bool   $locked    whether the grid is locked: Link is shown
      *                          disabled and Create is left out, and the grid
      *                          is read-only (no Action select, remove, drag
-     *                          or row checkbox; Save and Remove selected
+     *                          or selection; Save and Remove selected
      *                          disabled). #2707, a bundle with a grantor
      *                          outside the user's sites. Presentation only.
      *
@@ -598,7 +598,7 @@ trait FOGPageRender
                 '',
                 'primary'
             );
-            // The forced choice for Remove, for every row checked. Cancel is dismiss (left); the two answers follow in
+            // The forced choice for Remove, for every row selected. Cancel is dismiss (left); the two answers follow in
             // emission order, the destructive one rightmost.
             $modals .= self::makeModal(
                 "$tabSlug-removeModal",
@@ -704,10 +704,10 @@ trait FOGPageRender
                 : '')
             . '>';
         echo '<thead><tr>';
-        // The first column is the row checkbox (bulk remove); the second
-        // holds the drag handle, the position and the up/down buttons.
+        // The first column holds the drag handle, the position and the
+        // up/down buttons.
         $heads = [
-            '', '#', _('Software'), _('Package'), _('Backend'), _('Action')
+            '#', _('Software'), _('Package'), _('Backend'), _('Action')
         ];
         if ($isHost) {
             $heads[] = _('Last result');
@@ -728,7 +728,7 @@ trait FOGPageRender
             // Link, with Create in its menu, to the left of Save.
             echo $buttons;
             // Destructive, so left. Opens the forced choice (uninstall or
-            // stop managing) for every checked row.
+            // stop managing) for every selected row.
             echo self::makeButton(
                 "$tabSlug-remove-selected",
                 _('Remove selected'),
