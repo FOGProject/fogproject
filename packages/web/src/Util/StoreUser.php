@@ -97,6 +97,12 @@ final class StoreUser extends FOGBase
      */
     private $_recorded;
     /**
+     * True for the old folder of an image that FOG moved (#3128).
+     *
+     * @var bool
+     */
+    private $_isMove = false;
+    /**
      * What StoreId::look() says of the store now.
      *
      * @var string
@@ -257,6 +263,7 @@ final class StoreUser extends FOGBase
      */
     private function _find(int $exceptImageID, array &$binNeeds, ?array $movedPlacement): ?array
     {
+        $this->_isMove = null !== $movedPlacement;
         // Read again each time. It also shows that the session still works.
         $own = StoreNodes::look($this->_nodeID, $this->_root, true);
         if (null === $own) {
@@ -1055,6 +1062,12 @@ final class StoreUser extends FOGBase
      */
     private function _isMounted(int $nodeID, string $root): bool
     {
+        // An empty folder under a disk that is not mounted can look like a
+        // store. For a delete of the old files of a move, only a record says
+        // that FOG saw this one before (#3128).
+        if ($this->_isMove && !isset($this->_recorded[$nodeID][StorePlaces::spelled($root)])) {
+            return false;
+        }
         $id = StoreNodes::look($nodeID, $root, true);
         return !in_array($id, [null, StoreId::NO_STORE], true) && !$this->_isOtherNow($nodeID, $root, $id);
     }
