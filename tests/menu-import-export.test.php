@@ -108,7 +108,7 @@ function mieMenu(array $perms, $node, $sub = 'list')
     FogTestHarness::callStatic('FOGPage', '_renderMenuNode', [$node, ['Things', 'fa']]);
     preg_match_all(
         '#<a class="nav-link ajax-page-link( active)?" href="[^"]*\?node='
-        . $node . '&sub=(\w+)"><i [^>]*></i><p>(.*?)</p>#',
+        . $node . '&sub=(\w+)"[^>]*><i [^>]*></i><p>(.*?)</p>#',
         (string)ob_get_clean(),
         $m,
         PREG_SET_ORDER
