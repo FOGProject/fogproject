@@ -2155,6 +2155,23 @@ div.fog-colsearch {
   @include fog-dark-theme;
 }
 
+// A block of code, in both themes. It stands after the dark theme, whose `pre`
+// rule has the same weight. --fog-bg exists only there. The code in the block
+// is no inline code, so it loses the background and the color of the dark
+// `code` rule. .microlight is the code of Swagger UI, which has its own look.
+pre:not(.microlight):has(> code) {
+  padding: .75rem 1rem;
+  background-color: var(--fog-bg, var(--bs-tertiary-bg));
+  border: 1px solid var(--bs-border-color);
+  border-radius: .375rem;
+
+  > code {
+    padding: 0;
+    background-color: transparent;
+    color: inherit;
+  }
+}
+
 // Fixed-layout table. Applied by $.fn.makeColumnsResizable(), which
 // registerTable() runs for every list table.
 //
