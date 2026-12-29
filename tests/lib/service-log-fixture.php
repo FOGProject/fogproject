@@ -79,7 +79,7 @@ function slfMaster($dir, $name, $target = '')
         $dir . '/commons/base.inc.php',
         '<?php namespace FOG\Db; class DatabaseManager { public static function getLink() { } }'
         . ' namespace FOG\Base; class FOGCore { public static $pluginsUnread = false;'
-        . ' public static function formatTime($t, $f = false) { return "now"; }'
+        . ' public static function niceDate() { return new \DateTime("2026-08-31 15:45:12 UTC"); }'
         . ' public static function getSetting($key) { return ["SERVICE_LOG_PATH" => ' . var_export($dir . '/log', true) . ','
         . ' "SERVICEMASTERLOGFILENAME" => $GLOBALS["argv"][1]][$key] ?? ""; } }'
         // What the service says about its plugins (#3928): SLF_NOTICE, if set.

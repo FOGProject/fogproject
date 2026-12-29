@@ -4,9 +4,10 @@
  * whatever zone the daemon happened to write them in.
  *
  * Service_Log_message() (packages/service/lib/service_lib.php) stamps every
- * service-log line via FOGCore::formatTime('now', 'm-d-y g:i:s a') with no
- * signed-in user to convert for, so it always lands in the storage zone --
- * UTC once the storage boundary is crossed. The log viewer (status/
+ * service-log line via FOGCore::niceDate(), and so does FOGService. That is
+ * the storage zone -- UTC once the storage boundary is crossed. formatTime()
+ * is the display zone: servicemaster.log used it, and the viewer showed it
+ * hours off on a server that is not in UTC (#4319). The log viewer (status/
  * logtoview.php) is read by a signed-in, authenticated request, so it is the
  * one place that CAN know the viewer's own display zone -- and re-labeling
  * the stamp there, rather than at write time, is what lets the exact same
@@ -106,6 +107,22 @@ if (!preg_match($pattern, $line, $m)) {
         ];
     }
 }
+
+// The real Service_Log_message(), in a process of its own. Its fake FOGCore has
+// no formatTime(), and niceDate() answers 15:45:12 UTC.
+require __DIR__ . '/lib/service-log-fixture.php';
+$dir = sys_get_temp_dir() . '/fog-log-zone-' . bin2hex(random_bytes(6));
+if (!mkdir($dir, 0700) || !mkdir($dir . '/log', 0700)) {
+    echo "FAIL: no scratch folder\n";
+    exit(1);
+}
+list(, $said) = slfMaster($dir, 'servicemaster.log');
+$written = (string)@file_get_contents($dir . '/log/servicemaster.log');
+$results[] = [
+    false !== strpos($written, '[08-31-26 3:45:12 pm] Test the message'),
+    'servicemaster.log is written in the storage zone (got ' . trim($written . $said) . ')',
+];
+exec('rm -rf ' . escapeshellarg($dir));
 
 // A line from a different log entirely must never match and never be
 // touched -- this code has no idea what zone Apache or syslog wrote in.

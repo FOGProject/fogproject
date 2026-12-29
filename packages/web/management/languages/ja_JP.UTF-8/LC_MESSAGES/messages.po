@@ -1803,6 +1803,9 @@ msgstr "その名前のホストは既に存在します"
 msgid "A host with this mac already exists with name"
 msgstr "この MAC アドレスを持つホストは既に存在します"
 
+msgid "A hostname needs 1 to 15 letters, numbers, dashes or dots"
+msgstr ""
+
 #, fuzzy
 msgid "A link could not be deleted."
 msgstr "アーカイブを展開できませんでした。"

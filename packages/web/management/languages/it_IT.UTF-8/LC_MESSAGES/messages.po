@@ -1879,6 +1879,9 @@ msgstr "Un nome host con questo nome esiste già"
 msgid "A host with this mac already exists with name"
 msgstr "Un host con questo MAC esiste già con il nome"
 
+msgid "A hostname needs 1 to 15 letters, numbers, dashes or dots"
+msgstr ""
+
 #, fuzzy
 msgid "A link could not be deleted."
 msgstr "Impossibile leggere il file temporaneo"
