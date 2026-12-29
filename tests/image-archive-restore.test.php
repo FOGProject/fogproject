@@ -660,6 +660,17 @@ $t->check(
     'page generations: each time is in the time zone and format of the viewer, got ' . json_encode($times),
     17 === count($times) && [] === preg_grep($zone, $times, PREG_GREP_INVERT)
 );
+$stored = array_merge(array_column($pl['generations'] ?? [], 'createdSort'), array_column($pl['restores'] ?? [], 'createdSort'));
+$t->check(
+    'page generations: each row has the stored time to sort by, got ' . json_encode($stored),
+    17 === count($stored) && [] === preg_grep('/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/', $stored, PREG_GREP_INVERT)
+        && in_array('2026-12-14 08:00:00', $stored, true)
+);
+$t->check(
+    'the REST list has no createdSort',
+    [] !== $byGen && [] === array_column($byGen, 'createdSort')
+        && [] === array_column((array)($list['restores'] ?? []), 'createdSort')
+);
 $p = $page('generationsPost', 3, 0);
 $t->check('page generations: an image out of scope is 404, got ' . ($p['code'] ?? '?'), 404 === ($p['code'] ?? 0));
 $p = $page('generationsPost', 99, 0);
