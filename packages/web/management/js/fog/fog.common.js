@@ -7325,8 +7325,9 @@ function fogSizeScroller(dt, release) {
   // Several lists in one card (a remote FOG server): each one would subtract
   // the lists below it, so each gets its start height instead. Only the boxes
   // that show count: a card can hold one table in each of its tabs.
-  // A list of fogStartLists() always keeps it: its page has several cards and
-  // scrolls by itself, so a list low on the page would get the floor.
+  // A list with scrollFixed (fogStartLists(), $.fogOverview.registerGrid())
+  // always keeps it: its page has several cards and scrolls by itself, so a
+  // list low on the page would get the floor.
   if (init.scrollFixed ||
     init.scrollAll && $('div.dt-scroll-body', outer).filter(':visible').length > 1
   ) {
@@ -8083,8 +8084,8 @@ $.fn.registerTable = function(onSelect, opts) {
   //    auto-paged (no per-table flag needed).
   //  - scroller:false: a table whose rows can be tall. It scrolls in its card
   //    too, with all its rows in the page at once (scrollAll below, #4290).
-  //    It has pages only when the server holds the rows (serverSide), or when
-  //    it passes paging:true because its rows can be thousands.
+  //    It has pages only when the server holds the rows (serverSide), and no
+  //    list of FOG does both (#4299).
   //
   // In-tab edit tables (MACs, snapins, printers, history, ...) are hidden at
   // init, where Scroller's scrollY measures a display:none table as zero width
@@ -8105,6 +8106,10 @@ $.fn.registerTable = function(onSelect, opts) {
     !opts.serverSide &&
     opts.paging === undefined;
   var pagingMode = infiniteScroll ? 'infinite' : (scrollAll ? 'all' : 'paged');
+  // The height that the scroll box starts with. Not a DataTables option. A
+  // table that passes scrollFixed keeps it: see fogSizeScroller().
+  var scrollHeight = opts.scrollHeight || '55vh';
+  delete opts.scrollHeight;
 
   var defaults = {
     paging: true,
@@ -8344,7 +8349,7 @@ $.fn.registerTable = function(onSelect, opts) {
     // The table scrolls in its card, with no page-number bar and no length
     // menu. scrollCollapse keeps small tables (e.g. association lists in edit
     // views) from showing an empty viewport.
-    defaults.scrollY = '55vh';
+    defaults.scrollY = scrollHeight;
     defaults.scrollCollapse = true;
     defaults.lengthChange = false;
     defaults.dom = "<'fog-dt-toolbar d-flex flex-wrap align-items-center gap-2'B<'fog-dt-search ms-auto'f>><'row'<'col-sm-12'tr>><'row'<'col-sm-12'i>>";

@@ -60,7 +60,9 @@
     }
 
     function render(data) {
-        var t = i18n();
+        var t = i18n(),
+            offline = $('#host-overview-offline').closest('.card-body'),
+            wasHidden = offline.hasClass('d-none');
         data = data || {};
         setTile('hosts', data.hosts || 0);
         listTile('online', data.pingActive ? data.online : '—', 'getOverviewPingHosts&state=online');
@@ -70,7 +72,11 @@
         setTile('tasks', data.tasks || 0);
         listTile('agents', (data.agents && data.agents.total) || 0, 'getOverviewAgentHosts');
         $('#host-overview-ping-off').toggleClass('d-none', !!data.pingActive);
-        $('#host-overview-offline').closest('.card-body').toggleClass('d-none', !data.pingActive);
+        offline.toggleClass('d-none', !data.pingActive);
+        // A list that was built or drawn while hidden has no widths yet.
+        if (wasHidden && data.pingActive) {
+            fogAdjustAllTables();
+        }
         $.fogAgentHeadline(
             $('#host-overview-agent-headline'),
             data.agents || {},

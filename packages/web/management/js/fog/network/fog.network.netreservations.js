@@ -53,6 +53,8 @@
 
   // A column of plain text. opts: sort is the key of the row that holds the
   // sort value, empty is the text of an empty value, code puts it in <code>.
+  // lh-1: the line box of a <code> makes the row a fraction of a pixel higher,
+  // and infinite scroll, which counts whole pixels, then cuts the last row off.
   function column(field, opts) {
     opts = $.extend({empty: '—'}, opts);
     return {
@@ -66,7 +68,7 @@
         if (text === '') {
           return opts.empty;
         }
-        return opts.code && t === 'display' ? '<code>' + text + '</code>' : text;
+        return opts.code && t === 'display' ? '<code class="lh-1">' + text + '</code>' : text;
       }
     };
   }
@@ -84,8 +86,8 @@
     disableBtn.prop('disabled', busy || !ticked(true).length);
     fogSyncActionBox(table);
   }
-  // The page number, the search text and the ticks stay. The DHCP Leases page
-  // has no reservations to load, so it loads again as a whole.
+  // The place in the list, the search text and the ticks stay. The DHCP Leases
+  // page has no reservations to load, so it loads again as a whole.
   function reloadRows() {
     if (table) {
       table.ajax.reload(function() {
@@ -104,10 +106,6 @@
       select: wrap.data('can-edit') === 1 ? undefined : false,
       serverSide: false,
       responsive: false,
-      scroller: false,
-      // One row for each computer can be thousands. With all of them in the
-      // page, each redraw then takes seconds.
-      paging: true,
       rowId: 'id',
       order: [],
       ajax: {
@@ -123,7 +121,13 @@
         {data: 'host', type: 'html'},
         column('enabledText'),
         column('state'),
-        column('message', {empty: ''})
+        // A long message must not make the list wider than its card, or it is
+        // not cut and has no text on hover. The same limit as in Task Logs.
+        $.extend(column('message', {empty: ''}), {
+          createdCell: function(td) {
+            td.style.maxWidth = '30rem';
+          }
+        })
       ]
     });
   }

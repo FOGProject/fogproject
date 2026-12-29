@@ -521,13 +521,19 @@
     // Reloads a pane grid. registerTable() builds the table only after the
     // saved layout loads, and a reload before that throws, so wait then.
     $.fogOverview.reloadGrid = function(table, done) {
+        // draw('page') sends the same request as ajax.reload(done, false). But
+        // that one counts as a new sort, so a list that scrolls went to its top.
+        function reload() {
+            if (done) {
+                table.one('draw', done);
+            }
+            table.draw('page');
+        }
         if (gridIsBuilt(table)) {
-            table.ajax.reload(done, false);
+            reload();
             return;
         }
-        table.ready(function() {
-            table.ajax.reload(done, false);
-        });
+        table.ready(reload);
     };
     // Tears down a pane grid before its markup goes. destroy() throws on a
     // table that is not built yet, and an answer that comes after it throws
@@ -553,11 +559,13 @@
             }, 0);
         });
     };
-    // A paged grid inside an Overview pane. The pane owns its lifetime and
-    // reloads it with reloadGrid() on its usual refresh.
+    // A grid inside an Overview pane. The pane owns its lifetime and reloads
+    // it with reloadGrid() on its usual refresh. The pane holds several cards
+    // and scrolls by itself, so each grid keeps its start height.
     $.fogOverview.registerGrid = function(selector, node, sub, id, options) {
         return $(selector).registerTable(null, $.extend({
-            scroller: false,
+            scrollFixed: true,
+            scrollHeight: '40vh',
             select: false,
             serverSide: true,
             processing: true,

@@ -2,12 +2,14 @@
 #
 # The grids of the Overview pages and of Task Logs in the browser (#3745).
 #
-# THE RISK. Three faults that no PHP test can see:
+# THE RISK. Faults that no PHP test can see:
 #  - "Column search" makes a paged grid wider than its card, and the page
 #    scrolls sideways;
 #  - a quick group change draws a late answer into a table that DataTables has
 #    already taken off its list, and rowCallback throws;
-#  - one long report in Task Logs folds every column but Time.
+#  - one long report in Task Logs folds every column but Time;
+#  - a list of a pane does not follow the view mode, loses its start height on
+#    a resize, or goes to its top on each poll (#4299).
 #
 # This EXECUTES the real DataTables bundle, fog.common.js, fog.overview.js,
 # fog.group.overview.js and buildLogs() on jsdom pages. The requests are
@@ -66,10 +68,11 @@ async function until(what, ready) {
 }
 
 // A page with the real scripts. answer(url) gives the reply of a request, or
-// null to hold it in w.held. containerWidth is the width of every grid.
-async function page(body, containerWidth, answer) {
+// null to hold it in w.held. containerWidth is the width of every grid. mode is
+// the view mode of the server.
+async function page(body, containerWidth, answer, mode) {
     const w = new jsdom.JSDOM(
-        '<!doctype html><body><input type="hidden" id="scrollMode" value="infinite">'
+        '<!doctype html><body><input type="hidden" id="scrollMode" value="' + mode + '">'
         + '<input type="hidden" id="pageLength" value="10">' + body + '</body>',
         {
             runScripts: 'outside-only',
@@ -175,7 +178,7 @@ const gridRequests = w => w.held.filter(r => /Grid&/.test(r.url));
 const memberTypes = {name: 'string', mac: 'string', ip: 'string', ping: 'string', image: 'string',
     task: 'string', deployed: 'date', disk: 'string'};
 
-async function groupPage(containerWidth) {
+async function groupPage(containerWidth, mode) {
     const w = await page(
         '<div id="groups-overview" data-node="group" data-list-sub="getOverviewGroups"'
         + ' data-items-key="groups" data-badge-key="n" data-selected="1" data-i18n="{}">'
@@ -196,7 +199,8 @@ async function groupPage(containerWidth) {
                 return {members: 1, images: [], profiles: [], agents: {}, queued: 0, running: 0};
             }
             return null;
-        }
+        },
+        mode
     );
     w.eval(read('fog/group/fog.group.overview.js'));
     await until('the group list', () => w.jQuery('#groups-overview-list a').length === 3);
@@ -205,31 +209,110 @@ async function groupPage(containerWidth) {
 }
 
 (async () => {
-    // ---- a quick group change, with the grid answers held ----
-    let w = await groupPage(2000);
-    for (const id of [2, 3]) {
-        w.jQuery('#groups-overview-list a[data-id="' + id + '"]').trigger('click');
-        await until('the grids of group ' + id, () => gridRequests(w).length === id * 2);
-    }
-    const grids = gridRequests(w);
-    for (const request of grids) {
-        const id = Number(/&id=(\d+)/.exec(request.url)[1]);
-        reply(w, request, [request.url.includes('MemberGrid') ? member(id) : run(id)]);
-        // destroyGrid() takes the old grid down in a timer after its answer.
+    let w;
+    // The page bars, the length menus and the scroll boxes of a page.
+    const parts = () => ['.dt-paging', '.dt-length', '.dt-scroll-body'].map(sel => w.jQuery(sel).length);
+    for (const mode of ['infinite', 'paged']) {
+        // ---- a quick group change, with the grid answers held ----
+        w = await groupPage(2000, mode);
+        for (const id of [2, 3]) {
+            w.jQuery('#groups-overview-list a[data-id="' + id + '"]').trigger('click');
+            await until('the grids of group ' + id, () => gridRequests(w).length === id * 2);
+        }
+        for (const request of gridRequests(w)) {
+            const id = Number(/&id=(\d+)/.exec(request.url)[1]);
+            reply(w, request, [request.url.includes('MemberGrid') ? member(id) : run(id)]);
+            // destroyGrid() takes the old grid down in a timer after its answer.
+            await sleep(0);
+        }
         await sleep(0);
+        check(mode + ': a late answer for a replaced grid raises no error', w.errors, []);
+        check(mode + ': the last group shows its own rows',
+            ['hosts', 'recent'].map(name => /host-of-group-\d/.exec(w.jQuery('#group-overview-' + name + ' tbody').text())[0]),
+            ['host-of-group-3', 'host-of-group-3']);
+        check(mode + ': the date format is painted on those rows',
+            w.jQuery('#group-overview-recent tbody td').first().text(), '12/20/2026 10:11');
+        check(mode + ': the replaced grids are gone', w.jQuery.fn.dataTable.settings.length, 2);
+        check(mode + ': both lists of the pane follow the view mode', parts(), mode === 'paged' ? [2, 2, 0] : [0, 0, 2]);
+
+        // ---- a poll keeps the place in the list, and says when it is done ----
+        const hostsGrid = w.jQuery('#group-overview-hosts').DataTable();
+        const asked = gridRequests(w).length;
+        const box = w.jQuery('.dt-scroll-body')[0];
+        let done = 0;
+        if (box) {
+            box.scrollTop = 120;
+        }
+        w.jQuery.fogOverview.reloadGrid(hostsGrid, () => done++);
+        check(mode + ': a poll sends one request, and is not done yet', [gridRequests(w).length - asked, done], [1, 0]);
+        reply(w, gridRequests(w)[asked], [Object.assign(member(3), {
+            name: 'new-name', task: {type: 'Deploy', state: 'In-Progress', progress: 42}
+        })]);
+        check(mode + ': its answer is drawn, and ends it one time',
+            [w.jQuery('#group-overview-hosts tbody td').first().text(), done], ['new-name', 1]);
+        // A bar on a line of its own makes the row higher than the others,
+        // and infinite scroll needs one height.
+        const cell = w.jQuery('#group-overview-hosts tbody td').eq(5);
+        check(mode + ': a running task has its bar on the line of its text, ahead of it',
+            [cell.children().first().is('.progress.fog-task-progress'), cell.text()], [true, '42%Deploy (In-Progress)']);
+        hostsGrid.draw('page');
+        reply(w, gridRequests(w)[asked + 1], [member(3)]);
+        check(mode + ': the draw after it does not end it again', done, 1);
+
+        // ---- two lists in one pane keep their start height on a resize ----
+        if (box) {
+            check('a poll does not move the list to its top', box.scrollTop, 120);
+            const heights = () => w.jQuery('.dt-scroll-body').toArray().map(node => node.style.maxHeight);
+            check('both lists start at 40vh', heights(), ['40vh', '40vh']);
+            // jsdom shows nothing, so jQuery takes each box for a hidden one.
+            w.jQuery('.dt-scroll-body').each((i, node) => { node.getClientRects = () => [1]; });
+            const size = w.fogSizeScroller, sized = [];
+            w.fogSizeScroller = (dt, release) => { sized.push(dt.table().node().id); return size(dt, release); };
+            w.dispatchEvent(new w.Event('resize'));
+            await until('the resize pass', () => sized.length >= 2);
+            check('and keep it after a resize of the window', heights(), ['40vh', '40vh']);
+        }
+        check(mode + ': no script error', w.errors, []);
+        w.close();
     }
-    await sleep(0);
-    check('a late answer for a replaced grid raises no error', w.errors, []);
-    check('the last group shows its own rows',
-        ['hosts', 'recent'].map(name => /host-of-group-\d/.exec(w.jQuery('#group-overview-' + name + ' tbody').text())[0]),
-        ['host-of-group-3', 'host-of-group-3']);
-    check('the date format is painted on those rows',
-        w.jQuery('#group-overview-recent tbody td').first().text(), '12/20/2026 10:11');
-    check('the replaced grids are gone', w.jQuery.fn.dataTable.settings.length, 2);
+
+    // ---- a caller can give its own height ----
+    w = await page('<table id="own">' + head(['Host']) + '</table>', 2000,
+        url => url.includes('/userpref/') ? {value: ''} : {draw: 1, recordsTotal: 0, recordsFiltered: 0, data: []}, 'infinite');
+    const own = w.jQuery.fogOverview.registerGrid('#own', 'host', 'x', null, {scrollHeight: '20vh', columns: [{data: 'name'}]});
+    check('a caller can give its own height', own.init().scrollY, '20vh');
+    w.close();
+
+    // ---- the offline hosts, hidden while host lookup is off ----
+    const card = (id, names) => '<div class="card"><div class="card-body"><table id="' + id + '">' + head(names) + '</table></div></div>';
+    let ping = false;
+    w = await page('<div id="host-overview" data-i18n="{}">' + card('host-overview-offline', ['Host', 'IP', 'Last Seen'])
+        + card('host-overview-agent-hosts', ['Host', 'Version', 'Update State'])
+        + '<button id="host-overview-agents-refresh"></button></div>', 2000, url => {
+        if (url.includes('/userpref/')) {
+            return {value: ''};
+        }
+        return /sub=getOverview$/.test(url) ? {hosts: 1, pingActive: ping, agents: {}}
+            : {draw: 1, recordsTotal: 0, recordsFiltered: 0, data: []};
+    }, 'infinite');
+    let passes = 0;
+    w.fogAdjustAllTables = () => passes++;
+    w.eval(read('fog/host/fog.host.overview.js'));
+    const offline = w.jQuery('#host-overview-offline').closest('.card-body');
+    await until('the card is hidden', () => offline.hasClass('d-none'));
+    check('a list that is hidden is not laid out', passes, 0);
+    ping = true;
+    w.jQuery('#host-overview-agents-refresh').trigger('click');
+    await until('the card is shown', () => !offline.hasClass('d-none'));
+    check('and it is when the page shows it', passes, 1);
+    w.jQuery('#host-overview-agents-refresh').prop('disabled', false).trigger('click');
+    await sleep(30);
+    check('but not on each poll after that', passes, 1);
+    check('the host page raised no error', w.errors, []);
     w.close();
 
     // ---- a paged grid with Column search on, in a card too small for it ----
-    w = await groupPage(500);
+    w = await groupPage(500, 'paged');
     reply(w, w.held.find(r => r.url.includes('MemberGrid')), [member(1)], memberTypes);
     await until('the first fold', () => w.jQuery('#group-overview-hosts thead th.dtr-hidden').length > 0);
     const table = w.jQuery('#group-overview-hosts').DataTable();
@@ -263,7 +346,7 @@ async function groupPage(containerWidth) {
     // ---- Task Logs with one long report, 1276 px of grid (a 1600 px window) ----
     const names = ['Time', 'Host Name', 'Task Type', 'State', 'Type', 'Message', 'Recorded By'];
     w = await page('<table id="task-logs-table">' + head(names) + '</table>', 1276,
-        url => url.includes('/userpref/') ? {value: ''} : null);
+        url => url.includes('/userpref/') ? {value: ''} : null, 'infinite');
     const source = read('fog/task/fog.task.list.js');
     const from = source.indexOf('  function buildLogs(pane) {');
     const logs = () => w.held.find(r => r.url.includes('sub=getTaskLogs'));

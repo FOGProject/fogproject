@@ -37,9 +37,11 @@
     // The striped progress bar of the Active Tasks list, copied from
     // fog.task.list.js on purpose: a group-side copy avoids a dependency
     // between two page scripts. The value is already an integer.
+    // fog-task-progress puts the bar inline: infinite scroll needs one height
+    // for all rows. The bar comes first, so the one-line cut takes the text.
     function overviewProgressBar(pct) {
         var value = parseInt(pct, 10) || 0;
-        return '<div class="progress progress-md active">'
+        return '<div class="progress progress-md active fog-task-progress">'
             + '<div class="progress-bar progress-bar-success progress-bar-striped" role="progressbar" aria-valuenow="'
             + value
             + '" aria-valuemin="0" aria-valuemax="100" style="width:'
@@ -122,7 +124,7 @@
                         var html = $.escapeHtml(text);
                         // Only a running imaging task has a percent.
                         if (data.progress !== null && data.progress !== undefined) {
-                            html += overviewProgressBar(data.progress);
+                            html = overviewProgressBar(data.progress) + html;
                         }
                         return html;
                     }

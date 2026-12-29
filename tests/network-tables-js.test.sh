@@ -15,7 +15,9 @@
 #  - Add and Edit load the rows again and not the page, and a refusal keeps the
 #    text in the form;
 #  - a name, a message or a host name with a tag is text;
-#  - Reserve selected on the DHCP Leases page works with no Reservations table.
+#  - Reserve selected on the DHCP Leases page works with no Reservations table;
+#  - Reservations follows the view mode, and its buttons and the search also
+#    work for the rows that infinite scroll has not drawn (#4299).
 #
 # jsdom is found from FOG_JSDOM_PATH, then the repo, ~/.npm/_npx and the
 # global npm root. With node, php or jsdom missing the test FAILS if CI is
@@ -265,7 +267,7 @@ const TABLES = {
 async function open(kind, opts) {
   opts = opts || {};
   const dom = new jsdom.JSDOM('<!doctype html><body><input type="hidden" id="pageLength" value="10">'
-    + (opts.html || pages.edit[kind]) + '</body>', {
+    + '<input type="hidden" id="scrollMode" value="' + (opts.mode || 'infinite') + '">' + (opts.html || pages.edit[kind]) + '</body>', {
     runScripts: 'outside-only',
     pretendToBeVisual: true,
     virtualConsole: new jsdom.VirtualConsole(),
@@ -583,11 +585,16 @@ async function open(kind, opts) {
   same('a load that brings the ticked rows in another state turns the buttons', ['scopeDelete', 'scopeEnable', 'scopeAdd'], p.on());
 
   // -------------------------------------------------------------- Add and Edit
+  // The page bar, the length menu and the scroll box.
+  const bars = function(page) {
+    return ['.dt-paging', '.dt-length', '.dt-scroll-body'].map(function(sel) { return page.$(sel).length; });
+  };
   const many = [];
   for (let i = 1; i <= 25; i++) {
     many.push(Object.assign({}, pages.rows.reservations[0], {id: i, name: '10.0.0.' + i, address: '10.0.0.' + i}));
   }
-  p = await open('reservations', {rows: many});
+  p = await open('reservations', {rows: many, mode: 'paged'});
+  same('with the view mode "paged" Reservations has pages', [1, 1, 0], bars(p));
   p.api().search('10.0.0.').page(1).draw('page');
   same('a page of rows at a time', [10, '11'], [p.trs().length, p.trs()[0].id]);
   p.click('#reservationAdd');
@@ -610,6 +617,58 @@ async function open(kind, opts) {
     [p.shows('#reservationModal'), p.loads, p.reloads]);
   same('Reservations: the columns are measured again', 1, p.measured);
   same('the search text and the page stay', ['10.0.0.', 1, '11'], [p.api().search(), p.api().page(), p.trs()[0].id]);
+
+  // ----------------------- Reservations with more rows than fit in the view
+  const lots = [];
+  for (let i = 1; i <= 300; i++) {
+    lots.push(Object.assign({}, pages.rows.reservations[0], {id: i, name: 'n' + i, address: '10.0.1.' + i,
+      hostname: 'pc' + i, message: 'A long message. '.repeat(20), enabled: i !== 300,
+      edit: Object.assign({}, pages.rows.reservations[0].edit, {id: i, hostname: 'pc' + i})}));
+  }
+  // jsdom has no layout, and Scroller needs the height of a row.
+  const tall = function(page) {
+    const height = page.$.fn.outerHeight;
+    page.$.fn.outerHeight = function() { return this.is('tr') ? 33 : height.apply(this, arguments); };
+  };
+  p = await open('reservations', {rows: lots, before: tall});
+  same('with "infinite" Reservations has no page bar and no length menu', [0, 0, 1], bars(p));
+  const drawn = p.trs().length;
+  check('and draws only a part of the rows', drawn > 10 && drawn < 200, drawn);
+  same('a long message is cut to one line, and does not widen the list', [true, '30rem'],
+    [p.$('#reservationsTable').hasClass('fog-table-clip'), p.tr(1).children().last()[0].style.maxWidth]);
+  p.click('.buttons-select-all');
+  await settle();
+  same('Select All takes all of them', 300, p.ticked().length);
+  same('and the row that is not drawn turns Enable on', [0, true], [p.tr(300).length, p.on().indexOf('reservationEnable') >= 0]);
+  p.click('#reservationEnable');
+  same('Enable selected posts for that row only', [{action: 'toggle', id: '300', enabled: '1'}], p.posts());
+  p.rows[299].enabled = true;
+  p.last().reply(200, {msg: 'ok'});
+  await settle();
+  same('and the table loads again', [1, 2, []], [p.sent.length, p.loads, p.ticked()]);
+  p.api().search('pc29').draw();
+  same('the search finds rows that were not drawn', [11, 'pc29', 'pc299'],
+    [p.trs().length, p.column(4)[0], p.column(4)[10]]);
+  await p.tick(299);
+  p.click('#reservationEdit');
+  await settle();
+  same('Edit selected takes the ticked row', ['299', 'pc299'], ['id', 'hostname'].map(function(field) { return p.$('#reservation-' + field).val(); }));
+  const scrollBox = p.$('.dt-scroll-body')[0];
+  scrollBox.scrollTop = 120;
+  p.click('#reservationSave');
+  p.last().reply(200, {msg: 'ok'});
+  await settle();
+  same('after a save the search, the tick and the place in the list stay', [3, 'pc29', [299], 120],
+    [p.loads, p.api().search(), p.ticked(), scrollBox.scrollTop]);
+  p.click('#reservationDelete');
+  await settle();
+  same('Delete selected names the ticked row', ['n299'], p.items('#reservationDeleteList'));
+  p.click('#reservationDeleteConfirm');
+  same('and posts it', {action: 'delete', id: '299'}, p.last().data);
+  p.rows.splice(298, 1);
+  p.last().reply(200, {msg: 'ok'});
+  await settle();
+  same('and the row is gone', [10, 0], [p.trs().length, p.tr(299).length]);
 
   p = await open('reservations');
   await p.tick(2);
