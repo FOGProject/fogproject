@@ -17,6 +17,7 @@
 
 use FOG\Items\HardwareModel;
 use FOG\Items\Host;
+use FOG\Items\Image;
 use FOG\Items\Role;
 use FOG\Items\User;
 
@@ -41,6 +42,7 @@ $draw = static function ($node, $sub, $class, $method, array $perms, array $argu
     $obj = $ref->getProperty('obj');
     $obj->setAccessible(true);
     $edited = [
+        'image' => Image::class,
         'user' => User::class,
         'role' => Role::class,
         'hardwaremodel' => HardwareModel::class
@@ -151,6 +153,10 @@ $toggles = static function ($prefix) {
 $scopeLeft = 'danger scopeDelete=Delete selected, secondary scopeEdit=Edit selected';
 $reservationLeft = 'danger reservationDelete=Delete selected, secondary reservationEdit=Edit selected, '
     . $toggles('reservation');
+$generationGroup = 'secondary image-generation-protect=Protect selected ['
+    . 'image-generation-unprotect=Unprotect selected, image-generation-label=Edit label]';
+$generations = 'danger image-generation-delete=Delete selected, '
+    . "secondary image-generation-restore=Restore selected, $generationGroup | ";
 
 $accessGroup = 'secondary userEnable=Enable selected [userDisable=Disable selected, '
     . 'userApiOn=Turn on API access, userApiOff=Turn off API access]';
@@ -161,6 +167,15 @@ $rows = [
         [['*'], "danger deleteSelected=Delete selected, $accessGroup | primary createnew=Add"],
         [['user.view', 'user.edit'], "$accessGroup | "],
         [['user.view'], 'no row']
+    ]],
+    // Nobody adds a generation by hand, so the right side is empty (#4209).
+    ['image', 'edit', 'ImageManagement', 'imageGenerations', [
+        [['*'], $generations],
+        [['image.view', 'image.create', 'image.delete', 'image.edit'], $generations],
+        [['image.view', 'image.delete'], 'danger image-generation-delete=Delete selected | '],
+        [['image.view', 'image.create'], 'secondary image-generation-restore=Restore selected | '],
+        [['image.view', 'image.edit'], "$generationGroup | "],
+        [['image.view'], 'no row']
     ]],
     ['user', 'edit', 'UserManagement', '_userBearerTokens', [
         [['*'], "danger apitoken-delete-selected=Delete selected, $tokenGroup | primary issuetoken=Issue Token"],

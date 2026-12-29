@@ -1504,6 +1504,10 @@ msgstr ""
 msgid "A broadcast already exists with this name!"
 msgstr "この名前のブロードキャストは既に存在します！"
 
+#, fuzzy
+msgid "A broken generation cannot be restored."
+msgstr "存在せず、作成することもできません"
+
 msgid "A built-in sync item cannot be deleted."
 msgstr "組み込みの同期項目は削除できません。"
 
@@ -2134,6 +2138,9 @@ msgstr ""
 msgid "A secret with this name exists. Use Replace value."
 msgstr "同じ名前のシークレットが既に登録されています。値を更新する場合は「値を置き換え」ボタンを選択してください。"
 
+msgid "A selected generation is protected. Remove the protection first."
+msgstr ""
+
 #, fuzzy
 msgid "A selected group does not exist"
 msgstr "ファイルまたはパスが存在しません"
@@ -2499,6 +2506,52 @@ msgid "API Tokens Updated"
 msgstr "API トークンを更新しました"
 
 msgid "API access is off, and no sign-in turns it on, also when \"Allow API\" is on. To give it, turn it on here."
+msgstr ""
+
+#. translators: %s is the name of an LDAP server
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP server %s, so a sign-in through it can turn it off again."
+msgstr ""
+
+#. translators: %s is the name of an LDAP server
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP server %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+#. translators: %s is a list of names of LDAP servers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP servers %s, so a sign-in through one of them can turn it off again."
+msgstr ""
+
+#. translators: %s is a list of names of LDAP servers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP servers %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+#. translators: %s is the name of an identity provider
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity provider %s, so a sign-in through it can turn it off again."
+msgstr ""
+
+#. translators: %s is the name of an identity provider
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity provider %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+#. translators: %s is a list of names of identity providers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity providers %s, so a sign-in through one of them can turn it off again."
+msgstr ""
+
+#. translators: %s is a list of names of identity providers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity providers %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+msgid "API access is on now. \"Allow API\" is off on the sign-in server, so a sign-in through it can turn it off again."
+msgstr ""
+
+msgid "API access is on now. \"Allow API\" is off on the sign-in server, so the next sign-in of this user turns it off again."
 msgstr ""
 
 msgid "API class is not mapped to a permission node"
@@ -7215,6 +7268,10 @@ msgstr "ホスト登録"
 msgid "Delete generation {generation} of this image? It cannot be restored afterward."
 msgstr "このイメージの第 {generation} 世代を削除しますか？削除後は復元できません。"
 
+#, fuzzy
+msgid "Delete generations {numbers} of this image? They cannot be restored afterward."
+msgstr "このイメージの第 {generation} 世代を削除しますか？削除後は復元できません。"
+
 msgid "Delete manufacturer failed!"
 msgstr "製造元の削除に失敗しました！"
 
@@ -7850,6 +7907,10 @@ msgstr "対象のリソースはキャンセル可能な状態ではありませ
 
 msgid "Edit groups"
 msgstr "グループを編集"
+
+#, fuzzy
+msgid "Edit label"
+msgstr "ルールを追加"
 
 #, fuzzy
 msgid "Edit rule"
@@ -15529,6 +15590,9 @@ msgstr "オフ（ホストは更新しない）"
 msgid "Off by default on purpose. Trust in FOG's CA reaches a client when fog-client installs it there, so on a server whose clients are not enrolled yet a forced redirect breaks exactly the machines that cannot fix themselves. Turn it on once trust is in place. It does NOT affect netboot -- that is the separate setting below. Turning it on is not fully reversible: it also sends HSTS, and a browser that has seen that header refuses plain HTTP to this host for six months out of its own cache, whatever this server later says."
 msgstr "この設定は意図的に既定で無効になっています。FOG の CA をクライアントが信頼するのは、fog-client のインストール時に証明書が導入されてからです。クライアントがまだ登録されていないサーバーで HTTPS へのリダイレクトを強制すると、自力で修復できない端末が接続できなくなります。信頼関係が確立してから有効にしてください。この設定はネットワークブートには影響しません。ネットワークブートは下の別設定で制御します。また、有効化は完全には元に戻せません。HSTS ヘッダーも送信されるため、一度受信したブラウザーは、その後サーバー側の設定を戻しても、ブラウザーのキャッシュにより 6 か月間このホストへの通常の HTTP 接続を拒否します。"
 
+msgid "Off: a person loses API access at their next sign-in here. Until then their User API Token still works. To stop it now, turn off API access of the person. On: a new person starts with API access, and an administrator can turn it off for one person."
+msgstr ""
+
 msgid "Offered"
 msgstr ""
 
@@ -16975,12 +17039,13 @@ msgstr ""
 msgid "Proposed address"
 msgstr "自宅住所"
 
-msgid "Protect"
-msgstr "保護"
-
 #, fuzzy
 msgid "Protect or label an archived generation"
 msgstr "ホスト登録"
+
+#, fuzzy
+msgid "Protect selected"
+msgstr "選択した項目の登録情報を削除"
 
 msgid "Protected"
 msgstr "保護済み"
@@ -19217,6 +19282,10 @@ msgstr "イメージ全般"
 msgid "Select one PIN that can be revealed"
 msgstr "ファイルまたはパスにアクセスできません"
 
+#, fuzzy
+msgid "Select one archived generation"
+msgstr "ホスト登録"
+
 msgid "Select one client to rotate."
 msgstr "シークレットを更新するクライアントを 1 件選択してください。"
 
@@ -19264,7 +19333,15 @@ msgid "Select one or more linked images"
 msgstr "保持期間に基づいてレコードを削除した対象:"
 
 #, fuzzy
+msgid "Select one or more protected rows"
+msgstr "保持期間に基づいてレコードを削除した対象:"
+
+#, fuzzy
 msgid "Select one or more rows first"
+msgstr "保持期間に基づいてレコードを削除した対象:"
+
+#, fuzzy
+msgid "Select one or more rows that are not protected"
 msgstr "保持期間に基づいてレコードを削除した対象:"
 
 #, fuzzy
@@ -28624,8 +28701,9 @@ msgstr "ページ分割も件数上限もありません。大きなテーブル
 msgid "Unpaged and uncapped. Accepts an optional filter and an optional trailing field name to return instead of the id."
 msgstr "ページ分割も件数上限もありません。任意のフィルターと、ID の代わりに返すフィールド名を末尾に任意で指定できます。"
 
-msgid "Unprotect"
-msgstr "保護を解除"
+#, fuzzy
+msgid "Unprotect selected"
+msgstr "選択した項目を更新"
 
 #, fuzzy, php-format
 msgid "Unreachable since %s"
@@ -33953,6 +34031,9 @@ msgstr "このストレージグループに割り当てられたストレージ
 #~ msgid "Propose scopes from locations"
 #~ msgstr "ロケーションから取得するカーネル/Init"
 
+#~ msgid "Protect"
+#~ msgstr "保護"
+
 #, fuzzy, php-format
 #~ msgid "Provider subject: %s"
 #~ msgstr "プロバイダーグループ"
@@ -34703,6 +34784,9 @@ msgstr "このストレージグループに割り当てられたストレージ
 #~ msgid "Unless it was declined with"
 #~ msgstr "次の理由で拒否された場合を除き"
 
+#~ msgid "Unprotect"
+#~ msgstr "保護を解除"
+
 #~ msgid "Update General?"
 #~ msgstr "全般設定を更新しますか？"
 
@@ -34729,9 +34813,6 @@ msgstr "このストレージグループに割り当てられたストレージ
 
 #~ msgid "Update module configurations"
 #~ msgstr "モジュール設定を更新"
-
-#~ msgid "Update selected"
-#~ msgstr "選択した項目を更新"
 
 #~ msgid "Update/Remove printers"
 #~ msgstr "プリンターの更新/削除"

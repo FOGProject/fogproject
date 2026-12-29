@@ -1575,6 +1575,10 @@ msgid "A broadcast already exists with this name!"
 msgstr "Una imagen ya existe con este nombre!"
 
 #, fuzzy
+msgid "A broken generation cannot be restored."
+msgstr "está protegido, no se permite la eliminación"
+
+#, fuzzy
 msgid "A built-in sync item cannot be deleted."
 msgstr "está protegido, no se permite la eliminación"
 
@@ -2223,6 +2227,9 @@ msgstr ""
 msgid "A secret with this name exists. Use Replace value."
 msgstr "Sesión con ese nombre ya existe"
 
+msgid "A selected generation is protected. Remove the protection first."
+msgstr ""
+
 #, fuzzy
 msgid "A selected group does not exist"
 msgstr "Método no existe"
@@ -2607,6 +2614,52 @@ msgid "API Tokens Updated"
 msgstr "Añadir fallidos SNAPin!"
 
 msgid "API access is off, and no sign-in turns it on, also when \"Allow API\" is on. To give it, turn it on here."
+msgstr ""
+
+#. translators: %s is the name of an LDAP server
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP server %s, so a sign-in through it can turn it off again."
+msgstr ""
+
+#. translators: %s is the name of an LDAP server
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP server %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+#. translators: %s is a list of names of LDAP servers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP servers %s, so a sign-in through one of them can turn it off again."
+msgstr ""
+
+#. translators: %s is a list of names of LDAP servers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP servers %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+#. translators: %s is the name of an identity provider
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity provider %s, so a sign-in through it can turn it off again."
+msgstr ""
+
+#. translators: %s is the name of an identity provider
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity provider %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+#. translators: %s is a list of names of identity providers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity providers %s, so a sign-in through one of them can turn it off again."
+msgstr ""
+
+#. translators: %s is a list of names of identity providers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity providers %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+msgid "API access is on now. \"Allow API\" is off on the sign-in server, so a sign-in through it can turn it off again."
+msgstr ""
+
+msgid "API access is on now. \"Allow API\" is off on the sign-in server, so the next sign-in of this user turns it off again."
 msgstr ""
 
 msgid "API class is not mapped to a permission node"
@@ -7715,6 +7768,9 @@ msgstr "Lista de host"
 msgid "Delete generation {generation} of this image? It cannot be restored afterward."
 msgstr ""
 
+msgid "Delete generations {numbers} of this image? They cannot be restored afterward."
+msgstr ""
+
 #, fuzzy
 msgid "Delete manufacturer failed!"
 msgstr "actualización de servicio no pudo"
@@ -8419,6 +8475,10 @@ msgstr "No hay grupos en este servidor."
 #, fuzzy
 msgid "Edit groups"
 msgstr "modificar Grupo"
+
+#, fuzzy
+msgid "Edit label"
+msgstr "Añadir fallidos SNAPin!"
 
 #, fuzzy
 msgid "Edit rule"
@@ -16773,6 +16833,9 @@ msgstr ""
 msgid "Off by default on purpose. Trust in FOG's CA reaches a client when fog-client installs it there, so on a server whose clients are not enrolled yet a forced redirect breaks exactly the machines that cannot fix themselves. Turn it on once trust is in place. It does NOT affect netboot -- that is the separate setting below. Turning it on is not fully reversible: it also sends HSTS, and a browser that has seen that header refuses plain HTTP to this host for six months out of its own cache, whatever this server later says."
 msgstr ""
 
+msgid "Off: a person loses API access at their next sign-in here. Until then their User API Token still works. To stop it now, turn off API access of the person. On: a new person starts with API access, and an administrator can turn it off for one person."
+msgstr ""
+
 msgid "Offered"
 msgstr ""
 
@@ -18337,12 +18400,12 @@ msgid "Proposed address"
 msgstr "Dirección IP ha cambiado"
 
 #, fuzzy
-msgid "Protect"
-msgstr "Protegido"
-
-#, fuzzy
 msgid "Protect or label an archived generation"
 msgstr "Lista de host"
+
+#, fuzzy
+msgid "Protect selected"
+msgstr "Eliminar seleccionado"
 
 msgid "Protected"
 msgstr "Protegido"
@@ -20761,6 +20824,10 @@ msgid "Select one PIN that can be revealed"
 msgstr "se ha actualizado correctamente"
 
 #, fuzzy
+msgid "Select one archived generation"
+msgstr "Lista de host"
+
+#, fuzzy
 msgid "Select one client to rotate."
 msgstr "Camino snapin"
 
@@ -20807,8 +20874,16 @@ msgstr "No se pudo crear la tarea"
 msgid "Select one or more linked images"
 msgstr "No se pudo crear la tarea"
 
+#, fuzzy
+msgid "Select one or more protected rows"
+msgstr "No se pudo crear la tarea"
+
 msgid "Select one or more rows first"
 msgstr ""
+
+#, fuzzy
+msgid "Select one or more rows that are not protected"
+msgstr "No se pudo crear la tarea"
 
 #, fuzzy
 msgid "Select one row"
@@ -30535,8 +30610,8 @@ msgid "Unpaged and uncapped. Accepts an optional filter and an optional trailing
 msgstr ""
 
 #, fuzzy
-msgid "Unprotect"
-msgstr "Protegido"
+msgid "Unprotect selected"
+msgstr "Impresora"
 
 #, fuzzy, php-format
 msgid "Unreachable since %s"
@@ -35190,6 +35265,10 @@ msgstr "Grupo de almacenamiento primaria"
 #~ msgid "Propose scopes from locations"
 #~ msgstr "Información general"
 
+#, fuzzy
+#~ msgid "Protect"
+#~ msgstr "Protegido"
+
 #, fuzzy, php-format
 #~ msgid "Provider subject: %s"
 #~ msgstr "Actualización de Grupo Primario"
@@ -35546,16 +35625,16 @@ msgstr "Grupo de almacenamiento primaria"
 #~ msgstr "servidor de ponerse en contacto con el error"
 
 #, fuzzy
+#~ msgid "Unprotect"
+#~ msgstr "Protegido"
+
+#, fuzzy
 #~ msgid "Update Master Node"
 #~ msgstr "nodo de almacenamiento"
 
 #, fuzzy
 #~ msgid "Update manufacturer failed!"
 #~ msgstr "actualización de la impresora ha fallado!"
-
-#, fuzzy
-#~ msgid "Update selected"
-#~ msgstr "Impresora"
 
 #, fuzzy
 #~ msgid "Update/Remove printers"

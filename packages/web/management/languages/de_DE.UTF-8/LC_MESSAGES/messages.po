@@ -1571,6 +1571,10 @@ msgid "A broadcast already exists with this name!"
 msgstr "Ein Broadcast mit diesem Namen ist bereits vorhanden!"
 
 #, fuzzy
+msgid "A broken generation cannot be restored."
+msgstr "Die Generationen und die Wiederherstellungsaufträge."
+
+#, fuzzy
 msgid "A built-in sync item cannot be deleted."
 msgstr " | Datei oder Pfad ist nicht erreichbar"
 
@@ -2218,6 +2222,9 @@ msgstr ""
 msgid "A secret with this name exists. Use Replace value."
 msgstr "Ein Host mit diesem Namen ist bereits vorhanden."
 
+msgid "A selected generation is protected. Remove the protection first."
+msgstr ""
+
 #, fuzzy
 msgid "A selected group does not exist"
 msgstr "Diese Methode ist nicht vorhanden"
@@ -2603,6 +2610,52 @@ msgid "API Tokens Updated"
 msgstr "FTP-Verbindung fehlgeschlagen"
 
 msgid "API access is off, and no sign-in turns it on, also when \"Allow API\" is on. To give it, turn it on here."
+msgstr ""
+
+#. translators: %s is the name of an LDAP server
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP server %s, so a sign-in through it can turn it off again."
+msgstr ""
+
+#. translators: %s is the name of an LDAP server
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP server %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+#. translators: %s is a list of names of LDAP servers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP servers %s, so a sign-in through one of them can turn it off again."
+msgstr ""
+
+#. translators: %s is a list of names of LDAP servers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP servers %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+#. translators: %s is the name of an identity provider
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity provider %s, so a sign-in through it can turn it off again."
+msgstr ""
+
+#. translators: %s is the name of an identity provider
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity provider %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+#. translators: %s is a list of names of identity providers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity providers %s, so a sign-in through one of them can turn it off again."
+msgstr ""
+
+#. translators: %s is a list of names of identity providers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity providers %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+msgid "API access is on now. \"Allow API\" is off on the sign-in server, so a sign-in through it can turn it off again."
+msgstr ""
+
+msgid "API access is on now. \"Allow API\" is off on the sign-in server, so the next sign-in of this user turns it off again."
 msgstr ""
 
 msgid "API class is not mapped to a permission node"
@@ -7517,6 +7570,10 @@ msgstr "Archivierte Generation löschen"
 msgid "Delete generation {generation} of this image? It cannot be restored afterward."
 msgstr "Generation {generation} dieses Images löschen? Sie kann anschließend nicht wiederhergestellt werden."
 
+#, fuzzy
+msgid "Delete generations {numbers} of this image? They cannot be restored afterward."
+msgstr "Generation {generation} dieses Images löschen? Sie kann anschließend nicht wiederhergestellt werden."
+
 msgid "Delete manufacturer failed!"
 msgstr "Der Hersteller konnte nicht gelöscht werden!"
 
@@ -8203,6 +8260,10 @@ msgstr "Vorbereitung der Bereitstellung aus dem Archiv abgebrochen"
 #, fuzzy
 msgid "Edit groups"
 msgstr "Admingruppe"
+
+#, fuzzy
+msgid "Edit label"
+msgstr "Regel hinzufügen"
 
 #, fuzzy
 msgid "Edit rule"
@@ -16294,6 +16355,9 @@ msgstr ""
 msgid "Off by default on purpose. Trust in FOG's CA reaches a client when fog-client installs it there, so on a server whose clients are not enrolled yet a forced redirect breaks exactly the machines that cannot fix themselves. Turn it on once trust is in place. It does NOT affect netboot -- that is the separate setting below. Turning it on is not fully reversible: it also sends HSTS, and a browser that has seen that header refuses plain HTTP to this host for six months out of its own cache, whatever this server later says."
 msgstr ""
 
+msgid "Off: a person loses API access at their next sign-in here. Until then their User API Token still works. To stop it now, turn off API access of the person. On: a new person starts with API access, and an administrator can turn it off for one person."
+msgstr ""
+
 msgid "Offered"
 msgstr ""
 
@@ -17850,12 +17914,12 @@ msgstr ""
 msgid "Proposed address"
 msgstr "IP-Adresse"
 
-#, fuzzy
-msgid "Protect"
-msgstr "Geschützt"
-
 msgid "Protect or label an archived generation"
 msgstr "Eine archivierte Generation schützen oder benennen"
+
+#, fuzzy
+msgid "Protect selected"
+msgstr "Ausgewählte löschen"
 
 msgid "Protected"
 msgstr "Geschützt"
@@ -20237,6 +20301,10 @@ msgid "Select one PIN that can be revealed"
 msgstr " | Datei oder Pfad ist nicht erreichbar"
 
 #, fuzzy
+msgid "Select one archived generation"
+msgstr "Archivierte Generation löschen"
+
+#, fuzzy
 msgid "Select one client to rotate."
 msgstr "Host Snapinverlauf"
 
@@ -20284,7 +20352,15 @@ msgid "Select one or more linked images"
 msgstr "Wählen Sie mindestens eine der verglichenen Einstellungen aus."
 
 #, fuzzy
+msgid "Select one or more protected rows"
+msgstr "Wählen Sie mindestens eine der verglichenen Einstellungen aus."
+
+#, fuzzy
 msgid "Select one or more rows first"
+msgstr "Wählen Sie mindestens eine der verglichenen Einstellungen aus."
+
+#, fuzzy
+msgid "Select one or more rows that are not protected"
 msgstr "Wählen Sie mindestens eine der verglichenen Einstellungen aus."
 
 #, fuzzy
@@ -29805,8 +29881,8 @@ msgid "Unpaged and uncapped. Accepts an optional filter and an optional trailing
 msgstr ""
 
 #, fuzzy
-msgid "Unprotect"
-msgstr "Geschützt"
+msgid "Unprotect selected"
+msgstr "ausgewählte Images hinzufügen"
 
 #, fuzzy, php-format
 msgid "Unreachable since %s"
@@ -34516,6 +34592,10 @@ msgstr "da innerhalb diese Speichergruppe einer aktiviert ist"
 #~ msgid "Propose scopes from locations"
 #~ msgstr "Netzwerkbereiche aus Imaging-Standorten vorschlagen"
 
+#, fuzzy
+#~ msgid "Protect"
+#~ msgstr "Geschützt"
+
 #, fuzzy, php-format
 #~ msgid "Provider subject: %s"
 #~ msgstr "Primäre Gruppe"
@@ -34943,16 +35023,16 @@ msgstr "da innerhalb diese Speichergruppe einer aktiviert ist"
 #~ msgstr "Authentifizieren nicht möglich"
 
 #, fuzzy
+#~ msgid "Unprotect"
+#~ msgstr "Geschützt"
+
+#, fuzzy
 #~ msgid "Update Master Node"
 #~ msgstr "Master-Knoten"
 
 #, fuzzy
 #~ msgid "Update manufacturer failed!"
 #~ msgstr "Drucker-Update fehlgeschlagen!"
-
-#, fuzzy
-#~ msgid "Update selected"
-#~ msgstr "ausgewählte Images hinzufügen"
 
 #, fuzzy
 #~ msgid "Update/Remove printers"

@@ -66,6 +66,8 @@
             if (err) {
                 return;
             }
+            // It says who turned the access off before this change.
+            $('#api-off-note').remove();
         });
     });
 

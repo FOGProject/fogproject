@@ -1615,6 +1615,10 @@ msgid "A broadcast already exists with this name!"
 msgstr "Rozgłoszenie o tej nazwie już istnieje!"
 
 #, fuzzy
+msgid "A broken generation cannot be restored."
+msgstr "nie istnieje i nie można utworzyć"
+
+#, fuzzy
 msgid "A built-in sync item cannot be deleted."
 msgstr "Plik lub ścieżka są niedostępne"
 
@@ -2247,6 +2251,9 @@ msgstr ""
 msgid "A secret with this name exists. Use Replace value."
 msgstr "Rola o tej nazwie już istnieje!"
 
+msgid "A selected generation is protected. Remove the protection first."
+msgstr ""
+
 #, fuzzy
 msgid "A selected group does not exist"
 msgstr "Jedna z grup na liście nie istnieje."
@@ -2612,6 +2619,52 @@ msgid "API Tokens Updated"
 msgstr "Zaktualizowano tokeny API"
 
 msgid "API access is off, and no sign-in turns it on, also when \"Allow API\" is on. To give it, turn it on here."
+msgstr ""
+
+#. translators: %s is the name of an LDAP server
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP server %s, so a sign-in through it can turn it off again."
+msgstr ""
+
+#. translators: %s is the name of an LDAP server
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP server %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+#. translators: %s is a list of names of LDAP servers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP servers %s, so a sign-in through one of them can turn it off again."
+msgstr ""
+
+#. translators: %s is a list of names of LDAP servers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP servers %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+#. translators: %s is the name of an identity provider
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity provider %s, so a sign-in through it can turn it off again."
+msgstr ""
+
+#. translators: %s is the name of an identity provider
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity provider %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+#. translators: %s is a list of names of identity providers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity providers %s, so a sign-in through one of them can turn it off again."
+msgstr ""
+
+#. translators: %s is a list of names of identity providers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity providers %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+msgid "API access is on now. \"Allow API\" is off on the sign-in server, so a sign-in through it can turn it off again."
+msgstr ""
+
+msgid "API access is on now. \"Allow API\" is off on the sign-in server, so the next sign-in of this user turns it off again."
 msgstr ""
 
 msgid "API class is not mapped to a permission node"
@@ -7414,6 +7467,9 @@ msgstr "Wdróż po rejestracji"
 msgid "Delete generation {generation} of this image? It cannot be restored afterward."
 msgstr ""
 
+msgid "Delete generations {numbers} of this image? They cannot be restored afterward."
+msgstr ""
+
 #, fuzzy
 msgid "Delete manufacturer failed!"
 msgstr "Aktualizacja domeny nie powiodła się!"
@@ -8067,6 +8123,10 @@ msgstr "Zasób nie jest w stanie umożliwiającym anulowanie."
 
 msgid "Edit groups"
 msgstr "Edytuj grupy"
+
+#, fuzzy
+msgid "Edit label"
+msgstr "Dodawanie nie powiodło się"
 
 #, fuzzy
 msgid "Edit rule"
@@ -15826,6 +15886,9 @@ msgstr "Wyłączone — komputery nie aktualizują się"
 msgid "Off by default on purpose. Trust in FOG's CA reaches a client when fog-client installs it there, so on a server whose clients are not enrolled yet a forced redirect breaks exactly the machines that cannot fix themselves. Turn it on once trust is in place. It does NOT affect netboot -- that is the separate setting below. Turning it on is not fully reversible: it also sends HSTS, and a browser that has seen that header refuses plain HTTP to this host for six months out of its own cache, whatever this server later says."
 msgstr "Opcja domyślnie wyłączona celowo. Klient fog-client instaluje zaufanie do CA FOG na komputerze, więc wymuszony HTTPS przed rejestracją klientów odetnie maszyny, które nie mogą naprawić tego samodzielnie. Włącz po ustanowieniu zaufania. NIE wpływa to na netboot — ma osobne ustawienie poniżej. Wyłączenie przekierowania nie zawsze cofa skutki: FOG wysyła także HSTS, a przeglądarka, która otrzymała ten nagłówek, odrzuca HTTP do tego hosta przez pół roku na podstawie własnej pamięci podręcznej."
 
+msgid "Off: a person loses API access at their next sign-in here. Until then their User API Token still works. To stop it now, turn off API access of the person. On: a new person starts with API access, and an administrator can turn it off for one person."
+msgstr ""
+
 msgid "Offered"
 msgstr ""
 
@@ -17278,12 +17341,12 @@ msgid "Proposed address"
 msgstr "Adres nadawcy"
 
 #, fuzzy
-msgid "Protect"
-msgstr "Chronione"
-
-#, fuzzy
 msgid "Protect or label an archived generation"
 msgstr "Wdróż po rejestracji"
+
+#, fuzzy
+msgid "Protect selected"
+msgstr "Zapomnij wybrane"
 
 msgid "Protected"
 msgstr "Chronione"
@@ -19584,6 +19647,10 @@ msgid "Select one PIN that can be revealed"
 msgstr "Plik lub ścieżka są niedostępne"
 
 #, fuzzy
+msgid "Select one archived generation"
+msgstr "Wdróż po rejestracji"
+
+#, fuzzy
 msgid "Select one client to rotate."
 msgstr "Wybierz pakiet do uruchomienia"
 
@@ -19631,7 +19698,15 @@ msgid "Select one or more linked images"
 msgstr "Mechanizm retencji usunął wiersze z"
 
 #, fuzzy
+msgid "Select one or more protected rows"
+msgstr "Mechanizm retencji usunął wiersze z"
+
+#, fuzzy
 msgid "Select one or more rows first"
+msgstr "Mechanizm retencji usunął wiersze z"
+
+#, fuzzy
+msgid "Select one or more rows that are not protected"
 msgstr "Mechanizm retencji usunął wiersze z"
 
 #, fuzzy
@@ -29102,8 +29177,8 @@ msgid "Unpaged and uncapped. Accepts an optional filter and an optional trailing
 msgstr "Bez stronicowania i limitów. Przyjmuje opcjonalny filtr i opcjonalną nazwę pola końcowego, którą zwróci zamiast ID."
 
 #, fuzzy
-msgid "Unprotect"
-msgstr "Chronione"
+msgid "Unprotect selected"
+msgstr "Zaktualizuj wybrane"
 
 #, fuzzy, php-format
 msgid "Unreachable since %s"
@@ -33137,6 +33212,10 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 #~ msgid "Propose scopes from locations"
 #~ msgstr "Jądra i obrazy init z lokalizacji"
 
+#, fuzzy
+#~ msgid "Protect"
+#~ msgstr "Chronione"
+
 #, fuzzy, php-format
 #~ msgid "Provider subject: %s"
 #~ msgstr "Grupy dostawcy"
@@ -33508,11 +33587,12 @@ msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 #~ msgstr "Chyba że odrzucono przez"
 
 #, fuzzy
+#~ msgid "Unprotect"
+#~ msgstr "Chronione"
+
+#, fuzzy
 #~ msgid "Update manufacturer failed!"
 #~ msgstr "Aktualizacja lokalizacji nie powiodła się!"
-
-#~ msgid "Update selected"
-#~ msgstr "Zaktualizuj wybrane"
 
 #~ msgid "Upload Reports"
 #~ msgstr "Prześlij raporty"
