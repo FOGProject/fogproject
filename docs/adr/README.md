@@ -87,3 +87,4 @@ Status is summarized here and stated in full in each file.
 | 0068 | [The main server asks a node to switch a share that root marked](0068-the-main-server-asks-a-node-to-switch-a-share-that-root-marked.md) | accepted |
 | 0069 | [The services that run as root run a copy of the code that only root can change](0069-the-services-of-root-run-a-copy-of-the-code.md) | accepted |
 | 0070 | [The main server reads the storage folders of a node with a key that can only read](0070-the-main-server-reads-storage-folders-with-a-key-that-can-only-read.md) | accepted |
+| 0071 | [Each image store has an ID in a file that FOG owns](0071-each-image-store-has-an-id-in-a-file-that-fog-owns.md) | accepted |
