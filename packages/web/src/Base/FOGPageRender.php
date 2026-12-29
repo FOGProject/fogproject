@@ -110,6 +110,12 @@ trait FOGPageRender
      *                          together with $allowRemove (#4043).
      * @param string $action    the address the buttons post to; '' for the
      *                          tab's own address on this node.
+     * @param array  $single    a column that marks one row, and the button that
+     *                          moves the mark to the ticked row: 'header' is
+     *                          the heading of the column, 'id' and 'text' are
+     *                          the ID and the text of the button, 'props' more
+     *                          attributes of the button. The script is the
+     *                          `single` option of $.registerAssociationTab().
      *
      * @return void
      */
@@ -126,7 +132,8 @@ trait FOGPageRender
         $assocHeader = '',
         $locked = false,
         $allowAdd = true,
-        $action = ''
+        $action = '',
+        array $single = []
     ) {
         $this->headerData = [
             $colHeader,
@@ -136,6 +143,10 @@ trait FOGPageRender
             [],
             ['width' => 16]
         ];
+        if ($single) {
+            array_splice($this->headerData, 1, 0, [$single['header']]);
+            array_splice($this->attributes, 1, 0, [[]]);
+        }
         $props = ' method="post" action="'
             . (
                 '' !== $action
@@ -162,6 +173,14 @@ trait FOGPageRender
                 $locked
                     ? $props . ' disabled="disabled" data-remove-locked="1" '
                     : $props
+            );
+        }
+        if ($single) {
+            $buttons .= self::makeButton(
+                $single['id'],
+                $single['text'],
+                'btn btn-secondary float-start',
+                'type="button" disabled="disabled"' . $props . ($single['props'] ?? '')
             );
         }
 
@@ -203,6 +222,58 @@ trait FOGPageRender
         echo $createModal;
         echo '</div>';
         echo '</div>';
+    }
+
+    /**
+     * The $single argument of renderAssocTab() for the storage groups of an
+     * image or a snapin.
+     *
+     * @param string $tabSlug the tab
+     *
+     * @return array
+     */
+    protected static function primaryGroupColumn($tabSlug)
+    {
+        return [
+            'header' => _('Primary'),
+            'id' => "$tabSlug-primary-send",
+            'text' => _('Make primary'),
+            'props' => self::dataAttributes([
+                'hint' => _('Select one associated group that is not the primary group.'),
+                'locked-title' => _('Make another group primary first, or use Remove selected.')
+            ])
+        ];
+    }
+
+    /**
+     * The dialog that asks before the `single` button of renderAssocTab()
+     * posts. $.singleDialog() shows it and writes the name of the row.
+     *
+     * @param string $id     The ID of the dialog.
+     * @param string $commit The title, and the text of the commit button.
+     * @param string $text   The question, with %1$s for the name of the row.
+     *
+     * @return string
+     */
+    protected static function singleDialog($id, $commit, $text)
+    {
+        return self::makeModal(
+            $id,
+            '<h4 class="card-title">' . $commit . '</h4>',
+            '<p' . self::dataAttributes(['text' => $text]) . '></p>',
+            self::makeButton(
+                $id . '-cancel',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                $id . '-confirm',
+                $commit,
+                'btn btn-danger float-end',
+                'type="button"'
+            )
+        );
     }
 
     /**

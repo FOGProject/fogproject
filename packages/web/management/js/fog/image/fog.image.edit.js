@@ -76,64 +76,48 @@
             slug: 'image-storagegroup',
             item: 'storagegroup',
             sub: 'getStoragegroupsList',
-            afterCommit: function() {
-                setTimeout(imageStoragegroupPrimarySelectorUpdate, 1000);
-            }
+            single: {
+                field: 'primary',
+                button: '#image-storagegroup-primary-send',
+                flag: 'confirmprimary',
+                value: 'primary',
+                ask: $.singleDialog('#image-primary-modal'),
+                lockTitle: $('#image-storagegroup-primary-send').attr('data-locked-title'),
+                note: '#image-note-primary'
+            },
+            afterCommit: newestCopyUpdate
         });
 
-    // Primary area
-    var imageStoragegroupPrimaryUpdateBtn = $('#image-storagegroup-primary-send'),
-        imageStoragegroupPrimarySelector = $('#storagegroupselector'),
-        imageStoragegroupPrimarySelectorUpdate = function() {
-            var url = '../management/index.php?node='
-                + Common.node
-                + '&sub=getImagePrimaryStoragegroups&id='
-                + Common.id;
-            Pace.ignore(function() {
-                imageStoragegroupPrimarySelector.html('');
-                $.get(url, function(data) {
-                    imageStoragegroupPrimarySelector.html(data.content);
-                    // Read-only: the group that holds the newest copy, shown
-                    // only when it is not the primary group (#2961).
-                    if (data.newest) {
-                        imageStoragegroupPrimarySelector.append(
-                            '<div class="mt-2"><span class="badge text-bg-info" '
-                            + 'id="image-storagegroup-newest">'
-                            + $.escapeHtml(data.newest) + '</span></div>'
-                        );
-                    }
-                    // A landing that never confirmed (#2961): two actions.
-                    // The commit is the right button; the one that replaces
-                    // the branch copy is the destructive one, on the left.
-                    // Each opens its confirmation modal with the text the
-                    // server wrote. The group rides on the modal.
-                    if (data.stuck) {
-                        imageStoragegroupPrimarySelector.append(
-                            '<div class="mt-2 clearfix">'
-                            + '<button type="button" class="btn btn-primary float-end" '
-                            + 'id="image-newest-confirm-open"></button>'
-                            + '<button type="button" class="btn btn-danger float-start" '
-                            + 'id="image-newest-primary-open"></button></div>'
-                        );
-                        $('#image-newest-confirm-open').text(data.stuck.confirmLabel);
-                        $('#image-newest-primary-open').text(data.stuck.primaryLabel);
-                        $('#image-newest-confirm-modal-text').text(data.stuck.confirmText);
-                        $('#image-newest-primary-modal-text').text(data.stuck.primaryText);
-                        $('#image-newest-confirm-modal, #image-newest-primary-modal')
-                            .data('groupid', data.stuck.group);
-                    }
-                    imageStoragegroupPrimaryUpdateBtn.prop('disabled', data.disablebtn);
-                }, 'json');
-            });
-        };
+    // The Newest Copy card shows while another group than the primary one holds
+    // the newest copy (#2961). The server writes the badge and the texts of the
+    // two dialogs. It sends `stuck` when the landing was never confirmed, to a
+    // user who may act on it. The group rides on the dialogs.
+    function newestCopyUpdate() {
+        Pace.ignore(function() {
+            $.get('../management/index.php?node=' + Common.node
+                + '&sub=getImagePrimaryStoragegroups&id=' + Common.id, function(data) {
+                var card = $('#image-newest-card');
+                $('#image-storagegroup-newest').text(data.newest);
+                card.toggleClass('d-none', !data.newest)
+                    .find('.card-footer').toggleClass('d-none', !data.stuck);
+                if (data.stuck) {
+                    $('#image-newest-confirm-modal-text').text(data.stuck.confirmText);
+                    $('#image-newest-primary-modal-text').text(data.stuck.primaryText);
+                    $('#image-newest-confirm-modal, #image-newest-primary-modal')
+                        .data('groupid', data.stuck.group);
+                }
+            }, 'json');
+        });
+    }
+    if (hasStoragegroups) {
+        newestCopyUpdate();
+    }
 
-    // The two actions of a stuck landing (#2961). The buttons are drawn by
-    // the selector update above, so the clicks are delegated.
-    imageStoragegroupPrimarySelector.on('click', '#image-newest-confirm-open', function(e) {
+    $('#image-newest-confirm-open').on('click', function(e) {
         e.preventDefault();
         $('#image-newest-confirm-modal').modal('show');
     });
-    imageStoragegroupPrimarySelector.on('click', '#image-newest-primary-open', function(e) {
+    $('#image-newest-primary-open').on('click', function(e) {
         e.preventDefault();
         $('#image-newest-primary-modal').modal('show');
     });
@@ -147,7 +131,7 @@
                 // Redraw either way: a refused action means the landing
                 // changed, and the page shows what it is now.
                 modal.modal('hide');
-                imageStoragegroupPrimarySelectorUpdate();
+                newestCopyUpdate();
             }
         );
     }
@@ -158,30 +142,6 @@
     $('#image-newest-primary-send').on('click', function(e) {
         e.preventDefault();
         newestCopySend('#image-newest-primary-modal', 'useprimarycopy');
-    });
-
-    function disableStoragegroupPrimaryButtons(disable) {
-        imageStoragegroupPrimaryUpdateBtn.prop('disabled', disable);
-    }
-
-    if (hasStoragegroups) {
-        imageStoragegroupPrimarySelectorUpdate();
-    }
-
-    imageStoragegroupPrimaryUpdateBtn.on('click', function(e) {
-        e.preventDefault();
-        var method = $(this).attr('method'),
-            action = $(this).attr('action'),
-            opts = {
-                confirmprimary: 1,
-                primary: $('#storagegroup option:selected').val()
-            };
-        $.apiCall(method,action,opts,function(err) {
-            disableStoragegroupPrimaryButtons(false);
-            if (err) {
-                return;
-            }
-        });
     });
 
     // ---------------------------------------------------------------

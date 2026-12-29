@@ -19,6 +19,7 @@ use FOG\Items\HardwareModel;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\Role;
+use FOG\Items\Snapin;
 use FOG\Items\User;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
@@ -43,6 +44,7 @@ $draw = static function ($node, $sub, $class, $method, array $perms, array $argu
     $obj->setAccessible(true);
     $edited = [
         'image' => Image::class,
+        'snapin' => Snapin::class,
         'user' => User::class,
         'role' => Role::class,
         'hardwaremodel' => HardwareModel::class
@@ -153,6 +155,11 @@ $toggles = static function ($prefix) {
 $scopeLeft = 'danger scopeDelete=Delete selected, secondary scopeEdit=Edit selected';
 $reservationLeft = 'danger reservationDelete=Delete selected, secondary reservationEdit=Edit selected, '
     . $toggles('reservation');
+$primaryGroup = static function ($node) {
+    return "danger $node-storagegroup-remove=Remove selected, "
+        . "secondary $node-storagegroup-primary-send=Make primary | "
+        . "primary $node-storagegroup-send=Add selected";
+};
 $generationGroup = 'secondary image-generation-protect=Protect selected ['
     . 'image-generation-unprotect=Unprotect selected, image-generation-label=Edit label]';
 $generations = 'danger image-generation-delete=Delete selected, '
@@ -197,6 +204,14 @@ $rows = [
         [['image.view', 'image.create'], 'secondary image-generation-restore=Restore selected | '],
         [['image.view', 'image.edit'], "$generationGroup | "],
         [['image.view'], 'no row']
+    ]],
+    ['image', 'edit', 'ImageManagement', 'imageStoragegroups', [
+        [['*'], $primaryGroup('image')],
+        [['image.view', 'image.edit'], $primaryGroup('image')]
+    ]],
+    ['snapin', 'edit', 'SnapinManagement', 'snapinStoragegroups', [
+        [['*'], $primaryGroup('snapin')],
+        [['snapin.view', 'snapin.edit'], $primaryGroup('snapin')]
     ]],
     ['user', 'edit', 'UserManagement', '_userBearerTokens', [
         [['*'], "danger apitoken-delete-selected=Delete selected, $tokenGroup | primary issuetoken=Issue Token"],
@@ -457,6 +472,15 @@ $t->check(
     'Edit selected of the firmware minimums says to select one row, and starts off',
     1 === preg_match('/id="hardwaremodel-minimum-edit"[^>]*disabled="disabled" data-hint="Select one row"/', $html['_firmwareMinimums hardwaremodel'])
 );
+foreach (['image', 'snapin'] as $node) {
+    $t->check(
+        "Make primary of $node keeps its own hint and starts off",
+        1 === preg_match(
+            '/id="' . $node . '-storagegroup-primary-send"[^>]*disabled="disabled"[^>]*data-hint="Select one associated group that is not the primary group\."/',
+            $html[$node . 'Storagegroups ' . $node]
+        )
+    );
+}
 $t->check(
     'View deliveries keeps its own hint and starts off',
     1 === preg_match(

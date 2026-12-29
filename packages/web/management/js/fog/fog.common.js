@@ -2880,6 +2880,22 @@ $.registerGeneralTab = function(opts) {
 //                    argument suppresses the button and its confirm modal, and
 //                    the two must agree -- a tab that hides the button while
 //                    leaving the checkbox live still offers the operation.
+// opts.single      - optional; a column that marks one row with a badge, and a
+//                    button that moves the badge to the ticked row. The server
+//                    draws the column and the button: the $single argument of
+//                    renderAssocTab(). The badge text is the heading text.
+//   field     - the row field that is true for the row with the badge.
+//   button    - the selector of the button. Its data-hint says which row to
+//               tick, and shows only while a row is ticked.
+//   flag      - the name of the post field that is always 1.
+//   value     - the name of the post field that holds the ID of the row.
+//   ask       - optional function(row, post), run in place of the post. It
+//               calls post(done) to go on, and done(err) runs after the
+//               answer. See $.singleDialog().
+//   lockTitle - optional title. The checkbox of the row with the badge is then
+//               off, with this title, while another row is associated. It needs
+//               recordsAssociated in the answer of the list.
+//   note      - optional selector of a note that shows the name of that row.
 // Returns the DataTable API instance.
 $.registerAssociationTab = function(opts) {
   opts = opts || {};
@@ -2895,7 +2911,11 @@ $.registerAssociationTab = function(opts) {
     removeLocked = removeBtn.attr('data-remove-locked') === '1',
     allowRemove = opts.allowRemove !== false && !removeLocked,
     allowAdd = opts.allowAdd !== false,
-    columns = opts.columns || [{data: 'mainLink'}, {data: 'association'}],
+    single = opts.single,
+    singleBtn = $(single ? single.button : []),
+    singleHint = singleBtn.attr('data-hint'),
+    singlePosts = false,
+    columns = withSingleColumn(opts.columns || [{data: 'mainLink'}, {data: 'association'}]),
     checkboxRender = opts.checkboxRender || function(row) {
       var associated = row.association === 'associated',
         checkval = associated ? ' checked' : '',
@@ -2928,10 +2948,96 @@ $.registerAssociationTab = function(opts) {
   }
   function onSelect(selected) {
     disableButtons(selected.count() == 0);
+    if (single) {
+      singleSelect(selected);
+    }
   }
   function onCheckboxSelect(e) {
     $.checkItemUpdate(table, this, e, updateBtn, undefined, opts.afterCommit);
   }
+
+  // The column of opts.single goes before the association column.
+  function withSingleColumn(list) {
+    if (!single) {
+      return list;
+    }
+    var at = list.length - 1,
+      badge = '<span class="badge text-bg-primary">'
+        + $.escapeHtml($(tableSel + ' thead th').eq(at).text().trim()) + '</span>';
+    return list.slice(0, at).concat([{
+      data: single.field,
+      orderable: false,
+      searchable: false,
+      render: function(has) {
+        return has ? badge : '';
+      }
+    }], list.slice(at));
+  }
+  function singleRows() {
+    return table.rows().data().toArray().filter(function(row) {
+      return row[single.field];
+    });
+  }
+  // The button is on for one associated row that is not the only one with the
+  // badge.
+  function singleSelect(selected) {
+    var rows = selected.data().toArray(),
+      row = rows[0],
+      on = rows.length === 1 && row.association === 'associated'
+        && !(row[single.field] && singleRows().length === 1);
+    // With no ticked row the hint of the whole button row shows.
+    singleBtn.prop('disabled', singlePosts || !on)
+      .attr('data-hint', rows.length ? singleHint : null);
+  }
+  function singlePost(row, done) {
+    var body = {};
+    body[single.flag] = 1;
+    body[single.value] = row.id;
+    singlePosts = true;
+    singleBtn.prop('disabled', true);
+    $.apiCall(singleBtn.attr('method'), singleBtn.attr('action'), body, function(err) {
+      singlePosts = false;
+      if (!err) {
+        // In this order: a draw ticks the rows again that were ticked when it
+        // started.
+        table.rows({selected: true}).deselect();
+        table.draw(false);
+      }
+      singleSelect(table.rows({selected: true}));
+      if (done) {
+        done(err);
+      }
+      if (!err && typeof opts.afterCommit === 'function') {
+        opts.afterCommit();
+      }
+    });
+  }
+  function singleDraw() {
+    var rows = singleRows(),
+      json = table.ajax.json();
+    // recordsAssociated counts every row, and not only the loaded ones.
+    if (single.lockTitle && json && json.recordsAssociated > 1) {
+      rows.forEach(function(row) {
+        $('#' + slug + '-associate-' + row.id)
+          .prop('disabled', true)
+          .attr('title', single.lockTitle);
+      });
+    }
+    if (single.note && rows.length) {
+      $(single.note).text(rows[0].name);
+    }
+  }
+  singleBtn.on('click', function(e) {
+    e.preventDefault();
+    var row = table.rows({selected: true}).data()[0];
+    if (single.ask) {
+      single.ask(row, function(done) {
+        singlePost(row, done);
+      });
+    } else {
+      singlePost(row);
+    }
+  });
 
   // The association column is not always index 1 -- the LDAP group tabs put a
   // directory-server column between the name and it -- so find it rather than
@@ -3144,6 +3250,9 @@ $.registerAssociationTab = function(opts) {
     if (updateBtn.hasClass('d-none')) {
       $(tableSel + ' tbody :input').prop('disabled', true);
     }
+    if (single) {
+      singleDraw();
+    }
     onSelect(table.rows({selected: true}));
     if (typeof opts.onDraw === 'function') {
       opts.onDraw(table);
@@ -3151,6 +3260,34 @@ $.registerAssociationTab = function(opts) {
   });
 
   return table;
+};
+// -----------------------------------------------------------------------
+// $.singleDialog(modal) - returns the `ask` function of opts.single above, for
+// the dialog that FOGPageRender::singleDialog() draws. The dialog closes after a
+// success, and stays open after a refusal.
+$.singleDialog = function(modal) {
+  var dialog = $(modal),
+    text = dialog.find('[data-text]'),
+    confirm = $(modal + '-confirm'),
+    post;
+  confirm.on('click', function(e) {
+    e.preventDefault();
+    confirm.prop('disabled', true);
+    post(function(err) {
+      if (err) {
+        confirm.prop('disabled', false);
+        return;
+      }
+      $.hideModal(dialog);
+    });
+  });
+  return function(row, go) {
+    post = go;
+    // Off until now after a success, so a click in the fade posts nothing.
+    confirm.prop('disabled', false);
+    text.text(text.attr('data-text').split('%1$s').join(row.name));
+    dialog.modal('show');
+  };
 };
 // -----------------------------------------------------------------------
 // $.registerSiteGrantTab(slug) - the association tab that lists the sites a
