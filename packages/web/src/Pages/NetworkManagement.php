@@ -19,6 +19,7 @@ use FOG\Auth\CSRF;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Items\HostNetworkNeighbor;
+use FOG\Items\StorageNode;
 use FOG\Managers\HostNetworkNeighborManager;
 use FOG\Managers\NetworkDnsRecordManager;
 use FOG\Managers\NetworkLeaseManager;
@@ -3581,7 +3582,8 @@ class NetworkManagement extends FOGPage
      *
      * @return array id => ['name' => node name, 'group' => group name,
      *               'address' => ngmHostname, 'extra' => its other addresses,
-     *               'serveHttps' => bool], by group name, then node name
+     *               'serveHttps' => bool, 'tlsPin' => its stored pin or ''],
+     *               by group name, then node name
      */
     private function _storageNodes()
     {
@@ -4405,13 +4407,13 @@ class NetworkManagement extends FOGPage
      * (or "no enabled nodes"), else "Automatic: " and the names of the nodes
      * whose address is inside the network, else an em dash. A node that only
      * an extra address puts in the network has "(images only)" after its name,
-     * and one that serves HTTPS is not named: no deploy or capture chooses it
-     * (#4182). A site with no network that names neither has the warning "No
-     * storage nodes".
+     * and one that can serve HTTPS (StorageNode::canServeHttps(), #4193) is
+     * not named: no deploy or capture chooses it (#4182). A site with no
+     * network that names neither has the warning "No storage nodes".
      *
      * @param array $scope     a NetworkScopeManager row
      * @param array $nodes     _storageNodes(): id => name, group, address,
-     *                         extra, serveHttps
+     *                         extra, serveHttps, tlsPin
      * @param array $addresses node id => string[], the resolved addresses
      *                         of each node (NetworkScopes::addressesByNode()),
      *                         [] when every scope names its nodes or its group
@@ -4466,7 +4468,11 @@ class NetworkManagement extends FOGPage
         $ids = NetworkScopes::siteNodeIDs($scope, $addresses);
         $extra = [];
         foreach ($nodes as $id => $node) {
-            $extra[$id] = empty($node['serveHttps']) ? $node['extra'] ?? [] : [];
+            if (!empty($node['extra'])
+                && !StorageNode::canServeHttps($node['serveHttps'], $node['tlsPin'], $addresses[$id])
+            ) {
+                $extra[$id] = $node['extra'];
+            }
         }
         $imagesOnly = array_diff(NetworkScopes::siteNodeIDs($scope, $extra), $ids);
         $ids = array_merge($ids, $imagesOnly);

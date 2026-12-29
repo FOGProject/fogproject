@@ -738,8 +738,9 @@ class NetworkScopeManager extends NetworkRowManager
      *
      * @return array id => ['name' => node name, 'group' => group name,
      *               'address' => the node's ngmHostname, 'extra' => its
-     *               nodeAddresses by id (#4182), 'serveHttps' => bool], by
-     *               group name, then node name
+     *               nodeAddresses by id (#4182), 'serveHttps' => bool,
+     *               'tlsPin' => its stored pin or ''], by group name, then
+     *               node name
      */
     public function storageNodes()
     {
@@ -754,7 +755,7 @@ class NetworkScopeManager extends NetworkRowManager
             $extra[(int)$row['naStorageNodeID']][] = (string)$row['naAddress'];
         }
         $rows = (array)self::$DB->query(
-            'SELECT `ngmID`,`ngmMemberName`,`ngmHostname`,`ngmServeHttps`,`ngName` '
+            'SELECT `ngmID`,`ngmMemberName`,`ngmHostname`,`ngmServeHttps`,`ngmTlsPin`,`ngName` '
             . 'FROM `nfsGroupMembers` '
             . 'INNER JOIN `nfsGroups` ON `ngmGroupID` = `ngID` '
             . 'ORDER BY `ngName`,`ngmMemberName`'
@@ -766,7 +767,8 @@ class NetworkScopeManager extends NetworkRowManager
                 'group' => (string)$row['ngName'],
                 'address' => (string)$row['ngmHostname'],
                 'extra' => $extra[(int)$row['ngmID']] ?? [],
-                'serveHttps' => 1 === (int)$row['ngmServeHttps']
+                'serveHttps' => 1 === (int)$row['ngmServeHttps'],
+                'tlsPin' => (string)$row['ngmTlsPin']
             ];
         }
         return $nodes;
