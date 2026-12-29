@@ -978,7 +978,13 @@ $t->check(
 $pass();
 $t->check('a Verified copy of an older generation waits', ['reading'] === $waited());
 \FOGTest\ImageVerificationManager::$generation = 3;
-unset(\FOGTest\ImageVerificationManager::$rows['7|11'], \FOGTest\ImageVerificationManager::$rows['7|51']);
+unset(\FOGTest\ImageVerificationManager::$rows['7|51']);
+$pass();
+$t->check(
+    'a Verified copy whose source is not Verified loses its row, got ' . json_encode($waited()),
+    [null] === $waited() && logHas('/the copy on node11 is verified and the copy on /')
+);
+unset(\FOGTest\ImageVerificationManager::$rows['7|11']);
 
 // Each exit that says nothing about the wait leaves the row as it is.
 \FOGTest\Svc::$replicaManifest['small.bin'] = ['size' => 5, 'sha256' => str_repeat('0', 64)];

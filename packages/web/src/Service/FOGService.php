@@ -2257,6 +2257,8 @@ abstract class FOGService extends FOGBase
                         addcslashes((string)$myStorageNode->name, "\0..\37\177")
                     )
                 );
+                // The target has the newest copy, so it does not wait for one.
+                $keepWait((int)$StorageNode->id, null);
                 continue;
             }
             // A sync item or snapin that was not there for rule D is not
