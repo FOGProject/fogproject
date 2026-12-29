@@ -124,6 +124,9 @@
         }
         html += '<label class="form-check mt-2"><input class="form-check-input remoteserver-apply-images" type="checkbox"> '
           + e(t('apply-image-assignments')) + '</label>'
+          + '<label class="form-check"><input class="form-check-input remoteserver-apply-host-settings" type="checkbox"> '
+          + e(t('apply-host-settings')) + '</label>'
+          + '<p class="form-text">' + e(t('apply-host-settings-help')) + '</p>'
           + '<button type="button" class="btn btn-secondary mt-2 remoteserver-apply-export">'
           + e(t('apply-export')) + '</button>'
           + '<ul class="mt-2 remoteserver-apply-result" aria-live="polite"></ul>';
@@ -168,6 +171,8 @@
       + '<p class="text-muted">' + status.join(' &middot; ') + '</p>'
       + (config.summary && config.summary.imageAssignmentsUnsupported
         ? '<p>' + e(t('schedule-images-unsupported')) + '</p>' : '')
+      + (config.summary && config.summary.hostSettingsUnsupported
+        ? '<p>' + e(t('schedule-settings-unsupported')) + '</p>' : '')
       + (config.summary && config.summary.snapinAssignmentsUnsupported
         ? '<p>' + e(t('schedule-snapins-unsupported')) + '</p>' : '')
       + (!config.ready ? '<p>' + e(t('schedule-first')) + '</p>' : '')
@@ -181,6 +186,9 @@
       + (config.hosts ? ' checked' : '') + '> ' + e(t('schedule-hosts')) + '</label>'
       + '<label class="form-check"><input class="form-check-input" type="checkbox" name="imageAssignments" value="1"'
       + (config.imageAssignments ? ' checked' : '') + '> ' + e(t('apply-image-assignments')) + '</label>'
+      + '<label class="form-check"><input class="form-check-input" type="checkbox" name="hostSettings" value="1"'
+      + (config.hostSettings ? ' checked' : '') + '> ' + e(t('apply-host-settings')) + '</label>'
+      + '<p class="form-text">' + e(t('apply-host-settings-help')) + '</p>'
       + '<label class="form-check"><input class="form-check-input" type="checkbox" name="snapinAssignments" value="1"'
       + (config.snapinAssignments ? ' checked' : '') + '> ' + e(t('schedule-snapins')) + '</label>'
       + '<label class="form-check"><input class="form-check-input" type="checkbox" name="groups" value="1"'
@@ -1115,6 +1123,7 @@
       id: card.data('id'),
       site: card.find('.remoteserver-apply-site').val() || '',
       imageAssignments: card.find('.remoteserver-apply-images').is(':checked') ? '1' : '',
+      hostSettings: card.find('.remoteserver-apply-host-settings').is(':checked') ? '1' : '',
       confirmserver: confirmServer
     }, function(err, response) {
       btn.prop('disabled', false);
@@ -1125,7 +1134,11 @@
         });
         if (t('may-bind-host')) {
           $.each(response.conflicts || [], function(i, conflict) {
-            if (conflict.type === 'host' && (conflict.fields || []).indexOf('imageAssignment') === -1) {
+            // An image or a settings conflict is on a host that is bound already.
+            var bound = (conflict.fields || []).some(function(field) {
+              return field === 'imageAssignment' || field.indexOf('settings.') === 0;
+            });
+            if (conflict.type === 'host' && !bound) {
               var local = conflict.local ? conflict.local.id : '';
               $('<li>').append($('<button type="button" class="btn btn-link p-0 remoteserver-review-host">')
                 .text(t('compare-hosts') + ' · ' + t('source-host-id') + ' ' + conflict.id
