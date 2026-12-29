@@ -37,13 +37,13 @@ const until = async (want, read) => {
 };
 
 // One list with `rows` rows, opened with the saved layout `saved`.
-const list = async (mode, rows, saved) => {
+const list = async (mode, rows, saved, hidden = false) => {
   const win = open('<input type="hidden" id="scrollMode" value="' + mode + '">'
     + '<table id="t"><thead><tr><th>Name</th></tr></thead></table>', { tables: true });
   const proto = win.HTMLElement.prototype;
   const isBox = (node) => node.classList.contains('dt-scroll-body');
   const size = (name, read) => Object.defineProperty(proto, name, { configurable: true, get: read });
-  proto.getClientRects = () => [{}];
+  proto.getClientRects = () => (hidden ? [] : [{}]);
   size('clientHeight', function() { return isBox(this) ? ROW * VIEW : 0; });
   size('scrollHeight', function() {
     // Scroller gives the box its full height with an empty div.
@@ -61,6 +61,8 @@ const list = async (mode, rows, saved) => {
       }
     },
   });
+  const sizeList = win.fogSizeScroller;
+  win.fogColumnsAligned = () => true;
   win.fogSizeScroller = win.fogBindTableAutosize = win.fogMeasureScroller = () => false;
   const page = { rows, asked: [], hold: false, answer: null };
   const table = win.$('#t').registerTable(null, {
@@ -90,6 +92,8 @@ const list = async (mode, rows, saved) => {
     table,
     wait,
     scroll: async (row) => { box.scrollTop = row * ROW; win.$(box).trigger('scroll'); await wait(400); },
+    // The tab opens: the box is at the top, and the sizing pass runs.
+    show: () => { hidden = false; box.scrollTop = 0; win.$(box).trigger('scroll'); sizeList(table); },
     refresh: async () => { table.draw(false); await wait(150); },
     // The first and the last row in view. A row that is not loaded is null.
     view: () => {
@@ -162,6 +166,35 @@ const reopened = async (mode, left, place, rows) => {
   page.table.order([[0, 'desc']]).draw();
   await wait(150);
   check('a new sort starts at the top', ['pc-0', 'pc-9'], await until(['pc-0', 'pc-9'], page.view));
+
+  // A refresh before the answer of a new sort or search brings that one too.
+  const news = {
+    sort: (table) => table.order([[0, 'desc']]).draw(),
+    search: (table) => table.search('pc').draw(),
+  };
+  for (const [name, change] of Object.entries(news)) {
+    page = await list('infinite', 230);
+    await page.scroll(150);
+    await until(['pc-150', 'pc-159'], page.view);
+    page.hold = true;
+    change(page.table);
+    page.table.draw(false);
+    page.table.columns.adjust();
+    page.hold = false;
+    page.answer();
+    check('a refresh during a new ' + name + ' starts at the top', ['pc-0', 'pc-9'],
+      await until(['pc-0', 'pc-9'], page.view));
+  }
+
+  for (const [rows, want] of [[230, ['pc-200', 'pc-209']], [60, ['pc-50', 'pc-59']]]) {
+    const before = await list('infinite', 230);
+    await before.scroll(200);
+    await until(['pc-200', 'pc-209'], before.view);
+    before.table.state.save();
+    page = await list('infinite', rows, before.saved, true);
+    page.show();
+    check('a list in a hidden tab, now with ' + rows + ' rows', want, await until(want, page.view));
+  }
   finish();
 })();
 NODEEOF

@@ -5701,16 +5701,27 @@ function fogFetchIfShort(dt, waited) {
  * the hold as soon as the request is sent. So a column adjust in the time of
  * the request moved the box to the top, and the rows were drawn at the old
  * place: an empty list. A draw that holds its place has no new sort and no new
- * search to show from the top, so it needs no mark.
+ * search to show from the top, so it needs no mark. The mark stays when a sort
+ * or a search still waits for its answer: this draw then brings that one too.
  *
  * @param {DataTable.Api} table the table
  *
  * @return {void}
  */
 function fogHoldPlace(table) {
+  var toTop = false; // a new sort or search has no answer yet
   table.on('preXhr.dt.fogHold', function(e, settings) {
-    if (settings === table.settings()[0] && settings._drawHold === true) {
+    if (settings !== table.settings()[0]) {
+      return; // a table inside a row of this one
+    }
+    if (settings._drawHold !== true) {
+      toTop = toTop || settings.bSorted || settings.bFiltered;
+    } else if (!toTop) {
       settings.bSorted = settings.bFiltered = false;
+    }
+  }).on('draw.dt.fogHold', function(e, settings) {
+    if (settings === table.settings()[0]) {
+      toTop = false;
     }
   });
 }
@@ -5729,8 +5740,9 @@ function fogHoldPlace(table) {
  * @return {void}
  */
 function fogStayInList(table) {
-  var settled = null; // the number of rows that the place is right for
-  table.on('draw.dt.fogInList', function(e, settings) {
+  var settled = null, // the number of rows that the place is right for
+    kept = null; // the first row in view of a list in a hidden tab
+  function check(e, settings) {
     if (settings !== table.settings()[0]) {
       return; // a table inside a row of this one
     }
@@ -5756,12 +5768,18 @@ function fogStayInList(table) {
         count = settings.fnRecordsDisplay(),
         start = settings._iDisplayStart,
         row;
+      // A hidden box has no scroll position, and Scroller forgets the place
+      // when the tab opens. fogSizeScroller() comes here again then.
+      if (!$(box).is(':visible')) {
+        kept = kept === null ? place.topRowFloat : kept;
+        return;
+      }
       // A new sort or search is on its way: its own draw comes here again.
-      if (!height || !$(box).is(':visible') || settings.bSorted || settings.bFiltered) {
+      if (!height || settings.bSorted || settings.bFiltered) {
         return;
       }
       row = Math.min(
-        place.topRowFloat,
+        kept === null ? place.topRowFloat : kept,
         Math.max(0, count - Math.floor(box.clientHeight / height))
       );
       box.scrollTop = scroller._domain('virtualToPhysical', row * height);
@@ -5775,9 +5793,12 @@ function fogStayInList(table) {
       // it has asked for others, and their draw is looked at again.
       if (place.targetTop === start) {
         settled = count;
+        kept = null;
       }
     }, 20);
-  });
+  }
+  table.settings()[0]._fogStayInList = check;
+  table.on('draw.dt.fogInList', check);
 }
 /**
  * Re-measure a Scroller table without a redraw, and say whether it needs one.
@@ -6369,6 +6390,10 @@ function fogSizeScroller(dt, release) {
     } else if (dt.page.len() > lenBefore) {
       fogFetchIfShort(dt);
     }
+  }
+  // The list was in a hidden tab until now: go to the place it was left at.
+  if (settings && settings._fogStayInList) {
+    settings._fogStayInList(null, settings);
   }
   // Re-sync the scrollY header/body column widths. measure() only recomputes
   // the virtual viewport height, so a table first laid out in a hidden tab
