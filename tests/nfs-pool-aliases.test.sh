@@ -31,8 +31,11 @@ findmnt() {
 }
 
 stat() {
-    if [[ $* == '-c %u:%a -- '* ]]; then
-        printf '0:755\n'
+    if [[ $* == '-c %u:%g:%a -- '* ]]; then
+        # The fixture has no privileged user namespace. Model root ownership
+        # while reading its real mode, so both 755 migration and 000 checks
+        # still exercise the production guard on ordinary CI runners.
+        printf '0:0:%s\n' "$(command stat -c '%a' -- "${@: -1}")"
     else
         command stat "$@"
     fi
