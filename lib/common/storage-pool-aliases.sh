@@ -562,7 +562,7 @@ _printPoolAliasManualInstructions() {
 }
 
 configureAdditionalPoolAliases() {
-    local file aliasName rc state=/etc/fog/storage-pool-aliases
+    local file aliasName rc logStart=0 detail state=/etc/fog/storage-pool-aliases
     file=$(_poolAliasExportFile)
     if [[ $STORAGE_rebuild_nfs_exports != yes ]]; then
         if _installerOwnsPoolAliasLink "$file"; then
@@ -572,12 +572,23 @@ configureAdditionalPoolAliases() {
     fi
     if ! aliasName=$(_storagePoolAliasName); then
         printf 'Warning: the FOG NFSv4 pool alias namespace could not be determined. See %s.\n' "$error_log"
-    elif _configurePoolAliases "$state" "${STORAGE_image_share_path%/}/$aliasName" "$file" >> "$error_log" 2>&1; then
-        :
     else
-        rc=$?
+        [[ ! -f $error_log ]] || logStart=$(wc -c < "$error_log")
+        if _configurePoolAliases "$state" "${STORAGE_image_share_path%/}/$aliasName" "$file" >> "$error_log" 2>&1; then
+            return 0
+        else
+            rc=$?
+        fi
         if [[ $rc == 2 ]]; then
-            printf 'Warning: one or more FOG NFSv4 pool aliases could not be retired. Their remaining binds were left in place. See %s.\n' "$error_log"
+            detail=$(tail -c +"$((logStart + 1))" "$error_log" |
+                sed -n 's/^FOG could not retire NFS pool alias bind \(.*\) with a normal unmount\.$/\1/p')
+            if [[ -n $detail ]]; then
+                while IFS= read -r file; do
+                    printf 'Warning: NFSv4 pool alias %s is still busy. Unmount this pool on its NFS clients, then rerun the FOG installer. See %s.\n' "$file" "$error_log"
+                done <<< "$detail"
+            else
+                printf 'Warning: one or more FOG NFSv4 pool aliases could not be retired. Their remaining binds were left in place. See %s.\n' "$error_log"
+            fi
         else
             printf 'Warning: one or more FOG NFSv4 pool aliases could not be set up. See %s.\n' "$error_log"
         fi

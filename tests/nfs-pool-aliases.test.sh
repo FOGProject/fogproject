@@ -144,6 +144,22 @@ if _poolAliasMountTable "$namespace" "$work/none" 2>/dev/null; then
     fail=1
 fi
 
+# The full installer must finish successfully and tell the operator which
+# retired client mount to release before a later installer run.
+(
+    STORAGE_rebuild_nfs_exports=yes
+    STORAGE_image_share_path="$work/images"
+    error_log="$work/installer-error"
+    _poolAliasExportFile() { printf '%s\n' "$work/fog-pools-v4.exports"; }
+    _storagePoolAliasName() { printf '%s\n' '.fog-pools'; }
+    _configurePoolAliases() {
+        printf 'FOG could not retire NFS pool alias bind %s42 with a normal unmount.\n' "$namespace" >&2
+        return 2
+    }
+    configureAdditionalPoolAliases > "$work/installer-screen"
+)
+check grep -F "NFSv4 pool alias ${namespace}42 is still busy. Unmount this pool on its NFS clients, then rerun the FOG installer." "$work/installer-screen"
+
 if [[ $fail == 0 ]]; then
     echo 'NFSv4 pool alias lifecycle regression checks passed'
 fi

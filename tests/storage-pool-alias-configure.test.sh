@@ -251,7 +251,15 @@ exec 8< "${A}7/name"
 run "$(line 8 two)"
 is "$(rows)" "$(both 8)" 'a removed pool with a busy alias: only the other pool is exported'
 is "$(warned) $(grep -cx "${A}7" "$error_log")" '1 1' 'the busy alias is reported by name'
+is "$(grep -cF "NFSv4 pool alias ${A}7 is still busy. Unmount this pool on its NFS clients, then rerun the FOG installer." /tmp/screen)" 1 'the successful installer names the busy alias and tells the admin how to release it'
 is "$(findmnt -rn -o ID --mountpoint "${A}8")" "$mount8" 'the other alias stays mounted'
+run "$(line 7 three)" "$(line 8 two)"
+is "$(cat "${A}7/name") $(rows)" "good $(both 8)" 're-adding the retired alias with another disk never exports the old bind'
+is "$(warned)" 1 'the mismatched busy alias is reported'
+run "$(line 7 good)" "$(line 8 two)"
+is "$(cat "${A}7/name") $(rows)" "good $(both 7 8)" 're-adding the same alias with its original disk serves only that disk'
+run "$(line 8 two)"
+is "$(rows)" "$(both 8)" 'removing that alias again withdraws it while the client still holds it'
 exec 8<&-
 run "$(line 8 two)"
 is "$(cat /tmp/screen)$(mounted)" "$(both 8)" 'it is not busy any more: the next run unmounts it'
