@@ -17,6 +17,9 @@
  *  5. A facts write that fails leaves the capture complete.
  *  6. A WIM capture and a deploy store nothing.
  *  7. The schema step adds the column, and a second run changes nothing.
+ *  8. The partition sizes of a capture (#4188): the checkout moves them from
+ *     the task to the image, after the new files are in place. A move that
+ *     fails, or a list that cannot be read, leaves the size of the image.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
@@ -26,6 +29,8 @@
  */
 
 use FOG\Items\Schema;
+use FOG\Items\Task;
+use FOG\TaskHandling\FosProgress;
 use FOG\TaskHandling\TaskQueue;
 use FOG\Util\CaptureFacts;
 
@@ -39,7 +44,7 @@ require_once __DIR__ . '/lib/no-rand-wait.php';
 require_once __DIR__ . '/lib/problem-cgi.php';
 require_once __DIR__ . '/lib/local-disk-ssh.php';
 
-// One checkout of FOS.
+// One request of FOS: ?case=checkin or ?case=checkout.
 if ('cli' !== PHP_SAPI) {
     FogTestHarness::boot('capture-facts-child');
     $link = efdConnect((string)getenv('CFC_DB'));
@@ -49,6 +54,10 @@ if ('cli' !== PHP_SAPI) {
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
     FogTestHarness::setStatic('FOGBase', 'ips', ['10.9.0.2']);
     FogTestHarness::markVerdict();
+    if ('checkin' === $_GET['case']) {
+        (new TaskQueue())->checkIn();
+        exit;
+    }
     TaskQueue::ackIfAlreadyComplete();
     (new TaskQueue())->checkout();
     exit;
@@ -136,8 +145,8 @@ $disks = [[
     ]
 ]];
 $facts = base64_encode((string)json_encode(['v' => 1, 'disks' => $disks]));
-// The answer and the log of one checkout. A null in $more is a field not sent.
-$checkout = static function (int $id, array $more = [], string $kind = 'up') use ($mac, $database, $facts): array {
+// The answer and the log of one request. A null in $more is a field not sent.
+$request = static function (string $case, int $id, array $more = [], string $kind = 'up') use ($mac, $database, $facts): array {
     $env = ['REQUEST_METHOD' => 'POST', 'CONTENT_TYPE' => 'application/x-www-form-urlencoded', 'CFC_DB' => $database];
     foreach (['FOG_TEST_DSN', 'FOG_TEST_USER', 'FOG_TEST_PASS', 'TMPDIR'] as $name) {
         if (false !== getenv($name)) {
@@ -145,7 +154,10 @@ $checkout = static function (int $id, array $more = [], string $kind = 'up') use
         }
     }
     $post = $more + ['mac' => $mac($id), 'type' => $kind, 'capturefacts' => $facts, 'fogreporttoken' => CFC_TOKEN];
-    return problemCgi(__FILE__, 'checkout', $env, http_build_query($post));
+    return problemCgi(__FILE__, $case, $env, http_build_query($post));
+};
+$checkout = static function (int $id, array $more = [], string $kind = 'up') use ($request): array {
+    return $request('checkout', $id, $more, $kind);
 };
 // The document of an image, the state of its task and its generation.
 $stored = static function (int $id) use ($pdo): array {
@@ -263,5 +275,75 @@ if ($t->check('the named step is registered', null !== $step)) {
     $t->check('the step adds the column, and an existing image has no facts', null === $stored($id)[0]);
     $t->check('a second run returns no statement', [] === $step['run']());
 }
+
+// ------------------------------------------------- 8. The partition sizes
+
+// A capture of an image that has a size, and its task as $sizes says.
+$sized = static function (?string $sizes) use ($add, $pdo): int {
+    $id = $add(2, ['taskCapturedSize' => $sizes]);
+    $pdo->exec("UPDATE `images` SET `imageSize` = '1000:2000:' WHERE `imageID` = $id");
+    return $id;
+};
+$checkin = static function (int $id) use ($request): string {
+    return trim($request('checkin', $id)['body']);
+};
+$report = static function (int $id, int ...$sizes): void {
+    foreach ($sizes as $bytes) {
+        FosProgress::apply(new Task($id), (array)FosProgress::parse([
+            'bytes_done' => 1, 'bytes_total' => 2, 'rate_bps' => 1, 'elapsed_s' => 1, 'remaining_s' => 1, 'partition_bytes' => $bytes,
+        ]));
+    }
+};
+// [size of the image, its generation, the state of the task]
+$now = static function (int $id) use ($pdo): array {
+    return array_map('strval', $pdo->query(
+        'SELECT `imageSize`, `imageGeneration`, `taskStateID` FROM `images`'
+        . " JOIN `tasks` ON `taskImageID` = `imageID` WHERE `imageID` = $id"
+    )->fetch(\PDO::FETCH_NUM));
+};
+
+$id = $sized(null);
+$got = $checkin($id);
+$report($id, 1500, 2500, 1500);
+$t->check("a capture checks in and reports: the image keeps its size ($got) " . json_encode($now($id)), '##@GO' === $got && ['1000:2000:', '4', '3'] === $now($id));
+$dev = $root . '/dev/' . str_replace(':', '', $mac($id));
+rename($dev, $dev . '-away');
+$got = $checkout($id);
+$t->check("a checkout that is refused leaves the size ({$got['body']}) " . json_encode($now($id)), '##' !== trim($got['body']) && ['1000:2000:', '4', '3'] === $now($id));
+rename($dev . '-away', $dev);
+$got = $checkout($id);
+$t->check("the retry stores the sizes of this capture ({$got['body']}) " . json_encode($now($id)), ['1500:2500:', '5', '4'] === $now($id));
+
+$id = $sized(null);
+$checkin($id);
+$report($id, 1500);
+$checkin($id);
+$report($id, 1500, 2500);
+$checkout($id);
+$t->check('a computer that checks in twice stores each size once: ' . json_encode($now($id)), ['1500:2500:', '5', '4'] === $now($id));
+
+$id = $sized(null);
+$checkin($id);
+$checkout($id);
+$t->check('a capture that reported no size stores an empty one: ' . json_encode($now($id)), ['', '5', '4'] === $now($id));
+
+// Checked in before the upgrade, which had cleared the size of the image.
+$id = $sized(null);
+$pdo->exec("UPDATE `images` SET `imageSize` = '1500:' WHERE `imageID` = $id");
+$report($id, 2500);
+$checkout($id);
+$t->check('a capture from before the upgrade keeps all its sizes: ' . json_encode($now($id)), ['1500:2500:', '5', '4'] === $now($id));
+
+$id = $sized('1500:');
+$pdo->exec('ALTER TABLE `tasks` DROP COLUMN `taskCapturedSize`');
+$got = $checkout($id);
+$t->check(
+    "sizes that cannot be read stop the checkout ({$got['body']}) " . json_encode($now($id)),
+    'Could not read the partition sizes of this capture.' === trim($got['body']) && ['1000:2000:', '4', '3'] === $now($id)
+);
+$t->check(
+    'and nothing was moved',
+    is_file($root . '/dev/' . str_replace(':', '', $mac($id)) . '/d1p1.img') && !file_exists("$root/image$id")
+);
 
 $t->finish();

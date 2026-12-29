@@ -776,12 +776,13 @@ class TaskQueue extends TaskingElement
                 // Before FOS uploads: the checkout would refuse it at the end.
                 if ($this->Task->isCapture()) {
                     StoragePaths::assertCaptureStore($this->Image, $this->StorageNode, (int)$this->Task->get('capturePathID'));
-                    // Read again, so the save writes only this column: the
-                    // image that came with the task would write its whole old
-                    // row (#3806).
-                    $Image = new Image((int)$this->Image->get('id'));
-                    if ($Image->wasFound()) {
-                        $Image->set('size', '')->save();
+                    // The sizes of an earlier boot of this task go. The image
+                    // keeps its size until the checkout (#4188).
+                    if (!ContentToken::exec(
+                        'UPDATE `tasks` SET `' . Task::CAPTURED_SIZE_COLUMN . "` = '' WHERE `taskID` = :id",
+                        [':id' => (int)$this->Task->get('id')]
+                    )) {
+                        throw new \Exception(_('Failed to update Task'));
                     }
                 }
                 $fields['storagenodeID'] = $this->StorageNode->get('id');
@@ -2528,6 +2529,8 @@ class TaskQueue extends TaskingElement
                 basename(self::requestParam('mac'))
             )
         );
+        // Read before anything moves: when it fails, FOS asks again (#4188).
+        $capturedSize = $this->Task->capturedSize();
         // A capture that holds an upload token (#3028) wrote over HTTPS into
         // dev-https/<host MAC>, a folder no NFS client can write. Any other
         // capture wrote over NFS into dev/<MAC>. A task with no hash takes
@@ -2879,6 +2882,11 @@ class TaskQueue extends TaskingElement
         // ties a manifest to a capture.
         $generation = (int)$this->Image->get('generation') + 1;
         $this->Image->set('generation', $generation);
+        // NULL: the capture checked in before the upgrade, and its sizes are
+        // in the image already (#4188).
+        if (null !== $capturedSize) {
+            $this->Image->set('size', $capturedSize);
+        }
         // #3574: the capture replaced an imported WIM file. Its own file has
         // one index and an image.json. The image has data of its engine again
         // (#3690).
