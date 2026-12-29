@@ -158,8 +158,29 @@ $generationGroup = 'secondary image-generation-protect=Protect selected ['
 $generations = 'danger image-generation-delete=Delete selected, '
     . "secondary image-generation-restore=Restore selected, $generationGroup | ";
 
+// A boot directory with one file: without one, the tab draws no table.
+$bootDir = (string)tempnam(sys_get_temp_dir(), 'fog-boot-');
+unlink($bootDir);
+mkdir($bootDir);
+file_put_contents($bootDir . '/bzImage', 'x');
+register_shutdown_function(static function () use ($bootDir) {
+    unlink($bootDir . '/bzImage');
+    rmdir($bootDir);
+});
+FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
+FogTestHarness::setStatic('FOGBase', '_settingsCache', [
+    'FOG_TFTP_PXE_KERNEL_DIR' => ['value' => $bootDir, 'ts' => time()]
+]);
+
 // [node, sub, class, method, [[permissions, the row], ...], arguments of the method].
 $rows = [
+    // The other tab fetches new files, so the right side is empty (#4206).
+    ['kernels', 'kernel', 'KernelManagement', '_bootFileTable', [
+        [['settings.view', 'settings.edit'], 'danger bootfile-delete=Delete selected, '
+            . 'secondary bootfile-keep=Keep selected [bootfile-unkeep=Stop keeping selected], '
+            . 'secondary bootfile-default=Set as default | '],
+        [['settings.view'], 'no row']
+    ]],
     // Nobody adds a generation by hand, so the right side is empty (#4209).
     ['image', 'edit', 'ImageManagement', 'imageGenerations', [
         [['*'], $generations],
@@ -326,6 +347,12 @@ foreach ($rows as $row) {
             "$class::$method(), " . implode(' ', $perms) . ":\n      want $want\n      got  $got",
             $want === $got
         );
+        if ('_bootFileTable' === $method) {
+            $t->check(
+                "$class::$method(), " . implode(' ', $perms) . ': the table is there',
+                false !== strpos($page, '<table id="bootfile-table"')
+            );
+        }
         if (['*'] === $perms) {
             $html[$method . ' ' . $node] = $page;
         }
