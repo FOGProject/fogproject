@@ -152,9 +152,11 @@ the scheduler, the status page and `content.php`.
 
   The source compares with its generation manifest when it has that file, and
   with its own cached hash otherwise. It reads its own file only when no answer
-  is missing. A size that differs decides at once: that file is sent again,
-  while the files that wait stay as they are. A file that exists only on the
-  target is deleted without a hash, but not while another file waits. A
+  is missing. While one file waits, nothing on the target is deleted or sent,
+  also when the size of another file differs: a copy never holds the files of
+  two versions while FOG waits (#4183). When every file has an answer, one pass
+  replaces each file that differs. A file that exists only on the target is
+  deleted without a hash, but not while another file waits. A
   source file that does not match its own manifest stops the pass for that
   target. A result that is not available prevents deletion and hand-back, and
   the log names the reason once for each image, node and pass.
