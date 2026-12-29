@@ -197,6 +197,20 @@ class FOGSSH
         return $this->_stuckAt;
     }
     /**
+     * Quotes a text for the shell of the node.
+     *
+     * Not escapeshellarg(): it drops each byte that the locale does not know,
+     * such as an umlaut in the C locale, and then names another folder.
+     *
+     * @param string $text the text
+     *
+     * @return string
+     */
+    private static function _quote(string $text): string
+    {
+        return "'" . str_replace("'", "'\\''", $text) . "'";
+    }
+    /**
      * Asks for a folder in a way that can end, when ext-ssh2 cannot limit a
      * call. On a mount that is dead, sshd still answers, and an SFTP call waits
      * for ever. When this one waits too, isStuck() is true.
@@ -219,12 +233,7 @@ class FOGSSH
         // Without it, the node answers from its cache for up to a minute after
         // the server is gone (#4316). It follows a link to the mount.
         $script = sprintf('t="timeout -s KILL %d"; $t true 2>/dev/null || t=; exec $t stat -f -- "$1"', (int)$this->data['limit'] + 5);
-        // Not escapeshellarg(): it drops each byte that the locale does not know,
-        // such as an umlaut in the C locale, and then names another folder.
-        $quote = static function (string $text): string {
-            return "'" . str_replace("'", "'\\''", $text) . "'";
-        };
-        $stream = @ssh2_exec($this->_link, sprintf('sh -c %s sh %s', $quote($script), $quote($folder)));
+        $stream = @ssh2_exec($this->_link, sprintf('sh -c %s sh %s', self::_quote($script), self::_quote($folder)));
         if (!is_resource($stream)) {
             return;
         }
@@ -1020,15 +1029,17 @@ class FOGSSH
         return strtolower($this->_captureProbe($command)) === strtolower($uuid);
     }
 
-    /** Filesystem identity and free bytes for a pool already checked by the resolver. */
-    public function currentMoveFilesystem(string $root): array
+    /**
+     * Whether two folders of the node are on one filesystem, so that a rename
+     * can go from one to the other. SFTP does not give the device number.
+     */
+    public function currentMoveFilesystem(string $one, string $other): bool
     {
-        $path = escapeshellarg($root);
-        $answer = $this->_captureProbe("stat -Lc '%d:%i' -- $path && df -PB1 -- $path | awk 'NR == 2 {print \$4}'");
-        if (!preg_match('/\A([0-9]+:[0-9]+)\s+([0-9]+)\z/D', $answer, $match)) {
-            throw new \RuntimeException(_('The storage pool identity or free space could not be read.'));
+        $answer = $this->_moveAnswer("printf '\\n' && stat -L -c 'fog-move %d' -- " . self::_quote($one) . ' ' . self::_quote($other));
+        if (2 !== preg_match_all('/^fog-move ([0-9]+)$/m', $answer, $match)) {
+            throw new \RuntimeException(_('The filesystem of a storage folder could not be read on the storage node.'));
         }
-        return ['identity' => $match[1], 'free' => (int)$match[2]];
+        return $match[1][0] === $match[1][1];
     }
 
     /** A move must be able to exclude mounts within the image tree. */
@@ -1047,22 +1058,120 @@ class FOGSSH
         }
     }
 
-    /** Persist the staged data and metadata before the main server changes a binding. */
-    public function syncCurrentMove(string $root): void
+    /**
+     * Writes the names in some folders to the disk of the node. Not sync -f: on
+     * a busy disk that one can need more time than a command here gets.
+     *
+     * @throws \RuntimeException when the node does not say that it is done
+     */
+    public function syncCurrentMove(string ...$folders): void
     {
-        if ('synced' !== $this->_captureProbe('sync -f -- ' . escapeshellarg($root) . ' && printf synced')) {
-            throw new \RuntimeException(_('The staged image could not be synchronized to the destination disk.'));
+        $answer = $this->_moveAnswer('sync -- ' . implode(' ', array_map([self::class, '_quote'], $folders)) . " && printf '\\nfog-move synced\\n'");
+        if (1 !== preg_match('/^fog-move synced$/m', $answer)) {
+            throw new \RuntimeException(_('The storage node did not say that the folders are written to its disk.'));
         }
     }
 
-    /** Publish within one pool. Never replace a folder already at the target. */
-    public function publishCurrentMove(string $from, string $to): void
+    /**
+     * Renames a folder within one pool. It never replaces something at the
+     * target.
+     *
+     * @throws \RuntimeException when nobody can tell whether it was renamed
+     *
+     * @return bool false when the node refused it and the folder is still there
+     */
+    public function publishCurrentMove(string $from, string $to): bool
     {
-        $source = escapeshellarg($from);
-        $target = escapeshellarg($to);
-        if ('published' !== $this->_captureProbe("mv -nT -- $source $target && test ! -e $source && printf published")) {
-            throw new \RuntimeException(_('The current image could not be published at its destination.'));
+        if (!$this->isGone($to)) {
+            throw new \RuntimeException(sprintf(_('Something is at %s, or the storage node does not answer.'), $to));
         }
+        @$this->sftp_rename($from, $to);
+        if ($this->isGone($from)) {
+            return true;
+        }
+        if (false !== @$this->sftp_lstat($from)) {
+            return false;
+        }
+        throw new \RuntimeException(_('The storage node did not say whether the folder has its new name.'));
+    }
+
+    /** Whether the installed node can copy an image into another pool (ADR 0072). */
+    public function hasMoveProgram(): bool
+    {
+        return 1 === preg_match('/^fog-image-move 1$/m', $this->_moveAnswer($this->_moveCommand('version')));
+    }
+
+    /**
+     * Starts the copy of a job. It goes on when this session ends. A second
+     * start does nothing while a copy runs.
+     *
+     * @param string $token 32 hex characters: the only text of FOG in a command
+     */
+    public function startMove(string $token): void
+    {
+        $command = $this->_moveCommand('run', $token);
+        if ('' !== $command) {
+            $this->_moveAnswer("setsid $command </dev/null >/dev/null 2>&1 &");
+        }
+    }
+
+    /** What the copy of a job does: running, stopped or none. Null for no answer. */
+    public function moveStatus(string $token): ?string
+    {
+        $answer = $this->_moveAnswer($this->_moveCommand('status', $token));
+        return 1 === preg_match('/^fog-image-move 1 (running|stopped|none)$/m', $answer, $match) ? $match[1] : null;
+    }
+
+    /** Asks the copy of a job to stop and to remove what it wrote. */
+    public function stopMove(string $token): void
+    {
+        $this->_moveAnswer($this->_moveCommand('stop', $token));
+    }
+
+    /**
+     * A small file of the node, or null when it is not there, cannot be read or
+     * is larger.
+     */
+    public function moveFile(string $path, int $maxBytes): ?string
+    {
+        $text = $this->within(function () use ($path, $maxBytes) {
+            $stream = @fopen($this->sftpUrl($path), 'rb');
+            if (!is_resource($stream)) {
+                return null;
+            }
+            $text = @stream_get_contents($stream, $maxBytes + 1);
+            fclose($stream);
+            return $text;
+        }, null, $path);
+        return is_string($text) && strlen($text) <= $maxBytes ? $text : null;
+    }
+
+    /**
+     * A command of fog-image-move, or '' when the node does not say where it is.
+     * The installer writes the folder of FOG to /etc/fog/fog.conf there.
+     */
+    private function _moveCommand(string $verb, string $token = ''): string
+    {
+        $conf = (string)$this->moveFile('/etc/fog/fog.conf', 8192);
+        // A ' in the path is '\'' there (writeBasePathConf()).
+        if (1 !== preg_match("~^fogprogramdir='(/(?:[^'\n]|'\\\\'')*)'\s*$~m", $conf, $match)
+            || ('' !== $token && 1 !== preg_match('/\A[0-9a-f]{32}\z/', $token))
+        ) {
+            return '';
+        }
+        $folder = rtrim(str_replace("'\\''", "'", $match[1]), '/');
+        return rtrim(self::_quote($folder . '/bin/fog-image-move') . ' ' . $verb . ' ' . $token);
+    }
+
+    /**
+     * What a command prints. The .bashrc of the account can print a text too, so
+     * a caller looks for a line of its own.
+     */
+    private function _moveAnswer(string $command): string
+    {
+        return '' === $command ? '' : (string)$this->within(function () use ($command) {
+            return $this->_captureProbe($command, 65536);
+        }, '');
     }
 
     /** Whether the installed node can take a capture into a storage pool. */
@@ -1095,7 +1204,7 @@ class FOGSSH
         return false;
     }
 
-    private function _captureProbe(string $command): string
+    private function _captureProbe(string $command, int $maxBytes = 256): string
     {
         $stream = @$this->exec($command);
         if (!is_resource($stream)) {
@@ -1104,7 +1213,7 @@ class FOGSSH
         try {
             stream_set_blocking($stream, true);
             stream_set_timeout($stream, 10);
-            return trim((string)stream_get_contents($stream, 256));
+            return trim((string)stream_get_contents($stream, $maxBytes));
         } finally {
             fclose($stream);
         }

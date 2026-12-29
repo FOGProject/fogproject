@@ -1,6 +1,6 @@
 <?php
 /**
- * Stages and verifies Current on the storage node of a move (#3128).
+ * The files of a move on its storage node (#3128, ADR 0072).
  *
  * @license https://opensource.org/licenses/GPL-3.0 GPLv3
  */
@@ -9,9 +9,24 @@ namespace FOG\Util;
 
 use FOG\Net\FOGSSH;
 
-/** Filesystem steps over the existing authenticated SFTP connection. */
+/**
+ * The looks and the small steps of the main server, over SFTP. It copies no
+ * image file: fog-image-move does that on the node.
+ *
+ * A method throws when the node gives no answer. So no answer is never an answer
+ * about a file.
+ */
 final class ImageMoveFiles
 {
+    /** What look() says about the folder of an image. */
+    const RIGHT = 'right';
+    const CHANGED = 'changed';
+    const MISSING = 'missing';
+    /** The folders of the jobs, in the home folder of the storage account. */
+    const JOBS = '.fog-image-move';
+    /** The largest result.json that FOG reads. */
+    const RESULT_BYTES = 4096;
+
     private $ssh;
     private $alive;
 
@@ -21,16 +36,6 @@ final class ImageMoveFiles
         $this->alive = $alive;
     }
 
-    public function poolFacts(array $pool): array
-    {
-        if (!$this->ssh->matchesCapturePool($pool['path'], $pool['ftppath'], $pool['uuid'])) {
-            throw new \RuntimeException(_('The storage pool mount or its path no longer matches the move.'));
-        }
-        $this->_check($pool['ftppath'], 0040000);
-        $this->_check($pool['ftppath'] . '/.mntcheck', 0100000);
-        return $this->ssh->currentMoveFilesystem($pool['path']);
-    }
-
     /** Check every ancestor of Current. Only publication may make parents. */
     public function folder(string $root, string $relative, bool $createParents = false): string
     {
@@ -38,10 +43,7 @@ final class ImageMoveFiles
         $leaf = array_pop($parts);
         $path = $root;
         foreach (array_merge($parts, [$leaf]) as $part) {
-            if ($part === '' || $part === '.' || $part === '..'
-                || !preg_match('/\A[^\/\\\\%\x00-\x1f\x7f]+\z/D', $part)
-                || SyncPathRules::isPoolAliasPath($part)
-            ) {
+            if ($part === '' || $part === '.' || $part === '..' || !self::_isPlainName($part)) {
                 throw new \RuntimeException(_('An unsafe path was found in the current image.'));
             }
         }
@@ -50,7 +52,7 @@ final class ImageMoveFiles
             if ($createParents) {
                 ($this->alive)();
                 $this->_directory($path);
-            } elseif (!$this->ssh->isGone($path)) {
+            } elseif ($this->exists($path)) {
                 $this->_check($path, 0040000);
             } else {
                 // The rest of the path cannot already exist.
@@ -60,211 +62,257 @@ final class ImageMoveFiles
         return $path . '/' . $leaf;
     }
 
-    /** A tree includes empty directories. Special files and links are refused. */
-    public function manifest(string $folder): array
+    /**
+     * The files of a folder and its empty folders.
+     *
+     * @throws \RuntimeException when a part of it cannot be read
+     *
+     * @return array|null path => [size, time in seconds], or null for an empty
+     *                    folder. Null when it has a link, a special file or a
+     *                    name that a move refuses
+     */
+    public function listing(string $folder): ?array
     {
         $this->_check($folder, 0040000);
         $files = [];
-        $this->_walk($folder, '', $files);
+        if (!$this->_walk($folder, '', $files)) {
+            return null;
+        }
         ksort($files, SORT_STRING);
         return $files;
     }
 
-    public static function digest(array $manifest): string
+    /**
+     * Compares the folder of an image with a list. The caller knows that the
+     * pool is mounted.
+     *
+     * @param string $root     The SFTP path of the pool.
+     * @param string $relative The image path.
+     * @param array  $files    A list of listing().
+     *
+     * @throws \RuntimeException when the node gives no answer
+     *
+     * @return string RIGHT; CHANGED for a real folder with something else in
+     *                it; MISSING for all others
+     *
+     * @phpstan-impure
+     */
+    public function look(string $root, string $relative, array $files): string
     {
-        return hash('sha256', serialize($manifest));
+        $path = $root;
+        foreach (explode('/', trim($relative, '/')) as $part) {
+            $path .= '/' . $part;
+            if (!$this->exists($path) || !$this->_isType($path, 0040000)) {
+                return self::MISSING;
+            }
+        }
+        $now = $this->listing($path);
+        if ([] === $now) {
+            return self::MISSING;
+        }
+        return $now === $files ? self::RIGHT : self::CHANGED;
     }
 
-    /** Create only the directories owned by this operation. */
-    public function stage(string $from, string $to, string $staged, array $manifest, int $available): void
+    /**
+     * Is something at this path? It throws when nobody can tell.
+     *
+     * @phpstan-impure
+     */
+    public function exists(string $path): bool
     {
-        if (!array_filter($manifest, static fn($entry) => $entry !== null) || !$this->_absent($to)) {
-            throw new \RuntimeException(_('The current image is empty or the destination already has files.'));
+        if ($this->ssh->isGone($path)) {
+            return false;
         }
-        $this->_check(dirname(dirname($staged)), 0040000);
-        $this->_directory(dirname($staged));
-        $this->_directory($staged);
-        $extra = array_diff_key($this->manifest($staged), $manifest);
-        if ($extra) {
-            throw new \RuntimeException(_('The staging folder contains files outside the move.'));
+        if (is_array(@$this->ssh->sftp_lstat($path))) {
+            return true;
         }
-        $needed = 0;
-        $skip = [];
-        foreach ($manifest as $name => $entry) {
-            if ($entry === null) {
-                continue;
-            }
-            $path = $staged . '/' . $name;
-            $stored = @$this->ssh->sftp_lstat($path);
-            if (is_array($stored)) {
-                $this->_check($path, 0100000);
-                if ($this->_file($path) === $entry) {
-                    $skip[$name] = true;
-                    continue;
-                }
-            }
-            $needed += $entry[0];
-        }
-        if ($needed > $available) {
-            throw new \RuntimeException(_('There is not enough free space to move the current image.'));
-        }
-        foreach ($manifest as $name => $entry) {
-            ($this->alive)();
-            if ($entry === null) {
-                $this->_directory($staged . '/' . $name);
-            } elseif (!isset($skip[$name])) {
-                $this->_copy($from . '/' . $name, $staged . '/' . $name, $entry);
-            }
-        }
-        if ($this->manifest($staged) !== $manifest || $this->manifest($from) !== $manifest) {
-            throw new \RuntimeException(_('The staged files do not match the current image.'));
-        }
+        throw new \RuntimeException(sprintf(_('The storage node did not say whether %s is there.'), $path));
     }
 
-    private function _absent(string $path): bool
+    /** Makes the folder for the private copies in a pool, and gives its path. */
+    public function moveFolder(string $root, string $serverDir): string
     {
-        do {
-            if ($this->ssh->isGone($path)) {
-                return true;
-            }
+        $path = $root;
+        foreach (['.chunks', $serverDir, 'move'] as $part) {
+            $path .= '/' . $part;
+            $this->_directory($path);
+        }
+        return $path;
+    }
+
+    /** The folder itself, or the nearest one above it that is there. */
+    public function nearest(string $path): string
+    {
+        while ('/' !== $path && !$this->exists($path)) {
             $path = dirname($path);
-        } while ($path !== '/');
-        return false;
-    }
-
-    /** Resume whether the rename had finished or had yet to start. */
-    public function publish(string $staged, string $target, string $digest): void
-    {
-        if (!$this->ssh->isGone($staged)) {
-            if (!$this->ssh->isGone($target) || self::digest($this->manifest($staged)) !== $digest) {
-                throw new \RuntimeException(_('The move destination or its staged files changed.'));
-            }
-            ($this->alive)();
-            $this->ssh->publishCurrentMove($staged, $target);
         }
-        $this->verify($target, $digest);
+        return $path;
     }
 
-    public function verify(string $folder, string $digest): void
+    /** Is there a folder of another FOG server in .chunks of a pool? */
+    public function hasOtherServer(string $root, string $serverDir): bool
     {
-        if (self::digest($this->manifest($folder)) !== $digest) {
-            throw new \RuntimeException(_('The published image does not match the verified copy.'));
+        if (!$this->exists($root . '/.chunks')) {
+            return false;
+        }
+        $names = $this->ssh->listDir($root . '/.chunks');
+        if (!is_array($names)) {
+            throw new \RuntimeException(sprintf(_('The folder %s cannot be read.'), $root . '/.chunks'));
+        }
+        return [] !== array_filter($names, static function ($name) use ($serverDir): bool {
+            return $name !== $serverDir && ImageArchiveStore::validServerDir((string)$name);
+        });
+    }
+
+    /**
+     * Puts the plan and the lock file of a job on the node, when they are not
+     * there. The lock is the last one, so with a lock the plan is complete.
+     */
+    public function putJob(string $token, array $plan): void
+    {
+        $jobs = $this->_home() . '/' . self::JOBS;
+        $this->_directory($jobs, 0700);
+        $folder = $jobs . '/' . $token;
+        $this->_directory($folder, 0700);
+        if (!$this->exists("$folder/lock") || !$this->exists("$folder/plan.json")) {
+            $this->_put("$folder/plan.json", json_encode($plan, JSON_THROW_ON_ERROR));
+            $this->_put("$folder/lock", '');
         }
     }
 
-    /** A partially removed source can contain only verified original entries. */
-    public function verifyCleanup(string $folder, array $original): void
+    /**
+     * The result of the copy.
+     *
+     * @return array{state: string, manifest: string, reason: string}|null null
+     *         when there is none yet. The state is copied, failed or bad
+     */
+    public function result(string $token): ?array
     {
-        foreach ($this->manifest($folder) as $path => $entry) {
-            if (!array_key_exists($path, $original) || $original[$path] !== $entry) {
-                throw new \RuntimeException(_('The old image contains files that were not part of the move.'));
-            }
+        $path = $this->_home() . '/' . self::JOBS . '/' . $token . '/result.json';
+        if (!$this->exists($path)) {
+            return null;
+        }
+        $bad = ['state' => 'bad', 'manifest' => 'none', 'reason' => ''];
+        $stat = @$this->ssh->sftp_lstat($path);
+        if (!is_array($stat)) {
+            throw new \RuntimeException(_('The result of the copy cannot be read.'));
+        }
+        if (0100000 !== (($stat['mode'] ?? 0) & 0170000) || ($stat['size'] ?? 0) > self::RESULT_BYTES) {
+            return $bad;
+        }
+        $text = $this->ssh->moveFile($path, self::RESULT_BYTES);
+        if (null === $text || strlen($text) !== (int)$stat['size']) {
+            throw new \RuntimeException(_('The result of the copy cannot be read.'));
+        }
+        $result = json_decode($text, true);
+        if (!is_array($result) || ($result['token'] ?? null) !== $token
+            || !in_array($result['state'] ?? null, ['copied', 'failed'], true)
+            || !in_array($result['manifest'] ?? null, ['full', 'extra', 'mismatch', 'none'], true)
+            || !in_array($result['reason'] ?? null, ['', 'plan', 'read', 'write', 'type', 'sync', 'compare', 'stopped'], true)
+        ) {
+            return $bad;
+        }
+        return ['state' => $result['state'], 'manifest' => $result['manifest'], 'reason' => $result['reason']];
+    }
+
+    /** Removes the folder of a job. It holds no image file. */
+    public function removeJob(string $token): void
+    {
+        $this->ssh->delete($this->_home() . '/' . self::JOBS . '/' . $token);
+    }
+
+    private function _home(): string
+    {
+        $home = @$this->ssh->sftp_realpath('.');
+        if (!is_string($home) || '/' !== substr($home, 0, 1)) {
+            throw new \RuntimeException(_('The home folder of the storage account cannot be read.'));
+        }
+        return rtrim($home, '/');
+    }
+
+    private function _put(string $path, string $text): void
+    {
+        ($this->alive)();
+        $file = @fopen($this->ssh->sftpUrl($path), 'wb');
+        $done = is_resource($file);
+        for ($at = 0; $done && $at < strlen($text); $at += (int)$count) {
+            // A write over SFTP can take a part only.
+            $count = @fwrite($file, substr($text, $at, 32768));
+            $done = (int)$count > 0;
+        }
+        if (is_resource($file)) {
+            $done = @fclose($file) && $done;
+        }
+        $stat = $done ? @$this->ssh->sftp_lstat($path) : false;
+        if (!is_array($stat) || strlen($text) !== (int)($stat['size'] ?? -1)) {
+            throw new \RuntimeException(_('The plan of the copy could not be written on the storage node.'));
         }
     }
 
-    private function _walk(string $base, string $relative, array &$files): void
+    private static function _isPlainName($name): bool
+    {
+        // u: a name that is not UTF-8 is refused too, as the stored list is JSON.
+        return is_string($name) && 1 === preg_match('/\A[^\/\\\\%\x00-\x1f\x7f]+\z/Du', $name)
+            && !SyncPathRules::isPoolAliasPath($name);
+    }
+
+    /** False when the folder has something that a move refuses. */
+    private function _walk(string $base, string $relative, array &$files): bool
     {
         $directory = $base . ($relative === '' ? '' : '/' . $relative);
         $names = $this->ssh->listDir($directory);
         if (!is_array($names)) {
             throw new \RuntimeException(_('A folder of the current image cannot be read.'));
         }
-        foreach (array_diff($names, ['.', '..']) as $name) {
+        if ([] === $names && '' !== $relative) {
+            $files[$relative] = null;
+        }
+        foreach ($names as $name) {
             ($this->alive)();
-            if (!is_string($name) || !preg_match('/\A[^\/\\\\%\x00-\x1f\x7f]+\z/D', $name)
-                || SyncPathRules::isPoolAliasPath($name)
-                || in_array($name, [StoreId::FILE, StoreId::COPY], true)
-            ) {
-                throw new \RuntimeException(_('An unsafe path was found in the current image.'));
+            if (!self::_isPlainName($name) || in_array($name, [StoreId::FILE, StoreId::COPY], true)) {
+                return false;
             }
             $path = $directory . '/' . $name;
             $rel = $relative === '' ? $name : $relative . '/' . $name;
             $stat = @$this->ssh->sftp_lstat($path);
-            if (is_array($stat) && (($stat['mode'] ?? 0) & 0170000) === 0040000) {
-                $files[$rel] = null;
-                $this->_walk($base, $rel, $files);
+            if (!is_array($stat) || !isset($stat['mode'], $stat['size'], $stat['mtime'])) {
+                throw new \RuntimeException(_('A file of the current image cannot be read.'));
+            }
+            $type = $stat['mode'] & 0170000;
+            if (0040000 === $type) {
+                if (!$this->_walk($base, $rel, $files)) {
+                    return false;
+                }
+            } elseif (0100000 === $type) {
+                $files[$rel] = [(int)$stat['size'], (int)$stat['mtime']];
             } else {
-                $files[$rel] = $this->_file($path);
+                return false;
             }
         }
+        return true;
     }
 
-    private function _directory(string $path): void
+    private function _directory(string $path, int $mode = 0755): void
     {
-        if ($this->ssh->isGone($path) && !@$this->ssh->sftp_mkdir($path, 0755, false)) {
-            throw new \RuntimeException(_('A staging folder could not be created.'));
+        if (!$this->exists($path) && !@$this->ssh->sftp_mkdir($path, $mode, false)) {
+            throw new \RuntimeException(sprintf(_('The folder %s could not be made on the storage node.'), $path));
         }
         $this->_check($path, 0040000);
     }
 
-    private function _check(string $path, int $type): array
+    private function _isType(string $path, int $type): bool
     {
         $stat = @$this->ssh->sftp_lstat($path);
-        if (!is_array($stat) || (($stat['mode'] ?? 0) & 0170000) !== $type) {
-            throw new \RuntimeException(_('A move path is missing or is not a regular file or folder.'));
+        if (!is_array($stat)) {
+            throw new \RuntimeException(sprintf(_('The storage node did not say whether %s is there.'), $path));
         }
-        return $stat;
+        return (($stat['mode'] ?? 0) & 0170000) === $type;
     }
 
-    private function _file(string $path): array
+    private function _check(string $path, int $type): void
     {
-        $stat = $this->_check($path, 0100000);
-        $read = $this->_transfer($path);
-        $fields = array_fill_keys(['size', 'mode', 'mtime', 'ctime', 'ino', 'dev'], true);
-        if ($read[0] !== (int)$stat['size']
-            || array_intersect_key($this->_check($path, 0100000), $fields) !== array_intersect_key($stat, $fields)
-        ) {
-            throw new \RuntimeException(_('A file changed while the move read it.'));
-        }
-        return $read;
-    }
-
-    private function _copy(string $from, string $to, array $entry): void
-    {
-        $this->_check($from, 0100000);
-        $mode = $this->ssh->isGone($to) ? 'xb' : 'wb';
-        if ('wb' === $mode) {
-            $this->_check($to, 0100000);
-        }
-        $out = @fopen($this->ssh->sftpUrl($to), $mode);
-        if (!is_resource($out)) {
-            throw new \RuntimeException(_('A staged file could not be opened for writing.'));
-        }
-        try {
-            if ($this->_transfer($from, $out) !== $entry || !fflush($out)) {
-                throw new \RuntimeException(_('A staged file could not be copied in full.'));
-            }
-        } finally {
-            fclose($out);
-        }
-    }
-
-    /** Hash bytes as read, with a connection check between chunks. */
-    private function _transfer(string $path, $out = null): array
-    {
-        $in = @fopen($this->ssh->sftpUrl($path), 'rb');
-        if (!is_resource($in)) {
-            throw new \RuntimeException(_('A current image file could not be opened.'));
-        }
-        $size = 0;
-        $hash = hash_init('sha256');
-        try {
-            while (!feof($in)) {
-                ($this->alive)();
-                $bytes = fread($in, 1048576);
-                if ($bytes === false || ($bytes === '' && !feof($in))) {
-                    throw new \RuntimeException(_('A current image file could not be read in full.'));
-                }
-                $count = strlen($bytes);
-                if ($out !== null && $count > 0 && fwrite($out, $bytes) !== $count) {
-                    throw new \RuntimeException(_('A staged file could not be written in full.'));
-                }
-                $size += $count;
-                hash_update($hash, $bytes);
-            }
-            return [$size, hash_final($hash)];
-        } finally {
-            fclose($in);
+        if (!$this->_isType($path, $type)) {
+            throw new \RuntimeException(sprintf(_('%s is a link or is not a folder.'), $path));
         }
     }
 }
