@@ -318,9 +318,9 @@ $t->check(
     && 5 === $opts[CURLOPT_CONNECTTIMEOUT]
 );
 // The real request builder, as the page uses it: FOGURLRequests::_getOptions
-// with this server's host in its own-host list and a live session id. An
-// iPXE client sends no session cookie, and boot.php would block on the
-// session lock that this request holds.
+// with this server's host in its own-host list and a live session id. No
+// request carries the session cookie of the user (#4294). boot.php would also
+// block on the session lock that this request holds.
 session_id('pxehealthsession1234567890');
 $fr = new \FOG\Net\FOGURLRequests();
 $proxy = new \ReflectionProperty($fr, '_proxy');
@@ -335,18 +335,16 @@ $built = $getOptions->invoke(
 $sent = implode("\n", (array)($built[CURLOPT_HTTPHEADER] ?? []));
 $t->check(
     'the menu request to the own host carries no session cookie',
-    '' === (string)($built[CURLOPT_COOKIE] ?? 'unset') && 1 !== preg_match('/^Cookie:/mi', $sent)
+    !isset($built[CURLOPT_COOKIE]) && 1 !== preg_match('/^Cookie:/mi', $sent)
     && false === strpos($sent . (string)($built[CURLOPT_COOKIE] ?? ''), 'pxehealthsession')
 );
-// The control: a request with no options of its own does carry the cookie, so
-// the check above would fail if the options stopped suppressing it.
 $plain = $getOptions->invoke(
     $fr,
-    new \FOG\Net\FOGRollingURL('https://fog.example.test/fog/service/ipxe/boot.php', 'GET', [], [], [])
+    new \FOG\Net\FOGRollingURL('https://fog.example.test/fog/status/hw.php', 'GET', [], [], [])
 );
 $t->check(
-    'control: without the menu options the class does send the session cookie',
-    false !== strpos((string)($plain[CURLOPT_COOKIE] ?? ''), 'pxehealthsession')
+    'a request to a storage node carries no session cookie',
+    false === strpos((string)json_encode($plain), 'pxehealthsession')
 );
 // The URL and the host check, through the helper.
 $t->check(

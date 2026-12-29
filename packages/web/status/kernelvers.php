@@ -14,6 +14,7 @@
 use FOG\Auth\Authorization;
 use FOG\Base\FOGCore;
 use FOG\Base\FOGPage;
+use FOG\Boot\FosTlsPin;
 use FOG\Util\VersionLabel;
 
 /**
@@ -79,14 +80,20 @@ if (isset($_POST['url'])) {
         exit;
     }
 
-    $res = $FOGURLRequests
-        ->process($url);
-    foreach ((array) $res as &$response) {
-        echo $response;
-        unset($response);
-    }
+    // This server answers for itself below, in the language and the time zone of
+    // the user. Another FOG on this machine has another path.
+    if (($parts['path'] ?? '') !== '/' . FOGPage::webrootPath() . '/status/kernelvers.php'
+        || !FosTlsPin::ownsAddress(FOGCore::resolveHostname(trim($parts['host'], '[]')))
+    ) {
+        $res = $FOGURLRequests
+            ->process($url);
+        foreach ((array) $res as &$response) {
+            echo $response;
+            unset($response);
+        }
 
-    exit;
+        exit;
+    }
 }
 /**
  * Every file in the configured boot directory, with what is known about it.
@@ -134,6 +141,7 @@ $bootFileRows = function () {
                 '@' . $info['mtime'],
                 'Y-m-d H:i:s'
             ),
+            'mtime' => (int)$info['mtime'],
             'size' => $info['size']
         ];
     }
@@ -161,11 +169,7 @@ $bootFileRows = function () {
 
     return $rows;
 };
-$roleLabels = [
-    FOGPage::BOOT_ROLE_KERNEL => _('FOS Kernel'),
-    FOGPage::BOOT_ROLE_INIT => _('FOS Init'),
-    FOGPage::BOOT_ROLE_PAYLOAD => _('Boot Payload')
-];
+$roleLabels = FOGPage::bootRoleLabels();
 $rows = $bootFileRows();
 // The role's display name travels with the row: the browser must not hold a
 // second copy of the role vocabulary that can drift from the server's.

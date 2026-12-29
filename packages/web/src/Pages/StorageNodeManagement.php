@@ -1980,7 +1980,11 @@ class StorageNodeManagement extends FOGPage
             };
             $html .= '<tr>'
                 . '<td>' . $cell('name') . '</td>'
-                . '<td>' . ($cell('role_label') ?: $cell('role')) . '</td>'
+                // The name in the user's language: the node does not know it.
+                . '<td>' . (
+                    \Initiator::e(self::bootRoleLabels()[$text($row['role'] ?? '')] ?? '') ?:
+                    ($cell('role_label') ?: $cell('role'))
+                ) . '</td>'
                 . '<td>' . (
                     $cell('version') ?:
                     '<span class="text-muted">' . _('not readable') . '</span>'
@@ -1989,7 +1993,12 @@ class StorageNodeManagement extends FOGPage
                     $cell('release') ?:
                     '<span class="text-muted">' . $cell('note') . '</span>'
                 ) . '</td>'
-                . '<td>' . $cell('installed') . '</td>'
+                . '<td>' . (
+                    // In the time zone of the user. An older node sends no mtime.
+                    is_int($row['mtime'] ?? null) ?
+                    \Initiator::e(self::formatTime('@' . $row['mtime'], 'Y-m-d H:i:s')) :
+                    $cell('installed')
+                ) . '</td>'
                 . '</tr>';
         }
         return $html . '</tbody></table></div></div>';
