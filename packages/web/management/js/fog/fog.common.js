@@ -1414,6 +1414,54 @@ $.hideModal = function(modal) {
   }
   $m.modal('hide');
 };
+// Make Cancel and Escape final in a dialog that confirms a delete.
+//
+// The dialog stays on screen while it fades, and Bootstrap drops a hide()
+// made in the fade-in without an event. So a click on Cancel and a fast click
+// on the confirm button could still delete. Ask canceled() in the confirm
+// handler before you send anything.
+//
+// The state is on the dialog element, so each caller for one dialog reads the
+// same one. Call this after registerModal(), which removes these handlers.
+$.guardConfirm = function(modal, confirmBtn) {
+  var ns = '.fogGuardConfirm',
+    // On document: focus is not in the dialog during the fade-in.
+    escapeEvent = 'keydown' + ns + '-' + modal.attr('id'),
+    guard = {
+      canceled: function() {
+        return modal.data('fogConfirmCanceled') !== false;
+      }
+    };
+  function markCanceled() {
+    modal.data('fogConfirmCanceled', true);
+    confirmBtn.prop('disabled', true);
+  }
+  function cancel() {
+    markCanceled();
+    $.hideModal(modal);
+  }
+
+  if (!modal.length) {
+    return guard;
+  }
+  modal.off(ns)
+    .on('show.bs.modal' + ns, function() {
+      modal.data({fogConfirmCanceled: false, fogConfirmOpen: true});
+      confirmBtn.prop('disabled', false);
+    })
+    // No $.hideModal() here: the dialog is already closing.
+    .on('hide.bs.modal' + ns, markCanceled)
+    .on('hidden.bs.modal' + ns, function() {
+      modal.data('fogConfirmOpen', false);
+    })
+    .on('click' + ns, '[data-bs-dismiss="modal"]', cancel);
+  $(document).off(escapeEvent).on(escapeEvent, function(e) {
+    if (e.key === 'Escape' && modal.data('fogConfirmOpen')) {
+      cancel();
+    }
+  });
+  return guard;
+};
 // The permission grid of an API token or OAuth client form
 // (TokenIssueForm::scopeMatrix()). A row's All box ticks and disables the
 // row's other cells; the Administrator box disables the whole grid. A cell
@@ -2427,7 +2475,8 @@ $.registerGeneralTab = function(opts) {
     deleteConfirm = $(opts.confirmSel || '#confirmDeleteModal'),
     updateTitle = opts.updateTitle !== false,
     trimName = opts.trimName === true,
-    originalName = nameInput ? nameInput.val() : null;
+    originalName = nameInput ? nameInput.val() : null,
+    confirmGuard = $.guardConfirm(deleteModal, deleteConfirm);
 
   function readName() {
     var v = nameInput.val();
@@ -2469,6 +2518,9 @@ $.registerGeneralTab = function(opts) {
     deleteModal.modal('show');
   });
   deleteConfirm.on('click', function() {
+    if (confirmGuard.canceled()) {
+      return;
+    }
     var action = '../management/index.php?node=' + Common.node
         + '&sub=delete&id=' + Common.id,
       delOpts = (typeof opts.deleteOpts === 'function') ? opts.deleteOpts() : null;
@@ -2580,6 +2632,7 @@ $.registerAssociationTab = function(opts) {
     removeBtn = $('#' + slug + '-remove'),
     deleteModal = $('#' + item + 'DelModal'),
     deleteConfirm = $('#confirm' + item + 'DeleteModal'),
+    confirmGuard = $.guardConfirm(deleteModal, deleteConfirm),
     // data-remove-locked: the server rendered Remove locked (a bundle with a
     // grantor outside the user's sites), so no ticked box can be unticked.
     removeLocked = removeBtn.attr('data-remove-locked') === '1',
@@ -2794,6 +2847,9 @@ $.registerAssociationTab = function(opts) {
   });
 
   deleteConfirm.on('click', function() {
+    if (confirmGuard.canceled()) {
+      return;
+    }
     // One request per confirm: a double-click sent the removal twice, and
     // the second identical refusal toast tripped Bootstrap (#2723).
     if (deleteConfirm.prop('disabled')) {
@@ -5096,7 +5152,9 @@ $.confirmDelete = function(count, cb, opts) {
       ? (confirmBtn.data('reauthLang')
         || confirmBtn.data('reauthLang', confirmBtn.text()).data('reauthLang'))
       : deleteLang,
-    noun = opts.noun || Common.node;
+    noun = opts.noun || Common.node,
+    confirmed = false,
+    confirmGuard;
 
   confirmBtn.text(lang.replace('{0}', count).replace('{node}', noun + (count != 1 ? 's' : '')));
   // enable all buttons in case the modal is already being shown
@@ -5104,6 +5162,10 @@ $.confirmDelete = function(count, cb, opts) {
   modal.registerModal(
     // On show
     function(e) {
+      // A click in the fade-in already decided: leave the buttons off.
+      if (confirmed || confirmGuard.canceled()) {
+        return;
+      }
       modal.setContainerDisable(false);
     },
     // On close
@@ -5111,9 +5173,14 @@ $.confirmDelete = function(count, cb, opts) {
       cb('closed');
     }
   );
+  confirmGuard = $.guardConfirm(modal, confirmBtn);
 
   confirmBtn.off('click');
   confirmBtn.on('click', function(e) {
+    if (confirmGuard.canceled()) {
+      return;
+    }
+    confirmed = true;
     modal.setContainerDisable(true);
     cb(null);
   });

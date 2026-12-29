@@ -177,6 +177,7 @@ $t->check(
     'the remove-confirm returns early while disabled, disables itself, and re-enables on hidden.bs.modal before $.deleteAssociated (#2723)',
     (bool)preg_match(
         '~deleteConfirm\.on\(\'click\',\s*function\(\)\s*\{\s*'
+        . 'if\s*\(confirmGuard\.canceled\(\)\)\s*\{\s*return;\s*\}\s*'
         . 'if\s*\(deleteConfirm\.prop\(\'disabled\'\)\)\s*\{\s*return;\s*\}\s*'
         . 'deleteConfirm\.prop\(\'disabled\',\s*true\);\s*'
         . 'deleteModal\.one\(\'hidden\.bs\.modal\',\s*function\(\)\s*\{\s*'
