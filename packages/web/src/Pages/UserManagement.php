@@ -84,8 +84,8 @@ class UserManagement extends FOGPage
         $this->attributes = [
             [],
             [],
-            ['width' => 22],
-            ['width' => 22]
+            [],
+            []
         ];
         $types = [];
         self::$HookManager->processEvent(

@@ -354,6 +354,7 @@ class RoleManagement extends FOGPage
             }
         }
         $nodeLabels = Authorization::permNodeLabels();
+        $pluginTitles = self::pluginMenuTitles();
         $actionLabels = Authorization::permActionLabels();
 
         echo self::makeFormTag(
@@ -403,7 +404,9 @@ class RoleManagement extends FOGPage
         echo '</tr></thead>';
         echo '<tbody>';
         foreach ($registry as $rnode => $nodeActions) {
-            $label = $nodeLabels[$rnode] ?? ucfirst($rnode);
+            $label = $nodeLabels[$rnode]
+                ?? $pluginTitles[$rnode]
+                ?? ucfirst($rnode);
             echo '<tr>';
             echo '<td>' . \Initiator::e($label) . '</td>';
             foreach ($actions as $action) {
