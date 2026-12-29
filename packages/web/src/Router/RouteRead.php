@@ -891,6 +891,11 @@ final class RouteRead extends FOGBase
                     $columns[] = [
                         'db' => $real,
                         'dt' => $common,
+                        // An unknown word reads as "Never reported", so it
+                        // sorts with the hosts that have none.
+                        'order' => "IF(`$real` IN ('"
+                            . implode("','", SecureBootState::all())
+                            . "'), `$real`, '')",
                         'formatter' => function ($d, $row) {
                             // PLAIN TEXT, no badge, unlike pingstatus below.
                             // This column is in the host export, and
@@ -937,6 +942,7 @@ final class RouteRead extends FOGBase
                     $columns[] = [
                         'db' => $real,
                         'dt' => 'sbenrollfresh',
+                        'nogroup' => true,
                         'formatter' => function ($d, $row) {
                             return SecureBootState::enrollmentFreshness($d);
                         }
@@ -973,6 +979,9 @@ final class RouteRead extends FOGBase
                     $columns[] = [
                         'db' => $real,
                         'dt' => $common,
+                        // The badge of an answer names the probe too.
+                        'order' => "CONCAT(COALESCE(`$real`, ''), ' ', "
+                            . "COALESCE(`hostPingMethod`, ''))",
                         'formatter' => function ($d, $row) {
                             // hostPingCode is FOUR states, not two, and the
                             // third is the one this column used to get
@@ -1209,6 +1218,7 @@ final class RouteRead extends FOGBase
                         ? [
                             'db' => $real,
                             'dt' => $common,
+                            'nogroup' => true,
                             'formatter' => function ($d, $row) {
                                 return HardwareModelRule::otherConditions($d);
                             }
@@ -1219,6 +1229,8 @@ final class RouteRead extends FOGBase
                     $columns[] = [
                         'db' => $real,
                         'dt' => $common,
+                        // It sorts by the reported text and shows it rounded.
+                        'nogroup' => true,
                         'formatter' => function ($d, $row) {
                             if (!$d) {
                                 // '' rather than EMPTY_CELL, same reason as
@@ -1247,6 +1259,8 @@ final class RouteRead extends FOGBase
                     $columns[] = [
                         'db' => $real,
                         'dt' => 'regMenuText',
+                        // Every number with no label reads as blank.
+                        'order' => "IF(`$real` BETWEEN 0 AND 7, `$real`, -1)",
                         'formatter' => function ($d, $row) {
                             return PXEMenuOptionsManager::regText($d);
                         }
@@ -1509,6 +1523,8 @@ final class RouteRead extends FOGBase
                 $columns[] = [
                     'db' => 'stGroupHostID',
                     'dt' => 'hostLink',
+                    // A host and a group can have the same ID.
+                    'order' => 'IF(`stIsGroup`, 1000000000, 0) + `stGroupHostID`',
                     'prime' => function ($rows) use ($scope) {
                         self::primeRel(
                             $scope,
@@ -1538,6 +1554,8 @@ final class RouteRead extends FOGBase
                 $columns[] = [
                     'db' => 'stType',
                     'dt' => 'type',
+                    // Every type but C reads as "Delayed".
+                    'order' => "LOWER(`stType`) = 'c'",
                     'formatter' => function ($d, $row) {
                         $type = strtolower($d);
                         switch ($type) {
@@ -1590,6 +1608,8 @@ final class RouteRead extends FOGBase
                 $columns[] = [
                     'db' => 'stID',
                     'dt' => 'starttime',
+                    // It comes from the schedule and sorts by the ID.
+                    'nogroup' => true,
                     'formatter' => function ($d, $row) use ($startTime) {
                         return $startTime($d, $row, false);
                     }
@@ -1678,11 +1698,13 @@ final class RouteRead extends FOGBase
                     function ($d, $row) use ($snapinTaskHost) {
                         $host = $snapinTaskHost($d);
                         return $host ? $host->get('id') : '';
-                    }
+                    },
+                    '`hosts`.`hostID`'
                 );
                 $columns[] = [
                     'db' => 'stJobID',
                     'dt' => 'hostname',
+                    'order' => self::_hostNameOrder($classname),
                     'formatter' => function ($d, $row) use ($snapinTaskHost) {
                         $host = $snapinTaskHost($d);
                         return $host ? $host->get('name') : '';
@@ -1742,7 +1764,11 @@ final class RouteRead extends FOGBase
                     'Snapin',
                     function ($d, $row) use ($scope) {
                         return self::rel($scope, 'Snapin', $d)->get('name');
-                    }
+                    },
+                    // Every task of a deleted snapin reads as blank. The
+                    // table is not joined, so the sort reads it.
+                    '(SELECT `sName` FROM `snapins` '
+                        . 'WHERE `sID` = `snapinTasks`.`stSnapinID`)'
                 );
                 $columns[] = self::relColumn(
                     $scope,
@@ -1764,6 +1790,8 @@ final class RouteRead extends FOGBase
                 $columns[] = [
                     'db' => 'stCheckinDate',
                     'dt' => 'diff',
+                    // It sorts by the start time, not by the duration.
+                    'nogroup' => true,
                     'formatter' => function ($d, $row) {
                         $start = $d;
                         $end = $row['stCompleteDate'];
@@ -1957,7 +1985,7 @@ final class RouteRead extends FOGBase
                     function ($d, $row) use ($scope) {
                         return self::rel($scope, 'StorageNode', $d)->getClientLoad();
                     }
-                );
+                ) + ['nogroup' => true];
                 $columns[] = self::relColumn(
                     $scope,
                     'ngmID',
@@ -1973,7 +2001,7 @@ final class RouteRead extends FOGBase
                             $node->get('webroot')
                         );
                     }
-                );
+                ) + ['nogroup' => true];
                 /*$columns[] = [
                     'db' => 'ngmID',
                     'dt' => 'online',
@@ -2043,7 +2071,8 @@ final class RouteRead extends FOGBase
                     'Host',
                     function ($d, $row) use ($scope, $classname) {
                         return self::_hostLabel($scope, $d, $row, $classname);
-                    }
+                    },
+                    self::_hostNameOrder($classname)
                 );
                 $columns[] = [
                     'db' => 'utAction',
@@ -3933,6 +3962,9 @@ final class RouteRead extends FOGBase
      * alphanumeric, so "ab 9" still comes before "abc 1" -- the name
      * remains the primary key of the sort.
      *
+     * The stored name answers for a deleted host, as in _hostLabel(), so the
+     * rows that show the same name are next to each other (#4303).
+     *
      * @param string $classname The lowercased class being listed.
      *
      * @return string|null The ORDER BY expression, or null if unavailable.
@@ -3959,7 +3991,11 @@ final class RouteRead extends FOGBase
         // development server -- would get a NULL key. Those rows all render
         // an empty host cell and belong in one group, which is what a shared
         // non-NULL key gives them.
-        return "CONCAT(COALESCE(`hosts`.`hostName`, ''), ' ', COALESCE({$id}, 0))";
+        $stored = self::_hostNameColumn($classname);
+        $name = null === $stored
+            ? '`hosts`.`hostName`'
+            : "NULLIF(`hosts`.`hostName`, ''), `$stored`";
+        return "CONCAT(COALESCE($name, ''), ' ', COALESCE({$id}, 0))";
     }
     /**
      * Strips the `data` envelope off a route payload.

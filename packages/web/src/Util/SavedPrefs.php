@@ -59,6 +59,12 @@ class SavedPrefs extends FOGBase
      * @var string
      */
     const SEARCH_ROW = '.searchrow';
+    /**
+     * What the key of the group of a table adds to the key of the table.
+     *
+     * @var string
+     */
+    const GROUP = '.group';
 
     /**
      * What is saved for a user.
@@ -220,7 +226,8 @@ class SavedPrefs extends FOGBase
      * The table that a preference belongs to.
      *
      * The key is dt.<node>.<sub>.<table id>, from fogStateKey(). The search
-     * row of a table adds SEARCH_ROW. A page opened without a sub is its list.
+     * row of a table adds SEARCH_ROW, and its group adds GROUP. A page opened
+     * without a sub is its list.
      *
      * @param string $key   the preference key
      * @param array  $pages node => title
@@ -231,8 +238,10 @@ class SavedPrefs extends FOGBase
     private static function _table(string $key, array $pages): ?array
     {
         $base = $key;
-        if (self::SEARCH_ROW === substr($key, -strlen(self::SEARCH_ROW))) {
-            $base = (string)substr($key, 0, -strlen(self::SEARCH_ROW));
+        foreach ([self::SEARCH_ROW, self::GROUP] as $suffix) {
+            if ($suffix === substr($key, -strlen($suffix))) {
+                $base = (string)substr($key, 0, -strlen($suffix));
+            }
         }
         $parts = explode('.', $base, 4);
         if (4 !== count($parts) || 'dt' !== $parts[0] || '' === $parts[3]) {

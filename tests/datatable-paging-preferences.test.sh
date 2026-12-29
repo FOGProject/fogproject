@@ -22,7 +22,7 @@ function extract(signature, end) {
   return source.slice(start, finish + end.length);
 }
 
-function init(mode, length, {server, local, failed, reset, tableOptions} = {}) {
+function init(mode, length, {server, local, failed, reset, tableOptions, group} = {}) {
   const initialized = Symbol('DataTables initialized');
   const settings = {sTableId: 'dataTable'};
   let saved, restored, initializedOptions, copied = false, dropped = false;
@@ -46,6 +46,12 @@ function init(mode, length, {server, local, failed, reset, tableOptions} = {}) {
   const sandbox = vm.createContext({
     $, searchBuilderButton: {}, savedFiltersButton: {}, columnSearchButton: {},
     fogMemoizeResponsiveMeasure() {}, fogGuardScroller() {}, fogHoldEarlyDraw() {},
+    // #4303: group is undefined when the list cannot group, else its column.
+    groupByButton: {name: 'fogGroup'}, fogCanGroup: () => group !== undefined,
+    fogGroupList(node, opts) {
+      if (group) { opts.rowGroup = {dataSrc: group}; }
+      return !!group;
+    },
     fogDescriptionColumns: () => [], fogKeptDescriptionColumns: () => [],
     fogStateKey: () => 'dt.image.list.dataTable',
     fogOrderKeys: () => [['name', 'desc']], fogColWidthStore: {},
@@ -147,6 +153,18 @@ for (const mode of [undefined, '', 'infinite']) {
   assert.deepEqual(start(mode, {scroller: false, paging: false}), {...pages, paging: false});
 }
 assert.deepEqual(start('paged', {scroller: false}), pages);
+// #4303: a list that a person grouped has pages in each mode, of the default
+// length at first. A list with no group follows the mode of the server.
+for (const mode of ['infinite', 'paged']) {
+  const grouped = init(mode, '25', {group: 'name', server: scrolling.save(state)});
+  assert.ok(!grouped.options.scroller);
+  assert.equal(grouped.options.lengthChange, true);
+  checkReset(grouped, 25);
+  assert.equal(init(mode, '25', {group: 'name', server: saved}).restored.length, 10, 'a chosen length stays');
+}
+assert.equal(init('infinite', '25', {group: ''}).options.scroller, true);
+const hasButton = group => init('infinite', '25', {group}).options.buttons.some(b => b.name === 'fogGroup');
+assert.deepEqual([undefined, '', 'name'].map(hasButton), [false, true, true]);
 // A layout of another mode loses its length and its position, and only those.
 const tall = {scroller: false};
 checkReset(init('infinite', '25', {server: saved, tableOptions: tall}), 25);

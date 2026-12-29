@@ -55,6 +55,36 @@ final class HardwareCatalogJson extends FOGBase
         return is_array($rows) ? $rows : [];
     }
     /**
+     * The ORDER BY terms of a DataTables request, one for each order entry.
+     *
+     * The column goes by the data name the grid sends: a user can drag a
+     * column (ColReorder), which changes its index and not its name. An entry
+     * on a column outside $by is dropped.
+     *
+     * @param mixed  $order   the `order` of the request
+     * @param mixed  $columns the `columns` of the request
+     * @param array  $by      data name => trusted SQL, the columns that sort
+     * @param string $default the data name to sort by when no entry is left
+     *
+     * @return string
+     */
+    public static function gridOrder($order, $columns, array $by, string $default): string
+    {
+        $terms = [];
+        foreach (is_array($order) ? $order : [] as $entry) {
+            if (!is_array($entry) || !isset($entry['column'])) {
+                continue;
+            }
+            $key = $columns[(int)$entry['column']]['data'] ?? '';
+            if (!is_string($key) || !isset($by[$key])) {
+                continue;
+            }
+            $terms[] = $by[$key]
+                . ('desc' === strtolower((string)($entry['dir'] ?? '')) ? ' DESC' : ' ASC');
+        }
+        return $terms ? implode(', ', $terms) : $by[$default] . ' ASC';
+    }
+    /**
      * The status and the JSON body of a list, as {"data": [...]}.
      *
      * @param array $data the rows

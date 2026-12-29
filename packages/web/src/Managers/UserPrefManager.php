@@ -15,6 +15,7 @@ namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
 use FOG\Items\UserPref;
+use FOG\Util\SavedPrefs;
 
 /**
  * User preference manager class.
@@ -113,6 +114,35 @@ class UserPrefManager extends FOGManagerController
                 [
                     ':uid' => (int)$userID,
                     ':prefix' => addcslashes((string)$prefix, '\\%_') . '%'
+                ]
+            )
+            ->fetch('', 'fetch_all')
+            ->get();
+
+        return is_array($rows) ? array_column($rows, 'upValue', 'upKey') : [];
+    }
+
+    /**
+     * Reads the column that a user groups each list by (#4303).
+     *
+     * The shell prints it on every page, so only these keys are read, and not
+     * every saved layout.
+     *
+     * @param int $userID The user.
+     *
+     * @return array dt.<node>.<sub>.<table>.group => column key; empty when
+     *               the read fails.
+     */
+    public function tableGroups($userID)
+    {
+        $rows = self::$DB
+            ->query(
+                'SELECT `upKey`, `upValue` FROM `userPrefs`'
+                . ' WHERE `upUserID` = :uid AND `upKey` LIKE :groups',
+                [],
+                [
+                    ':uid' => (int)$userID,
+                    ':groups' => 'dt.%' . SavedPrefs::GROUP
                 ]
             )
             ->fetch('', 'fetch_all')

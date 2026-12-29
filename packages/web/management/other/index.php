@@ -19,6 +19,7 @@ use FOG\Auth\CSRF;
 use FOG\Base\FOGPage;
 use FOG\Base\Page;
 use FOG\Items\Setting;
+use FOG\Managers\UserPrefManager;
 use FOG\Util\VersionLabel;
 use FOG\Util\WebLogo;
 
@@ -515,6 +516,14 @@ if (in_array(strtolower($pageLength), ['search', 'list'])) {
 ?>
                 <?= FOGPage::makeInput('pageLength', 'pageLength', '', 'hidden', 'pageLength', self::getSetting('FOG_VIEW_DEFAULT_SCREEN')); ?>
                 <?= FOGPage::makeInput('scrollMode', 'scrollMode', '', 'hidden', 'scrollMode', self::getSetting('FOG_TABLE_SCROLL_MODE')); ?>
+                <?php
+                // The mode of a list is chosen before any request can answer,
+                // so the page brings the groups along.
+                ?>
+                <script type="application/json" id="fog-table-groups"><?= json_encode(
+                    (object)(new UserPrefManager())->tableGroups(self::$FOGUser->get('id')),
+                    JSON_HEX_TAG | JSON_HEX_AMP
+                ); ?></script>
                 <?= FOGPage::makeInput('showpass', 'showpass', '', 'hidden', 'showpass', self::getSetting('FOG_ENABLE_SHOW_PASSWORDS')); ?>
                 <?php
                 // Where the REST API lives, for the JS that stores a user's

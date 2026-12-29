@@ -2401,27 +2401,20 @@ class HardwareModelManagement extends FOGPage
             is_array($search) ? (string)($search['value'] ?? '') : ''
         );
         // The orderable columns, by the data name the grid sends for each
-        // column: a user can drag a column (ColReorder), which changes its
-        // index and not its name. The last column (Why no model) is computed
-        // by the matcher for the rows of one page, so it is neither
-        // orderable nor searchable.
+        // column. The last column (Why no model) is computed by the matcher
+        // for the rows of one page, so it is neither orderable nor searchable.
         $by = [
             'name' => '`hostName`',
-            'sysman' => '`iSysman`',
-            'sysproduct' => '`iSysproduct`',
-            'sysversion' => '`iSysversion`',
-            'mbproductname' => '`iMbproductname`'
+            // The text as the page shows it: the stored text can differ in
+            // its entities for two rows that read the same.
+            'sysman' => '`sysman`',
+            'sysproduct' => '`sysproduct`',
+            'sysversion' => '`sysversion`',
+            'mbproductname' => '`mbproductname`'
         ];
         $order = self::requestParam('order', []);
         $columns = self::requestParam('columns', []);
-        $key = is_array($order) && isset($order[0]['column'])
-            && is_array($columns)
-            ? (string)($columns[(int)$order[0]['column']]['data'] ?? '')
-            : '';
-        $dir = is_array($order) && isset($order[0]['dir'])
-            && 'desc' === strtolower((string)$order[0]['dir'])
-            ? 'DESC'
-            : 'ASC';
+        $orderBy = HardwareCatalogJson::gridOrder($order, $columns, $by, 'name');
         // A host a person set to None is a choice, not a gap: only
         // automatic hosts with no model are listed. The scope is the site
         // scope of the caller: it bounds the total, the filtered count and
@@ -2530,8 +2523,7 @@ class HardwareModelManagement extends FOGPage
             $params
         )[0]['n'] ?? 0);
         $sql = 'SELECT * FROM (' . $grouped . ') `g`' . $where
-            . ' ORDER BY ' . ($by[$key] ?? $by['name'])
-            . ' ' . $dir . ', `hostID` ASC';
+            . ' ORDER BY ' . $orderBy . ', `hostID` ASC';
         // A length of -1 asks for every row.
         if ($length > 0) {
             $sql .= ' LIMIT ' . $length . ' OFFSET ' . $start;
@@ -2576,7 +2568,9 @@ class HardwareModelManagement extends FOGPage
                     '_searchtypes' => FOGManagerController::searchTypes(
                         'hosts',
                         $gridColumns
-                    )
+                    ),
+                    '_groupable' => array_fill_keys(array_keys($by), true)
+                        + ['reason' => false]
                 ],
                 JSON_INVALID_UTF8_SUBSTITUTE
             )

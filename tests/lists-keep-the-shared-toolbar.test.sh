@@ -198,7 +198,8 @@ const openFiles = (role) => {
     let p = openFiles(role);
     p.last().request.resolve(answer([row('one', 'x86_64', 'December 3, 2026'), row('one', 'arm64', 'December 3, 2026')]));
     await settle();
-    check(role + ': the toolbar', toolbar, p.buttons());
+    // Their columns have a key, so a person can group them (#4303).
+    check(role + ': the toolbar', toolbar.concat('Group by'), p.buttons());
     check(role + ': Column search is off', true, p.$(p.button('Column search')).is('.disabled, :disabled'));
     if (p.button('Filter')) {
       await p.filter('Architecture', 'Equals', 'arm64');
