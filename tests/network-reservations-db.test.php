@@ -15,7 +15,7 @@
  *
  * It makes its own scratch database and drops it. Only the tables the
  * manager reads are made: networkReservations from the schema step itself,
- * and a minimal hosts.
+ * and hosts and hostMAC from the schema manifest.
  *
  * Usage: php tests/network-reservations-db.test.php
  * Exit status 0 = pass or skip, 1 = fail.
@@ -105,10 +105,9 @@ if (!preg_match('/\n\/\/ 490\n\$this->schema\[\] = (\[.*?\n\]);/s', $schema, $m)
     exit(1);
 }
 $statements = eval('return ' . $m[1] . ';');
-$pdo->exec(
-    'CREATE TABLE `hosts` (`hostID` int(11) NOT NULL AUTO_INCREMENT, '
-    . '`hostName` varchar(255) DEFAULT NULL, PRIMARY KEY (`hostID`))'
-);
+$manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
+$pdo->exec(portableCreate($pdo, $manifest['tables']['hosts']['create']));
+$pdo->exec(portableCreate($pdo, $manifest['tables']['hostMAC']['create']));
 $pdo->exec("INSERT INTO `hosts` (`hostID`,`hostName`) VALUES (4,'labpc04')");
 foreach ($statements as $sql) {
     $pdo->exec($sql);
@@ -128,7 +127,6 @@ $cols = $pdo->query(
     . " WHERE `TABLE_SCHEMA` = '$dbName' AND `TABLE_NAME` = 'networkReservations' ORDER BY `ORDINAL_POSITION`"
 )->fetchAll();
 $byName = array_column($cols, null, 'COLUMN_NAME');
-$manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
 $t->check(
     'the table has the columns the manifest lists, in its order',
     array_keys($manifest['tables']['networkReservations']['columns']) === array_keys($byName) && 12 === count($cols)
