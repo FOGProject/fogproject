@@ -1310,6 +1310,56 @@ class StoragePaths extends FOGBase
     }
 
     /**
+     * The path of the storage pool that is selected for an image on a node,
+     * when that pool is turned off (#4353). The caller has read the values.
+     *
+     * An external node has no pools of its own, and an image that is being
+     * moved waits for the move.
+     *
+     * @param int|null    $isExternal The external flag of the node.
+     * @param int|null    $isMoving   The moving flag of the assignment, null for none.
+     * @param string|null $path       The path of the pool, null for no pool.
+     * @param int|null    $isEnabled  The switch of the pool, null for no pool.
+     */
+    public static function offPool(?int $isExternal, ?int $isMoving, ?string $path, ?int $isEnabled): ?string
+    {
+        return $isExternal || $isMoving || $isEnabled || '' === (string)$path ? null : $path;
+    }
+
+    /**
+     * The nodes that get no copy of an image, because the storage pool that is
+     * selected there is turned off (#4353). Only the nodes that
+     * ImageReplicationOverview::snapshot() lists as a target count.
+     *
+     * @return array<int, string> node ID => the path of the pool
+     *
+     * @throws \PDOException when the read fails
+     */
+    public static function offPools(int $imageID): array
+    {
+        $rows = self::selections(
+            $imageID,
+            'WHERE n.ngmIsEnabled = 1 AND EXISTS (SELECT 1 FROM images '
+            . 'INNER JOIN imageGroupAssoc ON igaImageID = imageID '
+            . 'WHERE imageID = ? AND igaStorageGroupID = n.ngmGroupID AND imageEnabled = 1 AND imageReplicate = 1 '
+            . 'AND (n.ngmIsMasterNode <> 1 OR n.ngmGroupID <> ' . ImageSource::sourceGroupSubquery('images.imageID') . '))',
+            [$imageID]
+        );
+        $paths = [];
+        foreach ($rows as $row) {
+            $pool = self::selectedPool($row);
+            // The node's own folder with no record has no switch.
+            $path = 'legacy' === $pool
+                ? null
+                : self::offPool($row['isExternal'], $row['moving'], $row[$pool . 'Path'], $row[$pool . 'Enabled']);
+            if (null !== $path) {
+                $paths[(int)$row['nodeID']] = $path;
+            }
+        }
+        return $paths;
+    }
+
+    /**
      * Is there a node, in any storage group, that cannot serve an image now?
      *
      * @param object $image The image that holds the files.

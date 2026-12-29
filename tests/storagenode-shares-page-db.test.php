@@ -171,6 +171,10 @@ $store = static function (array $more = []): void {
 $button = static function (string $html, string $want): bool {
     return false !== strpos($html, 'data-want="' . $want . '"');
 };
+// The buttons are for the selected rows: a row says what it is set to now.
+$now = static function (string $html, string $value) use (&$rev): bool {
+    return false !== strpos($html, '<tr data-share="docs" data-rev="' . $rev . '" data-now="' . $value . '">');
+};
 $rev = FakeFogShare::rev('a');
 $on = ['share' => 'docs', 'rev' => $rev, 'want' => 'on'];
 $may = ['storagenode.view', 'nodeshare.switch'];
@@ -181,8 +185,8 @@ $t->check('no tab without a share', false === strpos(sspRender(1), 'storagenode-
 $store();
 $html = sspRender(1);
 $t->check('a tab with a share', false !== strpos($html, 'id="storagenode-shares"') && false !== strpos($html, '/srv/docs'));
-$t->check('a share that is off has the button to turn it on only', $button($html, 'on') && !$button($html, 'off'));
-$t->check('the button has the rev of the row', false !== strpos($html, 'data-rev="' . $rev . '"'));
+$t->check('one row for the share that is off, with its rev, and one button of each kind', $now($html, 'off')
+    && 1 === substr_count($html, 'data-want="on"') && 1 === substr_count($html, 'data-want="off"'));
 $t->check('the access, the users and the networks are there', false !== strpos($html, 'Read-only')
     && false !== strpos($html, 'jane, @staff, CORP\Domain Users') && false !== strpos($html, '10.0.5.0/24'));
 $html = sspRender(2);
@@ -194,11 +198,11 @@ $t->check('a record of another machine has no tab', false === strpos(sspRender(3
 
 $store(['access' => 'writable', 'state' => 'on']);
 $html = sspRender(1);
-$t->check('a share that is on and writable', false !== strpos($html, 'Writable') && $button($html, 'off') && !$button($html, 'on'));
+$t->check('a share that is on and writable', false !== strpos($html, 'Writable') && $now($html, 'on'));
 foreach (['not active' => 'Not active', 'still shared' => 'Still shared'] as $state => $text) {
     $store(['state' => $state]);
     $html = sspRender(1);
-    $t->check("the state $state has both buttons", false !== strpos($html, $text) && $button($html, 'on') && $button($html, 'off'));
+    $t->check("the state $state is not on or off", false !== strpos($html, $text) && $now($html, $state));
 }
 
 $store();
@@ -243,7 +247,8 @@ foreach ([
 }
 sspSignIn(['storagenode.*']);
 $html = sspRender(1);
-$t->check('storagenode.* sees the tab and no button', false !== strpos($html, '/srv/docs') && !$button($html, 'on'));
+$t->check('storagenode.* sees the tab, no button, and a row that nothing can select', false !== strpos($html, '/srv/docs')
+    && !$button($html, 'on') && !$button($html, 'off') && false === strpos($html, 'data-fog-select'));
 sspSignIn($may);
 $t->check('nodeshare.switch and storagenode.view see the button', $button(sspRender(1), 'on'));
 
@@ -409,7 +414,7 @@ $html = sspRender(1);
 $t->check(
     'the page says that it waits, and who asked, and offers to take it back',
     false !== strpos($html, 'Waiting for the node') && false !== strpos($html, 'asked for by limited')
-    && $button($html, 'off') && !$button($html, 'on')
+    && $now($html, 'on')
 );
 $t->check('"off" replaces it, with a second audit row', 202 === sspPost(['want' => 'off'] + $on) && 'off' === $wanted() && 2 === count($audit()));
 sspPost($on);
