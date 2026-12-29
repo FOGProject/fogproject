@@ -374,6 +374,47 @@ $t->check(
     'warning webhook-rotate=Rotate secret | ' === $got
 );
 
+// The Software grid has its buttons in the card footer, beside its dialogs and
+// the "Unsaved changes" badge, which are not buttons of the row (#4218).
+$softwareRow = static function ($page, $slug) use ($first, $read) {
+    $footer = $first($page, 'card-footer');
+    foreach ($footer ? iterator_to_array($footer->childNodes) : [] as $child) {
+        if ($child instanceof \DOMElement
+            && ("$slug-dirty" === $child->getAttribute('id')
+            || in_array('modal', explode(' ', $child->getAttribute('class')), true))
+        ) {
+            $footer->removeChild($child);
+        }
+    }
+    return $read($footer);
+};
+foreach ([
+    'host' => 'HostManagement',
+    'group' => 'GroupManagement',
+    'bundle' => 'BundleManagement'
+] as $node => $class) {
+    $slug = "$node-software";
+    $left = "danger $slug-remove-selected=Remove selected | ";
+    $link = "secondary $slug-link=Link software";
+    $save = ", primary $slug-save=Save changes";
+    foreach ([
+        [['*'], false, "$left$link [$slug-create=Create New Software]$save"],
+        [["$node.view", "$node.edit"], false, "$left$link$save"],
+        [['*'], true, "$left$link$save"],
+        [["$node.view"], false, 'no row']
+    ] as list($perms, $locked, $want)) {
+        $got = $softwareRow(
+            $draw($node, 'edit', $class, 'renderSoftwareGrid', $perms, [$slug, $node, '', $locked]),
+            $slug
+        );
+        $t->check(
+            "$class::renderSoftwareGrid(), " . implode(' ', $perms) . ($locked ? ', locked' : '')
+            . ":\n      want $want\n      got  $got",
+            $want === $got
+        );
+    }
+}
+
 // Exclude alone is the button, with no menu: makeActionGroup() takes the first
 // action that the user may use. The two firmware actions share one permission
 // today, so the helper is asked.

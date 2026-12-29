@@ -345,6 +345,38 @@ trait FOGPageRender
         $ownerId,
         $noun = ''
     ) {
+        list($action, $modal) = self::_assocCreate($tabSlug, $createNode, $ownerId, $noun);
+        if (null === $action) {
+            return '';
+        }
+        // float-end so it sits on the right with "Add selected": creating is
+        // non-destructive, and destructive actions stay left (the "Remove
+        // selected" side) so destroying something takes deliberate travel.
+        // Secondary rather than primary keeps "Add selected" the row's primary.
+        $buttons .= self::makeButton(
+            $action['id'],
+            $action['text'],
+            'btn btn-secondary float-end',
+            ' type="button" ' . $action['props'] . ' '
+        );
+        return $modal;
+    }
+
+    /**
+     * The "Create New X" action of an association tab and the dialog it opens,
+     * for renderAssocCreate() and renderSoftwareGrid(). The parameters and the
+     * access control are those of renderAssocCreate().
+     *
+     * @param string $tabSlug    The association tab slug.
+     * @param string $createNode The node owning the create form.
+     * @param mixed  $ownerId    Id of the entity being edited.
+     * @param string $noun       Optional display name.
+     *
+     * @return array [the action for makeActionGroup(), the dialog markup], or
+     *               [null, ''] for a user who may not create and associate
+     */
+    private static function _assocCreate($tabSlug, $createNode, $ownerId, $noun = '')
+    {
         // Associating the new item posts to the edit of the page that holds
         // the tab, so that post must be accepted too.
         global $node;
@@ -354,29 +386,24 @@ trait FOGPageRender
                 Authorization::resolvePagePermission($node, 'edit', true)
             )
         ) {
-            return '';
+            return [null, ''];
         }
         $label = _('Create New') . ' '
             . ('' !== $noun ? $noun : ucfirst(_($createNode)));
-        // float-end so it sits on the right with "Add selected": creating is
-        // non-destructive, and destructive actions stay left (the "Remove
-        // selected" side) so destroying something takes deliberate travel.
-        // Secondary rather than primary keeps "Add selected" the row's primary.
         // The node and the association endpoint ride on the button as data
         // attributes -- that is what the JS reads, so no URL is rebuilt there.
-        $buttons .= self::makeButton(
-            "$tabSlug-create",
-            $label,
-            'btn btn-secondary float-end',
-            sprintf(
-                ' type="button" data-create-node="%s" data-assoc-action="%s" ',
+        $action = [
+            'id' => "$tabSlug-create",
+            'text' => $label,
+            'props' => sprintf(
+                'data-create-node="%s" data-assoc-action="%s"',
                 \Initiator::e($createNode),
                 \Initiator::e(
                     self::makeTabUpdateURL($tabSlug, $ownerId)
                 )
             )
-        );
-        return self::makeModal(
+        ];
+        $modal = self::makeModal(
             "$tabSlug-createModal",
             $label,
             sprintf(
@@ -399,6 +426,7 @@ trait FOGPageRender
             'primary',
             'modal-lg'
         );
+        return [$action, $modal];
     }
 
     /**
@@ -413,12 +441,13 @@ trait FOGPageRender
      * Write controls (Save, Link, Create, Remove, the Action select, the
      * drag handle) exist only for a user who holds {node}.edit. This is
      * presentation only: the POST is gated on the server as before. Create
-     * also needs software.create, which renderAssocCreate() checks.
+     * also needs software.create, which _assocCreate() checks.
      *
      * Every button sits below the rows, in the card footer (rule R3 of the
      * grid consistency plan), and no row carries a button (R2). The footer is
      * a block container, so float-end siblings land first-emitted rightmost:
-     * Save (primary) is emitted first, then Link and Create (both secondary).
+     * Save (primary) is emitted first, then one secondary button: Link, with
+     * Create in its menu. Without Create, Link is a plain button with no arrow.
      * Remove selected is the destructive action, so it floats left.
      *
      * @param string $tabSlug   the tab slug: 'host-software' or 'group-software'
@@ -460,25 +489,23 @@ trait FOGPageRender
         $buttons = '';
         $modals = '';
         if ($canEdit) {
-            // Secondary: Save is the one primary of the footer's right
-            // cluster, and Create lands to the left of Link.
-            $buttons = self::makeButton(
-                "$tabSlug-link",
-                _('Link software'),
-                'btn btn-secondary float-end',
-                $locked
-                    ? ' type="button" disabled="disabled" '
-                    : ' type="button" '
-            );
-            // Appends the Create button after Link, so it lands to its left.
+            $actions = [[
+                'id' => "$tabSlug-link",
+                'text' => _('Link software'),
+                'props' => $locked ? 'disabled="disabled"' : ''
+            ]];
             if (!$locked) {
-                $modals .= self::renderAssocCreate(
+                list($create, $modals) = self::_assocCreate(
                     $tabSlug,
                     'software',
-                    $buttons,
                     $this->obj->get('id')
                 );
+                if (null !== $create) {
+                    $actions[] = $create;
+                }
             }
+            // Secondary: Save is the one primary of the footer's right cluster.
+            $buttons = self::makeActionGroup($actions, 'right');
             $modals .= self::makeModal(
                 "$tabSlug-linkModal",
                 _('Link software'),
@@ -627,7 +654,7 @@ trait FOGPageRender
                 'btn btn-primary float-end',
                 $locked ? $props . ' disabled="disabled" ' : $props
             );
-            // Link and Create, secondary, to the left of Save.
+            // Link, with Create in its menu, to the left of Save.
             echo $buttons;
             // Destructive, so left. Opens the forced choice (uninstall or
             // stop managing) for every checked row.
