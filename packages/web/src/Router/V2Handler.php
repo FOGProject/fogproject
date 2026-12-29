@@ -40,7 +40,7 @@ final class V2Handler extends FOGBase
      */
     const QUERY = [
         'list' => ['limit', 'cursor', 'filter', 'sort', 'fields'],
-        'peerExport' => ['limit', 'cursor', 'observations', 'imageAssignments', 'snapinAssignments'],
+        'peerExport' => ['limit', 'cursor', 'observations', 'imageAssignments', 'snapinAssignments', 'hostSettings'],
         'get' => ['fields'],
         'liveList' => ['limit', 'cursor', 'filter', 'sort', 'fields'],
     ];
@@ -201,6 +201,14 @@ final class V2Handler extends FOGBase
                         _('Image assignments must be requested on the host export with imageAssignments=1.')
                     )]);
                 }
+                $settings = self::_text($query, 'hostSettings');
+                if (array_key_exists('hostSettings', $query) && ('host' !== $class || '1' !== $settings)) {
+                    throw V2Entity::refuse([V2Entity::fieldError(
+                        'hostSettings',
+                        'validation.invalid',
+                        _('Host settings must be requested on the host export with hostSettings=1.')
+                    )]);
+                }
                 if (array_key_exists('observations', $query) && ('inventory' !== $class || '1' !== $observations)) {
                     throw V2Entity::refuse([V2Entity::fieldError(
                         'observations',
@@ -217,7 +225,8 @@ final class V2Handler extends FOGBase
                         self::_text($query, 'cursor'),
                         '1' === $observations,
                         '1' === $assignments,
-                        '1' === $snapins
+                        '1' === $snapins,
+                        '1' === $settings
                     ),
                     ['Cache-Control: no-store'],
                 ];

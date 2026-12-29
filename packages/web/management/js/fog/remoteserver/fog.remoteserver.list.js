@@ -124,6 +124,9 @@
         }
         html += '<label class="form-check mt-2"><input class="form-check-input remoteserver-apply-images" type="checkbox"> '
           + e(t('apply-image-assignments')) + '</label>'
+          + '<label class="form-check"><input class="form-check-input remoteserver-apply-host-settings" type="checkbox"> '
+          + e(t('apply-host-settings')) + '</label>'
+          + '<p class="form-text">' + e(t('apply-host-settings-help')) + '</p>'
           + '<button type="button" class="btn btn-secondary mt-2 remoteserver-apply-export">'
           + e(t('apply-export')) + '</button>'
           + '<ul class="mt-2 remoteserver-apply-result" aria-live="polite"></ul>';
@@ -168,6 +171,8 @@
       + '<p class="text-muted">' + status.join(' &middot; ') + '</p>'
       + (config.summary && config.summary.imageAssignmentsUnsupported
         ? '<p>' + e(t('schedule-images-unsupported')) + '</p>' : '')
+      + (config.summary && config.summary.hostSettingsUnsupported
+        ? '<p>' + e(t('schedule-settings-unsupported')) + '</p>' : '')
       + (config.summary && config.summary.snapinAssignmentsUnsupported
         ? '<p>' + e(t('schedule-snapins-unsupported')) + '</p>' : '')
       + (!config.ready ? '<p>' + e(t('schedule-first')) + '</p>' : '')
@@ -181,6 +186,9 @@
       + (config.hosts ? ' checked' : '') + '> ' + e(t('schedule-hosts')) + '</label>'
       + '<label class="form-check"><input class="form-check-input" type="checkbox" name="imageAssignments" value="1"'
       + (config.imageAssignments ? ' checked' : '') + '> ' + e(t('apply-image-assignments')) + '</label>'
+      + '<label class="form-check"><input class="form-check-input" type="checkbox" name="hostSettings" value="1"'
+      + (config.hostSettings ? ' checked' : '') + '> ' + e(t('apply-host-settings')) + '</label>'
+      + '<p class="form-text">' + e(t('apply-host-settings-help')) + '</p>'
       + '<label class="form-check"><input class="form-check-input" type="checkbox" name="snapinAssignments" value="1"'
       + (config.snapinAssignments ? ' checked' : '') + '> ' + e(t('schedule-snapins')) + '</label>'
       + '<label class="form-check"><input class="form-check-input" type="checkbox" name="groups" value="1"'
@@ -306,6 +314,10 @@
     if (s.lastError) {
       parts.push(e(t('last-error')) + ' ' + e(s.lastError));
     }
+    // Why "Pull all images" adds none. Test does not clear it.
+    if (s.pullAllError) {
+      parts.push(e(s.pullAllError));
+    }
     return '<p class="text-muted remoteserver-status">' + parts.join(' &middot; ') + '</p>';
   }
 
@@ -342,7 +354,7 @@
       html += '<div class="card card-primary card-outline remoteserver-card" data-id="' + e(s.id)
         + '" data-name="' + e(s.name) + '" data-url="' + e(s.url) + '" data-group="' + e(s.groupID)
         + '" data-bandwidth="' + e(s.receiveBandwidth || '')
-        + '" data-enabled="' + e(s.enabled) + '" data-peer-pull="' + e(s.peerApprovalPull)
+        + '" data-enabled="' + e(s.enabled) + '" data-pull-all="' + e(s.pullAll) + '" data-peer-pull="' + e(s.peerApprovalPull)
         + '" data-peer-token="' + e(s.peerApprovalTokenID) + '">'
         + '<div class="card-header"><h4 class="card-title">' + e(s.name) + '</h4></div>'
         + '<div class="card-body">' + settingsTabs(s,
@@ -459,7 +471,8 @@
   // One row of the image table: the image of the source, and the texts that the
   // table shows for it.
   function imageRow(img) {
-    var link = img.link, local = '';
+    // reason: why "Pull all images" did not add the image.
+    var link = img.link, local = img.reason || '';
     if (link) {
       // A pulling link with a message is paused: a cut or a wait.
       var label = link.state === states.linkPulling && link.message ? 'state-paused' : 'state-' + link.state;
@@ -1219,6 +1232,7 @@
       id: card.data('id'),
       site: card.find('.remoteserver-apply-site').val() || '',
       imageAssignments: card.find('.remoteserver-apply-images').is(':checked') ? '1' : '',
+      hostSettings: card.find('.remoteserver-apply-host-settings').is(':checked') ? '1' : '',
       confirmserver: confirmServer
     }, function(err, response) {
       btn.prop('disabled', false);
@@ -1229,7 +1243,11 @@
         });
         if (t('may-bind-host')) {
           $.each(response.conflicts || [], function(i, conflict) {
-            if (conflict.type === 'host' && (conflict.fields || []).indexOf('imageAssignment') === -1) {
+            // An image or a settings conflict is on a host that is bound already.
+            var bound = (conflict.fields || []).some(function(field) {
+              return field === 'imageAssignment' || field.indexOf('settings.') === 0;
+            });
+            if (conflict.type === 'host' && !bound) {
               var local = conflict.local ? conflict.local.id : '';
               $('<li>').append($('<button type="button" class="btn btn-link p-0 remoteserver-review-host">')
                 .text(t('compare-hosts') + ' · ' + t('source-host-id') + ' ' + conflict.id
@@ -1350,6 +1368,7 @@
     $('#remoteserver-edit-group').val(card.attr('data-group'));
     $('#remoteserver-edit-bandwidth').val(card.attr('data-bandwidth'));
     $('#remoteserver-edit-enabled').prop('checked', card.attr('data-enabled') === '1');
+    $('#remoteserver-edit-pull-all').prop('checked', card.attr('data-pull-all') === '1');
     $('#remoteserver-edit-peer-pull').prop('checked', card.attr('data-peer-pull') === '1');
     $('#remoteserver-edit-peer-token').val(card.attr('data-peer-token'));
     editModal.modal('show');
@@ -1367,7 +1386,8 @@
       url: $('#remoteserver-edit-url').val(),
       groupid: $('#remoteserver-edit-group').val(),
       receivebandwidth: $('#remoteserver-edit-bandwidth').val(),
-      enabled: $('#remoteserver-edit-enabled').is(':checked') ? 1 : 0
+      enabled: $('#remoteserver-edit-enabled').is(':checked') ? 1 : 0,
+      pullall: $('#remoteserver-edit-pull-all').is(':checked') ? 1 : 0
     };
     var peerPull = $('#remoteserver-edit-peer-pull');
     if (peerPull.length) {
@@ -1664,13 +1684,10 @@
         btn.text(tokenText('copy'));
       }, 2000);
     }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done);
-      return;
-    }
-    // No clipboard API (a page that is not secure): select the box for Ctrl+C.
-    tokenValue.trigger('focus').trigger('select');
-    done();
+    // When the browser does not copy: select the box for Ctrl+C.
+    $.copyText(text).then(done, function() {
+      tokenValue.trigger('focus').trigger('select');
+    });
   });
 
   $(window).on('pagehide', clearToken);

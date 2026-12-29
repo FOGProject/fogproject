@@ -775,11 +775,12 @@ class IpxeBootMenu extends BootMenuBase
      * Makes a value safe to interpolate into an iPXE `set` line.
      *
      * The same threat as _echoSafe() below, over a different character set.
-     * An iPXE script is newline-delimited commands with `&&` and `||` as
-     * in-line separators, and Initiator::sanitizeOutput() collapses a RUN of
-     * whitespace to its first character rather than removing newlines -- so a
-     * newline, or a bare `&&`, inside a value ends the `set` and begins a new
-     * command that iPXE then runs.
+     * An iPXE script is newline-delimited commands with `&&`, `||` and a
+     * `;` that is a word of its own as in-line separators, and
+     * Initiator::sanitizeOutput() collapses a RUN of whitespace to its first
+     * character rather than removing newlines -- so a newline, or a bare
+     * `&&`, inside a value ends the `set` and begins a new command that iPXE
+     * then runs.
      *
      * Which is reachable: boot.php is unauthenticated by necessity, and
      * service/inventory.php authenticates by MAC alone, so the values these
@@ -821,11 +822,16 @@ class IpxeBootMenu extends BootMenuBase
             '',
             (string)$value
         );
+        // After the removal and the cut, because both can uncover one. A
+        // `;` that ends a word is plain text to iPXE, and messages have it. A
+        // backslash after it can go at the end, so it does not count.
+        $value = preg_replace('/(?<![^ ]);\\\\*(?![^ ])/', '', substr($value, 0, 255));
 
         // A trailing backslash continues an iPXE line onto the next one, so
         // it would swallow the command after this line. Trim it after the
-        // cut, which can itself land on one.
-        return rtrim(trim(substr((string)$value, 0, 255)), '\\');
+        // cut, which can itself land on one. The space goes too: the output
+        // filter drops a space at the end of a line.
+        return rtrim(trim($value), ' \\');
     }
     /**
      * Initializes the boot menu class
@@ -3693,8 +3699,8 @@ class IpxeBootMenu extends BootMenuBase
         }
         $img = escapeshellcmd($archive['path'] ?? $Image->get('path'));
         $imgFormat = (int)$Image->get('format');
-        $imgType = $Image->getImageType()->get('type');
-        $imgPartitionType = $Image->getPartitionType();
+        $imgType = self::typeCode($Image->getImageType()->get('type'));
+        $imgPartitionType = self::typeCode($Image->getPartitionType());
         if (null !== $archive) {
             $values = self::imageValues($Image, $archive['settings'], self::getSetting('FOG_PIGZ_COMP'));
             list($imgFormat, $imgType, $imgPartitionType, $osid, $osfamily) = $values;
@@ -4388,7 +4394,7 @@ class IpxeBootMenu extends BootMenuBase
                     $Send['ImageListing'][] = sprintf(
                         'item %s %s (%s)',
                         $label($Image),
-                        $Image->name,
+                        self::_setSafe($Image->name),
                         $Image->id
                     );
                     if (!self::$Host->isValid()) {

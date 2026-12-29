@@ -4950,10 +4950,7 @@ class ImageManagement extends FOGPage
         // Management's own list, which already carries an Architecture
         // column, so the only rows it added were these.
         //
-        // Server-rendered and NOT a DataTable. It is short by construction --
-        // an install with enough of these to need paging has a bigger problem
-        // than pagination -- and every row is one the admin is meant to read
-        // rather than search.
+        // Short, and a standard table like every other list (#4328).
         if (count($mismatched) > 0) {
             echo '<div class="card card-danger card-outline">';
             echo '<div class="card-header"><h4 class="card-title">';
@@ -4964,32 +4961,31 @@ class ImageManagement extends FOGPage
             echo '</h4><br/>';
             echo _('FOG will refuse these deploy tasks. Assign an image built for the same architecture, or capture one.');
             echo '</div>';
-            echo '<div class="card-body table-responsive">';
-            echo '<table class="table table-hover"><thead><tr>';
-            echo '<th>' . _('Host') . '</th>';
-            echo '<th>' . _('Architecture') . '</th>';
-            echo '<th>' . _('Assigned image') . '</th>';
-            echo '<th>' . _('Image architecture') . '</th>';
-            echo '</tr></thead><tbody>';
+            echo '<div class="card-body">';
+            $list = '';
             foreach ($mismatched as $row) {
-                echo '<tr class="table-danger">';
-                echo '<td>' . htmlentities($row['host'], ENT_QUOTES, 'utf-8') . '</td>';
-                echo '<td>'
+                $list .= '<tr class="table-danger">'
+                    . '<td>' . htmlentities($row['host'], ENT_QUOTES, 'utf-8') . '</td>'
+                    . '<td>'
                     . $this->_archCell(
                         Architecture::normalizeName($row['hostArch'] ?? ''),
                         _('Not yet seen')
                     )
-                    . '</td>';
-                echo '<td>' . htmlentities($row['image'], ENT_QUOTES, 'utf-8') . '</td>';
-                echo '<td>'
+                    . '</td>'
+                    . '<td>' . htmlentities($row['image'], ENT_QUOTES, 'utf-8') . '</td>'
+                    . '<td>'
                     . $this->_archCell(
                         Architecture::normalizeName($row['imageArch'] ?? ''),
                         _('Not recorded')
                     )
-                    . '</td>';
-                echo '</tr>';
+                    . '</td></tr>';
             }
-            echo '</tbody></table></div></div>';
+            echo self::listTable(
+                'imageArchMismatchTable',
+                [_('Host'), _('Architecture'), _('Assigned image'), _('Image architecture')],
+                $list
+            );
+            echo '</div></div>';
         }
 
         // --- the architectures themselves ------------------------------

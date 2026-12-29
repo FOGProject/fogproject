@@ -883,15 +883,13 @@ class BundleManagement extends FOGPage
         echo '</div>';
         echo '<div class="card-body">';
         if (count($visible) > 0) {
-            echo '<table class="table table-sm" id="' . $id . '-table">';
-            echo '<thead><tr><th>' . \Initiator::e(_('Name')) . '</th></tr>';
-            echo '</thead><tbody>';
+            $rows = '';
             foreach ($visible as $gid) {
-                echo '<tr><td>'
+                $rows .= '<tr><td>'
                     . self::entityLink($node, $gid, $names[$gid] ?? '')
                     . '</td></tr>';
             }
-            echo '</tbody></table>';
+            echo self::listTable($id . '-table', [_('Name')], $rows);
         } elseif (0 === $hidden) {
             echo '<p class="form-text">' . \Initiator::e($none) . '</p>';
         }

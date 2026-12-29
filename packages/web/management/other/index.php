@@ -519,20 +519,20 @@ if (in_array(strtolower($pageLength), ['search', 'list'])) {
                 <?php
                 // The mode of a list is chosen before any request can answer,
                 // so the page brings the groups along.
-                ?>
+?>
                 <script type="application/json" id="fog-table-groups"><?= json_encode(
                     (object)(new UserPrefManager())->tableGroups(self::$FOGUser->get('id')),
                     JSON_HEX_TAG | JSON_HEX_AMP
                 ); ?></script>
                 <?= FOGPage::makeInput('showpass', 'showpass', '', 'hidden', 'showpass', self::getSetting('FOG_ENABLE_SHOW_PASSWORDS')); ?>
                 <?php
-                // Where the REST API lives, for the JS that stores a user's
-                // preferences. Normalized exactly as Route::defineRoutes()
-                // normalizes it, from the same setting, so the path the
-                // browser calls and the path the router answers on cannot
-                // drift -- FOG_WEB_ROOT is installer-settable and is not
-                // always '/fog/'.
-                $apiBase = trim((string)self::getSetting('FOG_WEB_ROOT'), '/');
+                                // Where the REST API lives, for the JS that stores a user's
+                                // preferences. Normalized exactly as Route::defineRoutes()
+                                // normalizes it, from the same setting, so the path the
+                                // browser calls and the path the router answers on cannot
+                                // drift -- FOG_WEB_ROOT is installer-settable and is not
+                                // always '/fog/'.
+                                $apiBase = trim((string)self::getSetting('FOG_WEB_ROOT'), '/');
 $apiBase = '/' . ($apiBase === '' ? '' : $apiBase . '/');
 ?>
                 <?= FOGPage::makeInput('apiBase', 'apiBase', '', 'hidden', 'apiBase', $apiBase); ?>

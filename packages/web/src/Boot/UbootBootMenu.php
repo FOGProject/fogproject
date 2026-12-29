@@ -481,6 +481,16 @@ class UbootBootMenu extends BootMenuBase
                 . self::flattenKernelArgs($kernelArgsArray)
             )
         );
+        // U-Boot removes one level of backslashes from this line, and reads a
+        // quote as its own. So the coded account of kernelWord() gets both
+        // once more, and FOS sees what kernelWord() wrote.
+        $append = (string)preg_replace_callback(
+            "/ winuser=\\$'([^' ]*)'/",
+            static function ($match) {
+                return " winuser=$'" . str_replace('\\', '\\\\', $match[1]) . "\\'";
+            },
+            $append
+        );
         $this->_emit(
             [
                 'menu label FOG Project tasking',

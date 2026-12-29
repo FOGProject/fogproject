@@ -63,12 +63,14 @@ class RpfRemote extends RemotePull
 {
     /** @var object|null the local master node */
     public static $master = null;
+    /** @var int[] the storage groups with that master */
+    public static $groups = [1];
     /** @var string what remotePin() answers */
     public static $livePin = '';
 
     protected function master(int $groupID)
     {
-        return 1 === $groupID ? self::$master : null;
+        return in_array($groupID, self::$groups, true) ? self::$master : null;
     }
     protected function token(array $server): ?string
     {
@@ -105,6 +107,13 @@ class RpfPull extends ImagePull
     public static $script = '';
     /** @var int how often the puller itself asked for the image folder (#3834) */
     public static $folderAsked = 0;
+    /** @var int|null the time is up after this many checks; null for the real clock */
+    public static $timeChecks = null;
+
+    public function timeUp(): bool
+    {
+        return null === self::$timeChecks ? parent::timeUp() : --self::$timeChecks < 0;
+    }
 
     protected function folderRefusal($node, int $imageID, string $path, array $nested): ?string
     {

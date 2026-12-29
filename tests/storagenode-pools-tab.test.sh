@@ -223,13 +223,21 @@ function open(html, hash, holdLayout) {
   same('nothing is asked before the tab opens', 0, p.sent.length);
   check('a path with a tag is text', p.$(p.rows()[1]).text().includes('/data/<b>two</b>') && !p.$('#storagenode-pools-table b').length);
   same('the images, and the generations when there are any', ['3', '32 generations'],
-    [p.$(p.rows()[0]).find('td').eq(4).text(), p.$(p.rows()[1]).find('td').eq(4).text()]);
+    [p.$(p.rows()[0]).find('td').eq(3).text(), p.$(p.rows()[1]).find('td').eq(3).text()]);
   const second = p.$('#storagenode-pools-card').next();
   same('the commands are in a card of their own, below the pools', ['storagenode-pools-node', true, 'Commands to run on the node', 0],
     [second.attr('id'), second.hasClass('card'), second.find('.card-header').text(), p.$('details').length]);
-  same('the own folder with no record has no checkbox', 0, p.$(p.rows()[0]).find('.select-checkbox').length);
-  same('the others have one, and no row has a button', [3, 0],
-    [p.$('#storagenode-pools-table td.select-checkbox').length, p.$('#storagenode-pools-table button').length]);
+  same('no row has a checkbox or a button', 0, p.$('#storagenode-pools-table').find('.select-checkbox, button').length);
+  same('the own folder with no record says where to change it, and the others say nothing', [true, 3],
+    [/General tab/.test(p.rows()[0].title), p.$('#storagenode-pools-table tbody tr:not([title])').length]);
+  for (let cell = 0; cell < 6; cell++) {
+    p.$(p.rows()[1]).find('td').eq(cell).trigger('click');
+    same('a click on cell ' + cell + ' selects the row', [true, false],
+      [p.$(p.rows()[1]).hasClass('selected'), p.isOff('#storagenode-pools-remove')]);
+    p.table().rows().deselect();
+  }
+  p.tick(0);
+  same('a click on the own folder selects nothing', 0, p.$('#storagenode-pools-table tr.selected').length);
   same('the table has its search and its count line, and no pages', [1, 1, 0],
     ['.dt-search input', '.dt-info', '.dt-paging'].map(function(sel) { return p.$('#storagenode-pools-card ' + sel).length; }));
   check('and no Refresh of its own, because the rows do not come from ajax', p.toolbar().includes('Select All') && !p.toolbar().includes('Refresh'), p.toolbar());
@@ -356,14 +364,13 @@ function open(html, hash, holdLayout) {
   same('view only: the rows, no request, no row of buttons and no Refresh', [['Ready', 'Ready', 'Disabled', 'Ready'], 0, 0, 0],
     [p.states(), p.sent.length, p.$('#storagenode-pools .btn-actionbox').length, p.$('#storagenode-pools-refresh').length]);
   check('view only: the toolbar stays, with nothing that ticks', p.toolbar().includes('Column Visibility') && !p.toolbar().some(function(text) { return /Select|Refresh/.test(text); }), p.toolbar());
-  same('view only: no row has a checkbox', 0, p.$('#storagenode-pools-table .select-checkbox').length);
   p.tick(1);
   same('view only: no row can be ticked', 0, p.$('#storagenode-pools-table tr.selected').length);
   p = open(pages.edit);
   p.$(tabLink).tab('show');
   await settle();
-  same('storagenode.edit: the state, the ticks, and Edit selected alone', [1, 3, ['Edit selected']],
-    [p.sent.length, p.$('#storagenode-pools-table td.select-checkbox').length,
+  same('storagenode.edit: the state, and Edit selected alone', [1, ['Edit selected']],
+    [p.sent.length,
       p.$('#storagenode-pools .btn-actionbox button').toArray().map(function(b) { return p.$(b).text(); })]);
   p.tick(1);
   p.click('#storagenode-pools-edit');
@@ -512,7 +519,7 @@ function open(html, hash, holdLayout) {
   // Each command wraps in its box. The text has no line break, so a copy is one line.
   const commands = p.$('#storagenode-pools pre').toArray();
   check('each command wraps, and is one line', commands.length > 0 && commands.every(function(pre) {
-    return 'pre-wrap' === pre.style.whiteSpace && 'anywhere' === pre.style.overflowWrap && !/\n/.test(p.$(pre).text());
+    return p.$(pre).hasClass('fog-code-wrap') && !/\n/.test(p.$(pre).text());
   }), commands.map(function(pre) { return pre.outerHTML; }));
   p = open(pages.all);
   p.$(tabLink).tab('show');

@@ -14,7 +14,14 @@
 #  - after a drag of a column the saved sort and the saved widths are on the
 #    same column;
 #  - two lists in two cards both keep the start height;
-#  - each list of the Network pages has its ID and all its columns.
+#  - each list of the Network pages has its ID and all its columns;
+#  - so has each list of #4328, and a column with no heading has no sort and no
+#    entry in the column menu;
+#  - an answer of a paired server fills its row, also when a search or the
+#    column menu hides it, and when the saved layout still loads;
+#  - the maintenance hosts are a list again after a release, and their buttons
+#    work;
+#  - the boot files of each storage node are lists of their own.
 #
 # jsdom is found from FOG_JSDOM_PATH, then the repo, ~/.npm/_npx and the
 # global npm root. With node, php or jsdom missing the test FAILS if CI is
@@ -148,6 +155,118 @@ $out = [
     'relay' => $relay([$scope(1, 'A', '10.0.0.1'), $scope(2, 'B', ''), $scope(3, 'C', '9.0.0.1')]),
     'relay none' => $relay([])
 ];
+
+// ------------------------------------------------ the lists of #4328
+$db->responder = $answer = static function ($sql) {
+    if (false !== strpos($sql, 'AS `reportedAt`')) {
+        $share = [
+            'nshKind' => 'nfs', 'nshAccess' => 'writable', 'nshPath' => '/srv/<b>p</b>', 'nshState' => 'on',
+            'nshRev' => 'r', 'nshWanted' => null, 'nshWantedBy' => '', 'nshMessage' => '<b>m</b>', 'late' => 0,
+            'wantedAt' => 0, 'age' => 1, 'nshWho' => '{"users":["<b>jane<\/b>"]}'
+        ];
+        return [
+            ['nshName' => 'late', 'reportedAt' => 1798365601] + $share,
+            ['nshName' => 'early', 'reportedAt' => 999999999] + $share
+        ];
+    }
+    if (false !== strpos($sql, 'DISTINCT `nshMachine`')) {
+        return [['nshMachine' => '1']];
+    }
+    if (false !== strpos($sql, 'FROM `nfsGroupMembers`')) {
+        return [['ngmID' => 1, 'ngmHostname' => '192.0.2.1']];
+    }
+    if (false !== strpos($sql, 'AS `hostArch`')) {
+        return [['id' => 1, 'host' => '<b>pc</b>', 'hostArch' => 'arm64', 'image' => 'R&D', 'imageArch' => 'x86_64']];
+    }
+    if (false !== strpos($sql, 'AS reportStatus')) {
+        return array_map(static function ($id, $site) {
+            return ['hostID' => $id, 'hostMaintenanceSiteID' => $site, 'hmMAC' => '02:00:00:00:00:0' . $id, 'reportStatus' => null];
+        }, [9, 10, 8], [null, 10, 9]);
+    }
+    if (false !== strpos($sql, 'hardwareModelBundleAssoc')) {
+        return [['hostID' => 1, 'hmbaBundleID' => 5, 'hmbaModelID' => 6]];
+    }
+    return null;
+};
+$signIn = static function (array $perms): void {
+    FogTestHarness::setStatic('Authorization', '_permCache', [3 => $perms]);
+};
+$draw = static function (string $class, string $method, array $arguments = [], array $fields = []): string {
+    $class = new \ReflectionClass($class);
+    $page = $class->newInstanceWithoutConstructor();
+    foreach ($fields as $name => $value) {
+        $page->{$name} = $value;
+    }
+    $method = $class->getMethod($method);
+    if (PHP_VERSION_ID < 80100) {
+        $method->setAccessible(true);
+    }
+    ob_start();
+    $answer = $method->invoke($page, ...$arguments);
+    return ob_get_clean() . $answer;
+};
+$obj = static function (string $class, string $child): string {
+    // The object of the page, which only a real request loads.
+    eval("class $child extends $class { public \$obj; }");
+    return $child;
+};
+$node = (new \FOG\Items\StorageNode())->set('id', 1)->set('name', 'n');
+$host = (new \FOG\Items\Host())->set('id', 1)->set('name', 'h');
+$signIn(['*']);
+$file = static function (string $name, $mtime) {
+    return ['name' => $name, 'role' => 'kernel', 'role_label' => 'FOS Kernel', 'version' => '6.12', 'release' => '',
+        'note' => 'none', 'installed' => 'text of ' . $name] + (null === $mtime ? [] : ['mtime' => $mtime]);
+};
+$out['bootfiles'] = $draw(
+    \FOG\Pages\StorageNodeManagement::class,
+    '_nodeVersionHtml',
+    [json_encode(['node_vers' => '1', 'rows' => [
+        $file('none', null), $file('arm64', 1798365601), $file('old<b>', 999999999), $file('text', '5" x="')
+    ]])]
+);
+// NodeShares reads through the connection itself.
+$db->rawConnection = new class($answer) {
+    private $_answer;
+    public function __construct(callable $answer)
+    {
+        $this->_answer = $answer;
+    }
+    public function prepare($sql)
+    {
+        return new FogFakeStatement(($this->_answer)($sql) ?? []);
+    }
+};
+$shares = $obj(\FOG\Pages\StorageNodeManagement::class, 'SltNodePage');
+$out['shares'] = $draw($shares, '_sharesTab', [1], ['obj' => $node]);
+$signIn(['storagenode.view']);
+$out['shares viewer'] = $draw($shares, '_sharesTab', [1], ['obj' => $node]);
+$signIn(['*']);
+$db->rawConnection = null;
+$out['mismatch'] = $draw(\FOG\Pages\ImageManagement::class, 'architectures');
+$peer = static function (int $id, string $name): array {
+    return ['rsID' => $id, 'rsName' => $name];
+};
+$out['peers'] = $draw(
+    \FOG\Pages\FOGConfigurationPage::class,
+    '_peerVersionTable',
+    [[$peer(1, '<b>one</b>'), $peer(2, 'two'), $peer(3, 'three')]]
+);
+$hosts = $obj(\FOG\Pages\HostManagement::class, 'SltHostPage');
+$out['grants'] = $draw($hosts, 'hostBundleModelGrants', [], ['obj' => $host]);
+$out['maintenance'] = $draw(\FOG\Pages\HostManagement::class, 'firmwareMaintenance');
+$out['bundle'] = $draw(\FOG\Pages\BundleManagement::class, '_grantCard', ['bundle-granted-models', 'T', 'none', 'hardwaremodel', [3]]);
+$medians = static function (string $label, int $computers, array $disk): array {
+    return ['label' => $label, 'computers' => $computers, 'slow' => 0, 'medians' => [
+        'disk' => array_map(static function ($rate) {
+            return ['format' => 'zstd', 'sample' => '<b>i</b>', 'median' => $rate];
+        }, $disk), 'network' => [], 'cpu' => []
+    ]];
+};
+$out['models'] = $draw(
+    \FOG\Reports\Performance_Report::class,
+    '_modelTable',
+    [[$medians('none', 9, []), $medians('fast', 10, [1000.4, 5]), $medians('slow', 100, [99.6])]]
+);
 while (ob_get_level()) {
     ob_end_clean();
 }
@@ -163,17 +282,50 @@ grep -q '"relay none":' "$WORK/pages.json" || {
 cd "$ROOT" || exit 1
 node - "$WORK/pages.json" <<'NODEEOF'
 const { open, check, settle, finish } = require('./tests/lib/fog-page.js');
-const pages = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));
+const fs = require('fs');
+const pages = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 
 /** A page that arrives as doPageLoad() brings it. store holds the layouts. */
 const load = async (html, options = {}) => {
   const win = open('<input type="hidden" id="pageLength" value="2">'
     + '<input type="hidden" id="scrollMode" value="' + (options.mode || '') + '"><div id="ajaxPageWrapper"></div>', { tables: true });
-  const p = { win, $: win.$, store: options.store || {}, errors: [] };
+  const p = { win, $: win.$, store: options.store || {}, errors: [], requests: [], posts: [] };
+  // The dialogs are stand-ins, and so is the server: answer() ends a request.
+  win.bootstrap = { Modal: { getInstance: () => null } };
+  win.$.fn.modal = function() { return this; };
+  // jsdom has no layout, and the menu of a button asks for this.
+  Object.defineProperty(win.HTMLElement.prototype, 'offsetParent', { get: () => win.document.body });
+  win.$.hideModal = () => {};
+  win.$.apiCall = (method, url, data, done) => { p.posts.push(data); done(null); };
+  win.$.getJSON = (url) => win.$.ajax(url);
+  win.$.ajax = (url, settings) => {
+    const request = win.$.Deferred();
+    p.requests.push({ url: settings ? url : url.url || url, options: settings || url, request });
+    return request.promise();
+  };
+  p.answer = (part, data) => {
+    const at = p.requests.findIndex((sent) => JSON.stringify([sent.url, sent.options.data]).includes(part));
+    const sent = p.requests.splice(at, 1)[0];
+    sent.request.resolve(data);
+    if (sent.options.success) {
+      sent.options.success.call(sent.options.context, data);
+    }
+  };
+  p.script = (file) => { win.eval(fs.readFileSync('packages/web/management/js/fog/' + file, 'utf8')); };
   win.addEventListener('error', (e) => { p.errors.push(e.message); });
   win.fogPrefStore = (key, value) => { p.store[key] = value; };
   // Later, as a request answers: a table is built only then.
-  win.fogPrefFetch = (key, done) => { win.setTimeout(() => done(null, p.store[key] || ''), 1); };
+  // With options.hold, the layouts wait for release().
+  const held = [];
+  win.fogPrefFetch = (key, done) => {
+    const send = () => done(null, p.store[key] || '');
+    if (options.hold) {
+      held.push(send);
+    } else {
+      win.setTimeout(send, 1);
+    }
+  };
+  p.release = () => { options.hold = false; held.splice(0).forEach((send) => send()); return settle(win); };
   p.$('#ajaxPageWrapper').html(html);
   win.reinitialize();
   await settle(win);
@@ -329,6 +481,203 @@ const load = async (html, options = {}) => {
   }
   p = await load(pages['relay none']);
   check('with no relay scope there is no table of them', [0, 0], [p.$('#relayTable').length, p.$('.dt-container').length]);
+
+  // ----------------------------------------------------- the lists of #4328
+  const bootHeads = ['File', 'Role', 'Version', 'FOS Release', 'Installed Date'];
+  const shareHeads = ['Name', 'Kind', 'Access', 'Folder', 'Who', 'State', 'Last report'];
+  const others = {
+    bootfiles: { storagenodeBootFilesTable: bootHeads },
+    shares: { storagenodeSharesTable: shareHeads.concat('') },
+    'shares viewer': { storagenodeSharesTable: shareHeads },
+    mismatch: { imageArchMismatchTable: ['Host', 'Architecture', 'Assigned image', 'Image architecture'] },
+    peers: {
+      fogPeerVersionsTable: ['Server', 'Installed FOG version', 'Installed FOS boot files', 'Available FOG updates',
+        'Status', 'Last successful version check'],
+    },
+    grants: { 'host-bundle-model-grants-table': ['Bundle', 'Hardware model'] },
+    maintenance: { maintenanceHostsTable: ['Host ID', 'Boot MAC', 'Site ID', 'Firmware Report', ''] },
+    bundle: { 'bundle-granted-models-table': ['Name'] },
+    models: {
+      performanceModelsTable: ['Model', 'Computers', 'Median disk', 'Median network (on the wire)', 'Median decompression',
+        'Slow computers'],
+    },
+  };
+  // The entries of the column menu, and the columns that a click can sort.
+  const menu = (id) => {
+    p.box(id).find('.buttons-colvis')[0].click();
+    const names = p.$('.dt-button-collection .buttons-columnVisibility').toArray().map((b) => p.$(b).text().trim());
+    p.$('.dt-button-background').trigger('click');
+    return names;
+  };
+  const sortable = (id) => p.head(id).find('th').toArray().filter((th) => th.classList.contains('dt-orderable-asc'))
+    .map((th) => p.$(th).text());
+  const raw = (id) => [p.$('#' + id + ' tbody').find('b, i, script').length, p.$('#' + id + ' tbody [x]').length];
+  for (const [name, tables] of Object.entries(others)) {
+    p = await load(pages[name] || '');
+    for (const [id, heads] of Object.entries(tables)) {
+      const named = heads.filter(Boolean);
+      if (!p.isList(id)) {
+        check(name + ': ' + id + ' is a list', true, false);
+        continue;
+      }
+      check(name + ': ' + id + ' is a list with all its columns', [true, heads], [/data-fog-list/.test(pages[name]), p.heads(id)]);
+      check(name + ': a search and the column menu, and no "entries per page"', [1, 1, 0],
+        ['.dt-search input', '.buttons-colvis', '.dt-length'].map((sel) => p.box(id).find(sel).length));
+      check(name + ': each column with a name sorts and is in the menu', [named, named], [sortable(id), menu(id)]);
+      check(name + ': a tag in a cell is text', [0, 0], raw(id));
+      if (name === 'bootfiles') {
+        check('boot files: the oldest first after those with no date', ['none', 'text', 'old<b>', 'arm64'],
+          (p.sort(id, 4), p.column(id, 0)));
+        check('boot files: then the newest', 'arm64', (p.sort(id, 4, 'desc'), p.column(id, 0)[0]));
+        check('boot files: a search', 1, p.find(id, 'arm64'));
+      }
+      if (name === 'shares') {
+        check('shares: by the last report', ['early', 'late'], (p.sort(id, 6), p.column(id, 0)));
+        check('shares: the buttons', 2, p.$('#' + id + ' .node-share-switch').length);
+      }
+      if (name === 'shares viewer') {
+        check('shares: a viewer has no buttons', 0, p.$('.node-share-switch').length);
+      }
+      if (name === 'mismatch') {
+        check('architectures: the row keeps its color', 1, p.$('#' + id + ' tbody tr.table-danger').length);
+      }
+      if (name === 'maintenance') {
+        check('maintenance: by the ID and by the site', [['8', '9', '10'], ['9', '8', '10']],
+          [p.sort(id, 0), (p.sort(id, 2), p.column(id, 0))]);
+      }
+      if (name === 'models') {
+        check('models: by the first median, as it shows', ['none', 'slow', 'fast'], (p.sort(id, 2), p.column(id, 0)));
+        check('models: by the number of computers', ['9', '10', '100'], p.sort(id, 1));
+        check('models: a search finds no tag', [1, 0], [p.find(id, '1000 (zstd, <b>i'), p.find(id, 'br')]);
+      }
+    }
+    check(name + ': no error', [], p.errors);
+  }
+
+  // ------------------------------------------------------- the paired servers
+  const about = 'about/fog.about.home.js';
+  const peerID = 'fogPeerVersionsTable';
+  const version = (label) => ({
+    status: 'Reachable', checkedAt: '2026-12-29 10:00:00 UTC',
+    versions: { label, key: [1, 20], build: {}, files: [{ name: 'bzImage<b>', version: '6.12', release: '' }] },
+  });
+  const peerText = (row, name) => p.$(p.api(peerID).cells(row, '').nodes().toArray()).filter('.peer-' + name).text();
+  const updates = '<div id="fog-update-information"><table><tbody></tbody></table></div>';
+  p = await load(updates + pages.peers);
+  let hiddenRow = p.trs(peerID)[1];
+  p.script(about);
+  p.api(peerID).search('one').draw();
+  p.answer('"id":"2"', version('1.9.<b>2'));
+  check('a row that a search hides is filled', [false, '1.9.<b>2', 'Reachable', 'bzImage<b> 6.12'],
+    [p.win.document.contains(hiddenRow)].concat(['version', 'status', 'fos'].map((name) => peerText(hiddenRow, name))));
+  check('a search for its version finds it, and the search of the user stays', ['one', 1, 1],
+    [p.api(peerID).search(), p.api(peerID).rows({ search: 'applied' }).count(), p.find(peerID, '1.9.<b>2')]);
+  p.answer('updateinfo', { rows: [{ channel: 'c', version: '1.9.77', key: [1, 30], command: '' }] });
+  check('so does the later answer with the updates', ['1.9.77', 1], [peerText(hiddenRow, 'updates'), p.find(peerID, '1.9.77')]);
+  p.api(peerID).column(4).visible(false);
+  p.requests.splice(p.requests.findIndex((sent) => sent.options.data && sent.options.data.id === '3'), 1)[0]
+    .request.reject({ responseJSON: { status: 'Broken' } });
+  p.api(peerID).column(4).visible(true);
+  check('a failed request fills a column that is hidden', ['Broken', 1], [p.column(peerID, 4)[2], p.find(peerID, 'Broken')]);
+  check('the status sorts by its new text', ['Broken', 'Checking…', 'Reachable'], p.sort(peerID, 4));
+  p.api(peerID).colReorder.move(4, 0);
+  p.answer('"id":"1"', { status: 'Moved' });
+  check('and a column that was moved', [true, 1], [p.column(peerID, 0).includes('Moved'), p.find(peerID, 'Moved')]);
+  check('no error', [], p.errors);
+
+  p = await load(updates + pages.peers, { hold: true });
+  p.script(about);
+  p.answer('"id":"2"', version('1.9.2'));
+  p.answer('updateinfo', { rows: [] });
+  check('an answer before the saved layout is in the page', '1.9.2', p.$('.peer-version').eq(1).text());
+  await p.release();
+  check('and in the list when the layout is there', [1, 1], [p.find(peerID, '1.9.2'), p.find(peerID, 'Reachable')]);
+  check('no error', [], p.errors);
+
+  p = await load(updates + pages.peers, { mode: 'paged' });
+  p.script(about);
+  check('a server on a later page is asked too', ['1', '2', '3'],
+    p.requests.map((sent) => (sent.options.data || {}).id).filter(Boolean));
+  p.$('#ajaxPageWrapper').empty();
+  p.answer('"id":"2"', version('1.9.2'));
+  check('an answer after the user left: no error', [], p.errors);
+
+  // ---------------------------------------------------- the maintenance hosts
+  const hosts = 'maintenanceHostsTable';
+  // The page that the server sends after the release of host 10.
+  const less = pages.maintenance.replace(/<tr><td data-order="10">.*?<\/tr>/, '');
+  const ask = (id) => {
+    p.$(p.api(hosts).rows().nodes().toArray()).find('[data-id="' + id + '"]').trigger('click');
+    p.$('#confirmMaintenanceRelease').trigger('click');
+    return p.posts.length ? p.posts[p.posts.length - 1].maintenanceHostID : null;
+  };
+  p = await load(pages.maintenance);
+  p.script('host/fog.host.firmwareMaintenance.js');
+  p.sort(hosts, 0, 'desc');
+  p.api(hosts).search('00:010').draw();
+  check('the button works after a sort and a search', [1, 10], [p.trs(hosts).length, ask(10)]);
+  p.answer('firmwareMaintenance', less);
+  await settle(p.win);
+  check('after a release the hosts are a list again', [true, 1, 1, ['9', '8'], ''],
+    [p.isList(hosts), p.$('.dt-container').length, p.$('#maintenanceHosts > p').length, p.column(hosts, 0), p.api(hosts).search()]);
+  check('and the buttons work', 8, ask(8));
+  p.answer('firmwareMaintenance', '<p>an error page</p>');
+  await settle(p.win);
+  check('an answer without the list changes nothing', [true, 2], [p.isList(hosts), p.trs(hosts).length]);
+  ask(9);
+  p.answer('firmwareMaintenance', '<div id="maintenanceHosts"><p>none</p></div>');
+  await settle(p.win);
+  check('the last release leaves the text', ['none', 0], [p.$('#maintenanceHosts').text(), p.$('.dt-container').length]);
+  check('no error', [], p.errors);
+
+  p = await load(pages.maintenance, { hold: true });
+  p.script('host/fog.host.firmwareMaintenance.js');
+  for (const [id, page] of [[10, less], [9, less.replace(/<tr><td data-order="9">.*?<\/tr>/, '')]]) {
+    p.$('.maintenance-release[data-id="' + id + '"]').trigger('click');
+    p.$('#confirmMaintenanceRelease').trigger('click');
+    p.answer('firmwareMaintenance', page);
+  }
+  // A third answer is an error page: it does not take the good one away.
+  p.$('#confirmMaintenanceRelease').trigger('click');
+  p.answer('firmwareMaintenance', '<p>an error page</p>');
+  await p.release();
+  await settle(p.win);
+  check('two releases before the saved layout: the list of the last one', [true, ['8'], 1, []],
+    [p.isList(hosts), p.column(hosts, 0), p.$('.dt-container').length, p.errors]);
+
+  // -------------------------------------------- the boot files in the browser
+  // Bootstrap gives a panel this class while it opens or closes.
+  const panel = (id) => '<div class="collapsing" ' + (id ? 'id="nodekernvers-' + id + '"' : '') + '><div class="kernvers" urlcall="https://n' + id + '/k"></div></div>';
+  const bootFile = (name, more) => Object.assign({ name, role: 'kernel', version: '6.12', installed: 'on ' + name }, more);
+  const texts = { file_lang: 'File', role_lang: 'Role', version_lang: 'Version', release_lang: 'FOS Release', ins_lang: 'Installed Date' };
+  p = await load(panel(7) + panel(12) + panel(''));
+  p.script(about);
+  p.answer('../k', JSON.stringify(Object.assign({ rows: [
+    bootFile('a'), bootFile('b<b>', { mtime: 1798365601 }), bootFile('c', { mtime: 999999999 }),
+    bootFile('d', { mtime: '1" x="' }), bootFile('old', { mtime: 5, backup: true }),
+  ] }, texts)));
+  p.answer('../k', JSON.stringify(Object.assign({ rows: [bootFile('z'), bootFile('y')] }, texts)));
+  p.answer('../k', JSON.stringify(Object.assign({ rows: [bootFile('x')] }, texts)));
+  await settle(p.win);
+  check('the boot files of each node are a list, and so are the backups',
+    [['nodeBootFiles7', 'nodeBootBackups7', 'nodeBootFiles12', 'nodeBootFiles3'], [true, true, true, true]],
+    [p.$('table[data-fog-list][id]').toArray().map((node) => node.id),
+      ['nodeBootFiles7', 'nodeBootBackups7', 'nodeBootFiles12', 'nodeBootFiles3'].map(p.isList)]);
+  if (p.isList('nodeBootFiles7')) {
+    check('with the headings and the classes of listTable()', [bootHeads, true],
+      [p.heads('nodeBootFiles7'), p.$('#nodeBootFiles7').is('.display.table.table-bordered.table-striped')]);
+    check('a date sorts by its value', ['a', 'd', 'c', 'b<b>'], (p.sort('nodeBootFiles7', 4), p.column('nodeBootFiles7', 0)));
+    check('and by its text when the node sends none', ['on y', 'on z'], p.sort('nodeBootFiles12', 4));
+    check('a value of a node is text', [0, 0], raw('nodeBootFiles7'));
+    let adjusted = 0;
+    p.win.fogSizeScroller = () => { adjusted++; };
+    p.$('details')[0].dispatchEvent(new p.win.Event('toggle'));
+    check('an opened section measures its table again', true, adjusted > 0);
+    adjusted = 0;
+    p.$('#nodekernvers-7').trigger('shown.bs.collapse');
+    check('and so does an opened panel', true, adjusted > 0);
+  }
+  check('no error', [], p.errors);
   finish();
 })();
 NODEEOF

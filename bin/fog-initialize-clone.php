@@ -23,7 +23,7 @@ function fogInitializeClone(\PDO $pdo, string $expected): array
 {
     $tables = [
         'peerExportIdentity', 'hosts', 'groups', 'deletedObjects', 'remoteServers',
-        'remoteImages', 'remoteApplyPeers', 'remoteApplyObjects', 'apiTokens', 'oauthClients', 'globalSettings', 'users',
+        'remoteImages', 'remoteImageOffers', 'remoteApplyPeers', 'remoteApplyObjects', 'apiTokens', 'oauthClients', 'globalSettings', 'users',
     ];
     $engine = $pdo->prepare(
         'SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('
@@ -65,8 +65,10 @@ function fogInitializeClone(\PDO $pdo, string $expected): array
         $pairs = $pdo->exec(
             "UPDATE remoteServers SET rsEnabled = 0, rsPin = '', rsPendingPin = '', rsTokenCipher = NULL,"
             . ' rsPeerApprovalPull = 0, rsPeerApprovalTokenID = NULL, rsLastContact = NULL, rsUnreachableSince = NULL,'
-            . " rsLastError = ''"
+            . " rsLastError = '', rsPullAll = 0, rsPullAllUser = 0, rsPullAllError = ''"
         );
+        // The reasons were written for the user of the source server.
+        $pdo->exec("DELETE FROM remoteImageOffers WHERE rioReason <> ''");
         // riWasEnabled stays: the first pull of a new pairing enables the image
         // by it, so a 0 would leave a good image disabled.
         $pdo->exec('UPDATE remoteImages SET riAuto = 0, riPullRequested = 0');

@@ -115,7 +115,7 @@ class RemoteSyncOverview extends FOGBase implements BackgroundOperationProvider
             }
         }
         $sql = 'SELECT `rsID`, `rsName`, `rsStorageGroupID`, `rsEnabled`, `rsUnreachableSince`, '
-            . '`rsLastError`, `ngName`, `riID`, `imageID`, `imageName`, `imageGeneration`, '
+            . '`rsLastError`, `rsPullAllError`, `ngName`, `riID`, `imageID`, `imageName`, `imageGeneration`, '
             . '`riRemoteGeneration`, `riPullGeneration`, `riAuto`, `riPullRequested`, '
             . '`riState`, `riMessage`, `riLastAttempt`, `riLastSuccess` '
             . 'FROM `remoteServers` LEFT JOIN `remoteImages` ON `riRemoteServerID` = `rsID` '
@@ -186,7 +186,8 @@ class RemoteSyncOverview extends FOGBase implements BackgroundOperationProvider
             'lastSuccess__display' => ImageIntegrity::timeDisplay($row['riLastSuccess']),
             'enabled' => 1 === (int)$row['rsEnabled'],
             'unreachableSince' => ImageIntegrity::timeDisplay($row['rsUnreachableSince']),
-            'sourceError' => (string)$row['rsLastError'],
+            // An error of the source first: with it, no image is added either.
+            'sourceError' => (string)$row['rsLastError'] ?: (string)$row['rsPullAllError'],
             'message' => $isHidden ? '' : $message
         ];
     }

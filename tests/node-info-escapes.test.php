@@ -428,7 +428,7 @@ $t->check(
 );
 
 $row = [];
-foreach (['name', 'role', 'version', 'release', 'note', 'role_label', 'installed'] as $key) {
+foreach (['name', 'role', 'version', 'release', 'note', 'role_label', 'installed', 'mtime'] as $key) {
     $row[$key] = $key . NIE_RAW;
 }
 $answer = [
@@ -471,11 +471,12 @@ $t->check(
     'version tab: the table has the same heads and cells as before',
     false !== strpos(
         $html,
-        '<table class="table table-striped"><tbody><tr><th>File</th><th>Role</th><th>Version</th>'
-        . '<th>FOS Release</th><th>Installed Date</th></tr>'
-        . '<tr><td>bzImage</td><td>FOS Kernel</td><td>6.12.1</td><td>20261227</td><td>2026-12-27 10:00:00</td></tr>'
+        '<table id="storagenodeBootFilesTable" class="display table table-bordered table-striped" data-fog-list>'
+        . '<thead><tr><th>File</th><th>Role</th><th>Version</th>'
+        . '<th>FOS Release</th><th>Installed Date</th></tr></thead><tbody>'
+        . '<tr><td>bzImage</td><td>FOS Kernel</td><td>6.12.1</td><td>20261227</td><td data-order="-1">2026-12-27 10:00:00</td></tr>'
         . '<tr><td>init.xz</td><td>FOS Init</td><td><span class="text-muted">not readable</span></td>'
-        . '<td><span class="text-muted">no attr binary</span></td><td>' . \FOG\Base\FOGCore::formatTime('@1798365601', 'Y-m-d H:i:s') . '</td></tr></tbody></table>'
+        . '<td><span class="text-muted">no attr binary</span></td><td data-order="1798365601">' . \FOG\Base\FOGCore::formatTime('@1798365601', 'Y-m-d H:i:s') . '</td></tr></tbody></table>'
     )
 );
 

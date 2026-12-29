@@ -528,7 +528,7 @@ trait FOGPageRender
      * @param bool   $locked    whether the grid is locked: Link is shown
      *                          disabled and Create is left out, and the grid
      *                          is read-only (no Action select, remove, drag
-     *                          or row checkbox; Save and Remove selected
+     *                          or selection; Save and Remove selected
      *                          disabled). #2707, a bundle with a grantor
      *                          outside the user's sites. Presentation only.
      *
@@ -598,7 +598,7 @@ trait FOGPageRender
                 '',
                 'primary'
             );
-            // The forced choice for Remove, for every row checked. Cancel is dismiss (left); the two answers follow in
+            // The forced choice for Remove, for every row selected. Cancel is dismiss (left); the two answers follow in
             // emission order, the destructive one rightmost.
             $modals .= self::makeModal(
                 "$tabSlug-removeModal",
@@ -704,10 +704,10 @@ trait FOGPageRender
                 : '')
             . '>';
         echo '<thead><tr>';
-        // The first column is the row checkbox (bulk remove); the second
-        // holds the drag handle, the position and the up/down buttons.
+        // The first column holds the drag handle, the position and the
+        // up/down buttons.
         $heads = [
-            '', '#', _('Software'), _('Package'), _('Backend'), _('Action')
+            '#', _('Software'), _('Package'), _('Backend'), _('Action')
         ];
         if ($isHost) {
             $heads[] = _('Last result');
@@ -728,7 +728,7 @@ trait FOGPageRender
             // Link, with Create in its menu, to the left of Save.
             echo $buttons;
             // Destructive, so left. Opens the forced choice (uninstall or
-            // stop managing) for every checked row.
+            // stop managing) for every selected row.
             echo self::makeButton(
                 "$tabSlug-remove-selected",
                 _('Remove selected'),
@@ -2180,6 +2180,29 @@ trait FOGPageRender
         }
 
         return $cell . '</td>';
+    }
+
+    /**
+     * A block of code or a command to copy, with a Copy button.
+     *
+     * The handler of the button is in fog.common.js. Every block of code uses
+     * this (tests/code-blocks-have-copy.test.sh). A name inside a sentence is
+     * a plain <code>.
+     *
+     * @param string $code The code, as plain text.
+     * @param bool   $wrap Break a long line on the screen. A copy stays one line.
+     *
+     * @return string
+     */
+    public static function codeBlock(string $code, bool $wrap = false): string
+    {
+        return '<div class="fog-code"><pre'
+            . ($wrap ? ' class="fog-code-wrap"' : '') . '><code>'
+            . \Initiator::e($code) . '</code></pre>'
+            . '<button type="button" class="btn btn-sm btn-secondary fog-code-copy" data-copied="'
+            . \Initiator::e(_('Copied')) . '" data-copy-failed="'
+            . \Initiator::e(_('Press Ctrl+C')) . '"><i class="fas fa-copy" aria-hidden="true"></i> '
+            . '<span aria-live="polite">' . _('Copy') . '</span></button></div>';
     }
 
     /**

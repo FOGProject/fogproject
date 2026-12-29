@@ -7,7 +7,7 @@ return [
         $tables = (require dirname(__DIR__) . '/schema-expected.php')['tables'];
         return [
             $tables['remotePrinters']['create'],
-            static fn () => \FOG\Db\SchemaReconciler::applyConstraints(43),
+            static fn () => \FOG\Db\SchemaReconciler::applyConstraints(44),
         ];
     },
 ];
