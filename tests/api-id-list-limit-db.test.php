@@ -98,7 +98,7 @@ $old = [
         return ['names' => ['joined'], 'hosts' => $list];
     }],
     ['PUT', '/system/savedfilter/1', 'shares.users', static function ($list) {
-        return ['shares' => ['users' => $list]];
+        return ['name' => 'renamed', 'shares' => ['users' => $list]];
     }],
     ['GET', '/host', 'id', static function ($list) {
         return ['id' => $list];

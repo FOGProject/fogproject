@@ -576,6 +576,9 @@ class Route extends FOGBase
      * Hard cap on how many items a single expanded relation (or an expanded
      * list) will materialize, to bound memory. Overflow is truncated and
      * flagged with a companion `<relation>_truncated` key.
+     *
+     * Also the most ids that a list in a request body may have. A longer one
+     * is refused, not truncated (ADR 0050).
      */
     const EXPAND_MAX_ITEMS = 2500;
     /**

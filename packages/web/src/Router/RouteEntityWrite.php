@@ -70,6 +70,12 @@ use FOG\Webhook\Outbox;
 final class RouteEntityWrite extends FOGBase
 {
     /**
+     * The bytes a text column holds. A longer value is refused, and the v2
+     * document has the limit as `maxLength`: a character is one byte or more.
+     * No request reaches the limit of a longtext, so the document leaves it out.
+     */
+    const TEXT_BYTES = ['text' => 65535, 'mediumtext' => 16777215, 'longtext' => 4294967295];
+    /**
      * The classes whose image a host gets: the host, and the two sources of a
      * quick registration (#3571). See _assertEditionInScope().
      */
@@ -1983,7 +1989,7 @@ final class RouteEntityWrite extends FOGBase
      */
     private static function _textBytesProblem($property, $kind, $stored)
     {
-        $limits = ['text' => 65535, 'mediumtext' => 16777215, 'longtext' => 4294967295];
+        $limits = self::TEXT_BYTES;
         if (!isset($limits[$kind]) || strlen((string)$stored) <= $limits[$kind]) {
             return '';
         }
@@ -4505,6 +4511,8 @@ final class RouteEntityWrite extends FOGBase
     /**
      * Answers 413 when PHP dropped the body of an upload over post_max_size,
      * so the handler does not report that no file was sent (#3662).
+     * The same when PHP dropped the files over max_file_uploads, so the
+     * handler does not report success for files it never got.
      *
      * @throws RouteProblem
      *

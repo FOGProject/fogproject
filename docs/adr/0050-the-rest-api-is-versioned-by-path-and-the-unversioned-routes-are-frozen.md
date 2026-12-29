@@ -350,8 +350,8 @@ release notes still name it. After that, the policy has no exception for 1.9.
   group with more hosts than that. It can still change the other fields.
 
 **The v2 document says what the server already does.** It has a `format` for every
-integer, a `maxLength` where the server refuses a longer text, `maxItems` for `sort` and
-for the files of an upload, a description for every operation, and a contact. The freeze
+integer, a `maxLength` where the server refuses a longer text, `maxItems` for `sort`,
+a description for every operation, and a contact. The freeze
 rule reads a new limit as a break, and these are the case "the document was wrong".
 `tests/openapi-v2-limits.test.php` holds each text limit to the check of the server.
 

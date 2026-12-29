@@ -5897,7 +5897,7 @@
 "minProperties": 1,
 "properties": {
 "snapinFiles": {"format":"binary","type":"string"},
-"snapinFiles[]": {"items":{"format":"binary","type":"string"},"maxItems":20,"minItems":1,"type":"array"}
+"snapinFiles[]": {"items":{"format":"binary","type":"string"},"minItems":1,"type":"array"}
 },
 "type": "object"
 },

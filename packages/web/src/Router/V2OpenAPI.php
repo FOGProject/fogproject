@@ -52,12 +52,6 @@ final class V2OpenAPI extends FOGBase
      */
     const INT32_MAX = 2147483647;
     /**
-     * The bytes a text column holds. RouteEntityWrite refuses a longer value,
-     * and a character is one byte or more.
-     * No request reaches the limit of a longtext, so it is not here.
-     */
-    const TEXT_BYTES = ['text' => 65535, 'mediumtext' => 16777215];
-    /**
      * The description of each tag, by resource group.
      */
     const TAGS = [
@@ -1554,7 +1548,7 @@ final class V2OpenAPI extends FOGBase
     private static function _textLimit($class, $name, array $def, array $schema)
     {
         $type = strtolower((string)strtok($def['definition'], ' ('));
-        if ('string' !== ($schema['type'] ?? '') || !isset(self::TEXT_BYTES[$type])
+        if ('string' !== ($schema['type'] ?? '') || !isset(RouteEntityWrite::TEXT_BYTES[$type]) || 'longtext' === $type
             || V2Entity::READ_ONLY === $def['mode'] || null !== V2Entity::values($class, $name)
             || in_array($def['key'], Route::SAVE_REWRITES[$class] ?? [], true)
             || !array_intersect(['create', 'replace', 'patch'], V2Routes::operations($class))
@@ -1564,7 +1558,7 @@ final class V2OpenAPI extends FOGBase
         $vars = RouteRead::_classVars($class);
         $plain = StoredSecret::plainLimit($vars['databaseTable'], $vars['databaseFields'][$def['key']] ?? '');
 
-        return ['maxLength' => $plain > 0 ? $plain : self::TEXT_BYTES[$type]];
+        return ['maxLength' => $plain > 0 ? $plain : RouteEntityWrite::TEXT_BYTES[$type]];
     }
     /**
      * An enum of values the server writes, as a component a client must not
@@ -2050,9 +2044,8 @@ final class V2OpenAPI extends FOGBase
                     V2Service::UPLOAD_FIELD . '[]' => [
                         'type' => 'array',
                         'minItems' => 1,
-                        'maxItems' => (int)ini_get('max_file_uploads'),
                         'items' => ['type' => 'string', 'format' => 'binary'],
-                        'description' => 'One or more files.',
+                        'description' => 'One or more files, at most `max_file_uploads` of php.ini in one request.',
                     ],
                     V2Service::UPLOAD_FIELD => [
                         'type' => 'string',

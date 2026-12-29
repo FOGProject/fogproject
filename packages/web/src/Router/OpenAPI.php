@@ -11239,7 +11239,7 @@ class OpenAPI extends FOGBase
     {
         return self::$_v1 ? [
             '413' => [
-                'description' => _('The upload is larger than post_max_size in php.ini. Nothing is written.'),
+                'description' => _('The upload is larger than post_max_size in php.ini, or it has more files than max_file_uploads. Nothing is written.'),
                 'content' => self::_problemContent()
             ]
         ] : [];
