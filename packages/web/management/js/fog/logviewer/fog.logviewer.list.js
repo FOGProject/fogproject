@@ -37,7 +37,9 @@
         '../status/logtoview.php',
         opts,
         function(data) {
-          logdata = '<pre>' + data + '</pre>';
+          // logtoview.php escapes the log, but another node's answer arrives
+          // as that node sent it. An escaped log has no < left to replace.
+          logdata = '<pre>' + String(data).replace(/</g, '&lt;') + '</pre>';
         },
         'json'
       ).done(function() {
@@ -45,7 +47,7 @@
           '<div class="card card-primary card-outline">'
           + '<div class="card-header">'
           + '<h4 class="card-title">'
-          + file
+          + $.escapeHtml(file)
           + '</h4>'
           + '</div>'
           + '<div class="card-body">'

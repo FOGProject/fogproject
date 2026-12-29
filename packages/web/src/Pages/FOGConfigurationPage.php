@@ -134,7 +134,7 @@ class FOGConfigurationPage extends FOGPage
             if (!$StorageNode) {
                 continue;
             }
-            $id = str_replace(' ', '_', $StorageNode->name);
+            $id = 'nodekernvers-' . (int)$StorageNode->id;
             $url = filter_var(
                 sprintf(
                     '%s://%s/%s/status/kernelvers.php',
@@ -151,7 +151,7 @@ class FOGConfigurationPage extends FOGPage
             echo '<a data-bs-toggle="collapse" data-bs-parent="#nodekernvers" href="#'
                 . $id
                 . '">';
-            echo $StorageNode->name;
+            echo \Initiator::e($StorageNode->name);
             echo '</a>';
             echo '</h4>';
             echo '</div>';
@@ -171,7 +171,6 @@ class FOGConfigurationPage extends FOGPage
             echo '<div class="kernvers" urlcall="'
                 . $url
                 . '">';
-            echo '</dl>';
             echo '</div>';
             echo '</div>';
             echo '</div>';

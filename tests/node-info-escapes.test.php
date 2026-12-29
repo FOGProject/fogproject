@@ -1,0 +1,340 @@
+<?php
+/**
+ * What a storage node answers is text on the page, never HTML (#4214).
+ *
+ * THE RISK. Hardware Information printed each value of the node's
+ * status/hw.php as it came, so a node could put a script into the page of the
+ * user who looks at it. The interface name was also the element ID, so the
+ * card of eth0.10 did not open: Bootstrap reads `#eth0.10` as an ID and a
+ * class. A node with no interface raised PHP warnings.
+ *
+ * FOG Version Information printed the name of a storage node the same way, and
+ * made the element ID from it.
+ *
+ * The two pages are drawn by their own methods here. Only the answer of the
+ * node and the rows of the database are stubs.
+ *
+ * Usage: php tests/node-info-escapes.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+use FOG\Items\StorageNode;
+use FOG\Net\FOGURLRequests;
+use FOG\Pages\FOGConfigurationPage;
+use FOG\Pages\ServerInfo;
+
+require __DIR__ . '/lib/fog-test-harness.php';
+FogTestHarness::boot('node-info-escapes');
+$db = FogTestHarness::fakeDb();
+FogTestHarness::setStatic('FOGBase', 'httpproto', 'https');
+$t = new FogChecks();
+
+const NIE_RAW = '<script>alert(1)</script>';
+const NIE_ESCAPED = '&lt;script&gt;alert(1)&lt;/script&gt;';
+
+/**
+ * Answers every request with one body, and every port test with yes.
+ */
+class NieRequests extends FOGURLRequests
+{
+    private $_body;
+
+    public function __construct(string $body)
+    {
+        $this->_body = $body;
+    }
+
+    public function process(
+        $urls,
+        $method = 'GET',
+        $data = null,
+        $sendAsJSON = false,
+        $auth = false,
+        $callback = false,
+        $file = false,
+        $timeout = false,
+        $headers = []
+    ) {
+        return [$this->_body];
+    }
+
+    public function isAvailable($urls, $timeout = 30, $port = -1)
+    {
+        return [true];
+    }
+}
+
+/**
+ * Hardware Information of a node that is not in a database.
+ */
+class NieServerInfo extends ServerInfo
+{
+    public function __construct(StorageNode $node)
+    {
+        parent::__construct();
+        $this->obj = $node;
+    }
+}
+
+/**
+ * Runs $draw and gives its HTML and the PHP messages it raised.
+ *
+ * @param callable $draw draws the page
+ *
+ * @return array [string $html, string[] $messages]
+ */
+function nieDraw(callable $draw): array
+{
+    $messages = [];
+    set_error_handler(
+        static function ($no, $message, $file, $line) use (&$messages): bool {
+            $messages[] = $message . ' (' . basename($file) . ':' . $line . ')';
+            return true;
+        }
+    );
+    ob_start();
+    try {
+        $draw();
+    } catch (\Throwable $e) {
+        $messages[] = get_class($e) . ': ' . $e->getMessage();
+    } finally {
+        $html = (string)ob_get_clean();
+        restore_error_handler();
+    }
+    return [$html, $messages];
+}
+
+/**
+ * Hardware Information of a node that gives this answer.
+ *
+ * @param array  $answer what status/hw.php of the node answers
+ * @param string $name   the name of the node
+ *
+ * @return array as nieDraw()
+ */
+function nieInfo(array $answer, string $name = 'node1'): array
+{
+    FogTestHarness::setStatic(
+        'FOGBase',
+        'FOGURLRequests',
+        new NieRequests((string)json_encode($answer))
+    );
+    $node = (new StorageNode())
+        ->set('id', 7)
+        ->set('name', $name)
+        ->set('ip', '192.0.2.1')
+        ->set('webroot', '/fog/')
+        ->set('storagegroupID', 1)
+        ->set('path', '/images')
+        ->set('ftppath', '/images')
+        ->set('user', 'u')
+        ->set('pass', 'p')
+        ->set('online', true);
+    return nieDraw([new NieServerInfo($node), 'index']);
+}
+
+/**
+ * The href targets of the collapse links, and the IDs of the collapse blocks.
+ *
+ * @param string $html the page
+ *
+ * @return array [string[] $hrefs, string[] $ids]
+ */
+function nieTargets(string $html): array
+{
+    preg_match_all('/data-bs-toggle="collapse"[^>]*href="#([^"]*)"/', $html, $hrefs);
+    preg_match_all('/<div id="([^"]*)" class="collapse">/', $html, $ids);
+    return [$hrefs[1], $ids[1]];
+}
+
+$general = [
+    'kernel', 'hostname', 'uptimeload', 'cputype', 'cpucount', 'cpumodel',
+    'cpuspeed', 'cpucache', 'totmem', 'usedmem', 'freemem'
+];
+$filesys = ['totalspace', 'usedspace', 'freespace'];
+
+// --------------------------------------------- a script in every value
+
+// Each value has its own prefix, so a check names the value that fails.
+$hostile = ['general' => [], 'filesys' => [], 'nic' => []];
+foreach ($general as $key) {
+    $hostile['general'][$key] = $key . NIE_RAW;
+}
+foreach (['fogversion', 'fogchannel', 'fogcommit', 'fogcommittime'] as $key) {
+    $hostile['general'][$key] = $key . NIE_RAW;
+}
+foreach ($filesys as $key) {
+    $hostile['filesys'][$key] = $key . NIE_RAW;
+}
+$hostile['nic']['nicname' . NIE_RAW] = implode(
+    '$$',
+    [
+        'label' . NIE_RAW, 'rx' . NIE_RAW, 'tx' . NIE_RAW, 'errs' . NIE_RAW,
+        'drop' . NIE_RAW, 'mac' . NIE_RAW
+    ]
+);
+list($html, $messages) = nieInfo($hostile, 'nodename' . NIE_RAW);
+$t->check('hostile: no raw tag is in the page', false === stripos($html, '<script'));
+$t->check('hostile: nothing is escaped twice', false === strpos($html, '&amp;lt;'));
+$t->check('hostile: no PHP message: ' . implode('; ', $messages), [] === $messages);
+$shown = array_merge(
+    $general,
+    $filesys,
+    ['nodename', 'nicname', 'label', 'errs', 'drop', 'mac']
+);
+foreach ($shown as $key) {
+    $t->check(
+        "hostile: $key shows as text",
+        false !== strpos($html, $key . NIE_ESCAPED)
+    );
+}
+$t->check(
+    'hostile: the version line shows as text',
+    false !== strpos($html, NIE_ESCAPED . '</div></div><div class="card')
+);
+
+// A node on an older release sends no commit: the other version branch.
+$old = $hostile;
+unset($old['general']['fogcommit']);
+list($html, $messages) = nieInfo($old);
+$t->check('no commit: no raw tag is in the page', false === stripos($html, '<script'));
+$t->check(
+    'no commit: the version shows as text',
+    false !== strpos($html, 'fogversion' . NIE_ESCAPED)
+);
+$t->check('no commit: no PHP message: ' . implode('; ', $messages), [] === $messages);
+
+// ------------------------------------------------- a normal answer
+
+$commit = str_repeat('a1', 20);
+$normal = ['general' => [], 'filesys' => [], 'nic' => []];
+foreach ($general as $key) {
+    $normal['general'][$key] = "$key & more";
+}
+foreach ($filesys as $key) {
+    $normal['filesys'][$key] = "$key 1 GiB";
+}
+$normal['general'] += [
+    'fogversion' => '1.8.0', 'fogchannel' => 'Stable',
+    'fogcommit' => $commit, 'fogcommittime' => '1700000000'
+];
+$normal['nic'] = [
+    'eth0' => 'eth0$$2048$$1024$$3$$4$$00:11:22:33:44:55',
+    'eth0.10' => 'eth0.10$$2048$$1024$$5$$6'
+];
+FogTestHarness::setStatic('MACAddress', '_vendorCache', ['00-11-22' => 'A & B']);
+list($html, $messages) = nieInfo($normal);
+$t->check('normal: no PHP message: ' . implode('; ', $messages), [] === $messages);
+$t->check(
+    'normal: a text is escaped once',
+    false !== strpos($html, '>kernel &amp; more<') && false === strpos($html, '&amp;amp;')
+);
+$t->check(
+    'normal: the version line keeps its link',
+    false !== strpos($html, '/commit/' . $commit . '" target="_blank"')
+);
+$t->check(
+    'normal: the MAC keeps its vendor icon',
+    false !== strpos($html, '00:11:22:33:44:55 <i class="fas fa-circle-info')
+    && false !== strpos($html, 'title="A &amp; B"></i>')
+);
+$t->check(
+    'normal: the sizes and the counts of eth0.10 show',
+    false !== strpos($html, '>eth0.10 TX</div><div class="col-md-9 float-end">1.00 KiB<')
+    && false !== strpos($html, '>eth0.10 RX</div><div class="col-md-9 float-end">2.00 KiB<')
+    && false !== strpos($html, '>eth0.10 Errors</div><div class="col-md-9 float-end">5<')
+    && false !== strpos($html, '>eth0.10 Dropped</div><div class="col-md-9 float-end">6<')
+);
+$t->check('normal: eth0.10 is named', false !== strpos($html, '">eth0.10 Information</a>'));
+list($hrefs, $ids) = nieTargets($html);
+$t->check(
+    'normal: each link opens its own card: ' . json_encode([$hrefs, $ids]),
+    ['nodeinfo-nic-0', 'nodeinfo-nic-1'] === $hrefs && $hrefs === $ids
+);
+
+// -------------------------- no interface, and values that are not text
+
+$none = $normal;
+$none['nic'] = [];
+list($html, $messages) = nieInfo($none);
+$t->check('no interface: no PHP message: ' . implode('; ', $messages), [] === $messages);
+$t->check(
+    'no interface: the network card is there, and is empty',
+    false !== strpos($html, 'Network Information')
+    && false !== strpos($html, '<div id="accordion"></div>')
+);
+
+$odd = ['general' => [], 'filesys' => [], 'nic' => ['eth9' => ['list']]];
+foreach (array_keys($normal['general']) as $key) {
+    $odd['general'][$key] = ['list', ['deep' => 1]];
+}
+foreach ($filesys as $key) {
+    $odd['filesys'][$key] = ['object' => 1];
+}
+list($html, $messages) = nieInfo($odd);
+$t->check('not a scalar: no PHP message: ' . implode('; ', $messages), [] === $messages);
+$t->check(
+    'not a scalar: an empty text shows',
+    false !== strpos($html, '>Kernel</div><div class="col-md-8 float-end"></div>')
+    && false !== strpos($html, '>Free Disk Space</div><div class="col-md-8 float-end"></div>')
+    && false === strpos($html, 'Array')
+);
+
+list($html, $messages) = nieInfo(['other' => 1]);
+$t->check('no part at all: no PHP message: ' . implode('; ', $messages), [] === $messages);
+$t->check('no part at all: the page is whole', false !== strpos($html, 'Network Information'));
+
+// ---------------------------- FOG Version Information, the node panels
+
+// The page also prints this server's own version.
+foreach (['FOG_VERSION' => '1.8.0', 'FOG_CHANNEL' => 'Stable', 'FOG_COMMIT' => '', 'FOG_COMMIT_TIME' => ''] as $constant => $value) {
+    if (!defined($constant)) {
+        define($constant, $value);
+    }
+}
+// Only the nodes are rows here. Every other read has the harness's answer.
+$fields = new \ReflectionProperty(StorageNode::class, 'databaseFields');
+if (PHP_VERSION_ID < 80100) {
+    $fields->setAccessible(true);
+}
+$allColumns = array_values($fields->getValue(new StorageNode()));
+$nodeRow = static function (array $columns) use ($allColumns): array {
+    $row = [
+        'ngmID' => 7,
+        'ngmMemberName' => 'node name' . NIE_RAW,
+        'ngmHostname' => '192.0.2.1',
+        'ngmWebroot' => '/fog/'
+    ];
+    return $row + array_fill_keys(array_merge($allColumns, $columns), '1');
+};
+$db->responder = static function ($sql, $params) use ($nodeRow) {
+    if (false === strpos($sql, 'FROM `nfsGroupMembers`')) {
+        return null;
+    }
+    $row = $nodeRow(FogFakePdo::selectedColumns($sql));
+    // load() reads one row, a list query reads a list of rows.
+    return false !== strpos($sql, '`ngmID`=:id') ? $row : [$row];
+};
+$db->pdo->rowCount = 1;
+$db->pdo->rowFactory = static function (array $columns, $n) use ($nodeRow) {
+    return in_array('ngmID', $columns, true) ? $nodeRow($columns) : null;
+};
+FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new NieRequests('[]'));
+list($html, $messages) = nieDraw([new FOGConfigurationPage(), 'version']);
+$t->check(
+    'version page: the node panel is drawn: ' . implode('; ', $messages),
+    false !== strpos($html, 'class="kernvers"')
+);
+$t->check('version page: no raw tag is in the page', false === stripos($html, '<script'));
+$t->check(
+    'version page: the node name shows as text, once',
+    1 === substr_count($html, 'node name' . NIE_ESCAPED)
+);
+list($hrefs, $ids) = nieTargets($html);
+$t->check(
+    'version page: the link opens the panel: ' . json_encode([$hrefs, $ids]),
+    ['nodekernvers-7'] === $hrefs && $hrefs === $ids
+);
+$t->check('version page: no stray </dl>', false === strpos($html, '</dl>'));
+
+$t->finish();
