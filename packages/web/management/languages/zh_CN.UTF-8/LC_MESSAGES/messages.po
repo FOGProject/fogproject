@@ -32336,6 +32336,9 @@ msgstr "无法读取临时文件"
 msgid "Your stored preferences"
 msgstr ""
 
+msgid "Your token is hidden here. The copy button copies the command with your token in it."
+msgstr ""
+
 msgid "Your value"
 msgstr ""
 
