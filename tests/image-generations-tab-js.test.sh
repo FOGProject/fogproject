@@ -251,7 +251,21 @@ async function open(html, opts) {
   page.posts = function() { return page.sent.map(function(one) { return [one.sub, one.data]; }); };
   // A real click: jQuery's trigger() also runs the handlers of a button that is off.
   page.click = function(sel) { $(sel)[0].click(); };
-  page.press = async function(name) { page.click('#image-generation-' + name); await settle(); };
+  // Until no dialog opens or closes: Bootstrap drops a close before that, and
+  // a busy machine needs longer than settle() for it.
+  page.press = async function(name) {
+    page.click('#image-generation-' + name);
+    await settle();
+    const moves = function() {
+      return $('.modal').toArray().some(function(el) {
+        const modal = win.bootstrap.Modal.getInstance(el);
+        return modal && modal._isTransitioning;
+      });
+    };
+    for (let i = 0; i < 500 && moves(); i++) {
+      await settle(10);
+    }
+  };
   page.tick = async function() {
     Array.from(arguments).forEach(function(number) { page.tr(number).children().first().trigger('click'); });
     await settle(10);
