@@ -83,6 +83,7 @@ class NodeReadSchema
         'imageOnNode' => 'Per-node placement of images and active moves',
         'imageManifestFiles' => 'The manifest content.php serves and verify checks',
         'imageVerifications' => 'The verify rows of an image on a node',
+        'imageCopyWaits' => 'The waits of the replicator: it reads a row before it reports a change',
         'imageArchive' => 'The archive generations a node holds',
         'deletedObjects' => 'The images and snapins in Recently Deleted: a sweep keeps their archives, a copy their files',
         'imageArchiveStats' => 'The archive sizes the verify pass reads',

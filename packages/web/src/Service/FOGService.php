@@ -23,6 +23,7 @@ use FOG\Items\RecycleBin;
 use FOG\Items\Snapin;
 use FOG\Items\StorageNode;
 use FOG\Items\SyncPath;
+use FOG\Managers\ImageCopyWaitManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Managers\SyncStateManager;
@@ -1066,28 +1067,37 @@ abstract class FOGService extends FOGBase
      * Ask the selected recipient to confirm one managed replica file.
      *
      * The file is confirmed when 'sha256' is set. Otherwise 'why' is the
-     * reason for the log. 'size' is the size the recipient sees now, null when
-     * it is not known. 'all' is true when the reason holds for every file of
-     * the image, so there is no use in asking about the next one.
+     * reason for the log, and 'code' its code in
+     * ImageCopyWaitManager::reasonText(). 'size' is the size the recipient
+     * sees now, null when it is not known. 'all' is true when the reason holds
+     * for every file of the image, so there is no use in asking about the next
+     * one.
      *
-     * @return array{size: int|null, sha256: string|null, why: string, all: bool}
+     * @return array{size: int|null, sha256: string|null, code: string, why: string, all: bool}
      */
     protected function replicaFileInfo($source, $target, int $imageID, string $path): array
     {
-        $unconfirmed = static function (string $why, bool $all, ?int $size = null): array {
-            return ['size' => $size, 'sha256' => null, 'why' => $why, 'all' => $all];
+        // $why is for a reason whose log line says more than its code.
+        $unconfirmed = static function (string $code, bool $all, ?int $size = null, ?string $why = null): array {
+            return [
+                'size' => $size,
+                'sha256' => null,
+                'code' => $code,
+                'why' => $why ?? (string)ImageCopyWaitManager::reasonText($code),
+                'all' => $all
+            ];
         };
         $pin = trim((string)$target->tlsPin);
         $sourceIP = trim((string)$source->ip);
         if (!FosTlsPin::isPin($pin)) {
-            return $unconfirmed(_('the target has no TLS pin'), true);
+            return $unconfirmed('pin', true);
         }
         if (!filter_var($sourceIP, FILTER_VALIDATE_IP)) {
-            return $unconfirmed(_('this node is not registered by an IP address'), true);
+            return $unconfirmed('address', true);
         }
         // The target answers 400 to such a name, as an older version does.
         if (ContentEndpoint::REPLICA_IMAGE_FILE !== $path && !ImageArchiveStore::validNewPath($path)) {
-            return $unconfirmed(_('the name of a file has a character that cannot be sent'), false);
+            return $unconfirmed('name', false);
         }
         $op = ContentEndpoint::REPLICA_FILE_INFO;
         $senderID = (string)(int)$source->id;
@@ -1098,7 +1108,7 @@ abstract class FOGService extends FOGBase
             ContentEndpoint::nodeText($op, (string)$imageID, $recipientID, $path, $senderID, $time)
         );
         if (null === $signature) {
-            return $unconfirmed(_('this server has no node key'), true);
+            return $unconfirmed('key', true);
         }
         $query = ['op' => $op, 'imageid' => $imageID, 'nodeid' => $recipientID, 'path' => $path];
         $url = ContentToken::urlFor(trim((string)$target->ip), (string)$target->webroot)
@@ -1131,33 +1141,35 @@ abstract class FOGService extends FOGBase
         );
         $status = (int)($answer['status'] ?? 0);
         if (in_array($status, [400, 404], true)) {
-            return $unconfirmed(sprintf(_('the target runs an older FOG version (HTTP %d)'), $status), true);
+            return $unconfirmed('older', true, null, sprintf(_('the target runs an older FOG version (HTTP %d)'), $status));
         }
         if (in_array($status, [401, 403], true)) {
             // An older version asks for the master of the group first: 403.
             return $unconfirmed(
-                sprintf(_('the target refused the request, or runs an older FOG version (HTTP %d)'), $status),
-                true
+                'refused',
+                true,
+                null,
+                sprintf(_('the target refused the request, or runs an older FOG version (HTTP %d)'), $status)
             );
         }
         $unable = sprintf(_('the target could not answer (HTTP %d)'), $status);
         if (0 !== $status && !in_array($status, [200, 202], true)) {
-            return $unconfirmed($unable, false);
+            return $unconfirmed('unable', false, null, $unable);
         }
         if (0 === $status || 0 !== ($answer['errno'] ?? 0)) {
-            return $unconfirmed(_('the target did not answer'), true);
+            return $unconfirmed('silent', true);
         }
         $result = json_decode($body, true);
         $size = $result['size'] ?? null;
         $size = is_int($size) && $size >= 0 ? $size : null;
         if (202 === $status) {
-            return $unconfirmed(_('the target is still reading its files'), false, $size);
+            return $unconfirmed('reading', false, $size);
         }
         $sha256 = $result['sha256'] ?? null;
         if (null === $size || !is_string($sha256) || 1 !== preg_match('/\A[0-9a-f]{64}\z/', $sha256)) {
-            return $unconfirmed($unable, false);
+            return $unconfirmed('unable', false, null, $unable);
         }
-        return ['size' => $size, 'sha256' => $sha256, 'why' => '', 'all' => false];
+        return ['size' => $size, 'sha256' => $sha256, 'code' => '', 'why' => '', 'all' => false];
     }
 
     /**
@@ -1346,6 +1358,33 @@ abstract class FOGService extends FOGBase
                         _('Could not record the sync state of node %1$d: %2$s'),
                         $nodeID,
                         addcslashes($e->getMessage(), "\0..\37\177")
+                    )
+                );
+            }
+        };
+        // Keeps the row that says since when the newest copy of the image waits
+        // for a node, and why (#4190). $code is a code of
+        // ImageCopyWaitManager::reasonText(), and null removes the row. A
+        // confirmed copy is the newest one, so it waits for nothing. No
+        // failure here ends the pass.
+        $keepWait = function (int $nodeID, ?string $code) use ($Obj, $shownName): void {
+            try {
+                $imageID = (int)$Obj->get('id');
+                $waits = new ImageCopyWaitManager();
+                $wrote = null === $code || self::copyConfirmed($imageID, $nodeID, (int)$Obj->get('generation'), true)
+                    ? $waits->clear($imageID, $nodeID)
+                    : $waits->store($imageID, $nodeID, $code);
+                $error = false === $wrote ? _('the write failed') : null;
+            } catch (\Throwable $e) {
+                $error = $e->getMessage();
+            }
+            if (null !== $error) {
+                self::outall(
+                    ' * ' . sprintf(
+                        _('%1$s: could not record whether the copy on node %2$d waits: %3$s'),
+                        $shownName,
+                        $nodeID,
+                        addcslashes($error, "\0..\37\177")
                     )
                 );
             }
@@ -2932,7 +2971,7 @@ abstract class FOGService extends FOGBase
             // only when every file of the image is confirmed.
             $managed = $destination['managed'] ?? false;
             $managedComparisons = [];
-            // Why a file is not confirmed, as reason => true.
+            // Why a file is not confirmed, as reason => its code.
             $managedWaits = [];
             if ($managed) {
                 $sourceFolder = isset($path) ? realpath($path) : false;
@@ -2969,7 +3008,7 @@ abstract class FOGService extends FOGBase
                     } elseif (null !== $remote['sha256']) {
                         $confirmed[$filename] = ['size' => $remote['size'], 'sha256' => $remote['sha256']];
                     } else {
-                        $managedWaits[$remote['why']] = true;
+                        $managedWaits[$remote['why']] = $remote['code'];
                         $sizeUnknown = $sizeUnknown || null === $remote['size'];
                         $mayAsk = !$remote['all'];
                     }
@@ -2990,7 +3029,7 @@ abstract class FOGService extends FOGBase
                             $singleFile ? null : FileHashCache::normalizePath($myAdd . '/' . $filename)
                         );
                         if (null === $read) {
-                            $managedWaits[_('a file on this node cannot be read, or changed less than a minute ago')] = true;
+                            $managedWaits[(string)ImageCopyWaitManager::reasonText('source')] = 'source';
                             continue;
                         }
                         if (null !== $local && $read['sha256'] !== $local['sha256']) {
@@ -3011,6 +3050,9 @@ abstract class FOGService extends FOGBase
                     $recordState($StorageNode->id, 'failed', $reason);
                     continue;
                 }
+                // Before the copy: it can stop for another reason, such as no
+                // space, and the answer about the files stays true.
+                $keepWait((int)$StorageNode->id, [] === $managedWaits ? null : reset($managedWaits));
                 if ([] === $managedWaits) {
                     $managedComparisons += $hashed;
                 } else {
@@ -3027,6 +3069,9 @@ abstract class FOGService extends FOGBase
                         continue;
                     }
                 }
+            } elseif ('Image' === $objType) {
+                // Only a copy in an extra pool waits. The image left it.
+                $keepWait((int)$StorageNode->id, null);
             }
             foreach ($filescheck as $j => &$filename) {
                 $filesequal = false;

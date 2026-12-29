@@ -746,8 +746,19 @@ $pendingWith = static function (int $size): array {
 $pass = static function (array $queue = []): array {
     clearstatcache();
     ReplicateItemsHarness::$asked = [];
+    \FOGTest\ImageCopyWaitManager::$calls = [];
     FileHashFakes::resetCounters();
     return runPass(51, 2, [], $queue);
+};
+// What the pass did with the row of a node: a code stores it, null removes it.
+$waited = static function (int $node = 11): array {
+    $codes = [];
+    foreach (\FOGTest\ImageCopyWaitManager::$calls as [$imageID, $nodeID, $code]) {
+        if (7 === $imageID && $node === $nodeID) {
+            $codes[] = $code;
+        }
+    }
+    return $codes;
 };
 $askedFiles = static function (): array {
     return array_column(ReplicateItemsHarness::$asked, 'path');
@@ -850,7 +861,7 @@ file_put_contents("$managedMaster/img1/small.bin", 'FOUR');
 [$rep, $ftp] = $pass();
 $t->check(
     'a source file with no hash of its own decides nothing',
-    $untouched($rep, $ftp) && logHas('/is not confirmed: a file on this node/')
+    $untouched($rep, $ftp) && logHas('/is not confirmed: a file on this node/') && ['source'] === $waited()
 );
 unlink($small);
 unlink("$managedMaster/img1/small.bin");
@@ -876,35 +887,37 @@ file_put_contents($small, 'four');
 touch($small, $old);
 file_put_contents("$managedMaster/img1/small.bin", 'four');
 $body = (string)json_encode(['size' => strlen($large), 'sha256' => hash('sha256', $large)]);
-$because = static function (string $label, string $reason, int $requests) use ($t, $pass, $untouched, $unconfirmed, $askedFiles): void {
+$because = static function (string $label, string $reason, int $requests, string $code) use ($t, $pass, $untouched, $unconfirmed, $askedFiles, $waited): void {
     [$rep, $ftp] = $pass();
     $t->check(
         "$label: the log says so once, and nothing changes: " . json_encode(array_values(preg_grep($unconfirmed, \FOGTest\Svc::$out))),
         $untouched($rep, $ftp) && 1 === count(preg_grep($unconfirmed, \FOGTest\Svc::$out)) && logHas("/$reason/")
             && $requests === count($askedFiles())
     );
+    $t->check("$label: the row has the code $code, got " . json_encode($waited()), [$code] === $waited());
 };
 $keyFile = \FOG\Net\NodeIdentity::keyFile();
 rename($keyFile, $keyFile . '.away');
-$because('no key', 'this server has no node key', 0);
+$because('no key', 'this server has no node key', 0, 'key');
 rename($keyFile . '.away', $keyFile);
 \FOGTest\Rep::$nodeFields = [51 => ['ip' => 'fog.example.org']];
-$because('no address', 'this node is not registered by an IP address', 0);
+$because('no address', 'this node is not registered by an IP address', 0, 'address');
 \FOGTest\Rep::$nodeFields = [11 => ['tlsPin' => '']];
-$because('no pin', 'the target has no TLS pin', 0);
+$because('no pin', 'the target has no TLS pin', 0, 'pin');
 \FOGTest\Rep::$nodeFields = [];
 foreach ([
-    404 => 'the target runs an older FOG version \(HTTP 404\)', 400 => 'the target runs an older FOG version \(HTTP 400\)',
-    401 => 'the target refused the request, or runs an older FOG version \(HTTP 401\)',
-    403 => 'the target refused the request, or runs an older FOG version \(HTTP 403\)',
-    0 => 'the target did not answer'
-] as $status => $reason) {
+    404 => ['the target runs an older FOG version \(HTTP 404\)', 'older'],
+    400 => ['the target runs an older FOG version \(HTTP 400\)', 'older'],
+    401 => ['the target refused the request, or runs an older FOG version \(HTTP 401\)', 'refused'],
+    403 => ['the target refused the request, or runs an older FOG version \(HTTP 403\)', 'refused'],
+    0 => ['the target did not answer', 'silent']
+] as $status => [$reason, $code]) {
     $answers = ['*' => [$status, $body]];
-    $because("status $status", $reason, 1);
+    $because("status $status", $reason, 1, $code);
 }
 foreach ([500, 206, 503] as $status) {
     $answers = ['*' => [$status, $body]];
-    $because("status $status with a good body", "the target could not answer \\(HTTP $status\\)", 2);
+    $because("status $status with a good body", "the target could not answer \\(HTTP $status\\)", 2, 'unable');
 }
 foreach ([
     'a size that is text' => ['size' => (string)strlen($large), 'sha256' => hash('sha256', $large)],
@@ -912,19 +925,101 @@ foreach ([
     'no size' => ['sha256' => hash('sha256', $large)]
 ] as $label => $row) {
     $answers = ['disk.img' => [200, (string)json_encode($row)]];
-    $because($label, 'the target could not answer \(HTTP 200\)', 2);
+    $because($label, 'the target could not answer \(HTTP 200\)', 2, 'unable');
 }
 $answers = [];
 foreach (["$work/n51", $managedMaster] as $top) {
     file_put_contents("$top/img1/a\x01b.bin", 'four');
     touch("$top/img1/a\x01b.bin", $old);
 }
-$because('a name that the request cannot carry', 'the name of a file has a character that cannot be sent', 2);
+$because('a name that the request cannot carry', 'the name of a file has a character that cannot be sent', 2, 'name');
 foreach (["$work/n51", $managedMaster] as $top) {
     unlink("$top/img1/a\x01b.bin");
 }
 $answers = ['disk.img' => [202, '{"state":"pending","size":"5"}']];
-$because('pending with a size that is text', 'the target is still reading', 2);
+$because('pending with a size that is text', 'the target is still reading', 2, 'reading');
+
+// The row that says since when the copy waits, and why (#4190).
+$waiting = ['disk.img' => $pendingWith(strlen($large)), 'small.bin' => [500, '']];
+$answers = $waiting;
+$pass();
+$t->check('two reasons: the row has the first one, got ' . json_encode($waited()), ['reading'] === $waited());
+$t->check('a node whose copy is in the default pool loses its row', [null] === $waited(52));
+$answers = [];
+$pass();
+$t->check('a confirmed copy loses its row, got ' . json_encode($waited()), [null] === $waited());
+
+// The copy of another file starts, or stops, in the same pass.
+file_put_contents("$managedMaster/img1/small.bin", 'fives');
+$answers = ['disk.img' => $pendingWith(strlen($large)), 'small.bin' => $pendingWith(5)];
+[$rep, $ftp] = $pass();
+$t->check('a pass that copies one file and waits for another stores the row', ['reading'] === $waited() && [11] === groupPass($rep));
+$answers = [];
+\FOGTest\Svc::$space = static function (int $nodeID): ?array {
+    return 11 === $nodeID ? ['text' => 'too full', 'isNews' => true] : null;
+};
+[$rep, $ftp] = $pass();
+$t->check(
+    'every answer is there and the disk is full: nothing is copied, and the row goes',
+    [null] === $waited() && [] === groupPass($rep) && logHas('/not copying to node11: too full/')
+);
+\FOGTest\Svc::$space = null;
+file_put_contents("$managedMaster/img1/small.bin", 'four');
+
+// A Verified copy at this generation is the newest one.
+$answers = $waiting;
+\FOGTest\ImageVerificationManager::$rows['7|11'] = \FOGTest\ImageVerificationManager::$rows['7|51'] = 'verified';
+[$rep, $ftp] = $pass();
+$t->check(
+    'a wait on a Verified copy stores no row and removes an old one, and the log still says that it waits',
+    [null] === $waited() && logHas($unconfirmed)
+);
+\FOGTest\ImageVerificationManager::$generation = 2;
+$pass();
+$t->check('a Verified copy of an older generation waits', ['reading'] === $waited());
+\FOGTest\ImageVerificationManager::$generation = 3;
+unset(\FOGTest\ImageVerificationManager::$rows['7|11'], \FOGTest\ImageVerificationManager::$rows['7|51']);
+
+// Each exit that says nothing about the wait leaves the row as it is.
+\FOGTest\Svc::$replicaManifest['small.bin'] = ['size' => 5, 'sha256' => str_repeat('0', 64)];
+$pass();
+$t->check('a source that is not in its manifest: the row stays as it is', [] === $waited() && logHas('/does not match the manifest/'));
+\FOGTest\Svc::$replicaManifest = $manifest;
+\FOGTest\Rep::$nodeFields = [11 => ['online' => false]];
+$pass();
+$t->check('a node that is offline: the row stays as it is', [] === $waited() && [null] === $waited(52));
+\FOGTest\Rep::$nodeFields = [];
+\FOGTest\Svc::$replicaPools[11] = false;
+$pass();
+$t->check('a pool that is not available: the row stays as it is', [] === $waited() && logHas('/pool refused/'));
+\FOGTest\Svc::$replicaPools[11] = ['path' => $managedMaster, 'ftppath' => $managedMaster, 'managed' => true];
+\FOGTest\Image::$refusal = static function (object $node): ?string {
+    return 11 === (int)$node->id ? 'deleted' : null;
+};
+$pass();
+$t->check('a copy that Recently Deleted refuses: the row stays as it is', [] === $waited() && [null] === $waited(52));
+\FOGTest\Image::$refusal = null;
+
+// A write that does not reach the database.
+file_put_contents("$managedMaster/img1/small.bin", 'fives');
+$answers = ['disk.img' => $pendingWith(strlen($large)), 'small.bin' => $pendingWith(5)];
+foreach (['is refused' => [false, 'the write failed'], 'throws' => [new \RuntimeException("no\ntable"), 'no\\\\ntable']] as $label => [$fail, $text]) {
+    \FOGTest\ImageCopyWaitManager::$fail = $fail;
+    [$rep, $ftp] = $pass();
+    $t->check(
+        "a write that $label is one line in the log, and the pass goes on: " . json_encode(preg_grep('/could not record/', \FOGTest\Svc::$out)),
+        1 === count(preg_grep('/^ \* img1: could not record whether the copy on node 11 waits: ' . $text . '$/', \FOGTest\Svc::$out))
+            && [11] === groupPass($rep) && !logHas('/EXCEPTION/')
+    );
+}
+\FOGTest\ImageCopyWaitManager::$fail = null;
+$answers = $waiting;
+\FOGTest\Svc::$replicaPools = [];
+$pass();
+$t->check('an image that left the extra pool loses its row', [null] === $waited());
+\FOGTest\Svc::$replicaPools = [
+    11 => ['path' => $managedMaster, 'ftppath' => $managedMaster, 'managed' => true]
+];
 $answers = [];
 unlink($small);
 unlink("$managedMaster/img1/small.bin");

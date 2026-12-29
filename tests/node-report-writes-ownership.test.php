@@ -264,6 +264,34 @@ foreach (['a check' => "'[{}]'", 'a pull that stopped' => 'NULL'] as $what => $f
     $t->check("verify unrefused leaves the result of $what", 0 === strpos((string)$state(12, 3), 'failed|x|1|'));
 }
 $pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` = 12');
+// The newest copy of an image waits for a node, and does not any more (#4190).
+$waits = static function (int $image = 12) use ($pdo): array {
+    return $pdo->query(
+        "SELECT `icwNodeID`, `icwReason` FROM `imageCopyWaits` WHERE `icwImageID` = $image ORDER BY `icwNodeID`"
+    )->fetchAll(\PDO::FETCH_KEY_PAIR);
+};
+$reading = ['reason' => 'reading'];
+$t->check('verify waiting of a member of the mastered group works', true === $mark('A', 'waiting', 3, $reading) && [3 => 'reading'] === $waits());
+$t->check('verify waiting of the master of another group of the image works', true === $mark('A', 'waiting', 2, $reading) && [2 => 'reading', 3 => 'reading'] === $waits());
+$t->check('verify waiting of a plain member of that group is refused', false === $mark('A', 'waiting', 4, $reading) && !isset($waits()[4]));
+$t->check('verify unwaiting for a node of another key is refused', false === $mark('B', 'unwaiting', 3) && isset($waits()[3]));
+$t->check('verify unwaiting with an unknown field is refused', false === $mark('A', 'unwaiting', 3, $reading) && isset($waits()[3]));
+$t->check('verify unwaiting removes the row of that node only', true === $mark('A', 'unwaiting', 3) && [2 => 'reading'] === $waits());
+$t->check('verify waiting for a node of another key is refused', false === $mark('B', 'waiting', 3, $reading) && !isset($waits()[3]));
+$t->check(
+    'verify waiting is refused when no group of the key holds the image',
+    false === wrOne('A', ['op' => 'verify', 'kind' => 'waiting', 'image' => 11, 'node' => 2] + $reading)['ok'] && [] === $waits(11)
+);
+foreach ([
+    'no reason' => [],
+    'an unknown reason' => ['reason' => 'why'],
+    'the text of a reason' => ['reason' => 'the target is still reading its files'],
+    'a reason that is no text' => ['reason' => ['reading']],
+    'a time' => $reading + ['since' => '2000-01-01 00:00:00'],
+] as $what => $more) {
+    $t->check("verify waiting with $what is refused", false === $mark('A', 'waiting', 3, $more) && !isset($waits()[3]));
+}
+$pdo->exec('DELETE FROM `imageCopyWaits`');
 $r = wrOne('A', ['op' => 'verify', 'kind' => 'scheduled', 'nodeIDs' => [1, 3]]);
 $t->check('verify scheduled names own nodes only', false === $r['ok']);
 $r = wrOne('A', ['op' => 'verify', 'kind' => 'scheduled', 'nodeIDs' => [1]]);
