@@ -514,8 +514,24 @@ foreach (
             ],
             'host.view'
         ],
-        'nobox[] does not keep host.* as such' => [
-            ['host.*'], ['nobox[]' => ['host.*']], $hostList
+        'location.* stays as its names' => [
+            ['host.view', 'location.*'], [], 'host.view,location.edit,location.view'
+        ],
+        'also when no box is ticked' => [
+            ['host.view', 'location.*'], ['permission[]' => []], 'location.edit,location.view'
+        ],
+        'a forged user.* adds nothing' => [
+            ['host.view'],
+            [
+                'nobox[]' => ['user.*'],
+                'fog_base' => json_encode([
+                    'node' => 'role', 'id' => 1, 'lists' => ['permissions' => ['host.view', 'user.*']]
+                ])
+            ],
+            'host.view'
+        ],
+        'the boxes that the page drew decide, whatever nobox[] says' => [
+            ['host.*'], ['nobox[]' => ['host.*'], 'permission[]' => ['host.view']], 'host.view'
         ],
         'Administrator wins over nobox[]' => [['host.view', 'location.view'], ['allperm' => '1'], '*'],
     ] as $what => list($held, $change, $want)

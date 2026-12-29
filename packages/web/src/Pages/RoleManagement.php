@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGPage;
 use FOG\Items\Role;
+use FOG\Items\RolePermission;
 use FOG\Items\UserGroup;
 use FOG\Managers\RoleManager;
 use FOG\Router\HTTPResponseCodes;
@@ -694,18 +695,33 @@ class RoleManagement extends FOGPage
             // The page names what it drew no box for: a plugin that came on
             // since gives such a permission a box that nobody saw. Only a
             // held name counts, so a forged one adds nothing.
-            $noBox = array_filter(
-                array_intersect(
-                    $held,
-                    array_map('strval', (array)($posted['nobox'] ?? []))
-                ),
-                static function ($perm) use ($registry) {
-                    list($area, $action) = Authorization::splitPermission($perm) ?? ['', ''];
-                    return '*' !== $perm
-                        && 'tasktype' !== $area
-                        && !('*' === $action && isset($registry[$area]));
-                }
+            $noBox = [];
+            $stored = RolePermission::storedNames($this->obj->get('id'));
+            $undrawn = array_intersect(
+                array_diff($held, ['*'], self::_taskTypeOf($held)),
+                array_map('strval', (array)($posted['nobox'] ?? []))
             );
+            foreach ($undrawn as $perm) {
+                list($area, $action) = Authorization::splitPermission($perm) ?? ['', ''];
+                if ('*' !== $action || !isset($registry[$area])) {
+                    $noBox[] = $perm;
+                    continue;
+                }
+                $names = [];
+                foreach ((array)$registry[$area] as $action) {
+                    $names[] = "{$area}.{$action}";
+                }
+                // A posted box of the area shows that the page drew them, so
+                // the boxes decide.
+                if (array_intersect($names, array_keys($valid))) {
+                    continue;
+                }
+                // '<area>.*' stays as the names that it stands for (#4215),
+                // when the role still holds it.
+                if (in_array($perm, $stored, true)) {
+                    $noBox = array_merge($noBox, $names);
+                }
+            }
             $perms = array_unique(
                 array_merge(
                     array_keys($valid),
