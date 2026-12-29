@@ -157,7 +157,7 @@ function maclistRun(array $post, array $answer = [false, 0], string $refuse = ''
         // Nothing caught it: the user sees a broken page.
         $sent = null;
     }
-    $has = static function ($start) use ($db) {
+    $count = static function ($start) use ($db) {
         return count(preg_grep('/^' . $start . '/', $db->log));
     };
     return [
@@ -165,8 +165,8 @@ function maclistRun(array $post, array $answer = [false, 0], string $refuse = ''
         'raw' => $sent ? $sent->body : '',
         'body' => $sent ? (array)json_decode($sent->body, true) : [],
         'calls' => $requests->calls,
-        'renames' => $has('RENAME'),
-        'writes' => $has('(DROP|CREATE|INSERT|RENAME|TRUNCATE)'),
+        'renames' => $count('RENAME'),
+        'writes' => $count('(DROP|CREATE|INSERT|RENAME|TRUNCATE)'),
         'locks' => array_values(preg_grep('/GET_LOCK\(/', $db->log)),
         'releases' => array_values(preg_grep('/RELEASE_LOCK\(/', $db->log)),
         'rows' => $db->pdo->countValue,

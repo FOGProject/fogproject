@@ -16,15 +16,12 @@
       running = on;
       confirmBtn.add(cancelBtn).prop('disabled', on);
       progress.toggleClass('d-none', !on);
-      if (on) {
-        reason.addClass('d-none').empty();
-      }
+      reason.addClass('d-none').empty();
     }
 
     $('#' + id).on('click', function(e) {
       e.preventDefault();
       openers.prop('disabled', true);
-      reason.addClass('d-none').empty();
       setRunning(false);
       modal.modal('show');
     });

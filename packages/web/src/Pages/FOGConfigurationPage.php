@@ -2452,6 +2452,20 @@ class FOGConfigurationPage extends FOGPage
         }
     }
     /**
+     * Runs one statement on the MAC vendor list.
+     *
+     * @param string $sql The statement.
+     *
+     * @throws \Exception when the database refuses it
+     *
+     * @return void
+     */
+    private static function _queryMacList($sql)
+    {
+        self::$DB->query($sql);
+        self::_throwMacListError();
+    }
+    /**
      * Takes the lock of the MAC vendor list for this database, without
      * waiting. Two updates write in one side table, so only one may run.
      *
@@ -2461,10 +2475,9 @@ class FOGConfigurationPage extends FOGPage
      */
     private static function _lockMacList()
     {
-        self::$DB->query(
+        self::_queryMacList(
             "SELECT GET_LOCK(CONCAT('fog_maclist.', DATABASE()), 0) AS `l`"
         );
-        self::_throwMacListError();
         $lock = self::$DB->fetch()->get('l');
         self::_throwMacListError();
         // 1 is taken, 0 is held elsewhere, NULL is an error.
@@ -2580,18 +2593,14 @@ class FOGConfigurationPage extends FOGPage
         $tmpTable = $OUITable . '_temp';
         $oldTable = $OUITable . '_old';
         try {
-            self::$DB->query("DROP TABLE IF EXISTS `$tmpTable`");
-            self::_throwMacListError();
-            self::$DB->query("CREATE TABLE `$tmpTable` LIKE `$OUITable`");
-            self::_throwMacListError();
+            self::_queryMacList("DROP TABLE IF EXISTS `$tmpTable`");
+            self::_queryMacList("CREATE TABLE `$tmpTable` LIKE `$OUITable`");
             (new OUIManager())->insertBatch(['prefix', 'name'], $items, $tmpTable);
-            self::$DB->query("DROP TABLE IF EXISTS `$oldTable`");
-            self::_throwMacListError();
-            self::$DB->query(
+            self::_queryMacList("DROP TABLE IF EXISTS `$oldTable`");
+            self::_queryMacList(
                 "RENAME TABLE `$OUITable` TO `$oldTable`, "
                 . "`$tmpTable` TO `$OUITable`"
             );
-            self::_throwMacListError();
         } catch (\Exception $e) {
             self::$DB->query("DROP TABLE IF EXISTS `$tmpTable`");
             throw $e;
