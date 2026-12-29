@@ -24,11 +24,13 @@
  * day. The zone check below runs from a zone BEHIND UTC so the two answers
  * land on different calendar days and a swap cannot pass.
  *
- * THE TABLE is pinned by rendering it, not by grepping for a <table>. The
+ * THE TABLE is pinned by the rows that the page hands to its script, not by
+ * grepping for a <table>. The
  * page used to show the root's subject and fingerprint as prose in one card,
  * the imported root's in a second, and the other six slots in a table
  * carrying neither -- so "every present slot is one row, and every row
- * carries the fingerprint" is exactly the property that was missing.
+ * carries the fingerprint" is exactly the property that was missing. What the
+ * script does with the rows is in certificate-table-js.test.sh.
  *
  * Usage: php tests/certificate-table.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -146,27 +148,70 @@ $t->check(
     'the present slots render as one table',
     1 === substr_count($html, '<table')
 );
+$dom = new \DOMDocument();
+@$dom->loadHTML('<?xml encoding="utf-8"?><body>' . $html . '</body>');
+$table = $dom->getElementById('certificate-table');
+$rows = json_decode($table ? $table->getAttribute('data-rows') : '', true) ?: [];
 $t->check(
-    'one download per present slot, and none for the absent one',
-    7 === substr_count($html, 'sub=certificatedownload')
+    'each present slot is one row, in the order of the page, and the absent one is not a row',
+    ['root', 'webca', 'webchain', 'anchor', 'vhost', 'commleaf', 'externalroot'] === array_column($rows, 'slot')
 );
 $t->check(
-    'the absent slot is not a row',
-    false === strpos($html, 'slot=sbca')
+    'one Download button for the whole table, and it starts off',
+    1 === substr_count($html, '<button')
+        && 1 === preg_match(
+            '/<button id="certificate-download" class="btn btn-primary float-end"[^>]*'
+            . ' disabled="disabled" data-hint="Select a certificate first">Download</',
+            $html
+        )
 );
-foreach (['root', 'webca', 'webchain', 'anchor', 'vhost', 'commleaf', 'externalroot'] as $slot) {
+$t->check(
+    'and no link, in the page or in a row',
+    false === strpos($html, '<a ')
+        && false === strpos($html . json_encode($rows, JSON_UNESCAPED_SLASHES), 'certificatedownload')
+);
+foreach ($rows as $row) {
     $t->check(
-        'the ' . $slot . ' row carries its fingerprint',
-        false !== strpos($html, ':FINGERPRINT:' . strtoupper($slot))
+        'the ' . $row['slot'] . ' row carries its fingerprint, its subject, its name and its description',
+        'AA:FINGERPRINT:' . strtoupper($row['slot']) === $row['sha256']
+            && 'CN = subject-' . $row['slot'] === $row['subject']
+            && '' !== $row['name'] && '' !== $row['about']
+    );
+    $t->check(
+        'the ' . $row['slot'] . ' row says who signed it, or that it signed itself',
+        [in_array($row['slot'], ['root', 'anchor', 'externalroot'], true)
+            ? 'Self-signed' : 'Issued by CN = issuer-' . $row['slot']] === $row['notes']
+    );
+    $t->check(
+        'the ' . $row['slot'] . ' row has the cell of _certExpiry() and its time',
+        '<small class="text-nowrap">2035-07-30</small>' === $row['expires']
+            && gmmktime(9, 12, 44, 7, 30, 2035) === $row['expiresAt']
     );
 }
+
+// A subject comes from a file that somebody made. e() keeps an entity that is
+// there already, so without JSON_HEX_AMP the &quot; would end the JSON string.
+$odd = 'CN = <b>x</b> &quot;&amp;" \'\\';
+$hostile = $invoke('_certificateChain', [[
+    'certificates' => [
+        ['subject' => $odd, 'issuer' => $odd, 'not_after' => 'no date', 'count' => 3] + $cert('webchain')
+    ]
+]]);
+@$dom->loadHTML('<?xml encoding="utf-8"?><body>' . $hostile . '</body>');
+$row = json_decode($dom->getElementById('certificate-table')->getAttribute('data-rows'), true)[0] ?? [];
 $t->check(
-    'a self-signed certificate says so instead of naming its own issuer',
-    false !== strpos($html, 'Self-signed')
+    'a subject and an issuer with tags, quotes and entities arrive unchanged',
+    $odd === ($row['subject'] ?? null)
+        && ['Issued by ' . $odd, '3 certificates in this file'] === ($row['notes'] ?? null)
+        && false === strpos($hostile, '<b>')
 );
 $t->check(
-    'an issued one names what signed it',
-    false !== strpos($html, 'issuer-webca')
+    'a date that FOG cannot read has no time to sort by',
+    array_key_exists('expiresAt', $row) && null === $row['expiresAt'] && '<small>no date</small>' === $row['expires']
+);
+$t->check(
+    'with the helper but no certificate there is no table and no button',
+    '' === $invoke('_certificateChain', [['certificates' => [$cert('sbca', false, false)]]])
 );
 
 /*

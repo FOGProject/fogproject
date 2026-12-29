@@ -52,7 +52,7 @@ and fail on a node: see "Known gaps".
   and the new `FOG\Service\NodeWrites` use it. A storage node install
   (`FOGService::onStorageNodeInstall()`) sends each write through
   `NodeWrites::route()`. Each manager has one routing point. The new
-  operations are in `FOG\Net\NodeReportOps`: `verify` (six kinds), `hashStore`
+  operations are in `FOG\Net\NodeReportOps`: `verify` (ten kinds), `hashStore`
   and `hashForget`, `syncState`, `cacheNode` (`record`, `restamp`),
   `syncCycle`, and the multicast operations `mcClaim`, `mcRelease`, `mcState`,
   `mcStats`, `mcCancel` and `mcComplete`. `mcCancel` and `mcComplete` run
@@ -65,7 +65,9 @@ and fail on a node: see "Known gaps".
 - **D3. The main server accepts a row only when the key may write it.** The
   acting set N is the node records the key is bound to.
   - The target rule, for a row about node T and the item it is about
-    (`verify due`, `verify repairing`, `hashStore`, `hashForget`, `syncState`):
+    (`verify due`, `verify repairing`, `verify refused`, `verify unrefused`,
+    `verify waiting`, `verify unwaiting`, `hashStore`, `hashForget`,
+    `syncState`):
     T is in N, or a node of N is the enabled master of a group that holds T, or
     T is the enabled master of a group the item belongs to and a node of N is
     the enabled master of another group of the item. `hashStore`
@@ -84,6 +86,23 @@ and fail on a node: see "Known gaps".
     audit row. Without `count` the mark counts, as before. A value that is not a
     boolean is refused. With `IMAGEVERIFYREPAIR` off, the replicator sends
     `verify due` only while Image Verify is off.
+  - `verify refused` says why the replicator does not copy an image to a node
+    (#3834). The node sends a reason code. The main server refuses a code that
+    it does not know, and it makes the text, because every viewer of the image
+    reads it. It takes the generation and the path from the image. It writes
+    nothing when the copy on the target is confirmed (`copyConfirmed()`): a
+    Failed row can stop the deploys from that node, and the word of another
+    node is not enough for that. It leaves the verify row alone when a check
+    found problems in the copy at this generation: without that result, the bad
+    copy could be a source later. The reason then
+    goes to the row of `verify waiting` (#4338), and `verify unrefused` removes
+    it. The write of the verify row has both conditions, and it writes nothing
+    when the row already says the same. An older node does not send the refusal
+    of a copy with problems, and an older main server ignores it.
+  - `verify waiting` says that the newest copy of an image waits for a node,
+    and why (#4190). The node sends a reason code here too, and the main server
+    refuses a code that it does not know. The main server gives the row its
+    times.
   - `verify record`, `demote`, `clearRequested` and `scheduled` accept nodes of
     N only: a node reads its own files (Image Verify, and the HTTPS pull).
   - `cacheNode` and `syncCycle` accept nodes of N only.
@@ -134,6 +153,14 @@ and fail on a node: see "Known gaps".
     booting address. The answer carries the token and nothing else. The token
     goes on the kernel line to FOS, as it does when the main server renders
     the menu.
+  - `syncNow` (#3848): the requests to copy a sync item now. A node cannot read
+    their table, so `take` and `due` answer from it. `take` names source nodes
+    and gets their active requests. The main server checks each request again
+    first, and it notes that the node asked. `due` names target nodes and gets
+    the item and the folder of each request that waits for a full hash. Every
+    named node must be in N. `report` writes the state of one request: its
+    source node is in N, and the target rule holds for its target and its
+    item.
   - A menu action that follows a sign-in is not an operation. These are the
     five `Host::createImagePackage()` callers (the session create and join,
     the boot PIN deploy, the firmware tasking and Deploy Image) and the

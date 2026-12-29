@@ -16,6 +16,7 @@ declare(strict_types=1);
 namespace FOG\Util;
 
 use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Exception\DuplicateKey;
 use FOG\Items\Image;
@@ -26,6 +27,7 @@ use FOG\Managers\ImageManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageRestoreManager;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Util\ImagingEngine;
 
 /**
  * The request side of the archive tier (#2331, S3).
@@ -164,7 +166,9 @@ class ImageGenerations extends FOGBase
      * The generations and the restore requests of one image.
      *
      * `checked` on a generation is `manifest` when it has imageManifestFiles
-     * rows, else `ingest` (a database read only). `restoreSize` is the free
+     * rows, else `ingest` (a database read only). On the main server the node
+     * service writes the missing rows from the archive (#3525), so `ingest`
+     * stays only where it cannot. `restoreSize` is the free
      * space a restore needs on the storage node (S6): the manifest's sizes
      * plus the margin the rebuild checks (ImageArchiveStore::withMargin()),
      * formatted; '' when there is no manifest, so no size is known here.
@@ -368,6 +372,9 @@ class ImageGenerations extends FOGBase
         $imageGroups = array_values(
             array_map('intval', (array)$Image->get('storagegroups'))
         );
+        // The new image goes to the groups of this one (#4165). Checked before
+        // the text below names a node.
+        StoragePools::assertItemSeen($imageID);
         $Node = new StorageNode($row['nodeID']);
         if (!$Node->isValid()
             || '1' !== (string)$Node->get('isMaster')
@@ -375,11 +382,13 @@ class ImageGenerations extends FOGBase
             || !in_array((int)$Node->get('storagegroupID'), $imageGroups, true)
         ) {
             throw new \Exception(
-                sprintf(
-                    _('The archive is on %s, which is not the master node of '
-                    . 'one of this image\'s storage groups.'),
-                    (string)$Node->get('name')
-                ),
+                Authorization::objectInScope('storagenode', (int)$row['nodeID'])
+                    ? sprintf(
+                        _('The archive is on %s, which is not the master node of '
+                        . 'one of this image\'s storage groups.'),
+                        (string)$Node->get('name')
+                    )
+                    : _('The archive is not on the master node of one of this image\'s storage groups.'),
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }
@@ -408,12 +417,26 @@ class ImageGenerations extends FOGBase
             );
         }
         $groups = array_values(array_map('intval', (array)$Image->get('storagegroups')));
+        // The rebuild and the replication write into that folder (#3781).
+        $refusal = Image::deletedImageRefusal($path, Image::masterPlaces($groups), $path);
+        if (null !== $refusal) {
+            throw new \Exception($refusal, HTTPResponseCodes::HTTP_CONFLICT);
+        }
+        list($wimIndex, $wimAppliedBytes) = (new ImageArchiveManager())
+            ->generationWim($imageID, (int)$generation, (int)$row['nodeID']);
         $New = (new Image())
             ->set('name', $name)
             ->set('description', $Image->get('description'))
             ->set('osID', $Image->get('osID'))
             ->set('path', $path)
             ->set('imageTypeID', $Image->get('imageTypeID'))
+            ->set('engine', $Image->get('engine') ?: ImagingEngine::PARTCLONE)
+            ->set('wimCompress', $Image->get('wimCompress') ?: ImagingEngine::WIM_COMPRESS_DEFAULT)
+            ->set('cleanBootEntries', (int)$Image->get('cleanBootEntries'))
+            ->set('wimRecovery', (int)$Image->get('wimRecovery'))
+            ->set('wimFastStartupOff', (int)$Image->get('wimFastStartupOff'))
+            ->set('wimIndex', $wimIndex)
+            ->set('wimAppliedBytes', $wimAppliedBytes)
             ->set('imagePartitionTypeID', $Image->get('imagePartitionTypeID'))
             ->set('compress', $Image->get('compress'))
             ->set('format', $Image->get('format'))
@@ -446,6 +469,13 @@ class ImageGenerations extends FOGBase
                 );
             }
             $newID = (int)$New->get('id');
+            // A capture over this image archives its import, and needs the
+            // index of it (#3619). Only an import: the architecture of the
+            // restored image is not known here, and a recorded null lets
+            // every host deploy the archive.
+            if ($wimAppliedBytes > 0) {
+                (new ImageArchiveManager())->recordCaptureSettings($New);
+            }
             Image::setPrimaryGroup((int)$primary->get('id'), $newID);
             // The archive is in a group that is not the primary group: the
             // restored files are there, so that group holds the newest copy.
@@ -484,6 +514,13 @@ class ImageGenerations extends FOGBase
             );
             if (null === $again || 'archived' !== $again['state']) {
                 throw new \Exception($changed, HTTPResponseCodes::HTTP_CONFLICT);
+            }
+            // After the save too (#3643): a request to change the engine
+            // locks the image and then looks for an open restore, so one of
+            // the two always sees the other.
+            $refusal = Image::changingRefusal($imageID);
+            if ('' !== $refusal) {
+                throw new \Exception($refusal, HTTPResponseCodes::HTTP_CONFLICT);
             }
         } catch (\Throwable $e) {
             // \Throwable, not \Exception: a TypeError from a hook inside the

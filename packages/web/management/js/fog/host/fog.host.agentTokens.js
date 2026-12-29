@@ -66,10 +66,6 @@
         }
     });
 
-    unlimited.on('change', function() {
-        uses.prop('disabled', unlimited.prop('checked'));
-    });
-
     mintBtn.on('click', function() {
         // Each token is a fresh credential: start the form clean rather than
         // carrying the previous token's name into the next mint.

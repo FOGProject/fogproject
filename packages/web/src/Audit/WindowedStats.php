@@ -78,6 +78,13 @@ abstract class WindowedStats extends FOGBase
     const MAX_ROWS = 5000;
 
     /**
+     * The condition and binds of a graph filter that matches nothing.
+     *
+     * @var array
+     */
+    const NO_ROWS = ['0 = 1', []];
+
+    /**
      * Run one of a subclass' statements over a clamped window.
      *
      * ONLY THE PLACEHOLDERS THE STATEMENT ACTUALLY USES are bound. A
@@ -176,8 +183,7 @@ abstract class WindowedStats extends FOGBase
             if (!isset($row[$dateK])) {
                 continue;
             }
-            $day = self::toDisplayStored((string)$row[$dateK], $isDatetime)
-                ->format('Y-m-d');
+            $day = self::_slotDay($row[$dateK], $isDatetime);
             $counts[$day] = (isset($counts[$day]) ? $counts[$day] : 0)
                 + (int)$row[$countK];
         }
@@ -215,18 +221,25 @@ abstract class WindowedStats extends FOGBase
      * add up to the total on the tile above them -- a chart that silently
      * omits the tail is a chart that disagrees with its own headline.
      *
+     * The label is for the page. `part` and `other` say what an entry is, so
+     * a real value "Other" stays apart from the fold (#4296).
+     *
      * @param array  $rows  rows ordered biggest first
      * @param string $labelK the rows' label column
      * @param string $countK the rows' count column
      * @param int    $limit  how many keep their own entry
+     * @param string $blank  the label of the blank value
      *
-     * @return array Ordered list of ['label' => string, 'count' => int].
+     * @return array Ordered list of ['label' => string, 'count' => int,
+     *               'part' => the raw value, 'other' => whether it is the
+     *               fold].
      */
     protected static function topN(
         array $rows,
         $labelK,
         $countK = 'c',
-        $limit = 10
+        $limit = 10,
+        $blank = ''
     ) {
         $out = [];
         $other = 0;
@@ -237,16 +250,159 @@ abstract class WindowedStats extends FOGBase
                 $other += $count;
                 continue;
             }
+            $part = (string)($row[$labelK] ?? '');
+            // SQL compares without the trailing spaces, so a value of only
+            // spaces is in the group of the blank one.
+            $part = '' === rtrim($part, ' ') ? '' : $part;
             $out[] = [
-                'label' => (string)($row[$labelK] ?? ''),
-                'count' => $count
+                'label' => '' === $part ? $blank : $part,
+                'count' => $count,
+                'part' => $part,
+                'other' => false
             ];
         }
         if ($other > 0) {
-            $out[] = ['label' => _('Other'), 'count' => $other];
+            $out[] = [
+                'label' => _('Other'),
+                'count' => $other,
+                'part' => '',
+                'other' => true
+            ];
         }
 
         return $out;
+    }
+
+    /**
+     * The condition for the rows behind one part of a topN() graph.
+     *
+     * The graph filter is what ReportManagement::graphFilter() returns:
+     * ['graph' => string, 'part' => string, 'other' => bool].
+     *
+     * @param string $column the expression the graph groups on, never input
+     * @param array  $graph  the graph filter
+     * @param array  $parts  the entries of the graph, needed only for the
+     *                       fold: it is every value that has no entry
+     *
+     * @return array [SQL condition, binds]
+     */
+    protected static function partWhere($column, array $graph, array $parts = [])
+    {
+        // NOT IN drops NULL, so the blank value has its own test.
+        $blank = "($column IS NULL OR $column = '')";
+        if (!$graph['other']) {
+            return '' === $graph['part']
+                ? [$blank, []]
+                : ["$column = :part", [':part' => $graph['part']]];
+        }
+        if (!in_array(true, array_column($parts, 'other'), true)) {
+            return self::NO_ROWS;
+        }
+        $named = [];
+        $blankIsNamed = false;
+        foreach ($parts as $part) {
+            if ($part['other']) {
+                continue;
+            }
+            if ('' === $part['part']) {
+                $blankIsNamed = true;
+                continue;
+            }
+            $named[] = $part['part'];
+        }
+        $rest = '1 = 1';
+        $binds = [];
+        if ([] !== $named) {
+            list($list, $binds) = self::_bindList('named', $named);
+            $rest = "$column NOT IN ($list)";
+        }
+
+        return [
+            $blankIsNamed ? "(NOT $blank AND $rest)" : "($blank OR $rest)",
+            $binds
+        ];
+    }
+
+    /**
+     * The condition for the rows behind one day of a per-day graph.
+     *
+     * The bounds of the report stay as they are, and the day is a list of
+     * daySlot() values beside them. Narrower bounds would give other rows: a
+     * run would start in the middle, and a DATETIME from before the UTC
+     * boundary would be read in the wrong zone (#4296).
+     *
+     * @param string             $column     the column the graph is drawn
+     *                                       from, as daySlot() takes it
+     * @param array              $graph      the graph filter
+     * @param array              $rows       the rows of the graph's query
+     * @param \DateTimeInterface $start      the lower bound as given
+     * @param \DateTimeInterface $end        the upper bound as given
+     * @param bool               $isDatetime as for dailySeries()
+     *
+     * @return array [SQL condition, binds]
+     */
+    protected static function dayWhere(
+        $column,
+        array $graph,
+        array $rows,
+        \DateTimeInterface $start,
+        \DateTimeInterface $end,
+        $isDatetime = true
+    ) {
+        list($lo, $hi) = static::clamp($start, $end);
+        $day = $graph['part'];
+        $slots = [];
+        // The graph has no point outside its dates.
+        if (!$graph['other']
+            && $day >= $lo->format('Y-m-d')
+            && $day <= $hi->format('Y-m-d')
+        ) {
+            foreach ($rows as $row) {
+                if (isset($row['d'])
+                    && $day === self::_slotDay($row['d'], $isDatetime)
+                ) {
+                    $slots[] = (string)$row['d'];
+                }
+            }
+        }
+        if ([] === $slots) {
+            return self::NO_ROWS;
+        }
+        list($list, $binds) = self::_bindList('slot', $slots);
+
+        return [self::daySlot($column) . " IN ($list)", $binds];
+    }
+
+    /**
+     * A placeholder for each value of a list.
+     *
+     * @param string   $name   the start of each placeholder
+     * @param string[] $values the values, not []
+     *
+     * @return array [the placeholders for an IN (), binds]
+     */
+    private static function _bindList($name, array $values)
+    {
+        $binds = [];
+        foreach (array_values($values) as $i => $value) {
+            $binds[":$name$i"] = $value;
+        }
+
+        return [implode(', ', array_keys($binds)), $binds];
+    }
+
+    /**
+     * The day a daySlot() value is on for the viewer.
+     *
+     * @param mixed $slot       the value
+     * @param bool  $isDatetime as for dailySeries()
+     *
+     * @return string 'Y-m-d'
+     */
+    private static function _slotDay($slot, $isDatetime)
+    {
+        return self::toDisplayStored((string)$slot, $isDatetime)
+            ->format('Y-m-d');
     }
 
     /**
