@@ -3736,8 +3736,9 @@ abstract class FOGService extends FOGBase
      * The replicator treats its node as the source of truth. A copy that
      * FOGImageVerify found corrupt must not be copied to the replicas, and a
      * file it lacks must not be deleted from them. Only an Image has a row; a
-     * snapin or a sync item is never blocked. Only the stored state Failed at
-     * the image's current generation counts (ImageVerificationManager).
+     * snapin or a sync item is never blocked. The image's current generation
+     * counts, also while a new check of the failed copy is Pending
+     * (ImageVerificationManager::sourceFailed()).
      *
      * @param string $objType The short class name of the item.
      * @param object $Obj     The item the replicator handles.

@@ -127,7 +127,8 @@ $db->responder = function ($statement, $binds) use (&$sql) {
             'nid' => '13', 'nname' => 'a4', 'ivid' => '9', 'state' => 'pending',
             'gen' => '3', 'requested' => '1', 'attempt' => '0000-00-00 00:00:00',
             'success' => null, 'successgen' => '3', 'duration' => '1',
-            'failures' => null, 'message' => ''
+            'failures' => '{"count":1,"items":[{"path":"d1.img","problem":"checksum"}]}',
+            'message' => '1 problem found.'
         ]
     ];
 };
@@ -136,6 +137,10 @@ $t->check(
     'a due row (ivRequested 2) keeps its state and is not shown as requested; only 1 is Pending',
     'verified' === $rows[2]['state'] && false === $rows[2]['requested']
         && 'pending' === $rows[3]['state'] && true === $rows[3]['requested']
+);
+$t->check(
+    'a Pending row does not show the problems of the check before',
+    0 === $rows[3]['failureCount'] && [] === $rows[3]['failures'] && '' === $rows[3]['message']
 );
 $t->check('one statement reads the rows', 1 === count($sql));
 // The REST API's state enum has no Pulling (ADR 0055): the routes show a
