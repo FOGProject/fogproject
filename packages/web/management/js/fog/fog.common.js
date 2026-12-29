@@ -4005,7 +4005,7 @@ $.registerSoftwareGrid = function(opts) {
         }
         var html = '';
         if (canEdit && !r.unlink) {
-          html += '<i class="fas fa-grip-vertical text-muted me-1" title="'
+          html += '<i class="fas fa-grip-vertical text-muted me-1 px-1 sw-handle" title="'
             + $.escapeHtml(i18n.dragTitle) + '"></i>';
         }
         html += '<span class="sw-num"></span>';
@@ -4129,21 +4129,13 @@ $.registerSoftwareGrid = function(opts) {
     language: {emptyTable: i18n.empty},
     rowReorder: canEdit ? {
       dataSrc: 'pos',
-      selector: 'td.sw-handle',
-      // The up/down buttons live in the handle cell. RowReorder tests the
-      // clicked element itself ($(target).is(...)), and a click on a button
-      // lands on its <i> icon, so the icon has to be excluded too, or the
-      // mousedown starts a drag and the button never moves the row.
-      excludedChildren: 'a, a *, button, button *',
+      // Only the grip icon. RowReorder takes the mouse press of its handle, so
+      // a cell that is the handle gets no click and cannot select its row.
+      // The icon is only on a linked row that is not marked for removal.
+      selector: '.sw-handle',
       update: true
     } : false,
     rowCallback: function(tr, r) {
-      // The handle exists only on a linked row that is not marked for
-      // removal. An inherited row has none, so it cannot be picked up.
-      $(tr).children('td:first-child').toggleClass(
-        'sw-handle',
-        canEdit && r.linked && !r.unlink
-      );
       $(tr).toggleClass('text-muted text-decoration-line-through', !!r.unlink);
     },
     drawCallback: function() {

@@ -37,7 +37,7 @@ const page = (canEdit) => {
   $.registerSoftwareGrid({ slug: 's', node: 'group', id: 1 });
   const rows = () => $('#s-grid tbody tr').toArray();
   return {
-    $, rows,
+    $, win, rows,
     click: (at, what, init = {}) => $(rows()[at]).find(what)[0]
       .dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, ...init })),
     selected: () => rows().filter((tr) => $(tr).hasClass('selected')).map((tr) => $(tr).find('td').eq(1).text().slice(0, 2)),
@@ -46,6 +46,19 @@ const page = (canEdit) => {
 };
 
 let p = page(1);
+// RowReorder takes the mouse press of its handle and lays a copy of the row over
+// it, so the row gets no click. Only the grip icon may do that.
+const drags = (what) => {
+  const at = p.$(p.rows()[0]).find(what)[0];
+  const send = (type, to) => to.dispatchEvent(new p.win.MouseEvent(type, { bubbles: true, cancelable: true, button: 0 }));
+  send('mousedown', at);
+  const found = p.$('.dt-rowReorder-float').length;
+  send('mouseup', p.win.document.body);
+  return found;
+};
+check('a press on the first cell, its number or an arrow starts no drag', [0, 0, 0], ['td:eq(0)', '.sw-num', '.sw-down i'].map(drags));
+check('a press on the grip icon does', 1, drags('.fa-grip-vertical'));
+p = page(1);
 check('no row has a checkbox, and nothing is selected', [0, [], true], [p.$('#s-grid input').length, p.selected(), p.off()]);
 for (let cell = 0; cell < 5; cell++) {
   p.click(0, 'td:eq(' + cell + ')');
