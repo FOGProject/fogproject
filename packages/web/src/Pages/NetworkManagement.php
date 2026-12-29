@@ -1032,7 +1032,7 @@ class NetworkManagement extends FOGPage
      */
     public function netdns()
     {
-        echo $this->_dnsView('', '', '');
+        echo $this->_dnsView();
     }
     /**
      * Requests that a server name is added or removed. Nothing here changes
@@ -1048,18 +1048,23 @@ class NetworkManagement extends FOGPage
      * The values are read as they were sent. The name is made lowercase: a DNS
      * name has no case, and the validator accepts only the lowercase form.
      *
+     * It answers JSON: 403 without the permission, 422 for a refusal with a
+     * reason for each field, 200 for a request that was stored.
+     *
      * @return void
      */
     public function netdnsPost()
     {
         self::checkAuthAndCSRF();
+        $title = _('DNS Names');
         if (!Authorization::can('network.dns')) {
-            echo $this->_dnsView(
-                '',
-                _('You do not have permission to change the server names.'),
-                ''
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                [
+                    'error' => _('You do not have permission to change the server names.'),
+                    'title' => $title
+                ]
             );
-            return;
         }
         $read = function ($name) {
             $value = filter_input(INPUT_POST, $name, FILTER_UNSAFE_RAW);
@@ -1124,26 +1129,66 @@ class NetworkManagement extends FOGPage
                 Audit::DENIED
             );
             $list = [];
-            foreach ($errors as $code) {
-                $list[] = $this->_netDnsError(
+            foreach ($errors as $field => $code) {
+                $list[$field] = $this->_netDnsError(
                     $code,
                     $name,
                     NetworkNames::permittedBases((array)($context['constraints'] ?? []))
                 );
             }
-            echo $this->_dnsView('', implode(' ', $list), $name);
-            return;
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
+                [
+                    'error' => implode(' ', $list),
+                    'errors' => $list,
+                    'title' => $title
+                ]
+            );
         }
         $audit(Audit::DNS_REQUESTED, $action . ' ' . $name, Audit::ALLOWED, $id);
         $every = (int)self::getSetting('FOGNETSERVICESSLEEPTIME');
-        echo $this->_dnsView(
-            sprintf(
-                _('Requested. The FOGNetworkServices service applies it '
-                    . 'within %d seconds.'),
-                $every > 0 ? $every : NetworkServiceRunner::$sleepdefault
-            ),
-            '',
-            ''
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            [
+                'msg' => sprintf(
+                    _('Requested. The FOGNetworkServices service applies it '
+                        . 'within %d seconds.'),
+                    $every > 0 ? $every : NetworkServiceRunner::$sleepdefault
+                ),
+                'title' => $title
+            ]
+        );
+    }
+    /**
+     * The names added on this page and the recent requests, as JSON.
+     *
+     * The sub name starts with "get", so the dispatcher asks for
+     * settings.view only. The card of the names takes network.dns, so that is
+     * checked here. It changes nothing.
+     *
+     * @return void
+     */
+    public function getnetdnsnames()
+    {
+        self::checkAuthAndCSRF();
+        if (Authorization::refuses('network.dns')) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                [
+                    'error' => _('You do not have permission to change the server names.'),
+                    'title' => _('DNS Names')
+                ]
+            );
+        }
+        $rows = [];
+        foreach ((new NetworkServices())->serverNames()['extra'] as $name) {
+            // The prefix keeps the ID of a row apart from every other ID of
+            // the page.
+            $rows[] = ['id' => 'netdns-' . $name, 'name' => $name];
+        }
+        $this->_jsonExit(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            ['data' => $rows, 'requests' => $this->_dnsRequestsView()]
         );
     }
     /**
@@ -1211,13 +1256,9 @@ class NetworkManagement extends FOGPage
     /**
      * The DNS Names page, as a string.
      *
-     * @param string $saved the message after a request, '' for none
-     * @param string $error why a request was refused, '' for none
-     * @param string $typed the name to put back in the add field
-     *
      * @return string the page body
      */
-    private function _dnsView($saved, $error, $typed)
+    private function _dnsView()
     {
         $this->title = _('DNS Names');
         $e = ['Initiator', 'e'];
@@ -1229,16 +1270,7 @@ class NetworkManagement extends FOGPage
             $ns->servedAddress()
         );
         $cert = null === $pem ? null : NetworkServices::certificateNames($pem);
-        $canEdit = Authorization::can('network.dns');
-        $manager = new NetworkNameRequestManager();
 
-        $out = '';
-        if ('' !== $saved) {
-            $out .= '<div class="alert alert-success">' . $e($saved) . '</div>';
-        }
-        if ('' !== $error) {
-            $out .= '<div class="alert alert-danger">' . $e($error) . '</div>';
-        }
         $body = '<p class="form-text">' . $e(
             _(
                 'The names come from the settings the installer last wrote '
@@ -1277,9 +1309,12 @@ class NetworkManagement extends FOGPage
                 . '<table class="table table-sm table-striped align-middle">'
                 . '<tbody>' . $rows . '</tbody></table></div>';
         }
-        $out .= $this->_box(_('DNS Names'), $body);
+        $out = $this->_box(_('DNS Names'), $body);
         if ($names['present']) {
-            $out .= $this->_dnsEditCards($names, $canEdit, $typed);
+            $out .= $this->_dnsEditCards(
+                $names,
+                Authorization::can('network.dns')
+            );
         }
 
         if (null === $cert) {
@@ -1308,10 +1343,24 @@ class NetworkManagement extends FOGPage
                 . '<tbody>' . $rows . '</tbody></table></div>';
         }
         $out .= $this->_box(_('Certificate Names'), $inner);
-
-        // Who asked for what, newest first. Shown to a viewer too: the
-        // names are not secret, and "the certificate changes in a minute" is
-        // worth knowing before a name is used.
+        // The script replaces what is in here after each load of the table.
+        return $out . '<div id="netdns-requests">' . $this->_dnsRequestsView()
+            . '</div>';
+    }
+    /**
+     * The open name request and the card "Recent name requests".
+     *
+     * Who asked for what, newest first. Shown to a viewer too: the names are
+     * not secret, and "the certificate changes in a minute" is worth knowing
+     * before a name is used.
+     *
+     * @return string the markup
+     */
+    private function _dnsRequestsView()
+    {
+        $e = ['Initiator', 'e'];
+        $manager = new NetworkNameRequestManager();
+        $out = '';
         $active = $manager->active();
         if (null !== $active) {
             $out .= '<div class="alert alert-info">' . $e(
@@ -1372,17 +1421,18 @@ class NetworkManagement extends FOGPage
         return (string)$action;
     }
     /**
-     * The cards that change the names: the add form, and the names this page
-     * added with a Remove button each. Nothing for a viewer without
+     * The card "Names Added Here": the table of the names this page added,
+     * its buttons and the two dialogs. Nothing for a viewer without
      * network.dns, and a notice instead when FOG does not issue the leaf.
      *
-     * @param array  $names   NetworkServices::serverNames()
-     * @param bool   $canEdit whether the user holds network.dns
-     * @param string $typed   the name to put back in the add field
+     * fog.network.netdns.js draws the rows from getnetdnsnames().
+     *
+     * @param array $names   NetworkServices::serverNames()
+     * @param bool  $canEdit whether the user holds network.dns
      *
      * @return string the markup
      */
-    private function _dnsEditCards(array $names, $canEdit, $typed)
+    private function _dnsEditCards(array $names, $canEdit)
     {
         $e = ['Initiator', 'e'];
         if (!$canEdit) {
@@ -1390,60 +1440,105 @@ class NetworkManagement extends FOGPage
         }
         if ($names['external']) {
             return $this->_box(
-                _('Add a Server Name'),
+                _('Names Added Here'),
                 '<div class="alert alert-warning mb-0">' . $e(
                     $this->_netDnsError('external', '')
                 ) . '</div>'
             );
         }
-        // The id is what js/fog/network/fog.network.netdns.js submits.
-        $form = '<form id="netdns-add-form" method="post" action="'
-            . $e('?node=network&sub=netdns') . '">'
-            . '<input type="hidden" name="_csrf" value="' . $e(CSRF::token())
-            . '"/><input type="hidden" name="action" value="add"/>'
-            . '<div class="row mb-3"><label class="col-sm-4 col-form-label" '
-            . 'for="netdns-name">' . $e(_('Server name')) . '</label>'
-            . '<div class="col-sm-8"><input type="text" class="form-control" '
-            . 'name="name" id="netdns-name" value="' . $e($typed)
-            . '" maxlength="' . NetworkNames::MAX_LENGTH
+        $this->headerData = [_('Server name')];
+        $this->attributes = [[]];
+        return $this->_box(
+            _('Names Added Here'),
+            '<p>' . $e(
+                _('FOG removes only the names that were added on this '
+                    . 'page. It never removes the server name, fogserver, '
+                    . 'fog-server, a name the installer added, or an '
+                    . 'address.')
+            ) . '</p>'
+            . $this->process(
+                12,
+                'netdnsNamesTable',
+                self::makeButton(
+                    'netdnsRemove',
+                    _('Remove selected'),
+                    'btn btn-danger float-start',
+                    'type="button" disabled="disabled" data-hint="'
+                    . $e(_('Select one name')) . '"'
+                )
+                . self::makeButton(
+                    'netdnsAdd',
+                    _('Add server name'),
+                    'btn btn-primary float-end',
+                    'type="button"'
+                ),
+                'display table table-bordered table-striped',
+                false
+            ),
+            ['footer' => $this->_dnsNameModals()]
+        );
+    }
+    /**
+     * The two dialogs of the card "Names Added Here": add and remove. Each
+     * has a box for a reason that belongs to no field.
+     *
+     * @return string the markup
+     */
+    private function _dnsNameModals()
+    {
+        $e = ['Initiator', 'e'];
+        $cancel = function ($id) {
+            return self::makeButton(
+                $id,
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            );
+        };
+        return self::makeModal(
+            'netdnsAddModal',
+            _('Add server name'),
+            '<form id="netdns-add-form" autocomplete="off">'
+            . '<div class="alert alert-danger d-none" id="netdns-add-error">'
+            . '</div><input type="hidden" name="action" value="add"/>'
+            . '<label class="form-label" for="netdns-name">'
+            . $e(_('Server name')) . '</label>'
+            . '<input type="text" class="form-control" name="name"'
+            . ' id="netdns-name" maxlength="' . NetworkNames::MAX_LENGTH
             . '" autocomplete="off" spellcheck="false"/>'
+            . '<div class="invalid-feedback" data-field="name"></div>'
             . '<div class="form-text">' . $e(
                 _('A name for this server, such as fog.example.com. Your DNS '
-                    . 'maps it to the addresses above. FOG adds it to the '
-                    . 'web certificate and the web server. It changes no '
-                    . 'address.')
-            ) . '</div></div></div>'
-            . '<button type="submit" class="btn btn-primary float-end">'
-            . $e(_('Add')) . '</button><div class="clearfix"></div></form>';
-        $out = $this->_box(_('Add a Server Name'), $form);
-        if ([] !== $names['extra']) {
-            $rows = '';
-            foreach ($names['extra'] as $name) {
-                $rows .= '<tr><td><code>' . $e($name) . '</code></td><td>'
-                    . '<form class="netdns-remove-form" method="post" action="'
-                    . $e('?node=network&sub=netdns') . '">'
-                    . '<input type="hidden" name="_csrf" value="'
-                    . $e(CSRF::token()) . '"/>'
-                    . '<input type="hidden" name="action" value="remove"/>'
-                    . '<input type="hidden" name="name" value="' . $e($name)
-                    . '"/><button type="submit" '
-                    . 'class="btn btn-danger btn-sm float-start">'
-                    . $e(_('Remove')) . '</button></form></td></tr>';
-            }
-            $out .= $this->_box(
-                _('Names Added Here'),
-                '<div class="table-responsive">'
-                . '<table class="table table-sm table-striped align-middle">'
-                . '<tbody>' . $rows . '</tbody></table></div>'
-                . '<p class="form-text mb-0">' . $e(
-                    _('FOG removes only the names that were added on this '
-                        . 'page. It never removes the server name, fogserver, '
-                        . 'fog-server, a name the installer added, or an '
-                        . 'address.')
-                ) . '</p>'
-            );
-        }
-        return $out;
+                    . 'maps it to the addresses of this server. FOG adds it '
+                    . 'to the web certificate and the web server. It changes '
+                    . 'no address.')
+            ) . '</div></form>',
+            // The submit button of the form, so Enter in the field adds too.
+            $cancel('netdnsAddCancel') . self::makeButton(
+                'netdnsAddSend',
+                _('Add'),
+                'btn btn-primary float-end',
+                'type="submit" form="netdns-add-form"'
+            ),
+            '',
+            'default'
+        ) . self::makeModal(
+            'netdnsRemoveModal',
+            _('Remove server name'),
+            '<div class="alert alert-danger d-none" id="netdns-remove-error">'
+            . '</div><p><code class="text-break" id="netdns-remove-name">'
+            . '</code></p><p class="mb-0">' . $e(
+                _('FOG issues the web certificate again without this name.')
+            ) . '</p>',
+            $cancel('netdnsRemoveCancel') . self::makeButton(
+                'netdnsRemoveConfirm',
+                _('Remove'),
+                'btn btn-danger float-end',
+                'type="button"'
+            ),
+            '',
+            'danger'
+        );
     }
     /**
      * One row of the DNS Names table: a label, and each value with a badge
@@ -5270,63 +5365,58 @@ class NetworkManagement extends FOGPage
         return (string)$row['state'];
     }
     /**
-     * The rows of the VLANs grid, escaped. The page and the poll print the
-     * same markup, so the poll swaps the whole body and no second renderer
-     * can drift from this one.
+     * The rows of the VLANs table.
+     *
+     * Every value is plain: fog.network.netvlans.js escapes it.
      *
      * @param array $vlans NetworkVlanManager::listing()
      *
-     * @return string the table rows
+     * @return array
      */
     private function _vlanRows(array $vlans)
     {
-        $e = ['Initiator', 'e'];
-        $rows = '';
+        $rows = [];
         foreach ($vlans as $r) {
-            $name = NetworkVlans::interfaceName($r['parent'], (int)$r['vid']);
-            $left = '&mdash;';
-            $actions = '';
-            if ('awaiting' === $r['state']) {
-                $secs = 0;
-                if (null !== $r['deadline']) {
-                    try {
-                        $secs = max(
-                            0,
-                            (new \DateTime($r['deadline'], self::storageTimeZone()))
-                                ->getTimestamp() - time()
-                        );
-                    } catch (\Exception $ex) {
-                        $secs = 0;
-                    }
+            $awaiting = 'awaiting' === $r['state'];
+            $left = $awaiting ? 0 : null;
+            if ($awaiting && null !== $r['deadline']) {
+                try {
+                    $left = max(
+                        0,
+                        (new \DateTime($r['deadline'], self::storageTimeZone()))
+                            ->getTimestamp() - time()
+                    );
+                } catch (\Exception $ex) {
+                    $left = 0;
                 }
-                $left = '<span class="vlan-left" data-left="' . (int)$secs
-                    . '">' . (int)$secs . '</span>';
-                $actions = '<button type="button" class="btn btn-primary '
-                    . 'btn-sm vlan-confirm">' . $e(_('Confirm'))
-                    . '</button>';
-            } elseif ('confirmed' === $r['state'] && 'add' === $r['action']) {
-                $actions = '<button type="button" class="btn btn-danger '
-                    . 'btn-sm vlan-remove">' . $e(_('Remove'))
-                    . '</button>';
             }
-            $rows .= '<tr data-id="' . (int)$r['id'] . '"'
-                . ' data-name="' . $e($name) . '">'
-                . '<td>' . $e($name) . '</td>'
-                . '<td>' . $e($r['parent']) . '</td>'
-                . '<td>' . (int)$r['vid'] . '</td>'
-                . '<td>' . $e($r['address']) . '</td>'
-                . '<td>' . $e($this->_vlanStateLabel($r)) . '</td>'
-                . '<td>' . ('' === $r['message']
-                    ? '&mdash;'
-                    : $e($r['message'])) . '</td>'
-                . '<td>' . $left . '</td>'
-                . '<td>' . $actions . '</td></tr>';
+            $address = (string)$r['address'];
+            $rows[] = [
+                'id' => (int)$r['id'],
+                'name' => NetworkVlans::interfaceName($r['parent'], (int)$r['vid']),
+                'parent' => (string)$r['parent'],
+                'vid' => (int)$r['vid'],
+                'address' => $address,
+                'addressSort' => self::_addressSortKey(
+                    explode('/', $address, 2)[0]
+                ),
+                'state' => $this->_vlanStateLabel($r),
+                'action' => (string)$r['action'],
+                'message' => (string)$r['message'],
+                'left' => $left,
+                // A stored confirmation needs no second click: the server
+                // would answer that the time is over.
+                'mayConfirm' => $awaiting && !$r['confirm'],
+                'mayRemove' => 'confirmed' === $r['state']
+                    && 'add' === $r['action']
+            ];
         }
         return $rows;
     }
     /**
-     * The VLANs page: the grid, the Add button and the two modals. With the
-     * query ?list=1 it answers the grid's rows as JSON, for the poll.
+     * The VLANs page: the table, its buttons and the two modals. With the
+     * query ?list=1 it answers the rows as JSON, for the table and its poll:
+     * a sub of its own that starts with "get" would take settings.view only.
      *
      * Both need network.vlan, and the permission is checked again here. The
      * page only reads. A change is a request that netvlansPost() stores and
@@ -5357,15 +5447,15 @@ class NetworkManagement extends FOGPage
             );
             return;
         }
-        $vlans = (new NetworkVlanManager())->listing();
-        $pending = false;
-        foreach ($vlans as $r) {
-            $pending = $pending || NetworkVlans::inFlight($r);
-        }
         if ($list) {
+            $vlans = (new NetworkVlanManager())->listing();
+            $pending = false;
+            foreach ($vlans as $r) {
+                $pending = $pending || NetworkVlans::inFlight($r);
+            }
             $this->_jsonExit(
                 HTTPResponseCodes::HTTP_SUCCESS,
-                ['html' => $this->_vlanRows($vlans), 'pending' => $pending]
+                ['data' => $this->_vlanRows($vlans), 'pending' => $pending]
             );
         }
         $supported = self::vlanSupported();
@@ -5380,36 +5470,86 @@ class NetworkManagement extends FOGPage
         ) . '</p><p>' . $e(
             _('After the change applies, click Confirm. If you do not, the '
                 . 'server undoes the change by itself.')
-        ) . '</p>'
-            . '<div class="table-responsive">'
-            . '<table class="table table-sm table-striped align-middle"'
-            . ' id="vlansTable" data-pending="' . ($pending ? 1 : 0) . '"'
-            . ' data-poll-error="' . $e(
-                _('The list could not be refreshed. FOG tries again.')
-            ) . '"><thead><tr>'
-            . '<th>' . $e(_('Interface')) . '</th>'
-            . '<th>' . $e(_('Parent')) . '</th>'
-            . '<th>' . $e(_('VLAN ID')) . '</th>'
-            . '<th>' . $e(_('Address')) . '</th>'
-            . '<th>' . $e(_('State')) . '</th>'
-            . '<th>' . $e(_('Message')) . '</th>'
-            . '<th>' . $e(_('Seconds left to confirm')) . '</th>'
-            . '<th></th></tr></thead><tbody>' . $this->_vlanRows($vlans)
-            . '</tbody></table></div>'
-            . '<div class="form-text d-none" id="vlansPollNote"></div>';
+        ) . '</p>' . $this->_vlansTable($supported);
         $modals = $this->_vlanRemoveModal();
         if ($supported) {
-            $body .= self::makeButton(
-                'vlanAdd',
-                _('Add VLAN'),
-                'btn btn-primary float-end',
-                'type="button"'
-            ) . '<div class="clearfix"></div>';
             $modals .= $this->_vlanAddModal();
         }
         echo '<div id="vlans">'
             . $this->_box(_('VLANs'), $body, ['footer' => $modals])
             . '</div>';
+    }
+    /**
+     * The line for the change that waits for Confirm, the VLANs table and
+     * the buttons below it. The script loads the rows from netvlans() with
+     * ?list=1.
+     *
+     * The line is hidden until an answer has a row to confirm. Its texts for
+     * the script are data attributes, each a whole sentence.
+     *
+     * @param bool $supported whether FOG can add a VLAN on this system
+     *
+     * @return string
+     */
+    private function _vlansTable($supported)
+    {
+        $e = ['Initiator', 'e'];
+        $this->headerData = [
+            _('Interface'),
+            _('Parent'),
+            _('VLAN ID'),
+            _('Address'),
+            _('State'),
+            _('Message'),
+            _('Seconds left to confirm')
+        ];
+        $this->attributes = array_fill(0, count($this->headerData), []);
+        $buttons = self::makeButton(
+            'vlanRemove',
+            _('Remove selected'),
+            'btn btn-danger float-start',
+            'type="button" disabled="disabled" data-hint="'
+            . $e(_('Select one confirmed VLAN')) . '"'
+        );
+        if ($supported) {
+            $buttons .= self::makeButton(
+                'vlanAdd',
+                _('Add VLAN'),
+                'btn btn-primary float-end',
+                'type="button"'
+            );
+        }
+        return '<div class="alert alert-warning d-none" id="vlansWaiting"'
+            . ' data-add="' . $e(
+                _('The new VLAN %s waits for confirmation.')
+            ) . '"'
+            . ' data-remove="' . $e(
+                _('The removal of %s waits for confirmation.')
+            ) . '"'
+            . ' data-left="' . $e(_('Seconds left to confirm: %d')) . '"'
+            . ' data-poll-error="' . $e(
+                _('The list could not be refreshed. FOG tries again.')
+            ) . '">'
+            . '<div class="d-flex flex-wrap align-items-center gap-2">'
+            // The seconds are outside the status, so that a screen reader
+            // does not read them out each second.
+            . '<span id="vlansWaitingText" role="status"></span>'
+            . '<span id="vlansWaitingLeft"></span>'
+            . self::makeButton(
+                'vlanConfirm',
+                _('Confirm'),
+                'btn btn-primary',
+                'type="button"'
+            )
+            . '</div></div>'
+            . $this->process(
+                12,
+                'vlansTable',
+                $buttons,
+                'display table table-bordered table-striped',
+                false
+            )
+            . '<div class="form-text d-none" id="vlansPollNote"></div>';
     }
     /**
      * The add modal: the form, and the red flags the checks cannot see.
