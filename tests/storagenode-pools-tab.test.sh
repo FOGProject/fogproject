@@ -12,7 +12,7 @@
 #  - each user gets the ticks and the buttons that they may use, and Edit
 #    selected is on for exactly one ticked row;
 #  - Space, Images and Minimum free space sort by number;
-#  - an answer keeps the ticked rows, the page and the search, also when it
+#  - an answer keeps the ticked rows, the sort and the search, also when it
 #    comes before the saved layout of the table;
 #  - Edit posts only what the user changed;
 #  - Remove selected removes the ticked pools one at a time, and a refusal shows
@@ -230,10 +230,12 @@ function open(html, hash, holdLayout) {
   same('the own folder with no record has no checkbox', 0, p.$(p.rows()[0]).find('.select-checkbox').length);
   same('the others have one, and no row has a button', [3, 0],
     [p.$('#storagenode-pools-table td.select-checkbox').length, p.$('#storagenode-pools-table button').length]);
-  same('the table has its search, its count line and its pages', [1, 1, 1],
+  same('the table has its search and its count line, and no pages', [1, 1, 0],
     ['.dt-search input', '.dt-info', '.dt-paging'].map(function(sel) { return p.$('#storagenode-pools-card ' + sel).length; }));
   check('and no Refresh of its own, because the rows do not come from ajax', p.toolbar().includes('Select All') && !p.toolbar().includes('Refresh'), p.toolbar());
-  check('the table is in its own scroll box', p.$('#storagenode-pools-table').closest('.table-responsive').length === 1);
+  same('the table is in its own scroll box, and no other', [1, 0], ['.dt-scroll-body', '.table-responsive'].map(function(sel) {
+    return p.$('#storagenode-pools-table').closest(sel).length;
+  }));
   same('the row of buttons is right after the table', 1, p.$('#storagenode-pools-table').closest('.dt-container').nextAll('.btn-actionbox').length);
   check('Remove selected is off', p.isOff('#storagenode-pools-remove'));
   p.tick(0);
@@ -299,7 +301,7 @@ function open(html, hash, holdLayout) {
   await settle();
   same('at first the order is that of the server', ['/p/50', '/p/1000', '/p/none', '/p/9'], p.paths());
   for (const title of ['Space', 'Images', 'Minimum free space']) {
-    const head = p.$('#storagenode-pools-table thead th').filter(function() { return p.$(this).text().trim() === title; });
+    const head = p.$('#storagenode-pools-card .dt-scroll-head thead th').filter(function() { return p.$(this).text().trim() === title; });
     head[0].click();
     await settle();
     same(title + ' sorts by number', ['/p/none', '/p/9', '/p/50', '/p/1000'], p.paths());
@@ -316,19 +318,22 @@ function open(html, hash, holdLayout) {
   p = open(pages.sort);
   await settle();
   p.$('.dt-search input').val('/p/').trigger('input');
-  p.table().page.len(2).draw();
-  p.table().page(1).draw(false);
-  same('the second page', ['/p/none', '/p/9'], p.paths());
-  p.tick(1);
+  const byImages = p.table().column(p.$('#storagenode-pools-card .dt-scroll-head thead th').filter(function() {
+    return p.$(this).text().trim() === 'Images';
+  })).index();
+  p.table().order([byImages, 'desc']).draw();
+  same('all rows, sorted', ['/p/1000', '/p/50', '/p/9', '/p/none'], p.paths());
+  p.tick(2);
   p.$(tabLink).tab('show');
   await settle();
   const answer = JSON.parse(p.$('#storagenode-pools-view').text());
   answer.rows[3].state = '<span class="badge">Changed</span>';
   p.last().reply(200, answer);
   await settle();
-  same('an answer keeps the page, the search and the tick', [['/p/none', '/p/9'], ['Unknown', 'Changed'], '/p/', '/p/', [5], [false, false]],
-    [p.paths(), p.states(), p.table().search(), p.$('.dt-search input').val(), p.ticked(), [p.isOff('#storagenode-pools-remove'), p.isOff('#storagenode-pools-edit')]]);
-  check('and the ticked row shows it', p.$(p.rows()[1]).hasClass('selected'));
+  same('an answer keeps the sort, the search and the tick',
+    [['/p/1000', '/p/50', '/p/9', '/p/none'], 'Changed', '/p/', '/p/', [5], [false, false]],
+    [p.paths(), p.states()[2], p.table().search(), p.$('.dt-search input').val(), p.ticked(), [p.isOff('#storagenode-pools-remove'), p.isOff('#storagenode-pools-edit')]]);
+  check('and the ticked row shows it', p.$(p.rows()[2]).hasClass('selected'));
   p.table().search('/p/1000').draw();
   same('a search leaves the rows that match', ['/p/1000'], p.paths());
 

@@ -136,7 +136,7 @@ async function open(node, who, state, length) {
   ['jquery.min.js', 'bootstrap5.bundle.min.js', 'moment.min.js', 'datatables.min.js', 'dataTables.dateTime.min.js',
     'fog/fog.conditional.fields.js', 'fog/fog.common.js'].forEach(run);
   const $ = win.$;
-  const page = {win: win, $: $, state: state, posts: [], lists: [], asked: 0, other: [], toasts: [], errors: []};
+  const page = {win: win, $: $, state: state, posts: [], lists: [], asked: 0, waiting: 0, other: [], toasts: [], errors: []};
   win.addEventListener('error', function(e) { page.errors.push(e.message); });
   $.fx.off = true;
   $.fn.slider = function() { return this; };
@@ -168,9 +168,17 @@ async function open(node, who, state, length) {
         const reply = function(status, answer) {
           complete(status, 'x', {text: JSON.stringify(answer)}, 'Content-Type: application/json');
         };
+        // Never in the same step, as with a real server.
+        const later = function(answer) {
+          page.waiting++;
+          setTimeout(function() {
+            page.waiting--;
+            reply(200, answer());
+          }, 1);
+        };
         if (sub === 'getStoragegroupsList') {
           page.lists.push(data);
-          setTimeout(function() { reply(200, list(data)); }, 1);
+          later(function() { return list(data); });
         } else if (/PrimaryStoragegroups$/.test(sub)) {
           page.asked++;
           reply(200, state.newest || {newest: ''});
@@ -185,8 +193,8 @@ async function open(node, who, state, length) {
             }
           });
         } else {
-          // The saved layout: never in the same step, as with a real server.
-          setTimeout(function() { reply(200, {}); }, 1);
+          // The saved layout.
+          later(function() { return {}; });
         }
       },
       abort: function() {}
@@ -197,7 +205,13 @@ async function open(node, who, state, length) {
     dialog = '#' + node + '-primary-modal';
   page.button = button;
   page.dialog = dialog;
-  page.settle = function() { return fogPage.settle(win); };
+  // On a busy machine the wait of fogPage.settle() can end before an answer that
+  // another answer started has come.
+  page.settle = async function() {
+    do {
+      await fogPage.settle(win);
+    } while (page.waiting);
+  };
   page.rows = function() { return $(table + ' tbody tr').toArray(); };
   page.ids = function() { return page.rows().map(function(tr) { return Number(tr.id); }); };
   // Which rows have the badge, by the text of their second cell.

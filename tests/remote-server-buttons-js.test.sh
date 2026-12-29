@@ -153,7 +153,7 @@ for (const [kind, sub, answer] of [['images', 'getRemoteImages', {data: []}], ['
   ['snapins', 'getRemoteSnapins', {data: [], next: null, picks: [], groups: []}]]) {
   const name = texts['show-' + kind], text = () => page.btn('show-' + kind).text();
   page.gets.find(g => g.url.includes('sub=' + sub)).success(answer);
-  check(name + ' shows its list', $('.remoteserver-' + kind + ' table').length === 1);
+  check(name + ' shows its list', $('.remoteserver-' + kind + ' table[id]').length === 1);
   check(name + ' changes to Hide while its list is open', text() === texts['hide-' + kind], text());
   const asked = page.gets.length;
   page.btn('show-' + kind).trigger('click');
