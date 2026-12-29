@@ -8576,6 +8576,10 @@ msgstr ""
 msgid "Host name"
 msgstr "hostname"
 
+#, fuzzy
+msgid "Host not allowed"
+msgstr "Não permitido aqui"
+
 msgid "Host token is currently in use"
 msgstr ""
 

@@ -7519,6 +7519,9 @@ msgstr ""
 msgid "Host name"
 msgstr ""
 
+msgid "Host not allowed"
+msgstr ""
+
 msgid "Host token is currently in use"
 msgstr ""
 
