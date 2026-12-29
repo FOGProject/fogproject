@@ -244,6 +244,12 @@ foreach (['host', 'pxemenuoptions'] as $class) {
         "the $class export answers the document as application/json",
         isset($get['responses']['200']['content']['application/json'])
     );
+    $t->check(
+        "the $class import has the limit of the rows, and the export has none",
+        \FOG\Router\RouteImportExport::MAX_IMPORT_ROWS
+            === ($post['requestBody']['content']['application/json']['schema']['properties']['rows']['maxItems'] ?? null)
+        && !isset($get['responses']['200']['content']['application/json']['schema']['properties']['rows']['maxItems'])
+    );
 }
 $t->check(
     'the document has no export or import for a class without the pages',

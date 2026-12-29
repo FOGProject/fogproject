@@ -4480,10 +4480,13 @@ class OpenAPI extends FOGBase
                         'required' => true,
                         'content' => [
                             'application/json' => [
-                                'schema' => self::_exportDocumentSchema()
+                                'schema' => self::_exportDocumentSchema(['maxItems' => RouteImportExport::MAX_IMPORT_ROWS])
                             ],
                             'text/csv' => [
-                                'schema' => ['type' => 'string']
+                                'schema' => [
+                                    'type' => 'string',
+                                    'description' => sprintf(_('At most %d rows, without the header row.'), RouteImportExport::MAX_IMPORT_ROWS)
+                                ]
                             ]
                         ]
                     ]
@@ -5618,9 +5621,11 @@ class OpenAPI extends FOGBase
      * The fog-export document GET /{class}/export answers and
      * POST /{class}/import takes.
      *
+     * @param array $limit The `maxItems` of the rows, for a request.
+     *
      * @return array
      */
-    private static function _exportDocumentSchema()
+    private static function _exportDocumentSchema(array $limit = [])
     {
         return [
             'type' => 'object',
@@ -5640,7 +5645,7 @@ class OpenAPI extends FOGBase
                         'type' => 'object',
                         'additionalProperties' => true
                     ]
-                ]
+                ] + $limit
             ],
             'required' => ['format', 'version', 'type', 'rows']
         ];

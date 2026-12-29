@@ -37,6 +37,53 @@ use FOG\Util\SharedSettings;
 final class RouteAgent extends FOGBase
 {
     /**
+     * The most entries kept of each list that has no limit of its own in the
+     * class that reads it. No real computer has so many. The MAC addresses
+     * and the warnings are stored in one text column of the enrollment.
+     */
+    const MAX_FEATURES = 256;
+    const MAX_MACS = 1024;
+    const MAX_WARNINGS = 256;
+
+    /**
+     * The JSON body of an agent, with its long lists cut.
+     *
+     * Not a refusal: a list that is too long must not stop a computer from
+     * its enrollment or its check-in.
+     *
+     * @return array
+     */
+    private static function _agentBody()
+    {
+        $body = (array)RouteRequest::_jsonBody();
+        self::_keepFirst($body, 'features', self::MAX_FEATURES);
+        if (is_array($body['identity'] ?? null)) {
+            self::_keepFirst($body['identity'], 'macs', self::MAX_MACS);
+            self::_keepFirst($body['identity'], 'warnings', self::MAX_WARNINGS);
+        }
+
+        return $body;
+    }
+    /**
+     * Keeps the first entries of one list and logs that it was cut.
+     *
+     * @param array  $from  The array that holds the list.
+     * @param string $key   The key of the list.
+     * @param int    $limit The most entries.
+     *
+     * @return void
+     */
+    private static function _keepFirst(array &$from, $key, $limit)
+    {
+        if (!is_array($from[$key] ?? null) || count($from[$key]) <= $limit) {
+            return;
+        }
+        $from[$key] = array_slice($from[$key], 0, $limit);
+        self::logFaultOnce(
+            sprintf('FOG agent at %s: only the first %d entries of %s are used', self::$remoteaddr, $limit, $key)
+        );
+    }
+    /**
      * fog-agent enrollment, protocol v1.
      *
      * Public: the agent is asking for the credential it would otherwise
@@ -53,7 +100,7 @@ final class RouteAgent extends FOGBase
             ? (string)self::$remoteaddr
             : '';
         try {
-            list($code, $payload) = \FOG\Agent\Enrollment::handle(RouteRequest::_jsonBody(), $remoteIP);
+            list($code, $payload) = \FOG\Agent\Enrollment::handle(self::_agentBody(), $remoteIP);
         } catch (\RuntimeException $e) {
             // A refusal the handler throws: 400, 403 or 409 as thrown.
             $thrown = (int)$e->getCode();
@@ -87,7 +134,7 @@ final class RouteAgent extends FOGBase
     public static function agentRejoinStart()
     {
         try {
-            $answer = \FOG\Agent\DirectoryRejoin::start(Route::$agentHost, RouteRequest::_jsonBody());
+            $answer = \FOG\Agent\DirectoryRejoin::start(Route::$agentHost, self::_agentBody());
             return [200, $answer];
         } catch (\RuntimeException $e) {
             return [self::_agentErrorCode($e), ['status' => 'blocked', 'reason' => self::_agentMessage($e)]];
@@ -101,7 +148,7 @@ final class RouteAgent extends FOGBase
     public static function agentIdentityCheck()
     {
         try {
-            $answer = \FOG\Agent\MachineIdentity::check(Route::$agentHost, RouteRequest::_jsonBody());
+            $answer = \FOG\Agent\MachineIdentity::check(Route::$agentHost, self::_agentBody());
             return ['ok' === $answer['status'] ? 200 : 409, $answer];
         } catch (\RuntimeException $e) {
             return [self::_agentErrorCode($e), ['status' => 'blocked', 'reason' => self::_agentMessage($e)]];
@@ -175,7 +222,7 @@ final class RouteAgent extends FOGBase
     public static function agentPoll()
     {
         $Host = Route::$agentHost;
-        $body = RouteRequest::_jsonBody();
+        $body = self::_agentBody();
         try {
             \FOG\Agent\DirectoryRejoin::beforePoll($Host, $body);
         } catch (\RuntimeException $e) {
