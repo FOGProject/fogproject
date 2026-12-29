@@ -537,7 +537,7 @@ $cardBody = preg_match(
     $cardMatch
 ) ? $cardMatch[1] : '';
 $itemBody = preg_match(
-    '#taskItem\.on\(\'click\', function\(e\) \{(.*?)\n    \}\);#s',
+    '#\$\(\'\#group-tasks-table\'\)\.on\(\'click\', \'\.taskitem\', function\(e\) \{(.*?)\n    \}\);#s',
     $groupJs,
     $itemMatch
 ) ? $itemMatch[1] : '';

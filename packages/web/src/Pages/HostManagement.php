@@ -10503,22 +10503,9 @@ class HostManagement extends FOGPage
      */
     public function hostTasks()
     {
-        global $id;
-
-        $accordion = $this->taskTypeAccordion(
+        $table = $this->taskTypeTable(
+            'host',
             ['host', 'both'],
-            function ($TaskType) use ($id) {
-                return '<a href="?node=host&sub=deploy&id='
-                    . $id
-                    . '&type='
-                    . $TaskType->id
-                    . '" class="taskitem"><i class="fas fa-'
-                    . $TaskType->icon
-                    . ' fa-2x"></i><br/>'
-                    . $TaskType->name
-                    . '</a>';
-            },
-            'taskAccordian',
             'HOST_BASICTASKS_DATA',
             'HOST_ADVANCEDTASKS_DATA',
             function ($action, $label, $icon) {
@@ -10561,7 +10548,7 @@ class HostManagement extends FOGPage
         // No ID: the tab pane has host-tasks (#3709).
         echo '<div class="card">';
         echo '<div class="card-body">';
-        echo $accordion;
+        echo $table;
         echo '</div>';
         echo '<div class="card-footer">';
         echo $taskModal;
@@ -10619,8 +10606,8 @@ class HostManagement extends FOGPage
      * Called by FOGPage::process() when the page defines it, the same way
      * addModal() is picked up, so the generic list toolbar stays generic.
      *
-     * The modal holds the same Basic/Advanced accordion the host edit page
-     * shows, built from the same taskTypes rows. What differs is the anchor:
+     * The modal holds a Basic/Power/Advanced accordion, built from the same
+     * rows as the table on the host's Tasks tab. What differs is the anchor:
      * no `id` in the href, because which hosts are tasked is whatever is
      * ticked at the moment of the click, and only the browser knows that.
      * Each row carries its `access` value instead, which is what lets the
