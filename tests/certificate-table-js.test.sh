@@ -143,6 +143,7 @@ const ALL = ['root', 'webca', 'webchain', 'anchor', 'vhost', 'commleaf', 'sbca',
   const toolbar = $('.fog-dt-toolbar').text();
   same('the toolbar of the other tables, with nothing that selects more than one', [true, 1, false],
     [/Column Visibility/.test(toolbar), $('.fog-dt-toolbar .dt-search input').length, /Select All/.test(toolbar)]);
+  same('all the rows in one box that scrolls, with no page bar', [1, 0], ['.dt-scroll-body', '.dt-paging, .dt-length'].map(function(sel) { return $(sel).length; }));
 
   // --------------------------------------------------------------- the button
   same('no row: Download is off', [[], 'off'], state());
@@ -196,7 +197,7 @@ const ALL = ['root', 'webca', 'webchain', 'anchor', 'vhost', 'commleaf', 'sbca',
   await search('<b>bold</b> &amp;');
   same('and a tag, as text', ['vhost'], slots());
   await search('');
-  const head = $('#certificate-table thead th').eq(2)[0];
+  const head = $('.dt-scroll-head thead th').eq(2)[0];
   const byTime = ['vhost', 'webca', 'externalroot', 'sbca', 'commleaf', 'anchor', 'root'];
   head.click();
   await settle();
