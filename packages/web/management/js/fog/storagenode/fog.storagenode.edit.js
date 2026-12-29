@@ -302,12 +302,13 @@
     // the wish only while the share still has that rev. The page reloads so
     // the table shows the stored rows. The hash brings it back to this tab,
     // and the link on another record of the same machine has it too.
-    var shareButtons = $('.node-share-switch'),
-        sharesHash = '#storagenode-shares',
+    var sharesHash = '#storagenode-shares',
         poolsHash = '#storagenode-pools';
 
-    shareButtons.on('click', function() {
-        var button = $(this);
+    // Delegated: the list can take a row out of the page.
+    $(sharesHash).on('click', '.node-share-switch', function() {
+        var button = $(this),
+            shareButtons = $(sharesHash).find('.node-share-switch');
         shareButtons.prop('disabled', true);
         $.apiCall('POST', pinBase + 'switchshare&id=' + Common.id, {
             share: button.attr('data-share'),

@@ -9584,6 +9584,12 @@ function fogStartLists(root) {
           // DataTables aligns a number to the right.
           def.className = 'text-start';
         }
+        // A column of buttons. The column menu has no name for it.
+        if (!$(this).text().trim()) {
+          def.orderable = false;
+          def.searchable = false;
+          def.className = 'noVis';
+        }
         return def;
       }).get();
     // DataTables reads this text as HTML when it has an "&" in it.
