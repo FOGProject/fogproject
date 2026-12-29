@@ -17976,8 +17976,9 @@ msgstr ""
 msgid "The database refused a read. Nothing was restored."
 msgstr "La base de données a refusé la mise à jour ; rien n'a été modifié."
 
-msgid "The database refused a write. Nothing in the report was stored; the agent retries on its next poll."
-msgstr ""
+#, fuzzy
+msgid "The database refused a write. A part of the report may be stored; the agent sends all of it again on its next poll."
+msgstr "La base de données a refusé la mise à jour ; rien n'a été modifié."
 
 #, fuzzy
 msgid "The database refused a write. Nothing was recorded; the agent sends the result again."
@@ -19299,9 +19300,6 @@ msgstr "Le certificat renouvelé, avec le certificat final en premier, suivi de 
 #, fuzzy
 msgid "The report key is approved."
 msgstr "L'utilisateur actuel n'est pas valide."
-
-msgid "The reported software list is larger than the server accepts."
-msgstr "La liste des logiciels signalés est plus longue que ce que le serveur peut accepter."
 
 #, fuzzy
 msgid "The request body is empty."
@@ -25181,6 +25179,9 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "The password is not correct for this FOG account"
 #~ msgstr "L'archive est plus volumineuse que la limite %s."
+
+#~ msgid "The reported software list is larger than the server accepts."
+#~ msgstr "La liste des logiciels signalés est plus longue que ce que le serveur peut accepter."
 
 #~ msgid "The request body is not a JSON object, or it sets name to an empty value."
 #~ msgstr "Le corps de la requête n'est pas un objet JSON, ou bien il attribue à la propriété name une valeur vide."
