@@ -223,7 +223,11 @@ if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
 // may see (GHSA-84gg-3hfm-x6c5). SERVER_ADDR is this server: a node that gets
 // the request from the main server can have no row that matches it.
 // A signed request is always for this server, so it is never sent on.
-$here = $signed || $ip === filter_input(INPUT_SERVER, 'SERVER_ADDR');
+// This server can have more addresses, and its name can give a loopback one. Only
+// the address of a node row that the user sees counts then.
+$here = $signed
+    || $ip === filter_input(INPUT_SERVER, 'SERVER_ADDR')
+    || (FOGCore::isOwnAddress($ip) && true === StorageNode::visibleAt($address));
 $visible = $signed ? true : StorageNode::visibleAt($here ? $ip : $address, $here);
 if (false === $visible || (null === $visible && !$here)) {
     http_response_code(403);
@@ -287,8 +291,7 @@ if (is_string(json_decode($answer))) {
     echo $answer;
     exit;
 }
-// Without a key the request has no signature. This server itself, asked by
-// another of its addresses, still answers it, because it has the session.
+// Without a key the request has no signature, so the node refuses it.
 echo json_encode(
     '' === FOGCore::nodeSigningKeyFor((string)parse_url($url, PHP_URL_HOST))
     ? _('This storage node has no node key. Set one on the page of the storage node.')

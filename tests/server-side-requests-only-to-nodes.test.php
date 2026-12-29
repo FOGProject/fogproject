@@ -151,6 +151,8 @@ namespace {
         }
         FogTestHarness::setStatic('Authorization', '_permCache', [1 => (array)$perms]);
         FogTestHarness::setStatic('FOGBase', 'httpproto', 'https');
+        // Not the addresses of the machine that runs the test.
+        FogTestHarness::setStatic('FOGBase', 'ips', [FogProxyWorld::SERVER, '10.0.0.3', $get['own'] ?? '']);
         FogTestHarness::setStatic('FOGBase', 'ajax', true);
         FogTestHarness::setStatic('HookManager', 'knownEvents', ['OBJECT_SCOPE_CHECK' => true]);
         $HookManager = FogTestHarness::getStatic('FOGBase', 'HookManager');
@@ -344,6 +346,15 @@ namespace {
     $t->check('log: a forwarded request is not sent on' . $show($got), [] === $got['urls'] && 200 === $got['status']);
     $got = $ask('status/logtoview.php', $log('10.0.0.2'));
     $t->check('log: a node that hangs has a time limit' . $show($got), 10 === $got['timeout']);
+    // This server on another of its addresses reads its log itself (#4294).
+    foreach (['10.0.0.2' => [], 'localhost' => ['shownName' => '1']] as $address => $more) {
+        $own = 'localhost' === $address ? '127.0.0.1' : $address;
+        $got = $ask('status/logtoview.php', $log($address), ['settings.view'], FogProxyWorld::SERVER, ['own' => $own] + $more);
+        $t->check(
+            "log: $address is this server, so no request is sent" . $show($got),
+            [] === $got['urls'] && '"Invalid Folder"' === $got['body']
+        );
+    }
     // A node stored by name, with its own webroot: signed only for that name.
     $got = $ask('status/logtoview.php', $log('LOCALHOST'), ['settings.view'], FogProxyWorld::SERVER, ['shownName' => '1']);
     $t->check(

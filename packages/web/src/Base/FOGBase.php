@@ -5344,6 +5344,21 @@ abstract class FOGBase
         return false;
     }
     /**
+     * Whether an address is one of this machine, loopback included.
+     *
+     * @param string $ip The address, not a name.
+     *
+     * @return bool
+     */
+    public static function isOwnAddress(string $ip): bool
+    {
+        return in_array(
+            strtolower(self::canonicalIP($ip)),
+            array_map('strtolower', self::getIPAddress()),
+            true
+        );
+    }
+    /**
      * Get IP Addresses of the server.
      *
      * @param bool $force Wither to force an ip.
