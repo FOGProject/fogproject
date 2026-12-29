@@ -16,7 +16,8 @@ if (!getenv('FOG_TEST_DSN')) {
 
 $catalogItem = [
     'id' => 17,
-    'name' => 'Source snapin',
+    // FOG trims each posted value, so this last space is lost there (#4397).
+    'name' => 'Source snapin ',
     'size' => 10,
     'sha512' => hash('sha512', 'test bytes'),
     'hasArguments' => true,
@@ -85,13 +86,14 @@ $form = [
     'file' => 'fixture.bin', 'group' => '9', 'type' => '0',
     'run' => 'fixture-program', 'noArgs' => '1',
 ];
-$reply = webPageFormPost(__FILE__, ['node' => 'remoteserver', 'sub' => 'pickSnapin'], $form, [
+$env = [
     'FOG_TEST_DSN' => (string)getenv('FOG_TEST_DSN'),
     'FOG_TEST_USER' => getenv('FOG_TEST_USER') === false ? 'root' : (string)getenv('FOG_TEST_USER'),
     'FOG_TEST_PASS' => (string)getenv('FOG_TEST_PASS'),
     'SNAPIN_FORM_DB' => (string)$pdo->query('SELECT DATABASE()')->fetchColumn(),
     'SNAPIN_FORM_ROOT' => $root,
-]);
+];
+$reply = webPageFormPost(__FILE__, ['node' => 'remoteserver', 'sub' => 'pickSnapin'], $form, $env);
 
 $body = json_decode($reply['body'], true);
 if ($reply['status'] >= 400) {
@@ -107,4 +109,10 @@ $checks->check('the JSON result identifies the only queued job for this pick', c
     && (int)$jobs[0]['rspServerID'] === 1 && (int)$jobs[0]['rspSourceID'] === 17
     && (int)$jobs[0]['rspUserID'] === 1 && (int)$jobs[0]['rspGroupID'] === 9
     && $jobs[0]['rspState'] === 'queued');
+
+// A database error keeps its type, so that sendFail() logs it (#4397).
+$pdo->exec('DROP TABLE remoteSnapins');
+$reply = webPageFormPost(__FILE__, ['node' => 'remoteserver', 'sub' => 'pickSnapin'], $form, $env);
+$checks->check('a database error answers with the text that names the fault log: ' . $reply['body'], 500 === $reply['status']
+    && 'The database reported an error. The fault log has the details.' === (json_decode($reply['body'], true)['error'] ?? ''));
 $checks->finish();
