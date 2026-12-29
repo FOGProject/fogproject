@@ -1,7 +1,7 @@
 <?php
 /**
- * Hostname loop simply checks the host doesn't
- * already exist.
+ * Hostname loop checks that a hostname can be used
+ * and that no host has it already.
  *
  * PHP version 7.4+
  *
@@ -16,8 +16,8 @@ use FOG\Base\FOGCore;
 use FOG\Items\Host;
 
 /**
- * Hostname loop simply checks the host doesn't
- * already exist.
+ * Hostname loop checks that a hostname can be used
+ * and that no host has it already.
  *
  * @category Hostnameloop
  * @package  FOGProject
@@ -40,6 +40,13 @@ try {
     $host = trim($host);
     $host = base64_decode($host);
     $host = trim($host);
+    // The rule that the registration applies at its end. FOS asks again here,
+    // so nobody answers every question for a name that is refused (#4315).
+    if (!(new Host())->isHostnameSafe($host)) {
+        throw new \Exception(
+            _('A hostname needs 1 to 15 letters, numbers, dashes or dots')
+        );
+    }
     $Host = (new Host())
         ->set('name', $host)
         ->load('name');
