@@ -479,6 +479,8 @@ $t->check('text: none while API access is on', '' === $note());
 $pdo->exec("UPDATE `users` SET `uAuthSource` = '' WHERE `uId` = 1");
 $put(0, '', 1);
 $t->check('text: none for a local account', '' === $note());
+$put(0, 'signin', 1);
+$t->check('text: a local account that a sign-in turned off, got ' . $note(), 0 === strpos($note(), 'A sign-in keeps API access off: '));
 $page();
 
 list($status, , $body) = $post(true);

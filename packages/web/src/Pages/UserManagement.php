@@ -1018,7 +1018,9 @@ class UserManagement extends FOGPage
         $this->_userOAuthClients();
     }
     /**
-     * Says who keeps the API access of a directory user off (#4226).
+     * Says who keeps the API access of a user off (#4226). A local account
+     * with no sign-in to blame gets no text. A local account can also be linked
+     * to an identity provider, and then a sign-in can turn its access off.
      *
      * Only with a listener for USER_API_LIMIT: an older sign-in plugin has
      * none, and it still writes its own setting at each sign-in.
@@ -1027,16 +1029,16 @@ class UserManagement extends FOGPage
      */
     private function _apiOffNote()
     {
-        $source = trim((string)$this->obj->get('authsource'));
+        $bySignIn = User::API_OFF_BY_SIGN_IN === $this->obj->get('apiOffBy');
         if ($this->obj->get('api')
-            || '' === $source
+            || (!$bySignIn && '' === trim((string)$this->obj->get('authsource')))
             || !self::$HookManager->hasListeners('USER_API_LIMIT')
         ) {
             return '';
         }
         return '<div class="form-text" id="api-off-note">'
             . (
-                User::API_OFF_BY_SIGN_IN === $this->obj->get('apiOffBy')
+                $bySignIn
                 ? _('A sign-in keeps API access off: the directory does not allow it, or did not answer. A later sign-in can turn it on. To keep it off, turn it on and off again, and click Update each time.')
                 : _('API access is off, and no sign-in turns it on, also when "Allow API" is on. To give it, turn it on here.')
             )
