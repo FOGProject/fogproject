@@ -336,6 +336,7 @@ class LogViewerManagement extends FOGPage
                     }
                     $files[$StorageNode->name][$str] = $file;
                 }
+                $files[$StorageNode->name] += self::_faultLogs($fogfiles);
                 $files[$StorageNode->name] = array_filter(
                     (array)$files[$StorageNode->name]
                 );
@@ -503,6 +504,31 @@ class LogViewerManagement extends FOGPage
         $found = preg_grep('#(' . preg_quote($name, '#') . '$)#i', (array)$files);
 
         return array_shift($found);
+    }
+    /**
+     * Picks the logs of FOGBase::logFault() out of a node's log file list:
+     * what went wrong in FOG itself, such as a failed database write (#4377).
+     *
+     * @param array $files The node's log file paths.
+     *
+     * @return array label => path
+     */
+    private static function _faultLogs($files)
+    {
+        $labels = [
+            'faults/faults-web.log' => _('FOG Errors (web pages)'),
+            'faults/faults-service.log' => _('FOG Errors (services)'),
+            'root-faults/faults-service.log' => _('FOG Errors (services of root)')
+        ];
+        $logs = [];
+        foreach ((array)$files as $file) {
+            $name = basename(dirname((string)$file)) . '/' . basename((string)$file);
+            if (isset($labels[$name])) {
+                $logs[$labels[$name]] = $file;
+            }
+        }
+
+        return $logs;
     }
     /**
      * Picks a replicator's transfer logs out of a node's log file list.
