@@ -610,7 +610,7 @@ class StorageNode extends FOGController
                 $visible = false;
             }
         }
-        if (!$here || false === $visible) {
+        if (!$here) {
             return $visible;
         }
         // The slow part: a name in a row needs a DNS lookup. Only a hidden node
@@ -619,17 +619,21 @@ class StorageNode extends FOGController
             return !$shown($node);
         });
         foreach ($hidden as $node) {
-            // null: nobody can tell. This node may be this server.
-            if (false === self::sameMachine((string)$node['ngmHostname'], $address)) {
-                continue;
+            if (false === $visible) {
+                break;
             }
-            foreach (array_diff_key($others, $hidden) as $seen) {
-                if (true === self::sameMachine((string)$seen['ngmHostname'], $address)) {
+            // null: nobody can tell. This node may be this server.
+            if (false !== self::sameMachine((string)$node['ngmHostname'], $address)) {
+                $visible = false;
+            }
+        }
+        if (false === $visible) {
+            // This server can have a second row, and the user may see that one.
+            foreach (array_diff_key($others, $hidden) as $node) {
+                if (true === self::sameMachine((string)$node['ngmHostname'], $address)) {
                     return true;
                 }
             }
-
-            return false;
         }
 
         return $visible;

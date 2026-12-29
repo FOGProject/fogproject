@@ -159,6 +159,9 @@ namespace {
         FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', $FOGURLRequests);
         $_SERVER['REQUEST_METHOD'] = $post ? 'POST' : 'GET';
         $_GET = $get;
+        if (isset($get['hidden'])) {
+            FogProxyWorld::$nodes[4]['ngmHostname'] = $get['hidden'];
+        }
         if (isset($get['first'])) {
             FogProxyWorld::$nodes[0]['ngmHostname'] = $get['first'];
         }
@@ -268,6 +271,19 @@ namespace {
     $got = $ask('status/logtoview.php', $log('127.0.0.1'), ['settings.view'], '127.0.0.1', ['first' => '127.0.0.2']);
     $t->check(
         'log: this server is served when one of its two node rows is shown' . $show($got),
+        [] === $got['urls'] && '"Invalid Folder"' === $got['body']
+    );
+
+    // The hidden row has the exact address, and the shown row another one.
+    $got = $ask(
+        'status/logtoview.php',
+        $log('127.0.0.1'),
+        ['settings.view'],
+        '127.0.0.1',
+        ['first' => '127.0.0.2', 'hidden' => '127.0.0.1']
+    );
+    $t->check(
+        'log: this server is served when only its hidden row has the exact address' . $show($got),
         [] === $got['urls'] && '"Invalid Folder"' === $got['body']
     );
 
