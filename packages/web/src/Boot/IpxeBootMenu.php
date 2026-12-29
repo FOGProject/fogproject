@@ -761,8 +761,9 @@ class IpxeBootMenu extends BootMenuBase
             (string)$value
         );
         // After the removal and the cut, because both can uncover one. A
-        // `;` that ends a word is plain text to iPXE, and messages have it.
-        $value = preg_replace('/(?<![^ ]);(?![^ ])/', '', substr($value, 0, 255));
+        // `;` that ends a word is plain text to iPXE, and messages have it. A
+        // backslash after it can go at the end, so it does not count.
+        $value = preg_replace('/(?<![^ ]);\\\\*(?![^ ])/', '', substr($value, 0, 255));
 
         // A trailing backslash continues an iPXE line onto the next one, so
         // it would swallow the command after this line. Trim it after the
@@ -3085,8 +3086,8 @@ class IpxeBootMenu extends BootMenuBase
         $mcastrdv = self::mcastRdvForNode($mcastrdv, $storageip);
         $img = escapeshellcmd($Image->get('path'));
         $imgFormat = (int)$Image->get('format');
-        $imgType = $Image->getImageType()->get('type');
-        $imgPartitionType = $Image->getPartitionType();
+        $imgType = self::typeCode($Image->getImageType()->get('type'));
+        $imgPartitionType = self::typeCode($Image->getPartitionType());
         $imgid = $Image->get('id');
         $chkdsk = self::chkdskFlag($chkdsk);
         $ftp = $storageip;
@@ -3279,7 +3280,7 @@ class IpxeBootMenu extends BootMenuBase
                     $Send['ImageListing'][] = sprintf(
                         'item %s %s (%s)',
                         $label($Image),
-                        $Image->name,
+                        self::_setSafe($Image->name),
                         $Image->id
                     );
                     if (!self::$Host->isValid()) {
