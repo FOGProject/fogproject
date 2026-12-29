@@ -1,7 +1,8 @@
 /**
  * The Storage Sync list (#2322): the built-in items and the items an
- * administrator added (#2336). Add creates an item. There is no delete
- * selected: an item is deleted from its own page.
+ * administrator added (#2336). Add creates an item, then opens the page of
+ * the new item, so the admin can pick its storage groups (#4219). There is no
+ * delete selected: an item is deleted from its own page.
  *
  * The buttons of each table set Enabled and Replicate of the selected items
  * (#3844). They post to the page of the items, so the page draws them only for
@@ -25,7 +26,7 @@
         $.registerItemSwitch(table, $('.item-switch[data-node="' + kind + '"]'));
     }
 
-    registerSwitches($.registerListPage({
+    var table = $.registerListPage({
         order: [
             [0, 'asc']
         ],
@@ -45,8 +46,20 @@
             {render: flag('toReplicate'), targets: 4},
             // Built by the page, not a column of the table.
             {orderable: false, targets: [2, 5, 6]}
-        ]
-    }), 'syncpath');
+        ],
+        onCreate: function(data) {
+            if (!data || !data.id) {
+                table.draw(false);
+                return;
+            }
+            $.carryToasts();
+            window.location = '../management/index.php?node='
+                + Common.node
+                + '&sub=edit&id='
+                + parseInt(data.id, 10);
+        }
+    });
+    registerSwitches(table, 'syncpath');
 
     // The Snapins card (#2336) and the Images card (#2336 step 5): the items
     // the service copies since #2386. The page renders each card only for a

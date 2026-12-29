@@ -477,8 +477,8 @@ $t->check(
     0 === $got && ['host.edit', 'host.view'] === $names(3)
 );
 
-// Every action held by name, but not the wildcard, which covers later actions
-// too: the last tick stores the action and does not fold the rows.
+// Every action held by name: the last tick stores the action and does not fold
+// the rows to the wildcard, which covers later actions too (#4215).
 $actions = array_map(static function ($action) {
     return 'host.' . $action;
 }, (array)Authorization::registry()['host']);
@@ -499,7 +499,7 @@ $fill = static function ($perms, $role) use ($pdo, $as, $actions, $last, $code) 
 $got = $fill('role.edit,' . $last, 3);
 $t->check("the last action of a node, held by name, got $got " . json_encode($names(3)), 0 === $got && $actions === $names(3));
 $got = $fill('role.edit,host.*', 3);
-$t->check("the same by a holder of host.* folds, got $got " . json_encode($names(3)), 0 === $got && ['host.*'] === $names(3));
+$t->check("the same by a holder of host.*, got $got " . json_encode($names(3)), 0 === $got && $actions === $names(3));
 
 // A directory sign-in stores its own grant, whoever holds the session.
 $got = $code(static function () {

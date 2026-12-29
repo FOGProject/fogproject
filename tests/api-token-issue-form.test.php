@@ -295,6 +295,13 @@ $t->check(
     'grid: the Task types row has its All cell',
     false !== strpos($grid, 'id="newclientscopes-tasktype-all" value="tasktype.*"')
 );
+$t->check(
+    'grid: what an area grants is small below its name',
+    false !== strpos(
+        $grid,
+        'Audit Log<small class="text-muted d-block">shows attempted usernames; Manage sets how long it is kept</small></td>'
+    )
+);
 // The id prefix and the input name are caller input, so they are escaped.
 $hostile = TokenIssueForm::scopeMatrix('p"<i>', 'n"<i>[]', ['host.*', 'host.view'], ['host.*']);
 $t->check(

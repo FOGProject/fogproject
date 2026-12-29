@@ -348,6 +348,8 @@ class Authorization extends FOGBase
             'list' => 'hardwaremodel.view',
             'getmodellist' => 'hardwaremodel.view',
             'getrulelist' => 'hardwaremodel.view',
+            // The firmware minimums on the General tab (#4208).
+            'getminimumlist' => 'hardwaremodel.view',
             'getmodelhosts' => 'hardwaremodel.view',
             // The Bundles tab (#3178). Each write sub also calls
             // HardwareModelBundleAssociation::assertChangeable().
@@ -1251,12 +1253,12 @@ class Authorization extends FOGBase
      */
     private static $_exemptNodes = null;
     /**
-     * Display labels for registry nodes: the role editor's matrix rows and
+     * Display names for registry nodes: the role editor's matrix rows and
      * the Custom grid of an API token or OAuth client.
      *
      * Every core node has one. A plugin node has none and reads as
-     * ucfirst() of its name. A node that grants something wide carries a
-     * short parenthetical saying what.
+     * ucfirst() of its name. permNodeHelp() says what a node grants when the
+     * name does not.
      *
      * @return array registry node => label
      */
@@ -1268,50 +1270,79 @@ class Authorization extends FOGBase
             'image' => _('Images'),
             'snapin' => _('Snapins'),
             'software' => _('Software'),
-            'bundle' => _('Bundles (named lists of software, snapins and printers)'),
-            'regprofile' => _('Quick Registration Profiles (decide how a host that registers at boot is named, imaged and grouped)'),
-            'hardwaremodel' => _('Hardware Models (name the kinds of machine, and the rules that give a host its model from its inventory)'),
-            'winpe' => _('WinPE Boot Media (upload the files a WinPE boot menu entry loads, and delete them)'),
+            'bundle' => _('Bundles'),
+            'regprofile' => _('Quick Registration Profiles'),
+            'hardwaremodel' => _('Hardware Models'),
+            'winpe' => _('WinPE Boot Media'),
             'printer' => _('Printers'),
             'module' => _('Modules'),
             'user' => _('Users'),
             'usergroup' => _('User Groups'),
             'role' => _('Roles'),
-            'apitoken' => _('API Tokens (issue, disable and delete the API credentials of users)'),
+            'apitoken' => _('API Tokens'),
             'storagenode' => _('Storage Nodes'),
-            'nodeshare' => _('Shares of Storage Nodes (turn on or off a share that was marked for the web page on the node)'),
+            'nodeshare' => _('Shares of Storage Nodes'),
             'storagegroup' => _('Storage Groups'),
-            'syncpath' => _('Storage Sync (decides which folders are copied to every node, and which storage groups receive the root-run scripts)'),
+            'syncpath' => _('Storage Sync'),
             'ipxe' => _('iPXE Menu'),
-            'postdownload' => _('Post-download Scripts (runs as root on every deploy)'),
-            'fossecret' => _('FOS Secrets (values reach FOS for the root-run scripts)'),
-            'remoteserver' => _('Remote FOG Servers (pull image bytes from another FOG server)'),
-            'imagetransfer' => _('Image Transfer (pull image bytes to an independent FOG server)'),
-            'snapintransfer' => _('Snapin Transfer (pull snapin bytes to an independent FOG server)'),
+            'postdownload' => _('Post-download Scripts'),
+            'fossecret' => _('FOS Secrets'),
+            'remoteserver' => _('Remote FOG Servers'),
+            'imagetransfer' => _('Image Transfer'),
+            'snapintransfer' => _('Snapin Transfer'),
             'agentpeer' => _('Agent enrollment checks for an explicitly paired FOG server'),
-            'firmware' => _('Firmware (one approval flashes the whole fleet)'),
-            'bootpin' => _('Image Boot PINs (read an issued PIN again)'),
+            'firmware' => _('Firmware'),
+            'bootpin' => _('Image Boot PINs'),
             'task' => _('Tasks'),
             'service' => _('Client Settings'),
             'settings' => _('FOG Settings'),
             'report' => _('Reports'),
-            'plugin' => _('Plugins (uploading a plugin needs full access)'),
+            'plugin' => _('Plugins'),
             'webhook' => _('Webhooks'),
             'oauthclient' => _('OAuth Clients'),
-            'savedfilter' => _('Global Saved Filters (appear in every user\'s filter picker)'),
+            'savedfilter' => _('Global Saved Filters'),
             'site' => _('Sites'),
             'usertracking' => _('User Tracking'),
             'activity' => _('Activity'),
-            'audit' => _('Audit Log (shows attempted usernames; Manage sets how long it is kept)'),
+            'audit' => _('Audit Log'),
             'agentactivity' => _('Agent Activity'),
             'logviewer' => _('Log Viewer'),
-            'network' => _('Network (VLAN interfaces, DNS and lease import on this server)'),
-            'impersonate' => _('Impersonation (act as another user)'),
-            'agent' => _('Agent Credentials (token scopes only; changes no session check)'),
-            // system.export puts a new one-checkbox column in the role
-            // matrix. Labeled so it does not read as the ucfirst() fallback,
-            // and because the export is every secret on the server.
-            'system' => _('System (database export with every stored secret; trusted certificate authorities)')
+            'network' => _('Network'),
+            'impersonate' => _('Impersonation'),
+            'agent' => _('Agent Credentials'),
+            'system' => _('System')
+        ];
+    }
+    /**
+     * What a registry node grants, for a node whose name does not say it.
+     * Shown small below the name.
+     *
+     * @return array registry node => text
+     */
+    public static function permNodeHelp()
+    {
+        return [
+            'bundle' => _('named lists of software, snapins and printers'),
+            'regprofile' => _('decide how a host that registers at boot is named, imaged and grouped'),
+            'hardwaremodel' => _('name the kinds of machine, and the rules that give a host its model from its inventory'),
+            'winpe' => _('upload the files a WinPE boot menu entry loads, and delete them'),
+            'apitoken' => _('issue, disable and delete the API credentials of users'),
+            'nodeshare' => _('turn on or off a share that was marked for the web page on the node'),
+            'syncpath' => _('decides which folders are copied to every node, and which storage groups receive the root-run scripts'),
+            'postdownload' => _('runs as root on every deploy'),
+            'fossecret' => _('values reach FOS for the root-run scripts'),
+            'remoteserver' => _('pull image bytes from another FOG server'),
+            'imagetransfer' => _('pull image bytes to an independent FOG server'),
+            'snapintransfer' => _('pull snapin bytes to an independent FOG server'),
+            'firmware' => _('one approval flashes the whole fleet'),
+            'bootpin' => _('read an issued PIN again'),
+            'plugin' => _('uploading a plugin needs full access'),
+            'savedfilter' => _('appear in every user\'s filter picker'),
+            'audit' => _('shows attempted usernames; Manage sets how long it is kept'),
+            'network' => _('VLAN interfaces, DNS and lease import on this server'),
+            'impersonate' => _('act as another user'),
+            'agent' => _('token scopes only; changes no session check'),
+            'system' => _('database export with every stored secret; trusted certificate authorities')
         ];
     }
     /**
@@ -2177,6 +2208,8 @@ class Authorization extends FOGBase
      * 'unmapped.<node>' (deny to all but '*'); explicit sub override;
      * naming convention on the base sub; fallback GET -> view, POST ->
      * edit (a convention miss can never let a view-only user write).
+     * A write on the Task Type Edit page resolves to 'tasktype.*' for a user
+     * who may not start every task type.
      *
      * @param string    $node   the page node (base value, e.g. 'host')
      * @param string    $sub    the base sub (without Ajax/Post suffix)
@@ -2188,7 +2221,7 @@ class Authorization extends FOGBase
     public static function resolvePagePermission($node, $sub, $isPost = null)
     {
         if (null === $isPost) {
-            $isPost = 'POST' === ($_SERVER['REQUEST_METHOD'] ?? '');
+            $isPost = 'POST' === strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? ''));
         }
         // Kept before the lowercasing below: the report selector is base64
         // and base64 is case-sensitive.
@@ -2278,7 +2311,20 @@ class Authorization extends FOGBase
             }
             return $override;
         }
-        return "{$node}." . self::_subToAction($sub, $isPost);
+        $perm = "{$node}." . self::_subToAction($sub, $isPost);
+        // The page of the Task Type Edit plugin follows the rule of the API
+        // (#4216): a task type decides what its tasks do on a computer, so a
+        // write of one also needs the right to start every type. can()
+        // refuses this string to everyone, and only a user without that
+        // right gets it here, so the caller refuses, hides the menu entry
+        // and writes the audit row.
+        if ('tasktypeedit' === $node
+            && '.view' !== substr($perm, -5)
+            && !self::canEveryTaskType()
+        ) {
+            return 'tasktype.*';
+        }
+        return $perm;
     }
     /**
      * Which registry node gates the report this request selected.
@@ -3020,6 +3066,21 @@ class Authorization extends FOGBase
                 self::_sendForbidden(
                     self::covers(self::ownerPermissions(TokenScope::boundOwner()), $need)
                         ? $need
+                        : null
+                );
+                return;
+            }
+            // #4216: a task type decides what its tasks do on a computer, so
+            // a write of one also needs the right to start every type.
+            if ('tasktype' === strtolower((string)$class)
+                && '.view' !== substr((string)$perm, -5)
+                && !self::canEveryTaskType()
+            ) {
+                self::_auditGate('tasktype.*', Audit::DENIED, 'api', $class, $id);
+                self::_sendForbidden(
+                    TokenScope::bound()
+                    && self::covers(self::ownerPermissions(TokenScope::boundOwner()), 'tasktype.*')
+                        ? 'tasktype.*'
                         : null
                 );
                 return;
@@ -5821,6 +5882,20 @@ class Authorization extends FOGBase
         self::_throwForbidden($text, $missing);
     }
     /**
+     * Whether the caller holds all the access that the account has.
+     *
+     * The rule of assertCanChangeSignIn(), as an answer and not a refusal: for
+     * a save that is allowed, but may not record a decision of the caller.
+     *
+     * @param int $userID the account
+     *
+     * @return bool
+     */
+    public static function coversAccount($userID): bool
+    {
+        return self::$_signIn || !self::_hasActor() || '' === self::_uncovered((int)$userID)[0];
+    }
+    /**
      * What the account holds that the caller does not.
      *
      * For another account that is Identity::subsetRefusal(): permissions and
@@ -5992,6 +6067,20 @@ class Authorization extends FOGBase
     public static function canTaskType($typeID, $userID = null)
     {
         return self::can('tasktype.' . (int)$typeID, $userID);
+    }
+    /**
+     * May the user start every task type, also one that is added later?
+     *
+     * Not can('tasktype.*'): the registry lists the type IDs only, so can()
+     * refuses that string to everyone.
+     *
+     * @param int|null $userID the user id (defaults to current user)
+     *
+     * @return bool
+     */
+    public static function canEveryTaskType($userID = null)
+    {
+        return self::covers(self::getPermissions($userID), 'tasktype.*');
     }
     /**
      * Refuse a task type the user may not start.

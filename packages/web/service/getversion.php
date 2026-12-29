@@ -16,7 +16,7 @@
  */
 
 use FOG\Base\FOGCore;
-use FOG\Router\Route;
+use FOG\Base\FOGPage;
 
 /**
  * Get version, used for multiple things.
@@ -90,19 +90,11 @@ if (FOGCore::hasRequestParam('client')) {
         exit;
     }
 
-    // Only allow other storage nodes:
-    $allowedStorageNodes = Route::getIds('storagenode', [], 'ip');
-    $host = strtolower($parts['host']);
-    if (!in_array($host, array_map('strtolower', $allowedStorageNodes), true)) {
+    // Only this file on a storage node, at the URL that FOG builds for it. The
+    // query is tested below.
+    if (!FOGPage::isNodeUrl((string)strtok($url, '?'), 'service/getversion.php')) {
         http_response_code(403);
         echo 'Host not allowed';
-        exit;
-    }
-
-    // Require getversion.php only
-    if (basename($parts['path']) !== 'getversion.php') {
-        http_response_code(403);
-        echo 'Path not allowed';
         exit;
     }
 
@@ -119,7 +111,7 @@ if (FOGCore::hasRequestParam('client')) {
         }
     }
 
-    $res = $FOGURLRequests->process(FOGCore::requestParam('url'));
+    $res = $FOGURLRequests->process($url);
     $ver = array_shift($res);
 } else {
     $ver = FOG_VERSION;

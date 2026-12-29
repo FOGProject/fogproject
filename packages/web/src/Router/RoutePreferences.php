@@ -318,11 +318,11 @@ final class RoutePreferences extends FOGBase
      * The value is stored uninterpreted; only the language and the date and
      * time format are checked. Most values are read only by the browser code
      * that wrote them, so parsing them here would couple the server to a
-     * client library's internals. The server reads "display.*" and "notice.*"
-     * where it uses them, and treats a bad value as no value. The value is
-     * bounded instead: an oversized value is refused rather than truncated,
-     * because a truncated saved state is indistinguishable from a corrupt one
-     * at the point it is read back.
+     * client library's internals. The server reads "display.*", "notice.*" and
+     * "menu.closed" where it uses them, and treats a bad value as no value.
+     * The value is bounded instead: an oversized value is refused rather than
+     * truncated, because a truncated saved state is indistinguishable from a
+     * corrupt one at the point it is read back.
      *
      * @param string $key the preference key
      *

@@ -257,13 +257,16 @@ foreach (['image', 'snapin'] as $kind) {
     list($table, $itemColumn, $groupColumn) = 'image' === $kind
         ? ['imageGroupAssoc', 'igaImageID', 'igaStorageGroupID']
         : ['snapinGroupAssoc', 'sgaSnapinID', 'sgaStorageGroupID'];
-    /** Waits until $want connections wait for a lock of the table. */
+    /**
+     * Waits until $want connections wait for a lock: the write of the groups,
+     * or the read that locks the item and its groups before it.
+     */
     $waiting = static function ($want) use ($pdo, $database, $table) {
         for ($i = 0; $i < 200; $i++) {
             usleep(50000);
             $found = 0;
             foreach ($pdo->query('SHOW FULL PROCESSLIST')->fetchAll(\PDO::FETCH_ASSOC) as $row) {
-                $found += (int)($database === $row['db'] && 1 === preg_match("/^\s*(INSERT|DELETE)\b.*`$table`/is", (string)$row['Info']));
+                $found += (int)($database === $row['db'] && 1 === preg_match("/^\s*((INSERT|DELETE)\b.*`$table`|SELECT\b.*\bFOR UPDATE\s*$)/is", (string)$row['Info']));
             }
             if ($found >= $want) {
                 return true;

@@ -62,6 +62,7 @@ function jquery(page, answer) {
         return el;
     };
     $.escapeHtml = String;
+    $.escapedColumn = (data) => ({data, render: (d) => String(d)});
     $.fn = {dataTable: {render: {text: () => String}}};
     $.map = (list, fn) => list.map((v, i) => fn(v, i));
     $.each = (list, fn) => list.forEach((v, i) => fn(i, v));
@@ -96,6 +97,9 @@ for (const may of [true, false]) {
     for (const [file, root, grid, buttons] of [
         ['hardwaremodel/fog.hardwaremodel.edit.js', {'#hardwaremodel-rules': {'data-model': '1'}},
             '#hardwaremodel-rules-table', ['#hardwaremodel-rule-add', '#hardwaremodel-rule-edit', '#hardwaremodel-rule-remove']],
+        ['hardwaremodel/fog.hardwaremodel.edit.js', {'#hardwaremodel-minimums-table': {}, '#hardwaremodel-minimums': {}},
+            '#hardwaremodel-minimums-table', ['#hardwaremodel-minimum-form', '#hardwaremodel-minimum-add',
+                '#hardwaremodel-minimum-edit', '#hardwaremodel-minimum-remove']],
         ['hardwaremodel/fog.hardwaremodel.unassigned.js', {'#hardwaremodel-unassigned': {}},
             '#hardwaremodel-unassigned-table', ['#hardwaremodel-create-rule']],
         ['kernels/fog.kernels.kernel.js', {'#fos-update-channel': {}}, '#dataTable', ['#download-send']],
@@ -110,6 +114,13 @@ for (const may of [true, false]) {
         check(file + ' ' + who + ': no button in a row',
             !!built && !row(built, {id: 1}).includes('<button'));
     }
+
+    // The rows of the firmware minimums have ticks only for the user who also
+    // gets the dialogs. undefined is the default of registerTable().
+    const minimums = Object.assign({'#hardwaremodel-minimums-table': {}, '#hardwaremodel-minimums': {}},
+        may ? {'#hardwaremodel-minimum-form': {}} : {});
+    check('firmware minimums ' + who + ': the ticks', (may ? undefined : false)
+        === run('hardwaremodel/fog.hardwaremodel.edit.js', minimums, {}).grids['#hardwaremodel-minimums-table'].select);
 
     // Update available is a badge, so everyone sees it.
     let seen = run('plugin/fog.plugin.list.js', may ? {'#update': {}} : {});
@@ -134,30 +145,27 @@ for (const may of [true, false]) {
         {'#remoteserver-cards': {'data-states': states}}, {data: [{id: 1, state: 'r', canPullFirmware: may}]});
     check('remote server Pull firmware ' + who,
         shows(seen.html['#remoteserver-cards'], 'remoteserver-pull-firmware'));
-    // The image rows and the group rows are drawn after a click, by functions
-    // of the same script.
+    // The buttons below the source lists are drawn after a click, by functions
+    // of the same script. Each call has every right but the one of its own flag.
     const remote = read('remoteserver/fog.remoteserver.list.js');
-    const imageRow = remote.match(/  function imageRow\([\s\S]*?\n  \}\n/)[0];
-    let drawFlag = 'may-edit';
-    const draw = new Function('t', 'e', 'size', 'states', imageRow + 'return imageRow;')(
-        (key) => key === drawFlag ? flag : key.startsWith('may-') ? '1' : 'x', String, String, {linkConflict: 'k'});
-    check('remote server Unlink ' + who,
-        shows(draw({id: 1}, {id: 2, link: {id: 3, state: 'k'}}), 'remoteserver-unlink'));
+    const cut = (name) => remote.match(new RegExp('  function ' + name + '\\([\\s\\S]*?\\n  \\}\\n'))[0];
+    const draw = (name, gate, ...args) => new Function('t', 'e', cut('actionGroup') + cut(name) + 'return ' + name + ';')(
+        (key) => key === gate ? flag : key.startsWith('may-') ? '1' : 'x', String)(...args);
+    const edit = draw('imageButtons', 'may-edit');
+    for (const button of ['unlink', 'accept', 'pull-now', 'auto-on', 'auto-off']) {
+        check('remote server ' + button + ' ' + who, shows(edit, 'remoteserver-' + button + '"'));
+    }
+    check('remote server Pull stays ' + who + ' to edit', edit.includes('remoteserver-pull-open"'));
     // Pull has its own flag: it also needs the right to create an image.
-    drawFlag = 'may-pull';
-    check('remote server Pull ' + who, shows(draw({id: 1}, {id: 2}), 'remoteserver-pull-open'));
-    // Pull group too: it creates a group and hosts.
-    const groupsAt = remote.indexOf("get('getRemoteGroups&id='");
-    const groupsFn = remote.slice(remote.indexOf('function(err, res) {', groupsAt),
-        remote.indexOf("btn.text(t('hide-groups'));", groupsAt)) + '}';
-    let groups = '';
-    new Function('t', 'e', 'card', 'box', '$', 'return ' + groupsFn)(
-        (key) => key === 'may-pull-group' ? flag : key.startsWith('may-') ? '1' : 'x', String,
-        {data: () => 1}, {html: (h) => { groups = h; }}, jquery({}).$
-    )(null, {sites: [{id: 1, name: 'n'}], data: [{name: 'Lab'}]});
-    check('remote server Pull group ' + who, shows(groups, 'remoteserver-pull-group'));
-    check('remote server group site ' + who, shows(groups, 'remoteserver-pull-site'));
-    check('remote server group name ' + who, groups.includes('Lab'));
+    const pull = draw('imageButtons', 'may-pull');
+    check('remote server Pull ' + who, shows(pull, 'remoteserver-pull-open"'));
+    check('remote server Unlink stays ' + who + ' to pull', pull.includes('remoteserver-unlink"'));
+    // Pull group too: it creates a group and hosts. The site is in its dialog.
+    check('remote server Pull group ' + who, shows(draw('groupButtons', 'may-pull-group'), 'remoteserver-pull-group"'));
+    check('remote server group site ' + who,
+        shows(draw('siteOptions', 'may-pull-group', [{id: 1, name: 'n'}]), '<option value="1">n'));
+    check('remote server Pick snapin ' + who,
+        shows(draw('snapinButtons', 'may-pick-snapin'), 'remoteserver-pick-snapin"'));
 
     // The MAC description pencil follows the lock on its form's Update.
     const host = read('host/fog.host.edit.js');

@@ -882,7 +882,7 @@ abstract class BootMenuBase extends FOGBase
         bool $unicastImaging = false
     ): ?array {
         $siteNodeIDs = $unicastImaging
-            ? self::_imagingSiteNodeIDs($Image, $ip, $Host, false)
+            ? self::_imagingSiteNodeIDs($Image, $ip, $Host)
             : NetworkScopes::siteNodeIDsForHost($Host, $ip);
         // No scope, or an empty set: no scope hit, and no verification query.
         if ([] === $siteNodeIDs) {
@@ -953,35 +953,40 @@ abstract class BootMenuBase extends FOGBase
      * An extra address of a node counts too, because FOS mounts the node over
      * NFS at that address (nodeAddressForClient()). HTTPS and WIM use the
      * primary address only. So a node that only an extra address puts in the
-     * scope is left out for a WIM image, when it serves HTTPS, and for a
-     * capture when it accepts uploads.
+     * scope is left out for a WIM image, and when it can serve HTTPS
+     * (StorageNode::canServeHttps(), #4193). An upload over HTTPS needs the
+     * same, so a capture has no rule of its own.
      *
-     * @param Image     $Image   the image
-     * @param string    $ip      the booting client's address
-     * @param Host|null $Host    the booting host when known (#2959)
-     * @param bool      $capture true for a capture
+     * @param Image     $Image the image
+     * @param string    $ip    the booting client's address
+     * @param Host|null $Host  the booting host when known (#2959)
      *
      * @return int[] node ids, ascending
      */
-    private static function _imagingSiteNodeIDs(Image $Image, string $ip, ?Host $Host, bool $capture): array
+    private static function _imagingSiteNodeIDs(Image $Image, string $ip, ?Host $Host): array
     {
         if (ImagingEngine::WIM === $Image->get('engine')) {
             return NetworkScopes::siteNodeIDsForHost($Host, $ip);
         }
         $siteNodeIDs = NetworkScopes::siteNodeIDsForHost($Host, $ip, true);
-        $overHttps = array_filter(
-            $siteNodeIDs,
-            static function (int $nodeID) use ($capture): bool {
-                $node = new StorageNode($nodeID);
-                return 1 === (int)$node->get('serveHttps')
-                    || ($capture && 1 === (int)$node->get('acceptUpload'));
-            }
-        );
-        if ([] === $overHttps) {
+        $byExtraOnly = array_diff($siteNodeIDs, NetworkScopes::siteNodeIDsForHost($Host, $ip));
+        if ([] === $byExtraOnly) {
             return $siteNodeIDs;
         }
-        $byExtraOnly = array_diff($overHttps, NetworkScopes::siteNodeIDsForHost($Host, $ip));
-        return array_values(array_diff($siteNodeIDs, $byExtraOnly));
+        $overHttps = array_filter(
+            $byExtraOnly,
+            static function (int $nodeID): bool {
+                $node = new StorageNode($nodeID);
+                // Looked up already for the scope: this makes no new lookup.
+                $addresses = NetworkScopes::addressesByNode([$nodeID => ['address' => $node->get('ip')]]);
+                return StorageNode::canServeHttps(
+                    1 === (int)$node->get('serveHttps'),
+                    (string)$node->get('tlsPin'),
+                    $addresses[$nodeID]
+                );
+            }
+        );
+        return array_values(array_diff($siteNodeIDs, $overHttps));
     }
 
     /**
@@ -1113,7 +1118,7 @@ abstract class BootMenuBase extends FOGBase
         string $ip,
         ?Host $Host = null
     ): ?array {
-        $siteNodeIDs = self::_imagingSiteNodeIDs($Image, $ip, $Host, true);
+        $siteNodeIDs = self::_imagingSiteNodeIDs($Image, $ip, $Host);
         if ([] === $siteNodeIDs) {
             return null;
         }

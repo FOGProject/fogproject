@@ -277,11 +277,23 @@ class RowSnapshot extends FOGBase
                 throw new \RuntimeException(_('The snapshot contains an invalid plugin relationship.'), 409);
             }
             if (!self::_pluginParentsAvailable($name, $rel, $row, $map, $installed, $report)) {
+                // The rows that belong to a skipped row stay out with it.
+                $report['skippedChildren'] = ($report['skippedChildren'] ?? 0) + self::_countRows($entry['children']);
                 continue;
             }
             self::insert($rel['child'], $row);
             self::_restoreCascades($rel['child'], $row, $entry['children'], $map, $installed, $report);
         }
+    }
+
+    /** The number of saved plugin rows in these entries, at all levels. */
+    private static function _countRows(array $entries): int
+    {
+        $count = count($entries);
+        foreach ($entries as $entry) {
+            $count += self::_countRows($entry['children']);
+        }
+        return $count;
     }
 
     /** Locks the other FK parents and skips a junction with a missing owner. */

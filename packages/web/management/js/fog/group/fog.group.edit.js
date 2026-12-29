@@ -91,13 +91,13 @@
 
     // ---------------------------------------------------------------
     // TASKS TAB
-    var taskItem = $('.taskitem');
+    $.registerTaskTable('#group-tasks-table');
     // The loader for the task form is $.openGroupTaskForm() in fog.common.js:
     // the Tasks tab links and the info card's Deploy and Multi-Cast buttons
     // both open it, as do the Overview pane's buttons.
-    taskItem.on('click', function(e) {
+    $('#group-tasks-table').on('click', '.taskitem', function(e) {
         e.preventDefault();
-        $.openGroupTaskForm($(this).text(), $(this).attr('href'));
+        $.openGroupTaskForm($(this).text().trim(), $(this).attr('href'));
     });
     // The info card's group Deploy and Multi-Cast carry data-open-form (see
     // FOGPageRender::renderQuickTaskActions) and are skipped by the one-click
@@ -464,24 +464,19 @@
         e.preventDefault();
         scheduleModal.modal('show');
     });
-    scheduleModal.registerModal(
-        function(e) {
-            scheduleModalConfirmBtn.on('click', function() {
-                $(this).prop('disabled', true);
-                scheduleForm.processForm(function(err) {
-                    scheduleModalConfirmBtn.prop('disabled', false);
-                    if (err) {
-                        return;
-                    }
-                    $.hideModal(scheduleModal);
-                    powermanagementTable.draw(false);
-                });
-            });
-        },
-        function(e) {
-            $(this).modal('hide');
-        }
-    );
+    scheduleModal.registerModal();
+    // Outside the dialog events: a handler for each opening sent the form twice.
+    scheduleModalConfirmBtn.on('click', function() {
+        $(this).prop('disabled', true);
+        scheduleForm.processForm(function(err) {
+            scheduleModalConfirmBtn.prop('disabled', false);
+            if (err) {
+                return;
+            }
+            $.hideModal(scheduleModal);
+            powermanagementTable.draw(false);
+        });
+    });
 
     // New immediate task. Still a fan-out, so it changes nothing in the grid
     // above -- no redraw, because no grant was created.
@@ -489,23 +484,18 @@
         e.preventDefault();
         ondemandModal.modal('show');
     });
-    ondemandModal.registerModal(
-        function(e) {
-            ondemandModalConfirmBtn.on('click', function() {
-                $(this).prop('disabled', true);
-                instantForm.processForm(function(err) {
-                    ondemandModalConfirmBtn.prop('disabled', false);
-                    if (err) {
-                        return;
-                    }
-                    $.hideModal(ondemandModal);
-                });
-            });
-        },
-        function(e) {
-            $(this).modal('hide');
-        }
-    );
+    ondemandModal.registerModal();
+    // Outside the dialog events: a handler for each opening sent the form twice.
+    ondemandModalConfirmBtn.on('click', function() {
+        $(this).prop('disabled', true);
+        instantForm.processForm(function(err) {
+            ondemandModalConfirmBtn.prop('disabled', false);
+            if (err) {
+                return;
+            }
+            $.hideModal(ondemandModal);
+        });
+    });
 
     // Revoke the ticked grants.
     pmGrantDelete.on('click', function(e) {

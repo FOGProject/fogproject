@@ -458,26 +458,37 @@ if ($isLoggedIn && \FOG\Auth\Identity::canStart()) : ?>
                             <select id="universal-search-select" class="form-control" name="search" data-placeholder="<?= _('Search') . '...'; ?>"></select>
                         </form>
                     </div>
-                    <nav class="mt-2">
+                    <nav class="mt-2" id="fog-menu" data-closed="<?= implode(',', FOGPage::closedMenuSections()); ?>">
                         <ul class="nav sidebar-menu flex-column" data-lte-toggle="treeview" role="navigation" aria-label="<?= _('Main navigation'); ?>" data-accordion="true">
-                            <li class="nav-header"><?= _('Main Navigation'); ?></li>
                             <?= $this->menu; ?>
-                            <?php if (self::$pluginIsAvailable): ?>
-                                <li class="nav-header"><?= _('Plugin Options'); ?></li>
-                            <?php endif; ?>
                         </ul>
-                        <?php if (self::$pluginIsAvailable): ?>
-                            <ul class="nav sidebar-menu flex-column plugin-options" data-lte-toggle="treeview" data-accordion="true">
-                                <?= $this->menuHook; ?>
-                            </ul>
-                        <?php endif; ?>
+                        <?php
+                // Two lists of their own, beside the first one: AdminLTE listens
+                // on every data-lte-toggle list, so in one inside another each
+                // click counts twice. The plugin page fills .plugin-options
+                // again after a change, so the list is here also when it is
+                // empty, with no space in it: the style sheet hides the section
+                // of an :empty list.
+                $pluginMenu = self::$pluginIsAvailable ? (string)$this->menuHook : '';
+$resourceMenu = (string)$this->menuResources;
+?>
                         <ul class="nav sidebar-menu flex-column">
-                            <li class="nav-header"><?= _('Resources'); ?></li>
-                            <?= $this->menuResources; ?>
-                            <li class="nav-item"><a class="nav-link" href="https://fogproject.org/donate" target="_blank"><i class="nav-icon fas fa-money-bill-1"></i><p><?= _('Donate'); ?></p></a></li>
-                            <li class="nav-item"><a class="nav-link" href="https://news.fogproject.org" target="_blank"><i class="nav-icon fas fa-bullhorn"></i><p><?= _('News'); ?></p></a></li>
-                            <li class="nav-item"><a class="nav-link" href="https://forums.fogproject.org" target="_blank"><i class="nav-icon fas fa-users"></i><p><?= _('Forums'); ?></p></a></li>
-                            <li class="nav-item"><a class="nav-link" href="https://docs.fogproject.org" target="_blank"><i class="nav-icon fas fa-book"></i><p><?= _('Documentation'); ?></p></a></li>
+                            <li class="fog-menu-section">
+                                <?= FOGPage::menuSectionButton('pluginoptions', _('Plugin Options'), $pluginMenu); ?>
+                                <ul class="nav sidebar-menu flex-column plugin-options" id="fog-menu-pluginoptions" data-lte-toggle="treeview" data-accordion="true"><?= $pluginMenu; ?></ul>
+                            </li>
+                        </ul>
+                        <ul class="nav sidebar-menu flex-column">
+                            <li class="fog-menu-section">
+                                <?= FOGPage::menuSectionButton('resources', _('Resources'), $resourceMenu); ?>
+                                <ul class="nav flex-column" id="fog-menu-resources">
+                                    <?= $resourceMenu; ?>
+                                    <li class="nav-item"><a class="nav-link" href="https://fogproject.org/donate" target="_blank"><i class="nav-icon fas fa-money-bill-1"></i><p><?= _('Donate'); ?></p></a></li>
+                                    <li class="nav-item"><a class="nav-link" href="https://news.fogproject.org" target="_blank"><i class="nav-icon fas fa-bullhorn"></i><p><?= _('News'); ?></p></a></li>
+                                    <li class="nav-item"><a class="nav-link" href="https://forums.fogproject.org" target="_blank"><i class="nav-icon fas fa-users"></i><p><?= _('Forums'); ?></p></a></li>
+                                    <li class="nav-item"><a class="nav-link" href="https://docs.fogproject.org" target="_blank"><i class="nav-icon fas fa-book"></i><p><?= _('Documentation'); ?></p></a></li>
+                                </ul>
+                            </li>
                         </ul>
                     </nav>
                 </div>

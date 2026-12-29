@@ -1150,7 +1150,7 @@ fire for page routes too: `docs/adr/0006-site-object-scope-boundary.md`.
 | Event | Purpose |
 |---|---|
 | `MAIN_MENU_DATA` | add the top‑level sidebar entry (`hook_main[node] = [label, icon]`) |
-| `SUB_MENULINK_DATA` | add sub‑links (Export/Import/…) under the node |
+| `SUB_MENULINK_DATA` | add sub‑links (Export/Import/…) under the node. A plugin whose list page has the **Add** dialog (`addModal()`) does not need an `add` entry: Add on the list opens the same form. Core gives each node an `add` entry by default, and the sidebar shows it for a plugin node until the plugin removes it with `unset($arguments['menu']['add'])`. `?node=<node>&sub=add` works without the entry. When a plugin adds both `export` and `import`, the sidebar joins them into one entry, "Import & Export", which opens `sub=export`. The shared `export()` draws both parts there. A page with its own `export()` must call `$this->importCard($this->importTitle())` itself, for a user with `<node>.create`, because the sidebar then has no separate Import entry. A plugin that adds only one of the two keeps that entry, with its own label |
 | `REPORT_TITLE_DATA` | name your report in the Reports menu — see §9a |
 | `SEARCH_PAGES` | make the node searchable |
 | `PAGES_WITH_OBJECTS` | enable the object (edit/delete) flow for the node |
@@ -1396,9 +1396,9 @@ an error.
 3. In the UI: **Plugin System → Plugin Management → install/activate** your
    plugin. If its hooks or events must run in the FOG services too, approve it
    after every change (§11a).
-4. Confirm: the sidebar entry appears, **Create New** saves a row (check the
-   table exists and `pSchema` advanced), **list** shows it, **edit** updates it,
-   **delete** removes it.
+4. Confirm: the sidebar entry appears, **Add** on the list page saves a row
+   (check the table exists and `pSchema` advanced), **list** shows it, **edit**
+   updates it, **delete** removes it.
 5. Quick static checks while developing:
    `php -l <file>` on each PHP file and `node --check <file>` on each JS file.
 

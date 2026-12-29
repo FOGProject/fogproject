@@ -29,6 +29,7 @@
  * Exit status 0 = pass, 1 = fail.
  */
 
+use FOG\Auth\Authorization;
 use FOG\Items\HardwareModel;
 use FOG\Items\User;
 use FOG\Pages\HardwareModelManagement;
@@ -159,6 +160,7 @@ $t->check('apply: out-of-scope host 4 is untouched, got ' . json_encode($state(4
 $t->check('apply: out-of-scope host 3 keeps its model, got ' . json_encode($state(3)), [1, 0] === $state(3));
 
 $pdo->exec("INSERT INTO hardwareModelFirmwareMinimums (hfmModelID, hfmGuid, hfmVersion, hfmVersionFormat) VALUES (1, '12345678-1111-2222-aaaa-123456789abc', '1.2.3', 'triplet')");
+$guid = '12345678-1111-2222-aaaa-123456789abc';
 $view = static function (int $user): string {
     FogTestHarness::setStatic('FOGBase', 'FOGUser', new User($user));
     efdRequest('hardwaremodel', 'edit', []);
@@ -166,12 +168,88 @@ $view = static function (int $user): string {
     (new HmsPage())->showModel(1);
     return (string)ob_get_clean();
 };
+// The rows that a user gets, as [GUID, device name, version, format] each.
+$minimums = static function (int $user) use ($call): array {
+    FogTestHarness::setStatic('FOGBase', 'FOGUser', new User($user));
+    list($status, $body) = $call('getMinimumList');
+    return [$status, array_map(static function ($row) {
+        $row = (array)$row;
+        return $row['id'] === $row['guid']
+            ? [$row['guid'], $row['device'], $row['version'], $row['versionFormat']]
+            : $row;
+    }, (array)($body['data'] ?? []))];
+};
+$t->check(
+    'the list of minimums takes hardwaremodel.view',
+    'hardwaremodel.view' === Authorization::resolvePagePermission('hardwaremodel', 'getMinimumList', false)
+);
 $editor = $view(2);
 $t->check('model edit without firmware approval can see the existing minimum but cannot submit changes',
-    false !== strpos($editor, '1.2.3') && false === strpos($editor, 'hardwaremodel-minimum-form'));
+    [200, [[$guid, '', '1.2.3', 'triplet']]] === $minimums(2)
+        && false !== strpos($editor, 'hardwaremodel-minimums-table')
+        && false === strpos($editor, 'hardwaremodel-minimum-form'));
 $admin = $view(1);
 $t->check('the authorized administrator gets the native model minimum form',
     false !== strpos($admin, 'hardwaremodel-minimum-form') && false !== strpos($admin, 'firmwareMinimumGuid'));
+
+// The device names (#3148). Host 1 is in the scope of user 2 and host 3 is not.
+$device = $pdo->prepare(
+    'INSERT INTO `hostFirmware` (`hfHostID`, `hfDeviceID`, `hfName`, `hfGuids`, `hfVersion`, `hfVersionFormat`) '
+    . "VALUES (?, ?, ?, ?, '1.0.0', 'triplet')"
+);
+$outside = '22222222-1111-2222-aaaa-123456789abc';
+$device->execute([1, 'd1', 'Dock <b>in</b>', '11111111-1111-2222-aaaa-123456789abc' . "\n" . $guid]);
+$device->execute([3, 'd3', 'Dock outside', $outside]);
+$pdo->exec("INSERT INTO hardwareModelFirmwareMinimums (hfmModelID, hfmGuid, hfmVersion, hfmVersionFormat) VALUES (1, '$outside', '2.0.0', 'triplet')");
+$named = static function (string $in, string $out) use ($guid, $outside): array {
+    return [200, [[$guid, $in, '1.2.3', 'triplet'], [$outside, $out, '2.0.0', 'triplet']]];
+};
+$t->check('the administrator gets every device name', $named('Dock <b>in</b>', 'Dock outside') === $minimums(1));
+$t->check('a user of one site gets no name from a host outside it', $named('Dock <b>in</b>', '') === $minimums(2));
+$admin = $view(1);
+$t->check(
+    'the dialog offers each device with all its GUIDs, as text',
+    false !== strpos($admin, 'Dock &lt;b&gt;in&lt;/b&gt; (newest installed version: 1.0.0)')
+        && false !== strpos($admin, 'data-guids="[&quot;11111111-1111-2222-aaaa-123456789abc&quot;,&quot;' . $guid . '&quot;]"')
+        && false !== strpos($admin, 'Dock outside')
+);
+// The same user, who may now approve firmware and gets the dialog.
+$cache = [
+    1 => ['*'],
+    2 => ['hardwaremodel.view', 'hardwaremodel.edit', 'host.view', 'host.edit'],
+];
+$grant = static function (array $perms) use ($cache) {
+    FogTestHarness::setStatic('Authorization', '_permCache', [2 => $perms] + $cache);
+};
+$grant(['hardwaremodel.view', 'hardwaremodel.edit', 'host.view', 'firmware.approve']);
+$html = $view(2);
+$t->check(
+    'the dialog of a user of one site offers no device from outside it',
+    false !== strpos($html, 'Dock &lt;b&gt;in') && false === strpos($html, 'Dock outside') && false === strpos($html, $outside)
+);
+$grant(['hardwaremodel.view', 'hardwaremodel.edit', 'firmware.approve']);
+$html = $view(2);
+$t->check(
+    'without host.view there is no device name, and the dialog has no device',
+    $named('', '') === $minimums(2) && false !== strpos($html, 'hardwaremodel-minimum-form')
+        && false === strpos($html, 'firmware-minimum-device') && false === strpos($html, 'Dock')
+);
+FogTestHarness::setStatic('Authorization', '_permCache', $cache);
+
+// A read that fails is an error, and the rest of the General tab still opens.
+$pdo->exec('RENAME TABLE hardwareModelFirmwareMinimums TO hmsAway');
+$pdo->exec('CREATE TABLE hardwareModelFirmwareMinimums (x int)');
+FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(1));
+$failed = $call('getMinimumList');
+$t->check(
+    'a failed read is a 500 with its reason, and no list, got ' . json_encode($failed),
+    500 === $failed[0] && 'The firmware minimums could not be read. Try again.' === ($failed[1]['error'] ?? '')
+        && !isset($failed[1]['data'])
+);
+$t->check('and the General tab still opens', false !== strpos($view(1), 'hardwaremodel-general-form'));
+$pdo->exec('DROP TABLE hardwareModelFirmwareMinimums');
+$pdo->exec('RENAME TABLE hmsAway TO hardwareModelFirmwareMinimums');
+$pdo->exec("DELETE FROM hardwareModelFirmwareMinimums WHERE hfmGuid = '$outside'");
 
 $posted = [
     'firmwareMinimumGuid' => '12345678-1111-2222-aaaa-123456789abc',

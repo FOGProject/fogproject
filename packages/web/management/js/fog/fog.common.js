@@ -1298,7 +1298,8 @@ var deleteConfirmModal,
 /**
  * Non-selector required functions.
  */
-$.apiCall = function(method, action, data, cb, processData) {
+// quiet: true shows no message for the answer. cb still gets it.
+$.apiCall = function(method, action, data, cb, processData, quiet) {
   if (undefined === processData) {
     processData = true;
   }
@@ -1312,14 +1313,18 @@ $.apiCall = function(method, action, data, cb, processData) {
       contentType: !processData ? false : 'application/x-www-form-urlencoded',
       processData: !processData ? false : true,
       success: function(data, textStatus, jqXHR) {
-        $.notifyFromAPI(data, jqXHR);
+        if (!quiet) {
+          $.notifyFromAPI(data, jqXHR);
+        }
         if (cb && typeof cb === 'function') {
           cb(null, data);
         }
       },
       error: function(jqXHR, textStatus, errorThrown) {
         $('#progressFileUp').remove();
-        $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
+        if (!quiet) {
+          $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
+        }
         if (cb && typeof cb === 'function') {
           cb(jqXHR, jqXHR.responseJSON);
         }
@@ -1357,6 +1362,53 @@ $.apiCall = function(method, action, data, cb, processData) {
       }
     });
   });
+};
+// One post for each row, one after the other. A refusal does not stop the next.
+//
+// url   - where each post goes, or url(row) that returns it.
+// rows  - the rows, in order. The list itself does not change.
+// body  - body(row) returns the fields of the post for one row.
+// each  - each(row, reason, answer, status) runs after each answer. reason is ''
+//         for success, else the reason the server gave, or null when it gave
+//         none. answer is the body. status is the HTTP status: 200 for each
+//         success, 0 for no answer.
+// done  - done(refused) runs once at the end, also after stop(). refused is a
+//         list of {row, reason}.
+// quiet - optional: true shows no message for each answer.
+//
+// The object it returns has stop(): the open request ends, and no other one
+// goes out. The rows that stop() left out are not in refused. After a request
+// that got no answer (status 0) nothing more goes out either, and the rows that
+// were not sent are in refused with null.
+$.postInTurn = function(url, rows, body, each, done, quiet) {
+  var waiting = rows.slice(),
+    refused = [];
+  function next() {
+    if (!waiting.length) {
+      done(refused);
+      return;
+    }
+    var row = waiting.shift();
+    $.apiCall('post', typeof url === 'function' ? url(row) : url, body(row), function(err, answer) {
+      var reason = err ? answer && answer.error || null : '';
+      if (err) {
+        refused.push({row: row, reason: reason});
+      }
+      each(row, reason, answer, err ? err.status : 200);
+      if (err && err.status === 0) {
+        $.each(waiting.splice(0), function(i, unsent) {
+          refused.push({row: unsent, reason: null});
+        });
+      }
+      next();
+    }, undefined, quiet);
+  }
+  next();
+  return {
+    stop: function() {
+      waiting = [];
+    }
+  };
 };
 $.capitalizeFirstLetter = function(string) {
   return string.charAt(0).toUpperCase() + string.slice(1);
@@ -1532,7 +1584,14 @@ $.hideModal = function(modal) {
     inst = window.bootstrap && bootstrap.Modal
       && bootstrap.Modal.getInstance($m[0]);
   if (inst && inst._isShown && inst._isTransitioning) {
-    $m.one('shown.bs.modal', function() { $m.modal('hide'); });
+    // The clicks in it do not count any more: see bootstrap-jquery-shim.js.
+    inst._fogClosing = true;
+    $m[0].addEventListener('shown.bs.modal', function() {
+      if (inst._fogClosing) {
+        inst._fogClosing = false;
+        $m.modal('hide');
+      }
+    }, {once: true});
     return;
   }
   $m.modal('hide');
@@ -2540,6 +2599,9 @@ $.registerCreateModal = function(onCreate, input) {
  *                           the deleted rows; default false
  *   reloadAfterCreate {Boolean} the same after a create, whose new row that
  *                           cache does not hold; default false
+ *   onCreate     {Function} onCreate(data), with the answer of the create,
+ *                           called in place of the redraw, for a page that
+ *                           opens the new item
  *   onSelect     {Function} onSelect(selected, table), called after the
  *                           delete button is toggled, for the page's other
  *                           selection-driven buttons. Also called when a
@@ -2597,7 +2659,11 @@ $.registerListPage = function(opts) {
   }
 
   if (withCreate) {
-    $.registerCreateModal(function() {
+    $.registerCreateModal(function(data) {
+      if (typeof opts.onCreate === 'function') {
+        opts.onCreate(data);
+        return;
+      }
       table.draw(false);
       // A grid fed by ajax holds a cache without the new row.
       if (opts.reloadAfterCreate) {
@@ -2814,6 +2880,23 @@ $.registerGeneralTab = function(opts) {
 //                    argument suppresses the button and its confirm modal, and
 //                    the two must agree -- a tab that hides the button while
 //                    leaving the checkbox live still offers the operation.
+// opts.single      - optional; a column that marks one row with a badge, and a
+//                    button that moves the badge to the ticked row. The server
+//                    draws the column and the button: the $single argument of
+//                    renderAssocTab(). The badge text is the heading text.
+//   field     - the row field that is true for the row with the badge.
+//   button    - the selector of the button. Its data-hint says which row to
+//               tick, and shows only while a row is ticked.
+//   flag      - the name of the post field that is always 1.
+//   value     - the name of the post field that holds the ID of the row.
+//   ask       - optional function(row, post), run in place of the post. It
+//               calls post(done) to go on, and done(err) runs after the
+//               answer. See $.singleDialog().
+//   lockTitle - optional title. The checkbox of the row with the badge is then
+//               off, with this title, while another row is associated. It needs
+//               recordsAssociated in the answer of the list.
+//   note      - optional selector of a note that shows the name of that row,
+//               while exactly one loaded row has the badge.
 // Returns the DataTable API instance.
 $.registerAssociationTab = function(opts) {
   opts = opts || {};
@@ -2829,7 +2912,11 @@ $.registerAssociationTab = function(opts) {
     removeLocked = removeBtn.attr('data-remove-locked') === '1',
     allowRemove = opts.allowRemove !== false && !removeLocked,
     allowAdd = opts.allowAdd !== false,
-    columns = opts.columns || [{data: 'mainLink'}, {data: 'association'}],
+    single = opts.single,
+    singleBtn = $(single ? single.button : []),
+    singleHint = singleBtn.attr('data-hint'),
+    singlePosts = false,
+    columns = withSingleColumn(opts.columns || [{data: 'mainLink'}, {data: 'association'}]),
     checkboxRender = opts.checkboxRender || function(row) {
       var associated = row.association === 'associated',
         checkval = associated ? ' checked' : '',
@@ -2862,10 +2949,96 @@ $.registerAssociationTab = function(opts) {
   }
   function onSelect(selected) {
     disableButtons(selected.count() == 0);
+    if (single) {
+      singleSelect(selected);
+    }
   }
   function onCheckboxSelect(e) {
     $.checkItemUpdate(table, this, e, updateBtn, undefined, opts.afterCommit);
   }
+
+  // The column of opts.single goes before the association column.
+  function withSingleColumn(list) {
+    if (!single) {
+      return list;
+    }
+    var at = list.length - 1,
+      badge = '<span class="badge text-bg-primary">'
+        + $.escapeHtml($(tableSel + ' thead th').eq(at).text().trim()) + '</span>';
+    return list.slice(0, at).concat([{
+      data: single.field,
+      orderable: false,
+      searchable: false,
+      render: function(has) {
+        return has ? badge : '';
+      }
+    }], list.slice(at));
+  }
+  function singleRows() {
+    return table.rows().data().toArray().filter(function(row) {
+      return row[single.field];
+    });
+  }
+  // The button is on for one associated row that is not the only one with the
+  // badge.
+  function singleSelect(selected) {
+    var rows = selected.data().toArray(),
+      row = rows[0],
+      on = rows.length === 1 && row.association === 'associated'
+        && !(row[single.field] && singleRows().length === 1);
+    // With no ticked row the hint of the whole button row shows.
+    singleBtn.prop('disabled', singlePosts || !on)
+      .attr('data-hint', rows.length ? singleHint : null);
+  }
+  function singlePost(row, done) {
+    var body = {};
+    body[single.flag] = 1;
+    body[single.value] = row.id;
+    singlePosts = true;
+    singleBtn.prop('disabled', true);
+    $.apiCall(singleBtn.attr('method'), singleBtn.attr('action'), body, function(err) {
+      singlePosts = false;
+      if (!err) {
+        // In this order: a draw ticks the rows again that were ticked when it
+        // started.
+        table.rows({selected: true}).deselect();
+        table.draw(false);
+      }
+      singleSelect(table.rows({selected: true}));
+      if (done) {
+        done(err);
+      }
+      if (!err && typeof opts.afterCommit === 'function') {
+        opts.afterCommit();
+      }
+    });
+  }
+  function singleDraw() {
+    var rows = singleRows(),
+      json = table.ajax.json();
+    // recordsAssociated counts every row, and not only the loaded ones.
+    if (single.lockTitle && json && json.recordsAssociated > 1) {
+      rows.forEach(function(row) {
+        $('#' + slug + '-associate-' + row.id)
+          .prop('disabled', true)
+          .attr('title', single.lockTitle);
+      });
+    }
+    if (single.note && rows.length === 1) {
+      $(single.note).text(rows[0].name);
+    }
+  }
+  singleBtn.on('click', function(e) {
+    e.preventDefault();
+    var row = table.rows({selected: true}).data()[0];
+    if (single.ask) {
+      single.ask(row, function(done) {
+        singlePost(row, done);
+      });
+    } else {
+      singlePost(row);
+    }
+  });
 
   // The association column is not always index 1 -- the LDAP group tabs put a
   // directory-server column between the name and it -- so find it rather than
@@ -3078,6 +3251,9 @@ $.registerAssociationTab = function(opts) {
     if (updateBtn.hasClass('d-none')) {
       $(tableSel + ' tbody :input').prop('disabled', true);
     }
+    if (single) {
+      singleDraw();
+    }
     onSelect(table.rows({selected: true}));
     if (typeof opts.onDraw === 'function') {
       opts.onDraw(table);
@@ -3085,6 +3261,34 @@ $.registerAssociationTab = function(opts) {
   });
 
   return table;
+};
+// -----------------------------------------------------------------------
+// $.singleDialog(modal) - returns the `ask` function of opts.single above, for
+// the dialog that FOGPageRender::singleDialog() draws. The dialog closes after a
+// success, and stays open after a refusal.
+$.singleDialog = function(modal) {
+  var dialog = $(modal),
+    text = dialog.find('[data-text]'),
+    confirm = $(modal + '-confirm'),
+    post;
+  confirm.on('click', function(e) {
+    e.preventDefault();
+    confirm.prop('disabled', true);
+    post(function(err) {
+      if (err) {
+        confirm.prop('disabled', false);
+        return;
+      }
+      $.hideModal(dialog);
+    });
+  });
+  return function(row, go) {
+    post = go;
+    // Off until now after a success, so a click in the fade posts nothing.
+    confirm.prop('disabled', false);
+    text.text(text.attr('data-text').split('%1$s').join(row.name));
+    dialog.modal('show');
+  };
 };
 // -----------------------------------------------------------------------
 // $.registerSiteGrantTab(slug) - the association tab that lists the sites a
@@ -5843,7 +6047,8 @@ $.confirmDelete = function(count, cb, opts) {
       ? (confirmBtn.data('reauthLang')
         || confirmBtn.data('reauthLang', confirmBtn.text()).data('reauthLang'))
       : deleteLang,
-    noun = opts.noun || Common.node;
+    noun = opts.noun || Common.node,
+    confirmed = false;
 
   confirmBtn.text(lang.replace('{0}', count).replace('{node}', noun + (count != 1 ? 's' : '')));
   // enable all buttons in case the modal is already being shown
@@ -5851,7 +6056,10 @@ $.confirmDelete = function(count, cb, opts) {
   modal.registerModal(
     // On show
     function(e) {
-      modal.setContainerDisable(false);
+      // After a confirm in the fade-in the buttons stay off: one delete only.
+      if (!confirmed) {
+        modal.setContainerDisable(false);
+      }
     },
     // On close
     function(e) {
@@ -5861,6 +6069,7 @@ $.confirmDelete = function(count, cb, opts) {
 
   confirmBtn.off('click');
   confirmBtn.on('click', function(e) {
+    confirmed = true;
     modal.setContainerDisable(true);
     cb(null);
   });
@@ -5898,6 +6107,56 @@ $.registerModal = function(modal, onOpen, onClose, opts) {
 };
 $.registerTable = function(e, onSelect, opts) {
   $(e).registerTable(onSelect, opts);
+};
+// The table on the Tasks tab of a host and of a group
+// (FOGPageRender::taskTypeTable()): the Category filter, and the button that
+// opens the whole description. The page binds the links itself, on the table
+// element: a filter or a sort takes the rows out of the page and puts them back.
+$.registerTaskTable = function(selector) {
+  var tableNode = $(selector).get(0),
+    category = $(selector + '-category'),
+    table;
+  // A pending host has no Tasks tab.
+  if (!tableNode) {
+    return;
+  }
+  // The value on the row, because the shown text is translated. Scoped to this
+  // table by node identity -- ext.search is global. Not a column search: a saved
+  // layout would keep it while the select shows "All" again.
+  $.fn.dataTable.ext.search.push(function(settings, data, dataIndex) {
+    if (settings.nTable !== tableNode || category.val() === 'all') {
+      return true;
+    }
+    var row = new $.fn.dataTable.Api(settings).row(dataIndex).node();
+    return row.getAttribute('data-category') === category.val();
+  });
+  table = $(tableNode).registerTable(null, {
+    order: [],
+    // Its data-order is a number, and a number is drawn on the right.
+    columnDefs: [{targets: 1, type: 'string'}],
+    select: false,
+    // A row opens its description as a child row. Responsive owns that child
+    // slot, and Scroller cuts a cell to one line.
+    responsive: false,
+    scroller: false,
+    paging: false
+  });
+  category.on('change', function() {
+    table.draw();
+  });
+  $(tableNode).on('click', '.fog-task-more', function() {
+    var button = $(this),
+      row = table.row(button.closest('tr')),
+      open = !row.child.isShown();
+    // Whole icon names: the icon audit reads the string as it is written.
+    button.attr('aria-expanded', open ? 'true' : 'false')
+      .find('i').attr('class', open ? 'fas fa-chevron-down' : 'fas fa-chevron-right');
+    if (open) {
+      row.child(button.next('template').html()).show();
+    } else {
+      row.child.hide();
+    }
+  });
 };
 $.setContainerDisable = function(container, disable) {
   $(container).setContainerDisable(disable);
@@ -8952,85 +9211,6 @@ function reinitialize() {
       });
   };
 
-  /**
-   * The Local files tab's row actions on Kernel Update / Initrd Update.
-   *
-   * node=kernels is sent explicitly. The download endpoints are requested with
-   * no node at all, which is why they needed entries in
-   * GLOBAL_SUB_OVERRIDES to be permission-checked properly -- these resolve
-   * against the page's own node instead, so their permissions are declared
-   * where the rest of that page's are.
-   *
-   * Delegated and namespaced: the pane arrives with the page, by AJAX.
-   */
-  var setupBootFileActions = function() {
-    var post = function(sub, data, confirmText) {
-      if (confirmText && !window.confirm(confirmText)) {
-        return;
-      }
-      $.apiCall(
-          'post',
-          '?node=kernels&sub=' + sub,
-          data,
-          function(err) {
-            if (!err) {
-              // Re-read rather than patch the row in place: the server
-              // decides what is now in use as what, and which rows may
-              // still offer a Delete button. Guessing that here would be a
-              // second copy of those rules.
-              //
-              // A full reload, the same way the certificates pane on
-              // this page refreshes after a write. The API token pane calls
-              // table.ajax.reload() instead, but that is a DataTable and
-              // this pane deliberately is not.
-              //
-              // The hash brings the page back to this tab (#3529).
-              var pane = $('.fog-bootfile-keep').closest('.tab-pane').attr('id');
-              if (pane) {
-                history.replaceState(history.state, '', '#' + pane);
-              }
-              $.reloadKeepingToasts();
-            }
-          }
-      );
-    };
-
-    // After a reload by post(): show the Local files tab again, once.
-    var $pane = $('.fog-bootfile-keep').closest('.tab-pane');
-    if ($pane.length && location.hash === '#' + $pane.attr('id')) {
-      $('a[data-bs-toggle="tab"][href="' + location.hash + '"]').tab('show');
-      history.replaceState(history.state, '', location.pathname + location.search);
-    }
-
-    $(document)
-      .off('click.fogBootFileAct')
-      .on('click.fogBootFileAct', '.fog-bootfile-keep', function(e) {
-        e.preventDefault();
-        var $b = $(this);
-        post('bootfilekeep', {
-          name: $b.data('name'),
-          keep: $b.data('keep')
-        });
-      })
-      .on('click.fogBootFileAct', '.fog-bootfile-default', function(e) {
-        e.preventDefault();
-        var $a = $(this);
-        post('bootfiledefault', {
-          name: $a.data('name'),
-          key: $a.data('key')
-        });
-      })
-      .on('click.fogBootFileAct', '.fog-bootfile-delete', function(e) {
-        e.preventDefault();
-        var name = $(this).data('name');
-        post(
-            'bootfiledelete',
-            {name: name},
-            'Delete ' + name + ' from the boot directory?'
-        );
-      });
-  };
-
   $.debugLog("=== DEBUG LOGGING ENABLED ===");
   setupIntegrations();
   if ($.fn.inputmask) {
@@ -9052,7 +9232,7 @@ function reinitialize() {
     });
   });
   setupBootFilePickers();
-  setupBootFileActions();
+  setupBootFiles();
   disableFormDefaults();
   wireImportForm();
   setupPasswordReveal();
@@ -9207,6 +9387,339 @@ function setupInfoCard() {
 }
 
 
+/**
+ * The Local files tab of Kernel Update and of Initrd Update (#4206).
+ *
+ * KernelManagement::_bootFileTable() draws the table, the buttons and the
+ * dialogs, with every text in data-i18n. getBootFileList answers the rows, not
+ * escaped. The buttons act on the ticked rows, and post one file at a time.
+ *
+ * It lives here because the two pages have a script each and this tab is the
+ * same on both. Every element is new with the page, so a page that opens by
+ * AJAX binds each handler once.
+ */
+function setupBootFiles() {
+  var wrap = $('#bootfiles'),
+    node = $('#bootfile-table'),
+    i18n = wrap.data('i18n') || {},
+    deleteBtn = $('#bootfile-delete'),
+    keepBtn = $('#bootfile-keep'),
+    unkeepBtn = $('#bootfile-unkeep'),
+    defaultBtn = $('#bootfile-default'),
+    defaultHint = defaultBtn.attr('data-hint'),
+    deleteModal = '#bootfile-delete-modal',
+    defaultModal = $('#bootfile-default-modal'),
+    defaultKey = $('#bootfile-default-key'),
+    defaultConfirm = $('#bootfile-default-confirm'),
+    // The buttons that post from the two dialogs. A run turns them off, and
+    // the next opening of a dialog turns them on: a dialog that fades out can
+    // still get a click.
+    commits = defaultConfirm.add('#bootfile-delete-confirm'),
+    // The file of the open Set as default dialog.
+    asked = '',
+    // The last run of posts, and whether it still runs.
+    run = null,
+    busy = false,
+    // Where the mouse went down in the Delete dialog.
+    pressed = null,
+    table;
+
+  if (!node.length) {
+    return;
+  }
+
+  // Puts a name in a text. A function: a "$&" in a name is no pattern then.
+  function fill(text, name) {
+    return String(text).replace(/\{names?\}/, function() {
+      return name;
+    });
+  }
+  function muted(text) {
+    return '<span class="text-muted">' + $.escapeHtml(text) + '</span>';
+  }
+  function badge(color, text) {
+    return '<span class="badge text-bg-' + color + '">' + $.escapeHtml(text) + '</span>';
+  }
+  function sameText(row) {
+    return row.same.length ? fill(i18n.same, row.same.join(', ')) : '';
+  }
+
+  // A column. text(row) is what the cell says, show(row) its markup, and sort
+  // the key of the row that holds the sort value. The filter value is escaped
+  // too: DataTables decodes a value with a "&" as HTML before it searches.
+  function column(field, opts) {
+    var text = opts.text || function(row) { return row[field]; };
+    return {
+      data: field,
+      type: opts.type || 'string',
+      // The filter value is text, also where the cell sorts by a number.
+      searchBuilderType: 'string',
+      render: function(value, type, row) {
+        if (type === 'sort' || type === 'type') {
+          return opts.sort ? row[opts.sort] : text(row);
+        }
+        return type === 'display' && opts.show ? opts.show(row) : $.escapeHtml(text(row));
+      }
+    };
+  }
+
+  // The ticked rows. With a test, only the ones that pass it.
+  function ticked(test) {
+    return table.rows(function(i, row) {
+      return !test || test(row);
+    }, {selected: true}).data().toArray();
+  }
+  function isKept(row) {
+    return row.pinned;
+  }
+  function isNotKept(row) {
+    return !row.pinned;
+  }
+  function namesOf(rows) {
+    return rows.map(function(row) {
+      return row.name;
+    });
+  }
+  // Why a file cannot be deleted. bootfiledeletePost() refuses the same ones.
+  function deleteHint(row) {
+    var text = i18n.deleteFog;
+    if (row.pinned) {
+      text = i18n.deleteKept;
+    } else if (row.inUse.length) {
+      text = i18n.deleteUsed;
+    }
+    return fill(text, row.name);
+  }
+
+  function syncButtons() {
+    var rows = ticked(),
+      one = rows.length === 1 ? rows[0] : null,
+      kept = rows.filter(isKept).length,
+      locked = rows.filter(function(row) { return !row.canDelete; })[0];
+    deleteBtn.prop('disabled', busy || !rows.length || !!locked)
+      .attr('data-hint', locked ? deleteHint(locked) : null);
+    keepBtn.prop('disabled', busy || kept === rows.length);
+    unkeepBtn.prop('disabled', busy || !kept);
+    defaultBtn.prop('disabled', busy || !one || !one.settings.length)
+      .attr('data-hint', one && !one.settings.length ? i18n.unclassified : defaultHint);
+    if (busy) {
+      commits.prop('disabled', true);
+    }
+    fogSyncActionBox(table);
+  }
+
+  // Bound first: an answer can come while DataTables starts. A list that did
+  // not load is not an empty directory. DataTables shows the reason.
+  node.on('xhr.dt', function(e, settings, answer, jqXHR) {
+    var api = new $.fn.dataTable.Api(settings),
+      names;
+    // A newer load stopped this one.
+    if (jqXHR.statusText === 'abort') {
+      return;
+    }
+    // The ticks stay. Select does that by '#' + ID, and a file name can be no
+    // selector. It also ticks what was ticked when the load started, at the
+    // next draw. So it must not do that for this table.
+    names = namesOf(api.rows({selected: true}).data().toArray());
+    api.off('preXhr.dt.dtSelect').one('draw.dt', function() {
+      api.rows(function(i, row) {
+        return names.indexOf(row.name) !== -1;
+      }).select();
+    });
+    settings.oLanguage.sEmptyTable = $.escapeHtml(answer ? i18n.empty : i18n.loadFail);
+    if (!answer) {
+      api.clear().draw();
+    }
+  });
+  table = node.registerTable(syncButtons, {
+    columns: [
+      column('name', {
+        text: function(row) {
+          return $.trim(row.name + ' ' + sameText(row));
+        },
+        show: function(row) {
+          return '<code>' + $.escapeHtml(row.name) + '</code>' + (row.same.length
+            ? '<br><small class="text-muted">' + $.escapeHtml(sameText(row)) + '</small>'
+            : '');
+        }
+      }),
+      column('roleLabel', {sort: 'roleOrder'}),
+      column('version', {
+        text: function(row) { return row.version || i18n.notReadable; },
+        show: function(row) {
+          return row.version ? $.escapeHtml(row.version) : muted(i18n.notReadable);
+        }
+      }),
+      column('release', {
+        text: function(row) { return row.release || row.releaseReason; },
+        show: function(row) {
+          return row.release ? $.escapeHtml(row.release) : muted(row.releaseReason);
+        }
+      }),
+      column('sizeText', {type: 'num', sort: 'size'}),
+      column('modified', {type: 'num', sort: 'mtime'}),
+      column('inUse', {
+        text: function(row) { return row.inUse.join(' '); },
+        show: function(row) {
+          return row.inUse.map(function(key) {
+            return badge('primary', key);
+          }).join(' ') || muted('—');
+        }
+      }),
+      column('pinned', {
+        text: function(row) { return row.pinned ? i18n.kept : ''; },
+        show: function(row) { return row.pinned ? badge('success', i18n.kept) : muted('—'); }
+      })
+    ],
+    order: [],
+    rowId: 'name',
+    // Without the buttons there is nothing to tick a row for.
+    select: deleteBtn.length ? undefined : false,
+    // File and In use as can have more than one line, and infinite scroll
+    // cuts each cell to one.
+    responsive: false,
+    scroller: false,
+    language: {emptyTable: $.escapeHtml(i18n.empty)},
+    processing: true,
+    serverSide: false,
+    ajax: {
+      url: '?node=kernels&sub=getBootFileList',
+      type: 'get'
+    }
+  });
+
+  // Posts the files to a sub, one after the other. body(name) returns the
+  // fields for one file. done(refused) runs at the end.
+  function send(sub, names, body, done) {
+    var changed = [],
+      silent = false;
+    busy = true;
+    syncButtons();
+    run = $.postInTurn('?node=kernels&sub=' + sub, names, body, function(name, reason, answer, status) {
+      if (reason === '') {
+        changed.push(name);
+      }
+      silent = silent || status === 0;
+    }, function(refused) {
+      busy = false;
+      if (silent) {
+        $.notify(i18n.failed, i18n.noAnswer, 'error');
+      }
+      // A file that did not change keeps its tick, for another try.
+      table.rows(function(i, row) {
+        return names.indexOf(row.name) === -1 || changed.indexOf(row.name) !== -1;
+      }, {selected: true}).deselect();
+      syncButtons();
+      // The page number and the search text stay.
+      table.ajax.reload(function() {
+        // The widths are fixed after the first draw. Measure again, so that a
+        // new value does not break inside a word.
+        fogReleaseColWidths(table.table().node());
+        table.columns.adjust();
+      }, false);
+      done(refused);
+    });
+  }
+
+  keepBtn.on('click', function() {
+    send('bootfilekeep', namesOf(ticked(isNotKept)), function(name) {
+      return {name: name, keep: 1};
+    }, $.noop);
+  });
+  unkeepBtn.on('click', function() {
+    send('bootfilekeep', namesOf(ticked(isKept)), function(name) {
+      return {name: name, keep: 0};
+    }, $.noop);
+  });
+
+  deleteBtn.on('click', function() {
+    var names = namesOf(ticked()),
+      started = false;
+    $('#bootfile-delete-list').empty().append(names.map(function(name) {
+      return $('<li></li>').text(name);
+    }));
+    $.confirmDelete(names.length, function(closed) {
+      // Null is the click on Delete. It also calls when the dialog closes.
+      if (closed !== null) {
+        return;
+      }
+      // $.confirmDelete() turned every button of the dialog off. Cancel stops
+      // the run, and with the focus in the dialog Esc does too.
+      $('#bootfile-delete-cancel').prop('disabled', false).trigger('focus');
+      // One run for each opening: $.confirmDelete() turns Delete on again when
+      // the dialog has faded in.
+      if (started) {
+        return;
+      }
+      started = true;
+      send('bootfiledelete', names, function(name) {
+        return {name: name};
+      }, function() {
+        $.finishConfirmDelete(deleteModal);
+      });
+    }, {
+      modal: deleteModal,
+      confirmSel: '#bootfile-delete-confirm'
+    });
+  });
+  // On the wrapper, so that it runs after the handler of $.confirmDelete().
+  wrap.on('shown.bs.modal', deleteModal, syncButtons);
+  function stopRun() {
+    if (run) {
+      run.stop();
+    }
+  }
+  // Bootstrap does not hide a dialog that still fades in. Cancel, Esc and a
+  // click beside the dialog stop the run then too, and the dialog closes when
+  // the open request has its answer.
+  $('#bootfile-delete-cancel').on('click', stopRun);
+  $(deleteModal).on('hide.bs.modal', stopRun).on('keydown', function(e) {
+    if (e.key === 'Escape') {
+      stopRun();
+    }
+  }).on('mousedown', function(e) {
+    pressed = e.target;
+  }).on('click', function(e) {
+    // As in Bootstrap, the press counts too: a drag that selects a file name
+    // and ends beside the dialog does not close it.
+    if (e.target === this && pressed === this) {
+      stopRun();
+    }
+  });
+
+  function syncDefault() {
+    defaultConfirm.prop('disabled', busy || !defaultKey.val());
+  }
+  defaultBtn.on('click', function() {
+    var row = ticked()[0],
+      settings = row.settings;
+    asked = row.name;
+    $('#bootfile-default-question').text(fill(i18n.choose, asked));
+    // One setting is chosen. With more, the user chooses.
+    if (settings.length > 1) {
+      settings = [{key: '', label: i18n.select}].concat(settings);
+    }
+    defaultKey.empty().append(settings.map(function(setting) {
+      return $('<option></option>').val(setting.key).text(setting.label);
+    }));
+    syncDefault();
+    defaultModal.modal('show');
+  });
+  defaultKey.on('change', syncDefault);
+  defaultConfirm.on('click', function() {
+    var key = defaultKey.val();
+    send('bootfiledefault', [asked], function(name) {
+      return {name: name, key: key};
+    }, function(refused) {
+      // A refusal keeps the dialog and the choice.
+      if (refused.length) {
+        syncDefault();
+        return;
+      }
+      $.hideModal(defaultModal);
+    });
+  });
+}
 /**
  * The info card's one-click task buttons.
  *
@@ -9440,19 +9953,20 @@ function setupUniversalSearch() {
   // menu at query time: it is already filtered to what this user may
   // open, and an AJAX page load may have redrawn it since setup. The
   // external RESOURCES links (target=_blank) are left out: selecting a
-  // result replaces this tab, and those belong in a new one.
+  // result replaces this tab, and those belong in a new one. So is the name of
+  // an area: it opens the same page as the first entry below it.
   function matchSidebarPages(term) {
     var needle = $.trim(term || '').toLowerCase();
     var pages = [];
     if (!needle.length)
       return pages;
-    $('.sidebar-menu a.nav-link').not('[target="_blank"]').each(function() {
+    $('.sidebar-menu a.nav-link').not('[target="_blank"], .fog-menu-name').each(function() {
       var href = $(this).attr('href');
       if (!href || href == '#')
         return;
       var parts = [$.trim($(this).children('p').text())];
       $(this).parents('ul.nav-treeview').each(function() {
-        parts.unshift($.trim($(this).parent('li').children('a.nav-link').children('p').text()));
+        parts.unshift($.trim($(this).parent('li').children('.nav-link').children('p').text()));
       });
       var label = parts.join(' › ');
       if (label.toLowerCase().indexOf(needle) === -1)
@@ -10286,6 +10800,52 @@ function clearAllIntervals(){
 }
 
 /**
+ * The sections of the side menu that this user closed (#4238). The page gets
+ * them from the server, and fogSideMenuToggle() keeps them up to date.
+ *
+ * @return {Array} their keys
+ */
+function fogSideMenuClosed() {
+  return ($('#fog-menu').attr('data-closed') || '').split(',').filter(Boolean);
+}
+
+/**
+ * Opens or closes a section of the side menu, and stores it for the user.
+ *
+ * @param {jQuery} heading the button of the section
+ *
+ * @return {void}
+ */
+function fogSideMenuToggle(heading) {
+  var key = heading.attr('data-section'),
+    open = heading.attr('aria-expanded') !== 'true',
+    closed = fogSideMenuClosed().filter(function(other) { return other !== key; });
+  if (!open) {
+    closed.push(key);
+  }
+  heading.attr('aria-expanded', String(open));
+  $('#fog-menu').attr('data-closed', closed.join(','));
+  fogPrefStore('menu.closed', closed.join(','));
+}
+
+/**
+ * Says on the button of each area whether the area is open.
+ *
+ * @return {void}
+ */
+function fogSideMenuSyncArrows() {
+  $('.sidebar-menu .nav-item').each(function() {
+    $(this).children('button').attr('aria-expanded', String($(this).hasClass('menu-open')));
+  });
+}
+
+$(document)
+  .on('click', '.fog-menu-heading', function() { fogSideMenuToggle($(this)); })
+  // AdminLTE opens and closes the areas. It listens on the list, so it is done
+  // when the click gets here. It can close other areas too.
+  .on('click', '.sidebar-menu', fogSideMenuSyncArrows);
+
+/**
  *  Handle 'ajax-ified' links.
  *  (.ajax-page-link)
  */
@@ -10336,9 +10896,15 @@ function clearAllIntervals(){
     doPageLoad(target, targetElement, false);
   };
 
+  // Ctrl, Cmd or Shift with a click: the browser opens a new tab or window.
+  function opensElsewhere(event){
+    return event.ctrlKey || event.metaKey || event.shiftKey;
+  }
+
   // Delegated so links injected after page load (e.g. plugin items swapped
   // into the sidebar on install/activate) still navigate via AJAX.
   $(document).on('click', '.ajax-page-link', function(event){
+    if(opensElsewhere(event)) return;
     event.preventDefault();
     var targetElement = $(this);
     var target = targetElement.attr('href');
@@ -10356,6 +10922,69 @@ function clearAllIntervals(){
     })) return null;
     to.searchParams.delete('contentOnly');
     return to.pathname + to.search;
+  }
+
+  // The entry of a page in the side menu. data-also names the other pages of an
+  // entry (FOGPage::_renderMenuEntry()). The name of an area is no
+  // .ajax-page-link, so it is never the entry.
+  function menuEntry(page, clicked){
+    var links = $('.sidebar-menu .ajax-page-link'),
+      entry = links.filter(clicked).first(),
+      node = page.searchParams.get('node') || 'home',
+      sub = page.searchParams.get('sub');
+    [
+      [page.search],
+      ['?node=' + node + '&sub=' + sub, node + '/' + sub],
+      ['?node=' + node, node]
+    ].forEach(function(names){
+      if(entry.length) return;
+      entry = links.filter(function(){
+        return this.search === names[0] || names[1] && $(this).attr('data-also') === names[1];
+      }).first();
+    });
+    return entry;
+  }
+
+  // Marks a page in the side menu and opens its area and its section, as
+  // FOGPage::buildMainMenuItems() draws them for that page.
+  function showInMenu(address, clicked){
+    var page = new URL(address, window.location.href),
+      entry = menuEntry(page, clicked),
+      // The page of one item (sub=edit) has no entry, only an area.
+      inArea = entry.length ? entry : $('.sidebar-menu .ajax-page-link').filter(function(){
+        return new URL(this.href).searchParams.get('node') === page.searchParams.get('node');
+      }).first();
+
+    // AL4 treeview visibility is gated purely by the .menu-open class on the
+    // parent .nav-item (CSS shows .menu-open > .nav-treeview). Collapse any open
+    // branch that does not contain the page. AL4's own expand animation
+    // leaves an inline "display:block" on the .nav-treeview; removing the class
+    // alone would leave that inline style winning over the CSS, so strip it too.
+    $(".sidebar-menu .nav-item.menu-open").each(function(){
+      if($(this).find(inArea).length === 0){
+        $(this).removeClass('menu-open')
+          .children('.nav-treeview').removeAttr('style');
+      }
+    });
+
+    // Update the sidebar. AL4: active highlights the .nav-link; parent
+    // branches get .menu-open (which the CSS expands) and their own .nav-link
+    // marked active so the open ancestor is visibly highlighted too.
+    $(".sidebar-menu .nav-link").removeClass('active').removeAttr('aria-current');
+    entry.addClass('active').attr('aria-current', 'page');
+    // Clear any inline style AL4 left from a prior collapse (display:none)
+    // so the CSS .menu-open rule can expand this branch.
+    inArea.parents('.nav-treeview').removeAttr('style')
+      .parent().addClass('menu-open').children('.nav-link').addClass('active');
+    // The sections as FOGPage::menuSectionButton() draws them.
+    $('.fog-menu-section').each(function(){
+      var heading = $(this).children('.fog-menu-heading');
+      heading.attr('aria-expanded', String(
+        $(this).find(inArea).length > 0
+        || fogSideMenuClosed().indexOf(heading.attr('data-section')) === -1
+      ));
+    });
+    fogSideMenuSyncArrows();
   }
 
   function doPageLoad(targetPage, targetElement, shouldPushState){
@@ -10428,28 +11057,8 @@ function clearAllIntervals(){
 
       ajaxPageLoading = false;
 
-      // AL4 treeview visibility is gated purely by the .menu-open class on the
-      // parent .nav-item (CSS shows .menu-open > .nav-treeview). Collapse any open
-      // branch that does not contain the target link. AL4's own expand animation
-      // leaves an inline "display:block" on the .nav-treeview; removing the class
-      // alone would leave that inline style winning over the CSS, so strip it too.
-      $(".sidebar-menu .nav-item.menu-open").each(function(){
-        if($(this).find(targetElement).length === 0){
-          $(this).removeClass('menu-open')
-            .children('.nav-treeview').removeAttr('style');
-        }
-      });
-
-      // Update the sidebar. AL4: active highlights the .nav-link; parent
-      // branches get .menu-open (which the CSS expands) and their own .nav-link
-      // marked active so the open ancestor is visibly highlighted too.
-      $(".sidebar-menu .nav-link").removeClass('active');
-      targetElement.addClass('active');
-      var $branch = targetElement.parents('.nav-item').addClass('menu-open');
-      $branch.children('.nav-link').addClass('active');
-      // Clear any inline style AL4 left from a prior collapse (display:none)
-      // so the CSS .menu-open rule can expand this branch.
-      $branch.children('.nav-treeview').removeAttr('style');
+      // After a redirect, the page on the screen is not the one of the link.
+      showInMenu(landed || targetPage, landed ? $() : targetElement);
     }).fail(function(req, status){
       // The next page load aborted this one, and the loading state is its.
       if (status === 'abort') return;
@@ -10604,6 +11213,27 @@ function clearAllIntervals(){
       }
     });
   }
+
+  // The name of an area in the side menu opens the area and loads the page of
+  // its first entry. In the capture phase: AdminLTE listens on the list, and
+  // would close an area that is open.
+  document.addEventListener('click', function(event){
+    var name = event.target.closest && event.target.closest('.fog-menu-name');
+    if(!name) return;
+    event.stopPropagation();
+    // The click does not get to Bootstrap, which closes an open menu on it.
+    $('[data-bs-toggle="dropdown"].show').each(function(){
+      bootstrap.Dropdown.getOrCreateInstance(this).hide();
+    });
+    if(opensElsewhere(event)) return;
+    event.preventDefault();
+    var list = $(name).closest('.nav-item').addClass('menu-open')
+      .children('.nav-treeview').removeAttr('style');
+    fogSideMenuSyncArrows();
+    doPageLoad(name.getAttribute('href'), list.find('.ajax-page-link').filter(function(){
+      return this.href === name.href;
+    }));
+  }, true);
 })(jQuery);
 
 // A count that opens a read-only list of what it counts (#3161, and every

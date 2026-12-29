@@ -100,14 +100,20 @@ function page(body) {
 
     // ----- DHCP Scopes: a site with no network (#3688)
     for (const [name, full] of [['scopes', true], ['scopesSite', false]]) {
-        p = page('<button id="scopeAdd"></button><table id="scopesTable"><tbody><tr data-id="9"'
-            + ' data-name="Annex" data-family="v6" data-kind="relay" data-network="" data-prefix=""'
-            + ' data-storagenodeids="4"><td><button id="row" class="scope-edit"></button></td></tr>'
-            + '</tbody></table>' + fragments[name]);
+        p = page('<div id="scopes" data-can-edit="1">' + fragments[name + 'Table'] + '</div>' + fragments[name]);
+        p.w.eval(read('datatables.min.js'));
         p.$.fn.modal = function() { return this; };
         let sent = null;
         p.$.apiCall = (method, url, data) => { sent = new URLSearchParams(data); };
+        // The one scope of the server, for the table. Nothing else is asked.
+        p.$.ajaxTransport('+*', options => ({
+            send: (headers, complete) => complete(200, 'OK', {
+                text: JSON.stringify(/sub=getnetscopes/.test(options.url) ? {data: [fragments.scopeRow]} : {})
+            }, 'Content-Type: application/json'),
+            abort: () => {}
+        }));
         p.w.eval(read('fog/network/fog.network.netscopes.js'));
+        await p.settle();
         const click = id => p.el(id).dispatchEvent(new p.w.Event('click', {bubbles: true, cancelable: true}));
         const type = (id, value) => {
             p.el(id).value = value;
@@ -115,7 +121,10 @@ function page(body) {
         };
         const blank = () => ['network', 'prefix', 'rangeStart', 'rangeEnd', 'router']
             .every(key => !sent.get(key));
-        click('row');
+        p.w.document.querySelector('#scopesTable tbody tr#\\39  td')
+            .dispatchEvent(new p.w.Event('click', {bubbles: true, cancelable: true}));
+        await p.settle();
+        click('scopeEdit');
         await p.settle();
         click('scopeSave');
         check(name + ': an IPv6 site with no network posts no network and no prefix',
@@ -152,7 +161,7 @@ function page(body) {
     // ----- Role grids
     for (const [name, all, table] of [
         ['roleperm', 'role-perm-all', 'role-perm-table'],
-        ['roletask', 'role-tasktype-all', 'role-tasktype-table']
+        ['roletask', 'role-tasktype-all', 'role-tasktype-list']
     ]) {
         p = page('<form>' + fragments[name] + '</form>');
         // A grid with no rows from the fake database still needs a cell.

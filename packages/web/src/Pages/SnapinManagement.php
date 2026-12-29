@@ -1746,43 +1746,33 @@ class SnapinManagement extends FOGPage
             _('Snapin Storage Group Associations'),
             _('Storage Group Name'),
             'storagegroup',
-            'btn btn-primary float-end'
-        );
-
-        $props = ' method="post" action="'
-            . self::makeTabUpdateURL(
-                'snapin-storagegroup',
-                $this->obj->get('id')
-            )
-            . '" ';
-
-        // Primary Storage Group
-        $buttons = self::makeButton(
-            'snapin-storagegroup-primary-send',
-            _('Update'),
             'btn btn-primary float-end',
-            $props
+            _('Replication copies the snapin from the primary group to the other groups.'),
+            '',
+            '',
+            true,
+            '',
+            false,
+            true,
+            '',
+            self::primaryGroupColumn('snapin-storagegroup')
         );
-        echo '<div class="card card-info card-outline">';
-        echo '<div class="card-header">';
-        echo '<h4 class="card-title">';
-        echo _('Snapin Primary Storage Group');
-        echo '</h4>';
-        echo '</div>';
-        echo '<div class="card-body">';
-        echo '<span id="storagegroupselector"></span>';
-        echo '</div>';
-        echo '<div class="card-footer">';
-        echo $buttons;
-        echo '</div>';
-        echo '</div>';
+        if (Authorization::can('snapin.edit')) {
+            echo self::singleDialog(
+                'snapin-primary-modal',
+                _('Make primary'),
+                _('%1$s becomes the primary group. FOG copies this snapin from %1$s to the other groups and replaces their file. Make sure that %1$s has the right file.')
+            );
+        }
     }
     /**
      * Snapin storage groups post.
      *
+     * @param int[] $groups The associated groups, as the database holds them.
+     *
      * @return void
      */
-    public function snapinStoragegroupPost()
+    public function snapinStoragegroupPost(array $groups)
     {
         self::checkAuthAndCSRF();
         if (isset($_POST['confirmadd'])) {
@@ -1814,32 +1804,22 @@ class SnapinManagement extends FOGPage
             }
         }
         if (isset($_POST['confirmprimary'])) {
-            $primary = filter_input(
+            $primary = (string)filter_input(
                 INPUT_POST,
                 'primary'
             );
-            $storagegroups = array_diff(
-                $this->obj->get('storagegroups'),
-                [$primary]
-            );
-            (new SnapinGroupAssociationManager())->update(
-                [
-                    'snapinID' => $this->obj->get('id'),
-                    'storagegroupID' => $storagegroups,
-                    'primary' => '1'
-                ],
-                '',
-                ['primary' => '0']
-            );
-            if ($primary) {
+            if (!$primary) {
                 (new SnapinGroupAssociationManager())->update(
-                    [
-                        'snapinID' => $this->obj->get('id'),
-                        'storagegroupID' => $primary,
-                        'primary' => ['0', '']
-                    ],
+                    ['snapinID' => $this->obj->get('id')],
                     '',
-                    ['primary' => 1]
+                    ['primary' => '0']
+                );
+            } elseif (in_array($primary, array_map('strval', $groups), true)) {
+                Snapin::setPrimaryGroup((int)$primary, $this->obj->get('id'));
+            } else {
+                throw new \InvalidArgumentException(
+                    _('This storage group is not associated. Nothing was changed.'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
                 );
             }
         }
@@ -1943,13 +1923,16 @@ class SnapinManagement extends FOGPage
                         break;
                     case 'snapin-storagegroup':
                         $loaded = $this->obj;
-                        StoragePools::writePlaces([(int)$loaded->get('id')], function () use ($loaded): void {
-                            // A run after a deadlock starts from what was read.
-                            $this->obj = clone $loaded;
-                            $this->snapinStoragegroupPost();
-                            if (!$this->obj->save()) {
-                                throw new ServerFault(_('Snapin update failed!'));
-                            }
+                        $id = (int)$loaded->get('id');
+                        StoragePools::writePlaces([$id], function () use ($loaded, $id): void {
+                            StoragePools::writeGroups($id, function (array $groups) use ($loaded): void {
+                                // A run after a deadlock starts from what was read.
+                                $this->obj = clone $loaded;
+                                $this->snapinStoragegroupPost($groups);
+                                if (!$this->obj->save()) {
+                                    throw new ServerFault(_('Snapin update failed!'));
+                                }
+                            }, _('Snapin update failed!'), 'snapin');
                         }, 'snapin');
                         return;
                     case 'snapin-host':
@@ -2144,6 +2127,8 @@ class SnapinManagement extends FOGPage
      */
     public function getStoragegroupsList()
     {
+        $associated = count($this->obj->ownStorageGroups());
+        $primary = $associated ? (int)$this->obj->getPrimaryStorageGroup()->get('id') : 0;
         $join = [
             'LEFT OUTER JOIN `snapinGroupAssoc` ON '
             . "`nfsGroups`.`ngID` = `snapinGroupAssoc`.`sgaStorageGroupID`"
@@ -2155,7 +2140,13 @@ class SnapinManagement extends FOGPage
         ];
         $columns[] = [
             'db' => 'sgaPrimary',
-            'dt' => 'primary'
+            'dt' => 'primary',
+            // The stored flag is not the answer: with no flag, the lowest
+            // associated group is the primary one.
+            'nosearch' => true,
+            'formatter' => static function ($flag, $row) use ($primary) {
+                return $primary > 0 && (int)$row['ngID'] === $primary;
+            }
         ];
         $columns[] = [
             'db' => 'snapinAssoc',
@@ -2167,7 +2158,12 @@ class SnapinManagement extends FOGPage
             'snapingroupassociation',
             $join,
             '',
-            $columns
+            $columns,
+            '',
+            '',
+            '',
+            '',
+            ['recordsAssociated' => $associated]
         );
     }
     /**
@@ -2192,66 +2188,6 @@ class SnapinManagement extends FOGPage
                 ]
             ]
         );
-    }
-    /**
-     * Gets the storage group selector for setting primary storage groups.
-     *
-     * @return string
-     */
-    public function getSnapinPrimaryStoragegroups()
-    {
-        header('Content-type: application/json');
-        parse_str(
-            file_get_contents('php://input'),
-            $pass_vars
-        );
-        $storagegroupsAssigned = Route::getIds(
-            'snapingroupassociation',
-            ['snapinID' => $this->obj->get('id')],
-            'storagegroupID'
-        );
-        if (!count($storagegroupsAssigned ?: [])) {
-            $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
-                [
-                    'content' => _('No storagegroups assigned to this snapin'),
-                    'disablebtn' => true
-                ]
-            ));
-        }
-        // getNames(): names() answers with its rows under a `data`
-        // envelope, and this wants the rows.
-        $storagegroupNames = Route::getNames(
-            'storagegroup',
-            ['id' => $storagegroupsAssigned]
-        );
-        foreach ($storagegroupNames as &$storagegroup) {
-            $storagegroups[$storagegroup->id] = $storagegroup->name;
-            unset($storagegroup);
-        }
-        unset($storagegroupNames);
-        $primarystoragegroup = Route::getIds(
-            'snapingroupassociation',
-            [
-                'snapinID' => $this->obj->get('id'),
-                'primary' => '1'
-            ],
-            'storagegroupID'
-        );
-        $primarystoragegroup = array_shift($primarystoragegroup);
-        $storagegroupSelector = self::selectForm(
-            'storagegroup',
-            $storagegroups,
-            $primarystoragegroup,
-            true,
-            '',
-            true
-        );
-        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
-            [
-                'content' => $storagegroupSelector,
-                'disablebtn' => false
-            ]
-        ));
     }
     /**
      * Gets the "Snapin File (exists)" options, re-read from the storage node.

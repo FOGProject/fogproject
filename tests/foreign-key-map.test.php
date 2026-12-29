@@ -608,6 +608,10 @@ $expected = [
     'syncNow.snItemID',
     'syncNow.snNodeID',
     'syncNow.snSourceID',
+    // The newest copy of an image that waits for a node
+    // (gh4190-image-copy-waits). `work` and CASCADE both ways.
+    'imageCopyWaits.icwImageID',
+    'imageCopyWaits.icwNodeID',
     // Plugin groups, named for the plugin rather than numbered. Each
     // lands in that plugin's own repo, in an appended step of its
     // manager's schema(); see fog-plugins tests/foreign-keys.test.php,

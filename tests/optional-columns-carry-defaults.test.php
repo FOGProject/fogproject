@@ -305,6 +305,13 @@ $storageRequired = [
         'isppath' => true, 'isppathdigest' => true, 'ispstoreid' => true,
         'ispcheckedtime' => true
     ],
+    // Another raw-SQL store, not a model: ImageCopyWaitManager::store() writes
+    // it with one INSERT that always names these columns (#4190). A wait
+    // without its times has no age, and one without its reason says nothing.
+    // So they stay bare on purpose.
+    'imagecopywaits' => [
+        'icwreason' => true, 'icwsince' => true, 'icwlastreport' => true
+    ],
     // The target insert always names the captured SFTP root. There is no
     // default path that a delayed image delete can safely use.
     'filedeletetargets' => ['fdtroot' => true],

@@ -143,6 +143,11 @@ final class V2OpenAPI extends FOGBase
     const TASK_TYPE_TEXT = 'The caller also needs the permission of the task type, `tasktype.` and its id: '
         . '`tasktype.1` for a deploy. A change of the type needs the old and the new one. An OAuth token needs it as a scope.';
     /**
+     * What an operation that changes a task type itself says (#4216).
+     */
+    const EVERY_TASK_TYPE_TEXT = 'The caller also needs `tasktype.*`. A list of single task types is not enough. '
+        . 'An OAuth token needs it as a scope.';
+    /**
      * What every operation that answers a secret says.
      */
     const SECRET_TEXT = ' No other operation answers this secret. Send an Idempotency-Key: the same request with '
@@ -195,9 +200,14 @@ final class V2OpenAPI extends FOGBase
     /**
      * The document.
      *
+     * The display form is the 3.0.3 spelling, for Swagger UI: see
+     * OpenAPI::OAS_VERSION for what a 3.1 document costs it.
+     *
+     * @param bool $forDisplay Use the 3.0.3 form, with no `webhooks`.
+     *
      * @return array
      */
-    public static function document()
+    public static function document(bool $forDisplay = false)
     {
         $paths = [];
         $schemas = self::_sharedSchemas();
@@ -217,55 +227,108 @@ final class V2OpenAPI extends FOGBase
         $schemas = self::_openAnswers($schemas, $paths, $webhooks);
         ksort($schemas);
 
-        return OpenAPI::to31(
-            [
-                'openapi' => OpenAPI::OAS_VERSION_V1,
-                'info' => [
-                    'title' => 'FOG Project API',
-                    'version' => '2.0.0',
-                    'x-fog-stability' => ApiVersion::V2_STABILITY,
-                    'x-fog-version' => defined('FOG_VERSION') ? FOG_VERSION : 'unknown',
-                    'description' => 'Version 2 of the FOG API. It is '
-                        . 'stable: it changes by additions. A client must '
-                        . 'accept a field, and a value of an enum, that it does '
-                        . 'not know. The release notes name each bug fix that '
-                        . 'changes an answer. Version 1 stays supported.',
-                    'license' => ['name' => 'GPL-3.0', 'identifier' => 'GPL-3.0-only'],
-                ],
-                'servers' => [['url' => V2Router::base()]],
-                'security' => [['bearerAuth' => []], ['clientCredentials' => []]],
-                'x-fog-paging' => [
-                    'defaultLimit' => V2Handler::LIMIT_DEFAULT,
-                    'maxLimit' => V2Handler::LIMIT_MAX,
-                ],
-                'tags' => array_values($tags),
-                'paths' => $paths,
-                'webhooks' => $webhooks,
-                'components' => [
-                    'securitySchemes' => [
-                        'bearerAuth' => [
-                            'type' => 'http',
-                            'scheme' => 'bearer',
-                            'description' => 'A fog_ API token.',
-                        ],
-                        'clientCredentials' => [
-                            'type' => 'oauth2',
-                            'description' => 'The token endpoint is on version 1. Version 2 takes the tokens it issues.',
-                            'flows' => [
-                                'clientCredentials' => [
-                                    'tokenUrl' => OpenAPI::tokenUrl(),
-                                    // Never [] in the JSON: it is a map.
-                                    'scopes' => (object)self::_scopes(),
-                                ],
+        $doc = [
+            'openapi' => OpenAPI::OAS_VERSION_V1,
+            'info' => [
+                'title' => 'FOG Project API',
+                'version' => '2.0.0',
+                'x-fog-stability' => ApiVersion::V2_STABILITY,
+                'x-fog-version' => defined('FOG_VERSION') ? FOG_VERSION : 'unknown',
+                'description' => 'Version 2 of the FOG API. It is '
+                    . 'stable: it changes by additions. A client must '
+                    . 'accept a field, and a value of an enum, that it does '
+                    . 'not know. The release notes name each bug fix that '
+                    . 'changes an answer. Version 1 stays supported.',
+                'license' => ['name' => 'GPL-3.0', 'identifier' => 'GPL-3.0-only'],
+            ],
+            'servers' => [['url' => V2Router::base()]],
+            'security' => [['bearerAuth' => []], ['clientCredentials' => []]],
+            'x-fog-paging' => [
+                'defaultLimit' => V2Handler::LIMIT_DEFAULT,
+                'maxLimit' => V2Handler::LIMIT_MAX,
+            ],
+            'tags' => array_values($tags),
+            'paths' => $paths,
+            'webhooks' => $webhooks,
+            'components' => [
+                'securitySchemes' => [
+                    'bearerAuth' => [
+                        'type' => 'http',
+                        'scheme' => 'bearer',
+                        'description' => 'A fog_ API token.',
+                    ],
+                    'clientCredentials' => [
+                        'type' => 'oauth2',
+                        'description' => 'The token endpoint is on version 1. Version 2 takes the tokens it issues.',
+                        'flows' => [
+                            'clientCredentials' => [
+                                'tokenUrl' => OpenAPI::tokenUrl(),
+                                // Never [] in the JSON: it is a map.
+                                'scopes' => (object)self::_scopes(),
                             ],
                         ],
                     ],
-                    'parameters' => self::_parameters(),
-                    'headers' => self::_headers(),
-                    'schemas' => $schemas,
                 ],
-            ]
-        );
+                'parameters' => self::_parameters(),
+                'headers' => self::_headers(),
+                'schemas' => $schemas,
+            ],
+        ];
+        if (!$forDisplay) {
+            return OpenAPI::to31($doc);
+        }
+        $doc['openapi'] = OpenAPI::OAS_VERSION;
+        unset($doc['webhooks'], $doc['info']['license']['identifier']);
+
+        return self::_to30($doc);
+    }
+    /**
+     * Gives each schema of a document its OpenAPI 3.0 form.
+     *
+     * The generator writes 3.0, `nullable` included, but for `const` and the
+     * keywords beside a $ref, which 3.0 ignores.
+     *
+     * @param array $node  The document, or a part of it.
+     * @param bool  $named Whether the keys are names (of properties, schemas
+     *                     or headers), so a key such as `type` is no keyword.
+     *
+     * @return array
+     */
+    private static function _to30(array $node, bool $named = false)
+    {
+        foreach ($node as $key => $value) {
+            if (!is_array($value)) {
+                continue;
+            }
+            // Data, not schemas.
+            if (!$named && (in_array($key, ['enum', 'example', 'examples', 'default'], true)
+                || 0 === strpos((string)$key, 'x-'))
+            ) {
+                continue;
+            }
+            $node[$key] = self::_to30(
+                $value,
+                !$named && in_array($key, ['properties', 'schemas', 'parameters', 'headers', 'paths', 'responses', 'content'], true)
+            );
+        }
+        if ($named) {
+            return $node;
+        }
+        if ('deepObject' === ($node['style'] ?? null)) {
+            // Without an example, Swagger UI fills in a made-up value for each
+            // filter, and a try of a list then finds nothing.
+            $node['example'] = (object)[];
+        }
+        if (array_key_exists('const', $node)) {
+            $node['enum'] = [$node['const']];
+            unset($node['const']);
+        }
+        if (isset($node['$ref']) && 1 < count($node)) {
+            $node['allOf'] = [['$ref' => $node['$ref']]];
+            unset($node['$ref']);
+        }
+
+        return $node;
     }
     /**
      * Every scope an OAuth client can hold, with what it allows. The list of
@@ -396,6 +459,9 @@ final class V2OpenAPI extends FOGBase
             if ('scheduledtask' !== $class) {
                 $operation['description'] .= ' A task with `firmwareFirst` also needs `tasktype.30`.';
             }
+        }
+        if ('tasktype' === $class && in_array($op, ['create', 'replace', 'patch', 'delete'], true)) {
+            $operation['description'] = self::EVERY_TASK_TYPE_TEXT;
         }
         if ('peerExport' === $op) {
             $operation['description'] = 'Reads records with verified local ownership, in source ID order. '
@@ -1701,7 +1767,7 @@ final class V2OpenAPI extends FOGBase
             ),
             'FirmwareMinimumChange' => self::_object([
                 'guid' => ['type' => 'string', 'format' => 'uuid'],
-                'version' => ['type' => ['string', 'null']],
+                'version' => ['type' => 'string', 'nullable' => true],
                 'versionFormat' => ['type' => 'string', 'description' => 'The fwupd VersionFormat. Required when setting a version.'],
             ], ['guid', 'version']),
             'FirmwareMinimumList' => self::_object([

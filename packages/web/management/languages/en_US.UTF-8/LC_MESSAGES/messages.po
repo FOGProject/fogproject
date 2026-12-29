@@ -183,6 +183,10 @@ msgid_plural "%1$d large files were compared only in part, because %2$s runs no 
 msgstr[0] ""
 msgstr[1] ""
 
+#, fuzzy, php-format
+msgid "%1$d of %2$d"
+msgstr "Printer already exists"
+
 #. translators: %1$d and %2$d count Capone rules, %3$d counts hardware models
 #, php-format
 msgid "%1$d of %2$d Capone rule(s) converted to %3$d hardware model(s)."
@@ -258,6 +262,10 @@ msgstr "Printer already exists"
 msgid "%1$s (connected)"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$s (only with the certificate of this server in %2$s)"
+msgstr "There are no locations on this server."
+
 #, php-format
 msgid "%1$s (the %2$s plugin is not installed)"
 msgstr ""
@@ -274,6 +282,14 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%1$s AND %2$s"
 msgstr "Printer already exists"
+
+#, php-format
+msgid "%1$s becomes the primary group. FOG copies this snapin from %1$s to the other groups and replaces their file. Make sure that %1$s has the right file."
+msgstr ""
+
+#, php-format
+msgid "%1$s becomes the primary group. When no group has a newer copy, FOG copies this image from %1$s to the other groups and replaces their files. Make sure that %1$s has the right copy."
+msgstr ""
 
 #, php-format
 msgid "%1$s cannot be set here. Use the %2$s route."
@@ -352,6 +368,10 @@ msgid "%1$s on %2$s: %3$s"
 msgstr "Printer already exists"
 
 #, php-format
+msgid "%1$s on %2$s: %3$s. Computers can still get the older copy from there."
+msgstr ""
+
+#, php-format
 msgid "%1$s on the storage node %2$s holds a kept copy of another image. Move that copy out first."
 msgstr ""
 
@@ -370,6 +390,10 @@ msgstr ""
 #. translators: %1$s and %2$s are folders
 #, fuzzy, php-format
 msgid "%1$s or %2$s"
+msgstr "Printer already exists"
+
+#, fuzzy, php-format
+msgid "%1$s used of %2$s, %3$s free"
 msgstr "Printer already exists"
 
 #, fuzzy, php-format
@@ -437,6 +461,10 @@ msgstr ""
 msgid "%1$s: cannot read %2$s on this node, so it is skipped; a copy on %3$s stays as it is"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$s: could not record whether the copy on node %2$d waits: %3$s"
+msgstr "Could not read tmp file."
+
 #, php-format
 msgid "%1$s: not copied now, because FOG could not lock the item: %2$s"
 msgstr ""
@@ -499,6 +527,18 @@ msgstr ""
 
 #, php-format
 msgid "%1$s: these folders inside its folder belong to other images, so they are left out: %2$s"
+msgstr ""
+
+#, php-format
+msgid "%1$sFrom the boot menu:%2$s open \"Secure Boot Enrollment\" and choose \"Enroll Secure Boot Key (MOK attended setup)\". It gets the certificate over the network."
+msgstr ""
+
+#, php-format
+msgid "%1$sSecure Boot is off:%2$s schedule the task \"Enroll Secure Boot\" for the host or the group. Write down the one-time password that the computer shows. Let the computer start from the network again."
+msgstr ""
+
+#, php-format
+msgid "%1$sWith a USB stick:%2$s see \"Enroll with a USB stick\" below."
 msgstr ""
 
 #, php-format
@@ -622,6 +662,12 @@ msgid "%d hour"
 msgid_plural "%d hours"
 msgstr[0] "1 hour"
 msgstr[1] "1 hour"
+
+#, fuzzy, php-format
+msgid "%d image has no newest copy in a storage pool"
+msgid_plural "%d images have no newest copy in a storage pool"
+msgstr[0] " | File or path cannot be reached"
+msgstr[1] " | File or path cannot be reached"
 
 #, php-format
 msgid "%d image of this server pulls each new generation, and no chunk index is built here, so each file of a new generation downloads whole."
@@ -882,6 +928,10 @@ msgid "%s (disabled)"
 msgstr "Enabled"
 
 #, fuzzy, php-format
+msgid "%s (images only)"
+msgstr "Images"
+
+#, fuzzy, php-format
 msgid "%s (landing not confirmed)"
 msgstr " no longer exists"
 
@@ -901,6 +951,18 @@ msgstr "Installed Plugins"
 msgid "%s (no network)"
 msgstr ""
 
+#, php-format
+msgid "%s (starts the script)"
+msgstr ""
+
+#, php-format
+msgid "%s (the USB script)"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "%s (the certificate)"
+msgstr "Could not read tmp file."
+
 #, fuzzy, php-format
 msgid "%s (unavailable type)"
 msgstr "Not Available"
@@ -913,6 +975,12 @@ msgstr "Registered"
 #, php-format
 msgid "%s AND conditions that FOG cannot read, so this rule matches no computer"
 msgstr ""
+
+#, php-format
+msgid "%s CPU"
+msgid_plural "%s CPUs"
+msgstr[0] ""
+msgstr[1] ""
 
 #, fuzzy, php-format
 msgid "%s Image Transfer Log"
@@ -953,6 +1021,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%s at %s"
 msgstr "List All %s"
+
+#, php-format
+msgid "%s cache"
+msgstr ""
 
 #, php-format
 msgid "%s can only be run on one host at a time"
@@ -1002,6 +1074,10 @@ msgstr ""
 #, php-format
 msgid "%s does not exist. Re-run the FOG installer."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%s free"
+msgstr "Printer already exists"
 
 #, fuzzy, php-format
 msgid "%s free of %s"
@@ -1158,6 +1234,14 @@ msgstr "has failed to save"
 #, php-format
 msgid "%s to %s"
 msgstr ""
+
+#, php-format
+msgid "%s total"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "%s used"
+msgstr "Imaged"
 
 #, php-format
 msgid "%s value \"%s\" did not match any %s by id or name; left unset"
@@ -1492,9 +1576,17 @@ msgstr "An image already exists with this name!"
 msgid "A `stateID` that would move an object out of an end state (complete, canceled, failed or no report) answers this too, and nothing is written. The same `stateID`, or a body without it, is not refused."
 msgstr ""
 
+#, php-format
+msgid "A backup is the file from before an update. To go back to it, open %s, tab Local files."
+msgstr ""
+
 #, fuzzy
 msgid "A broadcast already exists with this name!"
 msgstr "An image already exists with this name!"
+
+#, fuzzy
+msgid "A broken generation cannot be restored."
+msgstr "Image is protected and cannot be deleted"
 
 #, fuzzy
 msgid "A built-in sync item cannot be deleted."
@@ -1543,6 +1635,15 @@ msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first reque
 msgstr ""
 
 msgid "A completed download is already staged."
+msgstr ""
+
+msgid "A computer is in Setup Mode when its platform key is cleared. Most firmware shows this as \"Custom\" or \"Custom mode\". Only then can FOG write the Secure Boot keys."
+msgstr ""
+
+msgid "A computer needs this one time. Choose the way by the state of its firmware."
+msgstr ""
+
+msgid "A computer with Secure Boot off still has its platform key and refuses the new keys. The task then only makes a request, and someone must confirm it at the computer."
 msgstr ""
 
 #, fuzzy
@@ -1868,7 +1969,7 @@ msgstr " no longer exists"
 msgid "A multicast task also answers 503 with Retry-After when another multicast session held the port lock for 5 seconds. Nothing was queued; try again."
 msgstr ""
 
-msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses above. FOG adds it to the web certificate and the web server. It changes no address."
+msgid "A name for this server, such as fog.example.com. Your DNS maps it to the addresses of this server. FOG adds it to the web certificate and the web server. It changes no address."
 msgstr ""
 
 #, fuzzy
@@ -2136,6 +2237,9 @@ msgstr ""
 msgid "A secret with this name exists. Use Replace value."
 msgstr "A hostname with that name already exists."
 
+msgid "A selected generation is protected. Remove the protection first."
+msgstr ""
+
 #, fuzzy
 msgid "A selected group does not exist"
 msgstr "Method does not exist"
@@ -2173,10 +2277,16 @@ msgstr "An image name is required!"
 msgid "A set of boot media holds the three files a WinPE client loads: a BCD store, boot.sdi and boot.wim. A set shows Ready only when all three files are stored."
 msgstr ""
 
+msgid "A setting uses {name}. Point that setting at another file first."
+msgstr ""
+
 msgid "A share can be turned on or off."
 msgstr ""
 
 msgid "A short summary, translated."
+msgstr ""
+
+msgid "A sign-in keeps API access off: the directory does not allow it, or did not answer. A later sign-in can turn it on. To keep it off, turn it on and off again, and click Update each time."
 msgstr ""
 
 #, php-format
@@ -2302,7 +2412,8 @@ msgstr ""
 msgid "A storage pool cannot be a system folder, or a folder in one or above one."
 msgstr ""
 
-msgid "A storage pool cannot be the home folder of the storage account, or a folder in it or above it."
+#, php-format
+msgid "A storage pool cannot be the home folder of the storage account %s, or a folder in it or above it."
 msgstr ""
 
 #, fuzzy, php-format
@@ -2508,9 +2619,6 @@ msgstr "FTP Connection has failed"
 msgid "API Tokens"
 msgstr "Access Token"
 
-msgid "API Tokens (issue, disable and delete the API credentials of users)"
-msgstr ""
-
 #, fuzzy
 msgid "API Tokens Revoked"
 msgstr "FTP Connection has failed"
@@ -2518,6 +2626,55 @@ msgstr "FTP Connection has failed"
 #, fuzzy
 msgid "API Tokens Updated"
 msgstr "FTP Connection has failed"
+
+msgid "API access is off, and no sign-in turns it on, also when \"Allow API\" is on. To give it, turn it on here."
+msgstr ""
+
+#. translators: %s is the name of an LDAP server
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP server %s, so a sign-in through it can turn it off again."
+msgstr ""
+
+#. translators: %s is the name of an LDAP server
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP server %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+#. translators: %s is a list of names of LDAP servers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP servers %s, so a sign-in through one of them can turn it off again."
+msgstr ""
+
+#. translators: %s is a list of names of LDAP servers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP servers %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+#. translators: %s is the name of an identity provider
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity provider %s, so a sign-in through it can turn it off again."
+msgstr ""
+
+#. translators: %s is the name of an identity provider
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity provider %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+#. translators: %s is a list of names of identity providers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity providers %s, so a sign-in through one of them can turn it off again."
+msgstr ""
+
+#. translators: %s is a list of names of identity providers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity providers %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+msgid "API access is on now. \"Allow API\" is off on the sign-in server, so a sign-in through it can turn it off again."
+msgstr ""
+
+msgid "API access is on now. \"Allow API\" is off on the sign-in server, so the next sign-in of this user turns it off again."
+msgstr ""
 
 msgid "API class is not mapped to a permission node"
 msgstr ""
@@ -2540,11 +2697,16 @@ msgstr "Invalid token passed"
 msgid "API v1"
 msgstr ""
 
-msgid "API v1 requires HTTPS on this server. Open API Documentation over HTTPS to use API v1."
-msgstr ""
-
 msgid "API v2"
 msgstr ""
+
+#, fuzzy
+msgid "API v2 (newest)"
+msgstr "to review."
+
+#, fuzzy
+msgid "API version"
+msgstr "Version"
 
 msgid "API?"
 msgstr ""
@@ -2566,11 +2728,18 @@ msgstr "Report"
 msgid "Aborted due to failure of \"%s\" with exit code %s"
 msgstr ""
 
+msgid "About this API"
+msgstr ""
+
 msgid "Absent"
 msgstr ""
 
 msgid "Absent removes the package if it is installed."
 msgstr ""
+
+#, fuzzy
+msgid "Accept"
+msgstr "Delete file data"
 
 #, fuzzy
 msgid "Accept Fail"
@@ -2592,6 +2761,9 @@ msgid "Accept new key"
 msgstr "Removed"
 
 msgid "Accept source copy"
+msgstr ""
+
+msgid "Accept the source copy of each image below? The next pass replaces the local copy, and the changes in it are lost."
 msgstr ""
 
 msgid "Accepted for v6."
@@ -2766,10 +2938,6 @@ msgid "Add WinPE boot media failed!"
 msgstr "Add snapin failed!"
 
 #, fuzzy
-msgid "Add a Server Name"
-msgstr "LDAP Server Name"
-
-#, fuzzy
 msgid "Add a remote FOG server"
 msgstr "There are no snapins on this server."
 
@@ -2780,6 +2948,10 @@ msgstr "Add snapin failed!"
 #, fuzzy
 msgid "Add a storage pool to a storage node"
 msgstr " | This is not the master node"
+
+#, fuzzy
+msgid "Add address"
+msgstr "IP Address"
 
 #, fuzzy
 msgid "Add alias"
@@ -2818,6 +2990,10 @@ msgstr "Add snapin failed!"
 #, fuzzy
 msgid "Add failed"
 msgstr "Add snapin failed!"
+
+#, fuzzy
+msgid "Add firmware minimum"
+msgstr "Update Primary Group"
 
 #, fuzzy
 msgid "Add group failed!"
@@ -2916,6 +3092,10 @@ msgstr "Remove selected printers"
 #, fuzzy
 msgid "Add server"
 msgstr "Remove selected printers"
+
+#, fuzzy
+msgid "Add server name"
+msgstr "LDAP Server Name"
 
 #, fuzzy
 msgid "Add site failed!"
@@ -3044,6 +3224,9 @@ msgstr "An image name is required!"
 msgid "Adopt the certificate in that directory"
 msgstr "Failed to create Snapin Job"
 
+msgid "Advanced"
+msgstr "Advanced"
+
 msgid "Advanced Login Required"
 msgstr "Advanced Login Required"
 
@@ -3081,8 +3264,9 @@ msgstr "Active"
 msgid "Agent Approval Success"
 msgstr "Host Created"
 
-msgid "Agent Credentials (token scopes only; changes no session check)"
-msgstr ""
+#, fuzzy
+msgid "Agent Credentials"
+msgstr "Printer updated!"
 
 #, fuzzy
 msgid "Agent Denial Success"
@@ -3291,7 +3475,14 @@ msgstr "All Hosts"
 msgid "All statuses"
 msgstr "All Hosts"
 
+#, php-format
+msgid "All steps are in the guide: %s"
+msgstr ""
+
 msgid "All task types, including types added later"
+msgstr ""
+
+msgid "All ticks every box on this page. Administrator (full access) also covers areas, permissions and task types that FOG gets later, and the few actions that only a full administrator may use."
 msgstr ""
 
 #, fuzzy
@@ -3322,12 +3513,19 @@ msgid "Allow remote snapin pull"
 msgstr ""
 
 #, fuzzy
+msgid "Allow selected"
+msgstr "Approve selected Hosts"
+
+#, fuzzy
 msgid "Allowed"
 msgstr "No node associated"
 
 #, fuzzy
 msgid "Allowed Networks"
 msgstr "No node associated"
+
+msgid "Allowed task types: {allowed} of {total}"
+msgstr ""
 
 msgid "Allows editing/creating of Task States fog currently has."
 msgstr ""
@@ -3612,6 +3810,10 @@ msgid "An image cannot be moved to another pool."
 msgstr " | File or path cannot be reached"
 
 #, fuzzy
+msgid "An image has no newest copy in a storage pool"
+msgstr " | File or path cannot be reached"
+
+#, fuzzy
 msgid "An image in Recently Deleted is using this storage pool"
 msgstr " | File or path cannot be reached"
 
@@ -3776,11 +3978,11 @@ msgid "Another image uses the folder of this image, or a folder inside it. Give 
 msgstr ""
 
 #, php-format
-msgid "Another image, or an image in Recently Deleted, needs %1$s on %2$s, so FOG did not delete it. Correct that, then retry."
+msgid "Another image, or an image in Recently Deleted, needs %1$s on %2$s, so FOG did not delete it. FOG also counts a path of another storage node, because two storage nodes can use the same folder. Correct that, then retry."
 msgstr ""
 
 #, php-format
-msgid "Another image, or an image in Recently Deleted, still needs %1$s on the storage node %2$s."
+msgid "Another image, or an image in Recently Deleted, still needs %1$s on the storage node %2$s. FOG also counts a path of another storage node, because two storage nodes can use the same folder."
 msgstr ""
 
 #, fuzzy
@@ -3837,6 +4039,10 @@ msgstr ""
 #, fuzzy
 msgid "Another storage node already uses this address."
 msgstr "An image already exists with this name!"
+
+#, fuzzy
+msgid "Another update of the list runs now. Try again when it is done."
+msgstr "Task type is not valid"
 
 #, php-format
 msgid "Another user changed %s since you opened this page. Reload to see the change."
@@ -4339,6 +4545,10 @@ msgstr ""
 msgid "Area"
 msgstr ""
 
+#, fuzzy
+msgid "Ask an administrator for the reason."
+msgstr "Latest Version"
+
 msgid "Ask the source administrator whether its certificate changed, then confirm the new pin."
 msgstr ""
 
@@ -4438,9 +4648,6 @@ msgstr "Active"
 msgid "Audit Log"
 msgstr ""
 
-msgid "Audit Log (shows attempted usernames; Manage sets how long it is kept)"
-msgstr ""
-
 #, fuzzy
 msgid "Audit Report"
 msgstr "Active Directory"
@@ -4511,7 +4718,10 @@ msgstr ""
 msgid "Automatic (now: none, %s)"
 msgstr ""
 
-msgid "Automatic enrollment (Setup/Custom Mode)"
+msgid "Automatic enrollment is not ready. You can still enroll a computer by hand. See \"Why automatic enrollment is not ready\" below."
+msgstr ""
+
+msgid "Automatic enrollment is ready."
 msgstr ""
 
 #, fuzzy
@@ -4584,9 +4794,15 @@ msgstr ""
 msgid "Background Operations"
 msgstr "Boot Options:"
 
+msgid "Backup"
+msgstr ""
+
 #, fuzzy
 msgid "Backup boot files"
 msgstr "Boot Options:"
+
+msgid "Backups"
+msgstr ""
 
 #, fuzzy
 msgid "Bad request"
@@ -4611,6 +4827,10 @@ msgstr ""
 msgid "Bash Script"
 msgstr ""
 
+#, fuzzy
+msgid "Basic"
+msgstr "Basic Tasks"
+
 msgid "Basic Tasks"
 msgstr "Basic Tasks"
 
@@ -4623,6 +4843,9 @@ msgstr ""
 msgid "Batch Script"
 msgstr ""
 
+msgid "Be at the computer before you start."
+msgstr ""
+
 #, fuzzy
 msgid "Bearer API Tokens"
 msgstr "Access Token"
@@ -4632,6 +4855,9 @@ msgid "Before every deploy"
 msgstr "has been destroyed"
 
 msgid "Before the first recorded save"
+msgstr ""
+
+msgid "Before you start a computer from the network with Secure Boot on, check the DHCP boot file."
 msgstr ""
 
 msgid "Below the minimum"
@@ -4777,6 +5003,9 @@ msgstr "Boot Options:"
 msgid "Bound to Remote FOG host"
 msgstr "Failed to create Host"
 
+msgid "Boxes changed, not saved yet: {count}"
+msgstr ""
+
 #, fuzzy
 msgid "Branch Copy Confirmed"
 msgstr "Invalid task"
@@ -4832,10 +5061,6 @@ msgstr ""
 #, fuzzy
 msgid "Browse Directory"
 msgstr "Directory"
-
-#, fuzzy
-msgid "Building the blobs failed."
-msgstr "Load failed: %s"
 
 msgid "Built-in"
 msgstr ""
@@ -4923,10 +5148,6 @@ msgstr "Printer updated!"
 msgid "Bundles"
 msgstr ""
 
-#, fuzzy
-msgid "Bundles (named lists of software, snapins and printers)"
-msgstr "Event must be a string"
-
 msgid "Bundles from the hardware model"
 msgstr ""
 
@@ -4968,12 +5189,6 @@ msgstr ""
 msgid "CAB files in the local cache: %d."
 msgstr ""
 
-msgid "CPU Cache"
-msgstr "CPU Cache"
-
-msgid "CPU Count"
-msgstr "CPU Count"
-
 #, fuzzy
 msgid "CPU Current Speed"
 msgstr "CPU Speed"
@@ -4988,17 +5203,8 @@ msgstr "CPU Max Speed"
 msgid "CPU Maximum Speed"
 msgstr "CPU Max Speed"
 
-msgid "CPU Model"
-msgstr "CPU Model"
-
 msgid "CPU Normal Speed"
 msgstr "CPU Normal Speed"
-
-msgid "CPU Speed"
-msgstr "CPU Speed"
-
-msgid "CPU Type"
-msgstr "CPU Type"
 
 msgid "CPU Version"
 msgstr "CPU Version"
@@ -5300,6 +5506,9 @@ msgstr "Latest Version"
 msgid "Catch-All Site"
 msgstr ""
 
+msgid "Category"
+msgstr ""
+
 #, fuzzy
 msgid "Certificate"
 msgstr "Create New %s"
@@ -5311,12 +5520,6 @@ msgstr "Create New %s"
 #, fuzzy
 msgid "Certificate Names"
 msgstr "Create New %s"
-
-msgid "Certificate SHA-1"
-msgstr ""
-
-msgid "Certificate SHA-256"
-msgstr ""
 
 #, fuzzy
 msgid "Certificate Status"
@@ -5333,6 +5536,13 @@ msgstr "Create New %s"
 #, fuzzy
 msgid "Certificate download failed"
 msgstr "Download Failed"
+
+#, fuzzy
+msgid "Certificate fingerprint, SHA-1."
+msgstr "Create New %s"
+
+msgid "Certificate fingerprint, SHA-256."
+msgstr ""
 
 #, fuzzy
 msgid "Certificate in use"
@@ -5508,6 +5718,10 @@ msgstr ""
 msgid "Check if the imaging engine of an image can change"
 msgstr ""
 
+#, fuzzy
+msgid "Check that the FOGImageVerify service runs on that storage node."
+msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
+
 msgid "Check that the source is on, and that its web server answers over https."
 msgstr ""
 
@@ -5523,9 +5737,6 @@ msgstr ""
 #, fuzzy
 msgid "Check the password stored for this node"
 msgstr "No FOGPage Class found for this node"
-
-msgid "Check this value against what the enrollment tool shows before confirming, whether the certificate reached the client on a USB stick or over the network. That comparison is what stops the wrong key being trusted."
-msgstr ""
 
 #, fuzzy
 msgid "Check:"
@@ -5586,6 +5797,9 @@ msgstr ""
 #, fuzzy
 msgid "Choose"
 msgstr "Primary Storage Group"
+
+msgid "Choose \"Continue\" and \"Yes\". Enter the one-time password if the screen asks for it. Restart."
+msgstr ""
 
 msgid "Choose a PNG or JPEG file to upload, or remove the current logo."
 msgstr ""
@@ -5684,6 +5898,11 @@ msgstr ""
 msgid "Choose a version, or all versions."
 msgstr ""
 
+#. translators: %s is the name of a button.
+#, php-format
+msgid "Choose a version, then click %s and enter a token before you try a call."
+msgstr ""
+
 #, fuzzy
 msgid "Choose a version."
 msgstr "Latest Version"
@@ -5717,6 +5936,10 @@ msgstr "Latest Version"
 #, fuzzy
 msgid "Choose the networks from the list."
 msgstr " | This is not the primary group"
+
+#, fuzzy
+msgid "Choose the setting that points at {name}."
+msgstr "Image is not enabled"
 
 #, fuzzy
 msgid "Choose the target disk at the client"
@@ -5982,19 +6205,10 @@ msgstr "Settings"
 msgid "Client type"
 msgstr "Add Event"
 
-msgid "Clients already enforcing Secure Boot cannot run this task -- they will not boot FOS in the first place. Use the manual steps below for those."
-msgstr ""
-
 msgid "Clients can be created only for an API-only user, and clients of a user who is no longer API-only stop working."
 msgstr ""
 
 msgid "Clients can be created only for an API-only user."
-msgstr ""
-
-msgid "Clients cannot use this pool yet. Run the FOG installer again on this node, as root."
-msgstr ""
-
-msgid "Clients in Setup Mode can be enrolled by scheduling the \"Enroll Secure Boot\" task -- no USB stick, no live image, no MOK Manager screen and no password"
 msgstr ""
 
 msgid "Clients on this network load the FOS kernel and init from a site node that holds the same files as this server. HTTPS boots use a node only when it serves HTTPS with a certificate from this FOG server. Otherwise, and if the node does not answer, clients use this server."
@@ -6015,6 +6229,10 @@ msgstr "Add snapin failed!"
 
 msgid "Close"
 msgstr ""
+
+#, fuzzy
+msgid "Closed sections"
+msgstr "Edit"
 
 msgid "Code"
 msgstr ""
@@ -6041,6 +6259,10 @@ msgid "Command"
 msgstr "Snapin Command"
 
 #, fuzzy
+msgid "Commands to run on the node"
+msgstr "Image not found on node"
+
+#, fuzzy
 msgid "Commit"
 msgstr "Snapin Command"
 
@@ -6056,6 +6278,9 @@ msgid "Compare hosts"
 msgstr "host"
 
 msgid "Compare settings again before applying."
+msgstr ""
+
+msgid "Compare the fingerprint before you confirm a key on a computer."
 msgstr ""
 
 msgid "Compare the hosts again before binding."
@@ -6650,6 +6875,10 @@ msgid "Could not read the logo upload."
 msgstr "Could not read tmp file."
 
 #, fuzzy
+msgid "Could not read the partition sizes of this capture."
+msgstr "Could not read tmp file."
+
+#, fuzzy
 msgid "Could not read the recorded grants"
 msgstr "Could not read tmp file."
 
@@ -7173,6 +7402,9 @@ msgstr ""
 msgid "DHCP Scopes"
 msgstr ""
 
+msgid "DHCP boot files for Secure Boot"
+msgstr ""
+
 #, fuzzy
 msgid "DHCP enabled"
 msgstr "Is Enabled"
@@ -7460,6 +7692,12 @@ msgstr "Delayed"
 msgid "Delete"
 msgstr "Delete"
 
+#, fuzzy, php-format
+msgid "Delete %d item"
+msgid_plural "Delete %d items"
+msgstr[0] "Deleted"
+msgstr[1] "Deleted"
+
 #, fuzzy
 msgid "Delete DNS record"
 msgstr "Delete Selected"
@@ -7528,10 +7766,21 @@ msgid "Delete associated hosts"
 msgstr "Delete Selected"
 
 #, fuzzy
+msgid "Delete boot files"
+msgstr "Delete file data"
+
+#, fuzzy
 msgid "Delete files and change engine"
 msgstr "Host Registration"
 
+#, fuzzy
+msgid "Delete from the boot directory? This cannot be undone."
+msgstr "Could not read temp file"
+
 msgid "Delete generation {generation} of this image? It cannot be restored afterward."
+msgstr ""
+
+msgid "Delete generations {numbers} of this image? They cannot be restored afterward."
 msgstr ""
 
 #, fuzzy
@@ -7613,6 +7862,12 @@ msgstr "Deleted"
 
 msgid "Deleted iPXE menu items stay here for the number of days in FOG_RECYCLEBIN_RETENTION_DAYS (default 30). Restoring an item does not restore files."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Deleted permanently: %d item."
+msgid_plural "Deleted permanently: %d items."
+msgstr[0] "Delete file data"
+msgstr[1] "Delete file data"
 
 #, php-format
 msgid "Deleted the files of a failed capture: MAC %1$s, host %2$s, %3$d files, %4$s, %5$d days old"
@@ -7918,6 +8173,10 @@ msgid "Disk issues"
 msgstr ""
 
 #, fuzzy
+msgid "Disk usage"
+msgstr "Host List"
+
+#, fuzzy
 msgid "Disks and Partitions"
 msgstr "CPU Version"
 
@@ -7951,11 +8210,19 @@ msgstr "User Name"
 msgid "Distinguished Name"
 msgstr ""
 
+#, fuzzy
+msgid "Do not allow selected"
+msgstr "Delete Selected"
+
 msgid "Do not copy files into the folder of this image while the change runs. FOG can delete them."
 msgstr ""
 
 msgid "Do not list on menu"
 msgstr "Do not list on menu"
+
+#, php-format
+msgid "Do not use the files in %s. Their iPXE cannot trust a private CA. It stops at the boot menu with \"Permission denied\"."
+msgstr ""
 
 #, fuzzy
 msgid "Documentation"
@@ -8115,6 +8382,10 @@ msgstr ""
 msgid "Downloading"
 msgstr "Download Failed"
 
+#, fuzzy
+msgid "Downloads:"
+msgstr "Download Failed"
+
 msgid "Drag a row, or use its buttons, then press Save order. Nothing changes before you save."
 msgstr ""
 
@@ -8163,9 +8434,6 @@ msgstr ""
 msgid "Each address must be a valid email address. Separate addresses with commas."
 msgstr ""
 
-msgid "Each client needs this certificate enrolled once, by someone physically at the machine"
-msgstr ""
-
 #, fuzzy
 msgid "Each id is a whole number above 0."
 msgstr "Event must be a string"
@@ -8208,12 +8476,20 @@ msgid "Edit conflict"
 msgstr "Invalid task"
 
 #, fuzzy
+msgid "Edit firmware minimum"
+msgstr "Update Primary Group"
+
+#, fuzzy
 msgid "Edit firmware minimums on the main server."
 msgstr "There are no groups on this server."
 
 #, fuzzy
 msgid "Edit groups"
 msgstr "Modify Group"
+
+#, fuzzy
+msgid "Edit label"
+msgstr "Add snapin failed!"
 
 #, fuzzy
 msgid "Edit rule"
@@ -8349,7 +8625,14 @@ msgstr "Engineer"
 msgid "Enroll"
 msgstr ""
 
+#, fuzzy
+msgid "Enroll a computer"
+msgstr "has been destroyed"
+
 msgid "Enroll from the command line"
+msgstr ""
+
+msgid "Enroll with a USB stick"
 msgstr ""
 
 #, fuzzy
@@ -8371,9 +8654,6 @@ msgstr ""
 #, fuzzy
 msgid "Enrollment Token"
 msgstr "Pushbullet Accounts"
-
-msgid "Enrollment kit"
-msgstr ""
 
 msgid "Enter a firmware version that matches the selected format."
 msgstr ""
@@ -8941,7 +9221,7 @@ msgstr ""
 msgid "FOG cannot remove a link to a directory yet. Update the LDAP plugin on the plugin page, and try again."
 msgstr ""
 
-msgid "FOG cannot sign in to the storage node over SSH, so the capture could not be moved to its storage pool. Check the storage account of the node."
+msgid "FOG cannot sign in to the storage node over SSH, so the capture cannot start. Check the storage account of the node."
 msgstr ""
 
 msgid "FOG cannot store this subject."
@@ -8992,6 +9272,14 @@ msgstr ""
 msgid "FOG could not delete %1$s on %2$s. The log of the file delete queue says why. FOG tries again each minute."
 msgstr ""
 
+#, php-format
+msgid "FOG could not look for older generations of images in this storage pool. They are in the folder %s, if there are any. FOG does not delete them."
+msgstr ""
+
+#, php-format
+msgid "FOG could not look for uploads of failed captures in this storage pool. They are in the folder %s, if there are any. FOG does not delete them later."
+msgstr ""
+
 msgid "FOG could not read a folder of another storage node on the same machine, so it cannot tell whether the new folder overlaps it."
 msgstr ""
 
@@ -9028,6 +9316,10 @@ msgid "FOG deletes the files of this image now. The page shows the progress."
 msgstr "No Active Task found for Host"
 
 #, fuzzy
+msgid "FOG deletes the list."
+msgstr "Could not read tmp file."
+
+#, fuzzy
 msgid "FOG deletes these archived generations: {numbers}"
 msgstr "Host Registration"
 
@@ -9036,6 +9328,9 @@ msgid "FOG deletes these folders:"
 msgstr "Could not read tmp file."
 
 msgid "FOG did not capture this WIM image, and has no record of an import. This image cannot be deployed until you click Read file and then Import on its WIM File tab."
+msgstr ""
+
+msgid "FOG did not find the NFS export of this pool, or a .mntcheck file in it. A capture to it, or a deploy from it over NFS, can fail. Run the FOG installer again on this node, as root."
 msgstr ""
 
 msgid "FOG did not redirect you, because more than one sign-in method asks for it. Choose how to sign in."
@@ -9081,6 +9376,9 @@ msgid "FOG does not serve DHCP on this server, so it does not serve relay scopes
 msgstr ""
 
 msgid "FOG does not serve DNS on this server. Turn on \"FOG DNS (dnsmasq)\" in the Network Settings, and DNS records work."
+msgstr ""
+
+msgid "FOG downloads the list and imports it. This can take a minute or two. Keep this page open."
 msgstr ""
 
 #, php-format
@@ -9135,11 +9433,18 @@ msgstr ""
 msgid "FOG host"
 msgstr "FOG Forums"
 
+#, php-format
+msgid "FOG imported %s makers."
+msgstr ""
+
 #, fuzzy
 msgid "FOG interface"
 msgstr "Interface"
 
 msgid "FOG issues its own web server certificate. If you would rather it served one of yours -- from an ACME client, your corporate CA, or a purchased certificate -- there are three ways to say so, and the first two never send the private key to this web application."
+msgstr ""
+
+msgid "FOG issues the web certificate again without this name."
 msgstr ""
 
 msgid "FOG keeps only a hash of this token. A new token is shown once: copy it before you leave this page."
@@ -9159,6 +9464,9 @@ msgstr ""
 
 #, php-format
 msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
+msgstr ""
+
+msgid "FOG needs {name} for the boot menu."
 msgstr ""
 
 msgid "FOG records the checksum of every file of this image when the image is captured."
@@ -9217,6 +9525,12 @@ msgstr ""
 msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted. The FOG server serves it from its script store, and Storage Sync does not copy it."
 msgstr ""
 
+msgid "FOG shows no command for this folder. It belongs to another account and has files in it, so another program can need it. Use a new or empty folder."
+msgstr ""
+
+msgid "FOG shows no command for this folder. It belongs to another account, and FOG cannot see what is in it. Use a new or empty folder."
+msgstr ""
+
 msgid "FOG signs in to the node and checks the folder. The folder must be there, and the storage account must own it. FOG reads the filesystem UUID itself. The new pool is on, and it is not the default, except the folder of the node when the node has no default. Run the FOG installer on the node to export the folder. Needs full access: a user, and the scopes of a token, that hold `*`."
 msgstr ""
 
@@ -9226,7 +9540,7 @@ msgstr ""
 msgid "FOG starts to delete the files of this image within a few minutes."
 msgstr ""
 
-msgid "FOG stops using this folder. The files on the disk stay. The folder stays exported over NFS until you run the FOG installer again on this node. Do that before you unmount the disk."
+msgid "FOG stops using this folder and deletes the uploads of captures that were cut off. The other files on the disk stay. The folder stays exported over NFS until you run the FOG installer again on this node. Do that before you unmount the disk."
 msgstr ""
 
 msgid "FOG stores one size per image, measured on the master node. It does not record what each node holds."
@@ -9239,6 +9553,9 @@ msgid "FOG then refuses a server that has only this key at this address. The key
 msgstr ""
 
 msgid "FOG uses certificates for three unrelated jobs: the web server, the encrypted fog-client check-in, and the signature on the FOS kernels. They are issued by separate CAs beneath one anchor, so replacing any one of them leaves the other two alone."
+msgstr ""
+
+msgid "FOG uses the address in the network of the client for image deploys and captures over NFS. Add the network under Network Management."
 msgstr ""
 
 #, php-format
@@ -9281,9 +9598,6 @@ msgstr ""
 msgid "FOS Secrets"
 msgstr "Kernel"
 
-msgid "FOS Secrets (values reach FOS for the root-run scripts)"
-msgstr ""
-
 #, fuzzy
 msgid "FOS channel"
 msgstr "Kernel"
@@ -9318,9 +9632,6 @@ msgid "FOS kernel (x86_64)"
 msgstr "Kernel"
 
 msgid "FOS kernel releases available to download"
-msgstr ""
-
-msgid "FOS kernels on this server are signed for UEFI Secure Boot"
 msgstr ""
 
 #, php-format
@@ -9653,9 +9964,6 @@ msgstr "Failed to delete file"
 msgid "File System"
 msgstr "System Type"
 
-msgid "File System Information"
-msgstr "File System Information"
-
 #, fuzzy
 msgid "File delete targets must be recorded on the main server"
 msgstr "There are no groups on this server."
@@ -9747,6 +10055,10 @@ msgid "Files read"
 msgstr "filesize"
 
 #, fuzzy
+msgid "Files that wait for this delete are removed from the storage nodes."
+msgstr "Failed to create inventory for this host!"
+
+#, fuzzy
 msgid "Filesize"
 msgstr "filesize"
 
@@ -9754,9 +10066,8 @@ msgstr "filesize"
 msgid "Filesystem"
 msgstr "System Type"
 
-#, fuzzy, php-format
-msgid "Filesystem UUID does not match storage path %s."
-msgstr "Method does not exist"
+msgid "Fill the boxes:"
+msgstr ""
 
 #, fuzzy
 msgid "Filter"
@@ -9785,10 +10096,6 @@ msgstr "No snapins associated"
 msgid "Finish or cancel the live firmware task before releasing the host."
 msgstr ""
 
-#, php-format
-msgid "Finish or cancel the queued image delete for %s before removing this storage pool."
-msgstr ""
-
 #, fuzzy
 msgid "Finished"
 msgstr "Task Started"
@@ -9798,9 +10105,6 @@ msgid "Finishing"
 msgstr "Task Started"
 
 msgid "Firmware"
-msgstr ""
-
-msgid "Firmware (one approval flashes the whole fleet)"
 msgstr ""
 
 #, fuzzy
@@ -9960,9 +10264,6 @@ msgstr "Invalid Folder"
 msgid "For a directory rejoin result: awaiting_reboot, verified, failed or unknown."
 msgstr ""
 
-msgid "For a live-USB enrollment, copy all three files onto a USB stick, boot the client from a stock Ubuntu or Debian live image with Secure Boot left ON, and run the launcher. No firmware changes are needed."
-msgstr ""
-
 msgid "For a network/SMB share use its path, e.g."
 msgstr ""
 
@@ -10062,13 +10363,6 @@ msgid "Free"
 msgstr ""
 
 #, fuzzy
-msgid "Free Disk Space"
-msgstr "Used Disk Space"
-
-msgid "Free Memory"
-msgstr "Free Memory"
-
-#, fuzzy
 msgid "Free space is not available for external storage"
 msgstr "There are no groups on this server."
 
@@ -10107,9 +10401,6 @@ msgstr ""
 msgid "Full build number"
 msgstr "Serial Number"
 
-msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
-msgstr ""
-
 #, fuzzy
 msgid "Function"
 msgstr "Action"
@@ -10146,9 +10437,6 @@ msgstr ""
 
 msgid "General"
 msgstr "General"
-
-msgid "General Information"
-msgstr "General Information"
 
 #, fuzzy
 msgid "Generate a new signing request"
@@ -10269,8 +10557,9 @@ msgstr ""
 msgid "Global Options"
 msgstr "Boot Options:"
 
-msgid "Global Saved Filters (appear in every user's filter picker)"
-msgstr ""
+#, fuzzy
+msgid "Global Saved Filters"
+msgstr "Delete Selected"
 
 #, fuzzy
 msgid "Global Settings Update Fail"
@@ -10524,6 +10813,9 @@ msgstr "Error Code"
 msgid "HTTP"
 msgstr ""
 
+msgid "HTTP netboot, or HTTPS netboot with a public certificate"
+msgstr ""
+
 msgid "HTTP service (TCP 80)"
 msgstr ""
 
@@ -10539,6 +10831,12 @@ msgid "HTTPS certificate"
 msgstr "Create New %s"
 
 msgid "HTTPS netboot is one decision, not three."
+msgstr ""
+
+msgid "HTTPS netboot with a certificate from a private CA"
+msgstr ""
+
+msgid "HTTPS netboot with a private CA"
 msgstr ""
 
 #, fuzzy
@@ -10671,9 +10969,6 @@ msgstr "Storage Node Updated"
 msgid "Hardware Models"
 msgstr "Printer Model"
 
-msgid "Hardware Models (name the kinds of machine, and the rules that give a host its model from its inventory)"
-msgstr ""
-
 #, fuzzy
 msgid "Hardware Report"
 msgstr "Hardware Information"
@@ -10796,6 +11091,10 @@ msgstr "Images"
 
 #, fuzzy
 msgid "Hide source images"
+msgstr "Images"
+
+#, fuzzy
+msgid "Hide source snapins"
 msgstr "Images"
 
 msgid "Hide this notice"
@@ -11405,10 +11704,10 @@ msgstr "Failed to create inventory for this host!"
 msgid "If disabled, the client will not make changes until all users are logged off"
 msgstr ""
 
-msgid "If none is ticked, every event is sent."
+msgid "If it is not the same as here, do not confirm. This check stops you from trusting the wrong key, from a USB stick and from the network."
 msgstr ""
 
-msgid "If that chain loads but the network never comes up, the firmware's own UEFI network stack is at fault. Point the boot filename at"
+msgid "If none is ticked, every event is sent."
 msgstr ""
 
 msgid "If the account has a link to another LDAP server, that server must accept the same sign-in. To let a new directory entry use the account, remove every link that belongs to the old one."
@@ -11417,8 +11716,7 @@ msgstr ""
 msgid "If the account signs in only with an identity provider, nobody can sign in to it after its last identity is unlinked."
 msgstr ""
 
-#, php-format
-msgid "If the network never comes up, use %1$s instead (arm64: %2$s)."
+msgid "If the disk uses BitLocker, save the recovery key first. New Secure Boot keys can start BitLocker recovery."
 msgstr ""
 
 msgid "If the new subnet contains the address you connect from, the server replies to you can leave through the new VLAN and your session can drop. The change then rolls back, because you cannot confirm it. Confirm from a computer on another subnet."
@@ -11613,8 +11911,9 @@ msgstr "Protected"
 msgid "Image Associated"
 msgstr "Image Association"
 
-msgid "Image Boot PINs (read an issued PIN again)"
-msgstr ""
+#, fuzzy
+msgid "Image Boot PINs"
+msgstr "Boot Options:"
 
 #, fuzzy
 msgid "Image Compression Rating"
@@ -11675,10 +11974,6 @@ msgid "Image Path"
 msgstr "Image Path"
 
 #, fuzzy
-msgid "Image Primary Storage Group"
-msgstr "Storage Group"
-
-#, fuzzy
 msgid "Image Protected"
 msgstr "Protected"
 
@@ -11706,8 +12001,9 @@ msgstr "Storage Node Created"
 msgid "Image Task Completed"
 msgstr "after task completion"
 
-msgid "Image Transfer (pull image bytes to an independent FOG server)"
-msgstr ""
+#, fuzzy
+msgid "Image Transfer"
+msgstr "Image Transfer Log"
 
 msgid "Image Type"
 msgstr "Image Type"
@@ -11996,8 +12292,8 @@ msgid "Impersonating"
 msgstr "Image Association"
 
 #, fuzzy
-msgid "Impersonation (act as another user)"
-msgstr "Session Name"
+msgid "Impersonation"
+msgstr "Image Association"
 
 #, fuzzy
 msgid "Impersonation ended"
@@ -12015,6 +12311,10 @@ msgstr "Import"
 #, php-format
 msgid "Import %s from a fog-export document or a CSV"
 msgstr ""
+
+#, fuzzy
+msgid "Import & Export"
+msgstr "Import Hosts"
 
 #, fuzzy
 msgid "Import Broadcasts"
@@ -12766,6 +13066,14 @@ msgstr ""
 msgid "It must be between 3 and 50 characters."
 msgstr ""
 
+#, php-format
+msgid "It must be the shim, %1$s. The file %2$s is signed only by this server, so a computer that does not have this server's certificate in %3$s refuses it. When FOG runs your DHCP server, FOG sets the file. For arm64, and for HTTPS netboot with a private CA, see \"DHCP boot files for Secure Boot\" below."
+msgstr ""
+
+#, fuzzy
+msgid "It needs an API token."
+msgstr "Access Token"
+
 #, fuzzy
 msgid "It no longer exists."
 msgstr " no longer exists"
@@ -12851,6 +13159,10 @@ msgstr "Create New %s"
 
 msgid "Keep only these fields in each returned row, as field names joined with commas. The id is always included. The keys of a requested expand token are kept. A field the class does not declare answers 400 `validation.unknown_field` (422 on /api/v1)."
 msgstr ""
+
+#, fuzzy
+msgid "Keep selected"
+msgstr "Delete Selected"
 
 msgid "Keep the script password check"
 msgstr ""
@@ -13711,6 +14023,9 @@ msgstr ""
 msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the kernels installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
 msgstr ""
 
+msgid "Load"
+msgstr ""
+
 msgid "Load (Used + Queued / Max Clients)"
 msgstr ""
 
@@ -13905,6 +14220,22 @@ msgid "MAC or DUID"
 msgstr ""
 
 #, fuzzy
+msgid "MAC vendor list deleted"
+msgstr "Hosts in Task"
+
+#, fuzzy
+msgid "MAC vendor list not deleted"
+msgstr "Hosts in Task"
+
+#, fuzzy
+msgid "MAC vendor list not updated"
+msgstr "Plugin Name"
+
+#, fuzzy
+msgid "MAC vendor list updated"
+msgstr "User updated"
+
+#, fuzzy
 msgid "MSI -- Network Installer"
 msgstr "Network Printer"
 
@@ -13931,19 +14262,21 @@ msgid "Mail command"
 msgstr "Snapin Command"
 
 #, fuzzy
-msgid "Main Navigation"
-msgstr "Image Association"
-
-#, fuzzy
 msgid "Main navigation"
 msgstr "Image Association"
 
 msgid "Maintained by the server. It may be sent back unchanged, but a request that would change it is refused."
 msgstr ""
 
+msgid "Maintainer"
+msgstr ""
+
 #, fuzzy
 msgid "Make and model"
 msgstr "Update Printer"
+
+msgid "Make another group primary first, or use Remove selected."
+msgstr ""
 
 msgid "Make another image from a WIM file"
 msgstr ""
@@ -14197,6 +14530,10 @@ msgstr "Memory"
 msgid "Memory limit cannot be less than 128"
 msgstr "Menu Item or title cannot be blank"
 
+#, fuzzy
+msgid "Memory usage"
+msgstr "Memory"
+
 msgid "Memtest payload"
 msgstr ""
 
@@ -14382,6 +14719,10 @@ msgid "More IP addresses of this node. The address on the General tab stays the 
 msgstr ""
 
 #, fuzzy
+msgid "More information"
+msgstr "Information"
+
+#, fuzzy
 msgid "More install examples"
 msgstr "Failed to connect"
 
@@ -14428,7 +14769,8 @@ msgstr "Motherboard Version"
 msgid "Mount folder"
 msgstr "Invalid Folder"
 
-msgid "Mount the disk and put it in /etc/fstab first. Then make the folders of the pool, and give them to the storage account:"
+#, php-format
+msgid "Mount the disk and put it in /etc/fstab first. Then make the folders of the pool, and give them to the storage account %s:"
 msgstr ""
 
 msgid "Move"
@@ -14617,9 +14959,6 @@ msgstr "User update failed"
 msgid "Network"
 msgstr "Network Printer"
 
-msgid "Network (VLAN interfaces, DNS and lease import on this server)"
-msgstr ""
-
 #, fuzzy
 msgid "Network (on the wire)"
 msgstr "Network Printer"
@@ -14627,9 +14966,6 @@ msgstr "Network Printer"
 #, fuzzy
 msgid "Network Discovery"
 msgstr "Network Printer"
-
-msgid "Network Information"
-msgstr "Network Information"
 
 #, fuzzy
 msgid "Network Interface"
@@ -14709,10 +15045,6 @@ msgid "New"
 msgstr "New"
 
 #, fuzzy
-msgid "New Address"
-msgstr "IP Address"
-
-#, fuzzy
 msgid "New image"
 msgstr "Image"
 
@@ -14781,10 +15113,6 @@ msgstr ""
 
 #, fuzzy
 msgid "Next due"
-msgstr "Not a number"
-
-#, fuzzy
-msgid "Next page"
 msgstr "Not a number"
 
 #, fuzzy
@@ -14883,6 +15211,10 @@ msgstr ""
 msgid "No agent has reported a version yet."
 msgstr "There are no snapins associated with this host"
 
+#, fuzzy
+msgid "No answer from the server"
+msgstr "There are no groups on this server."
+
 msgid "No applicable peer approval."
 msgstr ""
 
@@ -14912,6 +15244,9 @@ msgstr "There are no snapins on this server."
 #, fuzzy
 msgid "No background operations match."
 msgstr "Host Location"
+
+msgid "No backup"
+msgstr ""
 
 msgid "No bandwidth budget for this node; starting the session"
 msgstr ""
@@ -15251,10 +15586,6 @@ msgstr ""
 msgid "No module matches."
 msgstr "Host Location"
 
-#, fuzzy
-msgid "No more addresses"
-msgstr "IP Address"
-
 msgid "No need to sync"
 msgstr ""
 
@@ -15450,6 +15781,9 @@ msgstr ""
 msgid "No server that holds this image can serve it over HTTPS."
 msgstr ""
 
+msgid "No setting can use an unclassified file."
+msgstr ""
+
 msgid "No settings match your search."
 msgstr ""
 
@@ -15562,14 +15896,6 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 
 msgid "No storage pool has the path and the FTP path of this storage node, so deploys would look for the image in the default pool."
 msgstr ""
-
-#, fuzzy
-msgid "No storagegroups assigned to this image"
-msgstr "An image already exists with this name!"
-
-#, fuzzy
-msgid "No storagegroups assigned to this snapin"
-msgstr "The image storage group assigned is not valid"
 
 #, fuzzy, php-format
 msgid "No such %s."
@@ -15731,6 +16057,9 @@ msgid "No viable macs to use"
 msgstr "Not able to update"
 
 msgid "No viable storage groups found"
+msgstr ""
+
+msgid "Nobody has to confirm anything at the computer. You need no USB stick and no password, and no blue screen opens."
 msgstr ""
 
 #, fuzzy, php-format
@@ -15923,6 +16252,14 @@ msgid "Not deleting image folder %1$s on %2$s: could not check whether another i
 msgstr ""
 
 #, php-format
+msgid "Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) has the image path %5$s. It can use these files, because two storage nodes can use the same folder. Before you delete the folder by hand, check that the storage nodes of that image do not use the same folder."
+msgstr ""
+
+#, php-format
+msgid "Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) in Recently Deleted has the image path %5$s. It can use these files, because two storage nodes can use the same folder. The delete waits until that image is restored or deleted for good."
+msgstr ""
+
+#, php-format
 msgid "Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) in Recently Deleted still needs it."
 msgstr ""
 
@@ -15943,7 +16280,15 @@ msgid "Not deleting snapin file %1$s on %2$s: could not check whether another sn
 msgstr ""
 
 #, php-format
+msgid "Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) in Recently Deleted names the file %5$s. It can use this file, because two storage nodes can use the same folder. The delete waits until that snapin is restored or deleted for good."
+msgstr ""
+
+#, php-format
 msgid "Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) in Recently Deleted still needs it."
+msgstr ""
+
+#, php-format
+msgid "Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) names the file %5$s. It can use this file, because two storage nodes can use the same folder. Before you delete the file by hand, check that the storage nodes of that snapin do not use the same folder."
 msgstr ""
 
 #, php-format
@@ -16155,6 +16500,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Not signed in"
+msgstr "Installed Plugins"
+
+#, fuzzy
+msgid "Not signed."
 msgstr "Installed Plugins"
 
 msgid "Not syncing"
@@ -16459,6 +16808,9 @@ msgstr ""
 msgid "Off by default on purpose. Trust in FOG's CA reaches a client when fog-client installs it there, so on a server whose clients are not enrolled yet a forced redirect breaks exactly the machines that cannot fix themselves. Turn it on once trust is in place. It does NOT affect netboot -- that is the separate setting below. Turning it on is not fully reversible: it also sends HSTS, and a browser that has seen that header refuses plain HTTP to this host for six months out of its own cache, whatever this server later says."
 msgstr ""
 
+msgid "Off: a person loses API access at their next sign-in here. Until then their User API Token still works. To stop it now, turn off API access of the person. On: a new person starts with API access, and an administrator can turn it off for one person."
+msgstr ""
+
 msgid "Offered"
 msgstr ""
 
@@ -16481,6 +16833,9 @@ msgstr "Ping Hosts"
 msgid "Offline mode is on."
 msgstr "Ping Hosts"
 
+msgid "Old addresses without a version (deprecated)"
+msgstr ""
+
 msgid "Old files of failed captures are not deleted now"
 msgstr ""
 
@@ -16491,6 +16846,10 @@ msgstr ""
 #, fuzzy
 msgid "Old key must be a string"
 msgstr "Event must be a string"
+
+#, php-format
+msgid "Older copies that belong to no image any more stay on %1$s too: %2$s"
+msgstr ""
 
 #, php-format
 msgid "Older copy of the image removed from %1$s: %2$s"
@@ -16524,10 +16883,6 @@ msgstr ""
 
 msgid "On reboot we will try to find a new node"
 msgstr ""
-
-#, fuzzy
-msgid "On the node"
-msgstr "Removed"
 
 #, fuzzy
 msgid "On the source server"
@@ -16677,10 +17032,6 @@ msgstr ""
 msgid "Only a user with full access can change the sign-in source of an account, or rename an account that has one."
 msgstr ""
 
-#, fuzzy
-msgid "Only a user with full access can change these addresses."
-msgstr "Failed to create Snapin Job"
-
 msgid "Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields."
 msgstr ""
 
@@ -16767,6 +17118,9 @@ msgstr ""
 msgid "Only when no Authorization header is sent."
 msgstr ""
 
+msgid "Open \"View key\" and compare the fingerprint with this page."
+msgstr ""
+
 #, fuzzy
 msgid "Open Plugins"
 msgstr "Plugin"
@@ -16776,6 +17130,13 @@ msgstr ""
 
 #, fuzzy
 msgid "Open the client page"
+msgstr "Create New %s"
+
+msgid "Open the firmware of the computer and put it in Setup Mode. Most firmware calls this \"Custom mode\". If the firmware can remove only the platform key (PK), for example with \"Reset to Setup Mode\", use that. \"Erase all Secure Boot settings\" or \"Clear Secure Boot keys\" also deletes the keys of the maker, and FOG cannot bring them back."
+msgstr ""
+
+#, fuzzy
+msgid "Open the image"
 msgstr "Create New %s"
 
 #, fuzzy
@@ -17665,9 +18026,6 @@ msgstr ""
 msgid "Plugins"
 msgstr "Plugin"
 
-msgid "Plugins (uploading a plugin needs full access)"
-msgstr ""
-
 #, fuzzy
 msgid "Plugins Forgotten"
 msgstr "Plugin Name"
@@ -17690,9 +18048,6 @@ msgstr ""
 #, fuzzy
 msgid "Plugins updated!"
 msgstr "Plugin Name"
-
-msgid "Point your DHCP boot filename at"
-msgstr ""
 
 msgid "Pool"
 msgstr ""
@@ -17731,9 +18086,6 @@ msgid "Post-download"
 msgstr "Download Failed"
 
 msgid "Post-download Scripts"
-msgstr ""
-
-msgid "Post-download Scripts (runs as root on every deploy)"
 msgstr ""
 
 msgid "Post-init"
@@ -17987,6 +18339,9 @@ msgstr ""
 msgid "Problems"
 msgstr "Not a number"
 
+msgid "Processor"
+msgstr ""
+
 msgid "Processors"
 msgstr ""
 
@@ -18013,12 +18368,12 @@ msgid "Proposed address"
 msgstr "IP Address"
 
 #, fuzzy
-msgid "Protect"
-msgstr "Protected"
-
-#, fuzzy
 msgid "Protect or label an archived generation"
 msgstr "Host Registration"
+
+#, fuzzy
+msgid "Protect selected"
+msgstr "Delete Selected"
 
 msgid "Protected"
 msgstr "Protected"
@@ -18132,12 +18487,19 @@ msgstr "Access"
 msgid "Pull again when the source has a new generation"
 msgstr ""
 
+msgid "Pull each group below and its hosts? A group or host whose name exists here is skipped."
+msgstr ""
+
 #, fuzzy
 msgid "Pull firmware cache"
 msgstr "Printer Name"
 
 #, fuzzy
 msgid "Pull group"
+msgstr "group"
+
+#, fuzzy
+msgid "Pull host groups"
 msgstr "group"
 
 #, fuzzy
@@ -18152,9 +18514,6 @@ msgid "Pull now"
 msgstr ""
 
 msgid "Pull recorded, activity unconfirmed"
-msgstr ""
-
-msgid "Pull this group and its hosts? A group or host whose name exists here is skipped."
 msgstr ""
 
 #, fuzzy
@@ -18190,10 +18549,13 @@ msgstr "Could not read tmp file."
 msgid "Pushbullet did not answer"
 msgstr "Pushbullet Accounts"
 
+msgid "Put a normal Ubuntu or Debian live image on a USB stick. Copy all three files from \"Downloads\" to the same stick."
+msgstr ""
+
 msgid "Put a rule for a few machines above a general rule that matches them too. A new order changes no host until the inventory is read again or you press Apply rules now."
 msgstr ""
 
-msgid "Put the group and its hosts in site"
+msgid "Put each group and its hosts in site"
 msgstr ""
 
 #, fuzzy
@@ -18240,8 +18602,9 @@ msgstr ""
 msgid "Queues one `webhook.test` delivery for this endpoint only and returns at once. The sender sends it on its next pass. `data` of the event holds the endpoint id."
 msgstr ""
 
-msgid "Quick Registration Profiles (decide how a host that registers at boot is named, imaged and grouped)"
-msgstr ""
+#, fuzzy
+msgid "Quick Registration Profiles"
+msgstr "Host Registration"
 
 msgid "Quick registration stopped: a host with this name already exists. Rename that host or change the quick registration name pattern."
 msgstr ""
@@ -18252,9 +18615,6 @@ msgstr "Active Multicast Tasks"
 
 msgid "REST API reference"
 msgstr ""
-
-msgid "RX"
-msgstr "RX"
 
 msgid "Range"
 msgstr ""
@@ -18281,9 +18641,6 @@ msgid "Re-Transmit Hello Interval"
 msgstr ""
 
 msgid "Re-check Interval"
-msgstr ""
-
-msgid "Re-run the installer and read what it prints under \"Publishing Secure Boot variable updates\" -- it names which of the three applied here."
 msgstr ""
 
 msgid "Re-run the installer on that node to install the key. After that, you can disable password logins."
@@ -18398,6 +18755,10 @@ msgstr "Replication Bandwidth"
 #, fuzzy
 msgid "Receive Bandwidth must be empty or a whole number from 0 to 2147483647 Kbps."
 msgstr "Event must be a string"
+
+#, fuzzy
+msgid "Received"
+msgstr "Receive"
 
 msgid "Received, in megabits per second, rounded to 2 places."
 msgstr ""
@@ -18682,9 +19043,6 @@ msgstr "Not Available"
 msgid "Remote FOG Servers"
 msgstr "There are no snapins on this server."
 
-msgid "Remote FOG Servers (pull image bytes from another FOG server)"
-msgstr ""
-
 msgid "Remote Image Synchronization"
 msgstr ""
 
@@ -18754,6 +19112,10 @@ msgid "Remove a storage pool"
 msgstr "Primary Storage Group"
 
 #, fuzzy
+msgid "Remove addresses"
+msgstr "IP Address"
+
+#, fuzzy
 msgid "Remove agent seat"
 msgstr "Removed"
 
@@ -18786,9 +19148,6 @@ msgstr "Removed"
 msgid "Remove logo"
 msgstr "Removed"
 
-msgid "Remove minimum for this GUID"
-msgstr ""
-
 #, fuzzy
 msgid "Remove node key"
 msgstr "Removed"
@@ -18804,6 +19163,10 @@ msgstr "Removed"
 #, fuzzy
 msgid "Remove selected"
 msgstr "Remove selected snapins"
+
+#, fuzzy
+msgid "Remove server name"
+msgstr "Removed"
 
 #, fuzzy
 msgid "Remove software"
@@ -18827,7 +19190,13 @@ msgstr "Removed"
 msgid "Remove the organization logo in FOG Configuration."
 msgstr ""
 
+msgid "Remove the selected addresses from this node?"
+msgstr ""
+
 msgid "Remove the selected bundle grants? Hosts of this model lose the bundles."
+msgstr ""
+
+msgid "Remove the selected firmware minimums? Deployments to hosts of this model no longer check these devices."
 msgstr ""
 
 msgid "Remove the selected images from this model? The boot menu no longer deploys them to it."
@@ -18835,6 +19204,10 @@ msgstr ""
 
 msgid "Remove the selected rules? Hosts keep their model until the rules run again."
 msgstr ""
+
+#, fuzzy
+msgid "Remove {0} selected"
+msgstr "Remove selected snapins"
 
 msgid "Removed"
 msgstr "Removed"
@@ -18875,7 +19248,7 @@ msgstr "Removed"
 msgid "Removed: %s"
 msgstr "Removed"
 
-msgid "Removes the pool from FOG. The files on the disk stay. Needs full access: a user, and the scopes of a token, that hold `*`."
+msgid "Removes the pool from FOG. The files on the disk stay, except the uploads of captures that were cut off. Needs full access: a user, and the scopes of a token, that hold `*`."
 msgstr ""
 
 #, fuzzy
@@ -18977,7 +19350,10 @@ msgstr "Replication Bandwidth"
 msgid "Replication already running with PID"
 msgstr "Replication Bandwidth"
 
-msgid "Replication copies from the group with the newest copy. The primary group is where a capture goes when the host has no site master, and where deploys go outside every site."
+msgid "Replication copies from the group with the newest copy."
+msgstr ""
+
+msgid "Replication copies the snapin from the primary group to the other groups."
 msgstr ""
 
 msgid "Replication token created. Copy it now: it is shown only once."
@@ -19182,6 +19558,9 @@ msgstr ""
 msgid "Restart all %d hosts in this group?"
 msgstr "Delete all hosts within group"
 
+msgid "Restart, confirm the key on the blue screen, and enter that password. If the blue screen does not open, start from the same stick again, or from the network with the shim. A start of Windows does not open it."
+msgstr ""
+
 msgid "Restarts the selected machines. As with Shut Down, the FOG client carries this out at its next check-in."
 msgstr ""
 
@@ -19275,6 +19654,12 @@ msgstr "Registered Hosts"
 #, php-format
 msgid "Restored generation %1$d of image ID %2$d as image ID %3$d"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Restored: %d item."
+msgid_plural "Restored: %d items."
+msgstr[0] "Registered Hosts"
+msgstr[1] "Registered Hosts"
 
 #, fuzzy
 msgid "Restores from storage pools skipped"
@@ -19629,6 +20014,10 @@ msgstr ""
 msgid "Rules"
 msgstr "Module Name"
 
+#, php-format
+msgid "Run %s from the stick. Compare the fingerprint that it shows with the SHA-256 on this page. Choose a one-time password when the script asks."
+msgstr ""
+
 #, fuzzy
 msgid "Run History"
 msgstr "Login History"
@@ -19659,6 +20048,9 @@ msgid "Run the FOG installer once to show these names."
 msgstr ""
 
 msgid "Run the FOG installer, or run /opt/fog/pki/renewal-helper --zone web"
+msgstr ""
+
+msgid "Run the installer again. Read what it prints under \"Publishing Secure Boot variable updates\". It names the reason."
 msgstr ""
 
 msgid "Run the installer on this node. If its node key waits for approval, approve it first."
@@ -19861,6 +20253,10 @@ msgstr "Started sync for"
 msgid "Saved key on %1$s for %2$s"
 msgstr "User created"
 
+#, php-format
+msgid "Saved plugin rows that were not restored: %d."
+msgstr ""
+
 msgid "Saved."
 msgstr ""
 
@@ -19910,6 +20306,9 @@ msgstr "Scheduler"
 #, fuzzy
 msgid "Schedule saved."
 msgstr "Scheduler"
+
+msgid "Schedule the task \"Enroll Secure Boot\" for the host or the group."
+msgstr ""
 
 #, fuzzy
 msgid "Scheduled Apply"
@@ -20145,6 +20544,10 @@ msgstr ""
 msgid "Seconds left to confirm"
 msgstr ""
 
+#, php-format
+msgid "Seconds left to confirm: %d"
+msgstr ""
+
 msgid "Seconds to wait before the same request is tried again. Sent with a 429, with a 503 `server.busy` and with a 409 `idempotency.in_progress`."
 msgstr ""
 
@@ -20233,22 +20636,23 @@ msgstr ""
 msgid "Secure Boot ON"
 msgstr ""
 
-msgid "Secure Boot does not need to be enabled on a client to enroll its key -- either route works the same way with it off, which lets you stage enrollment fleet-wide before ever turning it on."
+msgid "Secure Boot can be off when you enroll the key. So you can enroll all computers first, and turn Secure Boot on later."
 msgstr ""
 
 #, fuzzy
 msgid "Secure Boot enrollment date is not a valid date"
 msgstr "There are no images on this server."
 
-msgid "Secure Boot enrollment material is switched off for this install, or no signing key is configured -- so no platform keys were minted."
-msgstr ""
-
 #, fuzzy
 msgid "Secure Boot enrollment skipped: the server is missing an enrollment file."
 msgstr "There are no images on this server."
 
 #, fuzzy
-msgid "Secure Boot kernel signing is not configured on this server"
+msgid "Secure Boot is already on, and the computer does not trust this server?"
+msgstr "There are no images on this server."
+
+#, fuzzy
+msgid "Secure Boot off is not Setup Mode."
 msgstr "There are no images on this server."
 
 #, fuzzy
@@ -20388,8 +20792,20 @@ msgid "Select one PIN that can be revealed"
 msgstr " | File or path cannot be reached"
 
 #, fuzzy
+msgid "Select one archived generation"
+msgstr "Host Registration"
+
+#, fuzzy
+msgid "Select one associated group that is not the primary group."
+msgstr "Image is not enabled"
+
+#, fuzzy
 msgid "Select one client to rotate."
 msgstr "Snapin History"
+
+#, fuzzy
+msgid "Select one confirmed VLAN"
+msgstr "Create New %s"
 
 #, fuzzy
 msgid "Select one deleted item."
@@ -20400,14 +20816,62 @@ msgid "Select one host only"
 msgstr "Select a cron type"
 
 #, fuzzy
+msgid "Select one image"
+msgstr "Create New %s"
+
+#, fuzzy
 msgid "Select one image that is not a WIM image"
 msgstr "Image is not enabled"
+
+#, fuzzy
+msgid "Select one name"
+msgstr "Create New %s"
 
 msgid "Select one or more compared settings."
 msgstr ""
 
+#, fuzzy
+msgid "Select one or more disabled rows"
+msgstr "Failed to create Host"
+
+#, fuzzy
+msgid "Select one or more enabled rows"
+msgstr "Failed to create Host"
+
+#, fuzzy
+msgid "Select one or more files that are not kept"
+msgstr "Failed to create Host"
+
+#, fuzzy
+msgid "Select one or more images whose local copy changed"
+msgstr "Failed to create Host"
+
+#, fuzzy
+msgid "Select one or more kept files"
+msgstr "Failed to create Host"
+
+#, fuzzy
+msgid "Select one or more linked images"
+msgstr "Failed to create Host"
+
+#, fuzzy
+msgid "Select one or more protected rows"
+msgstr "Failed to create Host"
+
 msgid "Select one or more rows first"
 msgstr ""
+
+#, fuzzy
+msgid "Select one or more rows that are not protected"
+msgstr "Failed to create Host"
+
+#, fuzzy
+msgid "Select one row"
+msgstr "Create New %s"
+
+#, fuzzy
+msgid "Select one snapin"
+msgstr "Create New %s"
 
 #, fuzzy
 msgid "Select one webhook"
@@ -20492,6 +20956,9 @@ msgid "Send the path of the folder as a text."
 msgstr ""
 
 msgid "Sensitive one-shot credential; returned only after the mTLS host has claimed the ready attempt."
+msgstr ""
+
+msgid "Sent"
 msgstr ""
 
 msgid "Sent as an Authorization: Bearer header, on its own &mdash; no fog-api-token header is needed alongside it. Each token acts with this user's roles."
@@ -20821,8 +21288,8 @@ msgid "Set Storage Group as Primary for Snapins"
 msgstr "Storage Group Name"
 
 #, fuzzy
-msgid "Set as"
-msgstr "Service update failed"
+msgid "Set as default"
+msgstr "Update Printer"
 
 #, fuzzy
 msgid "Set by the installer"
@@ -20849,6 +21316,9 @@ msgstr "Service update failed"
 #, fuzzy
 msgid "Set on all"
 msgstr "Service update failed"
+
+msgid "Set the DHCP boot file to the shim first (see below), also when Secure Boot is off. Without the shim, the blue screen does not open after the task."
+msgstr ""
 
 msgid "Set the IP address of this storage node first. \"Turn on for WIM imaging\" does not change a node with no address."
 msgstr ""
@@ -20933,9 +21403,6 @@ msgstr "Settings Updated"
 msgid "Setup Mode (unattended enrollment)"
 msgstr ""
 
-msgid "Setup Mode -- shown as \"Custom\" or \"Custom mode\" in most firmware menus -- is the state a machine is in when its platform key has been cleared, and it is the only state in which these databases can be written. Turning Secure Boot OFF is not the same thing and does not help: a machine with Secure Boot disabled still has a platform key, and still refuses the write. Look for \"Custom mode\", \"Erase all Secure Boot settings\" or \"Clear Secure Boot keys\" in the firmware."
-msgstr ""
-
 #, fuzzy
 msgid "Share Change Fail"
 msgstr "Shutdown"
@@ -20951,8 +21418,9 @@ msgstr "Service Status"
 msgid "Shares"
 msgstr ""
 
-msgid "Shares of Storage Nodes (turn on or off a share that was marked for the web page on the node)"
-msgstr ""
+#, fuzzy
+msgid "Shares of Storage Nodes"
+msgstr "Storage Node"
 
 msgid "Show"
 msgstr ""
@@ -20963,6 +21431,10 @@ msgstr ""
 #, fuzzy
 msgid "Show all"
 msgstr "Shutdown"
+
+#, fuzzy, php-format
+msgid "Show or hide %s"
+msgstr "Images"
 
 #, fuzzy
 msgid "Show password"
@@ -20979,6 +21451,10 @@ msgstr "Images"
 #, fuzzy
 msgid "Show source snapins"
 msgstr "Images"
+
+#, fuzzy, php-format
+msgid "Show the whole description of %s"
+msgstr "Storage Node Description"
 
 msgid "Show with"
 msgstr ""
@@ -21084,6 +21560,9 @@ msgstr "has been destroyed"
 msgid "Shuts down the selected machines. The FOG client carries this out at its next check-in, so a machine that is off, or has no client installed, is unaffected."
 msgstr ""
 
+msgid "Side menu"
+msgstr ""
+
 #, fuzzy
 msgid "Sign In"
 msgstr "Signed"
@@ -21113,14 +21592,15 @@ msgstr "Signed"
 msgid "Sign-in failed"
 msgstr "Load failed: %s"
 
+#, fuzzy
+msgid "Signed"
+msgstr "No node associated"
+
 #, php-format
 msgid "Signed in as %s."
 msgstr ""
 
 msgid "Signed metadata verified"
-msgstr ""
-
-msgid "Signing is already done on this server. The remaining work is per-client and has to be done by someone at the machine -- that is what makes enrollment a deliberate act rather than something a server can do to a client remotely."
 msgstr ""
 
 msgid "Signing request generated"
@@ -21461,10 +21941,6 @@ msgid "Snapin Pack Template"
 msgstr "Snapin Template"
 
 #, fuzzy
-msgid "Snapin Primary Storage Group"
-msgstr "Snapin Storage Group"
-
-#, fuzzy
 msgid "Snapin Protected"
 msgstr "Snapin updated"
 
@@ -21501,8 +21977,9 @@ msgstr "Snapin Template"
 msgid "Snapin Timeout"
 msgstr "Session timeout"
 
-msgid "Snapin Transfer (pull snapin bytes to an independent FOG server)"
-msgstr ""
+#, fuzzy
+msgid "Snapin Transfer"
+msgstr "Snapin Transfer Log"
 
 #, fuzzy
 msgid "Snapin Type"
@@ -21730,6 +22207,9 @@ msgstr ""
 msgid "Somebody added or removed a rule since you opened this list. Nothing was saved. Reload the page and set the order again."
 msgstr ""
 
+msgid "Someone must be at the computer. Secure Boot can be on or off."
+msgstr ""
+
 msgid "Source"
 msgstr ""
 
@@ -21835,6 +22315,12 @@ msgstr "Start Time"
 msgid "Start one directory rejoin attempt"
 msgstr ""
 
+msgid "Start the computer from the stick. Leave Secure Boot on. You do not have to change the firmware."
+msgstr ""
+
+msgid "Start the enrollment in one of these ways:"
+msgstr ""
+
 #, fuzzy
 msgid "Start the sessions"
 msgstr "Start Multicast Session"
@@ -21931,8 +22417,9 @@ msgstr ""
 msgid "Stop"
 msgstr ""
 
-msgid "Stop keeping"
-msgstr ""
+#, fuzzy
+msgid "Stop keeping selected"
+msgstr "Snapin updated"
 
 msgid "Stop managing (leave installed)"
 msgstr ""
@@ -22133,6 +22620,9 @@ msgstr "Storage Node Name"
 msgid "Storage Node created successfully"
 msgstr "Storage Node Created"
 
+msgid "Storage Node did not return boot file information"
+msgstr ""
+
 #, fuzzy
 msgid "Storage Node is currently unavailable"
 msgstr "No hash available"
@@ -22196,9 +22686,6 @@ msgstr "Host ID"
 #, fuzzy
 msgid "Storage Sync"
 msgstr "Storage"
-
-msgid "Storage Sync (decides which folders are copied to every node, and which storage groups receive the root-run scripts)"
-msgstr ""
 
 #, fuzzy
 msgid "Storage Sync Item Create Fail"
@@ -22297,6 +22784,10 @@ msgstr "Storage Group Created"
 #, fuzzy
 msgid "Storage pool updated."
 msgstr "Storage Node Updated"
+
+#, fuzzy
+msgid "Storage pools"
+msgstr "Host ID"
 
 #, fuzzy
 msgid "Storage pools must be added on the main server."
@@ -22523,9 +23014,6 @@ msgstr "Snapins"
 msgid "System"
 msgstr "System Type"
 
-msgid "System (database export with every stored secret; trusted certificate authorities)"
-msgstr ""
-
 #, fuzzy
 msgid "System Log"
 msgstr "System Type"
@@ -22599,9 +23087,6 @@ msgstr "There are no snapins on this server."
 
 msgid "TTL"
 msgstr ""
-
-msgid "TX"
-msgstr "TX"
 
 #, fuzzy
 msgid "Table"
@@ -23033,13 +23518,7 @@ msgstr "There are no images on this server."
 msgid "That is longer than the maximum of %s."
 msgstr ""
 
-msgid "That is one visit to the firmware screen per machine, once, and it can be the same visit that turns Secure Boot on afterward."
-msgstr ""
-
 msgid "That is the recommended state. Restore it only to issue a new intermediate or a certificate for a new storage node, then move it back."
-msgstr ""
-
-msgid "That is the signed chain staged by the installer; the default boot file is unsigned and a Secure Boot client will refuse it. This applies to HTTP netboot and to HTTPS netboot with a publicly-issued certificate -- see below for a private CA"
 msgstr ""
 
 #, fuzzy
@@ -23135,10 +23614,6 @@ msgstr ""
 msgid "The %s operator on %s needs one non-empty value."
 msgstr ""
 
-#, php-format
-msgid "The %s package is not installed and could not be built from source."
-msgstr ""
-
 #, fuzzy, php-format
 msgid "The %s permission."
 msgstr "Version"
@@ -23154,6 +23629,10 @@ msgstr ""
 #, php-format
 msgid "The %s write was not made: the main server did not take it"
 msgstr ""
+
+#, fuzzy
+msgid "The API access of the account could not be stored."
+msgstr "has been successfully updated"
 
 #, fuzzy
 msgid "The API is disabled"
@@ -23224,9 +23703,6 @@ msgstr "Donations are disabled"
 #, fuzzy
 msgid "The DNS record was enabled."
 msgstr "No file was uploaded"
-
-msgid "The Enroll Secure Boot task type does all of this for you: schedule it against a host or a group from Task Scheduling and the client boots FOS, which stages the request itself -- or enrolls outright with nothing to confirm, if the machine is in Setup Mode. The Enroll Secure Boot Key menu item stays for answering a pending request by hand, or for enrolling from local media on a machine FOS cannot boot."
-msgstr ""
 
 msgid "The FOG Client key changed since this page loaded. Reload the page and check again."
 msgstr ""
@@ -23351,6 +23827,10 @@ msgstr ""
 msgid "The MAC is being assigned. Retry in a moment."
 msgstr ""
 
+#, fuzzy
+msgid "The MAC vendor list is empty now."
+msgstr "Task type is not valid"
+
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
 
@@ -23471,6 +23951,13 @@ msgstr ""
 msgid "The URL points at this server (%s)"
 msgstr "There are no groups on this server."
 
+#, fuzzy
+msgid "The USB script shows this value."
+msgstr "Donations are disabled"
+
+msgid "The User API Token and Basic sign-in of these users stop. Bearer tokens that start with fog_ keep working. To stop those, disable the accounts or the tokens. API access stays off when a directory user signs in again."
+msgstr ""
+
 #, php-format
 msgid "The WIM file changed after %s chose its edition. Choose the edition again on the WIM File tab of this image."
 msgstr ""
@@ -23585,6 +24072,9 @@ msgid "The answer of the check."
 msgstr "Could not read temp file"
 
 msgid "The answer of the main server is ignored: it asks for more than the shares of this machine."
+msgstr ""
+
+msgid "The answer of the site had no list in it. The old list stays."
 msgstr ""
 
 #, fuzzy
@@ -23726,6 +24216,16 @@ msgid "The bearer token is not valid."
 msgstr "Task type is not valid"
 
 #, php-format
+msgid "The blue MOK Manager screen opens. Press a key at once. Choose \"Enroll MOK\". After the boot menu, choose \"Enroll key from disk\" and %s."
+msgstr ""
+
+msgid "The blue MOK Manager screen shows this value under \"View key\"."
+msgstr ""
+
+msgid "The blue screen closes after about 10 seconds with no key, and the computer starts without the new key. The request is then gone, and you must make it again. The screen also restarts the computer after a few minutes with no input. FOG cannot change these times."
+msgstr ""
+
+#, php-format
 msgid "The body has an unknown key: %s."
 msgstr ""
 
@@ -23845,10 +24345,13 @@ msgstr "Storage Group Updated"
 msgid "The cached manifest is missing on the FOG server"
 msgstr "There are no snapins on this server."
 
+msgid "The caller also needs tasktype.*. A list of single task types is not enough; without tasktype.* the answer is 403."
+msgstr ""
+
 msgid "The caller must also hold bundle.edit and must not be limited to sites. Otherwise the answer is 403 and nothing is written."
 msgstr ""
 
-msgid "The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. A path that is not exactly the path of an image or the file of a snapin needs full access. Otherwise the answer is 403 and nothing is written. The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check. The answer is also 409 for an edit of the path, pathtype, storagegroupID or stateID of a row that FOG queued with the delete of an image: use /filedeletequeue/{id}/cancel to stop it. The files stay on a node while an image or a snapin there uses them, and the row is still completed."
+msgid "The caller must also hold image.delete for the pathtype Image, or snapin.delete for Snapin. A path that is not exactly the path of an image or the file of a snapin needs full access. Otherwise the answer is 403 and nothing is written. The answer is 409 when the image or snapin is protected, or when a host outside the sites of the caller uses the image. An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check. The answer is also 409 for an edit of the path, pathtype, storagegroupID or stateID of a row that FOG queued with the delete of an image: use /filedeletequeue/{id}/cancel to stop it. The files stay when an image of any storage node has the path, a path inside it or a path around it, or when a snapin of any storage node names the file. The row is still completed, or waits while FOG moves that image to another storage pool or does not know its pool. While such an image or snapin is in Recently Deleted, the files stay too, and the row waits."
 msgstr ""
 
 msgid "The caller must also hold image.edit and must not be limited to sites. Otherwise the answer is 403 and nothing is written."
@@ -24016,9 +24519,19 @@ msgstr "Could not read temp file"
 msgid "The command took too long on the node, and the share could not be turned off again. Turn it off here."
 msgstr ""
 
+msgid "The computer is in Setup Mode"
+msgstr ""
+
+#, fuzzy
+msgid "The computer is not in Setup Mode"
+msgstr "Method does not exist"
+
 #, fuzzy
 msgid "The computer reported this at the capture."
 msgstr "Interface"
+
+msgid "The computer starts FOS, enrolls the keys and finishes. Secure Boot can turn on at the next start. If it does not, turn it on in the firmware."
+msgstr ""
 
 msgid "The configured LDAPS CA path cannot be read by the web server, so it is being ignored and the system trust store used instead; verification against a private CA will fail until the path is readable"
 msgstr ""
@@ -24091,7 +24604,15 @@ msgid "The database could not be read"
 msgstr "Could not read temp file"
 
 #, fuzzy
+msgid "The database could not delete the list. The PHP error log has the cause."
+msgstr "Could not read temp file"
+
+#, fuzzy
 msgid "The database could not read it. The fault log has the details."
+msgstr "Could not read temp file"
+
+#, fuzzy
+msgid "The database could not save the list. The old list stays. The PHP error log has the cause."
 msgstr "Could not read temp file"
 
 #, fuzzy
@@ -24202,7 +24723,15 @@ msgstr "has been successfully updated"
 msgid "The disabled storage nodes that FOG did not check. Old files can still be there. Delete them before you enable the node again."
 msgstr ""
 
-msgid "The disk of this pool is not mounted. FOG does not write here. Mount it. An export that was there works again without the installer."
+#, fuzzy, php-format
+msgid "The disk of the storage pool %s is not mounted, or another disk is mounted there."
+msgstr "Storage Group Updated"
+
+#, fuzzy
+msgid "The disk of the storage pool of the image is not mounted, or another disk is mounted there."
+msgstr "Could not read temp file"
+
+msgid "The disk of this pool is not mounted. FOG does not write here. Mount it. If a computer still cannot open it then, restart the NFS server of the node."
 msgstr ""
 
 msgid "The document \"JSON (All)\" writes on the Export page, with no search applied: the same columns, foreign keys by name, the associations column, and the same export hook. The body is the document itself, not the usual envelope. It never includes a password hash. Only the rows the caller's site scope allows, as the list. Up to 10,000 rows: \"truncated\" is true, and the X-FOG-Truncated header is 1, when more exist. POST it back to /import on this or another server."
@@ -24251,6 +24780,9 @@ msgstr "Images"
 #, fuzzy
 msgid "The enrollment is no longer pending."
 msgstr " no longer exists"
+
+msgid "The enrollment material is off for this installation, or there is no signing key. So the installer made no platform keys."
+msgstr ""
 
 msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
 msgstr ""
@@ -24383,12 +24915,20 @@ msgstr ""
 msgid "The file names each object. It holds no database id, no password and no key. It holds no lease and no request queue."
 msgstr ""
 
+#, php-format
+msgid "The files %1$s, %2$s and %3$s are not on this server. There are three possible reasons:"
+msgstr ""
+
 msgid "The files are stored, but the database was not updated. The media is incomplete."
 msgstr ""
 
 #, fuzzy
 msgid "The files could not be kept in Recently Deleted, so nothing was deleted."
 msgstr "Could not read temp file"
+
+#, php-format
+msgid "The files of the image %s are in this storage pool, and their delete still waits. It runs by itself. Remove the storage pool after that. To see the delete or to cancel it, open Task Management, tab Queued Path Deletions."
+msgstr ""
 
 #, php-format
 msgid "The files of the image %s in Recently Deleted are in this storage pool. Restore the image or delete it permanently in Recently Deleted before removing this storage pool."
@@ -24516,6 +25056,14 @@ msgstr " | File or path cannot be reached"
 #, fuzzy, php-format
 msgid "The folder %s cannot be read."
 msgstr " | File or path cannot be reached"
+
+#, php-format
+msgid "The folder %s on the storage node has the upload of a failed capture. Copy what you need, delete the folder, and remove the storage pool again."
+msgstr ""
+
+#, php-format
+msgid "The folder %s stays on the disk. It can hold older generations of images. FOG does not delete it."
+msgstr ""
 
 msgid "The folder can hold old and new files while the copy runs."
 msgstr ""
@@ -24846,6 +25394,54 @@ msgstr ""
 msgid "The image \"%1$s\" now has its files in the folder %2$s. Change the path of this image. Nothing was moved or deleted."
 msgstr ""
 
+#, php-format
+msgid "The image %1$s cannot be deployed. Its storage pool %2$s on the storage node %3$s is turned off, and no other storage node can serve it."
+msgstr ""
+
+#, php-format
+msgid "The image %1$s cannot be deployed. Its storage pool %2$s on the storage node %3$s is turned off, and no other storage node for this host can serve it."
+msgstr ""
+
+#, php-format
+msgid "The image %1$s cannot be deployed. Multicast sends from the storage node %3$s, and its storage pool %2$s is turned off."
+msgstr ""
+
+#, php-format
+msgid "The image %1$s cannot be deployed. Multicast sends from the storage node %3$s, and the disk of its storage pool %2$s is not mounted."
+msgstr ""
+
+#, php-format
+msgid "The image %1$s cannot be deployed. Multicast sends from the storage node %3$s, and the disk of its storage pool %2$s was not mounted at the last check. After you mount the disk, open the Storage Pools tab of the storage node, so that FOG checks it again."
+msgstr ""
+
+#, php-format
+msgid "The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s is not mounted, and no other storage node can serve it."
+msgstr ""
+
+#, php-format
+msgid "The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s is not mounted, and no other storage node for this host can serve it."
+msgstr ""
+
+#, php-format
+msgid "The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s was not mounted at the last check, and no other storage node can serve it. After you mount the disk, open the Storage Pools tab of the storage node, so that FOG checks it again."
+msgstr ""
+
+#, php-format
+msgid "The image %1$s cannot be deployed. The disk of its storage pool %2$s on the storage node %3$s was not mounted at the last check, and no other storage node for this host can serve it. After you mount the disk, open the Storage Pools tab of the storage node, so that FOG checks it again."
+msgstr ""
+
+#, php-format
+msgid "The image %s cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node can serve it."
+msgstr ""
+
+#, php-format
+msgid "The image %s cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node for this host can serve it."
+msgstr ""
+
+#, php-format
+msgid "The image %s cannot be deployed. Its storage pool on the storage node that sends the multicast is turned off, or its disk is not mounted."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The image %s changed during the import. Nothing was imported. Try again."
 msgstr "Could not read temp file"
@@ -25144,7 +25740,14 @@ msgstr ""
 msgid "The installed file does not match the main server's SHA-256"
 msgstr "Method does not exist"
 
+#, fuzzy
+msgid "The installer could not build the files."
+msgstr "has been successfully updated"
+
 msgid "The installer has not recorded this name. Run the installer again."
+msgstr ""
+
+msgid "The installer puts these files on each server, also with an HTTPS web interface. The web interface and netboot have separate protocol settings. A public certificate on a full host name needs no other iPXE."
 msgstr ""
 
 msgid "The installer recorded no boot file names on this server, so there are no examples."
@@ -25219,6 +25822,10 @@ msgstr ""
 #, php-format
 msgid "The last folder name of the image path %1$s is too long. Use %2$d bytes or fewer, so FOG can give a name to the replaced copies of the image."
 msgstr ""
+
+#, fuzzy
+msgid "The last pick of this snapin is not finished."
+msgstr "Storage Group Updated"
 
 #, php-format
 msgid "The last run failed. A retry is scheduled, and the schedule pauses after %d failures."
@@ -25404,9 +26011,6 @@ msgstr "Method does not exist"
 #, fuzzy, php-format
 msgid "The manifest request failed: %s"
 msgstr "Image updated"
-
-msgid "The manual enrollment steps below are unaffected."
-msgstr ""
 
 #, fuzzy
 msgid "The manufacturer does not exist."
@@ -25606,6 +26210,10 @@ msgstr ""
 #, php-format
 msgid "The networks of registration profile %s decide where this entry shows."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "The new VLAN %s waits for confirmation."
+msgstr "Network Information"
 
 #, fuzzy
 msgid "The new `dataState` of the image."
@@ -25827,6 +26435,10 @@ msgid "The other fields were saved. The next number was not."
 msgstr ""
 
 msgid "The other spellings in x-fog-deprecated-aliases still answer, with a Deprecation header and a Link rel=\"successor-version\" to this path. A {filter} segment is the same field=value string as ?filter=, sent in the path."
+msgstr ""
+
+#, php-format
+msgid "The package %s is not installed, and the installer could not build it from source."
 msgstr ""
 
 #, fuzzy
@@ -26075,6 +26687,9 @@ msgstr "No file was uploaded"
 msgid "The primary group holds the central copy. The other groups receive it and their own copy is replaced. A group that is not listed here keeps its own files."
 msgstr ""
 
+msgid "The primary group is where a capture goes when the host has no site master, and where deploys go outside every site."
+msgstr ""
+
 #, php-format
 msgid "The primary group's copy becomes the newest copy again. The copy in %s will be replaced by it."
 msgstr ""
@@ -26230,6 +26845,10 @@ msgstr "Storage Group Updated"
 #, fuzzy
 msgid "The remote snapin transfer grant is invalid."
 msgstr "Task type is not valid"
+
+#, fuzzy, php-format
+msgid "The removal of %s waits for confirmation."
+msgstr "Network Information"
 
 #, fuzzy
 msgid "The renewed certificate, leaf then chain."
@@ -26429,6 +27048,13 @@ msgstr ""
 msgid "The same search with q and limit sent as form fields instead of in the query string. Also reachable as /search."
 msgstr ""
 
+msgid "The same, when the boot file loads but the network does not start"
+msgstr ""
+
+#, fuzzy
+msgid "The same, when the network does not start"
+msgstr "Method does not exist"
+
 #, fuzzy
 msgid "The saved SSH host keys cannot be read."
 msgstr " | File or path cannot be reached"
@@ -26559,6 +27185,10 @@ msgstr ""
 msgid "The script store is not available: %s"
 msgstr "There are no groups on this server."
 
+#, fuzzy
+msgid "The scripts of a storage group are deleted too."
+msgstr "Storage Group Updated"
+
 msgid "The scripts of this storage group are already in the script store."
 msgstr ""
 
@@ -26575,6 +27205,9 @@ msgstr "No file was uploaded"
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr ""
 
+msgid "The second file of each pair uses the network drivers of iPXE. The first one uses the network driver of the firmware."
+msgstr ""
+
 #, fuzzy
 msgid "The secret could not be saved."
 msgstr "has been successfully updated"
@@ -26589,9 +27222,6 @@ msgstr "No file was uploaded"
 #, fuzzy
 msgid "The selected host is outside the visible export or destination scope."
 msgstr "No Image defined for this host"
-
-msgid "The selected item will be deleted permanently."
-msgstr ""
 
 #, fuzzy
 msgid "The selected items are removed for good. This cannot be undone."
@@ -26679,6 +27309,10 @@ msgstr "Could not read temp file"
 #, fuzzy
 msgid "The server gave no answer."
 msgstr " | This is not the master node"
+
+#, fuzzy
+msgid "The server gave no answer. Reload this page to see the count."
+msgstr "Could not read temp file"
 
 msgid "The server has no key to protect a secret, so nothing was saved."
 msgstr ""
@@ -26822,6 +27456,9 @@ msgstr "There are no groups on this server."
 msgid "The signing key file of this server is missing or bad, so no secret can be stored. Nothing was saved. The problem code is `webhook.key_unavailable`."
 msgstr ""
 
+msgid "The signing on this server is done. What is left is one step for each computer. Someone at the computer must confirm it, so a server cannot make a computer trust a key from a distance. Only a computer in Setup Mode needs no confirmation."
+msgstr ""
+
 #, fuzzy
 msgid "The signing request could not be generated"
 msgstr "Could not read temp file"
@@ -26834,6 +27471,13 @@ msgid "The site of the same name as on the source"
 msgstr "There are no groups on this server."
 
 msgid "The site of the session, null for all sites. Only a host of that site, or of no site, may join. A create may name it; an edit cannot change it. A user who is limited to sites may name one of their own. Without it, a create takes their only site, and is refused (400) when they have several or none. A limited user never makes a session of all sites."
+msgstr ""
+
+#, php-format
+msgid "The site standards-oui.ieee.org answered with the error %d. The old list stays."
+msgstr ""
+
+msgid "The site standards-oui.ieee.org did not answer. The old list stays."
 msgstr ""
 
 #, fuzzy
@@ -26996,6 +27640,10 @@ msgstr "Could not read temp file"
 msgid "The source answers with the confirmed pin."
 msgstr " | This is not the master node"
 
+#, fuzzy
+msgid "The source cannot send this snapin."
+msgstr "Method does not exist"
+
 msgid "The source cleared its image assignment. Review the local image."
 msgstr ""
 
@@ -27078,6 +27726,10 @@ msgstr "Private key not readable"
 msgid "The source image uses another imaging engine than the local image. Pick the image again."
 msgstr ""
 
+#, fuzzy
+msgid "The source is not ready to send this image."
+msgstr "Method does not exist"
+
 msgid "The source must be sysproduct, sysversion, mbproductname, sysserial or caseasset."
 msgstr ""
 
@@ -27144,6 +27796,10 @@ msgid "The source sent duplicate settings keys."
 msgstr "Method does not exist"
 
 #, fuzzy
+msgid "The source sent too many snapins to list."
+msgstr "Please choose an image"
+
+#, fuzzy
 msgid "The source server cut the export short. Nothing was imported."
 msgstr "Could not read temp file"
 
@@ -27208,19 +27864,20 @@ msgstr ""
 msgid "The staged pulls could not be checked. The cleanup was skipped."
 msgstr "Could not read temp file"
 
-msgid "The storage account cannot write to this folder. Check that its disk is not mounted read-only, and correct it as root on the node."
-msgstr ""
-
-#, fuzzy
-msgid "The storage account does not own this folder. Correct it as root on the node."
-msgstr "Storage Group Updated"
-
-#, fuzzy
-msgid "The storage account of the node cannot write to this folder."
+#, fuzzy, php-format
+msgid "The storage account %s cannot write to this folder."
 msgstr " | File or path cannot be reached"
 
-#, fuzzy
-msgid "The storage account of the node does not own this folder. Change the owner on the node."
+#, fuzzy, php-format
+msgid "The storage account %s cannot write to this folder. Check that its disk is not mounted read-only, and correct it as root on the node."
+msgstr "Storage Group Updated"
+
+#, fuzzy, php-format
+msgid "The storage account %s does not own this folder. Change the owner on the node."
+msgstr "Storage Group Updated"
+
+#, fuzzy, php-format
+msgid "The storage account %s does not own this folder. Correct it as root on the node."
 msgstr "Storage Group Updated"
 
 #, fuzzy
@@ -27269,6 +27926,10 @@ msgstr ""
 msgid "The storage node %s could not be read over SSH. Nothing was changed."
 msgstr "Could not read temp file"
 
+#, fuzzy, php-format
+msgid "The storage node %s does not answer over SSH."
+msgstr "Method does not exist"
+
 #, php-format
 msgid "The storage node %s has no FTP path, so FOG cannot check it for data. Set its FTP path first."
 msgstr ""
@@ -27291,6 +27952,10 @@ msgstr "Method does not exist"
 
 #, fuzzy
 msgid "The storage node does not answer"
+msgstr "Method does not exist"
+
+#, fuzzy
+msgid "The storage node does not answer over SSH."
 msgstr "Method does not exist"
 
 msgid "The storage node does not confirm support for captures on additional pools. Update the node and try again."
@@ -27318,9 +27983,17 @@ msgstr " | File or path cannot be reached"
 msgid "The storage path %s has a .. folder."
 msgstr " | File or path cannot be reached"
 
+#, fuzzy
+msgid "The storage path of the image is unavailable."
+msgstr "There are no groups on this server."
+
 #, php-format
 msgid "The storage pool %1$s has %2$s free, and its minimum is %3$s."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "The storage pool %s is turned off."
+msgstr " | File or path cannot be reached"
 
 #, fuzzy
 msgid "The storage pool cannot be added, changed or removed now"
@@ -27332,6 +28005,14 @@ msgstr "There are no groups on this server."
 
 #, fuzzy
 msgid "The storage pool is not mounted"
+msgstr " | File or path cannot be reached"
+
+#, fuzzy
+msgid "The storage pool of the archived image is unavailable."
+msgstr "No hash available"
+
+#, fuzzy
+msgid "The storage pool of the image is turned off."
 msgstr " | File or path cannot be reached"
 
 msgid "The storage pool of the image on the master node of its primary storage group. null is the default pool. A create can name a pool of that node. An edit can only send the value that the image has, because an image cannot be moved to another pool."
@@ -27395,7 +28076,8 @@ msgstr ""
 msgid "The target of the symlink %s cannot be read."
 msgstr " | File or path cannot be reached"
 
-msgid "The task finishes on the client with nobody at the keyboard"
+#, php-format
+msgid "The task cannot run there, because the computer does not start FOS. Use the boot menu or the USB stick. For HTTPS netboot with a private CA, only the USB stick works, and only when this server has the folder %s. See \"HTTPS netboot with a certificate from a private CA\" below."
 msgstr ""
 
 #, fuzzy
@@ -27776,6 +28458,14 @@ msgstr " no longer exists"
 msgid "There is no relay scope yet."
 msgstr "has failed to save"
 
+#, php-format
+msgid "There is no shim for arm64 here. An arm64 computer with Secure Boot on needs the certificate of this server in %s. The MOK list is not enough."
+msgstr ""
+
+#, fuzzy
+msgid "There is no storage group to pick this snapin into."
+msgstr "Storage Group Updated"
+
 #, fuzzy
 msgid "There is no such field."
 msgstr "has failed to save"
@@ -27796,9 +28486,6 @@ msgstr "There is nothing to replicate"
 #, fuzzy
 msgid "These belong to this server"
 msgstr "There are no groups on this server."
-
-msgid "These binaries are staged on every install, HTTPS included. An HTTPS web interface has no bearing on netboot, which has its own protocol setting. HTTPS netboot only needs a rebuilt iPXE when the certificate comes from a private CA -- a publicly-issued one on an FQDN needs no rebuild and keeps the signed shim."
-msgstr ""
 
 msgid "These decide what the NEXT installer run does. Nothing here takes effect until the installer runs again -- this page records the preference, it does not rewrite the web server configuration or reissue a certificate."
 msgstr ""
@@ -27853,6 +28540,9 @@ msgstr "Could not read temp file"
 #, fuzzy, php-format
 msgid "These storage nodes wait for the copy now: %s."
 msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
+
+msgid "These users are signed out at their next request. Their API tokens stop until you enable the accounts again."
+msgstr ""
 
 #, fuzzy
 msgid "This DNS record does not exist."
@@ -27980,11 +28670,6 @@ msgstr "Interface"
 msgid "This computer sent no valid network address."
 msgstr "Method does not exist"
 
-#. translators: %1$s and %2$s are OpenAPI versions, %3$s a URL.
-#, php-format
-msgid "This console uses OpenAPI %1$s for faster browsing. For webhook definitions, see the full API v1 OpenAPI %2$s document at %3$s."
-msgstr ""
-
 msgid "This copy brings back access mappings. Restoring it needs the full administrator permission."
 msgstr ""
 
@@ -28111,10 +28796,12 @@ msgstr "Month value is not valid"
 msgid "This folder does not answer. Check its disk on the node."
 msgstr "Method does not exist"
 
-msgid "This folder has no dev folder that the storage account owns and can write to. Correct it as root on the node."
-msgstr ""
+#, fuzzy, php-format
+msgid "This folder has no dev folder that the storage account %s owns and can write to. Correct it as root on the node."
+msgstr "Storage Group Updated"
 
-msgid "This folder has no usable dev folder. Make a folder dev in it that the storage account owns and can write to."
+#, php-format
+msgid "This folder has no usable dev folder. Make a folder dev in it that the storage account %s owns and can write to."
 msgstr ""
 
 msgid "This folder is a symbolic link, or is under one. Enter the real path."
@@ -28317,6 +29004,10 @@ msgid "This image is enabled."
 msgstr "Image is not enabled"
 
 #, fuzzy
+msgid "This image is linked already."
+msgstr "Image is not enabled"
+
+#, fuzzy
 msgid "This image is picked already."
 msgstr "Image is not enabled"
 
@@ -28500,9 +29191,6 @@ msgstr ""
 msgid "This is the only time the secret will be shown. FOG stores only a hash of it. If you lose it, rotate the secret."
 msgstr ""
 
-msgid "This is what MokManager's own View key screen shows after enrolling from the PXE menu -- that route never runs the script above, so check it against this value instead."
-msgstr ""
-
 msgid "This is what hosts report as installed (agent-reported), not the software FOG is configured to install."
 msgstr ""
 
@@ -28616,6 +29304,9 @@ msgstr ""
 msgid "This page is read-only. The status comes from the sockets this server has open right now. \"Managed by\" comes from the settings the installer last wrote."
 msgstr ""
 
+msgid "This page shows a short form of each document. The full documents, with the webhook definitions, are here:"
+msgstr ""
+
 #, fuzzy
 msgid "This parameter takes one value."
 msgstr "Event must be a string"
@@ -28639,6 +29330,23 @@ msgstr "Method does not exist"
 
 #, php-format
 msgid "This response is the only time the API returns the PIN. The hash is always stored. When the server has a reveal key it also keeps an encrypted copy, and a holder of bootpin.reveal can show the PIN again in Boot PINs. At the iPXE menu a technician picks \"Deploy Image by PIN\" and types only the PIN. The PIN expires after the optional `minutes` in the body (%d to FOG_BOOT_PIN_MAX_MINUTES, default %d), or after FOG_BOOT_PIN_MINUTES capped by that maximum if none is given, and deploys this image only, to any host that uses it before then. The host's own assigned image does not change. With `unattended` true in the body the deploy starts with no confirmation screen. A task made by that deploy is owned by the user who requested the PIN. Needs the Deploy task type as well as task.task. Audited as bootpin.issued."
+msgstr ""
+
+#, php-format
+msgid "This role also holds permissions that FOG does not know now, for example of a plugin that is off: %s. They stay."
+msgstr ""
+
+msgid "This role can start every task type."
+msgstr ""
+
+msgid "This role can start no task yet. Choose its task types on the Task Types tab."
+msgstr ""
+
+#, fuzzy
+msgid "This role can start no task."
+msgstr "There are no groups on this server."
+
+msgid "This role can then start no task. Hosts, groups and images show no task to its users."
 msgstr ""
 
 msgid "This role has full access, so it can start every task type. Change that on the Permissions tab."
@@ -28714,9 +29422,6 @@ msgstr "There are no groups on this server."
 msgid "This server ID already belongs to another pairing."
 msgstr "MAC address is already in use by another host"
 
-msgid "This server becomes the platform owner, so Microsoft's published CA certificates are enrolled alongside FOG's own. That is not optional: Microsoft signs the shim in FOG's own Secure Boot PXE chain, so a database without it would stop this server from booting the very clients it enrolled, as well as breaking Windows."
-msgstr ""
-
 #, fuzzy
 msgid "This server could not read this information."
 msgstr " | This is not the master node"
@@ -28725,7 +29430,19 @@ msgstr " | This is not the master node"
 msgid "This server does not offer settings sync. Update it to use this."
 msgstr " | This is not the master node"
 
+#, php-format
+msgid "This server does not sign its FOS kernels for Secure Boot. Unless you chose %s, run the installer again. Then look in the installation log for a key generation error or a signing error."
+msgstr ""
+
 msgid "This server does not support the WinPE script protocol version sent."
+msgstr ""
+
+#, php-format
+msgid "This server has its own files for this case. The shim of Microsoft starts the iPXE that has your CA. The computer needs the key of this server first. It is in the MOK list, or in %s when the computer was enrolled in Setup Mode."
+msgstr ""
+
+#, php-format
+msgid "This server has no files with a shim for this case. Run the installer with %1$s. It makes the folder %2$s, or it says why it cannot. Without that folder, only the files in the main TFTP folder can have your CA, and a computer with Secure Boot on starts them only when the certificate of this server is in %3$s. The MOK list is not enough."
 msgstr ""
 
 #, fuzzy
@@ -28758,9 +29475,6 @@ msgstr ""
 msgid "This server has no route to the scope router, so it cannot send an offer back to the relay. Add a route to the router."
 msgstr ""
 
-msgid "This server has not published the automatic Secure Boot enrollment blobs (PK.auth, KEK.auth and db.auth), so automatic enrollment is unavailable. There are three reasons that happens:"
-msgstr ""
-
 msgid "This server is already serving a certificate managed outside FOG, so FOG will not reissue or re-key it. That is derived from where the certificate actually is, not from a setting."
 msgstr ""
 
@@ -28773,8 +29487,18 @@ msgstr ""
 msgid "This server refuses Basic auth and the fog-api-token and fog-user-token headers. Send a fog_ API token as Authorization: Bearer, or use an OAuth client (oauth/token)."
 msgstr ""
 
+#, fuzzy
+msgid "This server reported no network interfaces."
+msgstr " | This is not the master node"
+
+msgid "This server signs its FOS kernels for UEFI Secure Boot. Each computer must trust the certificate of this server one time."
+msgstr ""
+
 #, php-format
 msgid "This server signs requests to this node with the new key, and stops accepting the old one, at once. A node that shares this server's database follows on its own. A standalone FOG server stops working with this server in both directions until you run %s on it with the new key; its services pick the change up within 5 minutes."
+msgstr ""
+
+msgid "This server then becomes the owner of the platform. FOG enrolls the certificates of Microsoft together with its own. You cannot leave them out. Microsoft signs the shim, the first file that FOG starts with Secure Boot on. Without these certificates, neither FOG nor Windows can start on the computer with Secure Boot on."
 msgstr ""
 
 #, php-format
@@ -28831,6 +29555,9 @@ msgstr "Could not read temp file"
 msgid "This should ease migration or mass import new items."
 msgstr ""
 
+msgid "This snapin is already here. Delete the local snapin to pick it again."
+msgstr ""
+
 msgid "This snapin is disabled. FOG starts no new copy of it."
 msgstr ""
 
@@ -28846,6 +29573,10 @@ msgstr ""
 
 msgid "This software package is unavailable or disabled."
 msgstr ""
+
+#, fuzzy
+msgid "This storage group is not associated. Nothing was changed."
+msgstr "Could not read temp file"
 
 #, fuzzy
 msgid "This storage group was not found."
@@ -28941,6 +29672,10 @@ msgid "This user holds nothing that you also hold and that a client may have, so
 msgstr ""
 
 #, fuzzy
+msgid "This user no longer exists."
+msgstr " no longer exists"
+
+#, fuzzy
 msgid "This username cannot sign in here yet. Ask your FOG administrator."
 msgstr "Could not read temp file"
 
@@ -29016,9 +29751,6 @@ msgid "Title"
 msgstr ""
 
 msgid "To"
-msgstr ""
-
-msgid "To PXE boot with Secure Boot on"
 msgstr ""
 
 msgid "To back up your FOG database yourself, run the command below in a terminal. It saves the backup in the directory you run it from."
@@ -29154,12 +29886,6 @@ msgstr "successfully updated"
 msgid "Total Clients"
 msgstr "Max Clients"
 
-msgid "Total Disk Space"
-msgstr "Total Disk Space"
-
-msgid "Total Memory"
-msgstr "Total Memory"
-
 msgid "Total rows the caller may see, unfiltered. For a site-restricted user this is the total within their sites, not the server total."
 msgstr ""
 
@@ -29268,6 +29994,15 @@ msgstr ""
 msgid "Turn off"
 msgstr ""
 
+msgid "Turn off API access"
+msgstr ""
+
+msgid "Turn off All task types and click Update first."
+msgstr ""
+
+msgid "Turn off Auto"
+msgstr ""
+
 msgid "Turn off Fast Startup"
 msgstr ""
 
@@ -29284,6 +30019,12 @@ msgstr ""
 
 #, php-format
 msgid "Turn on %s here. The source needs both IMAGECHUNKINDEX and IMAGEVERIFYGLOBALENABLED on too, to serve the index of each file. Chunk index needs 64-bit PHP."
+msgstr ""
+
+msgid "Turn on API access"
+msgstr ""
+
+msgid "Turn on Auto"
 msgstr ""
 
 #, fuzzy
@@ -29322,9 +30063,6 @@ msgid "Turning this on stops every script that signs in to the API with a user n
 msgstr ""
 
 msgid "Two or more hosts get one new multicast session. One host gets a unicast deploy."
-msgstr ""
-
-msgid "Two routes are covered in the guide linked above: a live USB with the kit above, or PXE-booting the client and choosing Enroll Secure Boot Key, which now fetches MOK.der over the network on its own, with no USB stick needed."
 msgstr ""
 
 #, fuzzy
@@ -29787,9 +30525,6 @@ msgstr "Unknown upload error occurred.  Return code: "
 msgid "Unknown — re-run the installer"
 msgstr "Smart Installer (Recommended)"
 
-msgid "Unless it was declined with"
-msgstr ""
-
 msgid "Unlimited"
 msgstr ""
 
@@ -29808,6 +30543,17 @@ msgstr "Server Shell"
 msgid "Unlink Success"
 msgstr "Install / Update Successful!"
 
+msgid "Unlink each image below? It stays on this server as a local image."
+msgstr ""
+
+#, php-format
+msgid "Unlink each image below? It stays on this server as a local image. The files of an image marked \"%s\" are moving now: that image stays disabled, and its folder holds files of two generations."
+msgstr ""
+
+#, fuzzy
+msgid "Unlink images"
+msgstr "Images"
+
 msgid "Unlink its images before you change the address."
 msgstr ""
 
@@ -29815,11 +30561,9 @@ msgstr ""
 msgid "Unlink its images before you change the storage group."
 msgstr "Snapin Storage Group"
 
-msgid "Unlink this image? It stays on this server as a local image."
-msgstr ""
-
-msgid "Unlink this image? Its files are moving now: the image stays disabled and its folder holds files of two generations."
-msgstr ""
+#, fuzzy
+msgid "Unlink selected"
+msgstr "Delete Selected"
 
 #, fuzzy
 msgid "Unmark selected client ignore"
@@ -29840,8 +30584,8 @@ msgid "Unpaged and uncapped. Accepts an optional filter and an optional trailing
 msgstr ""
 
 #, fuzzy
-msgid "Unprotect"
-msgstr "Protected"
+msgid "Unprotect selected"
+msgstr "Remove selected printers"
 
 #, fuzzy, php-format
 msgid "Unreachable since %s"
@@ -29906,9 +30650,6 @@ msgstr ""
 #, fuzzy
 msgid "Until permanently deleted"
 msgstr "Delete Selected"
-
-msgid "Unversioned (frozen)"
-msgstr ""
 
 msgid "Unversioned (frozen, deprecated) contract"
 msgstr ""
@@ -30069,7 +30810,7 @@ msgstr ""
 msgid "Uptime"
 msgstr "Uptime"
 
-msgid "Use Authorize to enter your API tokens before trying a call. The server-wide token is under FOG Configuration > FOG Settings > API System; your personal token is on the API tab of your user account."
+msgid "Use \"Enroll Secure Boot Key (MOK attended setup)\" in the boot menu to answer a request that waits, or for a computer that cannot start FOS. It can also read the certificate from a USB stick."
 msgstr ""
 
 #, fuzzy
@@ -30092,6 +30833,9 @@ msgstr ""
 #, fuzzy
 msgid "Use a folder on this disk"
 msgstr "Image not found on node"
+
+msgid "Use a new or empty folder: the command changes its owner. Mount the disk first. Then run this command on the node, as root, and check the folder again. FOG never runs it from this page."
+msgstr ""
 
 msgid "Use a valid cursor and a limit from 1 to 100."
 msgstr ""
@@ -30157,12 +30901,6 @@ msgstr ""
 
 msgid "Used"
 msgstr ""
-
-msgid "Used Disk Space"
-msgstr "Used Disk Space"
-
-msgid "Used Memory"
-msgstr "Used Memory"
 
 #, fuzzy
 msgid "Used blocks"
@@ -30292,6 +31030,10 @@ msgid "User Update Success"
 msgstr "Install / Update Successful!"
 
 #, fuzzy
+msgid "User Update Warning"
+msgstr "User update failed"
+
+#, fuzzy
 msgid "User added!"
 msgstr "Printer Name"
 
@@ -30401,6 +31143,10 @@ msgstr ""
 msgid "VLAN interfaces that FOG made."
 msgstr "Network Printer"
 
+#, fuzzy
+msgid "VLAN interfaces, DNS and lease import on this server"
+msgstr "There are no locations on this server."
+
 msgid "VLANs"
 msgstr ""
 
@@ -30460,6 +31206,29 @@ msgstr "Version"
 msgid "Version %s"
 msgstr "Version"
 
+#. translators: %s is the name of a tab.
+#, php-format
+msgid "Version 1 also takes your older personal token, which is on the %s tab of your user account, and the server-wide token. The server-wide token is in FOG Configuration > FOG Settings > API System."
+msgstr ""
+
+msgid "Version 1 and version 2 take API tokens over HTTPS only on this server. Open this page over HTTPS to try a call."
+msgstr ""
+
+#. translators: %s is an OpenAPI version.
+#, fuzzy, php-format
+msgid "Version 1, OpenAPI %s:"
+msgstr "Version"
+
+#. translators: %1$s is the start of a token, %2$s the name of a tab.
+#, php-format
+msgid "Version 2 takes an API token that starts with %1$s. Make one on the %2$s tab of your user account. It is shown one time."
+msgstr ""
+
+#. translators: %s is an OpenAPI version.
+#, fuzzy, php-format
+msgid "Version 2, OpenAPI %s:"
+msgstr "Version"
+
 msgid "Version after the last run"
 msgstr ""
 
@@ -30506,6 +31275,10 @@ msgstr "Registered"
 
 msgid "View metrics (reads the totals of all sites)"
 msgstr ""
+
+#, fuzzy
+msgid "View only"
+msgstr "Host List"
 
 msgid "WIM (WinPE)"
 msgstr ""
@@ -30691,6 +31464,10 @@ msgstr ""
 msgid "Waiting: the image storage placement changed"
 msgstr ""
 
+#, php-format
+msgid "Waits for the newest copy since %1$s: %2$s"
+msgstr ""
+
 #, fuzzy
 msgid "Wake On Lan"
 msgstr "Wake on lan?"
@@ -30833,15 +31610,11 @@ msgstr ""
 msgid "What FOG remembers for you. After a reset, the page loads again when you close this dialog."
 msgstr ""
 
-msgid "What Setup Mode means (firmware usually calls it \"Custom\")"
+msgid "What Setup Mode is, and which keys FOG enrolls"
 msgstr ""
 
 msgid "What a person reads when the folder overlaps another folder of the same machine. It names the folders only when the user can see both storage nodes. Otherwise null."
 msgstr ""
-
-#, fuzzy
-msgid "What gets enrolled"
-msgstr "has been successfully updated"
 
 msgid "What is left of the limit, as `\"<name>\";r=<remaining>;t=<seconds until the window resets>`."
 msgstr ""
@@ -30875,9 +31648,6 @@ msgstr ""
 #, fuzzy
 msgid "What to do"
 msgstr "has been successfully updated"
-
-msgid "What to do next"
-msgstr ""
 
 msgid "What went wrong, translated. A 5xx carries a generic sentence, never the cause."
 msgstr ""
@@ -30933,9 +31703,6 @@ msgstr ""
 msgid "Which side of a deploy each architecture may be picked on. An architecture set to Hosts only is not offered on an image, and one set to Images only is not offered on a host. This never affects what a host reports at boot or what a capture records -- only what a person may choose."
 msgstr ""
 
-msgid "Whichever route is used, MokManager -- the blue enrollment screen -- has its own timeouts FOG cannot change: it gives up and boots normally if nothing is pressed within about 10 seconds of appearing, and reboots if left idle partway through for a few minutes. Be at the console before starting."
-msgstr ""
-
 msgid "While FOG changes the imaging engine of the image (`dataState` is 2), the answer is 409 and nothing is deleted."
 msgstr ""
 
@@ -30951,12 +31718,19 @@ msgstr ""
 msgid "Who a filter can be shared with"
 msgstr ""
 
+#, fuzzy
+msgid "Why automatic enrollment is not ready"
+msgstr " no longer exists"
+
 msgid "Why it waits: unknown-host, known-host-no-agent, rebind, new-seat (new OS on a host that already has an agent), identity-conflict, reissue, seat-removed (an admin removed this key's seat)."
 msgstr ""
 
 #, fuzzy
 msgid "Why no model"
 msgstr "Update Printer"
+
+msgid "Why someone must be at the computer"
+msgstr ""
 
 msgid "Why the attempt failed. Only for a caller that holds webhook.edit."
 msgstr ""
@@ -30991,9 +31765,6 @@ msgstr ""
 #, fuzzy
 msgid "WinPE Boot Media"
 msgstr "iPXE New Menu Entry"
-
-msgid "WinPE Boot Media (upload the files a WinPE boot menu entry loads, and delete them)"
-msgstr ""
 
 #, fuzzy
 msgid "WinPE Boot Media Create Fail"
@@ -31132,19 +31903,15 @@ msgstr ""
 msgid "With ?expand=%s: true when the array holds fewer than all of them."
 msgstr ""
 
-#, php-format
-msgid "With HTTPS netboot and a private CA, do not use the secureboot/ chain: upstream's signed iPXE cannot trust that CA and stops at the boot menu with \"Permission denied\". Point the boot filename at %1$s in the TFTP root instead (arm64: %2$s). The rebuilt iPXE carries your CA and is signed with this server's key, so a Secure Boot client needs this server's MOK enrolled before it can netboot."
-msgstr ""
-
-#, php-format
-msgid "With HTTPS netboot and a private CA, do not use the secureboot/ chain: upstream's signed iPXE cannot trust that CA and stops at the boot menu with \"Permission denied\". This server stages its own chain for that case. Point the boot filename at %1$s instead (arm64: %2$s). Microsoft's signed shim loads the iPXE that carries your CA. A Secure Boot client needs this server's MOK enrolled, or this server's certificate in db when the machine is in Setup Mode."
-msgstr ""
-
 msgid "With dnsmasq and router advertisements on, FOG advertises on the interface of a direct IPv6 scope with a router lifetime of 0, so this server is never the default router there. With Kea, FOG sends no router advertisements for a scope. In both cases the router of the network must send its own router advertisements."
 msgstr ""
 
 msgid "With less free space than this, FOG refuses new captures and copies. Empty is no minimum. The units go in steps of 1024, so 50 GB here is 50 GiB in the table."
 msgstr ""
+
+#, fuzzy
+msgid "With no newer copy, that is the primary group."
+msgstr " | This is not the primary group"
 
 msgid "Within 30 days"
 msgstr ""
@@ -31507,6 +32274,9 @@ msgstr "Could not read tmp file."
 msgid "You may not change a filter shared with everyone"
 msgstr ""
 
+msgid "You may not change this item, or its plugin is not installed."
+msgstr ""
+
 #, fuzzy
 msgid "You may not create directory groups."
 msgstr "Could not read tmp file."
@@ -31530,6 +32300,9 @@ msgstr "You must specify the alias and port"
 #, fuzzy
 msgid "You need permission to change reservations and to view groups."
 msgstr "No connection to the database"
+
+msgid "You open the firmware one time for each computer. On many computers you can turn Secure Boot on in the same visit. It takes effect after the enrollment."
+msgstr ""
 
 msgid "You own it, so you may rename, re-share or delete it."
 msgstr ""
@@ -31613,7 +32386,7 @@ msgstr ""
 msgid "`storage_pool.conflict`: the pool is the default or is in use, so it cannot be turned off, or it cannot be the default. Nothing changed."
 msgstr ""
 
-msgid "`storage_pool.conflict`: the pool is the default, or an image, an archived generation or a task uses it. Nothing changed."
+msgid "`storage_pool.conflict`: the pool is the default, or an image, an archived generation or a task uses it, or it has the upload of a failed capture. Nothing changed."
 msgstr ""
 
 msgid "`storage_pool.conflict`: the storage pool is turned off, or the storage group has no master node."
@@ -31685,6 +32458,10 @@ msgstr ""
 msgid "access"
 msgstr "Access"
 
+#, fuzzy
+msgid "act as another user"
+msgstr "Session Name"
+
 msgid "admin@example.com"
 msgstr ""
 
@@ -31727,6 +32504,9 @@ msgstr "Storage Node"
 msgid "any version"
 msgstr "Version"
 
+msgid "appear in every user's filter picker"
+msgstr ""
+
 msgid "approve signs the CSR, binds the certificate to the host and takes the host out of pending; deny records the refusal. Either way the agent learns the outcome on its next poll. Audited as agent.enroll."
 msgstr ""
 
@@ -31745,9 +32525,6 @@ msgstr ""
 #, fuzzy, php-format
 msgid "archive sweep of %s"
 msgstr "There are"
-
-msgid "arm64 has no shim here, so a Secure Boot arm64 client needs this server's certificate in db; the MOK alone is not enough."
-msgstr ""
 
 msgid "as FOG will attempt to go out to the internet"
 msgstr ""
@@ -31880,12 +32657,21 @@ msgstr ""
 msgid "cycles since last line"
 msgstr ""
 
+msgid "database export with every stored secret; trusted certificate authorities"
+msgstr ""
+
 msgid "day"
 msgid_plural "days"
 msgstr[0] ""
 msgstr[1] ""
 
 msgid "days"
+msgstr ""
+
+msgid "decide how a host that registers at boot is named, imaged and grouped"
+msgstr ""
+
+msgid "decides which folders are copied to every node, and which storage groups receive the root-run scripts"
 msgstr ""
 
 #, fuzzy
@@ -32276,9 +33062,6 @@ msgstr "Event must be a string"
 msgid "initrd (Initial Ramdisk) Update"
 msgstr ""
 
-msgid "instead, which uses iPXE's built-in NIC drivers rather than the firmware's. Arm64 clients use the files under secureboot/arm64-efi/"
-msgstr ""
-
 msgid "invalid_client, when the client used an Authorization: Basic header. Carries WWW-Authenticate: Basic realm=\"fog\". An unknown client, a wrong secret, a disabled client and a client refused by its user's allowed networks all answer the same."
 msgstr ""
 
@@ -32334,6 +33117,9 @@ msgstr "Image is not enabled"
 #, fuzzy
 msgid "isGroupTask must be true or false"
 msgstr "has failed to save"
+
+msgid "issue, disable and delete the API credentials of users"
+msgstr ""
 
 msgid "it is not known which files the storage account can read on this node"
 msgstr ""
@@ -32458,6 +33244,13 @@ msgstr ""
 #, fuzzy
 msgid "must be specified"
 msgstr "No image specified"
+
+msgid "name the kinds of machine, and the rules that give a host its model from its inventory"
+msgstr ""
+
+#, fuzzy
+msgid "named lists of software, snapins and printers"
+msgstr "Event must be a string"
 
 msgid "names looked up"
 msgstr ""
@@ -32607,6 +33400,9 @@ msgstr ""
 msgid "on the submenu \"%1$s\": %2$s"
 msgstr "User created"
 
+msgid "one approval flashes the whole fleet"
+msgstr ""
+
 msgid "online (icmp echo)"
 msgstr ""
 
@@ -32664,10 +33460,20 @@ msgstr ""
 msgid "protected must be true or false."
 msgstr "has failed to save"
 
+#, fuzzy
+msgid "pull image bytes from another FOG server"
+msgstr " | File or path cannot be reached"
+
+msgid "pull image bytes to an independent FOG server"
+msgstr ""
+
+msgid "pull snapin bytes to an independent FOG server"
+msgstr ""
+
 msgid "queued, files, archives, settling or failed. A client must accept a state it does not know."
 msgstr ""
 
-msgid "re-run the installer and check the installation log for a key generation or signing failure"
+msgid "read an issued PIN again"
 msgstr ""
 
 msgid "read-only"
@@ -32725,8 +33531,13 @@ msgstr ""
 msgid "row(s)"
 msgstr ""
 
-msgid "same contents as"
-msgstr ""
+#, fuzzy
+msgid "runs as root on every deploy"
+msgstr "has been destroyed"
+
+#, fuzzy
+msgid "same contents as {names}"
+msgstr "Please enter a valid hostname"
 
 msgid "sealed under another server's key; type it again"
 msgstr ""
@@ -32766,6 +33577,9 @@ msgstr ""
 #. translators: %s is who sees a menu item, such as "Registered Hosts"
 #, php-format
 msgid "shown only with \"%s\""
+msgstr ""
+
+msgid "shows attempted usernames; Manage sets how long it is kept"
 msgstr ""
 
 msgid "signing out of FOG also signs out of this provider"
@@ -32933,6 +33747,14 @@ msgstr " | File or path cannot be reached"
 msgid "the query failed"
 msgstr "Private key failed"
 
+#, fuzzy, php-format
+msgid "the storage account cannot read %s on this node"
+msgstr " | File or path cannot be reached"
+
+#, fuzzy
+msgid "the target could not answer"
+msgstr "Pushbullet Accounts"
+
 #, php-format
 msgid "the target could not answer (HTTP %d)"
 msgstr ""
@@ -32948,9 +33770,16 @@ msgstr "IP Address"
 msgid "the target is still reading its files"
 msgstr ""
 
+msgid "the target refused the request, or runs an older FOG version"
+msgstr ""
+
 #, php-format
 msgid "the target refused the request, or runs an older FOG version (HTTP %d)"
 msgstr ""
+
+#, fuzzy
+msgid "the target runs an older FOG version"
+msgstr "IP Address"
 
 #, php-format
 msgid "the target runs an older FOG version (HTTP %d)"
@@ -32961,6 +33790,10 @@ msgstr ""
 
 msgid "the web server may not run external commands"
 msgstr ""
+
+#, fuzzy
+msgid "the write failed"
+msgstr "Database update failed"
 
 #, fuzzy, php-format
 msgid "this %s"
@@ -33029,10 +33862,16 @@ msgstr "Invalid storage node"
 msgid "token must be the text that the preview gave."
 msgstr ""
 
+msgid "token scopes only; changes no session check"
+msgstr ""
+
 msgid "token: optional. Create one under Hosts, Agent Enrollment Tokens."
 msgstr ""
 
 msgid "transfer has started, the session can no longer be joined"
+msgstr ""
+
+msgid "turn on or off a share that was marked for the web page on the node"
 msgstr ""
 
 #, fuzzy
@@ -33078,6 +33917,12 @@ msgstr ""
 msgid "update to a newer kernel which may have more drivers built in"
 msgstr ""
 
+msgid "upload the files a WinPE boot menu entry loads, and delete them"
+msgstr ""
+
+msgid "uploading a plugin needs full access"
+msgstr ""
+
 msgid "urn:fog:request: and the request id, which the FOG-Request-Id header also carries."
 msgstr ""
 
@@ -33103,6 +33948,9 @@ msgstr ""
 #, fuzzy
 msgid "value must be numeric"
 msgstr "You must enter a name"
+
+msgid "values reach FOS for the root-run scripts"
+msgstr ""
 
 #, fuzzy
 msgid "versionData does not match the index hash"
@@ -33177,6 +34025,9 @@ msgstr ""
 msgid "{folder} on {node} (this storage node is not in a storage group of the image)"
 msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
 
+msgid "{name} is kept. Stop keeping it first."
+msgstr ""
+
 #, fuzzy
 #~ msgid " to login"
 #~ msgstr "failed to login"
@@ -33247,10 +34098,6 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #, fuzzy
 #~ msgid "A value already exists with this content!"
 #~ msgstr "An image already exists with this name!"
-
-#, fuzzy
-#~ msgid "API v2 (preview)"
-#~ msgstr "to review."
 
 #~ msgid "Access Control Management"
 #~ msgstr "Access Control Management"
@@ -33362,9 +34209,6 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgid "Add module failed!"
 #~ msgstr "Add snapin failed!"
 
-#~ msgid "Advanced"
-#~ msgstr "Advanced"
-
 #, fuzzy
 #~ msgid "Alias removed!"
 #~ msgstr "Removed"
@@ -33428,12 +34272,31 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgstr "Boot Options:"
 
 #, fuzzy
+#~ msgid "Building the blobs failed."
+#~ msgstr "Load failed: %s"
+
+#, fuzzy
 #~ msgid "Buildroot Version"
 #~ msgstr "CPU Version"
 
 #, fuzzy
 #~ msgid "CA private key"
 #~ msgstr "Private key failed"
+
+#~ msgid "CPU Cache"
+#~ msgstr "CPU Cache"
+
+#~ msgid "CPU Count"
+#~ msgstr "CPU Count"
+
+#~ msgid "CPU Model"
+#~ msgstr "CPU Model"
+
+#~ msgid "CPU Speed"
+#~ msgstr "CPU Speed"
+
+#~ msgid "CPU Type"
+#~ msgstr "CPU Type"
 
 #, fuzzy
 #~ msgid "Cannot connect to ftp server"
@@ -33561,7 +34424,15 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgstr "Donations are disabled"
 
 #, fuzzy
+#~ msgid "Delete 1 item"
+#~ msgstr "Delete file data"
+
+#, fuzzy
 #~ msgid "Delete All"
+#~ msgstr "Delete file data"
+
+#, fuzzy
+#~ msgid "Deleted permanently: 1 item."
 #~ msgstr "Delete file data"
 
 #~ msgid "Deploy Method"
@@ -33722,13 +34593,30 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgid "Failed to update/create image log"
 #~ msgstr "Failed to update/create image log"
 
+#~ msgid "File System Information"
+#~ msgstr "File System Information"
+
 #, fuzzy
 #~ msgid "Files do not match on server"
 #~ msgstr "I am not the fog web server"
 
+#, fuzzy, php-format
+#~ msgid "Filesystem UUID does not match storage path %s."
+#~ msgstr "Method does not exist"
+
 #, fuzzy
 #~ msgid "Force start"
 #~ msgstr "Service Status"
+
+#, fuzzy
+#~ msgid "Free Disk Space"
+#~ msgstr "Used Disk Space"
+
+#~ msgid "Free Memory"
+#~ msgstr "Free Memory"
+
+#~ msgid "General Information"
+#~ msgstr "General Information"
 
 #, fuzzy
 #~ msgid "Global Module Settings"
@@ -33950,12 +34838,20 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgid "Image Association"
 #~ msgstr "Image Association"
 
+#, fuzzy
+#~ msgid "Image Primary Storage Group"
+#~ msgstr "Storage Group"
+
 #~ msgid "Image Replicator"
 #~ msgstr "Image Replicator"
 
 #, fuzzy
 #~ msgid "Imaging History"
 #~ msgstr "Host Imaging History"
+
+#, fuzzy
+#~ msgid "Impersonation (act as another user)"
+#~ msgstr "Session Name"
 
 #, fuzzy
 #~ msgid "Import Capones"
@@ -33978,10 +34874,6 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 
 #, fuzzy
 #~ msgid "Import Module"
-#~ msgstr "Import Hosts"
-
-#, fuzzy
-#~ msgid "Import Reports"
 #~ msgstr "Import Hosts"
 
 #, fuzzy
@@ -34144,6 +35036,10 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgid "Main Menu"
 #~ msgstr "Main Menu"
 
+#, fuzzy
+#~ msgid "Main Navigation"
+#~ msgstr "Image Association"
+
 #~ msgid "Management Password"
 #~ msgstr "Management Password"
 
@@ -34227,8 +35123,19 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgid "Network  Settings"
 #~ msgstr "Network Printer"
 
+#~ msgid "Network Information"
+#~ msgstr "Network Information"
+
+#, fuzzy
+#~ msgid "New Address"
+#~ msgstr "IP Address"
+
 #~ msgid "New Search"
 #~ msgstr "New Search"
+
+#, fuzzy
+#~ msgid "Next page"
+#~ msgstr "Not a number"
 
 #, fuzzy
 #~ msgid "No API tokens have been issued."
@@ -34261,6 +35168,14 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgid "No results found"
 #~ msgstr "No results found"
 
+#, fuzzy
+#~ msgid "No storagegroups assigned to this image"
+#~ msgstr "An image already exists with this name!"
+
+#, fuzzy
+#~ msgid "No storagegroups assigned to this snapin"
+#~ msgstr "The image storage group assigned is not valid"
+
 #~ msgid "No valid class sent"
 #~ msgstr "No valid class sent"
 
@@ -34287,8 +35202,16 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgstr "Image Association"
 
 #, fuzzy
+#~ msgid "On the node"
+#~ msgstr "Removed"
+
+#, fuzzy
 #~ msgid "Online State"
 #~ msgstr "Status"
+
+#, fuzzy
+#~ msgid "Only a user with full access can change these addresses."
+#~ msgstr "Failed to create Snapin Job"
 
 #, fuzzy
 #~ msgid "Only allowed to have"
@@ -34334,9 +35257,16 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgid "Propose scopes from locations"
 #~ msgstr "Kernels/Inits from location"
 
+#, fuzzy
+#~ msgid "Protect"
+#~ msgstr "Protected"
+
 #, fuzzy, php-format
 #~ msgid "Provider subject: %s"
 #~ msgstr "Primary Group"
+
+#~ msgid "RX"
+#~ msgstr "RX"
 
 #, fuzzy
 #~ msgid "Read the documentation"
@@ -34393,6 +35323,10 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgid "Report"
 #~ msgstr "Report"
 
+#, fuzzy
+#~ msgid "Restored: 1 item."
+#~ msgstr "Registered Hosts"
+
 #~ msgid "Results"
 #~ msgstr "Results"
 
@@ -34439,6 +35373,10 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgstr "Session timeout"
 
 #, fuzzy
+#~ msgid "Set as"
+#~ msgstr "Service update failed"
+
+#, fuzzy
 #~ msgid "Short Name"
 #~ msgstr "Host Name"
 
@@ -34470,6 +35408,10 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 
 #~ msgid "Snapin Path"
 #~ msgstr "Snapin Path"
+
+#, fuzzy
+#~ msgid "Snapin Primary Storage Group"
+#~ msgstr "Snapin Storage Group"
 
 #~ msgid "Snapin Replicator"
 #~ msgstr "Snapin Replicator"
@@ -34547,6 +35489,9 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgid "System Tools"
 #~ msgstr "System Type"
 
+#~ msgid "TX"
+#~ msgstr "TX"
+
 #~ msgid "Task Reboot"
 #~ msgstr "Task Reboot"
 
@@ -34580,10 +35525,6 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #, fuzzy
 #~ msgid "The created task."
 #~ msgstr "Failed to create task"
-
-#, fuzzy
-#~ msgid "The credentials of the account could not be removed"
-#~ msgstr "has been successfully updated"
 
 #, fuzzy
 #~ msgid "The firmware model policy is ambiguous."
@@ -34664,6 +35605,12 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgid "Too many MACs"
 #~ msgstr "Host Primary MAC"
 
+#~ msgid "Total Disk Space"
+#~ msgstr "Total Disk Space"
+
+#~ msgid "Total Memory"
+#~ msgstr "Total Memory"
+
 #, fuzzy
 #~ msgid "Unable to delete file data"
 #~ msgstr "Failed to delete file"
@@ -34697,6 +35644,10 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgstr "Error contacting server"
 
 #, fuzzy
+#~ msgid "Unprotect"
+#~ msgstr "Protected"
+
+#, fuzzy
 #~ msgid "Update Master Node"
 #~ msgstr "Master Node"
 
@@ -34705,15 +35656,17 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #~ msgstr "Printer update failed!"
 
 #, fuzzy
-#~ msgid "Update selected"
-#~ msgstr "Remove selected printers"
-
-#, fuzzy
 #~ msgid "Update/Remove printers"
 #~ msgstr "Update Printer"
 
 #~ msgid "Upload Reports"
 #~ msgstr "Upload Reports"
+
+#~ msgid "Used Disk Space"
+#~ msgstr "Used Disk Space"
+
+#~ msgid "Used Memory"
+#~ msgstr "Used Memory"
 
 #, fuzzy
 #~ msgid "User Administration"
@@ -34768,6 +35721,10 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 #, fuzzy
 #~ msgid "WIM (WinPE imaging unavailable)"
 #~ msgstr "No hash available"
+
+#, fuzzy
+#~ msgid "What gets enrolled"
+#~ msgstr "has been successfully updated"
 
 #, fuzzy
 #~ msgid "You have version"
@@ -34867,10 +35824,6 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 
 #, fuzzy
 #~ msgid "not found on disk"
-#~ msgstr "Image not found on node"
-
-#, fuzzy
-#~ msgid "not found on this node"
 #~ msgstr "Image not found on node"
 
 #, fuzzy

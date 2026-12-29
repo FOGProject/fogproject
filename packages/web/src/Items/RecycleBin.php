@@ -1773,10 +1773,19 @@ class RecycleBin extends FOGBase
         }
         $report = ['skipped' => []];
         RowSnapshot::restoreExtensions(self::TYPE_MENU, $menuID, (array)json_decode($rows[0]['doSnapshot'], true), $report);
+        if ($report['skipped']) {
+            $note .= ' ' . sprintf(
+                _('Saved plugin rows that were not restored: %d.'),
+                count($report['skipped']) + ($report['skippedChildren'] ?? 0)
+            );
+        }
         self::$DB->query('DELETE FROM `deletedObjects` WHERE `doID` = :id', [], [':id' => $doID]);
         self::_auditMenu(Audit::IPXEMENU_RESTORED, $menuID, $name, 'create', 'restored from Recently Deleted');
         return [
             'ok' => true,
+            // fog.recyclebin.list.js cuts this sentence off to show the note.
+            // Its text is 'menu-restored' in RecycleBinManagement::index():
+            // keep the two the same.
             'message' => sprintf(_('Restored %s.'), $name) . $note,
             'id' => $menuID
         ];

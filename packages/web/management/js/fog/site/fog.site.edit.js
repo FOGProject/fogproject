@@ -52,7 +52,8 @@ $(function() {
 
     var siteGrantUserGroupsTable = $.registerAssociationTab({
         slug: 'site-grantusergroup',
-        item: 'usergroup',
+        // Its own dialog, so Remove selected acts on this tab.
+        item: 'grantusergroup',
         sub: 'getGrantUserGroupsList'
     });
 

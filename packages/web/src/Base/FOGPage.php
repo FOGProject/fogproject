@@ -29,10 +29,12 @@ use FOG\Items\RecycleBin;
 use FOG\Items\Site;
 use FOG\Items\Snapin;
 use FOG\Items\StorageGroup;
+use FOG\Items\StorageNode;
 use FOG\Items\SyncPath;
 use FOG\Items\User;
 use FOG\Managers\HostManager;
 use FOG\Managers\PowerManagementManager;
+use FOG\Managers\UserPrefManager;
 use FOG\Net\NodeCertIssuer;
 use FOG\Pages\ImageManagement;
 use FOG\Pages\ReportManagement;
@@ -89,6 +91,32 @@ abstract class FOGPage extends FOGBase
             'manufacturers' => ['hardwaremanufacturer', 'list']
         ]
     ];
+    /**
+     * The nodes whose list page has an Add button that opens the form of
+     * sub=add in a dialog. The sidebar has no Create New entry for them (#4219).
+     */
+    const LIST_ADD_NODES = [
+        'host', 'group', 'image', 'snapin', 'printer', 'software', 'bundle',
+        'user', 'usergroup', 'role', 'site', 'storagegroup', 'storagenode',
+        'syncpath', 'regprofile', 'winpe', 'ipxe'
+    ];
+    /**
+     * The user preference with the sections of the side menu that the user
+     * closed: their keys, with commas between them (#4238). fog.common.js
+     * writes it.
+     */
+    const MENU_CLOSED_PREF = 'menu.closed';
+    /**
+     * The keys of the two sections that are in the page shell
+     * (management/other/index.php), not in _menuSections().
+     */
+    const SHELL_SECTIONS = ['pluginoptions', 'resources'];
+    /**
+     * The keys of the closed sections. buildMainMenuItems() reads them.
+     *
+     * @var array
+     */
+    private static $_closedSections = [];
     /**
      * How many rows importText() checks for a restricted caller at one time,
      * before it imports any row. A property, not a constant, because a test
@@ -1061,6 +1089,7 @@ abstract class FOGPage extends FOGBase
          * See ADR 0034.
          */
 
+        self::$_closedSections = self::_readClosedSections();
         // The License page heads the Resources section, beside the external
         // links, so it leaves the sections here. Taken out after the
         // permission filter, so it renders only for a user who may open it.
@@ -1105,15 +1134,11 @@ abstract class FOGPage extends FOGBase
         }
         $layout = $sections
             ? self::sectionMenu($menu)
-            : [['label' => '', 'nodes' => $menu]];
+            : [['key' => '', 'label' => '', 'nodes' => $menu]];
         $renderedGroups = [];
-        ob_start();
+        $html = '';
         foreach ($layout as $section) {
-            // A section only exists here when a node survived filtering, so
-            // a heading never sits over an empty gap.
-            if ('' !== $section['label']) {
-                echo '<li class="nav-header">' . $section['label'] . '</li>';
-            }
+            ob_start();
             foreach ($section['nodes'] as $link => $title) {
                 if (!$node && 'home' == $link) {
                     $node = $link;
@@ -1131,8 +1156,71 @@ abstract class FOGPage extends FOGBase
                 }
                 self::_renderMenuNode($link, $title);
             }
+            $items = (string)ob_get_clean();
+            // A section only exists here when a node survived filtering, so
+            // a heading never sits over an empty gap.
+            $html .= '' === $section['label']
+                ? $items
+                : '<li class="fog-menu-section">'
+                . self::menuSectionButton($section['key'], $section['label'], $items)
+                . '<ul class="nav flex-column" id="fog-menu-' . $section['key'] . '">'
+                . $items
+                . '</ul></li>';
         }
-        return ob_get_clean();
+        return $html;
+    }
+    /**
+     * The heading of a section of the side menu: a button that opens and
+     * closes the list with the id fog-menu-<key>, which comes right after it.
+     *
+     * The section that holds the page on the screen is open, also when the
+     * user closed it.
+     *
+     * @param string $key   the key of the section, never translated
+     * @param string $label the name of the section
+     * @param string $items the entries of the section, as they are drawn
+     *
+     * @return string
+     */
+    public static function menuSectionButton(string $key, string $label, string $items): string
+    {
+        $open = !in_array($key, self::$_closedSections, true)
+            || 1 === preg_match('/ class="[^"]* active"/', $items);
+        return '<button type="button" class="fog-menu-heading" data-section="' . $key . '"'
+            . ' aria-expanded="' . ($open ? 'true' : 'false') . '"'
+            . ' aria-controls="fog-menu-' . $key . '">'
+            . '<span>' . $label . '</span>'
+            . '<i class="nav-arrow fas fa-angle-left"></i>'
+            . '</button>';
+    }
+    /**
+     * The sections of the side menu that the user closed.
+     *
+     * @return array their keys
+     */
+    public static function closedMenuSections(): array
+    {
+        return self::$_closedSections;
+    }
+    /**
+     * Reads the closed sections of the user. A read that fails closes none,
+     * and a key that no section has is left out.
+     *
+     * @return array their keys
+     */
+    private static function _readClosedSections(): array
+    {
+        try {
+            $stored = (new UserPrefManager())
+                ->fetch((int)self::$FOGUser->get('id'), self::MENU_CLOSED_PREF);
+        } catch (\Throwable $e) {
+            return [];
+        }
+        $keys = array_merge(
+            array_filter(array_column(self::_menuSections(), 'key')),
+            self::SHELL_SECTIONS
+        );
+        return array_values(array_intersect($keys, explode(',', $stored)));
     }
     /**
      * The server identity shown on every signed-in page (#3044).
@@ -1217,8 +1305,9 @@ abstract class FOGPage extends FOGBase
      *
      * @param array $menu node => [title, icon], already filtered.
      *
-     * @return array List of ['label' => string, 'nodes' => array], in
-     *               sidebar order; a section with no node left is omitted.
+     * @return array List of ['key' => string, 'label' => string,
+     *               'nodes' => array], in sidebar order; a section with no
+     *               node left is omitted.
      */
     public static function sectionMenu(array $menu)
     {
@@ -1228,7 +1317,7 @@ abstract class FOGPage extends FOGBase
         foreach (self::_menuSections() as $section) {
             if (null === $section['nodes']) {
                 $remainder = count($layout);
-                $layout[] = ['label' => $section['label'], 'nodes' => []];
+                $layout[] = ['nodes' => []] + $section;
                 continue;
             }
             $nodes = [];
@@ -1238,7 +1327,7 @@ abstract class FOGPage extends FOGBase
                     $nodes[$link] = $menu[$link];
                 }
             }
-            $layout[] = ['label' => $section['label'], 'nodes' => $nodes];
+            $layout[] = ['nodes' => $nodes] + $section;
         }
         // Whatever no section names (plugin nodes) keeps its menu order.
         foreach ($menu as $link => $title) {
@@ -1260,17 +1349,23 @@ abstract class FOGPage extends FOGBase
      * says which section a node sits in. A null node list is the catch-all
      * for every node no other section names (plugin nodes).
      *
-     * @return array List of ['label' => string, 'nodes' => array|null].
+     * The key is stored in MENU_CLOSED_PREF, so it never changes and is never
+     * translated.
+     *
+     * @return array List of ['key' => string, 'label' => string,
+     *               'nodes' => array|null].
      */
-    private static function _menuSections()
+    protected static function _menuSections()
     {
         return [
-            ['label' => '', 'nodes' => ['home']],
+            ['key' => '', 'label' => '', 'nodes' => ['home']],
             [
+                'key' => 'inventory',
                 'label' => _('Inventory'),
                 'nodes' => ['host', 'group', 'task', 'regprofile', 'hardwaremodel'],
             ],
             [
+                'key' => 'imaging',
                 'label' => _('Imaging'),
                 'nodes' => [
                     'image', 'postdownload', 'fossecret', 'ipxe', 'winpe',
@@ -1278,6 +1373,7 @@ abstract class FOGPage extends FOGBase
                 ],
             ],
             [
+                'key' => 'infrastructure',
                 'label' => _('Infrastructure'),
                 'nodes' => [
                     'storagegroup', 'storagenode', 'syncpath',
@@ -1285,6 +1381,7 @@ abstract class FOGPage extends FOGBase
                 ],
             ],
             [
+                'key' => 'agent',
                 'label' => _('Agent'),
                 'nodes' => [
                     'service', 'module', 'bundle', 'software', 'snapin',
@@ -1293,6 +1390,7 @@ abstract class FOGPage extends FOGBase
             ],
             // The Logging group renders at its first present child.
             [
+                'key' => 'reports',
                 'label' => _('Reports'),
                 'nodes' => [
                     'report', 'firmware', 'activity', 'audit', 'logviewer',
@@ -1300,13 +1398,14 @@ abstract class FOGPage extends FOGBase
                 ],
             ],
             [
+                'key' => 'administration',
                 'label' => _('Administration'),
                 'nodes' => [
                     'about', 'apidocs', 'apitokens', 'webhooks', 'user',
                     'usergroup', 'role', 'site', 'plugin', 'recyclebin',
                 ],
             ],
-            ['label' => _('Plugins'), 'nodes' => null],
+            ['key' => 'plugins', 'label' => _('Plugins'), 'nodes' => null],
         ];
     }
     /**
@@ -1390,12 +1489,7 @@ abstract class FOGPage extends FOGBase
         // its children so the treeview renders expanded on initial load.
         $groupActive = in_array($node, $children, true);
         echo '<li class="nav-item' . ($groupActive ? ' menu-open' : '') . '">';
-        echo '<a class="nav-link' . ($groupActive ? ' active' : '') . '" href="#">';
-        echo '<i class="nav-icon ' . $group['icon'] . '"></i>';
-        echo '<p>' . $group['title'];
-        echo '<i class="nav-arrow fas fa-angle-left"></i>';
-        echo '</p>';
-        echo '</a>';
+        self::_renderMenuToggle($group['title'], $group['icon'], $groupActive);
         echo '<ul class="nav nav-treeview">';
         foreach ($children as $child) {
             self::_renderMenuNode($child, $menu[$child]);
@@ -1404,7 +1498,65 @@ abstract class FOGPage extends FOGBase
         echo '</li>';
     }
     /**
+     * Renders the row of an area that has no page of its own: one button that
+     * opens and closes the area.
+     *
+     * @param string $title  the name of the area
+     * @param string $icon   its icon class
+     * @param bool   $active whether it holds the page on the screen
+     *
+     * @return void
+     */
+    private static function _renderMenuToggle($title, $icon, bool $active)
+    {
+        echo '<button type="button" class="nav-link' . ($active ? ' active' : '') . '"'
+            . ' aria-expanded="' . ($active ? 'true' : 'false') . '">';
+        echo '<i class="nav-icon ' . $icon . '"></i>';
+        echo '<p>' . $title . '<i class="nav-arrow fas fa-angle-left"></i></p>';
+        echo '</button>';
+    }
+    /**
+     * The address of an entry of a menu node.
+     *
+     * @param string $link    the node key
+     * @param string $subItem the key of the entry
+     *
+     * @return string
+     */
+    private static function _menuEntryAddress($link, $subItem): string
+    {
+        list($node, $sub) = self::MENU_SUB_NODE[$link][$subItem] ?? [$link, $subItem];
+        return "../management/index.php?node=$node&sub=$sub";
+    }
+    /**
+     * Renders the link of one page.
+     *
+     * @param string $address the address of the page
+     * @param string $icon    its icon class
+     * @param string $text    its name
+     * @param bool   $active  whether it is the page on the screen
+     * @param string $also    the other pages that this link is active on, as
+     *                        node or node/sub. The page loader reads it.
+     *
+     * @return void
+     */
+    private static function _renderMenuEntry($address, $icon, $text, bool $active, $also = '')
+    {
+        echo '<a class="nav-link ajax-page-link' . ($active ? ' active' : '')
+            . '" href="' . $address . '"'
+            . ('' === $also ? '' : ' data-also="' . $also . '"')
+            . ($active ? ' aria-current="page"' : '') . '>';
+        echo '<i class="nav-icon ' . $icon . '"></i>';
+        echo '<p>' . $text . '</p>';
+        echo '</a>';
+    }
+    /**
      * Renders a single top-level (or nested) menu node and its sub items.
+     *
+     * The name of a node with sub items is a link to the first of them, and
+     * the arrow beside it opens and closes the node. That link has the class
+     * fog-menu-name and not ajax-page-link: two links have that address, and
+     * the page loader looks for the entry, never for the name.
      *
      * @param string $link  The node key.
      * @param array  $title [0] display title, [1] icon class.
@@ -1427,41 +1579,55 @@ abstract class FOGPage extends FOGBase
         $subItems = array_filter(
             self::_buildSubMenuItems($link)
         );
-        // Both add storage nodes, which needs full access
-        // (StorageNode::assertAssignable()). Not in _buildSubMenuItems():
-        // importPost() reads that, and would answer "no import" in place of
-        // the reason.
-        if ('storagenode' === $link && !Authorization::can('*')) {
+        // Not in _buildSubMenuItems(): importPost() reads that, and would
+        // answer "no import" in place of the reason.
+        if (!self::_mayAddItemsOf($link)) {
             unset($subItems['add'], $subItems['import']);
         }
+        // The joined entry has the key `export`, and it is the active one on
+        // the import page too.
+        $joined = isset($subItems['export'], $subItems['import']);
+        $activeSub = $joined && 'import' == $sub ? 'export' : $sub;
+        $subItems = self::_sidebarItems($link, $subItems);
         $hasChildren = count($subItems ?: []) > 0;
+        // A '#' key is a label, not a page. The entries of Reports are separate
+        // reports, so it has no first page either.
+        $first = null;
+        foreach ('report' === $link ? [] : array_keys($subItems) as $key) {
+            if (0 !== strpos((string)$key, '#')) {
+                $first = $key;
+                break;
+            }
+        }
         // AL4: parents with children get .nav-item (+ .menu-open when active
-        // so the treeview JS renders them expanded on load); the link is a
-        // plain .nav-link (active reflects the current node). Leaf items get
+        // so the treeview JS renders them expanded on load). Leaf items get
         // the .ajax-page-link so ADR-0004's chrome refresh handles the click.
         echo '<li class="nav-item'
             . ($hasChildren && $activelink ? ' menu-open' : '')
             . '">';
-        echo '<a '
-            . (
-                !$hasChildren ?
-                'class="nav-link ajax-page-link' . ($activelink ? ' active' : '') . '" ' :
-                'class="nav-link' . ($activelink ? ' active' : '') . '" '
-            )
-            . 'href="'
-            . (
-                $hasChildren ?
-                '#' :
-                "../management/index.php?node=$link"
-            )
-            . '">';
-        echo '<i class="nav-icon ' . $title[1] . '"></i>';
-        echo '<p>' . $title[0];
-        if ($hasChildren) {
-            echo '<i class="nav-arrow fas fa-angle-left"></i>';
+        if ($hasChildren && null === $first) {
+            self::_renderMenuToggle($title[0], $title[1], $activelink);
+        } elseif ($hasChildren) {
+            echo '<a class="fog-menu-name nav-link' . ($activelink ? ' active' : '')
+                . '" href="' . self::_menuEntryAddress($link, $first) . '">';
+            echo '<i class="nav-icon ' . $title[1] . '"></i>';
+            echo '<p>' . $title[0] . '</p>';
+            echo '</a>';
+            echo '<button type="button" class="fog-menu-arrow" aria-expanded="'
+                . ($activelink ? 'true' : 'false') . '" aria-label="'
+                . \Initiator::e(
+                    self::_composeMenuLabel(_('Show or hide %s'), $title[0])
+                )
+                . '"><i class="nav-arrow fas fa-angle-left"></i></button>';
+        } else {
+            self::_renderMenuEntry(
+                "../management/index.php?node=$link",
+                $title[1],
+                $title[0],
+                $activelink,
+                'service' === $link ? 'module' : ''
+            );
         }
-        echo '</p>';
-        echo '</a>';
         if ($hasChildren) {
             echo '<ul class="nav nav-treeview">';
             foreach ($subItems as $subItem => $text) {
@@ -1474,27 +1640,72 @@ abstract class FOGPage extends FOGBase
                     continue;
                 }
                 $target = self::MENU_SUB_NODE[$link][$subItem] ?? null;
+                $active = null !== $target
+                    ? $node == $target[0]
+                    : $node == $link && $activeSub == $subItem;
+                $also = $joined && 'export' === $subItem ? "$link/import" : '';
                 echo '<li class="nav-item">';
-                echo '<a class="nav-link ajax-page-link'
-                    . (
-                        null !== $target ?
-                        ($node == $target[0] ? ' active' : '') :
-                        ($node == $link && $sub == $subItem ? ' active' : '')
-                    )
-                    . '" '
-                    . 'href="../management/index.php?node='
-                    . (null !== $target ? $target[0] : $link)
-                    . '&sub='
-                    . (null !== $target ? $target[1] : $subItem)
-                    . '">';
-                echo '<i class="nav-icon far fa-circle"></i>';
-                echo '<p>' . $text . '</p>';
-                echo '</a>';
+                self::_renderMenuEntry(
+                    self::_menuEntryAddress($link, $subItem),
+                    'far fa-circle',
+                    $text,
+                    $active,
+                    $target[0] ?? $also
+                );
                 echo '</li>';
             }
             echo '</ul>';
         }
         echo '</li>';
+    }
+    /**
+     * Whether this user has the full access that adding an item of this node
+     * needs, by hand or by import. Only a storage node needs it
+     * (StorageNode::assertAssignable()). The create right of the node is a
+     * separate check.
+     *
+     * @param string $node The node key.
+     *
+     * @return bool
+     */
+    private static function _mayAddItemsOf($node): bool
+    {
+        return 'storagenode' !== $node || Authorization::can('*');
+    }
+    /**
+     * The sub items as the sidebar draws them.
+     *
+     * A node in LIST_ADD_NODES has no Create New entry: its list has Add.
+     *
+     * Export and Import become one entry, at the place of the first of the
+     * two. It opens the export page, which has both parts. A user who has
+     * only one of them keeps that one, with its own words.
+     *
+     * Only the drawing: _buildSubMenuItems() keeps all of these keys for the
+     * plugin hooks, the page titles and importPost().
+     *
+     * @param string $link     The node key.
+     * @param array  $subItems sub => label, the entries this user may open.
+     *
+     * @return array the same form, [] when only the list is left
+     */
+    private static function _sidebarItems($link, array $subItems): array
+    {
+        if (isset($subItems['export'], $subItems['import'])) {
+            $items = [];
+            foreach ($subItems as $key => $text) {
+                if ('export' === $key || 'import' === $key) {
+                    $items['export'] = _('Import & Export');
+                    continue;
+                }
+                $items[$key] = $text;
+            }
+            $subItems = $items;
+        }
+        if (in_array($link, self::LIST_ADD_NODES, true)) {
+            unset($subItems['add']);
+        }
+        return ['list'] === array_keys($subItems) ? [] : $subItems;
     }
     /**
      * Drop section labels that have nothing left under them.
@@ -2343,6 +2554,48 @@ abstract class FOGPage extends FOGBase
             $webroot = trim((string)self::getSetting('FOG_WEB_ROOT'), '/');
         }
         return $webroot === '' ? 'fog' : $webroot;
+    }
+    /**
+     * The URL of a script on a storage node.
+     *
+     * @param mixed  $ip      the node's address
+     * @param mixed  $webroot the node's webroot
+     * @param string $script  the script, relative to the webroot
+     *
+     * @return string
+     */
+    public static function nodeUrl($ip, $webroot, string $script): string
+    {
+        return (string)filter_var(
+            sprintf(
+                '%s://%s/%s/%s',
+                self::$httpproto,
+                // Bracket an IPv6 literal: URL host part.
+                self::urlHost($ip),
+                self::webrootPath($webroot),
+                $script
+            ),
+            FILTER_SANITIZE_URL
+        );
+    }
+    /**
+     * Whether a URL is the nodeUrl() of a node that the signed-in user may
+     * see. The whole URL is compared, so no other port, path or query passes.
+     *
+     * @param string $url    the URL from the browser
+     * @param string $script the script, relative to the webroot
+     *
+     * @return bool
+     */
+    public static function isNodeUrl(string $url, string $script): bool
+    {
+        foreach (StorageNode::visibleRows(['ip', 'webroot']) as $node) {
+            if (self::nodeUrl($node['ip'], $node['webroot'], $script) === $url) {
+                return true;
+            }
+        }
+
+        return false;
     }
     /**
      * Makes the action url update with the tab.
@@ -3232,6 +3485,14 @@ abstract class FOGPage extends FOGBase
                         $hwm = $this->hardwareModelActions();
                         $edit = array_merge($edit, $hwm['items']);
                         $modals .= $hwm['modal'];
+                    }
+                    // The account and the API access of the ticked users.
+                    if (method_exists($this, 'accessActions')
+                        && $may('access')
+                    ) {
+                        $access = $this->accessActions();
+                        $edit = array_merge($edit, $access['items']);
+                        $modals .= $access['modal'];
                     }
                     if (PeerExportOrigin::canConfirm((string)$node)) {
                         $edit[] = [
@@ -4767,17 +5028,19 @@ abstract class FOGPage extends FOGBase
      * Presents the assoc delete modal.
      *
      * @param string $item The item we're working with.
+     * @param string $noun Its name in the text. The item when it is ''.
      *
      * @return string
      */
-    protected function assocDelModal($item = '')
+    protected function assocDelModal($item = '', $noun = '')
     {
+        $name = '' !== $noun ? $noun : $item;
         return self::makeModal(
             "{$item}DelModal",
-            sprintf(_('Remove %s Associations'), $item),
+            sprintf(_('Remove %s Associations'), $name),
             sprintf(
                 _('Please confirm you would like to dissociate the selected %s'),
-                $item . 's'
+                $name . 's'
             ),
             self::makeButton(
                 "close{$item}DeleteModal",
@@ -5512,6 +5775,16 @@ abstract class FOGPage extends FOGBase
         return _('The file must be CSV with a header row, or JSON.');
     }
     /**
+     * Whether this user may import here: what the menu offers.
+     *
+     * @return bool
+     */
+    private function _mayImport(): bool
+    {
+        return self::_mayAddItemsOf($this->node)
+            && isset(self::_buildSubMenuItems($this->node)['import']);
+    }
+    /**
      * Presents the importer elements
      *
      * @return void
@@ -5519,7 +5792,17 @@ abstract class FOGPage extends FOGBase
     public function import()
     {
         $this->title = $this->importTitle();
-
+        $this->importCard($this->title);
+    }
+    /**
+     * The import form in its card, for the import page and the export page.
+     *
+     * @param string $title The title of the card.
+     *
+     * @return void
+     */
+    protected function importCard(string $title)
+    {
         $fields = [
             self::makeLabel(
                 'col-sm-3 col-form-label',
@@ -5602,10 +5885,15 @@ abstract class FOGPage extends FOGBase
         $rendered = self::formFields($fields);
         unset($fields);
 
+        // Not $this->formAction, which names the open page. On the export page
+        // that is sub=export, which imports nothing.
+        $action = '../management/index.php?' . http_build_query(
+            ['node' => $this->node, 'sub' => 'import']
+        );
         echo self::makeFormTag(
             '',
             'import-form',
-            \Initiator::e($this->formAction),
+            \Initiator::e($action),
             'post',
             'multipart/form-data',
             true
@@ -5613,7 +5901,7 @@ abstract class FOGPage extends FOGBase
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">';
-        echo $this->title;
+        echo $title;
         echo '</h4>';
         echo '</div>';
         echo '<div class="card-body">';
@@ -9997,7 +10285,8 @@ abstract class FOGPage extends FOGBase
         exit;
     }
     /**
-     * Present the export information.
+     * Present the export information, and below it the import form when this
+     * user may import.
      *
      * @return void
      */
@@ -10020,11 +10309,13 @@ abstract class FOGPage extends FOGBase
             $this->attributes[] = [];
         }
 
-        $this->title = $this->_menuLabel('export') ?? _('Export Items');
+        $exportTitle = $this->_menuLabel('export') ?? _('Export Items');
+        $mayImport = $this->_mayImport();
+        $this->title = $mayImport ? _('Import & Export') : $exportTitle;
         // The Excel button names its file after the page title. Keep the
         // name it had before the title came from the menu.
         $fileTitle = 'PXEMenuOptions' == $this->childClass ?
-            $this->title :
+            $exportTitle :
             sprintf(
                 _('Export %s'),
                 ucfirst(strtolower($this->childClass)) . 's'
@@ -10035,7 +10326,7 @@ abstract class FOGPage extends FOGBase
             . '">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">';
-        echo $this->title;
+        echo $exportTitle;
         echo '</h4>';
         echo '<p class="form-text">';
         echo _('Click "CSV (All)" or "JSON (All)" to export every matching item.');
@@ -10057,6 +10348,9 @@ abstract class FOGPage extends FOGBase
         $this->render(12, $this->node.'-export-table');
         echo '</div>';
         echo '</div>';
+        if ($mayImport) {
+            $this->importCard($this->importTitle());
+        }
     }
     /**
      * Build the shared export query pieces and column map used by
@@ -10150,10 +10444,11 @@ abstract class FOGPage extends FOGBase
             // sbstate among them), and leaving them out would change those
             // exports. A storage node's tlsPin is left out too (ADR 0046):
             // import refuses it, and the column is new, so no export changes.
+            // A user's apiOffBy is left out for the same reason (#4226).
             // childClass is ucfirst($node), so the storage node page's is
             // "Storagenode"; compare in lower case.
             $owner = strtolower($this->childClass);
-            if (in_array($owner, ['image', 'storagenode'], true)
+            if (in_array($owner, ['image', 'storagenode', 'user'], true)
                 && in_array($common, Route::serverOwnedFields($owner), true)
             ) {
                 continue;

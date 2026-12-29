@@ -36,6 +36,7 @@ use FOG\Service\RemotePull;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\StoragePaths;
 use FOG\Util\StoragePools;
+use FOG\Util\VersionLabel;
 
 /**
  * Displays the storage node information.
@@ -938,6 +939,9 @@ class StorageNodeManagement extends FOGPage
             filter_input(INPUT_POST, 'sslpath') ?:
             $this->obj->get('sslpath')
         );
+        // A node can have no web root, snapin path or SSL path: the model does
+        // not require them (#4237). Each input below is required only when a
+        // value is stored, so nobody empties one by accident.
         $bitrate = (
             filter_input(INPUT_POST, 'bitrate') ?:
             $this->obj->get('bitrate')
@@ -1106,7 +1110,7 @@ class StorageNodeManagement extends FOGPage
                 'text',
                 'webroot',
                 $webroot,
-                true,
+                '' !== (string)$this->obj->get('webroot'),
                 false,
                 -1,
                 -1,
@@ -1544,7 +1548,7 @@ class StorageNodeManagement extends FOGPage
                 'text',
                 'snapinpath',
                 $snapinpath,
-                true,
+                '' !== (string)$this->obj->get('snapinpath'),
                 false,
                 -1,
                 -1,
@@ -1561,7 +1565,7 @@ class StorageNodeManagement extends FOGPage
                 'text',
                 'sslpath',
                 $sslpath,
-                true,
+                '' !== (string)$this->obj->get('sslpath'),
                 false,
                 -1,
                 -1,
@@ -1977,36 +1981,98 @@ class StorageNodeManagement extends FOGPage
         echo '<div class="card">';
         echo '<div class="card-body">';
         if (!$this->obj->get('online')) {
-            echo $this->obj->get('name');
+            echo \Initiator::e($this->obj->get('name'));
             echo ' ';
             echo _('is not currently online');
         } else {
-            $url = filter_var(
-                sprintf(
-                    '%s://%s/%s/status/kernelvers.php',
-                    self::$httpproto,
-                    // Bracket an IPv6 literal: URL host part.
-                    self::urlHost($this->obj->get('ip')),
-                    self::webrootPath($this->obj->get('webroot'))
-                ),
-                FILTER_SANITIZE_URL
+            $url = self::nodeUrl(
+                $this->obj->get('ip'),
+                $this->obj->get('webroot'),
+                'status/kernelvers.php'
             );
-            $data = ['ko' => 1];
-            $res = self::$FOGURLRequests->process(
-                $url,
-                'POST',
-                $data,
-                false,
-                false,
-                false,
-                false,
-                false
-            );
-            $res = array_shift($res);
-            echo $res;
+            // The JSON form: the node sends data, and this server draws it. The
+            // node keeps the HTML form (ko=1) for a server that is older.
+            $res = self::$FOGURLRequests->process($url);
+            echo self::_nodeVersionHtml((string)array_shift($res));
         }
         echo '</div>';
         echo '</div>';
+    }
+    /**
+     * The version and the boot files that a node reports, as HTML.
+     *
+     * The same table as fog.about.home.js draws. Each value is from another
+     * machine, so each one is escaped.
+     *
+     * @param string $answer What status/kernelvers.php of the node answered.
+     *
+     * @return string
+     */
+    private static function _nodeVersionHtml(string $answer): string
+    {
+        $data = json_decode($answer, true);
+        if (!is_array($data) || !is_array($data['rows'] ?? null)) {
+            return '<div class="alert alert-warning">'
+                . _('Storage Node did not return boot file information')
+                . '</div>';
+        }
+        $text = static function ($value): string {
+            return is_scalar($value) ? (string)$value : '';
+        };
+        // A node on an older release sends node_vers alone.
+        $label = $text($data['node_label'] ?? '') ?: $text($data['node_vers'] ?? '');
+        $commit = $text($data['node_build']['commit'] ?? '');
+        $date = $text($data['node_build']['date'] ?? '');
+        $time = '' !== $date ? (string)strtotime($date . ' UTC') : '';
+        $html = '<div class="card">'
+            . '<div class="card-header">'
+            . '<h4 class="card-title">' . _('Node Version') . '</h4>'
+            . '</div>'
+            . '<div class="card-body">'
+            . (
+                '' !== $commit ?
+                VersionLabel::html($label, '', $commit, $time) :
+                \Initiator::e($label)
+            )
+            . '</div>'
+            . '</div>'
+            . '<div class="card">'
+            . '<div class="card-header">'
+            . '<h4 class="card-title">' . _('Boot Files') . '</h4>'
+            . '</div>'
+            . '<div class="card-body">';
+        if (!count($data['rows'])) {
+            return $html
+                . '<div class="alert alert-warning">'
+                . _('No boot files found. Check FOG_TFTP_PXE_KERNEL_DIR.')
+                . '</div></div></div>';
+        }
+        $html .= '<table class="table table-striped"><tbody><tr>'
+            . '<th>' . _('File') . '</th>'
+            . '<th>' . _('Role') . '</th>'
+            . '<th>' . _('Version') . '</th>'
+            . '<th>' . _('FOS Release') . '</th>'
+            . '<th>' . _('Installed Date') . '</th>'
+            . '</tr>';
+        foreach ($data['rows'] as $row) {
+            $cell = static function (string $key) use ($row, $text): string {
+                return \Initiator::e($text($row[$key] ?? ''));
+            };
+            $html .= '<tr>'
+                . '<td>' . $cell('name') . '</td>'
+                . '<td>' . ($cell('role_label') ?: $cell('role')) . '</td>'
+                . '<td>' . (
+                    $cell('version') ?:
+                    '<span class="text-muted">' . _('not readable') . '</span>'
+                ) . '</td>'
+                . '<td>' . (
+                    $cell('release') ?:
+                    '<span class="text-muted">' . $cell('note') . '</span>'
+                ) . '</td>'
+                . '<td>' . $cell('installed') . '</td>'
+                . '</tr>';
+        }
+        return $html . '</tbody></table></div></div>';
     }
     /**
      * The node's extra addresses (#2152).
@@ -2019,16 +2085,45 @@ class StorageNodeManagement extends FOGPage
      */
     public function storagenodeAddresses()
     {
-        $rows = Route::getIds(
-            'nodeaddress',
-            ['storagenodeID' => (int)$this->obj->get('id')],
-            ['id', 'address', 'family', 'interface'],
-            'AND',
-            'id'
-        ) ?: [];
         // NodeAddress::assertMayChange() refuses the rest.
         $mayChange = Authorization::can('*');
-        echo self::makeFormTag(
+        $this->headerData = [_('Address'), _('Family'), _('Interface')];
+        $this->attributes = [[], [], []];
+        echo '<div class="card"><div class="card-body">';
+        // The script fills the table from getAddressList().
+        $this->render(
+            12,
+            'storagenode-addresses-table',
+            !$mayChange ? '' : self::makeButton(
+                'storagenode-addresses-remove',
+                _('Remove selected'),
+                'btn btn-danger float-start',
+                'type="button" disabled="disabled"'
+            ) . self::makeButton(
+                'storagenode-addresses-add',
+                _('Add address'),
+                'btn btn-primary float-end',
+                'type="button"'
+            ),
+            'display table table-bordered table-striped',
+            false
+        );
+        echo '</div></div>';
+        if ($mayChange) {
+            echo $this->_addressAddModal() . self::_addressRemoveModal();
+        }
+    }
+    /**
+     * The modal of "Add address".
+     *
+     * @return string
+     */
+    private function _addressAddModal(): string
+    {
+        $labelClass = 'col-sm-3 col-form-label';
+        // Every input here writes a nodeAddress row, not a column of the
+        // node, so each opts out of the edit declaration (#2748).
+        $body = self::makeFormTag(
             '',
             'storagenode-addresses-form',
             self::makeTabUpdateURL(
@@ -2038,119 +2133,120 @@ class StorageNodeManagement extends FOGPage
             'post',
             'application/x-www-form-urlencoded',
             true
+        )
+            . '<input type="hidden" name="addressaction" value="add"' . self::fogNoField() . '/>'
+            . '<p class="form-text">'
+            . _(
+                'More IP addresses of this node. The address on the General '
+                . 'tab stays the primary address. A multicast task sent in '
+                . 'IPv4 or IPv6 uses an address of that family from here when '
+                . 'the primary address is of the other family.'
+            )
+            . ' ' . _(
+                'FOG uses the address in the network of the client for image '
+                . 'deploys and captures over NFS. Add the network under Network '
+                . 'Management.'
+            )
+            . '</p>'
+            . self::formFields(
+                [
+                    self::makeLabel(
+                        $labelClass,
+                        'nodeaddress',
+                        _('Address')
+                    ) => self::makeInput(
+                        'form-control',
+                        'address',
+                        '2001:db8::10',
+                        'text',
+                        'nodeaddress',
+                        '',
+                        false,
+                        false,
+                        -1,
+                        -1,
+                        self::fogNoField()
+                    ),
+                    self::makeLabel(
+                        $labelClass,
+                        'nodeaddressinterface',
+                        _('Interface')
+                    ) => self::makeInput(
+                        'form-control',
+                        'interface',
+                        _('Optional'),
+                        'text',
+                        'nodeaddressinterface',
+                        '',
+                        false,
+                        false,
+                        -1,
+                        -1,
+                        self::fogNoField()
+                    ),
+                ]
+            )
+            . '</form>';
+        return self::_tabModal(
+            'storagenode-address-add-modal',
+            _('Add address'),
+            $body,
+            self::makeButton(
+                'storagenode-address-add-send',
+                _('Add'),
+                'btn btn-primary float-end',
+                'type="submit" form="storagenode-addresses-form"'
+            )
         );
-        // Every input on this tab writes a nodeAddress row, not a column of
-        // the node, so each opts out of the edit declaration (#2748).
-        echo '<input type="hidden" name="addressaction" '
-            . 'id="addressaction" value="add"' . self::fogNoField() . '/>';
-        echo '<div class="card">';
-        echo '<div class="card-body">';
-        echo '<p class="form-text">';
-        echo _(
-            'More IP addresses of this node. The address on the General '
-            . 'tab stays the primary address. A multicast task sent in '
-            . 'IPv4 or IPv6 uses an address of that family from here when '
-            . 'the primary address is of the other family.'
+    }
+    /**
+     * The modal of "Remove selected" on the Addresses tab.
+     *
+     * @return string
+     */
+    private static function _addressRemoveModal(): string
+    {
+        return self::_tabModal(
+            'storagenode-address-remove-modal',
+            _('Remove addresses'),
+            '<p class="mb-0">' . _('Remove the selected addresses from this node?') . '</p>',
+            // $.confirmDelete() puts the number of rows in place of {0}.
+            self::makeButton('storagenode-address-remove-confirm', _('Remove {0} selected'), 'btn btn-danger float-end', 'type="button"'),
+            'danger'
         );
-        echo ' ' . _(
-            'FOG uses the address in the network of the client for image '
-            . 'deploys and captures over NFS. Add the network under Network '
-            . 'Management.'
-        );
-        echo '</p>';
-        echo '<table class="table table-striped">';
-        echo '<thead><tr>';
-        echo '<th></th>';
-        echo '<th>' . _('Address') . '</th>';
-        echo '<th>' . _('Family') . '</th>';
-        echo '<th>' . _('Interface') . '</th>';
-        echo '</tr></thead>';
-        echo '<tbody>';
-        if (count((array)$rows) < 1) {
-            echo '<tr><td colspan="4">'
-                . _('No more addresses')
-                . '</td></tr>';
-        }
+    }
+    /**
+     * Serves the node's extra addresses as one JSON list (#4200).
+     *
+     * The page dispatcher asks for storagenode.view and for the scope of the
+     * node before it gets here.
+     *
+     * @return void
+     */
+    public function getAddressList()
+    {
+        $rows = Route::getIds(
+            'nodeaddress',
+            ['storagenodeID' => (int)$this->obj->get('id')],
+            ['id', 'address', 'family', 'interface'],
+            'AND',
+            'id'
+        ) ?: [];
+        $data = [];
         foreach ((array)$rows as $row) {
             $row = (array)$row;
-            echo '<tr>';
-            echo '<td>';
-            if ($mayChange) {
-                echo '<input type="checkbox" name="removeaddresses[]" value="'
-                    . (int)($row['id'] ?? 0)
-                    . '"' . self::fogNoField() . '/>';
-            }
-            echo '</td>';
-            echo '<td>' . \Initiator::e($row['address'] ?? '') . '</td>';
-            echo '<td>IPv' . (int)($row['family'] ?? 0) . '</td>';
-            echo '<td>' . \Initiator::e($row['interface'] ?? '') . '</td>';
-            echo '</tr>';
+            $data[] = [
+                'id' => (int)($row['id'] ?? 0),
+                'address' => (string)($row['address'] ?? ''),
+                'family' => 'IPv' . (int)($row['family'] ?? 0),
+                'interface' => (string)($row['interface'] ?? '')
+            ];
         }
-        echo '</tbody>';
-        echo '</table>';
-        if (!$mayChange) {
-            echo '<p class="text-muted">'
-                . _('Only a user with full access can change these addresses.')
-                . '</p>';
-            echo '</div>';
-            echo '</div>';
-            echo '</form>';
-            return;
-        }
-        $labelClass = 'col-sm-3 col-form-label';
-        echo self::formFields(
-            [
-                self::makeLabel(
-                    $labelClass,
-                    'nodeaddress',
-                    _('New Address')
-                ) => self::makeInput(
-                    'form-control',
-                    'address',
-                    '2001:db8::10',
-                    'text',
-                    'nodeaddress',
-                    '',
-                    false,
-                    false,
-                    -1,
-                    -1,
-                    self::fogNoField()
-                ),
-                self::makeLabel(
-                    $labelClass,
-                    'nodeaddressinterface',
-                    _('Interface')
-                ) => self::makeInput(
-                    'form-control',
-                    'interface',
-                    _('Optional'),
-                    'text',
-                    'nodeaddressinterface',
-                    '',
-                    false,
-                    false,
-                    -1,
-                    -1,
-                    self::fogNoField()
-                ),
-            ]
+        header('Content-type: application/json');
+        static::jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            (string)json_encode(['data' => $data])
         );
-        echo '</div>';
-        echo '<div class="card-footer">';
-        echo self::makeButton(
-            'storagenode-addresses-add',
-            _('Add'),
-            'btn btn-primary float-end'
-        );
-        echo self::makeButton(
-            'storagenode-addresses-remove',
-            _('Remove selected'),
-            'btn btn-danger float-start'
-        );
-        echo '</div>';
-        echo '</div>';
-        echo '</form>';
     }
     /**
      * Adds or removes the node's extra addresses (#2152).
@@ -2576,7 +2672,7 @@ class StorageNodeManagement extends FOGPage
         );
     }
     /**
-     * The card of the Storage Pools tab and its modals.
+     * The two cards of the Storage Pools tab and its modals.
      *
      * @param array  $pools   The rows of StoragePools::listing().
      * @param string $account The storage account of the node.
@@ -2596,6 +2692,7 @@ class StorageNodeManagement extends FOGPage
         $html = '<div class="card" id="storagenode-pools-card" data-may-edit="' . (int)$mayEdit
             . '" data-may-all="' . (int)$mayAll
             . '" data-no-answer="' . \Initiator::e(_('The server gave no answer.')) . '">'
+            . '<div class="card-header"><h4 class="card-title">' . _('Storage pools') . '</h4></div>'
             . '<div class="card-body">'
             . '<p class="form-text">'
             . _('The folders of this node that hold images. A new image goes to the default pool.')
@@ -2610,28 +2707,35 @@ class StorageNodeManagement extends FOGPage
             . '<span class="text-muted" id="storagenode-pools-at" aria-live="polite"></span>'
             . '</div>'
             . '<table class="table table-bordered table-striped" id="storagenode-pools-table"><thead><tr>'
-            . ($mayAll ? '<th></th>' : '')
+            . ($mayEdit ? '<th></th>' : '')
             . '<th>' . _('Path') . '</th>'
             . '<th>' . _('State') . '</th>'
             . '<th>' . _('Space') . '</th>'
             . '<th>' . _('Images') . '</th>'
             . '<th>' . _('Minimum free space') . '</th>'
             . '<th>' . _('Default') . '</th>'
-            . ($mayEdit ? '<th></th>' : '')
             . '</tr></thead><tbody></tbody></table>'
-            . self::actionBox(!$mayAll ? '' : self::makeButton(
+            . self::actionBox(($mayAll ? self::makeButton(
                 'storagenode-pools-remove',
                 _('Remove selected'),
                 'btn btn-danger float-start',
                 'type="button" disabled="disabled"'
-            ) . self::makeButton(
+            ) : '') . ($mayEdit ? self::makeButton(
+                'storagenode-pools-edit',
+                _('Edit selected'),
+                'btn btn-secondary float-start',
+                'type="button" disabled="disabled" data-hint="' . \Initiator::e(_('Select one row')) . '"'
+            ) : '') . ($mayAll ? self::makeButton(
                 'storagenode-pools-add',
                 _('Add storage pool'),
                 'btn btn-primary float-end',
                 'type="button"'
-            ))
-            . '<details class="mt-3" id="storagenode-pools-node"><summary>' . _('On the node') . '</summary>'
-            . '<p class="mt-2">' . _('Run these commands on the node, as root. FOG never runs them from this page.') . '</p>'
+            ) : ''))
+            . '</div></div>'
+            . '<div class="card" id="storagenode-pools-node">'
+            . '<div class="card-header"><h4 class="card-title">' . _('Commands to run on the node') . '</h4></div>'
+            . '<div class="card-body">'
+            . '<p>' . _('Run these commands on the node, as root. FOG never runs them from this page.') . '</p>'
             . '<ol><li><p>'
             . sprintf(
                 _('Mount the disk and put it in /etc/fstab first. Then make the folders of the pool, and give them to the storage account %s:'),
@@ -2643,8 +2747,7 @@ class StorageNodeManagement extends FOGPage
             . '</p>' . self::_poolCommandHtml('sudo ./installfog.sh') . '</li></ol>'
             . '<p class="mb-0">'
             . _('When the installer does not manage the NFS exports of this node, add the two export lines by hand: one for the folder, and one for its dev folder.')
-            . '</p></details>'
-            . '</div></div>'
+            . '</p></div></div>'
             . '<script type="application/json" id="storagenode-pools-view">' . $view . '</script>';
         return $html
             . ($mayEdit ? self::_poolEditModal() : '')
@@ -2704,15 +2807,14 @@ class StorageNodeManagement extends FOGPage
         $small = '<br><small class="text-muted">%s</small>';
         $uuid = (string)$pool['filesystemUUID'];
         $generations = (int)$pool['generations'];
+        $hasSpace = isset($state['used'], $state['free'], $state['total']);
         $row = [
             // Null for the own folder of the node with no record.
             'id' => $pool['id'],
             'key' => $state['key'],
-            // The part "On the node" opens for it.
-            'needsNode' => in_array($state['key'], ['notready', 'notexported'], true),
             'path' => \Initiator::e($pool['path']) . ('' === $uuid ? '' : sprintf($small, \Initiator::e($uuid))),
             'state' => self::_poolState($pool, $account),
-            'space' => !isset($state['used'], $state['free'], $state['total']) ? '' : sprintf(
+            'space' => !$hasSpace ? '' : sprintf(
                 _('%1$s used, %2$s free, %3$s total'),
                 self::formatByteSize($state['used']),
                 self::formatByteSize($state['free']),
@@ -2723,19 +2825,17 @@ class StorageNodeManagement extends FOGPage
                 sprintf(ngettext('%d generation', '%d generations', $generations), $generations)
             )),
             'minFree' => $pool['minFree'] < 1 ? _('None') : self::formatByteSize($pool['minFree']),
-            'default' => $pool['default'] ? '<span class="badge text-bg-primary">' . _('Default') . '</span>' : ''
+            'default' => $pool['default'] ? '<span class="badge text-bg-primary">' . _('Default') . '</span>' : '',
+            // The script sorts by these: the HTML of a cell is no number.
+            'freeBytes' => $hasSpace ? (int)$state['free'] : null,
+            'imageCount' => (int)$pool['images'],
+            'minFreeBytes' => max(0, (int)$pool['minFree'])
         ];
         if (!$mayEdit) {
             return $row;
         }
         $unit = $pool['minFree'] < self::POOL_UNITS['TB'] ? 'GB' : 'TB';
         return $row + [
-            'action' => null === $pool['id'] ? '' : self::makeButton(
-                '',
-                _('Edit'),
-                'btn btn-secondary btn-sm storagenode-pool-edit',
-                'type="button"'
-            ),
             'edit' => [
                 'path' => $pool['path'],
                 'own' => $pool['own'],
@@ -2953,7 +3053,7 @@ class StorageNodeManagement extends FOGPage
             . self::makeLabel('form-check-label', $id, $label);
     }
     /**
-     * One modal of the Storage Pools tab, with Cancel on the left.
+     * One modal of the Addresses or Storage Pools tab, with Cancel on the left.
      *
      * @param string $id      The ID of the modal.
      * @param string $title   The title.
@@ -2963,7 +3063,7 @@ class StorageNodeManagement extends FOGPage
      *
      * @return string
      */
-    private static function _poolModal(string $id, string $title, string $body, string $button, string $type = 'primary'): string
+    private static function _tabModal(string $id, string $title, string $body, string $button, string $type = 'primary'): string
     {
         return self::makeModal(
             $id,
@@ -2987,7 +3087,7 @@ class StorageNodeManagement extends FOGPage
         foreach (['type' => _('Filesystem'), 'mount' => _('Mount folder'), 'size' => _('Size')] as $key => $label) {
             $facts .= '<dt>' . $label . '</dt><dd class="text-break" data-fact="' . $key . '"></dd>';
         }
-        return self::_poolModal(
+        return self::_tabModal(
             'storagenode-pool-add-modal',
             _('Add storage pool'),
             self::formFields([
@@ -3024,13 +3124,13 @@ class StorageNodeManagement extends FOGPage
         );
     }
     /**
-     * The modal of "Edit" in a row.
+     * The modal of "Edit selected".
      *
      * @return string
      */
     private static function _poolEditModal(): string
     {
-        return self::_poolModal(
+        return self::_tabModal(
             'storagenode-pool-edit-modal',
             _('Edit storage pool'),
             '<p class="text-break"><strong id="storagenode-pool-path"></strong></p>'
@@ -3056,7 +3156,7 @@ class StorageNodeManagement extends FOGPage
      */
     private static function _poolRemoveModal(): string
     {
-        return self::_poolModal(
+        return self::_tabModal(
             'storagenode-pool-remove-modal',
             _('Remove storage pools'),
             '<p>'

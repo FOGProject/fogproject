@@ -114,7 +114,7 @@ const RECORD = [
     'Printer' => [0, 'edit', []],
     'RegProfile' => [0, 'edit', []],
     // Role 6 -> 7 -> 0 and User 9 -> 0 (#2748 slice 4c). The 7 is the tasktype[]
-    // checkbox, which only a state with a task type draws (the 'tasktypes' state).
+    // input, which only a state with an allowed type draws (the 'tasktypes' state).
     'Role' => [0, 'edit', []],
     'Site' => [0, 'edit', []],
     'Snapin' => [0, 'edit', []],
@@ -290,15 +290,18 @@ function ratchetExtraStates()
         ],
         'Role' => [
             'permissions' => [
-                ['permissions' => ['host.view', 'host.edit', '*']],
-                'the permission matrix with granted permissions'
+                ['permissions' => ['host.view', 'host.edit', 'location.view', '*']],
+                'the permission matrix with granted permissions, and one with no box'
             ],
             // The fake database holds no task types, so tasktype[] was never
             // drawn (#2748 slice 4c). A statement that holds the table name
-            // answers these rows.
+            // answers these rows. Only an allowed type has an input.
             'tasktypes' => [
-                ['@rows' => ['taskTypes' => [['ttID' => 1, 'ttName' => 'Deploy']]]],
-                'the Task Types tab with one task type and its checkbox'
+                [
+                    'permissions' => ['tasktype.1'],
+                    '@rows' => ['taskTypes' => [['ttID' => 1, 'ttName' => 'Deploy']]]
+                ],
+                'the Task Types tab with one allowed task type and its hidden input'
             ]
         ],
         'Group' => [
@@ -339,18 +342,8 @@ function ratchetExtraStates()
         ],
         // StorageNode renders tab by tab, so each state draws every rendered
         // tab: the General boxes all unchecked (blank) and all checked (full)
-        // are the base states, and this state adds the Addresses rows.
+        // are the base states.
         'StorageNode' => [
-            'addresses' => [
-                [
-                    '@rows' => [
-                        'nodeAddresses' => [
-                            ['naID' => 1, 'naAddress' => '2001:db8::10', 'naFamily' => 6, 'naInterface' => 'eth0']
-                        ]
-                    ]
-                ],
-                'the Addresses tab with one stored address and its remove checkbox'
-            ],
             'unchecked' => [
                 [
                     'isMaster' => 0, 'isEnabled' => 0, 'isGraphEnabled' => 0,
@@ -1314,7 +1307,7 @@ function ratchetRender($class, $model, $full, $mode = 'edit', array $overrides =
     }
     // '@rows' is not a model key either: a statement that holds the table
     // name answers these rows, for a state that depends on stored rows (the
-    // iPXE menu password, a node's extra addresses).
+    // iPXE menu password).
     $rows = (array)($overrides['@rows'] ?? []);
     unset($overrides['@rows']);
     // The Storage Pools tab loads the node again, through StoragePools.
@@ -2134,7 +2127,7 @@ foreach ($classes as $class => $model) {
         'Group' => ['andHosts', 'action', 'pmaddod', 'pmadd'],
         'RegProfile' => ['nextnumber', 'nextnumbershown'],
         // Slice 4c. tasktype[] is drawn only by the 'tasktypes' state.
-        'Role' => ['allperm', 'permission[]', 'tasktypeall', 'tasktype[]'],
+        'Role' => ['allperm', 'permission[]', 'nobox[]', 'tasktypeall', 'tasktype[]'],
         'User' => ['password', 'password_name', 'enabled']
     ][$class] ?? [] as $name) {
         $t->check(
@@ -2152,8 +2145,8 @@ foreach ($classes as $class => $model) {
     }
     if ('StorageNode' === $class) {
         $t->check(
-            'StorageNode: a state drew the Addresses remove checkbox',
-            in_array('removeaddresses[]', $optOut, true)
+            'StorageNode: a render drew the address field of the Add dialog, and none declares it',
+            in_array('address', $optOut, true) && !in_array('address', $declared, true)
         );
     }
     // A zero record is only worth what the render reached: each converted

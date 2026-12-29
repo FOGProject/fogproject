@@ -401,8 +401,8 @@ class HardwareModelManagement extends FOGPage
      * The confirm modal of a Remove selected button on an edit tab.
      *
      * Its own modal: the shared #deleteModal of a list page is not on the
-     * edit page, and the General tab's Delete uses its own. $.deleteSelected
-     * is pointed at this one by the page script.
+     * edit page, and the General tab's Delete uses its own. The page script
+     * points $.deleteSelected or $.confirmDelete at this one.
      *
      * @param string $prefix the id prefix, e.g. hardwaremodel-rule
      * @param string $note   the sentence that says what the removal does
@@ -438,10 +438,11 @@ class HardwareModelManagement extends FOGPage
      * @param string $body   the form fields
      * @param string $commit the label of the commit button
      * @param string $size   the size class of the dialog
+     * @param string $props  more attributes of the commit button
      *
      * @return string
      */
-    private static function _addModal($prefix, $title, $body, $commit, $size = '')
+    private static function _addModal($prefix, $title, $body, $commit, $size = '', $props = '')
     {
         return self::makeModal(
             $prefix . '-modal',
@@ -456,7 +457,8 @@ class HardwareModelManagement extends FOGPage
             . self::makeButton(
                 $prefix . '-commit',
                 $commit,
-                'btn btn-primary float-end'
+                'btn btn-primary float-end',
+                $props
             ),
             '',
             'primary',
@@ -773,64 +775,190 @@ class HardwareModelManagement extends FOGPage
         $this->renderGeneralForm('hardwaremodel', $rendered, $buttons);
         $this->_firmwareMinimums();
     }
-
+    /**
+     * The firmware devices that computers of the model reported, as far as
+     * the caller may see them: that needs host.view and the host scope, as on
+     * the Hosts tab.
+     *
+     * @return array the rows of FirmwareCompliance::knownDevices()
+     */
+    private function _minimumDevices(): array
+    {
+        return self::canSeeHosts()
+            ? FirmwareCompliance::knownDevices((int)$this->obj->get('id'), self::_hostScope())
+            : [];
+    }
+    /**
+     * Displays the firmware minimums below the General form: the grid, and
+     * the dialogs that add, edit and remove one.
+     *
+     * The script fills the grid from getMinimumList().
+     *
+     * @return void
+     */
     private function _firmwareMinimums(): void
     {
-        $id = (int)$this->obj->get('id');
-        $rows = FirmwareCompliance::minimums($id);
-        // What a computer reported needs host.view and the host scope, as on
-        // the Hosts tab.
-        $devices = self::canSeeHosts() ? FirmwareCompliance::knownDevices($id, self::_hostScope()) : [];
-        $names = FirmwareCompliance::deviceNames($devices);
-        echo '<section class="card mt-3"><div class="card-body">';
-        echo '<h3 class="h5">' . \Initiator::e(_('Firmware minimums')) . '</h3>';
-        if ($rows) {
-            echo '<table class="table table-sm"><thead><tr><th scope="col">' . \Initiator::e(_('Device'))
-                . '</th><th scope="col">' . \Initiator::e(_('Device GUID'))
-                . '</th><th scope="col">' . \Initiator::e(_('Minimum version'))
-                . '</th><th scope="col">' . \Initiator::e(_('Version format')) . '</th></tr></thead><tbody>';
-            foreach ($rows as $minimum) {
-                echo '<tr><td>' . \Initiator::e($names[$minimum['guid']] ?? '')
-                    . '</td><td>' . \Initiator::e($minimum['guid']) . '</td><td>' . \Initiator::e($minimum['version'])
-                    . '</td><td>' . \Initiator::e($minimum['versionFormat']) . '</td></tr>';
-            }
-            echo '</tbody></table>';
-        } else {
-            echo '<p>' . \Initiator::e(_('No firmware minimum is configured.')) . '</p>';
+        // FirmwareCompliance::setMinimum() refuses the rest.
+        $mayChange = Authorization::can('hardwaremodel.edit')
+            && Authorization::can('firmware.approve');
+        $this->headerData = [
+            _('Device'),
+            _('Device GUID'),
+            _('Minimum version'),
+            _('Version format')
+        ];
+        $this->attributes = [[], [], [], []];
+        echo '<div class="card card-primary card-outline mt-3" id="hardwaremodel-minimums"'
+            . self::dataAttributes([
+                'empty' => _('No firmware minimum is configured.'),
+                'edit-title' => _('Edit firmware minimum'),
+                'no-answer' => _('The server gave no answer.')
+            ]) . '>';
+        echo '<div class="card-header"><h4 class="card-title">'
+            . \Initiator::e(_('Firmware minimums')) . '</h4></div>';
+        echo '<div class="card-body">';
+        $this->render(
+            12,
+            'hardwaremodel-minimums-table',
+            !$mayChange ? '' : self::makeButton(
+                'hardwaremodel-minimum-remove',
+                _('Remove selected'),
+                'btn btn-danger float-start',
+                'type="button" disabled="disabled"'
+            ) . self::makeButton(
+                'hardwaremodel-minimum-edit',
+                _('Edit selected'),
+                'btn btn-secondary float-start',
+                'type="button" disabled="disabled" data-hint="' . \Initiator::e(_('Select one row')) . '"'
+            ) . self::makeButton(
+                'hardwaremodel-minimum-add',
+                _('Add firmware minimum'),
+                'btn btn-primary float-end',
+                'type="button"'
+            ),
+            'display table table-bordered table-striped',
+            false
+        );
+        echo '</div></div>';
+        if ($mayChange) {
+            echo $this->_minimumModal();
+            echo self::_removeModal(
+                'hardwaremodel-minimum',
+                _('Remove the selected firmware minimums? Deployments to hosts of this model no longer check these devices.')
+            );
         }
-        if (Authorization::can('hardwaremodel.edit') && Authorization::can('firmware.approve')) {
-            echo self::makeFormTag('', 'hardwaremodel-minimum-form', self::makeTabUpdateURL('hardwaremodel-minimums', $id), 'post', 'application/x-www-form-urlencoded', true);
-            if ($devices) {
-                echo '<label class="form-label" for="firmware-minimum-device">' . \Initiator::e(_('Device')) . '</label>'
-                    . '<select class="form-select mb-2" id="firmware-minimum-device"' . self::fogNoField() . '>'
-                    . '<option value="">' . \Initiator::e(_('Choose a device that a computer of this model reported')) . '</option>';
-                $set = array_column($rows, 'guid');
-                foreach ($devices as $device) {
-                    // One GUID of a device is enough. A GUID that has a minimum
-                    // comes first, so a second save changes that minimum.
-                    $guid = array_values(array_intersect($device['guids'], $set))[0] ?? $device['guids'][0];
-                    echo '<option value="' . \Initiator::e($guid) . '" data-format="' . \Initiator::e($device['versionFormat']) . '">'
-                        . \Initiator::e(sprintf(_('%s (newest installed version: %s)'), $device['name'], $device['version']))
-                        . '</option>';
-                }
-                echo '</select>';
+    }
+    /**
+     * The dialog that adds or edits a firmware minimum.
+     *
+     * Every field writes a row of another table, not a column of the model,
+     * so each opts out of the edit declaration (#2748).
+     *
+     * @return string
+     */
+    private function _minimumModal(): string
+    {
+        $labelClass = 'col-sm-3 col-form-label';
+        $fields = [];
+        $devices = $this->_minimumDevices();
+        if ($devices) {
+            $options = '<option value="">'
+                . \Initiator::e(_('Choose a device that a computer of this model reported')) . '</option>';
+            foreach ($devices as $device) {
+                // The script picks the GUID: one that has a minimum comes
+                // first, so a second save changes that minimum.
+                $options .= '<option value="' . \Initiator::e($device['guids'][0]) . '"'
+                    . self::dataAttributes([
+                        'guids' => (string)json_encode($device['guids']),
+                        'format' => $device['versionFormat']
+                    ]) . '>'
+                    . \Initiator::e(sprintf(
+                        _('%s (newest installed version: %s)'),
+                        $device['name'],
+                        $device['version']
+                    )) . '</option>';
             }
-            echo '<label class="form-label" for="firmware-minimum-guid">' . \Initiator::e(_('Device GUID')) . '</label>'
-                . '<input class="form-control" id="firmware-minimum-guid" name="firmwareMinimumGuid" maxlength="36" required' . self::fogNoField() . '>';
-            echo '<label class="form-label mt-2" for="firmware-minimum-version">' . \Initiator::e(_('Minimum version')) . '</label>'
-                . '<input class="form-control" id="firmware-minimum-version" name="firmwareMinimumVersion"' . self::fogNoField() . '>';
-            echo '<label class="form-label mt-2" for="firmware-minimum-format">' . \Initiator::e(_('Version format')) . '</label>'
-                . '<select class="form-select" id="firmware-minimum-format" name="firmwareMinimumFormat"' . self::fogNoField() . '>'
-                . '<option value="">' . \Initiator::e(_('Choose the fwupd version format')) . '</option>';
-            foreach (FirmwareCompliance::versionFormats() as $format) {
-                echo '<option value="' . \Initiator::e($format) . '">' . \Initiator::e($format) . '</option>';
-            }
-            echo '</select><div class="form-check my-3"><input type="checkbox" class="form-check-input" id="firmware-minimum-remove" name="firmwareMinimumRemove" value="1"' . self::fogNoField() . '>'
-                . '<label class="form-check-label" for="firmware-minimum-remove">' . \Initiator::e(_('Remove minimum for this GUID')) . '</label></div>'
-                . '<div class="clearfix"><button class="btn btn-primary float-end" type="submit">'
-                . \Initiator::e(_('Save firmware minimum')) . '</button></div></form>';
+            $fields[self::makeLabel($labelClass, 'firmware-minimum-device', _('Device'))]
+                = '<select class="form-select" id="firmware-minimum-device"' . self::fogNoField() . '>'
+                . $options . '</select>';
         }
-        echo '</div></section>';
+        $fields[self::makeLabel($labelClass, 'firmware-minimum-guid', _('Device GUID'))] = self::makeInput(
+            'form-control',
+            'firmwareMinimumGuid',
+            '',
+            'text',
+            'firmware-minimum-guid',
+            '',
+            true,
+            false,
+            -1,
+            36,
+            self::fogNoField()
+        );
+        $fields[self::makeLabel($labelClass, 'firmware-minimum-version', _('Minimum version'))] = self::makeInput(
+            'form-control',
+            'firmwareMinimumVersion',
+            '',
+            'text',
+            'firmware-minimum-version',
+            '',
+            false,
+            false,
+            -1,
+            -1,
+            self::fogNoField()
+        );
+        $formats = '<option value="">' . \Initiator::e(_('Choose the fwupd version format')) . '</option>';
+        foreach (FirmwareCompliance::versionFormats() as $format) {
+            $formats .= '<option value="' . \Initiator::e($format) . '">' . \Initiator::e($format) . '</option>';
+        }
+        $fields[self::makeLabel($labelClass, 'firmware-minimum-format', _('Version format'))]
+            = '<select class="form-select" id="firmware-minimum-format" name="firmwareMinimumFormat"'
+            . self::fogNoField() . '>' . $formats . '</select>';
+        return self::_addModal(
+            'hardwaremodel-minimum',
+            _('Add firmware minimum'),
+            self::makeFormTag(
+                '',
+                'hardwaremodel-minimum-form',
+                self::makeTabUpdateURL('hardwaremodel-minimums', (int)$this->obj->get('id')),
+                'post',
+                'application/x-www-form-urlencoded',
+                true
+            ) . self::formFields($fields) . '</form>',
+            _('Save firmware minimum'),
+            '',
+            // Outside the form, and still its submit button: Enter saves.
+            'type="submit" form="hardwaremodel-minimum-form"'
+        );
+    }
+    /**
+     * Serves the firmware minimums of the model as one JSON list. The id of a
+     * row is its device GUID.
+     *
+     * @return void
+     */
+    public function getMinimumList()
+    {
+        try {
+            $minimums = FirmwareCompliance::minimums((int)$this->obj->get('id'));
+        } catch (\RuntimeException $e) {
+            // An empty list would say that the model has no minimum.
+            header('Content-type: application/json');
+            self::sendFail($e, _('Firmware minimums'));
+        }
+        $names = FirmwareCompliance::deviceNames($this->_minimumDevices());
+        $data = [];
+        foreach ($minimums as $minimum) {
+            $data[] = [
+                'id' => $minimum['guid'],
+                'device' => (string)($names[$minimum['guid']] ?? ''),
+                'guid' => $minimum['guid'],
+                'version' => $minimum['version'],
+                'versionFormat' => $minimum['versionFormat']
+            ];
+        }
+        $this->jsonSend(...HardwareCatalogJson::listing($data));
     }
     /**
      * General tab post: the name, the description, the firmware policy and

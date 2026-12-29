@@ -364,6 +364,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Managers\\HostUserSessionManager' => __DIR__ . '/../..' . '/src/Managers/HostUserSessionManager.php',
         'FOG\\Managers\\ImageArchiveManager' => __DIR__ . '/../..' . '/src/Managers/ImageArchiveManager.php',
         'FOG\\Managers\\ImageAssociationManager' => __DIR__ . '/../..' . '/src/Managers/ImageAssociationManager.php',
+        'FOG\\Managers\\ImageCopyWaitManager' => __DIR__ . '/../..' . '/src/Managers/ImageCopyWaitManager.php',
         'FOG\\Managers\\ImageManager' => __DIR__ . '/../..' . '/src/Managers/ImageManager.php',
         'FOG\\Managers\\ImageManifestFileManager' => __DIR__ . '/../..' . '/src/Managers/ImageManifestFileManager.php',
         'FOG\\Managers\\ImagePartitionTypeManager' => __DIR__ . '/../..' . '/src/Managers/ImagePartitionTypeManager.php',

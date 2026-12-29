@@ -40,7 +40,6 @@ const RATCHET_OPTOUTS = [
         'firmwareMinimumGuid' => ['identifies the device policy in a separate table', 'tables: hardwareModelFirmwareMinimums'],
         'firmwareMinimumVersion' => ['writes the minimum version for the selected device', 'tables: hardwareModelFirmwareMinimums'],
         'firmwareMinimumFormat' => ['writes the fwupd version format for the selected device', 'tables: hardwareModelFirmwareMinimums'],
-        'firmwareMinimumRemove' => ['removes the selected device policy', 'tables: hardwareModelFirmwareMinimums'],
     ],
     'Host' => [
         'key' => ['the product key is resolved against the stored one before it is written', 'columns: productKey'],
@@ -122,8 +121,9 @@ const RATCHET_OPTOUTS = [
     'Role' => [
         'allperm' => ['the Administrator box writes RolePermission rows (another model)', 'tables: rolePermissions'],
         'permission[]' => ['each box is a RolePermission row (another model)', 'tables: rolePermissions'],
+        'nobox[]' => ['each hidden input names a RolePermission row with no box, to keep it (another model)', 'none'],
         'tasktypeall' => ['the all-task-types box writes a RolePermission row (another model)', 'tables: rolePermissions'],
-        'tasktype[]' => ['each box is a RolePermission row (another model)', 'tables: rolePermissions']
+        'tasktype[]' => ['each hidden input is a RolePermission row (another model)', 'tables: rolePermissions']
     ],
     // Slice 4c. The password secrets never carry a declaration, so a 409
     // shows none of them. returnlocal is declared authsource and is not
@@ -165,7 +165,6 @@ const RATCHET_OPTOUTS = [
         'tlsPin' => ['shown disabled and never posted; service/nodecert.php writes the pin', 'none'],
         'regeneratekey' => ['a command the Regenerate node key button adds to the post; the server makes the key (write-only secret)', 'columns: key'],
         'addressaction' => ['the Addresses tab writes a nodeAddress row (another model)', 'tables: nodeAddresses'],
-        'removeaddresses[]' => ['the Addresses tab writes a nodeAddress row (another model)', 'tables: nodeAddresses'],
         'address' => ['the Addresses tab writes a nodeAddress row (another model)', 'tables: nodeAddresses'],
         // The allowlist is by name, so this entry would also excuse an
         // undeclared General `interface`. It does not: the General `interface`

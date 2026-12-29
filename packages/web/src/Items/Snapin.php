@@ -339,6 +339,25 @@ class Snapin extends FOGController
         return new StorageGroup($primaryGroup);
     }
     /**
+     * Gets the primary storage group: the lowest group with the flag, else the
+     * lowest associated one. Writes nothing.
+     *
+     * @return StorageGroup
+     */
+    public function getPrimaryStorageGroup(): StorageGroup
+    {
+        $groupids = Route::getIds(
+            'snapingroupassociation',
+            [
+                'snapinID' => $this->get('id'),
+                'storagegroupID' => $this->get('storagegroups'),
+                'primary' => [1]
+            ],
+            'storagegroupID'
+        );
+        return new StorageGroup(self::minId($groupids ?: $this->get('storagegroups')));
+    }
+    /**
      * Gets the snapin's primary group.
      *
      * @param int $groupID  the group id to check

@@ -31,7 +31,7 @@ const $ = {fn: {}, Event: () => ({isDefaultPrevented: () => false})};
 const collection = {each(callback) { callback.call(element); return this; }};
 vm.runInNewContext(read('fog/bootstrap-jquery-shim.js'), {
   jQuery: $,
-  window: {bootstrap: {Modal: {getOrCreateInstance: () => ({show() { shown++; }, hide() {}})}}}
+  window: {bootstrap: {Modal: {prototype: {}, getOrCreateInstance: () => ({show() { shown++; }, hide() {}})}}, addEventListener() {}}
 });
 $.fn.modal.call(collection, {show: false});
 $.fn.modal.call(collection, 'show');

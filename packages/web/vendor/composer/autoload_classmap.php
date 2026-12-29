@@ -327,6 +327,7 @@ return array(
     'FOG\\Managers\\HostUserSessionManager' => $baseDir . '/src/Managers/HostUserSessionManager.php',
     'FOG\\Managers\\ImageArchiveManager' => $baseDir . '/src/Managers/ImageArchiveManager.php',
     'FOG\\Managers\\ImageAssociationManager' => $baseDir . '/src/Managers/ImageAssociationManager.php',
+    'FOG\\Managers\\ImageCopyWaitManager' => $baseDir . '/src/Managers/ImageCopyWaitManager.php',
     'FOG\\Managers\\ImageManager' => $baseDir . '/src/Managers/ImageManager.php',
     'FOG\\Managers\\ImageManifestFileManager' => $baseDir . '/src/Managers/ImageManifestFileManager.php',
     'FOG\\Managers\\ImagePartitionTypeManager' => $baseDir . '/src/Managers/ImagePartitionTypeManager.php',

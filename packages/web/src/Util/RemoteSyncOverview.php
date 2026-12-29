@@ -158,9 +158,9 @@ class RemoteSyncOverview extends FOGBase implements BackgroundOperationProvider
         if (!$hasImage) {
             $status = 'unlinked';
         } elseif (RemoteImage::STATE_PULLING === $state && '' !== $message) {
-            // Same rule as fog.remoteserver.list.js:162: a pulling link with
-            // a message is paused, a cut or a wait. The daemon stores the
-            // message translated, so its text cannot be matched.
+            // Same rule as imageRow() in fog.remoteserver.list.js: a pulling
+            // link with a message is paused, a cut or a wait. The daemon stores
+            // the message translated, so its text cannot be matched.
             $status = 'paused';
         } elseif ($requested && in_array($state, [RemoteImage::STATE_NEW, RemoteImage::STATE_IDLE], true)) {
             $status = 'queued';

@@ -17,13 +17,17 @@
  *      id, text that is no id, and a value that is no list
  *   C  NetworkScopes::nodeEligible(): a member that is online, a node that is
  *      not a member, an offline node, and an id that is not a node id
+ *   D  StorageNode::canServeHttps() (#4193): the box, a pin, an address of
+ *      this machine, and a storage node install
  *
- * DB-free: every helper is pure, except the two that resolve a name.
+ * DB-free: every helper is pure, except the two that resolve a name and
+ * canServeHttps(), which binds a port to test an address.
  *
  * Usage: php tests/network-scope-storage-node.test.php
  * Exit status 0 = pass, 1 = fail.
  */
 
+use FOG\Items\StorageNode;
 use FOG\Net\NetworkScopes as N;
 
 require __DIR__ . '/lib/fog-test-harness.php';
@@ -167,7 +171,7 @@ $db->responder = function ($sql) use (&$scopeRow, &$scopeNodes) {
     }
     $rows = [];
     foreach ([7 => '10.0.1.5', 8 => '10.0.2.8', 9 => '10.0.9.9'] as $id => $ip) {
-        $rows[] = ['ngmID' => $id, 'ngmMemberName' => 'n' . $id, 'ngmHostname' => $ip, 'ngmServeHttps' => 0, 'ngName' => 'g'];
+        $rows[] = ['ngmID' => $id, 'ngmMemberName' => 'n' . $id, 'ngmHostname' => $ip, 'ngmServeHttps' => 0, 'ngmTlsPin' => '', 'ngName' => 'g'];
     }
     return $rows;
 };
@@ -317,5 +321,23 @@ $t->check('an offline node is not eligible', !N::nodeEligible(4, [3, 4], false))
 $t->check('id 0 is not eligible', !N::nodeEligible(0, [0, 3], true));
 $t->check('a negative id is not eligible', !N::nodeEligible(-1, [-1], true));
 $t->check('a group with no enabled nodes has no eligible node', !N::nodeEligible(4, [], true));
+
+// ---- D: whether a node can serve HTTPS (#4193) ----------------------------
+// 192.0.2.5 is a documentation address, so it is on no machine.
+$can = static function (bool $box, string $pin, array $addresses): bool {
+    return FogTestHarness::callStatic(StorageNode::class, 'canServeHttps', [$box, $pin, $addresses]);
+};
+$pin = str_repeat('A', 43) . '=';
+$t->check('the box off is no, also with a pin and a local address', !$can(false, $pin, ['127.0.0.1']));
+$t->check('the box and a valid pin is yes, also with no address', $can(true, $pin, []));
+$t->check('the box and a bad pin is no', !$can(true, 'not-a-pin', ['192.0.2.5']));
+$t->check('the box, no pin and a local address is yes', $can(true, '', ['127.0.0.1']));
+$t->check('one local address of several is enough', $can(true, '', ['192.0.2.5', '127.0.0.1']));
+$t->check('the box, no pin and a remote address is no', !$can(true, '', ['192.0.2.5']));
+$t->check('the box, no pin and no address is no', !$can(true, '', []));
+// Last: from here on this process is a storage node install.
+define('DATABASE_USERNAME', 'fogstorage');
+$t->check('on a storage node the box with no pin is yes', $can(true, '', ['192.0.2.5']));
+$t->check('on a storage node the box off is no', !$can(false, '', ['192.0.2.5']));
 
 $t->finish();

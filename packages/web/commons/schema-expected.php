@@ -1038,6 +1038,17 @@ return [
                 'iasStoreID' => 'int(11) NOT NULL DEFAULT 0',
             ],
         ],
+        'imageCopyWaits' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageCopyWaits` ( `icwID` int(11) NOT NULL AUTO_INCREMENT, `icwImageID` int(11) NOT NULL, `icwNodeID` int(11) NOT NULL, `icwReason` varchar(16) NOT NULL, `icwSince` datetime NOT NULL, `icwLastReport` datetime NOT NULL, PRIMARY KEY (`icwID`), UNIQUE KEY `icwImageNode` (`icwImageID`,`icwNodeID`), KEY `icwNodeID` (`icwNodeID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'icwID' => 'int(11) NOT NULL',
+                'icwImageID' => 'int(11) NOT NULL',
+                'icwNodeID' => 'int(11) NOT NULL',
+                'icwReason' => 'varchar(16) NOT NULL',
+                'icwSince' => 'datetime NOT NULL',
+                'icwLastReport' => 'datetime NOT NULL',
+            ],
+        ],
         'imageDeploySources' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `imageDeploySources` ( `idsID` int(11) NOT NULL AUTO_INCREMENT, `idsArchiveID` int(11) NOT NULL, `idsOwnerType` varchar(16) NOT NULL, `idsOwnerID` int(11) NOT NULL, `idsRoot` text NOT NULL, `idsSettings` text NOT NULL, `idsState` varchar(16) NOT NULL DEFAULT \'preparing\', PRIMARY KEY (`idsID`), UNIQUE KEY `idsOwner` (`idsOwnerType`,`idsOwnerID`), KEY `idsArchiveState` (`idsArchiveID`,`idsState`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
@@ -2445,7 +2456,7 @@ return [
             ],
         ],
         'users' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `users` ( `uId` int(11) NOT NULL AUTO_INCREMENT, `uName` varchar(255) DEFAULT NULL, `uPass` longtext NOT NULL, `uCreateDate` datetime NOT NULL DEFAULT current_timestamp(), `uCreateBy` varchar(255) DEFAULT NULL, `uType` int(11) NOT NULL DEFAULT 0, `uDisplay` varchar(255) NOT NULL DEFAULT \'\', `uAllowAPI` tinyint(1) NOT NULL DEFAULT 1, `uAPIToken` varchar(255) NOT NULL DEFAULT \'\', `uAuthSource` varchar(32) NOT NULL DEFAULT \'\', `uAPIOnly` tinyint(1) NOT NULL DEFAULT 0, `uDisabled` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`uId`), UNIQUE KEY `name` (`uName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `users` ( `uId` int(11) NOT NULL AUTO_INCREMENT, `uName` varchar(255) DEFAULT NULL, `uPass` longtext NOT NULL, `uCreateDate` datetime NOT NULL DEFAULT current_timestamp(), `uCreateBy` varchar(255) DEFAULT NULL, `uType` int(11) NOT NULL DEFAULT 0, `uDisplay` varchar(255) NOT NULL DEFAULT \'\', `uAllowAPI` tinyint(1) NOT NULL DEFAULT 1, `uAPIToken` varchar(255) NOT NULL DEFAULT \'\', `uAuthSource` varchar(32) NOT NULL DEFAULT \'\', `uAPIOnly` tinyint(1) NOT NULL DEFAULT 0, `uDisabled` tinyint(1) NOT NULL DEFAULT 0, `uAPIOffBy` varchar(20) NOT NULL DEFAULT \'\', PRIMARY KEY (`uId`), UNIQUE KEY `name` (`uName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'uId' => 'int(11) NOT NULL',
                 'uName' => 'varchar(255) DEFAULT NULL',
@@ -2459,6 +2470,7 @@ return [
                 'uAuthSource' => 'varchar(32) NOT NULL DEFAULT \'\'',
                 'uAPIOnly' => 'tinyint(1) NOT NULL DEFAULT 0',
                 'uDisabled' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'uAPIOffBy' => 'varchar(20) NOT NULL DEFAULT \'\'',
             ],
         ],
         'userTracking' => [

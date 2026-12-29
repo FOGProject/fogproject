@@ -201,6 +201,10 @@ const TABLE = [
     // gets it from which (#3848). Static, and it extends FOGBase only for the
     // database handle. Util: a page, two services and the node report share it.
     'SyncNow' => 'Util',
+    // The images whose newest copy waits for a storage node (#4190). It has no
+    // model, so it extends FOGBase and no RULES ancestry rule places it.
+    // Managers, beside ImageVerificationManager, which it works like.
+    'ImageCopyWaitManager' => 'Managers',
     'StoragePaths' => 'Util',
     // The state of the storage folders of a node (#3995), beside StoragePaths.
     'StoragePools' => 'Util',

@@ -240,11 +240,11 @@ $t->check(
     false !== strpos($pageSrc, "\$v1Base . '/system/openapi'") && false !== strpos($pageSrc, 'Route::API_V1_SEGMENT')
 );
 $t->check(
-    'the page explains the display format and where to find webhook definitions',
-    false !== strpos($pageSrc, "'This console uses OpenAPI %1\$s for faster browsing. '")
-        && false !== strpos($pageSrc, "'For webhook definitions, see the full API v1 OpenAPI %2\$s document at %3\$s.'")
-        && false !== strpos($pageSrc, 'OpenAPI::OAS_VERSION,')
-        && false !== strpos($pageSrc, 'OpenAPI::OAS_VERSION_V1,')
+    'the page names the OpenAPI version of both full documents and where the webhook definitions are',
+    false !== strpos($pageSrc, "'This page shows a short form of each document. The full documents, with the webhook '")
+        && false !== strpos($pageSrc, "'definitions, are here:'")
+        && false !== strpos($pageSrc, "sprintf(_('Version 1, OpenAPI %s:'), OpenAPI::OAS_VERSION_V1)")
+        && false !== strpos($pageSrc, "sprintf(_('Version 2, OpenAPI %s:'), OpenAPI::OAS_VERSION_V1)")
 );
 $t->check('the page escapes the URL with Initiator::e', false !== strpos($pageSrc, '\Initiator::e($v1Url)'));
 

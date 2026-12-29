@@ -28,7 +28,8 @@
 #  - the create opens the new item, also when a filter or the search hides it.
 #    A second click, and Enter while the request runs, send nothing;
 #  - the list page: the buttons of a table send the rows of that table to the
-#    page of its items, and a create draws the table again.
+#    page of its items. A create opens the page of the new item, and draws the
+#    table again when the answer has no id (#4219).
 #
 # Needs node and jsdom (tests/lib/find-jsdom.js). With one of them missing the
 # test FAILS if CI is set, and prints SKIP otherwise.
@@ -83,7 +84,8 @@ function cut(start, end) {
 }
 const helpers = cut('$.escapeHtml = function(', '\n}\n') + cut('$.getSelectedIds = function(', '\n};\n')
     + cut('$.itemSwitch = function(', '\n};\n') + cut('function fogMenuToggle(', '\n}\n') + cut('$.registerItemSwitch = function(', '\n};\n')
-    + cut('$.registerCreateModal = function(', '\n};\n') + cut('$.registerListPage = function(', '\n};\n');
+    + cut('$.registerCreateModal = function(', '\n};\n') + cut('$.registerListPage = function(', '\n};\n')
+    + cut('var TOAST_CARRY_KEY = ', '\n};\n');
 
 const i18n = {master: 'Master', member: 'Member', noRows: 'None.', states: {insync: 'In sync'}, notChecked: 'Not checked', cycle: '%s', noCycle: '-'};
 const attr = value => JSON.stringify(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
@@ -116,12 +118,21 @@ const items = [
 
 /** A page with the scripts. p.posts and p.gets hold the requests. */
 function page(markup, scripts) {
+    // jsdom cannot open another page. It reports each try as an error.
+    const vc = new jsdom.VirtualConsole();
+    vc.on('jsdomError', e => {
+        if (!/Not implemented: navigation/.test(String(e && e.message))) {
+            throw e;
+        }
+        p.opened++;
+    });
     const dom = new jsdom.JSDOM('<!doctype html><body>' + markup + '</body>', {
         runScripts: 'outside-only',
+        virtualConsole: vc,
         url: 'https://fog.example/fog/management/index.php?node=syncpath&sub=overview'
     });
     const win = dom.window;
-    const p = {win: win, gets: [], posts: [], modals: [], forms: [], asked: [], select2: {}, tables: {}};
+    const p = {win: win, gets: [], posts: [], modals: [], forms: [], asked: [], select2: {}, tables: {}, opened: 0};
     win.setInterval = () => 0;
     win.eval(read('jquery.min.js'));
     const $ = win.$;
@@ -351,8 +362,29 @@ p.click('#send');
 p.forms[0][1]({status: 400}, {error: 'taken'});
 check('a refused create keeps the dialog and the table', [p.modals, p.tables.dataTable.draws], [['show createnewModal'], 0]);
 p.click('#send');
+const carried = () => p.win.sessionStorage.getItem('fog.toastsOverReload') !== null;
+check('... and opens no page', [p.opened, carried()], [0, false]);
 p.forms[1][1](null, {id: 9});
-check('a create closes the dialog and draws the sync items again', [p.modals[1], p.tables.dataTable.draws, p.forms.length], ['hide createnewModal', 1, 2]);
+check('a create closes the dialog and opens a page with its message, and the table is not drawn',
+    [p.modals[1], p.opened, carried(), p.tables.dataTable.draws, p.forms.length], ['hide createnewModal', 1, true, 0, 2]);
+// jsdom does not say which page, so the address is read in the source.
+check('the page is the edit page of the new item',
+    /window\.location = '\.\.\/management\/index\.php\?node='\s*\+ Common\.node\s*\+ '&sub=edit&id='\s*\+ parseInt\(data\.id, 10\);/.test(read('fog/syncpath/fog.syncpath.list.js')), true);
+[{msg: 'Created.'}, undefined].forEach((answer, i) => {
+    p.click('#createnew');
+    p.click('#send');
+    p.forms[2 + i][1](null, answer);
+    check('a create with no id in its answer draws the sync items again, and opens no page',
+        [p.tables.dataTable.draws, p.opened], [1 + i, 1]);
+});
+
+// A list page that does not pass onCreate.
+p = page(listMarkup, []);
+p.win.eval('$.registerListPage({columns: []});');
+p.click('#createnew');
+p.click('#send');
+p.forms[0][1](null, {id: 9});
+check('without onCreate a create draws the table again', [p.modals[1], p.tables.dataTable.draws, p.opened], ['hide createnewModal', 1, 0]);
 
 if (failed) {
     process.exit(1);

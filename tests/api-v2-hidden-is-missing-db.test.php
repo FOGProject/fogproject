@@ -95,6 +95,8 @@ foreach ($operations as $route) {
     $permission = (string)Authorization::resolveApiPermission($route['route'], $route['class']);
     $nodes[strtok($permission, '.') . '.*'] = true;
 }
+// A write of a task type needs this too (#4216).
+$nodes['tasktype.*'] = true;
 // Every permission and no `*`: the site limits this user.
 $limited = ['SNAP_PERMS' => implode(',', array_keys($nodes))];
 
