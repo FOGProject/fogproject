@@ -1858,8 +1858,8 @@ trait FOGPageRender
      * Restart are not task types, so that check does not apply to them.
      *
      * A hook gets anchor => description, and can add, change or remove a row.
-     * The description is plain text for it. The caller escapes the row when it
-     * is still the one core gave the hook ('core').
+     * No description is escaped here. 'core' says that the row is still the one
+     * core gave the hook: taskTypeTable() escapes those.
      *
      * @param array         $access       ttIsAccess values to include.
      * @param callable      $anchor       fn(stdClass $TaskType): string.
@@ -1907,7 +1907,7 @@ trait FOGPageRender
         }
 
         $parts = ['basic' => [], 'power' => [], 'advanced' => []];
-        foreach (['basic', 'advanced'] as $advanced => $part) {
+        foreach ([0 => 'basic', 1 => 'advanced'] as $advanced => $part) {
             $data = [];
             foreach ($items as $TaskType) {
                 if ($advanced != $TaskType->isAdvanced) {
