@@ -252,28 +252,41 @@ foreach ($configs as $server => $configure) {
         }
         continue;
     }
-    // A short private directory; tempnam() gives a unique name.
-    $dir = (string)tempnam(sys_get_temp_dir(), 'fog-etag-' . $server . '-');
-    unlink($dir);
-    mkdir($dir, 0700);
-    $backendPort = $freePort();
-    $port = $freePort();
+    $dir = '';
     $backend = null;
     $front = null;
     try {
         $env = wsafeEnv($db, ['SNAP_CHILD' => '1', 'PATH' => (string)(getenv('PATH') ?: '/usr/bin:/bin')]);
-        $backend = $start(
-            [$cgi, '-b', '127.0.0.1:' . $backendPort, '-d', 'error_log=' . $dir . '/php.log', '-d', 'log_errors=1', '-d', 'display_errors=0'],
-            $dir . '/php-cgi.out',
-            $env
-        );
-        $front = $start($configure($dir, $port, $backendPort), $dir . '/server.out');
-        $url = 'http://127.0.0.1:' . $port . '/fog/os/1';
-        $r = ['status' => 0];
-        // 502 (nginx) and 503 (Apache): the server runs, and php-cgi does not listen yet.
-        for ($i = 0; $i < 100 && in_array($r['status'], [0, 502, 503], true); $i++) {
-            usleep(100000);
-            $r = $http('GET', $url);
+        // Another test can take a port between $freePort() and the bind. The
+        // server then stops, so both start again on new ports.
+        for ($try = 1; $try <= 5; $try++) {
+            $stop($front);
+            $stop($backend);
+            $removeTree($dir);
+            // A short private directory; tempnam() gives a unique name.
+            $dir = (string)tempnam(sys_get_temp_dir(), 'fog-etag-' . $server . '-');
+            unlink($dir);
+            mkdir($dir, 0700);
+            $backendPort = $freePort();
+            $port = $freePort();
+            $backend = $start(
+                [$cgi, '-b', '127.0.0.1:' . $backendPort, '-d', 'error_log=' . $dir . '/php.log', '-d', 'log_errors=1', '-d', 'display_errors=0'],
+                $dir . '/php-cgi.out',
+                $env
+            );
+            $front = $start($configure($dir, $port, $backendPort), $dir . '/server.out');
+            $url = 'http://127.0.0.1:' . $port . '/fog/os/1';
+            $r = ['status' => 0];
+            $running = true;
+            // Not 200 yet: a server still starts, or the port belongs to another test.
+            for ($i = 0; $i < 100 && $running && 200 !== $r['status']; $i++) {
+                usleep(100000);
+                $r = $http('GET', $url);
+                $running = proc_get_status($front)['running'] && proc_get_status($backend)['running'];
+            }
+            if ($running) {
+                break;
+            }
         }
         $why = static function () use ($dir) {
             $text = '';
