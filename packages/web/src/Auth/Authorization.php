@@ -2208,6 +2208,8 @@ class Authorization extends FOGBase
      * 'unmapped.<node>' (deny to all but '*'); explicit sub override;
      * naming convention on the base sub; fallback GET -> view, POST ->
      * edit (a convention miss can never let a view-only user write).
+     * A write on the Task Type Edit page resolves to 'tasktype.*' for a user
+     * who may not start every task type.
      *
      * @param string    $node   the page node (base value, e.g. 'host')
      * @param string    $sub    the base sub (without Ajax/Post suffix)
@@ -2219,7 +2221,7 @@ class Authorization extends FOGBase
     public static function resolvePagePermission($node, $sub, $isPost = null)
     {
         if (null === $isPost) {
-            $isPost = 'POST' === ($_SERVER['REQUEST_METHOD'] ?? '');
+            $isPost = 'POST' === strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? ''));
         }
         // Kept before the lowercasing below: the report selector is base64
         // and base64 is case-sensitive.
@@ -2309,7 +2311,20 @@ class Authorization extends FOGBase
             }
             return $override;
         }
-        return "{$node}." . self::_subToAction($sub, $isPost);
+        $perm = "{$node}." . self::_subToAction($sub, $isPost);
+        // The page of the Task Type Edit plugin follows the rule of the API
+        // (#4216): a task type decides what its tasks do on a computer, so a
+        // write of one also needs the right to start every type. can()
+        // refuses this string to everyone, and only a user without that
+        // right gets it here, so the caller refuses, hides the menu entry
+        // and writes the audit row.
+        if ('tasktypeedit' === $node
+            && '.view' !== substr($perm, -5)
+            && !self::canEveryTaskType()
+        ) {
+            return 'tasktype.*';
+        }
+        return $perm;
     }
     /**
      * Which registry node gates the report this request selected.

@@ -266,6 +266,14 @@ msgstr ""
 msgid "%1$s AND %2$s"
 msgstr "%2$s 上の %1$s"
 
+#, php-format
+msgid "%1$s becomes the primary group. FOG copies this snapin from %1$s to the other groups and replaces their file. Make sure that %1$s has the right file."
+msgstr ""
+
+#, php-format
+msgid "%1$s becomes the primary group. When no group has a newer copy, FOG copies this image from %1$s to the other groups and replaces their files. Make sure that %1$s has the right copy."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s cannot be set here. Use the %2$s route."
 msgstr "%s は %s として使用できません。"
@@ -11151,9 +11159,6 @@ msgstr "イメージのパーティション"
 msgid "Image Path"
 msgstr "イメージのパス"
 
-msgid "Image Primary Storage Group"
-msgstr "イメージのプライマリストレージグループ"
-
 msgid "Image Protected"
 msgstr "イメージ保護"
 
@@ -13234,6 +13239,9 @@ msgstr ""
 msgid "Make and model"
 msgstr "製造元とモデル"
 
+msgid "Make another group primary first, or use Remove selected."
+msgstr ""
+
 msgid "Make another image from a WIM file"
 msgstr ""
 
@@ -14741,12 +14749,6 @@ msgstr "このストレージグループに割り当てられたストレージ
 
 msgid "No storage pool has the path and the FTP path of this storage node, so deploys would look for the image in the default pool."
 msgstr ""
-
-msgid "No storagegroups assigned to this image"
-msgstr "このイメージに割り当てられたストレージグループがありません"
-
-msgid "No storagegroups assigned to this snapin"
-msgstr "このスナップインに割り当てられたストレージグループがありません"
 
 #, fuzzy, php-format
 msgid "No such %s."
@@ -17986,7 +17988,10 @@ msgstr "レプリケーション帯域幅"
 msgid "Replication already running with PID"
 msgstr "次の PID でレプリケーションが既に実行されています"
 
-msgid "Replication copies from the group with the newest copy. The primary group is where a capture goes when the host has no site master, and where deploys go outside every site."
+msgid "Replication copies from the group with the newest copy."
+msgstr ""
+
+msgid "Replication copies the snapin from the primary group to the other groups."
 msgstr ""
 
 msgid "Replication token created. Copy it now: it is shown only once."
@@ -19312,6 +19317,10 @@ msgstr "ファイルまたはパスにアクセスできません"
 msgid "Select one archived generation"
 msgstr "ホスト登録"
 
+#, fuzzy
+msgid "Select one associated group that is not the primary group."
+msgstr "イメージが有効ではありません"
+
 msgid "Select one client to rotate."
 msgstr "シークレットを更新するクライアントを 1 件選択してください。"
 
@@ -20371,9 +20380,6 @@ msgstr "スナップインパック実行プログラム"
 
 msgid "Snapin Pack Template"
 msgstr "スナップインパックテンプレート"
-
-msgid "Snapin Primary Storage Group"
-msgstr "スナップインのプライマリストレージグループ"
 
 msgid "Snapin Protected"
 msgstr "スナップイン保護"
@@ -24934,6 +24940,9 @@ msgstr "個人設定を保存しました。"
 msgid "The primary group holds the central copy. The other groups receive it and their own copy is replaced. A group that is not listed here keeps its own files."
 msgstr ""
 
+msgid "The primary group is where a capture goes when the host has no site master, and where deploys go outside every site."
+msgstr ""
+
 #, php-format
 msgid "The primary group's copy becomes the newest copy again. The copy in %s will be replaced by it."
 msgstr ""
@@ -27792,6 +27801,10 @@ msgid "This software package is unavailable or disabled."
 msgstr "署名サービスを利用できないため、変更はありませんでした。"
 
 #, fuzzy
+msgid "This storage group is not associated. Nothing was changed."
+msgstr "レコードを書き込めませんでした。"
+
+#, fuzzy
 msgid "This storage group was not found."
 msgstr "ストレージグループが見つかりません"
 
@@ -29969,6 +29982,10 @@ msgstr ""
 
 msgid "With less free space than this, FOG refuses new captures and copies. Empty is no minimum. The units go in steps of 1024, so 50 GB here is 50 GiB in the table."
 msgstr ""
+
+#, fuzzy
+msgid "With no newer copy, that is the primary group."
+msgstr "これはプライマリグループではありません"
 
 msgid "Within 30 days"
 msgstr "30 日以内"
@@ -33224,6 +33241,9 @@ msgstr "%s は保持対象として指定されています。先に保持設定
 #~ msgid "Image Membership"
 #~ msgstr "イメージの所属情報"
 
+#~ msgid "Image Primary Storage Group"
+#~ msgstr "イメージのプライマリストレージグループ"
+
 #~ msgid "Image Replicator"
 #~ msgstr "イメージレプリケーター"
 
@@ -33815,6 +33835,12 @@ msgstr "%s は保持対象として指定されています。先に保持設定
 #~ msgid "No results found"
 #~ msgstr "結果が見つかりません"
 
+#~ msgid "No storagegroups assigned to this image"
+#~ msgstr "このイメージに割り当てられたストレージグループがありません"
+
+#~ msgid "No storagegroups assigned to this snapin"
+#~ msgstr "このスナップインに割り当てられたストレージグループがありません"
+
 #~ msgid "No valid class sent"
 #~ msgstr "有効なクラスが送信されていません"
 
@@ -34384,6 +34410,9 @@ msgstr "%s は保持対象として指定されています。先に保持設定
 
 #~ msgid "Snapin Path"
 #~ msgstr "スナップインパス"
+
+#~ msgid "Snapin Primary Storage Group"
+#~ msgstr "スナップインのプライマリストレージグループ"
 
 #~ msgid "Snapin Replicator"
 #~ msgstr "スナップインレプリケーター"
