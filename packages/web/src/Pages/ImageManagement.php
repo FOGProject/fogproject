@@ -2926,8 +2926,7 @@ class ImageManagement extends FOGPage
                 _('Size'),
                 _('Checked against'),
                 _('Created'),
-                _('Label'),
-                ''
+                _('Label')
             ],
             'restoreHeadings' => [
                 _('Generation'),
@@ -2940,16 +2939,17 @@ class ImageManagement extends FOGPage
             'empty' => _('No archived generations.'),
             'off' => _('Generation history is off. Set IMAGEARCHIVEGENERATIONS under FOG Configuration.'),
             'offImage' => _('Generation history is off for this image.'),
-            'protect' => _('Protect'),
-            'unprotect' => _('Unprotect'),
             'protectedBadge' => _('Protected'),
-            'labelPlaceholder' => _('Label'),
-            'labelSave' => _('Save label'),
             'noRestores' => _('No restore requests.'),
             'loadFail' => _('Unable to load the generations of this image.'),
+            'noAnswer' => _('The server gave no answer.'),
             'restore' => _('Restore'),
             'delete' => _('Delete'),
+            // Why a button is off for the ticked rows.
+            'deleteProtected' => _('A selected generation is protected. Remove the protection first.'),
+            'restoreBroken' => _('A broken generation cannot be restored.'),
             'confirmDelete' => _('Delete generation {generation} of this image? It cannot be restored afterward.'),
+            'confirmDeleteMany' => _('Delete generations {numbers} of this image? They cannot be restored afterward.'),
             // S6: the free space the restore needs, when the manifest gives
             // the sizes; with no manifest, only the question.
             'confirmRestore' => _('Restore generation {generation} as a new image? It needs about {size} free on the storage node.'),
@@ -2960,16 +2960,20 @@ class ImageManagement extends FOGPage
      * Creates the generations tab (#2331, S4): the archived generations of
      * this image and the requests to restore one of them.
      *
-     * The method draws two empty tables. fog.image.edit.js fills them from
-     * the generations sub when the tab opens, and its Restore and Delete
-     * buttons post the restoregeneration and deletegeneration subs. Those
-     * subs check the permission; the flags here only hide a button the user
-     * cannot use.
+     * The method draws two tables with no rows. fog.image.edit.js fills them
+     * from the generations sub when the tab opens. The buttons act on the
+     * ticked rows and post the restoregeneration, deletegeneration and
+     * updategeneration subs. Those subs check the permission; here it only
+     * decides which buttons and dialogs are drawn.
      *
      * @return void
      */
     public function imageGenerations()
     {
+        $i18n = self::_generationsI18n();
+        $mayRestore = Authorization::can('image.create');
+        $mayDelete = Authorization::can('image.delete');
+        $mayEdit = Authorization::can('image.edit');
         // 0, or no settings row, archives no new generation (the setting's
         // own description). History already kept still lists. The number is
         // the image's own, else the global one (S5).
@@ -2985,21 +2989,21 @@ class ImageManagement extends FOGPage
         echo ' ';
         echo _('Restore makes a new, disabled image from a generation.');
         echo '</div>';
-        echo '<div class="card-body table-responsive">';
-        echo '<table id="image-generations-table" '
-            . 'class="table table-sm table-striped mb-0"'
-            . ' data-can-restore="'
-            . (Authorization::can('image.create') ? '1' : '0')
-            . '" data-can-delete="'
-            . (Authorization::can('image.delete') ? '1' : '0')
-            . '" data-can-edit="'
-            . (Authorization::can('image.edit') ? '1' : '0')
-            . '" data-history-off="' . ($off ? '1' : '0')
-            . '" data-inherits="' . ($inherits ? '1' : '0')
-            . '" data-i18n="'
-            . \Initiator::e((string)json_encode(self::_generationsI18n()))
-            . '">';
-        echo '<thead></thead><tbody></tbody></table>';
+        // Not table-responsive: it cuts off the menu of the button group.
+        echo '<div class="card-body">';
+        echo self::_generationsTable(
+            'image-generations-table',
+            $i18n['generationHeadings'],
+            self::dataAttributes([
+                'can-restore' => $mayRestore ? '1' : '0',
+                'can-delete' => $mayDelete ? '1' : '0',
+                'can-edit' => $mayEdit ? '1' : '0',
+                'history-off' => $off ? '1' : '0',
+                'inherits' => $inherits ? '1' : '0',
+                'i18n' => (string)json_encode($i18n)
+            ])
+        );
+        echo self::_generationButtons($mayDelete, $mayRestore, $mayEdit);
         echo '</div>';
         echo '</div>';
         echo '<div class="card card-primary card-outline">';
@@ -3008,12 +3012,158 @@ class ImageManagement extends FOGPage
         echo _('Restore Requests');
         echo '</h4>';
         echo '</div>';
-        echo '<div class="card-body table-responsive">';
-        echo '<table id="image-restores-table" '
-            . 'class="table table-sm table-striped mb-0">';
-        echo '<thead></thead><tbody></tbody></table>';
+        echo '<div class="card-body">';
+        echo self::_generationsTable('image-restores-table', $i18n['restoreHeadings']);
         echo '</div>';
         echo '</div>';
+        if ($mayDelete) {
+            echo self::_generationModal(
+                'delete',
+                _('Delete Generation'),
+                '',
+                $i18n['delete'],
+                'btn btn-outline-secondary float-end',
+                'danger'
+            );
+        }
+        if ($mayRestore) {
+            echo self::_generationModal('restore', _('Restore Generation'), '', $i18n['restore']);
+        }
+        if ($mayEdit) {
+            // Outside any form, and not a column of the image.
+            echo self::_generationModal(
+                'label',
+                _('Edit label'),
+                self::makeLabel('form-label', 'image-generation-label-text', _('Label'))
+                . self::makeInput(
+                    'form-control',
+                    '',
+                    '',
+                    'text',
+                    'image-generation-label-text',
+                    '',
+                    false,
+                    false,
+                    -1,
+                    ImageGenerations::LABEL_MAX,
+                    self::fogNoField()
+                ),
+                _('Save label')
+            );
+        }
+    }
+    /**
+     * A table of the Generations tab, with its headings and no rows.
+     *
+     * @param string $id         the ID of the table
+     * @param array  $headings   the text of each heading
+     * @param string $attributes more attributes, escaped
+     *
+     * @return string
+     */
+    private static function _generationsTable($id, array $headings, $attributes = '')
+    {
+        return '<table id="' . $id . '" class="display table table-bordered table-striped"'
+            . $attributes . '><thead><tr><th>'
+            . implode('</th><th>', array_map(['Initiator', 'e'], $headings))
+            . '</th></tr></thead><tbody></tbody></table>';
+    }
+    /**
+     * The buttons below the archived generations. They act on the ticked rows,
+     * and each is off until a row that it applies to is ticked.
+     *
+     * @param bool $mayDelete  may the user delete a generation
+     * @param bool $mayRestore may the user restore a generation
+     * @param bool $mayEdit    may the user protect or name a generation
+     *
+     * @return string '' when the user may do none of these
+     */
+    private static function _generationButtons($mayDelete, $mayRestore, $mayEdit)
+    {
+        $off = static function ($hint) {
+            return 'disabled="disabled" data-hint="' . \Initiator::e($hint) . '"';
+        };
+        $buttons = '';
+        if ($mayDelete) {
+            $buttons .= self::makeButton(
+                'image-generation-delete',
+                _('Delete selected'),
+                'btn btn-danger float-start',
+                'type="button" disabled="disabled"'
+            );
+        }
+        if ($mayRestore) {
+            $buttons .= self::makeButton(
+                'image-generation-restore',
+                _('Restore selected'),
+                'btn btn-secondary float-start',
+                'type="button" ' . $off(_('Select one archived generation'))
+            );
+        }
+        if ($mayEdit) {
+            $buttons .= self::makeActionGroup(
+                [
+                    [
+                        'id' => 'image-generation-protect',
+                        'text' => _('Protect selected'),
+                        'props' => $off(_('Select one or more rows that are not protected'))
+                    ],
+                    [
+                        'id' => 'image-generation-unprotect',
+                        'text' => _('Unprotect selected'),
+                        'props' => $off(_('Select one or more protected rows'))
+                    ],
+                    [
+                        'id' => 'image-generation-label',
+                        'text' => _('Edit label'),
+                        'props' => $off(_('Select one row'))
+                    ]
+                ],
+                'left'
+            );
+        }
+        return self::actionBox($buttons);
+    }
+    /**
+     * A dialog of the Generations tab. The script writes the question.
+     *
+     * @param string $action      delete, restore or label: a part of each ID
+     * @param string $title       the title
+     * @param string $body        the body, '' for a dialog that asks a question
+     * @param string $commit      the text of the button that posts
+     * @param string $commitClass the classes of that button
+     * @param string $type        the type of the dialog
+     *
+     * @return string
+     */
+    private static function _generationModal(
+        $action,
+        $title,
+        $body,
+        $commit,
+        $commitClass = 'btn btn-primary float-end',
+        $type = 'primary'
+    ) {
+        $prefix = 'image-generation-' . $action;
+        return self::makeModal(
+            $prefix . '-modal',
+            '<h4 class="modal-title">' . \Initiator::e($title) . '</h4>',
+            $body ?: '<p class="mb-0" id="' . $prefix . '-question"></p>',
+            self::makeButton(
+                $prefix . '-cancel',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                $prefix . '-confirm',
+                $commit,
+                $commitClass,
+                'type="button"'
+            ),
+            '',
+            $type
+        );
     }
     /**
      * Dispatch anchor for sub=readwim, as verifyimage().
@@ -3756,6 +3906,8 @@ class ImageManagement extends FOGPage
                 // sends the stored value.
                 foreach ($lists as &$rows) {
                     foreach ($rows as &$row) {
+                        // The tables sort by the stored value.
+                        $row['createdSort'] = $row['created'];
                         $row['created'] = self::_shownTime($row['created']);
                     }
                     unset($row);

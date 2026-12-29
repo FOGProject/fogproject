@@ -827,220 +827,347 @@
     });
 
     // ---------------------------------------------------------------
-    // GENERATIONS TAB (#2331, S4). The rows load from the generations sub
-    // when the tab opens, and again after a Restore or a Delete. The text and
-    // the permission flags come from PHP in data attributes. There is no
-    // polling: the service works a request on its own schedule, and opening
-    // the tab again shows the result.
+    // GENERATIONS TAB (#2331, S4). Both tables load from the generations sub
+    // when the tab opens, and again after an action. The text and the
+    // permission flags come from PHP in data attributes. There is no polling:
+    // the service works a request on its own schedule, and opening the tab
+    // again shows the result.
     var genTable = $('#image-generations-table'),
         genI18n = genTable.data('i18n') || {},
-        genCanRestore = String(genTable.data('can-restore')) === '1',
-        genCanDelete = String(genTable.data('can-delete')) === '1',
-        genCanEdit = String(genTable.data('can-edit')) === '1',
         genOff = String(genTable.data('history-off')) === '1',
         genInherits = String(genTable.data('inherits')) === '1',
-        restoreTable = $('#image-restores-table'),
         genTab = $('a[data-bs-toggle="tab"][href="#image-generations"]'),
-        genSeq = 0;
-
-    function genHead(headings) {
-        var html = '';
-        $.each(headings || [], function(i, h) {
-            html += '<th>' + $.escapeHtml(h) + '</th>';
-        });
-        return '<tr>' + html + '</tr>';
-    }
+        genDeleteModal = '#image-generation-delete-modal',
+        genRestoreModal = $('#image-generation-restore-modal'),
+        genLabelModal = $('#image-generation-label-modal'),
+        genDeleteBtn = $('#image-generation-delete'),
+        genRestoreBtn = $('#image-generation-restore'),
+        genRestoreHint = genRestoreBtn.attr('data-hint'),
+        genProtectBtn = $('#image-generation-protect'),
+        genUnprotectBtn = $('#image-generation-unprotect'),
+        genLabelBtn = $('#image-generation-label'),
+        genLabelText = $('#image-generation-label-text'),
+        // The buttons that post from the three dialogs. A run turns them off, and
+        // the next opening of a dialog turns them on: a dialog that fades out can
+        // still get a click.
+        genCommits = $('#image-generation-delete-confirm, #image-generation-restore-confirm, '
+            + '#image-generation-label-confirm'),
+        // The two DataTables. The first opening of the tab makes them.
+        genGrid = null,
+        restoreGrid = null,
+        // The generation that the open Restore or Edit label dialog is about.
+        genAsked = 0,
+        // The last run of posts, and whether it still runs.
+        genRun = null,
+        genBusy = false;
 
     // A label from one of the i18n maps; an unknown key shows as itself.
-    function genLabel(map, key) {
-        return $.escapeHtml((map || {})[key] || key || '');
+    function genLabel(map) {
+        return function(key) {
+            return (map || {})[key] || key || '';
+        };
     }
 
-    function genButtons(r) {
-        var gen = parseInt(r.generation, 10) || 0, html = '';
-        // Destructive on the left, the primary action on the right.
-        // A protected generation has no Delete button: remove the protection
-        // first (S5).
-        if (genCanDelete && !r.protected
-            && (r.state === 'archived' || r.state === 'broken')
-        ) {
-            html += '<button type="button" '
-                + 'class="btn btn-danger btn-sm image-generation-delete" '
-                + 'data-generation="' + gen + '">'
-                + $.escapeHtml(genI18n['delete'] || '') + '</button> ';
-        }
-        if (genCanEdit && (r.state === 'archived' || r.state === 'broken')) {
-            html += '<button type="button" '
-                + 'class="btn btn-secondary btn-sm image-generation-protect" '
-                + 'data-generation="' + gen + '" '
-                + 'data-protect="' + (r.protected ? '0' : '1') + '">'
-                + $.escapeHtml((r.protected ? genI18n.unprotect : genI18n.protect) || '')
-                + '</button> ';
-        }
-        // The size the restore needs rides on the button for its confirm
-        // (S6); '' when the generation has no manifest.
-        if (genCanRestore && r.state === 'archived') {
-            html += '<button type="button" '
-                + 'class="btn btn-primary btn-sm image-generation-restore" '
-                + 'data-generation="' + gen + '" '
-                + 'data-restore-size="' + $.escapeHtml(r.restoreSize || '') + '">'
-                + $.escapeHtml(genI18n.restore || '') + '</button>';
-        }
-        return html;
-    }
-
-    // The label cell: an editable box with its Save button when the user may
-    // edit a settled row, else the text.
-    function genLabelCell(r) {
-        var gen = parseInt(r.generation, 10) || 0,
-            badge = r.protected
-                ? '<span class="badge text-bg-secondary me-1">'
-                    + $.escapeHtml(genI18n.protectedBadge || '') + '</span>'
-                : '';
-        if (genCanEdit && (r.state === 'archived' || r.state === 'broken')) {
-            return badge + '<div class="input-group input-group-sm">'
-                + '<input type="text" maxlength="255" '
-                + 'class="form-control image-generation-label" '
-                + 'data-generation="' + gen + '" '
-                + 'placeholder="' + $.escapeHtml(genI18n.labelPlaceholder || '') + '" '
-                + 'value="' + $.escapeHtml(r.label || '') + '"/>'
-                + '<button type="button" '
-                + 'class="btn btn-secondary btn-sm image-generation-label-save" '
-                + 'data-generation="' + gen + '">'
-                + $.escapeHtml(genI18n.labelSave || '') + '</button></div>';
-        }
-        return badge + $.escapeHtml(r.label || '');
-    }
-
-    function renderGenerations(data) {
-        var i18n = genI18n, html = '', restores = '';
-        $.each(data.generations || [], function(i, r) {
-            html += '<tr><td>' + String(parseInt(r.generation, 10) || 0)
-                + '</td><td>' + genLabel(i18n.states, r.state)
-                // A pending generation is not chunked yet: no size.
-                + '</td><td>' + (r.state === 'pending' ? '' : $.escapeHtml(r.size || ''))
-                + '</td><td>' + genLabel(i18n.checked, r.checked)
-                + '</td><td>' + $.escapeHtml(r.created || '')
-                + '</td><td>' + genLabelCell(r)
-                + '</td><td class="text-end text-nowrap">' + genButtons(r)
-                + '</td></tr>';
-        });
-        if (html === '') {
-            // The note follows the image: its own number when it has one, so
-            // the settings link shows only when the image inherits (S5).
-            html = '<tr><td colspan="7" class="text-muted">'
-                + $.escapeHtml(i18n.empty || '')
-                + (genOff && genInherits ? '<br/><a href="?node=about&sub=settings&search='
-                    + 'IMAGEARCHIVEGENERATIONS">' + $.escapeHtml(i18n.off || '')
-                    + '</a>' : '')
-                + (genOff && !genInherits ? '<br/>' + $.escapeHtml(i18n.offImage || '') : '')
-                + '</td></tr>';
-        }
-        genTable.find('thead').html(genHead(i18n.generationHeadings));
-        genTable.find('tbody').html(html);
-        $.each(data.restores || [], function(i, r) {
-            var newID = parseInt(r.imageID, 10) || 0;
-            restores += '<tr><td>' + String(parseInt(r.generation, 10) || 0)
-                + '</td><td>' + (newID ? '<a href="?node=image&sub=edit&id='
-                    + newID + '">' + String(newID) + '</a>' : '')
-                + '</td><td>' + genLabel(i18n.restoreStates, r.state)
-                + '</td><td>' + genLabel(i18n.checked, r.checked)
-                + '</td><td>' + $.escapeHtml(r.message || '')
-                + '</td><td>' + $.escapeHtml(r.created || '')
-                + '</td></tr>';
-        });
-        if (restores === '') {
-            restores = '<tr><td colspan="6" class="text-muted">'
-                + $.escapeHtml(i18n.noRestores || '') + '</td></tr>';
-        }
-        restoreTable.find('thead').html(genHead(i18n.restoreHeadings));
-        restoreTable.find('tbody').html(restores);
-    }
-
-    // Deliberately not $.apiCall: that raises a toast on every answer, and
-    // this load runs each time the tab opens. Only the newest answer draws.
-    // NOT "id", for the reason the boot PIN request gives above.
-    function loadGenerations() {
-        var mySeq = ++genSeq;
-        $.ajax({
-            type: 'POST',
-            url: '../management/index.php?node=' + Common.node + '&sub=generations',
-            data: {imageid: Common.id},
-            dataType: 'json',
-            success: function(data) {
-                if (mySeq === genSeq) {
-                    renderGenerations(data || {});
+    // A column of plain text. opts: text(value, row) gives what the cell says,
+    // sort is the key of the row that holds the sort value, and type is the
+    // DataTables type.
+    function genColumn(field, opts) {
+        opts = $.extend({type: 'string'}, opts);
+        return {
+            data: field,
+            type: opts.type,
+            render: function(value, type, row) {
+                if (opts.sort && (type === 'sort' || type === 'type')) {
+                    return row[opts.sort];
                 }
-            },
-            error: function() {
-                if (mySeq !== genSeq) {
-                    return;
-                }
-                genTable.find('tbody').html(
-                    '<tr><td colspan="7" class="text-danger">'
-                    + $.escapeHtml(genI18n.loadFail || '') + '</td></tr>'
-                );
+                var text = opts.text ? opts.text(value, row) : value;
+                return type === 'display' ? $.escapeHtml(text) : text;
+            }
+        };
+    }
+
+    // A pending or a deleting generation allows no action.
+    function genSettled(row) {
+        return row.state !== 'pending' && row.state !== 'deleting';
+    }
+
+    // The ticked generations. With a test, only the ones that pass it.
+    function genTicked(test) {
+        return genGrid.rows(function(i, row) {
+            return !test || test(row);
+        }, {selected: true}).data().toArray();
+    }
+    function genIsProtected(row) {
+        return !!row.protected;
+    }
+    function genIsOpen(row) {
+        return !row.protected;
+    }
+    function genNumbers(rows) {
+        return $.map(rows, function(row) {
+            return row.generation;
+        });
+    }
+
+    function genSyncButtons() {
+        var rows = genTicked(),
+            one = rows.length === 1 ? rows[0] : null,
+            locked = rows.filter(genIsProtected).length;
+        genDeleteBtn.prop('disabled', genBusy || !rows.length || locked > 0)
+            .attr('data-hint', locked ? genI18n.deleteProtected : null);
+        genRestoreBtn.prop('disabled', genBusy || !one || one.state !== 'archived')
+            .attr('data-hint', one && one.state === 'broken' ? genI18n.restoreBroken : genRestoreHint);
+        genProtectBtn.prop('disabled', genBusy || locked === rows.length);
+        genUnprotectBtn.prop('disabled', genBusy || !locked);
+        genLabelBtn.prop('disabled', genBusy || !one);
+        if (genBusy) {
+            genCommits.prop('disabled', true);
+        }
+        fogSyncActionBox(genGrid);
+    }
+
+    // Makes one of the two tables. key is its list in the answer.
+    function genRegister(table, key, empty, onSelect, opts) {
+        // Bound first: an answer can come while DataTables starts.
+        table.on('xhr.dt', function(e, settings, answer, jqXHR) {
+            // A newer load stopped this one.
+            if (jqXHR.statusText === 'abort') {
+                return;
+            }
+            settings.oLanguage.sEmptyTable = answer ? empty : $.escapeHtml(genI18n.loadFail);
+            if (!answer) {
+                // Old rows can be wrong now. DataTables shows the reason.
+                new $.fn.dataTable.Api(settings).clear().draw();
             }
         });
+        return table.registerTable(onSelect, $.extend({
+            order: [],
+            language: {emptyTable: empty},
+            processing: true,
+            serverSide: false,
+            ajax: {
+                url: '../management/index.php?node=' + Common.node + '&sub=generations',
+                type: 'POST',
+                // NOT "id", for the reason the boot PIN request gives above.
+                data: {imageid: Common.id},
+                dataSrc: key
+            }
+        }, opts));
     }
 
-    // Restore, Delete, Protect and the label save post through $.apiCall,
-    // which shows the server's answer as a toast. The table redraws after
-    // any answer: a refusal (409) usually means the row changed state under
-    // the page. extra carries the update's own field (protected or label).
-    function generationAction(sub, btn, extra) {
-        var gen = parseInt(btn.data('generation'), 10) || 0;
-        btn.prop('disabled', true);
-        $.apiCall(
-            'post',
+    function genMakeTables() {
+        // The note follows the image: its own number when it has one, so the
+        // settings link shows only when the image inherits (S5).
+        var empty = $.escapeHtml(genI18n.empty);
+        if (genOff && genInherits) {
+            empty += '<br/><a href="?node=about&sub=settings&search=IMAGEARCHIVEGENERATIONS">'
+                + $.escapeHtml(genI18n.off) + '</a>';
+        } else if (genOff) {
+            empty += '<br/>' + $.escapeHtml(genI18n.offImage);
+        }
+        genGrid = genRegister(genTable, 'generations', empty, genSyncButtons, {
+            rowId: 'generation',
+            select: ['can-restore', 'can-delete', 'can-edit'].some(function(flag) {
+                return String(genTable.data(flag)) === '1';
+            }) ? undefined : false,
+            columns: [
+                genColumn('generation', {type: 'num'}),
+                {
+                    data: 'state',
+                    type: 'string',
+                    render: function(state, type, row) {
+                        var label = genLabel(genI18n.states)(state),
+                            badge = row.protected ? genI18n.protectedBadge : '';
+                        if (type !== 'display') {
+                            return $.trim(label + ' ' + badge);
+                        }
+                        return $.escapeHtml(label) + (badge
+                            ? ' <span class="badge text-bg-secondary">' + $.escapeHtml(badge) + '</span>'
+                            : '');
+                    }
+                },
+                genColumn('size', {type: 'num', sort: 'bytes', text: function(size, row) {
+                    // A pending generation is not chunked yet: no size.
+                    return row.state === 'pending' ? '' : size;
+                }}),
+                genColumn('checked', {text: genLabel(genI18n.checked)}),
+                genColumn('created', {sort: 'createdSort'}),
+                genColumn('label')
+            ]
+        });
+        // Select All and a load that ticks the same rows again do not ask
+        // whether a row allows an action.
+        genGrid.on('select.dt', function() {
+            genGrid.rows(function(i, row) {
+                return !genSettled(row);
+            }, {selected: true}).deselect();
+        });
+        // A message can have more than one line, and infinite scroll cuts each
+        // cell to one.
+        restoreGrid = genRegister($('#image-restores-table'), 'restores', $.escapeHtml(genI18n.noRestores), null, {
+            select: false,
+            responsive: false,
+            scroller: false,
+            columns: [
+                genColumn('generation', {type: 'num'}),
+                {
+                    data: 'imageID',
+                    type: 'num',
+                    render: function(id, type) {
+                        id = parseInt(id, 10) || 0;
+                        if (type !== 'display') {
+                            return id;
+                        }
+                        return id ? '<a href="?node=image&sub=edit&id=' + id + '">' + id + '</a>' : '';
+                    }
+                },
+                genColumn('state', {text: genLabel(genI18n.restoreStates)}),
+                genColumn('checked', {text: genLabel(genI18n.checked)}),
+                genColumn('message'),
+                genColumn('created', {sort: 'createdSort'})
+            ]
+        });
+    }
+
+    function loadGenerations() {
+        if (!genGrid) {
+            genMakeTables();
+            return;
+        }
+        $.each([genGrid, restoreGrid], function(i, grid) {
+            // The first load is still to come: the saved layout is not here yet.
+            if (!grid.settings()[0].bInitialised) {
+                return;
+            }
+            // A load that did not end yet would tick its own rows again.
+            grid.off('draw.dt.dtSelect');
+            // The page number, the search text and the ticks stay.
+            grid.ajax.reload(function() {
+                // The widths are fixed after the first draw. Measure again, so
+                // that a new value does not break inside a word.
+                fogReleaseColWidths(grid.table().node());
+                grid.columns.adjust();
+            }, false);
+        });
+    }
+
+    // Posts the generations to a sub, one after the other. fields is what each
+    // post has besides the generation. done(refused) runs at the end.
+    function genPost(sub, generations, fields, done) {
+        // Read now: another page can load during the run, with its own ID.
+        var body = $.extend({imageid: Common.id}, fields),
+            changed = [];
+        genBusy = true;
+        genSyncButtons();
+        genRun = $.postInTurn(
             '../management/index.php?node=' + Common.node + '&sub=' + sub,
-            $.extend({imageid: Common.id, generation: gen}, extra || {}),
-            function() {
+            generations,
+            function(generation) {
+                return $.extend({generation: generation}, body);
+            },
+            function(generation, reason) {
+                if (reason === '') {
+                    changed.push(generation);
+                }
+            },
+            function(refused) {
+                // Null: no message of the server gave a reason.
+                if (refused.some(function(item) { return item.reason === null; })) {
+                    $.notify(genTable.closest('.card').find('.card-title').text(), genI18n.noAnswer, 'error');
+                }
+                genBusy = false;
+                // A row that did not change keeps its tick, for another try.
+                genGrid.rows(function(i, row) {
+                    return generations.indexOf(row.generation) === -1
+                        || changed.indexOf(row.generation) !== -1;
+                }, {selected: true}).deselect();
+                genSyncButtons();
                 loadGenerations();
+                done(refused);
             }
         );
     }
 
     if (genTable.length) {
         genTab.on('shown.bs.tab', loadGenerations);
+        genDeleteBtn.on('click', function() {
+            var generations = genNumbers(genTicked()),
+                started = false;
+            $('#image-generation-delete-question').text(
+                generations.length === 1
+                    ? genI18n.confirmDelete.replace('{generation}', generations[0])
+                    : genI18n.confirmDeleteMany.replace('{numbers}', generations.join(', '))
+            );
+            $.confirmDelete(generations.length, function(closed) {
+                // Null is the click on Delete. It also calls when the dialog closes.
+                if (closed !== null) {
+                    return;
+                }
+                // $.confirmDelete() turned every button of the dialog off. Cancel
+                // stops the run, and with the focus in the dialog Esc does too.
+                $('#image-generation-delete-cancel').prop('disabled', false).trigger('focus');
+                // One run for each opening: $.confirmDelete() turns Delete on
+                // again when the dialog has faded in.
+                if (started) {
+                    return;
+                }
+                started = true;
+                genPost('deletegeneration', generations, {}, function() {
+                    $.finishConfirmDelete(genDeleteModal);
+                });
+            }, {
+                modal: genDeleteModal,
+                confirmSel: '#image-generation-delete-confirm'
+            });
+        });
+        // On the tab, so that it runs after the handler of $.confirmDelete().
+        $('#image-generations').on('shown.bs.modal', genDeleteModal, genSyncButtons);
+        $(genDeleteModal).on('hide.bs.modal', function() {
+            if (genRun) {
+                genRun.stop();
+            }
+        });
         // Restore asks first, and names the free space it needs on the
         // storage node when the manifest gives the size (S6).
-        genTable.on('click', '.image-generation-restore', function(e) {
-            e.preventDefault();
-            var btn = $(this),
-                gen = parseInt(btn.data('generation'), 10) || 0,
-                size = String(btn.attr('data-restore-size') || ''),
-                text = size === ''
-                    ? String(genI18n.confirmRestoreNoSize || '')
-                    : String(genI18n.confirmRestore || '').replace('{size}', size);
-            if (!window.confirm(text.replace('{generation}', gen))) {
-                return;
-            }
-            generationAction('restoregeneration', btn);
+        genRestoreBtn.on('click', function() {
+            var row = genTicked()[0];
+            genAsked = row.generation;
+            $('#image-generation-restore-question').text(
+                (row.restoreSize
+                    ? genI18n.confirmRestore.replace('{size}', row.restoreSize)
+                    : genI18n.confirmRestoreNoSize
+                ).replace('{generation}', genAsked)
+            );
+            genCommits.prop('disabled', false);
+            genRestoreModal.modal('show');
         });
-        genTable.on('click', '.image-generation-protect', function(e) {
-            e.preventDefault();
-            var btn = $(this);
-            generationAction('updategeneration', btn, {
-                protected: String(btn.data('protect')) === '1' ? '1' : '0'
+        $('#image-generation-restore-confirm').on('click', function() {
+            genPost('restoregeneration', [genAsked], {}, function() {
+                $.hideModal(genRestoreModal);
             });
         });
-        genTable.on('click', '.image-generation-label-save', function(e) {
-            e.preventDefault();
-            var btn = $(this);
-            generationAction('updategeneration', btn, {
-                label: btn.closest('td').find('.image-generation-label').val()
-            });
+        genProtectBtn.on('click', function() {
+            genPost('updategeneration', genNumbers(genTicked(genIsOpen)), {protected: 1}, $.noop);
         });
-        genTable.on('click', '.image-generation-delete', function(e) {
-            e.preventDefault();
-            var gen = parseInt($(this).data('generation'), 10) || 0;
-            if (!window.confirm(
-                String(genI18n.confirmDelete || '').replace('{generation}', gen)
-            )) {
-                return;
-            }
-            generationAction('deletegeneration', $(this));
+        genUnprotectBtn.on('click', function() {
+            genPost('updategeneration', genNumbers(genTicked(genIsProtected)), {protected: 0}, $.noop);
+        });
+        genLabelBtn.on('click', function() {
+            var row = genTicked()[0];
+            genAsked = row.generation;
+            genLabelText.val(row.label);
+            genCommits.prop('disabled', false);
+            genLabelModal.modal('show');
+        });
+        $('#image-generation-label-confirm').on('click', function() {
+            genPost('updategeneration', [genAsked], {label: genLabelText.val()}, function(refused) {
+                // A refusal keeps the dialog and the typed text.
+                if (refused.length) {
+                    genCommits.prop('disabled', false);
+                    return;
+                }
+                $.hideModal(genLabelModal);
+            });
         });
         // A link to #image-generations opens the tab, which loads it. A tab
         // already open fires no shown event, so it loads here.
