@@ -17,6 +17,9 @@
  *  - write() and remove(): atomic, in the tree only, never through a link;
  *  - setPending() and pending(): the file round-trips and a bad line is
  *    ignored;
+ *  - changePending(): it waits for a process that holds the lock, and then
+ *    reads the list that this process wrote; no change is lost, removeGroup()
+ *    included; it refuses a store that is a link; it leaves no file behind;
  *  - hasGroup() and ensureGroup(): a new group gets empty folders with no
  *    SFTP and no share, and a store root that is missing makes none;
  *  - removeGroup(): the folder goes with the links in it, a link in place of
@@ -33,6 +36,23 @@ FogTestHarness::boot('fos-script-store');
 
 use FOG\Util\FosScriptStore;
 use FOG\Util\ScriptTree;
+
+// The child process of the lock checks: it changes the list of the store that
+// the parent names, and says when it starts and when it is done.
+if ('child' === ($_SERVER['argv'][1] ?? '')) {
+    FosScriptStore::useRoot((string)$_SERVER['argv'][2]);
+    fwrite(STDOUT, "about to call\n");
+    if ('removeGroup' === $_SERVER['argv'][3]) {
+        FosScriptStore::removeGroup((int)$_SERVER['argv'][4]);
+    } else {
+        // One call for each ID.
+        foreach (explode(',', (string)$_SERVER['argv'][4]) as $id) {
+            FosScriptStore::changePending([(int)$id], []);
+        }
+    }
+    fwrite(STDOUT, "done\n");
+    FogTestHarness::verdict();
+}
 
 $t = new FogChecks();
 
@@ -291,6 +311,108 @@ $t->check('a bad line in the pending file is ignored', [5, 7] === FosScriptStore
 $t->check('setPending([]) removes the file', FosScriptStore::setPending([]) && !file_exists($store . '/' . FosScriptStore::PENDING));
 
 // ---------------------------------------------------------------------------
+// changePending(): no change is lost (#4201).
+// ---------------------------------------------------------------------------
+$pendingFile = $store . '/' . FosScriptStore::PENDING;
+$namesBefore = scandir($store);
+$t->check(
+    'changePending() adds and removes, and keeps the text and the mode of the file',
+    FosScriptStore::changePending([9, 3, 9], []) && FosScriptStore::changePending([5], [9])
+    && "3\n5\n" === file_get_contents($pendingFile) && 0640 === (fileperms($pendingFile) & 0777)
+);
+clearstatcache();
+$inode = fileinode($pendingFile);
+$isSame = FosScriptStore::changePending([5], [8]);
+clearstatcache();
+$t->check('changePending() writes nothing when the list has the change', $isSame && $inode === fileinode($pendingFile));
+$t->check('changePending() removes the file with the last group', FosScriptStore::changePending([], [3, 5]) && !file_exists($pendingFile));
+
+/** Starts the child process. Its output is a pipe. */
+$startChild = static function (string $method, string $ids) use ($store): array {
+    $process = proc_open(
+        [PHP_BINARY, __FILE__, 'child', $store, $method, $ids],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w']],
+        $pipes
+    );
+    if (!is_resource($process)) {
+        throw new \RuntimeException('cannot start the child process');
+    }
+    return [$process, $pipes[1]];
+};
+/** The next line of a child, '' when there is none after the wait. */
+$readLine = static function ($pipe, float $seconds): string {
+    $read = [$pipe];
+    $write = $except = null;
+    $isReady = stream_select($read, $write, $except, (int)$seconds, (int)(fmod($seconds, 1) * 1000000));
+    return $isReady ? trim((string)fgets($pipe)) : '';
+};
+/**
+ * Starts a child while this process holds the lock, writes the list $under,
+ * releases the lock, and answers what the child did and the list afterward.
+ */
+$underLock = static function (string $method, int $id, array $under) use ($store, $startChild, $readLine): array {
+    $lock = fopen($store, 'rb');
+    flock($lock, LOCK_EX);
+    [$process, $pipe] = $startChild($method, (string)$id);
+    $isStarted = 'about to call' === $readLine($pipe, 60);
+    $waiter = '/->\s+FLOCK\s.*\s' . proc_get_status($process)['pid'] . '\s/';
+    $did = 'timeout';
+    for ($end = microtime(true) + 10; $isStarted && 'timeout' === $did && microtime(true) < $end;) {
+        if (1 === preg_match($waiter, (string)file_get_contents('/proc/locks'))) {
+            $did = 'waits';
+        } elseif ('done' === $readLine($pipe, 0.02)) {
+            $did = 'did not wait';
+        }
+    }
+    FosScriptStore::setPending($under);
+    flock($lock, LOCK_UN);
+    fclose($lock);
+    $isDone = 'waits' === $did && 'done' === $readLine($pipe, 60);
+    proc_terminate($process);
+    fclose($pipe);
+    proc_close($process);
+    return [$did, $isDone, FosScriptStore::pending()];
+};
+$got = $underLock('changePending', 9, [7]);
+$t->check('changePending() waits for the lock, and keeps the change of the other process: ' . json_encode($got), ['waits', true, [7, 9]] === $got);
+FosScriptStore::setPending([7]);
+$got = $underLock('removeGroup', 7, [7, 9]);
+$t->check('removeGroup() waits too, and keeps the group that the other process added: ' . json_encode($got), ['waits', true, [9]] === $got);
+FosScriptStore::setPending([]);
+
+// Two processes with 100 changes each, at the same time.
+$children = [$startChild('changePending', implode(',', range(1, 100))), $startChild('changePending', implode(',', range(101, 200)))];
+foreach ($children as [$process, $pipe]) {
+    stream_get_contents($pipe);
+    fclose($pipe);
+    proc_close($process);
+}
+$t->check('two processes that change the list at the same time lose no change', range(1, 200) === FosScriptStore::pending());
+$t->check(
+    'the store has no new file, apart from the list',
+    [FosScriptStore::PENDING] === array_values(array_diff(scandir($store), $namesBefore))
+);
+
+FosScriptStore::setPending([7]);
+symlink($store, $base . '/lock-link');
+foreach (['a link' => $base . '/lock-link', 'missing' => $base . '/no-store-here'] as $what => $root) {
+    FosScriptStore::useRoot($root);
+    $why = '';
+    try {
+        FosScriptStore::changePending([9], [7]);
+    } catch (\RuntimeException $e) {
+        $why = $e->getMessage();
+    }
+    FosScriptStore::useRoot($store);
+    $t->check(
+        "changePending() refuses a store that is $what, and changes nothing",
+        'the script store could not be locked' === $why && [7] === FosScriptStore::pending() && !file_exists($base . '/no-store-here')
+    );
+}
+unlink($base . '/lock-link');
+FosScriptStore::setPending([]);
+
+// ---------------------------------------------------------------------------
 // hasGroup() and ensureGroup(): a new group gets empty folders, no SFTP.
 // ---------------------------------------------------------------------------
 $t->check('hasGroup() is true for a group with both folders', FosScriptStore::hasGroup(1));
@@ -355,6 +477,18 @@ if (function_exists('posix_geteuid') && 0 === posix_geteuid()) {
 } else {
     chmod($store, 0500);
     $t->check('removeGroup() says when the store is closed for changes', !FosScriptStore::removeGroup(62) && is_dir($store . '/62'));
+    $why = '';
+    try {
+        FosScriptStore::changePending([9], []);
+    } catch (\RuntimeException $e) {
+        $why = $e->getMessage();
+    }
+    $lock = fopen($store, 'rb');
+    $t->check(
+        'changePending() throws when the write fails, and releases the lock',
+        'the script could not be written' === $why && flock($lock, LOCK_EX | LOCK_NB)
+    );
+    fclose($lock);
     chmod($store, 0000);
     $t->check('...and when it cannot be searched', !FosScriptStore::removeGroup(62));
     chmod($store, 0700);

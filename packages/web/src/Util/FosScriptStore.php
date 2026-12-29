@@ -224,6 +224,8 @@ final class FosScriptStore
     /**
      * Writes the list of the groups that stay not imported.
      *
+     * It takes no lock. A change of the list goes through changePending().
+     *
      * @param int[] $groups The groups. An empty list removes the file.
      *
      * @return bool
@@ -237,6 +239,47 @@ final class FosScriptStore
             return !file_exists($file) || @unlink($file);
         }
         return self::_replace($file, implode("\n", $ids) . "\n");
+    }
+    /**
+     * Adds groups to the list of the groups that stay not imported, and
+     * removes groups from it.
+     *
+     * An import and the permanent delete of a storage group can run at the
+     * same moment. So the read and the write are under one lock, and the call
+     * waits for it: a change that is lost can make a failed import read as
+     * done. The lock is on the store folder itself, so it adds no file to it.
+     *
+     * @param int[] $add    The groups to add.
+     * @param int[] $remove The groups to remove.
+     *
+     * @throws \RuntimeException When the store is not a plain folder, or
+     *                           cannot be opened or locked, or the write fails.
+     *
+     * @return bool Whether the list has the change.
+     */
+    public static function changePending(array $add, array $remove): bool
+    {
+        clearstatcache();
+        $st = @lstat(self::root());
+        $isFolder = false !== $st && ScriptTree::S_DIR === ($st['mode'] & ScriptTree::S_FMT);
+        $handle = $isFolder ? @fopen(self::root(), 'rb') : false;
+        if (false === $handle) {
+            throw new \RuntimeException('the script store could not be locked');
+        }
+        try {
+            if (!flock($handle, LOCK_EX)) {
+                throw new \RuntimeException('the script store could not be locked');
+            }
+            // Another process can have changed the file during the wait.
+            clearstatcache();
+            $pending = self::pending();
+            $wanted = array_unique(array_diff(array_merge($pending, $add), $remove));
+            sort($wanted);
+            return $wanted === $pending || self::setPending($wanted);
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
     }
     /**
      * Does the group have both folders, as plain folders?
@@ -360,7 +403,7 @@ final class FosScriptStore
      *
      * @param int $group The group.
      *
-     * @throws \RuntimeException When the pending list cannot be written.
+     * @throws \RuntimeException When the pending list cannot be locked or written.
      *
      * @return bool Whether there is no such folder afterward.
      */
@@ -385,8 +428,7 @@ final class FosScriptStore
         $isGone = null === $st
             ? false !== @lstat($root . '/.')
             : ScriptTree::S_DIR === ($st['mode'] & ScriptTree::S_FMT) && self::_removeTree($dir);
-        $pending = self::pending();
-        if (in_array($group, $pending, true) && !self::setPending(array_diff($pending, [$group]))) {
+        if (self::isPending($group) && !self::changePending([], [$group])) {
             throw new \RuntimeException('The list ' . self::PENDING . ' could not be removed.');
         }
         return $isGone;
