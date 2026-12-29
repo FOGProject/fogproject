@@ -158,8 +158,16 @@ $generationGroup = 'secondary image-generation-protect=Protect selected ['
 $generations = 'danger image-generation-delete=Delete selected, '
     . "secondary image-generation-restore=Restore selected, $generationGroup | ";
 
+$accessGroup = 'secondary userEnable=Enable selected [userDisable=Disable selected, '
+    . 'userApiOn=Turn on API access, userApiOff=Turn off API access]';
+
 // [node, sub, class, method, [[permissions, the row], ...], arguments of the method].
 $rows = [
+    ['user', 'list', 'UserManagement', 'process', [
+        [['*'], "danger deleteSelected=Delete selected, $accessGroup | primary createnew=Add"],
+        [['user.view', 'user.edit'], "$accessGroup | "],
+        [['user.view'], 'no row']
+    ]],
     // Nobody adds a generation by hand, so the right side is empty (#4209).
     ['image', 'edit', 'ImageManagement', 'imageGenerations', [
         [['*'], $generations],

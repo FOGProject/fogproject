@@ -1566,6 +1566,10 @@ msgid "A broadcast already exists with this name!"
 msgstr "Une diffusion porte déjà ce nom !"
 
 #, fuzzy
+msgid "A broken generation cannot be restored."
+msgstr "n'existe pas et ne peut être créé"
+
+#, fuzzy
 msgid "A built-in sync item cannot be deleted."
 msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 
@@ -2201,6 +2205,9 @@ msgstr ""
 msgid "A secret with this name exists. Use Replace value."
 msgstr "Un rôle portant ce nom existe déjà !"
 
+msgid "A selected generation is protected. Remove the protection first."
+msgstr ""
+
 #, fuzzy
 msgid "A selected group does not exist"
 msgstr "Le fichier ou le chemin d'accès est introuvable."
@@ -2567,6 +2574,52 @@ msgid "API Tokens Updated"
 msgstr "Jetons API mis à jour"
 
 msgid "API access is off, and no sign-in turns it on, also when \"Allow API\" is on. To give it, turn it on here."
+msgstr ""
+
+#. translators: %s is the name of an LDAP server
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP server %s, so a sign-in through it can turn it off again."
+msgstr ""
+
+#. translators: %s is the name of an LDAP server
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP server %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+#. translators: %s is a list of names of LDAP servers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP servers %s, so a sign-in through one of them can turn it off again."
+msgstr ""
+
+#. translators: %s is a list of names of LDAP servers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the LDAP servers %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+#. translators: %s is the name of an identity provider
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity provider %s, so a sign-in through it can turn it off again."
+msgstr ""
+
+#. translators: %s is the name of an identity provider
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity provider %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+#. translators: %s is a list of names of identity providers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity providers %s, so a sign-in through one of them can turn it off again."
+msgstr ""
+
+#. translators: %s is a list of names of identity providers
+#, php-format
+msgid "API access is on now. \"Allow API\" is off on the identity providers %s, so the next sign-in of this user turns it off again."
+msgstr ""
+
+msgid "API access is on now. \"Allow API\" is off on the sign-in server, so a sign-in through it can turn it off again."
+msgstr ""
+
+msgid "API access is on now. \"Allow API\" is off on the sign-in server, so the next sign-in of this user turns it off again."
 msgstr ""
 
 msgid "API class is not mapped to a permission node"
@@ -5963,6 +6016,10 @@ msgstr "L'ajout du menu a échoué !"
 msgid "Close"
 msgstr "Fermer"
 
+#, fuzzy
+msgid "Closed sections"
+msgstr "Modifier"
+
 msgid "Code"
 msgstr "Code"
 
@@ -7384,6 +7441,9 @@ msgstr "Enregistrement de l'hôte"
 msgid "Delete generation {generation} of this image? It cannot be restored afterward."
 msgstr ""
 
+msgid "Delete generations {numbers} of this image? They cannot be restored afterward."
+msgstr ""
+
 #, fuzzy
 msgid "Delete manufacturer failed!"
 msgstr "La mise à jour du domaine a échoué !"
@@ -8037,6 +8097,10 @@ msgstr "La ressource n'est pas annulable."
 
 msgid "Edit groups"
 msgstr "Modifier les groupes"
+
+#, fuzzy
+msgid "Edit label"
+msgstr "Échec de l'ajout"
 
 #, fuzzy
 msgid "Edit rule"
@@ -13401,10 +13465,6 @@ msgstr "Les machines qui démarrent via PXE ne peuvent pas résoudre ce problèm
 msgid "Mail command"
 msgstr "Commande du snapin"
 
-#, fuzzy
-msgid "Main Navigation"
-msgstr "Navigation principale"
-
 msgid "Main navigation"
 msgstr "Navigation principale"
 
@@ -15830,6 +15890,9 @@ msgstr "Désactivé - les hôtes ne sont pas mis à jour"
 msgid "Off by default on purpose. Trust in FOG's CA reaches a client when fog-client installs it there, so on a server whose clients are not enrolled yet a forced redirect breaks exactly the machines that cannot fix themselves. Turn it on once trust is in place. It does NOT affect netboot -- that is the separate setting below. Turning it on is not fully reversible: it also sends HSTS, and a browser that has seen that header refuses plain HTTP to this host for six months out of its own cache, whatever this server later says."
 msgstr "Désactivé par défaut intentionnellement. La confiance envers l'autorité de certification (CA) de FOG est établie avec le client lorsque fog-client l'installe. Ainsi, sur un serveur dont les clients ne sont pas encore inscrits, une redirection forcée perturbe précisément les machines incapables de se réparer elles-mêmes. Activez cette option une fois la confiance établie. Cela n'affecte PAS le démarrage réseau ; ce paramètre est distinct et décrit ci-dessous. L'activation de cette option n'est pas entièrement réversible : elle envoie également un en-tête HSTS, et un navigateur ayant détecté cet en-tête refusera l'accès HTTP simple à cet hôte pendant six mois, en le faisant passer par son cache, quelles que soient les réponses ultérieures du serveur."
 
+msgid "Off: a person loses API access at their next sign-in here. Until then their User API Token still works. To stop it now, turn off API access of the person. On: a new person starts with API access, and an administrator can turn it off for one person."
+msgstr ""
+
 msgid "Offered"
 msgstr ""
 
@@ -17289,12 +17352,12 @@ msgid "Proposed address"
 msgstr "Adresse de départ"
 
 #, fuzzy
-msgid "Protect"
-msgstr "Protégé"
-
-#, fuzzy
 msgid "Protect or label an archived generation"
 msgstr "Enregistrement de l'hôte"
+
+#, fuzzy
+msgid "Protect selected"
+msgstr "Oublier la sélection"
 
 msgid "Protected"
 msgstr "Protégé"
@@ -19616,6 +19679,10 @@ msgid "Select one PIN that can be revealed"
 msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 
 #, fuzzy
+msgid "Select one archived generation"
+msgstr "Enregistrement de l'hôte"
+
+#, fuzzy
 msgid "Select one client to rotate."
 msgstr "Sélectionner le snapin à exécuter"
 
@@ -19663,7 +19730,15 @@ msgid "Select one or more linked images"
 msgstr "La purge des données anciennes a supprimé des lignes de"
 
 #, fuzzy
+msgid "Select one or more protected rows"
+msgstr "La purge des données anciennes a supprimé des lignes de"
+
+#, fuzzy
 msgid "Select one or more rows first"
+msgstr "La purge des données anciennes a supprimé des lignes de"
+
+#, fuzzy
+msgid "Select one or more rows that are not protected"
 msgstr "La purge des données anciennes a supprimé des lignes de"
 
 #, fuzzy
@@ -20204,6 +20279,10 @@ msgstr "Afficher avec"
 msgid "Show all"
 msgstr "Éteindre"
 
+#, fuzzy, php-format
+msgid "Show or hide %s"
+msgstr "Utilisateur inexistant."
+
 msgid "Show password"
 msgstr "Afficher le mot de passe"
 
@@ -20323,6 +20402,9 @@ msgstr "Éteindre à la fin"
 
 msgid "Shuts down the selected machines. The FOG client carries this out at its next check-in, so a machine that is off, or has no client installed, is unaffected."
 msgstr "Arrête les machines sélectionnées. Le client FOG effectue cette opération lors de sa prochaine connexion ; une machine éteinte ou sur laquelle aucun client n’est installé n’est donc pas affectée."
+
+msgid "Side menu"
+msgstr ""
 
 msgid "Sign In"
 msgstr "Se connecter"
@@ -22525,6 +22607,9 @@ msgstr "Il n'y a pas de %s sur ce serveur"
 #, fuzzy
 msgid "The USB script shows this value."
 msgstr "La préférence a été enregistrée."
+
+msgid "The User API Token and Basic sign-in of these users stop. Bearer tokens that start with fog_ keep working. To stop those, disable the accounts or the tokens. API access stays off when a directory user signs in again."
+msgstr ""
 
 #, php-format
 msgid "The WIM file changed after %s chose its edition. Choose the edition again on the WIM File tab of this image."
@@ -27114,6 +27199,9 @@ msgstr "L’approbation n’a pas pu être enregistrée."
 msgid "These storage nodes wait for the copy now: %s."
 msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 
+msgid "These users are signed out at their next request. Their API tokens stop until you enable the accounts again."
+msgstr ""
+
 #, fuzzy
 msgid "This DNS record does not exist."
 msgstr "Le fichier n'existe pas."
@@ -28248,6 +28336,10 @@ msgid "This user holds nothing that you also hold and that a client may have, so
 msgstr ""
 
 #, fuzzy
+msgid "This user no longer exists."
+msgstr "L'hôte n'existe plus."
+
+#, fuzzy
 msgid "This username cannot sign in here yet. Ask your FOG administrator."
 msgstr "Impossible de créer le compte FOG"
 
@@ -28556,6 +28648,9 @@ msgstr ""
 msgid "Turn off"
 msgstr ""
 
+msgid "Turn off API access"
+msgstr ""
+
 msgid "Turn off All task types and click Update first."
 msgstr ""
 
@@ -28578,6 +28673,9 @@ msgstr ""
 
 #, php-format
 msgid "Turn on %s here. The source needs both IMAGECHUNKINDEX and IMAGEVERIFYGLOBALENABLED on too, to serve the index of each file. Chunk index needs 64-bit PHP."
+msgstr ""
+
+msgid "Turn on API access"
 msgstr ""
 
 msgid "Turn on Auto"
@@ -29109,8 +29207,8 @@ msgid "Unpaged and uncapped. Accepts an optional filter and an optional trailing
 msgstr "Non paginé et sans limite. Accepte un filtre optionnel et un nom de champ final optionnel à renvoyer à la place de l'identifiant."
 
 #, fuzzy
-msgid "Unprotect"
-msgstr "Protégé"
+msgid "Unprotect selected"
+msgstr "Mettre à jour la sélection"
 
 #, fuzzy, php-format
 msgid "Unreachable since %s"
@@ -33425,6 +33523,10 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgid "Main Menu"
 #~ msgstr "Menu principal"
 
+#, fuzzy
+#~ msgid "Main Navigation"
+#~ msgstr "Navigation principale"
+
 #~ msgid "Management Password"
 #~ msgstr "Mot de passe de l'interface de gestion"
 
@@ -33646,6 +33748,10 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #, fuzzy
 #~ msgid "Propose scopes from locations"
 #~ msgstr "Noyaux / images d'initialisation depuis l'emplacement"
+
+#, fuzzy
+#~ msgid "Protect"
+#~ msgstr "Protégé"
 
 #, fuzzy, php-format
 #~ msgid "Provider subject: %s"
@@ -34118,15 +34224,16 @@ msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
 #~ msgstr "À moins qu'elle n'ait été refusée avec"
 
 #, fuzzy
+#~ msgid "Unprotect"
+#~ msgstr "Protégé"
+
+#, fuzzy
 #~ msgid "Update Master Node"
 #~ msgstr "Node Master"
 
 #, fuzzy
 #~ msgid "Update manufacturer failed!"
 #~ msgstr "La mise à jour du site a échoué !"
-
-#~ msgid "Update selected"
-#~ msgstr "Mettre à jour la sélection"
 
 #, fuzzy
 #~ msgid "Update/Remove printers"
