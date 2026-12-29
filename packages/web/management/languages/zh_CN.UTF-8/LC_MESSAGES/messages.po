@@ -21193,6 +21193,10 @@ msgstr ""
 msgid "The staged plugin no longer matches its manifest."
 msgstr ""
 
+#, fuzzy
+msgid "The storage node did not send this log"
+msgstr "存储组更新"
+
 #, php-format
 msgid "The storage node has no IPv%d address for this multicast session"
 msgstr ""
@@ -22186,6 +22190,9 @@ msgstr ""
 #, fuzzy
 msgid "This storage node already has that address"
 msgstr "图像已经存在具有此名称！"
+
+msgid "This storage node has no node key. Set one on the page of the storage node."
+msgstr ""
 
 msgid "This subnet overlaps a DHCP scope."
 msgstr ""
