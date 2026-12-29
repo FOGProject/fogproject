@@ -267,7 +267,7 @@ class PluginRetirement extends FOGBase
             $text .= " $head " . implode(' ', array_slice($lines, 0, self::MAX_LINES));
             if (count($lines) > self::MAX_LINES) {
                 $text .= ' ' . sprintf(
-                    /* translators: %d is a count of report lines */
+                    /* translators: %d is a count of report lines that are not shown */
                     _('And %d more: see the PHP error log.'),
                     count($lines) - self::MAX_LINES
                 );

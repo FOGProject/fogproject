@@ -3878,6 +3878,7 @@ msgid "An untrusted port can expose FOG to that network."
 msgstr ""
 
 #. translators: %d is a count of report lines
+#. translators: %d is a count of report lines that are not shown
 #, php-format
 msgid "And %d more: see the PHP error log."
 msgstr ""
@@ -13633,6 +13634,10 @@ msgstr "Nieprawidłowy format MAC"
 
 msgid "MAC Update Fail"
 msgstr "Aktualizacja MAC nie powiodła się"
+
+#, fuzzy
+msgid "MAC address"
+msgstr "Adresy MAC"
 
 #, fuzzy
 msgid "MAC addresses"
@@ -29604,6 +29609,10 @@ msgstr "niedostępny"
 msgid "Unregistered"
 msgstr "Zarejestrowano"
 
+#, fuzzy
+msgid "Unregistered hosts"
+msgstr "Zarejestrowane komputery"
+
 #, php-format
 msgid "Unsafe hostname entered, please try again: %s"
 msgstr "Podano niebezpieczną nazwę komputera, spróbuj ponownie: %s"
@@ -31365,6 +31374,10 @@ msgstr "Pokaż hasło"
 msgid "a rule matches"
 msgstr "Wyniki pogrupowane."
 
+#, fuzzy
+msgid "a saved link"
+msgstr "Usuń powiązanie"
+
 msgid "a service account: it may hold API tokens and can never sign in to this interface"
 msgstr "Konto techniczne: może przechowywać tokeny API, ale nigdy nie może zalogować się do panelu"
 
@@ -32112,6 +32125,10 @@ msgstr "musi mieć wartość off, pinned lub latest"
 msgid "must be specified"
 msgstr "musi być podane"
 
+#, fuzzy
+msgid "name"
+msgstr "Nazwa użytkownika"
+
 msgid "name the kinds of machine, and the rules that give a host its model from its inventory"
 msgstr ""
 
@@ -32300,6 +32317,10 @@ msgstr "wymagany jest os w postaci ciągu znaków"
 
 msgid "owner may no longer receive this event"
 msgstr ""
+
+#, fuzzy
+msgid "path"
+msgstr "Ścieżka FTP"
 
 msgid "per host"
 msgstr "na komputer"
@@ -32764,6 +32785,10 @@ msgstr "logowanie użytkownika nie powiodło się"
 
 msgid "user successfully logged in"
 msgstr "użytkownik zalogował się pomyślnie"
+
+#, fuzzy
+msgid "value"
+msgstr "Wartość"
 
 msgid "value is not in the required range"
 msgstr "wartość poza wymaganym zakresem"
@@ -33707,10 +33732,6 @@ msgstr "%s jest oznaczony do zachowania. Najpierw usuń to oznaczenie."
 
 #~ msgid "Removing this role would leave no user with administrator access."
 #~ msgstr "Usunięcie tej roli pozostawiłoby system bez użytkownika z uprawnieniami administratora."
-
-#, fuzzy
-#~ msgid "Rename"
-#~ msgstr "Nazwa użytkownika"
 
 #, fuzzy
 #~ msgid "Rename the manufacturer"

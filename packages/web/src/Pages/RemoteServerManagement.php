@@ -987,7 +987,7 @@ class RemoteServerManagement extends FOGPage
                 'picks' => RemoteSnapinPick::status($peer), 'groups' => RemoteSnapinPick::groups(),
             ]);
         } catch (\Exception $error) {
-            self::sendFail($error instanceof \PDOException ? new \RuntimeException(_('The snapin catalog is unavailable.')) : $error, _('Remote snapins'));
+            self::sendFail($error, _('Remote snapins'));
         }
     }
 
@@ -1012,7 +1012,7 @@ class RemoteServerManagement extends FOGPage
             );
             self::_sendDone(_('Snapin pick status updated.'), _('Remote snapins'), $result);
         } catch (\Exception $error) {
-            self::sendFail($error instanceof \PDOException ? new \RuntimeException(_('The snapin pick could not be saved.')) : $error, _('Remote snapins'));
+            self::sendFail($error, _('Remote snapins'));
         }
     }
 

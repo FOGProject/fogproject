@@ -3940,6 +3940,7 @@ msgid "An untrusted port can expose FOG to that network."
 msgstr ""
 
 #. translators: %d is a count of report lines
+#. translators: %d is a count of report lines that are not shown
 #, php-format
 msgid "And %d more: see the PHP error log."
 msgstr ""
@@ -14241,6 +14242,10 @@ msgstr "MAC Format non è valido"
 #, fuzzy
 msgid "MAC Update Fail"
 msgstr "Aggiornamento modulo non riuscito"
+
+#, fuzzy
+msgid "MAC address"
+msgstr "Indirizzo MAC"
 
 #, fuzzy
 msgid "MAC addresses"
@@ -30700,6 +30705,10 @@ msgstr "Non disponibile"
 msgid "Unregistered"
 msgstr "Registrato"
 
+#, fuzzy
+msgid "Unregistered hosts"
+msgstr "host registrati"
+
 #, php-format
 msgid "Unsafe hostname entered, please try again: %s"
 msgstr ""
@@ -32529,6 +32538,10 @@ msgstr "Cambia password"
 msgid "a rule matches"
 msgstr "Host Luoghi"
 
+#, fuzzy
+msgid "a saved link"
+msgstr "Rimozione fallita"
+
 msgid "a service account: it may hold API tokens and can never sign in to this interface"
 msgstr ""
 
@@ -33315,6 +33328,10 @@ msgstr ""
 msgid "must be specified"
 msgstr "deve essere specificato"
 
+#, fuzzy
+msgid "name"
+msgstr "Nome utente"
+
 msgid "name the kinds of machine, and the rules that give a host its model from its inventory"
 msgstr ""
 
@@ -33512,6 +33529,10 @@ msgstr "%s è richiesto"
 
 msgid "owner may no longer receive this event"
 msgstr ""
+
+#, fuzzy
+msgid "path"
+msgstr "Percorso FTP"
 
 msgid "per host"
 msgstr "per host"
@@ -33997,6 +34018,10 @@ msgstr "utente non connesso"
 
 msgid "user successfully logged in"
 msgstr "utente connesso con successo"
+
+#, fuzzy
+msgid "value"
+msgstr "Valore"
 
 msgid "value is not in the required range"
 msgstr ""
@@ -35406,10 +35431,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Remove this alias?"
 #~ msgstr "Rimozione fallita"
-
-#, fuzzy
-#~ msgid "Rename"
-#~ msgstr "Nome utente"
 
 #, fuzzy
 #~ msgid "Rename the manufacturer"

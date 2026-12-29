@@ -109,6 +109,9 @@ class Audit extends FOGBase
      * (UserManagement::userAPIPost()).
      */
     const USER_TOKEN = 'user.token';
+    // A sign-in turned the API access of an account off or on (#4384). The
+    // subject is the account. The change rows hold the old and new values.
+    const USER_API_SIGN_IN = 'user.api.signin';
     /*
      * OAuth client lifecycle and token requests (ADR 0054). The secret and
      * its hash are never recorded, only the client id. OAUTH_TOKEN_ISSUED and
