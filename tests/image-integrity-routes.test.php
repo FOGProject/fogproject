@@ -349,6 +349,7 @@ eval(
     . '  public static $requested = [];'
     . '  public static function request($id) { self::$requested[] = (int)$id; \FOG\IntegrityStub\Authorization::$calls[] = "request:$id"; if (class_exists("FOG\\\\IntegrityStub\\\\PageStub", false)) { \FOG\IntegrityStub\PageStub::$order[] = "request"; } }'
     . '  public static function rows($id) { return [["nodeID" => 1]]; }'
+    . '  public static function timeDisplay($v) { return "<" . $v . ">"; }'
     // The REST routes map a Pulling row through the real apiRows() (its own
     // check is below); the stub passes the rows through.
     . '  public static function apiRows(array $rows) { return $rows; }'
@@ -510,7 +511,17 @@ eval(
     . '  public static function checkAuthAndCSRF() { self::$order[] = "auth"; }'
     . '  protected function _postedImageID() { return self::$posted; }'
     . '  public function jsonSend($code, $body) { $this->sent[] = [$code, json_decode($body, true)]; }'
+    . '  public static $faults = [];'
+    . '  public static function logFault($s) { self::$faults[] = $s; }'
     . FogTestHarness::liftMethod($web . '/src/Pages/ImageManagement.php', 'verifyimagePost')
+    . FogTestHarness::liftMethod($web . '/src/Pages/ImageManagement.php', '_integrityRows')
+    . '}'
+    // The waits of an image (#4190): node ID => since and reason, or an
+    // exception. The SQL runs in tests/image-copy-wait-db.test.php.
+    . 'class ImageCopyWaitManager {'
+    . '  public static $waits = [];'
+    . '  public function forImage($id) { if (self::$waits instanceof \Throwable) { throw self::$waits; } return self::$waits; }'
+    . '  public static function reasonText($c) { return \FOG\Managers\ImageCopyWaitManager::reasonText($c); }'
     . '}'
 );
 $post = function ($id) {
@@ -528,6 +539,20 @@ $t->check(
         && [5] === \FOG\IntegrityStub\ImageIntegrity::$requested
         && 202 === $code && [['nodeID' => 1]] === $body['rows']
 );
+$auditRows = \FOG\IntegrityStub\Audit::$rows;
+\FOG\IntegrityStub\ImageCopyWaitManager::$waits = [1 => ['since' => 'T1', 'reason' => 'reading'], 2 => ['since' => 'T2', 'reason' => 'pin']];
+$t->check(
+    'its rows say since when the newest copy waits, and why (#4190)',
+    [['nodeID' => 1, 'wait' => 'Waits for the newest copy since <T1>: the target is still reading its files']] === $post(5)[1]['rows']
+);
+\FOG\IntegrityStub\ImageCopyWaitManager::$waits = new \RuntimeException('no table');
+list($code, $body) = $post(5);
+$t->check(
+    'waits that cannot be read: the rows arrive without them, and the fault is logged',
+    202 === $code && [['nodeID' => 1]] === $body['rows'] && ['Integrity tab: no table'] === \FOG\IntegrityStub\PageStub::$faults
+);
+\FOG\IntegrityStub\ImageCopyWaitManager::$waits = [];
+\FOG\IntegrityStub\Audit::$rows = $auditRows;
 $t->check(
     'the verify POST writes one image.verify.requested row for the image, with image.edit and an allowed outcome',
     1 === count(\FOG\IntegrityStub\Audit::$rows)
@@ -590,6 +615,10 @@ $t->check(
     false !== strpos($js, "{imageid: Common.id}")
         && false !== strpos($js, 'sub=verifyimage')
         && 1 !== preg_match('/#image-verify.*setTimeout/s', $js)
+);
+$t->check(
+    'the tab script shows the wait of a row, escaped, and only there (#4190)',
+    1 === substr_count($js, '$.escapeHtml(r.wait)') && 2 === substr_count($js, 'r.wait')
 );
 
 $t->finish();
