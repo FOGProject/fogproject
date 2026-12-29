@@ -294,15 +294,23 @@ final class MaintenanceInventory extends FOGBase
         )->fetch()->get();
     }
 
-    /** End an update with no grant. A concurrent grant and checkout cannot both win. */
-    public static function checkoutUnwritten(string $mac, string $proof): ?int
+    /**
+     * End an update with no grant. A concurrent grant and checkout cannot both
+     * win. $refused: FOS did not write an update that it had, or could not
+     * find out. That task fails, so it does not look like a finished update.
+     */
+    public static function checkoutUnwritten(string $mac, string $proof, bool $refused = false): ?int
     {
         $task = self::requestTask($mac, $proof);
+        if (!$task && $refused) {
+            // A repeated request: the first one failed the task.
+            $task = self::requestTask($mac, $proof, false, true);
+        }
         if (!$task || self::mode($task) !== self::UPDATE) {
             return null;
         }
         $host = self::$Host;
-        return self::$DB->transaction(static function () use ($host, $task, $mac, $proof): int {
+        return self::$DB->transaction(static function () use ($host, $task, $mac, $proof, $refused): int {
             if (!self::lockHost((int)$host->get('id'))) {
                 return 403;
             }
@@ -312,15 +320,26 @@ final class MaintenanceInventory extends FOGBase
                 [':task' => (int)$task->get('id')]
             )->fetch(\PDO::FETCH_ASSOC)->get();
             if (!$row || !BootToken::taskForMaintenance($host, $mac, $proof, true)) {
+                if ($row && $refused && BootToken::taskForMaintenance($host, $mac, $proof, true, false, true)) {
+                    return $row['taskMaintenanceGrants'] === null ? 200 : 409;
+                }
                 return BootToken::taskForMaintenance($host, $mac, $proof, true, true) ? 200 : 403;
             }
             if ($row['taskMaintenanceGrants'] !== null) {
                 return 409;
             }
-            if (true !== self::endTask($task, TaskState::getCompleteState(), Outbox::TASK_COMPLETED)) {
+            $ended = $refused
+                ? self::endTask($task, TaskState::getFailedState(), Outbox::TASK_FAILED)
+                : self::endTask($task, TaskState::getCompleteState(), Outbox::TASK_COMPLETED);
+            if (true !== $ended) {
                 return 500;
             }
-            self::audit($host, 'no-write-granted', (string)$task->get('createdBy'), "$mac " . $task->get('id'));
+            self::audit(
+                $host,
+                $refused ? 'refused-before-write' : 'no-write-granted',
+                (string)$task->get('createdBy'),
+                "$mac " . $task->get('id')
+            );
             return 200;
         });
     }
@@ -532,14 +551,18 @@ final class MaintenanceInventory extends FOGBase
     }
 
     /** Resolve authenticated metadata and report requests on the main server. */
-    public static function requestTask(string $mac, string $proof, bool $completed = false): ?Task
-    {
+    public static function requestTask(
+        string $mac,
+        string $proof,
+        bool $completed = false,
+        bool $failed = false
+    ): ?Task {
         $address = new MACAddress($mac);
         if (!$address->isValid() || '' === $proof || NodeWrites::active()) {
             return null;
         }
         self::getHostItem(false, false, true, false, false, (string)$address);
-        return BootToken::taskForMaintenance(self::$Host, (string)$address, $proof, true, $completed);
+        return BootToken::taskForMaintenance(self::$Host, (string)$address, $proof, true, $completed, $failed);
     }
 
     /**

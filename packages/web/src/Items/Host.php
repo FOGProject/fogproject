@@ -634,12 +634,13 @@ class Host extends FOGController
      * check-in, or after it was made. A granted write keeps its own deadline.
      * A host with any other live task is not touched. The others end:
      *  - no task: 24 hours after the reservation;
-     *  - a completed task, or a firmware report: 24 hours after the last task
-     *    ended. The report is stored on the host only, so the administrator
-     *    can read it until then, or release the host earlier. FOS can also
-     *    acknowledge a lost checkout for that time;
-     *  - a canceled, failed or unreported task and no report: at once, because
-     *    nothing is left to read.
+     *  - a completed task, an update that FOS refused before a write, or a
+     *    firmware report: 24 hours after the last task ended. The report is
+     *    stored on the host only, so the administrator can read it until then,
+     *    or release the host earlier. FOS can also acknowledge a lost checkout
+     *    for that time;
+     *  - any other canceled, failed or unreported task and no report: at once,
+     *    because nothing is left to read.
      * One host that fails does not keep the others.
      *
      * @return void
@@ -665,6 +666,11 @@ class Host extends FOGController
             . 'OR (COALESCE(t.taskStateChangedTime, t.taskCreateTime) >= :ended '
             . 'AND (t.taskStateID = ' . (int)TaskState::getCompleteState()
             . ($recovery ? ' OR t.taskMaintenanceResult IS NOT NULL' : '')
+            . ' OR (t.taskStateID = ' . (int)TaskState::getFailedState()
+            . " AND EXISTS (SELECT 1 FROM auditLog a WHERE a.alSubjectType = 'site' "
+            . 'AND a.alSubjectID = COALESCE(hosts.hostMaintenanceSiteID, 0) '
+            . 'AND a.alSubjectLabel = CAST(hosts.hostID AS CHAR) '
+            . "AND a.alType = 'firmware.maintenance.refused-before-write'))"
             . ' OR EXISTS (SELECT 1 FROM hostFirmware f WHERE f.hfHostID = hosts.hostID))))) '
             . 'AND (hostCreateDate < :created OR EXISTS (SELECT 1 FROM tasks n WHERE n.taskHostID = hosts.hostID))';
         $times = [':ended' => $cutoff, ':created' => $cutoff];

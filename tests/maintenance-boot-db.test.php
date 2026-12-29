@@ -1193,4 +1193,109 @@ $t->check('the readback still completes the task after its warning' . $show($r),
     && 1 === $count('tasks', "taskID = $warnTask AND taskStateID = 4 AND taskMaintenanceResult IS NOT NULL"));
 $refused('a warning after the result is recorded', $checkBoot);
 
+/*
+ * FOS had an update, or could not find out, and wrote nothing: it sends
+ * unwritten=refused, and the task fails. Anything else completes, as before.
+ */
+$checkout = static function (array $who, array $fields = []) use ($send, $tls): array {
+    return $send('service/Post_Wipe.php', $who + $fields, $tls);
+};
+$start = static function (string $address, string $mode = 'update') use ($menu, $send, $tls): array {
+    $r = $menu($address, $mode, 'update' === $mode ? 'updater' : 'tech', $tls);
+    preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $m);
+    $who = ['mac' => $address, 'fogtoken' => $m[1] ?? ''];
+    $send('service/Pre_Stage1.php', $who, $tls);
+    return $who;
+};
+// The task, its state rows, its webhook events and its audit rows.
+$ending = static function (string $address) use ($pdo): array {
+    $task = (int)$pdo->query("SELECT taskID FROM tasks WHERE taskMAC = '$address' ORDER BY taskID DESC LIMIT 1")->fetchColumn();
+    $all = static function (string $sql) use ($pdo): array {
+        return $pdo->query($sql)->fetchAll(\PDO::FETCH_COLUMN);
+    };
+    return [
+        'state' => array_map('intval', $all("SELECT taskStateID FROM tasks WHERE taskID = $task")),
+        'log' => array_map('intval', $all(
+            "SELECT taskStateID FROM taskLog WHERE taskID = $task AND logType = 'state' AND taskStateID IN (4, 6)"
+        )),
+        'events' => $all("SELECT wevWireName FROM webhookEvents WHERE wevTaskID = $task ORDER BY wevID"),
+        'audit' => $all("SELECT alType FROM auditLog WHERE alText = '$address $task' ORDER BY alID"),
+        'row' => $all("SELECT CONCAT_WS('|', taskMaintenanceMode, taskTokenHash, taskStateChangedTime) FROM tasks WHERE taskID = $task"),
+    ];
+};
+$is = static function (array $end, int $state, string $event, string $audit): bool {
+    return [$state] === $end['state'] && [$state] === $end['log'] && [$event] === $end['events']
+        && ["firmware.maintenance.$audit"] === $end['audit'];
+};
+$noWrite = '02:00:00:00:24:10';
+$who = $start($noWrite);
+$say($who, ['text' => 'this model is not tested']);
+$r = $checkout($who, ['unwritten' => 'refused']);
+$first = $ending($noWrite);
+$t->check('a refused update ends as Failed, with one failed event and its audit row' . $show($r),
+    '##' === trim($r['body']) && $is($first, 6, 'task.failed', 'refused-before-write'));
+$t->check('the reason of the refusal is a warning in the log of the failed task',
+    1 === $count('taskLog', "logType = 'warning' AND logText = 'this model is not tested' "
+        . "AND taskID = (SELECT taskID FROM tasks WHERE taskMAC = '$noWrite')"));
+$r = $checkout($who, ['unwritten' => 'refused']);
+$t->check('a repeated refusal is acknowledged and changes nothing' . $show($r),
+    200 === $r['status'] && '##' === trim($r['body']) && $first === $ending($noWrite));
+$r = $checkout($who);
+$t->check('a repeat without the field does not complete the failed task' . $show($r), $first === $ending($noWrite));
+$r = $checkout(['fogtoken' => str_repeat('0', 64)] + $who, ['unwritten' => 'refused']);
+$t->check('a refusal with a wrong proof is not acknowledged' . $show($r),
+    '##' !== trim($r['body']) && $first === $ending($noWrite));
+
+foreach ([
+    '02:00:00:00:24:11' => [],
+    '02:00:00:00:24:12' => ['unwritten' => 'Refused'],
+    '02:00:00:00:24:13' => ['unwritten' => ''],
+    '02:00:00:00:24:14' => ['unwritten' => ['refused']],
+] as $address => $fields) {
+    $who = $start($address);
+    $r = $checkout($who, $fields);
+    $done = $ending($address);
+    $t->check('an update with ' . json_encode($fields) . ' completes' . $show($r),
+        '##' === trim($r['body']) && $is($done, 4, 'task.completed', 'no-write-granted'));
+    $r = $checkout($who, ['unwritten' => 'refused']);
+    $t->check('a later refusal does not change the completed task' . $show($r),
+        '##' === trim($r['body']) && $done === $ending($address));
+}
+$who = $start('02:00:00:00:24:15', 'inventory');
+$r = $checkout($who, ['unwritten' => 'refused']);
+$t->check('the field does not count for an inventory task' . $show($r),
+    '##' === trim($r['body']) && [4] === $ending('02:00:00:00:24:15')['state']);
+
+$grantMac = '02:00:00:00:24:16';
+$who = $start($grantMac);
+$send('service/firmware.php', $who + ['firmware' => $dellReport, 'maintenance_status' => 'metadata-verified'], $tls);
+$granted = $cache($who + [
+    'action' => 'grant', 'file' => $cab, 'sha256' => $digest, 'version' => '1.15.2',
+    'device' => str_repeat('a', 40), 'delivery' => 'nvram',
+])['status'];
+$before = $ending($grantMac);
+$r = $checkout($who, ['unwritten' => 'refused']);
+$t->check('a refusal after a write grant is a conflict' . $show($r),
+    204 === $granted && 409 === $r['status'] && $before === $ending($grantMac));
+$pdo->exec("UPDATE tasks SET taskStateID = 6 WHERE taskMAC = '$grantMac'");
+$before = $ending($grantMac);
+$r = $checkout($who, ['unwritten' => 'refused']);
+$t->check('so is a refusal of a failed task with a write grant' . $show($r),
+    409 === $r['status'] && $before === $ending($grantMac));
+
+// The reservation of a refused update stays as long as that of a completed one.
+$kept = static function (string $address) use ($count): bool {
+    return 1 === $count('hostMAC', "hmMAC = '$address'");
+};
+$errorMac = '02:00:00:00:24:17';
+$send('service/taskerror.php', $start($errorMac) + ['text' => 'fixture'], $tls);
+$send('maintenance-reap', []);
+$t->check('a refused and a completed update keep their reservation, a task with an error does not',
+    $kept($noWrite) && $kept('02:00:00:00:24:11') && !$kept($errorMac));
+$pdo->exec("UPDATE tasks SET taskStateChangedTime = '2000-01-01' WHERE taskMAC IN ('$noWrite', '02:00:00:00:24:11')");
+$send('maintenance-reap', []);
+$t->check('both reservations are released after 24 hours, and the audit row stays',
+    !$kept($noWrite) && !$kept('02:00:00:00:24:11')
+    && 1 === $count('auditLog', "alType = 'firmware.maintenance.refused-before-write'"));
+
 $t->finish();
