@@ -674,6 +674,21 @@ foreach ([101 => 'same pool', 103 => 'another node'] as $poolID => $problem) {
     }
 }
 
+$pinned = $pin();
+StoragePaths::switchCurrentMove(1, 1, $pinned);
+$pdo->commit();
+$t->check('the switch records the new pool and lowers the fence', 102 === StoragePaths::assignedPool(1, 1)
+    && 0 === (int)$pdo->query('SELECT COUNT(*) FROM imageOnNode WHERE ionMoving = 1')->fetchColumn());
+$codes = static function (): array {
+    return array_column(ImageEngineChange::databaseRefusals(new Image(1)), 'code');
+};
+foreach (['switched' => true, 'retiring' => true, 'failed' => false] as $state => $isMoving) {
+    $pdo->exec("INSERT INTO imageMoveJobs (imjImageID, imjNodeID, imjState, imjStateAt, imjPlan, imjCreated, imjUpdated)
+        VALUES (1, 1, '$state', NOW(), '{}', NOW(), NOW())");
+    $t->check("with the fence down, a move that is $state " . ($isMoving ? 'refuses' : 'allows') . ' a change of the engine', $isMoving === in_array('moving', $codes(), true));
+    $pdo->exec('DELETE FROM imageMoveJobs');
+}
+
 // ----- 3. does a storage node hold data?
 
 $fault = static function (string $what, string ...$of) {

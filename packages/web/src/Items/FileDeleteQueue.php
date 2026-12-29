@@ -259,27 +259,4 @@ class FileDeleteQueue extends FOGController
             StoragePaths::bindDeleteTargets((int)self::$DB->insertId(), $imageID, (int)$storagegroupID);
         }
     }
-
-    /** Queue just the pinned source of a verified Current move. */
-    public static function queueCurrentMove(string $path, int $groupID, int $nodeID, array $source): int
-    {
-        if (!self::$DB->hasActiveTransaction()) {
-            throw new \LogicException('The old copy must be queued in the move transaction.');
-        }
-        $path = (new self())->normalizeQueuePath($path);
-        if (mb_strlen($path, 'UTF-8') > self::PATH_LENGTH) {
-            throw new \RuntimeException(_('The current image path is too long to queue its old copy for removal.'));
-        }
-        $st = self::$DB->link()->prepare(
-            'INSERT INTO fileDeleteQueue (fdqPathName, fdqStorageGroupID, fdqCreateDate, fdqCreateBy, fdqState, fdqPathType, fdqTargetsBound)'
-            . " VALUES (?, ?, ?, 'FOG', ?, 'Image', 1)"
-        );
-        $st->execute([$path, $groupID, self::storageNow(), self::getQueuedState()]);
-        $queueID = (int)self::$DB->insertId();
-        $st = self::$DB->link()->prepare(
-            'INSERT INTO fileDeleteTargets (fdtQueueID, fdtNodeID, fdtPoolID, fdtUUID, fdtRoot) VALUES (?, ?, ?, ?, ?)'
-        );
-        $st->execute([$queueID, $nodeID, $source['id'], $source['uuid'], $source['ftppath']]);
-        return $queueID;
-    }
 }

@@ -949,6 +949,8 @@
     var move = $('#image-move-panel'),
         moveTarget = $('#image-move-target'),
         moveStart = $('#image-move-start'),
+        moveCancel = $('#image-move-cancel'),
+        moveRetry = $('#image-move-retry'),
         moveActive = true;
     function moveUpdate() {
         moveStart.prop('disabled', moveActive || !moveTarget.val());
@@ -963,7 +965,10 @@
                     $('#image-move-status').text(answer.text);
                     $('#image-move-reason').text(answer.reason);
                     moveActive = answer.active;
+                    moveCancel.text(answer.cancel).toggleClass('d-none', !answer.cancel);
+                    moveRetry.toggleClass('d-none', !answer.retry);
                 }
+                moveCancel.add(moveRetry).prop('disabled', false);
                 moveUpdate();
             });
     }
@@ -977,6 +982,10 @@
             moveActive = true;
             moveUpdate();
             moveCall('movecurrent', {nodeid: pair[0], poolid: pair[1]});
+        });
+        moveCancel.add(moveRetry).on('click', function() {
+            moveCancel.add(moveRetry).prop('disabled', true);
+            moveCall(this === moveRetry[0] ? 'retrymove' : 'cancelmove', {});
         });
         moveCall('currentmovestatus', {});
     }

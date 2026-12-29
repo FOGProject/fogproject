@@ -25,6 +25,7 @@ use FOG\Router\Route;
 use FOG\Service\ImagePull;
 use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
+use FOG\Util\ImageMoveJob;
 use FOG\Util\ImageSource;
 use FOG\Util\StoragePaths;
 use FOG\Util\StoragePools;
@@ -492,7 +493,8 @@ class Image extends FOGController
         $query->execute($ids);
         $moving = $query->fetchColumn();
         $query->closeCursor();
-        return false !== $moving;
+        // The old files are still there after the switch, with the fence down.
+        return false !== $moving || ImageMoveJob::isMoving($ids);
     }
     /**
      * The fields that a save gives a new or a changed value.

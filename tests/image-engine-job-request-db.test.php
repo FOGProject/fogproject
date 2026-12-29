@@ -777,7 +777,7 @@ foreach ([
 // It checks no permission, so a page or a route that calls it must come with
 // its checks and its own review (#3643). RouteImages does, and
 // tests/image-engine-job-routes-db.test.php has its checks. V2OpenAPI only
-// has a schema with this name.
+// has a schema with this name, and ImageMoveJob reads SETTLE_SECONDS.
 $web = dirname(__DIR__) . '/packages/web';
 $named = [];
 $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($web, \FilesystemIterator::SKIP_DOTS));
@@ -791,9 +791,9 @@ foreach ($files as $file) {
     }
 }
 sort($named);
-$t->check('only the service, the image page and the image routes name the class in their code: ' . json_encode($named), [
+$t->check('only the service, the image page, the image routes and the move name the class in their code: ' . json_encode($named), [
     'src/Pages/ImageManagement.php', 'src/Router/RouteImages.php', 'src/Router/V2OpenAPI.php',
-    'src/Service/FileDeleter.php', 'src/Util/ImageEngineJob.php',
+    'src/Service/FileDeleter.php', 'src/Util/ImageEngineJob.php', 'src/Util/ImageMoveJob.php',
     'vendor/composer/autoload_classmap.php', 'vendor/composer/autoload_static.php'
 ] === $named);
 

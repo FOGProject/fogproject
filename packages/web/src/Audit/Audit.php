@@ -254,8 +254,6 @@ class Audit extends FOGBase
     // data (#3690). The subject is the image; the text names both engines. A
     // preview and a refusal write no row.
     const IMAGE_ENGINE_CHANGED = 'image.engine.changed';
-    const IMAGE_MOVE_REQUESTED = 'image.move.requested';
-    const IMAGE_MOVE_COMPLETED = 'image.move.completed';
     // The same for an image with data (#3643): FOG deletes its files first
     // (ImageEngineJob). The subject is the image; the text names both engines.
     // An administrator asks for it, retries it or cancels it. The file delete
@@ -265,6 +263,17 @@ class Audit extends FOGBase
     const IMAGE_ENGINE_DELETE_RETRIED = 'image.engine.delete.retried';
     const IMAGE_ENGINE_DELETE_CANCELED = 'image.engine.delete.canceled';
     const IMAGE_ENGINE_DELETE_STOPPED = 'image.engine.delete.stopped';
+    // The files of an image go to another storage pool of a node (#3128,
+    // ImageMoveJob). The subject is the image; the text names the node, both
+    // pools and each folder that can stay. An administrator asks for a move,
+    // retries it (also "requested") or cancels it. The file delete queue
+    // service writes the other three. "kept" ends a move after the switch: the
+    // old files stay, because FOG could not prove that they are not needed.
+    const IMAGE_MOVE_REQUESTED = 'image.move.requested';
+    const IMAGE_MOVE_CANCELED = 'image.move.canceled';
+    const IMAGE_MOVE_COMPLETED = 'image.move.completed';
+    const IMAGE_MOVE_FAILED = 'image.move.failed';
+    const IMAGE_MOVE_KEPT = 'image.move.kept';
     // An administrator settles a landing that never confirmed (#2961): the
     // branch copy is confirmed as the newest, or the primary copy is used
     // again. The subject is the image; the text names the group.

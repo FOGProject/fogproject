@@ -429,7 +429,7 @@ class ImageEngineChange extends FOGBase
             [] !== self::_rows(
                 'SELECT 1 FROM `imageOnNode` WHERE `ionImageID` = ? AND `ionMoving` = 1 LIMIT 1',
                 [$imageID]
-            ),
+            ) || ImageMoveJob::isMoving([$imageID]),
             'moving',
             _('This image is being moved on a storage node. Try again when it is done.')
         );

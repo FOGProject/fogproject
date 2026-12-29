@@ -2842,7 +2842,7 @@ class StoragePaths extends FOGBase
         if (!$row || !(int)$row['nodeEnabled']) {
             throw new \RuntimeException(_('The storage node is turned off.'), HTTPResponseCodes::HTTP_CONFLICT);
         }
-        $source = (int)(null === $row['imageID'] ? ($row['defaultID'] ?? self::ownFolderPool($nodeID)[0]) : $row['poolID']);
+        $source = self::currentMoveSource($row);
         if ($source < 1 || $source === $poolID) {
             throw new \RuntimeException(_('Choose a pool other than the current pool.'), HTTPResponseCodes::HTTP_CONFLICT);
         }
@@ -2879,16 +2879,57 @@ class StoragePaths extends FOGBase
         return self::capturePool($nodeID, $poolID) + ['id' => $poolID];
     }
 
-    /** Minimum free bytes that must remain when a move stages its copy. */
-    public static function currentMoveMinimum(int $nodeID, int $poolID): int
+    /**
+     * The pool that has the files of an image on a node now: the chosen one,
+     * else the default one, else the own folder of the node. 0 for none.
+     *
+     * @param array<string, mixed> $row A row of selection().
+     */
+    private static function currentMoveSource(array $row): int
     {
-        return (int)self::statement(
-            'SELECT snpMinFree FROM storageNodePaths WHERE snpNodeID = ? AND snpID = ?',
-            [$nodeID, $poolID]
-        )->fetchColumn();
+        return (int)(null === $row['imageID'] ? ($row['defaultID'] ?? self::ownFolderPool((int)$row['nodeID'])[0]) : $row['poolID']);
     }
 
-    /** Change the selected Current binding while keeping admission fenced. */
+    /**
+     * The two pools of a move, before it starts. Each refusal says what to do.
+     * capturePool() refuses a pool with no UUID too, but it does not say that.
+     *
+     * @return array{from: array<string, mixed>, to: array<string, mixed>} rows of poolRows()
+     */
+    public static function movePools(int $imageID, int $nodeID, int $poolID): array
+    {
+        $row = self::selection($imageID, $nodeID);
+        $pools = array_column(self::poolRows($nodeID, false), null, 'id');
+        $from = $row ? ($pools[self::currentMoveSource($row)] ?? null) : null;
+        $to = $pools[$poolID] ?? null;
+        if (null === $from || null === $to || $from['id'] === $to['id'] || (int)$row['isExternal']) {
+            throw new \RuntimeException(_('Choose a pool other than the current pool.'), HTTPResponseCodes::HTTP_CONFLICT);
+        }
+        foreach ([$from, $to] as $pool) {
+            if ('' === (string)$pool['filesystemUUID']) {
+                throw new \RuntimeException(
+                    sprintf(_('FOG has no filesystem UUID for the storage pool %s. Run the FOG installer on this storage node first.'), $pool['path']),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
+        }
+        return ['from' => $from, 'to' => $to];
+    }
+
+    /** End a move that did not switch. The files stay where they are recorded. */
+    public static function releaseCurrentMove(int $imageID, int $nodeID): void
+    {
+        self::assertMainServer();
+        if (!self::$DB->hasActiveTransaction()) {
+            throw new \LogicException('The Current placement and job phase must change together.');
+        }
+        self::statement(
+            'UPDATE imageOnNode SET ionMoving = 0 WHERE ionImageID = ? AND ionNodeID = ? AND ionMoving = 1',
+            [$imageID, $nodeID]
+        );
+    }
+
+    /** Record the new pool of Current and lower the fence. */
     public static function switchCurrentMove(int $imageID, int $nodeID, array $pinned): void
     {
         self::assertMainServer();
@@ -2906,24 +2947,8 @@ class StoragePaths extends FOGBase
             throw new \RuntimeException(_('The image changed during the move.'), HTTPResponseCodes::HTTP_CONFLICT);
         }
         $changed = self::statement(
-            'UPDATE imageOnNode SET ionPathID = ? WHERE ionImageID = ? AND ionNodeID = ? AND ionPathID = ? AND ionMoving = 1',
+            'UPDATE imageOnNode SET ionPathID = ?, ionMoving = 0 WHERE ionImageID = ? AND ionNodeID = ? AND ionPathID = ? AND ionMoving = 1',
             [$pinned['target'], $imageID, $nodeID, $pinned['source']]
-        )->rowCount();
-        if (1 !== $changed) {
-            throw new \RuntimeException(_('The image placement changed. Try again.'), HTTPResponseCodes::HTTP_CONFLICT);
-        }
-    }
-
-    /** Reopen the moved Current copy, in the same transaction that records cleanup. */
-    public static function finishCurrentMove(int $imageID, int $nodeID, int $poolID): void
-    {
-        self::assertMainServer();
-        if (!self::$DB->hasActiveTransaction()) {
-            throw new \LogicException('The Current placement and job phase must change together.');
-        }
-        $changed = self::statement(
-            'UPDATE imageOnNode SET ionMoving = 0 WHERE ionImageID = ? AND ionNodeID = ? AND ionPathID = ? AND ionMoving = 1',
-            [$imageID, $nodeID, $poolID]
         )->rowCount();
         if (1 !== $changed) {
             throw new \RuntimeException(_('The image placement changed. Try again.'), HTTPResponseCodes::HTTP_CONFLICT);
@@ -3009,7 +3034,7 @@ class StoragePaths extends FOGBase
         self::assertMainServer();
         return self::$DB->transaction(static function () use ($nodeID, $pathID, $clear): array {
             $pool = self::lockPool(self::lockNativeNode($nodeID), $pathID);
-            ImageMoveJob::assertPoolNotMoving($nodeID, $pathID);
+            ImageMoveJob::assertPoolNotMoving($nodeID, $pathID, true);
             if ($pool['default']) {
                 throw new \RuntimeException(_('The default storage pool cannot be removed. Make another pool the default first.'), HTTPResponseCodes::HTTP_CONFLICT);
             }

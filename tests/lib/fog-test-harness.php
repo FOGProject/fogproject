@@ -178,7 +178,7 @@ class FogFakePdo
     public function legacyPlacementStatement($sql): ?FogFakeStatement
     {
         // Image::assertNoneMoving() and the path check of Image::save() (#3128).
-        if (false !== strpos($sql, 'FROM `imageOnNode` WHERE `ionMoving` = 1')) {
+        if (false !== strpos($sql, 'FROM `imageOnNode` WHERE `ionMoving` = 1') || false !== strpos($sql, 'FROM imageMoveJobs WHERE')) {
             return new FogFakeStatement([], $this->bindLog, $sql);
         }
         if (false === strpos($sql, 'LEFT JOIN imageOnNode i ON i.ionNodeID = n.ngmID AND i.ionImageID = ?')) {

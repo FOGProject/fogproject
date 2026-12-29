@@ -3496,11 +3496,52 @@ class ImageManagement extends FOGPage
             . '<p id="image-move-status" role="status">' . \Initiator::e($state['text']) . '</p>'
             . '<p id="image-move-reason" role="status">' . \Initiator::e($state['reason']) . '</p>'
             . '<label for="image-move-target">' . _('Destination storage node and pool') . '</label>'
-            . '<select id="image-move-target" class="form-select"><option value="">' . _('Choose a destination pool')
+            . '<select id="image-move-target" class="form-select"' . self::fogNoField() . '><option value="">' . _('Choose a destination pool')
             . '</option>' . $options . '</select></div><div class="card-footer">'
-            . '<button type="button" class="btn btn-secondary" id="image-move-refresh">' . _('Refresh') . '</button>'
+            . '<button type="button" class="btn btn-danger float-start' . ('' === $state['cancel'] ? ' d-none' : '')
+            . '" id="image-move-cancel">' . \Initiator::e($state['cancel']) . '</button>'
+            . '<button type="button" class="btn btn-secondary float-start" id="image-move-refresh">' . _('Refresh') . '</button>'
             . '<button type="button" class="btn btn-primary float-end" id="image-move-start" disabled>' . _('Move current image')
-            . '</button></div></div>';
+            . '</button>'
+            . '<button type="button" class="btn btn-secondary float-end' . ($state['retry'] ? '' : ' d-none')
+            . '" id="image-move-retry">' . _('Retry the move') . '</button></div></div>';
+    }
+
+    /**
+     * Dispatch anchor for sub=movecurrent, as verifyimage().
+     *
+     * @return void
+     */
+    public function movecurrent()
+    {
+        $this->_postOnly(_('Move Image Failed'));
+    }
+    /**
+     * Dispatch anchor for sub=cancelmove, as verifyimage().
+     *
+     * @return void
+     */
+    public function cancelmove()
+    {
+        $this->_postOnly(_('Cancel Move Failed'));
+    }
+    /**
+     * Dispatch anchor for sub=retrymove, as verifyimage().
+     *
+     * @return void
+     */
+    public function retrymove()
+    {
+        $this->_postOnly(_('Move Image Failed'));
+    }
+    /**
+     * Dispatch anchor for sub=currentmovestatus, as verifyimage().
+     *
+     * @return void
+     */
+    public function currentmovestatus()
+    {
+        $this->_postOnly(_('Move Image Status Failed'));
     }
 
     public function movecurrentPost()
@@ -3509,6 +3550,24 @@ class ImageManagement extends FOGPage
             $node = (int)filter_input(INPUT_POST, 'nodeid', FILTER_VALIDATE_INT);
             $pool = (int)filter_input(INPUT_POST, 'poolid', FILTER_VALIDATE_INT);
             ImageMoveJob::request($id, $node, $pool);
+            return [HTTPResponseCodes::HTTP_ACCEPTED, ImageMoveJob::status($id)];
+        });
+    }
+
+    /** Ends a move (#3128). The reason names the folders that can stay. */
+    public function cancelmovePost()
+    {
+        $this->_generationSub(_('Cancel Move Failed'), static function ($image, $id): array {
+            $left = ImageMoveJob::cancel($id);
+            return [HTTPResponseCodes::HTTP_OK, ['reason' => $left] + ImageMoveJob::status($id)];
+        });
+    }
+
+    /** Starts a failed move again (#3128). */
+    public function retrymovePost()
+    {
+        $this->_generationSub(_('Move Image Failed'), static function ($image, $id): array {
+            ImageMoveJob::retry($id);
             return [HTTPResponseCodes::HTTP_ACCEPTED, ImageMoveJob::status($id)];
         });
     }

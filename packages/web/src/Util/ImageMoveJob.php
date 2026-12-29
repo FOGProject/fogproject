@@ -1,6 +1,11 @@
 <?php
 /**
- * Persistent moves of Current between pools on one native storage node.
+ * Persistent moves of Current between pools on one native storage node
+ * (#3128, ADR 0072).
+ *
+ * One rule stands above all others: FOG renames or deletes an old folder only
+ * when the new folder was checked in that same step and is right. In doubt the
+ * old files stay.
  *
  * @license https://opensource.org/licenses/GPL-3.0 GPLv3
  */
@@ -10,24 +15,1012 @@ namespace FOG\Util;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
-use FOG\Items\FileDeleteQueue;
 use FOG\Items\Image;
 use FOG\Items\StorageNode;
+use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
+use FOG\Net\FOGSSH;
 use FOG\Router\HTTPResponseCodes;
-use FOG\Service\ImageVerify;
+use FOG\Service\FileDeleter;
 use FOG\Service\NodeWrites;
 
-/** The main server owns placement, progress and the source deletion request. */
+/**
+ * The main server owns the job, the switch and the delete. The node copies.
+ *
+ * An exception in a step means "wait": the job keeps its state, shows the text
+ * and looks again a minute later. So a node that does not answer never ends a
+ * job. Only _fail(), _keep() and _done() end one.
+ */
 final class ImageMoveJob extends FOGBase
 {
     const QUEUED = 'queued';
+    const COPYING = 'copying';
     const STAGED = 'staged';
     const SWITCHED = 'switched';
-    const COMPLETE = 'complete';
+    const RETIRING = 'retiring';
+    const FAILED = 'failed';
+    /** The starts of a copy before the job fails. */
+    const STARTS = 3;
+    /** Seconds that a cancel waits for the node. */
+    const STOP_LIMIT = 5;
+    const LABEL = 'Current image move';
 
     /** Start a move through the same scopes as choosing a pool for an image. */
     public static function request(int $imageID, int $nodeID, int $poolID): void
+    {
+        WimImport::guard(static function () use ($imageID, $nodeID, $poolID): void {
+            [$image, $node] = self::_seen($imageID, $nodeID);
+            $pools = self::_refusing(static function () use ($image, $node, $imageID, $nodeID, $poolID): array {
+                self::_assertUsesNode($image, $node);
+                self::_assertNotRefused($image);
+                return StoragePaths::movePools($imageID, $nodeID, $poolID);
+            });
+            $release = self::_lock($imageID, $node, $pools['from']['ftppath'], (string)$image->get('path'));
+            try {
+                self::_start($image, $node, $poolID, 0);
+            } finally {
+                $release();
+            }
+        }, self::LABEL);
+    }
+
+    /** Start a failed move again, with a new token and all checks of a request. */
+    public static function retry(int $imageID): void
+    {
+        WimImport::guard(static function () use ($imageID): void {
+            [$job, $plan, $image, $node] = self::_held($imageID);
+            $release = self::_lock($imageID, $node, $plan['from']['ftppath'], $plan['path']);
+            try {
+                [$job, $plan] = self::_read($imageID);
+                if (self::FAILED !== $job['imjState']) {
+                    throw self::_refusal(_('Only a move that failed can start again.'));
+                }
+                if (!(int)$job['imjNewGone']) {
+                    try {
+                        self::_removeCopy($job, $plan, $node, static function (): void {
+                        });
+                    } catch (\PDOException $error) {
+                        throw $error;
+                    } catch (\RuntimeException $error) {
+                        throw self::_refusal(sprintf(
+                            _('FOG cannot delete the folder %1$s now, so the move cannot start again. Try again later. The reason: %2$s'),
+                            self::_paths($plan)['new'],
+                            $error->getMessage()
+                        ));
+                    }
+                }
+                self::_start($image, $node, (int)$plan['target'], (int)$job['imjID']);
+            } finally {
+                $release();
+            }
+        }, self::LABEL);
+    }
+
+    /**
+     * End a move. It changes no file: FOG keeps the pool that is recorded now.
+     *
+     * @return string the folders that can stay on the node, '' for none
+     */
+    public static function cancel(int $imageID): string
+    {
+        return (string)WimImport::guard(static function () use ($imageID): string {
+            [$job, $plan, , $node] = self::_held($imageID);
+            $locked = self::_lockRoot($job, $plan);
+            $release = self::_lock($imageID, $node, $locked, $plan['path']);
+            try {
+                [$job, $plan] = self::_read($imageID);
+                if (self::_lockRoot($job, $plan) !== $locked) {
+                    throw self::_refusal(_('Another operation is using the image files. Try again.'));
+                }
+                $text = self::_leftText($job, $plan);
+                self::$DB->retryTransaction(static function () use ($job, $plan, $text): void {
+                    StoragePaths::releaseCurrentMove((int)$job['imjImageID'], (int)$job['imjNodeID']);
+                    self::_end($job, $plan, Audit::IMAGE_MOVE_CANCELED, $text);
+                });
+            } finally {
+                $release();
+            }
+            if (self::COPYING === $job['imjState']) {
+                self::_stop($node, $plan['token']);
+            }
+            return $text;
+        }, self::LABEL);
+    }
+
+    /**
+     * Does FOG move one of these images now? The fence goes down with the
+     * switch, and the old files are still there then. So the fence alone does
+     * not answer this.
+     */
+    public static function isMoving(array $imageIDs): bool
+    {
+        $imageIDs = self::positiveIntIds($imageIDs);
+        return [] !== $imageIDs && false !== self::_query(
+            'SELECT 1 FROM imageMoveJobs WHERE imjState <> ? AND imjImageID IN ('
+            . implode(',', array_fill(0, count($imageIDs), '?')) . ') LIMIT 1',
+            array_merge([self::FAILED], array_values($imageIDs))
+        )->fetchColumn();
+    }
+
+    public static function view(int $imageID): ?array
+    {
+        $row = self::_query('SELECT imjState AS state, imjReason AS reason FROM imageMoveJobs WHERE imjImageID = ?', [$imageID])
+            ->fetch(\PDO::FETCH_ASSOC);
+        return $row ?: null;
+    }
+
+    /**
+     * What the image page shows.
+     *
+     * @return array{text: string, reason: string, active: bool, retry: bool, cancel: string}
+     *         active: no other move can start; cancel: the text of the button
+     */
+    public static function status(int $imageID): array
+    {
+        self::_assertMain();
+        $job = self::view($imageID);
+        $state = $job['state'] ?? '';
+        $texts = [
+            '' => _('Choose a pool to move the current copy.'),
+            self::QUEUED => _('The move waits for earlier writes to end. It starts in a few minutes.'),
+            self::COPYING => _('The storage node copies the files. The image is still in its old pool.'),
+            self::STAGED => _('The copy is complete. FOG checks it before it uses the new pool.'),
+            self::SWITCHED => _('The image is in its new pool. FOG checks the new files before it removes the old ones.'),
+            self::RETIRING => _('The image is in its new pool. FOG removes the old files.'),
+            self::FAILED => _('The move failed. The image is still in its old pool.'),
+        ];
+        $cancel = [
+            '' => '',
+            self::SWITCHED => _('Keep the old files'),
+            self::RETIRING => _('Keep the old files'),
+        ];
+        $reason = (string)($job['reason'] ?? '');
+        return [
+            'text' => $texts[$state] ?? _('Unknown move state.'),
+            'reason' => '' === $reason || self::FAILED === $state ? $reason : sprintf(_('FOG tries again in a minute. %s'), $reason),
+            'active' => '' !== $state,
+            'retry' => self::FAILED === $state,
+            'cancel' => $cancel[$state] ?? _('Cancel the move'),
+        ];
+    }
+
+    /**
+     * A pool must remain available until the move ends. A failed move still has
+     * files to remove there, so only the removal of the pool is refused then.
+     */
+    public static function assertPoolNotMoving(int $nodeID, int $poolID, bool $isRemoval = false): void
+    {
+        $rows = self::_query(
+            'SELECT imjPlan FROM imageMoveJobs WHERE imjNodeID = ? AND imjState <> ?',
+            [$nodeID, $isRemoval ? '' : self::FAILED]
+        )->fetchAll(\PDO::FETCH_COLUMN);
+        foreach ($rows as $stored) {
+            $plan = json_decode($stored, true, 512, JSON_THROW_ON_ERROR);
+            if (in_array($poolID, [$plan['source'], $plan['target']], true)) {
+                throw self::_refusal(_('An image move uses this storage pool. Wait until the move ends, or cancel it on the page of the image.'));
+            }
+        }
+    }
+
+    /** One step per job, from the existing FileDeleter service on the main server. */
+    public static function runAll(): void
+    {
+        if (NodeWrites::active()) {
+            return;
+        }
+        WimImport::guard(static function (): void {
+            $ids = self::_query('SELECT imjID FROM imageMoveJobs WHERE imjState <> ? OR imjNewGone = 0 ORDER BY imjID', [self::FAILED])
+                ->fetchAll(\PDO::FETCH_COLUMN);
+            if ([] === $ids) {
+                return;
+            }
+            // What the last look read about the image stores can be old.
+            StoreUser::clear();
+            foreach ($ids as $id) {
+                try {
+                    self::_pass((int)$id);
+                } catch (\Throwable $error) {
+                    self::logFault(self::LABEL . ': ' . $error->getMessage());
+                }
+            }
+            StoreUser::clear();
+        }, self::LABEL);
+    }
+
+    private static function _pass(int $id): void
+    {
+        $job = self::_job($id);
+        if (!$job) {
+            return;
+        }
+        $state = $job['imjState'];
+        $plan = self::_plan($job);
+        $release = StorageNode::lockImageFiles(
+            (int)$job['imjImageID'],
+            $plan['address'],
+            self::_lockRoot($job, $plan) . '/' . trim($plan['path'], '/'),
+            0
+        );
+        if ($release === null) {
+            return;
+        }
+        $connection = self::$DB->link();
+        $connectionID = self::_connectionID($connection);
+        // The lock ends with the connection, and a delete of the storage node
+        // takes the row away without the lock.
+        $alive = static function () use ($connection, $connectionID, $id): void {
+            if (self::$DB->link() !== $connection || self::_connectionID($connection) !== $connectionID) {
+                throw new \RuntimeException(_('The move lost its database connection.'));
+            }
+            if (false === self::_query('SELECT 1 FROM imageMoveJobs WHERE imjID = ?', [$id])->fetchColumn()) {
+                throw new \RuntimeException(_('The move was removed.'));
+            }
+        };
+        try {
+            $job = self::_job($id);
+            if (!$job || $job['imjState'] !== $state) {
+                return;
+            }
+            self::_step($job, self::_plan($job), $alive);
+        } catch (\Throwable $error) {
+            $alive();
+            $reason = $error instanceof \PDOException ? _('The database could not record the move.') : mb_substr($error->getMessage(), 0, 1000);
+            // The page of a failed move shows why it failed.
+            if (self::FAILED !== $state) {
+                self::_query('UPDATE imageMoveJobs SET imjReason = ?, imjUpdated = NOW() WHERE imjID = ?', [$reason, $id]);
+            }
+            if ($error instanceof \PDOException || $reason !== $job['imjReason']) {
+                self::_log($job, sprintf(_('The move waits: %s'), $error->getMessage()));
+            }
+        } finally {
+            $release();
+        }
+    }
+
+    private static function _step(array $job, array $plan, callable $alive): void
+    {
+        $node = new StorageNode((int)$job['imjNodeID']);
+        if (!$node->isValid() || $node->get('ip') !== $plan['address'] || (int)$node->sshPort() !== $plan['port']) {
+            throw new \RuntimeException(_('The address of the storage node changed during the move. Cancel the move, then start it again.'));
+        }
+        $waits = in_array($job['imjState'], [self::QUEUED, self::SWITCHED], true);
+        if ($waits && (int)$job['age'] < ImageEngineJob::SETTLE_SECONDS) {
+            return;
+        }
+        switch ($job['imjState']) {
+            case self::QUEUED:
+                self::_queued($job, $plan, $node, $alive);
+                break;
+            case self::COPYING:
+                self::_copying($job, $plan, $node, $alive);
+                break;
+            case self::STAGED:
+                self::_staged($job, $plan, $node, $alive);
+                break;
+            case self::SWITCHED:
+                self::_switched($job, $plan, $node, $alive);
+                break;
+            case self::RETIRING:
+                self::_retiring($job, $plan, $node, $alive);
+                break;
+            case self::FAILED:
+                self::_removeCopy($job, $plan, $node, $alive);
+                break;
+            default:
+                throw new \RuntimeException(_('The move has an unknown state.'));
+        }
+    }
+
+    /** Reads the files of the image again, after the earlier writes ended. */
+    private static function _queued(array $job, array $plan, StorageNode $node, callable $alive): void
+    {
+        $why = self::_changed($job, $plan);
+        if ('' !== $why) {
+            self::_fail($job, $plan, $why);
+            return;
+        }
+        self::_assertPoolsRight($node, $plan);
+        self::_session($node, static function (FOGSSH $ssh) use ($job, $plan, $alive): void {
+            $files = new ImageMoveFiles($ssh, $alive);
+            $path = self::_paths($plan, 'ftppath')['old'];
+            $list = $files->exists($path) ? $files->listing($path) : null;
+            if (null === $list || !array_filter($list)) {
+                self::_fail($job, $plan, _('The folder of the image has no files, or it has a link, a special file or a name that FOG cannot move.'));
+                return;
+            }
+            $alive();
+            self::_store($job, self::COPYING, ['imjPlan' => self::_encode(['files' => $list] + $plan)]);
+        });
+    }
+
+    /** Looks at the copy, and starts it when it does not run. */
+    private static function _copying(array $job, array $plan, StorageNode $node, callable $alive): void
+    {
+        self::_session($node, static function (FOGSSH $ssh) use ($job, $plan, $alive): void {
+            $files = new ImageMoveFiles($ssh, $alive);
+            $status = $ssh->moveStatus($plan['token']);
+            if (null === $status) {
+                throw new \RuntimeException(_('The storage node does not say whether the copy runs.'));
+            }
+            if ('running' === $status) {
+                self::_store($job, self::COPYING);
+                return;
+            }
+            $result = $files->result($plan['token']);
+            if (null !== $result) {
+                if ('copied' !== $result['state'] || 'mismatch' === $result['manifest'] || '' !== $result['reason']) {
+                    self::_fail($job, $plan, self::_resultText($result));
+                    return;
+                }
+                self::_store($job, self::STAGED, ['imjPlan' => self::_encode(['manifest' => $result['manifest']] + $plan)]);
+                return;
+            }
+            if ((int)$job['imjStarts'] >= self::STARTS) {
+                self::_fail($job, $plan, _('The copy was stopped three times before it ended.'));
+                return;
+            }
+            // Before the start: a kill here costs one start and nothing else.
+            self::_store($job, self::COPYING, ['imjStarts' => (int)$job['imjStarts'] + 1]);
+            $paths = self::_paths($plan);
+            $rows = [];
+            foreach ((new ImageManifestFileManager())->forGeneration((int)$job['imjImageID'], $plan['generation']) as $name => $row) {
+                $rows[] = [base64_encode((string)$name), (int)$row['size'], (string)$row['sha256']];
+            }
+            $files->putJob($plan['token'], [
+                'token' => $plan['token'], 'from' => base64_encode($paths['old']), 'to' => base64_encode($paths['new']), 'manifest' => $rows
+            ]);
+            $alive();
+            $ssh->startMove($plan['token']);
+        });
+    }
+
+    /** Puts the copy at the image path of the new pool, and records the new pool. */
+    private static function _staged(array $job, array $plan, StorageNode $node, callable $alive): void
+    {
+        $why = self::_changed($job, $plan);
+        if ('' !== $why) {
+            self::_fail($job, $plan, $why . ' ' . sprintf(
+                _('If the folder %s is there, FOG does not use it. Delete it by hand before you retry the move.'),
+                self::_paths($plan)['target']
+            ));
+            return;
+        }
+        $roots = self::_assertPoolsRight($node, $plan);
+        if (self::_isInUse((int)$job['imjImageID'], (int)$job['imjNodeID'])) {
+            throw new \RuntimeException(_('A task, a multicast or a capture uses the image on this storage node. FOG waits until it ends.'));
+        }
+        self::_session($node, static function (FOGSSH $ssh) use ($job, $plan, $alive, $roots): void {
+            $files = new ImageMoveFiles($ssh, $alive);
+            $paths = self::_paths($plan, 'ftppath');
+            $root = $plan['to']['ftppath'];
+            // The target can be there from a rename that was done.
+            $fail = static function (string $why) use ($job, $plan, $files, $paths): void {
+                if ($files->exists($paths['target'])) {
+                    $why .= ' ' . sprintf(
+                        _('Something is at %s. FOG does not use this folder. Delete it by hand before you retry the move.'),
+                        self::_paths($plan)['target']
+                    );
+                }
+                self::_fail($job, $plan, $why);
+            };
+            if (ImageMoveFiles::RIGHT !== $files->look($plan['from']['ftppath'], $plan['path'], $plan['files'])) {
+                $fail(_('The files of the image changed during the copy.'));
+                return;
+            }
+            $isStaged = $files->exists($paths['new']);
+            if ($isStaged) {
+                if ($files->exists($paths['target'])) {
+                    $fail(_('The place of the image in the new storage pool is not free.'));
+                    return;
+                }
+                if (ImageMoveFiles::RIGHT !== $files->look($root, substr($paths['new'], strlen($root) + 1), $plan['files'])) {
+                    $fail(_('The copy does not have the same files as the image.'));
+                    return;
+                }
+                $files->folder($root, $plan['path'], true);
+                self::_assertNoMounts($ssh, $plan, $roots);
+                $alive();
+                if (!$ssh->publishCurrentMove($paths['new'], $paths['target'])) {
+                    $fail(_('The storage node refused to put the copy in its place.'));
+                    return;
+                }
+            }
+            if (!$isStaged && ImageMoveFiles::RIGHT !== $files->look($root, $plan['path'], $plan['files'])) {
+                $fail(_('The copy is not there, or its files changed.'));
+                return;
+            }
+            // Each folder that has a new name in it, up to the pool.
+            $folders = [dirname(self::_paths($plan)['new'])];
+            for ($folder = dirname(self::_paths($plan)['target']); strlen($folder) >= strlen($plan['to']['path']); $folder = dirname($folder)) {
+                $folders[] = $folder;
+            }
+            $ssh->syncCurrentMove(...$folders);
+            if (ImageMoveFiles::RIGHT !== $files->look($root, $plan['path'], $plan['files'])) {
+                $fail(_('The files in the new storage pool changed after the copy.'));
+                return;
+            }
+            $alive();
+            try {
+                self::$DB->retryTransaction(static function () use ($job, $plan): void {
+                    self::_assertPools((int)$job['imjNodeID'], $plan);
+                    StoragePaths::switchCurrentMove((int)$job['imjImageID'], (int)$job['imjNodeID'], $plan);
+                    self::_markCheck((int)$job['imjImageID'], (int)$job['imjNodeID'], $plan);
+                    self::_store($job, self::SWITCHED);
+                    // Without its row nothing looks after the old files.
+                    if (self::SWITCHED !== (self::_job((int)$job['imjID'])['imjState'] ?? '')) {
+                        throw new \RuntimeException(_('The move was removed.'));
+                    }
+                });
+            } catch (\RuntimeException $error) {
+                if (HTTPResponseCodes::HTTP_CONFLICT !== $error->getCode()) {
+                    throw $error;
+                }
+                $fail($error->getMessage());
+            }
+        });
+    }
+
+    /** Puts the old folder aside, when the new one is right and nobody uses the old one. */
+    private static function _switched(array $job, array $plan, StorageNode $node, callable $alive): void
+    {
+        $roots = self::_assertPoolsRight($node, $plan);
+        self::_session($node, static function (FOGSSH $ssh) use ($job, $plan, $node, $alive, $roots): void {
+            $files = new ImageMoveFiles($ssh, $alive);
+            $paths = self::_paths($plan, 'ftppath');
+            $shown = self::_paths($plan);
+            if (!self::_isNewRight($files, $plan, $shown['old'])) {
+                self::_keep($job, $plan, $shown['old'], _('The files in the new storage pool changed, so FOG did not compare them.'));
+                return;
+            }
+            if (!$files->exists($paths['old'])) {
+                self::_done($job, $plan, $ssh, $files);
+                return;
+            }
+            if (ImageMoveFiles::RIGHT !== $files->look($plan['from']['ftppath'], $plan['path'], $plan['files'])) {
+                self::_keep($job, $plan, $shown['old'], _('The old files changed after the copy.'));
+                return;
+            }
+            if (self::_isPoolShared($ssh, $files, $plan)) {
+                self::_keep($job, $plan, $shown['old'], _('Another FOG server can use the old storage pool.'));
+                return;
+            }
+            $user = self::_userOfOld($job, $plan, $node);
+            if (null !== $user) {
+                throw new \RuntimeException(sprintf(
+                    _('The image %1$s (ID %2$d) can still need the old folder %3$s.'),
+                    $user['name'] ?? '',
+                    $user['id'] ?? 0,
+                    $shown['old']
+                ));
+            }
+            if ($files->exists($paths['aside'])) {
+                throw new \RuntimeException(sprintf(_('Something is at %s. Look at it, then move it away by hand.'), $shown['aside']));
+            }
+            self::_assertNoMounts($ssh, $plan, $roots);
+            // The look for a user can take minutes. The last checks before the
+            // old folder gets another name are these.
+            self::_assertPoolsRight($node, $plan);
+            if (ImageMoveFiles::RIGHT !== $files->look($plan['to']['ftppath'], $plan['path'], $plan['files'])
+                || ImageMoveFiles::RIGHT !== $files->look($plan['from']['ftppath'], $plan['path'], $plan['files'])
+            ) {
+                throw new \RuntimeException(_('The files changed during the check.'));
+            }
+            self::_store($job, self::RETIRING);
+            $alive();
+            if (!$ssh->publishCurrentMove($paths['old'], $paths['aside'])) {
+                self::_keep($job, $plan, $shown['old'], _('The storage node refused to put the old folder aside.'));
+                return;
+            }
+            $ssh->syncCurrentMove(dirname($shown['old']), dirname($shown['aside']));
+        });
+    }
+
+    /** Deletes the old folder. No other method deletes one. */
+    private static function _retiring(array $job, array $plan, StorageNode $node, callable $alive): void
+    {
+        self::_assertPoolsRight($node, $plan);
+        self::_session($node, static function (FOGSSH $ssh) use ($job, $plan, $alive): void {
+            $files = new ImageMoveFiles($ssh, $alive);
+            $paths = self::_paths($plan, 'ftppath');
+            $shown = self::_paths($plan);
+            $isOldThere = $files->exists($paths['old']);
+            $isStarted = 1 === (int)$job['imjDeleting'];
+            if (!$files->exists($paths['aside'])) {
+                if ($isStarted) {
+                    self::_done($job, $plan, $ssh, $files, $isOldThere);
+                } elseif ($isOldThere) {
+                    // A stop came before the rename.
+                    self::_store($job, self::SWITCHED);
+                } elseif (ImageMoveFiles::MISSING === $files->look($plan['to']['ftppath'], $plan['path'], $plan['files'])) {
+                    throw new \RuntimeException(sprintf(_('The new files and the old files are missing. Look for them in %1$s and %2$s.'), $shown['target'], $shown['old']));
+                } else {
+                    self::_done($job, $plan, $ssh, $files);
+                }
+                return;
+            }
+            // The check before the delete. Nothing comes between the two but
+            // the mark.
+            if (!self::_isNewRight($files, $plan, $shown['aside'], $isStarted)) {
+                self::_keep($job, $plan, $shown['aside'], _('The files in the new storage pool changed, so FOG did not compare them.'));
+                return;
+            }
+            self::_store($job, self::RETIRING, ['imjDeleting' => 1]);
+            $alive();
+            if (!$ssh->delete($paths['aside'])) {
+                throw new \RuntimeException(sprintf(_('FOG could not delete all of %s. This folder can be incomplete.'), $shown['aside']));
+            }
+            self::_done($job, $plan, $ssh, $files, $isOldThere);
+        });
+    }
+
+    /** Deletes the copy of a failed move. It never touches the image path. */
+    private static function _removeCopy(array $job, array $plan, StorageNode $node, callable $alive): void
+    {
+        // Without this, a disk that is not mounted looks like a deleted folder.
+        self::_assertPoolsRight($node, $plan);
+        self::_session($node, static function (FOGSSH $ssh) use ($job, $plan, $alive): void {
+            if (!in_array($ssh->moveStatus($plan['token']), ['stopped', 'none'], true)) {
+                throw new \RuntimeException(_('The copy still runs, or the storage node does not say whether it runs.'));
+            }
+            $files = new ImageMoveFiles($ssh, $alive);
+            $path = self::_paths($plan, 'ftppath')['new'];
+            $alive();
+            if ($files->exists($path) && !$ssh->delete($path)) {
+                throw new \RuntimeException(_('The storage node could not delete all of it.'));
+            }
+            self::_query('UPDATE imageMoveJobs SET imjNewGone = 1, imjUpdated = NOW() WHERE imjID = ?', [$job['imjID']]);
+            self::_tidy($ssh, $files, $plan);
+        });
+    }
+
+    /**
+     * Every check of a request, then the fence and the job in one transaction.
+     * The caller holds the lock of the image files.
+     *
+     * @param int $previousID the failed job that this one replaces, 0 for none
+     */
+    private static function _start(Image $image, StorageNode $node, int $poolID, int $previousID): void
+    {
+        $imageID = (int)$image->get('id');
+        $nodeID = (int)$node->get('id');
+        $checked = self::_refusing(static function () use ($image, $node, $imageID, $nodeID, $poolID): array {
+            self::_assertUsesNode($image, $node);
+            self::_assertNotRefused($image);
+            $pools = StoragePaths::movePools($imageID, $nodeID, $poolID);
+            return self::_checkNode($image, $node, $pools);
+        });
+        self::$DB->retryTransaction(static function () use ($node, $imageID, $nodeID, $poolID, $previousID, $checked, $image): void {
+            $plan = StoragePaths::pinCurrentMove($imageID, $nodeID, $poolID);
+            $plan['from'] = StoragePaths::currentMovePool($nodeID, $plan['source']);
+            $plan['to'] = StoragePaths::currentMovePool($nodeID, $poolID);
+            if ($plan['from'] !== $checked['from'] || $plan['to'] !== $checked['to'] || $plan['path'] !== $image->get('path')) {
+                throw self::_refusal(_('The image placement changed. Try again.'));
+            }
+            // pinCurrentMove() holds the row of the node, so no other request
+            // is between this look and the commit.
+            $other = self::_query(
+                'SELECT 1 FROM imageMoveJobs WHERE imjNodeID = ? AND imjImageID <> ? AND imjState IN (?, ?, ?) LIMIT 1',
+                [$nodeID, $imageID, self::QUEUED, self::COPYING, self::STAGED]
+            )->fetchColumn();
+            if (false !== $other) {
+                throw self::_refusal(_('This storage node moves another image now. Try again when that move is done.'));
+            }
+            $previous = self::_query('SELECT imjID, imjState FROM imageMoveJobs WHERE imjImageID = ? FOR UPDATE', [$imageID])
+                ->fetch(\PDO::FETCH_ASSOC);
+            if ($previous && ((int)$previous['imjID'] !== $previousID || self::FAILED !== $previous['imjState'])) {
+                throw self::_refusal(_('This image already has a move. Retry or cancel that one.'));
+            }
+            if ($previous) {
+                self::_query('DELETE FROM imageMoveJobs WHERE imjID = ?', [$previousID]);
+            }
+            $plan['engine'] = $checked['engine'];
+            $plan['address'] = (string)$node->get('ip');
+            $plan['port'] = (int)$node->sshPort();
+            $plan['server'] = $checked['server'];
+            $plan['token'] = bin2hex(random_bytes(16));
+            self::_query(
+                'INSERT INTO imageMoveJobs (imjImageID, imjNodeID, imjPlan, imjStateAt, imjUser, imjCreated, imjUpdated)'
+                . ' VALUES (?, ?, ?, NOW(), ?, NOW(), NOW())',
+                [$imageID, $nodeID, self::_encode($plan), mb_substr((string)Audit::actor(), 0, 255)]
+            );
+            self::_audit(Audit::IMAGE_MOVE_REQUESTED, $imageID, $nodeID, $plan);
+        });
+    }
+
+    /**
+     * The checks of a request that ask the node. They leave nothing on it but
+     * the empty folders of the moves.
+     *
+     * @param array $pools of StoragePaths::movePools()
+     */
+    private static function _checkNode(Image $image, StorageNode $node, array $pools): array
+    {
+        $nodeID = (int)$node->get('id');
+        $relative = (string)$image->get('path');
+        $server = ImageArchiveStore::serverDir((string)self::getSetting('FOG_UUID'));
+        if ('' === $server) {
+            throw self::_refusal(_('This FOG server has no ID, so it has no folder of its own in a storage pool. Run the FOG installer on this server first.'));
+        }
+        $answer = StoragePools::facts($node, [rtrim($pools['from']['path'], '/'), rtrim($pools['to']['path'], '/')], true);
+        // First: this one says what is wrong with a new pool.
+        $state = StoragePools::state($pools['to'], $answer);
+        if ('ready' !== $state['key']) {
+            throw self::_refusal(trim(sprintf(
+                _('The storage pool %1$s is not ready. Look at the Storage Pools tab of the storage node. %2$s'),
+                $pools['to']['path'],
+                StoragePools::whyText((string)$state['why'])
+            )));
+        }
+        $from = StoragePaths::currentMovePool($nodeID, (int)$pools['from']['id']);
+        $to = StoragePaths::currentMovePool($nodeID, (int)$pools['to']['id']);
+        $roots = ['from' => self::_assertMounted($answer, $from), 'to' => self::_assertMounted($answer, $to)];
+        return self::_session($node, static function (FOGSSH $ssh) use ($image, $relative, $server, $from, $to, $pools, $state, $roots): array {
+            $files = new ImageMoveFiles($ssh, static function (): void {
+            });
+            if (!$ssh->hasMoveProgram()) {
+                throw self::_refusal(_('The storage node cannot copy an image to another storage pool yet. Run the FOG installer on this storage node first.'));
+            }
+            $source = $files->folder($from['ftppath'], $relative);
+            $target = $files->folder($to['ftppath'], $relative);
+            $list = $files->exists($source) ? $files->listing($source) : [];
+            if (null === $list) {
+                throw self::_refusal(_('The folder of the image has a link, a special file or a name that FOG cannot move.'));
+            }
+            if (!array_filter($list)) {
+                throw self::_refusal(_('The folder of the image has no files in its storage pool.'));
+            }
+            $need = ImageArchiveStore::withMargin((int)array_sum(array_column(array_filter($list), 0))) + (int)$pools['to']['minFree'];
+            if (null === $state['free'] || $state['free'] < $need) {
+                throw self::_refusal(sprintf(
+                    _('The storage pool %1$s does not have enough free space for this image. The move needs %2$s.'),
+                    $to['path'],
+                    self::formatByteSize($need)
+                ));
+            }
+            if ($files->exists($target)) {
+                throw self::_refusal(sprintf(
+                    _('Something is at %s already. Look at it, then move it away by hand.'),
+                    $to['path'] . '/' . trim($relative, '/')
+                ));
+            }
+            $folders = [];
+            foreach (['from' => $from, 'to' => $to] as $side => $pool) {
+                $moves = $files->moveFolder($pool['ftppath'], $server);
+                $works = 'from' === $side ? $source : $files->nearest($target);
+                // The shell names a folder by its path on the disk, not over SFTP.
+                $folders[$side] = [
+                    $pool['path'] . substr($moves, strlen($pool['ftppath'])),
+                    $pool['path'] . substr($works, strlen($pool['ftppath']))
+                ];
+                if (!$ssh->currentMoveFilesystem(...$folders[$side])) {
+                    throw self::_refusal(sprintf(_('The folders %1$s and %2$s are not on one filesystem, so FOG cannot move an image there.'), ...$folders[$side]));
+                }
+            }
+            self::_assertNoMounts($ssh, ['from' => $from, 'to' => $to, 'path' => $relative, 'server' => $server], $roots);
+            return ['from' => $from, 'to' => $to, 'server' => $server, 'engine' => (string)$image->get('engine')];
+        });
+    }
+
+    /**
+     * Do both pools show their own disk now, and have both records the stored
+     * paths? It asks the node each time.
+     *
+     * @throws \RuntimeException when not, or when nobody can tell
+     *
+     * @return array{from: string, to: string} the real paths of the pools
+     */
+    private static function _assertPoolsRight(StorageNode $node, array $plan): array
+    {
+        $answer = StoragePools::facts($node, [$plan['from']['path'], $plan['to']['path']], true);
+        $roots = [];
+        foreach (['from', 'to'] as $side) {
+            $pool = StoragePaths::currentMovePool((int)$node->get('id'), (int)$plan[$side]['id']);
+            if ($pool['path'] !== $plan[$side]['path'] || $pool['ftppath'] !== $plan[$side]['ftppath']) {
+                throw new \RuntimeException(_('A storage pool changed during the move.'));
+            }
+            $roots[$side] = self::_assertMounted($answer, $pool);
+        }
+        return $roots;
+    }
+
+    /** @return string the real path of the pool */
+    private static function _assertMounted(array $answer, array $pool): string
+    {
+        $facts = $answer['facts'][$pool['path']] ?? null;
+        if (null === $facts || isset($facts['hung'])) {
+            throw new \RuntimeException(trim(sprintf(
+                _('The storage node gives no answer about the storage pool %1$s. %2$s'),
+                $pool['path'],
+                StoragePools::whyText(null === $facts ? (string)($answer['why'] ?? 'badanswer') : 'hung')
+            )));
+        }
+        if ('' === $facts['realpath'] || strtolower((string)$facts['uuid']) !== strtolower($pool['uuid']) || !$facts['marks']) {
+            throw new \RuntimeException(sprintf(
+                _('The disk of the storage pool %s is not mounted, or it is another disk, or a .mntcheck file is missing.'),
+                $pool['path']
+            ));
+        }
+        return rtrim($facts['realpath'], '/');
+    }
+
+    /** No mount point may be in the folders of a move, or above one in its pool. */
+    private static function _assertNoMounts(FOGSSH $ssh, array $plan, array $roots): void
+    {
+        foreach ($roots as $root) {
+            $ssh->assertCurrentMoveMounts($root, $root . '/' . trim($plan['path'], '/'));
+            $ssh->assertCurrentMoveMounts($root, $root . '/.chunks/' . $plan['server'] . '/move');
+        }
+    }
+
+    /**
+     * Is the new folder right now? The caller knows that the pools are right.
+     * No old folder goes without this answer.
+     *
+     * @param string $old       The folder with the old files, for the text.
+     * @param bool   $isStarted The delete of that folder has begun.
+     *
+     * @throws \RuntimeException when the new folder is missing
+     *
+     * @return bool false when it changed
+     */
+    private static function _isNewRight(ImageMoveFiles $files, array $plan, string $old, bool $isStarted = false): bool
+    {
+        $look = $files->look($plan['to']['ftppath'], $plan['path'], $plan['files']);
+        if (ImageMoveFiles::MISSING === $look) {
+            throw new \RuntimeException(trim(sprintf(
+                _('The new files are missing. The folder %1$s can be the only copy. Do not delete it. %2$s'),
+                $old,
+                $isStarted ? _('This folder can be incomplete.') : ''
+            )));
+        }
+        return ImageMoveFiles::RIGHT === $look;
+    }
+
+    /** Why a move cannot switch any more, as the database knows it. '' for nothing. */
+    private static function _changed(array $job, array $plan): string
+    {
+        $image = self::_query(
+            'SELECT imageGeneration, imagePath, imageEngine, imageDataState FROM images WHERE imageID = ?',
+            [$job['imjImageID']]
+        )->fetch(\PDO::FETCH_ASSOC);
+        if ($image && (int)$image['imageGeneration'] !== $plan['generation']) {
+            return _('A new capture came in. Retry the move.');
+        }
+        if (!$image || (string)$image['imagePath'] !== $plan['path']) {
+            return _('The path of the image changed during the move.');
+        }
+        if ((string)$image['imageEngine'] !== $plan['engine'] || 0 !== (int)$image['imageDataState']) {
+            return _('The imaging engine of the image changed during the move.');
+        }
+        $pools = array_column(StoragePaths::poolRows((int)$job['imjNodeID'], false), null, 'id');
+        foreach (['from', 'to'] as $side) {
+            $pool = $pools[$plan[$side]['id']] ?? null;
+            if (null === $pool || rtrim($pool['path'], '/') !== $plan[$side]['path'] || rtrim($pool['ftppath'], '/') !== $plan[$side]['ftppath']) {
+                return _('The path of a storage pool changed during the move.');
+            }
+        }
+        return '';
+    }
+
+    /** Does something read or write the files of this image on this node now? */
+    private static function _isInUse(int $imageID, int $nodeID): bool
+    {
+        if (ImageSource::isLanding($imageID)) {
+            return true;
+        }
+        $ids = array_merge([$imageID], array_column(WimEdition::editionsOf(new Image($imageID)), 'id'));
+        $in = implode(',', array_fill(0, count($ids), '?'));
+        if (false !== self::_query(
+            "SELECT 1 FROM tasks WHERE taskImageID IN ($in) AND taskNFSMemberID = ? AND taskStateID = ? LIMIT 1",
+            array_merge($ids, [$nodeID, self::getProgressState()])
+        )->fetchColumn()) {
+            return true;
+        }
+        $states = array_merge(self::getQueuedStates(), [self::getProgressState()]);
+        return false !== self::_query(
+            "SELECT 1 FROM multicastSessions WHERE msImage IN ($in) AND msSenderNode = ? AND msState IN ("
+            . implode(',', array_fill(0, count($states), '?')) . ') LIMIT 1',
+            array_merge($ids, [$nodeID], $states)
+        )->fetchColumn();
+    }
+
+    /** Can another FOG server have files in the old pool? */
+    private static function _isPoolShared(FOGSSH $ssh, ImageMoveFiles $files, array $plan): bool
+    {
+        $root = $plan['from']['ftppath'];
+        if ($files->hasOtherServer($root, $plan['server'])) {
+            return true;
+        }
+        $machine = ImageArchiveStore::remoteMachineId($ssh);
+        if ('' === $machine) {
+            throw new \RuntimeException(_('The machine ID of the storage node cannot be read.'));
+        }
+        $isClaimed = null !== ImageArchiveStore::remoteClaimedBy($ssh, $root, $plan['server'], $machine);
+        // An owner file that cannot be read counts as a claim. This throws when
+        // the session is gone, so no answer is not a claim.
+        $files->exists($root);
+        return $isClaimed;
+    }
+
+    /** Who else needs the old folder. It throws when nobody can tell. */
+    private static function _userOfOld(array $job, array $plan, StorageNode $node): ?array
+    {
+        return FileDeleter::movedFolderUser(
+            $plan['path'],
+            (int)$node->get('storagegroupID'),
+            (object)[
+                'id' => (int)$node->get('id'), 'name' => $node->get('name'), 'ip' => $node->get('ip'), 'sshport' => (int)$node->get('sshport'),
+                'ftppath' => $plan['from']['ftppath'], 'poolRoot' => $plan['from']['path']
+            ],
+            ['imageID' => (int)$job['imjImageID'], 'nodeID' => (int)$job['imjNodeID'], 'poolID' => $plan['target'], 'destination' => $plan['to']]
+        );
+    }
+
+    /** The check state of the copy in the new pool. The transaction of the switch calls it. */
+    private static function _markCheck(int $imageID, int $nodeID, array $plan): void
+    {
+        $manager = new ImageVerificationManager();
+        $row = $manager->currentRow($imageID, $nodeID);
+        if ('full' === $plan['manifest'] && $row && ImageIntegrity::VERIFIED === $row['state'] && $row['generation'] === $plan['generation']) {
+            return;
+        }
+        if ((int)self::getSetting('IMAGEVERIFYGLOBALENABLED') > 0 && (int)(new Image($imageID))->get('isEnabled')) {
+            $manager->markRepairing($imageID, $nodeID, $plan['generation'], false);
+            return;
+        }
+        // No service would end a Pending.
+        $manager->markDue($imageID, $nodeID);
+        $manager->record($imageID, $nodeID, ['state' => ImageIntegrity::NOT_VERIFIED, 'generation' => $plan['generation']]);
+    }
+
+    /** The move did not work. The image stays where it is recorded. */
+    private static function _fail(array $job, array $plan, string $why): void
+    {
+        self::$DB->retryTransaction(static function () use ($job, $plan, $why): void {
+            StoragePaths::releaseCurrentMove((int)$job['imjImageID'], (int)$job['imjNodeID']);
+            self::_store($job, self::FAILED, ['imjReason' => mb_substr($why, 0, 1000)]);
+            self::_audit(Audit::IMAGE_MOVE_FAILED, (int)$job['imjImageID'], (int)$job['imjNodeID'], $plan, $why);
+        });
+        self::_log($job, $why);
+    }
+
+    /** Ends a move after the switch and leaves the old files. It touches no file. */
+    private static function _keep(array $job, array $plan, string $folder, string $why): void
+    {
+        $text = sprintf(_('%1$s The old files stay in %2$s.'), $why, $folder)
+            . ((int)$job['imjDeleting'] ? ' ' . _('This folder can be incomplete.') : '')
+            . ' ' . _('Check that the image deploys, then delete the folder by hand.');
+        self::$DB->retryTransaction(static function () use ($job, $plan, $text): void {
+            self::_end($job, $plan, Audit::IMAGE_MOVE_KEPT, $text);
+        });
+        self::_log($job, $text);
+    }
+
+    /** The move is complete, and FOG has no old files. */
+    private static function _done(array $job, array $plan, FOGSSH $ssh, ImageMoveFiles $files, bool $isOldThere = false): void
+    {
+        self::$DB->retryTransaction(static function () use ($job, $plan): void {
+            self::_end($job, $plan, Audit::IMAGE_MOVE_COMPLETED);
+        });
+        if ($isOldThere) {
+            self::_log($job, sprintf(_('The move is done. A new folder is at %s. FOG did not make it, and leaves it.'), self::_paths($plan)['old']));
+        }
+        // What stays is empty or has no image file, so a failure is no failure.
+        try {
+            self::_tidy($ssh, $files, $plan);
+        } catch (\RuntimeException $error) {
+            self::_log($job, $error->getMessage());
+        }
+    }
+
+    /** Removes the folder of the job, and the folders of the moves when they are empty. */
+    private static function _tidy(FOGSSH $ssh, ImageMoveFiles $files, array $plan): void
+    {
+        foreach (['new', 'aside'] as $name) {
+            @$ssh->sftp_rmdir(dirname(self::_paths($plan, 'ftppath')[$name]));
+        }
+        $files->removeJob($plan['token']);
+    }
+
+    private static function _stop(StorageNode $node, string $token): void
+    {
+        try {
+            self::_session($node, static function (FOGSSH $ssh) use ($token): void {
+                $ssh->stopMove($token);
+            }, self::STOP_LIMIT);
+        } catch (\RuntimeException $error) {
+            // Then the copy runs to its end, and nobody reads its result.
+        }
+    }
+
+    /**
+     * The folders of a move: `new` the copy, `target` the image path in the new
+     * pool, `old` the image path in the old pool, `aside` the old folder with
+     * its private name.
+     *
+     * @param string $of path: on the disk of the node; ftppath: over SFTP
+     */
+    private static function _paths(array $plan, string $of = 'path'): array
+    {
+        $relative = '/' . trim($plan['path'], '/');
+        $moves = '/.chunks/' . $plan['server'] . '/move/' . $plan['token'];
+        return [
+            'new' => $plan['to'][$of] . $moves . '-new',
+            'target' => $plan['to'][$of] . $relative,
+            'old' => $plan['from'][$of] . $relative,
+            'aside' => $plan['from'][$of] . $moves . '-old',
+        ];
+    }
+
+    /** The folders that a cancel can leave, from the row alone: the node can be off. */
+    private static function _leftText(array $job, array $plan): string
+    {
+        $paths = self::_paths($plan);
+        $isStarted = 1 === (int)$job['imjDeleting'];
+        $names = [
+            self::QUEUED => [],
+            self::COPYING => ['new'],
+            self::STAGED => ['new', 'target'],
+            self::FAILED => (int)$job['imjNewGone'] ? ['target'] : ['new', 'target'],
+            self::SWITCHED => ['old'],
+            self::RETIRING => $isStarted ? ['aside'] : ['old', 'aside'],
+        ][$job['imjState']] ?? array_keys($paths);
+        if ([] === $names) {
+            return '';
+        }
+        $folders = implode(', ', array_map(static function (string $name) use ($paths): string {
+            return $paths[$name];
+        }, $names));
+        if (!in_array($job['imjState'], [self::SWITCHED, self::RETIRING], true)) {
+            return sprintf(_('Files can stay in: %s. FOG does not use them. Delete the folder by hand if it is there.'), $folders);
+        }
+        return sprintf(_('The old files can stay in: %s.'), $folders)
+            . ($isStarted ? ' ' . _('This folder can be incomplete.') : '')
+            . ' ' . _('Check that the image deploys, then delete the folder by hand.');
+    }
+
+    private static function _resultText(array $result): string
+    {
+        if ('copied' === $result['state'] && 'mismatch' === $result['manifest']) {
+            return _('The files do not match the check that Image Verify recorded. Run Verify Image.');
+        }
+        $texts = [
+            'plan' => _('The storage node could not start the copy. Check that the new storage pool is mounted.'),
+            'read' => _('The storage node could not read a file of the image. Check the disk of the old storage pool.'),
+            'write' => _('The storage node could not write the copy. Check the disk of the new storage pool and its free space.'),
+            'type' => _('The folder of the image has a link or a special file.'),
+            'sync' => _('The storage node could not write the copy to the disk. Check the disk of the new storage pool.'),
+            'compare' => _('The copy was not the same as the files of the image. Check both disks.'),
+            'stopped' => _('The copy was stopped.'),
+        ];
+        return 'failed' === $result['state'] && isset($texts[$result['reason']])
+            ? $texts[$result['reason']]
+            : _('The storage node gave a result that FOG cannot use. Run the FOG installer on this storage node, then retry the move.');
+    }
+
+    /**
+     * Runs work in an SSH session of its own, never the shared one.
+     *
+     * @return mixed what the work returns
+     */
+    private static function _session(StorageNode $node, callable $work, int $limit = StoreId::LIMIT)
+    {
+        $ssh = clone self::$FOGSSH;
+        $ssh->limit = $limit;
+        // For the TCP connection alone. Its usual end is 30 seconds.
+        $ssh->timeout = min(30, $limit);
+        if (!$node->sftpConnect($ssh)) {
+            throw new \RuntimeException($ssh->failureText(_('The storage node could not be reached for the move.')));
+        }
+        try {
+            return $work($ssh);
+        } finally {
+            $ssh->disconnect();
+        }
+    }
+
+    /** The image and the node, when the user may move this image there. */
+    private static function _seen(int $imageID, int $nodeID): array
     {
         self::_assertMain();
         Authorization::assertPermission('image.edit');
@@ -40,279 +1033,154 @@ final class ImageMoveJob extends FOGBase
         }
         [$groups] = StoragePools::groupsAndMaster($imageID);
         StoragePools::assertGroupsSeen($groups);
-        if (!in_array((int)$node->get('storagegroupID'), $groups, true)) {
-            throw new \RuntimeException(_('The image does not use this storage node.'), HTTPResponseCodes::HTTP_CONFLICT);
-        }
-        Image::assertNotReserved((string)$image->get('path'));
-        $place = StoragePaths::placement($image, $node);
-        $path = ImageVerify::imageFolder($place['ftppath'], $image->get('path'));
-        if (null === $path) {
-            throw new \RuntimeException(_('The path of this image is not a folder inside the image store.'), HTTPResponseCodes::HTTP_CONFLICT);
-        }
-        WimImport::guard(static function () use ($image, $node, $imageID, $nodeID, $poolID, $place, $path): void {
-            $release = StorageNode::lockImageFiles($imageID, (string)$node->get('ip'), $path, 0);
-            if ($release === null) {
-                throw new \RuntimeException(_('Another operation is using the image files. Try again.'), HTTPResponseCodes::HTTP_CONFLICT);
-            }
-            try {
-                self::$DB->retryTransaction(static function () use ($image, $node, $imageID, $nodeID, $poolID, $place): void {
-                    $previous = self::_query('SELECT imjState, imjQueueID FROM imageMoveJobs WHERE imjImageID = ? FOR UPDATE', [$imageID])
-                        ->fetch(\PDO::FETCH_ASSOC);
-                    if ($previous && ($previous['imjState'] !== self::COMPLETE || self::_deletePending((int)$previous['imjQueueID']))) {
-                        throw new \RuntimeException(_('The previous move or its source cleanup is still pending.'), HTTPResponseCodes::HTTP_CONFLICT);
-                    }
-                    $plan = StoragePaths::pinCurrentMove($imageID, $nodeID, $poolID);
-                    $plan['from'] = StoragePaths::currentMovePool($nodeID, $plan['source']);
-                    $plan['to'] = StoragePaths::currentMovePool($nodeID, $poolID);
-                    if ($plan['from']['ftppath'] !== rtrim($place['ftppath'], '/') || $plan['path'] !== $image->get('path')) {
-                        throw new \RuntimeException(_('The image placement changed. Try again.'), HTTPResponseCodes::HTTP_CONFLICT);
-                    }
-                    $plan['address'] = (string)$node->get('ip');
-                    $plan['port'] = (int)$node->sshPort();
-                    $plan['token'] = bin2hex(random_bytes(16));
-                    if ($previous) {
-                        self::_query('DELETE FROM imageMoveJobs WHERE imjImageID = ?', [$imageID]);
-                    }
-                    self::_query(
-                        'INSERT INTO imageMoveJobs (imjImageID, imjNodeID, imjPlan, imjCreated, imjUpdated) VALUES (?, ?, ?, NOW(), NOW())',
-                        [$imageID, $nodeID, json_encode($plan, JSON_THROW_ON_ERROR)]
-                    );
-                    self::_audit(Audit::IMAGE_MOVE_REQUESTED, $imageID, $nodeID, $plan);
-                });
-            } finally {
-                $release();
-            }
-        }, 'Current image move');
+        return [$image, $node];
     }
 
-    public static function view(int $imageID): ?array
+    /** A cancel does not ask this: the groups of the image can change during a move. */
+    private static function _assertUsesNode(Image $image, StorageNode $node): void
     {
-        $row = self::_query('SELECT imjState AS state, imjBusy AS busy, imjReason AS reason FROM imageMoveJobs WHERE imjImageID = ?', [$imageID])
-            ->fetch(\PDO::FETCH_ASSOC);
-        return $row ?: null;
+        [$groups] = StoragePools::groupsAndMaster((int)$image->get('id'));
+        if (!in_array((int)$node->get('storagegroupID'), $groups, true)) {
+            throw self::_refusal(_('The image does not use this storage node.'));
+        }
     }
 
-    public static function status(int $imageID): array
+    /** The job of an image, for a user who may start it: [job, plan, image, node]. */
+    private static function _held(int $imageID): array
     {
         self::_assertMain();
-        $job = self::view($imageID);
-        $state = $job['state'] ?? '';
-        $texts = [
-            '' => _('Choose a pool to move the current copy.'),
-            self::QUEUED => _('Waiting or copying the current image.'),
-            self::STAGED => _('The copy is verified and waiting for the placement switch.'),
-            self::SWITCHED => _('The placement has switched and is being checked.'),
-            self::COMPLETE => _('The move completed. The old copy is queued for safe removal.'),
-        ];
-        $busy = $state !== '' && $state !== self::COMPLETE;
-        if ($state === self::COMPLETE) {
-            $queueID = self::_query('SELECT imjQueueID FROM imageMoveJobs WHERE imjImageID = ?', [$imageID])->fetchColumn();
-            $busy = self::_deletePending((int)$queueID);
-            if (!$busy) {
-                $texts[self::COMPLETE] = _('The move completed.');
-            }
+        Authorization::assertPermission('image.edit');
+        if (!Authorization::objectInScope('image', $imageID)) {
+            throw new \RuntimeException(_('The image or storage node was not found.'), HTTPResponseCodes::HTTP_NOT_FOUND);
         }
-        return ['text' => $texts[$state] ?? _('Unknown move state.'), 'active' => $busy,
-            'reason' => !empty($job['reason']) ? sprintf(_('The worker will try again. Last error: %s'), $job['reason']) : ''];
+        [$job, $plan] = self::_read($imageID);
+        return array_merge([$job, $plan], self::_seen($imageID, (int)$job['imjNodeID']));
     }
 
-    /** A pool must remain available until the copy has been checked at its new placement. */
-    public static function assertPoolNotMoving(int $nodeID, int $poolID): void
+    private static function _read(int $imageID): array
     {
-        $rows = self::_query('SELECT imjPlan FROM imageMoveJobs WHERE imjNodeID = ? AND imjState <> ?',
-            [$nodeID, self::COMPLETE])->fetchAll(\PDO::FETCH_COLUMN);
-        foreach ($rows as $stored) {
-            $plan = json_decode($stored, true, 512, JSON_THROW_ON_ERROR);
-            if (in_array($poolID, [$plan['source'], $plan['target']], true)) {
-                throw new \RuntimeException(_('An image move uses this storage pool.'), HTTPResponseCodes::HTTP_CONFLICT);
-            }
+        $id = self::_query('SELECT imjID FROM imageMoveJobs WHERE imjImageID = ?', [$imageID])->fetchColumn();
+        $job = false === $id ? null : self::_job((int)$id);
+        if (null === $job) {
+            throw self::_refusal(_('This image has no move.'));
+        }
+        return [$job, self::_plan($job)];
+    }
+
+    private static function _assertNotRefused(Image $image): void
+    {
+        Image::assertNotReserved((string)$image->get('path'));
+        $refusals = ImageEngineChange::databaseRefusals($image, false, 'move');
+        if ($refusals) {
+            throw self::_refusal(implode(' ', array_column($refusals, 'text')));
         }
     }
 
-    /** One step per job, from the existing FileDeleter service on the main server. */
-    public static function runAll(): void
+    private static function _lock(int $imageID, StorageNode $node, string $root, string $relative): callable
     {
-        if (NodeWrites::active()) {
-            return;
-        }
-        $ids = self::_query('SELECT imjID FROM imageMoveJobs WHERE imjState <> ? ORDER BY imjID', [self::COMPLETE])
-            ->fetchAll(\PDO::FETCH_COLUMN);
-        foreach ($ids as $id) {
-            try {
-                self::_pass((int)$id);
-            } catch (\Throwable $error) {
-                self::logFault('Current image move: ' . $error->getMessage());
-            }
-        }
-    }
-
-    private static function _pass(int $id): void
-    {
-        $job = self::_job($id);
-        if (!$job) {
-            return;
-        }
-        $plan = json_decode($job['imjPlan'], true, 512, JSON_THROW_ON_ERROR);
-        $imageID = (int)$job['imjImageID'];
-        $nodeID = (int)$job['imjNodeID'];
-        $root = self::SWITCHED === $job['imjState'] ? $plan['to']['ftppath'] : $plan['from']['ftppath'];
-        $path = ImageVerify::imageFolder($root, $plan['path']);
-        $release = StorageNode::lockImageFiles($imageID, $plan['address'], $path ?? $root, 0);
+        $release = StorageNode::lockImageFiles($imageID, (string)$node->get('ip'), $root . '/' . trim($relative, '/'), 0);
         if ($release === null) {
-            return;
+            throw self::_refusal(_('Another operation is using the image files. Try again.'));
         }
-        $connection = self::$DB->link();
-        $connectionID = self::_connectionID($connection);
-        $alive = static function () use ($connection, $connectionID): void {
-            if (self::$DB->link() !== $connection || self::_connectionID($connection) !== $connectionID) {
-                throw new \RuntimeException(_('The move lost its database connection.'));
-            }
-        };
-        try {
-            $job = self::_job($id);
-            if (!$job || ($job['imjState'] === self::QUEUED && (int)$job['age'] < ImageEngineJob::SETTLE_SECONDS)
-                || ($job['imjBusy'] !== null && (int)$job['busyAge'] < ImageEngineJob::SETTLE_SECONDS)
-            ) {
-                return;
-            }
-            $alive();
-            self::_query('UPDATE imageMoveJobs SET imjBusy = NOW(), imjUpdated = NOW(), imjReason = NULL WHERE imjID = ?', [$id]);
-            self::_step($job, $plan, $imageID, $nodeID, $alive);
-        } catch (\Throwable $error) {
-            $alive();
-            self::_query('UPDATE imageMoveJobs SET imjBusy = NULL, imjReason = ?, imjUpdated = NOW() WHERE imjID = ?',
-                [$error instanceof \PDOException ? _('The database could not record the move.') : mb_substr($error->getMessage(), 0, 1000), $id]);
-            throw $error;
-        } finally {
-            $release();
-        }
+        return $release;
     }
 
-    private static function _step(array $job, array $plan, int $imageID, int $nodeID, callable $alive): void
+    /** The pool with the folder that a step changes. The lock of the image covers the other one. */
+    private static function _lockRoot(array $job, array $plan): string
     {
-        $id = (int)$job['imjID'];
-        $node = new StorageNode($nodeID);
-        if (!$node->isValid() || $node->get('ip') !== $plan['address'] || (int)$node->sshPort() !== $plan['port']
-            || StoragePaths::currentMovePool($nodeID, $plan['source']) !== $plan['from']
-            || StoragePaths::currentMovePool($nodeID, $plan['target']) !== $plan['to']
-        ) {
-            throw new \RuntimeException(_('A storage node or pool changed during the move.'));
-        }
-        $current = self::_query('SELECT ionPathID FROM imageOnNode WHERE ionImageID = ? AND ionNodeID = ? AND ionMoving = 1',
-            [$imageID, $nodeID])->fetchColumn();
-        $expected = $job['imjState'] === self::SWITCHED ? $plan['target'] : $plan['source'];
-        if ((int)$current !== $expected) {
-            throw new \RuntimeException(_('The image placement changed. Try again.'));
-        }
-        $ssh = clone self::$FOGSSH;
-        if (!$node->sftpConnect($ssh)) {
-            throw new \RuntimeException(_('The storage node could not be reached for the move.'));
-        }
+        return $plan[self::STAGED === $job['imjState'] ? 'to' : 'from']['ftppath'];
+    }
+
+    private static function _refusal(string $text): \RuntimeException
+    {
+        return new \RuntimeException($text, HTTPResponseCodes::HTTP_CONFLICT);
+    }
+
+    /**
+     * A check that could not be made refuses the request, with its own text.
+     *
+     * @return mixed what the work returns
+     */
+    private static function _refusing(callable $work)
+    {
         try {
-            $files = new ImageMoveFiles($ssh, $alive);
-            $from = $files->poolFacts($plan['from']);
-            $to = $files->poolFacts($plan['to']);
-            if ($from['identity'] === $to['identity'] || (isset($plan['identities']) && $plan['identities'] !== [$from['identity'], $to['identity']])) {
-                throw new \RuntimeException(_('The move pools resolve to the same folder or changed during the move.'));
-            }
-            if (!isset($plan['identities'])) {
-                $plan['identities'] = [$from['identity'], $to['identity']];
-                self::_query('UPDATE imageMoveJobs SET imjPlan = ? WHERE imjID = ?', [json_encode($plan, JSON_THROW_ON_ERROR), $id]);
-            }
-            $stage = $plan['to']['ftppath'] . '/dev/.fog-move-' . $plan['token'] . '/current';
-            $dst = $files->folder($plan['to']['ftppath'], $plan['path'], $job['imjState'] === self::STAGED);
-            $ssh->assertCurrentMoveMounts($plan['to']['path'], $plan['to']['path'] . '/' . trim($plan['path'], '/'));
-            $ssh->assertCurrentMoveMounts($plan['to']['path'], $plan['to']['path'] . '/dev/.fog-move-' . $plan['token']);
-            $ssh->assertCurrentMoveMounts($plan['from']['path'], $plan['from']['path'] . '/' . trim($plan['path'], '/'));
-            if ($job['imjState'] === self::QUEUED) {
-                $src = $files->folder($plan['from']['ftppath'], $plan['path']);
-                $manifest = $files->manifest($src);
-                $available = $to['free'] - StoragePaths::currentMoveMinimum($nodeID, $plan['target']);
-                $files->stage($src, $dst, $stage, $manifest, $available);
-                $ssh->syncCurrentMove($plan['to']['path']);
-                $alive();
-                $plan['files'] = $manifest;
-                self::_query('UPDATE imageMoveJobs SET imjPlan = ?, imjManifest = ?, imjState = ?, imjBusy = NULL, imjUpdated = NOW() WHERE imjID = ?',
-                    [json_encode($plan, JSON_THROW_ON_ERROR), ImageMoveFiles::digest($manifest), self::STAGED, $id]);
-            } elseif ($job['imjState'] === self::STAGED) {
-                $files->verify($files->folder($plan['from']['ftppath'], $plan['path']), $job['imjManifest']);
-                $files->publish($stage, $dst, $job['imjManifest']);
-                $ssh->syncCurrentMove($plan['to']['path']);
-                $alive();
-                self::$DB->retryTransaction(static function () use ($id, $imageID, $nodeID, $plan): void {
-                    self::_assertPools($nodeID, $plan);
-                    StoragePaths::switchCurrentMove($imageID, $nodeID, $plan);
-                    (new ImageVerificationManager())->markRepairing($imageID, $nodeID, $plan['generation'], false);
-                    self::_query('UPDATE imageMoveJobs SET imjState = ?, imjBusy = NULL, imjUpdated = NOW() WHERE imjID = ?',
-                        [self::SWITCHED, $id]);
-                });
-            } elseif ($job['imjState'] === self::SWITCHED) {
-                $files->verify($dst, $job['imjManifest']);
-                $alive();
-                self::$DB->retryTransaction(static function () use ($id, $imageID, $nodeID, $node, $plan): void {
-                    self::_assertPools($nodeID, $plan);
-                    StoragePaths::finishCurrentMove($imageID, $nodeID, $plan['target']);
-                    $queue = FileDeleteQueue::queueCurrentMove($plan['path'], (int)$node->get('storagegroupID'), $nodeID, $plan['from']);
-                    self::_audit(Audit::IMAGE_MOVE_COMPLETED, $imageID, $nodeID, $plan);
-                    self::_query('UPDATE imageMoveJobs SET imjState = ?, imjQueueID = ?, imjBusy = NULL, imjUpdated = NOW() WHERE imjID = ?',
-                        [self::COMPLETE, $queue, $id]);
-                });
-            } else {
-                throw new \RuntimeException(_('The move has an unknown state.'));
-            }
-        } finally {
-            $ssh->disconnect();
+            return $work();
+        } catch (\PDOException $error) {
+            throw $error;
+        } catch (\RuntimeException $error) {
+            throw 0 === $error->getCode() ? self::_refusal($error->getMessage()) : $error;
         }
     }
 
     private static function _assertPools(int $nodeID, array $plan): void
     {
-        if (StoragePaths::currentMovePool($nodeID, $plan['source'], true) !== $plan['from']
-            || StoragePaths::currentMovePool($nodeID, $plan['target'], true) !== $plan['to']
-        ) {
-            throw new \RuntimeException(_('A storage pool changed during the move.'));
-        }
+        self::_refusing(static function () use ($nodeID, $plan): void {
+            if (StoragePaths::currentMovePool($nodeID, $plan['source'], true) !== $plan['from']
+                || StoragePaths::currentMovePool($nodeID, $plan['target'], true) !== $plan['to']
+            ) {
+                throw self::_refusal(_('A storage pool changed during the move.'));
+            }
+        });
     }
 
-    public static function cleanupPlacement(int $queueID): ?array
+    /**
+     * Stores the state of a job. The time of the state changes with the state.
+     *
+     * @param array $more column => value
+     */
+    private static function _store(array $job, string $state, array $more = []): void
     {
-        $job = self::_query('SELECT imjImageID, imjNodeID, imjPlan, imjManifest FROM imageMoveJobs WHERE imjQueueID = ? AND imjState = ?',
-            [$queueID, self::COMPLETE])->fetch(\PDO::FETCH_ASSOC);
-        if (!$job) {
-            return null;
+        $more += ['imjReason' => null];
+        $sets = array_map(static function (string $column): string {
+            return $column . ' = ?';
+        }, array_keys($more));
+        if ($job['imjState'] !== $state) {
+            $sets[] = 'imjStateAt = NOW()';
         }
-        $plan = json_decode($job['imjPlan'], true, 512, JSON_THROW_ON_ERROR);
-        return [
-            'imageID' => (int)$job['imjImageID'], 'nodeID' => (int)$job['imjNodeID'], 'poolID' => (int)$plan['target'],
-            'path' => $plan['path'], 'source' => $plan['from'], 'sourceIdentity' => $plan['identities'][0],
-            'destination' => $plan['to'], 'destinationIdentity' => $plan['identities'][1], 'manifest' => $plan['files'],
-        ];
+        self::_query(
+            'UPDATE imageMoveJobs SET imjState = ?, imjUpdated = NOW(), ' . implode(', ', $sets) . ' WHERE imjID = ?',
+            array_merge([$state], array_values($more), [$job['imjID']])
+        );
     }
 
-    private static function _deletePending(int $id): bool
+    /** One audit row, and the job goes. */
+    private static function _end(array $job, array $plan, string $type, string $text = ''): void
     {
-        $states = array_merge(self::getQueuedStates(), [self::getProgressState()]);
-        return (bool)self::_query('SELECT 1 FROM fileDeleteQueue WHERE fdqID = ? AND fdqState IN ('
-            . implode(',', array_fill(0, count($states), '?')) . ')', array_merge([$id], $states))->fetchColumn();
+        self::_audit($type, (int)$job['imjImageID'], (int)$job['imjNodeID'], $plan, $text);
+        self::_query('DELETE FROM imageMoveJobs WHERE imjID = ?', [$job['imjID']]);
     }
 
     private static function _job(int $id): ?array
     {
-        $row = self::_query('SELECT *, TIMESTAMPDIFF(SECOND, imjCreated, NOW()) AS age, '
-            . 'TIMESTAMPDIFF(SECOND, imjBusy, NOW()) AS busyAge FROM imageMoveJobs WHERE imjID = ? AND imjState <> ?',
-            [$id, self::COMPLETE])->fetch(\PDO::FETCH_ASSOC);
+        $row = self::_query('SELECT *, TIMESTAMPDIFF(SECOND, imjStateAt, NOW()) AS age FROM imageMoveJobs WHERE imjID = ?', [$id])
+            ->fetch(\PDO::FETCH_ASSOC);
         return $row ?: null;
     }
 
-    private static function _audit(string $type, int $imageID, int $nodeID, array $plan): void
+    private static function _plan(array $job): array
+    {
+        return json_decode($job['imjPlan'], true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    private static function _encode(array $plan): string
+    {
+        return json_encode($plan, JSON_THROW_ON_ERROR);
+    }
+
+    private static function _log(array $job, string $text): void
+    {
+        FileDeleter::outall(sprintf(' * ' . _('Move of image %1$d on storage node %2$d: %3$s'), $job['imjImageID'], $job['imjNodeID'], $text));
+    }
+
+    private static function _audit(string $type, int $imageID, int $nodeID, array $plan, string $text = ''): void
     {
         $row = [
             'type' => $type, 'subjectType' => 'image', 'subjectID' => $imageID,
             'subjectLabel' => (string)(new Image($imageID))->get('name'),
             'permission' => 'image.edit', 'outcome' => Audit::ALLOWED, 'renderable' => 1,
-            'text' => sprintf('Node %d, pool %d to %d', $nodeID, $plan['source'], $plan['target']),
+            'text' => trim(sprintf('Node %d, pool %d to %d. %s', $nodeID, $plan['source'], $plan['target'], $text)),
         ];
-        if ($type === Audit::IMAGE_MOVE_COMPLETED) {
+        if (!in_array($type, [Audit::IMAGE_MOVE_REQUESTED, Audit::IMAGE_MOVE_CANCELED], true)) {
             $row['createdBy'] = Audit::MACHINE_ACTOR;
             $row['authSource'] = Audit::SOURCE_FILE_DELETER;
         }
@@ -329,7 +1197,8 @@ final class ImageMoveJob extends FOGBase
         return $id;
     }
 
-    private static function _query(string $sql, array $args): \PDOStatement
+    /** @return \PDOStatement */
+    private static function _query(string $sql, array $args)
     {
         $query = self::$DB->link()->prepare($sql);
         $query->execute($args);

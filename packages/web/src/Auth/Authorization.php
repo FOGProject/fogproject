@@ -529,7 +529,10 @@ class Authorization extends FOGBase
             'retryengine' => 'image.delete',
             'cancelengine' => 'image.edit',
             'enginestatus' => 'image.view',
+            // A move to another storage pool of a node (#3128). POST only.
             'movecurrent' => 'image.edit',
+            'cancelmove' => 'image.edit',
+            'retrymove' => 'image.edit',
             'currentmovestatus' => 'image.view',
             // The archive tier (#2331, S3). POST only, each anchored on the
             // base method like verifyimage. Listing is reading the image;
