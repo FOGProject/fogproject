@@ -4130,6 +4130,14 @@ class OpenAPI extends FOGBase
         if (null !== $permission) {
             $op['x-fog-permission'] = $permission;
         }
+        // The gate asks for more than the one permission here (#4216).
+        if ('tasktype' === $class && '.view' !== substr((string)$permission, -5)) {
+            $op['description'] = trim(
+                $desc . ' ' . _('The caller also needs tasktype.*. A list of '
+                    . 'single task types is not enough; without tasktype.* the '
+                    . 'answer is 403.')
+            );
+        }
         // The explicit agent.* scope a scoped or client token also needs
         // (ADR 0052 D10). Additive: sessions and unscoped tokens ignore it.
         $tokenScope = Authorization::tokenScopeFor($routeName);

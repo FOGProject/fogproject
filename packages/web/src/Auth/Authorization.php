@@ -2770,6 +2770,21 @@ class Authorization extends FOGBase
                 );
                 return;
             }
+            // #4216: a task type decides what its tasks do on a computer, so
+            // a write of one also needs the right to start every type.
+            if ('tasktype' === strtolower((string)$class)
+                && '.view' !== substr((string)$perm, -5)
+                && !self::canEveryTaskType()
+            ) {
+                self::_auditGate('tasktype.*', Audit::DENIED, 'api', $class, $id);
+                self::_sendForbidden(
+                    TokenScope::bound()
+                    && self::covers(self::ownerPermissions(TokenScope::boundOwner()), 'tasktype.*')
+                        ? 'tasktype.*'
+                        : null
+                );
+                return;
+            }
             self::_auditGate($perm, Audit::ALLOWED, 'api', $class, $id);
             return;
         }
@@ -5435,6 +5450,20 @@ class Authorization extends FOGBase
     public static function canTaskType($typeID, $userID = null)
     {
         return self::can('tasktype.' . (int)$typeID, $userID);
+    }
+    /**
+     * May the user start every task type, also one that is added later?
+     *
+     * Not can('tasktype.*'): the registry lists the type IDs only, so can()
+     * refuses that string to everyone.
+     *
+     * @param int|null $userID the user id (defaults to current user)
+     *
+     * @return bool
+     */
+    public static function canEveryTaskType($userID = null)
+    {
+        return self::covers(self::getPermissions($userID), 'tasktype.*');
     }
     /**
      * Refuse a task type the user may not start.
