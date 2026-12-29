@@ -1211,8 +1211,11 @@ final class V2Entity extends FOGBase
             if (self::READ_ONLY === $field['mode']
                 || (self::CREATE_ONLY === $field['mode'] && null !== $entity)
             ) {
-                // An object, sent back as it was read. This write can have
-                // changed the answer since.
+                // Sent back as it was read. This write can have changed the
+                // answer since: an off for a user clears apiOffBy (#4226).
+                if (array_key_exists($name, $read) && $read[$name] === $value) {
+                    continue;
+                }
                 foreach ([$stored, $read] as $shown) {
                     if (is_object($value) && is_array($shown[$name] ?? null) && self::_same($shown[$name], $value)) {
                         continue 2;

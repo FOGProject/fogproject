@@ -639,6 +639,12 @@ final class V2Handler extends FOGBase
         ) {
             $body->firmwareFirst = 1;
         }
+        // An off for a user is the decision of an administrator, also when a
+        // sign-in turned API access off before (#4226). User::save() stores
+        // that. A PUT too: it can only take access away.
+        if ('user' === $class && false === ($given->api ?? null)) {
+            $body->api = 0;
+        }
         $body = self::_withSorted($class, $given, $body);
         self::_write($scope, $class, $id, $before, $body);
         // Only the changed fields were written. A writer that does not take

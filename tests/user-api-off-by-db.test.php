@@ -80,11 +80,6 @@ $routes = [
 ];
 foreach ($routes as $label => list($method, $uri, $ids, $off, $on)) {
     foreach (['on/' => [1, ''], 'off/signin' => [0, 'signin']] as $from => $set) {
-        // V2Entity::body() drops a value that is the stored one, so this off
-        // does not reach User::save(). Not decided in #4226, so not pinned.
-        if ('v2' === $label && 'off/signin' === $from) {
-            continue;
-        }
         $put($set[0], $set[1]);
         $r = $rest($method, $uri, $ids + ['api' => $off]);
         $t->check(
@@ -104,6 +99,51 @@ foreach ($routes as $label => list($method, $uri, $ids, $off, $on)) {
         $r['status'] >= 400 && $r['status'] < 500 && 'off/' === $state()
     );
 }
+// v2 leaves an unchanged value out of a write, but not an off. A PUT sends
+// back what a GET showed: with the etag in the body, and without it.
+foreach ([40 => [], 41 => ['SNAP_PERMS' => 'user.view,user.edit']] as $id => $env) {
+    $who = $env ? 'v2, a caller with less access than the account' : 'v2';
+    $uri = "api/v2/users/$id";
+    $at = "`uId` = $id";
+    foreach ([true, false] as $tagged) {
+        $label = "$who: PUT " . ($tagged ? 'with' : 'without') . ' the etag';
+        foreach (['off/signin' => 'off/', 'off/' => 'off/', 'on/' => 'on/'] as $from => $want) {
+            $put('on/' === $from ? 1 : 0, 'off/signin' === $from ? 'signin' : '', $id);
+            $shown = (array)json_decode($rest('GET', $uri, '', $env)['body'], true);
+            if (!$tagged) {
+                unset($shown['etag']);
+            }
+            $r = $rest('PUT', $uri, $shown, $env);
+            $answer = (array)json_decode($r['body'], true);
+            $t->check(
+                "$label: what it read over $from gives $want, got " . $state($at) . ' ' . $r['status'] . ' ' . substr($r['body'], 0, 300),
+                200 === $r['status'] && $want === $state($at)
+                    && ('on/' === $want) === $answer['api'] && '' === $answer['apiOffBy']
+                    && $answer['etag'] === (json_decode($rest('GET', $uri, '', $env)['body'], true)['etag'] ?? null)
+            );
+        }
+    }
+    foreach ([[0, 'signin', ['api' => false], 'off/'], [0, 'signin', ['display' => 'x'], 'off/signin'], [1, '', ['api' => true], 'on/']] as list($api, $offBy, $body, $want)) {
+        $put($api, $offBy, $id);
+        $r = $rest('PATCH', $uri, $body, $env);
+        $t->check(
+            "$who: PATCH " . json_encode($body) . " gives $want, got " . $state($at) . ' ' . $r['status'] . ' ' . substr($r['body'], 0, 300),
+            200 === $r['status'] && $want === $state($at)
+        );
+    }
+}
+$put(0, 'signin', 41);
+$r = $rest('PATCH', 'api/v2/users/41', ['api' => true], ['SNAP_PERMS' => 'user.view,user.edit']);
+$t->check('v2: a caller with less access does not turn it on, got ' . $r['status'], 403 === $r['status'] && 'off/signin' === $state('`uId` = 41'));
+$put(1, '', 41);
+$r = $rest('PATCH', 'api/v2/users/41', ['api' => false], ['SNAP_PERMS' => 'user.view,user.edit']);
+$t->check('v2: nor off, got ' . $r['status'], 403 === $r['status'] && 'on/' === $state('`uId` = 41'));
+$put(0, 'signin');
+$tag = json_decode($rest('GET', 'api/v2/users/40', '')['body'], true)['etag'];
+$pdo->exec("UPDATE `users` SET `uDisplay` = 'other' WHERE `uId` = 40");
+$r = $rest('PATCH', 'api/v2/users/40', ['api' => false, 'etag' => $tag]);
+$t->check('v2: an old etag is refused, got ' . $r['status'], 412 === $r['status'] && 'off/signin' === $state());
+
 $put(0, 'signin');
 $r = $rest('GET', 'user/40', '');
 $t->check('the API shows apiOffBy', 'signin' === (json_decode($r['body'], true)['apiOffBy'] ?? null));
@@ -386,7 +426,7 @@ $page = static function () use ($pdo) {
 };
 $page();
 // Posts the tab with the baseline of the page as it was before $between.
-$post = static function ($checked, callable $between = null) {
+$post = static function ($checked, ?callable $between = null) {
     $base = efdBaseline(UaoPage::class, 'user');
     if (null !== $between) {
         $between();
