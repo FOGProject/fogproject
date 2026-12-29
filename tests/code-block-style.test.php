@@ -3,7 +3,8 @@
  * A block of code looks like a block, on every page and in both themes (#4295).
  *
  * The look is one rule for a <pre> that holds a <code>. So a command that is
- * only a <pre> does not get it, and the four that were are pinned here.
+ * only a <pre> does not get it. FOGPageRender::codeBlock() makes each block, and
+ * code-blocks-have-copy.test.sh refuses one that a page writes by hand.
  *
  * As in card-gap.test.php, this pins the pair: the SCSS is the source, the
  * .min.css is what a browser loads, and nothing compiles one from the other.
@@ -76,22 +77,31 @@ $t->check(
     )
 );
 
+$t->check(
+    'the shared block has the <code> directly in the <pre>',
+    1 === preg_match('#<pre><code>a &lt;b&gt;</code></pre>#', \FOG\Base\FOGPage::codeBlock('a <b>'))
+);
+$wrap = $rule('.fog-code>pre.fog-code-wrap');
+$t->check(
+    'a long command wraps, and has no line break of its own',
+    in_array('white-space:pre-wrap', $wrap, true) && in_array('overflow-wrap:anywhere', $wrap, true)
+    && false !== strpos(\FOG\Base\FOGPage::codeBlock('a', true), '<pre class="fog-code-wrap"><code>a</code></pre>')
+);
+
 // Each block of commands: the page class, and a text that only this block has.
 foreach ([
     ['FOGConfigurationPage', './installfog.sh --external-ca'],
     ['FOGConfigurationPage', '/bin/fog-offline-ca-key /mnt/vault'],
-    ['StorageNodeManagement', 'overflow-wrap:anywhere'],
+    ['StorageNodeManagement', '$command, true'],
     ['SchemaUpdaterPage', 'mysqldump --allow-keywords']
 ] as [$page, $marker]) {
     $source = (string)file_get_contents("$web/src/Pages/$page.php");
-    // From the last <pre before the marker to the first </pre> after it.
-    $at = (int)strpos($source, $marker);
-    $start = (int)strrpos(substr($source, 0, $at), '<pre');
-    $html = substr($source, $start, (int)strpos($source, '</pre>', $at) + 6 - $start);
     $t->check(
-        "$page: <code> is directly in the <pre> with $marker",
-        1 === substr_count($source, $marker)
-        && 1 === preg_match('#\A<pre[^>]*><code>.*</code></pre>\z#s', $html)
+        "$page: the shared block shows $marker",
+        1 === preg_match(
+            '#self::codeBlock\([^;]{0,60}' . preg_quote($marker, '#') . '#',
+            $source
+        )
     );
 }
 

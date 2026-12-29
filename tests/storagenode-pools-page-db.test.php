@@ -345,8 +345,8 @@ $tab = $render();
 $shown = $view($tab);
 $t->check('view only: the rows, the last state and its time', 2 === count($shown['rows']) && $has($shown['rows'][1]['state'], 'Ready') && $has($shown['at'], 'Read at'));
 $t->check(
-    'view only: no button, no modal, and the script knows it',
-    !$has($tab, '<button') && !$has($tab, 'modal') && $has($tab, 'data-may-edit="0"', 'data-may-all="0"')
+    'view only: no button but Copy, no modal, and the script knows it',
+    !preg_match('#<button(?![^>]*fog-code-copy)#', $tab) && !$has($tab, 'modal') && $has($tab, 'data-may-edit="0"', 'data-may-all="0"')
     && !isset($shown['rows'][1]['edit'])
 );
 $is('view only: each forged POST is refused', [array_fill_keys(SPP_SUBS, 403), true], $refused(SPP_SUBS));

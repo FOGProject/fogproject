@@ -3073,8 +3073,7 @@ class StorageNodeManagement extends FOGPage
     private static function _poolCommandHtml(string $command): string
     {
         // It wraps on the screen, and a copy stays one line.
-        return '<pre class="user-select-all" style="white-space:pre-wrap;overflow-wrap:anywhere;"><code>'
-            . \Initiator::e($command) . '</code></pre>';
+        return self::codeBlock($command, true);
     }
     /**
      * When the states were read. The day is there too when it is not today.

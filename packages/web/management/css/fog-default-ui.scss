@@ -2172,6 +2172,30 @@ pre:not(.microlight):has(> code) {
   }
 }
 
+// FOGPageRender::codeBlock(): the Copy button stands beside the block. Over the
+// block it would cover a long line, which scrolls under it.
+.fog-code {
+  display: flex;
+  align-items: flex-start;
+  gap: .5rem;
+  margin-bottom: 1rem;
+
+  > pre {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-bottom: 0;
+  }
+
+  > pre.fog-code-wrap {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  > .fog-code-copy {
+    flex: none;
+  }
+}
+
 // Fixed-layout table. Applied by $.fn.makeColumnsResizable(), which
 // registerTable() runs for every list table.
 //

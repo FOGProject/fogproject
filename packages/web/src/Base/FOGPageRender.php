@@ -2180,6 +2180,29 @@ trait FOGPageRender
     }
 
     /**
+     * A block of code or a command to copy, with a Copy button.
+     *
+     * The handler of the button is in fog.common.js. Every block of code uses
+     * this (tests/code-blocks-have-copy.test.sh). A name inside a sentence is
+     * a plain <code>.
+     *
+     * @param string $code The code, as plain text.
+     * @param bool   $wrap Break a long line on the screen. A copy stays one line.
+     *
+     * @return string
+     */
+    public static function codeBlock(string $code, bool $wrap = false): string
+    {
+        return '<div class="fog-code"><pre'
+            . ($wrap ? ' class="fog-code-wrap"' : '') . '><code>'
+            . \Initiator::e($code) . '</code></pre>'
+            . '<button type="button" class="btn btn-sm btn-secondary fog-code-copy" data-copied="'
+            . \Initiator::e(_('Copied')) . '" data-copy-failed="'
+            . \Initiator::e(_('Press Ctrl+C')) . '"><i class="fas fa-copy" aria-hidden="true"></i> '
+            . '<span aria-live="polite">' . _('Copy') . '</span></button></div>';
+    }
+
+    /**
      * The first sentence of a text, or its start when that sentence is long.
      *
      * @param string $text Plain text, with single spaces.

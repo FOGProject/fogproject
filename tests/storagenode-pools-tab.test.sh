@@ -512,7 +512,7 @@ function open(html, hash, holdLayout) {
   // Each command wraps in its box. The text has no line break, so a copy is one line.
   const commands = p.$('#storagenode-pools pre').toArray();
   check('each command wraps, and is one line', commands.length > 0 && commands.every(function(pre) {
-    return 'pre-wrap' === pre.style.whiteSpace && 'anywhere' === pre.style.overflowWrap && !/\n/.test(p.$(pre).text());
+    return p.$(pre).hasClass('fog-code-wrap') && !/\n/.test(p.$(pre).text());
   }), commands.map(function(pre) { return pre.outerHTML; }));
   p = open(pages.all);
   p.$(tabLink).tab('show');
