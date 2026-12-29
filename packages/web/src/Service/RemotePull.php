@@ -12,16 +12,25 @@
  */
 namespace FOG\Service;
 
+use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
+use FOG\Base\FOGPage;
 use FOG\Boot\FosTlsPin;
+use FOG\Db\PDODB;
+use FOG\Exception\DuplicateKey;
 use FOG\Items\Image;
 use FOG\Items\RemoteImage;
+use FOG\Items\User;
 use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
 use FOG\Net\FirmwareCache;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\ImagingEngine;
 use FOG\Util\RemoteSecret;
+use FOG\Util\StoragePools;
 use FOG\Webhook\UrlGuard;
 
 /**
@@ -34,6 +43,11 @@ use FOG\Webhook\UrlGuard;
  * for a transfer grant and hands the pull to ImagePull::pullImage() with an
  * ImagePullRemoteSource. The staged swap, the child and the time bound are
  * the node pull's own.
+ *
+ * A server with "Pull all images that this server offers" on (#3089) first
+ * gets a local image and a link for each offered image that has none. The pass
+ * does that as the user who turned the option on, with the permissions and
+ * sites that this user has now.
  *
  * Trust. The list and the grant go to the confirmed pin (rsPin) with the API
  * token as the Bearer token. The content requests go to the pin in the grant
@@ -998,6 +1012,20 @@ class RemotePull extends FOGBase
         if (null === $listed) {
             return;
         }
+        if (1 === (int)($row['rsPullAll'] ?? 0)) {
+            try {
+                $this->_pullAll($row, $srv, $listed, $target);
+            } catch (\Throwable $e) {
+                // The images that are linked still update.
+                $this->_puller->line(
+                    sprintf(
+                        _('Images of the remote server %1$s were not added: %2$s'),
+                        addcslashes($srv['name'], "\0..\37\177"),
+                        addcslashes($e->getMessage(), "\0..\37\177")
+                    )
+                );
+            }
+        }
         $links = self::rows(
             'SELECT * FROM `remoteImages` WHERE `riRemoteServerID` = :s ORDER BY `riID`',
             [':s' => $serverID]
@@ -1020,6 +1048,247 @@ class RemotePull extends FOGBase
                 );
             }
         }
+    }
+    /**
+     * Adds each offered image that has no link and was not handled (#3089).
+     *
+     * @param array  $row    The remoteServers row that the pass started with.
+     * @param array  $srv    The server context.
+     * @param array  $listed What _list() answered.
+     * @param object $target The local master node.
+     *
+     * @return void
+     */
+    private function _pullAll(array $row, array $srv, array $listed, $target): void
+    {
+        $previous = self::$FOGUser;
+        FOGPage::forgetAssociationMaps();
+        try {
+            // Also with nothing to add: the server card shows why the option
+            // does not work.
+            if (!$this->_whilePullAll($row, static function (): void {
+            })) {
+                return;
+            }
+            $links = array_column(
+                self::rows('SELECT `riRemoteImageID` FROM `remoteImages` WHERE `riRemoteServerID` = :s', [':s' => $srv['id']]),
+                'riRemoteImageID',
+                'riRemoteImageID'
+            );
+            $reasons = array_column(
+                self::rows(
+                    'SELECT `rioRemoteImageID`, `rioReason` FROM `remoteImageOffers` WHERE `rioRemoteServerID` = :s',
+                    [':s' => $srv['id']]
+                ),
+                'rioReason',
+                'rioRemoteImageID'
+            );
+            $offered = array_filter(
+                array_diff_key($listed, $links),
+                static function (array $item) use ($reasons): bool {
+                    return !empty($item['transferable']) && '' !== ($reasons[$item['id']] ?? null);
+                }
+            );
+            // The images that never failed go first.
+            foreach (array_diff_key($offered, $reasons) + $offered as $remoteID => $item) {
+                if ($this->_puller->timeUp() || !$this->_addOffered($row, $srv, $remoteID, $item, $target)) {
+                    return;
+                }
+            }
+        } finally {
+            self::$FOGUser = $previous;
+            Authorization::resetCache();
+            SiteScope::forgetCaches();
+            FOGPage::forgetAssociationMaps();
+        }
+    }
+    /**
+     * Adds one offered image, or stores why it was not added.
+     *
+     * @param array  $row      The remoteServers row that the pass started with.
+     * @param array  $srv      The server context.
+     * @param int    $remoteID The image on the source.
+     * @param array  $item     The source's row for it.
+     * @param object $target   The local master node.
+     *
+     * @return bool false when the pass must add no more images
+     */
+    private function _addOffered(array $row, array $srv, int $remoteID, array $item, $target): bool
+    {
+        $remoteName = is_string($item['name'] ?? null) ? $item['name'] : '';
+        // As the manual pick sends it.
+        $name = trim($remoteName);
+        try {
+            // First what needs no request to the source.
+            $root = ImagePull::rootOf($target);
+            $path = RemoteImagePick::freePath($name, $root);
+            RemoteImagePick::assertFree($row, $remoteID, $name, $path, $root);
+            $result = $this->requestGrant($srv, $remoteID);
+            $status = $result['status'];
+            if (401 === $status) {
+                self::set('remoteServers', 'rsID', $srv['id'], ['rsLastError' => 'http_401']);
+                return false;
+            }
+            if (in_array($status, [404, 403, 409], true)) {
+                throw new \Exception(sprintf(_('The source refused a grant (HTTP %d).'), $status));
+            }
+            if (201 !== $status || 0 !== $result['errno'] || '' !== $result['error']) {
+                // The body of another status is not read, so curl's error says
+                // nothing there: name the status.
+                throw new \Exception(
+                    sprintf(_('The grant request failed: %s'), 201 === $status || 0 === $status ? $result['error'] : 'HTTP ' . $status)
+                );
+            }
+            $definition = $result['grant']['image'] ?? [];
+            if ([] === $definition) {
+                throw new \Exception(_('The source sent a grant that cannot be used.'));
+            }
+            $ids = RemoteImagePick::references($definition);
+            return $this->_whilePullAll(
+                $row,
+                static function () use ($row, $remoteID, $remoteName, $name, $path, $definition, $ids): void {
+                    // Somebody can pick it, or pick and unlink it, while the
+                    // source answers.
+                    if (RemoteImagePick::linked((int)$row['rsID'], $remoteID) || [] !== self::rows(
+                        'SELECT 1 FROM `remoteImageOffers` WHERE `rioRemoteServerID` = :s '
+                        . "AND `rioRemoteImageID` = :r AND `rioReason` = ''",
+                        [':s' => (int)$row['rsID'], ':r' => $remoteID]
+                    )) {
+                        return;
+                    }
+                    $imageID = RemoteImagePick::create($row, $remoteID, $remoteName, $name, $path, 1, $definition, $ids);
+                    if (!Audit::recordAside([
+                        'type' => 'remote.image.pick',
+                        'subjectType' => 'remoteserver',
+                        'subjectID' => (int)$row['rsID'],
+                        'subjectLabel' => (string)$row['rsName'],
+                        'createdBy' => (string)self::$FOGUser->get('name'),
+                        'authSource' => 'worker',
+                        'permission' => 'image.create',
+                        'outcome' => Audit::ALLOWED,
+                        'text' => sprintf('Pull all images: picked %s as image %d', $name, $imageID)
+                    ])) {
+                        throw new \Exception(_('Add image failed!'));
+                    }
+                }
+            );
+        } catch (DuplicateKey $e) {
+            // Another request linked it at the same time.
+            return true;
+        } catch (\Throwable $e) {
+            return $this->_keepReason($row, $remoteID, $e);
+        }
+    }
+    /**
+     * Stores why an offered image was not added. An image that was handled
+     * keeps its empty reason.
+     *
+     * @param array      $row      The remoteServers row that the pass started with.
+     * @param int        $remoteID The image on the source.
+     * @param \Throwable $error    What stopped it.
+     *
+     * @return bool false when the pass must add no more images
+     */
+    private function _keepReason(array $row, int $remoteID, \Throwable $error): bool
+    {
+        $reason = trim($error->getMessage());
+        // A database error, a failed save or a fault: the cause is for the log
+        // (#3490).
+        if ('' === $reason || $error instanceof \PDOException || !$error instanceof \Exception
+            || HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $error->getCode()
+        ) {
+            self::logFault('Remote image not added: ' . $error->getMessage());
+            $reason = _('Add image failed!');
+        }
+        try {
+            return $this->_whilePullAll($row, static function () use ($row, $remoteID, $reason): void {
+                self::write(
+                    'INSERT INTO `remoteImageOffers` (`rioRemoteServerID`, `rioRemoteImageID`, `rioReason`) '
+                    . "VALUES (:s, :r, :reason) ON DUPLICATE KEY UPDATE `rioReason` = IF(`rioReason` = '', '', VALUES(`rioReason`))",
+                    [':s' => (int)$row['rsID'], ':r' => $remoteID, ':reason' => mb_substr($reason, 0, 255)]
+                );
+            });
+        } catch (\Throwable $e) {
+            self::logFault('Remote image reason not stored: ' . $e->getMessage());
+            return true;
+        }
+    }
+    /**
+     * Runs $work in one transaction, if the server still pulls all images as
+     * it did when the pass started, for a user who still may (#3089).
+     *
+     * The row of the server is locked first. So a save on the page, a manual
+     * pick and this pass run one after the other.
+     *
+     * @param array    $row  The remoteServers row that the pass started with.
+     * @param callable $work The writes.
+     *
+     * @return bool whether $work ran
+     */
+    private function _whilePullAll(array $row, callable $work): bool
+    {
+        return self::$DB->retryTransaction(function () use ($row, $work): bool {
+            $now = self::rows('SELECT * FROM `remoteServers` WHERE `rsID` = :id FOR UPDATE', [':id' => (int)$row['rsID']])[0] ?? [];
+            if (1 !== (int)($now['rsPullAll'] ?? 0) || 1 !== (int)$now['rsEnabled']) {
+                return false;
+            }
+            foreach (['rsURL', 'rsPin', 'rsTokenCipher', 'rsStorageGroupID', 'rsPullAllUser'] as $column) {
+                if ((string)$now[$column] !== (string)$row[$column]) {
+                    return false;
+                }
+            }
+            $refusal = $this->_assumePullAllUser($now);
+            if (null !== $refusal) {
+                self::set('remoteServers', 'rsID', (int)$now['rsID'], ['rsLastError' => $refusal]);
+                return false;
+            }
+            $work();
+            return true;
+        });
+    }
+    /**
+     * Acts as the user who turned "Pull all images" on, with the permissions
+     * and sites that this user has now. The checks are those of the manual
+     * pick. _pullAll() gives the old user back.
+     *
+     * @param array $server The remoteServers row.
+     *
+     * @throws \PDOException When the database ended the transaction.
+     *
+     * @return string|null why the user may not add images. It names no user.
+     */
+    private function _assumePullAllUser(array $server): ?string
+    {
+        $unreadable = _('No image is added: the permissions of the user who turned on "Pull all images" could not be read. The next pass tries again.');
+        try {
+            $user = new User((int)$server['rsPullAllUser']);
+            if (!$user->isValid() || $user->isDisabled()) {
+                return _('No image is added: the user who turned on "Pull all images" is disabled or no longer exists.');
+            }
+            self::$FOGUser = $user;
+            Authorization::resetCache();
+            SiteScope::forgetCaches();
+            $groupID = (int)$server['rsStorageGroupID'];
+            $isAllowed = Authorization::can('remoteserver.edit')
+                && Authorization::can('image.create')
+                && Authorization::objectInScope('remoteserver', (int)$server['rsID']);
+            $isSeen = $isAllowed && null === StoragePools::hiddenGroup([$groupID]) && null !== $this->master($groupID);
+            if ($isSeen) {
+                return null;
+            }
+            if (Authorization::permissionsUnreadable((int)$user->get('id')) || SiteScope::sitesUnreadable((int)$user->get('id'))) {
+                return $unreadable;
+            }
+        } catch (\Throwable $e) {
+            if (PDODB::askedToRestart($e)) {
+                throw $e;
+            }
+            self::logFault('Pull all images: ' . $e->getMessage());
+            return $unreadable;
+        }
+        return $isAllowed
+            ? _('No image is added: the user who turned on "Pull all images" cannot use the storage group of this server.')
+            : _('No image is added: the user who turned on "Pull all images" no longer has the permissions for it.');
     }
     /**
      * Lists the images a source offers and records how the call went.

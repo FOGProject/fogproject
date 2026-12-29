@@ -335,6 +335,31 @@ only. The local path:
 The default is the source's name, made safe. A clash adds a suffix, and the
 admin sees the result before the pick runs.
 
+**Pull all images (amended 2026-12-29, #3089).** The option "Pull all images
+that this server offers" (`rsPullAll`) is off by default. While it is on, the
+pull pass picks each transferable image that has no link, with `riAuto = 1`. It
+uses the name on the source and never adds a number to it. It makes the same
+checks as a pick.
+
+- **The user.** `rsPullAllUser` is the user who turned the option on. The pass
+  acts as that user, with the permissions and sites that the user has now. It
+  needs `remoteserver.edit`, `image.create`, and a storage group that the user
+  can see. It checks this again in the transaction of each image, after it
+  locks the server row. A user who is gone, disabled or no longer allowed adds
+  no image, and the server card says why. The linked images still update.
+- **A new token, pin or storage group** gives the option to the user who saves
+  it, when that user may turn it on. Otherwise the option goes off.
+- **A new address** turns the option off.
+- **`remoteImageOffers`** (`rioRemoteServerID`, `rioRemoteImageID`,
+  `rioReason`) holds each source image that was handled. An empty reason means
+  that the image was linked once. When its link is gone, somebody here unlinked
+  or deleted it, and the pass does not add it again. A pick still works.
+  Another reason says why the image was not added. The pass tries that image
+  again each time.
+- **Who reads a reason:** an unrestricted user, and the user of the option while
+  that user can see the storage group. A reason can name an object that other
+  users cannot see.
+
 **`riAuto`.** `1` means the pull pass checks the source every cycle and pulls
 a new generation. `0` means a pull runs only on **Pull now**.
 
@@ -349,7 +374,7 @@ manifest comparison is what catches a changed file.
 
 | Case | Result |
 |---|---|
-| A local image already has the same name, and no `remoteImages` row links it | Refused at pick time: Conflict. The admin renames one of the two. |
+| A local image already has the same name, and no `remoteImages` row links it | Refused at pick time: Conflict. The admin renames one of the two. "Pull all images" leaves the image out and shows the reason. |
 | A reference (an OS, an image type) does not exist locally | Refused at pick time: Conflict, with the missing name. |
 | The source sent an unknown imaging engine, or WIM values that this server cannot use (#3577) | Refused at pick time: nothing is created. On a later pull, no file moves and the state is `failed`. A half-moved image stays `moving`. |
 | The source image has another imaging engine than the local image (#3577) | No file moves and the state is `failed`. A half-moved image stays `moving`. The admin picks the image again. |
@@ -677,6 +702,9 @@ each request.
 | `NodeReportOps`, `snapinTransferCheck` (amended 2026-12-25, #3089) | A signed node asks whether a grant is valid, and learns the file name, hash and size of a grant that names it. |
 | `Snapin::save()` (amended 2026-12-25, #3089) | Narrows: a change of the box needs `snapin.edit`, and a new row is never shared. |
 | `RecyclePolicy::RESTORE_AS` (amended 2026-12-25, #3089) | Narrows: a restored image or snapin is not shared. |
+| `RemoteServerManagement::_setPullAll()` (amended 2026-12-29, #3089) | A user with `remoteserver.edit`, `image.create` and a storage group that they can see turns "Pull all images" on, or takes it over with a new token, pin or group. `remoteserver.edit` alone turns it off. The maintainer approved it on 2026-12-29. |
+| `RemotePull::_assumePullAllUser()` (amended 2026-12-29, #3089) | The pull pass creates images as the user of the option, while that user still passes the checks of a pick. Before, the pass created none. |
+| `RemoteServerManagement::settoken()` (amended 2026-12-29, #3089) | Narrows: refused when the address or the pin changed while the source answered. |
 
 ## Paths around the checks
 
@@ -700,10 +728,15 @@ cannot mint a grant. The grant route takes a Bearer token only (D3).
 
 - The portable server in #2497 loads images with one click per image, and
   keeps them current with `riAuto` while it is connected.
-- A local image is never changed by a pull unless the admin linked it.
+- A local image is never changed by a pull unless the admin linked it, or
+  "Pull all images" created it.
+- With "Pull all images" on, the source decides how many images this server
+  gets. A source that offers a deleted image under a new ID offers a new image,
+  so the pass adds it again.
+- A server that is turned off and on again resumes the option.
 - New on the source: one table, one permission node, two routes, one public
   helper, one change to the `content.php` Bearer path.
-- New on the puller: two tables, one key file, the pages, one pass, and a
+- New on the puller: three tables, one key file, the pages, one pass, and a
   source seam in `ImagePull`.
 - A new verification state, `pulling`, which every reader of
   `imageVerifications` must treat as not verified. `DeployPolicy` already

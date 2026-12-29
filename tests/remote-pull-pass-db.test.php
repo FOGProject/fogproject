@@ -33,7 +33,11 @@
  *  - a WIM image (#3577): a new generation sets the compression, the index and
  *    the applied size, never the engine; a row with a bad value or another
  *    engine moves no file; a renewed grant does not replace the checked row;
- *    an edition of the image (#3571) stops being current.
+ *    an edition of the image (#3571) stops being current;
+ *  - "Pull all images" (#3089): which images the pass adds, that an unlinked or
+ *    deleted one stays away, the reason of one it cannot add, that it acts only
+ *    with the current rights of the user who turned it on, and that a change
+ *    while the source answers adds nothing.
  *
  * Needs FOG_TEST_DSN; skips without it.
  *
@@ -1899,6 +1903,349 @@ $counted->run([]);
 RpfPoolPull::takeAsked();
 $counted->sources($pullNode, 10, 'win11');
 $t->check('a new pass looks them up again', '8:12 8:14' === RpfPoolPull::takeAsked());
+
+// ---------------------------------------------------------------------------
+// "Pull all images that this server offers" (#3089). The user of the option is
+// user 5, with the permissions of role 5, read from the database as in the
+// service. The source offers win11 (41), Ubuntu (42) and Debian (43).
+// ---------------------------------------------------------------------------
+$pdo->exec('INSERT IGNORE INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, \'g1\')');
+$pdo->exec("INSERT INTO `roles` (`rID`, `rName`) VALUES (5, 'Image operator'), (6, 'Viewer')");
+$pdo->exec("INSERT INTO `rolePermissions` (`rpRoleID`, `rpName`) VALUES (6, 'remoteserver.view')");
+$pdo->exec('INSERT INTO `roleUserAssoc` (`ruaRoleID`, `ruaUserID`) VALUES (5, 5), (6, 6)');
+$hiding = '';
+FogTestHarness::getStatic('FOGBase', 'HookManager')->register('OBJECT_SCOPE_CHECK', static function ($arguments) use (&$hiding) {
+    /** @var string $hiding */
+    if ($hiding === $arguments['node'] . ':' . $arguments['id']) {
+        $arguments['allowed'] = false;
+    }
+});
+$allow = static function (string ...$names) use ($pdo): void {
+    $pdo->exec('DELETE FROM `rolePermissions` WHERE `rpRoleID` = 5');
+    foreach ($names as $name) {
+        $pdo->exec("INSERT INTO `rolePermissions` (`rpRoleID`, `rpName`) VALUES (5, '$name')");
+    }
+};
+$offer = static function (int $id, string $name, array $more = []): array {
+    return $more + ['id' => $id, 'name' => $name, 'generation' => 2, 'size' => 1, 'transferable' => true];
+};
+$service = FogTestHarness::getStatic('FOGBase', 'FOGUser');
+/** A clean server with the option on, and the source with its three images. */
+$offers = static function () use ($pdo, $world, $wipe, $root, $gen2, $allow, $offer, $service, &$hiding): void {
+    foreach (['images', 'imageGroupAssoc', 'remoteImages', 'remoteImageOffers', 'imageManifestFiles', 'imageVerifications',
+        'imageOnNode', 'storageNodePaths', 'nfsGroupMembers', 'deletedObjects', 'auditLog'] as $table) {
+        $pdo->exec("DELETE FROM `$table`");
+    }
+    foreach (['win11', 'Ubuntu', 'Debian', '.fog-pull'] as $dir) {
+        $wipe("$root/$dir");
+    }
+    $pdo->exec("REPLACE INTO `users` (`uId`, `uName`, `uPass`) VALUES (5, 'puller', 'x'), (6, 'other', 'x')");
+    $allow('remoteserver.edit', 'image.create');
+    $pdo->exec(
+        "UPDATE `remoteServers` SET `rsEnabled` = 1, `rsURL` = 'https://src.example.test/fog', `rsPin` = '" . str_repeat('B', 43) . "=', "
+        . "`rsTokenCipher` = 'cipher', `rsStorageGroupID` = 1, `rsPullAll` = 1, `rsPullAllUser` = 5, `rsLastError` = '' WHERE `rsID` = 1"
+    );
+    $hiding = '';
+    FogTestHarness::setStatic('FOGBase', 'FOGUser', $service);
+    $world->onRequest = null;
+    $world->listStatus = 200;
+    $world->grantStatus = 201;
+    $world->listErrno = 0;
+    $world->listed = $world->transferable = true;
+    $world->generation = 2;
+    $world->files = $gen2;
+    $world->name = 'win11';
+    $world->remoteID = 41;
+    $world->listFields = [];
+    $world->listMore = [$offer(42, 'Ubuntu'), $offer(43, 'Debian')];
+    $world->imageRow = [
+        'name' => 'win11', 'description' => 'from the source', 'osID' => 'Linux', 'imageTypeID' => 'Single Disk',
+        'imagePartitionTypeID' => 'Everything', 'format' => '0', 'compress' => '6', 'isEnabled' => '1', 'engine' => 'partclone',
+    ];
+    RpfPull::$timeChecks = null;
+    ImagePull::$fetcher = [$world, 'handle'];
+};
+$names = static function () use ($pdo): array {
+    return $pdo->query('SELECT `imageName` FROM `images` ORDER BY `imageID`')->fetchAll(\PDO::FETCH_COLUMN);
+};
+$linkedIDs = static function () use ($pdo): array {
+    return array_map('intval', $pdo->query('SELECT `riRemoteImageID` FROM `remoteImages` ORDER BY `riRemoteImageID`')->fetchAll(\PDO::FETCH_COLUMN));
+};
+$handled = static function () use ($pdo): array {
+    return $pdo->query('SELECT `rioRemoteImageID`, `rioReason` FROM `remoteImageOffers` ORDER BY `rioRemoteImageID`')->fetchAll(\PDO::FETCH_KEY_PAIR);
+};
+$grantsAsked = static function () use ($world): array {
+    return array_map('intval', array_column(array_filter($world->log, static function (array $e): bool {
+        return 'grant' === $e[1];
+    }), 2));
+};
+/** Runs $do once, while the source answers the grant request number $at. */
+$duringGrant = static function (callable $do, int $at = 1) use ($world): void {
+    $world->onRequest = static function (string $kind) use ($do, $world, &$at): void {
+        if ('grant' === $kind && 0 === --$at) {
+            $world->onRequest = null;
+            $do();
+        }
+    };
+};
+$all = ['win11', 'Ubuntu', 'Debian'];
+
+$offers();
+$pdo->exec('UPDATE remoteServers SET rsPullAll = 0, rsPullAllUser = 0');
+$pass();
+$t->check('pull all, off: the pass adds nothing and asks for no grant', [] === $names() && [] === $handled() && ['list'] === $kinds());
+
+$offers();
+$pass();
+$t->check('pull all, on: one pass adds each image: ' . json_encode($names()), $all === $names() && [41, 42, 43] === $linkedIDs());
+$t->check('each image that was added has a row with an empty reason', [41 => '', 42 => '', 43 => ''] === $handled());
+$added = rpfRow(
+    $pdo,
+    'SELECT imageEnabled, imageAllowRemotePull, imagePath, imageDesc, imageOSID, imageTypeID, imagePartitionTypeID, '
+    . 'riAuto, riWasEnabled, igaStorageGroupID, igaPrimary FROM images '
+    . "JOIN remoteImages ON riLocalImageID = imageID JOIN imageGroupAssoc ON igaImageID = imageID WHERE imageName = 'Ubuntu'"
+);
+$t->check(
+    'an added image has the values of a pick, with Auto on, and waits disabled for its first pull: ' . json_encode($added),
+    [
+        'imageEnabled' => 0, 'imageAllowRemotePull' => 0, 'imagePath' => 'Ubuntu', 'imageDesc' => 'from the source',
+        'imageOSID' => 1, 'imageTypeID' => 1, 'imagePartitionTypeID' => 1, 'riAuto' => 1, 'riWasEnabled' => 1,
+        'igaStorageGroupID' => 1, 'igaPrimary' => 1
+    ] == $added
+);
+$win11 = rpfRow($pdo, "SELECT imageEnabled, riState FROM images JOIN remoteImages ON riLocalImageID = imageID WHERE imageName = 'win11'");
+$t->check('the pull of an added image runs in the same pass and enables it: ' . json_encode($win11), ['imageEnabled' => 1, 'riState' => 'idle'] == $win11);
+$audits = $pdo->query("SELECT * FROM auditLog WHERE alType = 'remote.image.pick' ORDER BY alID")->fetchAll(\PDO::FETCH_ASSOC);
+$t->check(
+    'each added image has one audit row with the user, the server and the image: ' . json_encode($audits[1] ?? null),
+    3 === count($audits) && 'puller' === $audits[1]['alCreatedBy'] && 1 === (int)$audits[1]['alSubjectID']
+    && 'remoteserver' === $audits[1]['alSubjectType'] && 'src' === $audits[1]['alSubjectLabel'] && false !== strpos($audits[1]['alText'], 'Ubuntu')
+);
+$t->check('the pass gives the old user back', $service === FogTestHarness::getStatic('FOGBase', 'FOGUser'));
+$pass();
+$t->check('a second pass adds nothing', $all === $names() && [41, 42, 43] === $linkedIDs());
+$world->listMore[] = $offer(44, 'Fedora');
+$pass();
+$t->check('an image that the source adds later is added by the next pass', array_merge($all, ['Fedora']) === $names());
+
+// Unlinked, and deleted here.
+$pdo->exec('DELETE FROM remoteImages WHERE riRemoteImageID = 42');
+$pdo->exec("DELETE FROM images WHERE imageName = 'Debian'");
+$pdo->exec('DELETE FROM remoteImages WHERE riRemoteImageID = 43');
+$world->listMore[] = $offer(45, 'Arch');
+$pass();
+$t->check(
+    'an unlinked image and a deleted image are not added again, and a new image beside them is: ' . json_encode($names()),
+    [41, 44, 45] === $linkedIDs() && !in_array('Debian', $names(), true) && !in_array('Ubuntu (2)', $names(), true)
+);
+$t->check('and no grant is asked for them: ' . json_encode($grantsAsked()), [] === array_intersect([42, 43], $grantsAsked()) && in_array(45, $grantsAsked(), true));
+
+// A name that is taken.
+$offers();
+$pdo->exec("INSERT INTO images (imageID, imageName, imagePath) VALUES (900, 'Ubuntu', 'mine')");
+$pass();
+$t->check(
+    'a taken name adds no image and no "(2)" copy, and does not stop the next image: ' . json_encode($names()),
+    ['Ubuntu', 'win11', 'Debian'] === $names() && [41, 43] === $linkedIDs()
+);
+$t->check('and its reason is stored: ' . json_encode($handled()), [41 => '', 42 => 'An image named Ubuntu exists already.', 43 => ''] === $handled());
+$t->check('and no grant is asked for it', !in_array(42, $grantsAsked(), true));
+$pdo->exec("UPDATE images SET imageName = 'mine' WHERE imageID = 900");
+$pass();
+$t->check('when the name is free, the next pass adds the image and empties the reason', [41, 42, 43] === $linkedIDs() && '' === $handled()[42]);
+
+// Other reasons.
+$offers();
+$world->listMore = [$offer(42, str_repeat('n', 41)), $offer(43, 'Debian')];
+$pass();
+$t->check('a name of 41 characters is not added', [41, 43] === $linkedIDs() && 'The image name must be 1 to 40 characters.' === $handled()[42]);
+$offers();
+$world->imageRow['osID'] = str_repeat('Plan 9 ', 60);
+$pass();
+$t->check(
+    'an operating system that is not here: the reason is cut to 255 characters',
+    [] === $names() && 3 === count($handled()) && 255 === mb_strlen($handled()[41]) && 0 === strpos($handled()[41], 'This server has no operating system named Plan 9')
+);
+foreach ([403, 409, 500] as $refused) {
+    $offers();
+    $world->grantStatus = $refused;
+    $pass();
+    $t->check("a grant that answers $refused adds nothing and stores a reason: " . json_encode($handled()), [] === $names()
+        && 3 === count(array_filter($handled(), static function (string $reason) use ($refused): bool {
+            return false !== strpos($reason, "HTTP $refused");
+        })));
+}
+$offers();
+$world->grantStatus = 401;
+$pass();
+$t->check('a grant that answers 401 ends the loop: ' . json_encode($handled()), [] === $handled() && [41] === $grantsAsked() && 'http_401' === $server()['rsLastError']);
+$offers();
+$world->imageRow = [];
+$pass();
+$t->check('a grant with no image definition adds nothing', [] === $names() && 'The source sent a grant that cannot be used.' === $handled()[41]);
+
+// Not transferable.
+$offers();
+$world->listMore = [$offer(42, 'Ubuntu', ['transferable' => false]), $offer(43, 'Debian')];
+$pass();
+$t->check('an image that is not transferable is not added and gets no row', [41, 43] === $linkedIDs() && [41 => '', 43 => ''] === $handled());
+$world->listMore[0]['transferable'] = true;
+$pass();
+$t->check('and it is added when it becomes transferable', [41, 42, 43] === $linkedIDs());
+
+// The list.
+$offers();
+$world->listStatus = 500;
+$pass();
+$t->check('a list that cannot be read adds and changes nothing', [] === $names() && [] === $handled() && 'http_500' === $server()['rsLastError']);
+
+// The time, and the images with no reason first.
+$offers();
+$pdo->exec("INSERT INTO remoteImageOffers VALUES (1, 41, 'why')");
+RpfPull::$timeChecks = 2;
+$pass();
+$t->check('the loop stops when the time is up, and an image with no reason goes first: ' . json_encode($names()), ['Ubuntu'] === $names() && [42] === $grantsAsked());
+$t->check('and the next pass pulls it', ['riState' => 'new', 'riPullRequested' => 1] == rpfRow($pdo, 'SELECT riState, riPullRequested FROM remoteImages'));
+
+// What changes while the source answers. Each case changes one thing during the
+// first grant; $names() stays empty. The first case changes nothing that counts.
+// Group 2 has a master here too and user 6 has the rights too, so only the
+// change itself can stop the pass.
+RpfRemote::$groups = [1, 2];
+$pdo->exec('INSERT INTO `roleUserAssoc` (`ruaRoleID`, `ruaUserID`) VALUES (5, 6)');
+$changes = [
+    'nothing that counts' => ["UPDATE remoteServers SET rsReceiveBandwidth = 0, rsName = 'src'", true],
+    'the option' => ['UPDATE remoteServers SET rsPullAll = 0', false],
+    'the server' => ['UPDATE remoteServers SET rsEnabled = 0', false],
+    'the address' => ["UPDATE remoteServers SET rsURL = 'https://new.example.test/fog'", false],
+    'the pin' => ["UPDATE remoteServers SET rsPin = 'other'", false],
+    'the token' => ["UPDATE remoteServers SET rsTokenCipher = 'other'", false],
+    'the storage group' => ['UPDATE remoteServers SET rsStorageGroupID = 2', false],
+    'the user of the option' => ['UPDATE remoteServers SET rsPullAllUser = 6', false],
+];
+foreach ($changes as $what => [$sql, $adds]) {
+    foreach (['Linux', 'Plan 9'] as $system) {
+        $offers();
+        $world->imageRow['osID'] = $system;
+        $duringGrant(static function () use ($pdo, $sql): void {
+            $pdo->exec($sql);
+        });
+        $pass();
+        $t->check(
+            "while the source answers, $what changes ($system): " . json_encode([$names(), $handled()]),
+            $adds ? ('Linux' === $system ? $all === $names() : 3 === count($handled())) : [] === $names() && [] === $handled()
+        );
+    }
+}
+foreach (['rsStorageGroupID' => 2, 'rsPullAllUser' => 6] as $column => $value) {
+    $offers();
+    $pdo->exec("UPDATE remoteServers SET $column = $value");
+    $pass();
+    $t->check("and with $column at $value from the start, the pass adds the images", $all === $names());
+}
+RpfRemote::$groups = [1];
+$pdo->exec('DELETE FROM `roleUserAssoc` WHERE `ruaRoleID` = 5 AND `ruaUserID` = 6');
+
+// The user of the option, before the pass and while the source answers.
+$gone = [
+    'is disabled' => ['UPDATE users SET uDisabled = 1 WHERE uId = 5', 'disabled or no longer exists'],
+    'is deleted' => ['DELETE FROM users WHERE uId = 5', 'disabled or no longer exists'],
+    'loses image.create' => ["DELETE FROM rolePermissions WHERE rpRoleID = 5 AND rpName = 'image.create'", 'no longer has the permissions'],
+    'loses remoteserver.edit' => ["DELETE FROM rolePermissions WHERE rpRoleID = 5 AND rpName = 'remoteserver.edit'", 'no longer has the permissions'],
+];
+foreach ($gone as $what => [$sql, $why]) {
+    $offers();
+    $pdo->exec("INSERT INTO images (imageID, imageName, imagePath) VALUES (900, 'kept', 'kept')");
+    $pdo->exec('INSERT INTO remoteImages (riRemoteServerID, riRemoteImageID, riLocalImageID, riAuto) VALUES (1, 99, 900, 1)');
+    $pdo->exec($sql);
+    $pass();
+    $error = (string)$server()['rsLastError'];
+    $t->check(
+        "the user $what: no image is added, and the server card says why: $error",
+        ['kept'] === $names() && [] === $handled() && false !== strpos($error, $why) && false === strpos($error, 'puller') && ['list'] === $kinds()
+    );
+    $t->check("the user $what: a linked image is still looked at", 'gone' === rpfRow($pdo, 'SELECT riState FROM remoteImages WHERE riRemoteImageID = 99')['riState']);
+    $offers();
+    $duringGrant(static function () use ($pdo, $sql): void {
+        $pdo->exec($sql);
+    }, 2);
+    $pass();
+    $t->check(
+        "the user $what while the source answers: that image and the later ones are not added: " . json_encode($names()),
+        ['win11'] === $names() && [41 => ''] === $handled() && false !== strpos((string)$server()['rsLastError'], $why)
+    );
+}
+foreach (['storagegroup:1' => 'cannot use the storage group', 'remoteserver:1' => 'no longer has the permissions'] as $what => $why) {
+    $offers();
+    $hiding = $what;
+    $pass();
+    $t->check("the user cannot see $what: no image is added", [] === $names() && false !== strpos((string)$server()['rsLastError'], $why));
+    $hiding = '';
+    $pass();
+    $t->check("the user can see $what again: the images are added, and the error is gone", $all === $names() && '' === (string)$server()['rsLastError']);
+}
+$offers();
+$pdo->exec('RENAME TABLE rolePermissions TO rolePermissions_away');
+$pass();
+$pdo->exec('RENAME TABLE rolePermissions_away TO rolePermissions');
+$t->check('the permissions cannot be read: no image is added, and the card says so: ' . $server()['rsLastError'], [] === $names() && [] === $handled()
+    && false !== strpos((string)$server()['rsLastError'], 'could not be read'));
+$pass();
+$t->check('and the next pass tries again', $all === $names());
+
+// A person picks and unlinks while the source answers.
+$offers();
+$duringGrant(static function () use ($pdo): void {
+    $pdo->exec("INSERT INTO remoteImageOffers VALUES (1, 41, '')");
+});
+$pass();
+$t->check('an image that is picked and unlinked while the source answers is not added: ' . json_encode($names()), ['Ubuntu', 'Debian'] === $names() && [42, 43] === $linkedIDs());
+$offers();
+$world->imageRow['osID'] = 'Plan 9';
+$duringGrant(static function () use ($pdo): void {
+    $pdo->exec("INSERT INTO remoteImageOffers VALUES (1, 41, '')");
+});
+$pass();
+$t->check('and no reason replaces its empty one: ' . json_encode($handled()[41]), '' === $handled()[41] && '' !== $handled()[42]);
+
+// Two passes at the same time: the second runs while the source answers the first.
+$offers();
+$duringGrant(static function () use ($pass): void {
+    $pass();
+});
+$pass();
+$t->check(
+    'two passes at the same time make one link and one image each: ' . json_encode($names()),
+    $all === $names() && [41, 42, 43] === $linkedIDs() && [41 => '', 42 => '', 43 => ''] === $handled()
+    && 3 === (int)$pdo->query("SELECT COUNT(*) FROM auditLog WHERE alType = 'remote.image.pick'")->fetchColumn()
+);
+// Without the lock, the unique key still allows one link only.
+$offers();
+$pdo->exec("INSERT INTO remoteImages (riRemoteServerID, riRemoteImageID, riLocalImageID) VALUES (1, 41, 901)");
+$twice = null;
+try {
+    FogTestHarness::getStatic('FOGBase', 'DB')->transaction(static function () use ($server, $world): void {
+        \FOG\Service\RemoteImagePick::create($server(), 41, 'win11', 'win11', 'win11', 1, $world->imageRow, ['osID' => 1, 'imageTypeID' => 1, 'imagePartitionTypeID' => 1]);
+    });
+} catch (\Throwable $e) {
+    $twice = $e;
+}
+$t->check('a second link of one source image is a DuplicateKey, moves no link and leaves no image', $twice instanceof \FOG\Exception\DuplicateKey
+    && [] === $names() && 901 === (int)$pdo->query('SELECT riLocalImageID FROM remoteImages')->fetchColumn());
+
+// An error in the middle, and an audit row that cannot be stored.
+foreach (['remoteImages' => '', 'auditLog' => "IF NEW.alType = 'remote.image.pick' THEN "] as $table => $only) {
+    $offers();
+    $pdo->exec("CREATE TRIGGER pull_all_stop BEFORE INSERT ON `$table` FOR EACH ROW BEGIN $only SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'secret text'; "
+        . ('' === $only ? '' : 'END IF; ') . 'END');
+    $pass();
+    $pdo->exec('DROP TRIGGER pull_all_stop');
+    $t->check(
+        "an insert into $table fails: no image and no link stay, and the reason has no text of the database: " . json_encode([$names(), $handled()]),
+        [] === $names() && [] === $linkedIDs() && [] === $pdo->query('SELECT * FROM imageGroupAssoc')->fetchAll()
+        && 3 === count($handled()) && false === strpos((string)json_encode($handled()), 'secret text') && !in_array('', $handled(), true)
+    );
+}
 
 ImagePull::$fetcher = null;
 $t->finish();
