@@ -79,6 +79,24 @@ foreach ($formats as list($schema, $field, $format)) {
 $got = $schemas['TaskDiskSelect']['format'] ?? 'none';
 $t->check("an integer enum is int32, got $got", 'int32' === $got);
 
+$narrow = [];
+foreach ([$doc['components'], $doc['paths']] as $part) {
+    foreach ($walk($part, '') as $path => $fits) {
+        if (1 === preg_match('#/([A-Za-z]*I|i)d(/anyOf/\d+|/oneOf/\d+)?$#', $path)) {
+            $at = $part;
+            foreach (array_slice(explode('/', $path), 1) as $key) {
+                // A path has slashes of its own, and holds no property.
+                $at = $at[$key] ?? [];
+            }
+            if ('int32' === ($at['format'] ?? '')) {
+                $narrow[] = $path;
+            }
+        }
+    }
+}
+$t->check('every id is int64, but not: ' . implode(', ', $narrow), [] === $narrow);
+$t->check('an id with no foreign key too', 'int64' === ($schemas['ScheduledTask']['properties']['hostId']['format'] ?? ''));
+
 // ---- the text limits, each against the check of the write service.
 $texts = 0;
 foreach (V2Routes::all() as $route) {
@@ -127,11 +145,18 @@ foreach (V2Entity::RELATIONS as $class => $relations) {
         $written = 'macs' !== $name && V2Entity::READ_ONLY !== ($relation['mode'] ?? '');
         foreach (['Replace', 'Patch'] as $body) {
             $got = $schemas[$noun . $body]['properties'][$name]['maxItems'] ?? null;
-            $t->check("$noun$body.$name: maxItems is " . json_encode($got), ($written ? Route::EXPAND_MAX_ITEMS : null) === $got);
+            // An edit of the hosts or the users counts only the added ids.
+            $limited = $written && !in_array($name, ['hostIds', 'userIds'], true);
+            $t->check("$noun$body.$name: maxItems is " . json_encode($got), ($limited ? Route::EXPAND_MAX_ITEMS : null) === $got);
             $lists++;
         }
     }
 }
+foreach (['Group' => 'hostIds', 'UserGroup' => 'userIds', 'Role' => 'userIds'] as $noun => $name) {
+    $t->check("{$noun}Create.$name has the limit", Route::EXPAND_MAX_ITEMS === ($schemas[$noun . 'Create']['properties'][$name]['maxItems'] ?? null));
+}
+$text = $doc['paths']['/groups/{id}']['patch']['description'] ?? '';
+$t->check("the edit of a group says how many hosts it can add: $text", false !== strpos($text, 'add at most ' . Route::EXPAND_MAX_ITEMS . ' ids'));
 $t->check("lists in a request: $lists", $lists >= 20);
 
 // ---- the words.

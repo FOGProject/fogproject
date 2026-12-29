@@ -10,6 +10,7 @@ The other rows under "What stays open" are on v1, on the unversioned routes,
 on `/agent/v1` or in the web UI. Each one keeps its reason there.
 
 **`/api/v2` is stable.** It is frozen since 2026-12-27 (#4034, ADR 0050).
+Until 1.9.0 is on `stable`, the maintainer can still approve a correction.
 Additions are allowed. A bug fix or a security fix that changes the wire needs
 the approval of the maintainer. Removing or renaming a route or a field needs a
 v3. A captured copy of the core document holds this
@@ -31,6 +32,10 @@ v3. A captured copy of the core document holds this
 v2 document. They are decisions, not open rows: no CORS headers, the names of the rate
 limit headers (`RateLimit` and `RateLimit-Policy`), no refresh tokens, tokens that are
 not JWTs, and ids that are numbers.
+
+**Lists in a request with no limit (2026-12-29).** They are not ids, so the limit of
+2500 does not cover them: `macs` of a host, `events` of a webhook, `names` of
+`POST /group/join`, `rows` of an import, and `captureFacts.disks` with its `partitions`.
 
 ## 1.8 summary
 

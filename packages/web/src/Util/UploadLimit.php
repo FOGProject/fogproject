@@ -77,7 +77,8 @@ class UploadLimit
      * max_file_uploads?
      *
      * PHP keeps the first ones and runs the script. Only a warning from before
-     * the script tells, so api/index.php keeps it in FOG_STARTUP_ERROR.
+     * the script tells, so api/index.php keeps it in FOG_STARTUP_ERROR. PHP
+     * keeps the last warning only: with far more files it is the second one.
      *
      * @param string|null $startup the warning; null reads the constant
      *
@@ -86,7 +87,8 @@ class UploadLimit
     public static function filesDropped(?string $startup = null): bool
     {
         $startup = $startup ?? (defined('FOG_STARTUP_ERROR') ? (string)constant('FOG_STARTUP_ERROR') : '');
-        return false !== strpos($startup, 'allowable file uploads has been exceeded');
+        return false !== strpos($startup, 'allowable file uploads has been exceeded')
+            || false !== strpos($startup, 'Multipart body parts limit exceeded');
     }
     /**
      * The refusal for too many files.

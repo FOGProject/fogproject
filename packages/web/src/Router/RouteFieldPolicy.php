@@ -668,43 +668,72 @@ final class RouteFieldPolicy extends FOGBase
     /**
      * Whether a list of ids in a request body is over the limit, which is the
      * largest page that a list can answer. So a client can send back every id
-     * of a page.
+     * of a page. The writers take a JSON object as a list too.
      *
-     * @param mixed $value The value of the field.
+     * A write replaces the whole list. So an edit of the members of an object
+     * counts only the ids that it adds: a group with more hosts than the limit
+     * can still get or lose one.
+     *
+     * @param mixed      $value  The value of the field.
+     * @param array|null $stored The ids of the stored list, on such an edit.
      *
      * @return bool
      */
-    public static function isListTooLong($value)
+    public static function isListTooLong($value, ?array $stored = null)
     {
-        return is_array($value) && count($value) > Route::EXPAND_MAX_ITEMS;
+        if (!is_array($value) && !is_object($value)) {
+            return false;
+        }
+        $value = (array)$value;
+        $added = count($value);
+        if ($added <= Route::EXPAND_MAX_ITEMS || !$stored) {
+            return $added > Route::EXPAND_MAX_ITEMS;
+        }
+        $known = array_fill_keys($stored, true);
+        foreach ($value as $id) {
+            if ((is_int($id) || is_string($id)) && isset($known[$id])) {
+                // Once: a repeated id is not free.
+                unset($known[$id]);
+                $added--;
+            }
+        }
+
+        return $added > Route::EXPAND_MAX_ITEMS;
     }
     /**
      * The refusal of a list that is too long.
      *
+     * @param bool $members Whether only the added ids count.
+     *
      * @return string
      */
-    public static function listTooLongMessage()
+    public static function listTooLongMessage($members = false)
     {
-        return sprintf(_('This list takes at most %d ids.'), Route::EXPAND_MAX_ITEMS);
+        return sprintf(
+            $members ? _('A request can add at most %d ids to this list.') : _('This list takes at most %d ids.'),
+            Route::EXPAND_MAX_ITEMS
+        );
     }
     /**
      * Refuses a list of ids that is too long. Problem makes the 400 a 422 on a
      * versioned prefix.
      *
-     * @param string $field The field, by its API name.
-     * @param mixed  $value The value of the field.
+     * @param string     $field  The field, by its API name.
+     * @param mixed      $value  The value of the field.
+     * @param array|null $stored As in isListTooLong().
      *
      * @throws RouteProblem 400 when it is too long.
      *
      * @return void
      */
-    public static function assertListSize($field, $value)
+    public static function assertListSize($field, $value, ?array $stored = null)
     {
-        if (self::isListTooLong($value)) {
+        if (self::isListTooLong($value, $stored)) {
+            $message = self::listTooLongMessage(null !== $stored);
             throw RouteProblem::message(
-                self::listTooLongMessage(),
+                $message,
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
-                RouteEntityWrite::_fieldProblem($field, 'validation.invalid', self::listTooLongMessage())
+                RouteEntityWrite::_fieldProblem($field, 'validation.invalid', $message)
             );
         }
     }
@@ -816,7 +845,7 @@ final class RouteFieldPolicy extends FOGBase
      *
      * @return array column => true
      */
-    private static function _referenceColumns($table)
+    public static function _referenceColumns($table)
     {
         $columns = [];
         foreach (SchemaReconciler::constraints() as $key) {

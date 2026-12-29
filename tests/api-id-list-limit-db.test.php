@@ -11,8 +11,8 @@
  *  - nothing is written then;
  *  - the most ids are not refused for their number: they name no object, so
  *    the text is another one;
- *  - an edit on v2 that sends back a longer stored list unchanged is accepted,
- *    so a group with more hosts can still get another name.
+ *  - an edit of the hosts or the users of an object counts only the ids that
+ *    it adds, so a group with more hosts can still get or lose one.
  *
  * Needs FOG_TEST_DSN. Skips without it. The database name carries the pid.
  *
@@ -100,6 +100,16 @@ $old = [
     ['PUT', '/system/savedfilter/1', 'shares.users', static function ($list) {
         return ['name' => 'renamed', 'shares' => ['users' => $list]];
     }],
+    // The writers take an object as a list, so it has the same limit.
+    ['PUT', '/group/1/edit', 'hosts', static function ($list) {
+        return ['hosts' => (object)array_combine($list, $list)];
+    }],
+    ['POST', '/group/create', 'hosts', static function ($list) {
+        return ['name' => 'new', 'hosts' => (object)array_combine($list, $list)];
+    }],
+    ['GET', '/software', 'installSnapin', static function ($list) {
+        return ['installSnapin' => $list];
+    }],
     ['GET', '/host', 'id', static function ($list) {
         return ['id' => $list];
     }],
@@ -155,6 +165,36 @@ $t->check('v2: the answer has every host of the group, ' . count($group['hostIds
 $r = $req('PATCH', '/fog/api/v2/groups/1', ['name' => 'renamed', 'hostIds' => $group['hostIds'] ?? []]);
 $t->check('v2: the stored list can be sent back: ' . substr($r['body'], 0, 200), 200 === $r['status'] && 'renamed' === ($r['json']['name'] ?? ''));
 
+$pdo->exec('INSERT INTO `hosts` (`hostID`, `hostName`) VALUES ' . implode(',', array_map(static function ($id) {
+    return "($id, 'n$id')";
+}, range(20001, 20001 + $limit))));
+$count = static function () use ($pdo) {
+    return (int)$pdo->query('SELECT COUNT(*) FROM `groupMembers` WHERE `gmGroupID` = 1')->fetchColumn();
+};
+foreach (['/fog/group/1/edit', '/fog/api/v1/group/1', '/fog/api/v2/groups/1'] as $path) {
+    $v2 = false !== strpos($path, 'v2');
+    $edit = static function (array $list) use ($req, $path, $v2) {
+        return $req($v2 ? 'PATCH' : 'PUT', $path, [$v2 ? 'hostIds' : 'hosts' => $list]);
+    };
+    $all = array_map('intval', $pdo->query('SELECT `gmHostID` FROM `groupMembers` WHERE `gmGroupID` = 1')->fetchAll(\PDO::FETCH_COLUMN));
+    $r = $edit(array_merge($all, [20001]));
+    $t->check("$path: a large group gets one host: {$r['status']} " . substr($r['body'], 0, 200), count($all) + 1 === $count());
+    $r = $edit($all);
+    $t->check("$path: and loses it: {$r['status']} " . substr($r['body'], 0, 200), count($all) === $count());
+    $r = $edit(array_merge($all, range(20001, 20001 + $limit)));
+    $t->check(
+        "$path: one too many new ones is refused: {$r['status']} " . substr($r['body'], 0, 200),
+        (0 === strpos($path, '/fog/api/') ? 422 : 400) === $r['status']
+        && false !== strpos($r['body'], "add at most $limit ids") && count($all) === $count()
+    );
+    $r = $edit(array_merge($all, array_fill(0, $limit + 1, $all[0])));
+    $t->check("$path: a repeated id counts: {$r['status']}", $r['status'] >= 400 && $r['status'] < 500 && count($all) === $count());
+}
+
+// A join adds to the stored list, so it works on such a group too.
+$r = $req('PUT', '/fog/api/v1/group/join', ['ids' => [1], 'hosts' => [2]]);
+$joined = 1 === (int)$pdo->query('SELECT COUNT(*) FROM `groupMembers` WHERE `gmHostID` = 2')->fetchColumn();
+$t->check("v1: a join adds to it: {$r['status']} " . substr($r['body'], 0, 200), $joined);
 // The way the release notes give to change the members of such a group.
 $r = $req('POST', '/fog/api/v1/groupassociation/create', ['groupID' => 1, 'hostID' => 1]);
 $t->check('v1: one more host can join it: ' . $r['status'] . ' ' . substr($r['body'], 0, 200), in_array($r['status'], [200, 201], true));

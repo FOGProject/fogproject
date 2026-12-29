@@ -156,6 +156,7 @@ if (class_exists(UploadLimit::class)) {
     $t->check('a cap: no PHP limit', '10M' === UploadLimit::cappedFileSize('10M', '0', '0'));
     // PHP keeps the first max_file_uploads files, and only this warning tells.
     $t->check('files over max_file_uploads were dropped', UploadLimit::filesDropped('Maximum number of allowable file uploads has been exceeded'));
+    $t->check('and so were they with this one', UploadLimit::filesDropped('PHP Request Startup: Multipart body parts limit exceeded 1020.'));
     $t->check('no warning, no file dropped', !UploadLimit::filesDropped('') && !UploadLimit::filesDropped('Undefined variable'));
     $entry = (string)file_get_contents(dirname(__DIR__) . '/packages/web/api/index.php');
     $t->check(

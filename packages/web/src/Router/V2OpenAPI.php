@@ -615,6 +615,14 @@ final class V2OpenAPI extends FOGBase
             $texts['delete'] = 'The server removes the files later, and the object has the state `deleting` until then.';
         }
 
+        if ('replace' === $op || 'patch' === $op) {
+            foreach (V2Entity::relations($class) as $field => $relation) {
+                if (V2Entity::READ_ONLY !== ($relation['mode'] ?? '') && V2Entity::isMemberList($relation)) {
+                    $texts[$op] .= sprintf(' `%s` can have any length, but one request can add at most %d ids to it.', $field, Route::EXPAND_MAX_ITEMS);
+                }
+            }
+        }
+
         return $texts[$op];
     }
     /**
@@ -1400,7 +1408,10 @@ final class V2OpenAPI extends FOGBase
             }
             $read[$field] = $list;
             // Not in the answer: a stored list can be longer.
-            $create[$field] = $update[$field] = $list + ('macs' === $field ? [] : ['maxItems' => Route::EXPAND_MAX_ITEMS]);
+            $limit = 'macs' === $field ? [] : ['maxItems' => Route::EXPAND_MAX_ITEMS];
+            $create[$field] = $list + $limit;
+            // An edit counts only the ids that it adds, which no keyword says.
+            $update[$field] = $list + (V2Entity::isMemberList($relation) ? [] : $limit);
         }
         $schemas[$name] = self::_object($read, ['id']) + ['description' => self::EVERY_PROPERTY];
         $schemas[$name . 'List'] = self::_pageOf($name);
@@ -1525,8 +1536,9 @@ final class V2OpenAPI extends FOGBase
         $type = strtolower((string)strtok($def['definition'], ' ('));
         // An enum becomes a component, which _integerFormats() gives its own.
         if ('integer' === ($schema['type'] ?? '') && !isset($schema['enum'])) {
-            // An id, and a column that can pass 32 bits.
-            $wide = 'id' === $name || null !== $def['parent'] || 'bigint' === $type
+            // An id, also of a row with no foreign key, and a column that
+            // can pass 32 bits.
+            $wide = 'id' === $name || 'Id' === substr($name, -2) || null !== $def['parent'] || 'bigint' === $type
                 || ('int' === $type && false !== stripos($def['definition'], 'unsigned'));
             $schema += ['format' => $wide ? 'int64' : 'int32'];
         }
@@ -2045,7 +2057,7 @@ final class V2OpenAPI extends FOGBase
                         'type' => 'array',
                         'minItems' => 1,
                         'items' => ['type' => 'string', 'format' => 'binary'],
-                        'description' => 'One or more files, at most `max_file_uploads` of php.ini in one request.',
+                        'description' => 'One or more files.',
                     ],
                     V2Service::UPLOAD_FIELD => [
                         'type' => 'string',

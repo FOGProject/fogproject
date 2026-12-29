@@ -333,7 +333,9 @@ approve a correction that the change policy would send to a v3, because no relea
 v2 yet. The test `tests/openapi-versioned-frozen.test.php` still stops each one, and the
 release notes still name it. After that, the policy has no exception for 1.9.
 
-**A list of ids in a request body takes at most `Route::EXPAND_MAX_ITEMS` (2500) ids.**
+**A list of ids in a request body takes at most `Route::EXPAND_MAX_ITEMS` (2500) ids.** This is
+a break on the unversioned routes and on v1 too, which are frozen. The maintainer
+approved it for all three, because 1.9 is not released.
 
 | Prefix | Before | Now |
 |---|---|---|
@@ -346,8 +348,14 @@ release notes still name it. After that, the policy has no exception for 1.9.
 - The documents say it as `maxItems`. The link lists of a v1 object have no type in the
   v1 document, so they have no `maxItems` there.
 - The lists of an answer have no limit, and no `maxItems`.
-- **Consequence:** a write replaces the whole list. So v2 cannot change the members of a
-  group with more hosts than that. It can still change the other fields.
+- **An edit of the hosts or the users of an object counts only the ids that it adds.** A
+  write replaces the whole list, so a limit on its length would stop each change of a
+  group with more hosts than that, also the removal of one. The maintainer asked for
+  this exception. It is `hosts` on v1 and the unversioned routes, and `hostIds` and
+  `userIds` on v2. The document gives them no `maxItems` on an edit, because no keyword
+  says it: the text of the operation does.
+- An upload with more files than PHP takes is refused too, 413, or 422 on v2. PHP
+  dropped the rest and FOG answered 204. That was a false success.
 
 **The v2 document says what the server already does.** It has a `format` for every
 integer, a `maxLength` where the server refuses a longer text, `maxItems` for `sort`,
