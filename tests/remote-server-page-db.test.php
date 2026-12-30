@@ -1472,6 +1472,8 @@ $t->check('pick: an image that was unlinked can be picked again: ' . json_encode
 $shown = array_column((array)($call('getRemoteImages', [], ['id' => 60])[1]['data'] ?? []), null, 'id');
 $t->check('pick: the answer has the link as the list shows it: ' . json_encode($body['link'] ?? null),
     isset($body['link']) && $body['link'] === ($shown[41]['link'] ?? null));
+$t->check('images: a linked image has the name and path of the pull form too, for after an unlink',
+    '' !== ($shown[41]['defaultName'] ?? '') && '' !== ($shown[41]['defaultPath'] ?? ''));
 $t->check('images: an image that the source lists is not marked as gone', !isset($shown[41]['gone']));
 $pdo->exec('UPDATE remoteImages SET riRemoteImageID = 4141');
 $shown = array_column((array)($call('getRemoteImages', [], ['id' => 60])[1]['data'] ?? []), null, 'id');

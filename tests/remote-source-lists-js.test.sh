@@ -729,6 +729,8 @@ const texts = p => p.toasts.map(toast => toast[1]);
   await p.tick(7, 'images', 'B');
   same('a saved image: and only Pull is on for it', [['B'], ['pull-open']], [p.ticked(7, 'images'), p.on(7, 'images')]);
   await p.click(7, 'pull-open');
+  same('a saved image: and the pull form has its name and path', ['B here', '/images/2'],
+    [p.$('#remoteserver-pull-name').val(), p.$('#remoteserver-pull-path').val()]);
   await p.press('#remoteserver-pull-commit');
   p.last().reply(202, {msg: 'ok', imageid: 70, link: link(30, 'new', {auto: 1})});
   const picked = now({B: ['New', 'Yes'], Away: ['gone']});
@@ -779,7 +781,7 @@ const texts = p => p.toasts.map(toast => toast[1]);
   const help = () => tokenBox().find('p').get().map(line => p.$(line).text());
   const HELP = ['Save an API token of the source. The token is tested before it is saved and is never shown again.',
     'The pin and the links stay. Snapin pulls that wait or run stop.'];
-  const PULL_ALL = 'Pull all images then uses your account. If you may not create images here, it turns off.';
+  const PULL_ALL = 'Pull all images then uses your account. If you may not create images here, or cannot use its storage group, it turns off.';
   const STOPS = 'The scheduled Apply stops. Run Apply once, then save the schedule again.';
   same('Replace token: one empty password box, the help, Save and Close', [1, 'password', '', 'API token', HELP, ['Save token and test', 'Close']],
     [input().length, input().attr('type'), input().val(), input().attr('placeholder'), help(), labels()]);

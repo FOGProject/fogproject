@@ -378,7 +378,7 @@ class RemoteServerManagement extends FOGPage
                     'save-token' => _('Save token and test'),
                     'replace-token' => _('Replace token'),
                     'replace-token-help' => _('The pin and the links stay. Snapin pulls that wait or run stop.'),
-                    'replace-token-pull-all' => _('Pull all images then uses your account. If you may not create images here, it turns off.'),
+                    'replace-token-pull-all' => _('Pull all images then uses your account. If you may not create images here, or cannot use its storage group, it turns off.'),
                     'replace-token-schedule' => self::_scheduleStops(),
                     'show-images' => _('Show source images'),
                     'show-groups' => _('Show source groups'),
@@ -4430,11 +4430,9 @@ class RemoteServerManagement extends FOGPage
      */
     private static function _imageRow(array $item, ?array $link, string $root): array
     {
-        $row = $item + ['link' => null];
-        if (null !== $link) {
-            $row['link'] = self::_linkOf($link);
-            return $row;
-        }
+        // A linked row has the defaults too: after an unlink the page offers
+        // Pull at once, also when the source does not answer (#4405).
+        $row = $item + ['link' => null === $link ? null : self::_linkOf($link)];
         $row['defaultName'] = self::_freeName($item['name']);
         $row['defaultPath'] = RemoteImagePick::freePath($item['name'], $root);
         return $row;
