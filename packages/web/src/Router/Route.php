@@ -21896,7 +21896,10 @@ class Route extends FOGBase
         }
         Route::listem(
             $classname,
-            ['id' => $ids]
+            ['id' => $ids],
+            // Every group of the request: a page of them would leave the
+            // others without their hosts.
+            true
         );
         $classes = json_decode(
             Route::getData()

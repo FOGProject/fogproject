@@ -340,7 +340,9 @@ class StorageGroup extends FOGController
                 'id' => $nodeIDs,
                 'isEnabled' => 1,
                 'isMaster' => 1
-            ]
+            ],
+            // Every node of the group, not the page that the request asks for.
+            true
         );
         $StorageNodes = json_decode(
             Route::getData()
@@ -426,7 +428,9 @@ class StorageGroup extends FOGController
         $winnerLoad = null;
         Route::listem(
             'storagenode',
-            ['id' => $candidates]
+            ['id' => $candidates],
+            // Every candidate, as in getMasterStorageNode().
+            true
         );
         $StorageNodes = json_decode(
             Route::getData()
