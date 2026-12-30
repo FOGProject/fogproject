@@ -19258,10 +19258,6 @@ msgstr ""
 msgid "The capture destination overlaps a mount point: %s"
 msgstr ""
 
-#, fuzzy
-msgid "The capture storage node is not an enabled master node"
-msgstr "存储组更新"
-
 #, php-format
 msgid "The captured image is still in the dev folder and the task could not be put back (move failed: %s; task save failed: %s)"
 msgstr ""
@@ -21210,6 +21206,9 @@ msgstr ""
 msgid "The staged plugin no longer matches its manifest."
 msgstr ""
 
+msgid "The storage group of this capture has no enabled master node. Turn on \"Storage Node Master\" for one of its storage nodes."
+msgstr ""
+
 #, fuzzy
 msgid "The storage node did not send this log"
 msgstr "存储组更新"
@@ -21642,6 +21641,10 @@ msgid "This client already has a reservation."
 msgstr "图像已经存在具有此名称！"
 
 msgid "This client holds too many live tokens. Retry after the time in the Retry-After header."
+msgstr ""
+
+#, php-format
+msgid "This computer started with storage node %s, which cannot take the capture now. Restart the computer, so that it uses the master node."
 msgstr ""
 
 #, php-format
@@ -26709,6 +26712,10 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "The account could not be updated"
 #~ msgstr "无法读取临时文件"
+
+#, fuzzy
+#~ msgid "The capture storage node is not an enabled master node"
+#~ msgstr "存储组更新"
 
 #, fuzzy
 #~ msgid "The created task."

@@ -17803,10 +17803,6 @@ msgstr ""
 msgid "The capture destination overlaps a mount point: %s"
 msgstr ""
 
-#, fuzzy
-msgid "The capture storage node is not an enabled master node"
-msgstr "grupa nie ma włączonego węzła głównego"
-
 #, php-format
 msgid "The captured image is still in the dev folder and the task could not be put back (move failed: %s; task save failed: %s)"
 msgstr ""
@@ -19742,6 +19738,9 @@ msgstr ""
 msgid "The staged plugin no longer matches its manifest."
 msgstr "Przygotowana wtyczka nie zgadza się już ze swoim manifestem."
 
+msgid "The storage group of this capture has no enabled master node. Turn on \"Storage Node Master\" for one of its storage nodes."
+msgstr ""
+
 #, fuzzy
 msgid "The storage node did not send this log"
 msgstr "Węzeł nie odpowiadał przez sieć"
@@ -20166,6 +20165,10 @@ msgid "This client already has a reservation."
 msgstr "Ten węzeł magazynowania ma już taki adres"
 
 msgid "This client holds too many live tokens. Retry after the time in the Retry-After header."
+msgstr ""
+
+#, php-format
+msgid "This computer started with storage node %s, which cannot take the capture now. Restart the computer, so that it uses the master node."
 msgstr ""
 
 #, php-format
@@ -24477,6 +24480,10 @@ msgstr[2] "Problem"
 #, fuzzy
 #~ msgid "The account could not be updated"
 #~ msgstr "Nie udało się utworzyć konta FOG"
+
+#, fuzzy
+#~ msgid "The capture storage node is not an enabled master node"
+#~ msgstr "grupa nie ma włączonego węzła głównego"
 
 #, fuzzy
 #~ msgid "The credentials of the account could not be removed"
