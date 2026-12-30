@@ -1050,7 +1050,7 @@ abstract class FOGService extends FOGBase
      *
      * @throws \RuntimeException when the image has no usable place there
      *
-     * @return array{text: string, isNews: bool}|null
+     * @return array{text: string, log: string, isNews: bool}|null
      */
     protected function copySpaceRefusal(Image $image, int $nodeID): ?array
     {
@@ -2979,7 +2979,7 @@ abstract class FOGService extends FOGBase
                             _('%1$s: not copying to %2$s: %3$s'),
                             $shownName,
                             addcslashes((string)$nodename, "\0..\37\177"),
-                            addcslashes($noSpace['text'], "\0..\37\177")
+                            addcslashes($noSpace['log'], "\0..\37\177")
                         )
                     );
                 }

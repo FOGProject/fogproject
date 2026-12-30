@@ -9,8 +9,8 @@
  *  - v2: a body of 13 MB is a 413, and the reader took the limit, one byte and
  *    at most one stream chunk. With no Content-Length and with a wrong one;
  *  - v2: a body of exactly the limit is returned whole;
- *  - not v2: 13 MB is returned whole, and _jsonBody() decodes it. A gzip body
- *    is unpacked.
+ *  - not v2: 13 MB is returned whole, and _jsonBody() reads it as empty
+ *    (tests/json-body-limit.test.php). A gzip body is unpacked.
  *
  * This file needs no database. tests/api-v2-body-limit-db.test.php sends real
  * requests.
@@ -130,9 +130,9 @@ $exact = $pad($limit);
 $t->check('v2: a body of the limit is returned whole', $exact === $run(true, '_rawRequestBody', $exact));
 $t->check('v2: a small body is returned whole', '{"a":1}' === $run(true, '_rawRequestBody', '{"a":1}'));
 
-// ---- the other routes. These pass before the change too.
+// ---- the other routes.
 $t->check('not v2: 13 MB is returned whole', $large === $run(false, '_rawRequestBody', $large));
-$t->check('not v2: 13 MB of JSON is decoded', ['name' => 'a'] === $run(false, '_jsonBody', $large));
+$t->check('not v2: _jsonBody() reads 13 MB as empty', [] === $run(false, '_jsonBody', $large));
 $_SERVER['HTTP_CONTENT_ENCODING'] = 'gzip';
 $t->check(
     'not v2: a gzip body is unpacked',

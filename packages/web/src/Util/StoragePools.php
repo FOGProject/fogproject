@@ -1194,6 +1194,12 @@ class StoragePools extends FOGBase
         );
     }
 
+    /** spaceRefusal() for a reader who may not see the storage node. */
+    public static function shortSpaceText(): string
+    {
+        return _('The storage pool of this image is below its minimum free space.');
+    }
+
     /**
      * spaceRefusal() for a copy of an image to a node.
      *
@@ -1202,15 +1208,17 @@ class StoragePools extends FOGBase
      *
      * @throws \RuntimeException when the image has no usable place there
      *
-     * @return array{text: string, isNews: bool}|null null when the copy can
-     *   start. `isNews` is true once an hour for each pool: write a line then.
+     * @return array{text: string, log: string, isNews: bool}|null null when the
+     *   copy can start. Store and show `text`. `log` has the path and the numbers,
+     *   for the service log only. `isNews` is true once an hour for each pool:
+     *   write a line then.
      */
     public static function copySpaceRefusal(Image $image, int $nodeID): ?array
     {
         $node = new StorageNode($nodeID);
         $poolID = StoragePaths::capturePlacement($image, $node);
-        $text = static::spaceRefusal($node, $poolID);
-        if (null === $text) {
+        $refusal = static::spaceRefusal($node, $poolID);
+        if (null === $refusal) {
             return null;
         }
         $key = $nodeID . '|' . (int)$poolID;
@@ -1218,7 +1226,7 @@ class StoragePools extends FOGBase
         if ($isNews) {
             self::$_refusedAt[$key] = time();
         }
-        return ['text' => $text, 'isNews' => $isNews];
+        return ['text' => self::shortSpaceText(), 'log' => $refusal, 'isNews' => $isNews];
     }
 
     /**

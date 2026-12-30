@@ -101,7 +101,8 @@ class StoragePaths extends FOGBase
 
     /**
      * A refusal that names a path or a storage node. Its previous exception has
-     * the text without the name, which screenText() gives to a computer.
+     * the text without the name, which screenText() gives to a computer and to
+     * a user who may not see the storage node.
      */
     private static function pathProblem(string $text, string $name, string $short): \RuntimeException
     {
@@ -110,24 +111,43 @@ class StoragePaths extends FOGBase
 
     /**
      * The text of a refusal of resolve(), placement(), capturePlacement() or
-     * archiveStore() for the screen of a computer: with no signed-in user it
-     * names no path, and the fault log has the full text (#4172).
+     * archiveStore() for the screen. A computer with no signed-in user (#4172),
+     * and a user who may not see the storage node (#4423), read no path. The
+     * fault log then has the full text.
      */
     public static function screenText(\RuntimeException $e, StorageNode $node): string
     {
-        $short = $e->getPrevious();
-        if (!self::isComputer() || !$short instanceof \RuntimeException || $short instanceof \PDOException) {
+        $short = self::shortText($e);
+        if (null === $short || self::canReadPath((int)$node->get('id'))) {
             return $e->getMessage();
         }
         self::$logged[$e->getMessage()] = true;
-        self::logFaultOnce(sprintf('A computer was refused. Storage node %s: %s', $node->get('name'), $e->getMessage()));
-        return $short->getMessage();
+        self::logFaultOnce(sprintf(
+            '%s was refused. Storage node %s: %s',
+            self::isComputer() ? 'A computer' : 'A user',
+            $node->get('name'),
+            $e->getMessage()
+        ));
+        return $short;
+    }
+
+    /** The text of a refusal without its path or name, null when it has none. */
+    public static function shortText(\Throwable $e): ?string
+    {
+        $short = $e->getPrevious();
+        return $short instanceof \RuntimeException && !$short instanceof \PDOException ? $short->getMessage() : null;
     }
 
     /** Did screenText() log this refusal in this request? */
     public static function isLogged(\Throwable $e): bool
     {
         return isset(self::$logged[$e->getMessage()]);
+    }
+
+    /** Can the reader of a refusal see a path of this storage node? A service can. */
+    private static function canReadPath(int $nodeID): bool
+    {
+        return !self::isComputer() && self::canName($nodeID);
     }
 
     /** Is this a web request with no signed-in user, such as a boot? */
@@ -1289,7 +1309,8 @@ class StoragePaths extends FOGBase
     /**
      * Admit a capture before its task is made. Each writer of a new capture
      * task asks this, and pins the pool on the task. The free space comes last:
-     * see StoragePools::spaceRefusal().
+     * see StoragePools::spaceRefusal(). Its path and numbers are for a user who
+     * can see the node, and for a service. For all others they go to the log.
      *
      * @return int|null the pool to pin, null for the store of the node itself
      *
@@ -1310,7 +1331,8 @@ class StoragePaths extends FOGBase
         }
         $refusal = StoragePools::spaceRefusal($node, $poolID);
         if (null !== $refusal) {
-            throw new DeployRefused($refusal);
+            $short = new \RuntimeException(StoragePools::shortSpaceText());
+            throw new DeployRefused(self::screenText(new \RuntimeException($refusal, 0, $short), $node));
         }
         return $poolID;
     }
@@ -1557,12 +1579,15 @@ class StoragePaths extends FOGBase
         // either. Asked only when a pool is out.
         if ($refusal && (!$serving || !DeployPolicy::filterCandidates((int)$image->get('id'), $serving))) {
             list($row, $why) = $refusal;
-            $isComputer = self::isComputer();
-            if ($isComputer) {
-                self::logFaultOnce('A computer was refused. ' . self::deployRefusal($image, $row, $why, $kind, true));
+            $canRead = self::canReadPath((int)$row['nodeID']);
+            if (!$canRead) {
+                self::logFaultOnce(
+                    (self::isComputer() ? 'A computer' : 'A user') . ' was refused. '
+                    . self::deployRefusal($image, $row, $why, $kind, true)
+                );
             }
             throw new DeployRefused(
-                self::deployRefusal($image, $row, $why, $kind, !$isComputer && self::canName((int)$row['nodeID'])),
+                self::deployRefusal($image, $row, $why, $kind, $canRead),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
@@ -1761,10 +1786,11 @@ class StoragePaths extends FOGBase
     public static function assertPoolArchive(StorageNode $node, $ssh): void
     {
         if (!$ssh->supportsPoolArchive((string)$node->get('webroot'))) {
-            throw new \RuntimeException(sprintf(
+            throw self::pathProblem(
                 _('The storage node %s cannot keep older generations on an additional pool yet. Update the node and try again.'),
-                $node->get('name')
-            ));
+                (string)$node->get('name'),
+                _('The storage node cannot keep older generations on an additional pool yet. Update the node and try again.')
+            );
         }
     }
 
