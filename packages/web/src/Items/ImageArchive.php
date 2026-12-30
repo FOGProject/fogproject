@@ -38,6 +38,42 @@ use FOG\Base\FOGController;
  */
 class ImageArchive extends FOGController
 {
+    private const STORE_FIELD = 'archivePathID';
+
+    /**
+     * Persist the historical store without adding a reflected API field.
+     */
+    public function __construct($data = '')
+    {
+        $this->databaseFields[self::STORE_FIELD] = 'iaPathID';
+        parent::__construct($data);
+    }
+
+    /**
+     * Record the store while the capture hands off the archive.
+     */
+    public function pinArchiveStore(int $poolID): void
+    {
+        if ((int)$this->get('id') > 0) {
+            throw new \LogicException('The initial archive store is insert-only');
+        }
+        $this->set(self::STORE_FIELD, $poolID);
+    }
+
+    /** @return mixed */
+    public function get($key = '')
+    {
+        $value = parent::get($key);
+        if ('' === $key && is_array($value)) {
+            unset($value[self::STORE_FIELD]);
+        }
+        return $value;
+    }
+
+    /**
+     * The states ImageArchiveManager and TaskQueue write.
+     */
+    const STATES = ['pending', 'archived', 'broken', 'deleting'];
     /**
      * The characters that iaPendingPath holds. A database server that is not
      * strict cuts a longer path without an error, and the row would then
@@ -71,7 +107,10 @@ class ImageArchive extends FOGController
         'state' => 'iaState',
         'pendingPath' => 'iaPendingPath',
         'bytes' => 'iaBytes',
-        'created' => 'iaCreated'
+        'created' => 'iaCreated',
+        'protected' => 'iaProtected',
+        'label' => 'iaLabel',
+        'captureSettings' => 'iaCaptureSettings'
     ];
     /**
      * The required fields. iaCreated is a NOT NULL date, so it is required

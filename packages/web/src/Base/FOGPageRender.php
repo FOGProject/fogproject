@@ -30,7 +30,9 @@ use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
+use FOG\Items\Host;
 use FOG\Items\HostNetworkNeighbor;
+use FOG\Items\Image;
 use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
 use FOG\Items\Site;
@@ -41,6 +43,8 @@ use FOG\Managers\SiteManager;
 use FOG\Managers\SnapinManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\FirmwareApproval;
+use FOG\Util\ImagingEngine;
 
 trait FOGPageRender
 {
@@ -101,6 +105,17 @@ trait FOGPageRender
      *                          bundle is outside the user's sites.
      *                          Presentation only: the server refuses the
      *                          add, remove and edit either way.
+     * @param bool   $allowAdd  whether the tab has "Add selected". False for a
+     *                          user who may see the rows and not change them,
+     *                          together with $allowRemove (#4043).
+     * @param string $action    the address the buttons post to; '' for the
+     *                          tab's own address on this node.
+     * @param array  $single    a column that marks one row, and the button that
+     *                          moves the mark to the ticked row: 'header' is
+     *                          the heading of the column, 'id' and 'text' are
+     *                          the ID and the text of the button, 'props' more
+     *                          attributes of the button. The script is the
+     *                          `single` option of $.registerAssociationTab().
      *
      * @return void
      */
@@ -115,7 +130,10 @@ trait FOGPageRender
         $noun = '',
         $allowRemove = true,
         $assocHeader = '',
-        $locked = false
+        $locked = false,
+        $allowAdd = true,
+        $action = '',
+        array $single = []
     ) {
         $this->headerData = [
             $colHeader,
@@ -125,16 +143,21 @@ trait FOGPageRender
             [],
             []
         ];
+        if ($single) {
+            array_splice($this->headerData, 1, 0, [$single['header']]);
+            array_splice($this->attributes, 1, 0, [[]]);
+        }
         $props = ' method="post" action="'
-            . self::makeTabUpdateURL(
-                $tabSlug,
-                $this->obj->get('id')
+            . (
+                '' !== $action
+                ? $action
+                : self::makeTabUpdateURL($tabSlug, $this->obj->get('id'))
             )
             . '" ';
 
         // A locked add carries data-add-locked, which only the assoc tab's
         // script reads, so a row selection does not enable the button again.
-        $buttons = self::makeButton(
+        $buttons = !$allowAdd ? '' : self::makeButton(
             "$tabSlug-send",
             _('Add selected'),
             $sendClass,
@@ -150,6 +173,14 @@ trait FOGPageRender
                 $locked
                     ? $props . ' disabled="disabled" data-remove-locked="1" '
                     : $props
+            );
+        }
+        if ($single) {
+            $buttons .= self::makeButton(
+                $single['id'],
+                $single['text'],
+                'btn btn-secondary float-start',
+                'type="button" disabled="disabled"' . $props . ($single['props'] ?? '')
             );
         }
 
@@ -176,7 +207,13 @@ trait FOGPageRender
         }
         echo '</div>';
         echo '<div class="card-body">';
+        $baseHeaderCount = count($this->headerData);
+        if ('host' === $delItem && Authorization::can('host.view')) {
+            $this->appendHostAssetHeaders();
+        }
         $this->render(12, "$tabSlug-table", $buttons);
+        $this->headerData = array_slice($this->headerData, 0, $baseHeaderCount);
+        $this->attributes = array_slice($this->attributes, 0, $baseHeaderCount);
         echo '</div>';
         echo '<div class="card-footer">';
         // Without the button there is nothing to open this, and the confirm
@@ -185,6 +222,137 @@ trait FOGPageRender
         echo $createModal;
         echo '</div>';
         echo '</div>';
+    }
+
+    /**
+     * The $single argument of renderAssocTab() for the storage groups of an
+     * image or a snapin.
+     *
+     * @param string $tabSlug the tab
+     *
+     * @return array
+     */
+    protected static function primaryGroupColumn($tabSlug)
+    {
+        return [
+            'header' => _('Primary'),
+            'id' => "$tabSlug-primary-send",
+            'text' => _('Make primary'),
+            'props' => self::dataAttributes([
+                'hint' => _('Select one associated group that is not the primary group.'),
+                'locked-title' => _('Make another group primary first, or use Remove selected.')
+            ])
+        ];
+    }
+
+    /**
+     * The dialog that asks before the `single` button of renderAssocTab()
+     * posts. $.singleDialog() shows it and writes the name of the row.
+     *
+     * @param string $id     The ID of the dialog.
+     * @param string $commit The title, and the text of the commit button.
+     * @param string $text   The question, with %1$s for the name of the row.
+     *
+     * @return string
+     */
+    protected static function singleDialog($id, $commit, $text)
+    {
+        return self::makeModal(
+            $id,
+            '<h4 class="card-title">' . $commit . '</h4>',
+            '<p' . self::dataAttributes(['text' => $text]) . '></p>',
+            self::makeButton(
+                $id . '-cancel',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                $id . '-confirm',
+                $commit,
+                'btn btn-danger float-end',
+                'type="button"'
+            )
+        );
+    }
+
+    /**
+     * Raw attribute text that says when a form field applies (#3385).
+     *
+     * js/fog/fog.conditional.fields.js reads it: it hides the field's row
+     * while $showWhen does not hold, and makes the field required while
+     * $requireWhen holds. A hidden field keeps its value and still posts it.
+     * Pass the text in a helper's raw attribute argument, as fogField().
+     *
+     *     self::fieldWhen(['engine' => ['wim']])
+     *
+     * Each key is the id of a controller, each value the list of the values
+     * that match, ['not' => values] or ['min' => number]. All the keys must
+     * match. A list of such rule sets means that any one may match. A
+     * checkbox is 'checked' or 'unchecked'. A controller that is not a form
+     * control states its value in data-value.
+     *
+     * While $enableWhen does not hold, the field is disabled and does not
+     * post. On an element that is not a form control, a show rule toggles
+     * that element and an enable rule disables the controls inside it.
+     *
+     * The browser rule is a convenience: a direct POST and the API skip it.
+     * The model enforces its own with $databaseFieldsRequiredWhen.
+     *
+     * Public and static so a plugin hook, which is not a FOGPage, uses the
+     * same helper, as with renderAssocCreate().
+     *
+     * @param array $showWhen    controller id => values that show the field;
+     *                           [] always shows it
+     * @param array $requireWhen controller id => values that require it
+     * @param array $enableWhen  controller id => values that enable it
+     *
+     * @return string
+     */
+    public static function fieldWhen(
+        array $showWhen,
+        array $requireWhen = [],
+        array $enableWhen = []
+    ) {
+        $text = static function ($values) {
+            return array_map('strval', array_values((array)$values));
+        };
+        $ruleSet = static function (array $set) use ($text) {
+            foreach ($set as $controller => $values) {
+                if (is_array($values) && isset($values['not'])) {
+                    $set[$controller] = ['not' => $text($values['not'])];
+                } elseif (is_array($values) && isset($values['min'])) {
+                    $set[$controller] = ['min' => $values['min']];
+                } else {
+                    $set[$controller] = $text($values);
+                }
+            }
+            return $set;
+        };
+        $extra = '';
+        $kinds = [
+            'show' => $showWhen,
+            'require' => $requireWhen,
+            'enable' => $enableWhen
+        ];
+        foreach ($kinds as $kind => $rules) {
+            if (count($rules) < 1) {
+                continue;
+            }
+            // A list of rule sets means OR.
+            $rules = array_keys($rules) === range(0, count($rules) - 1)
+                ? array_map($ruleSet, $rules)
+                : $ruleSet($rules);
+            // The JSON_HEX flags leave no quote, & or < in a value, so the
+            // single-quoted attribute needs no other escaping.
+            $extra .= ' data-' . $kind . "-when='"
+                . json_encode(
+                    $rules,
+                    JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+                )
+                . "'";
+        }
+        return $extra;
     }
 
     /**
@@ -248,6 +416,38 @@ trait FOGPageRender
         $ownerId,
         $noun = ''
     ) {
+        list($action, $modal) = self::_assocCreate($tabSlug, $createNode, $ownerId, $noun);
+        if (null === $action) {
+            return '';
+        }
+        // float-end so it sits on the right with "Add selected": creating is
+        // non-destructive, and destructive actions stay left (the "Remove
+        // selected" side) so destroying something takes deliberate travel.
+        // Secondary rather than primary keeps "Add selected" the row's primary.
+        $buttons .= self::makeButton(
+            $action['id'],
+            $action['text'],
+            'btn btn-secondary float-end',
+            ' type="button" ' . $action['props'] . ' '
+        );
+        return $modal;
+    }
+
+    /**
+     * The "Create New X" action of an association tab and the dialog it opens,
+     * for renderAssocCreate() and renderSoftwareGrid(). The parameters and the
+     * access control are those of renderAssocCreate().
+     *
+     * @param string $tabSlug    The association tab slug.
+     * @param string $createNode The node owning the create form.
+     * @param mixed  $ownerId    Id of the entity being edited.
+     * @param string $noun       Optional display name.
+     *
+     * @return array [the action for makeActionGroup(), the dialog markup], or
+     *               [null, ''] for a user who may not create and associate
+     */
+    private static function _assocCreate($tabSlug, $createNode, $ownerId, $noun = '')
+    {
         // Associating the new item posts to the edit of the page that holds
         // the tab, so that post must be accepted too.
         global $node;
@@ -257,29 +457,24 @@ trait FOGPageRender
                 Authorization::resolvePagePermission($node, 'edit', true)
             )
         ) {
-            return '';
+            return [null, ''];
         }
         $label = _('Create New') . ' '
             . ('' !== $noun ? $noun : ucfirst(_($createNode)));
-        // float-end so it sits on the right with "Add selected": creating is
-        // non-destructive, and destructive actions stay left (the "Remove
-        // selected" side) so destroying something takes deliberate travel.
-        // Secondary rather than primary keeps "Add selected" the row's primary.
         // The node and the association endpoint ride on the button as data
         // attributes -- that is what the JS reads, so no URL is rebuilt there.
-        $buttons .= self::makeButton(
-            "$tabSlug-create",
-            $label,
-            'btn btn-secondary float-end',
-            sprintf(
-                ' type="button" data-create-node="%s" data-assoc-action="%s" ',
+        $action = [
+            'id' => "$tabSlug-create",
+            'text' => $label,
+            'props' => sprintf(
+                'data-create-node="%s" data-assoc-action="%s"',
                 \Initiator::e($createNode),
                 \Initiator::e(
                     self::makeTabUpdateURL($tabSlug, $ownerId)
                 )
             )
-        );
-        return self::makeModal(
+        ];
+        $modal = self::makeModal(
             "$tabSlug-createModal",
             $label,
             sprintf(
@@ -302,6 +497,7 @@ trait FOGPageRender
             'primary',
             'modal-lg'
         );
+        return [$action, $modal];
     }
 
     /**
@@ -316,11 +512,14 @@ trait FOGPageRender
      * Write controls (Save, Link, Create, Remove, the Action select, the
      * drag handle) exist only for a user who holds {node}.edit. This is
      * presentation only: the POST is gated on the server as before. Create
-     * also needs software.create, which renderAssocCreate() checks.
+     * also needs software.create, which _assocCreate() checks.
      *
-     * The header buttons are one right cluster inside .card-tools. That is a
-     * block container, so float-end siblings land first-emitted rightmost:
-     * Link (primary) is emitted first and Create (secondary) after it.
+     * Every button sits below the rows, in the card footer (rule R3 of the
+     * grid consistency plan), and no row carries a button (R2). The footer is
+     * a block container, so float-end siblings land first-emitted rightmost:
+     * Save (primary) is emitted first, then one secondary button: Link, with
+     * Create in its menu. Without Create, Link is a plain button with no arrow.
+     * Remove selected is the destructive action, so it floats left.
      *
      * @param string $tabSlug   the tab slug: 'host-software' or 'group-software'
      * @param string $node      the node being edited: 'host' or 'group'
@@ -329,7 +528,7 @@ trait FOGPageRender
      * @param bool   $locked    whether the grid is locked: Link is shown
      *                          disabled and Create is left out, and the grid
      *                          is read-only (no Action select, remove, drag
-     *                          or row checkbox; Save and Remove selected
+     *                          or selection; Save and Remove selected
      *                          disabled). #2707, a bundle with a grantor
      *                          outside the user's sites. Presentation only.
      *
@@ -361,23 +560,23 @@ trait FOGPageRender
         $buttons = '';
         $modals = '';
         if ($canEdit) {
-            $buttons = self::makeButton(
-                "$tabSlug-link",
-                _('Link software'),
-                'btn btn-primary float-end',
-                $locked
-                    ? ' type="button" disabled="disabled" '
-                    : ' type="button" '
-            );
-            // Appends the Create button after Link, so it lands to its left.
+            $actions = [[
+                'id' => "$tabSlug-link",
+                'text' => _('Link software'),
+                'props' => $locked ? 'disabled="disabled"' : ''
+            ]];
             if (!$locked) {
-                $modals .= self::renderAssocCreate(
+                list($create, $modals) = self::_assocCreate(
                     $tabSlug,
                     'software',
-                    $buttons,
                     $this->obj->get('id')
                 );
+                if (null !== $create) {
+                    $actions[] = $create;
+                }
             }
+            // Secondary: Save is the one primary of the footer's right cluster.
+            $buttons = self::makeActionGroup($actions, 'right');
             $modals .= self::makeModal(
                 "$tabSlug-linkModal",
                 _('Link software'),
@@ -399,8 +598,7 @@ trait FOGPageRender
                 '',
                 'primary'
             );
-            // The forced choice for Remove, for one row or for every row
-            // checked. Cancel is dismiss (left); the two answers follow in
+            // The forced choice for Remove, for every row selected. Cancel is dismiss (left); the two answers follow in
             // emission order, the destructive one rightmost.
             $modals .= self::makeModal(
                 "$tabSlug-removeModal",
@@ -465,8 +663,6 @@ trait FOGPageRender
             'loadFailed' => _('The effective software could not be loaded.'),
             'disabled' => _('disabled'),
             'superseded' => _('superseded'),
-            'remove' => _('Remove'),
-            'removeLink' => _('Remove link'),
             'undo' => _('Undo'),
             'willUnlink' => _('Will stop managing'),
             'willLink' => _('Will link on save'),
@@ -484,11 +680,6 @@ trait FOGPageRender
         echo '<h4 class="card-title">';
         echo _('Software');
         echo '</h4>';
-        if ('' !== $buttons) {
-            echo '<div class="card-tools float-end">';
-            echo $buttons;
-            echo '</div>';
-        }
         if ('' !== $helpBlock) {
             echo '<p class="form-text">';
             echo $e($helpBlock);
@@ -513,15 +704,14 @@ trait FOGPageRender
                 : '')
             . '>';
         echo '<thead><tr>';
-        // The first column is the row checkbox (bulk remove); the second
-        // holds the drag handle, the position and the up/down buttons.
+        // The first column holds the drag handle, the position and the
+        // up/down buttons.
         $heads = [
-            '', '#', _('Software'), _('Package'), _('Backend'), _('Action')
+            '#', _('Software'), _('Package'), _('Backend'), _('Action')
         ];
         if ($isHost) {
             $heads[] = _('Last result');
         }
-        $heads[] = '';
         foreach ($heads as $head) {
             echo '<th>' . $e($head) . '</th>';
         }
@@ -535,8 +725,10 @@ trait FOGPageRender
                 'btn btn-primary float-end',
                 $locked ? $props . ' disabled="disabled" ' : $props
             );
-            // Destructive, so left. Opens the same forced choice as a row's
-            // Remove, for every checked row.
+            // Link, with Create in its menu, to the left of Save.
+            echo $buttons;
+            // Destructive, so left. Opens the forced choice (uninstall or
+            // stop managing) for every selected row.
             echo self::makeButton(
                 "$tabSlug-remove-selected",
                 _('Remove selected'),
@@ -561,13 +753,26 @@ trait FOGPageRender
      * @param array  $attributes The per-column attribute arrays.
      * @param string $title      The box title (already translated).
      * @param string $tableId    The DataTable element id.
+     * @param bool   $assets     True for the grid that also shows asset columns.
+     * @param string $buttons    The buttons below the table, as HTML.
      *
      * @return void
      */
-    protected function renderHistoryTab(array $headerData, array $attributes, $title, $tableId)
-    {
+    protected function renderHistoryTab(
+        array $headerData,
+        array $attributes,
+        $title,
+        $tableId,
+        bool $assets = false,
+        string $buttons = ''
+    ) {
         $this->headerData = $headerData;
         $this->attributes = $attributes;
+        if ($assets && Authorization::can('host.view')) {
+            // The description header of some history grids has no attributes.
+            $this->attributes = array_pad($attributes, count($headerData), []);
+            $this->appendHostAssetHeaders();
+        }
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">';
@@ -575,7 +780,7 @@ trait FOGPageRender
         echo '</h4>';
         echo '</div>';
         echo '<div class="card-body">';
-        $this->render(12, $tableId);
+        $this->render(12, $tableId, $buttons);
         echo '</div>';
         echo '</div>';
     }
@@ -590,15 +795,20 @@ trait FOGPageRender
      *
      * @param string $route  the Route resource to list (e.g. 'tasklog')
      * @param array  $filter the tab's own filter, with no search in it
+     * @param bool   $assets true for the grid that also shows asset columns
      *
      * @return void
      */
-    private function _listHistory($route, array $filter)
+    private function _listHistory($route, array $filter, bool $assets = false)
     {
         // true: the count ignores the request, so it has no search.
         Route::count($route, $filter, true);
         $total = (int)Route::$data['total'];
-        Route::listem($route, $filter);
+        if ($assets) {
+            Route::listemGrid($route, $filter);
+        } else {
+            Route::listem($route, $filter);
+        }
         Route::$data['recordsTotal'] = min(
             (int)Route::$data['recordsTotal'],
             $total
@@ -617,10 +827,14 @@ trait FOGPageRender
      *
      * @return void
      */
-    protected function renderHistoryData($scope, $route)
+    protected function renderHistoryData($scope, $route, bool $assets = false)
     {
         header('Content-type: application/json');
-        $this->_listHistory($route, ['hostID' => $scope]);
+        $this->_listHistory(
+            $route,
+            ['hostID' => $assets ? ($scope ?: [-1]) : $scope],
+            $assets
+        );
         echo Route::getData();
         exit;
     }
@@ -636,7 +850,7 @@ trait FOGPageRender
      *
      * @return void
      */
-    protected function renderSnapinHistoryData($scope)
+    protected function renderSnapinHistoryData($scope, bool $assets = false)
     {
         header('Content-type: application/json');
         $checkStates = [
@@ -645,7 +859,7 @@ trait FOGPageRender
         ];
 
         $snapinJobs = self::positiveIntIds(
-            Route::getIds('snapinjob', ['hostID' => $scope])
+            Route::getIds('snapinjob', ['hostID' => $assets && !$scope ? [-1] : $scope])
         );
 
         // If there are no jobs in scope, return an empty datatable payload and
@@ -664,10 +878,8 @@ trait FOGPageRender
 
         $this->_listHistory(
             'snapintask',
-            [
-                'jobID' => $snapinJobs,
-                'stateID' => $checkStates
-            ]
+            ['jobID' => $snapinJobs, 'stateID' => $checkStates],
+            $assets
         );
 
         echo Route::getData();
@@ -731,8 +943,125 @@ trait FOGPageRender
             '',
             '',
             '',
-            $extra
+            $extra,
+            'host' === $itemType
         );
+    }
+
+    /**
+     * Asset column headings, keyed by their DataTables data source.
+     *
+     * @return array<string, string>
+     */
+    protected static function hostAssetHeaders(): array
+    {
+        return array_combine(
+            array_keys(Host::ASSET_COLUMNS),
+            array_merge([_('Hardware Model')], self::otherTagLabels())
+        );
+    }
+
+    /**
+     * Append the shared optional columns to the current grid.
+     *
+     * @return void
+     */
+    protected function appendHostAssetHeaders()
+    {
+        foreach (self::hostAssetHeaders() as $key => $label) {
+            $this->headerData[] = \Initiator::e($label);
+            $this->attributes[] = ['data-host-asset' => $key];
+        }
+    }
+
+    /**
+     * Writes the optional headers of an Overview table.
+     *
+     * @return void
+     */
+    protected static function renderOverviewAssetHeaders()
+    {
+        if (Authorization::can('host.view')) {
+            foreach (self::hostAssetHeaders() as $key => $label) {
+                echo '<th data-host-asset="' . \Initiator::e($key) . '">'
+                    . \Initiator::e($label) . '</th>';
+            }
+        }
+    }
+
+    /**
+     * Sends an Overview grid over a scoped query with a hosts relation.
+     *
+     * @param array  $fields grid keys mapped to trusted SQL expressions
+     * @param string $from   trusted FROM clause, including the hosts table
+     * @param string $scope  trusted WHERE predicate, applied to all counts
+     * @param array  $format display formatters keyed by grid key
+     * @param array  $order  alternate order aliases keyed by grid key
+     * @param string $cap    trusted "<order> LIMIT <n>" that bounds the rows and
+     *                       counts of a user without host.view
+     * @param array  $nogroup grid keys that a person cannot group the grid by
+     *
+     * @return void
+     */
+    protected function sendOverviewAssetGrid(
+        array $fields,
+        string $from,
+        string $scope,
+        array $format = [],
+        array $order = [],
+        string $cap = '',
+        array $nogroup = []
+    ) {
+        parse_str(file_get_contents('php://input'), $request);
+        $viewsHosts = Authorization::can('host.view');
+        $assets = $viewsHosts ? Host::assetGridColumns($request) : [];
+        $columns = [];
+        $select = [];
+        foreach ($fields as $key => $expression) {
+            $select[] = "$expression AS `$key`";
+            $column = ['db' => $key, 'dt' => $key];
+            if (isset($format[$key])) {
+                $column['formatter'] = $format[$key];
+            }
+            if (isset($order[$key])) {
+                $column['order'] = $order[$key];
+            }
+            $column['nogroup'] = in_array($key, $nogroup, true);
+            $columns[] = $column;
+        }
+        foreach ($assets as $asset) {
+            $select[] = '`' . $asset['db'] . '`';
+            $columns[] = $asset;
+        }
+        $query = '(SELECT ' . implode(', ', $select) . ' FROM ' . $from
+            . ($assets === [] ? '' : Host::ASSET_JOINS)
+            . ' WHERE ' . $scope
+            . ($viewsHosts || $cap === '' ? '' : ' ORDER BY ' . $cap) . ')';
+        $query = str_replace('%', '%%', $query) . ' AS `%s`';
+        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
+            FOGManagerController::complex(
+                $request,
+                'overviewRows',
+                'id',
+                $columns,
+                "SELECT `%s` FROM $query %s %s %s",
+                "SELECT COUNT(`%s`) FROM $query %s",
+                "SELECT COUNT(`%s`) FROM $query",
+                null,
+                null,
+                'id'
+            )
+        ));
+    }
+
+    /**
+     * Quotes a translated display value in an Overview SQL expression.
+     *
+     * @return string
+     */
+    protected static function overviewSqlText(string $value): string
+    {
+        return "CONVERT(X'" . bin2hex($value) . "' USING utf8mb4)";
     }
 
     /**
@@ -915,7 +1244,8 @@ trait FOGPageRender
      * @return void
      */
     /**
-     * Builds the data- attributes tying one info-card note to a form control.
+     * Builds the attributes that tie one info-card note to what changes it,
+     * most often a form control.
      *
      * Accepts either a bare CSS selector, or an array carrying the two labels
      * a checkbox toggles between:
@@ -932,6 +1262,11 @@ trait FOGPageRender
      *
      *     ['assoc' => 'group-host']
      *
+     * A value that the page's own script writes after an action names the id
+     * for its element:
+     *
+     *     ['id' => 'image-note-srvsize']
+     *
      * @param mixed $source One entry from $this->noteSources, or null.
      *
      * @return string The attributes, leading space included, or ''.
@@ -943,6 +1278,9 @@ trait FOGPageRender
         }
         if (!is_array($source)) {
             return '';
+        }
+        if (($source['id'] ?? '') && !($source['sel'] ?? '')) {
+            return ' id="' . \Initiator::e($source['id']) . '"';
         }
         if (($source['assoc'] ?? '') && !($source['sel'] ?? '')) {
             return ' data-note-assoc="' . \Initiator::e($source['assoc']) . '"';
@@ -1344,7 +1682,7 @@ trait FOGPageRender
      * a tab-update form tag, a single card with the pre-rendered fields in the
      * body, and a footer holding the action buttons plus the delete modal.
      *
-     * @param string $idBase   id base (e.g. 'module' -> 'module-general-form')
+     * @param string $idBase   id base (e.g. 'site' -> 'site-general-form')
      * @param string $rendered pre-rendered form fields (self::formFields(...))
      * @param string $buttons  the footer action buttons markup
      * @param string $enctype  form enctype, default urlencoded
@@ -1502,12 +1840,8 @@ trait FOGPageRender
      * `group`, or `both`. Neither is derived here; the caller passes the
      * access values it wants and gets back the accordion.
      *
-     * The anchor is the caller's, because the users of this need different
-     * links from the same rows: the host edit page tasks one host and names
-     * it in the URL, while the list tasks whatever is selected and has to
-     * defer that to the browser. Everything around the anchor -- the
-     * collapsible cards, the striped tables, the hooks a plugin adds rows
-     * through -- is the same either way.
+     * The "Queue Task" dialogs of the host list and the group list use it.
+     * The Tasks tabs draw the same rows with taskTypeTable().
      *
      * THE POWER PANE, AND WHY IT SITS IN THE MIDDLE. Shut down, restart and
      * wake are tasks in every sense that matters: each acts on the machines
@@ -1546,57 +1880,17 @@ trait FOGPageRender
         $advancedHook = '',
         ?callable $powerAnchor = null
     ) {
-        $items = Route::getList(
-            'tasktype',
-            ['access' => $access],
-            'AND',
-            'id'
-        );
-
-        $power = [];
-        if (null !== $powerAnchor) {
-            // Icons chosen from the set the task types already use, so the
-            // pane does not look like it came from somewhere else.
-            $power[$powerAnchor('shutdown', _('Shut Down'), 'power-off')] = _(
-                'Shuts down the selected machines. The FOG client carries '
-                . 'this out at its next check-in, so a machine that is off, '
-                . 'or has no client installed, is unaffected.'
-            );
-            $power[$powerAnchor('reboot', _('Restart'), 'arrow-rotate-right')]
-                = _(
-                    'Restarts the selected machines. As with Shut Down, the '
-                    . 'FOG client carries this out at its next check-in.'
-                );
-        }
-
         $panes = [];
-        foreach ([0, 1] as $advanced) {
-            $data = [];
-            foreach ($items as $TaskType) {
-                if ($advanced != $TaskType->isAdvanced) {
-                    continue;
-                }
-                // A type the role may not start is not offered (GH-1878).
-                if (!Authorization::canTaskType($TaskType->id)) {
-                    continue;
-                }
-                // Wake-Up belongs with the other two power actions, not in
-                // whichever pane ttIsAdvanced happens to put it in. Moved
-                // rather than copied: offering the same task twice in one
-                // accordion is worse than offering it in the wrong place.
-                if (count($power) > 0
-                    && TaskType::WAKE_UP == $TaskType->id
-                ) {
-                    $power[$anchor($TaskType)] = $TaskType->description;
-                    continue;
-                }
-                $data[$anchor($TaskType)] = $TaskType->description;
-            }
-            $hook = $advanced ? $advancedHook : $basicHook;
-            if ($hook) {
-                self::$HookManager->processEvent($hook, ['data' => &$data]);
-            }
-            $panes[$advanced] = self::stripedTable($data);
+        foreach ($this->taskTypeRows(
+            $access,
+            $anchor,
+            $basicHook,
+            $advancedHook,
+            $powerAnchor
+        ) as $part => $rows) {
+            $panes[$part] = self::stripedTable(
+                array_column($rows, 'description', 'anchor')
+            );
         }
 
         // Basic, Power, Advanced. The order is the answer to "what am I most
@@ -1607,16 +1901,16 @@ trait FOGPageRender
                 'id' => 'Basic',
                 'title' => _('Basic Tasks'),
                 'class' => 'primary',
-                'body' => $panes[0],
+                'body' => $panes['basic'],
                 'open' => true
             ]
         ];
-        if (count($power) > 0) {
+        if ('' !== $panes['power']) {
             $cards[] = [
                 'id' => 'Power',
                 'title' => _('Power'),
                 'class' => 'info',
-                'body' => self::stripedTable($power),
+                'body' => $panes['power'],
                 'open' => false
             ];
         }
@@ -1624,7 +1918,7 @@ trait FOGPageRender
             'id' => 'Advanced',
             'title' => _('Advanced Tasks'),
             'class' => 'warning',
-            'body' => $panes[1],
+            'body' => $panes['advanced'],
             'open' => false
         ];
 
@@ -1662,6 +1956,425 @@ trait FOGPageRender
     }
 
     /**
+     * The task types to offer, in the parts basic, power and advanced.
+     *
+     * The one source of the "Queue Task" accordion and of the table on the
+     * Tasks tabs. The anchor is the caller's: a Tasks tab names its host or
+     * group in the URL, while a list tasks whatever is selected and has to
+     * defer that to the browser.
+     *
+     * A type the role may not start is not offered (GH-1878). Shut Down and
+     * Restart are not task types, so that check does not apply to them.
+     *
+     * A hook gets anchor => description, and can add, change or remove a row.
+     * No description is escaped here. 'core' says that the row is still the one
+     * core gave the hook: taskTypeTable() escapes those.
+     *
+     * @param array         $access       ttIsAccess values to include.
+     * @param callable      $anchor       fn(stdClass $TaskType): string.
+     * @param string        $basicHook    Event fired with the basic rows.
+     * @param string        $advancedHook Event fired with the advanced rows.
+     * @param callable|null $powerAnchor  fn(string $action, string $label,
+     *                                    string $icon): string, the link for
+     *                                    shutdown and reboot. Null leaves
+     *                                    those two out.
+     * @param bool          $withPower    Put Wake-Up under power also when
+     *                                    there is no $powerAnchor.
+     *
+     * @return array<string, array<int, array{anchor: string, description: mixed, core: bool}>>
+     */
+    protected function taskTypeRows(
+        array $access,
+        callable $anchor,
+        $basicHook = '',
+        $advancedHook = '',
+        ?callable $powerAnchor = null,
+        $withPower = false
+    ) {
+        $items = Route::getList(
+            'tasktype',
+            ['access' => $access],
+            'AND',
+            'id'
+        );
+
+        $withPower = $withPower || null !== $powerAnchor;
+        $power = [];
+        if (null !== $powerAnchor) {
+            // Icons chosen from the set the task types already use, so the
+            // pane does not look like it came from somewhere else.
+            $power[$powerAnchor('shutdown', _('Shut Down'), 'power-off')] = _(
+                'Shuts down the selected machines. The FOG client carries '
+                . 'this out at its next check-in, so a machine that is off, '
+                . 'or has no client installed, is unaffected.'
+            );
+            $power[$powerAnchor('reboot', _('Restart'), 'arrow-rotate-right')]
+                = _(
+                    'Restarts the selected machines. As with Shut Down, the '
+                    . 'FOG client carries this out at its next check-in.'
+                );
+        }
+
+        $parts = ['basic' => [], 'power' => [], 'advanced' => []];
+        foreach ([0 => 'basic', 1 => 'advanced'] as $advanced => $part) {
+            $data = [];
+            foreach ($items as $TaskType) {
+                if ($advanced != $TaskType->isAdvanced) {
+                    continue;
+                }
+                // A type the role may not start is not offered (GH-1878).
+                if (!Authorization::canTaskType($TaskType->id)) {
+                    continue;
+                }
+                // Wake-Up belongs with the other two power actions, not in
+                // whichever part ttIsAdvanced happens to put it in. Moved
+                // rather than copied: offering the same task twice is worse
+                // than offering it in the wrong place.
+                if ($withPower && TaskType::WAKE_UP == $TaskType->id) {
+                    $power[$anchor($TaskType)] = $TaskType->description;
+                    continue;
+                }
+                $data[$anchor($TaskType)] = $TaskType->description;
+            }
+            $core = $data;
+            $hook = $advanced ? $advancedHook : $basicHook;
+            if ($hook) {
+                self::$HookManager->processEvent($hook, ['data' => &$data]);
+            }
+            foreach ($data as $link => $description) {
+                $parts[$part][] = [
+                    'anchor' => (string)$link,
+                    'description' => $description,
+                    'core' => array_key_exists($link, $core)
+                        && $core[$link] === $description
+                ];
+            }
+            unset($data);
+        }
+        foreach ($power as $link => $description) {
+            $parts['power'][] = [
+                'anchor' => (string)$link,
+                'description' => $description,
+                'core' => true
+            ];
+        }
+
+        return $parts;
+    }
+
+    /**
+     * The table of the Tasks tab of a host or a group, with its filter.
+     *
+     * $.registerTaskTable() in fog.common.js makes it a DataTable, and the
+     * page's own script binds the links. The CSS of .fog-task-types draws the
+     * link on one line: its markup is what the hooks have always received.
+     *
+     * @param string        $node         'host' or 'group', for the IDs and
+     *                                    the address of a link.
+     * @param array         $access       ttIsAccess values to include.
+     * @param string        $basicHook    Event fired with the basic rows.
+     * @param string        $advancedHook Event fired with the advanced rows.
+     * @param callable|null $powerAnchor  See taskTypeRows().
+     *
+     * @return string
+     */
+    protected function taskTypeTable(
+        $node,
+        array $access,
+        $basicHook,
+        $advancedHook,
+        ?callable $powerAnchor = null
+    ) {
+        global $id;
+
+        $parts = $this->taskTypeRows(
+            $access,
+            function ($TaskType) use ($node, $id) {
+                return '<a href="?node=' . $node . '&sub=deploy&id='
+                    . $id
+                    . '&type='
+                    . $TaskType->id
+                    . '" class="taskitem"><i class="fas fa-'
+                    . \Initiator::e($TaskType->icon)
+                    . ' fa-2x"></i><br/>'
+                    . \Initiator::e($TaskType->name)
+                    . '</a>';
+            },
+            $basicHook,
+            $advancedHook,
+            $powerAnchor,
+            true
+        );
+        $names = [
+            'basic' => _('Basic'),
+            'power' => _('Power'),
+            'advanced' => _('Advanced')
+        ];
+        $options = '<option value="all" selected>' . _('All') . '</option>';
+        $body = '';
+        foreach (array_keys($names) as $order => $part) {
+            if (!$parts[$part]) {
+                continue;
+            }
+            $options .= '<option value="' . $part . '">' . $names[$part] . '</option>';
+            foreach ($parts[$part] as $row) {
+                $body .= '<tr data-category="' . $part . '">'
+                    . '<td class="fog-task-type">' . $row['anchor'] . '</td>'
+                    . '<td data-order="' . $order . '">' . $names[$part] . '</td>'
+                    . self::_taskDescriptionCell($row)
+                    . '</tr>';
+            }
+        }
+        $table = $node . '-tasks-table';
+
+        return '<div class="row mb-3"><div class="col-sm-4">'
+            . '<label class="form-label" for="' . $table . '-category">'
+            . _('Category')
+            . '</label>'
+            . '<select id="' . $table . '-category" class="form-select" '
+            . 'autocomplete="off">' . $options . '</select>'
+            . '</div></div>'
+            . '<table id="' . $table . '" class="display table table-bordered '
+            . 'table-striped fog-task-types"><thead><tr>'
+            . '<th scope="col" width="25%">' . _('Task') . '</th>'
+            . '<th scope="col" width="12%">' . _('Category') . '</th>'
+            . '<th scope="col">' . _('Description') . '</th>'
+            . '</tr></thead><tbody>' . $body . '</tbody></table>';
+    }
+
+    /**
+     * The Description cell of one task: its first sentence, and a button for
+     * the whole text when there is more.
+     *
+     * The description of a hook row can be HTML. The <template> keeps it as
+     * it is for the child row. A short one with a tag gets the button too, or
+     * a link in it would be lost.
+     *
+     * @param array $row One row of taskTypeRows().
+     *
+     * @return string
+     */
+    private static function _taskDescriptionCell(array $row)
+    {
+        $whole = (string)$row['description'];
+        $text = $whole;
+        if ($row['core']) {
+            $whole = \Initiator::e($whole);
+        } else {
+            // A line break or the end of a block keeps two words apart.
+            $text = html_entity_decode(
+                strip_tags(preg_replace('#<(?:br|/(?:p|div|li|h\d))\b#i', ' $0', $whole)),
+                ENT_QUOTES | ENT_HTML5,
+                'UTF-8'
+            );
+        }
+        $text = trim(preg_replace('/\s+/u', ' ', $text) ?? $text);
+        $short = self::_firstSentence($text);
+        // Escaped two times: DataTables takes the tags out of a search value,
+        // and decodes one with an "&" through innerHTML. So the value itself
+        // has to be HTML.
+        $cell = '<td data-search="'
+            . htmlspecialchars(\Initiator::e($text), ENT_QUOTES, 'UTF-8')
+            . '">' . \Initiator::e($short);
+        if ($short !== $text || strip_tags($whole) !== $whole) {
+            $cell .= ' <button type="button" class="btn btn-sm btn-link p-0'
+                . ' fog-task-more" aria-expanded="false" aria-label="'
+                . \Initiator::e(sprintf(
+                    _('Show the whole description of %s'),
+                    trim(strip_tags($row['anchor']))
+                ))
+                . '"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>'
+                . '<template>' . $whole . '</template>';
+        }
+
+        return $cell . '</td>';
+    }
+
+    /**
+     * A block of code or a command to copy, with a Copy button.
+     *
+     * The handler of the button is in fog.common.js. Every block of code uses
+     * this (tests/code-blocks-have-copy.test.sh). A name inside a sentence is
+     * a plain <code>.
+     *
+     * @param string $code The code, as plain text.
+     * @param bool   $wrap Break a long line on the screen. A copy stays one line.
+     *
+     * @return string
+     */
+    public static function codeBlock(string $code, bool $wrap = false): string
+    {
+        return '<div class="fog-code"><pre'
+            . ($wrap ? ' class="fog-code-wrap"' : '') . '><code>'
+            . \Initiator::e($code) . '</code></pre>'
+            . '<button type="button" class="btn btn-sm btn-secondary fog-code-copy" data-copied="'
+            . \Initiator::e(_('Copied')) . '" data-copy-failed="'
+            . \Initiator::e(_('Press Ctrl+C')) . '"><i class="fas fa-copy" aria-hidden="true"></i> '
+            . '<span aria-live="polite">' . _('Copy') . '</span></button></div>';
+    }
+
+    /**
+     * The first sentence of a text, or its start when that sentence is long.
+     *
+     * @param string $text Plain text, with single spaces.
+     *
+     * @return string
+     */
+    private static function _firstSentence($text)
+    {
+        $max = 160;
+        $end = mb_strlen($text, 'UTF-8');
+        foreach (['. ', '! ', '? '] as $mark) {
+            $at = mb_strpos($text, $mark, 0, 'UTF-8');
+            if (false !== $at) {
+                $end = min($end, $at + 1);
+            }
+        }
+        if ($end <= $max) {
+            return mb_substr($text, 0, $end, 'UTF-8');
+        }
+        // One more character: a word can end right at the limit.
+        $space = mb_strrpos(mb_substr($text, 0, $max + 1, 'UTF-8'), ' ', 0, 'UTF-8');
+        // A language without spaces has none near the limit.
+        return mb_substr($text, 0, $space > $max / 2 ? $space : $max, 'UTF-8') . '…';
+    }
+
+    /**
+     * The one-click tasks of a list, for makeActionGroup().
+     *
+     * The host, group and image lists use it. Every action starts disabled;
+     * the list's script enables it for the ticked rows.
+     *
+     * @param string $permission what the create behind the buttons needs,
+     *                           'host.task' or 'group.task'
+     * @param int[]  $typeIds    TaskType ids, in the order they should appear
+     * @param array  $hints      TaskType id => what to select, for a task that
+     *                           does not take every selection
+     *
+     * @return array empty when the user may not task
+     */
+    protected static function quickTaskItems($permission, array $typeIds, array $hints = [])
+    {
+        // A user without it would be shown buttons that can only be refused.
+        if (!Authorization::can($permission)) {
+            return [];
+        }
+
+        $items = [];
+        foreach ($typeIds as $typeId) {
+            $TaskType = new TaskType($typeId);
+            // A server whose taskTypes row was deleted simply loses that
+            // button, the same way the accordion loses the entry.
+            if (!$TaskType->isValid()) {
+                continue;
+            }
+            // Nor a type the role may not start (GH-1878).
+            if (!Authorization::canTaskType($typeId)) {
+                continue;
+            }
+            // get(), not ->prop. These are FOGController instances built
+            // by getClass(); the class has no __get, so a property read
+            // answers null and the button label comes out blank -- which is
+            // exactly what the first cut of this did. The accordion above
+            // reads properties because ITS objects come from
+            // Route::getList(), which hands back plain decoded objects.
+            $items[] = [
+                'id' => 'quicktask-' . (int)$TaskType->get('id'),
+                'text' => '<i class="fas fa-fw fa-' . \Initiator::e($TaskType->get('icon'))
+                    . '"></i> ' . \Initiator::e($TaskType->get('name')),
+                'class' => 'quicktask',
+                'props' => 'disabled="disabled"'
+                    . ' data-type="' . (int)$TaskType->get('id') . '"'
+                    . ' data-access="' . \Initiator::e($TaskType->get('access'))
+                    . '" data-name="' . \Initiator::e($TaskType->get('name')) . '"'
+                    . (isset($hints[$typeId]) ? ' data-hint="' . \Initiator::e($hints[$typeId]) . '"' : '')
+            ];
+        }
+
+        return $items;
+    }
+    /**
+     * The Queue Task action of a list, after its one-click tasks.
+     *
+     * @return array
+     */
+    protected static function queueTaskItem()
+    {
+        return [
+            'id' => 'queueTask',
+            'text' => '<i class="fas fa-fw fa-list-check"></i> ' . _('Queue Task'),
+            'props' => 'disabled'
+        ];
+    }
+
+    /**
+     * The Queue Task modal of a list: the title, the body and a Cancel button.
+     *
+     * @param string $title  the heading, already translated
+     * @param string $body   the task picker, and whatever follows it
+     * @param string $commit a button beside Cancel, for a list that submits
+     *                       from this modal
+     *
+     * @return string
+     */
+    protected static function queueTaskModal($title, $body, $commit = '')
+    {
+        return self::makeModal(
+            'queueTaskModal',
+            '<h4 class="card-title">' . $title . '</h4>',
+            $body,
+            self::makeButton(
+                'queueTaskClose',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            )
+            . $commit,
+            '',
+            'success',
+            'modal-lg'
+        );
+    }
+
+    /**
+     * Whether a task form is known to deploy nothing but WIM images.
+     *
+     * The image the form deploys to every host decides. With none, every
+     * host must have a WIM image of its own. A form that knows neither
+     * answers false, and the server still refuses (#3674).
+     *
+     * @param int[] $hostIDs the hosts the form tasks
+     * @param int   $imageID the image for every host, 0 for each host's own
+     *
+     * @return bool
+     */
+    private static function _deploysOnlyWim(array $hostIDs, int $imageID): bool
+    {
+        if ($imageID > 0) {
+            $imageIDs = [$imageID];
+        } elseif ($hostIDs) {
+            // An empty id filter matches every host, hence the guard above.
+            $imageIDs = array_unique(
+                array_map(
+                    'intval',
+                    (array)Route::getIds('host', ['id' => $hostIDs], 'imageID')
+                )
+            );
+        } else {
+            return false;
+        }
+        // A host with no image is id 0, which is not a WIM image.
+        foreach ($imageIDs as $id) {
+            if ($id < 1
+                || ImagingEngine::WIM !== (new Image($id))->get('engine')
+            ) {
+                return false;
+            }
+        }
+        return [] !== $imageIDs;
+    }
+
+    /**
      * Builds the task-option form fields shared by every create-task form:
      * the snapin picker, the password-reset account, and the abort/bitlocker/
      * shutdown/wake/debug checkboxes. The caller adds scheduleTypeFields()
@@ -1683,11 +2396,19 @@ trait FOGPageRender
      *
      * @param int    $type       The task type id.
      * @param string $labelClass The label class used by the deploy form.
+     * @param int[]  $hostIDs    The hosts the form tasks, empty when the form
+     *                           does not know all of them.
+     * @param int    $imageID    The image the form deploys to every host, 0
+     *                           for each host's own.
      *
      * @return array The field fragment to fastmerge onto the form fields.
      */
-    protected function taskingOptionFields($type, $labelClass)
-    {
+    protected function taskingOptionFields(
+        $type,
+        $labelClass,
+        array $hostIDs = [],
+        int $imageID = 0
+    ) {
         $TaskType = new TaskType($type);
         $issnapintask = $TaskType->isSnapinTasking();
         $isinitneeded = $TaskType->isInitNeededTasking();
@@ -1793,8 +2514,7 @@ trait FOGPageRender
                 $fields = self::fastmerge(
                     $fields,
                     [
-                        '<div class="hideFromDebug deploy-field-group">'
-                        . self::makeLabel(
+                        self::makeLabel(
                             $labelClass,
                             'shutdown',
                             _('Shutdown when complete')
@@ -1810,18 +2530,21 @@ trait FOGPageRender
                             -1,
                             -1,
                             $shutdownchecked
+                            . self::fieldWhen(['checkdebug' => ['unchecked']])
                         )
-                        . '</div>'
                     ]
                 );
             }
         }
         // Update firmware first (#2457, phase 4): a unicast Deploy only, for
         // a user who may also start a Firmware Update task. Not offered for
-        // multicast. The scheduling radios disable it: a scheduled task has
-        // no place to store it.
+        // multicast. It shows and posts for an instant task only: a scheduled
+        // task has no place to store it. With the setting on before (#3147), every
+        // deploy does it, and the box asks to wait for the firmware window.
+        // Not offered for WIM, which ImagingEngine::taskRefusal() refuses.
         if (TaskType::DEPLOY == $type
             && Authorization::canTaskType(TaskType::FIRMWARE_UPDATE)
+            && !self::_deploysOnlyWim($hostIDs, $imageID)
         ) {
             $fields = self::fastmerge(
                 $fields,
@@ -1829,7 +2552,9 @@ trait FOGPageRender
                     self::makeLabel(
                         $labelClass,
                         'firmwarefirst',
-                        _('Update firmware first')
+                        FirmwareApproval::beforeEveryDeploy()
+                            ? _('Wait for the firmware update window')
+                            : _('Update firmware first')
                     ) => self::makeInput(
                         '',
                         'firmwarefirst',
@@ -1841,7 +2566,13 @@ trait FOGPageRender
                         false,
                         -1,
                         -1,
-                        ''
+                        // A form with no schedule fields has no instant radio:
+                        // the box then shows and is enabled.
+                        self::fieldWhen(
+                            ['instant' => ['checked']],
+                            [],
+                            ['instant' => ['checked']]
+                        )
                     )
                 ]
             );
@@ -1912,7 +2643,14 @@ trait FOGPageRender
                     'mcastFamily',
                     _('Multicast IP family')
                 )
-            ] = '<select class="form-control" name="mcastFamily" id="mcastFamily">'
+            ] = '<select class="form-control" name="mcastFamily" id="mcastFamily"'
+                // A family other than Auto stays on the screen and posts, so
+                // the server refuses it on a scheduled task.
+                . self::fieldWhen([
+                    ['instant' => ['checked']],
+                    ['mcastFamily' => ['not' => [NodeAddress::FAMILY_AUTO]]]
+                ])
+                . '>'
                 . '<option value="' . NodeAddress::FAMILY_AUTO . '" selected>'
                 . _('Auto') . '</option>'
                 . '<option value="' . NodeAddress::FAMILY_IPV4 . '">'
@@ -1932,6 +2670,27 @@ trait FOGPageRender
         return $fields;
     }
 
+    /**
+     * Adds the schedule rule to the image generation select of a create-task
+     * form (#3385). Only a task that starts now can use an archived
+     * generation. A generation other than Current stays on the screen and
+     * posts, so the server refuses it on a scheduled task.
+     *
+     * @param string $select The select, from selectForm().
+     *
+     * @return string
+     */
+    protected static function generationWhen(string $select): string
+    {
+        return str_replace(
+            '<select ',
+            '<select' . self::fieldWhen([
+                ['instant' => ['checked']],
+                ['archiveGeneration' => ['not' => ['current', '']]]
+            ]) . ' ',
+            $select
+        );
+    }
     /**
      * The multicast IP family a create-task form asked for (#2152).
      *
@@ -2215,25 +2974,52 @@ trait FOGPageRender
         if (!$isdebug
             && TaskType::PASSWORD_RESET != $type
         ) {
+            // The form has a Debug Task box for an init tasking only (see
+            // taskingOptionFields()). A rule must not name it otherwise: a
+            // missing controller leaves a field shown and not required.
+            $notDebug = (new TaskType($type))->isInitNeededTasking()
+                ? ['checkdebug' => ['unchecked']]
+                : [];
+            $later = ['delayed' => ['checked']] + $notDebug;
+            $cron = ['cron' => ['checked']] + $notDebug;
+            // The five cron inputs share one row. The same rule on each hides
+            // that whole row and requires all five.
+            $cronInput = function ($class, $name, $placeholder, $id) use ($cron) {
+                return self::makeInput(
+                    'col-sm-2 ' . $class,
+                    $name,
+                    $placeholder,
+                    'text',
+                    $id,
+                    '',
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fieldWhen($cron, $cron)
+                );
+            };
             $fields = self::fastmerge(
                 $fields,
                 [
-                    '<div class="hideFromDebug deploy-field-group">'
-                    . self::makeLabel(
+                    self::makeLabel(
                         $labelClass,
                         'delayed',
                         _('Schedule Later')
                     ) => self::makeInput(
-                        'delayed',
+                        '',
                         'scheduleType',
                         '',
                         'radio',
                         'delayed',
-                        'single'
-                    )
-                    . '</div>',
-                    '<div class="delayedinput d-none deploy-field-group">'
-                    . self::makeLabel(
+                        'single',
+                        false,
+                        false,
+                        -1,
+                        -1,
+                        self::fieldWhen($notDebug)
+                    ),
+                    self::makeLabel(
                         $labelClass,
                         'delayedinput',
                         _('Start Time')
@@ -2246,65 +3032,40 @@ trait FOGPageRender
                         self::toDisplay('now')->format('Y-m-d H:i:s'),
                         'text',
                         'delayedinput',
-                        ''
-                    )
-                    . '</div>',
-                    '<div class="hideFromDebug deploy-field-group">'
-                    . self::makeLabel(
+                        '',
+                        false,
+                        false,
+                        -1,
+                        -1,
+                        self::fieldWhen($later, $later)
+                    ),
+                    self::makeLabel(
                         $labelClass,
                         'cron',
                         _('Schedule Crontab Style')
                     ) => self::makeInput(
-                        'croninput',
+                        '',
                         'scheduleType',
                         '',
                         'radio',
                         'cron',
-                        'cron'
-                    )
-                    . '</div>',
-                    '<div class="croninput d-none deploy-field-group">'
-                    . self::makeLabel(
+                        'cron',
+                        false,
+                        false,
+                        -1,
+                        -1,
+                        self::fieldWhen($notDebug)
+                    ),
+                    self::makeLabel(
                         $labelClass,
                         'cronMin',
                         _('Cron Entry')
-                    ) => '<div class="croninput fogcron d-none"></div><br/>'
-                    . self::makeInput(
-                        'col-sm-2 croninput cronmin d-none',
-                        'scheduleCronMin',
-                        _('min'),
-                        'text',
-                        'cronMin'
-                    )
-                    . self::makeInput(
-                        'col-sm-2 croninput cronhour d-none',
-                        'scheduleCronHour',
-                        _('hour'),
-                        'text',
-                        'cronHour'
-                    )
-                    . self::makeInput(
-                        'col-sm-2 croninput crondom d-none',
-                        'scheduleCronDOM',
-                        _('day'),
-                        'text',
-                        'cronDom'
-                    )
-                    . self::makeInput(
-                        'col-sm-2 croninput cronmonth d-none',
-                        'scheduleCronMonth',
-                        _('month'),
-                        'text',
-                        'cronMonth'
-                    )
-                    . self::makeInput(
-                        'col-sm-2 croninput crondow d-none',
-                        'scheduleCronDOW',
-                        _('weekday'),
-                        'text',
-                        'cronDow'
-                    )
-                    . '</div>'
+                    ) => '<div class="fogcron"></div><br/>'
+                    . $cronInput('cronmin', 'scheduleCronMin', _('min'), 'cronMin')
+                    . $cronInput('cronhour', 'scheduleCronHour', _('hour'), 'cronHour')
+                    . $cronInput('crondom', 'scheduleCronDOM', _('day'), 'cronDom')
+                    . $cronInput('cronmonth', 'scheduleCronMonth', _('month'), 'cronMonth')
+                    . $cronInput('crondow', 'scheduleCronDOW', _('weekday'), 'cronDow')
                 ]
             );
         }
@@ -2706,6 +3467,50 @@ trait FOGPageRender
         );
     }
     /**
+     * A list whose rows the server prints, as a standard FOG table.
+     *
+     * fogStartLists() in fog.common.js starts it, so the page needs no script
+     * of its own. From outside a page, call it as FOGPage::listTable().
+     *
+     * DataTables reads data-order and data-search from the first row only. A
+     * column that needs one carries it in every cell.
+     *
+     * @param string $id      the ID of the table: the saved layout of the user
+     *                        belongs to it
+     * @param array  $headers the plain texts of the headings
+     * @param string $rows    the <tr> markup, escaped by the caller
+     * @param bool   $select  true: a click on a row selects it, for the buttons
+     *                        of the actionBox() directly after the table. The
+     *                        data of a row is in dataAttributes() on its <tr>.
+     *
+     * @return string
+     */
+    public static function listTable($id, array $headers, $rows, bool $select = false)
+    {
+        return '<table id="' . \Initiator::e($id)
+            . '" class="display table table-bordered table-striped"'
+            . ' data-fog-list' . ($select ? ' data-fog-select' : '') . '><thead><tr><th>'
+            . implode('</th><th>', array_map(['Initiator', 'e'], $headers))
+            . '</th></tr></thead><tbody>' . $rows . '</tbody></table>';
+    }
+    /**
+     * The texts of the one message that $.postForRows() shows at the end, for
+     * the button that starts it.
+     *
+     * @param string $title the title
+     * @param string $done  what worked, with %d for the number of rows
+     *
+     * @return string the data- attributes, escaped
+     */
+    protected static function runTexts(string $title, string $done): string
+    {
+        return self::dataAttributes([
+            'run-title' => $title,
+            'run-done' => $done,
+            'no-answer' => _('The server gave no answer.')
+        ]);
+    }
+    /**
      * A row of headline numbers.
      *
      * CARDS, NOT AdminLTE's `small-box`. small-box paints a near-white
@@ -2720,15 +3525,19 @@ trait FOGPageRender
      *                     bad news rather than progress. An optional `id`
      *                     is set (escaped) on the value's <h3>, so a live
      *                     page can update the number from script. A tile
-     *                     with no `id` renders exactly as before.
-     * @param int   $cols  bootstrap columns each tile occupies at md and up
+     *                     with no `id` renders exactly as before. An optional
+     *                     `href` (escaped here) makes the whole card a link:
+     *                     the label is the link, and stretched-link spreads
+     *                     its click area over the card.
+     * @param int   $cols bootstrap columns each tile occupies at md and up
      *
      * @return string
      */
     public static function renderStatTiles(array $tiles, $cols = 3)
     {
         ob_start();
-        echo '<div class="row">';
+        // row-gap-3: the tiles that wrap to a second row keep the gap of the cards.
+        echo '<div class="row row-gap-3">';
         foreach ($tiles as $tile) {
             $value = $tile['value'] ?? 0;
             $warn = !empty($tile['warn']) && (float)$value > 0;
@@ -2737,6 +3546,14 @@ trait FOGPageRender
             $idAttr = (isset($tile['id']) && '' !== (string)$tile['id'])
                 ? ' id="' . \Initiator::e((string)$tile['id']) . '"'
                 : '';
+            $label = \Initiator::e((string)($tile['label'] ?? ''));
+            if (isset($tile['href']) && '' !== (string)$tile['href']) {
+                $label = sprintf(
+                    '<a class="stretched-link" href="%s">%s</a>',
+                    \Initiator::e((string)$tile['href']),
+                    $label
+                );
+            }
             printf(
                 '<div class="col-sm-6 col-md-%d">'
                 . '<div class="card %s card-outline">'
@@ -2765,7 +3582,7 @@ trait FOGPageRender
                         )
                         : (string)$value
                 ),
-                \Initiator::e((string)($tile['label'] ?? ''))
+                $label
             );
         }
         echo '</div>';
@@ -2885,7 +3702,7 @@ trait FOGPageRender
             . ' data-selected="' . (int)$o['selected']
             . '" data-i18n="'
             . \Initiator::e((string)json_encode($o['i18n'])) . '">';
-        echo '<div class="row">';
+        echo '<div class="row row-gap-3">';
         // The list.
         echo '<div class="col-lg-3">';
         echo '<div class="card card-primary card-outline">';
@@ -2952,6 +3769,75 @@ trait FOGPageRender
         return ob_get_clean();
     }
     /**
+     * The buttons that post to sub=itemswitch (#3843).
+     *
+     * $.itemSwitch() of fog.common.js reads the field, the value and the
+     * question from each button, so the text is translated here.
+     *
+     * A list draws one split button for each field, off until a row is
+     * selected: Enable with Disable in its menu, and Replicate on with Replicate
+     * off in its menu. An Overview gives
+     * the current values and gets one visible button for each field: the one
+     * that changes it. $.itemSwitchState() swaps the two after a refresh.
+     *
+     * @param string     $offText More text for the question before Disable.
+     * @param array|null $current null for a list, or field => current value.
+     *                            A field that is not in it gets no button.
+     * @param string     $node    The page that the buttons post to, for a page
+     *                            that shows the items of several pages. Each
+     *                            node gets its own IDs. Empty: this page.
+     *
+     * @return string
+     */
+    protected static function itemSwitchButtons($offText = '', $current = null, $node = '')
+    {
+        $question = _('No new copy starts. A copy that runs now can continue to its end. The files on the storage nodes stay.');
+        $html = '';
+        $main = [];
+        foreach (
+            [
+                ['isEnabled', 1, _('Enable'), ''],
+                ['isEnabled', 0, _('Disable'), trim($question . ' ' . $offText)],
+                ['toReplicate', 1, _('Replicate on'), ''],
+                ['toReplicate', 0, _('Replicate off'), $question]
+            ] as list($field, $value, $label, $confirm)
+        ) {
+            if (null !== $current && !isset($current[$field])) {
+                continue;
+            }
+            $id = ('' === $node ? '' : $node . '-') . 'itemswitch-' . $field . '-' . $value;
+            $props = 'data-field="' . $field . '" data-value="' . $value . '"'
+                . ('' === $node ? '' : ' data-node="' . $node . '"')
+                . ('' === $confirm ? '' : ' data-confirm="' . \Initiator::e($confirm) . '"');
+            if (null !== $current) {
+                $hidden = $value === (int)$current[$field];
+                $html .= self::makeButton(
+                    $id,
+                    $label,
+                    'btn btn-secondary float-start item-switch' . ($hidden ? ' d-none' : ''),
+                    'type="button" ' . $props
+                );
+                continue;
+            }
+            // The first value of a field is the button, the second its menu.
+            if (1 === $value) {
+                $main = [$id, $label, $props];
+                continue;
+            }
+            $html .= self::makeSplitButton(
+                $main[0],
+                $main[1],
+                [['id' => $id, 'text' => $label, 'props' => $props, 'class' => 'item-switch']],
+                'left',
+                'secondary',
+                $main[2] . ' disabled',
+                'disabled',
+                'item-switch'
+            );
+        }
+        return $html;
+    }
+    /**
      * One chart, with its data alongside it.
      *
      * THE SERIES IS EMBEDDED, NOT FETCHED. The dashboard's charts poll
@@ -2968,7 +3854,11 @@ trait FOGPageRender
      * @param string $id     unique element id for this panel
      * @param string $title  translated card title
      * @param array  $chart  ['type' =>, 'labels' => [], 'series' => [
-     *                       ['label' =>, 'data' => []] ]]
+     *                       ['label' =>, 'data' => []] ]]. With `links` in a
+     *                       series and `url` beside it, a part is a link to
+     *                       url + its link; '' is no link. Two series with
+     *                       `links` also need `lineFormat`, such as
+     *                       '%1$s, %2$s': the series, then the label.
      * @param int    $cols   bootstrap columns at md and up
      * @param int    $height chart height in pixels
      *

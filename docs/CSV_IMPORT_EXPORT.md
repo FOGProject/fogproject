@@ -164,9 +164,8 @@ only **unescaped** delimiters split the cell. Labels (`groups`, `printers`,
 | Printer | `hosts` | Host — by name (hosts the printer is assigned to) |
 | User, Module, Storage Group, Storage Node | *(none)* | — |
 
-¹ `location` is provided by the **Location** plugin and only appears when that
-plugin is installed. A host has a single location, so only the first value is
-used.
+¹ `location` came from the **Location** plugin, which FOG 1.9 retires. It no
+longer appears, and an import skips it with a warning.
 
 ² `site` is provided by the **Site** plugin and only appears when that plugin
 is installed. A host has a single site, so only the first value is used.
@@ -359,10 +358,11 @@ import and export, without patching core:
   primed simply falls back to the per‑row `get` path, so listening is purely an
   optimization.
 
-The Location plugin (`addlocationimport.hook.php`) is the reference
-implementation, registering a single‑valued `location` type for hosts. The
-Site plugin (`addsiteimport.hook.php`) follows the same pattern for a host's
-`site`. Both also listen for `EXPORT_ASSOCIATIONS_PRIME` to batch their label.
+No plugin that FOG bundles registers a type now. The reference implementation is
+core's own `site` entry for hosts, in `FOGPage::getAssociationConfig()`
+(`src/Base/FOGPage.php`). It is a single‑valued type, and a plugin adds the same
+array from its `IMPORT_ASSOCIATIONS` hook. Its `bulkclass`, `parentkey` and
+`childkey` batch the label, so it needs no `EXPORT_ASSOCIATIONS_PRIME` listener.
 
 ### Export performance
 

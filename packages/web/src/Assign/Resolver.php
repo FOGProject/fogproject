@@ -67,6 +67,8 @@ use FOG\Items\Software;
  *      by `biSequence`, then `biID`.
  *   4. each group's bundles, groups in the order of tier 2; within a group
  *      by `gbaSequence`, then `gbaID`; within a bundle as in tier 3.
+ *   5. the bundles the host's hardware model grants (#3178), by `hmbaID`;
+ *      within a bundle as in tier 3.
  *
  * A bundle printer joins the list but never sets the default printer.
  *
@@ -926,11 +928,62 @@ class Resolver extends FOGBase
     }
 
     /**
+     * Reads the bundles the hardware model of each host grants it (#3178).
+     *
+     * The one query for the model arm of _bundleGrants(), and for the host
+     * Bundles tab, so the two cannot disagree. A host gets a grant when it
+     * holds the model and the grant names no OS (NULL) or the OS of the
+     * host's image. A host with no image has no OS, so it never matches a
+     * grant that names one. Grants of one model come in `hmbaID` order. A
+     * bundle that the host or a group also grants is not removed here:
+     * _bundleGrants() does that.
+     *
+     * @param array $hostIDs the hosts
+     *
+     * @return array hostID => [['bundleID' => int, 'modelID' => int], ...]
+     * @throws \RuntimeException on any query failure
+     */
+    public static function modelBundleGrants(array $hostIDs)
+    {
+        $hostIDs = array_values(
+            array_filter(
+                array_map('intval', $hostIDs),
+                static function ($id) {
+                    return $id > 0;
+                }
+            )
+        );
+        if (count($hostIDs) < 1) {
+            return [];
+        }
+        $out = [];
+        $rows = self::_rows(
+            'SELECT h.`hostID`, a.`hmbaBundleID`, a.`hmbaModelID` '
+            . 'FROM `hosts` h '
+            . 'INNER JOIN `hardwareModelBundleAssoc` a '
+            . 'ON a.`hmbaModelID` = h.`hostHardwareModelID` '
+            . 'LEFT JOIN `images` i ON i.`imageID` = h.`hostImage` '
+            . 'WHERE h.`hostID` IN (' . implode(',', $hostIDs) . ') '
+            . 'AND (a.`hmbaOSID` IS NULL OR a.`hmbaOSID` = i.`imageOSID`) '
+            . 'ORDER BY h.`hostID`, a.`hmbaID`'
+        );
+        foreach ($rows as $row) {
+            $out[(int)$row['hostID']][] = [
+                'bundleID' => (int)$row['hmbaBundleID'],
+                'modelID' => (int)$row['hmbaModelID']
+            ];
+        }
+        return $out;
+    }
+
+    /**
      * Reads the bundles each host gets, in resolved order (#2707).
      *
      * The host's own grants first (`bundleAssoc`, by sequence then id), then
      * each of its groups' (`groupBundleAssoc`, by sequence then id), groups
-     * in $ordered order. One query per table for the whole host set. A bundle
+     * in $ordered order, then the grants of the host's hardware model
+     * (`hardwareModelBundleAssoc`, by id; #3178), with groupID 0 as for a
+     * host grant. One query per table for the whole host set. A bundle
      * granted twice to one host keeps its first position.
      *
      * @param array $hostIDs     the hosts, already sanitized
@@ -967,6 +1020,15 @@ class Resolver extends FOGBase
                 $byGroup[(int)$row['gbaGroupID']][] = (int)$row['gbaBundleID'];
             }
         }
+        // A model's grants (#3178): the hosts of the model, whose image has
+        // the OS a grant names (NULL names any). A host with no image has no
+        // OS, so it never matches a grant that names one.
+        $byModel = [];
+        foreach (self::modelBundleGrants($hostIDs) as $hostID => $list) {
+            foreach ($list as $grant) {
+                $byModel[$hostID][] = $grant['bundleID'];
+            }
+        }
         $grants = [];
         foreach ($hostIDs as $hostID) {
             $seen = [];
@@ -992,6 +1054,13 @@ class Resolver extends FOGBase
                         'groupID' => $groupID
                     ];
                 }
+            }
+            foreach ($byModel[$hostID] ?? [] as $bundleID) {
+                if (isset($seen[$bundleID])) {
+                    continue;
+                }
+                $seen[$bundleID] = true;
+                $list[] = ['bundleID' => $bundleID, 'groupID' => 0];
             }
             if (count($list) > 0) {
                 $grants[$hostID] = $list;

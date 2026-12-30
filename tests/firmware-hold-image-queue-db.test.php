@@ -160,6 +160,20 @@ foreach ($later as $label => $type) {
     $t->check("limit: a later $label starts (got '$out')", '##@GO' === $out && 3 === $state($id));
 }
 
+// A Deploy - No Snapins that the setting flagged (#3147) takes a slot too, and
+// goes on without the firmware step when there is none.
+$clear();
+$hold('', '1');
+$add($NOSNAP, 1, 3);
+$id = $add($NOSNAP, 1);
+$pdo->exec("UPDATE `tasks` SET `taskFirmwareBySetting` = 1 WHERE `taskID` = $id");
+$out = $poll($id);
+$t->check(
+    "limit: a second flagged Deploy - No Snapins starts without firmware (got '$out')",
+    0 === strpos($out, '##@GO') && 3 === $state($id)
+    && '0' === (string)$pdo->query("SELECT `taskFirmwareFirst` FROM `tasks` WHERE `taskID` = $id")->fetchColumn()
+);
+
 // 3. The hold ends.
 $clear();
 $hold($closed, '0');
@@ -174,6 +188,10 @@ $startsOf = static function () use ($pdo, $first, $second) {
 };
 $starts = $startsOf();
 $t->check('hold on: no task is in front of the later deploy', 0 === (new Task($normal))->getInFrontOfHostCount());
+// FOG_FIRMWARE_WITH_DEPLOY flagged it, so it does not wait (#3147).
+$pdo->exec("UPDATE `tasks` SET `taskFirmwareBySetting` = 1 WHERE `taskID` = $first");
+$t->check('hold on: a deploy that only the setting flagged keeps its place', 1 === (new Task($normal))->getInFrontOfHostCount());
+$pdo->exec("UPDATE `tasks` SET `taskFirmwareBySetting` = 0 WHERE `taskID` = $first");
 $hold('', '0');
 $t->check('hold over: both tasks count again', 2 === (new Task($normal))->getInFrontOfHostCount());
 $t->check('hold over: the second held task is behind the first', 1 === (new Task($second))->getInFrontOfHostCount());

@@ -22,6 +22,9 @@
  *   - The page needs image.view, as List All Images does, on all four subs.
  *   - Overview is first in the Images menu, and the pane polls with a
  *     setInterval that guards on its own element (ADR 0012).
+ *   - The card Storage shows Enabled and Replicate, with one visible button
+ *     each for a user with image.edit, and no Replicate button for an image
+ *     that uses the WIM file of another image (#3843).
  *
  * Usage: php tests/image-overview-page.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -86,6 +89,12 @@ $t->check(
 $t->check(
     'the images themselves have no scope clause',
     false === strpos($db->sql[0], 'imageID` IN')
+);
+$db->reset();
+ImageManagement::overviewImages('', null, '`images`.`imageID` IN (3)');
+$t->check(
+    'an image scope from a plugin bounds the list',
+    1 === substr_count($db->sql[0], 'AND (`images`.`imageID` IN (3))')
 );
 $db->reset();
 ImageManagement::overviewImages('50%_a!');
@@ -163,8 +172,10 @@ $page = new class extends ImageManagement {
     public function __construct()
     {
     }
+    public static $body = '';
     protected static function jsonSend($code, $body)
     {
+        self::$body = $body;
         throw new \RuntimeException('sent');
     }
     public function useObj($obj)
@@ -354,24 +365,102 @@ $t->check(
 );
 
 // 7. Text and headers.
-$page = file_get_contents($root . '/src/Pages/ImageManagement.php');
+$source = file_get_contents($root . '/src/Pages/ImageManagement.php');
 $t->check(
     'the chart days come from OVERVIEW_CHART_DAYS, not a hardcoded 30',
-    false === strpos($page, 'last 30 days')
-        && false === strpos($page, 'Last 30 Days')
+    false === strpos($source, 'last 30 days')
+        && false === strpos($source, 'Last 30 Days')
 );
 $t->check(
     'getOverview sends the JSON content type',
     1 === preg_match(
         "/function getOverview\(\)\s*\{\s*header\('Content-type: application\/json'\)/",
-        $page
+        $source
     )
 );
 $t->check(
     'an empty last run says "None in the last year", not a dash',
-    false !== strpos($page, "_('None in the last year')")
+    false !== strpos($source, "_('None in the last year')")
         && false !== strpos($js, "i18n.noRun")
         && false === strpos($js, "|| '—'")
+);
+
+// 8. Enabled and Replicate in the card Storage (#3843).
+// The node rows of section 3b have no integrity columns.
+$db->db->responder = null;
+$switchObj = static function (array $values) {
+    return new class($values) {
+        private $_values;
+        public function __construct(array $values)
+        {
+            $this->_values = $values + ['id' => 12, 'name' => 'probe'];
+        }
+        public function isValid()
+        {
+            return true;
+        }
+        public function get($key)
+        {
+            return $this->_values[$key] ?? '';
+        }
+    };
+};
+$user = (new \FOG\Items\User())->set('id', 3)->set('name', 'viewer');
+foreach (['FOGBase', 'Authorization'] as $class) {
+    FogTestHarness::setStatic($class, 'FOGUser', $user);
+}
+/** The labels of the item switch buttons of a pane: [visible ones, hidden ones]. */
+$switches = static function (array $values, array $perms) use ($page, $switchObj, $t) {
+    FogTestHarness::setStatic('Authorization', '_permCache', [3 => $perms]);
+    $page->useObj($switchObj($values));
+    ob_start();
+    $page->overviewPane();
+    $html = (string)ob_get_clean();
+    $t->check('the pane has a place for each setting', false !== strpos($html, 'id="image-overview-enabled"') && false !== strpos($html, 'id="image-overview-replicate"'));
+    preg_match_all('/<button id="itemswitch-[^>]*class="([^"]*)"[^>]*>([^<]*)/', $html, $m, PREG_SET_ORDER);
+    $out = [[], []];
+    foreach ($m as $button) {
+        $t->check('a switch is secondary and can be clicked: ' . $button[0], 0 === strpos($button[1], 'btn btn-secondary ') && false === strpos($button[0], ' disabled>'));
+        $out[false === strpos($button[1], 'd-none') ? 0 : 1][] = $button[2];
+    }
+    $t->check('the pane has at most one primary button', 1 >= substr_count($html, 'btn-primary'));
+    return $out;
+};
+$edit = ['image.view', 'image.edit'];
+foreach (
+    [
+        'both on' => [['isEnabled' => '1', 'toReplicate' => '1'], $edit, [['Disable', 'Replicate off'], ['Enable', 'Replicate on']]],
+        'both off' => [['isEnabled' => '0', 'toReplicate' => '0'], $edit, [['Enable', 'Replicate on'], ['Disable', 'Replicate off']]],
+        'view alone' => [['isEnabled' => '1', 'toReplicate' => '1'], ['image.view'], [[], []]],
+        'the edit right of another page' => [['isEnabled' => '1', 'toReplicate' => '1'], ['image.view', 'syncpath.edit'], [[], []]],
+        'an image that uses the WIM file of another image' => [
+            ['isEnabled' => '1', 'toReplicate' => '0', 'wimSourceID' => '4'], $edit, [['Disable'], ['Enable']]
+        ],
+    ] as $what => list($values, $perms, $want)
+) {
+    $got = $switches($values, $perms);
+    $t->check("the switches of the pane, $what: " . json_encode($got), $want === $got);
+}
+foreach ([['1', '0'], ['0', '1']] as list($enabled, $replicate)) {
+    $page->useObj($switchObj(['isEnabled' => $enabled, 'toReplicate' => $replicate]));
+    $db->reset();
+    try {
+        $page->getOverview();
+    } catch (\RuntimeException $e) {
+        if ('sent' !== $e->getMessage()) {
+            throw $e;
+        }
+    }
+    $body = (array)json_decode((string)$page::$body, true);
+    $t->check(
+        "getOverview answers both settings, $enabled and $replicate",
+        ('1' === $enabled) === ($body['enabled'] ?? null) && ('1' === $replicate) === ($body['replicate'] ?? null)
+    );
+}
+$t->check(
+    'the refresh draws both settings, and the click is delegated',
+    false !== strpos($js, "$.itemSwitchState('#image-overview', d, i18n)")
+        && false !== strpos($js, "$(ROOT).on('click', '.item-switch'")
 );
 
 $t->finish();
