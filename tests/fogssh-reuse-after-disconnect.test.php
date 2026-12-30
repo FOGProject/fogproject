@@ -65,5 +65,19 @@ foreach (['sftp' => [], 'sftp_stat' => ['/images'], 'exec' => ['true'], 'scp_rec
     }
     $t->check("$call() without a session: $got", 'Exception: No SSH session is open to node.example' === $got);
 }
+// The methods of a move between storage pools (#3128), each through one of these.
+foreach ([
+    'matchesCapturePool' => ['/images', '/images', 'aaaa'], 'currentMoveFilesystem' => ['/a', '/b'], 'isSameFolder' => ['/a', '/b'],
+    'assertCurrentMoveMounts' => ['/images', '/images/a'], 'assertCurrentMoveWrites' => ['/a'], 'syncCurrentMove' => ['/a'],
+    'publishCurrentMove' => ['/a', '/b'], 'hasMoveProgram' => [], 'readSmallFile' => ['/a', 9]
+] as $call => $args) {
+    $got = 'nothing was thrown';
+    try {
+        $ssh->{$call}(...$args);
+    } catch (\Throwable $e) {
+        $got = get_class($e) . ': ' . $e->getMessage();
+    }
+    $t->check("$call() without a session: $got", 'Exception: No SSH session is open to node.example' === $got);
+}
 
 $t->finish();
