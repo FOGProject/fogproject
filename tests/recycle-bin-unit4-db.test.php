@@ -970,14 +970,14 @@ foreach ([
         1 === $count('SELECT COUNT(*) FROM images WHERE imageID=' . $id) && 0 === $entry('image', $id)
     );
     $notes = (array)(json_decode((string)$r['body'], true)['skipped'] ?? []);
-    $note = 'Another image also uses the folder ' . $path . ', or a folder inside it or around it. '
+    $note = 'The folder ' . $path . ' overlaps the folder of another image. '
         . 'A capture of one of the two images can replace the files of the other, or FOG refuses the capture. '
         . 'Change the path of one of the two images.';
     $t->check(
         "shared folder, $label: " . ($isShared ? 'the notes name the folder' : 'no note') . ' (' . json_encode($notes) . ')',
         $isShared
             ? in_array($note, $notes, true)
-            : [] === preg_grep('/Another image also uses/', $notes)
+            : [] === preg_grep('/overlaps the folder of another/', $notes)
     );
     $t->check("shared folder, $label: the other image is not named", false === strpos($r['body'], "u4-other-$other"));
 }

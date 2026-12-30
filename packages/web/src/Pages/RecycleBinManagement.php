@@ -390,7 +390,7 @@ class RecycleBinManagement extends FOGPage
         if (isset($report['sharedFolder'])) {
             $skipped[] = sprintf(
                 _(
-                    'Another image also uses the folder %s, or a folder inside it or around it. '
+                    'The folder %s overlaps the folder of another image. '
                     . 'A capture of one of the two images can replace the files of the other, or FOG refuses the capture. '
                     . 'Change the path of one of the two images.'
                 ),
