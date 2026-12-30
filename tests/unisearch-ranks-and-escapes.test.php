@@ -80,7 +80,7 @@ $db->responder = function ($sql, $params) use ($cap) {
     return [];
 };
 
-$rows = new \ReflectionMethod('FOG\Router\Route', '_searchRows');
+$rows = new \ReflectionMethod('FOG\Router\RouteListing', '_searchRows');
 $rows->setAccessible(true);
 
 // --- 1. Escaping ---------------------------------------------------------

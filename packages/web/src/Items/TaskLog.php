@@ -15,6 +15,7 @@ namespace FOG\Items;
 
 use FOG\Base\FOGController;
 use FOG\Managers\TaskLogManager;
+use FOG\Util\WimEdition;
 
 /**
  * Task log class.
@@ -88,17 +89,17 @@ class TaskLog extends FOGController
      *
      * The default template carries no join, so a grid can only ORDER BY the
      * listed table's own columns. That is fine for everything this class
-     * shows except one thing: the group page's Task History tab groups its
-     * rows by host, and RowGroup only groups correctly when the grouped
-     * column is also the primary sort -- so the group order is whatever the
-     * sort key is. Sorting on `logHostID` puts the hosts in id order, which
-     * is the order they were created in and means nothing to a reader.
+     * shows except one thing: the group page's Task History tab sorts by
+     * host first, so that the rows of one host stay together, and the sort
+     * key is then the order in which a reader meets the hosts. Sorting on
+     * `logHostID` puts the hosts in id order, which is the order they were
+     * created in and means nothing to a reader.
      *
      * `logHostName` cannot stand in for the join. It is a denormalized copy
      * taken at write time, so a host renamed midway through its history has
      * two different values against one id, and ordering on it would split
-     * that host into two runs with the group header repeated. The joined
-     * name is a function of the id alone, which is what grouping needs.
+     * that host into two runs. The joined name is a function of the id
+     * alone, which is what keeps the rows of a host together.
      *
      * LEFT OUTER so a row whose host has since been deleted is still listed
      * -- keeping those rows readable is why the name is denormalized at all.
@@ -206,9 +207,10 @@ class TaskLog extends FOGController
      * @param string $text a line for the row's text column, such as the
      *                     deploy policy's warning (#2429). '' leaves it unset.
      *
+     * @param array|null $deployment Source and generation resolved at admission.
      * @return bool|object false if there is no task to record.
      */
-    public static function recordState($Task, $text = '')
+    public static function recordState($Task, $text = '', ?array $deployment = null)
     {
         if (!$Task instanceof Task || !$Task->isValid()) {
             return false;
@@ -227,7 +229,7 @@ class TaskLog extends FOGController
         if ($Task->isImagingTask()) {
             $storageGroupID = (int)$Task->get('storagegroupID');
             $storageNodeID = (int)$Task->get('storagenodeID');
-            $Image = $Task->getImage();
+            $Image = WimEdition::shownImage($Task);
             // A multicast task made before the task carried its image has
             // taskImageID 0; its session knows the image (#2402). Such a run
             // used to log an empty image name, so the dashboard and the
@@ -260,7 +262,7 @@ class TaskLog extends FOGController
             $Row->set('text', $text);
         }
 
-        return $Row
+        $saved = $Row
             ->set('taskID', $Task->get('id'))
             ->set('taskStateID', $Task->get('stateID'))
             ->set('createdTime', self::niceDate()->format('Y-m-d H:i:s'))
@@ -280,6 +282,47 @@ class TaskLog extends FOGController
             // The MAC of a hostless task; '' for a task with a host.
             ->set('mac', (string)$Task->get('mac'))
             ->save();
+        if (null === $deployment || !$saved) {
+            return $saved;
+        }
+        // These are internal history fields. The model's field map is also
+        // the pinned API and grid contract. Only the native handoff and
+        // checkout in the task's transaction write the snapshot.
+        self::$DB->query(
+            'UPDATE `taskLog` SET `logDeploySource` = :source, `logDeployGeneration` = :generation WHERE `id` = :id',
+            [],
+            [
+                ':source' => $deployment['source'],
+                ':generation' => $deployment['generation'],
+                ':id' => (int)$Row->get('id'),
+            ]
+        );
+        return 1 === self::$DB->affectedRows() ? $saved : false;
+    }
+
+    /**
+     * Read the last successful handoff for a task whose row is locked.
+     *
+     * @return array{source: string, generation: int, message: string}|null
+     */
+    public static function deploymentSource(int $taskID): ?array
+    {
+        $rows = self::$DB->query(
+            'SELECT `logDeploySource`, `logDeployGeneration`, `logText` FROM `taskLog`'
+            . ' WHERE `taskID` = :task AND `taskStateID` = :state AND `logType` = :type'
+            . ' AND `logDeploySource` IS NOT NULL AND `logDeployGeneration` IS NOT NULL'
+            . ' ORDER BY `id` DESC LIMIT 1',
+            [],
+            [':task' => $taskID, ':state' => (int)self::getProgressState(), ':type' => self::TYPE_STATE]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (!isset($rows[0]['logDeployGeneration'])) {
+            return null;
+        }
+        return [
+            'source' => (string)$rows[0]['logDeploySource'],
+            'generation' => (int)$rows[0]['logDeployGeneration'],
+            'message' => (string)($rows[0]['logText'] ?? ''),
+        ];
     }
     /**
      * Records a state transition for many tasks at once.
@@ -351,8 +394,9 @@ class TaskLog extends FOGController
             . "ON `hosts`.`hostID` = `tasks`.`taskHostID` "
             . "LEFT OUTER JOIN `taskTypes` "
             . "ON `taskTypes`.`ttID` = `tasks`.`taskTypeID` "
+            // As recordState(): the edition that the task applied (#3571).
             . "LEFT OUTER JOIN `images` "
-            . "ON `images`.`imageID` = `tasks`.`taskImageID` "
+            . "ON `images`.`imageID` = " . WimEdition::SHOWN_IMAGE_SQL . " "
             // A multicast task whose own image is gone or 0 takes its
             // session's image, as recordState() does (#2402).
             . "LEFT OUTER JOIN `multicastSessions` "

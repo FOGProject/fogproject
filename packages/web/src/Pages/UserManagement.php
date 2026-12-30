@@ -79,9 +79,12 @@ class UserManagement extends FOGPage
             // API-only with API? off -- a service account reachable only
             // through an issued Bearer token -- and collapsing the two into
             // one cell would make that state unreadable.
-            _('API Only?')
+            _('API Only?'),
+            // Whether the account may be used at all (#3158 U5a).
+            _('Enabled?')
         ];
         $this->attributes = [
+            [],
             [],
             [],
             [],
@@ -105,6 +108,9 @@ class UserManagement extends FOGPage
         $display = filter_input(INPUT_POST, 'display');
 
         $labelClass = 'col-sm-3 col-form-label';
+        // An API-only account takes no password, so nothing of one posts.
+        $takesPassword = ['apionly' => 'unchecked'];
+        $passwordWhen = self::fieldWhen($takesPassword, [], $takesPassword);
 
         $fields = [
             self::makeLabel(
@@ -169,6 +175,7 @@ class UserManagement extends FOGPage
                 . '" requirements="'
                 . _(self::getSetting(PasswordPolicy::HELP))
                 . '"'
+                . $passwordWhen
             )
             . '</div>',
             self::makeLabel(
@@ -190,7 +197,7 @@ class UserManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                'beEqualTo="password"'
+                'beEqualTo="password"' . $passwordWhen
             )
             . '</div>',
             self::makeLabel(
@@ -222,8 +229,8 @@ class UserManagement extends FOGPage
              * the same end state reached through a window in which the
              * password chosen here is a working login nobody is watching.
              *
-             * Ticking this hides the password fields above (fog.user.add.js)
-             * and addPost() generates an unusable random one instead. It is
+             * Ticking this hides and disables the password fields above (their
+             * fieldWhen() rule) and addPost() generates an unusable random one instead. It is
              * NOT left blank: uPass is NOT NULL, and User::set() bcrypts
              * whatever it is handed -- so an empty string becomes a VALID
              * hash OF the empty string, which password_verify('', ...)
@@ -252,12 +259,13 @@ class UserManagement extends FOGPage
                 -1,
                 (isset($_POST['apionly']) ? 'checked' : '')
             )
-            // Revealed by fog.user.add.js when the box is ticked, in place
-            // of the password rows it hides. Says where the credential
+            // Shown when the box is ticked, in place of the password rows
+            // that then hide. Says where the credential
             // actually comes from, because the answer is not on this form:
             // tokens are issued from the user's API tab or FOG
             // Configuration -> API Tokens, after the account exists.
-            . '<div class="form-text d-none" id="apionly-password-note">'
+            . '<div class="form-text d-none" id="apionly-password-note"'
+            . self::fieldWhen(['apionly' => 'checked']) . '>'
             . _('No password is needed. Issue this account a token from its '
                 . 'API tab, or from FOG Configuration &rarr; API Tokens, '
                 . 'once it has been created.')
@@ -362,6 +370,13 @@ class UserManagement extends FOGPage
             $policyError = $generated ? null : PasswordPolicy::error($password);
             if (null !== $policyError) {
                 throw new \Exception($policyError);
+            }
+            // The confirm field is required while the account takes a
+            // password. It is not a column, so no model rule can name it.
+            if (!$apionly
+                && '' === trim((string)filter_input(INPUT_POST, 'password_name'))
+            ) {
+                throw new \Exception(_('Confirm the password.'));
             }
             $exists = (new UserManager())
                 ->exists($user);
@@ -483,6 +498,43 @@ class UserManagement extends FOGPage
                 self::fogField('display')
             )
         ];
+
+        /*
+         * Whether the account may be used at all (#3158 U5a).
+         *
+         * Shown as Enabled, the state somebody looks for, and stored as
+         * users.uDisabled, so the value is inverted before it is written and
+         * the input opts out of the field match (fogNoField()). Your own
+         * account shows the box ticked and locked: User::save() refuses to
+         * disable it, and userGeneralPost() does not write it for you.
+         */
+        $isSelf = $this->_isSelf();
+        $fields[self::makeLabel(
+            $labelClass,
+            'enabled',
+            _('Enabled')
+            . '<br/>('
+            . (
+                $isSelf
+                ? _('you cannot disable your own account')
+                : _('a disabled account cannot sign in or use the API')
+            )
+            . ')'
+        )] = self::makeInput(
+            'enabled-input',
+            'enabled',
+            '',
+            'checkbox',
+            'enabled',
+            '',
+            false,
+            false,
+            -1,
+            -1,
+            ($this->obj->isDisabled() ? '' : ' checked')
+                . ($isSelf ? ' disabled' : '')
+                . self::fogNoField()
+        );
 
         /*
          * Whether this account may sign in at all.
@@ -680,6 +732,16 @@ class UserManagement extends FOGPage
              * paths identically rather than only to this one.
              */
             ->set('apionly', (int)isset($_POST['apionly']));
+        /*
+         * The Enabled box, inverted into users.uDisabled (#3158 U5a). Not
+         * for your own account: its box is locked and posts nothing, so
+         * reading that as "untick" would disable you. User::save() refuses
+         * that anyway, and the last enabled administrator, whatever the
+         * path.
+         */
+        if (!$this->_isSelf()) {
+            $this->obj->set('disabled', isset($_POST['enabled']) ? 0 : 1);
+        }
 
         /*
          * Return the account to FOG's own password, if asked.
@@ -885,7 +947,7 @@ class UserManagement extends FOGPage
                 -1,
                 -1,
                 $apienabled . self::fogField('api')
-            ),
+            ) . $this->_apiOffNote(),
             self::makeLabel(
                 $labelClass,
                 'apitoken',
@@ -956,12 +1018,77 @@ class UserManagement extends FOGPage
         $this->_userOAuthClients();
     }
     /**
+     * Says who keeps the API access of a user off (#4226). A local account
+     * with no sign-in to blame gets no text. A local account can also be linked
+     * to an identity provider, and then a sign-in can turn its access off.
+     *
+     * Only with a listener for USER_API_LIMIT: an older sign-in plugin has
+     * none, and it still writes its own setting at each sign-in.
+     *
+     * @return string the markup, '' when there is nothing to say
+     */
+    private function _apiOffNote()
+    {
+        $bySignIn = User::API_OFF_BY_SIGN_IN === $this->obj->get('apiOffBy');
+        $source = trim((string)$this->obj->get('authsource'));
+        if ($this->obj->get('api')
+            || (!$bySignIn && '' === $source)
+            || !self::$HookManager->hasListeners('USER_API_LIMIT')
+        ) {
+            return '';
+        }
+        return '<div class="form-text" id="api-off-note">'
+            . (
+                $bySignIn
+                ? _('A sign-in keeps API access off: the directory does not allow it, or did not answer. A later sign-in can turn it on. To keep it off, turn it on and off again, and click Update each time.')
+                : _('API access is off, and no sign-in turns it on, also when "Allow API" is on. To give it, turn it on here.')
+            )
+            . '</div>';
+    }
+    /**
+     * What the sign-in plugins say about API access that was just turned on:
+     * the next sign-in can turn it off again (#4226).
+     *
+     * @param User $user the user, already saved
+     *
+     * @return string[] the sentences, none when no plugin has one
+     */
+    private function _apiLimitNotes(User $user)
+    {
+        $notes = [];
+        try {
+            self::$HookManager->processEvent(
+                'USER_API_LIMIT',
+                [
+                    'User' => &$user,
+                    'notes' => &$notes
+                ]
+            );
+        } catch (\Throwable $e) {
+            // The user is saved, so a listener that fails says nothing.
+            self::logFault('USER_API_LIMIT: ' . $e->getMessage());
+        }
+        return array_filter((array)$notes, 'is_string');
+    }
+    /**
+     * Whether the account on this page is the one signed in (#3158 U5a).
+     *
+     * The Enabled box's render and its post must agree on this, so both ask
+     * here.
+     *
+     * @return bool
+     */
+    private function _isSelf()
+    {
+        return (int)$this->obj->get('id') === (int)self::$FOGUser->get('id');
+    }
+    /**
      * The Bearer token card: issue, list, disable and delete APITokens.
      *
      * A SEPARATE card from the one above, deliberately. The field above is
-     * users.uAPIToken -- plaintext, permanently re-readable, sent as
-     * fog-user-token beside fog-api-token. These are ADR 0027 tokens: hashed
-     * at rest, shown once, and the only thing Authorization: Bearer accepts.
+     * users.uAPIToken -- write-only, stored as a hash (#3169), sent as
+     * fog-user-token beside fog-api-token. These are ADR 0027 tokens, and
+     * the only thing Authorization: Bearer accepts.
      * Two credentials with different properties should not share a card and
      * read as one setting.
      *
@@ -1014,27 +1141,19 @@ class UserManagement extends FOGPage
                 'btn btn-danger float-start'
             );
         }
-        $buttons .= '<div class="btn-group float-end">';
         if ($mayEdit) {
-            $buttons .= self::makeButton(
-                'apitoken-disable-selected',
-                _('Disable selected'),
-                'btn btn-secondary'
-            );
-            $buttons .= self::makeButton(
-                'apitoken-enable-selected',
-                _('Enable selected'),
-                'btn btn-secondary'
-            );
+            $buttons .= self::makeActionGroup([
+                ['id' => 'apitoken-enable-selected', 'text' => _('Enable selected')],
+                ['id' => 'apitoken-disable-selected', 'text' => _('Disable selected')]
+            ], 'left');
         }
         if ($mayCreate) {
             $buttons .= self::makeButton(
                 'issuetoken',
                 _('Issue Token'),
-                'btn btn-primary'
+                'btn btn-primary float-end'
             );
         }
-        $buttons .= '</div>';
 
         $table = '<table id="user-apitoken-table" '
             . 'class="display table table-bordered table-striped">';
@@ -1169,12 +1288,12 @@ class UserManagement extends FOGPage
             );
         }
 
-        echo '<div class="card mt-3">';
+        echo '<div class="card">';
         echo '<div class="card-header">' . _('Bearer API Tokens') . '</div>';
         echo '<div class="card-body">';
         echo $body;
         echo $table;
-        echo '<div class="btn-actionbox">' . $buttons . '</div>';
+        echo self::actionBox($buttons);
         echo '</div>';
         echo '</div>';
         echo $modals;
@@ -1225,32 +1344,25 @@ class UserManagement extends FOGPage
                 'btn btn-danger float-start'
             );
         }
-        $buttons .= '<div class="btn-group float-end">';
         if ($mayEdit) {
-            $buttons .= self::makeButton(
-                'oauthclient-disable-selected',
-                _('Disable selected'),
-                'btn btn-secondary'
-            );
-            $buttons .= self::makeButton(
-                'oauthclient-enable-selected',
-                _('Enable selected'),
-                'btn btn-secondary'
-            );
+            // Amber: the old secret stops working at once.
             $buttons .= self::makeButton(
                 'oauthclient-rotate-selected',
                 _('Rotate secret'),
-                'btn btn-secondary'
+                'btn btn-warning float-start'
             );
+            $buttons .= self::makeActionGroup([
+                ['id' => 'oauthclient-enable-selected', 'text' => _('Enable selected')],
+                ['id' => 'oauthclient-disable-selected', 'text' => _('Disable selected')]
+            ], 'left');
         }
         if ($mayCreate) {
             $buttons .= self::makeButton(
                 'oauthclient-create',
                 _('Create Client'),
-                'btn btn-primary'
+                'btn btn-primary float-end'
             );
         }
-        $buttons .= '</div>';
 
         $table = '<table id="user-oauthclient-table" '
             . 'class="display table table-bordered table-striped">';
@@ -1315,7 +1427,8 @@ class UserManagement extends FOGPage
                     . 'an agent credential. host.* does not include them.')
                 . '</small></div></div>';
             $createBody .= '<div class="row mb-3 d-none" '
-                . 'id="newclientscopes-row">';
+                . 'id="newclientscopes-row"'
+                . self::fieldWhen(['newclientmode-custom' => 'checked']) . '>';
             // The grid is wide, so it takes a row of its own.
             $createBody .= '<div class="col-12">'
                 . '<div class="form-label fw-bold">'
@@ -1438,12 +1551,12 @@ class UserManagement extends FOGPage
             );
         }
 
-        echo '<div class="card mt-3">';
+        echo '<div class="card">';
         echo '<div class="card-header">' . _('OAuth Clients') . '</div>';
         echo '<div class="card-body">';
         echo $body;
         echo $table;
-        echo '<div class="btn-actionbox">' . $buttons . '</div>';
+        echo self::actionBox($buttons);
         echo '</div>';
         echo '</div>';
         echo $modals;
@@ -2108,23 +2221,179 @@ class UserManagement extends FOGPage
         $callerID = (int)self::$FOGUser->get('id');
         $targetID = (int)$this->obj->get('id');
         if ('' !== $apitoken
-            && $apitoken !== (string)$this->obj->get('token')
+            && self::apiTokenHash($apitoken) !== (string)$this->obj->get('token')
             && $callerID !== $targetID
         ) {
             $this->_assertMayHandToken();
         }
-        $this->obj->set('api', $apien);
         // Write-only (#2776): an empty field, or one that decodes to
         // spaces only, keeps the stored token.
         if ('' !== $apitoken) {
             $this->obj->set('token', $apitoken);
-        } elseif ($apien && '' === (string)$this->obj->get('token')) {
-            // The legacy header needs a stored token to match. Opening the
-            // page used to mint one for every account that lacked it (row 73);
-            // now it is minted here, when the admin saves the API tab with the
-            // header on and the account has none.
+        }
+        $this->_setApiAccess($apien);
+    }
+    /**
+     * Sets the API access of the user, for the API tab and for the user list.
+     * User::save() decides whether the caller may do it.
+     *
+     * The legacy header needs a stored token to match. Opening the page used
+     * to mint one for every account that lacked it (row 73). Now it is minted
+     * here, when API access is saved as on and the account has none.
+     *
+     * @param int $on 1 for on, 0 for off
+     *
+     * @return void
+     */
+    private function _setApiAccess($on)
+    {
+        $this->obj->set('api', $on);
+        if ($on && '' === (string)$this->obj->get('token')) {
             $this->obj->set('token', self::createSecToken());
         }
+    }
+    /**
+     * The actions of the user list that change the ticked users, and their
+     * dialog. fog.user.list.js sends one post for each user to accessPost().
+     *
+     * An action with a question asks it first. Every action shows its progress
+     * in the dialog.
+     *
+     * @return array ['items' => array, 'modal' => string]
+     */
+    public static function accessActions()
+    {
+        $items = [];
+        foreach ([
+            ['userEnable', _('Enable selected'), 'enabled', 1, ''],
+            [
+                'userDisable',
+                _('Disable selected'),
+                'enabled',
+                0,
+                _('These users are signed out at their next request. Their API tokens stop until you enable the accounts again.')
+            ],
+            ['userApiOn', _('Turn on API access'), 'api', 1, ''],
+            [
+                'userApiOff',
+                _('Turn off API access'),
+                'api',
+                0,
+                _('The User API Token and Basic sign-in of these users stop. Bearer tokens that start with fog_ keep working. To stop those, disable the accounts or the tokens. API access stays off when a directory user signs in again.')
+            ]
+        ] as list($id, $text, $field, $value, $question)) {
+            $items[] = [
+                'id' => $id,
+                'text' => $text,
+                'props' => 'data-field="' . $field . '" data-value="' . $value . '"'
+                    . ('' === $question ? '' : ' data-question="' . \Initiator::e($question) . '"')
+                    . ' disabled'
+            ];
+        }
+        // The texts of fog.user.list.js, which also writes the title, the
+        // list, the question and the text of the confirm button.
+        $texts = '';
+        foreach ([
+            'progress' => _('%1$d of %2$d'),
+            'changed' => _('Changed: %s.'),
+            'no-answer' => _('The server gave no answer.')
+        ] as $key => $text) {
+            $texts .= ' data-' . $key . '="' . \Initiator::e($text) . '"';
+        }
+        $modal = self::makeModal(
+            'userAccessModal',
+            '<h4 class="modal-title" id="userAccessTitle"></h4>',
+            '<div id="userAccess"' . $texts . '>'
+            . '<ul class="text-break" id="userAccessList" style="max-height: 15em; overflow: auto"></ul>'
+            . '<p id="userAccessQuestion"></p>'
+            . '<p class="mb-0" id="userAccessProgress" role="status"></p>'
+            . '</div>',
+            self::makeButton(
+                'cancelUserAccess',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            ) . self::makeButton(
+                'confirmUserAccess',
+                _('Disable selected'),
+                'btn btn-primary float-end'
+            ),
+            '',
+            'secondary'
+        );
+        return ['items' => $items, 'modal' => $modal];
+    }
+    /**
+     * Turns one account, or its API access, on or off. POST only.
+     *
+     * @return void
+     */
+    public function access()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * The post of accessActions(), for the one user in the URL.
+     *
+     * Post: field (enabled or api) and value (0 or 1). It sets the value and
+     * is no toggle. The dispatcher checks user.edit and the scope of the user,
+     * as for the edit page, and User::save() holds the other rules: the own
+     * account, the last administrator, and a user with more access than the
+     * caller.
+     *
+     * @return void
+     */
+    public function accessPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-type: application/json');
+        $title = _('User Update Fail');
+        // With no ID the page has an empty user, and a save would make one.
+        if (!$this->obj->isValid()) {
+            self::sendFail(
+                new \Exception(_('This user no longer exists.')),
+                $title,
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        $field = filter_input(INPUT_POST, 'field');
+        $value = filter_input(INPUT_POST, 'value');
+        if (!in_array($field, ['enabled', 'api'], true)
+            || !in_array($value, ['0', '1'], true)
+        ) {
+            self::sendFail(
+                new \Exception(_('Nothing was changed. The request does not name a setting and a value of 0 or 1.')),
+                $title,
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        $this->handleEditPost(
+            'User',
+            'USER_EDIT',
+            _('User updated!'),
+            _('User Update Success'),
+            $title,
+            function (&$serverFault) use ($field, $value) {
+                $on = (int)$value;
+                if ('api' === $field) {
+                    // Also when the value is the same: an off is a decision,
+                    // and no sign-in turns it on again.
+                    Authorization::assertCanChangeSignIn((int)$this->obj->get('id'));
+                    $this->_setApiAccess($on);
+                } else {
+                    $this->obj->set('disabled', 1 - $on);
+                }
+                if (!$this->obj->save()) {
+                    $serverFault = true;
+                    throw new \Exception(_('User update failed!'));
+                }
+                if ('api' === $field && 1 === $on) {
+                    $this->editPostReveal = [
+                        'notes' => array_values($this->_apiLimitNotes($this->obj))
+                    ];
+                }
+            }
+        );
     }
     /**
      * Refuses (403) unless the caller may set another user's legacy token.
@@ -2498,6 +2767,7 @@ class UserManagement extends FOGPage
             _('User Update Fail'),
             function (&$serverFault) {
                 global $tab;
+                $apiWasOff = !$this->obj->get('api');
                 switch ($tab) {
                     case 'user-site':
                         $this->userSitePost();
@@ -2524,7 +2794,11 @@ class UserManagement extends FOGPage
                 if ('user-role' === $tab || 'user-group' === $tab) {
                     Authorization::resetCache();
                 }
-            }
+                if ('user-api' === $tab && $apiWasOff && $this->obj->get('api')) {
+                    $this->editPostWarning = implode(' ', $this->_apiLimitNotes($this->obj));
+                }
+            },
+            _('User Update Warning')
         );
     }
     /**

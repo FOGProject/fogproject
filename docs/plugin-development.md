@@ -622,7 +622,7 @@ A page is a page because it is in `src/Pages/`; core lists that directory —
 buckets. Anything else you ship is simply autoloaded when something names it.
 
 Bare spellings still work wherever **core** does the resolving:
-`FOGController::getManager()`, `FOGPage::$childClass`, `Route::_newEntity()`,
+`FOGController::getManager()`, `FOGPage::$childClass`, `RouteRead::_newEntity()`,
 `Authorization`'s object-scope lookup and a variable handed to `getClass()` all
 take a short name. Core builds that map from the file *paths* now rather than
 by reading every plugin file, so you never spell the namespace out anywhere
@@ -688,7 +688,7 @@ instance.
 ### The one place a bare name still bites
 
 Core resolves a bare name wherever *it* does the resolving: `getClass()` with a
-variable, `getManager()`, discovery, `$childClass`, `Route::_newEntity()`,
+variable, `getManager()`, discovery, `$childClass`, `RouteRead::_newEntity()`,
 `Authorization`. A class name **your own code** holds in a plain string is
 resolved exactly as written, with no such mapping behind it — so a raw
 `new $someString` or `is_subclass_of($x, 'SomeClass')` naming a bare plugin
@@ -878,6 +878,47 @@ refused — this is the one page every unauthenticated visitor sees. Label and
 icon are escaped; the icon is additionally restricted to plain class
 characters.
 
+### The directory sign-in page: `LOGIN_PAGE_DOMAINS`
+
+```php
+self::$HookManager->register('LOGIN_PAGE_DOMAINS', function ($args) {
+    $args['domains'][] = 'example1';
+});
+```
+
+With one or more names, the sign-in page has a "Directory sign-in" button. It
+opens `login.php?directory=1`, where a person chooses one of the names. The
+sign-in page itself is then for local accounts only. A name has letters,
+digits, dots and hyphens, 64 characters or fewer. Core drops every other value.
+
+`USER_LOGGING_IN` gets the choice as `domain`, in lower case. It is `''` when
+no plugin gives a name, and for iPXE, FOS and the API, which have no choice.
+With a domain, core accepts only an account of a directory that your plugin put
+in `user` with `authenticated` set to true. It never compares a local password.
+
+A sign-in on the page for local accounts has the domain `:local`
+(`User::SIGN_IN_LOCAL`). The event fires, so a plugin that refuses sign-ins
+still can. A directory plugin must not ask its directory: return, and leave
+`user` and `authenticated` alone. Core ignores `authenticated` then, refuses an
+account of a directory, and compares the local password.
+
+### Sending a visitor to your sign-in: `LOGIN_PAGE_REDIRECT`
+
+```php
+self::$HookManager->register('LOGIN_PAGE_REDIRECT', function ($args) {
+    if ('' !== $args['redirect']) {
+        $args['conflict'] = true;
+        return;
+    }
+    $args['redirect'] = 'https://fog.example.com/fog/ext/acme/start';
+});
+```
+
+The URL is absolute, `http://` or `https://`. When another plugin has set
+`redirect` already, set `conflict` and leave `redirect` alone. FOG then redirects
+nobody, and the sign-in page asks the person to choose. Core never fires this
+event on `management/login.php`, which always shows the form.
+
 ### Turning a proven identity into a session — `establishSession($source)`
 
 Once your callback has proven who somebody is, hand the identity to FOG and
@@ -930,8 +971,8 @@ did not happen.
 
 Core refuses to assign a role that grants more than the signed-in user holds
 (`Authorization::assertCanAssignRoles()`, 403). It also refuses to change the
-name, password, type, API fields or `authsource` of an account that holds more
-than the signed-in user (`Authorization::assertCanChangeSignIn()`, 403). It
+name, password, type, API fields, `disabled` or `authsource` of an account
+that holds more than the signed-in user (`Authorization::assertCanChangeSignIn()`, 403). It
 refuses to delete such an account, and to take away a role or a user group that
 gives more than the signed-in user holds (403). A sign-in does not act for the
 account that still holds the browser session, so these checks are off inside the
@@ -946,6 +987,10 @@ the manager's `insertBatch()` too, because an association tab writes there. Name
 a setting that holds a role id `FOG_PLUGIN_<NAME>_ROLE`, and core checks it in
 FOG Settings and in the REST API. Your own page must check before it calls
 `setSetting()`, which does not ask.
+
+If only full access may add a row of your model, declare
+`protected $restoreNeedsAll = true;` on the model. A restore from Recently
+Deleted then needs full access too.
 
 **Record what you granted, or you cannot take it back.** A directory is
 authoritative and is re-read on every login, so removing somebody from a group
@@ -1105,14 +1150,16 @@ fire for page routes too: `docs/adr/0006-site-object-scope-boundary.md`.
 | Event | Purpose |
 |---|---|
 | `MAIN_MENU_DATA` | add the top‑level sidebar entry (`hook_main[node] = [label, icon]`) |
-| `SUB_MENULINK_DATA` | add sub‑links (Export/Import/…) under the node |
+| `SUB_MENULINK_DATA` | add sub‑links (Export/Import/…) under the node. A plugin whose list page has the **Add** dialog (`addModal()`) does not need an `add` entry: Add on the list opens the same form. Core gives each node an `add` entry by default, and the sidebar shows it for a plugin node until the plugin removes it with `unset($arguments['menu']['add'])`. `?node=<node>&sub=add` works without the entry. When a plugin adds both `export` and `import`, the sidebar joins them into one entry, "Import & Export", which opens `sub=export`. The shared `export()` draws both parts there. A page with its own `export()` must call `$this->importCard($this->importTitle())` itself, for a user with `<node>.create`, because the sidebar then has no separate Import entry. A plugin that adds only one of the two keeps that entry, with its own label |
 | `REPORT_TITLE_DATA` | name your report in the Reports menu — see §9a |
 | `SEARCH_PAGES` | make the node searchable |
 | `PAGES_WITH_OBJECTS` | enable the object (edit/delete) flow for the node |
 | `PAGE_JS_FILES` | inject JS files for the current page |
+| `NOTICES_DATA` | add a notice above every page. Add `$arguments['notices'][$this->node][] = ['key' => 'expired', 'stamp' => '2026-12', 'level' => 'warning', 'title' => _('…'), 'text' => _('…'), 'link' => ['url' => '?node=…', 'text' => _('…')]]`. `level` is `danger` or `warning`; `link` may be left out. `key` is lowercase letters, digits, `.`, `_` and `-`, and core puts `plugin.<name>.` before it. Title and text are plain text. A notice with a bad field is left out and logged; a link that is not a path on this server is dropped and logged, and the notice still shows. A user can hide the notice for a week or permanently, until `stamp` changes, so change it when a solved problem comes back. The event fires on every full page load: test the permission in your listener, and keep it cheap. An older core never fires the event, so the notice does not show there |
 | `PERMISSION_REGISTRY_DATA` | register the node and its actions — **required**, see §4.5 |
 | `API_VALID_CLASSES` | expose the node over the REST API (name classes after your permission node — see §4.5) |
 | `API_CLASS_POLICY` | declare a REST class you added as admin-only (`adminOnly`) and/or without create, update, join or import routes (`readDeleteOnly`, those answer 405). Add `$arguments['policies'][$class] = ['adminOnly' => true, 'readDeleteOnly' => true]`. A class that declares nothing and matches no permission node stays admin-only and logs a warning on every request. A core class cannot be redeclared. An older core never fires the event and ignores the declaration |
+| `API_CLASS_POLICY`, for `/api/v2` | name your class and its fields in v2. The default path is `/ext/` and the kebab-case plural of the class name: `LocationAssociation` is `/ext/location-associations`. If that reads badly, add `'v2Path' => 'locations'` to the entry of the class. It must be kebab-case and no other class may have it, else core logs it and uses the default. A field follows the casing rules of v2 (`hostID` is `hostId`). For a key that is run together or spelled wrong add `'v2Fields' => ['isdefault' => 'isDefault', 'usrNam' => 'userName']`. A name that is not camelCase, or that another field has, is logged and not used. For a column that holds a code, name each value: `'v2Values' => ['searchScope' => ['base' => ['0', ''], 'subtree' => ['2']]]`, the v2 name and the stored texts it stands for. A write stores the first one. The column must hold text, a name cannot be a number, and no text has two names. Else core logs it and answers the stored text. For a writable field that a later release of your plugin adds, add its v2 name to `'v2Added' => ['newField']`, so a `PUT` of an older client still works. v2 is frozen: do not rename or remove a field that you released (ADR 0050) |
 | `API_SENSITIVE_FIELDS` | keep credential columns out of API and boot-endpoint output — see §8 |
 | `OBJECT_SCOPE_CHECK` | deny **one** object the acting user would otherwise reach — see §8a |
 | `API_SCOPE_WHERE` / `API_SCOPE_IDS` | bound a **list** to the objects the acting user may see — see §8a |
@@ -1349,9 +1396,9 @@ an error.
 3. In the UI: **Plugin System → Plugin Management → install/activate** your
    plugin. If its hooks or events must run in the FOG services too, approve it
    after every change (§11a).
-4. Confirm: the sidebar entry appears, **Create New** saves a row (check the
-   table exists and `pSchema` advanced), **list** shows it, **edit** updates it,
-   **delete** removes it.
+4. Confirm: the sidebar entry appears, **Add** on the list page saves a row
+   (check the table exists and `pSchema` advanced), **list** shows it, **edit**
+   updates it, **delete** removes it.
 5. Quick static checks while developing:
    `php -l <file>` on each PHP file and `node --check <file>` on each JS file.
 

@@ -90,7 +90,8 @@ $db->responder = function ($sql, $p) use ($written, $stored) {
                 'wpmBcdSHA256' => '', 'wpmBcdSize' => 0,
                 'wpmSdiSHA256' => '', 'wpmSdiSize' => 0,
                 'wpmWimSHA256' => '', 'wpmWimSize' => 0,
-                'wpmCreatedTime' => '2026-12-16 00:00:00', 'wpmCreatedBy' => ''
+                'wpmCreatedTime' => '2026-12-16 00:00:00', 'wpmCreatedBy' => '',
+                'wpmWimImaging' => 0
             ]
             : [];
     }

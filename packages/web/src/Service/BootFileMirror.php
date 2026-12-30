@@ -235,7 +235,7 @@ class BootFileMirror extends FOGBase
                 $ssh->host = $node['ip'];
                 // The node's own ssh port, not only FOG_SSH_PORT.
                 if (!$ssh->connect('', $node['port'])) {
-                    throw new \RuntimeException(_('Unable to connect to ssh'));
+                    throw new \RuntimeException($ssh->failureText(_('Unable to connect to ssh')));
                 }
                 try {
                     $ssh->sftp();

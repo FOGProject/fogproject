@@ -75,14 +75,17 @@ $t->check(
 
 // ------------------------------------------------- the path of the node
 
-$printed = substr_count($image, "\$StorageNode->get('path')");
-$t->check('the add and the edit form print the node path', $printed >= 2);
 $t->check(
-    'each node path is escaped',
-    $printed === substr_count(
-        $image,
-        "\\Initiator::e(\$StorageNode->get('path'))"
+    'the add and the edit form print the folder of the node',
+    2 === substr_count($image, 'self::_pathPrefix(')
+);
+$t->check(
+    'the folder is escaped, and there is none without a node',
+    false !== strpos(
+        FogTestHarness::callStatic(\FOG\Pages\ImageManagement::class, '_pathPrefix', ['/a<b>/']),
+        '/a&lt;b&gt;/<'
     )
+    && '' === FogTestHarness::callStatic(\FOG\Pages\ImageManagement::class, '_pathPrefix', [''])
 );
 
 // ------------------------------------- the printer comment, the user list

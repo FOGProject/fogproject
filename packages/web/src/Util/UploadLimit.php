@@ -73,6 +73,36 @@ class UploadLimit
             && (int)($server['CONTENT_LENGTH'] ?? 0) > $max;
     }
     /**
+     * Did PHP drop files of this request, because it has more than
+     * max_file_uploads?
+     *
+     * PHP keeps the first ones and runs the script. Only a warning from before
+     * the script tells, so api/index.php keeps it in FOG_STARTUP_ERROR. PHP
+     * keeps the last warning only: with far more files it is the second one.
+     *
+     * @param string|null $startup the warning; null reads the constant
+     *
+     * @return bool
+     */
+    public static function filesDropped(?string $startup = null): bool
+    {
+        $startup = $startup ?? (defined('FOG_STARTUP_ERROR') ? (string)constant('FOG_STARTUP_ERROR') : '');
+        return false !== strpos($startup, 'allowable file uploads has been exceeded')
+            || false !== strpos($startup, 'Multipart body parts limit exceeded');
+    }
+    /**
+     * The refusal for too many files.
+     *
+     * @return string
+     */
+    public static function tooManyMessage(): string
+    {
+        return sprintf(
+            _('Send at most %d files in one request. No file was stored.'),
+            (int)ini_get('max_file_uploads')
+        );
+    }
+    /**
      * The refusal for a dropped request.
      *
      * @param string $limit post_max_size

@@ -188,9 +188,9 @@ $enroll = $paths['/agent/v1/enroll']['get'];
 $featureHeader = $enroll['responses']['200']['headers']['X-FOG-Agent-Features'] ?? [];
 $featureHeaderSchema = $featureHeader['schema'] ?? [];
 $featureHeaderDescription = (string)($featureHeader['description'] ?? '');
-// The handler cannot run here (it sends headers and exits), so read its
-// source: it must build the header from the two FEATURE constants joined by
-// ', ', and the example must equal what that produces.
+// The service names the features and the handler builds the header. The
+// handler cannot run here (it sends headers and exits), so read its source.
+$features = \FOG\Router\RouteAgent::agentFeatures();
 $featuresMethod = new \ReflectionMethod(\FOG\Router\Route::class, 'agentFeatures');
 $featuresSource = implode('', array_slice(
     file((string)$featuresMethod->getFileName()),
@@ -202,8 +202,8 @@ $advertisedFeatureHeader = implode(', ', [
     \FOG\Agent\DirectoryOperation::FEATURE
 ]);
 $t->check('enrollment feature handler builds its header from both FEATURE constants',
-    false !== strpos($featuresSource, 'MachineIdentity::FEATURE')
-    && false !== strpos($featuresSource, 'DirectoryOperation::FEATURE')
+    [\FOG\Agent\MachineIdentity::FEATURE, \FOG\Agent\DirectoryOperation::FEATURE] === $features
+    && false !== strpos($featuresSource, '$features = RouteAgent::agentFeatures();')
     && false !== strpos($featuresSource, "header('X-FOG-Agent-Features: ' . implode(', ', \$features))"));
 $t->check('enrollment feature header is a string without individual-token enum',
     ($featureHeaderSchema['type'] ?? '') === 'string' && !isset($featureHeaderSchema['enum']));
@@ -250,6 +250,27 @@ $t->check('directory_attempt documents marker summary types',
     && ($directoryAttemptProperties['host_id']['type'] ?? '') === 'integer'
     && ($directoryAttemptProperties['fingerprint']['type'] ?? '') === 'string');
 $t->check('poll documents directory_hold boolean', ($pollResponse['directory_hold']['type'] ?? '') === 'boolean');
+
+// The WinPE media of the task block (#3388): the agent stages these files.
+$winpe = $pollResponse['state']['properties']['task']['properties']['winpe'] ?? [];
+$winpeFiles = $winpe['properties']['files'] ?? [];
+$winpeNames = ['wim', 'sdi', 'bcd', 'script', 'shell'];
+$t->check('poll task.winpe requires id, files and config',
+    ($winpe['required'] ?? []) === ['id', 'files', 'config']
+    && ($winpe['properties']['id']['type'] ?? '') === 'integer');
+$t->check('poll task.winpe.files names the five files',
+    ($winpeFiles['required'] ?? []) === $winpeNames
+    && array_keys($winpeFiles['properties'] ?? []) === $winpeNames);
+foreach ($winpeNames as $name) {
+    $file = $winpeFiles['properties'][$name] ?? [];
+    $t->check("poll task.winpe.files.$name is a path, a sha256 and a size",
+        ($file['required'] ?? []) === ['path', 'sha256', 'size']
+        && array_column($file['properties'] ?? [], 'type') === ['string', 'string', 'integer']);
+}
+$winpeConfig = $winpe['properties']['config'] ?? [];
+$t->check('poll task.winpe.config is web, pin and protocol, with no ip',
+    ($winpeConfig['required'] ?? []) === ['web', 'pin', 'protocol']
+    && array_keys($winpeConfig['properties'] ?? []) === ['web', 'pin', 'protocol']);
 $t->check('directory plan remains nullable with conditional shapes',
     !empty($directoryPlan['nullable']) && count($planAlternatives) === 2);
 $blockedPlan = null;

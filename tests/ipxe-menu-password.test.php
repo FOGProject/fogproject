@@ -23,6 +23,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 $root = dirname(__DIR__);
 $renderer = __DIR__ . '/lib/bootmenu-render.php';
@@ -416,17 +417,19 @@ foreach ($it as $file) {
     }
 }
 sort($sources);
-$t->check('the hash column is named only by the store, the schema step, the '
+$t->check('the hash column is named only by the store, the schema steps, the '
     . 'manifest and the Recently Deleted snapshot',
     [
         'commons/schema-expected.php',
+        // Copies the row in SQL (#3584), so PHP never holds the hash.
+        'commons/schema-named/gh3584-retire-capone.php',
         'commons/schema.php',
         'src/Items/PxeMenuPassword.php',
         // Copies the hash into the snapshot of a deleted item and writes it
         // back on restore (#2445). Never returned to a caller or a page.
         'src/Items/RecycleBin.php',
     ] === $sources);
-$route = (string)file_get_contents($root . '/packages/web/src/Router/Route.php');
+$route = fogRouteSource();
 $t->check('PxeMenuPassword is not a REST class',
     false === stripos($route, 'pxemenupassword'));
 $model = new \FOG\Items\PXEMenuOptions();
