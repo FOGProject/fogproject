@@ -30,6 +30,7 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\ImagingEngine;
 use FOG\Util\RemoteSecret;
+use FOG\Util\StoragePaths;
 use FOG\Util\StoragePools;
 use FOG\Webhook\UrlGuard;
 
@@ -1136,7 +1137,8 @@ class RemotePull extends FOGBase
             try {
                 $this->_link($srv, $link, $listed[(int)$link['riRemoteImageID']] ?? null, $target);
             } catch (\Throwable $e) {
-                $this->_message((int)$link['riID'], sprintf(_('Stopped: %s'), ImagePull::reasonText($e)));
+                // The message has no path of a storage pool, the log has it.
+                $this->_message((int)$link['riID'], sprintf(_('Stopped: %s'), StoragePaths::shortText($e) ?? ImagePull::reasonText($e)));
                 $this->_puller->line(
                     sprintf(
                         _('Image pull from %1$s: image %2$d stopped: %3$s'),

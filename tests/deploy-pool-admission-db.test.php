@@ -298,8 +298,12 @@ $seed();
 $off();
 FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(1));
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['host.task']]);
+// logFault() never creates its directory; the installer does.
+@mkdir(FOG_LOG_DIR . '/faults', 0700, true);
+$faultLog = FOG_LOG_DIR . '/faults/faults-service.log';
 $got = $ask();
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+$t->check('the log has the full text for that user', 1 === substr_count((string)@file_get_contents($faultLog), '] A user was refused. ' . $offText . PHP_EOL));
 $shortText = 'The image img1 cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node can serve it.';
 $t->check('no name for a user who cannot see the node: ' . json_encode($got), $refused($shortText) === $got);
 $move();
@@ -318,9 +322,6 @@ $t->check('an image that moves, and no name for that user: ' . json_encode($got)
 $pdo->exec('UPDATE `imageOnNode` SET `ionMoving` = 0');
 FogTestHarness::setStatic('FOGBase', 'FOGUser', new User());
 $service = $ask();
-// logFault() never creates its directory; the installer does.
-@mkdir(FOG_LOG_DIR . '/faults', 0700, true);
-$faultLog = FOG_LOG_DIR . '/faults/faults-service.log';
 $_SERVER['REQUEST_METHOD'] = 'GET';
 $boot = $ask();
 $ask();
