@@ -60,7 +60,8 @@ const texts = {
   'show-printers': 'Show source printers', 'hide-printers': 'Hide source printers',
   'hide-images': 'Hide source images', 'hide-groups': 'Hide source groups', 'hide-snapins': 'Hide source snapins',
   'apply-host-snapins': 'Apply host Snapin assignments', 'confirm-pin': 'Confirm pin',
-  'confirm-new-pin': 'Confirm new pin', 'save-token': 'Save token and test', 'toggle-menu': 'Toggle Dropdown',
+  'confirm-new-pin': 'Confirm new pin', 'save-token': 'Save token and test', 'replace-token': 'Replace token', 'toggle-menu': 'Toggle Dropdown',
+  'apply-sites': JSON.stringify([{id: 4, name: 'Site'}]),
   'states': JSON.stringify({pinNew: 'n', pinChanged: 'c', needsToken: 't', ready: 'r'})
 };
 const all = ['edit', 'delete', 'pick-snapin', 'map-printer', 'apply-host-snapins'];
@@ -111,7 +112,7 @@ const drawn = (name, may, server, want) => {
   check(name, got === want, got);
 };
 
-const left = 'left danger Delete server | left secondary Edit > Test';
+const left = 'left danger Delete server | left secondary Edit > Replace token, Test';
 const show = 'right primary Show source images > Show source groups';
 
 // ---- What the card shows. On the right, the first in the markup is the rightmost.
@@ -128,13 +129,19 @@ drawn('no Pull firmware cache: Apply host Snapin assignments is a plain button',
 drawn('no Apply host Snapin assignments: Pull firmware cache is a plain button', ['edit', 'delete', 'pick-snapin'], {},
   left + ' | ' + show + ', Show source snapins | right secondary Pull firmware cache');
 drawn('no delete right: Edit is the first on the left', ['edit'], {canPullFirmware: false},
-  'left secondary Edit > Test | ' + show);
+  'left secondary Edit > Replace token, Test | ' + show);
+// Replace token is only for a server that has a token (#4405).
 for (const [state, text] of [['n', 'Confirm pin'], ['c', 'Confirm new pin'], ['t', 'Save token and test']]) {
   drawn(text + ' is the only button on the right', all, {state},
-    left + ' | right primary ' + text);
+    'left danger Delete server | left secondary Edit > Test | right primary ' + text);
   drawn(text + ': no button on the right without the edit right', ['delete'], {state, canPullFirmware: false},
     'left danger Delete server | left secondary Test');
 }
+
+// The label follows the four lists, so it keeps the space for each of them.
+const site = open(['apply-export'], {}).$('label[for="remoteserver-apply-site-7"]');
+check('the label of the destination site has space above it, below every list', site.hasClass('mt-3')
+  && site.prevAll('.remoteserver-images, .remoteserver-groups, .remoteserver-snapins, .remoteserver-printers').length === 4);
 
 // ---- The markup that Bootstrap and the click handlers need.
 const page = open(all, {}), $ = page.$;
