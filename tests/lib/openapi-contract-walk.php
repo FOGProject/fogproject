@@ -194,6 +194,7 @@ const CFW_LOG_ALLOWED = [];
  */
 const CFW_DROP_ALLOWED = [
     'POST /snapin: allowRemotePull' => 'A new snapin cannot be shared: a create needs only snapin.create, and sharing needs snapin.edit (#3089).',
+    'POST /image: automaticStoragePool' => 'The body also names a storage pool (storagePoolID), and a create takes only one of the two (#3128).',
 ];
 /**
  * Operations whose body may carry a stored secret, by design, with the reason.
@@ -1328,7 +1329,13 @@ $t->check(
 
 // ---- the log-warning allow-list may only shrink: an entry whose line never
 // appeared this run is stale.
-$staleDrop = array_diff(array_keys(CFW_DROP_ALLOWED), array_keys($dropSeen));
+// An operation that was skipped for the isolation cannot drop a field.
+$staleDrop = array_filter(
+    array_diff(array_keys(CFW_DROP_ALLOWED), array_keys($dropSeen)),
+    static function ($key) use ($gapSkips) {
+        return !isset($gapSkips[strtok($key, ':')]);
+    }
+);
 $t->check('every pinned dropped field was still dropped (now fine, remove: ' . implode('; ', $staleDrop) . ')', !count($staleDrop));
 $staleLog = array_diff(array_keys(CFW_LOG_ALLOWED), array_keys($logAllowedSeen));
 $t->check('every pinned log-warning entry still logs its line (now fine, remove: ' . implode('; ', $staleLog) . ')', !count($staleLog));
