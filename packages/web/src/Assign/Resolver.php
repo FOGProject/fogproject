@@ -109,6 +109,14 @@ class Resolver extends FOGBase
     const PRINTER_LEVELS = ['0', '1', '2'];
 
     /**
+     * The table and id column of each type exists() answers for.
+     */
+    private const EXISTS_COLUMNS = [
+        'printer' => ['printers', 'pID'],
+        'software' => ['software', 'swID']
+    ];
+
+    /**
      * Resolves the ordered snapin list for each host.
      *
      * @param array $hostIDs the hosts to resolve for
@@ -1085,6 +1093,36 @@ class Resolver extends FOGBase
     }
 
     /**
+     * Whether an item's row exists, for a caller that could not load it.
+     *
+     * A resolved list can name a deleted item (a bundle can hold one), and
+     * that one is skipped. An item that exists but was not read must not be
+     * skipped: the client can remove what is not on the list. Ask only for
+     * an item that was not found, so a normal request runs no extra query.
+     *
+     * @param string $type 'printer' or 'software'
+     * @param int    $id   the item id
+     *
+     * @return bool
+     * @throws \InvalidArgumentException for any other type
+     * @throws \RuntimeException when the read failed
+     */
+    public static function exists(string $type, int $id): bool
+    {
+        if (!isset(self::EXISTS_COLUMNS[$type])) {
+            throw new \InvalidArgumentException(
+                sprintf('Unknown item type: %s', $type)
+            );
+        }
+        list($table, $column) = self::EXISTS_COLUMNS[$type];
+        $rows = self::_rows(
+            "SELECT `$column` FROM `$table` WHERE `$column` = $id"
+        );
+
+        return count($rows) > 0;
+    }
+
+    /**
      * Runs a read and returns its rows, or throws.
      *
      * PDODB::query() does NOT throw by default -- it records the message on
@@ -1092,14 +1130,19 @@ class Resolver extends FOGBase
      * successful-looking empty result out of a failed query. That is the
      * exact shape decision 9 forbids here, so every read goes through this.
      *
+     * The check comes AFTER the fetch, so that one check covers both halves
+     * of the read: fetch() records its own failure on ->error and keeps the
+     * one query() set. FOGController::load() does the same.
+     *
      * @param string $sql the statement to run
      *
      * @return array the rows, as associative arrays
-     * @throws \RuntimeException when the query failed
+     * @throws \RuntimeException when the query or the fetch failed
      */
     private static function _rows($sql)
     {
         $res = self::$DB->query($sql);
+        $rows = $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         if (false !== $res->error) {
             throw new \RuntimeException(
                 sprintf(
@@ -1111,7 +1154,6 @@ class Resolver extends FOGBase
                 )
             );
         }
-        $rows = $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
 
         return (array)$rows;
     }

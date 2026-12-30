@@ -94,6 +94,8 @@ class PrinterSet extends FOGBase
      *
      * @param Host $Host the principal
      *
+     * @throws \RuntimeException when a printer that exists cannot be read
+     *
      * @return array
      */
     public static function desired(Host $Host)
@@ -107,6 +109,14 @@ class PrinterSet extends FOGBase
         $default = '';
         foreach ((array)($resolved['printers'] ?? []) as $id) {
             $Printer = new Printer((int)$id);
+            // A deleted printer is skipped. One that exists and was not
+            // read is an error: at MODE_EXCLUSIVE the agent removes what is
+            // not on this list.
+            if (!$Printer->wasFound() && Resolver::exists('printer', (int)$id)) {
+                throw new \RuntimeException(
+                    sprintf('Printer %d could not be read', $id)
+                );
+            }
             if (!$Printer->isValid()) {
                 continue;
             }
