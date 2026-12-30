@@ -101,7 +101,8 @@ class StoragePaths extends FOGBase
 
     /**
      * A refusal that names a path or a storage node. Its previous exception has
-     * the text without the name, which screenText() gives to a computer.
+     * the text without the name, which screenText() gives to a computer and to
+     * a user who may not see the storage node.
      */
     private static function pathProblem(string $text, string $name, string $short): \RuntimeException
     {
@@ -110,17 +111,23 @@ class StoragePaths extends FOGBase
 
     /**
      * The text of a refusal of resolve(), placement(), capturePlacement() or
-     * archiveStore() for the screen of a computer: with no signed-in user it
-     * names no path, and the fault log has the full text (#4172).
+     * archiveStore() for the screen. A computer with no signed-in user (#4172),
+     * and a user who may not see the storage node (#4423), read no path. The
+     * fault log then has the full text.
      */
     public static function screenText(\RuntimeException $e, StorageNode $node): string
     {
         $short = $e->getPrevious();
-        if (!self::isComputer() || !$short instanceof \RuntimeException || $short instanceof \PDOException) {
+        if (self::canReadPath($node) || !$short instanceof \RuntimeException || $short instanceof \PDOException) {
             return $e->getMessage();
         }
         self::$logged[$e->getMessage()] = true;
-        self::logFaultOnce(sprintf('A computer was refused. Storage node %s: %s', $node->get('name'), $e->getMessage()));
+        self::logFaultOnce(sprintf(
+            '%s was refused. Storage node %s: %s',
+            self::isComputer() ? 'A computer' : 'A user',
+            $node->get('name'),
+            $e->getMessage()
+        ));
         return $short->getMessage();
     }
 
@@ -128,6 +135,12 @@ class StoragePaths extends FOGBase
     public static function isLogged(\Throwable $e): bool
     {
         return isset(self::$logged[$e->getMessage()]);
+    }
+
+    /** Can the reader of a refusal see a path of this storage node? A service can. */
+    private static function canReadPath(StorageNode $node): bool
+    {
+        return !self::isComputer() && self::canName((int)$node->get('id'));
     }
 
     /** Is this a web request with no signed-in user, such as a boot? */
@@ -1272,7 +1285,7 @@ class StoragePaths extends FOGBase
         }
         $refusal = StoragePools::spaceRefusal($node, $poolID);
         if (null !== $refusal) {
-            if (self::isComputer() || !self::canName((int)$node->get('id'))) {
+            if (!self::canReadPath($node)) {
                 self::logFaultOnce(sprintf('A capture was refused. Storage node %s: %s', $node->get('name'), $refusal));
                 $refusal = StoragePools::shortSpaceText();
             }

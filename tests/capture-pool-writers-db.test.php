@@ -450,6 +450,34 @@ $t->check('a node that is off, for a user, a user who may not see it, and a comp
 $log = (string)@file_get_contents($faultLog);
 $t->check("the log names the node each time: $log", 3 === substr_count($log, "] Storage node n1: $short"));
 
+// The path of a pool that is off (#4423): the same readers, for a capture and
+// for an older generation of an image.
+$seed();
+$pdo->exec('UPDATE `storageNodePaths` SET `snpEnabled` = 0 WHERE `snpID` = 10');
+$archived = static function () use ($thrown): string {
+    return $thrown(static function () {
+        \FOG\Managers\ImageArchiveManager::deploymentStore(1, ['iaPathID' => 10]);
+    })[1];
+};
+foreach ([
+    [$off, 'The storage pool /pool is turned off.', 'The storage pool of the image is turned off.'],
+    [$archived, 'Archive storage pool /pool is unavailable.', 'The storage pool of the archived image is unavailable.'],
+] as list($refused, $full, $short)) {
+    @unlink($faultLog);
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $texts = [$refused()];
+    FogTestHarness::setStatic('Authorization', '_permCache', [(int)$user->get('id') => ['image.view', 'task.create']]);
+    $texts[] = $refused();
+    $texts[] = $refused();
+    FogTestHarness::setStatic('Authorization', '_permCache', $perms);
+    unset($_SERVER['REQUEST_METHOD']);
+    $texts[] = $refused();
+    $t->check('a pool that is off, for a user, a user who may not see the node (twice), and a service: ' . json_encode($texts),
+        [$full, $short, $short, $full] === $texts);
+    $log = (string)@file_get_contents($faultLog);
+    $t->check("the log has the full text one time: $log", 1 === substr_count($log, "] A user was refused. Storage node n1: $full"));
+}
+
 // ------------------------------------------------ the shared question
 
 $ask = static function ($image, $node, $pin) use ($thrown) {
