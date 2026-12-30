@@ -89,3 +89,4 @@ Status is summarized here and stated in full in each file.
 | 0070 | [The main server reads the storage folders of a node with a key that can only read](0070-the-main-server-reads-storage-folders-with-a-key-that-can-only-read.md) | accepted |
 | 0071 | [Each image store has an ID in a file that FOG owns](0071-each-image-store-has-an-id-in-a-file-that-fog-owns.md) | accepted |
 | 0072 | [A storage node copies an image that moves between its pools](0072-a-storage-node-copies-an-image-that-moves-between-its-pools.md) | accepted |
+| 0074 | [A plugin takes part in a FOS run through named points](0074-a-plugin-takes-part-in-a-fos-run-through-named-points.md) | proposed |
