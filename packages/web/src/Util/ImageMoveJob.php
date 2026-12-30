@@ -855,7 +855,7 @@ final class ImageMoveJob extends FOGBase
                 throw self::_poolProblem(sprintf(
                     _('Something is at %s already. Look at it, then move it away by hand.'),
                     $to['path'] . '/' . trim($relative, '/')
-                ));
+                ), _('The new storage pool already has something at the place of this image.'));
             }
             $folders = [];
             foreach (['from' => $from, 'to' => $to] as $side => $pool) {

@@ -126,7 +126,7 @@ final class ImageMoveFiles
         if (is_array(@$this->ssh->sftp_lstat($path))) {
             return true;
         }
-        throw new \RuntimeException(sprintf(_('The storage node did not say whether %s is there.'), $path));
+        throw self::_problem(_('The storage node did not say whether %s is there.'), $path);
     }
 
     /** Makes the folder for the private copies in a pool, and gives its path. */
@@ -292,10 +292,16 @@ final class ImageMoveFiles
         return true;
     }
 
+    /** A text with a path. StoragePaths::shortText() has the one without it. */
+    private static function _problem(string $text, string $path): \RuntimeException
+    {
+        return new \RuntimeException(sprintf($text, $path), 0, new \RuntimeException(_('The folder of the image cannot be moved.')));
+    }
+
     private function _directory(string $path, int $mode = 0755): void
     {
         if (!$this->exists($path) && !@$this->ssh->sftp_mkdir($path, $mode, false)) {
-            throw new \RuntimeException(sprintf(_('The folder %s could not be made on the storage node.'), $path));
+            throw self::_problem(_('The folder %s could not be made on the storage node.'), $path);
         }
         $this->_check($path, 0040000);
     }
@@ -304,7 +310,7 @@ final class ImageMoveFiles
     {
         $stat = @$this->ssh->sftp_lstat($path);
         if (!is_array($stat)) {
-            throw new \RuntimeException(sprintf(_('The storage node did not say whether %s is there.'), $path));
+            throw self::_problem(_('The storage node did not say whether %s is there.'), $path);
         }
         return (($stat['mode'] ?? 0) & 0170000) === $type;
     }
@@ -312,7 +318,7 @@ final class ImageMoveFiles
     private function _check(string $path, int $type): void
     {
         if (!$this->_isType($path, $type)) {
-            throw new \RuntimeException(sprintf(_('%s is a link or is not a folder.'), $path));
+            throw self::_problem(_('%s is a link or is not a folder.'), $path);
         }
     }
 }
