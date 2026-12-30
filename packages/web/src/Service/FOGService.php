@@ -1359,7 +1359,7 @@ abstract class FOGService extends FOGBase
         // nothing, and a Failed row can stop the deploys from the node. One
         // with the problems of a check is not right, whatever its state says
         // now (#4338).
-        $showRefused = function ($nodeID, $reason) use ($Obj) {
+        $showRefused = function ($nodeID, $reason) use ($Obj, $myStorageNodeID) {
             try {
                 $rows = new ImageVerificationManager();
                 $imageID = (int)$Obj->get('id');
@@ -1377,6 +1377,17 @@ abstract class FOGService extends FOGBase
                     // after a restart, the process stops nothing.
                     $copy = self::$imageCopies[$imageID . '|' . $nodeID] ?? null;
                     $ended = !is_array($copy) || null === $this->_transferRunning(...$copy);
+                    // Another server sends the copies to this node. While a
+                    // repair is open, that server must end it: only it knows
+                    // whether it stops a copy, and gives the attempt back
+                    // then (#4459). With automatic repair off, no attempt
+                    // counts, and the refusal holds this node back as a source.
+                    if ((int)$nodeID === (int)$myStorageNodeID
+                        && self::_repairEnabled('Image')
+                        && $rows->isRepairOpen($imageID, (int)$nodeID, $generation)
+                    ) {
+                        return;
+                    }
                     // A copy that reads as confirmed can be half copied.
                     if (!$ended
                         || !self::copyConfirmed($imageID, $nodeID, $generation, true)
@@ -4621,14 +4632,7 @@ abstract class FOGService extends FOGBase
         if (self::_imageCopyEnded($imageID, $nodeID)) {
             return true;
         }
-        $row = $rows->currentRow($imageID, (int)$nodeID);
-        return null === $row
-            || !ImageVerificationManager::isOpenRepair(
-                $row['state'],
-                $row['repairAt'],
-                $row['generation'],
-                $generation
-            );
+        return !$rows->isRepairOpen($imageID, (int)$nodeID, $generation);
     }
     /**
      * Did the last copy of an image to a target end by itself (#4439)?
