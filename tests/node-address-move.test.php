@@ -86,6 +86,22 @@ class Route
         return $out;
     }
 }
+/**
+ * Stands in for the one transaction of all saves: an error undoes them.
+ */
+class StoragePaths
+{
+    public static function asOneChange(callable $work, $host)
+    {
+        $saves = $GLOBALS['saves'];
+        try {
+            return $work();
+        } catch (\Throwable $e) {
+            $GLOBALS['saves'] = $saves;
+            throw $e;
+        }
+    }
+}
 class StorageNode
 {
     private $id;
@@ -101,6 +117,12 @@ class StorageNode
     }
     public function save()
     {
+        if (isset($GLOBALS['refusal']) && count($GLOBALS['saves']) >= ($GLOBALS['good'] ?? 0)) {
+            if (false === $GLOBALS['refusal']) {
+                return false;
+            }
+            throw $GLOBALS['refusal'];
+        }
         $GLOBALS['saves'][] = [$this->id, $this->set];
         return $this;
     }
@@ -223,6 +245,32 @@ $results[] = check('the reserved-address reason carries no markup', false === st
 reset_table();
 [$status] = $move('10.0.0.50', '10.0.0.9', 'ens18', true);
 $results[] = check('an old address no node holds is a no-op 200', 200 === $status && [] === $GLOBALS['saves']);
+
+// StorageNode::save() refuses an address that joins two records whose folders
+// overlap (#3995). The installer gets the reason, not a PHP error.
+reset_table();
+$GLOBALS['refusal'] = new \RuntimeException('One must not be inside the other.', 409);
+$results[] = check(
+    'a save that is refused with 409 returns 409 and its reason',
+    [409, 'refused: One must not be inside the other.'] === $move('10.0.0.5', '10.0.0.9', 'ens18', true)
+);
+$GLOBALS['refusal'] = new \RuntimeException('something else', 0);
+try {
+    $move('10.0.0.5', '10.0.0.9', 'ens18', true);
+    $results[] = check('another error of a save is not hidden', false);
+} catch (\RuntimeException $e) {
+    $results[] = check('another error of a save is not hidden', 'something else' === $e->getMessage());
+}
+// Two records at the old address: the second save fails, so neither moves.
+$GLOBALS['good'] = 1;
+foreach ([409 => new \RuntimeException('One must not be inside the other.', 409), 500 => false] as $code => $refusal) {
+    reset_table();
+    $GLOBALS['rows'][2]['ip'] = '10.0.0.5';
+    $GLOBALS['refusal'] = $refusal;
+    [$status] = $move('10.0.0.5', '10.0.0.9', 'ens18', true);
+    $results[] = check("a second record that fails with $code moves neither", $code === $status && [] === $GLOBALS['saves']);
+}
+unset($GLOBALS['refusal'], $GLOBALS['good']);
 
 $failed = count(array_filter($results, function ($r) {
     return !$r;

@@ -253,6 +253,25 @@ try {
     fwrite(STDERR, 'step 565: ' . $e->getMessage() . "\n");
 }
 $t->check('step 565 adds the two imageArchive columns', $ran565);
+// The manifest describes the current archive, including the named step.
+// Run its actual guarded statements against the tables set up above.
+require_once __DIR__ . '/lib/named-schema-db.php';
+require_once __DIR__ . '/lib/directory-db-connect.php';
+putenv('FOG_DIRECTORY_TEST_DB=' . $dbName);
+directoryTestBindPdodb($pdo);
+$namedSteps = array_column(\FOG\Items\Schema::namedSteps(), null, 'id');
+$archiveStep = $namedSteps['gh3129-deployment-sources'];
+$sink = new NamedErrorSink();
+$runNamed = namedExecutor($sink);
+$archiveStatements = $archiveStep['run']();
+foreach ($archiveStatements as $statement) {
+    if (!$runNamed($statement, $archiveStep['id'], $archiveStatements)) {
+        fwrite(STDERR, 'Archive source schema: ' . $sink->first() . "\n");
+        exit(1);
+    }
+}
+FogTestHarness::setStatic('FOGBase', 'DB', $fake);
+FogTestHarness::setStatic('DatabaseManager', 'DB', $fake);
 $t->check(
     'the four settings are there once, with the values the plan names',
     [
@@ -395,6 +414,11 @@ foreach (['fileHashes', 'imageManifestFiles', 'imageVerifications', 'imageArchiv
         . " WHERE `TABLE_SCHEMA` = '$dbName' AND `TABLE_NAME` = '$table' ORDER BY `ORDINAL_POSITION`"
     )->fetchAll();
     $want = $manifest['tables'][$table]['columns'];
+    if ('imageArchive' === $table) {
+        // This fixture replays the numbered steps. The named archive pool
+        // upgrade is exercised separately by storage-paths-db.test.php.
+        unset($want['iaPathID']);
+    }
     $got = [];
     foreach ($cols as $c) {
         $got[$c['COLUMN_NAME']] = $c['COLUMN_TYPE']

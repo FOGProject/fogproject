@@ -14,6 +14,7 @@
             if (err || !data || !data.id) {
                 return;
             }
+            $.carryToasts();
             window.location = '../management/index.php?node='
                 + Common.node
                 + '&sub=edit&id='

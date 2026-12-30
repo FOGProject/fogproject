@@ -6,12 +6,12 @@
  * It checks:
  *
  *  1. ImageManagement::imageGenerations() draws the generations table and
- *     the restores table, empty. The generations table carries the
- *     permission flags (image.create shows Restore, image.delete shows
- *     Delete), whether IMAGEARCHIVEGENERATIONS is off, and every text the
- *     script shows in data-i18n.
- *  2. The edit page lists the tab after the Integrity tab, and the script
- *     loads the rows with $.ajax from the generations sub, not $.apiCall.
+ *     the restores table, with their headings and no rows. The generations
+ *     table carries the permission flags, whether IMAGEARCHIVEGENERATIONS is
+ *     off, and every text the script shows in data-i18n. Each dialog is drawn
+ *     only for a user who may use it.
+ *  2. The edit page lists the tab after the Integrity tab, and no timer loads
+ *     the list. tests/image-generations-tab-js.test.sh runs the script.
  *  3. StorageGroupManagement::overviewNodeIntegrity() gives each node an
  *     `archive` key: archived rows kept, their bytes summed and formatted,
  *     and pending rows. A node with no imageArchive row gets null. The
@@ -75,6 +75,8 @@ $pdo = new \PDO(
 $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
 $pdo->exec(portableCreate($pdo, $manifest['tables']['imageArchive']['create']));
 $pdo->exec(portableCreate($pdo, $manifest['tables']['imageArchiveStats']['create']));
+$pdo->exec(portableCreate($pdo, $manifest['tables']['nfsGroupMembers']['create']));
+$pdo->exec(portableCreate($pdo, $manifest['tables']['storageNodePaths']['create']));
 
 // Node 5 holds two archived generations (1 KiB and 2 KiB), one pending, one
 // broken and one deleting; only the archived bytes count. Node 6 has only a
@@ -197,9 +199,37 @@ $t->check(
     'the restores table is drawn',
     [] !== attrsOf($full, 'image-restores-table')
 );
+$heads = static function (array $texts) {
+    return '<thead><tr><th>' . implode('</th><th>', $texts) . '</th></tr></thead><tbody></tbody></table>';
+};
 $t->check(
-    'both tables are drawn empty: the script fills them',
-    2 === substr_count($full, '<thead></thead><tbody></tbody></table>')
+    'both tables are drawn with their headings and no rows: the script fills them',
+    false !== strpos($full, $heads(['Generation', 'State', 'Size', 'Checked against', 'Created', 'Label']))
+        && false !== strpos($full, $heads(['Generation', 'New image', 'State', 'Checked against', 'Message', 'Created']))
+);
+$t->check(
+    'no card cuts off the menu of the button group',
+    false === strpos($full, 'table-responsive')
+);
+// The dialogs that a user gets, by the action in their ID.
+$dialogs = static function (array $perms) {
+    preg_match_all('/id="image-generation-(\w+)-modal"/', drawGenerations($perms, '3'), $m);
+    return $m[1];
+};
+$t->check(
+    'each dialog is drawn only for a user who may use it',
+    [['delete'], ['restore'], ['label'], []] === [
+        $dialogs(['image.view', 'image.delete']),
+        $dialogs(['image.view', 'image.create']),
+        $dialogs(['image.view', 'image.edit']),
+        $dialogs(['image.view'])
+    ]
+);
+$field = attrsOf(drawGenerations(['image.edit'], '3'), 'image-generation-label-text');
+$t->check(
+    'the label field holds 255 characters, has no name, and is no column of the image: ' . json_encode($field),
+    '255' === ($field['maxlength'] ?? null) && '' === ($field['name'] ?? null)
+        && isset($field['data-fog-no-field'])
 );
 $t->check(
     'image.create and image.delete set both permission flags',
@@ -219,8 +249,8 @@ $t->check(
         && isset($i18n['states']['archived'], $i18n['states']['broken'], $i18n['states']['deleting'])
 );
 $t->check(
-    'checked against: capture manifest and no capture manifest',
-    ['manifest' => 'capture manifest', 'ingest' => 'no capture manifest']
+    'checked against: recorded manifest and no recorded manifest',
+    ['manifest' => 'recorded manifest', 'ingest' => 'no recorded manifest']
         === ($i18n['checked'] ?? null)
 );
 $t->check(
@@ -237,10 +267,13 @@ $t->check(
             === ($i18n['off'] ?? null)
         && 'Delete generation {generation} of this image? It cannot be restored afterward.'
             === ($i18n['confirmDelete'] ?? null)
+        && 'Delete generations {numbers} of this image? They cannot be restored afterward.'
+            === ($i18n['confirmDeleteMany'] ?? null)
+        && 'The server gave no answer.' === ($i18n['noAnswer'] ?? null)
 );
 $t->check(
     'the column headings of both tables',
-    ['Generation', 'State', 'Size', 'Checked against', 'Created', 'Label', '']
+    ['Generation', 'State', 'Size', 'Checked against', 'Created', 'Label']
         === ($i18n['generationHeadings'] ?? null)
         && ['Generation', 'New image', 'State', 'Checked against', 'Message', 'Created']
             === ($i18n['restoreHeadings'] ?? null)
@@ -329,61 +362,15 @@ $t->check(
     false !== strpos($js, "genTab.on('shown.bs.tab', loadGenerations)")
         && false !== strpos($js, "window.location.hash === '#image-generations'")
 );
+// The loads, the posts, the dialogs and the notes run in
+// tests/image-generations-tab-js.test.sh, the row of buttons in
+// tests/card-table-buttons.test.php.
+$from = (int)strpos($js, 'GENERATIONS TAB');
+$block = substr($js, $from, (int)strpos($js, '// ------', $from) - $from);
 $t->check(
-    'the load is a $.ajax POST of imageid to the generations sub, as JSON',
-    1 === preg_match(
-        "/function loadGenerations\(\) \{.*?\\$\.ajax\(\{\s*type: 'POST',\s*"
-        . "url: [^\\n]*'&sub=generations',\s*data: \{imageid: Common\.id\},\s*"
-        . "dataType: 'json'/s",
-        $js
-    )
-);
-$t->check(
-    'restore and delete post their subs through $.apiCall with the generation',
-    false !== strpos($js, "generationAction('restoregeneration', btn)")
-        && false !== strpos($js, "generationAction('deletegeneration', \$(this))")
-        && false !== strpos($js, '{imageid: Common.id, generation: gen}')
-);
-// S6: Restore asks first. The size rides on the button, escaped, and the
-// confirm names it only when there is one; a cancel posts nothing.
-$restoreHandler = '';
-if (preg_match("/genTable\\.on\\('click', '\\.image-generation-restore', function\\(e\\) \\{(.*?)\\n        \\}\\);/s", $js, $m)) {
-    $restoreHandler = $m[1];
-}
-$t->check(
-    'the Restore button carries the escaped restoreSize, and its click confirms before it posts',
-    false !== strpos($js, "'data-restore-size=\"' + \$.escapeHtml(r.restoreSize || '') + '\">'")
-        && 1 === preg_match(
-            "/size === ''\\s*\\?\\s*String\\(genI18n\\.confirmRestoreNoSize \\|\\| ''\\)\\s*"
-            . ":\\s*String\\(genI18n\\.confirmRestore \\|\\| ''\\)\\.replace\\('\\{size\\}', size\\)/",
-            $restoreHandler
-        )
-        && 1 === preg_match(
-            "/if \\(!window\\.confirm\\(text\\.replace\\('\\{generation\\}', gen\\)\\)\\) \\{\\s*return;\\s*\\}\\s*"
-            . "generationAction\\('restoregeneration', btn\\);/",
-            $restoreHandler
-        )
-);
-$t->check(
-    'Delete asks first; no timer reschedules the load',
-    false !== strpos($js, 'window.confirm(')
-        && 1 !== preg_match('/setTimeout\(\s*loadGenerations/', $js)
-        && 1 !== preg_match('/setInterval\(\s*loadGenerations/', $js)
-);
-$t->check(
-    'the script posts updategeneration for Protect and for the label, shows the off note by inheritance, and hides Delete on a protected row',
-    1 === preg_match("/generationAction\\('updategeneration',\\s*btn,\\s*\\{\\s*protected:/", $js)
-        && 1 === preg_match("/generationAction\\('updategeneration',\\s*btn,\\s*\\{\\s*label:/", $js)
-        // The field reaches the post only through this merge.
-        && false !== strpos($js, '$.extend({imageid: Common.id, generation: gen}, extra || {})')
-        && false !== strpos($js, 'class="btn btn-secondary btn-sm image-generation-protect"')
-        && false !== strpos($js, 'genOff && !genInherits')
-        && false !== strpos($js, 'genCanDelete && !r.protected')
-);
-$t->check(
-    'the buttons use the classes of the button table',
-    false !== strpos($js, 'class="btn btn-primary btn-sm image-generation-restore"')
-        && false !== strpos($js, 'class="btn btn-danger btn-sm image-generation-delete"')
+    'no timer loads the list, and no browser dialog asks',
+    false !== strpos($block, 'function loadGenerations()')
+        && 1 !== preg_match('/setTimeout\(|setInterval\(|window\.confirm\(/', $block)
 );
 
 // 3. The archive key of the group overview.

@@ -129,7 +129,6 @@ foreach ($files as $path) {
         }
         $first = trim(preg_replace('~\s*\*/\s*$~', '', $match[1]));
         $rel = substr($path, strlen($root) + 1);
-        $comments[] = [$path, $first, $rel . ':' . ($start + 1)];
         $withComment[$path] = true;
         // Find the end of the comment.
         $end = $start;
@@ -148,6 +147,9 @@ foreach ($files as $path) {
         while ($next < $lineCount && trim($lines[$next]) === '') {
             $next++;
         }
+        // xgettext merges the same text and comment of two files into one entry,
+        // so the pair counts once.
+        $comments[$first . "\n" . trim($lines[$next] ?? '')] = [$path, $first, $rel . ':' . ($start + 1)];
         if ($next < $lineCount && preg_match('~^\s*' . $keywordPattern . '\(\s*$~', $lines[$next])) {
             fail(
                 $rel . ':' . ($start + 1) . ' translators comment sits above a '

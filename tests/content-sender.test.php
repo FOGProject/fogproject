@@ -26,6 +26,8 @@
 use FOG\Net\ContentSender;
 
 $repo = dirname(__DIR__);
+require_once $repo . '/packages/web/src/Util/ImageChunker.php';
+require_once $repo . '/packages/web/src/Util/SyncPathRules.php';
 require_once $repo . '/packages/web/src/Net/ContentSender.php';
 
 $failures = [];
@@ -42,7 +44,9 @@ $store = $base . '/images';
 $outside = $base . '/outside';
 mkdir($store . '/win11', 0700, true);
 mkdir($store . '/my image', 0700, true);
+mkdir($store . '/.fog-pools-42', 0700, true);
 mkdir($outside, 0700, true);
+file_put_contents($store . '/.fog-pools-42/image', 'pool data');
 file_put_contents($store . '/win11/d1p2.img', str_repeat('x', 1234));
 file_put_contents($store . '/my image/d1#1.img', 'abc');
 file_put_contents($outside . '/secret', 'secret');
@@ -127,6 +131,21 @@ $engine('X-Accel-Redirect', $store . '/');
 $check('nginx: a trailing slash on the root changes nothing', $ok === true
     && in_array('X-Accel-Redirect: /fog-internal-images/win11/d1p2.img', $h, true));
 
+$second = $base . '/second pool';
+mkdir($second);
+file_put_contents($second . '/image.img', 'fixture');
+$_SERVER['FOG_SEND_POOLS'] = '42:' . base64_encode($second);
+$check('nginx: the configured pool is available for a pinned source', ContentSender::available($second));
+$check('nginx: a pool absent from the vhost is unavailable', !ContentSender::available($outside));
+$check('nginx: an installed extra pool has its own internal location', ContentSender::send($second . '/image.img', $second)
+    && in_array('X-Accel-Redirect: /fog-internal-images-42/image.img', $headers->take(), true));
+$check('extra pool cannot send an image from the legacy root', !ContentSender::send($store . '/win11/d1p2.img', $second));
+$check('an uninstalled pool refuses the request', !ContentSender::send($outside . '/secret', $outside));
+$engine('X-Sendfile', $store);
+$check('Apache: an installed extra pool supplies its own root', ContentSender::send($second . '/image.img', $second)
+    && in_array('X-Sendfile: ' . $second . '/image.img', $headers->take(), true));
+unset($_SERVER['FOG_SEND_POOLS']);
+
 // --- Apache --------------------------------------------------------------
 $engine('X-Sendfile', $store);
 $check('apache: available()', ContentSender::available() === true);
@@ -149,6 +168,7 @@ $check('apache: the header names the configured root, not its target', $ok === t
 foreach (['X-Accel-Redirect', 'X-Sendfile'] as $name) {
     $engine($name, $store);
     $refuses("$name: a path outside the root", $outside . '/secret');
+    $refuses("$name: an NFSv4 alias is outside the FOG send contract", $store . '/.fog-pools-42/image');
     $refuses("$name: .. out of the root", $store . '/../outside/secret');
     $refuses("$name: .. to /etc/passwd", $store . '/../../../../../../etc/passwd');
     $refuses("$name: a symlink in the store that escapes it", $store . '/escape/secret');

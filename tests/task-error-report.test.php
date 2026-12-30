@@ -390,7 +390,7 @@ if (false === $warnGuard || false === $notify || $warnGuard > $notify) {
 
 // The row is written before either gate -- the imaging one included -- so a
 // failed wipe is still recorded against its task even though no event fires.
-$row = strpos($src, '_logRow(');
+$row = strpos($src, 'self::logReport($Task, $type, $label, $text);');
 $imaging = strpos($src, '$Task->isImagingTask()');
 if (false === $row || false === $imaging || $row > $imaging) {
     $fails[] = 'the taskLog row is written only for imaging tasks, so a failed'

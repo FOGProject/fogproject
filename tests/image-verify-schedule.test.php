@@ -157,7 +157,7 @@ class SchedFakePdo
  */
 class SchedLookService extends ImageVerify
 {
-    /** @var int[] what _verifyImage() was asked to serve */
+    /** @var array<int, int|string> what _verifyImage() was asked to serve, and each look */
     public $served = [];
     /** @var callable|null fn(int $id) run after each image is served */
     public $afterServe = null;
@@ -166,7 +166,56 @@ class SchedLookService extends ImageVerify
 
     protected function _myNodes()
     {
-        return [(object)['id' => 7, 'storagegroupID' => 1]];
+        if ($this->noNodes) {
+            return [];
+        }
+        $nodes = [(object)['id' => 7, 'storagegroupID' => 1]];
+        if ($this->countLooks) {
+            $nodes[] = (object)['id' => 8, 'storagegroupID' => 2];
+        }
+        return $nodes;
+    }
+
+    /** @var bool true when the read of the nodes gives nothing */
+    public $noNodes = false;
+    /** @var callable|null fn() run after each look for a deploy */
+    public $onDeploy = null;
+    /** @var callable|null fn() run in place of a reap, when set */
+    public $onReap = null;
+
+    protected function reapChunkIndex()
+    {
+        if (null === $this->onReap) {
+            parent::reapChunkIndex();
+            return;
+        }
+        $this->served[] = 'reap';
+        ($this->onReap)();
+    }
+
+    public function child(?array $child)
+    {
+        $this->chunkIndexProc = $child;
+    }
+
+    public function lookDeploys()
+    {
+        $this->lookForDeploys();
+    }
+
+    protected function _checkDeployments(array $nodes): void
+    {
+        if (!$this->countLooks) {
+            parent::_checkDeployments($nodes);
+            return;
+        }
+        $ids = array_map(function ($node) {
+            return $node->id;
+        }, $nodes);
+        $this->served[] = 'deploy ' . implode(',', $ids);
+        if (null !== $this->onDeploy) {
+            ($this->onDeploy)();
+        }
     }
 
     protected function enabledImageIDs(array $ids)
@@ -181,6 +230,14 @@ class SchedLookService extends ImageVerify
             return ($this->afterServe)((int)$imageID);
         }
         return true;
+    }
+
+    /** @var int[] how many images were served at each serveReplicaHashes() */
+    public $hashedAfter = [];
+
+    protected function serveReplicaHashes()
+    {
+        $this->hashedAfter[] = count($this->served);
     }
 
     public function look()
@@ -260,6 +317,15 @@ class SchedFakeDb
     public function link()
     {
         return $this->pdo;
+    }
+
+    /** @var int how often the connection was tested */
+    public $pings = 0;
+
+    public function ping()
+    {
+        $this->pings++;
+        return true;
     }
 
     public function query($sql, $a = [], $params = [])
@@ -1103,6 +1169,10 @@ $t->check(
     'a request (1) that appears after the first scheduled image (3) is served next, before the other 3s',
     [11, 99, 12, 13, 14] === $svc4->served
 );
+$t->check(
+    'the replica files that a group master waits for are hashed after each image, not only after the list',
+    [1, 2, 3, 4, 5] === $svc4->hashedAfter
+);
 // A flag that stays after its image was served (a young file kept for a
 // retry) is not served again in the same look.
 $lm2 = new SchedLookManager();
@@ -1163,10 +1233,110 @@ $svc8->afterServe = function ($id) use ($svc8, $tick) {
     }
 };
 $svc8->pass([51, 52, 53, 54]);
+// Between the same images it looks for a waiting deploy of an archived
+// generation on any node, with its own tick (#4367).
+$look = ['look'];
 $t->check(
     'a full pass looks for requests between two images, at most once for each tick, and an error in it does not end the pass',
-    [51, 'look', 52, 53, 'look', 54] === $svc8->served
+    [51, 'look', 52, 53, 'look', 54] === array_values(array_diff($svc8->served, ['deploy 7,8']))
         && $tick->getValue($svc8) > time()
+);
+$t->check(
+    'a full pass looks for a waiting deploy on every node after the first image, once for each tick',
+    [51, 'deploy 7,8', 'look', 52, 53, 'look', 54] === $svc8->served
+);
+$deployTick = new \ReflectionProperty(ImageVerify::class, '_nextDeployTick');
+$deployTick->setAccessible(true);
+$result = new \ReflectionProperty(ImageVerify::class, 'deploymentResult');
+$result->setAccessible(true);
+$newService = function () {
+    $svc = (new \ReflectionClass(SchedLookService::class))->newInstanceWithoutConstructor();
+    $svc->countLooks = true;
+    return $svc;
+};
+// A list of requested images takes as long as a full pass.
+$lm5 = new SchedLookManager();
+$lm5->open = [61 => 1, 62 => 1, 63 => 1];
+$svc9 = $newService();
+$svc9->afterServe = function ($id) use ($lm5, $svc9, $deployTick) {
+    $lm5->clear($id);
+    if (62 === $id) {
+        $deployTick->setValue($svc9, time() - 1);
+    }
+};
+$svc9->serveFor($lm5);
+$t->check(
+    'the serving of requests looks for a waiting deploy too, once for each tick',
+    ['deploy 7,8', 'deploy 7,8'] === array_values(array_filter($svc9->served, 'is_string'))
+        && 5 === count($svc9->served)
+        && is_int($svc9->served[0]) && is_int($svc9->served[2])
+);
+// A preparation that ends soon is recorded in the same look.
+$svc10 = $newService();
+$svc10->child(['job' => ['kind' => 'deploy-prepare', 'id' => 4]]);
+$svc10->onReap = function () use ($svc10, $result) {
+    if (count($svc10->served) > 2) {
+        $svc10->child(null);
+        $result->setValue($svc10, ['id' => 4]);
+    }
+};
+$svc10->onDeploy = function () use ($svc10, $result) {
+    $result->setValue($svc10, null);
+};
+$svc10->lookDeploys();
+$t->check(
+    'a preparation that ends within the tick is recorded by the look that started it',
+    ['deploy 7,8', 'reap', 'reap', 'deploy 7,8'] === $svc10->served
+);
+// Two computers wait: the look prepares and records both.
+$svc13 = $newService();
+$svc13->onDeploy = function () use ($svc13, $result) {
+    $result->setValue($svc13, null);
+    $left = 3 - count(array_keys($svc13->served, 'deploy 7,8', true));
+    $svc13->child($left > 0 ? ['job' => ['kind' => 'deploy-prepare', 'id' => $left]] : null);
+};
+$svc13->onReap = function () use ($svc13, $result) {
+    $svc13->child(null);
+    $result->setValue($svc13, ['id' => 1]);
+};
+$svc13->lookDeploys();
+$t->check(
+    'a second waiting deploy is prepared and recorded in the same look',
+    ['deploy 7,8', 'reap', 'deploy 7,8', 'reap', 'deploy 7,8'] === $svc13->served
+);
+// A result that cannot be recorded does not make the look run in a circle.
+$svc14 = $newService();
+$result->setValue($svc14, ['id' => 5]);
+$svc14->lookDeploys();
+$t->check(
+    'a result that is not recorded ends the look, and the tick is set',
+    ['deploy 7,8'] === $svc14->served && $deployTick->getValue($svc14) > time()
+);
+// No nodes is a read that failed: nothing is stopped or recorded.
+$svc15 = $newService();
+$svc15->noNodes = true;
+$svc15->lookDeploys();
+$t->check(
+    'with no node read, the look does nothing until the next tick',
+    [] === $svc15->served && $deployTick->getValue($svc15) > time()
+);
+// The lock of the image files of an index child is not kept for an image.
+$svc11 = $newService();
+$svc11->child(['free' => function () {
+}]);
+$svc11->onReap = function () use ($svc11) {
+    $svc11->child(['free' => null]);
+};
+$svc11->lookDeploys();
+// Any other child runs on, and the pass does not wait for it.
+$svc12 = $newService();
+$svc12->child(['job' => ['kind' => 'restore']]);
+$svc12->onReap = function () {
+};
+$svc12->lookDeploys();
+$t->check(
+    'the look waits until a file lock is free, and does not wait for a restore',
+    ['deploy 7,8', 'reap'] === $svc11->served && ['deploy 7,8'] === $svc12->served
 );
 
 // The schedule window starts when the service starts, so a minute that falls

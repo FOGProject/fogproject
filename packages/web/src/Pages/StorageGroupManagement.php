@@ -15,6 +15,7 @@ namespace FOG\Pages;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
+use FOG\Exception\ServerFault;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Managers\ImageArchiveManager;
@@ -22,10 +23,12 @@ use FOG\Managers\ImageAssociationManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Managers\SnapinGroupAssociationManager;
 use FOG\Managers\StorageGroupManager;
-use FOG\Managers\StorageNodeManager;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\StoragePools;
+use FOG\Util\StoreClash;
 
 /**
  * Displays the storage group information.
@@ -722,100 +725,71 @@ class StorageGroupManagement extends FOGPage
             _('A storage node always belongs to exactly one storage group.'
             . ' Adding a node here MOVES it into this group from wherever it'
             . ' is now; a group with no nodes left is fine. To take a node out'
-            . ' of this group, add it to the group it should be in instead.'),
+            . ' of this group, add it to the group it should be in instead.')
+            . ' ' . _('If the node was the master there, choose a new master for the group that it leaves.'),
             '',
             '',
-            false
+            false,
+            '',
+            false,
+            true,
+            '',
+            [
+                'header' => _('Master'),
+                'id' => 'storagegroup-storagenode-master-send',
+                'text' => _('Make master'),
+                'props' => self::dataAttributes([
+                    'hint' => _('Select one node of this group that is not the master.')
+                ])
+            ]
         );
-
-        $props = ' method="post" action="'
-            . self::makeTabUpdateURL(
-                'storagegroup-storagenode',
-                $this->obj->get('id')
-            )
-            . '" ';
-
-        // Master Storage Node
-        $buttons = self::makeButton(
-            'storagegroup-storagenode-master-send',
-            _('Update'),
-            'btn btn-primary float-end',
-            $props
-        );
-        echo '<div class="card card-info card-outline">';
-        echo '<div class="card-header">';
-        echo '<h4 class="card-title">';
-        echo _('Storage Group Master Storage Node');
-        echo '</h4>';
-        echo '</div>';
-        echo '<div class="card-body">';
-        echo '<span id="storagenodeselector"></span>';
-        echo '</div>';
-        echo '<div class="card-footer">';
-        echo $buttons;
-        echo '</div>';
-        echo '</div>';
+        if (Authorization::can('storagegroup.edit')) {
+            echo self::singleDialog(
+                'storagegroup-master-modal',
+                _('Make master'),
+                _('%1$s becomes the master of this group. FOG then copies the images and snapins of %1$s to the other nodes of the group. Files that differ there are replaced, and files that %1$s does not have can be deleted there. Captures also go to %1$s. Make sure that %1$s has all images and snapins of this group.')
+            );
+        }
     }
+    /**
+     * Storage group storage nodes post. One transaction: a refused or failed
+     * post changes nothing.
+     *
+     * @throws \Exception
+     *
+     * @return void
+     */
     public function storagegroupStoragenodePost()
     {
         self::checkAuthAndCSRF();
-        if (isset($_POST['confirmadd'])) {
-            $storagenodes = filter_input_array(
-                INPUT_POST,
-                [
-                    'additems' => [
-                        'flags' => FILTER_REQUIRE_ARRAY
-                    ]
-                ]
-            );
-            $storagenodes = $storagenodes['additems'];
-            if (count($storagenodes ?: []) > 0) {
-                $this->obj->addNode($storagenodes);
-            }
+        $posted = (array)filter_input_array(
+            INPUT_POST,
+            [
+                'additems' => ['flags' => FILTER_REQUIRE_ARRAY],
+                'remitems' => ['flags' => FILTER_REQUIRE_ARRAY]
+            ]
+        );
+        if (isset($_POST['confirmadd']) && !empty($posted['additems'])) {
+            // It asks the nodes, and addNode() below keeps to the answer: no
+            // node is asked while rows are locked (#4177).
+            StoreClash::moveRefusal((int)$this->obj->get('id'), $posted['additems']);
         }
-        if (isset($_POST['confirmdel'])) {
-            $storagenodes = filter_input_array(
-                INPUT_POST,
-                [
-                    'remitems' => [
-                        'flags' => FILTER_REQUIRE_ARRAY
-                    ]
-                ]
-            );
-            $storagenodes = $storagenodes['remitems'];
-            if (count($storagenodes ?: []) > 0) {
-                $this->obj->removeNode($storagenodes);
-            }
-        }
-        if (isset($_POST['confirmmaster'])) {
-            $master = filter_input(
-                INPUT_POST,
-                'master'
-            );
-            $storagenodes = array_diff(
-                $this->obj->get('allnodes'),
-                [$master]
-            );
-            (new StorageNodeManager())->update(
-                [
-                    'storagegroupID' => $this->obj->get('id'),
-                    'id' => $storagenodes,
-                    'isMaster' => '1'
-                ],
-                '',
-                ['isMaster' => '0']
-            );
-            if ($master) {
-                (new StorageNodeManager())->update(
-                    [
-                        'storagegroupID' => $this->obj->get('id'),
-                        'id' => $master,
-                        'isMaster' => ['0', '']
-                    ],
-                    '',
-                    ['isMaster' => '1']
-                );
-            }
+        try {
+            self::$DB->retryTransaction(function () use ($posted): void {
+                if (isset($_POST['confirmadd']) && !empty($posted['additems'])) {
+                    $this->obj->addNode($posted['additems']);
+                }
+                if (isset($_POST['confirmdel']) && !empty($posted['remitems'])) {
+                    $this->obj->removeNode($posted['remitems']);
+                }
+                if (isset($_POST['confirmmaster'])) {
+                    $this->obj->setMasterNode((string)filter_input(INPUT_POST, 'master'));
+                }
+            });
+        } catch (\PDOException $e) {
+            // The driver's text names the SQL, so it goes to the log.
+            Problem::logInternal($e, 'storage group nodes');
+            throw new ServerFault(_('Storage Group Update Failed'), 0, $e);
         }
     }
     /**
@@ -853,7 +827,8 @@ class StorageGroupManagement extends FOGPage
         // association counts, and anything no control on this page can
         // change) keep their server-rendered value.
         $this->noteSources = [
-            _('Storage Group') => '#storagegroup'
+            _('Storage Group') => '#storagegroup',
+            _('Master Node') => ['id' => 'storagegroup-note-master']
         ];
         $tabData = [];
 
@@ -917,11 +892,30 @@ class StorageGroupManagement extends FOGPage
                         $this->storagegroupGeneralPost();
                         break;
                     case 'storagegroup-image':
-                        $this->storagegroupImagePost();
-                        break;
                     case 'storagegroup-snapin':
-                        $this->storagegroupSnapinPost();
-                        break;
+                        $posted = (array)filter_input_array(
+                            INPUT_POST,
+                            [
+                                'additems' => ['flags' => FILTER_REQUIRE_ARRAY],
+                                'remitems' => ['flags' => FILTER_REQUIRE_ARRAY]
+                            ]
+                        );
+                        $items = array_merge((array)($posted['additems'] ?? []), (array)($posted['remitems'] ?? []));
+                        $class = 'storagegroup-snapin' === $tab ? 'snapin' : 'image';
+                        $loaded = $this->obj;
+                        StoragePools::writePlaces($items, function () use ($class, $loaded): void {
+                            // A run after a deadlock starts from what was read.
+                            $this->obj = clone $loaded;
+                            if ('snapin' === $class) {
+                                $this->storagegroupSnapinPost();
+                            } else {
+                                $this->storagegroupImagePost();
+                            }
+                            if (!$this->obj->save()) {
+                                throw new ServerFault(_('Storage Group Update Failed'));
+                            }
+                        }, $class);
+                        return;
                     case 'storagegroup-storagenode':
                         $this->storagegroupStoragenodePost();
                         break;
@@ -1022,6 +1016,17 @@ class StorageGroupManagement extends FOGPage
             'db' => 'ngmGroupID',
             'dt' => 'origID',
         ];
+        $id = (int)$this->obj->get('id');
+        $columns[] = [
+            'db' => 'ngmIsMasterNode',
+            'dt' => 'master',
+            // isMaster is also set on the master of another group.
+            'nosearch' => true,
+            'nogroup' => true,
+            'formatter' => static function ($flag, $row) use ($id) {
+                return '1' === (string)$flag && (int)$row['ngmGroupID'] === $id;
+            }
+        ];
 
         return $this->obj->getItemsList(
             'storagenode',
@@ -1030,65 +1035,6 @@ class StorageGroupManagement extends FOGPage
             '',
             $columns
         );
-    }
-    /**
-     * Gets the storage node selector for setting master storage nodes.
-     *
-     * @return string
-     */
-    public function getStoragegroupMasterStoragenodes()
-    {
-        header('Content-type: application/json');
-        parse_str(
-            file_get_contents('php://input'),
-            $pass_vars
-        );
-        $storagenodesAssigned = Route::getIds(
-            'storagenode',
-            ['storagegroupID' => $this->obj->get('id')]
-        );
-        if (!count($storagenodesAssigned ?: [])) {
-            $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
-                [
-                    'content' => _('No storage nodes assigned to this storage group'),
-                    'disablebtn' => true
-                ]
-            ));
-        }
-        // getNames(): names() answers with its rows under a `data`
-        // envelope, and this wants the rows.
-        $storagenodeNames = Route::getNames(
-            'storagenode',
-            ['id' => $storagenodesAssigned]
-        );
-        foreach ($storagenodeNames as &$storagenode) {
-            $storagenodes[$storagenode->id] = $storagenode->name;
-            unset($storagenode);
-        }
-        unset($storagenodeNames);
-        $masterstoragenode = Route::getIds(
-            'storagenode',
-            [
-                'storagegroupID' => $this->obj->get('id'),
-                'isMaster' => '1'
-            ],
-            'id'
-        );
-        $masterstoragenode = array_shift($masterstoragenode);
-        $storagenodeSelector = self::selectForm(
-            'storagenode',
-            $storagenodes,
-            $masterstoragenode,
-            true,
-            '',
-            true
-        );
-        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
-            [
-                'content' => $storagenodeSelector,
-                'disablebtn' => false
-            ]
-        ));
     }
 
     /**

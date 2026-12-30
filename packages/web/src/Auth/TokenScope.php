@@ -17,7 +17,7 @@ namespace FOG\Auth;
  * The scope list of the API token that authenticated this request.
  *
  * ADR 0052. A token acts as its owner, narrowed to a list of permission
- * strings. Route::_testBearer() binds the owner and the list here after the
+ * strings. RouteAuth::_testBearer() binds the owner and the list here after the
  * token resolves. Authorization::getPermissions() reads it AFTER its own
  * cache, so the cache always holds the owner's unnarrowed permissions.
  *

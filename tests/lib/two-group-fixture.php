@@ -374,6 +374,10 @@ $db = FogTestHarness::getStatic('FOGBase', 'DB');
 $db->pdo = new class extends FogFakePdo {
     public function prepare($sql)
     {
+        $placement = $this->legacyPlacementStatement($sql);
+        if (null !== $placement) {
+            return $placement;
+        }
         $this->log[] = $sql;
         $lock = $this->lockStatement($sql);
         if (null !== $lock) {
