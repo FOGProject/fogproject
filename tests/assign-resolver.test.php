@@ -50,6 +50,10 @@
  *   software: one enabled entry per backend and package, first in the
  *        resolved order (GH-2129). See the comment above those checks.
  *
+ *   exists(): its statement runs on the real tables, for both types (#4457).
+ *        tests/assignment-list-read-fails.test.php covers what its callers do
+ *        with the answer, and a read that fails in the fetch.
+ *
  * Skips without FOG_TEST_DSN, exactly as tests/schema-executes.test.php does.
  *
  * Usage: FOG_TEST_DSN=... php tests/assign-resolver.test.php
@@ -251,6 +255,8 @@ $need = [
     'bundleItems',
     'groupBundleAssoc',
     'bundleAssoc',
+    // Resolver::exists('printer') (#4457).
+    'printers',
 ];
 foreach ($need as $table) {
     if (!isset($expected[$table]['create'])) {
@@ -1045,6 +1051,23 @@ $check(
     (\FOG\Assign\Resolver::resolveSnapins([100, 107])[107] ?? []) === [3107]
 );
 
+// exists() (#4457): the caller could not load the item, so is it deleted?
+$pdo->exec(
+    "INSERT INTO `printers` (`pID`,`pAlias`) VALUES (4457,'exists')"
+);
+$check(
+    'exists() finds a printer by id, and not one that is not there',
+    \FOG\Assign\Resolver::exists('printer', 4457)
+        && !\FOG\Assign\Resolver::exists('printer', 4458)
+);
+$swID = (int)$pdo->query('SELECT MAX(`swID`) FROM `software`')->fetchColumn();
+$check(
+    'exists() finds software by id, and not one that is not there',
+    $swID > 0
+        && \FOG\Assign\Resolver::exists('software', $swID)
+        && !\FOG\Assign\Resolver::exists('software', $swID + 1)
+);
+
 $pdo->exec('DROP TABLE `software`');
 $threw = false;
 try {
@@ -1053,6 +1076,13 @@ try {
     $threw = true;
 }
 $check('a failed software read throws rather than sending every duplicate', $threw);
+$threw = false;
+try {
+    \FOG\Assign\Resolver::exists('software', $swID);
+} catch (\RuntimeException $e) {
+    $threw = true;
+}
+$check('a failed exists() read throws rather than answering no', $threw);
 
 // 28: the decision-9 gate on this resolver's own table.
 $pdo->exec('DROP TABLE `groupPowerManagement`');
