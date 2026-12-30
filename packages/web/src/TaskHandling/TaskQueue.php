@@ -71,6 +71,108 @@ use FOG\Util\ImagingEngine;
 class TaskQueue extends TaskingElement
 {
     /**
+     * End a registered Firmware Update task with its FOS result (#4245).
+     * A repeat can acknowledge its own terminal state even if the host now
+     * has a different task. The current report token still has to match.
+     */
+    public static function checkoutFirmwareUpdate(bool $refused): int
+    {
+        if (NodeWrites::active()) {
+            return 403;
+        }
+        $id = filter_input(INPUT_POST, 'taskid', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $result = filter_input(INPUT_POST, 'firmware_result');
+        $token = ReportToken::posted();
+        $text = TaskError::_sanitize((string)filter_input(INPUT_POST, 'firmware_text'));
+        if (!$id || !in_array($result, ['complete', 'warning', 'failed'], true)
+            || $refused !== ('failed' === $result)
+            || ('complete' !== $result && '' === $text)
+        ) {
+            return 400;
+        }
+        try {
+            self::getHostItem(false);
+        } catch (\Exception $e) {
+            return 403;
+        }
+        $task = new Task($id);
+        if (!$task->isValid() || !self::$Host->isValid()
+            || (int)$task->get('hostID') !== (int)self::$Host->get('id')
+            || (int)$task->get('typeID') !== TaskType::FIRMWARE_UPDATE
+            || self::$Host->isMaintenanceOnly()
+            || '' !== ReportToken::refusalForHash((string)$task->get('reportTokenHash'), $token)
+        ) {
+            return 403;
+        }
+        $state = (int)($refused ? TaskState::getFailedState() : TaskState::getCompleteState());
+        $current = (int)$task->get('stateID');
+        if ($current !== $state && $current !== (int)TaskState::getProgressState()) {
+            return 409;
+        }
+        if ($current !== $state) {
+            $wire = $refused ? Outbox::TASK_FAILED : Outbox::TASK_COMPLETED;
+            $fields = $refused ? [] : ['pct' => 100, 'percent' => 100];
+            $type = $refused ? TaskLog::TYPE_ERROR : TaskLog::TYPE_WARNING;
+            $ended = $task->endOnce($state, $wire, $fields, static function () use ($task, $token, $result, $text, $type): void {
+                if ('' !== ReportToken::refusalForHash((string)$task->get('reportTokenHash'), $token)
+                    || !TaskLog::recordState($task, 'complete' === $result ? $text : '')
+                    || ('complete' !== $result && !TaskError::_logRow($task, $type, $text))
+                ) {
+                    throw new \PDOException('Could not record the firmware checkout.');
+                }
+            });
+            if (null === $ended) {
+                return 500;
+            }
+            if (!$ended) {
+                // A competing request won. Only the same task and result
+                // can be acknowledged as a successful retry.
+                $task = new Task($id);
+                if ('' !== ReportToken::refusalForHash((string)$task->get('reportTokenHash'), $token)) {
+                    return 403;
+                }
+                if ((int)$task->get('stateID') !== $state) {
+                    return 409;
+                }
+            } else {
+                // One guard for each step, as in checkout(): a TFTP fault
+                // must not cost the audit row or the notification.
+                $label = BootToken::label($task, self::$Host);
+                if ('complete' !== $result) {
+                    self::_afterCommit(_('Task ended; the firmware result is not in fosreports.log'), static function () use ($task, $type, $label, $text): void {
+                        TaskError::logLine($task, $type, $label, $text);
+                    });
+                }
+                self::_afterCommit(_('Task ended; its end was not announced'), static function () use ($task, $refused, $label, $text, $id): void {
+                    if ($refused) {
+                        TaskError::afterFailure($task, $label, $text);
+                        return;
+                    }
+                    Audit::record([
+                        'type' => 'task.complete',
+                        'authSource' => Audit::SOURCE_ANONYMOUS,
+                        'subjectType' => 'task',
+                        'subjectID' => $id,
+                        'subjectLabel' => $label,
+                        'renderable' => 1,
+                    ]);
+                    self::$HookManager->processEvent(
+                        'HOST_TASKING_COMPLETE',
+                        ['Host' => &self::$Host, 'Task' => &$task]
+                    );
+                });
+                self::_afterCommit(_('Task ended; the U-Boot files of the host were not removed'), static function () use ($task): void {
+                    UbootTftpSync::remove($task->getHost());
+                });
+            }
+        }
+        if (!$refused) {
+            self::_sendShutdownHeader($task);
+        }
+        return 200;
+    }
+
+    /**
      * What FOS says that this capture stored, checked, or null (#4025).
      * checkout() sets it and _moveUpload() stores it. Display only.
      *
@@ -3640,7 +3742,7 @@ class TaskQueue extends TaskingElement
      *
      * @return void
      */
-    private function _afterCommit(string $what, callable $step): void
+    private static function _afterCommit(string $what, callable $step): void
     {
         try {
             $step();

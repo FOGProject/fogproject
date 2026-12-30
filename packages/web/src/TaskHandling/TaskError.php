@@ -311,9 +311,25 @@ class TaskError extends FOGBase
     public static function logReport($Task, $type, $label, $text)
     {
         self::_logRow($Task, $type, $text);
+        self::logLine($Task, $type, $label, $text);
+    }
+
+    /**
+     * Writes only the line in fosreports.log. TaskQueue calls it for a
+     * firmware result, whose row is part of the save that ends the task.
+     *
+     * @param Task   $Task  the task the report is about
+     * @param string $type  a TaskLog type constant
+     * @param string $label the name of its computer (BootToken::label())
+     * @param string $text  the report
+     *
+     * @return void
+     */
+    public static function logLine($Task, $type, $label, $text)
+    {
         // Flattened: _record() writes one timestamped line per report and
-        // `tail`ing this file depends on that holding. The row written
-        // just above is where the trace keeps its line breaks.
+        // `tail`ing this file depends on that holding. The row of the
+        // task log is where the trace keeps its line breaks.
         self::_record(
             sprintf(
                 'FOG: %s reported by host %s (task %d): %s',
@@ -494,7 +510,7 @@ class TaskError extends FOGBase
      * @param string $type the TaskLog type constant
      * @param string $text the report body
      *
-     * @return void
+     * @return bool
      */
     public static function _logRow($Task, $type, $text)
     {
@@ -504,7 +520,7 @@ class TaskError extends FOGBase
         // the time the join fails the host row is gone too, which makes this
         // the last moment the name can be recorded at all. See TaskLog's
         // $databaseFields and schema step 341.
-        (new TaskLog())
+        return (bool)(new TaskLog())
             ->set('taskID', $Task->get('id'))
             ->set('stateID', $Task->get('stateID'))
             ->set('createdBy', 'fos')
@@ -567,7 +583,7 @@ class TaskError extends FOGBase
      *
      * @return string
      */
-    private static function _sanitize($raw)
+    public static function _sanitize($raw)
     {
         // Line breaks SURVIVE here; every other control character does not.
         // A stored report is up to MAX_TEXT bytes of trace, and 8K of trace

@@ -47,5 +47,10 @@ if ($proof !== '' && ($status = MaintenanceInventory::checkoutUnwritten($mac, $p
 if ($proof !== '' && MaintenanceInventory::requestTask($mac, $proof, (int)TaskState::getCompleteState())) {
     exit('##');
 }
+if (filter_has_var(INPUT_POST, 'firmware_result')) {
+    $status = TaskQueue::checkoutFirmwareUpdate($refused);
+    http_response_code($status);
+    exit(200 === $status ? '##' : 'Firmware checkout was refused');
+}
 (new TaskQueue())
     ->checkout();
