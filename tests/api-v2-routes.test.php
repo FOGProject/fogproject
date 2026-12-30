@@ -52,6 +52,7 @@ const V2R_DECISIONS = [
         'imageintegrity', 'imageverify', 'imagegenerations', 'imagerestore',
         'imagegenerationdelete', 'imagegenerationupdate', 'imagewim', 'imagewimimport', 'imagewimedition',
         'imageengine', 'imageenginechange', 'imageengineretry', 'imageenginecancel',
+        'imagepools', 'imagepoolmove', 'imagepoolretry', 'imagepoolcancel',
         'uploadSnapinFiles', 'pluginInstall', 'webhookcreate', 'webhookrotate',
         'imagepin', 'bootpinrevoke', 'agenttokens', 'agenttokenmint', 'agenttokenrevoke',
         'agentenrollments', 'agentenrollmentdecide', 'agentseatremove',

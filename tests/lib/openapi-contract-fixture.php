@@ -378,7 +378,8 @@ function cfxSeedCore(\PDO $pdo, array &$ids)
             'FOG_API_TOKEN' => 'sha256:' . hash('sha256', 'servertoken'),
             'FOG_WEB_ROOT' => '/fog/',
             'FOG_API_RATE_LIMIT_ENABLED' => '1',
-            'FOG_API_RATE_LIMIT_PER_MINUTE' => '1200',
+            // The walk sends more requests a minute than one client may (1200).
+            'FOG_API_RATE_LIMIT_PER_MINUTE' => '100000',
             'FOG_API_RATE_LIMIT_ANON_PER_MINUTE' => '300',
             'FOG_API_AUTH_FAIL_LIMIT' => '20',
             'FOG_API_AUTH_FAIL_WINDOW' => '300',

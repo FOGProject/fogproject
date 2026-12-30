@@ -199,6 +199,9 @@ class Route extends FOGBase
         'imageenginechange' => 'image',
         'imageengineretry' => 'image',
         'imageenginecancel' => 'image',
+        'imagepoolmove' => 'image',
+        'imagepoolretry' => 'image',
+        'imagepoolcancel' => 'image',
         'storagepoolcreate' => 'storagenode',
         'networkleaseimport' => '',
         'webhooktest' => 'webhookendpoint',
@@ -2118,6 +2121,12 @@ class Route extends FOGBase
         self::_registerRoute($r, 'POST', '/image/[i:id]/engine', [__CLASS__, 'imageEngineChange'], 'imageenginechange');
         self::_registerRoute($r, 'POST', '/image/[i:id]/engine/retry', [__CLASS__, 'imageEngineRetry'], 'imageengineretry');
         self::_registerRoute($r, 'POST', '/image/[i:id]/engine/cancel', [__CLASS__, 'imageEngineCancel'], 'imageenginecancel');
+        // The storage pools of an image (#3128): where its files are, and the
+        // move to another pool of the same storage node.
+        self::_registerRoute($r, 'GET', '/image/[i:id]/pools', [__CLASS__, 'imagePools'], 'imagepools');
+        self::_registerRoute($r, 'POST', '/image/[i:id]/pools/move', [__CLASS__, 'imagePoolMove'], 'imagepoolmove');
+        self::_registerRoute($r, 'POST', '/image/[i:id]/pools/retry', [__CLASS__, 'imagePoolRetry'], 'imagepoolretry');
+        self::_registerRoute($r, 'POST', '/image/[i:id]/pools/cancel', [__CLASS__, 'imagePoolCancel'], 'imagepoolcancel');
         // The archive tier (#2331, S3). The archived generations of an
         // image: list them, ask for one to be deleted, or ask for one to be
         // restored as a new image. The service does the work. ImageArchive
@@ -3340,6 +3349,58 @@ class Route extends FOGBase
     {
         $body = self::_handle(static function () use ($id) {
             return RouteImages::imageEngineCancel($id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+    /**
+     * The handler of RouteImages::imagePools() (ADR 0066).
+     *
+     * @param int $id the image
+     * @return void
+     */
+    public static function imagePools($id)
+    {
+        $body = self::_handle(static function () use ($id) {
+            return RouteImages::imagePools($id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+    /**
+     * The handler of RouteImages::imagePoolMove() (ADR 0066).
+     *
+     * @param int $id the image
+     * @return void
+     */
+    public static function imagePoolMove($id)
+    {
+        $body = self::_handle(static function () use ($id) {
+            return RouteImages::imagePoolMove($id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_ACCEPTED);
+    }
+    /**
+     * The handler of RouteImages::imagePoolRetry() (ADR 0066).
+     *
+     * @param int $id the image
+     * @return void
+     */
+    public static function imagePoolRetry($id)
+    {
+        $body = self::_handle(static function () use ($id) {
+            return RouteImages::imagePoolRetry($id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_ACCEPTED);
+    }
+    /**
+     * The handler of RouteImages::imagePoolCancel() (ADR 0066).
+     *
+     * @param int $id the image
+     * @return void
+     */
+    public static function imagePoolCancel($id)
+    {
+        $body = self::_handle(static function () use ($id) {
+            return RouteImages::imagePoolCancel($id);
         });
         self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
     }

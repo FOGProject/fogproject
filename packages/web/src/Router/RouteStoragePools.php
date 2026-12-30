@@ -198,8 +198,9 @@ final class RouteStoragePools extends FOGBase
     }
 
     /**
-     * What to throw when StoragePools refuses the storage group of an image.
-     * v2 documents a 422 there and no 404 (#4164), so it names a field.
+     * What to throw when StoragePools refuses the storage group of an image, or
+     * the pool that a create names. v2 documents a 422 there and no 404 (#4164),
+     * so it names a field.
      *
      * @param \RuntimeException $e     What the call of StoragePools threw.
      * @param string            $field The v2 field.
@@ -213,6 +214,28 @@ final class RouteStoragePools extends FOGBase
             return V2Entity::refuse([V2Entity::fieldError($field, 'validation.invalid', $e->getMessage())]);
         }
         return $refusal ?? $e;
+    }
+
+    /**
+     * What to throw when StoragePools cannot give a pool to a new image that asks
+     * for Automatic: the 409 of refusal(). On v2 it names the field.
+     *
+     * @param \RuntimeException $e What the call of StoragePools threw.
+     *
+     * @return \RuntimeException the same one when it is another failure
+     */
+    public static function automaticRefusal(\RuntimeException $e): \RuntimeException
+    {
+        $refusal = self::refusal($e);
+        if (null === $refusal || !ApiVersion::isV2()) {
+            return $refusal ?? $e;
+        }
+        $code = 'storage_pool.conflict';
+        return RouteProblem::message(
+            $e->getMessage(),
+            HTTPResponseCodes::HTTP_CONFLICT,
+            ['code' => $code, 'errors' => [V2Entity::fieldError('automaticStoragePool', $code, $e->getMessage())]]
+        );
     }
 
     /**

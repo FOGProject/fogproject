@@ -12,10 +12,15 @@ _poolAliasSameDirectory() {
 }
 
 _poolAliasUuidMatches() {
-    local path="$1" expected="$2" found
+    local path="$1" expected="$2" found uuid
     [[ -d $path && $(realpath -e -- "$path") == "$path" ]] || return 1
-    found=$(findmnt -rn -o UUID --target "$path") || return 1
-    [[ ${found,,} == "$expected" ]]
+    # findmnt prints a line for each mount at one place. One disk that is
+    # mounted twice there is right. A mount with no UUID prints an empty line.
+    # The substitution drops one at the end, so a mark keeps it.
+    found=$(findmnt -rn -o UUID --target "$path" && echo end) && [[ $found == *$'\nend' ]] || return 1
+    while IFS= read -r uuid; do
+        [[ ${uuid,,} == "$expected" ]] || return 1
+    done <<< "${found%$'\nend'}"
 }
 
 # Keep the target inode pinned across mount(2). The legacy share is writable

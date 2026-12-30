@@ -290,6 +290,10 @@ const TABLE = [
     // The job that deletes the files of an image and then changes its engine
     // (#3643). All static, as ImageEngineChange.
     'ImageEngineJob' => 'Util',
+    // The move of a current image to another pool (#3128): the job, which is all
+    // static, and its files on the node, one object for each SSH session.
+    'ImageMoveJob' => 'Util',
+    'ImageMoveFiles' => 'Util',
     // The readiness checks of WIM imaging (#3670). All static, a pure read.
     'WimReadiness' => 'Util',
     // The access fields of the two API token issue forms (ADR 0052). Static,

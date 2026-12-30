@@ -947,6 +947,148 @@
     });
 
     // ---------------------------------------------------------------
+    // MOVE IMAGE (#3128). The server gives every text of the card. It is drawn
+    // from the answer of each request, and asked for again while FOG works.
+    var move = $('#image-move-panel'),
+        moveList = $('#image-move-places'),
+        moveTarget = $('#image-move-target'),
+        moveStart = $('#image-move-start'),
+        moveCancel = $('#image-move-cancel'),
+        moveRetry = $('#image-move-retry'),
+        // The nodes and the pools that the card shows.
+        movePlaces = move.attr('data-places'),
+        // Until the first answer, no button works, and the card asks again.
+        moveAnswer = {isActive: true, isRunning: true},
+        // The requests with no answer yet, and the number of the newest one.
+        moveOpen = 0,
+        moveSeq = 0,
+        // Does a start, a cancel or a retry have no answer yet?
+        moveBusy = false,
+        moveTimer = null;
+
+    // Is the card of this page still there? Another image page has its own.
+    function moveShown() {
+        return document.body.contains(move[0]);
+    }
+    function moveUpdate() {
+        moveStart.prop('disabled', moveBusy || moveAnswer.isActive || !moveTarget.val());
+        moveCancel.prop('disabled', moveBusy || !moveAnswer.canCancel);
+        moveRetry.prop('disabled', moveBusy || !moveAnswer.canRetry);
+    }
+    // The move goes on while the dialog is open. When a cancel then means
+    // something else, or can leave other folders, ask again. The server checks
+    // the same for a change that this page did not see.
+    function moveAskCancel() {
+        var shown = moveAnswer.shown;
+        bootbox.confirm({
+            // The name of a folder can be longer than the box.
+            message: '<div class="text-break">' + moveAnswer.confirm + '</div>',
+            // The color of the button is the one of the dialog.
+            className: 'modal-danger',
+            buttons: {
+                // Not "Cancel": the question is whether to cancel.
+                cancel: {label: moveAnswer.close, className: 'btn-outline-secondary float-start'},
+                confirm: {label: moveAnswer.cancel, className: 'btn-danger'}
+            },
+            callback: function(ok) {
+                if (!ok || !moveShown() || !moveAnswer.shown) {
+                    return;
+                }
+                if (moveAnswer.shown === shown) {
+                    moveCall($.apiCall, 'cancelmove', {shown: shown});
+                } else {
+                    moveAskCancel();
+                }
+            }
+        });
+    }
+    function moveDrawPlaces() {
+        var old = moveList.find('table[data-fog-list]'),
+            chosen = moveTarget.val();
+        if (!moveShown() || moveAnswer.placesKey === movePlaces) {
+            return;
+        }
+        if (old.length && $.fn.dataTable.isDataTable(old[0])) {
+            // destroy() throws while the saved layout of the table still loads.
+            if (!old.DataTable().ready()) {
+                old.off('init.dt.move').one('init.dt.move', function() {
+                    setTimeout(moveDrawPlaces, 0);
+                });
+                return;
+            }
+            old.DataTable().destroy();
+        }
+        movePlaces = moveAnswer.placesKey;
+        moveList.html(moveAnswer.places);
+        fogStartLists(moveList);
+        // A pool that is not there any more leaves nothing chosen.
+        moveTarget.html(moveAnswer.options).val(chosen);
+        moveUpdate();
+    }
+    function moveDraw(answer) {
+        moveAnswer = answer;
+        $('#image-move-job').toggleClass('d-none', !answer.isActive)
+            .toggleClass('alert-danger', answer.needsHelp).toggleClass('alert-warning', !answer.needsHelp);
+        $('#image-move-step').text(answer.step);
+        $('#image-move-message').text(answer.message);
+        $('#image-move-by').text(answer.by);
+        $('#image-move-updated').text(answer.updated);
+        moveCancel.text(answer.cancel).toggleClass('d-none', !answer.isActive);
+        moveRetry.toggleClass('d-none', !answer.canRetry);
+        $('#image-move-kept').text(answer.kept).toggleClass('d-none', !answer.kept);
+        // It names the folders to look at, so it stays until the user leaves.
+        if (answer.canceled) {
+            $('#image-move-canceled').text(answer.canceled).removeClass('d-none');
+        }
+        moveDrawPlaces();
+    }
+    function moveCall(call, sub, values) {
+        var isChange = call === $.apiCall,
+            mine = ++moveSeq;
+        moveOpen++;
+        moveBusy = moveBusy || isChange;
+        moveUpdate();
+        call('post', '../management/index.php?node=image&sub=' + sub, $.extend({imageid: Common.id}, values), function(err, answer) {
+            moveOpen--;
+            moveBusy = moveBusy && !isChange;
+            if (!moveShown()) {
+                return;
+            }
+            if (!err && answer) {
+                // An answer from before a click says nothing about now.
+                if (mine === moveSeq) {
+                    moveDraw(answer);
+                }
+            } else if (isChange) {
+                // Refused: another user can have changed the move.
+                moveCall(engineQuiet, 'currentmovestatus', {});
+            }
+            moveUpdate();
+        });
+    }
+    function movePoll() {
+        if (!moveShown()) {
+            clearInterval(moveTimer);
+        } else if (moveAnswer.isRunning && !moveOpen && !$.pageLoading()) {
+            moveCall(engineQuiet, 'currentmovestatus', {});
+        }
+    }
+    if (move.length) {
+        moveTarget.on('change', moveUpdate);
+        moveStart.on('click', function() {
+            var pair = moveTarget.val().split(':');
+            moveCall($.apiCall, 'movecurrent', {nodeid: pair[0], poolid: pair[1]});
+        });
+        moveCancel.on('click', moveAskCancel);
+        moveRetry.on('click', function() {
+            moveCall($.apiCall, 'retrymove', {shown: moveAnswer.shown});
+        });
+        moveCall(engineQuiet, 'currentmovestatus', {});
+        // An interval, because doPageLoad() clears those when the new page is here.
+        moveTimer = setInterval(movePoll, 5000);
+    }
+
+    // ---------------------------------------------------------------
     // GENERATIONS TAB (#2331, S4). Both tables load from the generations sub
     // when the tab opens, and again after an action. The text and the
     // permission flags come from PHP in data attributes. There is no polling:

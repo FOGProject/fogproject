@@ -160,6 +160,9 @@ const CFW_PARTLY_WALKED = [
 const CFW_NO_2XX = [
     'DELETE /hostdirectory/{id}' => 'No REST create seeds a row: the only rows are the fixture\'s, and the host has a directory operation (409).',
     'POST /storagenode/{id}/pools' => 'The node must answer over SSH, and the walk runs with no network (409). tests/api-storage-pools-db.test.php checks the 201 body.',
+    'POST /image/{id}/pools/move' => 'The node must answer over SSH, and the walk runs with no network (409). tests/image-move-routes-db.test.php checks the 202 body.',
+    'POST /image/{id}/pools/retry' => 'It needs a stopped move (409). tests/image-move-routes-db.test.php checks the 202 body.',
+    'POST /image/{id}/pools/cancel' => 'It needs a move (409). tests/image-move-routes-db.test.php checks the 200 body.',
 ];
 /**
  * CFW_NO_2XX for operations only the unversioned document lists. The v1
@@ -191,6 +194,7 @@ const CFW_LOG_ALLOWED = [];
  */
 const CFW_DROP_ALLOWED = [
     'POST /snapin: allowRemotePull' => 'A new snapin cannot be shared: a create needs only snapin.create, and sharing needs snapin.edit (#3089).',
+    'POST /image: automaticStoragePool' => 'The body also names a storage pool (storagePoolID), and a create takes only one of the two (#3128).',
 ];
 /**
  * Operations whose body may carry a stored secret, by design, with the reason.
@@ -957,6 +961,13 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
         yield from $walk('PATCH', '/image/{id}/generations/{gen}', "/image/$genImage/generations/3", ['protected' => true]);
         yield from $walk('DELETE', '/image/{id}/generations/{gen}', "/image/$genImage/generations/1");
         yield from $walk('GET', '/image/{id}/generations', "/image/$genImage/generations");
+        // The storage pools of an image (#3128): the read (2xx), a move with no
+        // body (400) and to no pool (409), and an image with no move (409).
+        yield from $walk('GET', '/image/{id}/pools', "/image/$genImage/pools");
+        yield from $walk('POST', '/image/{id}/pools/move', "/image/$genImage/pools/move", new \stdClass());
+        yield from $walk('POST', '/image/{id}/pools/move', "/image/$genImage/pools/move", ['nodeID' => (int)$master['ngmID'], 'poolID' => 999999]);
+        yield from $walk('POST', '/image/{id}/pools/retry', "/image/$genImage/pools/retry");
+        yield from $walk('POST', '/image/{id}/pools/cancel', "/image/$genImage/pools/cancel");
     }
     // The storage pools of a node (#4095): two rows made here. No node answers,
     // so the state is `unknown` and an add is a 409. Then an empty change (400),
@@ -1318,7 +1329,13 @@ $t->check(
 
 // ---- the log-warning allow-list may only shrink: an entry whose line never
 // appeared this run is stale.
-$staleDrop = array_diff(array_keys(CFW_DROP_ALLOWED), array_keys($dropSeen));
+// An operation that was skipped for the isolation cannot drop a field.
+$staleDrop = array_filter(
+    array_diff(array_keys(CFW_DROP_ALLOWED), array_keys($dropSeen)),
+    static function ($key) use ($gapSkips) {
+        return !isset($gapSkips[strtok($key, ':')]);
+    }
+);
 $t->check('every pinned dropped field was still dropped (now fine, remove: ' . implode('; ', $staleDrop) . ')', !count($staleDrop));
 $staleLog = array_diff(array_keys(CFW_LOG_ALLOWED), array_keys($logAllowedSeen));
 $t->check('every pinned log-warning entry still logs its line (now fine, remove: ' . implode('; ', $staleLog) . ')', !count($staleLog));

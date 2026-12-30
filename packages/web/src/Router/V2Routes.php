@@ -264,6 +264,18 @@ final class V2Routes extends FOGBase
             'class' => 'image', 'route' => 'imageenginecancel', 'op' => 'cancelEngineChange',
             'why' => 'It ends the delete of the files. When files are gone already, the image keeps its engine and waits for a new capture. The answer is a 409 when a delete runs at this moment, or when no change is there.',
         ],
+        '/images/{id}/actions/move-to-pool' => [
+            'class' => 'image', 'route' => 'imagepoolmove', 'op' => 'moveToPool',
+            'why' => 'FOG copies the files to another storage pool of the same storage node, changes the pool, and then removes the old files, so a write of a field would not do. Until the image is in its new pool, this storage node cannot deploy or capture it. The archived generations stay in the old pool. The answer is a 409 when the image cannot move now, also when it moves already.',
+        ],
+        '/images/{id}/actions/retry-pool-move' => [
+            'class' => 'image', 'route' => 'imagepoolretry', 'op' => 'retryPoolMove',
+            'why' => 'It starts a stopped move from the beginning. The answer is a 409 when no move is there, or when it is not stopped.',
+        ],
+        '/images/{id}/actions/cancel-pool-move' => [
+            'class' => 'image', 'route' => 'imagepoolcancel', 'op' => 'cancelPoolMove',
+            'why' => 'The image stays in the pool that it uses now, and FOG deletes no more files. The answer names the folders where files can stay. It is a 409 when no move is there, or when FOG works on the files at this moment.',
+        ],
         '/plugins/{id}/actions/install' => [
             'class' => 'plugin', 'route' => 'pluginInstall', 'op' => 'install',
             'why' => 'It runs the schema steps of the plugin. A write of the installed field would not.',
@@ -510,6 +522,9 @@ final class V2Routes extends FOGBase
                 }
                 if ('storagegroup' === $class) {
                     $routes[] = self::_entry('POST', $one . '/snapin-files', 'uploadSnapinFiles', $class, 'uploadSnapinFiles', $group);
+                }
+                if ('image' === $class) {
+                    $routes[] = self::_entry('GET', $one . '/pools', 'imagepools', $class, 'getPools', $group);
                 }
                 if ('hardwaremodel' === $class) {
                     $minimums = $one . '/firmware-minimums';

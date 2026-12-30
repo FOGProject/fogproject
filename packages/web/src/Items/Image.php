@@ -25,6 +25,7 @@ use FOG\Router\Route;
 use FOG\Service\ImagePull;
 use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
+use FOG\Util\ImageMoveJob;
 use FOG\Util\ImageSource;
 use FOG\Util\StoragePaths;
 use FOG\Util\StoragePools;
@@ -492,7 +493,8 @@ class Image extends FOGController
         $query->execute($ids);
         $moving = $query->fetchColumn();
         $query->closeCursor();
-        return false !== $moving;
+        // The old files are still there after the switch, with the fence down.
+        return false !== $moving || ImageMoveJob::isMoving($ids);
     }
     /**
      * The fields that a save gives a new or a changed value.
@@ -667,18 +669,23 @@ class Image extends FOGController
      *
      * @param string $folder        the folder, relative to the image store
      * @param int    $exceptImageID an image that does not count, 0 for none
+     * @param callable|null $counts gets the ID and the plain path of an image
+     *                              that overlaps, and says whether it counts.
+     *                              Null when each one counts
      *
      * @throws \PDOException when the read fails, so the caller keeps the folder
      *
      * @return array|null ['id' => int, 'name' => string, 'path' => string, as
      *                    stored] of the lowest image ID, or null
      */
-    public static function pathOverlap(string $folder, int $exceptImageID = 0): ?array
+    public static function pathOverlap(string $folder, int $exceptImageID = 0, ?callable $counts = null): ?array
     {
         $mine = StorageNode::plainPath($folder);
         $rows = self::$DB->link()->query('SELECT `imageID`, `imageName`, `imagePath` FROM `images` ORDER BY `imageID`');
         foreach ($rows->fetchAll(\PDO::FETCH_NUM) as list($id, $name, $path)) {
-            if ((int)$id !== $exceptImageID && self::isOverlap($mine, StorageNode::plainPath((string)$path))) {
+            if ((int)$id !== $exceptImageID && self::isOverlap($mine, StorageNode::plainPath((string)$path))
+                && (null === $counts || $counts((int)$id, StorageNode::plainPath((string)$path)))
+            ) {
                 return ['id' => (int)$id, 'name' => (string)$name, 'path' => (string)$path];
             }
         }

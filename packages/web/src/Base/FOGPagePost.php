@@ -610,6 +610,10 @@ trait FOGPagePost
      * @param string   $successTitle Translated success title.
      * @param string   $failTitle    Translated failure title.
      * @param callable $build        Closure(&$serverFault): returns the entity.
+     * @param callable|null $addText Closure($entity): returns text to add to
+     *                               the success message, '' for none. The
+     *                               entity is saved, so a fault here goes to
+     *                               the log and the success stays.
      *
      * @return void
      */
@@ -619,7 +623,8 @@ trait FOGPagePost
         $successMsg,
         $successTitle,
         $failTitle,
-        callable $build
+        callable $build,
+        ?callable $addText = null
     ) {
         self::checkAuthAndCSRF();
         header('Content-type: application/json');
@@ -634,9 +639,15 @@ trait FOGPagePost
             $note = isset(self::$siteTabMap[strtolower($entityKey)])
                 ? Site::unsitedNote()
                 : '';
+            $added = '';
+            try {
+                $added = null === $addText ? '' : (string)$addText($Entity);
+            } catch (\Throwable $e) {
+                self::logFault($hookBase . ': no text for the success message: ' . $e->getMessage());
+            }
             $msg = json_encode(
                 [
-                    'msg' => trim($successMsg . ' ' . $note),
+                    'msg' => trim(trim($successMsg . ' ' . $added) . ' ' . $note),
                     'title' => $successTitle
                 ]
             );

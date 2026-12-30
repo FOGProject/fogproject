@@ -87,7 +87,7 @@ $t->check('a node that does not answer', false === (new CapabilitySsh())->suppor
 $t->check('the node asks itself, with no proxy, and no redirect is followed', [] === array_filter(
     CapabilitySsh::$commands,
     static function (string $command): bool {
-        return 1 !== preg_match("#^curl -ksS --noproxy '\*' --max-time 4 -o /dev/null -D - 'https?://127\.0\.0\.1/fog/service/content\.php' #", $command);
+        return 1 !== preg_match("#^printf '\\\\n'; curl -ksS --noproxy '\*' --max-time 4 -o /dev/null -D - 'https?://127\.0\.0\.1/fog/service/content\.php' #", $command);
     }
 ));
 

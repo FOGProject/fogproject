@@ -501,8 +501,7 @@ $is('a name is not looked up again', 409, 'of the storage node twin', static fun
 $pdo->exec("UPDATE nfsGroupMembers SET ngmHostname = 'before.invalid', ngmRootPath = '/fourth', ngmFTPPath = '/fourth' WHERE ngmID = 4");
 $pdo->exec("INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath) VALUES (1, '/data/main', '/data/main')");
 $isLookedUp = static function (string $name): bool {
-    $method = new \ReflectionMethod(NetworkScopes::class, 'addressesByNode');
-    return isset($method->getStaticVariables()['resolved'][$name]);
+    return isset(FogTestHarness::getStatic(NetworkScopes::class, '_resolved')[$name]);
 };
 $holder = efdConnect($database);
 $pdo->exec('SET SESSION innodb_lock_wait_timeout = 1');
@@ -924,6 +923,21 @@ $t->check("generations: the message names the folder of this server, and it stay
     && is_file("$disk/.chunks/fog-one-1/archive/r.json"));
 $one = $upload(['.chunks/fog-two/archive/r.json' => 'x']);
 $t->check('generations: a folder of another server has no message', $notice === StoragePools::remove(3, $one));
+// What a move of an image left there (#3128).
+$token = str_repeat('0a', 16);
+$private = "$chunks/move/$token";
+$oldText = " The folder $private-old has the old files of an image that FOG moved. It can be incomplete. Check that the image deploys, then delete this folder by hand.";
+$newText = " The folder $private-new is a copy that FOG does not use. Delete it by hand.";
+$one = $upload([".chunks/fog-one-1/move/$token-old/d1.mbr" => 'x', ".chunks/fog-one-1/move/$token-new/d1.mbr" => 'x', '.chunks/fog-one-1/move/x' => 'x',
+    '.chunks/fog-one-1/owner' => 'x']);
+$got = StoragePools::remove(3, $one);
+$t->check("moves: the message names each folder of a move, and no generations: $got", $notice . $newText . $oldText === $got
+    && is_file("$disk/.chunks/fog-one-1/move/$token-old/d1.mbr"));
+$one = $upload([".chunks/fog-one-1/move/$token-old/d1.mbr" => 'x', '.chunks/fog-one-1/store/x' => 'x']);
+$got = StoragePools::remove(3, $one);
+$t->check("moves: ...and with generations both: $got", $notice . $stays . $oldText === $got);
+$one = $upload(['.chunks/fog-one-1/owner' => 'x'], ['.chunks/fog-one-1/move']);
+$t->check('moves: an empty move folder and the owner file have no message', $notice === StoragePools::remove(3, $one));
 $one = $upload(['image/d1.mbr' => 'x']);
 $t->check('generations: with no .chunks there is no message', $notice === StoragePools::remove(3, $one));
 $one = $upload(['.chunks/fog-one-1/archive/r.json' => 'x']);

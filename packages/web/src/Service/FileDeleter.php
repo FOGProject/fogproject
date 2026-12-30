@@ -19,8 +19,10 @@ use FOG\Items\RecycleBin;
 use FOG\Items\Snapin;
 use FOG\Items\StorageNode;
 use FOG\Managers\FileDeleteQueueManager;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\ImageEngineJob;
+use FOG\Util\ImageMoveJob;
 use FOG\Util\StoragePaths;
 use FOG\Util\StoreIdPass;
 use FOG\Util\StoreUser;
@@ -304,6 +306,57 @@ class FileDeleter extends FOGService
             $left = $left ?? ($gone ? null : $outcome);
         }
         return $left;
+    }
+    /**
+     * Who still needs the old folder of an image that FOG moved to another
+     * storage pool of the same node (#3128). A doubt is an exception, so the
+     * folder stays.
+     *
+     * @param string $path           the path, relative to the old pool
+     * @param int    $storagegroupID the node's group
+     * @param object $StorageNode    the node, with `ftppath` and `poolRoot` of
+     *                               the old pool
+     * @param array  $move           `imageID`, `nodeID`, `poolID` (the new pool)
+     *                               and `destination`, as
+     *                               StoragePaths::currentMovePool()
+     *
+     * @throws \Exception when a read fails
+     *
+     * @return array|null as _folderUser()
+     */
+    public static function movedFolderUser(string $path, int $storagegroupID, $StorageNode, array $move): ?array
+    {
+        $binNeeds = [];
+        $ip = (string)$StorageNode->ip;
+        $store = (string)$StorageNode->ftppath;
+        $node = (object)[
+            'id' => (int)$StorageNode->id, 'name' => $StorageNode->name, 'ip' => $ip,
+            'storagegroupID' => $storagegroupID, 'ftppath' => $store
+        ];
+        $names = array_values(array_filter([$store, (string)$StorageNode->poolRoot], static fn (string $name): bool => $name !== ''));
+        $check = static function () use ($node, $names, $move, $path, $store, &$binNeeds): ?array {
+            if (!StoragePaths::moveCleanupMatches((int)$node->id, $names, $move)
+                || StoragePaths::currentMovePool((int)$node->id, $move['poolID']) !== $move['destination']
+            ) {
+                throw new \RuntimeException(
+                    _('The recorded storage pool of this image changed after the move, so FOG does not delete the old files. To end the move, click Keep the old files.'),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
+            return StoragePaths::poolFolderUser($node, $path, $names, 0, $move)
+                ?? StoragePaths::folderNeededBy($node, $store, $path, 0, $binNeeds)
+                ?? RecycleBin::itemNeedingAt('image', $path, (int)$node->storagegroupID, $node->ip, $store, $binNeeds)
+                ?? RecycleBin::itemOverlapping('image', $path, $binNeeds)
+                ?? Image::pathOverlap($path, 0, static function (int $id, string $found) use ($move, $path): bool {
+                    // This last lookup has no node information. The actual
+                    // node references of this image are checked by StoreUser.
+                    return $id !== $move['imageID'] || $found !== StorageNode::plainPath($path);
+                });
+        };
+        $other = $check()
+            ?? StoreUser::folderUser($node->id, $ip, (int)($StorageNode->sshport ?? 0), $store, $path, 0, $binNeeds, false, $move)
+            ?? $check();
+        return null === $other ? null : ['retry' => true] + $other;
     }
     /**
      * Who needs an image folder on a node: an image that exists, one in
@@ -637,6 +690,11 @@ class FileDeleter extends FOGService
             if ((int)self::getSetting('FILEDELETEQUEUEGLOBALENABLED') >= 1) {
                 ImageEngineJob::runAll();
             }
+        } catch (\Throwable $e) {
+            self::outall(sprintf(' * %s', $e->getMessage()));
+        }
+        try {
+            ImageMoveJob::runAll();
         } catch (\Throwable $e) {
             self::outall(sprintf(' * %s', $e->getMessage()));
         }

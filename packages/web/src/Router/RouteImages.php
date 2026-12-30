@@ -31,6 +31,7 @@ use FOG\Util\ImageEngineChange;
 use FOG\Util\ImageEngineJob;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImageMoveJob;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePools;
 use FOG\Util\WimEdition;
@@ -522,6 +523,116 @@ final class RouteImages extends FOGBase
         return $body;
     }
     /**
+     * Where the files of one image are, where they can go, and the move that
+     * runs now (#3128). It reads the database only.
+     *
+     * @param int $id the image
+     *
+     * @return array
+     */
+    public static function imagePools($id)
+    {
+        self::_scopedImage($id);
+        // As the page does (ImageManagement::_moveBody()).
+        try {
+            return ['nodes' => ImageMoveJob::places((int)$id), 'job' => self::_poolJob((int)$id)];
+        } catch (\Exception $e) {
+            throw self::_refusal($e);
+        }
+    }
+    /**
+     * Starts a move of the files of one image to another storage pool of the
+     * same storage node.
+     *
+     * @param int $id the image
+     *
+     * @return array
+     */
+    public static function imagePoolMove($id)
+    {
+        // Before the body: the answer of an image out of scope.
+        self::_scopedImage($id);
+        $given = RouteRequest::_requestObject();
+        foreach (['nodeID', 'poolID'] as $field) {
+            if (!is_int($given->{$field} ?? null) || $given->{$field} < 1) {
+                throw RouteProblem::coded(
+                    HTTPResponseCodes::HTTP_BAD_REQUEST,
+                    'request.invalid',
+                    sprintf(_('%s must be a whole number above 0.'), $field)
+                );
+            }
+        }
+        try {
+            ImageMoveJob::request((int)$id, $given->nodeID, $given->poolID);
+            return ['job' => self::_poolJob((int)$id)];
+        } catch (\Exception $e) {
+            throw self::_refusal($e);
+        }
+    }
+    /**
+     * Starts a stopped move again.
+     *
+     * @param int $id the image
+     *
+     * @return array
+     */
+    public static function imagePoolRetry($id)
+    {
+        self::_scopedImage($id);
+        try {
+            ImageMoveJob::retry((int)$id);
+            return ['job' => self::_poolJob((int)$id)];
+        } catch (\Exception $e) {
+            throw self::_refusal($e);
+        }
+    }
+    /**
+     * Ends a move. The image stays in the pool that it uses now.
+     *
+     * @param int $id the image
+     *
+     * @return array
+     */
+    public static function imagePoolCancel($id)
+    {
+        self::_scopedImage($id);
+        try {
+            return ['folders' => ImageMoveJob::cancel((int)$id)['folders']];
+        } catch (\Exception $e) {
+            throw self::_refusal($e);
+        }
+    }
+    /**
+     * The move of an image, as jobOut().
+     *
+     * @param int $id the image
+     *
+     * @return array|null null for no move, and for one that the user may not see
+     */
+    private static function _poolJob(int $id): ?array
+    {
+        $job = ImageMoveJob::status($id);
+        // For the image page only.
+        unset($job['shown'], $job['snapins']);
+        return null === $job ? null : self::jobOut($job);
+    }
+    /**
+     * A job of an image for an answer: its times in UTC, and null for a value
+     * that is not there (ADR 0050).
+     *
+     * @param array $job status() of ImageMoveJob or ImageEngineJob
+     *
+     * @return array
+     */
+    public static function jobOut(array $job): array
+    {
+        foreach (['created', 'updated'] as $field) {
+            $job[$field] = V1Shape::dateTimeOut($job[$field], V1Shape::DATETIME, RoutePrefixShim::_v1Context());
+        }
+        $job['createdBy'] = '' === $job['createdBy'] ? null : $job['createdBy'];
+        return $job;
+    }
+    /**
      * Refuses a caller who may not delete the data of an image and change its
      * engine. A host outside their scope that uses the image refuses too, as
      * it does for a delete of the image.
@@ -682,7 +793,7 @@ final class RouteImages extends FOGBase
     }
     /**
      * The answer for a refusal of ImageGenerations, WimImport,
-     * ImageEngineChange or ImageEngineJob: its exception code is the status. A 400
+     * ImageEngineChange, ImageEngineJob or ImageMoveJob: its exception code is the status. A 400
      * (Image::save() refusing the derived name or path, or an engine that FOG
      * does not know) stays a 400. It names no problem code, so the answer has
      * the code of its status.

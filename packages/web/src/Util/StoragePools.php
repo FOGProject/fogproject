@@ -40,14 +40,18 @@ use FOG\Service\NodeWrites;
  *
  * These check who asks: listing(), readStates(), check(), assertCanAdd(), add(),
  * edit() and remove(). These ask only which records the user can see:
- * assignNewImage(), imagePools(), hiddenGroup(), writePlaces(), and every method
- * whose name starts with assert except assertCanAdd(). The others check nothing, so
- * their caller does that first.
+ * assignNewImage(), automaticPool(), imagePools(), hiddenGroup(), writePlaces(), and
+ * every method whose name starts with assert except assertCanAdd() and
+ * assertMaster(). The others check nothing, so their caller does that first.
  *
- * A read that signs in to a node, as facts() does, needs `storagenode.edit`.
- * spaceRefusal() is the one exception, also when copySpaceRefusal() asks it: it
- * takes its paths from the database and returns only free space. lastFacts() and
- * state() sign in nowhere.
+ * A read that signs in to a node, as facts() does, needs `storagenode.edit`. There
+ * are two exceptions, and both take their paths from the database:
+ * - spaceRefusal(), also when copySpaceRefusal() asks it. It returns only free
+ *   space.
+ * - automaticPool(). A user with `image.create` can cause its read, at most once a
+ *   minute for each node, and never of a node that is hidden from that user. An
+ *   answer to that user must not have the facts.
+ * lastFacts() and state() sign in nowhere.
  *
  * A refusal is a \RuntimeException with code 400, 404 or 409. A missing
  * permission is the exception of Authorization::assertPermission(), code 403.
@@ -479,8 +483,9 @@ class StoragePools extends FOGBase
 
     /**
      * What a user reads about the older generations that this server left in a
-     * pool. FOG does not delete them. The text names the folder of this server
-     * only: other FOG servers can use the rest of .chunks.
+     * pool, and about the folders of moves. FOG does not delete them. The text
+     * names the folder of this server only: other FOG servers can use the rest
+     * of .chunks.
      *
      * @param \FOG\Net\FOGSSH|null $ssh  From _poolSession().
      * @param array<string, mixed> $pool A row of StoragePaths::poolRows().
@@ -498,12 +503,33 @@ class StoragePools extends FOGBase
         if (null !== $ssh && $ssh->isGone($onNode)) {
             return '';
         }
-        return ' ' . sprintf(
-            null !== $ssh && false !== @$ssh->sftp_lstat($onNode)
-                ? _('The folder %s stays on the disk. It can hold older generations of images. FOG does not delete it.')
-                : _('FOG could not look for older generations of images in this storage pool. They are in the folder %s, if there are any. FOG does not delete them.'),
-            rtrim($pool['path'], '/') . $folder
-        );
+        $shown = rtrim($pool['path'], '/') . $folder;
+        $names = null !== $ssh && false !== @$ssh->sftp_lstat($onNode) ? $ssh->listDir($onNode) : null;
+        $moves = in_array('move', (array)$names, true) ? $ssh->listDir($onNode . '/move') : [];
+        if (null === $names || null === $moves) {
+            return ' ' . sprintf(
+                _('FOG could not look for older generations of images in this storage pool. They are in the folder %s, if there are any. FOG does not delete them.'),
+                $shown
+            );
+        }
+        $texts = [];
+        if (array_intersect(['archive', 'store', 'pending'], $names)) {
+            $texts[] = sprintf(_('The folder %s stays on the disk. It can hold older generations of images. FOG does not delete it.'), $shown);
+        }
+        // What a move left (ImageMoveJob, #3128).
+        sort($moves);
+        foreach ($moves as $name) {
+            if (!preg_match('/\A[0-9a-f]{32}-(new|old)\z/D', (string)$name, $kind)) {
+                continue;
+            }
+            $texts[] = sprintf(
+                'old' === $kind[1]
+                    ? _('The folder %s has the old files of an image that FOG moved. It can be incomplete. Check that the image deploys, then delete this folder by hand.')
+                    : _('The folder %s is a copy that FOG does not use. Delete it by hand.'),
+                "$shown/move/$name"
+            );
+        }
+        return [] === $texts ? '' : ' ' . implode(' ', $texts);
     }
 
     /**
@@ -557,8 +583,30 @@ class StoragePools extends FOGBase
     public static function assignNewImage(int $imageID, array $groupIDs, ?int $nodeID, int $poolID): void
     {
         self::assertGroupsSeen($groupIDs);
+        $nodeID = self::assertMaster($groupIDs, $nodeID);
+        self::$DB->retryTransaction(static function () use ($imageID, $nodeID, $poolID): void {
+            StoragePaths::assignImage($imageID, $nodeID, $poolID);
+        });
+    }
+
+    /**
+     * Refuse a pool for an image whose primary storage group is missing or has no
+     * master node.
+     *
+     * @param int[]    $groupIDs The storage groups, the primary one first.
+     * @param int|null $nodeID   The master node of the primary one, if any.
+     *
+     * @throws \RuntimeException code 404 or 409
+     *
+     * @return int the master node
+     */
+    public static function assertMaster(array $groupIDs, ?int $nodeID): int
+    {
+        $groupID = $groupIDs[0] ?? 0;
         // A server with no storage group gives the image the group 0.
-        if (($groupIDs[0] ?? 0) < 1) {
+        if ($groupID < 1
+            || (null === $nodeID && !RowSnapshot::rows('SELECT 1 FROM `nfsGroups` WHERE `ngID` = :id', [':id' => $groupID]))
+        ) {
             throw self::groupNotFound();
         }
         if (null === $nodeID) {
@@ -567,9 +615,117 @@ class StoragePools extends FOGBase
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }
-        self::$DB->retryTransaction(static function () use ($imageID, $nodeID, $poolID): void {
-            StoragePaths::assignImage($imageID, $nodeID, $poolID);
-        });
+        return $nodeID;
+    }
+
+    /**
+     * The pool for a new image that asks for Automatic: the one with the most free
+     * space above its minimum. On equal values the default pool wins, then the
+     * lowest ID.
+     *
+     * A node with one choice and an external store use the default pool, whatever
+     * its state, and are not asked. Any other node is asked, at most once a minute.
+     * That can take WAIT and the read, so call it with no open transaction. It
+     * closes the PHP session first, or each other page of the user waits too.
+     *
+     * It writes nothing. assignAutomatic() puts the image in the pool.
+     *
+     * @param int $groupID The primary storage group of the image.
+     * @param int $nodeID  The master node of that group.
+     *
+     * @throws \RuntimeException code 404 for a hidden group or node, 409 when no
+     *   pool can take the image
+     *
+     * @return array{nodeID: int, pool: ?array<string, mixed>, chosen: bool} `pool`
+     *   is a row of StoragePaths::poolRows(). `chosen` is false when there was
+     *   nothing to choose.
+     */
+    public static function automaticPool(int $groupID, int $nodeID): array
+    {
+        if (!self::_isSeen('storagegroup', $groupID)) {
+            throw self::groupNotFound();
+        }
+        if (!self::_isSeen('storagenode', $nodeID)) {
+            throw self::_notFound();
+        }
+        $node = new StorageNode($nodeID);
+        $pools = self::_newImageChoices($nodeID);
+        if (count($pools) < 2 || $node->get('isExternal')) {
+            return ['nodeID' => $nodeID, 'pool' => $pools[0] ?? null, 'chosen' => false];
+        }
+        if (PHP_SESSION_ACTIVE === session_status()) {
+            session_write_close();
+        }
+        $answer = self::facts($node, array_column($pools, 'path'), false);
+        $overlaps = StoragePaths::overlapsOf($nodeID);
+        $winner = null;
+        $most = 0;
+        $reasons = [];
+        // In the order that decides between equal values.
+        foreach ($pools as $pool) {
+            $state = self::_stateWithOverlap($pool, $answer, $overlaps);
+            if ('ready' !== $state['key']) {
+                $why = $state['why'] ?? $state['problem'];
+                $reasons[] = $pool['path'] . ': ' . $state['key'] . (null === $why ? '' : " ($why)");
+            } elseif (null === $state['free']) {
+                $reasons[] = $pool['path'] . ': free space not known';
+            } elseif (null === $winner || $state['free'] - $pool['minFree'] > $most) {
+                $winner = $pool;
+                $most = $state['free'] - $pool['minFree'];
+            }
+        }
+        if (null === $winner) {
+            self::logFault(sprintf('No storage pool of storage node %d can take a new image. %s', $nodeID, implode('; ', $reasons)));
+            throw new \RuntimeException(
+                sprintf(
+                    _('FOG found no storage pool on %s that can take a new image now. Choose a storage pool yourself, or ask an administrator to look at the Storage Pools tab of the storage node.'),
+                    $node->get('name')
+                ),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+        return ['nodeID' => $nodeID, 'pool' => $winner, 'chosen' => true];
+    }
+
+    /**
+     * Put a new image in the pool that automaticPool() chose, in the transaction
+     * that saves the image. A default pool that won gets no row.
+     *
+     * The caller checked `image.create` and that the user can see the storage
+     * groups of the image.
+     *
+     * @param int   $imageID The new image.
+     * @param array $choice  What automaticPool() gave.
+     *
+     * @throws \RuntimeException code 409 when the master node or the pool changed
+     *
+     * @return void
+     */
+    public static function assignAutomatic(int $imageID, array $choice): void
+    {
+        $nodeID = self::groupsAndMaster($imageID)[1];
+        $changed = new \RuntimeException(
+            _('The storage node or its storage pools changed while FOG chose a storage pool. Try again.'),
+            HTTPResponseCodes::HTTP_CONFLICT
+        );
+        if ($choice['nodeID'] !== $nodeID) {
+            throw $changed;
+        }
+        if (!$choice['chosen']) {
+            return;
+        }
+        try {
+            if ($choice['pool']['default']) {
+                StoragePaths::assertDefault($nodeID, $choice['pool']['path']);
+            } else {
+                StoragePaths::assignImage($imageID, $nodeID, $choice['pool']['id']);
+            }
+        } catch (\PDOException $e) {
+            throw $e;
+        } catch (\RuntimeException $e) {
+            // A pool or a node that is gone is a 404 there.
+            throw $changed;
+        }
     }
 
     /**
@@ -942,14 +1098,26 @@ class StoragePools extends FOGBase
         if (!self::_isSeen('storagegroup', $groupID) || !self::_isSeen('storagenode', $nodeID)) {
             return [];
         }
+        return array_map(static function (array $pool): array {
+            return ['id' => $pool['id'], 'path' => $pool['path'], 'default' => $pool['default']];
+        }, self::_newImageChoices($nodeID));
+    }
+
+    /**
+     * The pools of a node that a new image can go to: the default one, then each
+     * other one that is on and has a UUID, the lowest ID first.
+     *
+     * @return array<int, array<string, mixed>> rows of StoragePaths::poolRows()
+     */
+    private static function _newImageChoices(int $nodeID): array
+    {
         $first = [];
         $others = [];
         foreach (StoragePaths::poolRows($nodeID, false) as $pool) {
-            $row = ['id' => $pool['id'], 'path' => $pool['path'], 'default' => $pool['default']];
             if ($pool['default']) {
-                $first[] = $row;
+                $first[] = $pool;
             } elseif ($pool['enabled'] && '' !== (string)$pool['filesystemUUID']) {
-                $others[] = $row;
+                $others[] = $pool;
             }
         }
         return array_merge($first, $others);
@@ -1280,12 +1448,35 @@ class StoragePools extends FOGBase
     }
 
     /**
-     * The rows of listing(), with the states that an answer gives.
+     * The state() of a pool, with an overlap of its folder.
      *
      * An overlap with another folder comes from the records, so it needs no
      * answer (#4122). It adds to the state and hides nothing: `detail` always has
      * the sentence, and `problem` and the key change only when nothing worse is
-     * known.
+     * known. A pool with an overlap is never ready.
+     *
+     * @param array<string, mixed> $pool     A row of StoragePaths::poolRows().
+     * @param array|null           $answer   What facts() or lastFacts() gave.
+     * @param array<int, string>   $overlaps What StoragePaths::overlapsOf() gave.
+     *
+     * @return array<string, mixed>
+     */
+    private static function _stateWithOverlap(array $pool, ?array $answer, array $overlaps): array
+    {
+        $state = self::state($pool, $answer);
+        $text = $overlaps[(int)$pool['id']] ?? null;
+        if (null !== $text) {
+            $state['detail'] = $text;
+            $state['problem'] = $state['problem'] ?? 'overlap';
+            if (!in_array($state['key'], ['disabled', 'unknown', 'notmounted'], true)) {
+                $state['key'] = 'notready';
+            }
+        }
+        return $state;
+    }
+
+    /**
+     * The rows of listing(), with the states that an answer gives.
      *
      * @return array<int, array<string, mixed>>
      */
@@ -1293,16 +1484,7 @@ class StoragePools extends FOGBase
     {
         $overlaps = StoragePaths::overlapsOf($nodeID);
         return array_map(static function (array $row) use ($answer, $overlaps): array {
-            $state = self::state($row, $answer);
-            $text = $overlaps[(int)$row['id']] ?? null;
-            if (null !== $text) {
-                $state['detail'] = $text;
-                $state['problem'] = $state['problem'] ?? 'overlap';
-                if (!in_array($state['key'], ['disabled', 'unknown', 'notmounted'], true)) {
-                    $state['key'] = 'notready';
-                }
-            }
-            return $row + ['state' => $state];
+            return $row + ['state' => self::_stateWithOverlap($row, $answer, $overlaps)];
         }, StoragePaths::poolRows($nodeID, true));
     }
 

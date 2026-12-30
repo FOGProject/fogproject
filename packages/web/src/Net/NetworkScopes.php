@@ -123,6 +123,12 @@ class NetworkScopes
     const MAX_LENGTH = 1024;
     const NAME_MAX = 64;
     const DESCRIPTION_MAX = 255;
+    /**
+     * The addresses that addressesByNode() looked up, by host name.
+     *
+     * @var array<string, string[]>
+     */
+    private static $_resolved = [];
     const PREFIX_MIN = 8;
     const PREFIX_MAX = 30;
     const VLAN_MAX = 4094;
@@ -1467,8 +1473,9 @@ class NetworkScopes
     /**
      * The addresses of many storage nodes, resolved once per hostname.
      *
-     * Memoized for the life of the request, keyed by hostname, so two nodes
-     * with one name and two calls resolve that name once. Not pure (DNS).
+     * Memoized for the life of the request, or in a service until
+     * forgetAddresses(). Keyed by hostname, so two nodes with one name and two
+     * calls resolve that name once. Not pure (DNS).
      *
      * @param array         $nodes   node id => ['address' => ngmHostname,
      *                               ...], the shape
@@ -1491,19 +1498,29 @@ class NetworkScopes
         ?callable $resolve = null,
         bool $withExtra = false
     ): array {
-        static $resolved = [];
         $resolve = $resolve ?? [self::class, 'nodeAddresses'];
         $addresses = [];
         foreach ($nodes as $id => $node) {
             $hostname = (string)($node['address'] ?? '');
-            if (!isset($resolved[$hostname])) {
-                $resolved[$hostname] = $resolve($hostname);
+            if (!isset(self::$_resolved[$hostname])) {
+                self::$_resolved[$hostname] = $resolve($hostname);
             }
             $addresses[$id] = $withExtra
-                ? array_merge($resolved[$hostname], $node['extra'] ?? [])
-                : $resolved[$hostname];
+                ? array_merge(self::$_resolved[$hostname], $node['extra'] ?? [])
+                : self::$_resolved[$hostname];
         }
         return $addresses;
+    }
+    /**
+     * Forgets the addresses of addressesByNode(). A service calls it before each
+     * look for work: it lives for weeks, and a name can fail once or get another
+     * address.
+     *
+     * @return void
+     */
+    public static function forgetAddresses(): void
+    {
+        self::$_resolved = [];
     }
     /**
      * The site node ids of the network scope that holds an address.
