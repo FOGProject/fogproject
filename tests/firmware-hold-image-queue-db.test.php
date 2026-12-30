@@ -36,6 +36,7 @@
 
 use FOG\Items\Host;
 use FOG\Items\Image;
+use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\TaskHandling\TaskQueue;
@@ -51,7 +52,7 @@ error_reporting(E_ERROR | E_PARSE);
 $pdo->exec(
     'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmGroupID`, `ngmMemberName`, `ngmIsMasterNode`, `ngmIsEnabled`, `ngmMaxClients`, '
     . '`ngmHostname`, `ngmRootPath`, `ngmFTPPath`, `ngmUser`, `ngmPass`) VALUES '
-    . "(1, 1, 'master', 1, 1, 2, '127.0.0.1', '/images', '/images', 'node', 'node')"
+    . "(1, 1, 'master', '1', '1', 2, '127.0.0.1', '/images', '/images', 'node', 'node')"
 );
 $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'default')");
 $pdo->exec("INSERT INTO `imageTypes` (`imageTypeID`, `imageTypeName`) VALUES (1, 'Single Disk')");
@@ -108,6 +109,8 @@ $poll = static function ($id) {
         'Task' => $Task,
         'imagingTask' => $Task->isImagingTask(),
         'Image' => new Image(1),
+        // The constructor sets it. A capture asks it first (#4429).
+        'StorageNode' => new StorageNode(1),
     ] as $name => $value) {
         $p = new \ReflectionProperty(\FOG\TaskHandling\TaskingElement::class, $name);
         if (PHP_VERSION_ID < 80100) {
@@ -270,5 +273,38 @@ $one = $cost(1, 1, $closed, '0');
 $t->check('flagged tasks, a closed window: the task log is read once for the list', $one > $base && $one === $cost(1, 5, $closed, '0'));
 $one = $cost(1, 1, '', '1');
 $t->check('flagged tasks, a limit: the running count is read once for the list', $one > $base && $one === $cost(1, 5, '', '1'));
+
+// A capture whose computer started with a node that is not the master now
+// (#4429). FOS uploads to that node, so only a restart helps. $poll gives the
+// master, node 1, as the node of the checkout.
+$pdo->exec(
+    'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmGroupID`, `ngmMemberName`, `ngmIsMasterNode`, `ngmIsEnabled`, `ngmMaxClients`, '
+    . '`ngmHostname`, `ngmRootPath`, `ngmFTPPath`, `ngmUser`, `ngmPass`) VALUES '
+    . "(2, 1, 'second', '0', '1', 2, '10.9.9.9', '/images', '/images', 'node', 'node')"
+);
+$hold('', '0');
+$boot = static function ($type, $node, $set = '') use ($pdo, $clear, $add, $poll, $state) {
+    $clear();
+    if ($set) {
+        $pdo->exec("UPDATE `nfsGroupMembers` SET $set WHERE `ngmID` = 2");
+    }
+    $id = $add($type);
+    $pdo->exec("UPDATE `tasks` SET `taskNFSMemberID` = $node WHERE `taskID` = $id");
+    $out = $poll($id);
+    return [$out, $state($id)];
+};
+list($out, $now) = $boot($CAPTURE, 2);
+$t->check(
+    "a capture on a boot node that is no master: refused before the upload, and the task stays queued (got '$out', $now)",
+    false !== strpos($out, 'storage node second, which cannot take the capture now') && 1 === $now
+);
+list($out, $now) = $boot($DEPLOY, 2);
+$t->check("a deploy from that node starts (got '$out')", '##@GO' === $out && 3 === $now);
+list($out, $now) = $boot($CAPTURE, 2, "`ngmHostname` = '127.0.0.1'");
+$t->check("a second record of the same machine: the capture is not refused for its node (got '$out')", '##@GO' === $out);
+list($out, $now) = $boot($CAPTURE, 2, "`ngmHostname` = '10.9.9.9', `ngmIsMasterNode` = '1'");
+$t->check("the boot node is a master now: the capture starts (got '$out')", '##@GO' === $out);
+list($out, $now) = $boot($CAPTURE, 2, "`ngmIsEnabled` = '0'");
+$t->check("the boot node is disabled: refused (got '$out', $now)", false !== strpos($out, 'cannot take the capture now') && 1 === $now);
 
 $t->finish();

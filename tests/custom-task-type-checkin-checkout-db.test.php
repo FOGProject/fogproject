@@ -208,7 +208,8 @@ foreach ([
     [101, '', 'a custom type=up, with no type in the request,']
 ] as list($typeID, $kind, $what)) {
     // Forced, and on a node that is off, so check-in picks another node.
-    $id = $add($typeID, 4, ['taskForce' => '1']);
+    // The network boot of a capture records the master node.
+    $id = $add($typeID, 2, ['taskForce' => '1']);
     $got = $ask('checkin', $id, $kind);
     $t->check("$what checks in ($got)", '##@GO' === $got);
     $stored = $one("SELECT `taskStateID`, `taskNFSMemberID` FROM `tasks` WHERE `taskID` = $id");

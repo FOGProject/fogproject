@@ -302,6 +302,13 @@ class TaskQueue extends TaskingElement
                     );
                 }
             }
+            // The node that takes the upload, as at the checkout. Asked before the
+            // upload, and before taskCheckIn(), so the task keeps its state while
+            // the computer waits for an administrator (#4429).
+            if ($this->imagingTask && $this->Task->isCapture()) {
+                ImageSource::assertLandable($this->StorageNode);
+                $this->_assertBootNodeTakesCapture();
+            }
             if (false === $this->Task->taskCheckIn()) {
                 throw $this->_taskEnded();
             }
@@ -563,6 +570,35 @@ class TaskQueue extends TaskingElement
             return $BootNode;
         }
         return null;
+    }
+    /**
+     * Refuses a capture whose upload would go to a node that is not a master.
+     *
+     * FOS uploads to the node that PXE boot recorded, and the checkout looks
+     * for the upload on the master. When an administrator makes another node
+     * the master after the boot, only a restart of the computer moves the
+     * upload (#4429). Two records of one machine share the files.
+     *
+     * @throws \Exception
+     *
+     * @return void
+     */
+    private function _assertBootNodeTakesCapture(): void
+    {
+        $BootNode = new StorageNode((int)$this->Task->get('storagenodeID'));
+        if (!$BootNode->isValid()
+            || (int)$BootNode->get('id') === (int)$this->StorageNode->get('id')
+            || (1 === (int)$BootNode->get('isEnabled') && 1 === (int)$BootNode->get('isMaster'))
+            || (string)$BootNode->get('ip') === (string)$this->StorageNode->get('ip')
+        ) {
+            return;
+        }
+        throw new \Exception(
+            sprintf(
+                _('This computer started with storage node %s, which cannot take the capture now. Restart the computer, so that it uses the master node.'),
+                $BootNode->get('name')
+            )
+        );
     }
     /**
      * Under Require Verified, refuses a node with no verified copy (#2429).
