@@ -157,7 +157,7 @@ foreach ($doc->getElementById('image-move-target')->getElementsByTagName('option
 }
 $t->check('the choice has the node and the path: ' . json_encode($options), ['' => 'Choose a destination pool', '1:' . MoveRig::TO => "node1 · $m->to"] === $options);
 $t->check('the tab says what stays and what cannot run', false !== strpos($panel($doc), 'Archived generations stay in the old pool.')
-    && false !== strpos($panel($doc), 'During the copy, this storage node cannot deploy or capture this image.'));
+    && false !== strpos($panel($doc), 'Until the image is in its new pool, this storage node cannot deploy or capture it.'));
 $t->check('Move is blue on the right, Cancel red on the left, Retry gray on the right', $has($doc, 'image-move-start', 'btn-primary') && $has($doc, 'image-move-start', 'float-end')
     && $has($doc, 'image-move-cancel', 'btn-danger') && $has($doc, 'image-move-cancel', 'float-start')
     && $has($doc, 'image-move-retry', 'btn-secondary') && $has($doc, 'image-move-retry', 'float-end'));
@@ -194,6 +194,9 @@ foreach ([
         && $doc->getElementById('image-move-panel')->getAttribute('data-places') === $body['placesKey']
         && [true, 'failed' !== $state] === [$body['isActive'], $body['isRunning']] && [] === $leaks((string)json_encode($body))
         && !isset($body['title']) && !isset($body['msg']));
+    $full = str_replace('It <i>waits</i>.', 'The disk <i>is off</i>.', $message);
+    $sees = [$post('currentmovestatus', array_merge(VIEWER, ['storagenode.view']))[1]['message'], $text($render(array_merge(EDITOR, ['storagenode.view'])), 'image-move-message')];
+    $t->check("$state: a user who may see the storage node reads the whole reason: " . json_encode($sees), [$full, $full] === $sees);
     // bootbox.confirm() takes HTML.
     $lines = array_map(static function (string $line): string {
         return html_entity_decode($line, ENT_QUOTES, 'UTF-8');

@@ -3484,7 +3484,7 @@ class ImageManagement extends FOGPage
         };
         echo '<div id="image-move-panel" class="card" data-places="' . $body['placesKey'] . '"><div class="card-body">'
             . '<p>' . _('Archived generations stay in the old pool.') . ' '
-            . _('During the copy, this storage node cannot deploy or capture this image.') . '</p>'
+            . _('Until the image is in its new pool, this storage node cannot deploy or capture it.') . '</p>'
             . '<div id="image-move-places">' . $body['places'] . '</div>'
             . '<div id="image-move-job" role="status" class="alert ' . ($body['needsHelp'] ? 'alert-danger' : 'alert-warning') . ' mt-3'
             . $isHidden(!$body['isActive']) . '">'

@@ -266,7 +266,7 @@ final class V2Routes extends FOGBase
         ],
         '/images/{id}/actions/move-to-pool' => [
             'class' => 'image', 'route' => 'imagepoolmove', 'op' => 'moveToPool',
-            'why' => 'FOG copies the files to another storage pool of the same storage node, changes the pool, and then removes the old files, so a write of a field would not do. During the copy, this storage node cannot deploy or capture the image. The archived generations stay in the old pool. The answer is a 409 when the image cannot move now, also when it moves already.',
+            'why' => 'FOG copies the files to another storage pool of the same storage node, changes the pool, and then removes the old files, so a write of a field would not do. Until the image is in its new pool, this storage node cannot deploy or capture it. The archived generations stay in the old pool. The answer is a 409 when the image cannot move now, also when it moves already.',
         ],
         '/images/{id}/actions/retry-pool-move' => [
             'class' => 'image', 'route' => 'imagepoolretry', 'op' => 'retryPoolMove',
