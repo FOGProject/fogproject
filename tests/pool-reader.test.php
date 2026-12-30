@@ -218,6 +218,28 @@ $got = PoolReader::read($node, ['/first', '/again', '/images']);
 $t->check('a folder that hangs, at the first and at a later request', ['hung' => true] === $got['facts']['/first']
     && ['hung' => true] === $got['facts']['/again'] && 700 === $got['facts']['/images']['free']);
 
+// ---- a folder with mounts on top of each other: the answer of the real script,
+// with a findmnt that gives one line for each mount.
+$bin = PoolSshStub::$dir . '/bin';
+@mkdir($bin);
+$script = (string)file_get_contents(dirname(__DIR__) . '/bin/fog-pool-read.sh');
+file_put_contents($bin . '/fog-pool-read', preg_replace('/^PATH=.*$/m', "PATH=$bin:/usr/sbin:/usr/bin:/sbin:/bin", $script, 1, $changed));
+file_put_contents($bin . '/findmnt', "#!/bin/bash\ncat '$bin/mounts'\n");
+chmod($bin . '/fog-pool-read', 0755);
+chmod($bin . '/findmnt', 0755);
+$disk = 'UUID="abcd-1234" TARGET="/data" FSTYPE="ext4"' . "\n";
+foreach ([
+    'one mount' => [$disk, 'abcd-1234'], 'the same disk twice' => [$disk . $disk, 'abcd-1234'], 'the same disk three times' => [$disk . $disk . $disk, 'abcd-1234'],
+    'another disk on top' => [$disk . str_replace('abcd', 'ffff', $disk), null], 'no UUID on top' => [$disk . str_replace('abcd-1234', '', $disk), null],
+    'no UUID, twice' => [str_repeat(str_replace('abcd-1234', '', $disk), 2), null]
+] as $what => [$mounts, $uuid]) {
+    file_put_contents($bin . '/mounts', $mounts);
+    $said = (string)shell_exec("printf '/usr\\n' | SSH_ORIGINAL_COMMAND='pool-facts 1' " . escapeshellarg($bin . '/fog-pool-read'));
+    PoolSshStub::says($said);
+    $got = PoolReader::read($node, ['/usr'])['facts']['/usr']['uuid'] ?? null;
+    $t->check("$what: " . json_encode($got), 1 === $changed && false !== strpos($said, "\nend") && $uuid === $got);
+}
+
 // ---- a child that stays.
 file_put_contents(PoolSshStub::$dir . '/text', PoolSshStub::whole($folder));
 $logged();

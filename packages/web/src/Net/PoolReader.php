@@ -416,6 +416,10 @@ final class PoolReader extends FOGBase
     private static function _mount(?string $text): ?array
     {
         $m = ['', '', '', ''];
+        // Mounts on top of each other give one line each, and the script puts
+        // them in one. When all are the same disk, the first line says it all,
+        // as in StoragePaths::filesystemUuid(). A value has no bare quote.
+        $text = null === $text ? null : (string)preg_replace('/\A(UUID="[^"]+" TARGET="[^"]*" FSTYPE="[^"]*")\1+\z/', '$1', $text);
         if (null === $text
             || ('' !== $text && 1 !== preg_match('/\AUUID="([^"]*)" TARGET="([^"]*)" FSTYPE="([^"]*)"\z/', $text, $m))
         ) {
