@@ -6,8 +6,8 @@
  * source, not from a copy typed here. A copy would share this test's belief
  * about the format; the source is what query() actually emits. Every format
  * that carries the "\nSQL: " section, and fetch()'s "\nDebug: " one, is
- * filled with a marked value per placeholder: the ones before the tail must survive, the ones in it must
- * not.
+ * filled with a marked value per placeholder: the ones before the tail must
+ * survive, the ones in it must not.
  *
  * Usage: php tests/strip-query-debug.test.php
  * Exit status 0 = pass, 1 = fail.

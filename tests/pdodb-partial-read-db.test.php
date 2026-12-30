@@ -100,6 +100,17 @@ $t->check(
     'and its stripped error holds nothing from sqlerror()',
     false === strpos(FOGBase::stripQueryDebug($db->error), 'Error Code')
 );
+// A missing table fails in prepare(), which leaves sqlerror() no statement
+// to report. A duplicate key fails in execute(), so it has one.
+$db->query('INSERT INTO `t` VALUES (1)');
+$t->check(
+    'a failed execute holds the text of sqlerror()',
+    false !== strpos((string)$db->error, 'Error Code')
+);
+$t->check(
+    'which stripping removes too',
+    false === strpos(FOGBase::stripQueryDebug((string)$db->error), 'Error Code')
+);
 
 foreach ([1 => 'at its first row', 2 => 'after its first row', 3 => 'at its last row'] as $n => $when) {
     $rows = $all($failsAt($n));
