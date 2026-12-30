@@ -452,9 +452,10 @@ _poolAliasExportIds() {
 #
 # The rows stay out of the file, whatever exportfs answers. Prints the IDs that
 # the NFS server exports after that. No other disk may be bound to those. When the
-# table cannot be read, it prints each ID that has a folder, and returns 3.
+# table cannot be read or written, it prints each ID that has a folder too, and
+# returns 3.
 _withdrawChangedPoolAliasExports() (
-    local prefix="$1" keep="$2" runtime=/run/fog-pool-aliases next='' withdrawn='' table target
+    local prefix="$1" keep="$2" runtime=/run/fog-pool-aliases next='' withdrawn='' table target refreshed=yes
     trap '[[ -z $next ]] || rm -f -- "$next"' EXIT
     if [[ -f $runtime/exports && ! -L $runtime/exports ]]; then
         withdrawn=$(_poolAliasExportIds "$prefix" "$keep" < "$runtime/exports") || return 1
@@ -475,13 +476,15 @@ _withdrawChangedPoolAliasExports() (
         # Nothing to withdraw, also not from a run that could not do it.
         return 0
     fi
-    exportfs -ra >&2
+    _refreshNfsExports >&2 || refreshed=no
     exportfs -f >&2 || printf 'FOG withdrew changed aliases, but could not flush NFS export references before unmount.\n' >&2
-    if table=$(_nfsTable any); then
+    table=$(_nfsTable any) || refreshed=no
+    if [[ $refreshed == yes ]]; then
         _poolAliasExportIds "$prefix" "$keep" <<< "$table"
         return 0
     fi
     {
+        printf '%s\n' "$table"
         for id in $withdrawn; do printf '%s\n' "$prefix$id"; done
         for target in "$prefix"*; do [[ ! -d $target ]] || printf '%s\n' "$target"; done
     } | _poolAliasExportIds "$prefix" "$keep"
@@ -677,7 +680,7 @@ _configurePoolAliases() (
     plan=${ready%$'\n'}
     held=$(_withdrawChangedPoolAliasExports "$previousNamespace" "$keep") || rc=$?
     [[ $rc -eq 0 || $rc -eq 3 ]] || return 1
-    [[ $rc -eq 0 ]] || unread='FOG cannot read what the NFS server exports, so its mount stays. Run exportfs -s'
+    [[ $rc -eq 0 ]] || unread='FOG cannot read or refresh what the NFS server exports, so its mount stays. Run exportfs -ra'
     for id in $held; do
         poolAliasHeldIds+="$id "
         _poolAliasFault "$id" "NFSv4 pool alias $previousNamespace$id is withdrawn, but $unread, correct the fault that it reports, then rerun the FOG installer."
@@ -749,8 +752,9 @@ _configurePoolAliases() (
     # lines.
     if [[ -e $marker ]] || ! missing=$(_poolAliasMissingRows) || [[ -n $missing ]]; then
         _markNfsRefresh aliases || return 1
-        exportfs -ra
-        # The table decides, see _nfsTable.
+        rc=0
+        _refreshNfsExports || rc=1
+        # The table decides, see _nfsTable. But an old table can have the same folders.
         if ! missing=$(_poolAliasMissingRows); then
             _clearPoolAliasExports /run/fog-pool-aliases
             exportfs -ra
@@ -762,7 +766,9 @@ _configurePoolAliases() (
             id=${source#"$namespace"}
             _poolAliasFault "${id%%/*}" "NFSv4 pool alias $source is not exported: exportfs failed."
         done <<< "$missing"
-        [[ -n $missing || -n $held ]] || rm -f -- "$marker" || return 1
+        [[ $rc -eq 0 ]] ||
+            poolAliasNotices+=("The NFS server still uses its old exports of the NFSv4 pool aliases, because exportfs cannot write its table. Run exportfs -ra, correct the fault that it reports, then rerun the FOG installer.")
+        [[ $rc -ne 0 || -n $missing || -n $held ]] || rm -f -- "$marker" || return 1
     fi
     rm -f -- "$state/disabled" || return 1
     [[ ${#poolAliasFaults[@]} -eq 0 && ${#poolAliasNotices[@]} -eq 0 ]] || return 2

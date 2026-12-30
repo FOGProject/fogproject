@@ -158,12 +158,21 @@ is "$? $(shared /images)$(marker)" '0 2' 'the table is there again: the next run
 # exportfs -s prints nothing and answers 0. The lines of nfs-utils in etab: a tab,
 # and the options in another order.
 touch /tmp/exportfs.locked
-printf '%s\t*(ro,sync,wdelay,hide,fsid=0,sec=sys,ro)\n' /srv/other /srv/other/dev > /var/lib/nfs/etab
-install /srv/other
-is "$? $(warnings)" '0 1' 'the table is locked: its file is read'
+printf '%s\t*(ro,sync,wdelay,hide,fsid=0,sec=sys,ro)\n' /images /images/dev > /var/lib/nfs/etab
 install /images
+is "$? $(refreshes)" '0 0' 'the table is locked and nothing changed: its file is read'
+install /srv/other
 [[ $? -ne 0 ]] && ok 'the table is locked and does not have the share: the installer stops' || bad 'an empty answer of exportfs -s hides that the share is missing'
+# The old table has both folders, with the options from before the change.
+install /images
+[[ $? -ne 0 ]] && ok 'the table is locked and has the old options: the installer stops' || bad 'the old options of the share are called active'
+is "$(grep -c 'exportfs cannot write its table' /tmp/screen) $(warnings) $(marker)" '1 0 refresh' '...and says why, and the marker stays'
 rm /tmp/exportfs.locked
+echo "exportfs: can't open /var/lib/nfs/etab.tmp for writing" > /tmp/exportfs.says
+touch /tmp/exportfs.stuck
+install /images
+is "$? $(grep -c 'exportfs cannot write its table' /tmp/screen) $(marker)" '1 1 refresh' 'the same when the new table cannot be written'
+rm /tmp/exportfs.says /tmp/exportfs.stuck
 install /images
 is "$? $(shared /images)$(marker)" '0 2' 'it is not locked any more: the next run exports the share'
 
@@ -217,7 +226,22 @@ echo '== exportfs names the export of FOG =='
 mkdir /srv/nodev
 install /srv/nodev
 [[ $? -ne 0 ]] && ok 'no dev folder: the installer stops, though the line is in the table' || bad 'no dev folder: the installer goes on'
-is "$(shared /srv/nodev) $(warnings) $(grep -c "cannot use FOG's export of /srv/nodev" /tmp/screen)" '2 0 1' '...and it does not call the export active'
+is "$(shared /srv/nodev) $(warnings) $(grep -c "cannot use FOG's export: /srv/nodev or /srv/nodev/dev is missing or is not a folder" /tmp/screen)" '2 0 1' '...and it does not call the export active'
+touch /srv/nodev/dev
+echo refresh > "$MARKER"
+install /srv/nodev
+is "$? $(grep -c '/srv/nodev/dev is not a directory. Remote access will fail' /tmp/screen)" '1 1' '...and a file in its place is no dev folder'
+# hint <message>: exportfs names the share, which works, and answers 1.
+hint() {
+    echo "exportfs: $1" > /tmp/exportfs.says
+    echo refresh > "$MARKER"
+    install /images
+    is "$? $(warnings) $(grep -cF "$1" /tmp/screen) $(marker)" '0 1 1 ' "a warning, and the installer goes on: $1"
+    rm /tmp/exportfs.says
+}
+hint '/images does not support NFS export'
+hint 'No options for /images *: suggest *(sync) to avoid warning'
+hint 'No host name given with /images (rw), suggest *(rw) to avoid warning'
 printf '%s *(ro)\n' /srv/other2 /srv/other/gone > /etc/exports
 install /srv/other
 is "$? $(warnings)" '0 1' 'a longer path of the administrator is another folder'

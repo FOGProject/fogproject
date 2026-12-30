@@ -15,7 +15,9 @@
 #   /tmp/exportfs.locked    when it exists, the table cannot be locked: "-ra"
 #                           fails and changes nothing, "-s" prints nothing and
 #                           exits 0
-#   /tmp/exportfs.stuck     when it exists, "-ra" fails and changes nothing
+#   /tmp/exportfs.stuck     when it exists, "-ra" changes nothing and does not
+#                           say so
+#   /tmp/exportfs.says      a message that "-ra" prints too, and then exits 1
 #   /tmp/exportfs.keep      a pattern: "-ra" cannot end these lines, and fails
 #   /tmp/exportfs.no-table  when it exists, "-s" fails and etab is not there
 
@@ -34,8 +36,12 @@ case ${1:-} in
         [[ ! -e $table ]] || cat "$table"
         ;;
     -ra)
-        [[ ! -e /tmp/exportfs.stuck ]] || { echo 'exportfs: could not open /var/lib/nfs/.etab.lock for locking' >&2; exit 1; }
         rc=0
+        if [[ -e /tmp/exportfs.says ]]; then
+            cat /tmp/exportfs.says >&2
+            rc=1
+        fi
+        [[ ! -e /tmp/exportfs.stuck ]] || exit "$rc"
         kept=''
         seen=''
         if [[ -e /tmp/exportfs.keep ]] && kept=$(grep -f /tmp/exportfs.keep "$table"); then
@@ -52,6 +58,10 @@ case ${1:-} in
                     path=$(readlink -f -- "$path")
                 else
                     echo "exportfs: Failed to stat $path: No such file or directory" >&2
+                    rc=1
+                fi
+                if [[ -f $path ]]; then
+                    echo "exportfs: $path is not a directory. Remote access will fail" >&2
                     rc=1
                 fi
                 if [[ " $seen " == *" ${path// /\\040}|${clients%%(*} "* ]]; then

@@ -9605,8 +9605,9 @@ configureStoragePools() {
     pending=$(_nfsRefreshMarker pools)
     if [[ -z $plan && ! -e $oldExports ]]; then
         # An earlier run took its first pool exports back and was then stopped. No
-        # file names their lines any more, so here the exit code decides.
-        [[ ! -e $pending ]] || { exportfs -ra >> "$error_log" 2>&1 && rm -f "$pending"; }
+        # file names their lines any more, but a table that exportfs wrote again does
+        # not have them.
+        [[ ! -e $pending ]] || { _refreshNfsExports >> "$error_log" && rm -f "$pending"; }
         return 0
     fi
     if [[ -e $exports ]] && ! _installerOwnsPoolExports "$exports"; then
@@ -9665,8 +9666,8 @@ configureStoragePools() {
         # the lines.
         if [[ $rc -eq 0 ]] &&
             { [[ $nfsExportChanged == 1 || -e $pending ]] || ! _nfsTableMatches "$exports" /dev/null; }; then
-            exportfs -ra
-            if _nfsTableMatches "$exports" "${previous[0]:-/dev/null}"; then
+            # Without a live file, the one that was set aside names the old pools.
+            if _refreshNfsExports && _nfsTableMatches "$exports" "${previous[0]:-$oldExports}"; then
                 rm -f "$pending"
             else
                 rc=1
@@ -9679,10 +9680,15 @@ configureStoragePools() {
             if [[ ${previous[i]+set} ]]; then
                 mv -f "${previous[i]}" "${files[i]}"
             else
-                rm -f "${files[i]}"
+                mv -f "${files[i]}" "${next[i]}"
             fi
         done
-        exportfs -ra >> "$error_log" 2>&1
+        # The first pool exports leave no file, so no later step can check that they
+        # are gone.
+        if _refreshNfsExports >> "$error_log" && [[ $nfsExportChanged == 1 && ! -e $oldExports ]] &&
+            _nfsTableMatches /dev/null "${next[0]}"; then
+            rm -f "$pending"
+        fi
         _reloadStoragePoolWeb "$service" >> "$error_log" 2>&1
     fi
     rm -f "${next[@]}" "${previous[@]}"
@@ -9778,37 +9784,47 @@ _nfsExportsImageShare() {
         _nfsTableHas "${STORAGE_image_share_path}/dev" "$table"
 }
 
-# True when the message $1 of exportfs names a fault of the folder $2, under its own
-# name or as the folder that a symbolic link points to. A longer path is another
-# folder. A second line of the administrator for the same folder is no fault: the
-# server uses one of the two.
-_exportfsNames() {
+# True when the message $1 of exportfs says that $2 is missing or is no folder, under
+# its own name or as the folder that a symbolic link points to. Its other messages
+# also name a folder that works: a hint, a second line, "does not support NFS export".
+_exportfsMissesFolder() {
     raw="$2" real="$(readlink -f -- "$2")" awk '
-        function named(path,    text, at, before) {
-            if (path == "") return 0
-            text = $0
-            before = ""
-            while ((at = index(text, path)) > 0) {
-                if (at > 1) before = substr(text, at - 1, 1)
-                if (before ~ /^[ \t:"]?$/ && substr(text, at + length(path), 1) ~ /^[ \t:,"]?$/) return 1
-                before = substr(text, at, 1)
-                text = substr(text, at + 1)
-            }
-            return 0
+        function missing(path) {
+            return path != "" && (index($0, "Failed to stat " path ":") ||
+                index($0, "ailed to resolve path " path ":") ||
+                index($0, " " path " is not a directory"))
         }
-        /duplicated export entries:/ { duplicate = 1; next }
-        duplicate && /^exportfs: *\t/ { next }
-        { duplicate = 0 }
-        named(ENVIRON["raw"]) || named(ENVIRON["real"]) { found = 1 }
+        missing(ENVIRON["raw"]) || missing(ENVIRON["real"]) { found = 1 }
         END { exit !found }
     ' <<< "$1"
 }
 
+# True when the message $1 of exportfs says that it could not lock, open or write its
+# table. Then nothing was refreshed: the NFS server still has the old options, also
+# when the table has each folder.
+_exportfsTableFault() {
+    grep -E "(can't (lock|open)|could not open|failed to lock) [^ ]*/\.?etab(\.tmp|\.lock)?[: ]|/\.etab\.lock: lockf" <<< "$1" >/dev/null
+}
+
+# Run "exportfs -ra" and print its message. Fails only when it could not write its
+# table. What the NFS server exports after that is in the table, see _nfsTable.
+_refreshNfsExports() {
+    local text
+    text=$(exportfs -ra 2>&1)
+    [[ -z $text ]] || printf '%s\n' "$text"
+    ! _exportfsTableFault "$text"
+}
+
 # True when the NFS server exports each line of the FOG exports file $1, and no
 # line of the older file $2 that $1 does not have. The fsid is compared too: the
-# administrator can export the folder of a pool that FOG left out.
+# administrator can export the folder of a pool that FOG left out. A line that the
+# administrator copied with its fsid is theirs, so it may stay.
 _nfsTableMatches() {
-    local live any
+    local live any file
+    local -a others=()
+    for file in "$nfsconfig" "${nfsfogexports%/*}"/*.exports; do
+        [[ ! -f $file ]] || others+=("$file")
+    done
     live=$(_nfsTable live) && any=$(_nfsTable any) || return 1
     awk '
         function row() {
@@ -9819,10 +9835,11 @@ _nfsTableMatches() {
         part == "table" && $0 == "any" { inAny = 1; next }
         part == "table" { if (inAny) any[$0] = 1; else live[$0] = 1; next }
         (key = row()) == "" { next }
+        part == "other" { want[key] = 1; next }
         part == "new" { want[key] = 1; if (!(key in live)) bad = 1; next }
         !(key in want) && (key in any) { bad = 1 }
         END { exit bad }
-    ' part=table - part=new "$1" part=old "$2" <<< "$live"$'\nany\n'"$any"
+    ' part=table - part=other "${others[@]}" part=new "$1" part=old "$2" <<< "$live"$'\nany\n'"$any"
 }
 
 # Withdraw the additional pools when their plan is refused or a step fails: a pool
@@ -9841,8 +9858,9 @@ suspendManagedStoragePoolExports() {
     elif [[ ! -e $(_nfsRefreshMarker pools) ]] || ! _storagePoolExportsWithdrawn; then
         return 0
     fi
-    exportfs -ra >> "$error_log" 2>&1
-    if _nfsTableMatches /dev/null "$exports.inactive"; then
+    if ! _refreshNfsExports >> "$error_log"; then
+        printf 'Warning: exportfs cannot write its table, so the NFS server can still export additional storage pools that FOG withdrew. Run exportfs -ra and correct the fault that it reports.\n'
+    elif _nfsTableMatches /dev/null "$exports.inactive"; then
         rm -f "$(_nfsRefreshMarker pools)"
     elif _nfsTable any >/dev/null; then
         printf 'Warning: the NFS server still exports additional storage pools that FOG withdrew. Run exportfs -ra and correct the fault that it reports.\n'
@@ -10132,17 +10150,21 @@ EOF
         exportfsText=$(exportfs -ra 2>&1) || exportfsStatus=$?
         [[ -z $exportfsText ]] || printf '%s\n' "$exportfsText" >>$error_log
         # The table decides, see _nfsTable. But a line is in the table before
-        # exportfs checks its folder, so its message counts too.
-        if ! _nfsTable live >/dev/null; then
+        # exportfs checks its folder, and an old table can have the same folders, so
+        # its message counts too.
+        if _exportfsTableFault "$exportfsText"; then
+            exportsStatus=1
+            echo "exportfs cannot write its table, so the NFS server still uses the old exports. Correct the fault that exportfs reports above." >>$error_log
+        elif ! _nfsTable live >/dev/null; then
             exportsStatus=1
             echo "FOG cannot read what the NFS server exports: exportfs -s and /var/lib/nfs/etab are both empty or not readable." >>$error_log
         elif ! _nfsExportsImageShare; then
             exportsStatus=1
             echo "The NFS server does not export ${STORAGE_image_share_path} and ${STORAGE_image_share_path}/dev." >>$error_log
-        elif [[ $exportfsStatus -ne 0 ]] && { _exportfsNames "$exportfsText" "${STORAGE_image_share_path}" ||
-            _exportfsNames "$exportfsText" "${STORAGE_image_share_path}/dev"; }; then
+        elif _exportfsMissesFolder "$exportfsText" "${STORAGE_image_share_path}" ||
+            _exportfsMissesFolder "$exportfsText" "${STORAGE_image_share_path}/dev"; then
             exportsStatus=1
-            echo "The NFS server cannot use FOG's export of ${STORAGE_image_share_path} or ${STORAGE_image_share_path}/dev. See the message of exportfs above." >>$error_log
+            echo "The NFS server cannot use FOG's export: ${STORAGE_image_share_path} or ${STORAGE_image_share_path}/dev is missing or is not a folder. See the message of exportfs above." >>$error_log
         fi
         # A restart that is still due keeps the marker.
         if [[ $exportsStatus -eq 0 ]] && ! _nfsRestartIsDue; then

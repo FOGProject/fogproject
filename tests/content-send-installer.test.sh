@@ -707,8 +707,15 @@ exportfs() {
         '-s '*) cat "$T/table" ;;
         '-ra stuck') echo 'exportfs: broken stub' >&2; return 1 ;;
         '-ra silent') ;;
+        '-ra locked')
+            echo 'exportfs: could not open /var/lib/nfs/.etab.lock for locking: errno 13 (Permission denied)' >&2
+            echo "exportfs: can't lock /var/lib/nfs/etab for writing" >&2
+            return 1
+            ;;
         *)
-            grep -hv '^#' "$nfsconfig" "$T"/etc/exports.d/*.exports > "$T/table"
+            kept=''
+            [[ $exportfsState != keeps ]] || kept=$(grep "^$T/new" "$T/table")
+            { grep -hv '^#' "$nfsconfig" "$T"/etc/exports.d/*.exports; printf '%s\n' "$kept"; } > "$T/table"
             [[ $exportfsState != admin ]] || { echo 'exportfs: Failed to stat /gone: No such file or directory' >&2; return 1; }
             ;;
     esac
@@ -758,6 +765,51 @@ mkdir -p "$T/newer/dev"
 poolStep "$newPool"$'\n'"9"$'\t'"$T/newer"
 is "$(grep -c 'exports were withdrawn' "$T/screen") $(ls "$WORK/pending.pools" 2>/dev/null)" "1 $WORK/pending.pools" \
     'exportfs answers 0 without the new pool: the pools are withdrawn, and the marker stays'
+pending() { ls "$WORK/pending.pools" 2>/dev/null; }
+
+# The table has each pool, but exportfs could not write it again.
+exportfsState=''
+poolStep "$newPool"
+is "$(cat "$T/screen")$(pending)" '' 'exportfs works again: the pools are back'
+exportfsState=locked
+echo refresh > "$WORK/pending.pools"
+poolStep "$newPool"
+is "$(grep -c 'exportfs cannot write its table' "$T/screen") $(pending)" "1 $WORK/pending.pools" 'exportfs cannot write its table: the screen says so, and the marker stays'
+
+# FOG set the pools aside, and the server does not let go of one of them.
+exportfsState=''
+poolStep "$newPool"
+mv "$POOLS" "$POOLS.inactive"
+exportfsState=keeps
+poolStep "7"$'\t'"$G"
+is "$(grep -c 'the NFS server still exports additional storage pools' "$T/screen") $(grep -c "^$T/new" "$POOLS.inactive") $(pending)" "1 2 $WORK/pending.pools" \
+    'a pool that was withdrawn is still served: the screen says so, and the marker and the old file stay'
+exportfsState=''
+poolStep "7"$'\t'"$G"
+is "$(cat "$T/screen")$(ls "$POOLS.inactive" 2>/dev/null)$(pending)" '' '...until the server lets go of it'
+# The administrator copies a line of a pool with its fsid.
+grep "^$G" "$POOLS" >> "$nfsconfig"
+poolStep "$newPool"
+is "$(grep -c 'withdr' "$T/screen") $(grep -c "^$G" "$POOLS") $(grep -c "^$T/new" "$POOLS")$(pending)" '0 0 2' 'the administrator took the lines of a pool with their fsid: the other pool is exported'
+: > "$nfsconfig"
+
+# The first pool exports of a server are taken back, because the web server
+# refuses its config.
+poolServer first
+poolStep ''
+rm -f "$POOLS" "$POOLS.inactive" "$T"/web/*
+exportfsState=admin
+nginx() { [[ $1 != -t ]] || echo "$(pending)" > "$T/at-check"; return 1; }
+poolStep "7"$'\t'"$G"
+nginx() { return 0; }
+is "$(cat "$T/at-check") $(ls "$POOLS" "$POOLS.inactive" 2>/dev/null)$(pending)" "$WORK/pending.pools " 'the first pool exports are taken back: no marker is left, though the administrator has a faulty line'
+echo refresh > "$WORK/pending.pools"
+poolStep ''
+is "$(cat "$T/screen")$(pending)" '' 'a run with no pool and a marker refreshes once, though the administrator has a faulty line'
+exportfsState=locked
+echo refresh > "$WORK/pending.pools"
+poolStep ''
+is "$(pending)" "$WORK/pending.pools" '...but not when exportfs cannot write its table'
 exportfsState=''
 rm -f "$WORK/pending.pools"
 exportfs() { [[ $1 != -s ]] || exportsTable; }

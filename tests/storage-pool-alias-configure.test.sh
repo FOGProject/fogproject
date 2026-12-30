@@ -530,10 +530,14 @@ mount7=$(mountIDs)
 touch /tmp/exportfs.locked
 run "$(line 7 good)" "$(line 8 two)"
 is "$(cat /tmp/screen)$(rows)$(mountIDs)" "$(both 7 8)$mount7" 'the table is locked and no pool changed: all stays'
+echo refresh > /etc/fog/nfs-refresh-pending.aliases
+run "$(line 7 good)" "$(line 8 two)"
+is "$(rows)$(mountIDs) $(markers)" "$(both 7 8)$mount7 nfs-refresh-pending.aliases" 'the table is locked and a refresh is due: the marker stays, and so do the mounts'
+is "$(wc -l < /tmp/screen) $(grep -c 'still uses its old exports of the NFSv4 pool aliases, because exportfs cannot write its table' /tmp/screen)" '1 1' '...and the screen says why'
 rm /var/lib/nfs/etab
 run "$(line 7 three)" "$(line 8 two)"
 is "$(cat "${A}7/name") $(rows)$(mountIDs)" "good $mount7" 'a pool gets another disk: nothing is unmounted, and that disk is not bound'
-is "$(grep -c "NFSv4 pool alias ${A}[78] is withdrawn, but FOG cannot read what the NFS server exports, so its mount stays" /tmp/screen)" 2 '...and the screen says why'
+is "$(grep -c "NFSv4 pool alias ${A}[78] is withdrawn, but FOG cannot read or refresh what the NFS server exports, so its mount stays" /tmp/screen)" 2 '...and the screen says why'
 rm /tmp/exportfs.locked
 run "$(line 7 three)" "$(line 8 two)"
 is "$(cat /tmp/screen)$(cat "${A}7/name") $(rows)$(markers)" "three $(both 7 8)" 'the table can be read again: the alias shows the new disk'
