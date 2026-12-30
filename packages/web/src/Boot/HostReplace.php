@@ -301,7 +301,7 @@ class HostReplace extends FOGBase
         Audit::record(
             [
                 'outcome' => Audit::DENIED,
-                'subjectLabel' => substr(self::_line($label), 0, 50),
+                'subjectLabel' => Audit::fit(self::_line($label), 50),
                 'text' => 'replace host refused: ' . $why,
             ] + $this->_auditRow((int)$hostID)
         );

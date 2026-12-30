@@ -625,8 +625,8 @@ final class RouteJoining extends FOGBase
             unset($name);
         }
         $classes = json_decode(json_encode(
-            // Exactly the new rows: the list takes no page or search from the
-            // request (#4407).
+            // Every group of the request: a page of them would leave the
+            // others without their hosts (#4407).
             RouteRead::listem($scope, $classname, ['id' => $ids], true),
             JSON_UNESCAPED_UNICODE
         ));
