@@ -1967,8 +1967,6 @@ while [[ -z $blGo ]]; do
                     installRootCode
                     installFOGServices
                     configureFOGService
-                    suspendManagedStoragePoolExports
-                    suspendManagedPoolAliases
                     configureNFS
                     # GH-964 sibling: after every service is configured, so
                     # the port set matches what was actually installed, and
@@ -2237,8 +2235,6 @@ while [[ -z $blGo ]]; do
                     configureUDPCast
                     installInitScript
                     configureFOGService
-                    suspendManagedStoragePoolExports
-                    suspendManagedPoolAliases
                     configureNFS
                     # GH-964 sibling: after every service is configured, so
                     # the port set matches what was actually installed, and

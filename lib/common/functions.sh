@@ -9325,6 +9325,10 @@ _stripFogExportsFrom() {
         [[ $rc -eq 3 ]] && return 0
         return 1
     fi
+    _markNfsRefresh nfs || {
+        rm -f "$tmpfile" >>$error_log 2>&1
+        return 1
+    }
     # The backup is named .fog-migrate.<timestamp>, not .<timestamp>, on
     # purpose. restorePreFogConfig() (uninstall.sh) globs "<file>".[0-9]* for
     # the oldest "pre-FOG" copy, and ".fog-migrate" does not start with a digit,
@@ -9438,7 +9442,7 @@ _storagePoolExportMountpoint() {
 renderStoragePoolExports() {
     local plan="$1" old="$2" id path escaped offset fsid rootMount devMount
     shift 2
-    local -A used=([0]=1 [1]=1) previous=() adminPaths=()
+    local -A used=([0]=1 [1]=1) previous=() adminPaths=() adminLines=()
     local input
     # The caller sets storagePoolAliasExports to the saved NFSv4 alias exports.
     # Their live copy is empty while the installer runs.
@@ -9446,7 +9450,7 @@ renderStoragePoolExports() {
         [[ -f $input && $input != "$old" ]] || continue
         while IFS=$'\t' read -r path fsid; do
             if [[ -n $path ]]; then adminPaths[$path]=1; fi
-            if [[ -n $fsid ]]; then used[$fsid]=1; fi
+            if [[ -n $fsid ]]; then used[$fsid]=1 adminLines["$path:$fsid"]=1; fi
         done < <(awk '
             # The other pool file reserves this ID. It does not export the path.
             /^# Reserved: / && match($0, /fsid=[0-9]+/) { printf "-\t%d\n", substr($0,RSTART+5,RLENGTH-5)+0; next }
@@ -9532,9 +9536,16 @@ renderStoragePoolExports() {
     # no other pool ever gets them: a client that still has it mounted would
     # reach the other pool. The next run reads these comments. The paths come
     # from the previous file of the installer, never from the plan.
-    for path in "${!kept[@]}"; do
-        [[ ${written[$path]+set} ]] || printf '# Reserved: %s fsid=%s\n' "$path" "${kept[$path]}" || return 1
-    done
+    # A line that the administrator copied with its ID counts too: the ID stays
+    # with this path when they remove that line.
+    # Sorted, so that the file changes only when a pool changes.
+    local adminLine
+    while IFS= read -r path; do
+        [[ -n $path ]] || continue
+        adminLine="${path//\\040/ }:${previous[$path]}"
+        [[ ${kept[$path]+set} || ${adminLines[$adminLine]+set} ]] || continue
+        [[ ${written[$path]+set} ]] || printf '# Reserved: %s fsid=%s\n' "$path" "${previous[$path]}" || return 1
+    done < <(printf '%s\n' "${!previous[@]}" | LC_ALL=C sort)
     return 0
 }
 
@@ -9597,7 +9608,15 @@ configureStoragePools() {
     # replace, so its pools are not exports of the administrator.
     [[ ! -e $exports ]] && _installerOwnsPoolExports "$exports.inactive" && oldExports="$exports.inactive"
     local -a files=("$exports" "$dir/fog-pools-nginx-location.conf" "$dir/fog-pools-nginx-php.conf" "$dir/fog-pools-apache.conf")
-    [[ -n $plan || -e $oldExports ]] || return 0
+    local pending
+    pending=$(_nfsRefreshMarker pools)
+    if [[ -z $plan && ! -e $oldExports ]]; then
+        # An earlier run took its first pool exports back and was then stopped. No
+        # file names their lines any more, but a table that exportfs wrote again does
+        # not have them.
+        [[ ! -e $pending ]] || { _refreshNfsExports >> "$error_log" && rm -f "$pending"; }
+        return 0
+    fi
     if [[ -e $exports ]] && ! _installerOwnsPoolExports "$exports"; then
         printf 'Additional storage pool exports are managed by the administrator.\n' >> "$error_log"
         return 1
@@ -9606,7 +9625,7 @@ configureStoragePools() {
         printf 'Additional image storage pools require the installer-managed web configuration.\n' >> "$error_log"
         return 1
     fi
-    local service="${WEB_server_engine}" check i rc=0
+    local service="${WEB_server_engine}" check i rc=0 nfsExportChanged=0 webConfigChanged=0
     case $service in
         nginx) check=nginx ;;
         *)
@@ -9617,9 +9636,12 @@ configureStoragePools() {
     mkdir -p "$(dirname "$exports")" "$dir" || return 1
     local -a next=() previous=() installed=()
     for i in "${!files[@]}"; do
-        next[i]=$(mktemp "${files[i]}.tmp.XXXXXX") || { rc=1; break; }
+        # A run that was killed left its own. The names are FOG's alone, so a copy
+        # that the administrator made stays.
+        rm -f -- "${files[i]}".fog-new.?????? "${files[i]}".fog-old.??????
+        next[i]=$(mktemp "${files[i]}.fog-new.XXXXXX") || { rc=1; break; }
         if [[ -f ${files[i]} ]]; then
-            previous[i]=$(mktemp "${files[i]}.old.XXXXXX") && cp -p "${files[i]}" "${previous[i]}" || { rc=1; break; }
+            previous[i]=$(mktemp "${files[i]}.fog-old.XXXXXX") && cp -p "${files[i]}" "${previous[i]}" || { rc=1; break; }
         fi
     done
     if [[ $rc -eq 0 ]]; then
@@ -9631,8 +9653,13 @@ configureStoragePools() {
     fi
     if [[ $rc -eq 0 ]]; then
         for i in "${!files[@]}"; do
-            if chmod 644 "${next[i]}" && mv -f "${next[i]}" "${files[i]}"; then
+            if [[ -f ${files[i]} && ! -L ${files[i]} ]] && cmp -s -- "${next[i]}" "${files[i]}"; then
+                continue
+            fi
+            if { [[ $i != 0 ]] || _markNfsRefresh pools; } &&
+                chmod 644 "${next[i]}" && mv -f "${next[i]}" "${files[i]}"; then
                 installed+=("$i")
+                if [[ $i == 0 ]]; then nfsExportChanged=1; else webConfigChanged=1; fi
                 # As configureNFS does for fog.exports: give the new file the
                 # SELinux label of its neighbors so mountd and the web server
                 # can read it. A no-op where restorecon is absent.
@@ -9644,17 +9671,34 @@ configureStoragePools() {
         done
     fi
     if [[ $rc -eq 0 ]]; then
-        "$check" -t && exportfs -ra && _reloadStoragePoolWeb "$service" || rc=1
+        [[ ${#installed[@]} -eq 0 ]] || "$check" -t || rc=1
+        # Also when a run that was stopped did not do it, and when the server lost
+        # the lines.
+        if [[ $rc -eq 0 ]] &&
+            { [[ $nfsExportChanged == 1 || -e $pending ]] || ! _nfsTableMatches "$exports" /dev/null; }; then
+            # Without a live file, the one that was set aside names the old pools.
+            if _refreshNfsExports && _nfsTableMatches "$exports" "${previous[0]:-$oldExports}"; then
+                rm -f "$pending"
+            else
+                rc=1
+            fi
+        fi
+        if [[ $rc -eq 0 && $webConfigChanged == 1 ]]; then _reloadStoragePoolWeb "$service" || rc=1; fi
     fi >> "$error_log" 2>&1
     if [[ $rc -ne 0 && ${#installed[@]} -gt 0 ]]; then
         for i in "${installed[@]}"; do
             if [[ ${previous[i]+set} ]]; then
                 mv -f "${previous[i]}" "${files[i]}"
             else
-                rm -f "${files[i]}"
+                mv -f "${files[i]}" "${next[i]}"
             fi
         done
-        exportfs -ra >> "$error_log" 2>&1
+        # The first pool exports leave no file, so no later step can check that they
+        # are gone.
+        if _refreshNfsExports >> "$error_log" && [[ $nfsExportChanged == 1 && ! -e $oldExports ]] &&
+            _nfsTableMatches /dev/null "${next[0]}"; then
+            rm -f "$pending"
+        fi
         _reloadStoragePoolWeb "$service" >> "$error_log" 2>&1
     fi
     rm -f "${next[@]}" "${previous[@]}"
@@ -9676,16 +9720,162 @@ _installerOwnsPoolExports() {
         grep -qxF '# Written by the FOG installer for additional storage pools.' "$1"
 }
 
-# The legacy NFS setup restarts mountd. Hold the previous generated pool file
-# outside the exports glob until the additional filesystems are verified.
-# Its previous IDs are reused on a successful run.
+# The marker of the step $1 (nfs, pools or aliases). It exists from before the step
+# changes an export file until the NFS server has the change. A run that finds it
+# refreshes the exports, because the run before it was stopped. It is outside /run,
+# so it survives a restart of the server.
+_nfsRefreshMarker() {
+    printf '/etc/fog/nfs-refresh-pending.%s\n' "$1"
+}
+
+# Write the marker of the step $1. $2 is "restart" when the NFS server must restart
+# too, and "refresh" when that restart has run. Without $2, a marker that is there
+# stays as it is, so a restart that is due stays due.
+_markNfsRefresh() {
+    local marker
+    marker=$(_nfsRefreshMarker "$1")
+    [[ -z ${2:-} && -s $marker ]] && return 0
+    { [[ -d ${marker%/*} ]] || mkdir -p "${marker%/*}"; } &&
+        (umask 077; printf '%s\n' "${2:-refresh}" > "$marker") && return 0
+    echo "FOG could not write $marker." >>"$error_log"
+    return 1
+}
+
+# True when a restart of the NFS server is due.
+_nfsRestartIsDue() {
+    [[ $(cat "$(_nfsRefreshMarker nfs)" 2>/dev/null) == restart ]]
+}
+
+# The file in which exportfs keeps its table.
+_nfsEtab() {
+    cat /var/lib/nfs/etab 2>/dev/null
+}
+
+# What the NFS server exports now: "<path><TAB><fsid>" for each line. The fsid is
+# empty when the line has none. exportfs writes a symbolic link as the folder it
+# points to. Fails when the table cannot be read.
+#
+# "live" asks what is exported: the answer of "exportfs -s", or its file when that
+# answer is empty. "any" asks what can still be exported: both together. An empty
+# answer alone says nothing, because "exportfs -s" prints nothing and exits 0 when
+# it cannot lock the table.
+#
+# This is the result of "exportfs -ra", and its exit code is not: that is 1 also
+# when one line of the administrator names a folder that is gone.
+_nfsTable() {
+    local table etab
+    table=$(exportfs -s 2>/dev/null) || table=''
+    if [[ $1 == any || -z $table ]]; then
+        if etab=$(_nfsEtab); then
+            table+=$'\n'"$etab"
+        elif [[ -z $table ]]; then
+            return 1
+        fi
+    fi
+    awk '
+        match($0, /[ \t]+[^ \t(]+\([^()]*\)[ \t]*$/) {
+            path = substr($0, 1, RSTART - 1); rest = substr($0, RSTART)
+            gsub(/\\040/, " ", path)
+            fsid = match(rest, /[(,]fsid=[0-9]+/) ? substr(rest, RSTART + 6, RLENGTH - 6) : ""
+            print path "\t" fsid
+        }' <<< "$table"
+}
+
+# True when the NFS server exports the folder $1, under its own name or as the
+# folder that a symbolic link points to. $2 is the output of _nfsTable.
+_nfsTableHas() {
+    cut -f 1 <<< "$2" | grep -xF -e "$1" -e "$(readlink -f -- "$1")" >/dev/null
+}
+
+# True when the NFS server exports the image share and its dev folder.
+_nfsExportsImageShare() {
+    local table
+    table=$(_nfsTable live) && _nfsTableHas "${STORAGE_image_share_path}" "$table" &&
+        _nfsTableHas "${STORAGE_image_share_path}/dev" "$table"
+}
+
+# True when the message $1 of exportfs says that $2 is missing or is no folder, under
+# its own name or as the folder that a symbolic link points to. Its other messages
+# also name a folder that works: a hint, a second line, "does not support NFS export".
+_exportfsMissesFolder() {
+    raw="$2" real="$(readlink -f -- "$2")" awk '
+        function missing(path) {
+            return path != "" && (index($0, "Failed to stat " path ":") ||
+                index($0, "ailed to resolve path " path ":") ||
+                index($0, " " path " is not a directory"))
+        }
+        missing(ENVIRON["raw"]) || missing(ENVIRON["real"]) { found = 1 }
+        END { exit !found }
+    ' <<< "$1"
+}
+
+# True when the message $1 of exportfs says that it could not lock, open or write its
+# table. Then nothing was refreshed: the NFS server still has the old options, also
+# when the table has each folder.
+_exportfsTableFault() {
+    grep -E "(can't (lock|open)|could not open|failed to lock) [^ ]*/\.?etab(\.tmp|\.lock)?[: ]|/\.etab\.lock: lockf" <<< "$1" >/dev/null
+}
+
+# Run "exportfs -ra" and print its message. Fails only when it could not write its
+# table. What the NFS server exports after that is in the table, see _nfsTable.
+_refreshNfsExports() {
+    local text
+    text=$(exportfs -ra 2>&1)
+    [[ -z $text ]] || printf '%s\n' "$text"
+    ! _exportfsTableFault "$text"
+}
+
+# True when the NFS server exports each line of the FOG exports file $1, and no
+# line of the older file $2 that $1 does not have. The fsid is compared too: the
+# administrator can export the folder of a pool that FOG left out. A line that the
+# administrator copied with its fsid is theirs, so it may stay.
+_nfsTableMatches() {
+    local live any file
+    local -a others=()
+    for file in "$nfsconfig" "${nfsfogexports%/*}"/*.exports; do
+        [[ ! -f $file ]] || others+=("$file")
+    done
+    live=$(_nfsTable live) && any=$(_nfsTable any) || return 1
+    awk '
+        function row() {
+            if ($0 ~ /^#/ || !match($0, /[(,]fsid=[0-9]+/)) return ""
+            line = $1; gsub(/\\040/, " ", line)
+            return line "\t" substr($0, RSTART + 6, RLENGTH - 6)
+        }
+        part == "table" && $0 == "any" { inAny = 1; next }
+        part == "table" { if (inAny) any[$0] = 1; else live[$0] = 1; next }
+        (key = row()) == "" { next }
+        part == "other" { want[key] = 1; next }
+        part == "new" { want[key] = 1; if (!(key in live)) bad = 1; next }
+        !(key in want) && (key in any) { bad = 1 }
+        END { exit bad }
+    ' part=table - part=other "${others[@]}" part=new "$1" part=old "$2" <<< "$live"$'\nany\n'"$any"
+}
+
+# Withdraw the additional pools when their plan is refused or a step fails: a pool
+# that is missing is better than one that shows another disk. The file goes out
+# of the exports glob, and a later run uses its IDs again.
 suspendManagedStoragePoolExports() {
     local exports="${nfsfogexports%.exports}-pools.exports"
     [[ ${STORAGE_rebuild_nfs_exports} == yes ]] || return 0
-    _installerOwnsPoolExports "$exports" || return 0
-    if { [[ -e $exports.inactive || -L $exports.inactive ]] && ! _installerOwnsPoolExports "$exports.inactive"; } ||
-        ! mv -f "$exports" "$exports.inactive" >> "$error_log" 2>&1; then
-        printf 'Warning: could not set aside the previous additional storage pool exports.\n'
+    if _installerOwnsPoolExports "$exports"; then
+        # Without the marker FOG withdraws them too: that is the safe side.
+        if { [[ -e $exports.inactive || -L $exports.inactive ]] && ! _installerOwnsPoolExports "$exports.inactive"; } ||
+            ! { _markNfsRefresh pools; mv -f "$exports" "$exports.inactive" >> "$error_log" 2>&1; }; then
+            printf 'Warning: could not set aside the previous additional storage pool exports.\n'
+            return 0
+        fi
+    elif [[ ! -e $(_nfsRefreshMarker pools) ]] || ! _storagePoolExportsWithdrawn; then
+        return 0
+    fi
+    if ! _refreshNfsExports >> "$error_log"; then
+        printf 'Warning: exportfs cannot write its table, so the NFS server can still export additional storage pools that FOG withdrew. Run exportfs -ra and correct the fault that it reports.\n'
+    elif _nfsTableMatches /dev/null "$exports.inactive"; then
+        rm -f "$(_nfsRefreshMarker pools)"
+    elif _nfsTable any >/dev/null; then
+        printf 'Warning: the NFS server still exports additional storage pools that FOG withdrew. Run exportfs -ra and correct the fault that it reports.\n'
+    else
+        printf 'Warning: FOG cannot read what the NFS server exports, so it can still export additional storage pools that FOG withdrew. Run exportfs -ra and correct the fault that it reports.\n'
     fi
     return 0
 }
@@ -9703,6 +9893,7 @@ configureAdditionalStoragePools() {
     local -a storagePoolSkips=()
     [[ ${STORAGE_rebuild_nfs_exports} == yes ]] || mode=manual
     if ! plan=$(_runMaintenanceScript create_update_node.php poolPlan --ip="${NET_fog_server_ip}" --mode="$mode"); then
+        suspendManagedStoragePoolExports
         if _storagePoolExportsWithdrawn; then
             printf 'Warning: additional storage pool exports were withdrawn. The /images export is unaffected. Fix the cause and run the installer again. %s\n' "$plan"
             printf 'Additional storage pool exports were withdrawn. The /images export is unaffected. Fix the cause and run the installer again. %s\n' "$plan" >> "$error_log"
@@ -9733,6 +9924,7 @@ configureAdditionalStoragePools() {
         fi
     elif [[ -n $refused ]] || ! configureStoragePools "$ready"; then
         others=''
+        suspendManagedStoragePoolExports
         if _storagePoolExportsWithdrawn; then
             printf 'Warning: additional storage pool exports were withdrawn. The /images export is unaffected. Fix the cause and run the installer again. See %s.\n' "$error_log"
         else
@@ -9748,28 +9940,40 @@ configureAdditionalStoragePools() {
 
 configureNFS() {
     dots "Setting up NFS configuration file"
+    local nfsServiceChanged=no nfsExportsChanged=no nfsConfigStatus=0 nfsRestarted=yes nfsMarker
+    nfsMarker=$(_nfsRefreshMarker nfs)
+    # A run that was stopped did not do the restart that was due.
+    _nfsRestartIsDue && nfsServiceChanged=yes
     if [[ -f "/etc/nfs.conf" ]]; then
         # Fix all set port=20048 back to default values
-        sed -i '/^port=20048/ {s/^port=20048/# port=0/}' /etc/nfs.conf >>$error_log 2>&1
+        if grep -q '^port=20048' /etc/nfs.conf; then
+            if _markNfsRefresh nfs restart && sed -i '/^port=20048/ {s/^port=20048/# port=0/}' /etc/nfs.conf >>$error_log 2>&1; then
+                nfsServiceChanged=yes
+            else
+                nfsConfigStatus=1
+            fi
+        fi
     fi
     # set port in nfs.conf.d directory
     if [[ -f "/etc/nfs.conf" && ! -d "/etc/nfs.conf.d/" ]]; then
-        mkdir /etc/nfs.conf.d
+        mkdir /etc/nfs.conf.d || nfsConfigStatus=1
     elif [[ -f "/usr/etc/nfs.conf" && ! -d "/usr/etc/nfs.conf.d/" ]]; then
-        mkdir /usr/etc/nfs.conf.d
+        mkdir /usr/etc/nfs.conf.d || nfsConfigStatus=1
     fi
     if [[ -f "/etc/nfs.conf" && ! -f "/etc/nfs.conf.d/fog-nfs.conf" ]]; then
-        cat > /etc/nfs.conf.d/fog-nfs.conf <<EOF
+        _markNfsRefresh nfs restart && cat > /etc/nfs.conf.d/fog-nfs.conf <<EOF || nfsConfigStatus=1
 [mountd]
 port=20048
 EOF
+        [[ $nfsConfigStatus == 0 ]] && nfsServiceChanged=yes
     elif [[ -f "/usr/etc/nfs.conf" && ! -f "/usr/etc/nfs.conf.d/fog-nfs.conf" ]]; then
-        cat > /usr/etc/nfs.conf.d/fog-nfs.conf <<EOF
+        _markNfsRefresh nfs restart && cat > /usr/etc/nfs.conf.d/fog-nfs.conf <<EOF || nfsConfigStatus=1
 [mountd]
 port=20048
 EOF
+        [[ $nfsConfigStatus == 0 ]] && nfsServiceChanged=yes
     fi
-    errorStat $?
+    errorStat $nfsConfigStatus
     dots "Setting up exports file"
     if [[ ${STORAGE_rebuild_nfs_exports} != yes ]]; then
         echo "Skipped"
@@ -9818,7 +10022,14 @@ EOF
             _stripFogExportsFrom "$nfsconfig" "${STORAGE_image_share_path}" || stripfailed=1
         fi
         if [[ $nfsst -eq 0 && $stripfailed -eq 0 ]]; then
-            mv -f "$newexports" "$nfsfogexports" >>$error_log 2>&1 || nfsst=1
+            if ! { [[ -f $nfsfogexports && ! -L $nfsfogexports ]] && cmp -s -- "$newexports" "$nfsfogexports"; }; then
+                if _markNfsRefresh nfs && mv -f "$newexports" "$nfsfogexports" >>$error_log 2>&1; then
+                    nfsExportsChanged=yes
+                else
+                    nfsst=1
+                fi
+            fi
+            [[ -f ${nfsconfig}.fog-migrate.${timestamp} ]] && nfsExportsChanged=yes
             # The drop-in directory is new on most boxes; give the file the
             # SELinux label of its neighbors so nfsd/mountd can read it. The
             # status is ignored: restorecon is absent or a no-op elsewhere.
@@ -9854,15 +10065,19 @@ EOF
         dots "Setting up and starting RPCBind"
         if [[ $systemctl == yes ]]; then
             systemctl is-enabled --quiet rpcbind && true || systemctl enable rpcbind.service >>$error_log 2>&1
-            systemctl is-active --quiet rpcbind && systemctl stop rpcbind.service >>$error_log 2>&1 || true
-            systemctl is-active --quiet rpcbind && true || systemctl start rpcbind.service >>$error_log 2>&1
+            # A new rpcbind knows no service. NFS must register again, so
+            # restart it below.
+            if ! systemctl is-active --quiet rpcbind; then
+                _markNfsRefresh nfs restart && systemctl start rpcbind.service >>$error_log 2>&1 && nfsServiceChanged=yes
+            fi
             systemctl status rpcbind.service >>$error_log 2>&1
         else
             case ${FOG_os_id} in
                 1)
                     chkconfig rpcbind on >>$error_log 2>&1
-                    $initdpath/rpcbind stop >>$error_log 2>&1
-                    $initdpath/rpcbind start >>$error_log 2>&1
+                    if ! $initdpath/rpcbind status >>$error_log 2>&1; then
+                        _markNfsRefresh nfs restart && $initdpath/rpcbind start >>$error_log 2>&1 && nfsServiceChanged=yes
+                    fi
                     $initdpath/rpcbind status >>$error_log 2>&1
                     ;;
                 3)
@@ -9872,8 +10087,9 @@ EOF
                     # visible symptom was a deploy failing at mount time on a
                     # server whose install said RPCBind was started. See #863.
                     rc-update add rpcbind default >>$error_log 2>&1
-                    rc-service rpcbind stop >>$error_log 2>&1
-                    rc-service rpcbind start >>$error_log 2>&1
+                    if ! rc-service rpcbind status >>$error_log 2>&1; then
+                        _markNfsRefresh nfs restart && rc-service rpcbind start >>$error_log 2>&1 && nfsServiceChanged=yes
+                    fi
                     rc-service rpcbind status >>$error_log 2>&1
                     ;;
             esac
@@ -9881,23 +10097,33 @@ EOF
         errorStat $?
         dots "Setting up and starting NFS Server"
         for nfsItem in $nfsservice; do
+            nfsRestarted=yes
             if [[ $systemctl == yes ]]; then
                 systemctl is-enabled --quiet $nfsItem && true || systemctl enable $nfsItem >>$error_log 2>&1
-                systemctl is-active --quiet $nfsItem && systemctl stop $nfsItem >>$error_log 2>&1 || true
-                systemctl is-active --quiet $nfsItem && true || systemctl start $nfsItem >>$error_log 2>&1
+                if [[ $nfsServiceChanged == yes ]] && systemctl is-active --quiet $nfsItem; then
+                    systemctl restart $nfsItem >>$error_log 2>&1 || nfsRestarted=no
+                else
+                    systemctl is-active --quiet $nfsItem || systemctl start $nfsItem >>$error_log 2>&1
+                fi
                 systemctl status $nfsItem >>$error_log 2>&1
             else
                 case ${FOG_os_id} in
                     1)
                         chkconfig $nfsItem on >>$error_log 2>&1
-                        $initdpath/$nfsItem stop >>$error_log 2>&1
-                        $initdpath/$nfsItem start >>$error_log 2>&1
+                        if [[ $nfsServiceChanged == yes ]]; then
+                            $initdpath/$nfsItem restart >>$error_log 2>&1 || nfsRestarted=no
+                        else
+                            $initdpath/$nfsItem status >>$error_log 2>&1 || $initdpath/$nfsItem start >>$error_log 2>&1
+                        fi
                         $initdpath/$nfsItem status >>$error_log 2>&1
                         ;;
                     2)
                         sysv-rc-conf $nfsItem on >>$error_log 2>&1
-                        $initdpath/nfs-kernel-server stop >>$error_log 2>&1
-                        $initdpath/nfs-kernel-server start >>$error_log 2>&1
+                        if [[ $nfsServiceChanged == yes ]]; then
+                            $initdpath/nfs-kernel-server restart >>$error_log 2>&1
+                        else
+                            $initdpath/nfs-kernel-server status >>$error_log 2>&1 || $initdpath/nfs-kernel-server start >>$error_log 2>&1
+                        fi
                         ;;
                     3)
                         # $nfsservice is a candidate list and the loop breaks on
@@ -9906,15 +10132,59 @@ EOF
                         # osid 3 arm meant no candidate ever ran. See #863.
                         [[ ! -x $initdpath/$nfsItem ]] && continue
                         rc-update add $nfsItem default >>$error_log 2>&1
-                        rc-service $nfsItem stop >>$error_log 2>&1
-                        rc-service $nfsItem start >>$error_log 2>&1
+                        if [[ $nfsServiceChanged == yes ]]; then
+                            rc-service $nfsItem restart >>$error_log 2>&1 || nfsRestarted=no
+                        else
+                            rc-service $nfsItem status >>$error_log 2>&1 || rc-service $nfsItem start >>$error_log 2>&1
+                        fi
                         rc-service $nfsItem status >>$error_log 2>&1
                         ;;
                 esac
             fi
             [[ $? -eq 0 ]] && break
         done
-        errorStat $?
+        local nfsStatus=$?
+        if [[ $nfsStatus -eq 0 && $nfsServiceChanged == yes && $nfsRestarted == yes ]] && _nfsRestartIsDue; then
+            _markNfsRefresh nfs refresh
+        fi
+        errorStat $nfsStatus
+        # A run that was stopped left the marker. The server can also lose the
+        # lines without one.
+        if [[ -e $nfsMarker ]] || ! _nfsExportsImageShare; then
+            nfsExportsChanged=yes
+        fi
+    fi
+    if [[ $nfsExportsChanged == yes ]]; then
+        dots "Refreshing changed FOG NFS exports"
+        local exportfsText='' exportfsStatus=0 exportsStatus=0
+        exportfsText=$(exportfs -ra 2>&1) || exportfsStatus=$?
+        [[ -z $exportfsText ]] || printf '%s\n' "$exportfsText" >>$error_log
+        # The table decides, see _nfsTable. But a line is in the table before
+        # exportfs checks its folder, and an old table can have the same folders, so
+        # its message counts too.
+        if _exportfsTableFault "$exportfsText"; then
+            exportsStatus=1
+            echo "exportfs cannot write its table, so the NFS server still uses the old exports. Correct the fault that exportfs reports above." >>$error_log
+        elif ! _nfsTable live >/dev/null; then
+            exportsStatus=1
+            echo "FOG cannot read what the NFS server exports: exportfs -s and /var/lib/nfs/etab are both empty or not readable." >>$error_log
+        elif ! _nfsExportsImageShare; then
+            exportsStatus=1
+            echo "The NFS server does not export ${STORAGE_image_share_path} and ${STORAGE_image_share_path}/dev." >>$error_log
+        elif _exportfsMissesFolder "$exportfsText" "${STORAGE_image_share_path}" ||
+            _exportfsMissesFolder "$exportfsText" "${STORAGE_image_share_path}/dev"; then
+            exportsStatus=1
+            echo "The NFS server cannot use FOG's export: ${STORAGE_image_share_path} or ${STORAGE_image_share_path}/dev is missing or is not a folder. See the message of exportfs above." >>$error_log
+        fi
+        # A restart that is still due keeps the marker.
+        if [[ $exportsStatus -eq 0 ]] && ! _nfsRestartIsDue; then
+            rm -f "$nfsMarker"
+        fi
+        errorStat $exportsStatus
+        if [[ $exportsStatus -eq 0 && $exportfsStatus -ne 0 ]]; then
+            echo "  ** WARNING: FOG's NFS exports are active, but exportfs reports a fault in the exports of this server:"
+            sed 's/^/  **   /' <<< "${exportfsText:-(no text)}"
+        fi
     fi
 }
 configureSnapins() {
