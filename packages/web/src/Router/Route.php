@@ -2959,7 +2959,7 @@ class Route extends FOGBase
         self::$data = RoutePreferences::savedfiltertargets();
     }
     /**
-     * The largest body accepted after decompression.
+     * The largest JSON body accepted, plain or after decompression.
      *
      * A compressed body's expansion ratio is the caller's to choose, so
      * the limit web servers put on the upload is no limit at all on what

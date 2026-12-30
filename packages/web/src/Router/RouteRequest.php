@@ -83,6 +83,9 @@ final class RouteRequest extends FOGBase
     /**
      * The request body, decoded, for the routes that take JSON.
      *
+     * A body over MAX_DECOMPRESSED_BODY reads as empty, compressed or plain.
+     * On v2 a body over the limit is a 413, from _rawRequestBody().
+     *
      * @return array
      */
     public static function _jsonBody()
@@ -90,7 +93,13 @@ final class RouteRequest extends FOGBase
         if (null !== self::$_body) {
             return json_decode((string)self::$_body, true);
         }
-        $raw = self::_rawRequestBody();
+        // One byte past the limit, so a body over it is seen.
+        $raw = ApiVersion::isV2()
+            ? self::_rawRequestBody()
+            : (string)file_get_contents('php://input', false, null, 0, Route::MAX_DECOMPRESSED_BODY + 1);
+        if (strlen($raw) > Route::MAX_DECOMPRESSED_BODY) {
+            return [];
+        }
         if ('gzip' === strtolower((string)($_SERVER['HTTP_CONTENT_ENCODING'] ?? ''))
             && '' !== $raw
         ) {
