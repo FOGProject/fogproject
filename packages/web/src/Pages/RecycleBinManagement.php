@@ -385,6 +385,18 @@ class RecycleBinManagement extends FOGPage
         if (isset($canceledText[$report['canceledWork'] ?? ''])) {
             $skipped[] = $canceledText[$report['canceledWork']];
         }
+        // The other image is not named: the caller may not see it (#4461).
+        // FOG refuses a capture only of the outer one of two nested folders.
+        if (isset($report['sharedFolder'])) {
+            $skipped[] = sprintf(
+                _(
+                    'Another image also uses the folder %s, or a folder inside it or around it. '
+                    . 'A capture of one of the two images can replace the files of the other, or FOG refuses the capture. '
+                    . 'Change the path of one of the two images.'
+                ),
+                $report['sharedFolder']
+            );
+        }
         // A user (#3158 unit 5b, D8): turned off, with no way in. One
         // sentence per type, as for the yielded flag below.
         // The sign-in sentence is left out when a sign-in ID did not come

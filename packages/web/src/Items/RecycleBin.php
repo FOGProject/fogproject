@@ -893,6 +893,12 @@ class RecycleBin extends FOGBase
                 if ('image' === $type) {
                     // No move can run for an image that was deleted (#3128).
                     self::$DB->query('UPDATE `imageOnNode` SET `ionMoving` = 0 WHERE `ionImageID` = :id', [], [':id' => $objectID]);
+                    // Create and edit refuse a folder that another image
+                    // uses. A restore does not, so it says so (#4461).
+                    $path = (string)($snapshot['root']['row']['imagePath'] ?? '');
+                    if (null !== Image::pathOverlap($path, $objectID)) {
+                        $report['sharedFolder'] = $path;
+                    }
                 } elseif ('storagenode' === $type) {
                     // Nor on a storage node that was deleted.
                     self::$DB->query('UPDATE `imageOnNode` SET `ionMoving` = 0 WHERE `ionNodeID` = :id', [], [':id' => $objectID]);
