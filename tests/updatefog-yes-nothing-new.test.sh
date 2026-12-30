@@ -185,6 +185,9 @@ echo "== an option that changes the record =="
 
 run -y --auto-update
 installs "-Y --auto-update" "--auto-update"
+# The copy that updatefog.sh runs of itself gets the value too.
+run -y --auto-update=beta
+installs "-Y --auto-update=beta" "--auto-update=beta"
 run -y --no-auto-update
 installs "-Y --no-auto-update" "--no-auto-update"
 

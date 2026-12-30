@@ -108,13 +108,13 @@ usage() {
 
 shortopts="h?y"
 longopts="help,channel:,fos-channel:,branch:,git-path:,yes,force,auto-update::,no-auto-update,unattended"
+# Kept before getopt changes them: the re-exec below needs the ORIGINAL arguments.
+# getopt writes --auto-update=beta as two words, and a second getopt then loses
+# the channel.
+origArgs=("$@")
 optargs=$(getopt -o $shortopts -l $longopts -n "$0" -- "$@")
 [[ $? -ne 0 ]] && { usage; exit 1; }
 eval set -- "$optargs"
-
-# Kept before the option loop shifts them away: the re-exec below needs the
-# ORIGINAL arguments.
-origArgs=("$@")
 autoYes=""
 forceInstall=""
 while :; do
