@@ -492,7 +492,7 @@ class State extends FOGBase
             return (string)$class::report($Host, (int)($item['id'] ?? 0), $item);
         }
         $revision = substr(preg_replace('/[^a-f0-9]/', '', (string)($body['revision'] ?? '')), 0, 16);
-        $detail = substr(trim((string)($body['detail'] ?? '')), 0, Audit::MAX_DETAIL);
+        $detail = mb_substr(trim((string)($body['detail'] ?? '')), 0, Audit::MAX_DETAIL);
         if ('power' === $capability && 'applied' === $status) {
             // The agent accepted the host's on-demand actions: they are
             // consumed, the way Client\PM consumes them on read for the

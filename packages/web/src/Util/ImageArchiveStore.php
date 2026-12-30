@@ -1448,7 +1448,7 @@ class ImageArchiveStore
             $payload = [
                 'ok' => false,
                 'cause' => self::CAUSE_CHUNK === $code ? 'chunk' : (self::CAUSE_FILE === $code ? 'file' : 'other'),
-                'message' => substr((string)preg_replace('/[\x00-\x1f\x7f]/', '?', $e->getMessage()), 0, 255)
+                'message' => mb_substr((string)preg_replace('/[\x00-\x1f\x7f]/', '?', $e->getMessage()), 0, 255)
             ];
             // A failed delete is logged and counted by _dropOrFail().
             $this->_dropOrFail($temp);
@@ -1757,7 +1757,7 @@ class ImageArchiveStore
             if (self::CAUSE_ABORT === $e->getCode()) {
                 return false;
             }
-            $payload['message'] = substr((string)preg_replace('/[\x00-\x1f\x7f]/', '?', $e->getMessage()), 0, 255);
+            $payload['message'] = mb_substr((string)preg_replace('/[\x00-\x1f\x7f]/', '?', $e->getMessage()), 0, 255);
             return $this->_placeFailed($resultFile, $payload);
         }
         return $this->_writeResult($resultFile, $payload);
