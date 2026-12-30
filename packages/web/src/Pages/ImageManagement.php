@@ -3595,6 +3595,9 @@ class ImageManagement extends FOGPage
             if ($isIncomplete) {
                 $confirm[] = _('This folder can be incomplete.');
             }
+            if ('' !== $job['snapins']) {
+                $confirm[] = $job['snapins'];
+            }
         }
         return array_merge($body, [
             'message' => $job['message'],

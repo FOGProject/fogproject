@@ -501,8 +501,7 @@ $is('a name is not looked up again', 409, 'of the storage node twin', static fun
 $pdo->exec("UPDATE nfsGroupMembers SET ngmHostname = 'before.invalid', ngmRootPath = '/fourth', ngmFTPPath = '/fourth' WHERE ngmID = 4");
 $pdo->exec("INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath) VALUES (1, '/data/main', '/data/main')");
 $isLookedUp = static function (string $name): bool {
-    $method = new \ReflectionMethod(NetworkScopes::class, 'addressesByNode');
-    return isset($method->getStaticVariables()['resolved'][$name]);
+    return isset(FogTestHarness::getStatic(NetworkScopes::class, '_resolved')[$name]);
 };
 $holder = efdConnect($database);
 $pdo->exec('SET SESSION innodb_lock_wait_timeout = 1');
