@@ -199,14 +199,16 @@ also changes fog-sdk.
 |---|---|
 | A plugin writes its line into `fog.postinit` | An admin edits the same file. An uninstall must find and remove the line, and two plugins depend on each other's text. |
 | The check is an ordinary hook event | A later listener can overwrite a refusal, and a listener that did not load allows the task. |
+| Imaging goes on when the plugin is broken | Computers that nobody checked get imaged, and nobody sees it. |
 | The check is a script in FOS | The server cannot know that it ran. A changed or older FOS would skip it. |
 | The scripts are rows in the database | ADR 0047 rejected it: a tree can hold files of 16 MiB, and admins add them by hand. |
 | Each plugin adds its own file to `service/` | Each plugin would check the computer itself, and one mistake opens an address without a login. |
 
 ## Consequences
 
-- A broken plugin can stop all imaging until someone turns it off. The text at
-  the computer and in the task list names it.
+- A broken plugin can stop all imaging until its author fixes it or someone turns
+  it off. This is expected: the plugin is what needs the fix, and FOG does not
+  work around it. The text at the computer and in the task list names it.
 - A computer with nobody in front of it waits at a question. The task list says
   so.
 - Capone does not work on a server where a plugin takes part in the check.
