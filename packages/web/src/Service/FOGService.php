@@ -165,6 +165,26 @@ abstract class FOGService extends FOGBase
      */
     protected static $imageCopies = [];
     /**
+     * The newest copy of each sync item and snapin to each target (#4453).
+     *
+     * 'stateKind|stateItemID|nodeID' => [itemType, procKey, index], the place
+     * in $procRef, while the copy runs. The end of the copy, seen or forced,
+     * removes the entry (_takeSyncCopy()).
+     *
+     * @var array
+     */
+    private static $_syncCopies = [];
+    /**
+     * How a transfer ended that the running-transfer guard saw first (#4453).
+     *
+     * 'itemType|procKey|index' => the first getProcStatus() answer after the
+     * end. PHP before 8.3 gives the exit code only once, so
+     * _transferRunning() keeps it here for cleanupProcList().
+     *
+     * @var array
+     */
+    private $_endStatuses = [];
+    /**
      * Process references
      *
      * @var array
@@ -822,7 +842,7 @@ abstract class FOGService extends FOGBase
      * The 100ms tick is not arbitrary, though, and this is why the rate is
      * conditional rather than simply longer. cleanupProcList() is what notices a
      * finished replication transfer, closes its pipes and proc_close()s it; at a
-     * slower rate a completed transfer sits unreaped, and its "Sync finished"
+     * slower rate a completed transfer sits unreaped, and its "Copy finished"
      * line arrives late. So: tick at the old rate exactly while there is
      * something in $procRef to reap, and idle properly when there is not.
      *
@@ -1082,23 +1102,13 @@ abstract class FOGService extends FOGBase
             if (null === $stateKind) {
                 return;
             }
-            try {
-                (new SyncStateManager())->record(
-                    $stateKind,
-                    $stateItemID,
-                    (int)$nodeID,
-                    $state,
-                    (string)$message
-                );
-            } catch (\Throwable $e) {
-                self::outall(
-                    ' * ' . sprintf(
-                        _('Could not record the sync state of node %1$d: %2$s'),
-                        (int)$nodeID,
-                        addcslashes($e->getMessage(), "\0..\37\177")
-                    )
-                );
-            }
+            self::_recordSyncState(
+                $stateKind,
+                $stateItemID,
+                (int)$nodeID,
+                $state,
+                (string)$message
+            );
         };
         // The same state for every target node of the item: the nodes of
         // the pass but this one, and, for a group to group pass, but the
@@ -3080,17 +3090,22 @@ abstract class FOGService extends FOGBase
                 . ' - '
                 . print_r($this->procRef[$itemType][$procKey][$i], true)
             );
-            // A snapin and a sync item have no verification row, so nothing
+            // A snapin and a sync item have no verification row, so no repair
             // asks how their copy ended.
             if ('Image' === $objType) {
                 self::$imageCopies[(int)$Obj->get('id') . '|' . (int)$StorageNode->id]
                     = [$itemType, $procKey, $i];
             }
             // lftp runs in the background and this pass does not wait for
-            // it: "copying" means the copy started, never that it finished.
-            // The next pass compares again and says insync, or starts the
-            // copy again.
+            // it. cleanupProcList() records how the copy ended: a failed copy
+            // becomes failed at once, and a finished copy stays copying. Only
+            // the compare of the next pass says insync, or starts the copy
+            // again.
             $recordState($StorageNode->id, 'copying');
+            if (null !== $stateKind) {
+                self::$_syncCopies[$stateKind . '|' . $stateItemID . '|' . (int)$StorageNode->id]
+                    = [$itemType, $procKey, $i];
+            }
             unset($StorageNode);
         }
     }
@@ -3862,6 +3877,60 @@ abstract class FOGService extends FOGBase
             : -1;
     }
     /**
+     * Forgets the copy of a sync item or a snapin at a place in $procRef
+     * (#4453).
+     *
+     * @param string $itemType The item type, as startTasking() was given it.
+     * @param string $procKey  The item's key in the process table.
+     * @param mixed  $index    The transfer's index.
+     *
+     * @return array|null [stateKind, stateItemID, nodeID] of the copy; null
+     *                    when the place does not hold the newest copy of a
+     *                    sync item or a snapin to a target.
+     */
+    private static function _takeSyncCopy($itemType, $procKey, $index)
+    {
+        $key = array_search([$itemType, $procKey, $index], self::$_syncCopies, true);
+        if (false === $key) {
+            return null;
+        }
+        unset(self::$_syncCopies[$key]);
+        list($kind, $itemID, $nodeID) = explode('|', $key);
+        return [$kind, (int)$itemID, (int)$nodeID];
+    }
+    /**
+     * Records a sync state. A write that fails is logged, and never ends the
+     * service.
+     *
+     * @param string $kind    syncpath or snapin.
+     * @param int    $itemID  The sync item or the snapin.
+     * @param int    $nodeID  The target storage node.
+     * @param string $state   One of SyncStateManager::STATES.
+     * @param string $message The reason, as the log line carries it.
+     *
+     * @return void
+     */
+    private static function _recordSyncState($kind, $itemID, $nodeID, $state, $message)
+    {
+        try {
+            // 0 is no failure: a storage node hands the write to the main
+            // server.
+            if (false !== (new SyncStateManager())->record($kind, $itemID, $nodeID, $state, $message)) {
+                return;
+            }
+            $why = _('the database refused the write');
+        } catch (\Throwable $e) {
+            $why = addcslashes($e->getMessage(), "\0..\37\177");
+        }
+        self::outall(
+            ' * ' . sprintf(
+                _('Could not record the sync state of node %1$d: %2$s'),
+                $nodeID,
+                $why
+            )
+        );
+    }
+    /**
      * Is this machine's own copy of an image recorded as Failed (#2429)?
      *
      * The replicator treats its node as the source of truth. A copy that
@@ -4394,8 +4463,11 @@ abstract class FOGService extends FOGBase
         // handle is closed below, and cleanupProcList() walks procRef
         // expecting a live resource with matching pipes still beside it.
         unset($this->procRef[$itemType][$filename][$index]);
-        // A copy that is stopped here did not end by itself (#4439).
+        // A copy that is stopped here did not end by itself (#4439), and the
+        // next copy at this place must not get its result (#4453).
         self::_imageCopyOver($itemType, $filename, $index, false);
+        self::_takeSyncCopy($itemType, $filename, $index);
+        unset($this->_endStatuses[$itemType . '|' . $filename . '|' . $index]);
         return $this->_terminateProc($procRef);
     }
     /**
@@ -4460,7 +4532,10 @@ abstract class FOGService extends FOGBase
      * One status read gives the answer, the PID and the exit code. A second
      * read could find that the process ended in between, and would lose the
      * exit code (getProcStatus()). A transfer that is over is noted here: it
-     * can end after the last housekeeping and before this pass (#4439).
+     * can end after the last housekeeping and before this pass (#4439). The
+     * first status after the end is kept for cleanupProcList(), which logs
+     * it. No sync state is written here: the pass that asks compares the
+     * files, and records a newer state (#4453).
      *
      * Reads the path startTasking() writes: procRef[type][name][index].
      * The guard in replicateItems() used to test procRef[type][index], a key
@@ -4481,7 +4556,9 @@ abstract class FOGService extends FOGBase
         if (!empty($status['running'])) {
             return (int)$status['pid'];
         }
+        $this->_endStatuses += [$itemType . '|' . $name . '|' . $index => $status];
         self::_imageCopyOver($itemType, $name, $index, $status);
+        self::_takeSyncCopy($itemType, $name, $index);
         return null;
     }
     /**
@@ -4572,17 +4649,25 @@ abstract class FOGService extends FOGBase
                 foreach (array_keys((array)$this->procRef[$item][$image]) as $i) {
                     $proc = $this->procRef[$item][$image][$i];
                     // Not isRunning(): it would use up the exit code, and a
-                    // repair needs to know how its copy ended (#4439).
-                    $status = $this->getProcStatus($proc);
+                    // repair needs to know how its copy ended (#4439). The
+                    // guard may have read it already (_transferRunning()).
+                    $place = $item . '|' . $image . '|' . $i;
+                    $status = $this->_endStatuses[$place] ?? $this->getProcStatus($proc);
                     if (!empty($status['running'])) {
                         continue;
                     }
                     self::_imageCopyOver($item, $image, $i, $status);
-                    self::outall(
-                        ' | '
-                        . _('Sync finished - ')
-                        . print_r($proc, true)
-                    );
+                    $code = is_array($status) && empty($status['signaled'])
+                        ? (int)$status['exitcode']
+                        : -1;
+                    if (0 === $code) {
+                        $ended = _('Copy finished, the next check compares the files');
+                    } elseif ($code > 0) {
+                        $ended = sprintf(_('Copy failed with exit code %d'), $code);
+                    } else {
+                        $ended = _('Copy ended without a result');
+                    }
+                    self::outall(' | ' . $ended . ' - ' . print_r($proc, true));
                     $pipes = (array)($this->procPipes[$item][$image][$i] ?? []);
                     foreach (array_keys($pipes) as $j) {
                         if (is_resource($pipes[$j])) {
@@ -4593,7 +4678,25 @@ abstract class FOGService extends FOGBase
                     if (is_resource($proc)) {
                         proc_close($proc);
                     }
-                    unset($this->procRef[$item][$image][$i]);
+                    unset(
+                        $this->procRef[$item][$image][$i],
+                        $this->_endStatuses[$place]
+                    );
+                    $copy = self::_takeSyncCopy($item, $image, $i);
+                    if (null === $copy) {
+                        continue;
+                    }
+                    // Only a comparison writes insync.
+                    list($kind, $itemID, $nodeID) = $copy;
+                    self::_recordSyncState(
+                        $kind,
+                        $itemID,
+                        $nodeID,
+                        0 === $code ? 'copying' : 'failed',
+                        0 === $code
+                            ? _('The copy ended. The next check compares the files.')
+                            : $ended
+                    );
                 }
                 if (empty($this->procRef[$item][$image])) {
                     unset($this->procRef[$item][$image]);

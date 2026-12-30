@@ -313,6 +313,10 @@ class Svc
     private function _transferRunning($t, $n, $i) { return self::$running; }
     // How a copy ended (#4439) is tested in tests/replicator-repair.test.php.
     protected static $imageCopies = [];
+    // The copy of a snapin and its state row (#4453) are tested in
+    // tests/sync-copy-result.test.php.
+    private static $_syncCopies = [];
+    private static function _recordSyncState($k, $i, $n, $s, $m) {}
 HARNESS;
 
 $harness .= "\n" . $method . "\n}\n";
