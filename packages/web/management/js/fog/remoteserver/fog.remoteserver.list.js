@@ -301,7 +301,8 @@
       {may: t('may-map-printer'), handler: 'remoteserver-show-printers', text: t('show-printers')}
     ]) + actionGroup('end', 'secondary', [
       {may: s.canPullFirmware, handler: 'remoteserver-pull-firmware', text: t('pull-firmware')},
-      {may: t('may-apply-host-snapins'), handler: 'remoteserver-host-snapins', text: t('apply-host-snapins')}
+      {may: t('may-apply-host-snapins'), handler: 'remoteserver-host-snapins', text: t('apply-host-snapins')},
+      {may: t('may-apply-host-printers'), handler: 'remoteserver-host-printers', text: t('apply-host-printers')}
     ]);
   }
 
@@ -907,27 +908,28 @@
     });
   });
 
-  function hostSnapinDialog(card) {
-    var title = 'remote-host-snapin-title';
+  function hostAssignmentDialog(card, printers) {
+    var title = printers ? 'remote-host-printer-title' : 'remote-host-snapin-title';
+    var hostID = printers ? 'remote-host-printer-host' : 'remote-host-snapin-host';
     var dialog = $('<div class="modal fade" tabindex="-1" aria-labelledby="' + title
       + '"><div class="modal-dialog"><div class="modal-content">'
-      + '<div class="modal-header"><h5 class="modal-title" id="' + title + '">' + e(t('apply-host-snapins'))
+      + '<div class="modal-header"><h5 class="modal-title" id="' + title + '">' + e(t(printers ? 'apply-host-printers' : 'apply-host-snapins'))
       + '</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="'
       + e(t('snapin-close')) + '"></button></div><div class="modal-body"></div><div class="modal-footer"></div>'
       + '</div></div></div>').appendTo(document.body);
     var body = dialog.find('.modal-body'), footer = dialog.find('.modal-footer');
-    var hosts = $('<select class="form-select" id="remote-host-snapin-host" disabled></select>').appendTo(
-      $('<div class="mb-3"></div>').append($('<label for="remote-host-snapin-host">').text(t('host-snapins-choose'))).appendTo(body));
+    var hosts = $('<select class="form-select" disabled></select>').attr('id', hostID).appendTo(
+      $('<div class="mb-3"></div>').append($('<label>').attr('for', hostID).text(t('host-snapins-choose'))).appendTo(body));
     $('<option>').val('').text(t('host-snapins-choose')).appendTo(hosts);
     var report = $('<div aria-live="polite"></div>').appendTo(body);
     var preview = $('<button type="button" class="btn btn-secondary" disabled>').text(t('host-snapins-preview')).appendTo(footer);
-    var apply = $('<button type="button" class="btn btn-primary" disabled>').text(t('apply-host-snapins')).appendTo(footer);
+    var apply = $('<button type="button" class="btn btn-primary" disabled>').text(t(printers ? 'apply-host-printers' : 'apply-host-snapins')).appendTo(footer);
     var plan = null;
     function request(data, callback) {
       preview.add(apply).add(hosts).prop('disabled', true);
       $.ajax({
         type: 'POST',
-        url: base + 'applyhostsnapins',
+        url: base + (printers ? 'applyhostprinters' : 'applyhostsnapins'),
         data: $.extend({id: card.data('id')}, data),
         dataType: 'json'
       }).done(callback).fail(function(xhr) {
@@ -954,7 +956,13 @@
       request({source: hosts.val()}, function(data) {
         report.append($('<h6>').text(data.host));
         if (data.pending.length) {
-          report.append($('<p>').text(t('host-snapins-pending')));
+          report.append($('<p>').text(t(printers ? 'host-printers-pending' : 'host-snapins-pending')));
+          if (printers) {
+            var pending = $('<ul>').appendTo(report);
+            $.each(data.pending, function(_, entry) {
+              $('<li>').text(entry.name || '#' + entry.source).appendTo(pending);
+            });
+          }
         }
         var changes = Object.keys(data.changes);
         if (!changes.length) {
@@ -993,7 +1001,7 @@
         $('<option>').val(host.id).text(host.name).appendTo(hosts);
       });
       if (!data.hosts.length) {
-        report.append($('<p>').text(t('host-snapins-none')));
+        report.append($('<p>').text(t(printers ? 'host-printers-none' : 'host-snapins-none')));
       }
       if (data.withheld) {
         report.append($('<p>').text(data.withheld));
@@ -1001,8 +1009,8 @@
     });
   }
 
-  root.on('click', '.remoteserver-host-snapins', function() {
-    hostSnapinDialog($(this).closest('.remoteserver-card'));
+  root.on('click', '.remoteserver-host-snapins, .remoteserver-host-printers', function() {
+    hostAssignmentDialog($(this).closest('.remoteserver-card'), $(this).hasClass('remoteserver-host-printers'));
   });
 
   function snapinDialog(list, entry, groups) {

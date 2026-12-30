@@ -1675,7 +1675,7 @@ return [
             ],
         ],
         'printerAssoc' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `printerAssoc` ( `paID` int(11) NOT NULL AUTO_INCREMENT, `paHostID` int(11) NOT NULL, `paPrinterID` int(11) NOT NULL, `paIsDefault` tinyint(1) NOT NULL DEFAULT 0, `paAppliedAt` datetime DEFAULT NULL, `paError` varchar(255) NOT NULL DEFAULT \'\', PRIMARY KEY (`paID`), UNIQUE KEY `paHostID` (`paHostID`,`paPrinterID`), KEY `new_index1` (`paHostID`), KEY `new_index2` (`paPrinterID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `printerAssoc` ( `paID` int(11) NOT NULL AUTO_INCREMENT, `paHostID` int(11) NOT NULL, `paPrinterID` int(11) NOT NULL, `paIsDefault` tinyint(1) NOT NULL DEFAULT 0, `paAppliedAt` datetime DEFAULT NULL, `paError` varchar(255) NOT NULL DEFAULT \'\', `paRemoteApplied` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`paID`), UNIQUE KEY `paHostID` (`paHostID`,`paPrinterID`), KEY `new_index1` (`paHostID`), KEY `new_index2` (`paPrinterID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'paID' => 'int(11) NOT NULL',
                 'paHostID' => 'int(11) NOT NULL',
@@ -1683,6 +1683,7 @@ return [
                 'paIsDefault' => 'tinyint(1) NOT NULL DEFAULT 0',
                 'paAppliedAt' => 'datetime DEFAULT NULL',
                 'paError' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'paRemoteApplied' => 'tinyint(1) NOT NULL DEFAULT 0',
             ],
         ],
         'printers' => [

@@ -261,7 +261,7 @@ $expected = [
     'getremotegroups' => 'remoteserver.view',
     'testserver' => 'remoteserver.view',
     'pullgroup' => 'remoteserver.edit', 'applyexport' => 'remoteserver.edit',
-    'applyhostsnapins' => 'remoteserver.edit', 'saveapplyschedule' => 'remoteserver.edit',
+    'applyhostsnapins' => 'remoteserver.edit', 'applyhostprinters' => 'remoteserver.edit', 'saveapplyschedule' => 'remoteserver.edit',
     'bindexistinghost' => 'remoteserver.edit', 'releaseboundhost' => 'remoteserver.edit', 'addserver' => 'remoteserver.create',
     'confirmpin' => 'remoteserver.edit', 'settoken' => 'remoteserver.edit', 'editserver' => 'remoteserver.edit',
     'pullnow' => 'remoteserver.edit', 'pullfirmware' => 'remoteserver.edit',

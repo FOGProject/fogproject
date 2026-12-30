@@ -311,6 +311,7 @@ class Authorization extends FOGBase
             'pullgroup' => 'remoteserver.edit',
             'applyexport' => 'remoteserver.edit',
             'applyhostsnapins' => 'remoteserver.edit',
+            'applyhostprinters' => 'remoteserver.edit',
             'saveapplyschedule' => 'remoteserver.edit',
             'bindexistinghost' => 'remoteserver.edit',
             'releaseboundhost' => 'remoteserver.edit',

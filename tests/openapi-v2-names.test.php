@@ -258,6 +258,7 @@ $names = array_merge($names, ['PeerExportHostImageAssignment', 'PeerExportInvent
     'PeerInventoryObservationHardware', 'PeerInventoryObservationHost', 'PeerInventoryObservationHostType',
     'PeerInventoryObservationPage', 'PeerInventoryObservationVersion', 'PeerImageAssignmentVersion',
     'PeerSnapinAssignmentVersion', 'PeerExportHostSnapinHost', 'PeerExportHostSnapinHostType',
+    'PeerPrinterAssignmentVersion', 'PeerExportHostPrinterHost',
     'PeerHostSettingsVersion', 'PeerExportHostSettings']);
 foreach (V2Routes::all() as $route) {
     if ('peerExport' === $route['op']) {

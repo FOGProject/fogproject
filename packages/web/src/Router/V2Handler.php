@@ -40,7 +40,7 @@ final class V2Handler extends FOGBase
      */
     const QUERY = [
         'list' => ['limit', 'cursor', 'filter', 'sort', 'fields'],
-        'peerExport' => ['limit', 'cursor', 'observations', 'imageAssignments', 'snapinAssignments', 'hostSettings'],
+        'peerExport' => ['limit', 'cursor', 'observations', 'imageAssignments', 'snapinAssignments', 'hostSettings', 'printerAssignments'],
         'get' => ['fields'],
         'liveList' => ['limit', 'cursor', 'filter', 'sort', 'fields'],
     ];
@@ -187,6 +187,14 @@ final class V2Handler extends FOGBase
                 $observations = self::_text($query, 'observations');
                 $assignments = self::_text($query, 'imageAssignments');
                 $snapins = self::_text($query, 'snapinAssignments');
+                $printers = self::_text($query, 'printerAssignments');
+                if (array_key_exists('printerAssignments', $query) && ('host' !== $class || '1' !== $printers)) {
+                    throw V2Entity::refuse([V2Entity::fieldError(
+                        'printerAssignments',
+                        'validation.invalid',
+                        _('Printer assignments must be requested on the host export with printerAssignments=1.')
+                    )]);
+                }
                 if (array_key_exists('snapinAssignments', $query) && ('host' !== $class || '1' !== $snapins)) {
                     throw V2Entity::refuse([V2Entity::fieldError(
                         'snapinAssignments',
@@ -226,7 +234,8 @@ final class V2Handler extends FOGBase
                         '1' === $observations,
                         '1' === $assignments,
                         '1' === $snapins,
-                        '1' === $settings
+                        '1' === $settings,
+                        '1' === $printers
                     ),
                     ['Cache-Control: no-store'],
                 ];

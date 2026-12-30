@@ -535,6 +535,12 @@ final class V2OpenAPI extends FOGBase
                         . 'list of that host. The page then also holds the hosts that this server bound to another server.',
                 ];
                 $parameters[] = [
+                    'name' => 'printerAssignments', 'in' => 'query',
+                    'schema' => ['$ref' => '#/components/schemas/PeerPrinterAssignmentVersion'],
+                    'description' => 'Request direct, locally assigned printer references after the host export advertises printerAssignments. '
+                        . 'Requires HTTPS and the explicit printercatalog.export Bearer scope.',
+                ];
+                $parameters[] = [
                     'name' => 'hostSettings', 'in' => 'query',
                     'schema' => ['$ref' => '#/components/schemas/PeerHostSettingsVersion'],
                     'description' => 'Request the deployment settings of each host on each page after the host export '
@@ -2226,6 +2232,20 @@ final class V2OpenAPI extends FOGBase
                 'id' => ['type' => 'integer', 'minimum' => 1],
             ], ['serverId', 'type', 'id']);
             $schemas[$record]['properties']['snapinHost'] = ['$ref' => '#/components/schemas/PeerExportHostSnapinHost'];
+            $schemas['PeerPrinterAssignmentVersion'] = ['type' => 'integer', 'enum' => [1]];
+            $schemas[$record . 'Page']['properties']['printerAssignments'] = [
+                '$ref' => '#/components/schemas/PeerPrinterAssignmentVersion',
+            ];
+            $schemas[$record]['properties']['printerAssignmentIds'] = [
+                'type' => 'array', 'items' => ['type' => 'integer', 'minimum' => 1], 'uniqueItems' => true,
+                'description' => 'Source printer IDs for visible direct local associations. The list is omitted when unavailable.',
+            ];
+            $schemas['PeerExportHostPrinterHost'] = self::_object([
+                'serverId' => $page['serverId'],
+                'type' => ['$ref' => '#/components/schemas/PeerExportHostSnapinHostType'],
+                'id' => ['type' => 'integer', 'minimum' => 1],
+            ], ['serverId', 'type', 'id']);
+            $schemas[$record]['properties']['printerHost'] = ['$ref' => '#/components/schemas/PeerExportHostPrinterHost'];
         }
         if ('inventory' === $class) {
             $hardware = array_intersect_key($fields, V2PeerExport::hardwareFields());

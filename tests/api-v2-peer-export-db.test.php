@@ -12,7 +12,7 @@
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
 
-/** A plugin can hide a selected image or Snapin from the caller. */
+/** A plugin can hide a selected image, Snapin, or printer from the caller. */
 function apiRouteRigHook($db)
 {
     $unbuffered = '1' === getenv('SNAP_UNBUFFERED');
@@ -24,6 +24,10 @@ function apiRouteRigHook($db)
     if ($hidden < 1) {
         $hidden = (int)getenv('SNAP_SNAPIN_OUT_OF_SCOPE');
         $type = 'snapin';
+    }
+    if ($hidden < 1) {
+        $hidden = (int)getenv('SNAP_PRINTER_OUT_OF_SCOPE');
+        $type = 'printer';
     }
     if ($hidden < 1 && !$unbuffered) {
         return;
@@ -176,6 +180,29 @@ $t->check('ID-ordered next page skips off-site, old, imported and pending rows',
     [['id' => 15, 'name' => 'local-2']] === ($two['data'] ?? null) && null === ($two['page']['nextCursor'] ?? null));
 $back = $read('hosts?limit=1&cursor=' . rawurlencode($two['page']['prevCursor'] ?? ''))['json'];
 $t->check('previous cursor returns to the first row', ($one['data'] ?? null) === ($back['data'] ?? false));
+
+$printerPermissions = ['host.view', 'printercatalog.export', 'printer.view'];
+$tokens->execute([1, 'printer-assignments', hash('sha256', 'fog_export_printer-assignments'), json_encode(['host.view', 'printercatalog.export'])]);
+$pdo->exec("INSERT INTO printers (pID,pAlias,pConfig,pDefFile,pConfigFile) VALUES
+    (71,'Allowed','Cups','private-printer-driver','private-printer-config'),
+    (72,'Received','Network','',''),(73,'Hidden','Network','','')");
+$pdo->exec('INSERT INTO printerAssoc (paHostID,paPrinterID,paRemoteApplied) VALUES (11,71,0),(11,72,1),(11,73,0),(12,71,0)');
+$readPrinters = static function (string $path, array $env = [], ?array $grants = null) use ($read, $printerPermissions): array {
+    return $read($path, 'printer-assignments', implode(',', $grants ?? $printerPermissions), 'GET', $env);
+};
+$printers = $readPrinters('hosts?printerAssignments=1', ['SNAP_PRINTER_OUT_OF_SCOPE' => '73']);
+$rowsById = array_column($printers['json']['data'] ?? [], null, 'id');
+$t->check('host printer export has only scoped local direct references and their stable origin',
+    200 === $printers['status'] && 1 === ($printers['json']['printerAssignments'] ?? null)
+    && [71] === ($rowsById[11]['printerAssignmentIds'] ?? null)
+    && ['serverId' => $serverId, 'type' => 'host', 'id' => 11] === ($rowsById[11]['printerHost'] ?? null)
+    && !isset($rowsById[12]) && strpos($printers['body'], 'private-printer-') === false);
+$t->check('printer assignments need opt-in, explicit scope, owner read permission and TLS',
+    !isset($readPrinters('hosts')['json']['data'][0]['printerAssignmentIds'])
+    && !isset($read('hosts?printerAssignments=1', 'host-only')['json']['data'][0]['printerAssignmentIds'])
+    && !isset($readPrinters('hosts?printerAssignments=1', [], ['host.view', 'printercatalog.export'])['json']['data'][0]['printerAssignmentIds'])
+    && !isset($readPrinters('hosts?printerAssignments=1', ['HTTPS' => 'off'])['json']['data'][0]['printerAssignmentIds'])
+    && 422 === $readPrinters('hosts?printerAssignments=0')['status']);
 
 $snapinPermissions = ['host.view', 'snapintransfer.pull'];
 $tokens->execute([1, 'snapin-assignments', hash('sha256', 'fog_export_snapin-assignments'), json_encode($snapinPermissions)]);
