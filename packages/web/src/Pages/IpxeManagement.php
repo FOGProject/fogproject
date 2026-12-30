@@ -582,7 +582,7 @@ class IpxeManagement extends FOGPage
 
         $this->renderCreateForm(
             'ipxe',
-            [[_('Create New Ipxe Menu'), $rendered]],
+            [[_('Create New iPXE Menu'), $rendered]],
             $buttons
         );
     }
