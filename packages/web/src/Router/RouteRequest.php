@@ -17,6 +17,7 @@
 namespace FOG\Router;
 
 use FOG\Base\FOGBase;
+use FOG\Util\UploadLimit;
 
 /**
  * The HTTP request side of the API: the body, the headers and the query parameters.
@@ -29,6 +30,10 @@ use FOG\Base\FOGBase;
  */
 final class RouteRequest extends FOGBase
 {
+    /**
+     * The most bytes a request body can have on /api/v2: 8 MB.
+     */
+    const MAX_V2_BODY = 8388608;
     /**
      * The JSON body the services read in place of the request's own, or null.
      *
@@ -85,7 +90,7 @@ final class RouteRequest extends FOGBase
         if (null !== self::$_body) {
             return json_decode((string)self::$_body, true);
         }
-        $raw = (string)file_get_contents('php://input');
+        $raw = self::_rawRequestBody();
         if ('gzip' === strtolower((string)($_SERVER['HTTP_CONTENT_ENCODING'] ?? ''))
             && '' !== $raw
         ) {
@@ -194,11 +199,41 @@ final class RouteRequest extends FOGBase
      *
      * After useBody() it is that body: the v2 one, in v1 names.
      *
+     * On v2 a body over MAX_V2_BODY is refused. The read is the check, not the
+     * Content-Length, which can be absent or wrong.
+     *
+     * @throws RouteProblem 413, on v2 only.
+     *
      * @return string
      */
     public static function _rawRequestBody()
     {
-        return self::$_body ?? (string)file_get_contents('php://input');
+        if (null !== self::$_body) {
+            return self::$_body;
+        }
+        if (!ApiVersion::isV2()) {
+            return (string)file_get_contents('php://input');
+        }
+        // One byte past the limit, so a body over it is seen.
+        $raw = (string)file_get_contents('php://input', false, null, 0, self::MAX_V2_BODY + 1);
+        // PHP parses no form over post_max_size, and leaves it here whole.
+        $limit = (string)ini_get('post_max_size');
+        if (UploadLimit::postDropped($_SERVER, $_POST, $_FILES, $limit)) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_PAYLOAD_TOO_LARGE,
+                'request.too_large',
+                UploadLimit::tooLargeMessage($limit)
+            );
+        }
+        if (strlen($raw) > self::MAX_V2_BODY) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_PAYLOAD_TOO_LARGE,
+                'request.too_large',
+                sprintf(_('A request body can have at most %d bytes.'), self::MAX_V2_BODY)
+            );
+        }
+
+        return $raw;
     }
     /**
      * The decoded request body, refused with a 400 unless it is an object.
