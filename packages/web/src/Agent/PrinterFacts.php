@@ -160,7 +160,7 @@ class PrinterFacts extends FOGBase
                 // so the names fit -- and "Accounts-HP4550 gone" is the line
                 // an admin is looking for, where "1 removed" sends them
                 // hunting for which one.
-                'text' => substr(
+                'text' => mb_substr(
                     'agent reported printers: '
                     . self::describe($added, $removed),
                     0,
@@ -194,7 +194,7 @@ class PrinterFacts extends FOGBase
             }
             $row = [];
             foreach (self::WIDTHS as $field => $width) {
-                $row[$field] = substr(
+                $row[$field] = mb_substr(
                     trim((string)($entry[$field] ?? '')),
                     0,
                     $width

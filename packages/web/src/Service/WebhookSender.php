@@ -673,7 +673,7 @@ class WebhookSender extends FOGService
         // The answer body is kept for a non-2xx answer only (ADR 0051).
         $snippet = null;
         if (!$ok && '' !== (string)$out['body']) {
-            $snippet = self::_text(substr((string)$out['body'], 0, 1024));
+            $snippet = self::_text(mb_substr((string)$out['body'], 0, 1024));
         }
         $attempts = (int)$row['wdlAttempts'] + 1;
         $when = self::niceDate();

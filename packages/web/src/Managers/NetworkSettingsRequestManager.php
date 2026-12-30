@@ -205,7 +205,7 @@ class NetworkSettingsRequestManager extends FOGManagerController
             . ' WHERE `nsrID` = ? AND `nsrState` = ?'
         );
         $st->execute(
-            [$state, substr((string)$message, 0, 1024), $now, (int)$id, 'applying']
+            [$state, mb_substr((string)$message, 0, 1024), $now, (int)$id, 'applying']
         );
         return 1 === $st->rowCount();
     }

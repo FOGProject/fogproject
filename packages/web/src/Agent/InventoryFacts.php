@@ -78,7 +78,7 @@ class InventoryFacts extends FOGBase
      */
     private static function _value(array $block, $field)
     {
-        return substr(trim((string)($block[$field] ?? '')), 0, self::MAX_VALUE);
+        return mb_substr(trim((string)($block[$field] ?? '')), 0, self::MAX_VALUE);
     }
 
     /**

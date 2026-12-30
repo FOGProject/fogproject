@@ -908,7 +908,7 @@ class TaskManager extends FOGManagerController
                 $noReport,
                 (string)self::$remoteaddr,
                 $now,
-                substr((string)$row['createdBy'], 0, 30),
+                mb_substr((string)$row['createdBy'], 0, 30),
                 TaskLog::TYPE_ERROR,
                 $text,
                 (int)($row['hostID'] ?? 0),

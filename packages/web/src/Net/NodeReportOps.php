@@ -740,7 +740,7 @@ class NodeReportOps extends FOGBase
             || null === $image || null === $node || null === $mc
             || !in_array($type, [1, 8], true) || (8 === $type) !== ($mc > 0)
             || !is_string($mac) || 1 !== preg_match('/^[0-9a-fA-F]{2}([:-][0-9a-fA-F]{2}){5}$/', $mac)
-            || !is_string($who) || strlen($who) > 200
+            || !is_string($who) || mb_strlen($who) > 200
             || !is_string($ip) || ('' !== $ip && false === filter_var($ip, FILTER_VALIDATE_IP))
         ) {
             return self::no();

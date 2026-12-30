@@ -110,7 +110,7 @@ class StorageScriptRevisionManager extends FOGManagerController
             ':action' => (string)$action,
             ':hash' => (string)$hash,
             ':content' => (string)$content,
-            ':user' => substr($user, 0, 40),
+            ':user' => mb_substr($user, 0, 40),
             ':time' => self::storageNow()
         ];
         $result = self::$DB->query(
