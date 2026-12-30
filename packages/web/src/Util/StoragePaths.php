@@ -145,7 +145,7 @@ class StoragePaths extends FOGBase
     }
 
     /** Can the reader of a refusal see a path of this storage node? A service can. */
-    private static function canReadPath(int $nodeID): bool
+    public static function canReadPath(int $nodeID): bool
     {
         return !self::isComputer() && self::canName($nodeID);
     }

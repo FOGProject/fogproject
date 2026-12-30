@@ -176,7 +176,8 @@ foreach ([
     'staged' => ['Changes the pool', 'Cancel move', ['new', 'target']], 'switched' => ['Checks before the old files are removed', 'Keep the old files', ['old']],
     'retiring' => ['Removes the old files', 'Keep the old files', ['aside']], 'failed' => ['Stopped', 'Cancel move', ['target']]
 ] as $state => [$step, $cancel, $names]) {
-    $at($state, "imjReason = 'It <i>waits</i>.'" . ('retiring' === $state ? ', imjDeleting = 1' : ''));
+    // The reason has a text for a user who may not see the storage node.
+    $at($state, "imjReason = 'The disk <i>is off</i>.', imjPlan = JSON_SET(imjPlan, '$.short', 'It <i>waits</i>.')" . ('retiring' === $state ? ', imjDeleting = 1' : ''));
     $paths = ['new' => $m->aside('new'), 'target' => $m->to . '/win11', 'old' => $m->from . '/win11', 'aside' => $m->aside('old')];
     $doc = $render(EDITOR);
     $message = ('failed' === $state ? '' : 'FOG tries again in a minute. ') . 'It <i>waits</i>.';

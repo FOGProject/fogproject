@@ -91,7 +91,7 @@ final class ImageMoveJob extends FOGBase
                         throw self::_refusal(sprintf(
                             _('FOG cannot delete the folder %1$s now, so the move cannot start again. Try again later. The reason: %2$s'),
                             self::_paths($plan)['new'],
-                            StoragePaths::screenText($error, $node)
+                            StoragePaths::screenText(self::_poolProblem($error->getMessage(), self::_shortText($error)), $node)
                         ));
                     }
                 }
@@ -241,7 +241,11 @@ final class ImageMoveJob extends FOGBase
             self::RETIRING => _('The image is in its new pool. FOG removes the old files.'),
             self::FAILED => _('The move failed. The image is still in its old pool.'),
         ];
+        // Without a reason the texts above are for all.
         $reason = (string)$job['imjReason'];
+        if ('' !== $reason && !StoragePaths::canReadPath((int)$job['imjNodeID'])) {
+            $reason = $plan['short'] ?? self::_noPoolText();
+        }
         $isFailed = self::FAILED === $state;
         $pool = static function (string $side) use ($plan): array {
             return ['id' => (int)$plan[$side]['id'], 'path' => $plan[$side]['path']];
@@ -342,7 +346,7 @@ final class ImageMoveJob extends FOGBase
                 throw new \RuntimeException(_('The move lost its database connection.'));
             }
             if (false === self::_query('SELECT 1 FROM imageMoveJobs WHERE imjID = ?', [$id])->fetchColumn()) {
-                throw new \RuntimeException(_('The move was removed.'));
+                throw self::_openProblem(_('The move was removed.'));
             }
         };
         try {
@@ -355,23 +359,27 @@ final class ImageMoveJob extends FOGBase
             $alive();
             // The page shows it. The texts of a move are RuntimeExceptions. Any
             // other text is for the log: it can name what the user cannot see.
-            $reason = $error instanceof \RuntimeException ? mb_substr($error->getMessage(), 0, 1000)
-                : _('FOG could not do this step. The log of the FOGFileDeleter service says why.');
+            // $short is for a reader who may not see the storage node.
             if ($error instanceof \PDOException) {
-                $reason = _('The database could not record the move.');
+                $reason = $short = _('The database could not record the move.');
+            } elseif ($error instanceof \RuntimeException) {
+                $reason = mb_substr($error->getMessage(), 0, 1000);
+                $short = mb_substr(self::_shortText($error), 0, 1000);
+            } else {
+                $reason = $short = _('FOG could not do this step. The log of the FOGFileDeleter service says why.');
             }
             if (self::FAILED === $state) {
                 // The page of a failed move still shows why it failed.
-                $reason = $plan['why'] . ' ' . sprintf(_('FOG cannot delete the copy yet: %s'), $reason);
+                $more = _('FOG cannot delete the copy yet: %s');
+                $reason = $plan['why'] . ' ' . sprintf($more, $reason);
+                $short = ($plan['whyShort'] ?? self::_noPoolText()) . ' ' . sprintf($more, $short);
             }
-            self::_query('UPDATE imageMoveJobs SET imjReason = ?, imjUpdated = NOW() WHERE imjID = ?', [$reason, $id]);
-            // For needsHelp of status(). The step can have changed the plan, so
-            // this reads it again.
-            $isMissing = self::NEW_MISSING === $error->getCode();
+            // The step can have changed the plan, so this reads it again.
             $stored = self::_job($id);
-            $now = $stored ? self::_plan($stored) : [];
-            if ($stored && $isMissing !== ($now['isNewMissing'] ?? false)) {
-                self::_query('UPDATE imageMoveJobs SET imjPlan = ? WHERE imjID = ?', [self::_encode(['isNewMissing' => $isMissing] + $now), $id]);
+            if ($stored) {
+                // isNewMissing is for needsHelp of status().
+                $now = ['short' => $short, 'isNewMissing' => self::NEW_MISSING === $error->getCode()] + self::_plan($stored);
+                self::_query('UPDATE imageMoveJobs SET imjReason = ?, imjPlan = ?, imjUpdated = NOW() WHERE imjID = ?', [$reason, self::_encode($now), $id]);
             }
             if ($error instanceof \PDOException || $reason !== $job['imjReason']) {
                 self::_log($job, sprintf(_('The move waits: %s'), $error->getMessage()));
@@ -385,7 +393,7 @@ final class ImageMoveJob extends FOGBase
     {
         $node = new StorageNode((int)$job['imjNodeID']);
         if (!$node->isValid() || $node->get('ip') !== $plan['address'] || (int)$node->sshPort() !== $plan['port']) {
-            throw new \RuntimeException(_('The address of the storage node changed during the move. Cancel the move, then start it again.'));
+            throw self::_openProblem(_('The address of the storage node changed during the move. Cancel the move, then start it again.'));
         }
         $waits = in_array($job['imjState'], [self::QUEUED, self::SWITCHED], true);
         if ($waits && (int)$job['age'] < ImageEngineJob::SETTLE_SECONDS) {
@@ -411,7 +419,7 @@ final class ImageMoveJob extends FOGBase
                 self::_removeCopy($job, $plan, $node, $alive);
                 break;
             default:
-                throw new \RuntimeException(_('The move has an unknown state.'));
+                throw self::_openProblem(_('The move has an unknown state.'));
         }
     }
 
@@ -420,7 +428,7 @@ final class ImageMoveJob extends FOGBase
     {
         $why = self::_changed($job, $plan);
         if ('' !== $why) {
-            self::_fail($job, $plan, $why);
+            self::_fail($job, $plan, $why, $short);
             return;
         }
         self::_assertPoolsRight($node, $plan);
@@ -444,7 +452,7 @@ final class ImageMoveJob extends FOGBase
             $files = new ImageMoveFiles($ssh, $alive);
             $status = $ssh->moveStatus($plan['token']);
             if (null === $status) {
-                throw new \RuntimeException(_('The storage node does not say whether the copy runs.'));
+                throw self::_openProblem(_('The storage node does not say whether the copy runs.'));
             }
             if ('running' === $status) {
                 self::_store($job, self::COPYING);
@@ -453,7 +461,7 @@ final class ImageMoveJob extends FOGBase
             $result = $files->result($plan['token']);
             if (null !== $result) {
                 if ('copied' !== $result['state'] || 'mismatch' === $result['manifest'] || '' !== $result['reason']) {
-                    self::_fail($job, $plan, self::_resultText($result));
+                    self::_fail($job, $plan, ...self::_resultTexts($result));
                     return;
                 }
                 self::_store($job, self::STAGED, ['imjPlan' => self::_encode(['manifest' => $result['manifest']] + $plan)]);
@@ -496,7 +504,7 @@ final class ImageMoveJob extends FOGBase
         }
         $roots = self::_assertPoolsRight($node, $plan);
         if (self::_isInUse((int)$job['imjImageID'], (int)$job['imjNodeID'])) {
-            throw new \RuntimeException(_('A task, a multicast or a capture uses the image on this storage node. FOG waits until it ends.'));
+            throw self::_openProblem(_('A task, a multicast or a capture uses the image on this storage node. FOG waits until it ends.'));
         }
         self::_session($node, static function (FOGSSH $ssh) use ($job, $plan, $alive, $roots): void {
             $files = new ImageMoveFiles($ssh, $alive);
@@ -504,14 +512,12 @@ final class ImageMoveJob extends FOGBase
             $root = $plan['to']['ftppath'];
             self::_assertCopyEnded($ssh, $plan);
             // The target can be there from a rename that was done.
-            $fail = static function (string $why) use ($job, $plan, $files, $paths): void {
-                if ($files->exists($paths['target'])) {
-                    $why .= ' ' . sprintf(
-                        _('Something is at %s. FOG does not use this folder. Delete it by hand before you retry the move.'),
-                        self::_paths($plan)['target']
-                    );
-                }
-                self::_fail($job, $plan, $why);
+            $fail = static function (string $why, ?string $short = null) use ($job, $plan, $files, $paths): void {
+                $more = !$files->exists($paths['target']) ? '' : ' ' . sprintf(
+                    _('Something is at %s. FOG does not use this folder. Delete it by hand before you retry the move.'),
+                    self::_paths($plan)['target']
+                );
+                self::_fail($job, $plan, $why . $more, ($short ?? $why) . $more);
             };
             if (ImageMoveFiles::RIGHT !== $files->look($plan['from']['ftppath'], $plan['path'], $plan['files'])) {
                 $fail(_('The files of the image changed during the copy.'));
@@ -560,14 +566,14 @@ final class ImageMoveJob extends FOGBase
                     self::_store($job, self::SWITCHED);
                     // Without its row nothing looks after the old files.
                     if (self::SWITCHED !== (self::_job((int)$job['imjID'])['imjState'] ?? '')) {
-                        throw new \RuntimeException(_('The move was removed.'));
+                        throw self::_openProblem(_('The move was removed.'));
                     }
                 });
             } catch (\RuntimeException $error) {
                 if (HTTPResponseCodes::HTTP_CONFLICT !== $error->getCode()) {
                     throw $error;
                 }
-                $fail($error->getMessage());
+                $fail($error->getMessage(), self::_shortText($error));
             }
         });
     }
@@ -622,10 +628,10 @@ final class ImageMoveJob extends FOGBase
                 if ($why !== $job['imjReason']) {
                     self::_log($job, $who);
                 }
-                throw new \RuntimeException($why);
+                throw self::_openProblem($why);
             }
             if ($files->exists($paths['aside'])) {
-                throw new \RuntimeException(sprintf(_('Something is at %s. Look at it, then move it away by hand.'), $shown['aside']));
+                throw self::_openProblem(sprintf(_('Something is at %s. Look at it, then move it away by hand.'), $shown['aside']));
             }
             self::_assertNoMounts($ssh, $plan, $roots, $shown['old']);
             self::_assertNewWrites($ssh, $files, $plan, $shown['old']);
@@ -636,7 +642,7 @@ final class ImageMoveJob extends FOGBase
             if (ImageMoveFiles::RIGHT !== $files->look($plan['to']['ftppath'], $plan['path'], $plan['files'])
                 || ImageMoveFiles::RIGHT !== $files->look($plan['from']['ftppath'], $plan['path'], $plan['files'])
             ) {
-                throw new \RuntimeException(_('The files changed during the check.'));
+                throw self::_openProblem(_('The files changed during the check.'));
             }
             self::_store($job, self::RETIRING);
             $alive();
@@ -651,7 +657,7 @@ final class ImageMoveJob extends FOGBase
                     return;
                 }
                 self::_store($job, self::RETIRING, ['imjPlan' => self::_encode(['refusals' => $refusals] + $plan)]);
-                throw new \RuntimeException($why);
+                throw self::_openProblem($why);
             }
             $ssh->syncCurrentMove(dirname($shown['old']), dirname($shown['aside']));
         });
@@ -674,7 +680,7 @@ final class ImageMoveJob extends FOGBase
                     // A stop came before the rename.
                     self::_store($job, self::SWITCHED);
                 } elseif (ImageMoveFiles::MISSING === $files->look($plan['to']['ftppath'], $plan['path'], $plan['files'])) {
-                    throw new \RuntimeException(
+                    throw self::_openProblem(
                         sprintf(_('The new files and the old files are missing. Look for them in %1$s and %2$s.'), $shown['target'], $shown['old']),
                         self::NEW_MISSING
                     );
@@ -700,13 +706,13 @@ final class ImageMoveJob extends FOGBase
             self::_assertNoMounts($ssh, $plan, $roots, $shown['aside']);
             self::_orOnlyCopy($shown['aside'], static function () use ($ssh, $shown): void {
                 if ($ssh->isSameFolder($shown['target'], $shown['aside'])) {
-                    throw new \RuntimeException(sprintf(_('The folders %1$s and %2$s are one and the same.'), $shown['target'], $shown['aside']));
+                    throw self::_openProblem(sprintf(_('The folders %1$s and %2$s are one and the same.'), $shown['target'], $shown['aside']));
                 }
             });
             self::_store($job, self::RETIRING, ['imjDeleting' => 1]);
             $alive();
             if (!$ssh->delete($paths['aside'])) {
-                throw new \RuntimeException(sprintf(_('FOG could not delete all of %s. This folder can be incomplete.'), $shown['aside']));
+                throw self::_openProblem(sprintf(_('FOG could not delete all of %s. This folder can be incomplete.'), $shown['aside']));
             }
             self::_done($job, $plan, $ssh, $files, $isOldThere);
         });
@@ -723,11 +729,11 @@ final class ImageMoveJob extends FOGBase
             $path = self::_paths($plan, 'ftppath')['new'];
             $alive();
             if ($files->exists($path) && !$ssh->delete($path)) {
-                throw new \RuntimeException(_('The storage node could not delete all of it.'));
+                throw self::_openProblem(_('The storage node could not delete all of it.'));
             }
             self::_query(
-                'UPDATE imageMoveJobs SET imjNewGone = 1, imjReason = ?, imjUpdated = NOW() WHERE imjID = ?',
-                [$plan['why'], $job['imjID']]
+                'UPDATE imageMoveJobs SET imjNewGone = 1, imjReason = ?, imjPlan = ?, imjUpdated = NOW() WHERE imjID = ?',
+                [$plan['why'], self::_encode(['short' => $plan['whyShort'] ?? null] + $plan), $job['imjID']]
             );
             self::_tidy($ssh, $files, $plan);
         });
@@ -737,7 +743,7 @@ final class ImageMoveJob extends FOGBase
     private static function _assertCopyEnded(FOGSSH $ssh, array $plan): void
     {
         if (!in_array($ssh->moveStatus($plan['token']), ['stopped', 'none'], true)) {
-            throw new \RuntimeException(_('The copy still runs, or the storage node does not say whether it runs.'));
+            throw self::_openProblem(_('The copy still runs, or the storage node does not say whether it runs.'));
         }
     }
 
@@ -846,7 +852,7 @@ final class ImageMoveJob extends FOGBase
                 ), _('The storage pool has too little free space for this image.'));
             }
             if ($files->exists($target)) {
-                throw self::_refusal(sprintf(
+                throw self::_poolProblem(sprintf(
                     _('Something is at %s already. Look at it, then move it away by hand.'),
                     $to['path'] . '/' . trim($relative, '/')
                 ));
@@ -888,7 +894,7 @@ final class ImageMoveJob extends FOGBase
         foreach (['from', 'to'] as $side) {
             $pool = StoragePaths::currentMovePool((int)$node->get('id'), (int)$plan[$side]['id']);
             if ($pool['path'] !== $plan[$side]['path'] || $pool['ftppath'] !== $plan[$side]['ftppath']) {
-                throw new \RuntimeException(_('A storage pool changed during the move.'));
+                throw self::_openProblem(_('A storage pool changed during the move.'));
             }
             $roots[$side] = self::_assertMounted($answer, $pool);
         }
@@ -957,9 +963,11 @@ final class ImageMoveJob extends FOGBase
         try {
             $check();
         } catch (\RuntimeException $error) {
-            throw '' === $old ? $error : new \RuntimeException(
-                sprintf(_('%1$s The folder %2$s can be the only copy. Do not delete it.'), $error->getMessage(), $old)
-            );
+            if ('' === $old) {
+                throw $error;
+            }
+            $text = _('%1$s The folder %2$s can be the only copy. Do not delete it.');
+            throw self::_poolProblem(sprintf($text, $error->getMessage(), $old), sprintf($text, self::_shortText($error), $old));
         }
     }
 
@@ -978,7 +986,7 @@ final class ImageMoveJob extends FOGBase
     {
         $look = $files->look($plan['to']['ftppath'], $plan['path'], $plan['files']);
         if (ImageMoveFiles::MISSING === $look) {
-            throw new \RuntimeException(trim(sprintf(
+            throw self::_openProblem(trim(sprintf(
                 _('The new files are missing. The folder %1$s can be the only copy. Do not delete it. %2$s'),
                 $old,
                 $isStarted ? _('This folder can be incomplete.') : ''
@@ -1044,7 +1052,7 @@ final class ImageMoveJob extends FOGBase
         }
         $machine = ImageArchiveStore::remoteMachineId($ssh);
         if ('' === $machine) {
-            throw new \RuntimeException(_('The machine ID of the storage node cannot be read.'));
+            throw self::_openProblem(_('The machine ID of the storage node cannot be read.'));
         }
         $isClaimed = null !== ImageArchiveStore::remoteClaimedBy($ssh, $root, $plan['server'], $machine);
         // An owner file that cannot be read counts as a claim. This throws when
@@ -1084,12 +1092,18 @@ final class ImageMoveJob extends FOGBase
         $manager->record($imageID, $nodeID, ['state' => ImageIntegrity::NOT_VERIFIED, 'generation' => $plan['generation']]);
     }
 
-    /** The move did not work. The image stays where it is recorded. */
-    private static function _fail(array $job, array $plan, string $why): void
+    /**
+     * The move did not work. The image stays where it is recorded.
+     *
+     * @param string|null $short The text for a reader who may not see the
+     *                           storage node, null when all may read $why
+     */
+    private static function _fail(array $job, array $plan, string $why, ?string $short = null): void
     {
-        self::$DB->retryTransaction(static function () use ($job, $plan, $why): void {
+        self::$DB->retryTransaction(static function () use ($job, $plan, $why, $short): void {
             StoragePaths::releaseCurrentMove((int)$job['imjImageID'], (int)$job['imjNodeID']);
-            self::_store($job, self::FAILED, ['imjReason' => $why, 'imjPlan' => self::_encode(['why' => $why] + $plan)]);
+            $texts = ['why' => $why, 'whyShort' => $short ?? $why, 'short' => $short ?? $why];
+            self::_store($job, self::FAILED, ['imjReason' => $why, 'imjPlan' => self::_encode($texts + $plan)]);
             self::_audit(Audit::IMAGE_MOVE_FAILED, (int)$job['imjImageID'], (int)$job['imjNodeID'], $plan, $why);
         });
         self::_log($job, $why);
@@ -1231,10 +1245,11 @@ final class ImageMoveJob extends FOGBase
                 : _('Check that the image deploys, then delete each of these folders by hand if it is there.'));
     }
 
-    private static function _resultText(array $result): string
+    /** @return array{0: string, 1: ?string} $why and $short of _fail() */
+    private static function _resultTexts(array $result): array
     {
         if ('copied' === $result['state'] && 'mismatch' === $result['manifest']) {
-            return _('The files do not match the check that Image Verify recorded. Run Verify Image.');
+            return [_('The files do not match the check that Image Verify recorded. Run Verify Image.'), null];
         }
         $texts = [
             'plan' => _('The storage node could not start the copy. Check that the new storage pool is mounted.'),
@@ -1245,9 +1260,12 @@ final class ImageMoveJob extends FOGBase
             'compare' => _('The copy was not the same as the files of the image. Check both disks.'),
             'stopped' => _('The copy was stopped.'),
         ];
-        return 'failed' === $result['state'] && isset($texts[$result['reason']])
-            ? $texts[$result['reason']]
-            : _('The storage node gave a result that FOG cannot use. Run the FOG installer on this storage node, then retry the move.');
+        if ('failed' !== $result['state'] || !isset($texts[$result['reason']])) {
+            return [_('The storage node gave a result that FOG cannot use. Run the FOG installer on this storage node, then retry the move.'), null];
+        }
+        // The others say how a pool is.
+        $isOpen = in_array($result['reason'], ['type', 'stopped'], true);
+        return [$texts[$result['reason']], $isOpen ? null : self::_noPoolText()];
     }
 
     /**
@@ -1388,7 +1406,24 @@ final class ImageMoveJob extends FOGBase
      */
     private static function _poolProblem(string $text, string $short = ''): \RuntimeException
     {
-        return new \RuntimeException($text, 0, new \RuntimeException('' === $short ? _('The storage pool cannot be used now.') : $short));
+        return new \RuntimeException($text, 0, new \RuntimeException('' === $short ? self::_noPoolText() : $short));
+    }
+
+    /** A fault that every reader of the job may read: it has no fact of a pool, and no text of the node. */
+    private static function _openProblem(string $text, int $code = 0): \RuntimeException
+    {
+        return new \RuntimeException($text, $code, new \RuntimeException($text));
+    }
+
+    /** What a reader who may not see the storage node gets for a fault that has no text for them. */
+    private static function _noPoolText(): string
+    {
+        return _('The storage pool cannot be used now.');
+    }
+
+    private static function _shortText(\Throwable $error): string
+    {
+        return StoragePaths::shortText($error) ?? self::_noPoolText();
     }
 
     /**
@@ -1485,7 +1520,7 @@ final class ImageMoveJob extends FOGBase
             $row['authSource'] = Audit::SOURCE_FILE_DELETER;
         }
         if (!Audit::record($row)) {
-            throw new \RuntimeException(_('The move audit entry could not be stored.'));
+            throw self::_openProblem(_('The move audit entry could not be stored.'));
         }
     }
 

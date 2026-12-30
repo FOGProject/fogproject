@@ -89,7 +89,7 @@ $at = static function (string $state, string $set = '') use ($rig, $m): void {
     }
     wsafeSeed($rig->db);
     $issue = $rig->db->prepare('INSERT INTO `apiTokens` (`atUserID`, `atName`, `atHash`, `atEnabled`, `atScopes`) VALUES (1, ?, ?, 1, ?)');
-    foreach (['edit' => ['image.view', 'image.edit'], 'view' => ['image.view'], 'none' => ['host.view']] as $who => $scopes) {
+    foreach (['edit' => ['image.view', 'image.edit'], 'view' => ['image.view'], 'sees' => ['image.view', 'storagenode.view'], 'none' => ['host.view']] as $who => $scopes) {
         $issue->execute([$who, hash('sha256', "fog_imr_$who"), json_encode($scopes)]);
     }
     if ('' !== $state) {
@@ -169,8 +169,8 @@ $utc = static function (string $stored): string {
 $moved = $nodes;
 $moved[0] = ['id' => 1, 'name' => 'node1', 'pool' => $to, 'targets' => [$from]];
 foreach ([
-    'queued' => ['', []], 'copying' => ['', ['new']], 'staged' => ['', ['new', 'target']], 'failed' => ["imjReason = 'It stopped.'", ['target']],
-    'switched' => ["imjReason = 'It waits.'", ['old']], 'retiring' => ['imjDeleting = 1', ['aside']]
+    'queued' => ['', []], 'copying' => ['', ['new']], 'staged' => ['', ['new', 'target']], 'failed' => ["imjReason = 'Disk X is off.', imjPlan = JSON_SET(imjPlan, '$.short', 'It stopped.')", ['target']],
+    'switched' => ["imjReason = 'Disk X is off.', imjPlan = JSON_SET(imjPlan, '$.short', 'It waits.')", ['old']], 'retiring' => ['imjDeleting = 1', ['aside']]
 ] as $state => [$set, $names]) {
     $at($state, $set);
     $isMoved = in_array($state, ['switched', 'retiring'], true);
@@ -190,7 +190,15 @@ foreach ([
         $t->check("$api, the read of a move that is $state: $status $raw", 200 === $status && ['nodes' => $isMoved ? $moved : $nodes, 'job' => $want] === $body
             && [] === $leaks($raw) && '' !== $message
             && (['failed' => 'It stopped.', 'switched' => 'FOG tries again in a minute. It waits.'][$state] ?? $message) === $message);
+        $full = $ask($api, 'read', '', 'sees')[1]['job']['message'] ?? '';
+        $t->check("$api, $state: a user who may see the storage node reads the whole reason: $full",
+            (['failed' => 'Disk X is off.', 'switched' => 'FOG tries again in a minute. Disk X is off.'][$state] ?? $message) === $full);
     }
+}
+$at('failed', "imjReason = 'Disk X is off.'");
+foreach ($apis as $api) {
+    $said = $ask($api, 'read', '', 'view')[1]['job']['message'] ?? '';
+    $t->check("$api, a stored reason with no short text: $said", 'The storage pool cannot be used now.' === $said);
 }
 $at('');
 $rig->sql("UPDATE nfsGroupMembers SET ngmIsExternal = '1' WHERE ngmID = 2", "UPDATE nfsGroupMembers SET ngmIsEnabled = '0' WHERE ngmID = 1");
