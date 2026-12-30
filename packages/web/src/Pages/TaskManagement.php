@@ -41,6 +41,7 @@ use FOG\Managers\TaskTypeManager;
 use FOG\Managers\UserManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\ImagingEngine;
 use FOG\Util\WimEdition;
 
 /**
@@ -359,6 +360,8 @@ class TaskManagement extends FOGPage
             . $initialTab
             . '" data-unregistered-heading="'
             . \Initiator::e(_('Unregistered hosts'))
+            . '" data-no-report-link="'
+            . \Initiator::e(_('What can cause this?'))
             . '"/>';
     }
     /**
@@ -2181,18 +2184,83 @@ class TaskManagement extends FOGPage
             [$tasksSqlStr, $tasksFilterStr] = Host::assetGridQueries($tasksSqlStr, $tasksFilterStr);
             $columns = array_merge($columns, $assetColumns);
         }
-        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
-            FOGManagerController::complex(
-                $pass_vars,
-                'tasks',
-                'taskID',
-                $columns,
-                $tasksSqlStr,
-                $tasksFilterStr,
-                $tasksTotalStr,
-                $where
-            )
-        ));
+        $output = FOGManagerController::complex(
+            $pass_vars,
+            'tasks',
+            'taskID',
+            $columns,
+            $tasksSqlStr,
+            $tasksFilterStr,
+            $tasksTotalStr,
+            $where
+        );
+        $hints = self::_noReportHints(array_column($output['data'], 'id'), time());
+        foreach ($output['data'] as &$row) {
+            $row['noReport'] = $hints[(int)$row['id']] ?? '';
+        }
+        unset($row);
+        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($output));
+    }
+    /**
+     * The hint for each task whose computer got its boot files and whose FOS
+     * did not report back within five minutes (#4487).
+     *
+     * FOS asks service/hostinfo.php when it starts, and that fills the report
+     * token hash. The hash is only in the WHERE here: as a column of the table,
+     * a request could sort or filter by it. A task with no host has no hint,
+     * because its FOS does not always ask. Memtest and WinPE run no FOS. The
+     * WinPE rule is the one in BootMenuBase: a restore of an archived
+     * generation, generation 0 included, boots FOS.
+     *
+     * Known limits:
+     * - FOS reported once, and the next boot of the same task goes black: no
+     *   hint, because the hash of the first boot stays.
+     * - The next boot comes from another address: the hint shows the time of
+     *   the first boot.
+     * - FOS is older and does not ask for the report token: the hint can show
+     *   while a task waits in the queue.
+     *
+     * @param array $taskIDs The tasks to look at.
+     * @param int   $now     The current Unix time.
+     *
+     * @return string[] task ID => the translated sentence
+     */
+    private static function _noReportHints(array $taskIDs, int $now): array
+    {
+        if (!$taskIDs) {
+            return [];
+        }
+        $winpeTypes = array_diff(TaskType::imagingIDs(), TaskType::multicastIDs());
+        // <=>, not =: a task with no image has no engine, and NULL would drop it.
+        $rows = self::$DB->query(
+            'SELECT `tasks`.`taskID`, `tasks`.`taskBootTime` FROM `tasks` '
+            . 'LEFT JOIN `images` ON `images`.`imageID` = `tasks`.`taskImageID` '
+            . 'WHERE `tasks`.`taskID` IN (' . implode(',', array_map('intval', $taskIDs)) . ') '
+            . 'AND `tasks`.`taskHostID` > 0 '
+            . 'AND `tasks`.`taskStateID` = :queued '
+            . 'AND `tasks`.`taskBootTime` > 0 '
+            . 'AND `tasks`.`taskBootTime` < :before '
+            . "AND `tasks`.`taskReportTokenHash` = '' "
+            . 'AND `tasks`.`taskTypeID` <> :memtest '
+            . 'AND NOT (`tasks`.`taskTypeID` IN (' . implode(',', array_map('intval', $winpeTypes)) . ') '
+            . 'AND `tasks`.`taskArchiveGeneration` IS NULL '
+            . 'AND `images`.`imageEngine` <=> :wim)',
+            [],
+            [
+                ':queued' => (int)self::getQueuedState(),
+                ':before' => $now - 300,
+                ':memtest' => TaskType::MEMTEST,
+                ':wim' => ImagingEngine::WIM
+            ]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $hints = [];
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            $hints[(int)$row['taskID']] = sprintf(
+                _('FOG sent the boot files at %s. FOS has not reported back.'),
+                self::formatTime('@' . $row['taskBootTime'], self::displayFormat('datetime'))
+            );
+        }
+        return $hints;
     }
     /**
      * Get recently completed/canceled tasks.

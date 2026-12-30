@@ -159,8 +159,27 @@
     return rows;
   }
 
+  // The second line of the Status cell: the computer got its boot files and
+  // FOS did not report back (#4487). The server decides it and translates it.
+  function noReportLine(row) {
+    if (!row.noReport) {
+      return '';
+    }
+    return '<div class="small text-body-secondary text-wrap">'
+      + $.escapeHtml(row.noReport)
+      + ' <a class="no-report-link" target="_blank" rel="noopener noreferrer"'
+      + ' href="https://docs.fogproject.org/en/latest/kb/troubleshooting/black-screen-after-init-xz">'
+      + $.escapeHtml(initialTabEl.getAttribute('data-no-report-link'))
+      + '</a></div>';
+  }
+
   function buildActive(pane) {
     nameUnregisteredGroup(pane);
+    // A click on the link opens the page only. Select listens on the container
+    // of the table, so the click must stop here.
+    $('#active-tasks-table').on('click', '.no-report-link', function(e) {
+      e.stopPropagation();
+    });
     return $('#active-tasks-table').registerTable(paneOnSelect(pane), {
       // Infinite-scroll (Scroller) for UI consistency with the other lists, but
       // with deferRender explicitly OFF for this table only. It polls every 5s and
@@ -267,7 +286,8 @@
               : '';
             return row.taskstatename
               + ' <i class="fas fa-' + row.taskstateicon + '"></i>'
-              + forced + ' ';
+              + forced + ' '
+              + noReportLine(row);
           },
           targets: 7
         },
