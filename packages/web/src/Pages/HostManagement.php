@@ -7786,6 +7786,14 @@ class HostManagement extends FOGPage
         echo '<p id="host-firmware-policy">'
             . \Initiator::e($line)
             . '</p>';
+        $Inv = $this->obj->get('inventory');
+        echo '<p id="host-firmware-bios">'
+            . \Initiator::e(FirmwareApproval::biosLine(
+                (string)$Inv->get('biosvendor'),
+                (string)$Inv->get('biosversion'),
+                (string)$Inv->get('biosdate')
+            ))
+            . '</p>';
         $this->renderHistoryTab(
             [
                 _('Device'),

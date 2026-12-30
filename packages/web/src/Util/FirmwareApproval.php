@@ -406,6 +406,43 @@ class FirmwareApproval extends FOGBase
         return sprintf(_('Firmware policy: %1$s (global setting)'), $label);
     }
     /**
+     * A date as SMBIOS writes it, MM/DD/YYYY. Both PHP and SQL match it.
+     *
+     * @var string
+     */
+    private const SMBIOS_DATE = '^(0[1-9]|1[0-2])/(0[1-9]|[12][0-9]|3[01])/[0-9]{4}$';
+    /**
+     * The BIOS line of the host Firmware tab (#4478).
+     *
+     * The version that fwupd reports can be a raw number. This line has the
+     * values of the inventory, which a person can compare with the website of
+     * the manufacturer. The caller escapes it.
+     *
+     * @param string $vendor  the stored iBiosvendor
+     * @param string $version the stored iBiosversion
+     * @param string $date    the stored iBiosdate
+     *
+     * @return string
+     */
+    public static function biosLine(
+        string $vendor,
+        string $version,
+        string $date
+    ): string {
+        $date = trim($date);
+        // The same text as biosDate in _biosSelect().
+        if (preg_match('~' . self::SMBIOS_DATE . '~D', $date)) {
+            $date = substr($date, 6, 4) . '-' . substr($date, 0, 2) . '-' . substr($date, 3, 2);
+        }
+        $parts = array_filter([trim($vendor), trim($version), $date], static function (string $part): bool {
+            return '' !== $part;
+        });
+        if ([] === $parts) {
+            return _('BIOS in the inventory: none yet. Run the Hardware Inventory task.');
+        }
+        return sprintf(_('BIOS in the inventory: %s'), implode(', ', $parts));
+    }
+    /**
      * The effective mode of one host, read now.
      *
      * One SELECT joins the host to its model. No host and no model give the
@@ -902,7 +939,8 @@ class FirmwareApproval extends FOGBase
     public static function hostGrid(?string $scope, array $request): array
     {
         $columns = self::_gridColumns([
-            'id', 'host', 'manufacturer', 'model', 'hardwareModel', 'policy',
+            'id', 'host', 'manufacturer', 'model', 'hardwareModel',
+            'biosVendor', 'biosVersion', 'biosDate', 'policy',
         ]);
         $columns[] = ['db' => 'id', 'dt' => 'hostID'];
         foreach (['devices', 'updates'] as $key) {
@@ -947,6 +985,7 @@ class FirmwareApproval extends FOGBase
 
         // The scope is inside the derived table, as in hostDeviceGrid().
         $from = '(SELECT `hosts`.`hostID` AS `id`, ' . self::_hostSelect() . ', '
+            . self::_biosSelect() . ', '
             . 'COALESCE(`reported`.`devices`, 0) AS `devices`, '
             . 'COALESCE(`reported`.`updates`, 0) AS `updates`, '
             . "`reported`.`date` AS `date`$assetSelect FROM `hosts`"
@@ -1056,6 +1095,23 @@ class FirmwareApproval extends FOGBase
             . "COALESCE(NULLIF(TRIM(`iSysman`), ''), CONVERT(X'$blank' USING utf8mb4)) AS `manufacturer`, "
             . "COALESCE(NULLIF(TRIM(`iSysproduct`), ''), CONVERT(X'$blank' USING utf8mb4)) AS `model`, "
             . "COALESCE(`$hardwareModel`, '') AS `hardwareModel`, $policy AS `policy`";
+    }
+    /**
+     * The SELECT items for the BIOS of the host, from its inventory (#4478).
+     *
+     * A date as SMBIOS writes it reads as YYYY-MM-DD, so the text sorts by
+     * time. Any other text stays. No percent sign: the query is a template.
+     *
+     * @return string
+     */
+    private static function _biosSelect(): string
+    {
+        $date = "TRIM(COALESCE(`iBiosdate`, ''))";
+        return "TRIM(COALESCE(`iBiosvendor`, '')) AS `biosVendor`, "
+            . "TRIM(COALESCE(`iBiosversion`, '')) AS `biosVersion`, "
+            . "CASE WHEN $date REGEXP '" . self::SMBIOS_DATE . "' THEN "
+            . "CONCAT(SUBSTRING($date, 7, 4), '-', SUBSTRING($date, 1, 2), '-', SUBSTRING($date, 4, 2)) "
+            . "ELSE $date END AS `biosDate`";
     }
 
     /**

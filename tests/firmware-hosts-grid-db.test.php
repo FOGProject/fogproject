@@ -36,7 +36,14 @@ $pdo->exec(
         (16, 'pending-reported', NULL, 1, 0), (17, 'pending-silent', NULL, 1, 0),
         (18, 'temporary', NULL, 0, 1), (20, 'remote', NULL, 0, 0)"
 );
-$pdo->exec("INSERT INTO `inventory` (`iHostID`, `iSysman`, `iSysproduct`, `iOtherTag`) VALUES (12, 'Dell', '  ', 'INV-A')");
+// The BIOS dates sort differently as SMBIOS text and by time. beta has none.
+$pdo->exec(
+    "INSERT INTO `inventory` (`iHostID`, `iSysman`, `iSysproduct`, `iOtherTag`, `iBiosvendor`, `iBiosversion`, `iBiosdate`) VALUES
+        (12, 'Dell', '  ', 'INV-A', 'LENOVO', ' DJCN24WW ', ' 03/14/2022 '),
+        (14, 'Acer', 'G', '', 'AMI', '<b>F1</b>', '12/01/2021'),
+        (15, 'Acer', 'D', '', '', '  ', 'unknown'),
+        (20, 'Acer', 'R', '', 'Phoenix', 'RMCN58WW', '13/45/2020')"
+);
 // Only the installed version of gamma has a "2" in it.
 $pdo->exec(
     "INSERT INTO `hostFirmware` (`hfHostID`, `hfDeviceID`, `hfName`, `hfVendor`, `hfVersion`, `hfDate`) VALUES
@@ -59,7 +66,7 @@ $pdo->exec(
 
 // A request as the By host table sends it.
 $keys = [
-    'host', 'manufacturer', 'model', 'hardwareModel', 'devices', 'updates', 'date', 'policy',
+    'host', 'manufacturer', 'model', 'hardwareModel', 'biosVendor', 'biosVersion', 'biosDate', 'devices', 'updates', 'date', 'policy',
     'device', 'vendor', 'installed', 'offered', 'otherTag1', 'otherTag2'
 ];
 $request = static function (array $more = [], string $counts = 'false') use ($keys): array {
@@ -121,7 +128,28 @@ $t->check(
         $rows[12]['hardwareModel'], $rows[12]['policy'], $rows[12]['otherTag1']
     ] && '(blank)' === $rows[13]['manufacturer'] && '' === $rows[13]['hardwareModel']
 );
+$bios = static function (int $id) use ($rows): array {
+    return [$rows[$id]['biosVendor'] ?? null, $rows[$id]['biosVersion'] ?? null, $rows[$id]['biosDate'] ?? null];
+};
+$t->check(
+    'the BIOS columns come from the inventory, and the date sorts by time',
+    ['LENOVO', 'DJCN24WW', '2022-03-14'] === $bios(12) && ['AMI', '<b>F1</b>', '2021-12-01'] === $bios(14)
+);
+$t->check(
+    'a BIOS date that is not a date shows as it is stored, and an empty value is empty',
+    ['', '', 'unknown'] === $bios(15) && ['Phoenix', 'RMCN58WW', '13/45/2020'] === $bios(20)
+);
+$t->check('a host without an inventory has three empty BIOS values', ['', '', ''] === $bios(13));
 $types = $all['_searchtypes'];
+$t->check(
+    'the BIOS columns are text, and can group the list',
+    ['string', 'string', 'string'] === [
+        $types['biosVendor'] ?? null, $types['biosVersion'] ?? null, $types['biosDate'] ?? null
+    ] && [true, true, true] === [
+        $all['_groupable']['biosVendor'] ?? null, $all['_groupable']['biosVersion'] ?? null,
+        $all['_groupable']['biosDate'] ?? null
+    ]
+);
 $t->check(
     'the counts are numbers, Reported is a date, the device columns are text',
     ['num', 'num', 'date', 'string', 'string', 'string', 'string'] === [
@@ -163,6 +191,9 @@ foreach ([
     '9.9' => [],
     'gamma' => [14],
     'INV-A' => [12],
+    'DJCN24WW' => [12],
+    'Phoenix' => [20],
+    '2021-12' => [14],
 ] as $text => $expected) {
     $found = FirmwareApproval::hostGrid($regular, $request($search((string)$text)));
     $t->check(
@@ -175,13 +206,26 @@ $t->check(
     'a host found by one device keeps its full counts',
     3 === ($found[12]['devices'] ?? null) && 2 === ($found[12]['updates'] ?? null)
 );
+$found = array_column(FirmwareApproval::hostGrid($regular, $request($search('DJCN24WW')))['data'], null, 'id');
+$t->check(
+    'and so does a host found by its BIOS version',
+    3 === ($found[12]['devices'] ?? null) && 2 === ($found[12]['updates'] ?? null)
+);
+// Without the BIOS columns: their dates have a "2" too.
+$counts = static function (string $flag) use ($request, $search): array {
+    $sent = $request($search('2'), $flag);
+    $sent['columns'] = array_values(array_filter($sent['columns'], static function ($column) {
+        return 0 !== strpos($column['data'], 'bios');
+    }));
+    return $sent;
+};
 $t->check(
     'a search for 2 finds a version, not a host with two devices or updates',
-    [14] === $ids(FirmwareApproval::hostGrid($regular, $request($search('2'))))
+    [14] === $ids(FirmwareApproval::hostGrid($regular, $counts('false')))
 );
 $t->check(
     'without the globalSearch flag the counts would match',
-    [12, 13, 14] === $ids(FirmwareApproval::hostGrid($regular, $request($search('2'), 'true')))
+    [12, 13, 14] === $ids(FirmwareApproval::hostGrid($regular, $counts('true')))
 );
 
 // The Filter button.
@@ -192,6 +236,8 @@ foreach ([
     'Updates >= 1 compares numbers' => [$rule('updates', '>=', '1'), [12, 20]],
     'Devices = 2 compares numbers' => [$rule('devices', '=', '2'), [13]],
     'Reported after a day compares dates' => [$rule('date', '>', '1999-10-30'), [12, 14]],
+    'BIOS version = one version' => [$rule('biosVersion', '=', 'DJCN24WW'), [12]],
+    'BIOS vendor is empty lists the hosts with no vendor' => [$rule('biosVendor', 'null'), [13, 15, 16]],
 ] as $name => [$filter, $expected]) {
     $t->check($name, $expected === $ids(FirmwareApproval::hostGrid($regular, $request($filter))));
 }
@@ -202,10 +248,18 @@ $t->check(
 );
 
 // Order and paging.
-$byUpdates = ['order' => [['column' => '5', 'dir' => 'desc']]];
+$byUpdates = ['order' => [['column' => '8', 'dir' => 'desc']]];
 $t->check(
     'Updates sorts as a number, and the host ID orders equal values',
     [12, 20, 13, 14, 15, 16] === $ids(FirmwareApproval::hostGrid($regular, $request($byUpdates)))
+);
+$byBiosDate = $ids(FirmwareApproval::hostGrid(
+    $regular,
+    $request(['order' => [['column' => '6', 'dir' => 'asc']]])
+));
+$t->check(
+    'BIOS date sorts 12/01/2021 before 03/14/2022',
+    [13, 16, 20, 14, 12, 15] === $byBiosDate
 );
 $walk = [];
 for ($start = 0; $start < 6; $start += 2) {
@@ -227,6 +281,11 @@ $t->check(
 $t->check(
     'a search inside the site limit does not find another site',
     [12] === $ids(FirmwareApproval::hostGrid($site, $request($search('7.3'))))
+);
+$t->check(
+    'also not by its BIOS version',
+    [12] === $ids(FirmwareApproval::hostGrid($site, $request($search('DJCN24WW'))))
+        && [] === $ids(FirmwareApproval::hostGrid($site, $request($search('RMCN58WW'))))
 );
 
 // The devices of one host, as the open row reads them.
