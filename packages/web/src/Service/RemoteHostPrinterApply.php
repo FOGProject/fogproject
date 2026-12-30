@@ -90,7 +90,15 @@ final class RemoteHostPrinterApply extends FOGBase
     ): array {
         $key = $scheduled ? '' : ETag::lastingKey();
         return self::$DB->retryTransaction(static function () use (
-            $peer, $server, $sourceHost, $record, $catalog, $pairLock, $review, $key, $scheduled
+            $peer,
+            $server,
+            $sourceHost,
+            $record,
+            $catalog,
+            $pairLock,
+            $review,
+            $key,
+            $scheduled
         ): array {
             $pin = $pairLock();
             Authorization::resetCache();
@@ -181,11 +189,13 @@ final class RemoteHostPrinterApply extends FOGBase
         return array_fill_keys((array)json_decode((string)($row['raoApplied'] ?? ''), true), true);
     }
 
-    /** Keep prior imports so a scheduled run cannot reverse a local removal. */
+    /**
+     * Keep each printer that the host had, so a scheduled run cannot reverse a
+     * local removal. This includes a printer that a person assigned.
+     */
     private static function remember(string $server, int $host, array $known, array $current, array $adds): void
     {
-        $imported = array_filter($current, static fn (array $row): bool => (int)$row['paRemoteApplied'] === 1);
-        $history = $known + array_fill_keys(array_column($imported, 'paPrinterID'), true) + array_fill_keys($adds, true);
+        $history = $known + array_fill_keys(array_column($current, 'paPrinterID'), true) + array_fill_keys($adds, true);
         if ($history === $known) {
             return;
         }

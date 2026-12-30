@@ -240,6 +240,7 @@ class RemoteServerManagement extends FOGPage
                     'schedule-printers' => _('Host printer assignments'),
                     'schedule-printerChanges' => _('Printer assignments added'),
                     'schedule-printerPending' => _('Printer assignments to review'),
+                    'schedule-printerWithheld' => _('Hosts with printer assignments not shared'),
                     'schedule-printers-unsupported' => _('The source does not offer host printer assignments.'),
                     'apply-image-assignments' => _('Apply host image assignments'),
                     'apply-host-settings' => _('Apply host deployment settings'),

@@ -72,6 +72,10 @@ $read = static function (string $path) use ($wire, $source, $hosts, $catalog, &$
         foreach ($rows as &$row) {
             $row['printerHost'] = ['serverId' => $source, 'type' => 'host', 'id' => $row['id']];
             $row['printerAssignmentIds'] = $assignments[$row['id']];
+            if (!empty($sourceState['withheld'])) {
+                // The export leaves both fields out for a list that it does not share.
+                unset($row['printerHost'], $row['printerAssignmentIds']);
+            }
         }
         unset($row);
     }
@@ -168,6 +172,23 @@ $pin = static fn (): string => $peer['rsPin'];
 $preview = RemoteHostPrinterApply::take(3, $source, 11, $record, $entries, $pin, '');
 RemoteHostPrinterApply::take(3, $source, 11, $record, $entries, $pin, $preview['review']);
 $t->check('a fresh manual confirmation restores an assignment', $ids($chosen) === [42,41] && $audit() === 2);
+
+$sourceState['withheld'] = true;
+$run();
+$t->check('a list that the source does not share is not a success', $ids($chosen) === [42,41]
+    && 1 === ($status()['summary']['printerWithheld'] ?? null) && $status()['status'] === 'review');
+$sourceState['withheld'] = false;
+$run();
+$t->check('a shared list ends the review', 0 === $status()['summary']['printerWithheld'] && $status()['status'] === 'success');
+// A person assigned printer 42 and takes it away. The source has it too.
+$own = $rows($chosen)[0];
+$db->exec("DELETE FROM printerAssoc WHERE paHostID=$chosen AND paPrinterID=42");
+$assignments[11] = [31,32];
+$run();
+$t->check('a printer that a person assigned and removed stays removed', $ids($chosen) === [41]
+    && $status()['summary']['printerPending'] === 1 && $audit() === 2);
+$db->prepare('INSERT IGNORE INTO printerAssoc (paID,paHostID,paPrinterID,paIsDefault,paError)
+    SELECT MIN(paID)-1,?,42,?,? FROM printerAssoc')->execute([$chosen, $own[1], $own[3]]);
 
 $assignments[11] = [31,35];
 $sourceState['capable'] = false;

@@ -455,7 +455,7 @@ final class RemoteApplySchedule extends FOGBase
             $server,
             self::assignmentIds($apply)
         );
-        return ['apply' => $apply, 'catalog' => $catalog];
+        return ['apply' => $apply, 'catalog' => $catalog, 'records' => $records];
     }
 
     private static function selectAssignmentRecords(array $records, array $snapshot, array $config): array
@@ -561,7 +561,8 @@ final class RemoteApplySchedule extends FOGBase
                 // The host no longer resolves within the executing user's scope.
             }
         }
-        return ['printerChanges' => $changed, 'printerPending' => $pending];
+        return ['printerChanges' => $changed, 'printerPending' => $pending,
+            'printerWithheld' => RemoteHostSnapinApply::withheld($printers['records'], $server)];
     }
 
     private static function assumeUser(array $config): void
@@ -644,7 +645,7 @@ final class RemoteApplySchedule extends FOGBase
             'hostSettingsUnsupported' => !empty($result['hostSettingsUnsupported'])]
             + array_intersect_key($result, array_flip([
                 'snapinChanges', 'snapinPending', 'snapinWithheld', 'snapinAssignmentsUnsupported',
-                'printerChanges', 'printerPending', 'printerAssignmentsUnsupported',
+                'printerChanges', 'printerPending', 'printerWithheld', 'printerAssignmentsUnsupported',
             ]));
         $changed = $counts['created'] + $counts['updated'] + $visibilityChanges;
         if ($changed) {
@@ -659,7 +660,7 @@ final class RemoteApplySchedule extends FOGBase
             [$now,$now + 60 * $config['interval'],
                 $counts['conflicts'] || $counts['pending'] || $counts['missing']
                     || !empty($counts['snapinPending']) || !empty($counts['snapinWithheld'])
-                    || !empty($counts['printerPending']) ? 'review' : 'success',
+                    || !empty($counts['printerPending']) || !empty($counts['printerWithheld']) ? 'review' : 'success',
                 json_encode($counts, JSON_THROW_ON_ERROR),$id]
         );
     }

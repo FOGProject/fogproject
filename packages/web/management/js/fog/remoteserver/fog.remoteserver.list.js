@@ -163,7 +163,8 @@
       }
     });
     ['created', 'updated', 'conflicts', 'pending', 'missing', 'unshared',
-      'snapinChanges', 'snapinPending', 'snapinWithheld', 'printerChanges', 'printerPending'].forEach(function(key) {
+      'snapinChanges', 'snapinPending', 'snapinWithheld', 'printerChanges', 'printerPending',
+      'printerWithheld'].forEach(function(key) {
       if (config.summary && Object.prototype.hasOwnProperty.call(config.summary, key)) {
         status.push(e(t('schedule-' + key)) + ' ' + e(config.summary[key]));
       }
