@@ -1630,6 +1630,19 @@ $actAs(2);
 $setPerms(['remoteserver.*']);
 list($status, $body) = $call('getRemoteGroups', [], ['id' => 9]);
 $t->check('groups: the list names the source groups', 200 === $status && [['name' => 'lab']] === ($body['data'] ?? null));
+// A token that the source does not know any more: no permission helps (#4405).
+$pdo->exec('UPDATE `remoteServers` SET `rsTokenCipher` = ' . $pdo->quote(RemoteSecret::encrypt('old-token')) . ' WHERE `rsID` = 9');
+foreach (['getRemoteImages', 'getRemoteGroups'] as $method) {
+    list($status, $body) = $call($method, [], ['id' => 9]);
+    $text = (string)($body['error'] ?? '');
+    $t->check("$method: a source that answers 401: $text", 409 === $status && false !== strpos($text, '(HTTP 401)')
+        && false !== strpos($text, 'revoked, expired or disabled') && false === strpos($text, 'needs'));
+}
+$pdo->exec('UPDATE `remoteServers` SET `rsTokenCipher` = ' . $pdo->quote(RemoteSecret::encrypt(RPF_API_TOKEN)) . ' WHERE `rsID` = 9');
+$world->exportDenied = ['group'];
+$text = (string)($call('getRemoteGroups', [], ['id' => 9])[1]['error'] ?? '');
+$world->exportDenied = [];
+$t->check("getRemoteGroups: a 403 names the permission: $text", false !== strpos($text, '(HTTP 403)') && false !== strpos($text, 'needs group.view'));
 list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
 $t->check(
     'pull group without group.create and host.create is refused and imports nothing',

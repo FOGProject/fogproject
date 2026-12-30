@@ -376,6 +376,7 @@ class RemoteServerManagement extends FOGPage
                     'confirm-pin' => _('Confirm pin'),
                     'confirm-new-pin' => _('Confirm new pin'),
                     'save-token' => _('Save token and test'),
+                    'replace-token' => _('Replace token'),
                     'show-images' => _('Show source images'),
                     'show-groups' => _('Show source groups'),
                     // The same buttons, while their list is open (#3042).
@@ -1363,7 +1364,7 @@ class RemoteServerManagement extends FOGPage
         }
         $path = RemotePrinterCatalog::PATH . ($source ? '?printer=' . $source : ($after ? '?after=' . $after : ''));
         // A * scope opens every other list of a source, but not this one.
-        $refused = _('The source server refused the token (HTTP %d). On the source server, the scope list of the token must name printercatalog.export: the scope * does not include it. The user of the token needs printercatalog.export and printer.view.');
+        $refused = _('The source server refused the token (HTTP 403). On the source server, the scope list of the token must name printercatalog.export: the scope * does not include it. The user of the token needs printercatalog.export and printer.view. To save another token here, select Replace token on this server\'s card.');
         $page = RemotePrinterCatalog::decode(self::_request(
             $row,
             self::_readyToken($row),
@@ -1373,8 +1374,7 @@ class RemoteServerManagement extends FOGPage
             RemotePrinterCatalog::MAX_BYTES,
             '',
             [
-                401 => sprintf($refused, 401),
-                403 => sprintf($refused, 403),
+                403 => $refused,
                 404 => _('The source server has no printer list. Update FOG on the source server, then try again.')
             ]
         ), $after, $source);
@@ -4206,7 +4206,16 @@ class RemoteServerManagement extends FOGPage
         if (isset($texts[$status])) {
             throw new \Exception($texts[$status], HTTPResponseCodes::HTTP_CONFLICT);
         }
-        if (401 === $status || 403 === $status) {
+        // 409, not the source's code: a 401 or 403 here would read as this
+        // server refusing the administrator.
+        if (401 === $status) {
+            // The source does not know the token, so no permission helps (#4405).
+            throw new \Exception(
+                _('The source server refused the token (HTTP 401). The token is revoked, expired or disabled. Save a new token on this server\'s card.'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+        if (403 === $status) {
             throw new \Exception(
                 '' === $needs
                     ? sprintf(_('The source server refused the token (HTTP %d).'), $status)
@@ -4215,8 +4224,6 @@ class RemoteServerManagement extends FOGPage
                         $status,
                         $needs
                     ),
-                // 409, not the source's code: a 401 or 403 here would read as
-                // this server refusing the administrator.
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }
