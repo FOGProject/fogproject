@@ -201,7 +201,15 @@ class Printer_Deployment extends ReportManagement
                 'default' => $default,
                 'state' => self::state($reported, $missing, $extra, $error),
                 'error' => $error,
-                'observedAt' => (string)($row['hspObservedAt'] ?? '')
+                'observedAt' => self::storedStamp(
+                    $row['hspObservedAt'] ?? '',
+                    true
+                ),
+                'observedAt__display' => self::storedStamp(
+                    $row['hspObservedAt'] ?? '',
+                    true,
+                    true
+                )
             ];
         }
 

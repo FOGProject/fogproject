@@ -160,7 +160,7 @@ class WakeRelay extends FOGBase
                 ->set('requestedAt', $requestedAt)
                 ->set('expiresAt', $expiresAt)
                 ->set('status', self::STATUS_PENDING)
-                ->set('requestedBy', substr(trim((string)$by), 0, 255))
+                ->set('requestedBy', mb_substr(trim((string)$by), 0, 255))
                 ->save();
         }
 
@@ -278,7 +278,7 @@ class WakeRelay extends FOGBase
             // be a lie -- and FOG's existing wake path cannot tell the
             // difference at all.
             ->set('packets', max(0, (int)($body['packets'] ?? 0)))
-            ->set('detail', substr(
+            ->set('detail', mb_substr(
                 trim((string)($body['details'] ?? '')),
                 0,
                 self::MAX_DETAIL

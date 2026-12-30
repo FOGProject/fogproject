@@ -16,7 +16,9 @@
 #  - the reason that "Pull all images" did not add an image is text, and the
 #    edit form shows and sends that option (#3089);
 #  - a source printer is mapped, unlinked, or made here with the form of the
-#    printer page, for the name and the type that the list showed (#3089).
+#    printer page, for the name and the type that the list showed (#3089);
+#  - a saved link shows at once, also when the source refuses then (#4405);
+#  - the token of a ready server can be replaced (#4405).
 #
 # jsdom is found from FOG_JSDOM_PATH, then the repo, ~/.npm/_npx and the
 # global npm root. With node, php or jsdom missing the test FAILS if CI is
@@ -527,7 +529,7 @@ const texts = p => p.toasts.map(toast => toast[1]);
     expected: String(expected)});
   await p.tick(7, 'printers', 'Desk');
   await p.click(7, 'map-printer');
-  const choice = p.$('#remoteserver-map-printer-local');
+  const choiceOf = page => page.$('#remoteserver-map-printer-local'), choice = choiceOf(p);
   same('Map printer: the dialog names the printer and offers the local ones as text', [true, 'Desk', ['Choose', '<b>Room</b> here', 'Lab here'], 0],
     [p.shows('map-printer'), p.$('#remoteserver-map-printer-modal .remoteserver-printer-name').text(),
       choice.find('option').get().map(o => p.$(o).text()), choice.find('b').length]);
@@ -626,6 +628,136 @@ const texts = p => p.toasts.map(toast => toast[1]);
   same('printers: and the post names the server ID of the link', ['cd'.repeat(16), '1', '9'],
     (one => [one.serverId, one.source, one.expected])(p.posts().pop()[1]));
 
+  // The source refuses from here: each row shows what was saved, before the
+  // source answers and after it refused (#4405).
+  const mixed = printers();
+  p = await open({getRemotePrinters: Object.assign(mixed, {data: mixed.data.concat(gone(7, 'cd'.repeat(16)))})});
+  p.printerForm = html.printerForm;
+  await p.click(7, 'show-printers');
+  delete p.answers.getRemotePrinters;
+  const local = () => Object.fromEntries(p.rows(7, 'printers').map(tr => [p.$(tr).children().first().text(), p.$(tr).children().last().text()]));
+  // In the order of the table, which is by name.
+  const kept = {Desk: '', Hall: 'A printer that you may not see', Lab: 'Lab here', Plot: '', Room: '<b>Room</b> here'};
+  const refuse = async () => {
+    same('a saved row: the list asks the source', 'getRemotePrinters', p.last().sub);
+    p.last().reply(409, {error: 'The source refused.'});
+    await lib.settle();
+  };
+  await p.tick(7, 'printers', 'Lab', 'Source printer 7');
+  await p.click(7, 'unlink-printer');
+  await p.press('#remoteserver-unlink-printer-commit');
+  p.last().reply(200, {msg: 'ok'});
+  p.last().reply(200, {msg: 'ok'});
+  same('a saved row: an unlink shows before the source answers', '', local().Lab);
+  same('a saved row: and the row of a printer that is gone goes', false, 'Source printer 7' in local());
+  await refuse();
+  same('a saved row: an unlink stays when the source refuses', Object.assign({}, kept, {Lab: ''}), local());
+  await p.tick(7, 'printers', 'Lab');
+  same('a saved row: and Unlink is off for it', [['Lab'], ['map-printer', 'create-printer'], NOT_LINKED],
+    [p.ticked(7, 'printers'), p.on(7, 'printers'), why()[0]]);
+  await p.click(7, 'map-printer');
+  choiceOf(p).val('8').trigger('change');
+  await p.press('#remoteserver-map-printer-commit');
+  same('a saved row: the next post names no local printer', '0', p.last().data.expected);
+  p.last().reply(200, {msg: 'ok', localId: 8});
+  same('a saved row: a map shows before the source answers', '<b>Room</b> here', local().Lab);
+  await refuse();
+  same('a saved row: a map stays when the source refuses', Object.assign({}, kept, {Lab: '<b>Room</b> here'}), local());
+  same('a saved row: and Unlink is on for it', [['Lab'], ['unlink-printer', 'map-printer', 'create-printer']],
+    [p.ticked(7, 'printers'), p.on(7, 'printers')]);
+  await p.tick(7, 'printers', 'Lab', 'Desk');
+  await p.click(7, 'create-printer');
+  p.w.Element.prototype.getClientRects = function() { return this.closest('.d-none') ? [] : [1]; };
+  p.$('#remoteserver-create-printer-form [name=printer]').val(' New one ');
+  p.$('#remoteserver-create-printer-form [name=printertype]').val('iPrint').trigger('change');
+  await lib.settle();
+  p.$('#remoteserver-create-printer-form .iprint [name=port]').val('9100');
+  await p.press('#remoteserver-create-printer-commit');
+  p.last().reply(200, {msg: 'ok', localId: 12});
+  await refuse();
+  same('a saved row: a new local printer stays when the source refuses', 'New one', local().Desk);
+  await p.click(7, 'map-printer');
+  same('a saved row: and it can be chosen for a printer', ['12', 'New one'],
+    [choiceOf(p).val(), choiceOf(p).find('option:selected').text()]);
+  await p.press('#remoteserver-map-printer-close');
+  // Refresh empties the table until the source answers.
+  await p.tick(7, 'printers', 'Desk', 'Room');
+  await p.click(7, 'unlink-printer');
+  await refresh(p, 7, 'printers');
+  await p.press('#remoteserver-unlink-printer-commit');
+  p.last().reply(200, {msg: 'ok'});
+  await refuse();
+  same('a saved row: an unlink during a Refresh stays too', '', local().Room);
+
+  // An answer that comes late changes the list, not the dialog that is open.
+  p = await open();
+  await p.click(7, 'show-printers');
+  await p.tick(7, 'printers', 'Lab');
+  await p.click(7, 'map-printer');
+  choiceOf(p).val('8').trigger('change');
+  await p.press('#remoteserver-map-printer-commit');
+  const lateMap = p.last();
+  await p.press('#remoteserver-map-printer-close');
+  await p.click(7, 'unlink-printer');
+  lateMap.reply(200, {msg: 'ok', localId: 8});
+  await p.press('#remoteserver-unlink-printer-commit');
+  same('a late answer: the dialog posts the printer that it shows', [['Lab (Lab here)'], '9'],
+    [p.names('unlink-printer'), p.last().data.expected]);
+
+  // The images: the same, for an unlink and a pick (#4405).
+  const away = image(9, 'Away', {transferable: false, gone: true, link: link(19, 'idle')});
+  p = await open({getRemoteImages: {data: images().data.concat(away)}});
+  await p.click(7, 'show-images');
+  delete p.answers.getRemoteImages;
+  const copies = () => p.rows(7, 'images').map(tr => p.$(tr).children().get().map(td => p.$(td).text())).map(c => [c[0], c[4], c[5]]);
+  const start = copies();
+  const now = changed => start.map(row => changed[row[0]] ? [row[0]].concat(changed[row[0]]) : row).filter(row => row.length === 3);
+  const refuseImages = async () => {
+    same('a saved image: the list asks the source', 'getRemoteImages', p.last().sub);
+    p.last().reply(409, {error: 'The source refused.'});
+    await lib.settle();
+  };
+  await p.tick(7, 'images', 'B', 'Away');
+  await p.click(7, 'unlink');
+  await p.press('#remoteserver-unlink-commit');
+  p.last().reply(200, {msg: 'ok'});
+  p.last().reply(200, {msg: 'ok'});
+  const unlinked = now({B: ['', ''], Away: ['gone']});
+  same('a saved image: an unlink shows before the source answers, and an image that is gone goes', unlinked, copies());
+  await refuseImages();
+  same('a saved image: an unlink stays when the source refuses', unlinked, copies());
+  await p.tick(7, 'images', 'B');
+  same('a saved image: and only Pull is on for it', [['B'], ['pull-open']], [p.ticked(7, 'images'), p.on(7, 'images')]);
+  await p.click(7, 'pull-open');
+  same('a saved image: and the pull form has its name and path', ['B here', '/images/2'],
+    [p.$('#remoteserver-pull-name').val(), p.$('#remoteserver-pull-path').val()]);
+  await p.press('#remoteserver-pull-commit');
+  p.last().reply(202, {msg: 'ok', imageid: 70, link: link(30, 'new', {auto: 1})});
+  const picked = now({B: ['New', 'Yes'], Away: ['gone']});
+  same('a saved image: a pick shows before the source answers', picked, copies());
+  await refuseImages();
+  same('a saved image: a pick stays when the source refuses', picked, copies());
+  same('a saved image: and the buttons of a linked image are on', [['B'], ['unlink', 'pull-now', 'auto-on', 'auto-off']],
+    [p.ticked(7, 'images'), p.on(7, 'images')]);
+  await p.click(7, 'unlink');
+  await p.press('#remoteserver-unlink-commit');
+  same('a saved image: the next post names the new link', ['unlink', {link: '30'}], p.posts().pop());
+
+  // The snapins: a pick.
+  p = await open();
+  await p.click(7, 'show-snapins');
+  delete p.answers.getRemoteSnapins;
+  await p.tick(7, 'snapins', 'Snapin 1');
+  await p.click(7, 'pick-snapin');
+  p.$('form.modal-content').trigger('submit');
+  p.last().reply(202, {msg: 'ok', id: 5, state: 'queued'});
+  same('a saved snapin: a pick shows before the source answers', ['Queued'], p.cells(7, 'snapins', 3));
+  same('a saved snapin: the list asks the source', 'getRemoteSnapins', p.last().sub);
+  p.last().reply(409, {error: 'The source refused.'});
+  await lib.settle();
+  same('a saved snapin: a pick stays when the source refuses, and Pick is off', [['Queued'], [], 'The last pick of this snapin is not finished.'],
+    [p.cells(7, 'snapins', 3), p.on(7, 'snapins'), p.btn(7, 'pick-snapin').attr('data-hint')]);
+
   p = await open({getRemotePrinters: Object.assign(printers(), {local: []})});
   await p.click(7, 'show-printers');
   await p.tick(7, 'printers', 'Desk');
@@ -637,6 +769,61 @@ const texts = p => p.toasts.map(toast => toast[1]);
   await lib.settle(60);
   same('printers: the requests follow the cursor', [[0, 1, 2], 3], [p.reads.filter(r => r.sub === SUBS.printers).map(r => r.after),
     p.table(7, 'printers').rows().count()]);
+
+  // ------------------------------------------------- Replace token (#4405)
+  p = await open();
+  const tokenBox = () => p.btn(7, 'new-token'), input = () => p.btn(7, 'token');
+  const labels = () => tokenBox().find('button').get().map(b => p.$(b).text());
+  same('Replace token: a ready card shows no box', [1, 0], [p.btn(7, 'replace-token').length, input().length]);
+  await p.click(7, 'show-printers');
+  await p.click(7, 'replace-token');
+  await p.click(7, 'replace-token');
+  const help = () => tokenBox().find('p').get().map(line => p.$(line).text());
+  const HELP = ['Save an API token of the source. The token is tested before it is saved and is never shown again.',
+    'The pin and the links stay. Snapin pulls that wait or run stop.'];
+  const PULL_ALL = 'Pull all images then uses your account. If you may not create images here, or cannot use its storage group, it turns off.';
+  const STOPS = 'The scheduled Apply stops. Run Apply once, then save the schedule again.';
+  same('Replace token: one empty password box, the help, Save and Close', [1, 'password', '', 'API token', HELP, ['Save token and test', 'Close']],
+    [input().length, input().attr('type'), input().val(), input().attr('placeholder'), help(), labels()]);
+  input().val('typed');
+  await p.click(7, 'close-token');
+  same('Replace token: Close puts the card back, and an open list stays', [0, 5], [tokenBox().length, p.rows(7, 'printers').length]);
+  await p.click(7, 'replace-token');
+  same('Replace token: the box is empty when it opens again', '', input().val());
+  await p.click(7, 'save-token');
+  same('Replace token: the server answers an empty box', ['settoken', {id: '7', token: ''}], p.posts().pop());
+  p.last().reply(400, {error: 'The token must be 1 to 4096 bytes.'});
+  await lib.settle();
+  input().val('new token');
+  await p.click(7, 'save-token');
+  same('Replace token: the post', ['settoken', {id: '7', token: 'new token'}], p.posts().pop());
+  asked = p.reads.length;
+  p.last().reply(409, {error: 'Refused.'});
+  await lib.settle();
+  same('Replace token: a refusal keeps the box open and empty', [1, '', false, 'Refused.', asked],
+    [tokenBox().length, input().val(), p.btn(7, 'save-token').prop('disabled'), texts(p).pop(), p.reads.length]);
+  input().val('another');
+  await p.click(7, 'save-token');
+  delete p.answers.getRemoteServerList;
+  p.last().reply(202, {msg: 'The source accepted the token.'});
+  await lib.settle();
+  same('Replace token: a saved token closes the box and shows the message', [0, 'The source accepted the token.', 'getRemoteServerList'],
+    [tokenBox().length, texts(p).pop(), p.last().sub]);
+  const plan = enabled => ({enabled: enabled, ready: true, status: 'waiting', interval: 15, groupIds: [], site: 0});
+  p = await open({}, [{id: 7, pullAll: 1, schedule: plan(true)}, {id: 8, pullAll: 0, schedule: plan(false)}, {id: 9, state: 'needs_token', schedule: plan(true)}]);
+  await p.click(7, 'replace-token');
+  same('Replace token: what happens to Pull all images and a schedule that are on', HELP.concat(PULL_ALL, STOPS), help());
+  input().val('typed here');
+  await p.click(7, 'replace-token');
+  same('Replace token: a second click on the same card keeps the box', 'typed here', input().val());
+  p.card(8).find('[name=enabled]').prop('checked', true);
+  await p.click(8, 'replace-token');
+  same('Replace token: a schedule that is not saved as on does not', HELP, p.btn(8, 'new-token').find('p').get().map(line => p.$(line).text()));
+  same('Replace token: a second card closes the box of the first, with its typed token', [0, 1], [tokenBox().length, p.btn(8, 'new-token').length]);
+  same('Replace token: a server with no token gets no line on what stops', [1, false],
+    [p.btn(9, 'token').length, /stop/.test(p.btn(9, 'token').parent().children('p').text())]);
+  p = await open({}, null, html.view);
+  same('Replace token: not for a user who may only view', [1, 0], [p.btn(7, 'test-run').length, p.btn(7, 'replace-token').length]);
 
   // ------------------------------------- open, close, open again, and refused loads
   for (const kind of KINDS) {

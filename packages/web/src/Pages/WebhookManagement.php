@@ -249,9 +249,9 @@ class WebhookManagement extends FOGPage
             [],
             [],
             [],
-            ['width' => 22],
-            ['width' => 22],
-            ['width' => 22],
+            [],
+            [],
+            [],
             []
         ];
 

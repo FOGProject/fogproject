@@ -96,7 +96,7 @@ class RegProfileManagement extends FOGPage
             [],
             [],
             [],
-            ['width' => 5]
+            []
         ];
     }
     /**

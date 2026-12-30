@@ -809,7 +809,7 @@ class Snapins extends FOGBase
             throw new \RuntimeException('no such snapin', 404);
         }
         $exitcode = self::exitCode($exitcode);
-        $details = substr(trim((string)$details), 0, self::MAX_DETAILS);
+        $details = mb_substr(trim((string)$details), 0, self::MAX_DETAILS);
         $outcome = self::outcome($Snapin, $status, $exitcode);
         $date = self::niceDate()->format('Y-m-d H:i:s');
         $HostName = (string)$Host->get('name');
@@ -837,7 +837,7 @@ class Snapins extends FOGBase
             // The cap: this answer fails the task, and the job continues
             // (or aborts) as for any failure.
             $outcome = self::OUTCOME_FAILED;
-            $details = substr(
+            $details = mb_substr(
                 sprintf(
                     _('Reboot and run again limit (%d) reached.'),
                     $limit
@@ -1009,7 +1009,7 @@ class Snapins extends FOGBase
                 'subjectID' => (int)$Host->get('id'),
                 'subjectLabel' => (string)$Host->get('name'),
                 'renderable' => 1,
-                'text' => substr(
+                'text' => mb_substr(
                     sprintf(
                         'snapin "%s" (task %d) %s%s',
                         $name,

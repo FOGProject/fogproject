@@ -179,7 +179,7 @@ class SoftwareFacts extends FOGBase
             }
             $row = [];
             foreach (self::WIDTHS as $field => $width) {
-                $row[$field] = substr(
+                $row[$field] = mb_substr(
                     trim((string)($entry[$field] ?? '')),
                     0,
                     $width

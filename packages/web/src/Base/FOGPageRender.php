@@ -141,7 +141,7 @@ trait FOGPageRender
         ];
         $this->attributes = [
             [],
-            ['width' => 16]
+            []
         ];
         if ($single) {
             array_splice($this->headerData, 1, 0, [$single['header']]);

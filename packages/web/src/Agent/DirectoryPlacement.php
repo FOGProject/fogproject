@@ -192,7 +192,7 @@ class DirectoryPlacement extends FOGBase
     {
         $Directory
             ->set('placementAt', self::stamp())
-            ->set('placementError', substr(trim((string)$error), 0, 255))
+            ->set('placementError', mb_substr(trim((string)$error), 0, 255))
             ->save();
     }
 

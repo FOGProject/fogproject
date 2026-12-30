@@ -4257,7 +4257,7 @@ class IpxeBootMenu extends BootMenuBase
                 'type' => $type,
                 'subjectType' => $subjectType,
                 'subjectID' => (int)$subjectID,
-                'subjectLabel' => substr($label, 0, 255),
+                'subjectLabel' => $label,
                 'outcome' => $outcome,
                 'affectedCount' => Audit::ALLOWED === $outcome ? 1 : 0,
                 'renderable' => 1,

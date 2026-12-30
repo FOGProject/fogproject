@@ -142,7 +142,8 @@
     });
 
     var onPrinterHostDefaultCheckboxSelect = function(e) {
-        var method = printerHostDefaultUpdateBtn.attr('method'),
+        var box = this,
+            method = printerHostDefaultUpdateBtn.attr('method'),
             action = printerHostDefaultUpdateBtn.attr('action'),
             opts = {};
         if (this.checked) {
@@ -158,6 +159,8 @@
         }
         $.apiCall(method,action,opts,function(err) {
             if (err) {
+                // As in $.checkItemUpdate(): the server changed nothing.
+                box.checked = !box.checked;
                 return;
             }
             printerHostsTable.draw(false);

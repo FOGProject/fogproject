@@ -5482,7 +5482,7 @@ class ImageManagement extends FOGPage
         $this->attributes = [
             [],
             [],
-            ['width' => 5],
+            [],
             []
         ];
         if (SiteScope::sitesInUse()) {

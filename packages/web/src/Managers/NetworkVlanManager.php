@@ -321,7 +321,7 @@ class NetworkVlanManager extends FOGManagerController
         $st->execute(
             [
                 $deadline,
-                substr((string)$message, 0, self::MAX_MESSAGE),
+                mb_substr((string)$message, 0, self::MAX_MESSAGE),
                 $now,
                 (int)$id,
             ]
@@ -359,7 +359,7 @@ class NetworkVlanManager extends FOGManagerController
             [
                 $state,
                 $action,
-                substr((string)$message, 0, self::MAX_MESSAGE),
+                mb_substr((string)$message, 0, self::MAX_MESSAGE),
                 $now,
                 (int)$id,
             ]
@@ -385,7 +385,7 @@ class NetworkVlanManager extends FOGManagerController
             . '`nvUpdatedAt` = ? WHERE `nvID` = ?'
             . " AND `nvState` = 'confirmed'"
         );
-        $st->execute([substr((string)$message, 0, self::MAX_MESSAGE), $now, (int)$id]);
+        $st->execute([mb_substr((string)$message, 0, self::MAX_MESSAGE), $now, (int)$id]);
         return 1 === $st->rowCount();
     }
     /**

@@ -392,7 +392,7 @@ FogTestHarness::setStatic(
 list($html, $messages) = nieDraw([new LogViewerManagement(), 'index']);
 $t->check(
     'log viewer: the node name shows as text: ' . implode('; ', $messages),
-    false !== strpos($html, '<option disabled> ------- node name' . NIE_ESCAPED . ' ------- </option>')
+    false !== strpos($html, '<optgroup label="node name' . NIE_ESCAPED . '">')
 );
 $t->check('log viewer: no raw tag is in the page', false === stripos($html, '<script'));
 

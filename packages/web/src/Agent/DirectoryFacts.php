@@ -120,7 +120,7 @@ class DirectoryFacts extends FOGBase
         $Directory->set('joined', $joined ? 1 : 0);
 
         foreach (self::FIELDS as $key => $field) {
-            $value = substr(
+            $value = mb_substr(
                 trim((string)($block[$key] ?? '')),
                 0,
                 self::WIDTHS[$field]
@@ -163,7 +163,7 @@ class DirectoryFacts extends FOGBase
                 'subjectLabel' => (string)$Host->get('name'),
                 'renderable' => 1,
                 'affectedCount' => 1,
-                'text' => substr(
+                'text' => mb_substr(
                     'agent reported directory membership: '
                     . self::describe($Directory),
                     0,

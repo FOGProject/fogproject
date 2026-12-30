@@ -468,7 +468,7 @@ class DirectoryPlacementIntent extends FOGBase
             'permission' => 'host.edit',
             'affectedCount' => 1,
             'renderable' => 1,
-            'text' => substr('cleared the ' . $cleared[1] . ' OU placement review of computer object ' . $cleared[0] . ' by ' . substr((string)$actor, 0, 100), 0, Audit::MAX_DETAIL)
+            'text' => mb_substr('cleared the ' . $cleared[1] . ' OU placement review of computer object ' . $cleared[0] . ' by ' . mb_substr((string)$actor, 0, 100), 0, Audit::MAX_DETAIL)
         ]);
     }
 
@@ -841,10 +841,10 @@ class DirectoryPlacementIntent extends FOGBase
      */
     private static function _resultRecord($success, $result, $projection)
     {
-        $preview = substr((string)$result, 0, 512);
+        $preview = mb_substr((string)$result, 0, 512);
         $record = ['version' => 1, 'ldap_success' => $success,
             'ldap_result' => $preview, 'ldap_result_sha256' => hash('sha256', (string)$result),
-            'facts_projection' => $projection, 'truncated' => strlen((string)$result) > 512];
+            'facts_projection' => $projection, 'truncated' => mb_strlen((string)$result) > 512];
         do {
             // ASCII only (\uXXXX escapes): the column is utf8mb3 and a
             // four-byte character in a directory answer would fail the write.
@@ -853,7 +853,7 @@ class DirectoryPlacementIntent extends FOGBase
             if (strlen($encoded) <= 512) {
                 return $encoded;
             }
-            $preview = substr($preview, 0, max(0, strlen($preview) - 32));
+            $preview = mb_substr($preview, 0, max(0, mb_strlen($preview) - 32));
             $record['ldap_result'] = $preview;
             $record['truncated'] = true;
         } while (true);
@@ -1022,7 +1022,7 @@ class DirectoryPlacementIntent extends FOGBase
                     'type' => 'agent.directory.move', 'subjectType' => 'host',
                     'subjectID' => (int)$host->get('id'), 'subjectLabel' => (string)$host->get('name'),
                     'renderable' => 1, 'affectedCount' => 1,
-                    'text' => substr('moved the computer object to ' . $ou, 0, Audit::MAX_DETAIL),
+                    'text' => mb_substr('moved the computer object to ' . $ou, 0, Audit::MAX_DETAIL),
                     'authSource' => Principal::AUTH_SOURCE
                 ]);
             } catch (\Throwable $auditError) {

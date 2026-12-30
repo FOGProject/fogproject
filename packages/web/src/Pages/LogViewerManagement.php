@@ -362,15 +362,13 @@ class LogViewerManagement extends FOGPage
         ob_start();
         echo '<select name="logtype" class="fog-select2" id="logToView">';
         foreach ($files as $nodename => &$filearray) {
-            $first = true;
+            if (!$filearray) {
+                continue;
+            }
+            // A group, so that a search in the list keeps the name of the
+            // node above its logs (#4411).
+            printf('<optgroup label="%s">', \Initiator::e($nodename));
             foreach ((array)$filearray as $value => &$file) {
-                if ($first) {
-                    printf(
-                        '<option disabled> ------- %s ------- </option>',
-                        \Initiator::e($nodename)
-                    );
-                    $first = false;
-                }
                 printf(
                     '<option value="%s||%s"%s>%s</option>',
                     \Initiator::e(base64_encode((string)($ip[$nodename] ?? ''))),
@@ -384,6 +382,7 @@ class LogViewerManagement extends FOGPage
                 );
                 unset($file);
             }
+            echo '</optgroup>';
             unset($filearray);
         }
         unset($files);

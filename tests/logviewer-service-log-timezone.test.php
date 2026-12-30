@@ -38,7 +38,7 @@ $results[] = [
     'logtoview.php declares convertServiceLogTimestamps()',
 ];
 $results[] = [
-    (bool)preg_match('#\$output\s*=\s*convertServiceLogTimestamps\(\$output\)#', $src),
+    (bool)preg_match('#\$output\s*=\s*convertServiceLogTimestamps\(\$output, \$clock\)#', $src),
     'vals() runs the raw file text through convertServiceLogTimestamps() '
         . 'before returning it',
 ];

@@ -184,8 +184,24 @@ class Directory_Membership extends ReportManagement
                 ),
                 'placement' => self::placement($row),
                 'join' => self::join($row),
-                'observedAt' => (string)($row['hdObservedAt'] ?? ''),
-                'checkin' => (string)($row['hostAgentCheckin'] ?? '')
+                'observedAt' => self::storedStamp(
+                    $row['hdObservedAt'] ?? '',
+                    true
+                ),
+                'observedAt__display' => self::storedStamp(
+                    $row['hdObservedAt'] ?? '',
+                    true,
+                    true
+                ),
+                'checkin' => self::storedStamp(
+                    $row['hostAgentCheckin'] ?? '',
+                    true
+                ),
+                'checkin__display' => self::storedStamp(
+                    $row['hostAgentCheckin'] ?? '',
+                    true,
+                    true
+                )
             ];
         }
 

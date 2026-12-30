@@ -302,6 +302,15 @@ class Audit extends FOGBase
      */
     const MAX_DETAIL = 512;
     /**
+     * The size of auditLog.alSubjectLabel, in characters.
+     */
+    const MAX_LABEL = 255;
+    /**
+     * The size of auditChange.acSubjectLabel, history.hSubjectLabel and
+     * history.hUser, in characters. A name can be longer (#4406).
+     */
+    const MAX_COPIED_NAME = 200;
+    /**
      * The synthetic actor for a write no person made. Also for one made during
      * an impersonation when the administrator's name cannot be read (actor()).
      *
@@ -389,7 +398,7 @@ class Audit extends FOGBase
             'type' => (string)($row['type'] ?? ''),
             'subjectType' => (string)($row['subjectType'] ?? ''),
             'subjectID' => (int)($row['subjectID'] ?? 0),
-            'subjectLabel' => (string)($row['subjectLabel'] ?? ''),
+            'subjectLabel' => self::fit($row['subjectLabel'] ?? '', self::MAX_LABEL),
             'permission' => (string)($row['permission'] ?? ''),
             'outcome' => (string)($row['outcome'] ?? self::ALLOWED),
             'affectedCount' => (int)($row['affectedCount'] ?? 0),
@@ -596,7 +605,7 @@ class Audit extends FOGBase
             self::$_current
                 ->set('subjectType', strtolower((string)$subjectType))
                 ->set('subjectID', (int)$subjectID)
-                ->set('subjectLabel', (string)$subjectLabel)
+                ->set('subjectLabel', self::fit($subjectLabel, self::MAX_LABEL))
                 ->save();
         } catch (\Exception $e) {
             self::_writeFailed((string)$e->getMessage());
@@ -678,6 +687,20 @@ class Audit extends FOGBase
         }
     }
     /**
+     * Cuts a name to the size of the column that keeps a copy of it. The
+     * server refuses the whole row when the copy is too long (#4406). The size
+     * is in characters, as the server counts them.
+     *
+     * @param mixed $name the name
+     * @param int   $size the size of the column
+     *
+     * @return string
+     */
+    public static function fit($name, $size)
+    {
+        return mb_substr((string)$name, 0, $size, 'UTF-8');
+    }
+    /**
      * Bounds a reason string to something a log viewer can print.
      *
      * @param string $detail the reason
@@ -686,9 +709,9 @@ class Audit extends FOGBase
      */
     private static function _trim($detail)
     {
-        return strlen($detail) > self::MAX_DETAIL
-            ? substr($detail, 0, self::MAX_DETAIL) . '...'
-            : $detail;
+        $cut = self::fit($detail, self::MAX_DETAIL);
+
+        return $cut === (string)$detail ? $cut : $cut . '...';
     }
     /**
      * Records the change rows for one subject.
@@ -755,7 +778,7 @@ class Audit extends FOGBase
                     ->set('auditID', (int)$audit->get('id'))
                     ->set('subjectType', $subjectType)
                     ->set('subjectID', (int)$subjectID)
-                    ->set('subjectLabel', (string)$subjectLabel)
+                    ->set('subjectLabel', self::fit($subjectLabel, self::MAX_COPIED_NAME))
                     ->set('field', (string)$field)
                     ->set('oldValue', $values['old'])
                     ->set('newValue', $values['new'])

@@ -1127,11 +1127,11 @@ class NetworkManagement extends FOGPage
                     'type' => $type,
                     'subjectType' => 'networkNameRequest',
                     'subjectID' => (int)$id,
-                    'subjectLabel' => substr($name, 0, 255),
+                    'subjectLabel' => $name,
                     'permission' => 'network.dns',
                     'outcome' => $outcome,
                     'affectedCount' => 1,
-                    'text' => substr($text, 0, Audit::MAX_DETAIL),
+                    'text' => Audit::fit($text, Audit::MAX_DETAIL),
                     'renderable' => 1
                 ]
             );
@@ -6799,7 +6799,7 @@ class NetworkManagement extends FOGPage
                 'subjectLabel' => 'network profile',
                 'permission' => 'settings.edit',
                 'affectedCount' => $total['add'] + $total['change'],
-                'text' => substr(implode('; ', $parts), 0, Audit::MAX_DETAIL),
+                'text' => mb_substr(implode('; ', $parts), 0, Audit::MAX_DETAIL),
                 'renderable' => 1
             ]
         );

@@ -268,7 +268,7 @@ class TaskLog extends FOGController
             ->set('createdTime', self::niceDate()->format('Y-m-d H:i:s'))
             // taskLog.createdBy is varchar(30); tasks.taskCreateBy is 200.
             // An uncut value fails the INSERT on a strict server.
-            ->set('createdBy', substr((string)$Task->get('createdBy'), 0, 30))
+            ->set('createdBy', mb_substr((string)$Task->get('createdBy'), 0, 30))
             ->set('hostID', ($hasHost ? $Host->get('id') : 0))
             ->set('hostName', ($hasHost ? $Host->get('name') : ''))
             ->set('taskTypeName', $Task->getTaskTypeText())
@@ -460,7 +460,7 @@ class TaskLog extends FOGController
                 (string)self::$remoteaddr,
                 $now,
                 // varchar(30), as in recordState().
-                substr((string)$row['createdBy'], 0, 30),
+                mb_substr((string)$row['createdBy'], 0, 30),
                 self::TYPE_STATE,
                 (int)$row['hostID'],
                 (string)$row['hostName'],

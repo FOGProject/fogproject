@@ -4015,10 +4015,10 @@ class HostManagement extends FOGPage
         $this->attributes = [
             [],
             [],
-            ['width' => 16],
-            ['width' => 16],
-            ['width' => 16],
-            ['width' => 16]
+            [],
+            [],
+            [],
+            []
         ];
         echo '<div class="card">';
         echo '<div id="updatemacaddresses" class="">';

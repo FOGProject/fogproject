@@ -885,8 +885,9 @@ $t->check('bootToken of a join of a session of the group and image issues a toke
 $t->check('bootToken of a join of a session of another group is refused', false === wrOne('A', ['mc' => 701, 'image' => 11, 'node' => 2] + $join)['ok'] && false === wrOne('A', ['mc' => 702] + $join)['ok'] && 3 === $tasks());
 $t->check('bootToken with a MAC that is no MAC is refused', false === wrOne('A', ['mac' => 'x'] + $tok)['ok']);
 $t->check('bootToken with an address that is no IP is refused', false === wrOne('A', ['ip' => 'x; DROP'] + $tok)['ok']);
-$t->check('bootToken with a user name over 200 bytes is refused', false === wrOne('A', ['who' => str_repeat('a', 201)] + $tok)['ok']);
+$t->check('bootToken with a user name over 200 characters is refused', false === wrOne('A', ['who' => str_repeat('a', 201)] + $tok)['ok']);
 $t->check('bootToken with a state or a token from the node is refused', false === wrOne('A', $tok + ['tokenHash' => str_repeat('a', 64)])['ok'] && 3 === $tasks());
+$t->check('bootToken with 200 characters of two bytes each is accepted', true === wrOne('A', ['who' => str_repeat("\u{00e9}", 200)] + $tok)['ok']);
 
 // ---- unknown operation -----------------------------------------------------
 $t->check('an operation that does not exist is refused', false === wrOne('A', ['op' => 'dropEverything'])['ok']);

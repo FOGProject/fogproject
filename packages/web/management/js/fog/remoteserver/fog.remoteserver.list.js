@@ -91,6 +91,17 @@
     });
   }
 
+  // effects: what a new token stops, for a server that has a token.
+  function tokenSection(effects) {
+    return [t('token-help')].concat(effects || []).map(function(text) { return '<p>' + e(text) + '</p>'; }).join('')
+      + '<input type="password" class="form-control remoteserver-token" '
+      + 'autocomplete="new-password" spellcheck="false" placeholder="' + e(t('token-placeholder')) + '">';
+  }
+
+  function tokenButton() {
+    return '<button class="btn btn-primary float-end remoteserver-save-token">' + e(t('save-token')) + '</button>';
+  }
+
   function stateSection(s) {
     var html = '';
     // The pin and the token boxes belong to buttons that need the edit right.
@@ -106,9 +117,7 @@
         + '<input type="text" class="form-control remoteserver-pin-input" '
         + 'placeholder="' + e(t('pin-placeholder')) + '" spellcheck="false">';
     } else if (s.state === states.needsToken) {
-      html += '<p>' + e(t('token-help')) + '</p>'
-        + '<input type="password" class="form-control remoteserver-token" '
-        + 'autocomplete="new-password" spellcheck="false" placeholder="' + e(t('token-placeholder')) + '">';
+      html += tokenSection();
     } else {
       html += '<div class="remoteserver-images"></div><div class="remoteserver-groups"></div>'
         + '<div class="remoteserver-snapins"></div><div class="remoteserver-printers"></div>';
@@ -116,7 +125,8 @@
         var sites = JSON.parse(t('apply-sites') || '[]');
         var siteID = 'remoteserver-apply-site-' + e(s.id);
         if (sites.length) {
-          html += '<label for="' + siteID + '">' + e(t('apply-site')) + '</label>'
+          // mt-3: the buttons of the last open list are above it.
+          html += '<label class="mt-3" for="' + siteID + '">' + e(t('apply-site')) + '</label>'
             + '<select class="form-select remoteserver-apply-site" id="' + siteID + '">'
             + '<option value="">' + e(t('apply-no-site')) + '</option>';
           $.each(sites, function(i, site) {
@@ -290,8 +300,7 @@
         + e(s.state === states.pinNew ? t('confirm-pin') : t('confirm-new-pin')) + '</button>';
     }
     if (s.state === states.needsToken) {
-      return '<button class="btn btn-primary float-end remoteserver-save-token">'
-        + e(t('save-token')) + '</button>';
+      return tokenButton();
     }
     // Floats in a block footer: the primary is emitted first and lands rightmost.
     return actionGroup('end', 'primary', [
@@ -368,6 +377,7 @@
         ])
         + actionGroup('start', 'secondary', [
           {may: t('may-edit'), handler: 'remoteserver-edit', text: t('edit')},
+          {may: t('may-edit') && s.state === states.ready, handler: 'remoteserver-replace-token', text: t('replace-token')},
           {may: true, handler: 'remoteserver-test-run', text: t('test')}
         ])
         + stateButton(s)
@@ -507,6 +517,12 @@
         localName: done && pick.sName || ''
       });
     });
+  }
+
+  // The text of the local printer of a row. The server gives no ID and no name
+  // for a local printer that the user may not see.
+  function printerLocal(row) {
+    return row.linked ? (row.localID ? row.localName : t('printer-hidden')) : '';
   }
 
   // The columns of a list. Each value is text and is escaped for display only,
@@ -692,9 +708,7 @@
               : t('printer-type-unknown').replace('%s', function() { return printer.typeName; }),
             driver: printer.gone ? '' : t(printer.hasDriver ? 'yes' : 'no'),
             config: printer.gone ? '' : t(printer.hasConfig ? 'yes' : 'no'),
-            // The server gives no ID and no name for a local printer that the
-            // user may not see.
-            local: printer.linked ? (printer.localID ? printer.localName : t('printer-hidden')) : ''
+            local: printerLocal(printer)
           });
         });
       },
@@ -846,6 +860,63 @@
       fogReleaseColWidths(list.table.table().node());
       list.table.columns.adjust();
     }, false);
+  }
+
+  /**
+   * Shows the new state of saved rows at once (#4405). The reload that follows
+   * asks the source, and when the source refuses, it keeps these rows.
+   *
+   * ids: the rowID of each row. change: gets a row, and returns a new row, or
+   * null when the row goes. It never changes the row itself: an open dialog
+   * holds that one, and posts what it showed when it opened.
+   */
+  function changeRows(key, ids, change) {
+    var list = lists[key], hasTable = list && list.table && !isWaiting(list), rows = [];
+    if (!list) {
+      return;
+    }
+    $.each(list.rows, function(i, row) {
+      if (ids.indexOf(row.rowID) >= 0) {
+        var shown = hasTable && list.table.row('#' + row.rowID);
+        row = change(row);
+        // A Refresh that still waits for the source has emptied the table.
+        if (shown && shown.any()) {
+          if (row) {
+            shown.data(row);
+          } else {
+            shown.remove();
+          }
+        }
+      }
+      if (row) {
+        rows.push(row);
+      }
+    });
+    list.rows = rows;
+    if (hasTable) {
+      list.table.draw(false);
+      syncButtons(list);
+    }
+  }
+
+  // The new local printer of saved rows. localID: 0 after an unlink.
+  function relinkPrinters(key, ids, localID, localName) {
+    changeRows(key, ids, function(row) {
+      // A row whose source printer is gone was there only for its link.
+      if (row.gone && !localID) {
+        return null;
+      }
+      row = $.extend({}, row, {linked: localID > 0, localID: localID, localName: localName});
+      row.local = printerLocal(row);
+      return row;
+    });
+  }
+
+  // The new link of saved images. link: null after an unlink.
+  function relinkImages(key, ids, link) {
+    changeRows(key, ids, function(row) {
+      return row.gone && !link ? null : imageRow($.extend({}, row, {link: link}));
+    });
   }
 
   function closeList(list) {
@@ -1051,10 +1122,17 @@
       var fields = {id: list.id, source: entry.id, sourceName: entry.name, sourceHash: entry.sha512};
       $.each(form.serializeArray(), function(i, item) { fields[item.name] = item.value; });
       var submit = form.find('[type="submit"]').prop('disabled', true);
-      post('pickSnapin', fields, function(error) {
+      post('pickSnapin', fields, function(error, answer) {
         submit.prop('disabled', false);
         if (!error) {
           dialog.modal('hide');
+          if (answer && answer.state) {
+            changeRows(list.key, [entry.rowID], function(row) {
+              return snapinRows([row], [{
+                rspSourceID: row.id, rspSourceName: entry.name, rspHash: entry.sha512, rspState: answer.state, rspLocalID: null
+              }])[0];
+            });
+          }
           reloadList(list.key);
         }
       });
@@ -1095,9 +1173,37 @@
       box.val('');
       btn.prop('disabled', false);
       if (!err) {
+        // Also when the cards do not load again.
+        btn.closest('.remoteserver-new-token').remove();
         reloadCards();
       }
     });
+  });
+
+  // Replace token: the box of a server with no token, in a card that has one
+  // (#4405). It never shows the saved token. A refused save leaves it open.
+  root.on('click', '.remoteserver-replace-token', function() {
+    var card = $(this).closest('.remoteserver-card'), effects = [t('replace-token-help')];
+    if (!card.find('.remoteserver-new-token').length) {
+      // No typed token stays behind in another card.
+      root.find('.remoteserver-new-token').remove();
+      if (Number(card.attr('data-pull-all'))) {
+        effects.push(t('replace-token-pull-all'));
+      }
+      // The saved schedule, not a tick that is not saved yet.
+      if (card.find('.remoteserver-schedule [name="enabled"]').prop('defaultChecked')) {
+        effects.push(t('replace-token-schedule'));
+      }
+      card.find('.remoteserver-test').after('<div class="remoteserver-new-token mb-3">' + tokenSection(effects)
+        + '<div class="clearfix mt-2">' + tokenButton()
+        + '<button type="button" class="btn btn-outline-secondary float-start remoteserver-close-token">'
+        + e(t('snapin-close')) + '</button></div></div>');
+    }
+    card.find('.remoteserver-token').trigger('focus');
+  });
+
+  root.on('click', '.remoteserver-close-token', function() {
+    $(this).closest('.remoteserver-new-token').remove();
   });
 
   root.on('click', '.remoteserver-pull-firmware', function() {
@@ -1376,7 +1482,8 @@
    *
    * o: list, rows, title {String} for a message, sub, body {Function} the fields
    *    of the post for one row, each {Function} optional, runs after each answer
-   *    with the row and the reason of a refusal, done {Function} optional.
+   *    with the row and the reason of a refusal, done {Function} optional, saved
+   *    {Function} optional, gets the rowID of each saved row before the reload.
    * Returns the run of $.postInTurn().
    */
   function postRows(o) {
@@ -1385,7 +1492,7 @@
     syncButtons(o.list);
     return $.postInTurn(base + o.sub, o.rows, o.body, function(row, reason) {
       if (reason === '') {
-        posted.push('#' + row.rowID);
+        posted.push(row.rowID);
       }
       if (o.each) {
         o.each(row, reason);
@@ -1402,8 +1509,11 @@
       }
       if (list && list.table) {
         // A refused row keeps its tick, for another try.
-        list.table.rows(posted).deselect();
+        list.table.rows(posted.map(function(id) { return '#' + id; })).deselect();
         syncButtons(list);
+      }
+      if (o.saved) {
+        o.saved(posted);
       }
       reloadList(key);
     });
@@ -1493,7 +1603,8 @@
         return row.name + (isMoving(row) ? ' (' + t('state-' + states.linkMoving) + ')' : '');
       },
       sub: 'unlink',
-      body: linkFields
+      body: linkFields,
+      saved: function(ids) { relinkImages(list.key, ids, null); }
     });
   });
 
@@ -1530,7 +1641,7 @@
 
   root.on('click', '.remoteserver-pull-open', function() {
     var list = listOf(this), row = tickedRows(list)[0];
-    pulling = {key: list.key, id: list.id, remote: row.id};
+    pulling = {key: list.key, id: list.id, remote: row.id, rowID: row.rowID};
     $('#remoteserver-pull-source').text(row.name);
     $('#remoteserver-pull-name').val(row.defaultName || '');
     $('#remoteserver-pull-path').val(row.defaultPath || '');
@@ -1551,7 +1662,7 @@
       name: $('#remoteserver-pull-name').val(),
       path: $('#remoteserver-pull-path').val(),
       auto: $('#remoteserver-pull-auto').is(':checked') ? 1 : 0
-    }, function(err) {
+    }, function(err, answer) {
       // The dialog can be open for another image by now.
       if (pulling === pull) {
         btn.prop('disabled', false);
@@ -1560,6 +1671,9 @@
         }
       }
       if (!err) {
+        if (answer && answer.link) {
+          relinkImages(pull.key, [pull.rowID], answer.link);
+        }
         reloadList(pull.key);
       }
     });
@@ -1614,13 +1728,22 @@
     return mapping;
   }
 
-  function printerSaved(asked, err) {
+  // answer: of the post, with the ID of the local printer. name: its name.
+  function printerSaved(asked, err, answer, name) {
+    var list = lists[asked.key], localID = Number(!err && answer && answer.localId) || 0;
     // The dialog can be open for another printer by now.
     if (mapping === asked) {
       asked.commit.prop('disabled', false);
       if (!err) {
         asked.dialog.modal('hide');
       }
+    }
+    if (localID) {
+      // A new printer can be mapped to another row, also before a reload works.
+      if (list && list.answer && !list.answer.local.some(function(printer) { return Number(printer.id) === localID; })) {
+        list.answer.local.push({id: localID, name: name});
+      }
+      relinkPrinters(asked.key, [asked.row.rowID], localID, name);
     }
     if (!err) {
       reloadList(asked.key);
@@ -1642,10 +1765,10 @@
   });
 
   $('#remoteserver-map-printer-commit').on('click', function() {
-    var asked = mapping;
+    var asked = mapping, choice = $('#remoteserver-map-printer-local'), name = choice.find('option:selected').text();
     asked.commit.prop('disabled', true);
-    post('mapRemotePrinter', $.extend({target: $('#remoteserver-map-printer-local').val()}, asked.fields), function(err) {
-      printerSaved(asked, err);
+    post('mapRemotePrinter', $.extend({target: choice.val()}, asked.fields), function(err, answer) {
+      printerSaved(asked, err, answer, name);
     });
   });
 
@@ -1688,10 +1811,11 @@
   });
 
   $('#remoteserver-create-printer-commit').on('click', function() {
-    var asked = mapping;
+    var asked = mapping, form = $('#remoteserver-create-printer-form form'),
+      name = String(form.find('[name="printer"]').val() || '').trim();
     asked.commit.prop('disabled', true);
-    $('#remoteserver-create-printer-form form').processForm(function(err) {
-      printerSaved(asked, err);
+    form.processForm(function(err, answer) {
+      printerSaved(asked, err, answer, name);
     }, ':input:visible');
   });
 
@@ -1705,7 +1829,8 @@
       question: t('confirm-unlink-printer'),
       name: function(row) { return row.name + ' (' + row.localName + ')'; },
       sub: 'unlinkRemotePrinter',
-      body: function(row) { return printerFields(list, row); }
+      body: function(row) { return printerFields(list, row); },
+      saved: function(ids) { relinkPrinters(list.key, ids, 0, ''); }
     });
   });
 
