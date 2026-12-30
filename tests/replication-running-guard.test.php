@@ -56,6 +56,9 @@ $harness = "namespace FOGTest;\n"
     . "    public \$running = [];\n"
     . "    public \$reads = 0;\n"
     . "    public static \$over = [];\n"
+    . "    public \$_endStatuses = [];\n"
+    . "    public static \$taken = [];\n"
+    . "    private static function _takeSyncCopy(\$t, \$n, \$i) { self::\$taken[] = [\$t, \$n, \$i]; }\n"
     // A "process" is a string tag; getProcStatus() looks it up by tag. As in
     // PHP before 8.3, only the first read after the end has the exit code.
     . "    public function getProcStatus(\$p) {\n"
@@ -88,9 +91,18 @@ $check('another item is not', $svc->_transferRunning('image', 'other', 0), null)
 $check('an item type with no transfers is not', $svc->_transferRunning('snapin', 'win11', 0), null);
 
 $check('and nothing is noted as over', \FOGTest\Svc::$over, []);
+$check('nor forgotten as a copy (#4453)', \FOGTest\Svc::$taken, []);
+$check('nor kept as a status (#4453)', $svc->_endStatuses, []);
 
 $svc->running['lftp-a'] = false;
 $check('a finished transfer is not', $svc->_transferRunning('image', 'win11', 0), null);
 $check('its end is noted with the exit code of the first read (#4439)', \FOGTest\Svc::$over, [['image', 'win11', 0, 0]]);
+$check('the copy of a sync item is forgotten (#4453)', \FOGTest\Svc::$taken, [['image', 'win11', 0]]);
+$svc->_transferRunning('image', 'win11', 0);
+$check(
+    'the first status is kept, and a later read does not replace it (#4453)',
+    array_column($svc->_endStatuses, 'exitcode'),
+    [0]
+);
 
 exit($fail ? 1 : 0);

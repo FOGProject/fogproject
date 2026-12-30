@@ -4515,7 +4515,17 @@ msgstr "est déjà en cours d'exécution avec le PID"
 msgid "Copy archived, but its history entry is marked broken: %s"
 msgstr ""
 
+msgid "Copy ended without a result"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Copy failed with exit code %d"
+msgstr "Opération interrompue suite à l'échec de « %s » avec le code de sortie %s"
+
 msgid "Copy failed: select the text and copy it"
+msgstr ""
+
+msgid "Copy finished, the next check compares the files"
 msgstr ""
 
 msgid "Copy from existing"
@@ -16847,9 +16857,6 @@ msgstr "Répliquer le snapin"
 msgid "Sync files with a hash"
 msgstr ""
 
-msgid "Sync finished - "
-msgstr "Synchronisation terminée - "
-
 msgid "Sync item replication is turned off."
 msgstr ""
 
@@ -17935,6 +17942,9 @@ msgid "The content URL of the chosen node."
 msgstr ""
 
 msgid "The copy changed during the check; no result is written"
+msgstr ""
+
+msgid "The copy ended. The next check compares the files."
 msgstr ""
 
 #, php-format
@@ -23860,6 +23870,10 @@ msgstr "qu’occupe cette image sur le serveur."
 msgid "the Linux kernel which is used to"
 msgstr "le noyau Linux qui est utilisé pour"
 
+#, fuzzy
+msgid "the database refused the write"
+msgstr "La base de données a refusé la mise à jour ; rien n'a été modifié."
+
 msgid "the file cannot be read"
 msgstr "Le fichier est illisible."
 
@@ -25145,6 +25159,9 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "Successfully added hosts to the provided groups!"
 #~ msgstr "Hôtes avec succès associé au groupe "
+
+#~ msgid "Sync finished - "
+#~ msgstr "Synchronisation terminée - "
 
 #~ msgid "System Tools"
 #~ msgstr "Outils système"

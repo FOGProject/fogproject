@@ -4715,7 +4715,17 @@ msgstr "è già in esecuzione con pid"
 msgid "Copy archived, but its history entry is marked broken: %s"
 msgstr ""
 
+msgid "Copy ended without a result"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Copy failed with exit code %d"
+msgstr "Impossibile eliminare i file di immagine"
+
 msgid "Copy failed: select the text and copy it"
+msgstr ""
+
+msgid "Copy finished, the next check compares the files"
 msgstr ""
 
 msgid "Copy from existing"
@@ -17936,9 +17946,6 @@ msgstr "Snapin Replicator"
 msgid "Sync files with a hash"
 msgstr ""
 
-msgid "Sync finished - "
-msgstr ""
-
 msgid "Sync item replication is turned off."
 msgstr ""
 
@@ -19069,6 +19076,9 @@ msgid "The content URL of the chosen node."
 msgstr ""
 
 msgid "The copy changed during the check; no result is written"
+msgstr ""
+
+msgid "The copy ended. The next check compares the files."
 msgstr ""
 
 #, php-format
@@ -25146,6 +25156,10 @@ msgstr "Non ci sono snapins su questo server"
 
 msgid "the Linux kernel which is used to"
 msgstr "il kernel Linux che verrà usato"
+
+#, fuzzy
+msgid "the database refused the write"
+msgstr "Impossibile leggere il file temporaneo"
 
 #, fuzzy
 msgid "the file cannot be read"
