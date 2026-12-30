@@ -684,6 +684,7 @@ $t->check('copying: ...and the next look fails: ' . $m->reason(), 'failed' === $
     && 'The copy was stopped three times before it ended.' === $m->reason() && 51 === $m->pool() && MoveRig::isWhole($old));
 $results = [
     'failed' => ['state' => 'failed', 'reason' => 'read'],
+    'failed at the second read' => ['state' => 'failed', 'reason' => 'reread'],
     'mismatch' => ['manifest' => 'mismatch'],
     'of another token' => ['token' => str_repeat('a', 32)],
     'with an unknown state' => ['state' => "x' OR 1"],
@@ -701,9 +702,11 @@ foreach ($results as $what => $change) {
     $m->pass();
     $t->check("copying: a result $what fails, and no value of it is shown: " . $m->reason(), 'failed' === $m->state() && !$m->isFenced()
         && false === strpos($m->reason(), '<') && MoveRig::isWhole($old)
-        && ('mismatch' !== $what || 'The files do not match the check that Image Verify recorded. Run Verify Image.' === $m->reason()));
+        && ('mismatch' !== $what || 'The files do not match the check that Image Verify recorded. Run Verify Image.' === $m->reason())
+        && ('failed' !== $what || false !== strpos($m->reason(), 'the disk of the old storage pool'))
+        && ('failed at the second read' !== $what || 'The storage node could not read the copy again. Check the disk of the new storage pool.' === $m->reason()));
     $short = json_decode((string)$r->one('SELECT imjPlan FROM imageMoveJobs'), true)['short'];
-    $t->check("copying: a result $what: only a text about a disk is short for others: $short", ('failed' === $what ? 'The storage pool cannot be used now.' : $m->reason()) === $short);
+    $t->check("copying: a result $what: only a text about a disk is short for others: $short", (0 === strpos($what, 'failed') ? 'The storage pool cannot be used now.' : $m->reason()) === $short);
 }
 
 // ==== staged
@@ -1603,6 +1606,9 @@ foreach (['switched', 'retiring'] as $state) {
         $t->check("$state, the new files changed, and the old folder $case: $said", '' === $m->state() && 0 === strpos($said, 'image.move.kept')
             && false !== strpos($said, $text) && false === strpos($said, $byHand)
             && MoveRig::isWhole($folder));
+        $kept = ImageMoveJob::lastKept(1)['text'] ?? '';
+        $t->check("$state, the new files changed, and the old folder $case: the page can say it later: $kept", '' !== $kept
+            && 'image.move.kept Node 1, pool 51 to 52. ' . $kept === $said);
         $t->check("$state, the new files changed, and the old folder $case: the service log has it", false !== strpos((string)file_get_contents($r->log), $text));
     }
 }

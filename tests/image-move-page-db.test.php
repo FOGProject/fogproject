@@ -321,4 +321,82 @@ $at('switched');
 $t->check('a cancel names the folder that can stay, and the card has no job: ' . json_encode($body), 200 === $status && '' === $m->state() && !$body['isActive']
     && false !== strpos($body['canceled'], $m->from . '/win11') && '' !== $body['msg']);
 
+// ------------------------------------------------ 6. the last move kept the old files
+/** The real end of a move that keeps the old files. tests/image-current-move-db.test.php gets there with real files. */
+$keep = static function () use ($at, $m, $rig): string {
+    $at('switched');
+    $job = $rig->db->query('SELECT * FROM imageMoveJobs')->fetch(\PDO::FETCH_ASSOC);
+    $end = new \ReflectionMethod(ImageMoveJob::class, '_keep');
+    $end->setAccessible(true);
+    $end->invoke(null, $job, json_decode($job['imjPlan'], true), $m->from . '/win11', 'The files changed.');
+    if ('' !== $m->state() || 0 !== strpos($m->audit(), 'image.move.kept')) {
+        throw new \RuntimeException('the move did not end: ' . $m->state() . ' ' . $m->reason());
+    }
+    return (string)$rig->one("SELECT alText FROM auditLog WHERE alType = 'image.move.kept' ORDER BY alID DESC LIMIT 1");
+};
+$kept = static function (array $can = VIEWER) use ($post): string {
+    return $post('currentmovestatus', $can)[1]['kept'];
+};
+$audit = static function (string $type, string $text, string $subject = 'image', int $id = 1) use ($rig): void {
+    $rig->db->prepare("INSERT INTO auditLog (alCreatedTime, alType, alSubjectType, alSubjectID, alText) VALUES ('2026-01-02 03:04:05', ?, ?, ?, ?)")
+        ->execute([$type, $subject, $id, $text]);
+};
+$stored = $keep();
+$want = substr($stored, (int)strpos($stored, '. ') + 2);
+$doc = $render(VIEWER);
+$said = $kept();
+$t->check("kept: the page and the poll say why, and when, also to a user who can only look: $said", $said === $text($doc, 'image-move-kept')
+    && 1 === preg_match('/^The last move, .*\d.*: ' . preg_quote($want, '/') . '$/', $said) && false !== strpos($want, $m->from . '/win11')
+    && false === strpos($said, 'Node 1, pool') && !$has($doc, 'image-move-kept', 'd-none') && $has($doc, 'image-move-kept', 'alert-info')
+    && $has($doc, 'image-move-kept', 'text-break') && $has($doc, 'image-move-canceled', 'd-none') && $has($doc, 'image-move-job', 'd-none'));
+$last = ImageMoveJob::lastKept(1);
+$t->check('kept: the time is the one of the audit row', null !== $last && $want === $last['text']
+    && $last['time'] === $rig->one("SELECT alCreatedTime FROM auditLog WHERE alType = 'image.move.kept' ORDER BY alID DESC LIMIT 1"));
+$t->check('kept: another image has nothing', null === ImageMoveJob::lastKept(2));
+foreach (['storagenode:1', 'storagegroup:2'] as $hidden) {
+    $deny = [$hidden];
+    $said = [$kept(), $kept(EDITOR)];
+    $deny = [];
+    $t->check("kept, and $hidden is hidden: nothing: " . json_encode($said), ['', ''] === $said);
+}
+$t->check('...and it is there again', '' !== $kept());
+// Many rows of other subjects, as on a server that is in use.
+$rig->sql("INSERT INTO auditLog (alType, alSubjectType, alSubjectID, alText) VALUES ('host.edit', 'host', 1, 'x'), ('image.edit', 'image', 9, 'x')");
+for ($i = 0; $i < 11; ++$i) {
+    $rig->sql("INSERT INTO auditLog (alType, alSubjectType, alSubjectID, alText) SELECT alType, alSubjectType, alID + 100, 'x' FROM auditLog WHERE alText = 'x'");
+}
+$rig->db->query('ANALYZE TABLE auditLog')->fetchAll();
+$plan = $rig->db->query("EXPLAIN SELECT alType, alText, alCreatedTime FROM auditLog WHERE alSubjectType = 'image' AND alSubjectID = 1 AND alType IN"
+    . " ('image.move.requested', 'image.move.completed', 'image.move.kept', 'image.move.canceled') ORDER BY alID DESC LIMIT 1")->fetch(\PDO::FETCH_ASSOC);
+$t->check('the query uses the index alSubject: ' . json_encode($plan), 'alSubject' === $plan['key']);
+$rig->sql("DELETE FROM auditLog WHERE alText = 'x'");
+$audit('image.move.canceled', 'Node 1, pool 51 to 52.', 'host');
+$audit('image.move.canceled', 'Node 1, pool 51 to 52.', 'image', 2);
+$audit('image.edit', 'Another act on this image.');
+$t->check('kept: a row of another subject type, of another image, or of another act does not count', false !== strpos($kept(), $want));
+foreach (['image.move.completed', 'image.move.canceled', 'image.move.requested'] as $type) {
+    $keep();
+    $audit($type, 'Node 1, pool 51 to 52.');
+    $t->check("$type after it: nothing", '' === $kept() && $has($render(VIEWER), 'image-move-kept', 'd-none'));
+}
+$audit('image.move.kept', 'Node 1, pool 51 to 52. The folder <b>x</b> & {time} stays.', 'host');
+$t->check('a row of a host with the same ID is not of the image', '' === $kept());
+$audit('image.move.kept', 'Node 1, pool 51 to 52. The folder <b>x</b> & {time} stays.');
+$html = $render(VIEWER);
+$t->check('HTML in the text is text', false !== strpos((string)$text($html, 'image-move-kept'), ': The folder <b>x</b> & {time} stays.')
+    && 0 === $html->getElementById('image-move-kept')->getElementsByTagName('b')->length);
+foreach (['No node here.', 'Node x, pool 51 to 52. Text', 'Node 1, pool 51 to 52.', ' Node 1, pool 51 to 52. Text', 'Node 0, pool 51 to 52. Text'] as $odd) {
+    $audit('image.move.kept', $odd);
+    $t->check("a text of another form gives nothing: $odd", '' === $kept());
+}
+$rig->sql('DELETE FROM auditLog');
+$t->check('no row any more: nothing', '' === $kept());
+$m->seed();
+$audit('image.move.kept', 'Node 1, pool 51 to 52. The files changed.');
+$t->check('kept: it is there before the next move', '' !== $kept());
+[$status, $body] = $post('movecurrent', EDITOR, ['nodeid' => '1', 'poolid' => (string)MoveRig::TO]);
+$t->check("a new move removes it: $status", 202 === $status && '' === $body['kept'] && '' === $kept() && null === ImageMoveJob::lastKept(1));
+[$status, $body] = $post('cancelmove', EDITOR, $shown());
+$t->check("...also after its cancel, so there is one text for one end: $status", 200 === $status && '' !== $body['canceled'] && '' === $body['kept'] && '' === $kept());
+
 $t->finish();

@@ -980,14 +980,23 @@
     // the same for a change that this page did not see.
     function moveAskCancel() {
         var shown = moveAnswer.shown;
-        bootbox.confirm(moveAnswer.confirm, function(ok) {
-            if (!ok || !moveShown() || !moveAnswer.shown) {
-                return;
-            }
-            if (moveAnswer.shown === shown) {
-                moveCall($.apiCall, 'cancelmove', {shown: shown});
-            } else {
-                moveAskCancel();
+        bootbox.confirm({
+            // The name of a folder can be longer than the box.
+            message: '<div class="text-break">' + moveAnswer.confirm + '</div>',
+            buttons: {
+                // Not "Cancel": the question is whether to cancel.
+                cancel: {label: moveAnswer.close, className: 'btn-outline-secondary float-start'},
+                confirm: {label: moveAnswer.cancel, className: 'btn-danger'}
+            },
+            callback: function(ok) {
+                if (!ok || !moveShown() || !moveAnswer.shown) {
+                    return;
+                }
+                if (moveAnswer.shown === shown) {
+                    moveCall($.apiCall, 'cancelmove', {shown: shown});
+                } else {
+                    moveAskCancel();
+                }
             }
         });
     }
@@ -1024,6 +1033,7 @@
         $('#image-move-updated').text(answer.updated);
         moveCancel.text(answer.cancel).toggleClass('d-none', !answer.isActive);
         moveRetry.toggleClass('d-none', !answer.canRetry);
+        $('#image-move-kept').text(answer.kept).toggleClass('d-none', !answer.kept);
         // It names the folders to look at, so it stays until the user leaves.
         if (answer.canceled) {
             $('#image-move-canceled').text(answer.canceled).removeClass('d-none');

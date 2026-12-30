@@ -7,6 +7,8 @@
 #  - a start, a cancel and a retry show their message;
 #  - Cancel first asks with the text of the server, and asks again when the move
 #    went on while the dialog was open;
+#  - its buttons are "Close" and the name of the action, also after it asks again;
+#  - why the last move kept the old files comes and goes with the answers;
 #  - a cancel and a retry send which move the page showed;
 #  - Cancel is off while FOG works on the files;
 #  - the start button is off while a move is active, and with no target;
@@ -76,12 +78,12 @@ const load = () => {
     dialogs = [];
     table = make({ isReady: true });
     new Function('$', 'Common', 'document', 'bootbox', 'engineQuiet', 'fogStartLists', 'setInterval', 'clearInterval', 'setTimeout', code)(
-        $, { id: 7 }, { body: { contains: () => isHere } }, { confirm: (text, answer) => { dialogs.push({ text, answer }); } }, engineQuiet,
+        $, { id: 7 }, { body: { contains: () => isHere } }, { confirm: box => { dialogs.push({ text: box.message, answer: box.callback, buttons: box.buttons }); } }, engineQuiet,
         () => { table.isStarted = true; }, (run, ms) => { polls.push({ run, ms }); return polls.length; },
         id => { polls[id - 1].isEnded = true; }, run => run()
     );
 };
-const none = { places: 'list A', options: 'pools A', placesKey: 'A', step: '', message: '', by: '', updated: '', cancel: '', confirm: '', shown: '',
+const none = { places: 'list A', options: 'pools A', placesKey: 'A', step: '', message: '', by: '', updated: '', cancel: '', close: 'Close it', confirm: '', shown: '', kept: '',
     needsHelp: false, canRetry: false, canCancel: false, isActive: false, isRunning: false };
 const status = extra => Object.assign({}, none, extra);
 const runs = extra => status(Object.assign({ step: 'Copies', cancel: 'Cancel move', confirm: 'Cancel the move?<br>/a/b', shown: 'one', canCancel: true, isActive: true, isRunning: true }, extra));
@@ -114,6 +116,7 @@ same('a first request that fails is asked again', [5000, 1], [polls[0].ms, poll(
 last().done(null, status());
 same('a target and no move: the start is on', false, isOff());
 same('no move: the card of the job is hidden, and no poll', [true, 0], [isHidden('#image-move-job'), poll()]);
+same('no last end: its box is hidden', true, isHidden('#image-move-kept'));
 choose('');
 same('no target: the start is off', true, isOff());
 
@@ -135,6 +138,8 @@ same('the list did not change, so it is not drawn', undefined, node('#image-move
 
 same('a move that runs: the poll asks', [1, quiet], [poll(), said()]);
 same('...and the buttons still work', false, node('#image-move-cancel').disabled);
+// A long folder name must break.
+const box = text => '<div class="text-break">' + text + '</div>';
 const dialog = () => dialogs[dialogs.length - 1];
 last().done(null, runs({ canCancel: false }));
 click('#image-move-cancel');
@@ -145,13 +150,16 @@ last().done(null, runs());
 click('#image-move-cancel');
 const before = calls.length;
 dialog().answer(false);
-same('Cancel asks with the text of the server, and a No sends nothing', ['Cancel the move?<br>/a/b', before], [dialog().text, calls.length]);
+same('Cancel asks with the text of the server, and a No sends nothing', [box('Cancel the move?<br>/a/b'), before], [dialog().text, calls.length]);
+const buttons = commit => ({ cancel: { label: 'Close it', className: 'btn-outline-secondary float-start' }, confirm: { label: commit, className: 'btn-danger' } });
+same('the buttons say what they do, and no one is a second Cancel', buttons('Cancel move'), dialog().buttons);
 click('#image-move-cancel');
 poll();
-last().done(null, runs({ confirm: 'Keep the old files?<br>/a/b', shown: 'two' }));
+last().done(null, runs({ cancel: 'Keep the old files', confirm: 'Keep the old files?<br>/a/b', shown: 'two' }));
+same('the open dialog keeps its button', buttons('Cancel move'), dialog().buttons);
 dialog().answer(true);
-same('the move went on while the dialog was open: it asks again and sends nothing', ['currentmovestatus', 3, 'Keep the old files?<br>/a/b'],
-    [last().sub, dialogs.length, dialog().text]);
+same('the move went on while the dialog was open: it asks again, with the new button, and sends nothing',
+    ['currentmovestatus', 3, box('Keep the old files?<br>/a/b'), buttons('Keep the old files')], [last().sub, dialogs.length, dialog().text, dialog().buttons]);
 poll();
 last().done(null, status());
 dialog().answer(true);
@@ -196,6 +204,15 @@ same('...then the new list and the new pools are drawn', ['list B', 'pools B', t
 poll();
 last().done(null, runs({ placesKey: 'B', places: 'list B', options: 'pools B' }));
 same('...and only once', 1, node('#image-move-places').drawn);
+
+poll();
+last().done(null, status({ kept: 'The last move, 1:00: kept <b>' }));
+same('FOG ended the move and kept the old files: the poll shows it, as text', ['The last move, 1:00: kept <b>', false],
+    [node('#image-move-kept').content, isHidden('#image-move-kept')]);
+choose('3:52');
+click('#image-move-start');
+last().done(null, runs());
+same('...and the next move removes it', true, isHidden('#image-move-kept'));
 
 isLoading = true;
 same('no poll while another page loads', 0, poll());
