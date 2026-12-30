@@ -3479,7 +3479,10 @@ class RemoteServerManagement extends FOGPage
                 $read = static fn (string $path): string =>
                     self::_request($row, $token, $path, 'GET', 200, self::EXPORT_MAX, 'host.view');
                 $records = RemoteHostAssignments::fetch(
-                    $read, $server, 'printer', _('The verified source does not offer host printer assignments.')
+                    $read,
+                    $server,
+                    'printer',
+                    _('The verified source does not offer host printer assignments.')
                 );
                 if ($host === 0) {
                     return ['hosts' => RemoteHostAssignments::hosts($records)];
@@ -3489,11 +3492,17 @@ class RemoteServerManagement extends FOGPage
                     throw new \RuntimeException(_('The source did not share the printer assignment list for this host.'), 409);
                 }
                 $catalog = RemoteHostPrinterApply::catalog(
-                    static fn (int $after): array => self::_printerCatalog($row, $after), $server, $record['assignments']
+                    static fn (int $after): array => self::_printerCatalog($row, $after),
+                    $server,
+                    $record['assignments']
                 );
                 $pair = self::_applyPairLock($peer, $row);
                 return RemoteHostPrinterApply::take(
-                    $peer, $server, $host, $record, $catalog,
+                    $peer,
+                    $server,
+                    $host,
+                    $record,
+                    $catalog,
                     static function () use ($held, $pair): string {
                         $held();
                         return $pair();
