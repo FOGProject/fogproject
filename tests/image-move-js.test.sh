@@ -206,8 +206,8 @@ last().done(null, runs({ placesKey: 'B', places: 'list B', options: 'pools B' })
 same('...and only once', 1, node('#image-move-places').drawn);
 
 poll();
-last().done(null, status({ kept: 'The last move, 1:00: kept <b>' }));
-same('FOG ended the move and kept the old files: the poll shows it, as text', ['The last move, 1:00: kept <b>', false],
+last().done(null, status({ kept: 'The last move, 1:00, on storage node a: kept <b>' }));
+same('FOG ended the move and kept the old files: the poll shows it, as text', ['The last move, 1:00, on storage node a: kept <b>', false],
     [node('#image-move-kept').content, isHidden('#image-move-kept')]);
 choose('3:52');
 click('#image-move-start');

@@ -3557,7 +3557,9 @@ class ImageManagement extends FOGPage
         if (!$job) {
             $kept = ImageMoveJob::lastKept($id);
             if ($kept) {
-                $body['kept'] = strtr(_('The last move, {time}: {text}'), ['{time}' => self::_shownTime($kept['time']), '{text}' => $kept['text']]);
+                $body['kept'] = strtr(_('The last move, {time}, on storage node {node}: {text}'), [
+                    '{time}' => self::_shownTime($kept['time']), '{node}' => $kept['node'], '{text}' => $kept['text']
+                ]);
             }
             return $body;
         }

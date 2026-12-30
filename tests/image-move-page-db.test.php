@@ -346,9 +346,12 @@ $want = substr($stored, (int)strpos($stored, '. ') + 2);
 $doc = $render(VIEWER);
 $said = $kept();
 $t->check("kept: the page and the poll say why, and when, also to a user who can only look: $said", $said === $text($doc, 'image-move-kept')
-    && 1 === preg_match('/^The last move, .*\d.*: ' . preg_quote($want, '/') . '$/', $said) && false !== strpos($want, $m->from . '/win11')
+    && 1 === preg_match('/^The last move, .*\d.*, on storage node node1: ' . preg_quote($want, '/') . '$/', $said) && false !== strpos($want, $m->from . '/win11')
     && false === strpos($said, 'Node 1, pool') && !$has($doc, 'image-move-kept', 'd-none') && $has($doc, 'image-move-kept', 'alert-info')
     && $has($doc, 'image-move-kept', 'text-break') && $has($doc, 'image-move-canceled', 'd-none') && $has($doc, 'image-move-job', 'd-none'));
+$advice = 'Check that the image deploys and that no other image uses the folder. Then delete the folder by hand.';
+$t->check("kept: the audit row, the log of the service and the box have the same advice: $stored", $advice === substr($stored, -strlen($advice))
+    && $advice === substr($said, -strlen($advice)) && false !== strpos((string)file_get_contents($rig->log), $want));
 $last = ImageMoveJob::lastKept(1);
 $t->check('kept: the time is the one of the audit row', null !== $last && $want === $last['text']
     && $last['time'] === $rig->one("SELECT alCreatedTime FROM auditLog WHERE alType = 'image.move.kept' ORDER BY alID DESC LIMIT 1"));
@@ -389,6 +392,21 @@ foreach (['No node here.', 'Node x, pool 51 to 52. Text', 'Node 1, pool 51 to 52
     $audit('image.move.kept', $odd);
     $t->check("a text of another form gives nothing: $odd", '' === $kept());
 }
+// Two storage nodes with the same path: only the name tells which one has the files.
+$names = $rig->db->query('SELECT ngmID, ngmMemberName FROM nfsGroupMembers WHERE ngmID IN (1, 2)')->fetchAll(\PDO::FETCH_KEY_PAIR);
+$rename = $rig->db->prepare('UPDATE nfsGroupMembers SET ngmMemberName = ? WHERE ngmID = ?');
+$rename->execute(['west <i>{text}</i>', 2]);
+$rig->sql('UPDATE nfsGroupMembers AS a JOIN nfsGroupMembers AS b ON b.ngmID = 1 SET a.ngmRootPath = b.ngmRootPath WHERE a.ngmID = 2');
+foreach ([1 => $names[1], 2 => 'west <i>{text}</i>'] as $nodeID => $name) {
+    $audit('image.move.kept', "Node $nodeID, pool 51 to 52. The old files stay in /images/win11.");
+    $html = $render(VIEWER);
+    $said = $kept();
+    $t->check("two nodes with one path: the box names node $nodeID: $said", false !== strpos($said, ", on storage node $name: The old files stay in /images/win11.")
+        && $said === $text($html, 'image-move-kept') && 0 === $html->getElementById('image-move-kept')->getElementsByTagName('i')->length);
+}
+$rename->execute([$names[2], 2]);
+$rig->sql('DELETE FROM nfsGroupMembers WHERE ngmID = 2');
+$t->check('the storage node was deleted: nothing', '' === $kept() && null === ImageMoveJob::lastKept(1));
 $rig->sql('DELETE FROM auditLog');
 $t->check('no row any more: nothing', '' === $kept());
 $m->seed();

@@ -257,9 +257,10 @@ final class ImageMoveJob extends FOGBase
      *
      * The caller checks image.view and the object scope of the image.
      *
-     * @return array{text: string, time: string}|null time: as stored. Null when
-     *         the last move had another end, when there is a move now, and when
-     *         the user must not see its storage node
+     * @return array{text: string, time: string, node: string}|null time: as
+     *         stored. node: its name. Null when the last move had another end,
+     *         when there is a move now, and when the storage node is not there
+     *         any more or the user must not see it
      */
     public static function lastKept(int $imageID): ?array
     {
@@ -281,7 +282,8 @@ final class ImageMoveJob extends FOGBase
             ) {
                 return null;
             }
-            return ['text' => $part[2], 'time' => $row['alCreatedTime']];
+            $node = new StorageNode((int)$part[1]);
+            return $node->isValid() ? ['text' => $part[2], 'time' => $row['alCreatedTime'], 'node' => (string)$node->get('name')] : null;
         }, self::LABEL);
     }
 
@@ -1411,7 +1413,7 @@ final class ImageMoveJob extends FOGBase
         $stays = self::_snapinsStay($plan['snapins'], [$folder]);
         $text = sprintf(_('%1$s The old files stay in %2$s.'), $why, $folder)
             . ((int)$job['imjDeleting'] ? ' ' . _('This folder can be incomplete.') : '')
-            . ' ' . ('' !== $stays ? $stays : _('Check that the image deploys, then delete the folder by hand.'));
+            . ' ' . ('' !== $stays ? $stays : _('Check that the image deploys and that no other image uses the folder. Then delete the folder by hand.'));
         self::$DB->retryTransaction(static function () use ($job, $plan, $text): void {
             self::_end($job, $plan, Audit::IMAGE_MOVE_KEPT, $text);
         });
@@ -1538,8 +1540,8 @@ final class ImageMoveJob extends FOGBase
         }
         $next = self::_snapinsLeft($job, $plan, $isShort);
         if ('' === $next) {
-            $next = $isOne ? _('Check that the image deploys, then delete the folder by hand.')
-                : _('Check that the image deploys, then delete each of these folders by hand if it is there.');
+            $next = $isOne ? _('Check that the image deploys and that no other image uses the folder. Then delete the folder by hand.')
+                : _('Check that the image deploys and that no other image uses these folders. Then delete each of these folders by hand if it is there.');
         }
         return sprintf(_('The old files can stay in: %s.'), $folders)
             . (1 === (int)$job['imjDeleting'] ? ' ' . _('This folder can be incomplete.') : '')

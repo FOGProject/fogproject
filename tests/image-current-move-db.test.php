@@ -1321,7 +1321,9 @@ foreach (['queued', 'copying', 'staged', 'failed', 'switched', 'retiring', 'dele
             && $pools === [MoveRig::tree($m->from), MoveRig::tree($m->to), $m->pool()] && '' === $m->state() && !$m->isFenced()
             && 0 === strpos($m->audit(), 'image.move.canceled') && ('' === $said || false !== strpos($m->audit(), $said))
             && ('delete started' === $case) === (false !== strpos($said, $incomplete))
-            && ('on' === $power && in_array($case, ['switched', 'retiring', 'delete started'], true)) === (false !== strpos($said, 'Check that the image deploys'))
+            && ('on' === $power && in_array($case, ['switched', 'retiring', 'delete started'], true)) === (false !== strpos($said, 1 === count($want)
+                ? 'Check that the image deploys and that no other image uses the folder. Then delete the folder by hand.'
+                : 'Check that the image deploys and that no other image uses these folders. Then delete each of these folders by hand if it is there.'))
             && ('copying' === $case && 'on' === $power) === in_array('stop', CurrentMoveTestSsh::$calls, true));
     }
 }
@@ -1583,7 +1585,7 @@ $m->mounted([], ['/srv/snapins' => ['realpath' => '']]);
 $t->check('snapins, a snapin folder that is not there: the move runs to its end', '' === $ask($request) && $m->until('') && !file_exists($old));
 
 // ==== The end of a move whose old folder has snapins.
-$byHand = 'delete the folder by hand';
+$byHand = 'Check that the image deploys and that no other image uses the folder. Then delete the folder by hand.';
 $one = "The folder %s also has the snapins of a storage node. Do not delete it. Move the snapins to another folder first, and change the snapin path of that storage node.";
 $unseen = 'FOG could not see whether the folder %s also has the snapins of a storage node. Do not delete it before you looked.';
 $at('switched');
@@ -1604,7 +1606,7 @@ foreach (['switched', 'retiring'] as $state) {
         $said = $m->audit();
         $text = sprintf('has snapins' === $case ? $one : $unseen, $folder);
         $t->check("$state, the new files changed, and the old folder $case: $said", '' === $m->state() && 0 === strpos($said, 'image.move.kept')
-            && false !== strpos($said, $text) && false === strpos($said, $byHand)
+            && false !== strpos($said, $text) && false === strpos($said, 'by hand')
             && MoveRig::isWhole($folder));
         $kept = ImageMoveJob::lastKept(1)['text'] ?? '';
         $t->check("$state, the new files changed, and the old folder $case: the page can say it later: $kept", '' !== $kept
