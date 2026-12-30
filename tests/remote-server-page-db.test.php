@@ -2089,7 +2089,8 @@ $runNow = static function () use ($pdo, &$requested): array {
     $requested = [];
     $pdo->exec('UPDATE remoteApplySchedules SET rasNext = 0 WHERE rasRemoteID = 23');
     RemoteApplySchedule::runDue();
-    $row = $pdo->query('SELECT rasEnabled, rasStatus FROM remoteApplySchedules WHERE rasRemoteID = 23')->fetch(\PDO::FETCH_NUM);
+    /** @var array $requested */
+    $row =$pdo->query('SELECT rasEnabled, rasStatus FROM remoteApplySchedules WHERE rasRemoteID = 23')->fetch(\PDO::FETCH_NUM);
     return [(int)$row[0], (string)$row[1], count($requested)];
 };
 $t->check('the schedule of user 2 is saved', 202 === $call('saveapplyschedulePost', $on)[0]);
