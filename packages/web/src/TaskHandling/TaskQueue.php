@@ -135,28 +135,35 @@ class TaskQueue extends TaskingElement
                     return 409;
                 }
             } else {
-                try {
-                    UbootTftpSync::remove($task->getHost());
-                    $label = BootToken::label($task, self::$Host);
+                // One guard for each step, as in checkout(): a TFTP fault
+                // must not cost the audit row or the notification.
+                $label = BootToken::label($task, self::$Host);
+                if ('complete' !== $result) {
+                    self::_afterCommit(_('Task ended; the firmware result is not in fosreports.log'), static function () use ($task, $type, $label, $text): void {
+                        TaskError::logLine($task, $type, $label, $text);
+                    });
+                }
+                self::_afterCommit(_('Task ended; its end was not announced'), static function () use ($task, $refused, $label, $text, $id): void {
                     if ($refused) {
                         TaskError::afterFailure($task, $label, $text);
-                    } else {
-                        Audit::record([
-                            'type' => 'task.complete',
-                            'authSource' => Audit::SOURCE_ANONYMOUS,
-                            'subjectType' => 'task',
-                            'subjectID' => $id,
-                            'subjectLabel' => $label,
-                            'renderable' => 1,
-                        ]);
-                        self::$HookManager->processEvent(
-                            'HOST_TASKING_COMPLETE',
-                            ['Host' => &self::$Host, 'Task' => &$task]
-                        );
+                        return;
                     }
-                } catch (\Throwable $e) {
-                    self::logFault('Post-checkout firmware processing failed: ' . $e->getMessage());
-                }
+                    Audit::record([
+                        'type' => 'task.complete',
+                        'authSource' => Audit::SOURCE_ANONYMOUS,
+                        'subjectType' => 'task',
+                        'subjectID' => $id,
+                        'subjectLabel' => $label,
+                        'renderable' => 1,
+                    ]);
+                    self::$HookManager->processEvent(
+                        'HOST_TASKING_COMPLETE',
+                        ['Host' => &self::$Host, 'Task' => &$task]
+                    );
+                });
+                self::_afterCommit(_('Task ended; the U-Boot files of the host were not removed'), static function () use ($task): void {
+                    UbootTftpSync::remove($task->getHost());
+                });
             }
         }
         if (!$refused) {
@@ -3735,7 +3742,7 @@ class TaskQueue extends TaskingElement
      *
      * @return void
      */
-    private function _afterCommit(string $what, callable $step): void
+    private static function _afterCommit(string $what, callable $step): void
     {
         try {
             $step();

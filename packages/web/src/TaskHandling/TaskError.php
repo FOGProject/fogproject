@@ -311,9 +311,25 @@ class TaskError extends FOGBase
     public static function logReport($Task, $type, $label, $text)
     {
         self::_logRow($Task, $type, $text);
+        self::logLine($Task, $type, $label, $text);
+    }
+
+    /**
+     * Writes only the line in fosreports.log. TaskQueue calls it for a
+     * firmware result, whose row is part of the save that ends the task.
+     *
+     * @param Task   $Task  the task the report is about
+     * @param string $type  a TaskLog type constant
+     * @param string $label the name of its computer (BootToken::label())
+     * @param string $text  the report
+     *
+     * @return void
+     */
+    public static function logLine($Task, $type, $label, $text)
+    {
         // Flattened: _record() writes one timestamped line per report and
-        // `tail`ing this file depends on that holding. The row written
-        // just above is where the trace keeps its line breaks.
+        // `tail`ing this file depends on that holding. The row of the
+        // task log is where the trace keeps its line breaks.
         self::_record(
             sprintf(
                 'FOG: %s reported by host %s (task %d): %s',
