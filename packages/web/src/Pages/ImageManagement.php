@@ -47,6 +47,7 @@ use FOG\Router\Route;
 use FOG\Util\CaptureFacts;
 use FOG\Util\ImageEngineChange;
 use FOG\Util\ImageEngineJob;
+use FOG\Util\ImageMoveJob;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
@@ -2214,6 +2215,17 @@ class ImageManagement extends FOGPage
         ];
 
         if (!$isEdition) {
+            // Move Image (#3128). Read-only for a viewer; the choice and the
+            // buttons are drawn only for a user who may edit the image.
+            if (!\FOG\Service\NodeWrites::active() && ImageMoveJob::hasPlaces((int)$this->obj->get('id'))) {
+                $tabData[] = [
+                    'name' => _('Move Image'),
+                    'id' => 'image-current-move',
+                    'generator' => function () {
+                        $this->_imageCurrentMove();
+                    }
+                ];
+            }
             // Integrity (#2429). Read-only for a viewer; the Verify Image
             // button inside it is drawn only for a user who may edit the
             // image.
@@ -3454,6 +3466,240 @@ class ImageManagement extends FOGPage
                 ];
             }
         );
+    }
+
+    /**
+     * Prints the card that shows where the image is, and that moves its current
+     * copy to another pool of the same storage node (#3128). It shows only the
+     * nodes, the pools and the job that the user can see. fog.image.edit.js
+     * draws it again from the answers of currentmovestatus.
+     *
+     * @return void
+     */
+    private function _imageCurrentMove(): void
+    {
+        $body = self::_moveBody((int)$this->obj->get('id'));
+        $isHidden = static function (bool $hidden): string {
+            return $hidden ? ' d-none' : '';
+        };
+        echo '<div id="image-move-panel" class="card" data-places="' . $body['placesKey'] . '"><div class="card-body">'
+            . '<p>' . _('Archived generations stay in the old pool.') . ' '
+            . _('Until the image is in its new pool, this storage node cannot deploy or capture it.') . '</p>'
+            . '<div id="image-move-places">' . $body['places'] . '</div>'
+            . '<div id="image-move-job" role="status" class="alert ' . ($body['needsHelp'] ? 'alert-danger' : 'alert-warning') . ' mt-3'
+            . $isHidden(!$body['isActive']) . '">'
+            . '<p class="mb-1"><strong id="image-move-step">' . \Initiator::e($body['step']) . '</strong></p>'
+            . '<p class="mb-1" id="image-move-message">' . \Initiator::e($body['message']) . '</p>'
+            . '<p class="mb-1" id="image-move-by">' . \Initiator::e($body['by']) . '</p>'
+            . '<p class="mb-0" id="image-move-updated">' . \Initiator::e($body['updated']) . '</p></div>'
+            . '<div id="image-move-kept" role="status" class="alert alert-info mt-3 text-break' . $isHidden('' === $body['kept']) . '">'
+            . \Initiator::e($body['kept']) . '</div>'
+            . '<div id="image-move-canceled" role="status" class="alert alert-info mt-3 d-none"></div>';
+        // The permission of a start, a cancel and a retry is one and the same.
+        if (!self::mayPost('image', 'movecurrent')) {
+            echo '</div></div>';
+            return;
+        }
+        echo '<label for="image-move-target" class="mt-3">' . _('Destination storage node and pool') . '</label>'
+            . '<select id="image-move-target" class="form-select"' . self::fogNoField() . '>' . $body['options'] . '</select>'
+            . '</div><div class="card-footer">'
+            . self::makeButton(
+                'image-move-cancel',
+                \Initiator::e($body['cancel']),
+                'btn btn-danger float-start' . $isHidden(!$body['isActive']),
+                'type="button"'
+            )
+            . self::makeButton('image-move-start', _('Move current image'), 'btn btn-primary float-end', 'type="button" disabled')
+            . self::makeButton('image-move-retry', _('Retry'), 'btn btn-secondary float-end' . $isHidden(!$body['canRetry']), 'type="button"')
+            . '</div></div>';
+    }
+
+    /**
+     * What the card of the move shows, in the words of the page. The nodes, the
+     * pools and the job come from ImageMoveJob, as for the API.
+     *
+     * @return array{places: string, options: string, placesKey: string, step: string, message: string, by: string, updated: string, cancel: string, close: string, confirm: string, shown: string, kept: string, needsHelp: bool, canRetry: bool, canCancel: bool, isActive: bool, isRunning: bool}
+     *         places, options, confirm: escaped HTML. placesKey changes when
+     *         places or options does. shown: the page sends it with a cancel
+     *         and a retry, see ImageMoveJob::status(). kept: why the last move
+     *         left the old files, '' when it did not. isActive: there is a job, so no other one
+     *         can start. isRunning: the answer can change by itself, so the page
+     *         asks again
+     */
+    private static function _moveBody(int $id): array
+    {
+        $job = ImageMoveJob::status($id);
+        $steps = [
+            ImageMoveJob::QUEUED => _('Waits for earlier writes to end'),
+            ImageMoveJob::COPYING => _('Copies the files'),
+            ImageMoveJob::STAGED => _('Changes the pool'),
+            ImageMoveJob::SWITCHED => _('Checks before the old files are removed'),
+            ImageMoveJob::RETIRING => _('Removes the old files'),
+            ImageMoveJob::FAILED => _('Stopped')
+        ];
+        $step = $job ? ($steps[$job['state']] ?? $job['state']) : '';
+        $rows = '';
+        $options = '<option value="">' . _('Choose a destination pool') . '</option>';
+        foreach (ImageMoveJob::places($id) as $node) {
+            $rows .= '<tr><td>' . \Initiator::e($node['name']) . '</td><td>' . \Initiator::e($node['pool']['path']) . '</td><td>'
+                . \Initiator::e($job && $job['nodeID'] === $node['id'] ? $step : _('No move')) . '</td></tr>';
+            foreach ($node['targets'] as $pool) {
+                $options .= '<option value="' . $node['id'] . ':' . $pool['id'] . '">'
+                    . \Initiator::e($node['name'] . ' · ' . $pool['path']) . '</option>';
+            }
+        }
+        $places = self::listTable('image-move-places-table', [_('Storage Node'), _('Storage Pool'), _('State')], $rows);
+        $body = [
+            'places' => $places, 'options' => $options, 'placesKey' => md5($places . $options),
+            'step' => $step, 'message' => '', 'by' => '', 'updated' => '', 'cancel' => '', 'close' => _('Close'), 'confirm' => '', 'shown' => '', 'kept' => '',
+            'needsHelp' => false, 'canRetry' => false, 'canCancel' => false, 'isActive' => false, 'isRunning' => false
+        ];
+        if (!$job) {
+            $kept = ImageMoveJob::lastKept($id);
+            if ($kept) {
+                $body['kept'] = strtr(_('The last move, {time}, on storage node {node}: {text}'), [
+                    '{time}' => self::_shownTime($kept['time']), '{node}' => $kept['node'], '{text}' => $kept['text']
+                ]);
+            }
+            return $body;
+        }
+        $isNew = in_array($job['state'], [ImageMoveJob::SWITCHED, ImageMoveJob::RETIRING], true);
+        $confirm = [$isNew ? _('Keep the old files? The image stays in its new pool.') : _('Cancel the move? The image stays in its old pool.')];
+        if ($job['folders']) {
+            if (1 === count($job['folders'])) {
+                $confirm[] = $isNew ? _('The old files can stay in this folder:') : _('Files can stay in this folder:');
+            } else {
+                $confirm[] = $isNew ? _('The old files can stay in these folders:') : _('Files can stay in these folders:');
+            }
+            $isIncomplete = false;
+            foreach ($job['folders'] as $folder) {
+                $confirm[] = $folder['path'];
+                $isIncomplete = $isIncomplete || $folder['incomplete'];
+            }
+            if ($isIncomplete) {
+                $confirm[] = _('This folder can be incomplete.');
+            }
+            if ('' !== $job['snapins']) {
+                $confirm[] = $job['snapins'];
+            }
+        }
+        return array_merge($body, [
+            'message' => $job['message'],
+            'by' => strtr(_('Started by {user}, {time}'), ['{user}' => $job['createdBy'], '{time}' => self::_shownTime($job['created'])]),
+            'updated' => strtr(_('Last change: {time}'), ['{time}' => self::_shownTime($job['updated'])]),
+            'cancel' => $isNew ? _('Keep the old files') : _('Cancel move'),
+            'confirm' => implode('<br>', array_map([\Initiator::class, 'e'], $confirm)),
+            'shown' => $job['shown'],
+            'needsHelp' => $job['needsHelp'],
+            'canRetry' => $job['canRetry'],
+            'canCancel' => $job['canCancel'],
+            'isActive' => true,
+            // A cancel that waits for other work can be ready soon.
+            'isRunning' => ImageMoveJob::FAILED !== $job['state'] || !$job['canCancel']
+        ]);
+    }
+
+    /**
+     * Dispatch anchor for sub=movecurrent, as verifyimage().
+     *
+     * @return void
+     */
+    public function movecurrent()
+    {
+        $this->_postOnly(_('Move Image Failed'));
+    }
+    /**
+     * Dispatch anchor for sub=cancelmove, as verifyimage().
+     *
+     * @return void
+     */
+    public function cancelmove()
+    {
+        $this->_postOnly(_('Cancel Move Failed'));
+    }
+    /**
+     * Dispatch anchor for sub=retrymove, as verifyimage().
+     *
+     * @return void
+     */
+    public function retrymove()
+    {
+        $this->_postOnly(_('Move Image Failed'));
+    }
+    /**
+     * Dispatch anchor for sub=currentmovestatus, as verifyimage().
+     *
+     * @return void
+     */
+    public function currentmovestatus()
+    {
+        $this->_postOnly(_('Move Image Status Failed'));
+    }
+
+    /**
+     * Starts a move of the current copy to another pool of its storage node
+     * (#3128). FOGFileDeleter does the work.
+     *
+     * @return void
+     */
+    public function movecurrentPost()
+    {
+        $this->_generationSub(_('Move Image Failed'), static function ($image, $id): array {
+            $node = (int)filter_input(INPUT_POST, 'nodeid', FILTER_VALIDATE_INT);
+            $pool = (int)filter_input(INPUT_POST, 'poolid', FILTER_VALIDATE_INT);
+            ImageMoveJob::request($id, $node, $pool);
+            return [HTTPResponseCodes::HTTP_ACCEPTED, self::_moveBody($id) + [
+                'title' => _('Move Image'),
+                'msg' => _('FOG moves the image in the background. This page shows how far the move is.')
+            ]];
+        });
+    }
+
+    /** The move that the page showed for this click. A post without it is refused. */
+    private static function _postedMoveShown(): string
+    {
+        return (string)filter_input(INPUT_POST, 'shown');
+    }
+
+    /**
+     * Ends a move (#3128). `canceled` names the folders that can stay. The page
+     * shows it until the user leaves.
+     */
+    public function cancelmovePost()
+    {
+        $this->_generationSub(_('Cancel Move Failed'), static function ($image, $id): array {
+            $left = ImageMoveJob::cancel($id, self::_postedMoveShown())['text'];
+            return [HTTPResponseCodes::HTTP_OK, self::_moveBody($id) + [
+                'canceled' => trim(_('FOG ended the move.') . ' ' . $left),
+                'title' => _('Move Image'),
+                'msg' => _('FOG ended the move.')
+            ]];
+        });
+    }
+
+    /** Starts a failed move again (#3128). */
+    public function retrymovePost()
+    {
+        $this->_generationSub(_('Move Image Failed'), static function ($image, $id): array {
+            ImageMoveJob::retry($id, self::_postedMoveShown());
+            return [HTTPResponseCodes::HTTP_ACCEPTED, self::_moveBody($id) + [
+                'title' => _('Move Image'),
+                'msg' => _('FOG starts the move again.')
+            ]];
+        });
+    }
+
+    /**
+     * What the card of the move shows (#3128). The page asks for it with no
+     * message, so the answer has no title and msg.
+     *
+     * @return void
+     */
+    public function currentmovestatusPost()
+    {
+        $this->_generationSub(_('Move Image Status Failed'), static function ($image, $id): array {
+            return [HTTPResponseCodes::HTTP_OK, self::_moveBody($id)];
+        });
     }
     /**
      * Dispatch anchor for sub=retryengine, as verifyimage().

@@ -184,10 +184,12 @@ class StoreIdSsh extends FOGSSH
  * CI it fails: a skip would read as a pass there.
  *
  * @param string $what the test, for the SKIP line
+ * @param string $home the home folder of the user, below the temporary folder.
+ *                     '' for the real one
  *
  * @return array [string the temporary folder, int the port, string the user]
  */
-function storeSshdStart(string $what): array
+function storeSshdStart(string $what, string $home = ''): array
 {
     $sshd = '';
     foreach (['/usr/sbin/sshd', '/usr/bin/sshd'] as $path) {
@@ -268,7 +270,8 @@ function storeSshdStart(string $what): array
         "$work/sshd_config",
         "Port $port\nPort " . implode("\nPort ", $ports) . "\nListenAddress 127.0.0.1\nHostKey $work/host\nAuthorizedKeysFile $work/user.pub\n"
         . "PidFile $work/sshd.pid\nStrictModes no\nUsePAM no\nPasswordAuthentication no\n"
-        . "KbdInteractiveAuthentication no\nSubsystem sftp internal-sftp\nSetEnv PATH=$work/bin:/usr/bin:/bin\n$matches"
+        . "KbdInteractiveAuthentication no\nSubsystem sftp internal-sftp\nSetEnv PATH=$work/bin:/usr/bin:/bin"
+        . ('' === $home ? '' : " HOME=$work/$home") . "\n$matches"
     );
     // A test asks for the greeting more often than a real server does, and sshd
     // blocks an address for that since OpenSSH 9.8. An older one stops at the

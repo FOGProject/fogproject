@@ -1961,6 +1961,32 @@ class StorageNode extends FOGController
         };
     }
     /**
+     * Would lockImageFiles() find one of its locks busy now? It takes no lock.
+     *
+     * @param int    $imageID The image.
+     * @param string $ip      The address of the node.
+     * @param string $folder  The full path of the folder.
+     *
+     * @return bool
+     */
+    public static function isImageFilesLocked(int $imageID, string $ip, string $folder): bool
+    {
+        $link = self::$DB->link();
+        $look = $link->prepare('SELECT IS_FREE_LOCK(?), IS_FREE_LOCK(?)');
+        $look->execute([
+            self::_lockName(self::_mainDb($link) . '|image|' . $imageID),
+            self::_lockName(strtolower($ip) . '|' . self::plainPath($folder))
+        ]);
+        $free = array_map('strval', $look->fetch(\PDO::FETCH_NUM));
+        $look->closeCursor();
+        return ['1', '1'] !== $free;
+    }
+    /** The name of a lock. It has 64 characters at the most. */
+    private static function _lockName(string $key): string
+    {
+        return 'fog_landing_' . md5($key);
+    }
+    /**
      * Takes one lock, server-wide: the key names the database when it needs to.
      *
      * @param string $key  What it locks.
@@ -1981,8 +2007,7 @@ class StorageNode extends FOGController
             if ($own) {
                 $key = self::_mainDb($link) . '|' . $key;
             }
-            // A lock name has 64 characters at the most.
-            $name = 'fog_landing_' . md5($key);
+            $name = self::_lockName($key);
             $lock = $link->prepare('SELECT GET_LOCK(:name, :wait)');
             $lock->execute([':name' => $name, ':wait' => $wait]);
             $got = $lock->fetchColumn();

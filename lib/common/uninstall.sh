@@ -341,7 +341,8 @@ _poolReadKeysFile() {
 }
 # The line first: without it the key cannot sign in. A line that stays does not
 # stop the uninstall, because the script that it starts is gone. $poolReadLeft
-# then names its file.
+# then names its file. fog-image-move (#3128) is the other program that the
+# storage account runs, and it goes here too.
 _removePoolRead() {
     local file
     poolReadLeft=""
@@ -349,7 +350,7 @@ _removePoolRead() {
     if [[ -n $file ]]; then
         _writePoolReadLine "${file%/.ssh/authorized_keys}" "" || poolReadLeft="$file"
     fi
-    rm -f "$fogprogramdir/bin/fog-pool-read" >>$error_log 2>&1
+    rm -f "$fogprogramdir/bin/fog-pool-read" "$fogprogramdir/bin/fog-image-move" >>$error_log 2>&1
 }
 
 # Print the exports files of the additional image storage pools, one per line:
@@ -449,6 +450,7 @@ uninstallFOG() {
     _fogShareFiles
     _ifPresent "$fogprogramdir/bin/fog-share"
     _ifPresent "$fogprogramdir/bin/fog-pool-read"
+    _ifPresent "$fogprogramdir/bin/fog-image-move"
     _poolReadKeysFile | sed 's/^/     the fog-pool-read line in /'
     # $etcconf is FOG's own vhost on most distros (fog.conf / 001-fog.conf) but
     # on Alpine it is /etc/nginx/http.d/default.conf -- the distro's default

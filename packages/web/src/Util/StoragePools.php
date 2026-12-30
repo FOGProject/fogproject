@@ -479,8 +479,9 @@ class StoragePools extends FOGBase
 
     /**
      * What a user reads about the older generations that this server left in a
-     * pool. FOG does not delete them. The text names the folder of this server
-     * only: other FOG servers can use the rest of .chunks.
+     * pool, and about the folders of moves. FOG does not delete them. The text
+     * names the folder of this server only: other FOG servers can use the rest
+     * of .chunks.
      *
      * @param \FOG\Net\FOGSSH|null $ssh  From _poolSession().
      * @param array<string, mixed> $pool A row of StoragePaths::poolRows().
@@ -498,12 +499,33 @@ class StoragePools extends FOGBase
         if (null !== $ssh && $ssh->isGone($onNode)) {
             return '';
         }
-        return ' ' . sprintf(
-            null !== $ssh && false !== @$ssh->sftp_lstat($onNode)
-                ? _('The folder %s stays on the disk. It can hold older generations of images. FOG does not delete it.')
-                : _('FOG could not look for older generations of images in this storage pool. They are in the folder %s, if there are any. FOG does not delete them.'),
-            rtrim($pool['path'], '/') . $folder
-        );
+        $shown = rtrim($pool['path'], '/') . $folder;
+        $names = null !== $ssh && false !== @$ssh->sftp_lstat($onNode) ? $ssh->listDir($onNode) : null;
+        $moves = in_array('move', (array)$names, true) ? $ssh->listDir($onNode . '/move') : [];
+        if (null === $names || null === $moves) {
+            return ' ' . sprintf(
+                _('FOG could not look for older generations of images in this storage pool. They are in the folder %s, if there are any. FOG does not delete them.'),
+                $shown
+            );
+        }
+        $texts = [];
+        if (array_intersect(['archive', 'store', 'pending'], $names)) {
+            $texts[] = sprintf(_('The folder %s stays on the disk. It can hold older generations of images. FOG does not delete it.'), $shown);
+        }
+        // What a move left (ImageMoveJob, #3128).
+        sort($moves);
+        foreach ($moves as $name) {
+            if (!preg_match('/\A[0-9a-f]{32}-(new|old)\z/D', (string)$name, $kind)) {
+                continue;
+            }
+            $texts[] = sprintf(
+                'old' === $kind[1]
+                    ? _('The folder %s has the old files of an image that FOG moved. It can be incomplete. Check that the image deploys, then delete this folder by hand.')
+                    : _('The folder %s is a copy that FOG does not use. Delete it by hand.'),
+                "$shown/move/$name"
+            );
+        }
+        return [] === $texts ? '' : ' ' . implode(' ', $texts);
     }
 
     /**

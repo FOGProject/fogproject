@@ -279,6 +279,17 @@ foreach ($commands as $command) {
 }
 $t->check('the right UUID, in capitals, is not refused', [0, ''] === $child($pool, $commands[4], ['FOG_POOL_UUID' => strtoupper(POOLS_DISK)])
     && PoolWorld::isStored($pool, 30));
+// Mounts on top of each other: findmnt has a line for each, the hidden one first.
+foreach ([
+    'no UUID on top of the disk' => [POOLS_DISK . "\n\n", 1], 'no UUID below the disk' => ["\n" . POOLS_DISK . "\n", 1],
+    'another disk on top' => [POOLS_DISK . "\nffff-0000\n", 1], 'the disk twice' => [str_repeat(POOLS_DISK . "\n", 2), 0]
+] as $what => [$lines, $want]) {
+    file_put_contents($pool . '.uuid', $lines);
+    [$status, $said] = $child($pool, $commands[3], ['FOG_POOL_UUID' => POOLS_DISK]);
+    $t->check("$what: the child ends with $want; got $status " . trim($said), $want === $status);
+    $uuid = StoragePaths::filesystemUuid($pool);
+    $t->check("$what: the check of the pool itself follows the same rule: " . json_encode($uuid), (0 === $want ? POOLS_DISK : null) === $uuid);
+}
 unlink($pool . '.uuid');
 $t->check('a disk that gives no UUID is refused', 1 === $child($pool, $commands[3], ['FOG_POOL_UUID' => POOLS_DISK])[0]);
 @unlink($stubs . '/asked');

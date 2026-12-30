@@ -4999,6 +4999,10 @@ class OpenAPI extends FOGBase
             'imageenginechange' => 'ChangeEngine',
             'imageengineretry' => 'RetryEngineChange',
             'imageenginecancel' => 'CancelEngineChange',
+            'imagepools' => 'GetPools',
+            'imagepoolmove' => 'MoveToPool',
+            'imagepoolretry' => 'RetryPoolMove',
+            'imagepoolcancel' => 'CancelPoolMove',
             'imagegenerations' => 'ListGenerations',
             'imagerestore' => 'RestoreGeneration',
             'imagegenerationdelete' => 'DeleteGeneration',
@@ -5088,6 +5092,10 @@ class OpenAPI extends FOGBase
             'imageenginechange' => 'Image',
             'imageengineretry' => 'Image',
             'imageenginecancel' => 'Image',
+            'imagepools' => 'Image',
+            'imagepoolmove' => 'Image',
+            'imagepoolretry' => 'Image',
+            'imagepoolcancel' => 'Image',
             'imagegenerations' => 'Image',
             'imagerestore' => 'Image',
             'imagegenerationdelete' => 'Image',
@@ -7047,6 +7055,100 @@ class OpenAPI extends FOGBase
         ];
     }
     /**
+     * The schema of a storage pool, in an answer of the pool routes (#3128).
+     *
+     * @param bool $canBeOwn Whether it can be the own folder of the storage
+     *                       node, which can have no ID.
+     *
+     * @return array
+     */
+    private static function _imagePoolSchema(bool $canBeOwn = false): array
+    {
+        return [
+            'type' => 'object',
+            'properties' => [
+                'id' => ['type' => 'integer'] + ($canBeOwn ? [
+                    'nullable' => true,
+                    'description' => _('null for the own folder of the storage node when it has no record as a storage pool.')
+                ] : []),
+                'path' => ['type' => 'string']
+            ]
+        ];
+    }
+    /**
+     * The schema of the folders that a cancel of a move can leave.
+     *
+     * @return array
+     */
+    private static function _imagePoolFolders(): array
+    {
+        return [
+            'type' => 'array',
+            'description' => _('The folders where files can stay after a cancel. FOG does not delete them.'),
+            'items' => [
+                'type' => 'object',
+                'properties' => [
+                    'path' => ['type' => 'string'],
+                    'incomplete' => [
+                        'type' => 'boolean',
+                        'description' => _('True when FOG started to delete the folder, so files can be gone.')
+                    ]
+                ]
+            ]
+        ];
+    }
+    /**
+     * The schema of a move to another storage pool, as RouteImages gives it.
+     *
+     * @return array
+     */
+    private static function _imagePoolJobSchema(): array
+    {
+        return [
+            'type' => 'object',
+            'properties' => [
+                'nodeID' => ['type' => 'integer'],
+                'from' => self::_imagePoolSchema(),
+                'to' => self::_imagePoolSchema(),
+                'state' => [
+                    'type' => 'string',
+                    'description' => _('queued, copying, staged, switched, retiring or failed. A client must accept a state it does not know.')
+                ],
+                'message' => [
+                    'type' => 'string',
+                    'description' => _('What FOG does now, or why it waits or stopped.')
+                ],
+                'needsHelp' => [
+                    'type' => 'boolean',
+                    'description' => _('True when the move stopped, or when the new files are missing.')
+                ],
+                'folders' => self::_imagePoolFolders(),
+                'createdBy' => ['type' => 'string', 'nullable' => true],
+                'created' => ['type' => 'string', 'format' => 'date-time', 'nullable' => true],
+                'updated' => ['type' => 'string', 'format' => 'date-time', 'nullable' => true],
+                'canRetry' => ['type' => 'boolean'],
+                'canCancel' => ['type' => 'boolean']
+            ]
+        ];
+    }
+    /**
+     * The 202 of a route that starts such a move, or starts it again.
+     *
+     * @return array
+     */
+    private static function _imagePoolJobResponse(): array
+    {
+        return [
+            '202' => [
+                'description' => _('FOG moves the files later. `GET /image/{id}/pools` shows the progress.'),
+                'content' => ['application/json' => ['schema' => [
+                    'type' => 'object',
+                    'properties' => ['job' => self::_imagePoolJobSchema()]
+                ]]]
+            ]
+        ];
+    }
+    /**
      * The optional request body of the two boot PIN routes.
      *
      * @param bool $unattended True for the image route, which adds the
@@ -8600,6 +8702,125 @@ class OpenAPI extends FOGBase
                         '404' => ['description' => _('No such image.')]
                     ] + self::_conflictResponse(
                         _('A delete runs at this moment, or no change is there.')
+                    ),
+                    [self::_idParameter()]
+                )
+            ],
+            '/image/{id}/pools' => [
+                'get' => self::_op(
+                    '',
+                    'imagepools',
+                    _('Read where the files of an image are, and where they can go'),
+                    _('Gives each storage node of the image that you can see, '
+                        . 'with the storage pool that has the files now and '
+                        . 'the other storage pools of that node. `job` is the '
+                        . 'move that runs now. FOG asks no storage node.'),
+                    [
+                        '200' => [
+                            'description' => _('The storage nodes and the move.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'nodes' => [
+                                        'type' => 'array',
+                                        'items' => [
+                                            'type' => 'object',
+                                            'properties' => [
+                                                'id' => ['type' => 'integer'],
+                                                'name' => ['type' => 'string'],
+                                                'pool' => self::_imagePoolSchema(true),
+                                                'targets' => [
+                                                    'type' => 'array',
+                                                    'description' => _('The storage pools of this storage node where a move can go. '
+                                                        . 'Empty when the storage node is disabled, or when `pool.id` is null.'),
+                                                    'items' => self::_imagePoolSchema()
+                                                ]
+                                            ]
+                                        ]
+                                    ],
+                                    'job' => [
+                                        'nullable' => true,
+                                        'description' => _('The move that runs now. null when there is none that you can see.')
+                                    ] + self::_imagePoolJobSchema()
+                                ]
+                            ]]]
+                        ],
+                        '404' => ['description' => _('No such image.')]
+                    ],
+                    [self::_idParameter()]
+                )
+            ],
+            '/image/{id}/pools/move' => [
+                'post' => self::_op(
+                    '',
+                    'imagepoolmove',
+                    _('Move the files of an image to another storage pool'),
+                    _('Copies the files to another storage pool of the same '
+                        . 'storage node, changes the storage pool of the '
+                        . 'image, and then removes the old files. During the '
+                        . 'copy, this storage node cannot deploy or capture '
+                        . 'the image. The archived generations stay in the '
+                        . 'old storage pool. Needs image.edit.'),
+                    self::_imagePoolJobResponse() + [
+                        '404' => ['description' => _('No such image or storage node.')]
+                    ] + self::_conflictResponse(
+                        _('The image cannot move now, or it moves already. `error` says why. Nothing changed.')
+                    ),
+                    [self::_idParameter()],
+                    [
+                        'required' => true,
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'required' => ['nodeID', 'poolID'],
+                            'properties' => [
+                                'nodeID' => [
+                                    'type' => 'integer',
+                                    'minimum' => 1,
+                                    'description' => _('The `id` of a node in the `GET /image/{id}/pools` answer.')
+                                ],
+                                'poolID' => [
+                                    'type' => 'integer',
+                                    'minimum' => 1,
+                                    'description' => _('The `id` of one of the `targets` of that node.')
+                                ]
+                            ]
+                        ]]]
+                    ]
+                )
+            ],
+            '/image/{id}/pools/retry' => [
+                'post' => self::_op(
+                    '',
+                    'imagepoolretry',
+                    _('Start the stopped move of an image again'),
+                    _('Starts the move from the beginning. Needs image.edit.'),
+                    self::_imagePoolJobResponse() + [
+                        '404' => ['description' => _('No such image.')]
+                    ] + self::_conflictResponse(
+                        _('The move is not stopped or is not there, or the image cannot move now.')
+                    ),
+                    [self::_idParameter()]
+                )
+            ],
+            '/image/{id}/pools/cancel' => [
+                'post' => self::_op(
+                    '',
+                    'imagepoolcancel',
+                    _('Cancel the move of an image'),
+                    _('Ends the move. The image stays in the storage pool '
+                        . 'that it uses now, and FOG deletes no more files. '
+                        . 'Needs image.edit.'),
+                    [
+                        '200' => [
+                            'description' => _('The move is canceled.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => ['folders' => self::_imagePoolFolders()]
+                            ]]]
+                        ],
+                        '404' => ['description' => _('No such image.')]
+                    ] + self::_conflictResponse(
+                        _('No move is there, or FOG works on the files at this moment. Then try again.')
                     ),
                     [self::_idParameter()]
                 )

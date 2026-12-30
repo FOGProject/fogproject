@@ -275,6 +275,11 @@ $storageRequired = [
         'iejplaces' => true, 'iejcreatedby' => true, 'iejcreated' => true,
         'iejupdated' => true
     ],
+    // ImageMoveJob::_start() writes the row with one INSERT that names the plan
+    // and the three times (#3128).
+    'imagemovejobs' => [
+        'imjplan' => true, 'imjstateat' => true, 'imjcreated' => true, 'imjupdated' => true
+    ],
     // Another raw-SQL store, not a model: NodeShares::_replace() writes it
     // with one INSERT that always names these columns (#3818). A share without
     // its access, its rev or its state would show a false state on the page,

@@ -813,11 +813,15 @@ $t->check(
 );
 
 $js = $src('management/js/fog/image/fog.image.edit.js');
+// Only this tab, from its heading to the next one: the move of an image (#3128)
+// has a timer.
+$tab = 1 === preg_match('~// INTEGRITY TAB.*?// -{20}~s', $js, $found) ? $found[0] : '';
 $t->check(
     'the tab script posts imageid and starts no timer',
     false !== strpos($js, "{imageid: Common.id}")
-        && false !== strpos($js, 'sub=verifyimage')
-        && 1 !== preg_match('/#image-verify.*setTimeout/s', $js)
+        && false !== strpos($tab, 'sub=verifyimage')
+        && false !== strpos($tab, '#image-verify')
+        && 1 !== preg_match('/set(Timeout|Interval)/', $tab)
 );
 $t->check(
     'the tab script shows the wait of a row, escaped, and only there (#4190)',

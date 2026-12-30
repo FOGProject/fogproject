@@ -334,6 +334,8 @@ class ImageEngineChange extends FOGBase
      *                      job deletes the archived generations, so 'request'
      *                      leaves out that refusal. 'job' leaves out the one
      *                      for the data state too, which is that of the job.
+     *                      'move' keeps the file-use checks but permits
+     *                      protected images, archives, WIM sources and links.
      *
      * @internal
      *
@@ -343,7 +345,9 @@ class ImageEngineChange extends FOGBase
     {
         $imageID = (int)$Image->get('id');
         $path = (string)$Image->get('path');
-        $generations = (new ImageArchiveManager())->forImage($imageID);
+        $move = 'move' === $mode;
+        $generations = $move ? [] : (new ImageArchiveManager())->forImage($imageID);
+        $editions = WimEdition::editionsOf($Image);
         $states = array_merge(self::getQueuedStates(), [self::getProgressState()]);
         $refusals = [];
         $add = static function (bool $refused, string $code, string $text) use (&$refusals): void {
@@ -354,15 +358,16 @@ class ImageEngineChange extends FOGBase
         $add(
             WimEdition::isEdition($Image),
             'edition',
-            _('This image uses the WIM file of another image, so it has the engine of that image.')
+            $move ? _('This edition uses the WIM file of another image. Move that image instead.')
+                : _('This image uses the WIM file of another image, so it has the engine of that image.')
         );
         $add(
-            [] !== WimEdition::editionsOf($Image),
+            !$move && [] !== $editions,
             'editions',
             _('Other images use the WIM file of this image. Delete those images first.')
         );
         $add(
-            (bool)$Image->get('protected'),
+            !$move && (bool)$Image->get('protected'),
             'protected',
             _('This image is protected. Turn off Image Protected first.')
         );
@@ -390,8 +395,14 @@ class ImageEngineChange extends FOGBase
             'restore',
             _('A generation is being restored. Wait until it is done.')
         );
+        $activeTask = $Image->hasActiveTask($hold);
+        if ($move) {
+            foreach ($editions as $edition) {
+                $activeTask = (new Image($edition['id']))->hasActiveTask($hold) || $activeTask;
+            }
+        }
         $add(
-            $Image->hasActiveTask($hold),
+            $activeTask,
             'task',
             _('This image has an active task. Wait for it or cancel it.')
         );
@@ -410,7 +421,7 @@ class ImageEngineChange extends FOGBase
             _('A capture of this image is still landing. Try again when it is done.')
         );
         $add(
-            null !== (new RemoteImageManager())->linkOf($imageID),
+            !$move && null !== (new RemoteImageManager())->linkOf($imageID),
             'remote',
             _('This image is pulled from another FOG server. Remove the link first.')
         );
@@ -418,7 +429,7 @@ class ImageEngineChange extends FOGBase
             [] !== self::_rows(
                 'SELECT 1 FROM `imageOnNode` WHERE `ionImageID` = ? AND `ionMoving` = 1 LIMIT 1',
                 [$imageID]
-            ),
+            ) || ImageMoveJob::isMoving([$imageID]),
             'moving',
             _('This image is being moved on a storage node. Try again when it is done.')
         );
