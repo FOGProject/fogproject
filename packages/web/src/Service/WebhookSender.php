@@ -688,7 +688,7 @@ class WebhookSender extends FOGService
                 ':s' => $status,
                 ':ms' => (int)$out['durationMs'],
                 ':r' => $snippet,
-                ':e' => substr(self::_text((string)$out['error']), 0, 255)
+                ':e' => mb_substr(self::_text((string)$out['error']), 0, 255)
             ]
         );
         if ($ok) {

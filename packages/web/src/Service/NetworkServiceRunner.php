@@ -2402,7 +2402,7 @@ class NetworkServiceRunner extends FOGService
                         'permission' => 'network.dns',
                         'outcome' => 'applied' === $result['state'] ? Audit::ALLOWED : Audit::DENIED,
                         'affectedCount' => 1,
-                        'text' => substr($what . ': ' . $result['message'], 0, Audit::MAX_DETAIL),
+                        'text' => mb_substr($what . ': ' . $result['message'], 0, Audit::MAX_DETAIL),
                         'createdBy' => Audit::MACHINE_ACTOR,
                         'authSource' => 'network-services',
                     ]

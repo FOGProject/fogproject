@@ -160,7 +160,7 @@ class WakeRelay extends FOGBase
                 ->set('requestedAt', $requestedAt)
                 ->set('expiresAt', $expiresAt)
                 ->set('status', self::STATUS_PENDING)
-                ->set('requestedBy', substr(trim((string)$by), 0, 255))
+                ->set('requestedBy', mb_substr(trim((string)$by), 0, 255))
                 ->save();
         }
 
