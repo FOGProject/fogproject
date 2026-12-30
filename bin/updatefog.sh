@@ -503,11 +503,11 @@ activeTaskCount() {
 }
 # Prints the version that the main server runs. Fails when it cannot be read.
 mainServerVersion() {
-    local host root url body="" rc=1 scheme
+    local host root url body scheme
     host=$(fogQuery "SELECT settingValue FROM globalSettings WHERE settingKey='FOG_WEB_HOST'") || return 1
     root=$(fogQuery "SELECT settingValue FROM globalSettings WHERE settingKey='FOG_WEB_ROOT'") || return 1
     [[ $host == *:*:* && $host != \[* ]] && host="[$host]"
-    [[ $host != NULL && $host =~ ^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+(:[0-9]+)?)$ ]] || return 1
+    [[ $host != NULL && $host =~ ^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+)(:[0-9]+)?$ ]] || return 1
     root="${root#"${root%%[!/]*}"}"
     root="${root%"${root##*[!/]}"}"
     [[ $root =~ ^[A-Za-z0-9._~/-]*$ ]] || return 1
@@ -516,15 +516,16 @@ mainServerVersion() {
     # may not trust its certificate. The number is public and only decides
     # whether to wait. A wrong one can make this node wait, or install what it
     # would install without this check. The code still comes from git.
+    # http after any failure of https: a host:port can serve plain http only,
+    # and another program can answer on 443.
     for scheme in https http; do
         body=$(curl -q -sS -f -k -g --noproxy '*' --connect-timeout "$inetConnectTimeout" --max-time "$inetMaxTime" \
-            "${scheme}://${url}" 2>>"$error_log")
-        rc=$?
-        # http only when https does not connect.
-        [[ $rc -eq 7 || $rc -eq 28 ]] || break
+            "${scheme}://${url}" 2>>"$error_log") || continue
+        [[ $body =~ ^[0-9][0-9A-Za-z.-]{0,39}$ ]] || continue
+        echo "$body"
+        return 0
     done
-    [[ $rc -eq 0 && $body =~ ^[0-9][0-9A-Za-z.-]{0,39}$ ]] || return 1
-    echo "$body"
+    return 1
 }
 # The version in the web tree, which is what is installed. The web server owns
 # those files, so a value that is no version prints nothing.
@@ -538,22 +539,28 @@ installedVersion() {
     done
     return 1
 }
+# version.php is generated, and a server's checkout has no hooks that do it
+# after the git update. Without this it names the version before.
+writeCheckoutVersion() {
+    [[ -x ${FOG_git_path}/.githooks/lib/write-version-file.sh ]] || return 0
+    (cd "${FOG_git_path}" && asRepoOwner "${FOG_git_path}" sh .githooks/lib/write-version-file.sh) >/dev/null 2>&1
+}
 # ADR 0063: update the main server first. Returns 0, with the skip recorded,
 # when this storage node must not install the checkout yet.
 nodeMustWait() {
-    local mine main order="" why detail phpbin="php"
-    # version.php is generated, and a server's checkout has no hooks that do it
-    # after the git update. Without this it names the version before.
-    if [[ -x ${FOG_git_path}/.githooks/lib/write-version-file.sh ]]; then
-        (cd "${FOG_git_path}" && asRepoOwner "${FOG_git_path}" sh .githooks/lib/write-version-file.sh) >/dev/null 2>&1
-    fi
+    local mine main release order="" why detail phpbin="php"
     if ! main=$(mainServerVersion); then
         why="Could not read the version of the main FOG server; skipping this run."
         detail="could not read the version of the main server"
     else
         mine=$(fogVersionIn "${FOG_git_path}")
         [[ -n $php_apk ]] && command -v "php${php_apk}" >/dev/null 2>&1 && phpbin="php${php_apk}"
-        [[ -n $mine ]] && order=$("$phpbin" -r 'echo version_compare($argv[1], $argv[2]);' -- "$mine" "$main" 2>>"$error_log")
+        # A main server with no build count (a source archive, master, a shallow
+        # clone) names a release only, so compare the release of this node.
+        release="$mine"
+        [[ $main =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $mine =~ ^([0-9]+\.[0-9]+\.[0-9]+)\.[0-9]+$ ]] \
+            && release="${BASH_REMATCH[1]}"
+        [[ -n $mine ]] && order=$("$phpbin" -r 'echo version_compare($argv[1], $argv[2]);' -- "$release" "$main" 2>>"$error_log")
         case $order in
             -1 | 0) return 1 ;;
             1)
@@ -569,8 +576,6 @@ nodeMustWait() {
     updateSay "$why"
     updateResult=skipped
     updateDetail="$detail"
-    # The checkout has moved. The status names what is installed.
-    versionBefore=$(installedVersion)
     return 0
 }
 # Returns 0 when an unattended run has nothing to install: the last installer run,
@@ -704,6 +709,11 @@ linuxReleaseName_lower="${FOG_os_name,,}"
 
 [[ -n $sgitpath ]] && FOG_git_path="$sgitpath"
 versionBefore=$(fogVersionIn "${FOG_git_path}")
+# A storage node's checkout can be ahead of what it installed, while it waits
+# for its main server.
+if [[ ${FOG_install_type} == [Ss] ]] && installed=$(installedVersion); then
+    versionBefore="$installed"
+fi
 
 if [[ -n $unattended ]]; then
     loadUpdateConf "$updateConfFile" || exit 1
@@ -888,10 +898,9 @@ if [[ $gitStatus -ne 0 ]]; then
     exit 1
 fi
 
-# A storage node never gets ahead of its main server. The next run sees that the
-# checkout is not the recorded install, and installs it then.
-if [[ -n $unattended && ${FOG_install_type} == [Ss] ]] && nodeMustWait; then
-    exit 0
+# Before nothingNew, which takes the FOS release from the version.
+if [[ -n $unattended && ${FOG_install_type} == [Ss] ]]; then
+    writeCheckoutVersion
 fi
 
 # A nightly run does not reinstall what is already installed: the installer
@@ -903,6 +912,12 @@ if [[ -n $unattended ]] && nothingNew; then
     updateDetail="already up to date"
     # The git update can have moved the checkout back to what is installed.
     versionBefore=$(fogVersionIn "${FOG_git_path}")
+    exit 0
+fi
+
+# A storage node never gets ahead of its main server. The next run sees that the
+# checkout is not the recorded install, and installs it then.
+if [[ -n $unattended && ${FOG_install_type} == [Ss] ]] && nodeMustWait; then
     exit 0
 fi
 

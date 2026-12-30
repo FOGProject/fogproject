@@ -763,6 +763,20 @@ is "$( eval "$body"; mainServerVersion() { echo 1.0.0; }; FOG_git_path="$WORK/no
     nodeMustWait >/dev/null; echo "$? $updateResult|$updateDetail" )" \
     "0 skipped|could not compare with the version of the main server" "a version that cannot be compared waits"
 
+# $1: the version of the node, $2: of the main server. Prints "wait" or "go".
+mustWait() {
+    mkdir -p "$WORK/cmp/packages/web/src/Base"
+    echo "define('FOG_VERSION', '$1');" > "$WORK/cmp/packages/web/src/Base/System.php"
+    ( eval "$body"; mainServerVersion() { echo "$theirs"; }; theirs="$2" FOG_git_path="$WORK/cmp" error_log="$WORK/log"
+      if nodeMustWait > "$WORK/cmp/said"; then echo wait; else echo go; fi )
+}
+is "$(mustWait 1.8.1.1299 1.8.1)" "go" "a main server with no build count is the same release"
+is "$(mustWait 1.8.2.5 1.8.1)" "wait" "but an older release than 1.8.2.5"
+grep -qF "which is older than 1.8.2.5." "$WORK/cmp/said" && ok "and the message names the whole version" || bad "message: $(cat "$WORK/cmp/said")"
+is "$(mustWait 1.9.0-beta.5 1.8.1)" "wait" "and than a beta of a later release"
+is "$(mustWait 1.8.1.5 1.8.1.2)" "wait" "a main server with a build count compares in full"
+is "$(mustWait 1.8.1.5 1.8.1.5)" "go" "and the same build goes on"
+
 # curl logs each question to the main server, and answers FAKE_MAIN.
 mkdir -p "$WORK/nodestubs"
 cp "$WORK/stubs/attr" "$WORK/nodestubs/attr"
@@ -772,7 +786,16 @@ for url; do :; done
 case \$url in
     *getversion.php)
         echo "\$*" >> "$WORK/asked-main"
-        case \$url in https:*) [ -n "\$FAKE_HTTPS" ] && exit "\$FAKE_HTTPS" ;; esac
+        # FAKE_HTTPS: a curl exit status, or the body that https answers.
+        case \$url in
+            https:*)
+                case \$FAKE_HTTPS in
+                    "") ;;
+                    [0-9] | [0-9][0-9]) exit "\$FAKE_HTTPS" ;;
+                    *) printf '%s' "\$FAKE_HTTPS"; exit 0 ;;
+                esac
+                ;;
+        esac
         [ "\$FAKE_MAIN" = fail ] && exit 22
         printf '%s' "\$FAKE_MAIN"
         exit 0
@@ -797,20 +820,24 @@ echo "define('FOG_VERSION', '1.8.1.5');" > "$WORK/web/commons/version.php"
 mkdir -p "$co/packages/web/commons"
 echo "define('FOG_VERSION', '1.8.1.5');" > "$co/packages/web/commons/version.php"
 
-# A main server never asks.
+# A main server never asks, and names the version of its checkout.
 rm -f "$WORK/asked-main"
 release 1.8.1.6 "$nodestub"
+echo "define('FOG_VERSION', '7.7.7');" > "$WORK/web/commons/version.php"
 rc=$(PATH="$WORK/nodestubs:$PATH" FAKE_MAIN=1.0.0 FAKE_FOS=20261201 e2e)
 is "$rc $(field result) $(cat "$WORK/asked-main" 2>/dev/null)" "0 success " "a main server does not ask for a version"
+is "$(field version_before)" "1.8.1.5" "nor take the version from the web tree"
 
 printf "FOG_install_type='S'\nDB_user='fogstorage'\nDB_password='p'\nsqlclient='%s/bin/nodesql'\n" "$WORK" >> "$fogdir/.fogsettings"
 host="fog_node.host=main.example" root="fog_node.root=/fog/"
-# $1: the main server's answer, $2: its FOG_WEB_HOST, $3: the status of https.
+# $1: the main server's answer, $2: its FOG_WEB_HOST, $3: FAKE_HTTPS. $tasks is
+# the number of active tasks.
+tasks=0
 nodeNight() {
     rm -f "$WORK/installer-ran" "$WORK/asked-main" "$WORK/asked"
     printf '"20261201"\n' > "$WORK/tag-next"
     rc=$(PATH="$WORK/nodestubs:$PATH" FAKE_FOS=20261201 FAKE_MAIN="$1" FAKE_HTTPS="$3" ASKED="$WORK/asked" \
-        SQL_USER=fogstorage NEED_OPT="" ANSWERS="fog_node=0 fog_node.host=${2:-main.example} $root" e2e)
+        SQL_USER=fogstorage NEED_OPT="" ANSWERS="fog_node=$tasks fog_node.host=${2:-main.example} $root" e2e)
     ran=no
     [[ -e $WORK/installer-ran ]] && ran=yes
 }
@@ -827,16 +854,32 @@ is "$(asked)" "https://main.example/fog/service/getversion.php" "it asks the mai
 opts=$(cat "$WORK/asked-main")
 [[ $opts == "-q "*" -k "*"--noproxy * --connect-timeout 1 --max-time 1 "* ]] \
     && ok "with the node's TLS way and the curl limits" || bad "curl options: $opts"
+tasks=2
+nodeNight 1.8.2
+tasks=0
+is "$ran $(field result) $(field version_before) $(field version_after)" "no skipped 1.8.1.6 1.8.1.6" \
+    "the next night with a task names the installed version, not the checkout"
 nodeNight 1.8.2
 is "$rc $ran $(field result)" "0 yes success" "node, main same, the next night: it installs"
-is "$(field version_after)" "1.8.2" "and the status names it"
-release 1.8.3 "$nodestub"
+is "$(field version_before) $(field version_after)" "1.8.1.6 1.8.2" "and the status names both installed versions"
+is "$(tail -n 1 "$ulog")" "Result: success. FOG 1.8.1.6 -> 1.8.2." "as the last line of the update log does"
+grep -qxF " * Channel patches (dev-branch), installed version 1.8.1.6" "$ulog" \
+    && ok "and the line before the update" || bad "installed version in the log: $(cat "$ulog")"
+release 1.8.3.1 "$nodestub"
 nodeNight 1.8.4
 is "$rc $ran $(field result)" "0 yes success" "node, main newer: it installs"
+# Nothing new: the main server is not asked, and version.php is written again
+# before the FOS release is chosen from the version.
+for answer in fail 1.0.0; do
+    echo "define('FOG_VERSION', '0.0.1');" > "$co/packages/web/commons/version.php"
+    nodeNight "$answer"
+    is "$ran $(field result)|$(field detail)|$(asked)" "no success|already up to date|" "node with nothing new, main '$answer': up to date"
+    is "$(field version_after)" "1.8.3.1" "with the version of the checkout written again"
+done
 release 1.8.5 "$nodestub"
 for answer in fail "" "<html>301</html>" "1.8.5 x" "1234567890.1234567890.1234567890.12345678"; do
     nodeNight "$answer"
-    is "$rc $ran $(field result)|$(field detail)|$(field version_after)" "0 no skipped|could not read the version of the main server|1.8.3" \
+    is "$rc $ran $(field result)|$(field detail)|$(field version_after)" "0 no skipped|could not read the version of the main server|1.8.3.1" \
         "node, main answers '$answer': it waits"
 done
 grep -qxF " * Could not read the version of the main FOG server; skipping this run." "$ulog" \
@@ -851,11 +894,18 @@ root="fog_node.root=/"
 nodeNight 1.8.1
 is "$(asked)" "https://main.example/service/getversion.php" "a web root of / adds no folder"
 root="fog_node.root=/fog/"
+both() { echo "https://$1/fog/service/getversion.php http://$1/fog/service/getversion.php"; }
+older="no|the main server runs an older version"
+nodeNight 1.8.1 "" 7
+is "$(asked)|$ran|$(field detail)" "$(both main.example)|$older" "http is asked when https does not connect"
+nodeNight 1.8.1 main:8080 35
+is "$(asked)|$ran|$(field detail)" "$(both main:8080)|$older" "and when the port serves plain http only"
 nodeNight 1.8.1 "" 22
-is "$(asked)" "https://main.example/fog/service/getversion.php" "https that answers with an error is not asked again over http"
-nodeNight 1.8.5 "" 7
-is "$(asked) $ran" "https://main.example/fog/service/getversion.php http://main.example/fog/service/getversion.php yes" \
-    "http is asked only when https does not connect"
+is "$(asked)|$ran|$(field detail)" "$(both main.example)|$older" "and when https answers with an error"
+nodeNight 1.8.1 "" "<html>another program</html>"
+is "$(asked)|$ran|$(field detail)" "$(both main.example)|$older" "and when https answers something that is no version"
+nodeNight 1.8.1 "[fd00::5]:8080"
+is "$(asked)|$(field detail)" "https://[fd00::5]:8080/fog/service/getversion.php|the main server runs an older version" "an IPv6 host with a port is asked"
 release 1.9.0-beta.5 "$nodestub"
 nodeNight 1.9.0
 is "$ran $(field result)" "yes success" "node on 1.9.0-beta.5, main on 1.9.0: it installs"
