@@ -321,7 +321,8 @@
       ],
       serverSide: true,
       ajax: {
-        url: '../management/index.php?node=' + Common.node + '&sub=getActiveTasks',
+        url: '../management/index.php?node=' + Common.node + '&sub=getActiveTasks'
+          + (/^[1-9]\d*$/.test($_GET.taskId || '') ? '&taskId=' + $_GET.taskId : ''),
         type: 'post'
       }
     });

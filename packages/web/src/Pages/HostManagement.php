@@ -15,6 +15,8 @@
 
 namespace FOG\Pages;
 
+use FOG\Router\RouteProblem;
+use FOG\TaskHandling\TaskConflicts;
 use FOG\Agent\DirectoryPlacementIntent;
 use FOG\Agent\DirectoryRejoin;
 use FOG\Agent\Seat;
@@ -11280,8 +11282,9 @@ class HostManagement extends FOGPage
             // Opt-in for a capture: createImagePackage() cancels the hosts'
             // queued snapins once the task is certain, so the capture is not
             // refused over them (forum 18325).
+            $reportConflicts = '1' === filter_input(INPUT_POST, 'reportTaskConflicts');
             if (null !== $generation) {
-                Host::createArchivedBulkDeployments($hosts, $imageID, $generation, $tasktype, [
+                $createTask = fn () => Host::createArchivedBulkDeployments($hosts, $imageID, $generation, $tasktype, [
                     'name' => sprintf('%s Task', $TaskType->get('name')),
                     'username' => self::$FOGUser->get('name'),
                     'shutdown' => $enableShutdown,
@@ -11292,7 +11295,7 @@ class HostManagement extends FOGPage
                     'firmwareFirst' => $firmwareFirst,
                 ]);
             } else {
-                $Selection->createImagePackage(
+                $packageArgs = [
                     $tasktype,
                     sprintf('%s Task', $TaskType->get('name')),
                     $enableShutdown,
@@ -11311,7 +11314,7 @@ class HostManagement extends FOGPage
                     $family,
                     $imageID,
                     [],
-                    $leftOutIDs,
+                    &$leftOutIDs,
                     // The admin's answer to the 409 below: one multicast
                     // session for each storage group (#2313).
                     '1' === (string)filter_input(
@@ -11323,7 +11326,17 @@ class HostManagement extends FOGPage
                     $speedSplit,
                     $slowHostIDs,
                     $firmwareFirst
-                );
+                ];
+                if ($reportConflicts) {
+                    $packageArgs[] = null;
+                    $packageArgs[] = $Selection->targetHostIDs();
+                }
+                $createTask = fn () => $Selection->createImagePackage(...$packageArgs);
+            }
+            if ($reportConflicts) {
+                TaskConflicts::admit($Selection->targetHostIDs(), $tasktype, $createTask);
+            } else {
+                $createTask();
             }
 
             $code = HTTPResponseCodes::HTTP_CREATED;
@@ -11347,6 +11360,10 @@ class HostManagement extends FOGPage
                     'title' => _('Create Task Success')
                 ] + WimReadiness::taskWarning($imageIDs, $TaskType->isCapture())
             );
+        } catch (RouteProblem $e) {
+            $code = $e->getCode();
+            $hook = 'HOST_DEPLOY_FAIL';
+            $msg = TaskConflicts::webReply($e);
         } catch (MulticastSplitRequired $e) {
             // The selection spans storage groups and nothing was created.
             // 409 with the groups, so the browser asks and posts again with
@@ -11813,7 +11830,11 @@ class HostManagement extends FOGPage
                     $archiveGeneration
                 );
                 if (null !== $archiveGeneration && $TaskType->isMulticast) {
-                    $this->obj->createArchivedMulticast($createTask, (bool)$wol);
+                    $package = $createTask;
+                    $createTask = fn () => $this->obj->createArchivedMulticast($package, (bool)$wol);
+                }
+                if ('1' === filter_input(INPUT_POST, 'reportTaskConflicts')) {
+                    TaskConflicts::admit([(int)$this->obj->get('id')], $TaskType, $createTask);
                 } else {
                     $createTask();
                 }
@@ -11865,6 +11886,10 @@ class HostManagement extends FOGPage
                     (bool)$TaskType->isCapture
                 )
             );
+        } catch (RouteProblem $e) {
+            $code = $e->getCode();
+            $hook = 'HOST_DEPLOY_FAIL';
+            $msg = TaskConflicts::webReply($e);
         } catch (\Exception $e) {
             // Before the status: a server fault sets $serverFault here.
             $error = self::taskFailureText($e, $serverFault);

@@ -923,6 +923,7 @@
                     queueHolder.html($.parseHTML(data.msg));
 
                     var form = $('#host-deploy-multi-form');
+                    $('<input type="hidden" name="reportTaskConflicts" value="1">').appendTo(form);
                     Common.iCheck('#queue-task-form-holder input');
 
                     queueSend.removeClass('d-none').off('click').on(
@@ -942,14 +943,10 @@
                                 $.clearSpeedSplitAnswer(form);
                             };
                             var send = function() {
-                                // Read the selection again HERE. The grid is
-                                // still live behind the modal, so what was
-                                // ticked when the form was fetched is not
-                                // necessarily what is ticked now, and the
-                                // ids are what the server tasks.
-                                var current = $.getSelectedIds(table);
+                                // The grid can refresh behind the form. Keep
+                                // the operator's reviewed task target set.
                                 $('input.queued-host', form).remove();
-                                $.each(current, function(i, id) {
+                                $.each(hosts, function(i, id) {
                                     $('<input>').attr({
                                         type: 'hidden',
                                         name: 'hosts[]',
@@ -958,6 +955,11 @@
                                 });
                                 form.processForm(function(err) {
                                     if (err) {
+                                        if ($.taskConflictActions(err, form, queueSend, function(ids) {
+                                            hosts = ids;
+                                        })) {
+                                            return;
+                                        }
                                         if ($.groupTaskSplit(err, function() {
                                             clearSplit();
                                             $('<input>').attr({

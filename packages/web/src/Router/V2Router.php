@@ -81,10 +81,16 @@ final class V2Router extends FOGBase
                 // got. Only a create answers its path and the new ID as the
                 // Location. The image of create-wim-edition is not under the
                 // path of the action (#4143).
+                $body = RouteEntityWrite::_idempotencyBody();
+                if ('cancel' === $route['op'] && 'task' === $route['class']
+                    && isset($_SERVER['HTTP_FOG_TASK_CONFIRMATION'])
+                ) {
+                    $body .= "\nFOG-Task-Confirmation: " . $_SERVER['HTTP_FOG_TASK_CONFIRMATION'];
+                }
                 Idempotency::begin(
                     'POST',
                     Route::$_logicalRequestPath,
-                    RouteEntityWrite::_idempotencyBody(),
+                    $body,
                     'create' === $route['op'] ? self::base() . $path : '',
                     $route['secret'],
                     null !== $missing

@@ -13,6 +13,8 @@
 
 namespace FOG\Pages;
 
+use FOG\Router\RouteProblem;
+use FOG\Router\RouteTasking;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGManagerController;
@@ -2128,6 +2130,10 @@ class TaskManagement extends FOGPage
         // By id: a plugin can rename a task state.
         $where = '`tasks`.`taskStateID` IN (' . implode(',', self::_activeStateIDs())
             . ')' . Route::visibleSql('task');
+        $taskId = filter_input(INPUT_GET, 'taskId', FILTER_VALIDATE_INT);
+        if ($taskId > 0) {
+            $where .= ' AND `tasks`.`taskID` = ' . (int)$taskId;
+        }
         // The total is a sprintf() template.
         $total = str_replace('%', '%%', $where);
 
@@ -3431,7 +3437,13 @@ class TaskManagement extends FOGPage
             $tasks = $tasks['tasks'];
             // Every id first: one out of scope refuses the request.
             Authorization::requirePageObjectScopeMass('task', (array)$tasks);
-            if (!(new TaskManager())->cancel($tasks)) {
+            $confirmation = filter_input(INPUT_POST, 'cancelConfirmation');
+            if (null !== $confirmation) {
+                if (!is_string($confirmation) || 1 !== count((array)$tasks)) {
+                    throw RouteProblem::message(_('Confirm one exact task to cancel.'), 400);
+                }
+                RouteTasking::cancelConfirmed((int)reset($tasks), $confirmation);
+            } elseif (!(new TaskManager())->cancel($tasks)) {
                 $serverFault = true;
                 throw new \Exception(_('The cancel did not finish. Try again.'));
             }
@@ -3444,13 +3456,13 @@ class TaskManagement extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
-            $code = $serverFault
-                ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
-                : HTTPResponseCodes::HTTP_BAD_REQUEST;
+            $code = $e instanceof RouteProblem ? $e->getCode() : (
+                $serverFault ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR : HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
             $hook = 'TASK_CANCEL_FAIL';
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $e instanceof RouteProblem ? $e->text() : $e->getMessage(),
                     'title' => _('Task Cancel Fail')
                 ]
             );

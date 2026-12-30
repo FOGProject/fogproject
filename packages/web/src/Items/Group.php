@@ -1924,7 +1924,8 @@ class Group extends FOGController
         $speedSplit = 'keep',
         array $slowHostIDs = [],
         $firmwareFirst = false,
-        ?int $archiveGeneration = null
+        ?int $archiveGeneration = null,
+        ?array $conflictTargets = null
     ) {
         if (null !== $archiveGeneration && (!$TaskType->isMulticast || $archiveGeneration < 0)) {
             throw new DeployRefused(_('Select a valid archived generation for multicast'));
@@ -1955,6 +1956,9 @@ class Group extends FOGController
         // read once and passed on: the helpers below take it, they do not
         // read get('hosts') again.
         $targets = $this->targetHostIDs();
+        if (null !== $conflictTargets) {
+            $targets = \FOG\TaskHandling\TaskConflicts::targets($targets, $conflictTargets);
+        }
         // Two lists on purpose. $targets is every member the user can reach:
         // the "No hosts to task" check, wake-on-LAN, and the non-imaging
         // arms. $hostids starts as the same list and shrinks to the members
@@ -1977,7 +1981,7 @@ class Group extends FOGController
         // task is one to replace (canceled later, past the checks). Imaging
         // types only: the other arms task every member, so a Wake-Up of a
         // group whose members all hold a task must not be refused (#3583).
-        if ($imagingTypes) {
+        if ($imagingTypes && null === $conflictTargets) {
             $busy = [];
             foreach (Route::getIds(
                 'task',
@@ -2633,9 +2637,14 @@ class Group extends FOGController
             }
         }
         if ($wol) {
-            ignore_user_abort(true);
-            set_time_limit(0);
-            $this->wakeOnLAN($targets);
+            $wake = function () use ($targets): void {
+                ignore_user_abort(true);
+                set_time_limit(0);
+                $this->wakeOnLAN($targets);
+            };
+            if (null === $conflictTargets || !\FOG\Db\PDODB::afterCommit($wake)) {
+                $wake();
+            }
         }
         // Batched, not one materialize() per host: queuing this group task
         // may have just tasked 100+ hosts, and that should open one SSH
@@ -2647,7 +2656,7 @@ class Group extends FOGController
         // $hostids actually has a task now" is correct regardless of which
         // branch ran, where threading a per-branch list through would not
         // be.
-        UbootTftpSync::materializeMany(
+        $bootFiles = fn () => UbootTftpSync::materializeMany(
             Route::getIds(
                 'task',
                 [
@@ -2660,6 +2669,9 @@ class Group extends FOGController
                 'hostID'
             )
         );
+        if (null === $conflictTargets || !\FOG\Db\PDODB::afterCommit($bootFiles)) {
+            $bootFiles();
+        }
 
         $leftOutHostIDs = array_map('intval', array_keys($dropped));
 

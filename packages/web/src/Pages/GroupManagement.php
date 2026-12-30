@@ -15,6 +15,8 @@
 
 namespace FOG\Pages;
 
+use FOG\Router\RouteProblem;
+use FOG\TaskHandling\TaskConflicts;
 use FOG\Assign\SoftwareGrid;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
@@ -4381,7 +4383,10 @@ class GroupManagement extends FOGPage
                 // choice posted, answer 409 and list them so the admin can
                 // cancel their queued tasks or leave them out.
                 $conflictMode = (string)filter_input(INPUT_POST, 'conflicts');
-                if (!in_array($conflictMode, ['', 'replace', 'exclude'], true)) {
+                $reportConflicts = '1' === filter_input(INPUT_POST, 'reportTaskConflicts');
+                if (($reportConflicts && '' !== $conflictMode)
+                    || !in_array($conflictMode, ['', 'replace', 'exclude'], true)
+                ) {
                     throw new \Exception(
                         _('Invalid choice for hosts that already have a task')
                     );
@@ -4398,7 +4403,7 @@ class GroupManagement extends FOGPage
                 // is nothing to choose.
                 // $imagingTasks comes from the TaskType object: $tasktype
                 // is getItem()'s plain object and has no methods.
-                $conflicts = $imagingTasks
+                $conflicts = $imagingTasks && !$reportConflicts
                     ? $this->obj->getTaskConflicts((array)$tasktype->initIDs)
                     : [];
                 $canReplace = Authorization::can('task.task');
@@ -4481,7 +4486,7 @@ class GroupManagement extends FOGPage
                     false,
                     $TaskType->isMulticast()
                 );
-                $made = $this->obj->createImagePackage(
+                $packageArgs = [
                     $tasktype,
                     $taskName,
                     $enableShutdown,
@@ -4500,7 +4505,7 @@ class GroupManagement extends FOGPage
                     $family,
                     $imageID,
                     $replaceTaskIDs,
-                    $leftOutIDs,
+                    &$leftOutIDs,
                     // The admin's answer to the 409 below, which asks before
                     // a multicast deploy makes one session per storage group
                     // (#2313). Re-posted with the conflicts choice above.
@@ -4514,7 +4519,23 @@ class GroupManagement extends FOGPage
                     $slowHostIDs,
                     $firmwareFirst,
                     $archiveGeneration
-                );
+                ];
+                if ($reportConflicts) {
+                    $selection = filter_input(INPUT_POST, 'targetHostIds');
+                    $selected = null === $selection ? null : json_decode((string)$selection);
+                    if (null !== $selection && !is_array($selected)) {
+                        throw RouteProblem::message(_('Select valid host IDs.'), 400);
+                    }
+                    $targets = TaskConflicts::targets($this->obj->targetHostIDs(), $selected);
+                    $packageArgs[] = $targets;
+                    $made = TaskConflicts::admit(
+                        $targets,
+                        $tasktype,
+                        fn () => $this->obj->createImagePackage(...$packageArgs)
+                    );
+                } else {
+                    $made = $this->obj->createImagePackage(...$packageArgs);
+                }
                 // Hosts whose task checked in before the cancel ran were
                 // left out too.
                 foreach ($conflicts as $conflict) {
@@ -4607,6 +4628,10 @@ class GroupManagement extends FOGPage
                     false
                 )
             );
+        } catch (RouteProblem $e) {
+            $code = $e->getCode();
+            $hook = 'GROUP_DEPLOY_FAIL';
+            $msg = TaskConflicts::webReply($e);
         } catch (MulticastSplitRequired $e) {
             // The hosts span storage groups and nothing was created. Answer
             // 409 with the groups, so the browser asks, then posts again

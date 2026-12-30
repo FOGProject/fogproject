@@ -1688,6 +1688,100 @@ $(document).off('change.scopeMatrix').on(
       .not('[data-locked]').prop('checked', this.checked);
   }
 );
+// The task form stays open. Cancellation sends only the reviewed task
+// and its confirmation. It never submits the task creation form.
+$.taskConflictActions = function(xhr, form, submit, selectHosts) {
+  var problem = xhr && xhr.responseJSON;
+  if (!problem || xhr.status !== 409 || problem.code !== 'task.active_conflict') {
+    return false;
+  }
+  var labels = problem.labels;
+  submit.text(labels.retry);
+  if (!Array.isArray(problem.conflicts) || !problem.conflicts.length) {
+    return true;
+  }
+
+  var selected = Array.isArray(problem.targetHostIds) ? problem.targetHostIds : [],
+    canSelect = typeof selectHosts === 'function' && selected.length > 0;
+  if (canSelect) {
+    selectHosts(selected);
+  }
+  var modal = $(
+    '<div class="modal fade" tabindex="-1" aria-labelledby="task-conflict-actions-title">'
+      + '<div class="modal-dialog"><div class="modal-content">'
+      + '<div class="modal-header"><h2 class="modal-title fs-5" id="task-conflict-actions-title"></h2></div>'
+      + '<div class="modal-body"></div><div class="modal-footer"></div>'
+      + '</div></div></div>'
+  ).appendTo('body');
+  modal.find('.modal-title').text(problem.title);
+  var body = modal.find('.modal-body'), footer = modal.find('.modal-footer');
+  $('<p>').text(problem.error).appendTo(body);
+  $('<p>').text(labels.requested + ' · ' + problem.requestedTask.typeLabel).appendTo(body);
+  var list = $('<ul class="list-group">').appendTo(body), exclude = [];
+  problem.conflicts.forEach(function(conflict) {
+    var task = conflict.existingTask,
+      row = $('<li class="list-group-item">').appendTo(list);
+    $('<p>').text(conflict.host.name + ' · #' + task.id + ' · ' + task.typeLabel
+      + ' · ' + task.stateLabel + (task.createdAt ? ' · ' + new Date(task.createdAt).toLocaleString() : ''))
+      .appendTo(row);
+    $('<a class="btn btn-link" target="_blank" rel="noopener">').attr(
+      'href', '../management/index.php?node=task&sub=active&taskId=' + encodeURIComponent(task.id)
+    ).text(labels.view).appendTo(row);
+    if (conflict.actions.cancel) {
+      $('<button class="btn btn-danger" type="button">').text(labels.cancel).appendTo(row)
+        .on('click', function() {
+          if (!window.confirm(conflict.host.name + ' · #' + task.id + '\n\n' + conflict.actions.cancelWarning)) {
+            return;
+          }
+          modal.find('button').prop('disabled', true);
+          $.apiCall('post', '../management/index.php?node=task&sub=active', {
+            tasks: [task.id],
+            cancelconfirm: 1,
+            cancelConfirmation: conflict.actions.cancelConfirmation
+          }, function(error) {
+            if (!error) {
+              $.notifyFromAPI({msg: labels.canceled});
+            }
+            $.hideModal(modal);
+          });
+        });
+    }
+    if (canSelect && !exclude.some(function(input) { return input.val() === String(conflict.host.id); })) {
+      var option = $('<label class="d-block mt-2">').appendTo(row),
+        checkbox = $('<input type="checkbox" class="form-check-input me-2">')
+          .val(conflict.host.id).appendTo(option);
+      option.append(document.createTextNode(labels.exclude));
+      exclude.push(checkbox);
+    }
+  });
+  if (canSelect) {
+    var remaining = selected,
+      reduce = $('<button class="btn btn-primary" type="button">').text(labels.remaining)
+        .prop('disabled', true).appendTo(footer);
+    list.on('change', 'input[type="checkbox"]', function() {
+      var excluded = exclude.filter(function(input) { return input.prop('checked'); })
+        .map(function(input) { return Number(input.val()); });
+      remaining = selected.filter(function(id) { return excluded.indexOf(id) === -1; });
+      reduce.prop('disabled', !excluded.length || !remaining.length);
+    });
+    reduce.on('click', function() {
+      selectHosts(remaining);
+      $.notifyFromAPI({msg: labels.selection});
+      $.hideModal(modal);
+    });
+  }
+  $('<button class="btn btn-secondary" type="button">').text(labels.close).appendTo(footer)
+    .on('click', function() { $.hideModal(modal); });
+  modal.one('hidden.bs.modal', function() {
+    $.restoreModalBelow(modal);
+    modal.remove();
+    if (form.is(':visible')) {
+      submit.trigger('focus');
+    }
+  }).modal('show');
+  return true;
+};
+
 // A group task skips member hosts that already hold an active task. The
 // server answers such a post with 409 and the list of those hosts (#2213);
 // this shows the list and lets the admin choose.
@@ -2200,6 +2294,7 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
         // END: Hide modal loading
 
         var groupDeployForm = '#group-deploy-form';
+        $('<input type="hidden" name="reportTaskConflicts" value="1">').appendTo(groupDeployForm);
         if (groupIDs) {
           $('<input type="hidden" name="groupIDs">').val(groupIDs)
             .appendTo($(groupDeployForm));
@@ -2243,6 +2338,11 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
           var send = function() {
             $(groupDeployForm).processForm(function(err) {
               if (err) {
+                if ($.taskConflictActions(err, $(groupDeployForm), $('#tasking-send'), function(ids) {
+                  answer('targetHostIds', JSON.stringify(ids));
+                })) {
+                  return;
+                }
                 if ($.groupTaskConflicts(err, function(choice) {
                   answer('conflicts', choice);
                   send();

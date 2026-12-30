@@ -3613,7 +3613,10 @@ class Host extends FOGController
                 // errors, and Service/TaskScheduler.php's reconcile() picks
                 // up anything this misses.
                 if (!$deferArchiveBoot) {
-                    UbootTftpSync::materialize($this);
+                    $materialize = fn () => UbootTftpSync::materialize($this);
+                    if (!PDODB::afterCommit($materialize)) {
+                        $materialize();
+                    }
                 }
             }
             if ($TaskType->isSnapinTask) {
@@ -3657,16 +3660,19 @@ class Host extends FOGController
                     ->save();
             }
             if (null === $multicastGeneration && ($wol || $TaskType->id == 14)) {
-                try {
-                    $this->wakeOnLAN();
-                } catch (\Throwable $e) {
-                    // The host has its task, and it is awake: it asked for
-                    // this at the boot menu, by a join or a new session. Any
-                    // other caller still gets the error.
-                    if (!$menuJoin) {
-                        throw $e;
+                $wake = function () use ($menuJoin): void {
+                    try {
+                        $this->wakeOnLAN();
+                    } catch (\Throwable $e) {
+                        // A boot-menu caller is already awake.
+                        if (!$menuJoin) {
+                            throw $e;
+                        }
+                        self::logFault($e->getMessage());
                     }
-                    self::logFault($e->getMessage());
+                };
+                if (!PDODB::afterCommit($wake)) {
+                    $wake();
                 }
             }
             if ($TaskType->id == 14) {
@@ -3739,8 +3745,8 @@ class Host extends FOGController
                 // The boot menu asks DeployRefused::isRefusal() what $e was.
                 throw new \Exception($message, 0, $e);
             }
-            // /api/v2 answers in its own format, from its own handler.
-            if (ApiVersion::isV2()) {
+            // v2 and callers that own a transaction handle the refusal.
+            if (ApiVersion::isV2() || self::$DB->hasActiveTransaction()) {
                 throw new \Exception(
                     $message,
                     $busy ? MulticastSession::PORT_LOCK_BUSY : $errcode
@@ -3811,9 +3817,14 @@ class Host extends FOGController
                 return $create();
             })
         );
-        UbootTftpSync::materialize($this);
-        if ($wol) {
-            $this->wakeOnLAN();
+        $publish = function () use ($wol): void {
+            UbootTftpSync::materialize($this);
+            if ($wol) {
+                $this->wakeOnLAN();
+            }
+        };
+        if (!PDODB::afterCommit($publish)) {
+            $publish();
         }
         return $made;
     }
@@ -4020,16 +4031,21 @@ class Host extends FOGController
             }
             return $queued;
         });
-        // One SSH session for the batch, as a group task does.
-        UbootTftpSync::materializeMany($hostIDs);
-        foreach ($queued as $host) {
-            if ($options['wol']) {
-                try {
-                    $host->wakeOnLAN();
-                } catch (\Exception $error) {
-                    self::logFault($error->getMessage());
+        $publish = static function () use ($hostIDs, $options, $queued): void {
+            // One SSH session for the batch, as a group task does.
+            UbootTftpSync::materializeMany($hostIDs);
+            foreach ($queued as $host) {
+                if ($options['wol']) {
+                    try {
+                        $host->wakeOnLAN();
+                    } catch (\Exception $error) {
+                        self::logFault($error->getMessage());
+                    }
                 }
             }
+        };
+        if (!PDODB::afterCommit($publish)) {
+            $publish();
         }
     }
     /**

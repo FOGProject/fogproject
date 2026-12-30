@@ -728,6 +728,7 @@
                     // END: Hide modal loading
 
                     var hostDeployForm = '#host-deploy-form';
+                    $('<input type="hidden" name="reportTaskConflicts" value="1">').appendTo(hostDeployForm);
                     Common.iCheck('#task-form-holder input');
                     $.wireTaskSchedule($(hostDeployForm));
 
@@ -735,6 +736,7 @@
                         e.stopImmediatePropagation();
                         $(hostDeployForm).processForm(function(err) {
                             if (err) {
+                                $.taskConflictActions(err, $(hostDeployForm), $('#tasking-send'));
                                 return;
                             }
                             $.hideModal(taskModal);

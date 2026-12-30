@@ -29,6 +29,7 @@ use FOG\Items\Task;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Managers\TaskManager;
+use FOG\TaskHandling\TaskConflicts;
 
 /**
  * Tasking: start a task on a host or group, cancel one, and the host-id lookups behind both.
@@ -59,6 +60,7 @@ final class RouteTasking extends FOGBase
         self::_requireFound($class);
         $tids = Route::getIds('tasktype', false);
         $task = RouteRequest::_requestObject();
+        $reportConflicts = ApiVersion::isV2() && true === ($task->reportTaskConflicts ?? false);
         try {
             Authorization::assertTaskType(
                 $task->taskTypeID ?? 0,
@@ -80,7 +82,7 @@ final class RouteTasking extends FOGBase
         // Both refusals sit out here with the check above, so no result
         // wrapper (ADR 0011) can turn them into a 500.
         if ($class instanceof Group && isset($task->conflicts)) {
-            if (!in_array($task->conflicts, ['exclude', 'replace'], true)) {
+            if ($reportConflicts || !in_array($task->conflicts, ['exclude', 'replace'], true)) {
                 throw RouteProblem::caught(
                     new \Exception(
                         _('Invalid choice for hosts that already have a task'),
@@ -100,6 +102,9 @@ final class RouteTasking extends FOGBase
                     throw RouteProblem::caught($e);
                 }
             }
+        }
+        if (ApiVersion::isV2() && isset($task->targetHostIds) && !$reportConflicts) {
+            throw RouteProblem::message(_('Selecting group hosts requires reportTaskConflicts.'), 400);
         }
         // Group only (#2313): `splitByStorageGroup` is absent or a boolean.
         // The check sits out here with the one above, for the same reason.
@@ -200,7 +205,13 @@ final class RouteTasking extends FOGBase
         // generic task routes do. Checked here, outside the try below, so
         // no refusal can turn into a 500. Nothing is created on a refusal.
         $firmwareFirst = false;
+        $targets = null;
         try {
+            if ($reportConflicts) {
+                $targets = $class instanceof Group
+                    ? TaskConflicts::targets($class->targetHostIDs(), $task->targetHostIds ?? null)
+                    : [(int)$id];
+            }
             // The helper only acts on the 'task' class name.
             RouteEntityWrite::_normalizeFirmwareFirst('task', $task);
             $firmwareFirst = 1 === ($task->firmwareFirst ?? 0);
@@ -229,7 +240,7 @@ final class RouteTasking extends FOGBase
                     $class,
                     $task->taskTypeID,
                     $task->imageID ?? 0,
-                    $class instanceof Group ? $class->targetHostIDs() : []
+                    $class instanceof Group ? ($targets ?? $class->targetHostIDs()) : []
                 );
             }
         } catch (\Exception $e) {
@@ -318,15 +329,24 @@ final class RouteTasking extends FOGBase
                 $packageArgs[] = $firmwareFirst;
                 // Slot 24: null is Current.
                 $packageArgs[] = $generation;
+                if ($reportConflicts) {
+                    $packageArgs[] = $targets;
+                }
             }
             // A host may already hold a task, and a snapin task converts it
             // and makes none. Read its id before the call to tell the two.
             $had = self::heldTaskID($class);
             $create = fn () => $class->createImagePackage(...$packageArgs);
-            $made = null !== $generation && $class instanceof Host && $TaskType->isMulticast
-                ? $class->createArchivedMulticast($create, !empty($task->wol ?? 1))
+            if (null !== $generation && $class instanceof Host && $TaskType->isMulticast) {
+                $package = $create;
+                $create = fn () => $class->createArchivedMulticast($package, !empty($task->wol ?? 1));
+            }
+            $made = $reportConflicts
+                ? TaskConflicts::admit($targets, $TaskType, $create)
                 : $create();
             return ['target' => $class, 'made' => $made, 'had' => $had];
+        } catch (RouteProblem $e) {
+            throw $e;
         } catch (MulticastSplitRequired $e) {
             // The hosts span storage groups and the body did not confirm.
             // Nothing was created. A 400 that names the groups, so an API
@@ -921,6 +941,18 @@ final class RouteTasking extends FOGBase
             // body.
             throw RouteProblem::caughtFor($e, $classname);
         }
+    }
+    /**
+     * Cancels the exact task from a reviewed conflict.
+     *
+     * @param int    $id           Task id.
+     * @param string $confirmation Revision shown to the operator.
+     *
+     * @return void
+     */
+    public static function cancelConfirmed(int $id, string $confirmation): void
+    {
+        TaskConflicts::cancel($id, $confirmation, static fn () => self::cancel('Task', $id));
     }
     /**
      * Refuses a cancel the named resource is not in a state to accept.
