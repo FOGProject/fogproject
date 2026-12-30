@@ -986,6 +986,21 @@ class ImageVerificationManager extends FOGManagerController
             && (int)$rowGeneration === (int)$generation;
     }
     /**
+     * Is a repair of this copy open now? isOpenRepair() on its row.
+     *
+     * @param int $imageID    The image.
+     * @param int $nodeID     The storage node.
+     * @param int $generation The image's generation now.
+     *
+     * @return bool false when there is no row
+     */
+    public function isRepairOpen(int $imageID, int $nodeID, int $generation): bool
+    {
+        $row = $this->currentRow($imageID, $nodeID);
+        return null !== $row
+            && self::isOpenRepair($row['state'], $row['repairAt'], $row['generation'], $generation);
+    }
+    /**
      * The rule of isOpenRepair() as SQL.
      *
      * @param string $generation SQL for the image's generation now.

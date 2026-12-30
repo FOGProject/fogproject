@@ -219,6 +219,7 @@ final class ReplicateItemsHarness
             // The real rule of an open repair (#4439).
             . "    const OPEN_REPAIR_STATES = " . var_export(\FOG\Managers\ImageVerificationManager::OPEN_REPAIR_STATES, true) . ";\n"
             . FogTestHarness::liftMethod($root . '/Managers/ImageVerificationManager.php', 'isOpenRepair')
+            . FogTestHarness::liftMethod($root . '/Managers/ImageVerificationManager.php', 'isRepairOpen')
             . "    public static \$repairing = [];\n"
             . "    public static \$attempts = [];\n"
             // "imageID|nodeID" => true for a row of an older generation: the

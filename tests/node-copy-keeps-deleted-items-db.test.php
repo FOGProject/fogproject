@@ -1512,6 +1512,48 @@ foreach (['still runs' => [null, [2, true], true], 'has ended' => [1, [3, true],
         $want === $count() && $stored === $rows->isRefused($new, 2)
     );
 }
+// The target is the master of its own group, and its pass comes first (#4459).
+// It has no transfer, so it leaves the open repair to the server that sends.
+$repairSetting = \FOGTest\Svc::$settings['IMAGEVERIFYREPAIR'] ?? '0';
+\FOGTest\Svc::$settings['IMAGEVERIFYREPAIR'] = '1';
+foreach (['still runs' => ['running', [2, true]], 'is not there any more' => [null, [3, true]]] as $what => list($copy, $want)) {
+    $repairing();
+    \FOGTest\Svc::$imageCopies = \FOGTest\Svc::$exits = $transfers = [];
+    $got = $push($new, 2);
+    $row = $rows->currentRow($new, 2);
+    $t->check(
+        'the pass of the target itself comes first: the repair stays open, and nothing goes on from there (' . json_encode($row) . ')',
+        [3, true] === $count() && 'pending' === $row['state'] && [] === $got['sent']
+            && false !== strpos($got['log'], 'this node waits for its own copy')
+            && false === strpos($got['log'], 'Could not record')
+    );
+    if (null !== $copy) {
+        $transfers = ['node' => [$key => [0 => 'stub']]];
+        \FOGTest\Svc::$imageCopies = ["$new|2" => ['node', $key, 0]];
+    }
+    $push($new);
+    $after = $count();
+    $push($new, 2);
+    $push($new);
+    $t->check(
+        "then the pass of the sender, whose copy $what, ends it once (" . json_encode([$after, $count()]) . ')',
+        [$want, $want] === [$after, $count()] && $rows->isRefused($new, 2)
+    );
+}
+// With automatic repair off, no attempt counts: the target says it at once, so
+// that its half copied files go nowhere when the refusal ends.
+\FOGTest\Svc::$settings['IMAGEVERIFYREPAIR'] = '0';
+$repairing();
+\FOGTest\Svc::$imageCopies = $transfers = [];
+$push($new, 2);
+$t->check('with automatic repair off, the target shows the reason itself', $rows->isRefused($new, 2));
+\FOGTest\Svc::$settings['IMAGEVERIFYREPAIR'] = '1';
+// With no open repair the target still shows the reason at once.
+$wipe();
+\FOGTest\Svc::$imageCopies = $transfers = [];
+$push($new, 2);
+$t->check('with no open repair, the target shows the reason itself', $rows->isRefused($new, 2));
+\FOGTest\Svc::$settings['IMAGEVERIFYREPAIR'] = $repairSetting;
 \FOGTest\Svc::$imageCopies = \FOGTest\Svc::$exits = $transfers = [];
 
 // The same in whole passes, by both ways. The copy was Verified once at this
