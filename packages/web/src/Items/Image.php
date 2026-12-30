@@ -1102,6 +1102,7 @@ class Image extends FOGController
      * Refuses one into the files of an image in Recently Deleted (#3781).
      * Refuses one of an edition: its file is that of another image (#3571).
      * Refuses one that another image store needs: assertNoOtherStore().
+     * Refuses one that no enabled master node can take (#4429).
      *
      * Host::createImagePackage() and Group::createImagePackage() call it,
      * so every way to start a capture has the check. Route calls it when an
@@ -1137,6 +1138,11 @@ class Image extends FOGController
         // plugin can still send it to another group, so TaskQueue::checkout()
         // asks again.
         $places = $this->_capturePlaces((array)$this->get('storagegroups') ?: [$this->getStorageGroup()->get('id')]);
+        // No group of the image can take the upload. The check-in would refuse
+        // it, so say it now (#4429). A plugin can choose another group.
+        if (!$places && !self::$HookManager->hasListeners('HOST_NEW_SETTINGS')) {
+            throw new ImageProtected(ImageSource::noMasterText(), HTTPResponseCodes::HTTP_BAD_REQUEST);
+        }
         foreach ($places as list($group, $ip, $root, $nodeID, $node)) {
             $this->assertNoOtherStore(
                 (object)['id' => $nodeID, 'name' => $node, 'ip' => $ip, 'storagegroupID' => $group, 'ftppath' => $root]

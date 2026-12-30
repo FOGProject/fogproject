@@ -646,6 +646,17 @@ class TaskQueue extends TaskingElement
                     );
                 }
             }
+            // The node that takes the upload, as at the checkout. Asked before the
+            // upload, and before taskCheckIn(), so the task keeps its state while
+            // the computer waits for an administrator (#4429).
+            if ($this->imagingTask && $this->Task->isCapture()) {
+                // A capture into a storage pool stays on the node of that pool.
+                if ((int)$this->Task->get('capturePathID') > 0) {
+                    $this->StorageNode = $this->Task->pinnedCaptureNode();
+                }
+                ImageSource::assertLandable($this->StorageNode);
+                $this->_assertBootNodeTakesCapture();
+            }
             // The prepare step put this unicast task in progress, so it holds its
             // slot. Checked in again, it would go behind the next host.
             $holdsSlot = 'admit' === $phase
@@ -1066,6 +1077,36 @@ class TaskQueue extends TaskingElement
             return $BootNode;
         }
         return null;
+    }
+    /**
+     * Refuses a capture whose upload would go to a node that is not a master.
+     *
+     * FOS uploads to the node that PXE boot recorded, and the checkout looks
+     * for the upload on the master. When an administrator makes another node
+     * the master after the boot, the upload needs a new boot (#4429). A boot
+     * from the FOS USB kit or a U-Boot file keeps the recorded node, so there
+     * it needs a new task. Two records of one machine share the files.
+     *
+     * @throws \Exception
+     *
+     * @return void
+     */
+    private function _assertBootNodeTakesCapture(): void
+    {
+        $BootNode = new StorageNode((int)$this->Task->get('storagenodeID'));
+        if (!$BootNode->isValid()
+            || (int)$BootNode->get('id') === (int)$this->StorageNode->get('id')
+            || (1 === (int)$BootNode->get('isEnabled') && 1 === (int)$BootNode->get('isMaster'))
+            || (string)$BootNode->get('ip') === (string)$this->StorageNode->get('ip')
+        ) {
+            return;
+        }
+        throw new \Exception(
+            sprintf(
+                _('This computer started with storage node %s, which cannot take the capture now. Restart the computer. If this message comes back, cancel the task and create it again.'),
+                $BootNode->get('name')
+            )
+        );
     }
     /**
      * Under Require Verified, refuses a node with no verified copy (#2429).

@@ -456,9 +456,9 @@ foreach ([
         unset($before[$key], $after[$key]);
     }
     $t->check(
-        "$label: the recorded node, the same task row, and no fogtaskid: " . $reply['text'],
+        "$label: the recorded node, the same task row, and its ID (#4443): " . $reply['text'],
         '192.0.2.10:/images/' === ($reply['fields']['storage'] ?? '') && $before === $after
-        && !isset($reply['fields']['fogtaskid'])
+        && '9' === ($reply['fields']['fogtaskid'] ?? '')
     );
 }
 

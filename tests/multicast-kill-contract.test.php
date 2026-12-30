@@ -389,6 +389,54 @@ check(
     0 === count($warnings)
 );
 
+// How an image copy ended (#4439), on real processes: the exit code is read
+// once, by housekeeping or by the running-transfer guard. A copy that ended
+// leaves its exit code, and -1 when a signal ended it.
+$copies = new \ReflectionProperty('FOG\Service\FOGService', 'imageCopies');
+$copies->setAccessible(true);
+$guard = new \ReflectionMethod('FOG\Service\FOGService', '_transferRunning');
+$guard->setAccessible(true);
+foreach ([
+    'exit 0' => ['7|2' => 0],
+    'exit 1' => ['7|2' => 1],
+    'exit 127' => ['7|2' => 127],
+    'exit 143' => ['7|2' => 143],
+    'kill -TERM $$' => ['7|2' => -1],
+    'kill -KILL $$' => ['7|2' => -1]
+] as $script => $want) {
+    foreach (['housekeeping', 'the guard'] as $reader) {
+        $ref = proc_open(['sh', '-c', $script], $descriptor, $pipes);
+        $svc->procRef = ['node' => ['Image:img1' => [0 => $ref]]];
+        $svc->procPipes = ['node' => ['Image:img1' => [0 => $pipes]]];
+        $copies->setValue(null, ['7|2' => ['node', 'Image:img1', 0]]);
+        // Until the end of the copy is noted: the entry is no place any more.
+        for ($i = 0; $i < 100; $i++) {
+            if ('the guard' === $reader) {
+                $guard->invoke($svc, 'node', 'Image:img1', 0);
+            } else {
+                $svc->cleanupProcList();
+            }
+            if (!is_array($copies->getValue()['7|2'] ?? null)) {
+                break;
+            }
+            usleep(50000);
+        }
+        // The other reader comes later, and changes nothing.
+        $svc->cleanupProcList();
+        check("a copy that ends with '$script', seen by $reader", $want === $copies->getValue());
+    }
+}
+$ref = proc_open('sleep 30', $descriptor, $pipes);
+$svc->procRef = ['node' => ['Image:img1' => [0 => $ref]]];
+$svc->procPipes = [];
+$copies->setValue(null, ['7|2' => ['node', 'Image:img1', 0], '7|3' => ['node', 'Image:img1', 1]]);
+$svc->killTasking(0, 'node', 'Image:img1');
+check(
+    'a killed copy is forgotten, and the copy to another target is not',
+    ['7|3' => ['node', 'Image:img1', 1]] === $copies->getValue()
+);
+$copies->setValue(null, []);
+
 // --- and the callers -------------------------------------------------------
 //
 // The product wiring, so this file fails if the answer stops being used.

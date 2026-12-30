@@ -48,9 +48,24 @@ class ImageVerificationManager extends FOGManagerController
      * The repairs of one copy at one generation before the replicator stops
      * deleting and recopying it (IMAGEVERIFYREPAIR, #2429).
      *
+     * Each copy that ends by itself counts, also one that ends with an error,
+     * for example on a bad or a full disk. A copy that was interrupted uses
+     * up no attempt (#4439): the next mark continues the same one
+     * (markRepairing()).
+     *
      * @var int
      */
     const REPAIR_MAX_ATTEMPTS = 3;
+    /**
+     * The states of a copy whose repair is open (isOpenRepair()).
+     *
+     * A mark makes the row Pending. When a copy runs longer than the window,
+     * a full pass can record Unavailable, because lftp still writes a file.
+     * That says nothing about the repair, and it keeps ivRepairAt.
+     *
+     * @var string[]
+     */
+    const OPEN_REPAIR_STATES = [ImageIntegrity::PENDING, ImageIntegrity::UNAVAILABLE];
     /**
      * The time of the last mark on a row whose ivRepairAt is set (#4321).
      *
@@ -556,6 +571,16 @@ class ImageVerificationManager extends FOGManagerController
      * replicator (sourceFailed()). A mark at a new generation clears it: it
      * describes the old capture.
      *
+     * With $ended false the last copy was interrupted: the replicator
+     * restarted, FOG stopped lftp, or the node went away (#4439).
+     * A mark on an open repair (isOpenRepair()) then continues the same
+     * attempt. The count and the window stay, and the answer is false, so
+     * there is no second "repair started" audit row. A mark on any other row
+     * counts, whatever $ended says. A copy that ends by itself is $ended
+     * true, also with an error or a crash, so the limit needs no result of
+     * Image Verify. Only a node that goes away during every copy is not
+     * bounded here: the replicator log shows it offline each time.
+     *
      * With $count false (IMAGEVERIFYREPAIR off) no limit of attempts applies.
      * The mark is never a repair: ivRepairAttempts is 0, and a window at the
      * image's generation always stays. A window that moved on each cycle
@@ -575,15 +600,19 @@ class ImageVerificationManager extends FOGManagerController
      *                             attempt on an existing row (a new row
      *                             starts at 0).
      * @param bool     $count      False counts no attempt.
+     * @param bool     $ended      False when the last copy did not end by
+     *                             itself. It needs a generation.
      *
      * @return bool True for a repair (an attempt was counted), false for the
-     *              distribution of a new capture and for $count false
+     *              distribution of a new capture, for an open repair that
+     *              goes on, and for $count false
      */
     public function markRepairing(
         $imageID,
         $nodeID,
         $generation = null,
-        $count = true
+        $count = true,
+        $ended = true
     ) {
         // The main server decides the kind of mark and answers it.
         if (!NodeWrites::route(
@@ -594,6 +623,7 @@ class ImageVerificationManager extends FOGManagerController
                 'node' => (int)$nodeID,
                 'generation' => null === $generation ? null : (int)$generation,
                 'count' => (bool)$count,
+                'ended' => (bool)$ended,
             ],
             $result
         )) {
@@ -612,7 +642,7 @@ class ImageVerificationManager extends FOGManagerController
         // a generation 0 image would count as a repair.
         $st = $link->prepare(
             'SELECT `ivLastSuccessGeneration`, `ivLastSuccess`, `ivState`,'
-            . ' `ivGeneration`'
+            . ' `ivGeneration`, `ivRepairAt`'
             . ' FROM `imageVerifications`'
             . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
         );
@@ -638,6 +668,13 @@ class ImageVerificationManager extends FOGManagerController
                 . ' AND `ivLastSuccessGeneration` = ?)'
                 . ' OR (`ivState` = \'' . ImageIntegrity::FAILED . '\''
                 . ' AND `ivGeneration` = ?))';
+            // An open repair whose copy was interrupted is no new attempt
+            // (#4439). The mark then falls to the two rules below for a mark
+            // that is no repair: it keeps the window and the count.
+            if (!$ended) {
+                $isRepair = '(' . $isRepair
+                    . ' AND NOT ' . self::_openRepairSql() . ')';
+            }
             // ...except a distribution that already has a window at this
             // generation keeps it. A transfer that stops part way on every
             // cycle would otherwise move the window every 10 minutes, and it
@@ -655,6 +692,14 @@ class ImageVerificationManager extends FOGManagerController
                 || (ImageIntegrity::FAILED === $row['ivState']
                     && (int)$row['ivGeneration'] === (int)$generation)
             );
+            if (!$ended && $repair) {
+                $repair = !self::isOpenRepair(
+                    $row['ivState'],
+                    $row['ivRepairAt'],
+                    $row['ivGeneration'],
+                    $generation
+                );
+            }
             $genCol = ' `ivGeneration`,';
             $genVal = ' ?,';
             // A mark that is not a repair keeps the count at the same
@@ -663,16 +708,15 @@ class ImageVerificationManager extends FOGManagerController
             // for good. A new generation starts at 0.
             $attempts = ' `ivRepairAttempts` = IF(' . $isRepair
                 . ', `ivRepairAttempts` + 1,'
-                . ' IF(`ivGeneration` = ?, `ivRepairAttempts`, 0)),'
-                . ' `ivGeneration` = ?,';
+                . ' IF(`ivGeneration` = ?, `ivRepairAttempts`, 0)),';
             if (!$count) {
                 $window = ' `ivRepairAt` = IF(`ivRepairAt` IS NOT NULL'
                     . ' AND `ivGeneration` = ?, `ivRepairAt`, NOW()),';
-                $attempts = ' `ivRepairAttempts` = 0, `ivGeneration` = ?,';
+                $attempts = ' `ivRepairAttempts` = 0,';
             }
             // Before ivGeneration is assigned, so this reads the row's own.
-            $window = ' `ivFailures` = IF(`ivGeneration` = ?, `ivFailures`, NULL),'
-                . $window;
+            $window .= ' `ivFailures` = IF(`ivGeneration` = ?, `ivFailures`, NULL),'
+                . ' `ivGeneration` = ?,';
             // Every placeholder after id and node is the generation: one in
             // VALUES, then each one in the UPDATE. Counted from the SQL, so
             // an edit to a fragment cannot leave the list out of step.
@@ -680,7 +724,7 @@ class ImageVerificationManager extends FOGManagerController
                 $args,
                 array_fill(
                     0,
-                    1 + substr_count($window . $attempts, '?'),
+                    1 + substr_count($attempts . $window, '?'),
                     (int)$generation
                 )
             );
@@ -688,6 +732,8 @@ class ImageVerificationManager extends FOGManagerController
             $window = ' `ivRepairAt` = IFNULL(`ivRepairAt`, NOW()),';
             $attempts = ' `ivRepairAttempts` = 0,';
         }
+        // The count comes before the window. It reads ivRepairAt, and the
+        // server runs the assignments from left to right.
         $link->prepare(
             'INSERT INTO `imageVerifications`'
             . ' (`ivImageID`, `ivNodeID`,' . $genCol . ' `ivState`,'
@@ -696,8 +742,8 @@ class ImageVerificationManager extends FOGManagerController
             . ' VALUES (?, ?,' . $genVal . ' \'' . ImageIntegrity::PENDING
             . '\', ' . $due . ', NOW(), NOW(), 0)'
             . ' ON DUPLICATE KEY UPDATE'
-            . $window
             . $attempts
+            . $window
             . ' `ivState` = \'' . ImageIntegrity::PENDING . '\','
             . ' `ivRequestedAt` = NOW(),'
             . ' `ivRequested` = IF(`ivRequested` IN (' . $req . ', ' . $sched
@@ -882,6 +928,38 @@ class ImageVerificationManager extends FOGManagerController
         );
         $done = $st->execute([ImageIntegrity::NOT_VERIFIED, $imageID, $nodeID, ImageIntegrity::FAILED, self::REFUSED]);
         return $done ? $this->markDue($imageID, $nodeID) : false;
+    }
+    /**
+     * Is the repair of a copy open: marked, and with no result yet (#4439)?
+     *
+     * ivRepairAt must be set. A Verified result clears it, and so does a
+     * Failed one after the window. Without it a Pending row is a request for
+     * a check, and an Unavailable row is a copy that no repair is running on.
+     * _openRepairSql() is the same rule for a statement.
+     *
+     * @param string      $state         The row's ivState.
+     * @param string|null $repairAt      The row's ivRepairAt.
+     * @param int         $rowGeneration The row's ivGeneration.
+     * @param int         $generation    The image's generation now.
+     *
+     * @return bool
+     */
+    public static function isOpenRepair($state, $repairAt, $rowGeneration, $generation)
+    {
+        return in_array($state, self::OPEN_REPAIR_STATES, true)
+            && null !== $repairAt
+            && (int)$rowGeneration === (int)$generation;
+    }
+    /**
+     * The rule of isOpenRepair() as SQL. Its one placeholder is the image's
+     * generation now.
+     *
+     * @return string
+     */
+    private static function _openRepairSql()
+    {
+        return '(`ivState` IN (\'' . implode('\', \'', self::OPEN_REPAIR_STATES) . '\')'
+            . ' AND `ivRepairAt` IS NOT NULL AND `ivGeneration` = ?)';
     }
     /**
      * The repair attempts of one copy at one generation.

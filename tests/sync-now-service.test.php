@@ -252,6 +252,13 @@ class Copier extends \FOGTest\Svc
         return World::$runs[$proc]['running'] ?? false;
     }
 
+    // The process table reads the exit code with the status (#4439).
+    public function getProcStatus($proc)
+    {
+        $running = $this->isRunning($proc);
+        return ['running' => $running, 'signaled' => false, 'exitcode' => $running ? -1 : 0, 'pid' => 0];
+    }
+
     public function startTasking($cmd, $log, $i, $t, $n, $runAs = null, $stdin = null)
     {
         if (false === parent::startTasking($cmd, $log, $i, $t, $n, $runAs, $stdin)) {

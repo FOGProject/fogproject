@@ -1246,6 +1246,113 @@ $t->check(
         && ImageIntegrity::DUE === (int)$row['ivRequested'] && null !== $row['ivRepairAt']
         && 0 === (int)$row['ivRepairAttempts']
 );
+
+// markRepairing(..., true, false): the last copy was interrupted (#4439).
+$openRepair = '`ivState` = \'pending\', `ivGeneration` = 3, `ivRepairAt` = NOW() - INTERVAL 30 MINUTE,'
+    . ' `ivRequestedAt` = NOW() - INTERVAL 30 MINUTE, `ivLastSuccess` = NOW(), `ivLastSuccessGeneration` = 3';
+$offReset($openRepair . ', `ivState` = \'verified\', `ivRepairAt` = NULL, `ivRepairAttempts` = 0');
+$kind = $iv->markRepairing(2, 7, 3, true, false);
+$t->check(
+    'the first mark on a Verified copy counts with ended false: true, attempt 1, a window',
+    true === $kind && 1 === (int)$repairRow(2, 7)['ivRepairAttempts'] && $iv->repairWindowOpen(2, 7, 60)
+);
+$offReset($openRepair);
+$first = $repairRow(2, 7);
+$kinds = [];
+for ($i = 0; $i < 3; $i++) {
+    $kinds[] = $iv->markRepairing(2, 7, 3, true, false);
+}
+$row = $repairRow(2, 7);
+$t->check(
+    'three marks with ended false inside an open repair: false each time, still attempt 1, and the window is not moved',
+    [false, false, false] === $kinds && 1 === (int)$row['ivRepairAttempts']
+        && $first['ivRepairAt'] === $row['ivRepairAt'] && 'pending' === $row['ivState']
+        && $row['ivRequestedAt'] > $first['ivRequestedAt']
+);
+$kind = $iv->markRepairing(2, 7, 3, true, true);
+$t->check(
+    'a mark with ended true inside an open repair counts: true, attempt 2, a new window',
+    true === $kind && 2 === (int)$repairRow(2, 7)['ivRepairAttempts'] && $iv->repairWindowOpen(2, 7, 60)
+);
+// A copy that runs longer than the window: a full pass finds a file that is
+// still written, and records Unavailable. The repair stays open (#4439).
+foreach ([1, 3] as $attempts) {
+    $offReset($openRepair . ", `ivRepairAttempts` = $attempts");
+    $first = $repairRow(2, 7);
+    $iv->record(2, 7, ['generation' => 3, 'state' => ImageIntegrity::UNAVAILABLE, 'message' => 'young']);
+    $row = $repairRow(2, 7);
+    $t->check(
+        "premise: record() of Unavailable keeps the window and attempt $attempts",
+        'unavailable' === $row['ivState'] && $first['ivRepairAt'] === $row['ivRepairAt']
+            && $attempts === (int)$row['ivRepairAttempts']
+    );
+    $kind = $iv->markRepairing(2, 7, 3, true, false);
+    $row = $repairRow(2, 7);
+    $t->check(
+        "Unavailable at attempt $attempts, a mark with ended false: false, still $attempts, Pending, the same window",
+        false === $kind && $attempts === (int)$row['ivRepairAttempts'] && 'pending' === $row['ivState']
+            && $first['ivRepairAt'] === $row['ivRepairAt']
+    );
+    $offReset($openRepair . ", `ivState` = 'unavailable', `ivRepairAttempts` = $attempts");
+    $t->check(
+        "Unavailable at attempt $attempts, a mark with ended true counts",
+        true === $iv->markRepairing(2, 7, 3, true, true)
+            && $attempts + 1 === (int)$repairRow(2, 7)['ivRepairAttempts']
+    );
+}
+$offReset($openRepair . ', `ivState` = \'unavailable\', `ivRepairAt` = NULL, `ivRepairAttempts` = 1');
+$t->check(
+    'Unavailable with no window is no open repair: a mark with ended false counts',
+    true === $iv->markRepairing(2, 7, 3, true, false) && 2 === (int)$repairRow(2, 7)['ivRepairAttempts']
+);
+$offReset($openRepair . ', `ivState` = \'unavailable\', `ivGeneration` = 2, `ivRepairAttempts` = 1');
+$t->check(
+    'Unavailable at another generation is no open repair: a mark with ended false counts',
+    true === $iv->markRepairing(2, 7, 3, true, false) && 2 === (int)$repairRow(2, 7)['ivRepairAttempts']
+);
+foreach (['verified', 'expired', 'failed'] as $state) {
+    foreach (['NULL', 'NOW() - INTERVAL 30 MINUTE'] as $at) {
+        $offReset($openRepair . ", `ivState` = '$state', `ivRepairAt` = $at, `ivRepairAttempts` = 1");
+        $kind = $iv->markRepairing(2, 7, 3, true, false);
+        $t->check(
+            "a mark with ended false on a $state copy counts, window $at",
+            true === $kind && 2 === (int)$repairRow(2, 7)['ivRepairAttempts'] && $iv->repairWindowOpen(2, 7, 60)
+        );
+    }
+}
+// Verify Image makes the copy Pending with no window: no open repair. The
+// count must read the window before the statement opens one.
+$offReset($openRepair . ', `ivRepairAt` = NULL, `ivRepairAttempts` = 1');
+$kind = $iv->markRepairing(2, 7, 3, true, false);
+$t->check(
+    'a mark with ended false on a Pending copy with no window counts',
+    true === $kind && 2 === (int)$repairRow(2, 7)['ivRepairAttempts'] && $iv->repairWindowOpen(2, 7, 60)
+);
+// A new capture during the copy: the distribution of it, from 0.
+foreach ([false, true] as $ended) {
+    $offReset($openRepair . ', `ivRepairAttempts` = 3');
+    $kind = $iv->markRepairing(2, 7, 4, true, $ended);
+    $row = $repairRow(2, 7);
+    $t->check(
+        'a mark at a new generation starts at 0 with a new window, ended ' . (int)$ended,
+        false === $kind && 0 === (int)$row['ivRepairAttempts'] && 4 === (int)$row['ivGeneration']
+            && $iv->repairWindowOpen(2, 7, 60)
+    );
+}
+// ended says nothing to a mark that counts no attempt, or has no generation.
+$offReset($openRepair . ', `ivRepairAttempts` = 2');
+$first = $repairRow(2, 7);
+$kind = $iv->markRepairing(2, 7, 3, false, false);
+$row = $repairRow(2, 7);
+$t->check(
+    'an uncounted mark with ended false is as before: false, no attempt, the window stays',
+    false === $kind && 0 === (int)$row['ivRepairAttempts'] && $first['ivRepairAt'] === $row['ivRepairAt']
+);
+$offReset($openRepair . ', `ivRepairAttempts` = 1');
+$t->check(
+    'a mark with no generation counts, whatever ended says',
+    true === $iv->markRepairing(2, 7, null, true, false) && 2 === (int)$repairRow(2, 7)['ivRepairAttempts']
+);
 $pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` = 2 AND `ivNodeID` = 7');
 $iv->record(2, 7, $verifiedValues, $passStart);
 $t->check(

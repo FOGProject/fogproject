@@ -419,6 +419,25 @@ upload stayed on the disk, where nothing deleted it. The operation documented a 
 already. Storage pools have no route on `/api/v2`. Nothing is deleted when it refuses.
 The approval above is not about this route.
 
+## Amended 2026-12-30 — a capture that no master node can take is refused (#4429)
+
+Approved by the maintainer on 2026-12-30: version 2 refuses a capture when no storage
+group of the image has an enabled master node. The change policy of a frozen v2 needs
+the approval, because a status code changes that a client may rely on.
+
+| Request on `/api/v2` | Before | Now |
+|---|---|---|
+| `POST /hosts/{id}/tasks` and `POST /groups/{id}/tasks`, a capture | 201 | 422 |
+| Create a scheduled task that captures | 201 | 400 |
+| `PUT` or `PATCH` of a scheduled task that captures | 200 | 400 |
+
+- **Reason:** the capture has no place to go. The computer started and uploaded the
+  whole image, and only then the task failed.
+- With a plugin that chooses the storage group of a task, nothing is refused at the
+  start: the plugin can choose another group. The check-in asks again.
+- The document lists both answers for these operations already, so it does not change.
+- The unversioned routes and `/api/v1` answer 400 for the same refusal.
+
 ## Amended 2026-12-27 — Three live lists
 
 The maintainer asked for them. They are new routes and new problem codes, which

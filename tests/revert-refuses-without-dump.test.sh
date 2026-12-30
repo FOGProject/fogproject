@@ -78,6 +78,13 @@ WEBTREE="$DOCROOT/fog"
 BACKUPS="$WORK/backups"
 DUMPS="$BACKUPS/fogDBbackups"
 mkdir -p "$STUB" "$PROG" "$WEBTREE/src/Base" "$DUMPS"
+# The script runs from a copy whose lock is a stub: the lock belongs to the whole
+# machine, and it has its own test, installer-lock.test.sh.
+TREE="$WORK/tree"
+mkdir "$TREE"
+cp -r "$REPO/bin" "$REPO/lib" "$TREE/"
+ln -s "$REPO/packages" "$TREE/packages"
+echo 'takeInstallLock() { :; }' > "$TREE/lib/common/installlock.sh"
 
 # Every external command revertfog.sh can reach on the destructive path. They
 # all succeed, so anything that gets past a guard runs to completion rather
@@ -248,7 +255,7 @@ EOF
 ASROOT=()
 runrevert() {
     : > "$LOG"
-    out=$(cd "$REPO/bin" && unshare -r env \
+    out=$(cd "$TREE/bin" && unshare -r env \
         PATH="$STUB:$PATH" \
         STUBLOG="$LOG" \
         fogprogramdir="${PROGDIR:-$PROG}" \

@@ -56,6 +56,8 @@ namespace {
                 'name' => 'Node' . (int)$id,
                 'maxClients' => 10,
                 'interface' => 'eth0',
+                'isEnabled' => 1,
+                'isMaster' => 1,
             ];
         }
         public function getUsedSlotCount()
@@ -344,6 +346,8 @@ namespace {
             'Task' => $Task,
             'imagingTask' => true,
             'Image' => new BudgetImage(),
+            // The constructor sets it. A capture asks it first (#4429).
+            'StorageNode' => new BudgetNode(1),
         ] as $name => $value) {
             $p = new \ReflectionProperty('FOG\TaskHandling\TaskingElement', $name);
             $p->setAccessible(true);

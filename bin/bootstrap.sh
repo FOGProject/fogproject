@@ -48,6 +48,7 @@
 #   1 not root        2 not Linux       3 bad argument
 #   4 unsupported distribution          5 could not install git
 #   6 clone or checkout failed          7 no terminal for an interactive install
+#   8 another FOG installation or update is running
 
 version="1.0.0"
 
@@ -557,6 +558,15 @@ if [[ -d ${gitpath}/.git ]]; then
     echo " | To move an existing install to another channel, use:"
     echo " |   cd $(shellWords "${gitpath}/bin") && ./updatefog.sh --channel ${channel}"
     echo
+    # #4441: another run can use this checkout, so take the lock before it moves.
+    # The installer started below is a child and passes. An older checkout has no
+    # lock file. git is asked first: it refuses the checkout of another user, and
+    # then root must not run a file from it either.
+    if [[ -r ${gitpath}/lib/common/installlock.sh ]] \
+        && git -C "$gitpath" rev-parse HEAD >/dev/null 2>&1; then
+        . "${gitpath}/lib/common/installlock.sh"
+        takeInstallLock || { drainStdin; exit 8; }
+    fi
     # FETCH FIRST, and this is not optional on this path.
     #
     # The checkout below is the same line for a fresh clone and for a

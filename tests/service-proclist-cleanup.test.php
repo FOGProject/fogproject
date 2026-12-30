@@ -71,7 +71,16 @@ $harness = "namespace FOGTest;\n"
     . "    public \$reported = 0;\n"
     // A "process" here is a string tag; running-ness is looked up by tag so
     // a test can have one finished and one still going.
-    . "    public function isRunning(\$p) { return !empty(\$this->running[\$p]); }\n"
+    // As in PHP before 8.3, only the first read after the end has the code.
+    . "    public \$codes = [];\n"
+    . "    public function getProcStatus(\$p) {\n"
+    . "        if (!empty(\$this->running[\$p])) { return ['running' => true, 'exitcode' => -1]; }\n"
+    . "        \$code = \$this->codes[\$p] ?? -1;\n"
+    . "        unset(\$this->codes[\$p]);\n"
+    . "        return ['running' => false, 'exitcode' => \$code];\n"
+    . "    }\n"
+    . "    public static \$over = [];\n"
+    . "    private static function _imageCopyOver(\$t, \$n, \$i, \$status) { self::\$over[] = [\$t, \$n, \$i, \$status['exitcode']]; }\n"
     . "    public static \$log = [];\n"
     . "    public static function outall(\$s) { self::\$log[] = \$s; }\n"
     . $method
@@ -148,6 +157,23 @@ if (array_values($left) !== ['BUSY']) {
         . json_encode($svc3->procRef);
 }
 
+// 5. The end of each transfer is noted with the exit code of the first read
+//    (#4439).
+$svc4 = new \FOGTest\Svc();
+$svc4->procRef = ['group' => ['test' => [0 => 'GOOD', 1 => 'BAD', 2 => 'KILLED', 3 => 'BUSY']]];
+$svc4->running = ['BUSY' => true];
+$svc4->codes = ['GOOD' => 0, 'BAD' => 1, 'KILLED' => -1];
+\FOGTest\Svc::$over = [];
+$svc4->cleanupProcList();
+if ([
+    ['group', 'test', 0, 0],
+    ['group', 'test', 1, 1],
+    ['group', 'test', 2, -1]
+] !== \FOGTest\Svc::$over) {
+    $failures[] = '  the ends of the transfers were noted wrongly: '
+        . json_encode(\FOGTest\Svc::$over);
+}
+
 if ($failures) {
     fwrite(
         STDERR,
@@ -156,5 +182,5 @@ if ($failures) {
     exit(1);
 }
 
-echo "PASS: service proclist cleanup (7 checks)\n";
+echo "PASS: service proclist cleanup (8 checks)\n";
 exit(0);
