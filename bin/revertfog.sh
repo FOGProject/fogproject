@@ -134,7 +134,14 @@ done
 
 [[ ! -d ./error_logs/ ]] && mkdir -p ./error_logs >/dev/null 2>&1
 error_log="${workingdir}/error_logs/fog_revert_error.log"
-: > "$error_log"
+# #4441: --list and --dry-run revert nothing, so they take no lock, and they keep
+# the log, because another run can be writing it. config.sh below can still add a
+# missing link for the database service, as it does in every script.
+if [[ $doList -eq 0 && $dryRun -eq 0 ]]; then
+    . ../lib/common/installlock.sh
+    takeInstallLock || exit 8
+    : > "$error_log"
+fi
 
 # exitFail so a failing errorStat inside the sourced functions returns control
 # here instead of killing the script mid-revert. Same reason restorekernel.sh

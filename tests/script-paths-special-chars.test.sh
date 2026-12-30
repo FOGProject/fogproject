@@ -128,6 +128,7 @@ repoGit() {
 }
 EOF
     : > "$dir/lib/common/config.sh"
+    echo 'takeInstallLock() { :; }' > "$dir/lib/common/installlock.sh"
     stubCommand "$dir/bin/installfog.sh" 'pwd'
     {
         printf 'FOG_git_path=%q\n' "$2"

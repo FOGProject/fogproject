@@ -109,7 +109,14 @@ done
 
 [[ ! -d ./error_logs/ ]] && mkdir -p ./error_logs >/dev/null 2>&1
 error_log="${workingdir}/error_logs/fog_revertupdate_error.log"
-: > "$error_log"
+# #4441: a run that only reports takes no lock, and it keeps the log, because
+# another run can be writing it. config.sh below can still add a missing link for
+# the database service, as it does in every script.
+if [[ $doCheckout -eq 1 || -n $dumpfile ]]; then
+    . ../lib/common/installlock.sh
+    takeInstallLock || exit 8
+    : > "$error_log"
+fi
 
 # exitFail so a failing errorStat inside the sourced functions returns control
 # here instead of killing the script mid-restore. Same reason restorekernel.sh

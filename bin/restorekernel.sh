@@ -90,7 +90,16 @@ done
 
 [[ ! -d ./error_logs/ ]] && mkdir -p ./error_logs >/dev/null 2>&1
 error_log="${workingdir}/error_logs/fog_restorekernel_error.log"
-: > "$error_log"
+# #4441: --list restores nothing, and a missing or wrong generation is refused
+# below. Neither takes the lock, and both keep the log, because another run can be
+# writing it. config.sh below can still add a missing link for the database
+# service, as it does in every script. revertfog.sh starts this script while it
+# has the lock, and the lock lets its own child pass.
+if [[ $doList -eq 0 && $generation =~ ^[0-9]+$ ]]; then
+    . ../lib/common/installlock.sh
+    takeInstallLock || exit 8
+    : > "$error_log"
+fi
 
 # exitFail so a failing errorStat inside the sourced functions returns control
 # here instead of killing the script mid-restore.
