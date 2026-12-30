@@ -133,6 +133,7 @@ GET /image-verifications ImageVerification_List
 GET /image-verifications/{id} ImageVerification_Get
 GET /images Image_List
 GET /images/{id} Image_Get
+GET /images/{id}/pools Image_GetPools
 GET /inventories Inventory_List
 GET /inventories/{id} Inventory_Get
 GET /ipxe-entries IpxeEntry_List
@@ -339,12 +340,15 @@ POST /image-restores ImageRestore_Create
 POST /image-types ImageType_Create
 POST /images Image_Create
 POST /images/{id}/actions/cancel-engine-change Image_CancelEngineChange
+POST /images/{id}/actions/cancel-pool-move Image_CancelPoolMove
 POST /images/{id}/actions/change-engine Image_ChangeEngine
 POST /images/{id}/actions/create-wim-edition Image_CreateWimEdition
 POST /images/{id}/actions/import-wim Image_ImportWim
+POST /images/{id}/actions/move-to-pool Image_MoveToPool
 POST /images/{id}/actions/preview-engine Image_PreviewEngine
 POST /images/{id}/actions/read-wim Image_ReadWim
 POST /images/{id}/actions/retry-engine-change Image_RetryEngineChange
+POST /images/{id}/actions/retry-pool-move Image_RetryPoolMove
 POST /images/{id}/actions/verify Image_Verify
 POST /inventories Inventory_Create
 POST /ipxe-entries IpxeEntry_Create

@@ -869,6 +869,46 @@ final class V2Service extends FOGBase
                 });
 
                 return [HTTPResponseCodes::HTTP_SUCCESS, $body, []];
+            case 'getPools':
+                $body = self::_asConflict(HTTPResponseCodes::HTTP_CONFLICT, static function () use ($id) {
+                    return RouteImages::imagePools($id);
+                });
+
+                return [HTTPResponseCodes::HTTP_SUCCESS, self::_poolJob($body), []];
+            case 'moveToPool':
+                $given = RouteRequest::_requestObject();
+                $errors = self::_closedBody($given, ['nodeId' => 'integer', 'poolId' => 'integer']);
+                foreach (['nodeId', 'poolId'] as $field) {
+                    if (!property_exists($given, $field)) {
+                        $errors[] = V2Entity::fieldError($field, 'validation.required', _('This field is required.'));
+                    } elseif (is_int($given->{$field}) && $given->{$field} < 1) {
+                        $errors[] = V2Entity::fieldError($field, 'validation.invalid', _('This must be a whole number above 0.'));
+                    }
+                }
+                if (count($errors)) {
+                    throw V2Entity::refuse($errors);
+                }
+                RouteRequest::useBody((object)['nodeID' => $given->nodeId, 'poolID' => $given->poolId]);
+                // The image is there, so a 404 is about the storage node.
+                $body = self::_asField('nodeId', HTTPResponseCodes::HTTP_NOT_FOUND, static function () use ($id) {
+                    return self::_asConflict(HTTPResponseCodes::HTTP_CONFLICT, static function () use ($id) {
+                        return RouteImages::imagePoolMove($id);
+                    });
+                });
+
+                return [HTTPResponseCodes::HTTP_ACCEPTED, self::_poolJob($body), []];
+            case 'retryPoolMove':
+                $body = self::_asConflict(HTTPResponseCodes::HTTP_CONFLICT, static function () use ($id) {
+                    return RouteImages::imagePoolRetry($id);
+                });
+
+                return [HTTPResponseCodes::HTTP_ACCEPTED, self::_poolJob($body), []];
+            case 'cancelPoolMove':
+                $body = self::_asConflict(HTTPResponseCodes::HTTP_CONFLICT, static function () use ($id) {
+                    return RouteImages::imagePoolCancel($id);
+                });
+
+                return [HTTPResponseCodes::HTTP_SUCCESS, $body, []];
             case 'install':
                 // The request is right: the state of the plugin refuses it.
                 self::_asConflict(HTTPResponseCodes::HTTP_BAD_REQUEST, static function () use ($id) {
@@ -983,6 +1023,22 @@ final class V2Service extends FOGBase
             if ('' === $body['job']['createdBy']) {
                 $body['job']['createdBy'] = null;
             }
+        }
+
+        return $body;
+    }
+    /**
+     * The answer of a pool route, with the names of v2 in its job.
+     *
+     * @param array $body The answer of the v1 service.
+     *
+     * @return array
+     */
+    private static function _poolJob(array $body): array
+    {
+        if (isset($body['job'])) {
+            $body['job'] = ['nodeId' => $body['job']['nodeID']] + $body['job'];
+            unset($body['job']['nodeID']);
         }
 
         return $body;

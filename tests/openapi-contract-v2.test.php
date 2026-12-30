@@ -85,6 +85,9 @@ const V2W_REFUSED = [
     'POST /images/{id}/actions/change-engine' => 'No enabled node of this rig can be checked, so the change is a 409.',
     'POST /images/{id}/actions/retry-engine-change' => 'No job is there in this rig, so the answer is a 409.',
     'POST /images/{id}/actions/cancel-engine-change' => 'No job is there in this rig, so the answer is a 409.',
+    'POST /images/{id}/actions/move-to-pool' => 'No storage node of this rig has two storage pools. tests/image-move-routes-db.test.php starts a move.',
+    'POST /images/{id}/actions/retry-pool-move' => 'No move is there in this rig, so the answer is a 409.',
+    'POST /images/{id}/actions/cancel-pool-move' => 'No move is there in this rig, so the answer is a 409.',
     'POST /plugins/{id}/actions/install' =>'A plugin installs its code from disk, and the repo ships no plugin (ADR 0009). The 409 of a plugin with no code is walked.',
 ];
 /**
@@ -581,7 +584,24 @@ $actions = static function () use ($send, $note) {
             $note("change-engine with $what answered " . $refused['status'] . ' ' . $refused['body']);
         }
     }
-    foreach (['retry-engine-change', 'cancel-engine-change'] as $action) {
+    $asked = yield from $send('GET', '/images/{id}/pools', 1);
+    if (200 !== $asked['status'] || [] === $asked['array']['nodes'] || !array_key_exists('job', $asked['array']) || null !== $asked['array']['job']) {
+        $note('the pools of an image answered ' . $asked['status'] . ' ' . $asked['body']);
+    }
+    foreach ([
+        'no poolId' => ['poolId', ['nodeId' => 1]], 'a text' => ['nodeId', ['nodeId' => '1', 'poolId' => 1]], 'zero' => ['poolId', ['nodeId' => 1, 'poolId' => 0]],
+        'a hidden or missing storage node' => ['nodeId', ['nodeId' => 999999, 'poolId' => 1]], 'an unknown field' => ['nodeID', ['nodeId' => 1, 'poolId' => 1, 'nodeID' => 1]]
+    ] as $what => list($field, $body)) {
+        $refused = yield from $send('POST', '/images/{id}/actions/move-to-pool', 1, '', $body);
+        if (422 !== $refused['status'] || [$field] !== array_column($refused['array']['errors'] ?? [], 'field')) {
+            $note("move-to-pool with $what answered " . $refused['status'] . ' ' . $refused['body']);
+        }
+    }
+    $refused = yield from $send('POST', '/images/{id}/actions/move-to-pool', 1, '', ['nodeId' => 1, 'poolId' => 999999]);
+    if (409 !== $refused['status'] || 'request.conflict' !== ($refused['array']['code'] ?? '')) {
+        $note('move-to-pool with an unknown pool answered ' . $refused['status'] . ' ' . $refused['body']);
+    }
+    foreach (['retry-engine-change', 'cancel-engine-change', 'retry-pool-move', 'cancel-pool-move'] as $action) {
         $refused = yield from $send('POST', "/images/{id}/actions/$action", 1);
         if (409 !== $refused['status'] || 'request.conflict' !== ($refused['array']['code'] ?? '')) {
             $note("$action of an image with no job answered " . $refused['status'] . ' ' . $refused['body']);
