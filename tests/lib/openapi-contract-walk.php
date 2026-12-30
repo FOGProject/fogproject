@@ -865,6 +865,19 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
             $pdo->prepare('UPDATE apiTokens SET atScopes=NULL WHERE atHash=?')->execute([hash('sha256', WSAFE_BEARER)]);
         }
     }
+    if (isset($doc['paths']['/printercatalog'])) {
+        $scope = json_encode(['printercatalog.export']);
+        // Without an export identity the route answers 503.
+        $pdo->exec("INSERT IGNORE INTO peerExportIdentity (peiSlot, peiServerID) VALUES (1, REPEAT('a', 32))");
+        $pdo->prepare('UPDATE apiTokens SET atScopes=? WHERE atHash=?')->execute([$scope, hash('sha256', WSAFE_BEARER)]);
+        try {
+            yield from $walk('GET', '/printercatalog', '/printercatalog', null, ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER]);
+            // The token pair: a documented 401.
+            yield from $walk('GET', '/printercatalog', '/printercatalog');
+        } finally {
+            $pdo->prepare('UPDATE apiTokens SET atScopes=NULL WHERE atHash=?')->execute([hash('sha256', WSAFE_BEARER)]);
+        }
+    }
 
     // The agent management routes: unversioned only (the v1 router answers 404
     // for /agent/*, and the v1 document does not list them).

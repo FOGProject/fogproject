@@ -40,7 +40,7 @@ final class SnapinTransfer extends FOGBase
     /** Wildcard and legacy unscoped tokens do not opt a pairing into this grant. */
     public static function explicitScope(APIToken $token): bool
     {
-        return in_array(self::PERMISSION, $token->scopes() ?? [], true);
+        return $token->namesScope(self::PERMISSION);
     }
 
     public static function current(int $id): ?array

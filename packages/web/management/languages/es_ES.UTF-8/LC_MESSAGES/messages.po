@@ -3970,6 +3970,7 @@ msgid "An untrusted port can expose FOG to that network."
 msgstr ""
 
 #. translators: %d is a count of report lines
+#. translators: %d is a count of report lines that are not shown
 #, php-format
 msgid "And %d more: see the PHP error log."
 msgstr ""
@@ -9210,6 +9211,15 @@ msgstr ""
 msgid "FOG DNS runs on the dnsmasq engine only, and this server uses another DHCP engine."
 msgstr ""
 
+msgid "FOG Errors (services of root)"
+msgstr ""
+
+msgid "FOG Errors (services)"
+msgstr ""
+
+msgid "FOG Errors (web pages)"
+msgstr ""
+
 msgid "FOG Forums"
 msgstr "Foros FOG"
 
@@ -14432,6 +14442,10 @@ msgid "MAC Update Fail"
 msgstr "Grupo Error de creación"
 
 #, fuzzy
+msgid "MAC address"
+msgstr "Dirección MAC de lista de origen: "
+
+#, fuzzy
 msgid "MAC addresses"
 msgstr "Dirección MAC de lista de origen: "
 
@@ -15416,6 +15430,10 @@ msgstr "Reiniciar"
 #, fuzzy
 msgid "No WinPE boot media is selected."
 msgstr "Añadir fallidos SNAPin!"
+
+#, fuzzy, php-format
+msgid "No SSH session is open to %s"
+msgstr "Nombre de sesión"
 
 msgid "No access is allowed"
 msgstr ""
@@ -19682,6 +19700,10 @@ msgstr ""
 
 msgid "Request body must be a JSON object with source and leases"
 msgstr ""
+
+#, fuzzy
+msgid "Request refused"
+msgstr "Ningún archivo fue subido"
 
 msgid "Requested"
 msgstr ""
@@ -31027,6 +31049,10 @@ msgstr "No disponible"
 msgid "Unregistered"
 msgstr "Registrado"
 
+#, fuzzy
+msgid "Unregistered hosts"
+msgstr "Registrado"
+
 #, php-format
 msgid "Unsafe hostname entered, please try again: %s"
 msgstr ""
@@ -32875,6 +32901,10 @@ msgstr "La gestión de contraseñas"
 msgid "a rule matches"
 msgstr "Lista de host"
 
+#, fuzzy
+msgid "a saved link"
+msgstr "Remoto"
+
 msgid "a service account: it may hold API tokens and can never sign in to this interface"
 msgstr ""
 
@@ -33682,6 +33712,10 @@ msgstr ""
 msgid "must be specified"
 msgstr "No hay imagen especificada"
 
+#, fuzzy
+msgid "name"
+msgstr "Nombre de usuario"
+
 msgid "name the kinds of machine, and the rules that give a host its model from its inventory"
 msgstr ""
 
@@ -33882,6 +33916,10 @@ msgstr "%s se requiere"
 
 msgid "owner may no longer receive this event"
 msgstr ""
+
+#, fuzzy
+msgid "path"
+msgstr "Camino"
 
 #, fuzzy
 msgid "per host"
@@ -34374,6 +34412,10 @@ msgstr "el usuario no pudo iniciar sesión"
 
 msgid "user successfully logged in"
 msgstr "el usuario ha iniciado sesión con éxito en"
+
+#, fuzzy
+msgid "value"
+msgstr "Valor"
 
 msgid "value is not in the required range"
 msgstr ""
@@ -35747,10 +35789,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Remove this alias?"
 #~ msgstr "Remoto"
-
-#, fuzzy
-#~ msgid "Rename"
-#~ msgstr "Nombre de usuario"
 
 #, fuzzy
 #~ msgid "Rename the manufacturer"

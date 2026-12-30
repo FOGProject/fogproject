@@ -3908,6 +3908,7 @@ msgid "An untrusted port can expose FOG to that network."
 msgstr ""
 
 #. translators: %d is a count of report lines
+#. translators: %d is a count of report lines that are not shown
 #, php-format
 msgid "And %d more: see the PHP error log."
 msgstr ""
@@ -8992,6 +8993,15 @@ msgstr ""
 msgid "FOG DNS runs on the dnsmasq engine only, and this server uses another DHCP engine."
 msgstr ""
 
+msgid "FOG Errors (services of root)"
+msgstr ""
+
+msgid "FOG Errors (services)"
+msgstr ""
+
+msgid "FOG Errors (web pages)"
+msgstr ""
+
 msgid "FOG Forums"
 msgstr "FOG-Forum"
 
@@ -14011,6 +14021,10 @@ msgid "MAC Update Fail"
 msgstr "Modulupdate fehlgeschlagen"
 
 #, fuzzy
+msgid "MAC address"
+msgstr "MAC-Adresse"
+
+#, fuzzy
 msgid "MAC addresses"
 msgstr "MAC-Adresse"
 
@@ -14973,6 +14987,10 @@ msgstr "Bericht"
 #, fuzzy
 msgid "No WinPE boot media is selected."
 msgstr "WinPE-Bootmedium konnte nicht hinzugefügt werden!"
+
+#, fuzzy, php-format
+msgid "No SSH session is open to %s"
+msgstr "Session-Timeout"
 
 msgid "No access is allowed"
 msgstr "Kein Zugriff erlaubt"
@@ -19186,6 +19204,10 @@ msgstr ""
 
 msgid "Request body must be a JSON object with source and leases"
 msgstr ""
+
+#, fuzzy
+msgid "Request refused"
+msgstr "Keine Datei wurde hochgeladen"
 
 msgid "Requested"
 msgstr ""
@@ -30307,6 +30329,10 @@ msgstr "Nicht verfügbar"
 msgid "Unregistered"
 msgstr "Registriert"
 
+#, fuzzy
+msgid "Unregistered hosts"
+msgstr "Registrierte Hosts"
+
 #, php-format
 msgid "Unsafe hostname entered, please try again: %s"
 msgstr ""
@@ -32126,6 +32152,10 @@ msgstr "Passwort ändern"
 msgid "a rule matches"
 msgstr "Host Standort"
 
+#, fuzzy
+msgid "a saved link"
+msgstr "Entfernen fehlgeschlagen"
+
 msgid "a service account: it may hold API tokens and can never sign in to this interface"
 msgstr ""
 
@@ -32933,6 +32963,10 @@ msgid "must be specified"
 msgstr "muss angegeben werden"
 
 #, fuzzy
+msgid "name"
+msgstr "Benutzername"
+
+#, fuzzy
 msgid "name the kinds of machine, and the rules that give a host its model from its inventory"
 msgstr "Hardwaremodelle (Gerätetypen und Regeln zur automatischen Modellzuordnung anhand der Inventardaten)"
 
@@ -33134,6 +33168,10 @@ msgstr "%s ist erforderlich"
 
 msgid "owner may no longer receive this event"
 msgstr ""
+
+#, fuzzy
+msgid "path"
+msgstr "FTP-Pfad"
 
 #, fuzzy
 msgid "per host"
@@ -33636,6 +33674,10 @@ msgstr "Benutzer konnte sich nicht anmelden"
 
 msgid "user successfully logged in"
 msgstr "Benutzer erfolgreich angemeldet"
+
+#, fuzzy
+msgid "value"
+msgstr "Wert"
 
 msgid "value is not in the required range"
 msgstr ""
@@ -35083,10 +35125,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Remove this alias?"
 #~ msgstr "Entfernen fehlgeschlagen"
-
-#, fuzzy
-#~ msgid "Rename"
-#~ msgstr "Benutzername"
 
 #, fuzzy
 #~ msgid "Rename the manufacturer"

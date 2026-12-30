@@ -118,6 +118,7 @@ const CONTRACT_V1_ONLY = [
     'POST imagetransfergrant' => true,
     'GET snapintransferlist' => true,
     'POST snapintransfergrant' => true,
+    'GET printercataloglist' => true,
     'GET peerversioninformation' => true,
     'GET peerfirmwarecache' => true,
     'GET peersharedsettings' => true,

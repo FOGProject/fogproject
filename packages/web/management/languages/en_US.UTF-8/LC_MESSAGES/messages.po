@@ -3962,6 +3962,7 @@ msgid "An untrusted port can expose FOG to that network."
 msgstr ""
 
 #. translators: %d is a count of report lines
+#. translators: %d is a count of report lines that are not shown
 #, php-format
 msgid "And %d more: see the PHP error log."
 msgstr ""
@@ -9194,6 +9195,15 @@ msgstr ""
 msgid "FOG DNS runs on the dnsmasq engine only, and this server uses another DHCP engine."
 msgstr ""
 
+msgid "FOG Errors (services of root)"
+msgstr ""
+
+msgid "FOG Errors (services)"
+msgstr ""
+
+msgid "FOG Errors (web pages)"
+msgstr ""
+
 msgid "FOG Forums"
 msgstr "FOG Forums"
 
@@ -14387,6 +14397,10 @@ msgid "MAC Update Fail"
 msgstr "Group create failed"
 
 #, fuzzy
+msgid "MAC address"
+msgstr "MAC Address List"
+
+#, fuzzy
 msgid "MAC addresses"
 msgstr "MAC Address List"
 
@@ -15367,6 +15381,10 @@ msgstr "Report"
 #, fuzzy
 msgid "No WinPE boot media is selected."
 msgstr "Add snapin failed!"
+
+#, fuzzy, php-format
+msgid "No SSH session is open to %s"
+msgstr "Session timeout"
 
 msgid "No access is allowed"
 msgstr ""
@@ -19623,6 +19641,10 @@ msgstr ""
 
 msgid "Request body must be a JSON object with source and leases"
 msgstr ""
+
+#, fuzzy
+msgid "Request refused"
+msgstr "No file was uploaded"
 
 msgid "Requested"
 msgstr ""
@@ -30956,6 +30978,10 @@ msgstr "Not Available"
 msgid "Unregistered"
 msgstr "Registered"
 
+#, fuzzy
+msgid "Unregistered hosts"
+msgstr "Registered Hosts"
+
 #, php-format
 msgid "Unsafe hostname entered, please try again: %s"
 msgstr ""
@@ -32805,6 +32831,10 @@ msgstr "Management Password"
 msgid "a rule matches"
 msgstr "Host Location"
 
+#, fuzzy
+msgid "a saved link"
+msgstr "Removed"
+
 msgid "a service account: it may hold API tokens and can never sign in to this interface"
 msgstr ""
 
@@ -33613,6 +33643,10 @@ msgstr ""
 msgid "must be specified"
 msgstr "No image specified"
 
+#, fuzzy
+msgid "name"
+msgstr "Username"
+
 msgid "name the kinds of machine, and the rules that give a host its model from its inventory"
 msgstr ""
 
@@ -33812,6 +33846,10 @@ msgstr "%s is required"
 
 msgid "owner may no longer receive this event"
 msgstr ""
+
+#, fuzzy
+msgid "path"
+msgstr "FTP Path"
 
 #, fuzzy
 msgid "per host"
@@ -34306,6 +34344,10 @@ msgstr "user failed to login"
 
 msgid "user successfully logged in"
 msgstr "user successfully logged in"
+
+#, fuzzy
+msgid "value"
+msgstr "Value"
 
 msgid "value is not in the required range"
 msgstr ""
@@ -35675,10 +35717,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Remove this alias?"
 #~ msgstr "Removed"
-
-#, fuzzy
-#~ msgid "Rename"
-#~ msgstr "Username"
 
 #, fuzzy
 #~ msgid "Rename the manufacturer"

@@ -58,7 +58,7 @@ $remote = (string)file_get_contents(
 );
 foreach ([
     ['start', 'secondary', ['edit', 'test-run']],
-    ['end', 'primary', ['show-images', 'show-groups', 'show-snapins']],
+    ['end', 'primary', ['show-images', 'show-groups', 'show-snapins', 'show-printers']],
     ['end', 'secondary', ['pull-firmware', 'host-snapins']]
 ] as [$side, $color, $names]) {
     $handlers = [];

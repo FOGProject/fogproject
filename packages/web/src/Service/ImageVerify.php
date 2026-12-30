@@ -91,11 +91,25 @@ class ImageVerify extends FOGService
      */
     const REQUEST_TICK = 60;
     /**
+     * How long a pass waits for the preparation of a deploy, in seconds. A
+     * computer waits for it, and nobody waits for the pass. The limit is for a
+     * preparation that hangs.
+     *
+     * @var int
+     */
+    const DEPLOY_WAIT = 900;
+    /**
      * When the next look for a request is due (unix time), 0 for now.
      *
      * @var int
      */
     private $_nextRequestTick = 0;
+    /**
+     * When lookForDeploys() may look again, unix time (#4367).
+     *
+     * @var int
+     */
+    private $_nextDeployTick = 0;
     /**
      * Longest look-back for the schedule, in seconds: the 7 days a scheduled
      * flag stays work (ImageVerificationManager::SCHEDULED_DAYS). A look that
@@ -902,10 +916,12 @@ class ImageVerify extends FOGService
      * @param int    $nodeID  The node's id.
      * @param string $ftppath The node's ftppath.
      * @param string $path    The sync item's path, relative to the ftppath.
+     * @param callable|null $afterFile fn() run after each file: a folder can
+     *                                 take hours.
      *
      * @return int How many files have a row now
      */
-    public static function hashSyncItem($nodeID, $ftppath, $path)
+    public static function hashSyncItem($nodeID, $ftppath, $path, ?callable $afterFile = null)
     {
         $realBase = realpath((string)$ftppath);
         if (false === $realBase) {
@@ -944,6 +960,9 @@ class ImageVerify extends FOGService
             );
             if (null !== $hash) {
                 $count++;
+            }
+            if (null !== $afterFile) {
+                $afterFile();
             }
         }
         return $count;
@@ -1219,7 +1238,72 @@ class ImageVerify extends FOGService
                 $served[$next] = self::MAX_SERVES_PER_LOOK;
             }
             $this->serveReplicaHashes();
+            $this->lookForDeploys();
         }
+    }
+    /**
+     * Looks for a waiting deploy of an archived generation between two images
+     * or two files of a long loop, at most once for each REQUEST_TICK (#4367).
+     *
+     * A preparation that ends within DEPLOY_WAIT is recorded here, and the
+     * next waiting deploy starts. Without the wait, a computer would stay at
+     * "preparing" until the next image is read, and that can take hours.
+     * Restores do not move on here: a queue of them would take the one child
+     * place before a deploy gets it.
+     *
+     * @return void
+     */
+    protected function lookForDeploys(): void
+    {
+        if (time() < $this->_nextDeployTick) {
+            return;
+        }
+        $until = time() + self::DEPLOY_WAIT;
+        try {
+            do {
+                // The server can end the connection during a long read. Then
+                // each read here is empty, and that looks like "no deploy
+                // waits": a preparation that runs would be stopped.
+                self::$DB->ping();
+                $this->waitDbReady();
+                // All nodes: a deploy can wait on any of them.
+                $nodes = $this->_myNodes();
+                if (!$nodes) {
+                    break;
+                }
+                $this->_checkDeployments($nodes);
+                if (null !== $this->deploymentResult) {
+                    // Not recorded, because of an error: the next look tries.
+                    break;
+                }
+                // Ask again each REQUEST_TICK: a deploy can be canceled.
+                $next = time() + self::REQUEST_TICK;
+                while ($this->_childNeedsReap() && time() < $next) {
+                    usleep(250000);
+                    $this->reapChunkIndex();
+                }
+            } while (null !== $this->deploymentResult
+                || ($this->_childNeedsReap() && time() < $until));
+        } catch (\Throwable $e) {
+            // The loop that called must still run to its end.
+            self::outall(sprintf(' * %s', addcslashes($e->getMessage(), "\0..\37\177")));
+        }
+        $this->_nextDeployTick = time() + self::REQUEST_TICK;
+    }
+    /**
+     * Is the running child one that must not be left until the next image?
+     *
+     * A deploy preparation, or an index child for which this process holds
+     * the lock of the image files: a capture of that image would find it busy.
+     *
+     * @return bool
+     */
+    private function _childNeedsReap(): bool
+    {
+        $child = $this->chunkIndexProc;
+        return null !== $child
+            && ('deploy-prepare' === ($child['job']['kind'] ?? null)
+                || null !== ($child['free'] ?? null));
     }
     /**
      * Hashes the replica files that the master of a group waits for (ADR 0063,
@@ -1590,9 +1674,10 @@ class ImageVerify extends FOGService
      * open requests.
      *
      * A pass over many images takes hours. An administrator's Verify, or the
-     * mark of a capture that just finished, must not wait for its end. At most
-     * one look for each REQUEST_TICK, as between the passes. Protected so a
-     * test can drive it.
+     * mark of a capture that just finished, must not wait for its end. Nor must
+     * a deploy of an archived generation: see lookForDeploys(). At most one
+     * look for each REQUEST_TICK, as between the passes. Protected so a test
+     * can drive it.
      *
      * @param object $StorageNode The node this machine is.
      * @param array  $imageIDs    The images.
@@ -1604,6 +1689,7 @@ class ImageVerify extends FOGService
         foreach ($imageIDs as $imageID) {
             $this->_verifyImage($StorageNode, (int)$imageID);
             $this->serveReplicaHashes();
+            $this->lookForDeploys();
             if (time() >= $this->_nextRequestTick) {
                 $this->_nextRequestTick = time() + self::REQUEST_TICK;
                 try {
@@ -2159,11 +2245,12 @@ class ImageVerify extends FOGService
 
     /**
      * Run pending deployment work through the existing chunk-index child slot.
+     * Protected so a test can count the looks.
      *
      * @param array $nodes The local storage node objects.
      * @return void
      */
-    private function _checkDeployments(array $nodes): void
+    protected function _checkDeployments(array $nodes): void
     {
         try {
             $this->_deploymentPass($nodes);
@@ -4694,6 +4781,7 @@ class ImageVerify extends FOGService
                 (string)$StorageNode->snapinpath,
                 (string)array_shift($file)
             );
+            $this->lookForDeploys();
         }
         $syncFiles = 0;
         $syncIDs = (array)Route::getIds(
@@ -4713,7 +4801,10 @@ class ImageVerify extends FOGService
             $syncFiles += self::hashSyncItem(
                 $nodeID,
                 (string)$StorageNode->ftppath,
-                $path
+                $path,
+                function () {
+                    $this->lookForDeploys();
+                }
             );
         }
         self::outall(
@@ -4770,7 +4861,14 @@ class ImageVerify extends FOGService
         }
         foreach ($StorageNodes as $StorageNode) {
             foreach (self::_syncNowFolders((int)$StorageNode->id, true) as $path) {
-                self::hashSyncItem((int)$StorageNode->id, (string)$StorageNode->ftppath, $path);
+                self::hashSyncItem(
+                    (int)$StorageNode->id,
+                    (string)$StorageNode->ftppath,
+                    $path,
+                    function () {
+                        $this->lookForDeploys();
+                    }
+                );
                 // A storage node holds the rows back until this.
                 FileHashCache::flush();
             }

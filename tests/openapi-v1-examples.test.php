@@ -33,6 +33,8 @@
  * @link     https://fogproject.org
  */
 
+// The parsed document is larger than the 128M that PHP allows by default (#3089).
+ini_set('memory_limit', '512M');
 require_once __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('openapi-v1-examples');

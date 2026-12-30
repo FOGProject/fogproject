@@ -1205,7 +1205,7 @@ A size as FOGBase::formatByteSize() writes it.
 #>
 function Format-FogSize {
     param([long]$Bytes)
-    $units = 'iB', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB'
+    $units = 'B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB'
     $power = 0
     if ($Bytes -gt 0) {
         $power = [int][math]::Min([math]::Floor([math]::Log($Bytes, 1024)), $units.Count - 1)

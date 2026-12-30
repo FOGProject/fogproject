@@ -244,9 +244,10 @@ $t->check('unversioned info has no data-layer paragraph', false === strpos($old[
 $agentOnly = ['/agent/enrollments', '/agent/tokens', '/agent/token', '/agent/token/{id}', '/agent/enrollment/{id}/{action}'];
 // And /oauth/token, which only /api/v1 has: /fog/oauth/token answers 404
 // (ADR 0054 D1).
-// The image and snapin transfer and paired server paths are v1-only, as are
-// peer approval and the metrics (ADR 0067 D1).
+// The image and snapin transfer, the printer catalog and the paired server
+// paths are v1-only, as are peer approval and the metrics (ADR 0067 D1).
 $v1Only = [
+    '/printercatalog',
     '/snapintransfer',
     '/snapintransfer/{id}',
     '/imagetransfer',
@@ -273,7 +274,7 @@ $t->check(
     && ($v1['paths']['/imagetransfer/versions']['get']['x-fog-permission'] ?? null) === 'imagetransfer.pull'
     && !isset($old['paths']['/imagetransfer/versions'])
 );
-foreach (['/snapintransfer' => 'get', '/snapintransfer/{id}' => 'post'] as $path => $method) {
+foreach (['/snapintransfer' => 'get', '/snapintransfer/{id}' => 'post', '/printercatalog' => 'get'] as $path => $method) {
     $answers = $v1['paths'][$path][$method]['responses'] ?? [];
     $t->check(
         "$path names the codes of its 401 and 403",

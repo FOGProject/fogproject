@@ -3640,6 +3640,7 @@ msgid "An untrusted port can expose FOG to that network."
 msgstr ""
 
 #. translators: %d is a count of report lines
+#. translators: %d is a count of report lines that are not shown
 #, php-format
 msgid "And %d more: see the PHP error log."
 msgstr ""
@@ -8133,6 +8134,15 @@ msgstr ""
 msgid "FOG DNS runs on the dnsmasq engine only, and this server uses another DHCP engine."
 msgstr ""
 
+msgid "FOG Errors (services of root)"
+msgstr ""
+
+msgid "FOG Errors (services)"
+msgstr ""
+
+msgid "FOG Errors (web pages)"
+msgstr ""
+
 msgid "FOG Forums"
 msgstr ""
 
@@ -12610,6 +12620,9 @@ msgstr ""
 msgid "MAC Update Fail"
 msgstr ""
 
+msgid "MAC address"
+msgstr ""
+
 msgid "MAC addresses"
 msgstr ""
 
@@ -13444,6 +13457,10 @@ msgid "No Report"
 msgstr ""
 
 msgid "No WinPE boot media is selected."
+msgstr ""
+
+#, php-format
+msgid "No SSH session is open to %s"
 msgstr ""
 
 msgid "No access is allowed"
@@ -17126,6 +17143,9 @@ msgid "Request body must be a JSON object"
 msgstr ""
 
 msgid "Request body must be a JSON object with source and leases"
+msgstr ""
+
+msgid "Request refused"
 msgstr ""
 
 msgid "Requested"
@@ -27010,6 +27030,9 @@ msgstr ""
 msgid "Unregistered"
 msgstr ""
 
+msgid "Unregistered hosts"
+msgstr ""
+
 #, php-format
 msgid "Unsafe hostname entered, please try again: %s"
 msgstr ""
@@ -28626,6 +28649,9 @@ msgstr ""
 msgid "a rule matches"
 msgstr ""
 
+msgid "a saved link"
+msgstr ""
+
 msgid "a service account: it may hold API tokens and can never sign in to this interface"
 msgstr ""
 
@@ -29344,6 +29370,9 @@ msgstr ""
 msgid "must be specified"
 msgstr ""
 
+msgid "name"
+msgstr ""
+
 msgid "name the kinds of machine, and the rules that give a host its model from its inventory"
 msgstr ""
 
@@ -29520,6 +29549,9 @@ msgid "os is required, as a string"
 msgstr ""
 
 msgid "owner may no longer receive this event"
+msgstr ""
+
+msgid "path"
 msgstr ""
 
 msgid "per host"
@@ -29960,6 +29992,9 @@ msgid "user failed to login"
 msgstr ""
 
 msgid "user successfully logged in"
+msgstr ""
+
+msgid "value"
 msgstr ""
 
 msgid "value is not in the required range"

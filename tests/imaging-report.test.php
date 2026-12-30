@@ -93,7 +93,7 @@ $t->check(
 $t->check(
     'the finish time is gated on a terminal state',
     1 === preg_match(
-        "/'ended'\s*=>\s*in_array\(\s*\\\$stateID,\s*\\\$terminal,\s*true\s*\)/",
+        "/\\\$ended\s*=\s*in_array\(\s*\\\$stateID,\s*\\\$terminal,\s*true\s*\)/",
         $code
     )
 );
@@ -175,6 +175,61 @@ $t->check(
 $t->check(
     'no run is relabeled "Started (unregistered)"',
     false === strpos(json_encode($served), 'Started (unregistered)')
+);
+
+/*
+ * 6c. The times are in the zone and the format of the person.
+ *
+ * `taskLog.createTime` is UTC. The value stays a sortable string, and the
+ * grid paints `<key>__display` over it.
+ */
+FogTestHarness::setStatic(
+    'FOGBase',
+    '_displayTimeZone',
+    new \DateTimeZone('America/Chicago')
+);
+FogTestHarness::setStatic('FOGBase', '_displayTimeFormat', 'mdy12');
+// An install that moved to UTC after these runs. A TIMESTAMP is UTC at any
+// age, so the zone of the time before the move must not change it.
+FogTestHarness::setStatic('FOG\Base\StorageEpoch', '_row', [
+    'seBoundary' => '2026-06-01 00:00:00',
+    'seZone' => 'Asia/Tokyo',
+    'seDbZone' => 'SYSTEM',
+    'seSchema' => '1'
+]);
+$canned = $db->responder;
+$db->responder = function ($sql) use ($canned) {
+    $rows = $canned($sql);
+    if (null !== $rows) {
+        // A run in progress: its last transition is not a finish.
+        $rows[1]['ended'] = '2026-03-02 09:10:00';
+    }
+    return $rows;
+};
+$zoned = $reportRows->invoke($report)['data'];
+$times = function (array $row) {
+    return [
+        $row['started'] ?? null,
+        $row['started__display'] ?? null,
+        $row['ended'] ?? null,
+        $row['ended__display'] ?? null
+    ];
+};
+$want = [
+    '2026-03-01 03:00:00',
+    '03/01/2026 3:00:00 AM CST',
+    '2026-03-01 03:30:00',
+    '03/01/2026 3:30:00 AM CST'
+];
+$t->check(
+    'a finished run shows its times in the zone and format of the person: '
+    . json_encode($times($zoned[0])),
+    $want === $times($zoned[0])
+);
+$want = ['2026-03-02 03:00:00', '03/02/2026 3:00:00 AM CST', '', ''];
+$t->check(
+    'an unfinished run has no finish time: ' . json_encode($times($zoned[1])),
+    $want === $times($zoned[1])
 );
 
 /*

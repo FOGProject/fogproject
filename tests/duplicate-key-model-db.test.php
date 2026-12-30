@@ -353,7 +353,8 @@ $t->check('no log line holds the entry value', false === strpos($logText(), $sec
 $pdoDb = FogTestHarness::getStatic('FOGBase', 'DB');
 $pdoDb->query('INSERT INTO `fosSecrets` (`fsName`, `fsValue`) VALUES (:n, :s)', [], [':n' => $secret, ':s' => 'x']);
 // Only the log capture may satisfy this: it proves the check above can fail.
-$t->check('a duplicate outside the quiet mode still logs its fault (the log check can fail)', false !== strpos($logText(), $secret));
+// The fault log hides the value itself (#4377).
+$t->check('a duplicate outside the quiet mode still logs its fault (the log check can fail)', false !== strpos($logText(), "Duplicate entry '...'"));
 $clearLogs();
 // throwOnQueryError on: the quiet branch throws its own exception, never the
 // server's, which holds the entry value. errorInfo stays on it for a caller.

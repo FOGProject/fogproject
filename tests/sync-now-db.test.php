@@ -68,6 +68,14 @@ class SyncNowVerify extends ImageVerify
     {
     }
 
+    /** @var int How often a hash loop asked for a waiting deploy (#4367). */
+    public static $deployLooks = 0;
+
+    protected function lookForDeploys(): void
+    {
+        self::$deployLooks++;
+    }
+
     /** One look between two full passes, in a new process. */
     public static function look(): void
     {
@@ -585,7 +593,10 @@ SyncNowVerify::look();
 $t->check('image verification is off: nothing is hashed', [] === $hashed());
 $verification('1');
 $checking('0');
+$looks = SyncNowVerify::$deployLooks;
+$t->check('a Sync now hash looks for a waiting deploy after a file', $looks > 0);
 SyncNowVerify::fullPass();
+$t->check('the item hashes of a full pass do so too', SyncNowVerify::$deployLooks > $looks);
 $t->check('the full pass hashes an item with Replicate off that has a row for the node', ['manual', 'tools'] === $hashed());
 $checking('0');
 $pdo->exec('DELETE FROM `syncNow` WHERE `snItemID` = 6');

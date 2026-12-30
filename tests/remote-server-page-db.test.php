@@ -256,6 +256,8 @@ $expected = [
     'applysharedsettings' => 'settings.edit',
     'getremoteimages' => 'remoteserver.view',
     'getremotesnapins' => 'remoteserver.edit', 'picksnapin' => 'remoteserver.edit',
+    'getremoteprinters' => 'remoteserver.edit', 'mapremoteprinter' => 'remoteserver.edit',
+    'unlinkremoteprinter' => 'remoteserver.edit',
     'getremotegroups' => 'remoteserver.view',
     'testserver' => 'remoteserver.view',
     'pullgroup' => 'remoteserver.edit', 'applyexport' => 'remoteserver.edit',

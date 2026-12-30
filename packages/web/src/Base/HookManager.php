@@ -181,12 +181,21 @@ class HookManager extends EventManager
             // The registry of event names is the main server's to write: a
             // storage node writes nothing to the database (#2988, ADR 0062).
             if (!NodeWrites::active()) {
-                // Not a change that the request asked for (#4158).
-                PDODB::unwatched('hookEvents', static function () use ($event) {
-                    (new HookEvent())
-                        ->set('name', $event)
-                        ->save();
-                });
+                $write = static function () use ($event) {
+                    // Not a change that the request asked for (#4158). Inside
+                    // the delayed write: around it, it would end too soon.
+                    PDODB::unwatched('hookEvents', static function () use ($event) {
+                        (new HookEvent())
+                            ->set('name', $event)
+                            ->save();
+                    });
+                };
+                // Never inside the caller's transaction: MariaDB 11.6.2+
+                // refuses the insert with 1020 when another request wrote
+                // the table meanwhile, and the caller's save fails (#4379).
+                if (!PDODB::afterTransaction($write)) {
+                    $write();
+                }
             }
         }
         if (!isset($this->data[$event])) {

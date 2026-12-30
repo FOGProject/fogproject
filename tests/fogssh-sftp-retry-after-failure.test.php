@@ -45,6 +45,10 @@ set_error_handler(function () {
 });
 
 $ssh = new FOGSSH();
+// sftp() asks for an open session first (#4393). Any resource is one here.
+$link = new \ReflectionProperty(FOGSSH::class, '_link');
+$link->setAccessible(true);
+$link->setValue($ssh, fopen('php://memory', 'r'));
 $GLOBALS['bfmSftpResults'] = [false, 'handle'];
 
 $threw = false;
