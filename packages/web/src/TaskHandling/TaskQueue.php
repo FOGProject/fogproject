@@ -302,6 +302,12 @@ class TaskQueue extends TaskingElement
                     );
                 }
             }
+            // The node that takes the upload, as at the checkout. Asked before the
+            // upload, and before taskCheckIn(), so the task keeps its state while
+            // the computer waits for an administrator (#4429).
+            if ($this->imagingTask && $this->Task->isCapture()) {
+                ImageSource::assertLandable($this->StorageNode);
+            }
             if (false === $this->Task->taskCheckIn()) {
                 throw $this->_taskEnded();
             }

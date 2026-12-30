@@ -36,6 +36,10 @@
  *     the same machine, or cannot read it. A capture that touches no such
  *     store lands.
  *
+ * 10. No storage group of the image has an enabled master node (#4429): the
+ *     capture is refused before it starts. One group that has one is enough,
+ *     and a plugin that chooses the group is asked at the check-in.
+ *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
  *
@@ -663,5 +667,35 @@ $t->check(
     "an image whose path names no folder is refused before it starts ($early)",
     0 === strpos($early, 'The folder of image Mine is, holds or is part of the image store of storage node node3, ')
 );
+
+// No enabled master node (#4429). Image Mine is in groups 3 and 4.
+$capture(['both' => true, 'store' => '/n', 'host' => '10.9.1.2']);
+$pdo->exec("UPDATE `images` SET `imagePath` = 'alone' WHERE `imageID` = 20");
+$early = static function (string $three, string $four, string $enabled = '1') use ($pdo) {
+    $set = $pdo->prepare('UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = ?, `ngmIsEnabled` = ? WHERE `ngmID` = ?');
+    $set->execute([$three, $enabled, 3]);
+    $set->execute([$four, $enabled, 4]);
+    try {
+        (new Image(20))->assertCapturable();
+        return '';
+    } catch (ImageProtected $e) {
+        return $e->getCode() . ' ' . $e->getMessage();
+    }
+};
+$noMaster = '400 The storage group of this capture has no enabled master node.';
+$t->check('a master in the primary group: allowed (' . $early('1', '0') . ')', '' === $early('1', '0'));
+$t->check('a master in another group only: allowed (' . $early('0', '1') . ')', '' === $early('0', '1'));
+$t->check('no master in any group: refused (' . $early('0', '0') . ')', 0 === strpos($early('0', '0'), $noMaster));
+$t->check('every master is disabled: refused (' . $early('1', '1', '0') . ')', 0 === strpos($early('1', '1', '0'), $noMaster));
+$hooks = FogTestHarness::getStatic('FOGBase', 'HookManager');
+FogTestHarness::setStatic('FOGBase', 'HookManager', new class () extends \FOG\Base\HookManager {
+    public function hasListeners($event)
+    {
+        return 'HOST_NEW_SETTINGS' === $event;
+    }
+});
+$got = $early('0', '0');
+FogTestHarness::setStatic('FOGBase', 'HookManager', $hooks);
+$t->check("a plugin chooses the group: the check-in asks ($got)", '' === $got);
 
 $t->finish();

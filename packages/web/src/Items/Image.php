@@ -799,7 +799,8 @@ class Image extends FOGController
      * Refuses a capture of a protected image: it would replace the files.
      * Refuses one of an image whose folder holds the folder of another image
      * too: that folder moves as a whole when the capture lands (#3531). And
-     * one that another image store needs: assertNoOtherStore().
+     * one that another image store needs: assertNoOtherStore(). And one that
+     * no enabled master node can take (#4429).
      *
      * Host::createImagePackage() and Group::createImagePackage() call it,
      * so every way to start a capture has the check. Route calls it when an
@@ -834,7 +835,13 @@ class Image extends FOGController
             . " WHERE `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' AND FIND_IN_SET(`ngmGroupID`, ?)"
         );
         $masters->execute([implode(',', $groups)]);
-        foreach ($masters->fetchAll(\PDO::FETCH_NUM) as list($group, $ip, $root, $node)) {
+        $masters = $masters->fetchAll(\PDO::FETCH_NUM);
+        // No group of the image can take the upload. The check-in would refuse
+        // it, so say it now (#4429). A plugin can choose another group.
+        if (!$masters && !(self::$HookManager && self::$HookManager->hasListeners('HOST_NEW_SETTINGS'))) {
+            throw new ImageProtected(ImageSource::noMasterText(), HTTPResponseCodes::HTTP_BAD_REQUEST);
+        }
+        foreach ($masters as list($group, $ip, $root, $node)) {
             $this->assertNoOtherStore((int)$group, (string)$ip, (string)$root, (string)$node);
             $here = $inside ? StorageNode::itemsAt('image', (int)$group, (string)$ip, (string)$root) : [];
             foreach ($here as $row) {

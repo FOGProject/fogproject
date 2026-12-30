@@ -36,6 +36,7 @@
 
 use FOG\Items\Host;
 use FOG\Items\Image;
+use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\TaskHandling\TaskQueue;
@@ -51,7 +52,7 @@ error_reporting(E_ERROR | E_PARSE);
 $pdo->exec(
     'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmGroupID`, `ngmMemberName`, `ngmIsMasterNode`, `ngmIsEnabled`, `ngmMaxClients`, '
     . '`ngmHostname`, `ngmRootPath`, `ngmFTPPath`, `ngmUser`, `ngmPass`) VALUES '
-    . "(1, 1, 'master', 1, 1, 2, '127.0.0.1', '/images', '/images', 'node', 'node')"
+    . "(1, 1, 'master', '1', '1', 2, '127.0.0.1', '/images', '/images', 'node', 'node')"
 );
 $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'default')");
 $pdo->exec("INSERT INTO `imageTypes` (`imageTypeID`, `imageTypeName`) VALUES (1, 'Single Disk')");
@@ -108,6 +109,8 @@ $poll = static function ($id) {
         'Task' => $Task,
         'imagingTask' => $Task->isImagingTask(),
         'Image' => new Image(1),
+        // The constructor sets it. A capture asks it first (#4429).
+        'StorageNode' => new StorageNode(1),
     ] as $name => $value) {
         $p = new \ReflectionProperty(\FOG\TaskHandling\TaskingElement::class, $name);
         if (PHP_VERSION_ID < 80100) {
