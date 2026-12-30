@@ -20,7 +20,9 @@
  *  - ivRepairAttempts of target 2 at 3: that target is not deleted or
  *    recopied, target 3 is, one line;
  *  - a recopy calls markRepairing() once for each target, with the image's
- *    generation, and markDue() never.
+ *    generation, and markDue() never;
+ *  - the mark says whether the last copy ended by itself, with any exit code
+ *    (#4439), and three attempts stop only a repair that is over.
  * With the setting OFF, whatever those answers are:
  *  - the transcript is today's;
  *  - with Image Verify on, each target is marked once in a cycle, before its
@@ -48,8 +50,9 @@ ReplicateItemsHarness::load(
     <<<'PHP'
     public $deleted = [];
     public $_link;
-    public function connect() { $this->_link = $this; return true; }
-    public function lastFailure() { return ''; }
+    public static $down = [];
+    public function connect() { $this->_link = $this; return !isset(self::$down[$this->host]); }
+    public function lastFailure() { return self::$down[$this->host] ?? ''; }
     public function size($p) { return is_file($p) ? filesize($p) : 0; }
     public function mdtm($p) { return is_file($p) ? filemtime($p) : -1; }
     public function delete($p) { $this->deleted[] = $p; \FOGTest\ImageVerificationManager::$events[] = 'delete'; }
@@ -68,6 +71,9 @@ ReplicateItemsHarness::load(
         return $lines;
     }
 PHP
+    ,
+    // The real _transferRunning(): it notes how a copy ended (#4439).
+    true
 );
 
 $work = sys_get_temp_dir() . '/fog-rrep-' . getmypid();
@@ -137,22 +143,46 @@ function repairReset($on, $verify = true)
     \FOGTest\ImageVerificationManager::$attempts = [];
     \FOGTest\ImageVerificationManager::$rows = [];
     \FOGTest\ImageVerificationManager::$events = [];
+    \FOGTest\ImageVerificationManager::$ended = [];
+    \FOGTest\ImageVerificationManager::$repairAt = [];
+    \FOGTest\Svc::$imageCopies = [];
+    \FOGTest\Svc::$exits = [];
+    targetAway('');
+}
+
+/**
+ * Makes target 2 unreachable, or reachable again.
+ *
+ * @param string $how offline (the node does not answer), net (no FTP
+ *                    connection), login (FTP refuses the login), or '' for
+ *                    reachable.
+ *
+ * @return void
+ */
+function targetAway($how)
+{
+    global $offline;
+    $offline = 'offline' === $how ? [2] : [];
+    \FOGTest\Ftp::$down = in_array($how, ['net', 'login'], true) ? ['10.0.0.2' => $how] : [];
 }
 
 /**
  * Runs the real method for the item.
  *
- * @param string $type Image or Snapin.
+ * @param string            $type Image or Snapin.
+ * @param \FOGTest\Svc|null $svc  The service of an earlier cycle, with its
+ *                                process table; null makes a new one.
  *
  * @return array [started lftp commands, log lines, the FTP stub]
  */
-function runRepairItem($type = 'Image')
+function runRepairItem($type = 'Image', $svc = null)
 {
-    global $mdir, $t2dir, $t3dir;
-    $mk = function ($id, $master, $ftp) {
+    global $mdir, $t2dir, $t3dir, $offline;
+    $mk = function ($id, $master, $ftp) use ($offline) {
         return (object)[
             'id' => $id, 'name' => "node$id", 'ip' => "10.0.0.$id",
-            'online' => true, 'isMaster' => $master, 'storagegroupID' => 1,
+            'online' => !in_array($id, (array)$offline, true),
+            'isMaster' => $master, 'storagegroupID' => 1,
             'ftpport' => 0, 'bandwidth' => 0, 'user' => 'u', 'pass' => 'p',
             'ftppath' => $ftp, 'snapinpath' => $ftp
         ];
@@ -166,7 +196,9 @@ function runRepairItem($type = 'Image')
     \FOGTest\Svc::$FOGFTP = $ftp;
     \FOGTest\Svc::$FOGURLRequests = new \FOGTest\UrlRequests();
     \FOGTest\Svc::$out = [];
-    $svc = new \FOGTest\Svc();
+    $svc = $svc ?? new \FOGTest\Svc();
+    $svc->started = [];
+    \FOGTest\Svc::$syncCalls = 0;
     $fields = 'Image' === $type
         ? ['id' => 7, 'generation' => 3, 'name' => 'img1', 'path' => 'img1']
         : ['id' => 7, 'generation' => 3, 'name' => 'snap1', 'file' => 'disk.img'];
@@ -530,6 +562,8 @@ $t->check(
 repairReset(true);
 \FOGTest\ImageVerificationManager::$attempts = ['7|2' => 3];
 \FOGTest\ImageVerificationManager::$rows = ['7|2' => 'pending'];
+\FOGTest\ImageVerificationManager::$repairAt = ['7|2' => '2026-12-30 08:00:00'];
+\FOGTest\Svc::$imageCopies = ['7|2' => 0];
 list($pendStarted) = runRepairItem();
 $t->check(
     'at the cap with the last attempt still Pending: no image.repair.failed row yet, and no transfer to target 2',
@@ -537,6 +571,299 @@ $t->check(
         && [] === preg_grep('/10\.0\.0\.2/', array_map('json_encode', $pendStarted))
 );
 \FOGTest\ImageVerificationManager::$rows = [];
+
+// ---------------------------------------------------------------------------
+// An interrupted copy uses up no attempt (#4439). The row of a target after a
+// repair mark is Pending, with a window. The count itself is the SQL's.
+// ---------------------------------------------------------------------------
+/**
+ * The rows of both targets after a repair mark: open repairs.
+ *
+ * @param int $attempts The attempts of each.
+ *
+ * @return void
+ */
+function repairsOpen($attempts)
+{
+    \FOGTest\ImageVerificationManager::$attempts = ['7|2' => $attempts, '7|3' => $attempts];
+    \FOGTest\ImageVerificationManager::$rows = ['7|2' => 'pending', '7|3' => 'pending'];
+    \FOGTest\ImageVerificationManager::$repairAt = [
+        '7|2' => '2026-12-30 08:00:00',
+        '7|3' => '2026-12-30 08:00:00'
+    ];
+    \FOGTest\ImageVerificationManager::$repairing = [];
+    \FOGTest\ImageVerificationManager::$ended = [];
+}
+
+/**
+ * Ends the running copies of a service.
+ *
+ * @param \FOGTest\Svc $svc   The service.
+ * @param int|array    $two   The exit code of the copy to node 2, or its
+ *                            process status.
+ * @param int|array    $three The same for node 3.
+ *
+ * @return void
+ */
+function copiesEnd($svc, $two, $three)
+{
+    foreach ($svc->procRef as $type => $items) {
+        foreach ($items as $key => $byIndex) {
+            foreach (array_keys($byIndex) as $n => $index) {
+                $svc->procRef[$type][$key][$index] = 'copy' . $n;
+            }
+        }
+    }
+    \FOGTest\Svc::$exits = ['copy0' => $two, 'copy1' => $three];
+}
+
+/**
+ * Writes the marks of the last cycle to the rows, as the SQL does: a mark
+ * counts unless it is on an open repair and says that no copy ended.
+ *
+ * @return void
+ */
+function marksToRows()
+{
+    foreach (\FOGTest\ImageVerificationManager::$repairing as $i => $mark) {
+        $key = $mark[0] . '|' . $mark[1];
+        $open = \FOGTest\ImageVerificationManager::isOpenRepair(
+            \FOGTest\ImageVerificationManager::$rows[$key] ?? 'failed',
+            \FOGTest\ImageVerificationManager::$repairAt[$key] ?? null,
+            3,
+            3
+        );
+        if (!$open || \FOGTest\ImageVerificationManager::$ended[$i]) {
+            \FOGTest\ImageVerificationManager::$attempts[$key]
+                = (\FOGTest\ImageVerificationManager::$attempts[$key] ?? 0) + 1;
+        }
+        \FOGTest\ImageVerificationManager::$rows[$key] = 'pending';
+        \FOGTest\ImageVerificationManager::$repairAt[$key] = '2026-12-30 08:00:00';
+    }
+    \FOGTest\ImageVerificationManager::$repairing = [];
+    \FOGTest\ImageVerificationManager::$ended = [];
+}
+
+// Image Verify off, and on with nothing that records a result
+// (FOGImageVerify is stopped): the replicator alone bounds the copies.
+foreach ([false, true] as $verify) {
+    $with = 'Image Verify ' . ($verify ? 'on, and nothing recorded' : 'off');
+    foreach ([1, 3] as $attempts) {
+        repairReset(true, $verify);
+        runRepairItem();
+        repairsOpen($attempts);
+        // The restart: a new process, with nothing in its memory.
+        \FOGTest\Svc::$imageCopies = [];
+        list($started, $out, $ftp) = runRepairItem();
+        $t->check(
+            "$with, a restart during attempt $attempts: both copies start again, the marks say that no copy ended, and nothing is stopped",
+            2 === count($started) && ['t2', 't3'] === repairTargets($ftp->deleted)
+                && [false, false] === \FOGTest\ImageVerificationManager::$ended
+                && [] === preg_grep($capLine, $out)
+                && [] === auditOfType('image.repair.failed')
+        );
+    }
+    // A full disk: each copy exits with 1, on every cycle.
+    repairReset(true, $verify);
+    $svc = new \FOGTest\Svc();
+    $starts = [];
+    $counts = [];
+    for ($cycle = 0; $cycle < 6; $cycle++) {
+        \FOGTest\Svc::$exits = [];
+        list($started, $out) = runRepairItem('Image', $svc);
+        $starts[] = count($started);
+        marksToRows();
+        $counts[] = \FOGTest\ImageVerificationManager::$attempts['7|2'];
+        copiesEnd($svc, 1, 1);
+        $svc->cleanupProcList();
+    }
+    $t->check(
+        "$with, a copy that exits with 1 on every cycle: each one counts, and it stops after 3",
+        [2, 2, 2, 0, 0, 0] === $starts && [1, 2, 3, 3, 3, 3] === $counts
+            && 1 === count(preg_grep($capLine, $out))
+    );
+}
+// A full pass recorded Unavailable, because the copy ran longer than the
+// window: the repair is still open after a restart. With no window it is not.
+foreach ([1, 3] as $attempts) {
+    repairReset(true);
+    repairsOpen($attempts);
+    \FOGTest\ImageVerificationManager::$rows = ['7|2' => 'unavailable', '7|3' => 'unavailable'];
+    list($started, $out) = runRepairItem();
+    $t->check(
+        "Unavailable during attempt $attempts, then a restart: both copies start again, and no copy ended",
+        2 === count($started) && [false, false] === \FOGTest\ImageVerificationManager::$ended
+            && [] === preg_grep($capLine, $out)
+    );
+}
+// The two ways the daemon sees the end of a copy: housekeeping between the
+// passes, and the guard in the next pass.
+foreach ([true, false] as $housekeeping) {
+    $by = $housekeeping ? 'housekeeping' : 'the next pass';
+    $ends = function ($svc, $two, $three) use ($housekeeping) {
+        copiesEnd($svc, $two, $three);
+        if ($housekeeping) {
+            $svc->cleanupProcList();
+        }
+    };
+    repairReset(true);
+    $svc = new \FOGTest\Svc();
+    runRepairItem('Image', $svc);
+    repairsOpen(1);
+    list($started) = runRepairItem('Image', $svc);
+    $t->check(
+        "a copy that runs is not marked again ($by)",
+        [] === $started && [] === \FOGTest\ImageVerificationManager::$repairing
+    );
+    $ends($svc, 0, 1);
+    list($started) = runRepairItem('Image', $svc);
+    $t->check(
+        "two targets, seen by $by: exit code 0 with a copy that is still wrong counts, and exit code 1 counts too",
+        2 === count($started)
+            && [[7, 2, 3], [7, 3, 3]] === \FOGTest\ImageVerificationManager::$repairing
+            && [true, true] === \FOGTest\ImageVerificationManager::$ended
+    );
+    // How a signal shows: no exit code, 128 and more, or the signaled flag. A
+    // crash can end every copy of the same file, so it counts.
+    foreach ([
+        'an unknown exit code' => -1,
+        'exit code 143' => 143,
+        'the signaled flag' => ['signaled' => true, 'exitcode' => 15]
+    ] as $label => $signal) {
+        \FOGTest\Svc::$exits = [];
+        repairsOpen(2);
+        $ends($svc, $signal, 1);
+        runRepairItem('Image', $svc);
+        $t->check(
+            "$label counts, seen by $by",
+            [true, true] === \FOGTest\ImageVerificationManager::$ended
+        );
+    }
+    // The third attempt: node 2's copy ended, node 3's was stopped by FOG.
+    foreach ([0, 1, -1] as $code) {
+        repairReset(true);
+        $svc = new \FOGTest\Svc();
+        runRepairItem('Image', $svc);
+        repairsOpen(3);
+        unset(\FOGTest\Svc::$imageCopies['7|3']);
+        $ends($svc, $code, -1);
+        list($started, $out, $ftp) = runRepairItem('Image', $svc);
+        $t->check(
+            "the third attempt, seen by $by: exit code $code stops the repair, and a copy that FOG stopped goes on",
+            1 === count($started) && ['t3'] === repairTargets($ftp->deleted)
+                && [[7, 3, 3]] === \FOGTest\ImageVerificationManager::$repairing
+                && [false] === \FOGTest\ImageVerificationManager::$ended
+                && 1 === count(preg_grep($capLine, $out))
+        );
+    }
+    // Target 2 cannot be reached on the pass after the copy ended, and is
+    // back on the next one.
+    foreach (['offline', 'net', 'login'] as $how) {
+        foreach ([1 => false, 0 => true] as $code => $counts) {
+            repairReset(true);
+            $svc = new \FOGTest\Svc();
+            runRepairItem('Image', $svc);
+            repairsOpen(1);
+            $ends($svc, $code, 0);
+            targetAway($how);
+            runRepairItem('Image', $svc);
+            $away = \FOGTest\ImageVerificationManager::$ended;
+            repairsOpen(1);
+            targetAway('');
+            runRepairItem('Image', $svc);
+            $t->check(
+                "exit code $code, seen by $by, then target 2 is away ($how): "
+                    . ($counts ? 'counts' : 'does not count'),
+                [true] === $away
+                    && [[7, 2, 3]] === \FOGTest\ImageVerificationManager::$repairing
+                    && [$counts] === \FOGTest\ImageVerificationManager::$ended
+            );
+        }
+    }
+    // The third attempt fails, and the target is offline on the next pass.
+    repairReset(true);
+    $svc = new \FOGTest\Svc();
+    runRepairItem('Image', $svc);
+    repairsOpen(3);
+    $ends($svc, 1, 1);
+    targetAway('offline');
+    runRepairItem('Image', $svc);
+    targetAway('');
+    list($started, $out, $ftp) = runRepairItem('Image', $svc);
+    $t->check(
+        "the third attempt exits with 1, seen by $by, and target 2 went offline: it goes on, and target 3 stops",
+        1 === count($started) && ['t2'] === repairTargets($ftp->deleted)
+            && [false] === \FOGTest\ImageVerificationManager::$ended
+            && 1 === count(preg_grep('/node3: repair stopped after 3 attempts/', $out))
+    );
+}
+// A target that is offline while its copy runs: the copy stays known.
+repairReset(true);
+$svc = new \FOGTest\Svc();
+runRepairItem('Image', $svc);
+$running = \FOGTest\Svc::$imageCopies;
+targetAway('offline');
+runRepairItem('Image', $svc);
+$t->check(
+    'an offline target does not forget a copy that runs',
+    is_array($running['7|2'] ?? null) && $running === \FOGTest\Svc::$imageCopies
+);
+// A snapin with the ID of the image.
+repairReset(true);
+\FOGTest\Svc::$imageCopies = ['7|2' => 1];
+targetAway('offline');
+runRepairItem('Snapin');
+$t->check(
+    'a snapin whose target is offline does not forget the copy of an image',
+    ['7|2' => 1] === \FOGTest\Svc::$imageCopies
+);
+// A mark whose copy did not start: the end of the copy before it, which the
+// guard has seen and housekeeping sees again, says nothing about it.
+repairReset(true);
+$svc = new \FOGTest\Svc();
+runRepairItem('Image', $svc);
+repairsOpen(1);
+copiesEnd($svc, 0, 0);
+$svc->startReturn = false;
+runRepairItem('Image', $svc);
+$svc->cleanupProcList();
+$svc->startReturn = null;
+runRepairItem('Image', $svc);
+$t->check(
+    'a mark whose copy did not start is no copy that ended',
+    [true, true, false, false] === \FOGTest\ImageVerificationManager::$ended
+);
+// At the limit with no open repair, the restart changes nothing: Failed, or
+// Pending or Unavailable with no window (Verify Image).
+foreach (['failed' => '2026-12-30 08:00:00', 'pending' => null, 'unavailable' => null] as $state => $at) {
+    repairReset(true);
+    repairsOpen(3);
+    \FOGTest\ImageVerificationManager::$rows['7|2'] = $state;
+    \FOGTest\ImageVerificationManager::$repairAt['7|2'] = $at;
+    list(, $out, $ftp) = runRepairItem();
+    $t->check(
+        "3 attempts, the row $state and no open repair: stopped, also with nothing in memory",
+        ['t3'] === repairTargets($ftp->deleted) && 1 === count(preg_grep($capLine, $out))
+    );
+}
+// A third attempt that did finish before the restart: the copy is in sync.
+repairReset(true);
+repairsOpen(3);
+rename($t2dir . '/img1', $work . '/t2-aside');
+mkdir($t2dir . '/img1');
+copy($mdir . '/img1/disk.img', $t2dir . '/img1/disk.img');
+clearstatcache();
+list($started, $out, $ftp) = runRepairItem();
+$t->check(
+    'an open third attempt whose copy is in sync is compared and left alone',
+    1 === count($started) && ['t3'] === repairTargets($ftp->deleted)
+        && [[7, 3, 3]] === \FOGTest\ImageVerificationManager::$repairing
+        && [] === preg_grep($capLine, $out)
+);
+unlink($t2dir . '/img1/disk.img');
+rmdir($t2dir . '/img1');
+rename($work . '/t2-aside', $t2dir . '/img1');
+clearstatcache();
 
 // image.repair.failed: the first cycle that meets the cap, then silence.
 repairReset(true);

@@ -596,6 +596,12 @@ $t->check(
     [2 => 'refused', 3 => 'refused'] === states('snapin', 3)
         && [] === $svc->started
 );
+// Copies of sync items and snapins started above. They have no verification
+// row, so no repair asks how they ended (#4439).
+$t->check(
+    'the copies of sync items and snapins are not remembered',
+    [] === \FOGTest\Svc::$imageCopies
+);
 
 // ---------------------------------------------------------------------------
 // The image pass writes no row, in any outcome.
@@ -606,6 +612,10 @@ putRemote($trees, '10.0.0.3', '/images', 'img', 'disk.img', null);
 $image = ['id' => 4, 'name' => 'Img', 'path' => 'img', 'storagegroups' => [1]];
 list($out, $svc) = syncRun('Image', $image, $trees);
 $copied = count($svc->started);
+$t->check(
+    'the copies of an image are remembered, one for each target',
+    ['4|2', '4|3'] === array_keys(\FOGTest\Svc::$imageCopies)
+);
 list($out2) = syncRun('Image', $image, $trees, ['online' => [2 => false]]);
 list($out3) = syncRun('Image', $image, $trees, ['down' => ['10.0.0.3' => 'net']]);
 list($out4) = syncRun('Image', ['id' => 5, 'name' => 'Gone', 'path' => 'nosuchimage', 'storagegroups' => [1]], $trees);

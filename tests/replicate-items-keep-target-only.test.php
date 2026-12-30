@@ -133,7 +133,8 @@ $harness = "namespace FOGTest;\n"
     // The audit rows (#2429) are tested in tests/replicator-repair.test.php.
     . "    protected static function _auditForget(\$p) { }\n"
     . "    public function _transferRunning(\$t, \$n, \$i) { return null; }\n"
-    . "    public function getPID(\$p) { return 0; }\n"
+    // How a copy ended (#4439) is tested in tests/replicator-repair.test.php.
+    . "    protected static \$imageCopies = [];\n"
     . "    public function killTasking(\$i, \$t, \$n) { }\n"
     . "    public function startTasking(\$cmd, \$log, \$i, \$t, \$n, \$runAs = null, \$stdin = null) {\n"
     . "        \$this->started[] = \$cmd;\n"

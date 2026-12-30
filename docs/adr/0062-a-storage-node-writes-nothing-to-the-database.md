@@ -84,6 +84,10 @@ and fail on a node: see "Known gaps".
     audit row. Without `count` the mark counts, as before. A value that is not a
     boolean is refused. With `IMAGEVERIFYREPAIR` off, the replicator sends
     `verify due` only while Image Verify is off.
+    It also takes an optional boolean `ended` (#4439). `false` says that the
+    last copy was interrupted: a mark on an open repair then counts no attempt.
+    A copy that ended by itself counts, also one that ended with an error or a crash.
+    Without `ended` the last copy ended by itself.
   - `verify record`, `demote`, `clearRequested` and `scheduled` accept nodes of
     N only: a node reads its own files (Image Verify, and the HTTPS pull).
   - `cacheNode` and `syncCycle` accept nodes of N only.
