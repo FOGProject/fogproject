@@ -349,8 +349,10 @@ is "$(cat /tmp/screen)$(served /srv/three) $(served "${A}5")$(markers)" '2 2' 't
 run "$(line 7 good)" "$(line 8 two)"
 stopped 2 "$(line 5 three)" "$(line 7 good)" "$(line 8 two)"
 is "$(rows) $(served "${A}5")$(markers)" "$(both 5 7 8) 0nfs-refresh-pending.aliases" 'the alias file has the new pool, and the server does not'
+touch "$STATE/exports.Ab1Cd2"
 run "$(line 5 three)" "$(line 7 good)" "$(line 8 two)"
 is "$(cat /tmp/screen)$(rows) $(served "${A}5")$(markers)" "$(both 5 7 8) 2" 'the next run refreshes, and the marker is gone'
+is "$(ls "$STATE" | grep -c '^exports\.')" 0 '...and so is the temporary file of the stopped run'
 stopped 2 "$(line 7 good)" "$(line 8 two)"
 is "$(rows) $(served "${A}5")" "$(both 7 8) 2" 'a run is stopped in the withdrawal of an alias'
 run "$(line 7 good)" "$(line 8 two)"
@@ -381,12 +383,14 @@ is "$(cat "${A}7/name") $(rows)" "good $(both 8)" 're-adding the retired alias w
 is "$(warned)" 1 'the mismatched busy alias is reported'
 run "$(line 7 good)" "$(line 8 two)"
 is "$(cat "${A}7/name") $(rows)" "good $(both 7 8)" 're-adding the same alias with its original disk serves only that disk'
+is "$(cat /tmp/screen)" '' '...and the screen does not ask to unmount an alias that is right again'
 run "$(line 8 two)"
 is "$(rows)" "$(both 8)" 'removing that alias again withdraws it while the client still holds it'
 exec 8<&-
 run "$(line 8 two)"
 is "$(cat /tmp/screen)$(mounted)" "$(both 8)" 'it is not busy any more: the next run unmounts it'
 [[ ! -e ${A}7 ]] && ok '...and removes its folder' || bad '...but leaves its folder'
+is "$(ls "$STATE" | grep -cE '^mount-(dev-)?7$')" 0 '...and the records of its mounts'
 run "$(line 7 good)" "$(line 8 two)"
 exec 8< "${A}7/name"
 run "$(line 7 three)" "$(line 8 two)"

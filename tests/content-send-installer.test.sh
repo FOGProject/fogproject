@@ -797,6 +797,14 @@ is "$(grep -c 'withdr' "$T/screen") $(grep -c "^$G" "$POOLS") $(grep -c "^$T/new
 : > "$nfsconfig"
 poolStep "9"$'\t'"$T/newer"
 is "$(grep -c "^# Reserved: $G" "$POOLS") $(grep '^/' "$POOLS" | grep -cE "fsid=($gIDs)\)")" '2 0' 'the administrator removed the lines: no other pool gets their fsid'
+is "$(grep '^# Reserved: ' "$POOLS")" "$(grep '^# Reserved: ' "$POOLS" | LC_ALL=C sort)" 'the reserved IDs have a fixed order'
+# A killed run leaves its temporary files. Another file of the server stays.
+cp "$POOLS" "$T/pools-before"
+touch "$POOLS.old.Ab1Cd2" "$T/web/fog-pools-apache.conf.tmp.Ab1Cd2" "$POOLS.old.site"
+poolStep "9"$'\t'"$T/newer"
+is "$(cat "$T/screen")$(cmp "$T/pools-before" "$POOLS" 2>&1)" '' 'a second run changes nothing in the file'
+is "$(ls "$POOLS".old.* "$T"/web/*.tmp.* 2>/dev/null)" "$POOLS.old.site" '...and removes the temporary files of a killed run, and no other file'
+rm -f "$POOLS.old.site"
 
 # The first pool exports of a server are taken back, because the web server
 # refuses its config.

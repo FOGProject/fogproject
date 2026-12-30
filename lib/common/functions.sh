@@ -9538,12 +9538,14 @@ renderStoragePoolExports() {
     # from the previous file of the installer, never from the plan.
     # A line that the administrator copied with its ID counts too: the ID stays
     # with this path when they remove that line.
+    # Sorted, so that the file changes only when a pool changes.
     local adminLine
-    for path in "${!previous[@]}"; do
+    while IFS= read -r path; do
+        [[ -n $path ]] || continue
         adminLine="${path//\\040/ }:${previous[$path]}"
         [[ ${kept[$path]+set} || ${adminLines[$adminLine]+set} ]] || continue
         [[ ${written[$path]+set} ]] || printf '# Reserved: %s fsid=%s\n' "$path" "${previous[$path]}" || return 1
-    done
+    done < <(printf '%s\n' "${!previous[@]}" | LC_ALL=C sort)
     return 0
 }
 
@@ -9634,6 +9636,8 @@ configureStoragePools() {
     mkdir -p "$(dirname "$exports")" "$dir" || return 1
     local -a next=() previous=() installed=()
     for i in "${!files[@]}"; do
+        # A run that was killed left its own.
+        rm -f -- "${files[i]}".tmp.?????? "${files[i]}".old.??????
         next[i]=$(mktemp "${files[i]}.tmp.XXXXXX") || { rc=1; break; }
         if [[ -f ${files[i]} ]]; then
             previous[i]=$(mktemp "${files[i]}.old.XXXXXX") && cp -p "${files[i]}" "${previous[i]}" || { rc=1; break; }

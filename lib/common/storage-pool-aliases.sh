@@ -241,7 +241,12 @@ _restorePoolAliases() {
         rc=0
         why=$(_restorePoolAlias "$state" "$prefix$id" "$id" "$source" "$uuid" "$boot" 2>&1) || rc=$?
         [[ -z $why ]] || printf '%s\n' "$why" >&2
-        [[ $rc -ne 0 ]] || continue
+        if [[ $rc -eq 0 ]]; then
+            # A pool that was away for one run is back, and a client held its alias
+            # the whole time. The mount is right, so nobody has to unmount it.
+            [[ ${poolAliasFaults[$id]:-} != *' is still busy. '* ]] || unset "poolAliasFaults[$id]"
+            continue
+        fi
         _poolAliasFault "$id" "NFSv4 pool alias $prefix$id could not be set up: ${why:-no reason is known.}"
         # A pool whose disk is not there is no failure.
         [[ $rc -ne 3 ]] || continue
@@ -349,12 +354,16 @@ _unmountPoolAliases() {
             [[ $pattern == mount-dev- ]] && target+=/dev
             live=$(_poolAliasMountId "$target") || continue
             [[ "$boot $live" == "$(< "$record")" ]] || continue
-            if ! umount -- "$target"; then
+            if umount -- "$target"; then
+                rm -f -- "$record"
+            else
                 # nfsd can still pin the bind after exportfs -ra. A second
                 # cache flush may release that reference. A remaining busy
                 # mount stays in place and is reported below, never forced.
                 exportfs -f
-                if ! umount -- "$target"; then
+                if umount -- "$target"; then
+                    rm -f -- "$record"
+                else
                     printf 'FOG could not retire NFS pool alias bind %s with a normal unmount.\n' "$target" >&2
                     _poolAliasFault "$id" "NFSv4 pool alias $prefix$id is still busy. Unmount this pool on its NFS clients, then rerun the FOG installer."
                 fi
@@ -728,6 +737,8 @@ _configurePoolAliases() (
     fi
     old="$state/exports"
     _installerOwnsPoolExports "$old" || old=''
+    # A run that was killed left its own.
+    rm -f -- "$state"/exports.??????
     next=$(mktemp "$state/exports.XXXXXX") || return 1
     for input in "$(dirname "$file")"/*.exports; do
         [[ $input == "$file" ]] || exportInputs+=("$input")
