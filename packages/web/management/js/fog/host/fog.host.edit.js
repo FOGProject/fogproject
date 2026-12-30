@@ -1639,6 +1639,33 @@
     });
 
     // ---------------------------------------------------------------
+    // BIOS CREDENTIALS TAB
+    var biosCredentialForm = $('#bios-credential-form');
+    biosCredentialForm.on('submit', function(e) {
+        e.preventDefault();
+        var actions = biosCredentialForm.find('button[name="bios_action"]'),
+            remove = actions.filter('[value="remove"]'),
+            password = biosCredentialForm.find('#bios-supervisor-password'),
+            submitter = e.originalEvent && e.originalEvent.submitter,
+            action = submitter ? submitter.value : 'set',
+            fields = biosCredentialForm.serializeArray().filter(function(field) {
+                return action === 'set' || field.name !== 'bios_password';
+            }),
+            removeWasDisabled = remove.prop('disabled');
+        fields.push({name: 'bios_action', value: action});
+        password.val('');
+        actions.prop('disabled', true);
+        $.post(biosCredentialForm.attr('action'), fields, function(data) {
+            removeWasDisabled = !data.configured;
+            $('#bios-credential-status').text(data.msg);
+        }, 'json').fail(function(xhr) {
+            $.notifyFromAPI(xhr.responseJSON, xhr);
+        }).always(function() {
+            actions.prop('disabled', false);
+            remove.prop('disabled', removeWasDisabled);
+        });
+    });
+
     // ACTIVE DIRECTORY TAB
     var ADForm = $('#active-directory-form'),
         ADFormBtn = $('#ad-send'),

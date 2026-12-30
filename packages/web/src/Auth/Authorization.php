@@ -1564,6 +1564,8 @@ class Authorization extends FOGBase
             // No schema step seeds it: only a holder of '*' has it until an
             // administrator grants it.
             'firmware' => ['approve'],
+            // BIOS passwords are deliberately independent of host.* and firmware.*.
+            'bioscredential' => ['manage', 'use'],
             'usergroup' => ['view', 'create', 'edit', 'delete'],
             // GLOBAL saved grid filters only.
             //

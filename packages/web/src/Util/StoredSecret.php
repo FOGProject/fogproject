@@ -317,6 +317,20 @@ class StoredSecret
     }
 
     /**
+     * Seal new input for a caller that must never store plaintext.
+     * The ordinary seal() retains its fallback for existing callers.
+     */
+    public static function sealRequired(string $plain): ?string
+    {
+        if ('' === $plain || !self::usable()) {
+            return null;
+        }
+        $sealed = self::_sealText($plain);
+        return $sealed !== null && self::_openText($sealed) === $plain
+            ? $sealed : null;
+    }
+
+    /**
      * The stored form of a value bound for a table column.
      *
      * Like seal(), and a value whose sealed text does not fit the column

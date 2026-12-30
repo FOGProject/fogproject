@@ -237,6 +237,7 @@ const TABLE = [
     // ancestry rule places it. Util, beside DeployPolicy.
     'FirmwareApproval' => 'Util',
     // Firmware minimum comparison and model-level report evaluation.
+    'BiosCredential' => 'Util',
     'FirmwareCompliance' => 'Util',
     'FirmwareObservation' => 'Util',
     // The firmware update that follows a deploy (#3147). It sits beside

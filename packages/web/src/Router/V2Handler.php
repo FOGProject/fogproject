@@ -55,6 +55,7 @@ final class V2Handler extends FOGBase
         'startTask',
         'removeAgentSeat',
         'setFirmwareMinimum',
+        'setBiosCredential',
         'uploadSnapinFiles',
         'importWim',
         'createWimEdition',
