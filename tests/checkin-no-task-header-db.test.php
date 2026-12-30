@@ -1,6 +1,6 @@
 <?php
 /**
- * Pre_Stage1.php names a missing task in a header (#4443).
+ * Pre_Stage1.php and mc_checkin.php name a missing task in a header (#4443).
  *
  * THE RISK. A disk wipe asks here directly before it erases. When somebody
  * canceled the task, the wipe must stop, and the body text is translated. So
@@ -82,7 +82,7 @@ if ('cli' !== PHP_SAPI) {
     });
     ob_start();
     $page = (string)($_GET['page'] ?? '');
-    if (!in_array($page, ['Pre_Stage1.php'], true)) {
+    if (!in_array($page, ['Pre_Stage1.php', 'mc_checkin.php'], true)) {
         exit;
     }
     require dirname(__DIR__) . "/packages/web/service/$page";
@@ -226,13 +226,28 @@ foreach ([
     );
 }
 
+// A multicast task checks in at mc_checkin.php.
+$task((int)TaskState::getCancelledState(), TaskType::MULTICAST);
+$reply = $send(MAC, [], 'mc_checkin.php');
+$t->check(
+    'mc_checkin.php, a canceled task: the header, status 200 and the same text: ' . $reply['body'],
+    'none' === ($reply['headers']['x-fog-task'] ?? null)
+    && 200 === $reply['status'] && $gone === $reply['body']
+);
+$task((int)TaskState::getQueuedState(), TaskType::MULTICAST);
+$reply = $send(MAC, [], 'mc_checkin.php');
+$t->check(
+    'mc_checkin.php, a waiting task: no header, and it goes on to the node: ' . $reply['body'],
+    !isset($reply['headers']['x-fog-task']) && 'No master nodes available' === $reply['body']
+);
+
 // A failed read looks like "no rows" to the lookup. The task can still be
 // there, so the reply must not say that it is gone. (A failed read of hostMAC
 // answers status 500, and FOS does not count that one.)
 $table = 'tasks';
 foreach ([[], ['fogtoken' => str_repeat('f', 64)]] as $more) {
     $pdo->exec("RENAME TABLE `$table` TO `{$table}_away`");
-    $reply = $send(MAC, $more);
+    $reply = $send(MAC, $more, 'mc_checkin.php');
     $pdo->exec("RENAME TABLE `{$table}_away` TO `$table`");
     $t->check(
         "$table cannot be read" . ($more ? ', with a boot token' : '') . ': no header: ' . $reply['body'],

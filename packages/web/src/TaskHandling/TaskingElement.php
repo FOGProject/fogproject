@@ -69,9 +69,9 @@ abstract class TaskingElement extends FOGBase
     protected $imagingTask;
     /**
      * Whether a caller whose task is gone also gets X-FOG-Task: none.
-     * service/Pre_Stage1.php sets it: the body is translated, and FOS must
-     * tell a canceled task from a reason to wait. A disk wipe stops on it
-     * (#4443).
+     * service/Pre_Stage1.php and mc_checkin.php set it: the body is
+     * translated, and FOS must tell a canceled task from a reason to wait. A
+     * disk wipe stops on it (#4443).
      * Gone means that the host is unknown or has no active task, that the
      * posted boot token finds no active task, or that the task is not the
      * taskid the caller posts. A lookup with a failed database read sends no
