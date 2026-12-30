@@ -21012,6 +21012,10 @@ msgstr "Impossibile raggiungere il file o il percorso"
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr ""
 
+#, fuzzy
+msgid "The task this machine started is no longer active."
+msgstr "non è più in esecuzione"
+
 msgid "The task type ids that need an init image."
 msgstr ""
 

@@ -51,6 +51,10 @@ $t->check(
     'each call mints a new token',
     ($one['fogreporttoken'] ?? 'a') !== ($two['fogreporttoken'] ?? 'a')
 );
+$t->check(
+    'FOS gets the ID of its task with the token, and none without it (#4443)',
+    (int)($one['fogtaskid'] ?? 0) > 0 && !array_key_exists('fogtaskid', hostinfoFields(parityScenario(PARITY_DEPLOY)))
+);
 
 $fields = $asked(
     [],

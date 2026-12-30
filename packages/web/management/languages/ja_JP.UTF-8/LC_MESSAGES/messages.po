@@ -19424,6 +19424,10 @@ msgstr "ファイルまたはパスにアクセスできません"
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr "端末の前に操作する人がいなくても、タスクはクライアント側で完了します"
 
+#, fuzzy
+msgid "The task this machine started is no longer active."
+msgstr "これ以上参加できません"
+
 msgid "The task type ids that need an init image."
 msgstr ""
 

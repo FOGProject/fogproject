@@ -61,6 +61,15 @@ class PDODB extends DatabaseManager
     public static $foreignKeyViolation = null;
 
     /**
+     * How many statements failed in this request. A caller that reads through
+     * a layer that turns a failed read into "no rows" compares it before and
+     * after: $error does not serve there, the next query clears it.
+     *
+     * @var int
+     */
+    public static $failedQueries = 0;
+
+    /**
      * Stores last errorcode for query.
      *
      * @var bool|int
@@ -623,6 +632,7 @@ class PDODB extends DatabaseManager
 
             $this->error = false;
         } catch (\PDOException $e) {
+            self::$failedQueries++;
             if ($refused) {
                 throw $e;
             }

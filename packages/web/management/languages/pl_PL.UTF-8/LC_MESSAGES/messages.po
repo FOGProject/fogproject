@@ -19792,6 +19792,10 @@ msgstr "Plik lub ścieżka są niedostępne"
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr "Zadanie kończy się na kliencie bez udziału osoby przy klawiaturze"
 
+#, fuzzy
+msgid "The task this machine started is no longer active."
+msgstr "Nie można już dołączyć do tej sesji multicast."
+
 msgid "The task type ids that need an init image."
 msgstr "Identyfikatory typów zadań wymagających obrazu init."
 
