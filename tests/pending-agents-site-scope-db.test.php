@@ -24,6 +24,7 @@
 use FOG\Items\User;
 use FOG\Pages\TaskManagement;
 use FOG\Router\Route;
+use FOG\Util\Attention;
 
 if (!getenv('FOG_TEST_DSN')) {
     echo "SKIP pending agents site scope: FOG_TEST_DSN not set\n";
@@ -124,12 +125,19 @@ $as(3);
 $t->check('a user whose site has no host sees only the request with no host', [['unbound'], []] === $list());
 $t->check('and no total counts another site, got ' . json_encode($visible()), [1, 0, 0, 0] === $visible());
 
-$dashboard = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/DashboardPage.php');
-foreach (['macaddressassociation', 'agentenrollment'] as $class) {
-    $t->check(
-        "the dashboard's $class notice uses the limited count",
-        1 === preg_match("/getVisibleCount\(\s*'$class'/", $dashboard)
+// The lines of the Dashboard card "Needs attention" (#4370).
+foreach ([
+    1 => ['macs' => 2, 'agents' => 3],
+    2 => ['macs' => 1, 'agents' => 2],
+    // A line with the count 0 is left out.
+    3 => ['agents' => 1]
+] as $id => $want) {
+    $as($id);
+    $lines = array_intersect_key(
+        array_column(Attention::counts()['items'], 'count', 'key'),
+        ['macs' => 0, 'agents' => 0]
     );
+    $t->check("the dashboard's lines count for user $id as the lists do, got " . json_encode($lines), $want === $lines);
 }
 
 $t->finish();

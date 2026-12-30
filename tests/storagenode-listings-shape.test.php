@@ -128,6 +128,9 @@ $fails = array_merge(
 $to = strpos($getfiles, '$files = [];');
 $end = strpos($getfiles, 'exit;', $to);
 $answer = substr($getfiles, $to, $end - $to);
+// The extracted listing uses the same reserved directory name as production.
+require_once dirname(__DIR__) . '/packages/web/src/Util/SyncPathRules.php';
+class_alias(\FOG\Util\SyncPathRules::class, 'SyncPathRules');
 if (!class_exists('Initiator', false)) {
     eval('class Initiator { public static function sanitizeItems(&$v) { return $v; } }');
 }
@@ -141,6 +144,19 @@ $listed = json_decode($json = (string)ob_get_clean(), true);
 if ([$tmp . '/images/c.txt', $tmp . "/images/\u{e9}.txt"] !== $listed) {
     $fails[] = 'a name that is not UTF-8 beside two others: the node answers ' . var_export($json, true);
 }
+
+$stage = $tmp . '/snapins/' . \FOG\Util\SyncPathRules::SNAPIN_PICK_STAGE;
+mkdir($stage, 0700);
+file_put_contents($stage . '/private.part', 'fixture');
+$realpaths = [$stage];
+ob_start();
+eval($answer);
+$listed = json_decode((string)ob_get_clean(), true);
+if ([] !== $listed) {
+    $fails[] = 'an explicitly selected private Snapin staging directory listed its contents';
+}
+unlink($stage . '/private.part');
+rmdir($stage);
 
 foreach (['/snapins', '/images', '/n1/images', '/n2/images'] as $dir) {
     array_map('unlink', (array)glob($tmp . $dir . '/*'));

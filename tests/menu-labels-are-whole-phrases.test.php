@@ -127,7 +127,7 @@ eval('class MenuProbe { ' . $lifted . '
  */
 $nodes = [
     'group' => 'Group', 'host' => 'Host', 'image' => 'Image',
-    'ipxe' => 'Ipxe Menu', 'module' => 'Module', 'printer' => 'Printer',
+    'ipxe' => 'Ipxe Menu', 'printer' => 'Printer',
     'role' => 'Role', 'site' => 'Site', 'snapin' => 'Snapin',
     'software' => 'Software',
     'storagegroup' => 'Storage Group', 'storagenode' => 'Storage Node',
@@ -181,11 +181,11 @@ if ([] !== MenuProbe::strings('helloworld')) {
  * written out, with the exact labels they showed. Each must keep the pair and
  * the English text, so an existing catalog entry still matches. Nodes whose
  * menu the switch in _buildSubMenuItems() replaces (home, task, report,
- * plugin, client, service) are not here: their pair never showed.
+ * plugin, client, service, module) are not here: their pair never shows.
  */
 $exportNodes = [
     'group' => 'Group', 'host' => 'Host', 'image' => 'Image',
-    'location' => 'Location', 'module' => 'Module', 'printer' => 'Printer',
+    'printer' => 'Printer',
     'snapin' => 'Snapin', 'software' => 'Software',
     'storagegroup' => 'Storage Group', 'storagenode' => 'Storage Node',
     'user' => 'User',

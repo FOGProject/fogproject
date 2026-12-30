@@ -198,6 +198,16 @@ $t->check(
     && 'node-ftp-pass' === $rows[0]['ngmPass'] && 'nodeone' === $rows[0]['ngmMemberName']
 );
 
+// An installer upgrade reports the filesystem UUID through the same newNode request.
+list($h, $b) = regMac('newNode', ['filesystemUUID' => 'ABCD-0123'] + $newFields, $now);
+list($code, $out) = regCall($h, $b, $now, '10.0.5.1');
+$t->check('the existing installer registration records its default UUID', 200 === $code && true === $out['changed']
+    && 'abcd-0123' === $pdo->query('SELECT snpFilesystemUUID FROM storageNodePaths WHERE snpDefault = 1')->fetchColumn());
+list($h, $b) = regMac('newNode', ['filesystemUUID' => 'ABCD-5678'] + $newFields, $now);
+list($code, $out) = regCall($h, $b, $now, '10.0.5.1');
+$t->check('re-registration does not replace a recorded UUID', 200 === $code && false === $out['changed']
+    && 'abcd-0123' === $pdo->query('SELECT snpFilesystemUUID FROM storageNodePaths WHERE snpDefault = 1')->fetchColumn());
+
 // Tampering of the body: the master flag, key, pin and a group that is not there.
 $tamper = [
     'ip' => '10.0.5.2', 'name' => 'nodetwo', 'user' => 'u', 'pass' => 'p', 'storagegroupID' => '99',
@@ -371,6 +381,34 @@ $t->check(
 list($h, $b) = regKey($fileA, $fpA, $move, $now, '', '/fog/service/other.php');
 list($code) = regCall($h, $b, $now, '10.0.5.50');
 $t->check('a signature for another path is refused', 401 === $code);
+// The new address is also one of node B, so both records are one machine, and
+// the folder of node A is above an extra pool of node B (#3995).
+$rootA = rtrim((string)regRows($pdo, '10.0.5.1')[0]['ngmRootPath'], '/');
+$pdo->prepare('INSERT INTO `storageNodePaths` (`snpNodeID`, `snpPath`, `snpFtpPath`) VALUES (?, ?, ?)')
+    ->execute([$idB, $rootA . '/pool', $rootA . '/pool']);
+$pdo->exec("INSERT INTO `nodeAddresses` (`naStorageNodeID`, `naAddress`, `naFamily`) VALUES ($idB, '10.0.5.50', 4)");
+list($h, $b) = regKey($fileA, $fpA, $move, $now);
+list($code, $out) = regCall($h, $b, $now, '10.0.5.50');
+$t->check(
+    'a move that puts a folder above a pool of the same machine is refused (409), and the record stays: ' . json_encode($out),
+    409 === $code && 1 === count(regRows($pdo, '10.0.5.1')) && 0 === count(regRows($pdo, '10.0.5.50'))
+);
+$t->check(
+    '...and the answer names no other node and no folder',
+    false !== strpos($out['error'], 'overlap') && false === strpos($out['error'], $rootA)
+    && false === strpos($out['error'], (string)regRows($pdo, '10.0.5.2')[0]['ngmMemberName'])
+);
+// The same for a new record from an extra address of node B.
+$count = regCount($pdo);
+list($h, $b) = regMac('newNode', ['ip' => '10.0.5.50', 'name' => 'nodenew', 'path' => $rootA . '/pool/in'] + $newFields, $now);
+list($code, $out) = regCall($h, $b, $now, '10.0.5.50');
+$t->check(
+    'a new node with a folder in a pool of the same machine is refused (409), with no row and no name: ' . json_encode($out),
+    409 === $code && $count === regCount($pdo) && NodeRegisterEndpoint::OVERLAP === $out['error']
+    && false === strpos($out['error'], $rootA)
+    && false === strpos($out['error'], (string)regRows($pdo, '10.0.5.2')[0]['ngmMemberName'])
+);
+$pdo->exec('DELETE FROM `nodeAddresses`');
 list($h, $b) = regKey($fileA, $fpA, $move, $now);
 list($code, $out) = regCall($h, $b, $now, '10.0.5.50');
 $moved = regRows($pdo, '10.0.5.50');

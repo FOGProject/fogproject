@@ -75,6 +75,7 @@
         // update that leaves it honest, so the server asks for a reload and
         // this obeys rather than swapping a fragment.
         if (data && data.reload) {
+          $.carryToasts();
           window.location.href = '../management/index.php?node=home';
         }
       }

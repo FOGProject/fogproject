@@ -40,6 +40,7 @@
  */
 
 require_once __DIR__ . '/lib/api-v1-rig.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 if ('1' === (string)getenv('SNAP_CHILD')) {
     apiRouteChild();
@@ -145,6 +146,46 @@ $b = json_decode($r['body'], true);
 $t->check('v1 POST body is the new object, shaped as a v1 read', is_array($b) && 1 === ($b['id'] ?? null) && '2026-11-01T09:15:30Z' === ($b['createdTime'] ?? ''));
 $t->check('v1 POST is JSON', 0 === strpos($r['type'], 'application/json'));
 
+$r = $run('POST', '/fog/api/v1/image', $create + ['engine' => 'wim', 'isEnabled' => true]);
+$w = $imageWrite($r);
+$t->check('v1 POST creates WIM metadata', 201 === $r['status'] && 'wim' === ($w[':imageEngine_insert'] ?? null));
+foreach (['/fog/api/v1/image', '/fog/image'] as $uri) {
+    foreach (['other', 'imageEng0', 'v1x'] as $engine) {
+        $r = $run('POST', $uri, $create + ['engine' => $engine, 'isEnabled' => true]);
+        $t->check("$uri rejects imaging engine $engine without writing", 400 === $r['status'] && null === $imageWrite($r));
+    }
+}
+$r = $run('PUT', '/fog/api/v1/image/1', ['engine' => 'wim', 'isEnabled' => true]);
+$t->check('an existing Partclone image cannot be relabeled through v1 PUT', 400 === $r['status'] && null === $imageWrite($r));
+
+// The boot entry cleanup of an image is 0, 1 or 2 (#3989).
+$clean = function ($r) {
+    return json_encode(json_decode($r['body'], true)['cleanBootEntries'] ?? null);
+};
+foreach (['0', '1', '2'] as $stored) {
+    $more = ['SNAP_V1_CLEANBOOT' => $stored];
+    $r = $run('GET', '/fog/api/v1/image/1', '', $more);
+    $t->check("v1 GET answers the number $stored (got " . $clean($r) . ')', $stored === $clean($r));
+    $r = $run('GET', '/fog/image/1', '', $more);
+    $t->check("unversioned GET answers the text $stored (got " . $clean($r) . ')', "\"$stored\"" === $clean($r));
+    foreach (['/fog/api/v1/image', '/fog/image'] as $uri) {
+        foreach ([(int)$stored, $stored] as $value) {
+            $r = $run('POST', $uri, $create + ['cleanBootEntries' => $value, 'isEnabled' => true]);
+            $got = $imageWrite($r)[':imageCleanBootEntries_insert'] ?? null;
+            $t->check("POST $uri stores " . json_encode($value) . ' (got ' . json_encode($got) . ')', $stored === (string)$got);
+        }
+    }
+}
+foreach (['/fog/api/v1/image', '/fog/image'] as $uri) {
+    foreach ([3, -1, 1.5, '2abc', '', null, true, false] as $bad) {
+        $label = json_encode($bad);
+        $r = $run('POST', $uri, $create + ['cleanBootEntries' => $bad, 'isEnabled' => true]);
+        $t->check("POST $uri refuses $label (got {$r['status']})", 400 === $r['status'] && null === $imageWrite($r));
+        $r = $run('PUT', "$uri/1", ['cleanBootEntries' => $bad, 'isEnabled' => false]);
+        $t->check("PUT $uri/1 refuses $label (got {$r['status']})", 400 === $r['status'] && null === $imageWrite($r));
+    }
+}
+
 $r = $run('POST', '/fog/api/v1/image', $create + ['deployed' => '2026-12-12 14:03:00']);
 $t->check("v1 POST with a naive datetime is 422 (got {$r['status']})", 422 === $r['status']);
 $t->check('... validation.invalid naming deployed', 'validation.invalid' === $code($r) && 'deployed' === $field($r));
@@ -164,12 +205,12 @@ foreach (['/fogx/' => '/fogx/api/v1/image/1', '/' => '/api/v1/image/1'] as $webr
 
 // createSnapinWithFile() needs a multipart upload and an SFTP node; the fake
 // cannot run it, so its v1 arm is pinned in the source.
-$source = (string)file_get_contents(__DIR__ . '/../packages/web/src/Router/Route.php');
+$source = fogRouteSource();
 $arm = '';
-if (1 === preg_match('/function createSnapinWithFile\(\).*?\n    \}\n/s', $source, $m)) {
+if (1 === preg_match('/function createSnapinWithFile\(\)\n    \{\n        \$id = self::_handle.*?\n    \}\n/s', $source, $m)) {
     $arm = $m[0];
 }
-$t->check('createSnapinWithFile arms the v1 shape before the read', 1 === preg_match("/_armV1\\('single', 'snapin'\\);\\s+self::indiv\\('Snapin'/", $arm));
+$t->check('createSnapinWithFile arms the v1 shape before the read', 1 === preg_match("/_armV1\\(self::_scope\\(\\), 'single', 'snapin'\\);\\s+(?:self|Route)::indiv\\('Snapin'/", $arm));
 $t->check('createSnapinWithFile sends the Location on v1', false !== strpos($arm, "_v1Location('snapin'"));
 $t->check('createSnapinWithFile still prints 201', false !== strpos($arm, 'HTTP_CREATED'));
 

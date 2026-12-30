@@ -16,7 +16,8 @@
  *               leaves out a No Report that did not resolve.
  *
  * The database half uses TEMPORARY tables and the REAL step 473 statements.
- * It skips without FOG_TEST_DSN.
+ * It skips without FOG_TEST_DSN. With no dbname in the DSN, a scratch database
+ * is created and dropped.
  *
  * Usage: php tests/no-report-state.test.php
  * Exit status 0 = pass or skip, 1 = fail.
@@ -121,6 +122,16 @@ $pdo = new \PDO(
     false === $pass ? '' : $pass,
     [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
 );
+// A DSN with no database: a TEMPORARY table still needs one.
+if (!preg_match('/dbname=/i', $dsn)) {
+    $scratch = 'fog_noreport_test_' . getmypid();
+    $pdo->exec("DROP DATABASE IF EXISTS `$scratch`");
+    $pdo->exec("CREATE DATABASE `$scratch`");
+    register_shutdown_function(static function () use ($pdo, $scratch) {
+        $pdo->exec("DROP DATABASE IF EXISTS `$scratch`");
+    });
+    $pdo->exec("USE `$scratch`");
+}
 $manifest = require $web . '/commons/schema-expected.php';
 $create = preg_replace(
     '/^CREATE TABLE IF NOT EXISTS /i',

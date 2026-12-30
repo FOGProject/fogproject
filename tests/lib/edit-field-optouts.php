@@ -36,6 +36,11 @@
  */
 
 const RATCHET_OPTOUTS = [
+    'HardwareModel' => [
+        'firmwareMinimumGuid' => ['identifies the device policy in a separate table', 'tables: hardwareModelFirmwareMinimums'],
+        'firmwareMinimumVersion' => ['writes the minimum version for the selected device', 'tables: hardwareModelFirmwareMinimums'],
+        'firmwareMinimumFormat' => ['writes the fwupd version format for the selected device', 'tables: hardwareModelFirmwareMinimums'],
+    ],
     'Host' => [
         'key' => ['the product key is resolved against the stored one before it is written', 'columns: productKey'],
         'lastping' => ['server-owned, shown disabled, never posted', 'none'],
@@ -44,6 +49,7 @@ const RATCHET_OPTOUTS = [
         'agentseats' => ['server-owned, shown disabled, never posted', 'none'],
         'sbstate' => ['server-owned report of the machine, no editable rendering (ADR 0029)', 'none'],
         'sbenrollfresh' => ['server-owned, shown read-only', 'none'],
+        'remotesource' => ['the binding of the host, shown read-only', 'none'],
         'newMac' => ['adds a row to another model (hostMAC)', 'tables: hostMAC'],
         'newMacDesc' => ['adds a row to another model (hostMAC)', 'tables: hostMAC'],
         'macadd' => ['posts a MAC action, not a host column', 'tables: hostMAC'],
@@ -115,8 +121,9 @@ const RATCHET_OPTOUTS = [
     'Role' => [
         'allperm' => ['the Administrator box writes RolePermission rows (another model)', 'tables: rolePermissions'],
         'permission[]' => ['each box is a RolePermission row (another model)', 'tables: rolePermissions'],
+        'nobox[]' => ['each hidden input names a RolePermission row with no box, to keep it (another model)', 'none'],
         'tasktypeall' => ['the all-task-types box writes a RolePermission row (another model)', 'tables: rolePermissions'],
-        'tasktype[]' => ['each box is a RolePermission row (another model)', 'tables: rolePermissions']
+        'tasktype[]' => ['each hidden input is a RolePermission row (another model)', 'tables: rolePermissions']
     ],
     // Slice 4c. The password secrets never carry a declaration, so a 409
     // shows none of them. returnlocal is declared authsource and is not
@@ -125,8 +132,10 @@ const RATCHET_OPTOUTS = [
     // tests/edit-field-ratchet.test.php.
     'User' => [
         'password' => ['a secret, never declared; the post writes only the password column', 'columns: password'],
-        'password_name' => ['the password confirm box, never read', 'none'],
+        'password_name' => ['the password confirm box, read only by the create, which refuses it empty', 'none'],
         'authsource' => ['a read-only display, never read', 'none'],
+        // #3158 U5a: shown as Enabled, stored as users.uDisabled.
+        'enabled' => ['the Enabled box is inverted into the disabled column', 'columns: disabled'],
         'site' => ['the site tab writes the site association (another model)', 'tables: siteUserMembers']
     ],
     'Image' => [
@@ -156,7 +165,6 @@ const RATCHET_OPTOUTS = [
         'tlsPin' => ['shown disabled and never posted; service/nodecert.php writes the pin', 'none'],
         'regeneratekey' => ['a command the Regenerate node key button adds to the post; the server makes the key (write-only secret)', 'columns: key'],
         'addressaction' => ['the Addresses tab writes a nodeAddress row (another model)', 'tables: nodeAddresses'],
-        'removeaddresses[]' => ['the Addresses tab writes a nodeAddress row (another model)', 'tables: nodeAddresses'],
         'address' => ['the Addresses tab writes a nodeAddress row (another model)', 'tables: nodeAddresses'],
         // The allowlist is by name, so this entry would also excuse an
         // undeclared General `interface`. It does not: the General `interface`
