@@ -227,7 +227,8 @@ final class V2PeerExport extends FOGBase
                 'cursor' => $cursor,
                 'bind' => ($observations ? 'peer inventory observations' : ($assignments ? 'peer host image assignments' : 'peer export'))
                     . ($snapins ? ' with snapin assignments' : '')
-                    . ($settings ? ' with host settings' : ''),
+                    . ($settings ? ' with host settings' : '')
+                    . ($printers ? ' with printer assignments' : ''),
                 'limit' => $limit,
                 'columns' => $columns,
                 'where' => $where,

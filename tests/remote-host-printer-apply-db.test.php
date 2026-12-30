@@ -2,6 +2,8 @@
 
 use FOG\Auth\Authorization;
 use FOG\Db\DatabaseManager;
+use FOG\Items\Host;
+use FOG\Items\PrinterAssociation;
 use FOG\Service\NodeWrites;
 use FOG\Service\RemoteHostPrinterApply;
 
@@ -59,6 +61,9 @@ $audits = static fn (): int => (int)$db->query("SELECT COUNT(*) FROM auditLog WH
 $db->exec('ALTER TABLE printerAssoc DROP COLUMN paRemoteApplied');
 DatabaseManager::forgetTableColumns();
 $t->check('a pre-upgrade receiver refuses preview', 503 === $refusal(static fn () => $take($all)));
+$before = (new PrinterAssociation())->set('hostID', 9)->set('printerID', 13);
+$t->check('a pre-upgrade receiver still saves an assignment', (bool)$before->save() && [11, 13] === $ids());
+$db->exec('DELETE FROM printerAssoc WHERE paPrinterID=13');
 $migration = require dirname(__DIR__) . '/packages/web/commons/schema-named/gh3089-host-printer-apply.php';
 foreach ($migration['run']() as $sql) {
     $db->exec($sql);
@@ -126,4 +131,33 @@ $t->check('a removed source assignment never removes or rewrites a local row',
     ['applied' => 0] === $take([], $empty['review']) && [11, 12] === $ids() && 1 === $audits()
     && 'local status' === $db->query('SELECT paError FROM printerAssoc WHERE paPrinterID=11 AND paIsDefault=1 AND paRemoteApplied=0')->fetchColumn()
     && '2' === (string)$db->query('SELECT hostPrinterLevel FROM hosts WHERE hostID=9')->fetchColumn());
+
+// A person's own writes of a received row.
+$db->exec("INSERT INTO hosts (hostID,hostName) VALUES (10,'Second host')");
+$rowID = static fn (): int => (int)$db->query('SELECT paID FROM printerAssoc WHERE paHostID=9 AND paPrinterID=12')->fetchColumn();
+$mark = static function (int $host, int $printer) use ($db): int {
+    return (int)$db->query("SELECT paRemoteApplied FROM printerAssoc WHERE paHostID=$host AND paPrinterID=$printer")->fetchColumn();
+};
+$received = static function () use ($db): void {
+    $db->exec('DELETE FROM printerAssoc WHERE paHostID IN (9,10) AND paPrinterID<>11');
+    $db->exec('INSERT INTO printerAssoc (paHostID,paPrinterID,paRemoteApplied) VALUES (9,12,1)');
+};
+$received();
+(new PrinterAssociation($rowID()))->set('appliedAt', '2026-01-02 03:04:05')->set('error', 'agent report')->save();
+(new PrinterAssociation($rowID()))->set('isDefault', 1)->save();
+$t->check('the applied state or the default flag alone keeps the source', 1 === $mark(9, 12));
+// The host page refuses a name with a space.
+$db->exec("UPDATE printerAssoc SET paIsDefault=0 WHERE paPrinterID=12");
+$db->exec("UPDATE hosts SET hostName='bound' WHERE hostID=9");
+(new Host(9))->addPrinter([12])->save();
+$t->check('adding an assigned printer again does not fail and keeps the row', [11, 12] === $ids() && 1 === $mark(9, 12));
+$saved = (new PrinterAssociation())->set('hostID', 9)->set('printerID', 12)->save();
+$t->check('an assignment that a person makes again belongs to this server',
+    (bool)$saved && [11, 12] === $ids() && 0 === $mark(9, 12));
+$received();
+(new PrinterAssociation($rowID()))->set('hostID', 10)->save();
+$t->check('an assignment moved to another host belongs to this server', [11, 12] === $ids() && 0 === $mark(10, 12));
+$received();
+(new PrinterAssociation($rowID()))->set('printerID', 13)->save();
+$t->check('an assignment moved to another printer belongs to this server', [11, 13] === $ids() && 0 === $mark(9, 13));
 $t->finish();

@@ -167,8 +167,8 @@ $pdo->exec("INSERT INTO `groups` (`groupID`,`groupName`) VALUES (20,'test-group'
 $pdo->exec("INSERT INTO bundles (bID,bName) VALUES (30,'test-bundle')");
 $pdo->exec("INSERT INTO printers (pID,pAlias,pDesc,pPort,pDefFile,pModel,pConfig,pConfigFile,pIP,pURI)"
     . " VALUES (101,'Test printer','d','PORT','driver.inf','M','TCP/IP','private.ini','192.0.2.5','ipp://example.test/print')");
-$pdo->exec("INSERT INTO printerAssoc (paHostID,paPrinterID,paIsDefault,paAppliedAt,paError)"
-    . " VALUES (10,101,1,'2026-01-02 03:04:05','synthetic')");
+$pdo->exec("INSERT INTO printerAssoc (paHostID,paPrinterID,paIsDefault,paAppliedAt,paError,paRemoteApplied)"
+    . " VALUES (10,101,1,'2026-01-02 03:04:05','synthetic',1)");
 $pdo->exec("INSERT INTO groupPrinterAssoc (gpaGroupID,gpaPrinterID,gpaIsDefault) VALUES (20,101,1)");
 $pdo->exec("INSERT INTO bundleItems (biBundleID,biType,biItemID,biSequence)"
     . " VALUES (30,'printer',101,7),(30,'snapin',101,4)");
@@ -183,7 +183,7 @@ foreach ([
 }
 $queries = [
     'SELECT * FROM printers WHERE pID=101',
-    'SELECT paHostID,paPrinterID,paIsDefault,paAppliedAt,paError FROM printerAssoc WHERE paPrinterID=101',
+    'SELECT paHostID,paPrinterID,paIsDefault,paAppliedAt,paError,paRemoteApplied FROM printerAssoc WHERE paPrinterID=101',
     'SELECT gpaGroupID,gpaPrinterID,gpaIsDefault FROM groupPrinterAssoc WHERE gpaPrinterID=101',
     "SELECT biBundleID,biType,biItemID,biSequence,biState FROM bundleItems WHERE biType='printer' AND biItemID=101"
 ];
@@ -492,4 +492,27 @@ $t->check('a database error in the scope check rolls the restore back (' . $r['s
 $pdo->exec('DELETE FROM siteGroupMembers');
 $pdo->exec('DELETE FROM siteUserMembers');
 $pdo->exec('DELETE FROM sites');
+
+// A snapshot made before paRemoteApplied was saved restores as local.
+$pdo->exec("INSERT INTO printers (pID,pAlias) VALUES (651,'Old snapshot printer')");
+$pdo->exec('INSERT INTO printerAssoc (paHostID,paPrinterID,paRemoteApplied) VALUES (11,651,1)');
+$status('delete the printer for the old snapshot', 200, $api('DELETE', '/fog/printer/651'));
+$old = json_decode($fetch('SELECT doSnapshot FROM deletedObjects WHERE doID=' . $binID(651))[0]['doSnapshot'], true);
+unset($old['tables']['printerAssoc'][0]['paRemoteApplied']);
+$pdo->prepare('UPDATE deletedObjects SET doSnapshot=? WHERE doID=?')->execute([json_encode($old), $binID(651)]);
+$status('a snapshot without the field restores', 200, $page('restore', 'remitems[]=' . $binID(651)));
+$t->check('and its assignment is local',
+    1 === $count('SELECT COUNT(*) FROM printerAssoc WHERE paPrinterID=651 AND paRemoteApplied=0'));
+
+// The schema step has not run: a delete and a restore still work, also of a
+// snapshot that was made with the column.
+$pdo->exec("INSERT INTO printers (pID,pAlias) VALUES (652,'Column printer'),(653,'No column printer')");
+$pdo->exec('INSERT INTO printerAssoc (paHostID,paPrinterID,paRemoteApplied) VALUES (11,652,1),(11,653,0)');
+$status('delete a printer while the column exists', 200, $api('DELETE', '/fog/printer/652'));
+$pdo->exec('ALTER TABLE printerAssoc DROP COLUMN paRemoteApplied');
+$status('that snapshot restores without the column', 200, $page('restore', 'remitems[]=' . $binID(652)));
+$status('delete without the column', 200, $api('DELETE', '/fog/printer/653'));
+$status('restore without the column', 200, $page('restore', 'remitems[]=' . $binID(653)));
+$t->check('both assignments are back',
+    2 === $count('SELECT COUNT(*) FROM printerAssoc WHERE paPrinterID IN (652,653)'));
 $t->finish();

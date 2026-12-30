@@ -197,12 +197,30 @@ $t->check('host printer export has only scoped local direct references and their
     && [71] === ($rowsById[11]['printerAssignmentIds'] ?? null)
     && ['serverId' => $serverId, 'type' => 'host', 'id' => 11] === ($rowsById[11]['printerHost'] ?? null)
     && !isset($rowsById[12]) && strpos($printers['body'], 'private-printer-') === false);
-$t->check('printer assignments need opt-in, explicit scope, owner read permission and TLS',
-    !isset($readPrinters('hosts')['json']['data'][0]['printerAssignmentIds'])
-    && !isset($read('hosts?printerAssignments=1', 'host-only')['json']['data'][0]['printerAssignmentIds'])
-    && !isset($readPrinters('hosts?printerAssignments=1', [], ['host.view', 'printercatalog.export'])['json']['data'][0]['printerAssignmentIds'])
-    && !isset($readPrinters('hosts?printerAssignments=1', ['HTTPS' => 'off'])['json']['data'][0]['printerAssignmentIds'])
-    && 422 === $readPrinters('hosts?printerAssignments=0')['status']);
+// A wildcard token whose owner may do all of it: only the named scope is missing.
+$tokens->execute([1, 'printer-wildcard', hash('sha256', 'fog_export_printer-wildcard'), json_encode(['*'])]);
+$full = implode(',', $printerPermissions);
+// A refused request has no list either, so each case must answer with hosts.
+foreach ([
+    'no parameter' => $readPrinters('hosts'),
+    'a token scoped to host.view' => $read('hosts?printerAssignments=1', 'host-only', $full),
+    'a wildcard token' => $read('hosts?printerAssignments=1', 'printer-wildcard', $full),
+    'an owner without printer.view' => $readPrinters('hosts?printerAssignments=1', [], ['host.view', 'printercatalog.export']),
+] as $case => $answer) {
+    $t->check("$case gets hosts and no printer list: " . $answer['body'],
+        200 === $answer['status'] && !empty($answer['json']['data'])
+        && [] === array_column($answer['json']['data'], 'printerAssignmentIds'));
+}
+// The API refuses a token without TLS, before it reads any host.
+$t->check('a token without TLS is refused', 403 === $readPrinters('hosts?printerAssignments=1', ['HTTPS' => 'off'])['status']);
+$t->check('an invalid printer assignment version is refused',422 === $readPrinters('hosts?printerAssignments=0')['status']);
+$plainCursor = $readPrinters('hosts?limit=1')['json']['page']['nextCursor'] ?? '';
+$printerCursor = $readPrinters('hosts?limit=1&printerAssignments=1')['json']['page']['nextCursor'] ?? '';
+$t->check('a printer assignment cursor and a plain cursor are not exchanged',
+    '' !== $plainCursor && '' !== $printerCursor
+    && 200 === $readPrinters('hosts?limit=1&printerAssignments=1&cursor=' . rawurlencode($printerCursor))['status']
+    && 422 === $readPrinters('hosts?limit=1&printerAssignments=1&cursor=' . rawurlencode($plainCursor))['status']
+    && 422 === $readPrinters('hosts?limit=1&cursor=' . rawurlencode($printerCursor))['status']);
 
 $snapinPermissions = ['host.view', 'snapintransfer.pull'];
 $tokens->execute([1, 'snapin-assignments', hash('sha256', 'fog_export_snapin-assignments'), json_encode($snapinPermissions)]);

@@ -538,7 +538,9 @@ final class V2OpenAPI extends FOGBase
                     'name' => 'printerAssignments', 'in' => 'query',
                     'schema' => ['$ref' => '#/components/schemas/PeerPrinterAssignmentVersion'],
                     'description' => 'Request direct, locally assigned printer references after the host export advertises printerAssignments. '
-                        . 'Requires HTTPS and the explicit printercatalog.export Bearer scope.',
+                        . 'The page then also holds the hosts that this server bound to another server. '
+                        . 'Requires HTTPS and the explicit printercatalog.export Bearer scope. The user of the token also needs '
+                        . 'printer.view. Without the scope or that permission the answer is still 200 and leaves the lists out.',
                 ];
                 $parameters[] = [
                     'name' => 'hostSettings', 'in' => 'query',
