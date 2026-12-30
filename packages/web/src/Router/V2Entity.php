@@ -282,11 +282,12 @@ final class V2Entity extends FOGBase
                 'key' => 'automaticStoragePool',
                 'schema' => [
                     'type' => 'boolean',
-                    'description' => 'true lets FOG choose the storage pool one time, when the image is created: the one '
-                        . 'with the most free space above its minimum, on the master node of the primary storage group. '
-                        . 'When no storage pool can take the image, or something changed before the save, the answer is a '
-                        . '409 `storage_pool.conflict` and nothing is saved. `GET /images/{id}/pools` shows the result. '
-                        . 'Do not send it with a `storagePoolId`.',
+                    'description' => 'true lets FOG choose the storage pool one time, when the image is created. '
+                        . 'FOG takes the pool with the most free space above its minimum. '
+                        . 'It looks at the master node of the primary storage group. '
+                        . 'The answer is a 409 `storage_pool.conflict` when no storage pool can take the image. '
+                        . 'It is the same when the node or its pools change before the save. Nothing is saved then. '
+                        . '`GET /images/{id}/pools` shows the result. Do not send it with a `storagePoolId`.',
                 ],
             ],
             'storagePoolId' => [
@@ -296,8 +297,8 @@ final class V2Entity extends FOGBase
                     'minimum' => 1,
                     'nullable' => true,
                     'description' => 'The storage pool of the new image, on the master node of the primary storage group. '
-                        . 'null is the default pool, and so is a create without this field and without '
-                        . '`automaticStoragePool`. The other storage nodes use their own default pool.',
+                        . 'null is the default pool. A create without this field and without '
+                        . '`automaticStoragePool` uses it too. The other storage nodes use their own default pool.',
                 ],
             ],
         ],

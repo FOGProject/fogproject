@@ -663,14 +663,12 @@ class StoragePools extends FOGBase
         $reasons = [];
         // In the order that decides between equal values.
         foreach ($pools as $pool) {
-            $state = self::state($pool, $answer);
+            $state = self::_stateWithOverlap($pool, $answer, $overlaps);
             if ('ready' !== $state['key']) {
                 $why = $state['why'] ?? $state['problem'];
                 $reasons[] = $pool['path'] . ': ' . $state['key'] . (null === $why ? '' : " ($why)");
             } elseif (null === $state['free']) {
                 $reasons[] = $pool['path'] . ': free space not known';
-            } elseif (isset($overlaps[(int)$pool['id']])) {
-                $reasons[] = $pool['path'] . ': overlap';
             } elseif (null === $winner || $state['free'] - $pool['minFree'] > $most) {
                 $winner = $pool;
                 $most = $state['free'] - $pool['minFree'];
@@ -1450,12 +1448,35 @@ class StoragePools extends FOGBase
     }
 
     /**
-     * The rows of listing(), with the states that an answer gives.
+     * The state() of a pool, with an overlap of its folder.
      *
      * An overlap with another folder comes from the records, so it needs no
      * answer (#4122). It adds to the state and hides nothing: `detail` always has
      * the sentence, and `problem` and the key change only when nothing worse is
-     * known.
+     * known. A pool with an overlap is never ready.
+     *
+     * @param array<string, mixed> $pool     A row of StoragePaths::poolRows().
+     * @param array|null           $answer   What facts() or lastFacts() gave.
+     * @param array<int, string>   $overlaps What StoragePaths::overlapsOf() gave.
+     *
+     * @return array<string, mixed>
+     */
+    private static function _stateWithOverlap(array $pool, ?array $answer, array $overlaps): array
+    {
+        $state = self::state($pool, $answer);
+        $text = $overlaps[(int)$pool['id']] ?? null;
+        if (null !== $text) {
+            $state['detail'] = $text;
+            $state['problem'] = $state['problem'] ?? 'overlap';
+            if (!in_array($state['key'], ['disabled', 'unknown', 'notmounted'], true)) {
+                $state['key'] = 'notready';
+            }
+        }
+        return $state;
+    }
+
+    /**
+     * The rows of listing(), with the states that an answer gives.
      *
      * @return array<int, array<string, mixed>>
      */
@@ -1463,16 +1484,7 @@ class StoragePools extends FOGBase
     {
         $overlaps = StoragePaths::overlapsOf($nodeID);
         return array_map(static function (array $row) use ($answer, $overlaps): array {
-            $state = self::state($row, $answer);
-            $text = $overlaps[(int)$row['id']] ?? null;
-            if (null !== $text) {
-                $state['detail'] = $text;
-                $state['problem'] = $state['problem'] ?? 'overlap';
-                if (!in_array($state['key'], ['disabled', 'unknown', 'notmounted'], true)) {
-                    $state['key'] = 'notready';
-                }
-            }
-            return $row + ['state' => $state];
+            return $row + ['state' => self::_stateWithOverlap($row, $answer, $overlaps)];
         }, StoragePaths::poolRows($nodeID, true));
     }
 

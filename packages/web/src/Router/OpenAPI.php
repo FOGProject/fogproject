@@ -3275,9 +3275,10 @@ class OpenAPI extends FOGBase
                 'writeOnly' => true,
                 'description' => _(
                     'Optional. Only a create reads it, and no response has it. true lets FOG choose the '
-                    . 'storage pool one time, when the image is created: the one with the most free space '
-                    . 'above its minimum, on the master node of the primary storage group. Do not send it '
-                    . 'with a storagePoolID. An edit takes only false, which changes nothing.'
+                    . 'storage pool one time, when the image is created. FOG takes the pool with the most '
+                    . 'free space above its minimum. It looks at the master node of the primary storage '
+                    . 'group. Do not send it with a storagePoolID. An edit takes only false, which changes '
+                    . 'nothing.'
                 )
             ];
         }

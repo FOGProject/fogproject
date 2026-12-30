@@ -433,7 +433,10 @@ foreach ($paths as $version => $path) {
             $r = $send($method, "$path/$id", ['storagePoolID' => $other, 'description' => 'moved'] + $sent);
             $t->check(
                 "$version: $method with " . json_encode($other) . ' is refused' . $say([$r['status'], substr($r['body'], 0, 300)]),
-                400 === $r['status'] && false !== strpos($r['body'], 'An image cannot be moved to another pool.')
+                400 === $r['status'] && false !== strpos(
+                    (string)($r['json']['detail'] ?? $r['json']['error'] ?? ''),
+                    'An edit cannot change the storage pool of an image. Use POST /image/{id}/pools/move to move it.'
+                )
                 && ['1:' . POOL_DATA] === $pools()
                 && 'moved' !== $pdo->query("SELECT imageDesc FROM images WHERE imageID = $id")->fetchColumn()
             );

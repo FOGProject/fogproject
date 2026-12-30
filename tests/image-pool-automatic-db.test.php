@@ -178,8 +178,8 @@ $world = static function (array $free, array $change = []) use ($dir): void {
     file_put_contents("$dir/starts", '');
 };
 /**
- * No image, and the nodes and pools of the start. The example of the brief:
- * /images has 50 GB above its minimum, and /data/images has 180 GB.
+ * No image, and the nodes and pools of the start: /images has 50 GB above its
+ * minimum, and /data/images has 180 GB.
  */
 $reset = static function () use ($pdo, $own, $world): void {
     $own->before = null;

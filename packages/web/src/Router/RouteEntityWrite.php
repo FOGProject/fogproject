@@ -4439,7 +4439,7 @@ final class RouteEntityWrite extends FOGBase
             ? in_array($sent, [null, ''], true)
             : self::_isReferenceId($sent) && (int)$sent === $poolID;
         if (!$isSame) {
-            throw self::_invalidPool(_('An image cannot be moved to another pool.'));
+            throw self::_invalidPool(_('An edit cannot change the storage pool of an image. Use POST /image/{id}/pools/move to move it.'));
         }
     }
     /**
@@ -4614,6 +4614,7 @@ final class RouteEntityWrite extends FOGBase
             }
             $choice = null;
             if ('image' === $classname && true === (RouteRequest::_requestObject()->automaticStoragePool ?? null)) {
+                // The body is checked before the node is asked, and again in the transaction.
                 self::_checkedCreate($class, $classname, $classVars, $vars);
                 $choice = self::_automaticPool($vars);
             }

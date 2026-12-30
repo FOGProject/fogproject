@@ -2618,6 +2618,30 @@ class StoragePaths extends FOGBase
     }
 
     /**
+     * The pool records of a node, with its own folder first when that has no
+     * record. That folder is then the default, unless a record is.
+     *
+     * @param array<int, array<string, mixed>> $rows The records of the node.
+     * @param array<string, mixed>             $node
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private static function withOwnFolder(array $rows, array $node): array
+    {
+        foreach ($rows as $row) {
+            if (self::isOwnPool($row, $node)) {
+                return $rows;
+            }
+        }
+        $hasDefault = [] !== array_filter(array_column($rows, 'snpDefault'));
+        array_unshift($rows, [
+            'snpID' => null, 'snpPath' => $node['ngmRootPath'], 'snpFtpPath' => $node['ngmFTPPath'],
+            'snpDefault' => $hasDefault ? null : 1, 'snpEnabled' => 1, 'snpFilesystemUUID' => null, 'snpMinFree' => 0
+        ]);
+        return $rows;
+    }
+
+    /**
      * The pools of a node, its own folder first when that has no record.
      *
      * @param bool $isCounted Count the images and the generations too.
@@ -2636,18 +2660,8 @@ class StoragePaths extends FOGBase
             . 'FROM storageNodePaths WHERE snpNodeID = ? ORDER BY snpID',
             [$nodeID]
         )->fetchAll(\PDO::FETCH_ASSOC);
-        $hasDefault = [] !== array_filter(array_column($rows, 'snpDefault'));
-        $owns = array_filter($rows, static function (array $row) use ($node): bool {
-            return self::isOwnPool($row, $node);
-        });
-        if (!$owns) {
-            array_unshift($rows, [
-                'snpID' => null, 'snpPath' => $node['ngmRootPath'], 'snpFtpPath' => $node['ngmFTPPath'],
-                'snpDefault' => $hasDefault ? null : 1, 'snpEnabled' => 1, 'snpFilesystemUUID' => null, 'snpMinFree' => 0
-            ]);
-        }
         $pools = [];
-        foreach ($rows as $row) {
+        foreach (self::withOwnFolder($rows, $node) as $row) {
             $pools[] = [
                 'id' => null === $row['snpID'] ? null : (int)$row['snpID'],
                 'nodeID' => $nodeID,
@@ -3087,20 +3101,13 @@ class StoragePaths extends FOGBase
                 'SELECT snpPath, snpFtpPath, snpDefault, snpEnabled FROM storageNodePaths WHERE snpNodeID = ? FOR UPDATE',
                 [$nodeID]
             )->fetchAll(\PDO::FETCH_ASSOC);
-            // As in poolRows(): the own folder with no record is the default.
-            $default = (string)$node['ngmRootPath'];
-            foreach ($rows as $row) {
-                if (null !== $row['snpDefault']) {
-                    $default = (int)$row['snpEnabled'] ? (string)$row['snpPath'] : '';
-                    break;
-                }
-                if (self::isOwnPool($row, $node)) {
-                    $default = '';
+            foreach (self::withOwnFolder($rows, $node) as $row) {
+                if (null !== $row['snpDefault'] && (int)$row['snpEnabled'] && self::samePath((string)$row['snpPath'], $path)) {
+                    return;
                 }
             }
-            if ('' === $default || !self::samePath($default, $path)) {
-                throw new \RuntimeException(_('The storage node has another default storage pool now.'), HTTPResponseCodes::HTTP_CONFLICT);
-            }
+            // No user reads this: assignAutomatic() has its own text.
+            throw new \RuntimeException('The storage node has another default storage pool now.', HTTPResponseCodes::HTTP_CONFLICT);
         });
     }
 
