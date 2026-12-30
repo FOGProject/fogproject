@@ -1444,6 +1444,48 @@ $hiddenRow = ['storagenode', 1];
 $said = $ask($request);
 $t->check("the node alone is hidden: no offer, no start and no job: '" . $offer() . "' $said", '' === $offer() && 0 === strpos($said, '404') && $none === ImageMoveJob::status(1));
 $hiddenRow = [];
+
+// ==== A start beside a move that the user may not see.
+// logFault() never creates its directory; the installer does.
+@mkdir(FOG_LOG_DIR . '/faults', 0700, true);
+$faultLog = FOG_LOG_DIR . '/faults/faults-service.log';
+$at('queued');
+$r->sql("UPDATE nfsGroupMembers SET ngmIsMasterNode = '0' WHERE ngmID = 1", "UPDATE nfsGroupMembers SET ngmIsMasterNode = '1' WHERE ngmID = 2");
+$r->may('image.edit', 'image.view');
+$beside = static function (): void {
+    ImageMoveJob::request(1, 2, MoveRig::TO);
+};
+$said = $ask($beside);
+$t->check("the job is there to see, and the start says why: $said", 0 === strpos($said, '409') && false === strpos($said, 'cannot be moved now'));
+$hiddenRow = ['storagenode', 1];
+@unlink($faultLog);
+$said = $ask($beside);
+$hiddenRow = [];
+$log = (string)@file_get_contents($faultLog);
+$t->check("the job is hidden: the start tells nothing of it, and the log has the reason: $said $log", '409 This image cannot be moved now.' === $said
+    && false !== strpos($log, 'Image 1 has a move on storage node 1 already') && 'queued' === $m->state());
+
+// ==== Who reads the facts of a pool in a refused start (#4423).
+$noPool = 'The storage pool cannot be used now.';
+$poolFacts = [
+    'a new pool that is not mounted' => $noPool, 'a new pool that is off' => $noPool, 'an old pool that is not mounted' => $noPool,
+    'an old pool with another disk' => $noPool, 'no UUID of the new pool' => $noPool, 'an image folder on another filesystem' => $noPool,
+    'a mount in the folder' => $noPool, 'a node with no session' => 'The storage node could not be reached for the move.',
+    'too little space' => 'The storage pool has too little free space for this image.',
+    'the minimum of the pool' => 'The storage pool has too little free space for this image.'
+];
+foreach ($poolFacts as $what => $short) {
+    $at('');
+    $refusals[$what][0]();
+    $r->may('image.edit', 'image.view', 'storagenode.view');
+    $full = $ask($request);
+    @unlink($faultLog);
+    $r->may('image.edit', 'image.view');
+    $said = $ask($request);
+    $log = (string)@file_get_contents($faultLog);
+    $t->check("$what: a user who may see the node reads the whole text: $full", 0 === strpos($full, '409 ') && false !== strpos($full, $refusals[$what][1]));
+    $t->check("$what: all others read the short one, and the log has the whole one: $said $log", "409 $short" === $said && false !== strpos($log, substr($full, 4)));
+}
 $r->may('*');
 
 // ==== The page. $.apiCall() shows an answer with no title and msg as "Bad Response".
@@ -1451,7 +1493,7 @@ $_SESSION['_csrf_token'] = $_SERVER['HTTP_X_CSRF_TOKEN'] = 'move-token';
 $_SERVER['REQUEST_METHOD'] = 'POST';
 foreach (['' => ['movecurrentPost', 202], 'copying' => ['cancelmovePost', 200], 'failed' => ['retrymovePost', 202]] as $state => [$method, $code]) {
     $at($state);
-    $_POST = $GLOBALS['filter_input_fixture'][INPUT_POST] = ['imageid' => '1', 'nodeid' => '1', 'poolid' => (string)MoveRig::TO];
+    $_POST = $GLOBALS['filter_input_fixture'][INPUT_POST] = ['imageid' => '1', 'nodeid' => '1', 'poolid' => (string)MoveRig::TO, 'shown' => ImageMoveJob::status(1)['shown'] ?? ''];
     $sent = null;
     try {
         (new MovePage())->{$method}();

@@ -972,7 +972,24 @@
     }
     function moveUpdate() {
         moveStart.prop('disabled', moveBusy || moveAnswer.isActive || !moveTarget.val());
-        moveCancel.add(moveRetry).prop('disabled', moveBusy || !moveAnswer.confirm);
+        moveCancel.prop('disabled', moveBusy || !moveAnswer.canCancel);
+        moveRetry.prop('disabled', moveBusy || !moveAnswer.canRetry);
+    }
+    // The move goes on while the dialog is open. When a cancel then means
+    // something else, or can leave other folders, ask again. The server checks
+    // the same for a change that this page did not see.
+    function moveAskCancel() {
+        var shown = moveAnswer.shown;
+        bootbox.confirm(moveAnswer.confirm, function(ok) {
+            if (!ok || !moveShown() || !moveAnswer.shown) {
+                return;
+            }
+            if (moveAnswer.shown === shown) {
+                moveCall($.apiCall, 'cancelmove', {shown: shown});
+            } else {
+                moveAskCancel();
+            }
+        });
     }
     function moveDrawPlaces() {
         var old = moveList.find('table[data-fog-list]'),
@@ -1050,13 +1067,9 @@
             var pair = moveTarget.val().split(':');
             moveCall($.apiCall, 'movecurrent', {nodeid: pair[0], poolid: pair[1]});
         });
-        moveCancel.on('click', function() {
-            if (window.confirm(moveAnswer.confirm)) {
-                moveCall($.apiCall, 'cancelmove', {});
-            }
-        });
+        moveCancel.on('click', moveAskCancel);
         moveRetry.on('click', function() {
-            moveCall($.apiCall, 'retrymove', {});
+            moveCall($.apiCall, 'retrymove', {shown: moveAnswer.shown});
         });
         moveCall(engineQuiet, 'currentmovestatus', {});
         // An interval, because doPageLoad() clears those when the new page is here.

@@ -59,7 +59,7 @@ final class ImageMoveJob extends FOGBase
                 self::_assertUsesNode($image, $node);
                 self::_assertNotRefused($image);
                 return StoragePaths::movePools($imageID, $nodeID, $poolID);
-            });
+            }, $node);
             $release = self::_lock($imageID, $node, $pools['from']['ftppath'], (string)$image->get('path'));
             try {
                 self::_start($image, $node, $poolID, 0);
@@ -70,13 +70,14 @@ final class ImageMoveJob extends FOGBase
     }
 
     /** Start a failed move again, with a new token and all checks of a request. */
-    public static function retry(int $imageID): void
+    public static function retry(int $imageID, ?string $shown = null): void
     {
-        WimImport::guard(static function () use ($imageID): void {
+        WimImport::guard(static function () use ($imageID, $shown): void {
             [$job, $plan, $image, $node] = self::_held($imageID);
             $release = self::_lock($imageID, $node, $plan['from']['ftppath'], $plan['path']);
             try {
                 [$job, $plan] = self::_read($imageID);
+                self::_assertShown($job, $plan, $shown);
                 if (self::FAILED !== $job['imjState']) {
                     throw self::_refusal(_('Only a move that failed can start again.'));
                 }
@@ -90,7 +91,7 @@ final class ImageMoveJob extends FOGBase
                         throw self::_refusal(sprintf(
                             _('FOG cannot delete the folder %1$s now, so the move cannot start again. Try again later. The reason: %2$s'),
                             self::_paths($plan)['new'],
-                            $error->getMessage()
+                            StoragePaths::screenText($error, $node)
                         ));
                     }
                 }
@@ -104,18 +105,22 @@ final class ImageMoveJob extends FOGBase
     /**
      * End a move. It changes no file: FOG keeps the pool that is recorded now.
      *
+     * @param string|null $shown `shown` of the status() that the user read, null
+     *                           for a client that has no text for the user
+     *
      * @return array{text: string, folders: list<array{path: string, incomplete: bool}>}
      *         the folders that can stay on the node, and a text about them, ''
      *         for none
      */
-    public static function cancel(int $imageID): array
+    public static function cancel(int $imageID, ?string $shown = null): array
     {
-        return WimImport::guard(static function () use ($imageID): array {
+        return WimImport::guard(static function () use ($imageID, $shown): array {
             [$job, $plan, , $node] = self::_held($imageID);
             $locked = self::_lockRoot($job, $plan);
             $release = self::_lock($imageID, $node, $locked, $plan['path']);
             try {
                 [$job, $plan] = self::_read($imageID);
+                self::_assertShown($job, $plan, $shown);
                 if (self::_lockRoot($job, $plan) !== $locked) {
                     throw self::_refusal(_('Another operation is using the image files. Try again.'));
                 }
@@ -209,8 +214,9 @@ final class ImageMoveJob extends FOGBase
      * The caller checks image.view and the object scope of the image. A job that
      * the user must not see looks like no job.
      *
-     * @return array{nodeID: int, from: array{id: int, path: string}, to: array{id: int, path: string}, state: string, message: string, needsHelp: bool, folders: list<array{path: string, incomplete: bool}>, createdBy: string, created: string, updated: string, canRetry: bool, canCancel: bool}|null
-     *         null for no job. folders: what a cancel can leave. created and
+     * @return array{nodeID: int, from: array{id: int, path: string}, to: array{id: int, path: string}, state: string, message: string, needsHelp: bool, folders: list<array{path: string, incomplete: bool}>, shown: string, createdBy: string, created: string, updated: string, canRetry: bool, canCancel: bool}|null
+     *         null for no job. folders: what a cancel can leave. shown: for a
+     *         cancel or a retry of what the user reads here. created and
      *         updated: as stored
      */
     public static function status(int $imageID): ?array
@@ -240,21 +246,30 @@ final class ImageMoveJob extends FOGBase
         $pool = static function (string $side) use ($plan): array {
             return ['id' => (int)$plan[$side]['id'], 'path' => $plan[$side]['path']];
         };
+        $message = '' === $reason ? ($texts[$state] ?? _('Unknown move state.'))
+            : ($isFailed ? $reason : sprintf(_('FOG tries again in a minute. %s'), $reason));
+        // The locks of a cancel. While one is busy, the cancel is a 409.
+        $isBusy = StorageNode::isImageFilesLocked(
+            (int)$job['imjImageID'],
+            (string)(new StorageNode((int)$job['imjNodeID']))->get('ip'),
+            self::_lockRoot($job, $plan) . '/' . trim($plan['path'], '/')
+        );
         return [
             'nodeID' => (int)$job['imjNodeID'],
             'from' => $pool('from'),
             'to' => $pool('to'),
             'state' => $state,
-            'message' => '' === $reason ? ($texts[$state] ?? _('Unknown move state.'))
-                : ($isFailed ? $reason : sprintf(_('FOG tries again in a minute. %s'), $reason)),
+            // Why the user cannot cancel now.
+            'message' => $isBusy ? $message . ' ' . _('FOG works on the image files now, so you cannot cancel the move. Try again in a minute.') : $message,
             // The mark stays in the plan when the next look has no reason.
             'needsHelp' => $isFailed || ('' !== $reason && ($plan['isNewMissing'] ?? false)),
             'folders' => self::_left($job, $plan),
+            'shown' => self::_shown($job, $plan),
             'createdBy' => $job['imjUser'],
             'created' => $job['imjCreated'],
             'updated' => $job['imjUpdated'],
             'canRetry' => $isFailed,
-            'canCancel' => true,
+            'canCancel' => !$isBusy,
         ];
     }
 
@@ -741,7 +756,7 @@ final class ImageMoveJob extends FOGBase
             self::_assertNotRefused($image);
             $pools = StoragePaths::movePools($imageID, $nodeID, $poolID);
             return self::_checkNode($image, $node, $pools);
-        });
+        }, $node);
         self::$DB->retryTransaction(static function () use ($node, $imageID, $nodeID, $poolID, $previousID, $checked, $image): void {
             $plan = StoragePaths::pinCurrentMove($imageID, $nodeID, $poolID);
             $plan['from'] = StoragePaths::currentMovePool($nodeID, $plan['source']);
@@ -798,7 +813,7 @@ final class ImageMoveJob extends FOGBase
         // First: this one says what is wrong with a new pool.
         $state = StoragePools::state($pools['to'], $answer);
         if ('ready' !== $state['key']) {
-            throw self::_refusal(trim(sprintf(
+            throw self::_poolProblem(trim(sprintf(
                 _('The storage pool %1$s is not ready. Look at the Storage Pools tab of the storage node. %2$s'),
                 $pools['to']['path'],
                 StoragePools::whyText((string)$state['why'])
@@ -824,11 +839,11 @@ final class ImageMoveJob extends FOGBase
             }
             $need = ImageArchiveStore::withMargin((int)array_sum(array_column(array_filter($list), 0))) + (int)$pools['to']['minFree'];
             if (null === $state['free'] || $state['free'] < $need) {
-                throw self::_refusal(sprintf(
+                throw self::_poolProblem(sprintf(
                     _('The storage pool %1$s does not have enough free space for this image. The move needs %2$s.'),
                     $to['path'],
                     self::formatByteSize($need)
-                ));
+                ), _('The storage pool has too little free space for this image.'));
             }
             if ($files->exists($target)) {
                 throw self::_refusal(sprintf(
@@ -846,10 +861,14 @@ final class ImageMoveJob extends FOGBase
                     $pool['path'] . substr($works, strlen($pool['ftppath']))
                 ];
                 if (!$ssh->currentMoveFilesystem(...$folders[$side])) {
-                    throw self::_refusal(sprintf(_('The folders %1$s and %2$s are not on one filesystem, so FOG cannot move an image there.'), ...$folders[$side]));
+                    throw self::_poolProblem(sprintf(_('The folders %1$s and %2$s are not on one filesystem, so FOG cannot move an image there.'), ...$folders[$side]));
                 }
             }
-            self::_assertNoMounts($ssh, ['from' => $from, 'to' => $to, 'path' => $relative, 'server' => $server], $roots);
+            try {
+                self::_assertNoMounts($ssh, ['from' => $from, 'to' => $to, 'path' => $relative, 'server' => $server], $roots);
+            } catch (\RuntimeException $error) {
+                throw self::_poolProblem($error->getMessage());
+            }
             return ['from' => $from, 'to' => $to, 'server' => $server, 'engine' => (string)$image->get('engine')];
         });
     }
@@ -881,14 +900,14 @@ final class ImageMoveJob extends FOGBase
     {
         $facts = $answer['facts'][$pool['path']] ?? null;
         if (null === $facts || isset($facts['hung'])) {
-            throw new \RuntimeException(trim(sprintf(
+            throw self::_poolProblem(trim(sprintf(
                 _('The storage node gives no answer about the storage pool %1$s. %2$s'),
                 $pool['path'],
                 StoragePools::whyText(null === $facts ? (string)($answer['why'] ?? 'badanswer') : 'hung')
             )));
         }
         if ('' === $facts['realpath'] || strtolower((string)$facts['uuid']) !== strtolower($pool['uuid']) || !$facts['marks']) {
-            throw new \RuntimeException(sprintf(
+            throw self::_poolProblem(sprintf(
                 _('The disk of the storage pool %s is not mounted, or it is another disk, or a .mntcheck file is missing.'),
                 $pool['path']
             ));
@@ -1171,6 +1190,25 @@ final class ImageMoveJob extends FOGBase
         }, $names);
     }
 
+    /**
+     * A name for what a cancel or a retry does now: the job, the pool that the
+     * image keeps, and the folders that can stay. Two states with the same name
+     * mean the same to the user.
+     */
+    private static function _shown(array $job, array $plan): string
+    {
+        $isNew = in_array($job['imjState'], [self::SWITCHED, self::RETIRING], true);
+        return md5((string)json_encode([(int)$job['imjID'], $isNew, self::_left($job, $plan)]));
+    }
+
+    /** The caller holds the locks, so the move cannot change after this. */
+    private static function _assertShown(array $job, array $plan, ?string $shown): void
+    {
+        if (null !== $shown && self::_shown($job, $plan) !== $shown) {
+            throw self::_refusal(_('The move has changed. Look at its state again.'));
+        }
+    }
+
     /** What a cancel says about the folders of _left(). */
     private static function _leftText(array $job, array $plan): string
     {
@@ -1179,12 +1217,18 @@ final class ImageMoveJob extends FOGBase
             return '';
         }
         $folders = implode(', ', array_column($left, 'path'));
+        $isOne = 1 === count($left);
         if (!in_array($job['imjState'], [self::SWITCHED, self::RETIRING], true)) {
-            return sprintf(_('Files can stay in: %s. FOG does not use them. Delete the folder by hand if it is there.'), $folders);
+            return sprintf(
+                $isOne ? _('Files can stay in: %s. FOG does not use them. Delete the folder by hand if it is there.')
+                    : _('Files can stay in: %s. FOG does not use them. Delete each of these folders by hand if it is there.'),
+                $folders
+            );
         }
         return sprintf(_('The old files can stay in: %s.'), $folders)
             . (1 === (int)$job['imjDeleting'] ? ' ' . _('This folder can be incomplete.') : '')
-            . ' ' . _('Check that the image deploys, then delete the folder by hand.');
+            . ' ' . ($isOne ? _('Check that the image deploys, then delete the folder by hand.')
+                : _('Check that the image deploys, then delete each of these folders by hand if it is there.'));
     }
 
     private static function _resultText(array $result): string
@@ -1218,7 +1262,9 @@ final class ImageMoveJob extends FOGBase
         // For the TCP connection alone. Its usual end is 30 seconds.
         $ssh->timeout = min(30, $limit);
         if (!$node->sftpConnect($ssh)) {
-            throw new \RuntimeException($ssh->failureText(_('The storage node could not be reached for the move.')));
+            $text = _('The storage node could not be reached for the move.');
+            // The full text can have the address of the node.
+            throw self::_poolProblem($ssh->failureText($text), $text);
         }
         try {
             return $work($ssh);
@@ -1282,8 +1328,25 @@ final class ImageMoveJob extends FOGBase
         return self::_refusal(_('This image has no move.'));
     }
 
+    /** A job that the user may not see refuses a start, and the text does not say that it is there. */
+    private static function _assertNoHiddenJob(int $imageID): void
+    {
+        $nodeID = self::_query('SELECT imjNodeID FROM imageMoveJobs WHERE imjImageID = ?', [$imageID])->fetchColumn();
+        if (false !== $nodeID && !self::isPlaceSeen($imageID, (int)$nodeID)) {
+            self::logFaultOnce(sprintf(
+                '%s: a start was refused. Image %d has a move on storage node %d already, and the user may not see that node.',
+                self::LABEL,
+                $imageID,
+                $nodeID
+            ));
+            throw self::_refusal(_('This image cannot be moved now.'));
+        }
+    }
+
     private static function _assertNotRefused(Image $image): void
     {
+        // First: the refusals of the image tell of a move too.
+        self::_assertNoHiddenJob((int)$image->get('id'));
         Image::assertNotReserved((string)$image->get('path'));
         $refusals = ImageEngineChange::databaseRefusals($image, false, 'move');
         if ($refusals) {
@@ -1318,18 +1381,34 @@ final class ImageMoveJob extends FOGBase
     }
 
     /**
+     * A fault of a pool or its node. StoragePaths::screenText() gives $short to
+     * a reader who may not see the node, and the full text to the fault log.
+     *
+     * @param string $short '' for a pool that cannot be used
+     */
+    private static function _poolProblem(string $text, string $short = ''): \RuntimeException
+    {
+        return new \RuntimeException($text, 0, new \RuntimeException('' === $short ? _('The storage pool cannot be used now.') : $short));
+    }
+
+    /**
      * A check that could not be made refuses the request, with its own text.
+     *
+     * @param StorageNode|null $node The node of a start, for screenText()
      *
      * @return mixed what the work returns
      */
-    private static function _refusing(callable $work)
+    private static function _refusing(callable $work, ?StorageNode $node = null)
     {
         try {
             return $work();
         } catch (\PDOException $error) {
             throw $error;
         } catch (\RuntimeException $error) {
-            throw 0 === $error->getCode() ? self::_refusal($error->getMessage()) : $error;
+            if (0 !== $error->getCode()) {
+                throw $error;
+            }
+            throw self::_refusal($node ? StoragePaths::screenText($error, $node) : $error->getMessage());
         }
     }
 

@@ -5,7 +5,10 @@
 #  - the poll asks while the move runs, not for a stopped move or no move, and
 #    it ends when the card is gone;
 #  - a start, a cancel and a retry show their message;
-#  - Cancel first asks with the text of the server;
+#  - Cancel first asks with the text of the server, and asks again when the move
+#    went on while the dialog was open;
+#  - a cancel and a retry send which move the page showed;
+#  - Cancel is off while FOG works on the files;
 #  - the start button is off while a move is active, and with no target;
 #  - a refused click asks what the move does now, and gives the buttons back;
 #  - an answer from before a click, or after the page changed, draws nothing;
@@ -35,7 +38,7 @@ if (start < 0 || end < 0) {
 }
 const code = js.slice(start, end);
 
-let nodes, calls, isHere, isLoading, polls, table, asked, isYes;
+let nodes, calls, isHere, isLoading, polls, table, dialogs;
 const list = items => ({
     length: items.length, 0: items[0],
     text(t) { items.forEach(i => { i.content = t; }); return this; },
@@ -68,20 +71,20 @@ const load = () => {
     nodes = { '#image-move-panel': make({ 'data-places': 'A' }) };
     calls = [];
     polls = [];
-    isHere = isYes = true;
+    isHere = true;
     isLoading = false;
-    asked = null;
+    dialogs = [];
     table = make({ isReady: true });
-    new Function('$', 'Common', 'document', 'window', 'engineQuiet', 'fogStartLists', 'setInterval', 'clearInterval', 'setTimeout', code)(
-        $, { id: 7 }, { body: { contains: () => isHere } }, { confirm: text => { asked = text; return isYes; } }, engineQuiet,
+    new Function('$', 'Common', 'document', 'bootbox', 'engineQuiet', 'fogStartLists', 'setInterval', 'clearInterval', 'setTimeout', code)(
+        $, { id: 7 }, { body: { contains: () => isHere } }, { confirm: (text, answer) => { dialogs.push({ text, answer }); } }, engineQuiet,
         () => { table.isStarted = true; }, (run, ms) => { polls.push({ run, ms }); return polls.length; },
         id => { polls[id - 1].isEnded = true; }, run => run()
     );
 };
-const none = { places: 'list A', options: 'pools A', placesKey: 'A', step: '', message: '', by: '', updated: '', cancel: '', confirm: '',
-    needsHelp: false, canRetry: false, isActive: false, isRunning: false };
+const none = { places: 'list A', options: 'pools A', placesKey: 'A', step: '', message: '', by: '', updated: '', cancel: '', confirm: '', shown: '',
+    needsHelp: false, canRetry: false, canCancel: false, isActive: false, isRunning: false };
 const status = extra => Object.assign({}, none, extra);
-const runs = extra => status(Object.assign({ step: 'Copies', cancel: 'Cancel move', confirm: 'Cancel the move?\n/a/b', isActive: true, isRunning: true }, extra));
+const runs = extra => status(Object.assign({ step: 'Copies', cancel: 'Cancel move', confirm: 'Cancel the move?<br>/a/b', shown: 'one', canCancel: true, isActive: true, isRunning: true }, extra));
 const isHidden = selector => !!node(selector).classes['d-none'];
 const click = selector => {
     const button = node(selector);
@@ -104,7 +107,7 @@ same('the page open asks for the status, with no message', quiet, said());
 choose('3:52');
 same('no start before the first answer', true, isOff());
 click('#image-move-cancel');
-same('and no cancel, which would ask with no text', [1, null], [calls.length, asked]);
+same('and no cancel, which would ask with no text', [1, 0], [calls.length, dialogs.length]);
 same('no second question while the first has no answer', 0, poll());
 last().done({ status: 500 });
 same('a first request that fails is asked again', [5000, 1], [polls[0].ms, poll()]);
@@ -132,13 +135,43 @@ same('the list did not change, so it is not drawn', undefined, node('#image-move
 
 same('a move that runs: the poll asks', [1, quiet], [poll(), said()]);
 same('...and the buttons still work', false, node('#image-move-cancel').disabled);
+const dialog = () => dialogs[dialogs.length - 1];
+last().done(null, runs({ canCancel: false }));
+click('#image-move-cancel');
+same('FOG works on the files: Cancel is there and off', [true, false, 0],
+    [node('#image-move-cancel').disabled, isHidden('#image-move-cancel'), dialogs.length]);
+poll();
+last().done(null, runs());
+click('#image-move-cancel');
+const before = calls.length;
+dialog().answer(false);
+same('Cancel asks with the text of the server, and a No sends nothing', ['Cancel the move?<br>/a/b', before], [dialog().text, calls.length]);
+click('#image-move-cancel');
+poll();
+last().done(null, runs({ confirm: 'Keep the old files?<br>/a/b', shown: 'two' }));
+dialog().answer(true);
+same('the move went on while the dialog was open: it asks again and sends nothing', ['currentmovestatus', 3, 'Keep the old files?<br>/a/b'],
+    [last().sub, dialogs.length, dialog().text]);
+poll();
+last().done(null, status());
+dialog().answer(true);
+same('the move ended while the dialog was open: nothing is sent', ['currentmovestatus', 3], [last().sub, dialogs.length]);
+choose('3:52');
+click('#image-move-start');
+last().done(null, runs());
+// Another user changed the move, and this page did not see it.
+click('#image-move-cancel');
+dialog().answer(true);
+same('a cancel sends what the dialog was about', ['cancelmove', 'one'], [last().sub, last().data.shown]);
+last().done({ status: 409 }, { error: 'The move has changed. Look at its state again.' });
+same('a refused cancel asks what the move does now', quiet, said());
+last().done(null, runs({ step: 'Checks', confirm: 'Keep the old files?<br>/a/b', shown: 'two' }));
+same('...and draws it', ['Checks', false], [node('#image-move-step').content, node('#image-move-cancel').disabled]);
+poll();
 const old = last();
-isYes = false;
 click('#image-move-cancel');
-same('Cancel asks with the text of the server, and a No sends nothing', ['Cancel the move?\n/a/b', true], [asked, last() === old]);
-isYes = true;
-click('#image-move-cancel');
-same('a cancel shows its message', ['post', 'cancelmove', { imageid: 7 }, false], said());
+dialog().answer(true);
+same('a cancel shows its message', ['post', 'cancelmove', { imageid: 7, shown: 'two' }, false], said());
 same('no second click before the answer', true, node('#image-move-cancel').disabled);
 last().done(null, status({ canceled: 'Files can stay in: /a/b.' }));
 old.done(null, runs({ step: 'Old' }));
@@ -152,7 +185,7 @@ same('...also after the next answer', ['Files can stay in: /a/b.', false], [node
 same('a stopped move is red, and there is no poll', [true, false, 0],
     [node('#image-move-job').classes['alert-danger'], node('#image-move-job').classes['alert-warning'], poll()]);
 click('#image-move-retry');
-same('a retry shows its message', ['post', 'retrymove', { imageid: 7 }, false], said());
+same('a retry shows its message', ['post', 'retrymove', { imageid: 7, shown: 'one' }, false], said());
 table.isReady = false;
 last().done(null, runs({ placesKey: 'B', places: 'list B', options: 'pools B' }));
 same('a list that DataTables still builds is not touched', undefined, node('#image-move-places').drawn);

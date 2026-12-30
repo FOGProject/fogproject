@@ -193,7 +193,15 @@ foreach ([
         && $doc->getElementById('image-move-panel')->getAttribute('data-places') === $body['placesKey']
         && [true, 'failed' !== $state] === [$body['isActive'], $body['isRunning']] && [] === $leaks((string)json_encode($body))
         && !isset($body['title']) && !isset($body['msg']));
-    $lines = explode("\n", $body['confirm']);
+    // bootbox.confirm() takes HTML.
+    $lines = array_map(static function (string $line): string {
+        return html_entity_decode($line, ENT_QUOTES, 'UTF-8');
+    }, explode('<br>', $body['confirm']));
+    $t->check("$state: the text of the dialog is escaped: $body[confirm]", $body['confirm'] === implode('<br>', array_map([\Initiator::class, 'e'], $lines)));
+    $where = array_values(preg_grep('/files can stay in/i', $lines));
+    $t->check("$state: one folder or more: " . json_encode($where), ([] === $names && [] === $where) || (1 === count($where)
+        && (1 < count($names) ? 'these folders:' : 'this folder:') === implode(' ', array_slice(explode(' ', $where[0]), -2))));
+    $t->check("$state: the move can be canceled now", true === $body['canCancel']);
     $named = array_keys(array_filter($paths, static function (string $path) use ($lines): bool {
         return in_array($path, $lines, true);
     }));
@@ -234,11 +242,66 @@ $t->check('a start is a 202 with a message and the new card: ' . json_encode($bo
     && true === $body['isRunning'] && false !== strpos($body['places'], 'Waits for earlier writes to end'));
 [$status, $body] = $post('movecurrent', EDITOR, ['nodeid' => '1', 'poolid' => (string)MoveRig::TO]);
 $t->check('a second start is a 409: ' . json_encode($body), 409 === $status && '' !== $body['error']);
+/** What the page posts with a cancel and a retry now. */
+$shown = static function () use ($post): array {
+    return ['shown' => $post('currentmovestatus')[1]['shown']];
+};
+/** @phpstan-impure */
+$world = static function () use ($rig, $m): array {
+    return [$rig->db->query('SELECT * FROM imageMoveJobs')->fetchAll(\PDO::FETCH_ASSOC), $m->pool(), $m->isFenced(), $m->audit()];
+};
+$to = static function (string $state, string $set = '') use ($rig): void {
+    $rig->sql("UPDATE imageMoveJobs SET imjState = '$state'$set");
+};
+$changed = [409, 'The move has changed. Look at its state again.'];
+// The page is stale: another user or FOG changed the move after it was drawn.
+foreach ([
+    'stopped, and it runs again and switched' => ['failed', static function () use ($post, $shown, $to): void {
+        $post('retrymove', EDITOR, $shown());
+        $to('switched');
+    }],
+    'stopped, and it runs again' => ['failed', static function () use ($post, $shown): void {
+        $post('retrymove', EDITOR, $shown());
+    }],
+    'stopped, and it runs again and stopped again' => ['failed', static function () use ($post, $shown, $to): void {
+        $post('retrymove', EDITOR, $shown());
+        $to('failed', ', imjNewGone = 1');
+    }],
+    'before the switch, and it switched' => ['staged', static function () use ($to): void {
+        $to('switched');
+    }],
+    'after the switch, and the old files went' => ['switched', static function () use ($to): void {
+        $to('retiring', ', imjDeleting = 1');
+    }]
+] as $what => [$state, $change]) {
+    $at($state);
+    $stale = $shown();
+    $change();
+    $before = $world();
+    foreach (['cancelmove', 'retrymove'] as $sub) {
+        foreach (['a stale' => $stale, 'no' => []] as $kind => $given) {
+            [$status, $body] = $post($sub, EDITOR, $given);
+            $t->check("$what: a $sub with $kind text is refused and writes nothing: $status " . json_encode($body), $changed === [$status, $body['error'] ?? ''] && $before === $world());
+        }
+    }
+    [$status, $body] = $post('cancelmove', EDITOR, $shown());
+    $t->check("$what: ...and with the text of now it works: $status " . json_encode($body), 200 === $status && '' === $m->state());
+}
 $at('failed');
-[$status, $body] = $post('retrymove');
+[$status, $body] = $post('retrymove', EDITOR, $shown());
 $t->check('a retry is a 202: ' . json_encode($body), 202 === $status && 'queued' === $m->state() && !$body['canRetry'] && '' !== $body['msg']);
+// A start on a node that the user sees, beside a move on one that they do not.
+foreach (['queued', 'failed'] as $state) {
+    $at($state);
+    $before = $world();
+    $deny = ['storagenode:1'];
+    [$status, $body] = $post('movecurrent', EDITOR, ['nodeid' => '2', 'poolid' => (string)MoveRig::TO]);
+    $deny = [];
+    $t->check("$state on a hidden node: a start elsewhere tells nothing of it: $status " . json_encode($body), 409 === $status && 'This image cannot be moved now.' === $body['error']
+        && false === strpos((string)json_encode($body), 'node1') && $before === $world());
+}
 $at('switched');
-[$status, $body] = $post('cancelmove');
+[$status, $body] = $post('cancelmove', EDITOR, $shown());
 $t->check('a cancel names the folder that can stay, and the card has no job: ' . json_encode($body), 200 === $status && '' === $m->state() && !$body['isActive']
     && false !== strpos($body['canceled'], $m->from . '/win11') && '' !== $body['msg']);
 

@@ -3516,10 +3516,12 @@ class ImageManagement extends FOGPage
      * What the card of the move shows, in the words of the page. The nodes, the
      * pools and the job come from ImageMoveJob, as for the API.
      *
-     * @return array{places: string, options: string, placesKey: string, step: string, message: string, by: string, updated: string, cancel: string, confirm: string, needsHelp: bool, canRetry: bool, isActive: bool, isRunning: bool}
-     *         places, options: escaped HTML. placesKey changes when one of them
-     *         does. isActive: there is a job, so no other one can start.
-     *         isRunning: the job goes on by itself, so the page asks again
+     * @return array{places: string, options: string, placesKey: string, step: string, message: string, by: string, updated: string, cancel: string, confirm: string, shown: string, needsHelp: bool, canRetry: bool, canCancel: bool, isActive: bool, isRunning: bool}
+     *         places, options, confirm: escaped HTML. placesKey changes when
+     *         places or options does. shown: the page sends it with a cancel
+     *         and a retry, see ImageMoveJob::status(). isActive: there is a job, so no other one
+     *         can start. isRunning: the answer can change by itself, so the page
+     *         asks again
      */
     private static function _moveBody(int $id): array
     {
@@ -3546,8 +3548,8 @@ class ImageManagement extends FOGPage
         $places = self::listTable('image-move-places-table', [_('Storage Node'), _('Storage Pool'), _('State')], $rows);
         $body = [
             'places' => $places, 'options' => $options, 'placesKey' => md5($places . $options),
-            'step' => $step, 'message' => '', 'by' => '', 'updated' => '', 'cancel' => '', 'confirm' => '',
-            'needsHelp' => false, 'canRetry' => false, 'isActive' => false, 'isRunning' => false
+            'step' => $step, 'message' => '', 'by' => '', 'updated' => '', 'cancel' => '', 'confirm' => '', 'shown' => '',
+            'needsHelp' => false, 'canRetry' => false, 'canCancel' => false, 'isActive' => false, 'isRunning' => false
         ];
         if (!$job) {
             return $body;
@@ -3555,7 +3557,11 @@ class ImageManagement extends FOGPage
         $isNew = in_array($job['state'], [ImageMoveJob::SWITCHED, ImageMoveJob::RETIRING], true);
         $confirm = [$isNew ? _('Keep the old files? The image stays in its new pool.') : _('Cancel the move? The image stays in its old pool.')];
         if ($job['folders']) {
-            $confirm[] = $isNew ? _('The old files can stay in this folder:') : _('Files can stay in this folder:');
+            if (1 === count($job['folders'])) {
+                $confirm[] = $isNew ? _('The old files can stay in this folder:') : _('Files can stay in this folder:');
+            } else {
+                $confirm[] = $isNew ? _('The old files can stay in these folders:') : _('Files can stay in these folders:');
+            }
             $isIncomplete = false;
             foreach ($job['folders'] as $folder) {
                 $confirm[] = $folder['path'];
@@ -3570,11 +3576,14 @@ class ImageManagement extends FOGPage
             'by' => strtr(_('Started by {user}, {time}'), ['{user}' => $job['createdBy'], '{time}' => self::_shownTime($job['created'])]),
             'updated' => strtr(_('Last change: {time}'), ['{time}' => self::_shownTime($job['updated'])]),
             'cancel' => $isNew ? _('Keep the old files') : _('Cancel move'),
-            'confirm' => implode("\n", $confirm),
+            'confirm' => implode('<br>', array_map([\Initiator::class, 'e'], $confirm)),
+            'shown' => $job['shown'],
             'needsHelp' => $job['needsHelp'],
             'canRetry' => $job['canRetry'],
+            'canCancel' => $job['canCancel'],
             'isActive' => true,
-            'isRunning' => ImageMoveJob::FAILED !== $job['state']
+            // A cancel that waits for other work can be ready soon.
+            'isRunning' => ImageMoveJob::FAILED !== $job['state'] || !$job['canCancel']
         ]);
     }
 
@@ -3634,6 +3643,12 @@ class ImageManagement extends FOGPage
         });
     }
 
+    /** The move that the page showed for this click. A post without it is refused. */
+    private static function _postedMoveShown(): string
+    {
+        return (string)filter_input(INPUT_POST, 'shown');
+    }
+
     /**
      * Ends a move (#3128). `canceled` names the folders that can stay. The page
      * shows it until the user leaves.
@@ -3641,7 +3656,7 @@ class ImageManagement extends FOGPage
     public function cancelmovePost()
     {
         $this->_generationSub(_('Cancel Move Failed'), static function ($image, $id): array {
-            $left = ImageMoveJob::cancel($id)['text'];
+            $left = ImageMoveJob::cancel($id, self::_postedMoveShown())['text'];
             return [HTTPResponseCodes::HTTP_OK, self::_moveBody($id) + [
                 'canceled' => trim(_('FOG ended the move.') . ' ' . $left),
                 'title' => _('Move Image'),
@@ -3654,7 +3669,7 @@ class ImageManagement extends FOGPage
     public function retrymovePost()
     {
         $this->_generationSub(_('Move Image Failed'), static function ($image, $id): array {
-            ImageMoveJob::retry($id);
+            ImageMoveJob::retry($id, self::_postedMoveShown());
             return [HTTPResponseCodes::HTTP_ACCEPTED, self::_moveBody($id) + [
                 'title' => _('Move Image'),
                 'msg' => _('FOG starts the move again.')

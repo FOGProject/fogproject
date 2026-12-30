@@ -230,6 +230,14 @@ foreach ($apis as $api) {
         }
         $t->check("$api, $deny is hidden: the retry and the cancel changed nothing", $before === $world());
     }
+    // The user sees node 2 and not the node of the job.
+    foreach (['queued', 'failed'] as $state) {
+        $at($state);
+        $before = $world();
+        [$status, $body, $raw] = $ask($api, 'move', $pair($api, 2), 'edit', 'storagenode:1');
+        $t->check("$api, a start beside a hidden move that is $state tells nothing of it: $status $raw", 409 === $status
+            && 'This image cannot be moved now.' === $why($body) && false === strpos($raw, 'node1') && $before === $world());
+    }
 }
 
 // ------------------------------------------- 4. the start, the retry, the cancel
@@ -276,8 +284,12 @@ foreach ($apis as $api) {
     if ($t->check('the test holds the lock of the image', 1 === (int)$lock->fetchColumn())) {
         [$status, $body, $raw] = $ask($api, 'cancel');
         $t->check("$api, a cancel while FOG works on the files: $status $raw", 409 === $status && false !== strpos($why($body), 'Try again') && 'retiring' === $m->state());
+        [, $body, $raw] = $ask($api, 'read');
+        $t->check("$api, ...and the read says so: $raw", false === $body['job']['canCancel'] && false !== strpos($body['job']['message'], 'you cannot cancel'));
     }
     $lock = $other = null;
+    [, $body, $raw] = $ask($api, 'read');
+    $t->check("$api, FOG is ready with the files, and the read says so: $raw", true === $body['job']['canCancel'] && false === strpos($body['job']['message'], 'you cannot cancel'));
     [$status, $body, $raw] = $ask($api, 'cancel');
     $t->check("$api, a cancel names the folder that can stay: $status $raw", 200 === $status && ['folders' => [['path' => $aside, 'incomplete' => true]]] === $body && '' === $m->state());
 }
