@@ -439,19 +439,20 @@ is "$(grep -cF 'XSendFilePath "/second pool"' "$WORK/apache")" 1 'Apache pool ro
     printf '%s\n' '# Written by the FOG installer for additional storage pools.' > "$WORK/withdrawn-pools.exports"
     error_log="$WORK/plan-failure.log"
     : > "$error_log"
-    suspendManagedStoragePoolExports
+    exportfs() { echo "exportfs $*" >> "$WORK/plan-failure.calls"; }
     _runMaintenanceScript() { echo 'simulated plan failure'; return 1; }
     output=$(configureAdditionalStoragePools) && [[ $output == *'exports were withdrawn'* &&
         $output == *'/images export is unaffected'* && $output == *'run the installer again'* &&
         $output == *'simulated plan failure'* ]] &&
+        [[ ! -e $WORK/withdrawn-pools.exports && -f $WORK/withdrawn-pools.exports.inactive &&
+        $(cat "$WORK/plan-failure.calls") == 'exportfs -ra' ]] &&
         grep -q 'exports were withdrawn' "$error_log" && grep -q 'run the installer again' "$error_log"
-) && ok 'an auto-mode plan failure after a set-aside says the pool exports were withdrawn' || bad 'the auto-mode plan failure warning is wrong'
+) && ok 'an auto-mode plan failure withdraws the pool exports and says so' || bad 'an auto-mode plan failure did not withdraw the pool exports, or the warning is wrong'
 (
     STORAGE_rebuild_nfs_exports=yes
     nfsfogexports="$WORK/fresh.exports"
     error_log="$WORK/plan-failure-fresh.log"
     : > "$error_log"
-    suspendManagedStoragePoolExports
     _runMaintenanceScript() { echo 'not local'; return 1; }
     output=$(configureAdditionalStoragePools) && [[ $output == *'provisioning skipped'* && $output != *'withdrawn'* ]] &&
         ! grep -q 'withdrawn' "$error_log"
@@ -462,9 +463,9 @@ is "$(grep -cF 'XSendFilePath "/second pool"' "$WORK/apache")" 1 'Apache pool ro
     printf '%s\n' '# administrator managed' > "$WORK/admin-pools.exports"
     error_log="$WORK/plan-failure-admin.log"
     : > "$error_log"
-    suspendManagedStoragePoolExports
     _runMaintenanceScript() { echo 'simulated plan failure'; return 1; }
-    output=$(configureAdditionalStoragePools) && [[ $output == *'provisioning skipped'* && $output != *'withdrawn'* ]]
+    output=$(configureAdditionalStoragePools) && [[ $output == *'provisioning skipped'* && $output != *'withdrawn'* &&
+        -f $WORK/admin-pools.exports ]]
 ) && ok 'an admin-owned pool file is not moved and no withdrawal is claimed' || bad 'an admin-owned pool file produced a withdrawal claim'
 (
     STORAGE_rebuild_nfs_exports=yes
@@ -474,9 +475,8 @@ is "$(grep -cF 'XSendFilePath "/second pool"' "$WORK/apache")" 1 'Apache pool ro
     mv() { return 1; }
     error_log="$WORK/plan-failure-mvfail.log"
     : > "$error_log"
-    setaside=$(suspendManagedStoragePoolExports)
     _runMaintenanceScript() { echo 'simulated plan failure'; return 1; }
-    output=$(configureAdditionalStoragePools) && [[ $setaside == *'could not set aside'* &&
+    output=$(configureAdditionalStoragePools) && [[ $output == *'could not set aside'* &&
         $output == *'provisioning skipped'* && $output != *'withdrawn'* ]]
 ) && ok 'a failed set-aside keeps its warning and claims no withdrawal' || bad 'a failed set-aside claimed a withdrawal'
 (
@@ -502,12 +502,13 @@ is "$(grep -cF 'XSendFilePath "/second pool"' "$WORK/apache")" 1 'Apache pool ro
     printf '%s\n' '# Written by the FOG installer for additional storage pools.' > "$WORK/applyfail-pools.exports"
     error_log="$WORK/apply-failure.log"
     : > "$error_log"
-    suspendManagedStoragePoolExports
+    exportfs() { return 0; }
     _runMaintenanceScript() { printf '42\t/new-pool\n'; }
     configureStoragePools() { return 1; }
     output=$(configureAdditionalStoragePools) && [[ $output == *'exports were withdrawn'* &&
-        $output == *'/images export is unaffected'* && $output == *"See $error_log"* ]]
-) && ok 'a pool apply failure after a set-aside says the pool exports were withdrawn' || bad 'the apply failure warning does not say withdrawn'
+        $output == *'/images export is unaffected'* && $output == *"See $error_log"* &&
+        ! -e $WORK/applyfail-pools.exports && -f $WORK/applyfail-pools.exports.inactive ]]
+) && ok 'a pool apply failure withdraws the pool exports and says so' || bad 'an apply failure did not withdraw the pool exports, or the warning is wrong'
 (
     STORAGE_rebuild_nfs_exports=no
     nfsfogexports="$WORK/manual.exports"
@@ -521,14 +522,6 @@ is "$(grep -cF 'XSendFilePath "/second pool"' "$WORK/apache")" 1 'Apache pool ro
         [[ $output == *'/second\ pool'*'/third'* && $output != *$'\n'* && ! -e $WORK/unsafe-manual-export ]] &&
         [[ $(cat "$WORK/manual-pools.exports") == '# administrator managed' ]]
 ) && ok 'manual exports are preserved and additional roots are listed in one line' || bad 'manual export preference was not respected'
-(
-    STORAGE_rebuild_nfs_exports=yes
-    nfsfogexports="$WORK/ordered.exports"
-    error_log="$WORK/ordered.log"
-    cp "$WORK/pools.exports" "$WORK/ordered-pools.exports"
-    suspendManagedStoragePoolExports && [[ ! -e $WORK/ordered-pools.exports ]] &&
-        cmp -s "$WORK/pools.exports" "$WORK/ordered-pools.exports.inactive"
-) && ok 'the legacy restart cannot activate an unverified managed pool' || bad 'the previous pool file was exposed to the legacy restart'
 
 echo "== one storage pool that is not ready (#3997) =="
 # The real pool step on folders of its own. Only the plan script, the switch to
@@ -541,7 +534,6 @@ exportfs() { return 0; }
 _reloadStoragePoolWeb() { return 0; }
 configureStoragePools() { _realconfigureStoragePools "$1" "$T/web"; }
 _runMaintenanceScript() { printf '%s\n' "$poolPlan"; }
-setAside=suspendManagedStoragePoolExports
 STORAGE_rebuild_nfs_exports=yes
 WEB_server_engine=nginx
 novhost=no
@@ -564,7 +556,6 @@ poolServer() {
 # poolStep <plan>: one installer run. The step always lets the install go on.
 poolStep() {
     poolPlan="$1"
-    $setAside
     configureAdditionalStoragePools > "$T/screen" 2>&1
     is "$?" 0 "${T##*/}: the install goes on"
 }
@@ -677,9 +668,7 @@ is "$(ls "$T/web" "$T/etc/exports.d" | grep pools) $(cat "$T/screen")" ' ' 'no p
 # A live pools file that could not be set aside is not an admin export.
 poolServer live
 cp "$POOLS" "$POOLS.inactive"
-setAside=:
 poolStep "skip"$'\t'"6"$'\t'"mount"$'\t'"$B"$'\n'"7"$'\t'"$G"
-setAside=suspendManagedStoragePoolExports
 onlyGood 'a pools file that was not set aside' "Storage pool ${B// /\\ } is not exported: its disk is not mounted. Mount it and $rest"
 
 # A line that does not parse refuses the whole plan, also a skip line. The
@@ -705,6 +694,38 @@ poolStep "skip"$'\t'"6"$'\t'"mount"$'\t'"$B"$'\n'"7"$'\t'"$G"
 nginx() { return 0; }
 is "$(grep -c 'exports were withdrawn' "$T/screen") $(grep -c 'its disk is not mounted' "$T/screen") $(grep -c 'are unaffected' "$T/screen")" '1 1 0' \
     'a failed apply with a skipped pool says both, and not that the others are unaffected'
+
+# exportfs -ra answers 1 also when one line of the administrator names a folder
+# that is gone, and it exports the others. So the table decides.
+exportfs() {
+    case "$1 $exportfsState" in
+        '-s '*) cat "$T/table" ;;
+        '-ra stuck') echo 'exportfs: broken stub' >&2; return 1 ;;
+        *)
+            grep -hv '^#' "$nfsconfig" "$T"/etc/exports.d/*.exports > "$T/table"
+            [[ $exportfsState != admin ]] || { echo 'exportfs: Failed to stat /gone: No such file or directory' >&2; return 1; }
+            ;;
+    esac
+}
+exportfsState=''
+poolServer exportfs-status
+exportfsState=admin
+mkdir -p "$T/new/dev"
+poolStep "7"$'\t'"$G"$'\n'"8"$'\t'"$T/new"
+is "$(cat "$T/screen")" '' 'a fault in a line of the administrator: the pool step succeeds'
+is "$(grep -c "^$G" "$POOLS") $(grep -c "^$T/new" "$T/table") $(grep -c "^${B// /\\\\040}" "$T/table")" '2 2 0' \
+    '...the new pool is exported, and the removed one is not'
+# The administrator takes over a pool: its folder stays in the table.
+echo "$G *(ro,fsid=90)" >> "$nfsconfig"
+poolStep "7"$'\t'"$G"$'\n'"8"$'\t'"$T/new"
+is "$(grep -c 'withdrawn' "$T/screen") $(grep -c "^$T/new" "$POOLS")" '0 2' '...also when the administrator exports the folder of a pool'
+exportfsState=stuck
+poolStep "7"$'\t'"$G"
+[[ ! -e $POOLS ]] && grep -q 'exports were withdrawn' "$T/screen" && ok 'exportfs changes nothing: the pools are withdrawn' ||
+    bad 'exportfs changes nothing, and the pools stay in the file'
+is "$(grep -c 'the NFS server still exports additional storage pools' "$T/screen")" 1 '...and the screen says that the server still exports them'
+exportfsState=''
+exportfs() { return 0; }
 
 poolServer manual
 STORAGE_rebuild_nfs_exports=no

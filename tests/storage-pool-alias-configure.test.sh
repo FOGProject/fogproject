@@ -200,13 +200,14 @@ mount -o remount,rw /srv/two
 run "$(line 7 good)" "$(line 8 two)"
 is "$(rows)$(ids "$V4" "${A}8")" "$(both 7 8)$eight" 'it is writable again: the alias is back with its IDs'
 
-echo '== a failed web reload retains the prior NFSv3 exports =='
+echo '== a failed step withdraws the NFSv3 exports =='
 printf '#!/bin/bash\nexit 1\n' > /tmp/bin/nginx
 run "$(line 7 good)" "$(line 8 two)"
-_installerOwnsPoolExports "$V3" && ok 'the prior NFSv3 export file remains managed' || bad 'the prior NFSv3 export file was lost'
-is "$(rows)$(mounted)" "$(both 7 8)$(both 7 8)" 'a failed web reload keeps the previously valid aliases'
+is "$(rows)$(mounted)" "$(both 7 8)$(both 7 8)" 'no pool changed, so the web server is not asked and the aliases stay'
+run "$(line 5 three)" "$(line 7 good)" "$(line 8 two)"
+is "$(ls "$V3" 2>/dev/null)$(rows)$(mounted)" '' 'no NFSv3 pool export: no alias export and no alias mount'
 reboot
-is "$(rows)$(mounted)" "$(both 7 8)$(both 7 8)" 'the unchanged aliases recover after restart'
+is "$(rows)$(mounted)" '' '...and none after a restart'
 printf '#!/bin/bash\n' > /tmp/bin/nginx
 run "$(line 7 good)" "$(line 8 two)"
 is "$(rows)$(ids "$V4" "${A}7")$(ids "$V4" "${A}8")" "$(both 7 8)$seven$eight" 'the exports are back with the same IDs'

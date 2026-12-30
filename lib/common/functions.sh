@@ -9649,7 +9649,9 @@ configureStoragePools() {
     fi
     if [[ $rc -eq 0 && ${#installed[@]} -gt 0 ]]; then
         "$check" -t || rc=1
-        if [[ $rc -eq 0 && $nfsExportChanged == 1 ]]; then exportfs -ra || rc=1; fi
+        if [[ $rc -eq 0 && $nfsExportChanged == 1 ]]; then
+            exportfs -ra || _nfsTableMatches "$exports" "${previous[0]:-/dev/null}" || rc=1
+        fi
         if [[ $rc -eq 0 && $webConfigChanged == 1 ]]; then _reloadStoragePoolWeb "$service" || rc=1; fi
     fi >> "$error_log" 2>&1
     if [[ $rc -ne 0 && ${#installed[@]} -gt 0 ]]; then
@@ -9682,9 +9684,53 @@ _installerOwnsPoolExports() {
         grep -qxF '# Written by the FOG installer for additional storage pools.' "$1"
 }
 
-# The legacy NFS setup restarts mountd. Hold the previous generated pool file
-# outside the exports glob until the additional filesystems are verified.
-# Its previous IDs are reused on a successful run.
+# What the NFS server exports now: "<path><TAB><fsid>" for each line. The fsid is
+# empty when the line has none. exportfs writes a symbolic link as the folder it
+# points to. Fails when the table cannot be read.
+#
+# This is the result of "exportfs -ra", and its exit code is not: that is 1 also
+# when one line of the administrator names a folder that is gone.
+_nfsTable() {
+    local table
+    table=$(exportfs -s 2>/dev/null) || table=$(cat /var/lib/nfs/etab 2>/dev/null) || return 1
+    awk '
+        match($0, /[ \t]+[^ \t(]+\([^()]*\)[ \t]*$/) {
+            path = substr($0, 1, RSTART - 1); rest = substr($0, RSTART)
+            gsub(/\\040/, " ", path)
+            fsid = match(rest, /[(,]fsid=[0-9]+/) ? substr(rest, RSTART + 6, RLENGTH - 6) : ""
+            print path "\t" fsid
+        }' <<< "$table"
+}
+
+# True when the NFS server exports the folder $1, under its own name or as the
+# folder that a symbolic link points to. $2 is the output of _nfsTable.
+_nfsTableHas() {
+    cut -f 1 <<< "$2" | grep -xF -e "$1" -e "$(readlink -f -- "$1")" >/dev/null
+}
+
+# True when the NFS server exports each line of the FOG exports file $1, and no
+# line of the older file $2 that $1 does not have. The fsid is compared too: the
+# administrator can export the folder of a pool that FOG left out.
+_nfsTableMatches() {
+    local table
+    table=$(_nfsTable) || return 1
+    awk '
+        function row() {
+            if ($0 ~ /^#/ || !match($0, /[(,]fsid=[0-9]+/)) return ""
+            line = $1; gsub(/\\040/, " ", line)
+            return line "\t" substr($0, RSTART + 6, RLENGTH - 6)
+        }
+        part == "table" { live[$0] = 1; next }
+        (key = row()) == "" { next }
+        part == "new" { want[key] = 1; if (!(key in live)) bad = 1; next }
+        !(key in want) && (key in live) { bad = 1 }
+        END { exit bad }
+    ' part=table - part=new "$1" part=old "$2" <<< "$table"
+}
+
+# Withdraw the additional pools when their plan is refused or a step fails: a pool
+# that is missing is better than one that shows another disk. The file goes out
+# of the exports glob, and a later run uses its IDs again.
 suspendManagedStoragePoolExports() {
     local exports="${nfsfogexports%.exports}-pools.exports"
     [[ ${STORAGE_rebuild_nfs_exports} == yes ]] || return 0
@@ -9692,6 +9738,8 @@ suspendManagedStoragePoolExports() {
     if { [[ -e $exports.inactive || -L $exports.inactive ]] && ! _installerOwnsPoolExports "$exports.inactive"; } ||
         ! mv -f "$exports" "$exports.inactive" >> "$error_log" 2>&1; then
         printf 'Warning: could not set aside the previous additional storage pool exports.\n'
+    elif ! exportfs -ra >> "$error_log" 2>&1 && ! _nfsTableMatches /dev/null "$exports.inactive"; then
+        printf 'Warning: the NFS server still exports additional storage pools that FOG withdrew. Run exportfs -ra and correct the fault that it reports.\n'
     fi
     return 0
 }
@@ -9709,6 +9757,7 @@ configureAdditionalStoragePools() {
     local -a storagePoolSkips=()
     [[ ${STORAGE_rebuild_nfs_exports} == yes ]] || mode=manual
     if ! plan=$(_runMaintenanceScript create_update_node.php poolPlan --ip="${NET_fog_server_ip}" --mode="$mode"); then
+        suspendManagedStoragePoolExports
         if _storagePoolExportsWithdrawn; then
             printf 'Warning: additional storage pool exports were withdrawn. The /images export is unaffected. Fix the cause and run the installer again. %s\n' "$plan"
             printf 'Additional storage pool exports were withdrawn. The /images export is unaffected. Fix the cause and run the installer again. %s\n' "$plan" >> "$error_log"
@@ -9739,6 +9788,7 @@ configureAdditionalStoragePools() {
         fi
     elif [[ -n $refused ]] || ! configureStoragePools "$ready"; then
         others=''
+        suspendManagedStoragePoolExports
         if _storagePoolExportsWithdrawn; then
             printf 'Warning: additional storage pool exports were withdrawn. The /images export is unaffected. Fix the cause and run the installer again. See %s.\n' "$error_log"
         else
@@ -9876,13 +9926,19 @@ EOF
         dots "Setting up and starting RPCBind"
         if [[ $systemctl == yes ]]; then
             systemctl is-enabled --quiet rpcbind && true || systemctl enable rpcbind.service >>$error_log 2>&1
-            systemctl is-active --quiet rpcbind && true || systemctl start rpcbind.service >>$error_log 2>&1
+            # A new rpcbind knows no service. NFS must register again, so
+            # restart it below.
+            if ! systemctl is-active --quiet rpcbind; then
+                systemctl start rpcbind.service >>$error_log 2>&1 && nfsServiceChanged=yes
+            fi
             systemctl status rpcbind.service >>$error_log 2>&1
         else
             case ${FOG_os_id} in
                 1)
                     chkconfig rpcbind on >>$error_log 2>&1
-                    $initdpath/rpcbind status >>$error_log 2>&1 || $initdpath/rpcbind start >>$error_log 2>&1
+                    if ! $initdpath/rpcbind status >>$error_log 2>&1; then
+                        $initdpath/rpcbind start >>$error_log 2>&1 && nfsServiceChanged=yes
+                    fi
                     $initdpath/rpcbind status >>$error_log 2>&1
                     ;;
                 3)
@@ -9892,7 +9948,9 @@ EOF
                     # visible symptom was a deploy failing at mount time on a
                     # server whose install said RPCBind was started. See #863.
                     rc-update add rpcbind default >>$error_log 2>&1
-                    rc-service rpcbind status >>$error_log 2>&1 || rc-service rpcbind start >>$error_log 2>&1
+                    if ! rc-service rpcbind status >>$error_log 2>&1; then
+                        rc-service rpcbind start >>$error_log 2>&1 && nfsServiceChanged=yes
+                    fi
                     rc-service rpcbind status >>$error_log 2>&1
                     ;;
             esac
@@ -9949,8 +10007,23 @@ EOF
     fi
     if [[ $nfsExportsChanged == yes ]]; then
         dots "Refreshing changed FOG NFS exports"
-        exportfs -ra >>$error_log 2>&1
-        errorStat $?
+        local exportfsText='' exportfsStatus=0 exportsTable exportsStatus=0
+        exportfsText=$(exportfs -ra 2>&1) || exportfsStatus=$?
+        [[ -z $exportfsText ]] || printf '%s\n' "$exportfsText" >>$error_log
+        # The table decides, see _nfsTable. Only without one the exit code does.
+        if exportsTable=$(_nfsTable); then
+            _nfsTableHas "${STORAGE_image_share_path}" "$exportsTable" &&
+                _nfsTableHas "${STORAGE_image_share_path}/dev" "$exportsTable" || exportsStatus=1
+            [[ $exportsStatus -eq 0 ]] ||
+                echo "The NFS server does not export ${STORAGE_image_share_path} and ${STORAGE_image_share_path}/dev." >>$error_log
+        else
+            exportsStatus=$exportfsStatus
+        fi
+        errorStat $exportsStatus
+        if [[ $exportsStatus -eq 0 && $exportfsStatus -ne 0 ]]; then
+            echo "  ** WARNING: FOG's NFS exports are active, but exportfs reports a fault in the exports of this server:"
+            sed 's/^/  **   /' <<< "${exportfsText:-(no text)}"
+        fi
     fi
 }
 configureSnapins() {
