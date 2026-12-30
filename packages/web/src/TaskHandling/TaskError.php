@@ -494,7 +494,7 @@ class TaskError extends FOGBase
      * @param string $type the TaskLog type constant
      * @param string $text the report body
      *
-     * @return void
+     * @return bool
      */
     public static function _logRow($Task, $type, $text)
     {
@@ -504,7 +504,7 @@ class TaskError extends FOGBase
         // the time the join fails the host row is gone too, which makes this
         // the last moment the name can be recorded at all. See TaskLog's
         // $databaseFields and schema step 341.
-        (new TaskLog())
+        return (bool)(new TaskLog())
             ->set('taskID', $Task->get('id'))
             ->set('stateID', $Task->get('stateID'))
             ->set('createdBy', 'fos')
@@ -567,7 +567,7 @@ class TaskError extends FOGBase
      *
      * @return string
      */
-    private static function _sanitize($raw)
+    public static function _sanitize($raw)
     {
         // Line breaks SURVIVE here; every other control character does not.
         // A stored report is up to MAX_TEXT bytes of trace, and 8K of trace
