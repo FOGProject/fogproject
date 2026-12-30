@@ -44,6 +44,11 @@ hasnt() { [[ " $1 " != *" $2 "* ]] && ok "$3" || bad "$3 (unexpectedly in '$1')"
 
 # shellcheck source=/dev/null
 . "$FUNCS" >/dev/null 2>&1
+# No test may read or write the NFS state of the box that runs it.
+_nfsEtab() { :; }
+_nfsRefreshMarker() { echo "$WORK/pending.$1"; }
+# The table of an NFS server that has each line of the exports files.
+exportsTable() { grep -hv '^#' "$nfsconfig" "${nfsfogexports%/*}"/*.exports 2>/dev/null; return 0; }
 
 # The vhost writer, as createSSLCA runs it.
 engine_block=$(sed -n '/^    case \${WEB_server_engine} in$/,/^    esac$/p' "$FUNCS")
@@ -366,7 +371,7 @@ is "$(grep -cF 'XSendFilePath "/second pool"' "$WORK/apache")" 1 'Apache pool ro
     novhost=no
     echo '/legacy *(ro,fsid=0)' > "$nfsconfig"
     _reloadStoragePoolWeb() { return 0; }
-    exportfs() { return 0; }
+    exportfs() { [[ $1 != -s ]] || exportsTable; }
     nginx() { return 0; }
     _asSvc() { "$@"; }
     mkdir -p "$WORK/activation/pool/dev" "$WORK/activation/replacement/dev"
@@ -396,7 +401,7 @@ is "$(grep -cF 'XSendFilePath "/second pool"' "$WORK/apache")" 1 'Apache pool ro
     WEB_server_engine=nginx
     novhost=no
     _asSvc() { "$@"; }
-    exportfs() { return 0; }
+    exportfs() { [[ $1 != -s ]] || exportsTable; }
     nginx() { return 0; }
     _reloadStoragePoolWeb() { return 0; }
     localPlan=$(printf '42\t%s' "$WORK/no-marker/pool")
@@ -439,7 +444,7 @@ is "$(grep -cF 'XSendFilePath "/second pool"' "$WORK/apache")" 1 'Apache pool ro
     printf '%s\n' '# Written by the FOG installer for additional storage pools.' > "$WORK/withdrawn-pools.exports"
     error_log="$WORK/plan-failure.log"
     : > "$error_log"
-    exportfs() { echo "exportfs $*" >> "$WORK/plan-failure.calls"; }
+    exportfs() { [[ $1 == -s ]] || echo "exportfs $*" >> "$WORK/plan-failure.calls"; }
     _runMaintenanceScript() { echo 'simulated plan failure'; return 1; }
     output=$(configureAdditionalStoragePools) && [[ $output == *'exports were withdrawn'* &&
         $output == *'/images export is unaffected'* && $output == *'run the installer again'* &&
@@ -502,7 +507,7 @@ is "$(grep -cF 'XSendFilePath "/second pool"' "$WORK/apache")" 1 'Apache pool ro
     printf '%s\n' '# Written by the FOG installer for additional storage pools.' > "$WORK/applyfail-pools.exports"
     error_log="$WORK/apply-failure.log"
     : > "$error_log"
-    exportfs() { return 0; }
+    exportfs() { [[ $1 != -s ]] || exportsTable; }
     _runMaintenanceScript() { printf '42\t/new-pool\n'; }
     configureStoragePools() { return 1; }
     output=$(configureAdditionalStoragePools) && [[ $output == *'exports were withdrawn'* &&
@@ -530,7 +535,7 @@ echo "== one storage pool that is not ready (#3997) =="
 # good one has the IDs 4 and 5 and a new count would give it 2 and 3.
 eval "_real$(declare -f configureStoragePools)"
 _asSvc() { "$@"; }
-exportfs() { return 0; }
+exportfs() { [[ $1 != -s ]] || exportsTable; }
 _reloadStoragePoolWeb() { return 0; }
 configureStoragePools() { _realconfigureStoragePools "$1" "$T/web"; }
 _runMaintenanceScript() { printf '%s\n' "$poolPlan"; }
@@ -701,6 +706,7 @@ exportfs() {
     case "$1 $exportfsState" in
         '-s '*) cat "$T/table" ;;
         '-ra stuck') echo 'exportfs: broken stub' >&2; return 1 ;;
+        '-ra silent') ;;
         *)
             grep -hv '^#' "$nfsconfig" "$T"/etc/exports.d/*.exports > "$T/table"
             [[ $exportfsState != admin ]] || { echo 'exportfs: Failed to stat /gone: No such file or directory' >&2; return 1; }
@@ -724,8 +730,37 @@ poolStep "7"$'\t'"$G"
 [[ ! -e $POOLS ]] && grep -q 'exports were withdrawn' "$T/screen" && ok 'exportfs changes nothing: the pools are withdrawn' ||
     bad 'exportfs changes nothing, and the pools stay in the file'
 is "$(grep -c 'the NFS server still exports additional storage pools' "$T/screen")" 1 '...and the screen says that the server still exports them'
+[[ -s $WORK/pending.pools ]] && ok '...and the marker of the refresh stays' || bad '...but no marker of the refresh stays'
+# The plan fails too, so only the marker says that the withdrawal is not done.
 exportfsState=''
-exportfs() { return 0; }
+_runMaintenanceScript() { echo 'no plan'; return 1; }
+poolStep ''
+_runMaintenanceScript() { printf '%s\n' "$poolPlan"; }
+is "$(grep -c "^$G .*fsid=4)" "$T/table") $(ls "$WORK/pending.pools" 2>/dev/null)" '0 ' 'the next run ends the withdrawal, and the marker goes'
+
+# A run was stopped after it wrote the file. The next one has nothing to write.
+newPool="7"$'\t'"$G"$'\n'"8"$'\t'"$T/new"
+: > "$nfsconfig"
+poolStep "$newPool"
+grep -v "^$T/new" "$T/table" > "$T/old-table"
+mv "$T/old-table" "$T/table"
+echo refresh > "$WORK/pending.pools"
+poolStep "$newPool"
+is "$(cat "$T/screen")$(grep -c "^$T/new" "$T/table") $(ls "$WORK/pending.pools" 2>/dev/null)" '2 ' \
+    'a stopped run left a pool without its export: the next run exports it, and the marker goes'
+grep -v "^$T/new" "$T/table" > "$T/old-table"
+mv "$T/old-table" "$T/table"
+poolStep "$newPool"
+is "$(cat "$T/screen")$(grep -c "^$T/new" "$T/table")" 2 '...also without a marker'
+# exportfs answers 0 and changes nothing.
+exportfsState=silent
+mkdir -p "$T/newer/dev"
+poolStep "$newPool"$'\n'"9"$'\t'"$T/newer"
+is "$(grep -c 'exports were withdrawn' "$T/screen") $(ls "$WORK/pending.pools" 2>/dev/null)" "1 $WORK/pending.pools" \
+    'exportfs answers 0 without the new pool: the pools are withdrawn, and the marker stays'
+exportfsState=''
+rm -f "$WORK/pending.pools"
+exportfs() { [[ $1 != -s ]] || exportsTable; }
 
 poolServer manual
 STORAGE_rebuild_nfs_exports=no

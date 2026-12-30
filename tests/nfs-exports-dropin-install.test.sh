@@ -56,6 +56,7 @@ case $1 in
     is-enabled) exit 0 ;;
 esac
 echo "$1 $name" >> /tmp/calls
+[[ $1 != restart || ! -e /tmp/restart.fails ]] || exit 1
 case $1 in
     start|restart) : > "/tmp/active/$name" ;;
     stop) rm -f "/tmp/active/$name" ;;
@@ -93,6 +94,25 @@ install() {
 }
 services() { grep -E '^(start|stop|restart) ' /tmp/calls | tr '\n' ','; }
 warnings() { grep -c 'exportfs reports a fault' /tmp/screen; }
+refreshes() { grep -c '^exportfs -ra$' /tmp/calls; }
+shared() { grep -c "^$1[ /]" /tmp/exportfs.table; }
+MARKER=/etc/fog/nfs-refresh-pending.nfs
+marker() { cat "$MARKER" 2>/dev/null; }
+# stopped <command> <first word> <share>: a run that is killed when it calls that
+# command. All its shells are in a process group of their own.
+stopped() {
+    set -m
+    (
+        run=$BASHPID stopAt="$1 $2"
+        halt() { [[ $* != "$stopAt"* ]] || kill -9 -- "-$run"; }
+        exportfs() { halt exportfs "$@"; command exportfs "$@"; }
+        systemctl() { halt systemctl "$@"; command systemctl "$@"; }
+        install "$3"
+    ) 2>/dev/null &
+    wait "$!" 2>/dev/null
+    is "$?" 137 "a run is stopped at $1 $2"
+    set +m
+}
 
 echo '== a run that changes nothing =='
 install /images
@@ -100,7 +120,7 @@ is "$? $(services)" '0 start rpcbind,start nfs-server,' 'the first run starts th
 is "$(cut -d ' ' -f 1 /tmp/exportfs.table | tr '\n' ' ')" '/images /images/dev ' '...and exports the image share'
 install /images
 is "$? $(services)" '0 ' 'the next run does not start, stop or restart a service'
-is "$(cat /tmp/calls)" '' '...and does not touch the exports'
+is "$(grep -v '^exportfs -s$' /tmp/calls)$(marker)" '' '...and does not touch the exports'
 
 echo '== a line of the administrator names a folder that is gone =='
 echo '/srv/gone *(ro)' > /etc/exports
@@ -127,16 +147,83 @@ install /srv/link
 is "$? $(warnings)" '0 1' 'its export is found under the folder that the link points to'
 
 echo '== exportfs cannot print the table =='
+: > /etc/exports
 touch /tmp/exportfs.no-table
 install /images
-[[ $? -ne 0 ]] && ok 'no table at all: the exit code decides' || bad 'no table at all: the fault is lost'
-# The lines of nfs-utils in etab: a tab, and the options in another order.
+[[ $? -ne 0 ]] && ok 'no table at all: the installer stops, though exportfs -ra answers 0' || bad 'no table at all: the installer goes on'
+is "$(grep -c 'FOG cannot read what the NFS server exports' /tmp/screen)" 1 '...and says why'
+rm /tmp/exportfs.no-table
+install /images
+is "$? $(shared /images)$(marker)" '0 2' 'the table is there again: the next run is right'
+# exportfs -s prints nothing and answers 0. The lines of nfs-utils in etab: a tab,
+# and the options in another order.
+touch /tmp/exportfs.locked
 printf '%s\t*(ro,sync,wdelay,hide,fsid=0,sec=sys,ro)\n' /srv/other /srv/other/dev > /var/lib/nfs/etab
 install /srv/other
-is "$? $(warnings)" '0 1' 'the file of the table is read'
-rm /tmp/exportfs.no-table /var/lib/nfs/etab
+is "$? $(warnings)" '0 1' 'the table is locked: its file is read'
+install /images
+[[ $? -ne 0 ]] && ok 'the table is locked and does not have the share: the installer stops' || bad 'an empty answer of exportfs -s hides that the share is missing'
+rm /tmp/exportfs.locked
+install /images
+is "$? $(shared /images)$(marker)" '0 2' 'it is not locked any more: the next run exports the share'
+
+echo '== a run is stopped =='
+stopped exportfs -ra /srv/other
+is "$(shared /srv/other) $(stat -c '%U %a' "$MARKER" 2>/dev/null)" '0 root 600' 'the server does not have the new file, and a marker of root says so'
+install /srv/other
+is "$? $(shared /srv/other)$(marker)" '0 2' 'the next run has nothing to write, and it refreshes'
+# FOG's lines are there, but the server has not read the last change.
+(umask 077; echo refresh > "$MARKER")
+install /srv/other
+is "$? $(refreshes) $(services)$(marker)" '0 1 ' 'the marker alone is a reason to refresh, not to restart'
+install /srv/other
+is "$? $(refreshes)" '0 0' '...once'
+# The strip of /etc/exports is the first change of an export file.
+printf '/srv/other *(ro,fsid=0)\n/admin *(ro)\n' > /etc/exports
+mv() { [[ ${*: -1} != /etc/exports || ! -e $MARKER ]] || echo 'the marker was first' >> /tmp/calls; command mv "$@"; }
+install /srv/other
+unset -f mv
+is "$(grep -c 'the marker was first' /tmp/calls)" 1 'the marker is written before /etc/exports changes'
 : > /etc/exports
 install /images
+: > /tmp/exportfs.table
+: > /var/lib/nfs/etab
+install /images
+is "$? $(refreshes) $(shared /images)$(marker)" '0 1 2' 'the server lost the lines without a marker: the run refreshes'
+
+echo '== a run is stopped before the restart of the NFS server =='
+rm /etc/nfs.conf.d/fog-nfs.conf
+stopped systemctl restart /images
+is "$(marker)" restart 'the marker says that a restart is due'
+install /srv/other
+is "$? $(services) $(shared /srv/other)$(marker)" '0 restart nfs-server, 2' 'the next run restarts the NFS server, also when its exports change'
+install /srv/other
+is "$? $(services)" '0 ' '...once'
+rm /etc/nfs.conf.d/fog-nfs.conf
+touch /tmp/restart.fails
+install /images
+is "$? $(marker)" '0 restart' 'the restart fails and the old server runs on: the restart stays due'
+rm /tmp/restart.fails
+rm -f /tmp/exportfs.table /var/lib/nfs/etab
+touch /tmp/exportfs.stuck
+install /images
+[[ $? -ne 0 ]] && ok 'the share is not exported after the restart: the installer stops' || bad 'the share is not exported after the restart: the installer goes on'
+is "$(services)$(marker)" 'restart nfs-server,refresh' '...and the marker does not ask for a second restart'
+rm /tmp/exportfs.stuck
+install /images
+is "$? $(services)$(marker)" '0 ' 'the next run does not restart'
+
+echo '== exportfs names the export of FOG =='
+mkdir /srv/nodev
+install /srv/nodev
+[[ $? -ne 0 ]] && ok 'no dev folder: the installer stops, though the line is in the table' || bad 'no dev folder: the installer goes on'
+is "$(shared /srv/nodev) $(warnings) $(grep -c "cannot use FOG's export of /srv/nodev" /tmp/screen)" '2 0 1' '...and it does not call the export active'
+printf '%s *(ro)\n' /srv/other2 /srv/other/gone > /etc/exports
+install /srv/other
+is "$? $(warnings)" '0 1' 'a longer path of the administrator is another folder'
+: > /etc/exports
+install /images
+is "$? $(marker)" '0 ' 'no marker is left'
 
 echo '== rpcbind does not run =='
 # case <name>: NFS runs, and rpcbind does not. A new rpcbind knows no service.

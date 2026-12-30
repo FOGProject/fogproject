@@ -9,13 +9,24 @@
 # space as \040. "-s" prints the table and exits 0.
 #
 #   /tmp/calls              each call, one per line
-#   /tmp/exportfs.table     the table
+#   /tmp/exportfs.table     the table that "-s" prints
+#   /var/lib/nfs/etab       the same table as nfs-utils keeps it, with a tab
+#   /tmp/exportfs.locked    when it exists, the table cannot be locked: "-ra"
+#                           fails and changes nothing, "-s" prints nothing and
+#                           exits 0
 #   /tmp/exportfs.stuck     when it exists, "-ra" fails and changes nothing
 #   /tmp/exportfs.keep      a pattern: "-ra" cannot end these lines, and fails
-#   /tmp/exportfs.no-table  when it exists, "-s" fails
+#   /tmp/exportfs.no-table  when it exists, "-s" fails and etab is not there
 
 echo "exportfs $*" >> /tmp/calls
 table=/tmp/exportfs.table
+etab=/var/lib/nfs/etab
+if [[ -e /tmp/exportfs.locked && ( ${1:-} == -s || ${1:-} == -ra ) ]]; then
+    echo 'exportfs: could not open /var/lib/nfs/.etab.lock for locking: errno 13 (Permission denied)' >&2
+    [[ $1 != -ra ]] || { echo "exportfs: can't lock /var/lib/nfs/etab for writing" >&2; exit 1; }
+    exit 0
+fi
+[[ ! -e /tmp/exportfs.no-table ]] || rm -f "$etab"
 case ${1:-} in
     -s)
         [[ ! -e /tmp/exportfs.no-table ]] || exit 1
@@ -44,6 +55,10 @@ case ${1:-} in
                 printf '%s  %s\n' "${path// /\\040}" "$clients" >> "$table"
             done < "$file"
         done
+        if [[ ! -e /tmp/exportfs.no-table ]]; then
+            mkdir -p "${etab%/*}"
+            sed 's/  /\t/' "$table" > "$etab"
+        fi
         exit "$rc"
         ;;
 esac
