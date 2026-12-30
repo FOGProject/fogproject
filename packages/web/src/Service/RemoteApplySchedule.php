@@ -176,6 +176,9 @@ final class RemoteApplySchedule extends FOGBase
         if (!empty($config['snapinAssignments']) && !$config['hosts']) {
             throw new \RuntimeException(_('Select hosts to apply Snapin assignments.'), 400);
         }
+        if (!empty($config['printerAssignments']) && !$config['hosts']) {
+            throw new \RuntimeException(_('Select hosts to apply printer assignments.'), 400);
+        }
         if (!empty($config['hostSettings']) && !$config['hosts']) {
             throw new \RuntimeException(_('Select hosts to apply host deployment settings.'), 400);
         }
@@ -255,6 +258,7 @@ final class RemoteApplySchedule extends FOGBase
             'imageAssignments' => $config['imageAssignments'] ?? false,
             'hostSettings' => $config['hostSettings'] ?? false,
             'snapinAssignments' => $config['snapinAssignments'] ?? false,
+            'printerAssignments' => $config['printerAssignments'] ?? false,
             'groupIds' => $config['groupIds'] ?? [],
             'site' => $config['site'] ?? 0, 'next' => $enabled ? (int)$row['rasNext'] : 0,
             'attempt' => (int)$row['rasAttempt'], 'success' => (int)$row['rasSuccess'],
@@ -343,6 +347,7 @@ final class RemoteApplySchedule extends FOGBase
                 !empty($config['hostSettings'])
             );
             $snapins = !empty($config['snapinAssignments']) ? self::snapins($read, $snapshot, $config) : null;
+            $printers = !empty($config['printerAssignments']) ? self::printers($read, $snapshot, $config) : null;
             RemoteApply::apply(
                 $id,
                 $snapshot,
@@ -376,13 +381,18 @@ final class RemoteApplySchedule extends FOGBase
                 },
                 '',
                 $config,
-                static function (array $result, string $server, int $visibilityChanges) use ($id, $config, $row, $snapins, $workerHeld, $peerHeld): void {
+                static function (array $result, string $server, int $visibilityChanges) use ($id, $config, $row, $snapins, $printers, $workerHeld, $peerHeld): void {
                     $workerHeld();
                     $peerHeld();
                     if (!empty($config['snapinAssignments'])) {
                         $result += $snapins === null
                             ? ['snapinAssignmentsUnsupported' => true]
                             : self::applySnapins($id, $server, (string)$row['rsPin'], $snapins, $workerHeld, $peerHeld);
+                    }
+                    if (!empty($config['printerAssignments'])) {
+                        $result += $printers === null
+                            ? ['printerAssignmentsUnsupported' => true]
+                            : self::applyPrinters($id, $server, (string)$row['rsPin'], $printers, $workerHeld, $peerHeld);
                     }
                     self::finish($result, $id, $config, $visibilityChanges);
                 }
@@ -411,6 +421,46 @@ final class RemoteApplySchedule extends FOGBase
         if ($records === null) {
             return null;
         }
+        $records = self::selectAssignmentRecords($records, $snapshot, $config);
+        // The metadata Apply below may create hosts. Assignments require an
+        // existing canonical match before the scheduler fetches the catalog.
+        $visible = array_fill_keys(array_column(RemoteHostAssignments::hosts($records), 'id'), true);
+        $apply = array_intersect_key($records, $visible);
+        $catalog = RemoteHostSnapinApply::catalog(
+            static function (int $after) use ($read): array {
+                $path = '/api/v1/snapintransfer' . ($after > 0 ? '?after=' . $after : '');
+                $page = json_decode($read($path), true);
+                return RemoteSnapinSource::catalogPage(is_array($page) ? $page : null, $after);
+            },
+            self::assignmentIds($apply)
+        );
+        return ['apply' => $apply, 'catalog' => $catalog, 'records' => $records];
+    }
+
+    private static function printers(callable $read, array $snapshot, array $config): ?array
+    {
+        $server = $snapshot['serverId'];
+        $records = RemoteHostPrinterApply::fetch($read, $server, true);
+        if ($records === null) {
+            return null;
+        }
+        $records = self::selectAssignmentRecords($records, $snapshot, $config);
+        $visible = array_fill_keys(array_column(RemoteHostAssignments::hosts($records), 'id'), true);
+        $apply = array_intersect_key($records, $visible);
+        $catalog = RemoteHostPrinterApply::catalog(
+            static function (int $after) use ($read): array {
+                $path = RemotePrinterCatalog::PATH . ($after > 0 ? '?after=' . $after : '');
+                return RemotePrinterCatalog::decode($read($path), $after);
+            },
+            $server,
+            self::assignmentIds($apply)
+        );
+        return ['apply' => $apply, 'catalog' => $catalog, 'records' => $records];
+    }
+
+    private static function selectAssignmentRecords(array $records, array $snapshot, array $config): array
+    {
+        $server = $snapshot['serverId'];
         if ($config['groupIds']) {
             [$selected] = RemoteApply::select($snapshot['collections'], $snapshot['refused'], $server, ['groups' => true] + $config);
             $origins = [];
@@ -426,25 +476,18 @@ final class RemoteApplySchedule extends FOGBase
                 ARRAY_FILTER_USE_BOTH
             );
         }
-        // A schedule can add assignments only on hosts that already have a
-        // canonical match. The metadata Apply below may create other hosts.
-        $visible = array_fill_keys(array_column(RemoteHostSnapinApply::hosts($records), 'id'), true);
-        $apply = array_intersect_key($records, $visible);
+        return $records;
+    }
+
+    private static function assignmentIds(array $records): array
+    {
         $ids = [];
-        foreach ($apply as $record) {
+        foreach ($records as $record) {
             foreach ($record['assignments'] as $id) {
                 $ids[$id] = true;
             }
         }
-        $catalog = RemoteHostSnapinApply::catalog(
-            static function (int $after) use ($read): array {
-                $path = '/api/v1/snapintransfer' . ($after > 0 ? '?after=' . $after : '');
-                $page = json_decode($read($path), true);
-                return RemoteSnapinSource::catalogPage(is_array($page) ? $page : null, $after);
-            },
-            array_keys($ids)
-        );
-        return ['apply' => $apply, 'catalog' => $catalog, 'records' => $records];
+        return array_keys($ids);
     }
 
     /** Called under the same peer lock and transaction as the metadata Apply. */
@@ -488,6 +531,38 @@ final class RemoteApplySchedule extends FOGBase
         }
         return ['snapinChanges' => $changed, 'snapinPending' => $pending,
             'snapinWithheld' => RemoteHostSnapinApply::withheld($snapins['records'], $server)];
+    }
+
+    /** Apply direct printer references under the metadata transaction and peer lock. */
+    private static function applyPrinters(
+        int $peer,
+        string $server,
+        string $pin,
+        array $printers,
+        callable $workerHeld,
+        callable $peerHeld
+    ): array {
+        $lock = static function () use ($pin, $workerHeld, $peerHeld): string {
+            $workerHeld();
+            $peerHeld();
+            return $pin;
+        };
+        $changed = 0;
+        $pending = 0;
+        foreach ($printers['apply'] as $id => $record) {
+            try {
+                $result = RemoteHostPrinterApply::take($peer, $server, $id, $record, $printers['catalog'], $lock, '', true);
+                $changed += $result['applied'];
+                $pending += $result['pending'];
+            } catch (\RuntimeException $error) {
+                if ($error->getCode() !== 404) {
+                    throw $error;
+                }
+                // The host no longer resolves within the executing user's scope.
+            }
+        }
+        return ['printerChanges' => $changed, 'printerPending' => $pending,
+            'printerWithheld' => RemoteHostSnapinApply::withheld($printers['records'], $server)];
     }
 
     private static function assumeUser(array $config): void
@@ -568,7 +643,10 @@ final class RemoteApplySchedule extends FOGBase
             'unshared' => $result['unshared'],
             'imageAssignmentsUnsupported' => !empty($result['imageAssignmentsUnsupported']),
             'hostSettingsUnsupported' => !empty($result['hostSettingsUnsupported'])]
-            + array_intersect_key($result, array_flip(['snapinChanges', 'snapinPending', 'snapinWithheld', 'snapinAssignmentsUnsupported']));
+            + array_intersect_key($result, array_flip([
+                'snapinChanges', 'snapinPending', 'snapinWithheld', 'snapinAssignmentsUnsupported',
+                'printerChanges', 'printerPending', 'printerWithheld', 'printerAssignmentsUnsupported',
+            ]));
         $changed = $counts['created'] + $counts['updated'] + $visibilityChanges;
         if ($changed) {
             self::query('UPDATE auditLog SET alAffectedCount=? WHERE alID=?', [$changed, (int)self::$header->get('id')]);
@@ -581,7 +659,8 @@ final class RemoteApplySchedule extends FOGBase
             'UPDATE remoteApplySchedules SET rasSuccess=?,rasNext=?,rasFailures=0,rasStatus=?,rasSummary=? WHERE rasRemoteID=?',
             [$now,$now + 60 * $config['interval'],
                 $counts['conflicts'] || $counts['pending'] || $counts['missing']
-                    || !empty($counts['snapinPending']) || !empty($counts['snapinWithheld']) ? 'review' : 'success',
+                    || !empty($counts['snapinPending']) || !empty($counts['snapinWithheld'])
+                    || !empty($counts['printerPending']) || !empty($counts['printerWithheld']) ? 'review' : 'success',
                 json_encode($counts, JSON_THROW_ON_ERROR),$id]
         );
     }

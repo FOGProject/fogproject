@@ -15,6 +15,20 @@ use FOG\Router\ETag;
 /** Preview and add direct printer assignments through confirmed peer mappings. */
 final class RemoteHostPrinterApply extends FOGBase
 {
+    /** Local assignment history, separate from exported object bindings. */
+    const MEMORY = 'hostprinter';
+
+    public static function fetch(callable $read, string $server, bool $optional = false): ?array
+    {
+        return RemoteHostAssignments::fetch(
+            $read,
+            $server,
+            'printer',
+            _('The verified source does not offer host printer assignments.'),
+            $optional
+        );
+    }
+
     public static function supported(): bool
     {
         return in_array('paremoteapplied', DatabaseManager::tableColumns('printerAssoc'), true);
@@ -71,11 +85,20 @@ final class RemoteHostPrinterApply extends FOGBase
         array $record,
         array $catalog,
         callable $pairLock,
-        string $review
+        string $review,
+        bool $scheduled = false
     ): array {
-        $key = ETag::lastingKey();
+        $key = $scheduled ? '' : ETag::lastingKey();
         return self::$DB->retryTransaction(static function () use (
-            $peer, $server, $sourceHost, $record, $catalog, $pairLock, $review, $key
+            $peer,
+            $server,
+            $sourceHost,
+            $record,
+            $catalog,
+            $pairLock,
+            $review,
+            $key,
+            $scheduled
         ): array {
             $pin = $pairLock();
             Authorization::resetCache();
@@ -108,6 +131,8 @@ final class RemoteHostPrinterApply extends FOGBase
             $linked = array_column($links, null, 'rprSourceID');
             $existing = array_fill_keys(array_column($current, 'paPrinterID'), true);
             $plan = ['host' => $name, 'changes' => [], 'pending' => []];
+            $localServer = RemotePrinterCatalog::serverId();
+            $known = $scheduled ? self::known($localServer, $host) : [];
             $adds = [];
             foreach ($sources as $source) {
                 $entry = $catalog[$source] ?? null;
@@ -119,10 +144,21 @@ final class RemoteHostPrinterApply extends FOGBase
                     $plan['pending'][] = ['source' => $source, 'name' => $entry['name'] ?? ''];
                     continue;
                 }
+                if (!isset($existing[$target]) && isset($known[$target])) {
+                    $plan['pending'][] = ['source' => $source, 'name' => $entry['name']];
+                    continue;
+                }
                 if (!isset($existing[$target]) && !isset($adds[$target])) {
                     $adds[$target] = $target;
                     $plan['changes'][] = ['type' => 'add', 'name' => (string)$link['pAlias'], 'source' => $entry['name']];
                 }
+            }
+            if ($scheduled) {
+                if ($adds) {
+                    self::write($host, $name, $server, array_keys($existing), array_values($adds), true);
+                }
+                self::remember($localServer, $host, $known, $current, $adds);
+                return ['applied' => count($adds), 'pending' => count($plan['pending'])];
             }
             $plan['review'] = hash_hmac('sha256', json_encode(
                 [(int)self::$FOGUser->get('id'), $peer, $server, $pin, $sourceHost, $record,
@@ -137,12 +173,41 @@ final class RemoteHostPrinterApply extends FOGBase
             }
             if ($adds) {
                 self::write($host, $name, $server, array_keys($existing), array_values($adds));
+                self::remember($localServer, $host, self::known($localServer, $host), $current, $adds);
             }
             return ['applied' => count($adds)];
         });
     }
 
-    private static function write(int $host, string $name, string $server, array $before, array $adds): void
+    /** History is keyed by local host and shared by all peers targeting it. */
+    private static function known(string $server, int $host): array
+    {
+        $row = RemotePull::rows(
+            'SELECT raoApplied FROM remoteApplyObjects WHERE raoServerID=? AND raoType=? AND raoSourceID=? FOR UPDATE',
+            [$server, self::MEMORY, $host]
+        )[0] ?? [];
+        return array_fill_keys((array)json_decode((string)($row['raoApplied'] ?? ''), true), true);
+    }
+
+    /**
+     * Keep each printer that the host had, so a scheduled run cannot reverse a
+     * local removal. This includes a printer that a person assigned.
+     */
+    private static function remember(string $server, int $host, array $known, array $current, array $adds): void
+    {
+        $history = $known + array_fill_keys(array_column($current, 'paPrinterID'), true) + array_fill_keys($adds, true);
+        if ($history === $known) {
+            return;
+        }
+        $stored = json_encode(array_keys($history), JSON_THROW_ON_ERROR);
+        RemotePull::write(
+            'INSERT INTO remoteApplyObjects (raoServerID,raoType,raoSourceID,raoSeen,raoApplied) VALUES (?,?,?,?,?)'
+            . ' ON DUPLICATE KEY UPDATE raoApplied=?',
+            [$server, self::MEMORY, $host, '{}', $stored, $stored]
+        );
+    }
+
+    private static function write(int $host, string $name, string $server, array $before, array $adds, bool $scheduled = false): void
     {
         foreach ($adds as $target) {
             RemotePull::write(
@@ -154,7 +219,7 @@ final class RemoteHostPrinterApply extends FOGBase
             'type' => 'remote.printer.assignment', 'subjectType' => 'host', 'subjectID' => $host,
             'subjectLabel' => $name, 'permission' => 'host.edit', 'outcome' => Audit::ALLOWED, 'renderable' => 1,
             'text' => sprintf('Applied printer assignments from server %s', $server),
-        ]);
+        ] + ($scheduled ? ['authSource' => 'schedule'] : []));
         if (1 !== Audit::changes($audit, 'host', $host, [
             'printers' => [implode(',', $before), implode(',', array_merge($before, $adds))],
         ], $name)) {

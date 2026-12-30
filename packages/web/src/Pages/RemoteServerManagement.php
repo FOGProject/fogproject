@@ -237,6 +237,11 @@ class RemoteServerManagement extends FOGPage
                     'schedule-snapinPending' => _('Snapin assignments to review'),
                     'schedule-snapinWithheld' => _('Hosts with Snapin assignments not shared'),
                     'schedule-snapins-unsupported' => _('The source does not offer host Snapin assignments.'),
+                    'schedule-printers' => _('Host printer assignments'),
+                    'schedule-printerChanges' => _('Printer assignments added'),
+                    'schedule-printerPending' => _('Printer assignments to review'),
+                    'schedule-printerWithheld' => _('Hosts with printer assignments not shared'),
+                    'schedule-printers-unsupported' => _('The source does not offer host printer assignments.'),
                     'apply-image-assignments' => _('Apply host image assignments'),
                     'apply-host-settings' => _('Apply host deployment settings'),
                     'apply-host-settings-help' => _('Kernel, kernel arguments, primary disk, init, exit types, AD domain and OU. The source can change what these computers boot.'),
@@ -3478,12 +3483,7 @@ class RemoteServerManagement extends FOGPage
                 $token = self::_readyToken($row);
                 $read = static fn (string $path): string =>
                     self::_request($row, $token, $path, 'GET', 200, self::EXPORT_MAX, 'host.view');
-                $records = RemoteHostAssignments::fetch(
-                    $read,
-                    $server,
-                    'printer',
-                    _('The verified source does not offer host printer assignments.')
-                );
+                $records = RemoteHostPrinterApply::fetch($read, $server);
                 if ($host === 0) {
                     return ['hosts' => RemoteHostAssignments::hosts($records)];
                 }
@@ -3673,6 +3673,7 @@ class RemoteServerManagement extends FOGPage
                     'hosts' => '1' === (string)self::requestParam('hosts', ''),
                     'imageAssignments' => '1' === (string)self::requestParam('imageAssignments', ''),
                     'snapinAssignments' => '1' === (string)self::requestParam('snapinAssignments', ''),
+                    'printerAssignments' => '1' === (string)self::requestParam('printerAssignments', ''),
                     'hostSettings' => '1' === (string)self::requestParam('hostSettings', ''),
                     'groups' => '1' === (string)self::requestParam('groups', ''),
                     'groupIds' => array_map(static fn (string $id) => filter_var($id, FILTER_VALIDATE_INT), $groups),
