@@ -897,6 +897,10 @@ class ImageVerificationManager extends FOGManagerController
      * beside the problems of a check (imageCopyWaits) replaced nothing: only
      * its reason goes.
      *
+     * A row that still has a repair time at the image's generation goes back to
+     * Pending, not to Not Verified: FOG stopped that copy, so its repair is
+     * still open and the same attempt goes on (#4446).
+     *
      * @param int       $imageID   The image.
      * @param int       $nodeID    The storage node.
      * @param bool|null $isRefused The answer of isRefused(), when the caller
@@ -923,10 +927,19 @@ class ImageVerificationManager extends FOGManagerController
             return $cleared;
         }
         $st = self::$DB->link()->prepare(
-            'UPDATE `imageVerifications` SET `ivState` = ?, `ivMessage` = \'\', `ivFailures` = NULL'
+            'UPDATE `imageVerifications` SET `ivState` = IF(`ivRepairAt` IS NOT NULL AND `ivGeneration` ='
+            . ' (SELECT `imageGeneration` FROM `images` WHERE `imageID` = `ivImageID`), ?, ?),'
+            . ' `ivMessage` = \'\', `ivFailures` = NULL'
             . ' WHERE `ivImageID` = ? AND `ivNodeID` = ? AND `ivState` = ? AND `ivFailures` = ?'
         );
-        $done = $st->execute([ImageIntegrity::NOT_VERIFIED, $imageID, $nodeID, ImageIntegrity::FAILED, self::REFUSED]);
+        $done = $st->execute([
+            ImageIntegrity::PENDING,
+            ImageIntegrity::NOT_VERIFIED,
+            $imageID,
+            $nodeID,
+            ImageIntegrity::FAILED,
+            self::REFUSED
+        ]);
         return $done ? $this->markDue($imageID, $nodeID) : false;
     }
     /**
@@ -935,6 +948,8 @@ class ImageVerificationManager extends FOGManagerController
      * ivRepairAt must be set. A Verified result clears it, and so does a
      * Failed one after the window. Without it a Pending row is a request for
      * a check, and an Unavailable row is a copy that no repair is running on.
+     * A refused row (markRefused()) is not open while it lasts; clearRefused()
+     * makes it Pending again when it still has its repair time.
      * _openRepairSql() is the same rule for a statement.
      *
      * @param string      $state         The row's ivState.

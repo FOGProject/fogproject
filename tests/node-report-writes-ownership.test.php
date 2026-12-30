@@ -258,6 +258,9 @@ $t->check(
     'and a check is due',
     \FOG\Util\ImageIntegrity::DUE === (int)wrVal($pdo, 'SELECT `ivRequested` FROM `imageVerifications` WHERE `ivImageID` = 12 AND `ivNodeID` = 3')
 );
+// FOG stopped a repair (#4446): the row still has its repair time.
+$pdo->exec("UPDATE `imageVerifications` SET `ivState` = 'failed', `ivFailures` = '[]', `ivRepairAt` = NOW() WHERE `ivImageID` = 12 AND `ivNodeID` = 3");
+$t->check('verify unrefused of a stopped repair makes it Pending again', true === $mark('A', 'unrefused', 3) && 'pending||1|none' === $state(12, 3));
 foreach (['a check' => "'[{}]'", 'a pull that stopped' => 'NULL'] as $what => $failures) {
     $pdo->exec("UPDATE `imageVerifications` SET `ivState` = 'failed', `ivMessage` = 'x', `ivFailures` = $failures WHERE `ivImageID` = 12 AND `ivNodeID` = 3");
     $mark('A', 'unrefused', 3);

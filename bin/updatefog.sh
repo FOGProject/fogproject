@@ -231,16 +231,6 @@ cd "$workingdir"
 # redirect into a file named "".
 [[ ! -d ./error_logs/ ]] && mkdir -p ./error_logs >/dev/null 2>&1
 error_log="${workingdir}/error_logs/fog_update_error.log"
-# #4441: before the log is emptied, because it can be the log of the run that is
-# busy. A refusal is added to it. installfog.sh, started below, knows that it
-# belongs to this run.
-. ../lib/common/installlock.sh
-takeInstallLock | tee -a "$error_log"
-[[ ${PIPESTATUS[0]} -eq 0 ]] || exit 8
-: > "$error_log"
-# It holds the output of every tool, so only root may read it. What others may
-# see is update-log.txt. The installer's own logs beside it keep their mode.
-chmod 0600 "$error_log"
 
 # ---------------------------------------------------------------------------
 # Unattended runs (fog-update.service). Root writes the status file and the web
@@ -546,6 +536,30 @@ if [[ -n $unattended ]]; then
     fi
 fi
 trap finishUpdate EXIT
+
+# #4441: before the log is emptied, because it can be the log of the run that is
+# busy. installfog.sh, started below, knows that it belongs to this run. After
+# the trap, so that a refused unattended run leaves a status and an update log.
+. ../lib/common/installlock.sh
+lockSaid=$(takeInstallLock)
+if [[ $? -ne 0 ]]; then
+    if [[ -n $unattended ]]; then
+        lockSaid=${lockSaid%%$'\n'*}
+        updateSay "${lockSaid# \* }"
+        updateResult=skipped
+        updateDetail="another FOG installation or update is running"
+        exit 0
+    fi
+    # By hand, the refusal is added to the log.
+    echo "$lockSaid" | tee -a "$error_log"
+    exit 8
+fi
+# The warning when the lock cannot be made.
+[[ -n $lockSaid ]] && echo "$lockSaid"
+: > "$error_log"
+# It holds the output of every tool, so only root may read it. What others may
+# see is update-log.txt. The installer's own logs beside it keep their mode.
+chmod 0600 "$error_log"
 
 
 # Un-exported on purpose: it inverts errorStat so a failed git step returns

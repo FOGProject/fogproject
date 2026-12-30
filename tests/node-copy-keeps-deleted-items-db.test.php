@@ -1296,6 +1296,65 @@ $pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new");
 $rows->markRefused($new, 2, 'deleted');
 $t->check('a copy with no problems has the reason in its own row only', $rows->isRefused($new, 2) && !$waits->hasRefusal($new, 2));
 
+// FOG stops a running repair because of a refusal. The repair stays open, so
+// the attempt goes on once nothing stops the copy (#4446).
+$reached = new \ReflectionMethod(\FOG\Service\FOGService::class, '_repairCapReached');
+$reached->setAccessible(true);
+$copies = new \ReflectionProperty(\FOG\Service\FOGService::class, 'imageCopies');
+$copies->setAccessible(true);
+$obj = new \FOG\Items\Image($new);
+// Three attempts on a copy that was Verified, the third still running.
+$repairing = static function () use ($pdo, $rows, $new): array {
+    $pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new");
+    $rows->record($new, 2, ['generation' => 1, 'state' => 'verified', 'lastSuccess' => '2026-01-01 00:00:00', 'lastSuccessGeneration' => 1]);
+    for ($i = 0; $i < 3; $i++) {
+        $rows->markRepairing($new, 2, 1);
+    }
+    // An older window, so that a new one would differ.
+    $pdo->exec("UPDATE `imageVerifications` SET `ivRepairAt` = '2026-01-02 00:00:00' WHERE `ivImageID` = $new");
+    return $rows->currentRow($new, 2);
+};
+$before = $repairing();
+$rows->markRefused($new, 2, 'deleted');
+$during = $rows->isRefused($new, 2);
+$rows->clearRefused($new, 2);
+$now = $rows->currentRow($new, 2);
+$t->check(
+    'a stopped repair is Pending again, with its count and window (' . json_encode($now) . ')',
+    3 === $before['repairAttempts'] && $during && 'pending' === $now['state']
+        && ImageIntegrity::DUE === $now['requested']
+        && 3 === $now['repairAttempts'] && '2026-01-02 00:00:00' === $now['repairAt']
+);
+$t->check(
+    'and it is neither confirmed nor a failed source',
+    !\FOG\Service\FOGService::copyConfirmed($new, 2, 1, true) && !$rows->sourceFailed($new, 2, 1)
+);
+$t->check('its third attempt has not used up the limit', false === $reached->invoke(null, $obj, 2));
+$kind = $rows->markRepairing($new, 2, 1, true, false);
+$now = $rows->currentRow($new, 2);
+$t->check(
+    'the next mark continues the same attempt (' . json_encode($now) . ')',
+    false === $kind && 3 === $now['repairAttempts'] && '2026-01-02 00:00:00' === $now['repairAt']
+);
+$repairing();
+$copies->setValue(null, ["$new|2" => 1]);
+$rows->markRefused($new, 2, 'deleted');
+$rows->clearRefused($new, 2);
+$t->check('a copy that ended by itself before the refusal still counts', true === $reached->invoke(null, $obj, 2));
+$copies->setValue(null, []);
+$repairing();
+$pdo->exec("UPDATE `imageVerifications` SET `ivRepairAt` = NULL WHERE `ivImageID` = $new");
+$rows->markRefused($new, 2, 'deleted');
+$rows->clearRefused($new, 2);
+$t->check('with no repair time, the copy is Not Verified (' . $shown($new, 2) . ')', 'notverified: ' === $shown($new, 2));
+$repairing();
+$rows->markRefused($new, 2, 'deleted');
+$pdo->exec("UPDATE `images` SET `imageGeneration` = 2 WHERE `imageID` = $new");
+$rows->clearRefused($new, 2);
+$t->check('after a new capture, the copy is Not Verified (' . $shown($new, 2) . ')', 'notverified: ' === $shown($new, 2));
+$pdo->exec("UPDATE `images` SET `imageGeneration` = 1 WHERE `imageID` = $new");
+$pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new");
+
 // The same in whole passes, by both ways. The copy was Verified once at this
 // generation, so with Pending and Unavailable it reads as confirmed.
 foreach (['failed' => 0, 'pending' => ImageIntegrity::REQUESTED, 'unavailable' => 0] as $is => $requested) {
