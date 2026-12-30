@@ -137,7 +137,7 @@ $t->check('late and replayed samples preserve stored evidence', 200 === $send($p
 $t->check('closing a partition and opening another resets its counter', 200 === $send($payload(1, 5, null, 1, true))
     && 200 === $send($payload(1, 6, 1, 2)) && 1 === $evidence(1)['bytes']);
 $t->check('health reading cannot change native task or session states',
-    [3, 3, 2] === array_map('intval', $pdo->query('SELECT taskStateID FROM tasks WHERE taskID < 9 ORDER BY taskID')->fetchAll(PDO::FETCH_COLUMN))
+    [3, 3, 2] === array_map('intval', $pdo->query('SELECT taskStateID FROM tasks WHERE taskID < 9 ORDER BY taskID')->fetchAll(\PDO::FETCH_COLUMN))
     && 3 === (int)$pdo->query('SELECT msState FROM multicastSessions WHERE msID=5')->fetchColumn());
 
 $pdo->exec("INSERT INTO sites (siteID, siteName) VALUES (1, 'fixture')");
