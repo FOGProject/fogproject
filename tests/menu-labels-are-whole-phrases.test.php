@@ -127,7 +127,7 @@ eval('class MenuProbe { ' . $lifted . '
  */
 $nodes = [
     'group' => 'Group', 'host' => 'Host', 'image' => 'Image',
-    'ipxe' => 'Ipxe Menu', 'module' => 'Module', 'printer' => 'Printer',
+    'ipxe' => 'iPXE Menu', 'module' => 'Module', 'printer' => 'Printer',
     'role' => 'Role', 'site' => 'Site', 'snapin' => 'Snapin',
     'software' => 'Software',
     'storagegroup' => 'Storage Group', 'storagenode' => 'Storage Node',

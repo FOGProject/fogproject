@@ -1491,8 +1491,8 @@ abstract class FOGPage extends FOGBase
                 // One page: the list and the add card share it (ADR 0055).
                 return ['list' => _('List Remote FOG Servers')];
             case 'ipxe':
-                return ['list' => _('List All Ipxe Menus'),
-                        'add' => _('Create New Ipxe Menu')];
+                return ['list' => _('List All iPXE Menus'),
+                        'add' => _('Create New iPXE Menu')];
             case 'winpe':
                 return ['list' => _('List All WinPE Boot Media'),
                         'add' => _('Create New WinPE Boot Media')];
@@ -3047,7 +3047,8 @@ abstract class FOGPage extends FOGBase
                         $add = ob_get_clean();
                         $modals .= self::makeModal(
                             'createnewModal',
-                            _('Create New') . ' ' . ucfirst(_($node)),
+                            self::_nodeMenuStrings($node)['add']
+                                ?? _('Create New') . ' ' . ucfirst(_($node)),
                             $add,
                             self::makeButton(
                                 'closecreateModal',

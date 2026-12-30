@@ -118,8 +118,9 @@ const PINNED = [
     // The two ipxe pages are re-pinned for the WinPE media select (#2914),
     // the only change: a select with a (none) option and its help text; and
     // again for the ids and names in its options, which the fake rows did not
-    // carry before (#3293).
-    'ipxe add' => '930b7e483736d6aec15ca539d2be41568c8688dd:6121:0',
+    // carry before (#3293). The add page once more for its title, which now
+    // says iPXE (#4465).
+    'ipxe add' => 'a4066b19c8aefdbc26dda27e5a182fdceb1c79e3:6121:0',
     'ipxe addModal' => 'a37c35004fe5153cc577e7bff8b0a90958ccfc7f:5790:0',
     'storagenode add' => '087b8f2fd98290a057c36af999e391a237992d05:7876:0',
     'storagenode addModal' => '5c0656f8c5f0f55f6c49bc3d3fdb78eb9f34ff5f:7528:0',
