@@ -21353,6 +21353,10 @@ msgstr "está protegido, no se permite la eliminación"
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr ""
 
+#, fuzzy
+msgid "The task this machine started is no longer active."
+msgstr "Impresora ya existe"
+
 msgid "The task type ids that need an init image."
 msgstr ""
 

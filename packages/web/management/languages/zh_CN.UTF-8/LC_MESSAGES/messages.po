@@ -21260,6 +21260,10 @@ msgstr "|文件或无法达成通道"
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr ""
 
+#, fuzzy
+msgid "The task this machine started is no longer active."
+msgstr "不复存在"
+
 msgid "The task type ids that need an init image."
 msgstr ""
 

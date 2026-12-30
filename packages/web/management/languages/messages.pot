@@ -18504,6 +18504,9 @@ msgstr ""
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr ""
 
+msgid "The task this machine started is no longer active."
+msgstr ""
+
 msgid "The task type ids that need an init image."
 msgstr ""
 
