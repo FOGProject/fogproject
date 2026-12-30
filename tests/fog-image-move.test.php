@@ -287,6 +287,13 @@ file_put_contents("$work/bin/dd", "#!/bin/sh\nprintf y | /usr/bin/dd of=\"\${1#i
 chmod("$work/bin/dd", 0755);
 [$token, $from, $to] = $plan();
 $t->check('a copy that is not the same on the disk', 'failed none compare' === $do($token) && !file_exists($to) && is_file("$from/d1p1.img"));
+if (0 !== posix_geteuid()) {
+    // dd runs between the copy and the read of it.
+    file_put_contents("$work/bin/dd", "#!/bin/sh\nchmod 0 \"\${1#if=}\"\n");
+    [$token, $from, $to] = $plan();
+    $t->check('a copy that cannot be read again is not a fault of the old disk: ' . ($said = $do($token)), 'failed none reread' === $said
+        && !file_exists($to) && is_file("$from/d1p1.img"));
+}
 unlink("$work/bin/dd");
 
 // ==== Each target but the private folder of the token is refused, and stays.

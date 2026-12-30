@@ -208,7 +208,7 @@ final class ImageMoveFiles
         if (!is_array($result) || ($result['token'] ?? null) !== $token
             || !in_array($result['state'] ?? null, ['copied', 'failed'], true)
             || !in_array($result['manifest'] ?? null, ['full', 'extra', 'mismatch', 'none'], true)
-            || !in_array($result['reason'] ?? null, ['', 'plan', 'read', 'write', 'type', 'sync', 'compare', 'stopped'], true)
+            || !in_array($result['reason'] ?? null, ['', 'plan', 'read', 'reread', 'write', 'type', 'sync', 'compare', 'stopped'], true)
         ) {
             return $bad;
         }

@@ -3517,6 +3517,8 @@ class ImageManagement extends FOGPage
             . '<p class="mb-1" id="image-move-message">' . \Initiator::e($body['message']) . '</p>'
             . '<p class="mb-1" id="image-move-by">' . \Initiator::e($body['by']) . '</p>'
             . '<p class="mb-0" id="image-move-updated">' . \Initiator::e($body['updated']) . '</p></div>'
+            . '<div id="image-move-kept" role="status" class="alert alert-info mt-3 text-break' . $isHidden('' === $body['kept']) . '">'
+            . \Initiator::e($body['kept']) . '</div>'
             . '<div id="image-move-canceled" role="status" class="alert alert-info mt-3 d-none"></div>';
         // The permission of a start, a cancel and a retry is one and the same.
         if (!self::mayPost('image', 'movecurrent')) {
@@ -3541,10 +3543,11 @@ class ImageManagement extends FOGPage
      * What the card of the move shows, in the words of the page. The nodes, the
      * pools and the job come from ImageMoveJob, as for the API.
      *
-     * @return array{places: string, options: string, placesKey: string, step: string, message: string, by: string, updated: string, cancel: string, confirm: string, shown: string, needsHelp: bool, canRetry: bool, canCancel: bool, isActive: bool, isRunning: bool}
+     * @return array{places: string, options: string, placesKey: string, step: string, message: string, by: string, updated: string, cancel: string, close: string, confirm: string, shown: string, kept: string, needsHelp: bool, canRetry: bool, canCancel: bool, isActive: bool, isRunning: bool}
      *         places, options, confirm: escaped HTML. placesKey changes when
      *         places or options does. shown: the page sends it with a cancel
-     *         and a retry, see ImageMoveJob::status(). isActive: there is a job, so no other one
+     *         and a retry, see ImageMoveJob::status(). kept: why the last move
+     *         left the old files, '' when it did not. isActive: there is a job, so no other one
      *         can start. isRunning: the answer can change by itself, so the page
      *         asks again
      */
@@ -3573,10 +3576,16 @@ class ImageManagement extends FOGPage
         $places = self::listTable('image-move-places-table', [_('Storage Node'), _('Storage Pool'), _('State')], $rows);
         $body = [
             'places' => $places, 'options' => $options, 'placesKey' => md5($places . $options),
-            'step' => $step, 'message' => '', 'by' => '', 'updated' => '', 'cancel' => '', 'confirm' => '', 'shown' => '',
+            'step' => $step, 'message' => '', 'by' => '', 'updated' => '', 'cancel' => '', 'close' => _('Close'), 'confirm' => '', 'shown' => '', 'kept' => '',
             'needsHelp' => false, 'canRetry' => false, 'canCancel' => false, 'isActive' => false, 'isRunning' => false
         ];
         if (!$job) {
+            $kept = ImageMoveJob::lastKept($id);
+            if ($kept) {
+                $body['kept'] = strtr(_('The last move, {time}, on storage node {node}: {text}'), [
+                    '{time}' => self::_shownTime($kept['time']), '{node}' => $kept['node'], '{text}' => $kept['text']
+                ]);
+            }
             return $body;
         }
         $isNew = in_array($job['state'], [ImageMoveJob::SWITCHED, ImageMoveJob::RETIRING], true);

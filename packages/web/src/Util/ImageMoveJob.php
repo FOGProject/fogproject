@@ -250,6 +250,43 @@ final class ImageMoveJob extends FOGBase
         }, self::LABEL);
     }
 
+    /**
+     * What FOG said when it ended the last move of an image and kept the old
+     * files. The job is gone then, so this is its audit row. The next move, or
+     * the end of the audit row, ends it.
+     *
+     * The caller checks image.view and the object scope of the image.
+     *
+     * @return array{text: string, time: string, node: string}|null time: as
+     *         stored. node: its name. Null when the last move had another end,
+     *         when there is a move now, and when the storage node is not there
+     *         any more or the user must not see it
+     */
+    public static function lastKept(int $imageID): ?array
+    {
+        return WimImport::guard(static function () use ($imageID): ?array {
+            self::_assertMain();
+            if (false !== self::_query('SELECT 1 FROM imageMoveJobs WHERE imjImageID = ?', [$imageID])->fetchColumn()) {
+                return null;
+            }
+            // The index alSubject finds the rows of the image.
+            $row = self::_query(
+                "SELECT alType, alText, alCreatedTime FROM auditLog WHERE alSubjectType = 'image' AND alSubjectID = ?"
+                . ' AND alType IN (?, ?, ?, ?) ORDER BY alID DESC LIMIT 1',
+                [$imageID, Audit::IMAGE_MOVE_REQUESTED, Audit::IMAGE_MOVE_COMPLETED, Audit::IMAGE_MOVE_KEPT, Audit::IMAGE_MOVE_CANCELED]
+            )->fetch(\PDO::FETCH_ASSOC);
+            // The start of the text is the one of _audit().
+            if (!$row || Audit::IMAGE_MOVE_KEPT !== $row['alType']
+                || 1 !== preg_match('/\ANode ([1-9]\d{0,9}), pool \d+ to \d+\. (.+)\z/s', $row['alText'], $part)
+                || !self::isPlaceSeen($imageID, (int)$part[1])
+            ) {
+                return null;
+            }
+            $node = new StorageNode((int)$part[1]);
+            return $node->isValid() ? ['text' => $part[2], 'time' => $row['alCreatedTime'], 'node' => (string)$node->get('name')] : null;
+        }, self::LABEL);
+    }
+
     /** The answer of status() for a row. */
     private static function _view(array $job): array
     {
@@ -1376,7 +1413,7 @@ final class ImageMoveJob extends FOGBase
         $stays = self::_snapinsStay($plan['snapins'], [$folder]);
         $text = sprintf(_('%1$s The old files stay in %2$s.'), $why, $folder)
             . ((int)$job['imjDeleting'] ? ' ' . _('This folder can be incomplete.') : '')
-            . ' ' . ('' !== $stays ? $stays : _('Check that the image deploys, then delete the folder by hand.'));
+            . ' ' . ('' !== $stays ? $stays : _('Check that the image deploys and that no other image uses the folder. Then delete the folder by hand.'));
         self::$DB->retryTransaction(static function () use ($job, $plan, $text): void {
             self::_end($job, $plan, Audit::IMAGE_MOVE_KEPT, $text);
         });
@@ -1503,8 +1540,8 @@ final class ImageMoveJob extends FOGBase
         }
         $next = self::_snapinsLeft($job, $plan, $isShort);
         if ('' === $next) {
-            $next = $isOne ? _('Check that the image deploys, then delete the folder by hand.')
-                : _('Check that the image deploys, then delete each of these folders by hand if it is there.');
+            $next = $isOne ? _('Check that the image deploys and that no other image uses the folder. Then delete the folder by hand.')
+                : _('Check that the image deploys and that no other image uses these folders. Then delete each of these folders by hand if it is there.');
         }
         return sprintf(_('The old files can stay in: %s.'), $folders)
             . (1 === (int)$job['imjDeleting'] ? ' ' . _('This folder can be incomplete.') : '')
@@ -1520,6 +1557,7 @@ final class ImageMoveJob extends FOGBase
         $texts = [
             'plan' => _('The storage node could not start the copy. Check that the new storage pool is mounted.'),
             'read' => _('The storage node could not read a file of the image. Check the disk of the old storage pool.'),
+            'reread' => _('The storage node could not read the copy again. Check the disk of the new storage pool.'),
             'write' => _('The storage node could not write the copy. Check the disk of the new storage pool and its free space.'),
             'type' => _('The folder of the image has a link or a special file.'),
             'sync' => _('The storage node could not write the copy to the disk. Check the disk of the new storage pool.'),
@@ -1779,6 +1817,7 @@ final class ImageMoveJob extends FOGBase
             'type' => $type, 'subjectType' => 'image', 'subjectID' => $imageID,
             'subjectLabel' => (string)(new Image($imageID))->get('name'),
             'permission' => 'image.edit', 'outcome' => Audit::ALLOWED, 'renderable' => 1,
+            // lastKept() reads the start of it.
             'text' => trim(sprintf('Node %d, pool %d to %d. %s', $nodeID, $plan['source'], $plan['target'], $text)),
         ];
         if (!in_array($type, [Audit::IMAGE_MOVE_REQUESTED, Audit::IMAGE_MOVE_CANCELED], true)) {

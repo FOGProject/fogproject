@@ -269,7 +269,12 @@ function copyImage(array $plan, callable $wanted): string
         // the read from the cache.
         runChild(['dd', 'if=' . $plan['to'] . '/' . $name, 'iflag=nocache', 'count=0'], $wanted);
     }
-    $copy = walk($plan['to'], null, $wanted);
+    try {
+        $copy = walk($plan['to'], null, $wanted);
+    } catch (\DomainException $end) {
+        // `read` is for the disk of the source.
+        throw 'read' === $end->getMessage() ? new \DomainException('reread') : $end;
+    }
     ksort($source, SORT_STRING);
     ksort($copy, SORT_STRING);
     if ($copy !== $source) {
