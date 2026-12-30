@@ -16,6 +16,7 @@ use FOG\Pages\HostManagement;
 use FOG\Router\RouteRequest;
 use FOG\Router\V2Routes;
 use FOG\Router\V2Service;
+use FOG\Service\NodeWrites;
 use FOG\Util\BiosCredential;
 use FOG\Util\StoredSecret;
 
@@ -102,6 +103,17 @@ $t->check('stored row opens to verbatim input but contains no encoded password',
 $t->check('host in another site is outside the credential permission', $refuses(403, static function () use ($plain) {
     BiosCredential::set(new Host(4), $plain);
 }));
+NodeWrites::useForTest(null, true);
+try {
+    $t->check('HTTPS storage nodes cannot manage, check presence or change a BIOS credential', !BiosCredential::secureRequest()
+        && !BiosCredential::canManage($host) && $refuses(403, static function () use ($host) {
+            BiosCredential::configured($host);
+        }) && $refuses(403, static function () use ($host) {
+            BiosCredential::set($host, null);
+        }) && $stored() === $crypted);
+} finally {
+    NodeWrites::useForTest();
+}
 
 $pageClass = new \ReflectionClass(HostManagement::class);
 $page = $pageClass->newInstanceWithoutConstructor();

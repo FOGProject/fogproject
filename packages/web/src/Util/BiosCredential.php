@@ -33,7 +33,7 @@ final class BiosCredential extends FOGBase
 
     public static function secureRequest(): bool
     {
-        return HttpsOnly::requestIsHttps(
+        return !NodeWrites::active() && HttpsOnly::requestIsHttps(
             $_SERVER,
             (string)self::getSetting('FOG_API_TRUSTED_PROXIES')
         );

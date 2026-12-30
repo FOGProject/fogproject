@@ -416,6 +416,7 @@ PUT /host-software/{id} HostSoftware_Replace
 PUT /host-spoolers/{id} HostSpooler_Replace
 PUT /host-user-sessions/{id} HostUserSession_Replace
 PUT /hosts/{id} Host_Replace
+PUT /hosts/{id}/bios-credential Host_SetBiosCredential
 PUT /image-associations/{id} ImageAssociation_Replace
 PUT /image-generations/{id} ImageGeneration_Replace
 PUT /image-partition-types/{id} ImagePartitionType_Replace

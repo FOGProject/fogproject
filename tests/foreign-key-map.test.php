@@ -619,6 +619,8 @@ $expected = [
     // (gh3128-current-move-jobs). `work` and CASCADE both ways.
     'imageMoveJobs.imjImageID',
     'imageMoveJobs.imjNodeID',
+    // The local BIOS credential has no lifecycle beyond its registered host.
+    'hostBiosCredentials.hbcHostID',
     // Plugin groups, named for the plugin rather than numbered. Each
     // lands in that plugin's own repo, in an appended step of its
     // manager's schema(); see fog-plugins tests/foreign-keys.test.php,

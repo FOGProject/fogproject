@@ -8370,7 +8370,7 @@ class HostManagement extends FOGPage
             'application/x-www-form-urlencoded',
             true
         );
-        echo '<input type="hidden" name="_csrf" value="' . \Initiator::e(CSRF::token()) . '">';
+        echo '<input type="hidden" name="_csrf" value="' . \Initiator::e(CSRF::token()) . '"' . self::fogNoField() . '>';
         echo '<div class="card"><div class="card-body">';
         echo '<p id="bios-credential-status">' . \Initiator::e(
             $configured ? _('A BIOS supervisor password is stored.') : _('No BIOS supervisor password is stored.')
@@ -8379,7 +8379,7 @@ class HostManagement extends FOGPage
             . \Initiator::e(_('New BIOS supervisor password')) . '</label>';
         echo '<input id="bios-supervisor-password" name="bios_password" '
             . 'class="form-control" type="password" autocomplete="new-password" maxlength="'
-            . BiosCredential::MAX_BYTES . '">';
+            . BiosCredential::MAX_BYTES . '"' . self::fogNoField() . '>';
         echo '</div><div class="card-footer">';
         echo '<button class="btn btn-primary" type="submit" name="bios_action" value="set">'
             . \Initiator::e(_('Save Password')) . '</button> ';

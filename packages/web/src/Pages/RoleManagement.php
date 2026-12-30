@@ -48,7 +48,7 @@ class RoleManagement extends FOGPage
      * @var array
      */
     private const AREA_GROUPS = [
-        ['host', 'group', 'task', 'regprofile', 'hardwaremodel'],
+        ['host', 'group', 'task', 'regprofile', 'hardwaremodel', 'bioscredential'],
         ['image', 'postdownload', 'fossecret', 'ipxe', 'winpe', 'bootpin'],
         [
             'storagegroup', 'storagenode', 'nodeshare', 'syncpath',

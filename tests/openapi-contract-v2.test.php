@@ -135,9 +135,12 @@ if (!$iso['isolated'] && getenv('CI')) {
 // The webhook signing key: a key file this run owns.
 mkdir($iso['pki'] . '/secrets', 0700, true);
 file_put_contents($iso['pki'] . '/secrets/webhook.key', str_repeat('ab', 32));
+file_put_contents($iso['pki'] . '/secrets/stored.key', bin2hex(random_bytes(32)) . "\n");
 $db = cfxBuild();
 $pdo = wsafePdo($db);
 $canaries = cfxCanaries($pdo);
+$biosPassword = 'walk-bios-' . bin2hex(random_bytes(12));
+$canaries[$biosPassword] = 'BIOS credential request';
 // The first image has no operating system. The edit service reads such an
 // image as missing on every version, so give it one.
 $pdo->exec('UPDATE `images` SET `imageOSID` = (SELECT MIN(`osID`) FROM `os`) WHERE `imageOSID` IS NULL');
@@ -705,6 +708,50 @@ $firmwareMinimums = (static function () use ($send, $note) {
         $note('firmware minimums did not round-trip through the documented write and read operations');
     }
 })();
+$biosCredential = (static function () use ($send, $note, $pdo, $biosPassword) {
+    $path = '/hosts/{id}/bios-credential';
+    $input = ['password' => $biosPassword];
+    $stored = static function () use ($pdo): string {
+        return (string)$pdo->query('SELECT hbcSealed FROM hostBiosCredentials WHERE hbcHostID = 1')->fetchColumn();
+    };
+    $http = yield from $send('PUT', $path, 1, '', $input, ['HTTPS' => 'off']);
+    if (403 !== $http['status'] || '' !== $stored()) {
+        $note('BIOS credential management over HTTP answered ' . $http['status'] . ' or saved a value');
+    }
+
+    // Let the restricted caller see and edit host 1 so the management check
+    // is exercised after the router's native site boundary.
+    $pdo->exec("INSERT INTO sites (siteName) VALUES ('bios-credential-contract')");
+    $site = (int)$pdo->lastInsertId();
+    try {
+        $pdo->prepare('INSERT INTO siteUserMembers (sumSiteID, sumUserID) VALUES (?, 1)')->execute([$site]);
+        $pdo->prepare('INSERT INTO siteHostMembers (shmSiteID, shmHostID) VALUES (?, 1)')->execute([$site]);
+        $useOnly = yield from $send('PUT', $path, 1, '', $input, ['SNAP_PERMS' => 'host.view,host.edit,bioscredential.use']);
+        if (403 !== $useOnly['status'] || '' !== $stored()) {
+            $note('BIOS credential management with a use-only permission answered ' . $useOnly['status'] . ' or saved a value');
+        }
+    } finally {
+        $pdo->prepare('DELETE FROM sites WHERE siteID = ?')->execute([$site]);
+    }
+
+    $missing = yield from $send('PUT', $path, 1, '', new \stdClass());
+    if (400 !== $missing['status'] || '' !== $stored()) {
+        $note('BIOS credential management without a password member answered ' . $missing['status'] . ' or saved a value');
+    }
+
+    $save = yield from $send('PUT', $path, 1, '', $input);
+    $sealed = $stored();
+    $read = yield from $send('GET', '/hosts/{id}', 1);
+    $remove = yield from $send('PUT', $path, 1, '', ['password' => null]);
+    if (204 !== $save['status'] || 'no-store' !== ($save['headers']['cache-control'] ?? '')
+        || !\FOG\Util\StoredSecret::isSealed($sealed) || 200 !== $read['status']
+        || false !== strpos($read['body'], $sealed)
+        || 204 !== $remove['status'] || 'no-store' !== ($remove['headers']['cache-control'] ?? '')
+        || '' !== $stored()
+    ) {
+        $note('BIOS credentials must save sealed, stay out of host reads and clear through the documented write-only operation');
+    }
+})();
 // The log files of a node are no list of a path with no id, so the generic
 // walk does not reach them.
 $logs = (static function () use ($send, $names, $note, $down) {
@@ -741,7 +788,7 @@ $logs = (static function () use ($send, $names, $note, $down) {
         $note("$path: a node that does not answer answered " . $off['status'] . ' ' . $off['body']);
     }
 })();
-$keepJobs = [$tasks(), $actions(), $secrets(), $firmwareMinimums, $logs];
+$keepJobs = [$tasks(), $actions(), $secrets(), $firmwareMinimums, $biosCredential, $logs];
 $writeJobs = [];
 foreach ($doc['paths'] as $template => $item) {
     // Before the writes, and beside the reads: none of these changes a row.

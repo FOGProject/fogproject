@@ -1967,7 +1967,8 @@ final class V2OpenAPI extends FOGBase
             ),
             'BiosCredentialChange' => self::_object([
                 'password' => [
-                    'type' => ['string', 'null'],
+                    'type' => 'string',
+                    'nullable' => true,
                     'format' => 'password',
                     'writeOnly' => true,
                     'maxLength' => BiosCredential::MAX_BYTES,
