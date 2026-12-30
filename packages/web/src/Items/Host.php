@@ -3508,7 +3508,6 @@ class Host extends FOGController
                 );
                 if (null !== $captureImageID) {
                     $Task->set('image', $Image);
-                    $Task->set('StorageGroup', $StorageGroup);
                 }
                 if ($edition['wimIndex'] > 0) {
                     $Task->set('image', $edition['image']);
