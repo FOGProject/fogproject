@@ -54,11 +54,20 @@ mkdir -p /tmp/bin
 cat > /tmp/bin/findmnt <<'EOF'
 #!/bin/bash
 if [[ "$*" == '-rn -o UUID --target '* ]]; then
-    source=$(/usr/bin/findmnt -rn -o SOURCE --target "$5") || exit 1
-    # The part in brackets is the folder of a bind mount.
-    source=${source%%\[*}
-    [[ ! -e /tmp/uuid/$source ]] || { cat "/tmp/uuid/$source"; exit; }
-    echo "${source//_/-}"
+    sources=$(/usr/bin/findmnt -rn -o SOURCE --target "$5") || exit 1
+    # The real one prints a line for each mount at the place, and an empty one
+    # for a mount with no UUID.
+    while IFS= read -r source; do
+        # The part in brackets is the folder of a bind mount.
+        source=${source%%\[*}
+        if [[ $source == no_uuid ]]; then
+            echo
+        elif [[ -e /tmp/uuid/$source ]]; then
+            cat "/tmp/uuid/$source"
+        else
+            echo "${source//_/-}"
+        fi
+    done <<< "$sources"
     exit
 fi
 exec /usr/bin/findmnt "$@"
@@ -263,6 +272,31 @@ run "$(line 7 good)" "$(printf '8\t/srv/two\tnew-uuid')"
 is "$(rows)$(ids "$V4" "${A}8")" "$(both 7 8)$eight" 'the new UUID is recorded: the alias is back with its IDs'
 rm /tmp/uuid/disk_two
 run "$(line 7 good)" "$(line 8 two)"
+
+echo '== two mounts at the place of a pool =='
+mount --bind /srv/two /srv/two
+is "$(findmnt -rn -o UUID --target /srv/two)" $'disk-two\ndisk-two' 'one disk is mounted twice'
+reboot
+is "$? $(rows)" "0 $(both 7 8)" 'boot: one disk that is mounted twice has its alias'
+is "$(cat "${A}8/name")" two 'and the alias shows the pool'
+umount "${A}8/dev" "${A}8"
+umount /srv/two
+mount -t tmpfs -o mode=0755 no_uuid /srv/two && mkdir /srv/two/dev
+reboot
+is "$? $(rows)" "0 $(both 7)" 'a mount with no UUID above the disk: no alias'
+umount /srv/two
+mount -t tmpfs -o mode=0755 disk_other /srv/two && mkdir /srv/two/dev
+reboot
+is "$? $(rows)" "0 $(both 7)" 'another disk above the disk: no alias'
+umount /srv/two
+mkdir /srv/under
+mount -t tmpfs -o mode=0755 no_uuid /srv/under
+mount -t tmpfs -o mode=0755 disk_under /srv/under && mkdir /srv/under/dev
+run "$(line 7 good)" "$(line 8 two)" "$(line 11 under)"
+is "$(rows)" "$(both 7 8)" 'a mount with no UUID below the disk: no alias'
+umount /srv/under /srv/under
+run "$(line 7 good)" "$(line 8 two)"
+is "$(rows)" "$(both 7 8)" 'one mount again: both aliases are there'
 
 echo '== the disk of the image share is missing =='
 reboot
