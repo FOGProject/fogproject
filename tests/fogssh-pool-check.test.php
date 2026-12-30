@@ -52,4 +52,35 @@ foreach ([
     $t->check("$what: the header of the node is seen, and no other one", $ssh->supportsPinnedCapture('fog') && !$ssh->supportsPoolArchive('fog'));
     $ssh->disconnect();
 }
+
+// Two mounts on one folder: findmnt has a line for each, the hidden one first.
+$ssh = moveSshdSession($user, $port);
+foreach (['two disks' => ['AAAA-1111', 'BBBB-2222'], 'a disk below one with no UUID' => ['AAAA-1111', ''], 'a disk above one with no UUID' => ['', 'BBBB-2222'],
+    'one disk twice' => ['AAAA-1111', 'AAAA-1111']] as $what => $lines) {
+    file_put_contents("$work/bin/findmnt", "#!/bin/sh\nprintf '%s\\n' '" . implode("' '", $lines) . "'\n");
+    foreach (array_unique($lines) as $uuid) {
+        $t->check("$what on one folder: '$uuid' is not the pool", !$ssh->matchesCapturePool("$work/plain", "$work/plain", $uuid));
+    }
+}
+file_put_contents("$work/bin/findmnt", "#!/bin/sh\necho\n");
+$t->check('one disk with no UUID has the answer of before', $ssh->matchesCapturePool("$work/plain", "$work/plain", '')
+    && !$ssh->matchesCapturePool("$work/plain", "$work/plain", 'aaaa-1111'));
+// The same with the real findmnt and real mounts, in a namespace of its own.
+$real = trim((string)shell_exec('command -v findmnt'));
+exec('unshare -rm true 2>&1', $said, $code);
+if (0 === $code && '' !== $real) {
+    $mounted = static function (string $mounts) use ($work, $real): void {
+        file_put_contents("$work/bin/findmnt", "#!/bin/sh\nexec unshare -rm sh -c '$mounts exec $real \"\$@\"' sh \"\$@\"\n");
+    };
+    $mounted('mount --bind /usr "$5" &&');
+    $uuid = trim((string)shell_exec(escapeshellarg("$work/bin/findmnt") . ' -rn -o UUID --target ' . escapeshellarg("$work/plain")));
+    $t->check("a real mount is the pool: '$uuid'", $ssh->matchesCapturePool("$work/plain", "$work/plain", $uuid));
+    $mounted('mount --bind /usr "$5" && mount -t tmpfs none "$5" &&');
+    $t->check('...and with a real mount on top of it, it is not', !$ssh->matchesCapturePool("$work/plain", "$work/plain", $uuid)
+        && !$ssh->matchesCapturePool("$work/plain", "$work/plain", ''));
+} else {
+    echo 'SKIP real mounts: no namespace or no findmnt here (', implode(' ', $said), ")\n";
+    $t->check('CI allows unshare', 'true' !== getenv('CI'));
+}
+$ssh->disconnect();
 $t->finish();

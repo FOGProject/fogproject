@@ -1060,8 +1060,10 @@ class FOGSSH
         $ftpPath = self::_quote($alias);
         $command = "test \"$(realpath -- $path)\" = $path && "
             . "test \"$(stat -Lc '%d:%i' -- $path)\" = \"$(stat -Lc '%d:%i' -- $ftpPath)\" && "
-            . "printf '\\nfog-pool ' && findmnt -rn -o UUID --target $path";
-        return 1 === preg_match('/^fog-pool ?(\S*)$/m', $this->_captureProbe($command), $match)
+            . "printf '\\nfog-pool ' && findmnt -rn -o UUID --target $path && echo fog-end";
+        // Mounts on top of each other give one line each, the hidden one first.
+        // More than one line is a no: FOG does not use such a folder.
+        return 1 === preg_match('/^fog-pool ?(\S*)\nfog-end\z/m', $this->_captureProbe($command), $match)
             && strtolower($match[1]) === strtolower($uuid);
     }
 
