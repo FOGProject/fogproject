@@ -4,9 +4,12 @@
  *
  *  1. StoragePools::spaceRefusal(): a pool of this machine, of another node, and
  *     the node's own folder. Only a known value below the minimum refuses.
- *  2. A capture is refused before its task is made. A deploy is not.
+ *  2. A capture is refused before its task is made. A deploy is not. Only a
+ *     service and a user who may see the node read the path and the numbers
+ *     (#4423).
  *  3. A push asks once for each target, before it deletes a file.
- *  4. A pull asks once, before its first file, and waits.
+ *  4. A pull asks once, before its first file, and waits. The link has the
+ *     short text, and the service log has the numbers.
  *
  * The free space of this machine is DiskFake::$free. Another node answers
  * through a stub in place of the ssh program. The rest is real: the database,
@@ -33,6 +36,7 @@ use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\StorageNode;
+use FOG\Items\User;
 use FOG\Managers\FileHashManager;
 use FOG\Router\Route;
 use FOG\Service\FOGService;
@@ -294,6 +298,50 @@ foreach (['NFS' => '`ngmServeHttps` = 0, `ngmAcceptUpload` = 0', 'HTTPS' => $htt
         }
     }
 }
+// Who reads the path and the numbers (#4423). The scope is a listener, as a
+// plugin would add it.
+$hidden = new \ArrayObject();
+FogTestHarness::getStatic('FOGBase', 'HookManager')->register('OBJECT_SCOPE_CHECK', static function ($arguments) use ($hidden) {
+    if ('storagenode' === $arguments['node'] && in_array((int)$arguments['id'], (array)$hidden, true)) {
+        $arguments['allowed'] = false;
+    }
+});
+$short = 'The storage pool of this image is below its minimum free space.';
+$faultLog = FOG_LOG_DIR . '/faults/faults-service.log';
+$user = FogTestHarness::getStatic('FOGBase', 'FOGUser');
+$perms = FogTestHarness::getStatic('Authorization', '_permCache');
+$free(12 * GIB);
+foreach ([
+    'a user who may see the node' => [new User(1), ['host.task', 'storagenode.view'], [], true, true],
+    'a user without storagenode.view' => [new User(1), ['host.task'], [], true, false],
+    'a user who may not see this node' => [new User(1), ['host.task', 'storagenode.view'], [7, 8], true, false],
+    'a user who may not see another node' => [new User(1), ['host.task', 'storagenode.view'], [9], true, true],
+    'a computer' => [new User(), [], [], true, false],
+    'a service' => [new User(), [], [], false, true]
+] as $who => [$reader, $can, $not, $isWeb, $isFull]) {
+    foreach (['host', 'group'] as $kind) {
+        foreach ($rows as $id => [$what, $path, $place]) {
+            @unlink($faultLog);
+            FogTestHarness::setStatic('FOGBase', 'FOGUser', $reader);
+            FogTestHarness::setStatic('Authorization', '_permCache', [1 => $can]);
+            $hidden->exchangeArray($not);
+            if ($isWeb) {
+                $_SERVER['REQUEST_METHOD'] = 'POST';
+            }
+            $got = $task($kind, $id, 2);
+            unset($_SERVER['REQUEST_METHOD']);
+            $hidden->exchangeArray([]);
+            FogTestHarness::setStatic('Authorization', '_permCache', $perms);
+            FogTestHarness::setStatic('FOGBase', 'FOGUser', $user);
+            $want = '] A capture was refused. Storage node n' . $place[0] . ': ' . $text($path) . PHP_EOL;
+            $t->check(
+                "$who, $kind, capture to $what: " . ($isFull ? 'the numbers' : 'the short text, and the numbers in the log') . ' ' . json_encode($got),
+                [['refusal', $isFull ? $text($path) : $short], ''] === $got
+                    && ($isFull ? 0 : 1) === substr_count((string)@file_get_contents($faultLog), $want)
+            );
+        }
+    }
+}
 $free(0);
 foreach ($rows as $id => [$what]) {
     $got = $task('host', $id, 1);
@@ -459,7 +507,7 @@ $link = static function () use ($pdo): array {
     return rpfRow($pdo, 'SELECT * FROM remoteImages WHERE riID = 1');
 };
 /** One pass. Returns the state of the link, the file requests, the lines with the reason, the generation on the disk. */
-$pull = static function () use ($world, $link, $root): array {
+$pull = static function () use ($world, $link, $root, $text): array {
     $world->forget();
     $log = [];
     (new SpmPull(
@@ -474,7 +522,7 @@ $pull = static function () use ($world, $link, $root): array {
     return [
         $link()['riState'],
         $world->fileRequests('A.img') + $world->fileRequests('B.img'),
-        count(preg_grep('/Waiting: The storage pool/', $log)),
+        count(preg_grep('/Waiting: ' . preg_quote($text($root), '/') . '/', $log)),
         substr(rpfLive($root . '/win11')['A.img'], 1, 1)
     ];
 };
@@ -498,7 +546,7 @@ foreach (['the own folder' => null, 'an extra pool' => 71] as $what => $poolID) 
     $t->check("pull into $what: one that stops does not ask " . json_encode($got), [0, 0] === $reads() && 0 === $got[1] + $got[2]);
     $got = $pull();
     $t->check("pull into $what: waits before the first file " . json_encode($got), ['pulling', 0, 1, (string)($n - 1)] === $got);
-    $t->check('...it asked once, and the link says why: ' . $link()['riMessage'], 1 === $reads()[0] && 'Waiting: ' . $text($root) === $link()['riMessage']);
+    $t->check('...it asked once, and the link says why: ' . $link()['riMessage'], 1 === $reads()[0] && "Waiting: $short" === $link()['riMessage']);
     $got = $pull();
     $t->check('...the next pass asks again, with no second line ' . json_encode($got), ['pulling', 0, 0, (string)($n - 1)] === $got);
     $free(MINIMUM);

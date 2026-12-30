@@ -867,11 +867,12 @@ class ImagePull extends FOGBase
                     try {
                         $noSpace = $this->copySpaceRefusal($target, $imageID);
                     } catch (\RuntimeException $error) {
-                        $noSpace = ['text' => $this->_reason($error, $name), 'isNews' => true];
+                        $reason = $this->_reason($error, $name);
+                        $noSpace = ['text' => $reason, 'log' => $reason, 'isNews' => true];
                     }
                     if (null !== $noSpace) {
                         $this->_endChild();
-                        return $this->_waiting($src, $name, $noSpace['text'], $noSpace['isNews']);
+                        return $this->_waiting($src, $name, $noSpace['text'], $noSpace['isNews'], $noSpace['log']);
                     }
                 }
                 // A file with a local index is built from chunks. The try
@@ -1125,15 +1126,18 @@ class ImagePull extends FOGBase
      * @param string          $name   The image name, escaped.
      * @param string          $reason Why, one line.
      * @param bool            $isNews False when the log has the reason already.
+     * @param string|null     $log    The reason for the log, null for $reason.
      *
      * @return string waiting
      */
-    private function _waiting(ImagePullSource $src, string $name, string $reason, bool $isNews = true): string
+    private function _waiting(ImagePullSource $src, string $name, string $reason, bool $isNews = true, ?string $log = null): string
     {
-        $message = sprintf(_('Waiting: %s'), addcslashes($reason, "\0..\37\177"));
-        $src->waiting($message);
+        $text = static function (string $why): string {
+            return sprintf(_('Waiting: %s'), addcslashes($why, "\0..\37\177"));
+        };
+        $src->waiting($text($reason));
         if ($isNews) {
-            $this->_line(sprintf(_('Image %1$s: %2$s'), $name, $message));
+            $this->_line(sprintf(_('Image %1$s: %2$s'), $name, $text($log ?? $reason)));
         }
         return 'waiting';
     }
@@ -1363,7 +1367,7 @@ class ImagePull extends FOGBase
      *
      * @throws \RuntimeException when the image has no usable place there
      *
-     * @return array{text: string, isNews: bool}|null
+     * @return array{text: string, log: string, isNews: bool}|null
      */
     protected function copySpaceRefusal($node, int $imageID): ?array
     {

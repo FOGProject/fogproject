@@ -1250,7 +1250,8 @@ class StoragePaths extends FOGBase
     /**
      * Admit a capture before its task is made. Each writer of a new capture
      * task asks this, and pins the pool on the task. The free space comes last:
-     * see StoragePools::spaceRefusal().
+     * see StoragePools::spaceRefusal(). Its path and numbers are for a user who
+     * can see the node, and for a service. For all others they go to the log.
      *
      * @return int|null the pool to pin, null for the store of the node itself
      *
@@ -1271,6 +1272,10 @@ class StoragePaths extends FOGBase
         }
         $refusal = StoragePools::spaceRefusal($node, $poolID);
         if (null !== $refusal) {
+            if (self::isComputer() || !self::canName((int)$node->get('id'))) {
+                self::logFaultOnce(sprintf('A capture was refused. Storage node %s: %s', $node->get('name'), $refusal));
+                $refusal = StoragePools::shortSpaceText();
+            }
             throw new DeployRefused($refusal);
         }
         return $poolID;

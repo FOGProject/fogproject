@@ -7,7 +7,9 @@
  * a storage pool there, the pool keeps the old files, and deploys serve them.
  *
  *  1. REST and the model, a host and a group: the pool is checked before the
- *     task is made, and the task has the pin.
+ *     task is made, and the task has the pin. The refusal of a pool below its
+ *     minimum has the folder and the numbers only for a user who may see the
+ *     node (#4423).
  *  2. A REST edit makes no such capture, and moves none to such a node.
  *  3. A boot that sends a capture to such a node is refused.
  *  4. The check before a task: the storage account of a local node must run
@@ -41,6 +43,18 @@ use FOG\Router\Route;
 use FOG\Util\StoragePaths;
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
+
+/** The child of a request calls this first. CPW_HIDE=1: node 1 is out of the scope of the user. */
+function apiRouteRigHook($db)
+{
+    if ('1' === (string)getenv('CPW_HIDE')) {
+        FogTestHarness::getStatic('FOGBase', 'HookManager')->register('OBJECT_SCOPE_CHECK', static function ($arguments) {
+            if ('storagenode' === $arguments['node'] && 1 === (int)$arguments['id']) {
+                $arguments['allowed'] = false;
+            }
+        });
+    }
+}
 
 if ('1' === (string)getenv('SNAP_CHILD')) {
     apiRouteChild();
@@ -227,6 +241,52 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
             "POST $base/$kind/1/task: a pool that fails its check is 400 and makes no task, got " . $r['status'] . ' ' . $tasks() . ' '
             . substr($r['body'], 0, 200),
             400 === $r['status'] && '' === $tasks()
+        );
+    }
+}
+
+// The own folder of node 1 is this checkout, and its minimum is larger than any
+// disk (#4423). Only a user who may see the node reads the folder and the numbers.
+$full = 'The storage pool ' . __DIR__ . ' has ';
+$short = 'The storage pool of this image is below its minimum free space.';
+$may = 'host.view,host.task,group.view,group.task,image.view,tasktype.2';
+foreach ([
+    ['/fog/host/2/task', ['taskTypeID' => 2], 400],
+    ['/fog/api/v1/host/2/task', ['taskTypeID' => 2], 400],
+    ['/fog/api/v2/hosts/2/tasks', ['taskTypeId' => 2], 422],
+    ['/fog/group/2/task', ['taskTypeID' => 2], 400],
+    ['/fog/api/v1/group/2/task', ['taskTypeID' => 2], 400],
+    ['/fog/api/v2/groups/2/tasks', ['taskTypeId' => 2], 422]
+] as list($uri, $body, $status)) {
+    $isV2 = false !== strpos($uri, '/v2/');
+    foreach ([
+        'a user who may see the node' => ["$may,storagenode.view", '', true],
+        'a user without storagenode.view' => [$may, '', false],
+        'a user with the node out of scope' => ["$may,storagenode.view", '1', false]
+    ] as $who => list($perms, $hide, $isFull)) {
+        $seed();
+        $pdo->exec("INSERT INTO `groups` (`groupID`, `groupName`) VALUES (2, 'g2')");
+        $pdo->exec('INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (2, 2)');
+        $pdo->prepare("UPDATE `nfsGroupMembers` SET `ngmHostname` = '127.0.0.1', `ngmRootPath` = ?, `ngmFTPPath` = ? WHERE `ngmID` = 1")
+            ->execute([__DIR__, __DIR__]);
+        $pdo->prepare('UPDATE `storageNodePaths` SET `snpPath` = ?, `snpFtpPath` = ?, `snpMinFree` = ? WHERE `snpID` = 10')
+            ->execute([__DIR__, __DIR__, PHP_INT_MAX]);
+        $r = wsafeRequest(
+            __FILE__,
+            $db,
+            'POST',
+            $uri,
+            (string)json_encode($body),
+            ['SNAP_PERMS' => $perms, 'CPW_HIDE' => $hide] + ($isV2 ? ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER] : []),
+            !$isV2
+        );
+        $answer = stripslashes($r['body']);
+        $t->check(
+            "POST $uri, a pool below its minimum, $who: " . $r['status'] . ' ' . $tasks() . ' ' . substr($answer, 0, 400),
+            $status === $r['status'] && '' === $tasks() && ($isFull
+                ? false !== strpos($answer, $full)
+                : false !== strpos($answer, $short) && false === strpos($answer, __DIR__) && !preg_match('/\bn1\b|[KMGTPE]iB/', $answer)
+                    && false !== strpos($r['log'], "A capture was refused. Storage node n1: $full"))
         );
     }
 }

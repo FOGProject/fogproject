@@ -1057,7 +1057,7 @@ $answers = ['disk.img' => $pendingWith(strlen($large)), 'small.bin' => $pendingW
 $t->check('a file of another size beside one that waits: the row is stored', ['reading'] === $waited() && [] === groupPass($rep));
 $answers = [];
 \FOGTest\Svc::$space = static function (int $nodeID): ?array {
-    return 11 === $nodeID ? ['text' => 'too full', 'isNews' => true] : null;
+    return 11 === $nodeID ? ['text' => 'short', 'log' => 'too full', 'isNews' => true] : null;
 };
 [$rep, $ftp] = $pass();
 $t->check(
