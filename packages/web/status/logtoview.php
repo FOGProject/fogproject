@@ -75,10 +75,11 @@ $lines = '';
 function convertServiceLogTimestamps($output)
 {
     return preg_replace_callback(
-        '/^\[(\d{2}-\d{2}-\d{2} \d{1,2}:\d{2}:\d{2} [ap]m)\]/m',
+        '/^\[(\d{2}-\d{2}-\d{2} \d{1,2}:\d{2}:\d{2} [ap]m|\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]/m',
         function ($matches) {
             $stamp = \DateTime::createFromFormat(
-                'm-d-y g:i:s a',
+                // FOGBase::logFault() stamps the fault log in the second form.
+                'm' === substr($matches[1], -1) ? 'm-d-y g:i:s a' : 'Y-m-d H:i:s',
                 $matches[1],
                 FOGCore::storageTimeZone()
             );
@@ -165,6 +166,10 @@ function vals($reverse, $HookManager, $lines, $file)
         );
     }
     fclose($fh);
+    // An older FOG wrote these lines with the values in them (#4377).
+    if (preg_match('#/(root-)?faults/$#', $folder)) {
+        $output = FOGCore::maskQueryValues($output);
+    }
     $output = convertServiceLogTimestamps($output);
     if ($reverse) {
         $output = implode(

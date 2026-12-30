@@ -29,17 +29,18 @@
  */
 
 use FOG\Items\User;
+use FOG\Pages\KernelManagement;
 use FOG\Pages\NetworkManagement;
 use FOG\Pages\RoleManagement;
 use FOG\Pages\UserManagement;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 
-if (isset($argv[1]) && in_array($argv[1], ['apitoken', 'profile', 'role'], true)) {
+if (isset($argv[1]) && in_array($argv[1], ['apitoken', 'profile', 'role', 'verb'], true)) {
     FogTestHarness::boot('inline-refusal-audit-child');
     $db = FogTestHarness::fakeDb();
     $perm = ['apitoken' => 'apitoken.view', 'profile' => 'settings.view',
-        'role' => 'site.edit'][$argv[1]];
+        'role' => 'site.edit', 'verb' => ''][$argv[1]];
     $denied = 0;
     $db->responder = function ($sql, $params) use (&$denied, $perm) {
         $values = array_values((array)$params);
@@ -66,7 +67,8 @@ if (isset($argv[1]) && in_array($argv[1], ['apitoken', 'profile', 'role'], true)
         echo 'BODY=' . $body . "\n";
     });
     $classes = ['apitoken' => UserManagement::class,
-        'profile' => NetworkManagement::class, 'role' => RoleManagement::class];
+        'profile' => NetworkManagement::class, 'role' => RoleManagement::class,
+        'verb' => KernelManagement::class];
     $page = (new \ReflectionClass($classes[$argv[1]]))
         ->newInstanceWithoutConstructor();
     // A refusal ends the request with exit, so that exit is the verdict.
@@ -76,6 +78,8 @@ if (isset($argv[1]) && in_array($argv[1], ['apitoken', 'profile', 'role'], true)
             $page->userAPITokenListPost();
         } elseif ('profile' === $argv[1]) {
             $page->netprofilesexport();
+        } elseif ('verb' === $argv[1]) {
+            $page->bootfilekeep();
         } else {
             $page->roleSitePost();
         }
@@ -166,5 +170,14 @@ $t->check(
     false === strpos($out, $roleMsg)
 );
 $t->check("role with site.edit: no DENIED row ($denied)", 0 === $denied);
+
+// A GET on an action that needs POST: no page but the token page speaks of
+// tokens (#4396).
+list($code, , $out) = inlineRefusalChild('verb', '');
+$t->check("a GET on bootfilekeep: HTTP 405 ($code)", 405 === $code);
+$t->check(
+    'its title fits each page: ' . $out,
+    false !== strpos($out, '"title":"Request refused"')
+);
 
 $t->finish();

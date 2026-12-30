@@ -576,7 +576,7 @@ $o = (New-FogProgressBody 'm' 't' 300 200 0 999) | ConvertFrom-Json
 Check 'progress: done is held to total, no rate at 0 s, partition_bytes on a capture' (200 -eq $o.bytes_done -and 0 -eq $o.rate_bps -and 999 -eq $o.partition_bytes)
 $status = '60.00MiB@00:08:32@00:42:40@512.00 MiB@3.00 GiB@16.67'
 Check 'status text: rate in MiB for each minute, times, sizes, percent' ($status -ceq (New-FogProgressStatus 536870912 3221225472 512))
-Check 'status text: hours above 99, and no rate at 0 bytes' ('0.00MiB@100:00:01@00:00:00@0.00 iB@1.00 KiB@0.00' -ceq (New-FogProgressStatus 0 1024 360001))
+Check 'status text: hours above 99, and no rate at 0 bytes' ('0.00MiB@100:00:01@00:00:00@0.00 B@1.00 KiB@0.00' -ceq (New-FogProgressStatus 0 1024 360001))
 $culture = [Threading.Thread]::CurrentThread.CurrentCulture
 try {
     [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo('de-DE')

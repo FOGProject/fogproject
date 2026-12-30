@@ -2796,7 +2796,7 @@ abstract class FOGPage extends FOGBase
             HTTPResponseCodes::HTTP_METHOD_NOT_ALLOWED,
             [
                 'error' => _('This endpoint only accepts POST.'),
-                'title' => _('API Token Failed')
+                'title' => _('Request refused')
             ]
         );
     }

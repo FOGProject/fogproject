@@ -8591,6 +8591,15 @@ msgstr ""
 msgid "FOG DNS runs on the dnsmasq engine only, and this server uses another DHCP engine."
 msgstr ""
 
+msgid "FOG Errors (services of root)"
+msgstr ""
+
+msgid "FOG Errors (services)"
+msgstr ""
+
+msgid "FOG Errors (web pages)"
+msgstr ""
+
 msgid "FOG Forums"
 msgstr "FOG フォーラム"
 
@@ -14262,6 +14271,10 @@ msgstr "報告なし"
 msgid "No WinPE boot media is selected."
 msgstr "サイトの追加に失敗しました！"
 
+#, fuzzy, php-format
+msgid "No SSH session is open to %s"
+msgstr "セッションのクライアント"
+
 msgid "No access is allowed"
 msgstr "アクセスは許可されていません"
 
@@ -18265,6 +18278,10 @@ msgstr ""
 
 msgid "Request body must be a JSON object with source and leases"
 msgstr ""
+
+#, fuzzy
+msgid "Request refused"
+msgstr "要求済み"
 
 msgid "Requested"
 msgstr "要求済み"

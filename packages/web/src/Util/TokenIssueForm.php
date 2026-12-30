@@ -112,7 +112,9 @@ final class TokenIssueForm
     public static function areaName($node)
     {
         $help = Authorization::permNodeHelp()[$node] ?? '';
-        return \Initiator::e(Authorization::permNodeLabels()[$node] ?? ucfirst($node))
+        return \Initiator::e(
+            Authorization::permNodeLabels()[$node] ?? FOGPage::menuTitles()[$node] ?? ucfirst($node)
+        )
             . ('' === $help ? '' : '<small class="text-muted d-block">' . \Initiator::e($help) . '</small>');
     }
 

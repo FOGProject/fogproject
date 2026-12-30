@@ -277,7 +277,7 @@ $same(
 $same(
     'full: a row for each interface, in the order of the node, received first',
     [
-        ['veth1@if2', '66:77:88:00:00:01', '0.00 iB', '0.00 iB', '0', '0', ''],
+        ['veth1@if2', '66:77:88:00:00:01', '0.00 B', '0.00 B', '0', '0', ''],
         ['eth0', '00:11:22:33:44:55', '2.00 KiB', '1.00 KiB', '3', '4', 'A & B'],
         ['eth0.10', '', '1.00 GiB', '2.00 MiB', '5', '6', '']
     ],

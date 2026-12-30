@@ -23,7 +23,6 @@ require __DIR__ . '/lib/fog-test-harness.php';
 FogTestHarness::boot('image-disks-card');
 $fake = FogTestHarness::fakeDb();
 FogTestHarness::setStatic('FOGPage', 'FOGCollapseBox', '[collapse]');
-FogTestHarness::setStatic('FOGPage', 'FOGCloseBox', '[close]');
 $t = new FogChecks();
 
 const CARD_IMAGE = 7;
@@ -89,7 +88,7 @@ $t->check(
     0 === strpos($html, '<div class="card card-primary card-outline"><div class="card-header">' . $title)
 );
 $card = explode('<h4 class="card-title">Architecture</h4>', $html)[0];
-$t->check('the header has the collapse and close tools', false !== strpos($card, '<div class="card-tools float-end">[collapse][close]</div>'));
+$t->check('the header has the collapse tool and no close tool (#4385)', false !== strpos($card, '<div class="card-tools float-end">[collapse]</div>'));
 $t->check(
     'the table has the classes of the Integrity tab',
     false !== strpos($card, '<div class="card-body table-responsive"><table class="table table-sm table-striped mb-0">')
