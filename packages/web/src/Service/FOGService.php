@@ -29,6 +29,7 @@ use FOG\Managers\ImageVerificationManager;
 use FOG\Managers\SyncStateManager;
 use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
+use FOG\Net\NetworkScopes;
 use FOG\Net\NodeIdentity;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
@@ -790,6 +791,7 @@ abstract class FOGService extends FOGBase
                 // A storage node keeps its own secrets from the main server
                 // (#2998); this is a no-op on the main server.
                 NodeCredsCache::refreshIfStale(time());
+                NetworkScopes::forgetAddresses();
                 $this->serviceRun();
                 $nextrun = $this->nextRunAfterPass($this->scheduleNextRun());
                 $this->releaseDbWhileIdle();
@@ -803,6 +805,7 @@ abstract class FOGService extends FOGBase
             $this->waitDbReady();
             $nextrun = $this->scheduleNextRun();
             NodeCredsCache::refreshIfStale(time());
+            NetworkScopes::forgetAddresses();
             $this->serviceRun();
             $nextrun = $this->nextRunAfterPass($nextrun);
             $this->releaseDbWhileIdle();
