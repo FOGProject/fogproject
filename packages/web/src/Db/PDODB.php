@@ -708,16 +708,15 @@ class PDODB extends DatabaseManager
             try {
                 // sqlerror() logs, so it is inside the try as well.
                 $msg = sprintf(
-                    "Failed to %s: %s: %s %s: %s\nSQL: %s\nParams: %s\nErrorInfo: %s\nDebug: %s",
+                    "Failed to %s: %s: %s\nSQL: %s\nParams: %s\nErrorInfo: %s\nDebug: %s\n%s",
                     __FUNCTION__,
                     _('Error'),
                     $e->getMessage(),
-                    _('Error Message'),
-                    $this->sqlerror(),
                     $failedSql,
                     print_r($paramvals, true),
                     print_r($failedInfo, true),
-                    self::_debugDumpParams()
+                    self::_debugDumpParams(),
+                    $this->sqlerror()
                 );
                 self::debug($failedSql);
                 self::error($msg);
@@ -1381,12 +1380,11 @@ class PDODB extends DatabaseManager
             self::$_txOpen = false;
             try {
                 $msg = sprintf(
-                    '%s %s: %s: %s %s: %s',
+                    "%s %s: %s: %s\nDebug: %s",
                     _('Failed to'),
                     __FUNCTION__,
                     _('Error'),
                     $e->getMessage(),
-                    _('Error Message'),
                     $this->sqlerror()
                 );
             } finally {
