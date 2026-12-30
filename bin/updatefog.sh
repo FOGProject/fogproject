@@ -239,7 +239,8 @@ error_log="${workingdir}/error_logs/fog_update_error.log"
 updateConfFile=/etc/fog/update.conf
 updateStatusFile=/var/lib/fog/update-status.json
 updateLogFile=/var/lib/fog/update-log.txt
-# The uid that must own the previous status file (root, outside the tests).
+# The uid that must own the previous status file, and update.conf in a run that
+# the lock refuses (root, outside the tests).
 updateOwner=0
 # Private to root: $updateScreen is a copy of the screen output that is not
 # checked yet, $updateSteps the lines that may go into update-log.txt.
@@ -474,11 +475,20 @@ loadUpdateConf() {
 # states TaskState::getQueuedStates() and getProgressState() name. Fails when
 # the database cannot be asked.
 activeTaskCount() {
-    local n
-    n=$(MYSQL_PWD="${DB_password}" $sqlclient ${DB_host:+--host="${DB_host}"} --user="${DB_user}" -N -s \
-        --execute="SELECT COUNT(*) FROM tasks WHERE taskStateID IN (0,1,2,3)" "${DB_name:-fog}" 2>>"$error_log") || return 1
-    [[ $n =~ ^[0-9]+$ ]] || return 1
-    echo "$n"
+    local db n
+    local -a dbs=("${DB_name:-fog}")
+    # A storage node reads the views without the secret columns in
+    # ${DB_name}_node, and ${DB_name} only while the main server has not built
+    # them (ADR 0063).
+    [[ ${DB_user} == fogstorage ]] && dbs=("${DB_name:-fog}_node" "${DB_name:-fog}")
+    for db in "${dbs[@]}"; do
+        n=$(MYSQL_PWD="${DB_password}" $sqlclient ${DB_host:+--host="${DB_host}"} --user="${DB_user}" -N -s \
+            --execute="SELECT COUNT(*) FROM tasks WHERE taskStateID IN (0,1,2,3)" "$db" 2>>"$error_log") || continue
+        [[ $n =~ ^[0-9]+$ ]] || return 1
+        echo "$n"
+        return 0
+    done
+    return 1
 }
 # Returns 0 when an unattended run has nothing to install: the last installer run,
 # by hand or not, finished every step from this commit (finishInstallRecord), the
@@ -546,6 +556,10 @@ if [[ $? -ne 0 ]]; then
     if [[ -n $unattended ]]; then
         lockSaid=${lockSaid%%$'\n'*}
         updateSay "${lockSaid# \* }"
+        # The status names the channel. A subshell that records nothing, so an
+        # update.conf that does not load only leaves the channel empty.
+        FOG_update_channel=$(updateSteps=""; loadUpdateConf "$updateConfFile" "$updateOwner" >/dev/null 2>&1 \
+            && echo "$updateConfChannel")
         updateResult=skipped
         updateDetail="another FOG installation or update is running"
         exit 0

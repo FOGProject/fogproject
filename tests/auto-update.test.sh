@@ -247,6 +247,35 @@ is "$(atc 3)" "3" "active tasks are counted"
 atc fail >/dev/null 2>&1 && bad "a database failure counted as zero tasks" || ok "an unanswerable database is not read as zero tasks"
 grep -q "skipped" <(sed -n '/^if \[\[ -n \$unattended \]\]; then$/,/^fi$/p' "$UPDATER") && ok "updatefog.sh skips on active tasks" || bad "no skip path"
 
+# A storage node asks the views first. This client answers by its last argument,
+# the database: ANSWERS holds "database=answer" words, and any other one fails.
+cat > "$WORK/bin/nodesql" <<'SQL'
+#!/bin/sh
+for db in "$@"; do :; done
+echo "$db" >> "$ASKED"
+for pair in $ANSWERS; do
+    [ "${pair%%=*}" = "$db" ] && { echo "${pair#*=}"; exit 0; }
+done
+exit 1
+SQL
+chmod +x "$WORK/bin/nodesql"
+# $1: DB_user, $2: DB_name, $3: the answers. Prints "status count|databases".
+ask() {
+    : > "$WORK/asked"
+    ( eval "$body"
+      sqlclient="$WORK/bin/nodesql" DB_user="$1" DB_name="$2" DB_password=p error_log="$WORK/log"
+      export ASKED="$WORK/asked" ANSWERS="$3"
+      n=$(activeTaskCount); echo "$? $n|$(paste -sd ' ' "$ASKED")" )
+}
+is "$(ask fogstorage fog "fog_node=2 fog=5")" "0 2|fog_node" "a node asks fog_node first"
+is "$(ask fogstorage fog "fog=5")" "0 5|fog_node fog" "a node falls back to fog when fog_node fails"
+is "$(ask fogstorage fog "")" "1 |fog_node fog" "a node with no database that answers fails"
+is "$(ask fogstorage fog "fog_node=x fog=5")" "1 |fog_node" "an answer that is not a number is a failure"
+is "$(ask fogmaster fog "fog_node=2 fog=5")" "0 5|fog" "a normal server asks fog"
+is "$(ask fogmaster fog "fog_node=2")" "1 |fog" "and never asks fog_node"
+is "$(ask fogstorage imaging "imaging_node=4 fog_node=2")" "0 4|imaging_node" "a node with its own DB_name"
+is "$(ask fogstorage "" "fog_node=2")" "0 2|fog_node" "no DB_name means fog"
+
 mkdir -p "$WORK/checkout/packages/web/src/Base"
 echo "define('FOG_VERSION', '9.9.9');" > "$WORK/checkout/packages/web/src/Base/System.php"
 status="$WORK/var/update-status.json"
@@ -436,6 +465,19 @@ FAKE_SQL=2 e2e >/dev/null
 is "$(field result) $(field last_success_ended) $(field last_success_version)" "skipped $last 1.8.1.2" "a skipped run keeps the last success"
 is "$(tail -n 2 "$ulog")" " * 2 imaging task(s) active; skipping this run.
 Result: skipped (2 imaging task(s) active)." "the log is replaced, and says why the run was skipped"
+
+# A run that the lock refuses ends before the configuration is loaded.
+cp "$co/lib/common/installlock.sh" "$WORK/installlock.saved"
+echo 'takeInstallLock() { echo " * Another run is busy."; return 1; }' > "$co/lib/common/installlock.sh"
+is "$(e2e)" "0" "a run that the lock refuses exits 0"
+is "$(field result) $(field channel)" "skipped patches" "its status names the channel of update.conf"
+conf "channel=patches" "enabled=9"
+is "$(e2e) $(field result) [$(field channel)]" "0 skipped []" "an update.conf that does not load leaves the channel empty"
+is "$(sed 's/started .*/started/' "$ulog")" " * Unattended update started
+ * Another run is busy.
+Result: skipped (another FOG installation or update is running)." "and adds no line to the log"
+conf "channel=patches" "fos_channel=release" "enabled=1"
+cp "$WORK/installlock.saved" "$co/lib/common/installlock.sh"
 
 conf "channel=patches" "enabled=9"
 is "$(e2e)" "1" "a refused update.conf fails the run"
