@@ -1330,6 +1330,13 @@ $t->check('the button says Keep the old files after the switch', 'Keep the old f
 // ==== Who sees the job.
 $at('');
 $none = ImageMoveJob::status(1);
+$noJob = [];
+foreach (['cancel', 'retry'] as $verb) {
+    $noJob[$verb] = $ask(static function () use ($verb): void {
+        ImageMoveJob::$verb(1);
+    });
+    $t->check("no job: $verb says so: $noJob[$verb]", 0 === strpos($noJob[$verb], '409') && false !== strpos($noJob[$verb], 'This image has no move.'));
+}
 // As the plugin of a site does it.
 $hidden = '';
 /** @var array $hiddenRow the class and the ID of one record */
@@ -1353,7 +1360,7 @@ foreach (['switched', 'failed'] as $state) {
             $said = $ask(static function () use ($verb): void {
                 ImageMoveJob::$verb(1);
             });
-            $t->check("$state, a hidden $hidden: ...and no $verb: $said", 0 === strpos($said, '404') && $state === $m->state());
+            $t->check("$state, a hidden $hidden: ...and $verb answers as with no job: $said", $noJob[$verb] === $said && $state === $m->state());
         }
     }
     $hidden = '';

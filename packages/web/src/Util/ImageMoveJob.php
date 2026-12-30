@@ -1181,6 +1181,10 @@ final class ImageMoveJob extends FOGBase
             throw new \RuntimeException(_('The image or storage node was not found.'), HTTPResponseCodes::HTTP_NOT_FOUND);
         }
         [$job, $plan] = self::_read($imageID);
+        // The same answer as for no job, so nobody can tell that one is there.
+        if (!self::isPlaceSeen($imageID, (int)$job['imjNodeID'])) {
+            throw self::_noMove();
+        }
         return array_merge([$job, $plan], self::_seen($imageID, (int)$job['imjNodeID']));
     }
 
@@ -1189,9 +1193,14 @@ final class ImageMoveJob extends FOGBase
         $id = self::_query('SELECT imjID FROM imageMoveJobs WHERE imjImageID = ?', [$imageID])->fetchColumn();
         $job = false === $id ? null : self::_job((int)$id);
         if (null === $job) {
-            throw self::_refusal(_('This image has no move.'));
+            throw self::_noMove();
         }
         return [$job, self::_plan($job)];
+    }
+
+    private static function _noMove(): \RuntimeException
+    {
+        return self::_refusal(_('This image has no move.'));
     }
 
     private static function _assertNotRefused(Image $image): void

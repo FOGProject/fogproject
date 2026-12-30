@@ -56,12 +56,16 @@ foreach ([
 // Two mounts on one folder: findmnt has a line for each, the hidden one first.
 $ssh = moveSshdSession($user, $port);
 foreach (['two disks' => ['AAAA-1111', 'BBBB-2222'], 'a disk below one with no UUID' => ['AAAA-1111', ''], 'a disk above one with no UUID' => ['', 'BBBB-2222'],
-    'one disk twice' => ['AAAA-1111', 'AAAA-1111']] as $what => $lines) {
+    'one disk twice, one with no UUID between' => ['AAAA-1111', '', 'AAAA-1111'], 'one disk twice, another one on top' => ['AAAA-1111', 'AAAA-1111', 'BBBB-2222']
+] as $what => $lines) {
     file_put_contents("$work/bin/findmnt", "#!/bin/sh\nprintf '%s\\n' '" . implode("' '", $lines) . "'\n");
     foreach (array_unique($lines) as $uuid) {
         $t->check("$what on one folder: '$uuid' is not the pool", !$ssh->matchesCapturePool("$work/plain", "$work/plain", $uuid));
     }
 }
+file_put_contents("$work/bin/findmnt", "#!/bin/sh\nprintf 'AAAA-1111\\nAAAA-1111\\n'\n");
+$t->check('one disk twice on one folder is that disk, and no other one', $ssh->matchesCapturePool("$work/plain", "$work/plain", 'aaaa-1111')
+    && !$ssh->matchesCapturePool("$work/plain", "$work/plain", 'bbbb-2222') && !$ssh->matchesCapturePool("$work/plain", "$work/plain", ''));
 file_put_contents("$work/bin/findmnt", "#!/bin/sh\necho\n");
 $t->check('one disk with no UUID has the answer of before', $ssh->matchesCapturePool("$work/plain", "$work/plain", '')
     && !$ssh->matchesCapturePool("$work/plain", "$work/plain", 'aaaa-1111'));
@@ -75,6 +79,8 @@ if (0 === $code && '' !== $real) {
     $mounted('mount --bind /usr "$5" &&');
     $uuid = trim((string)shell_exec(escapeshellarg("$work/bin/findmnt") . ' -rn -o UUID --target ' . escapeshellarg("$work/plain")));
     $t->check("a real mount is the pool: '$uuid'", $ssh->matchesCapturePool("$work/plain", "$work/plain", $uuid));
+    $mounted('mount --bind /usr "$5" && mount --bind "$5" "$5" &&');
+    $t->check('...also when the folder is mounted on itself', $ssh->matchesCapturePool("$work/plain", "$work/plain", $uuid));
     $mounted('mount --bind /usr "$5" && mount -t tmpfs none "$5" &&');
     $t->check('...and with a real mount on top of it, it is not', !$ssh->matchesCapturePool("$work/plain", "$work/plain", $uuid)
         && !$ssh->matchesCapturePool("$work/plain", "$work/plain", ''));

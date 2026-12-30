@@ -1061,10 +1061,11 @@ class FOGSSH
         $command = "test \"$(realpath -- $path)\" = $path && "
             . "test \"$(stat -Lc '%d:%i' -- $path)\" = \"$(stat -Lc '%d:%i' -- $ftpPath)\" && "
             . "printf '\\nfog-pool ' && findmnt -rn -o UUID --target $path && echo fog-end";
-        // Mounts on top of each other give one line each, the hidden one first.
-        // More than one line is a no: FOG does not use such a folder.
-        return 1 === preg_match('/^fog-pool ?(\S*)\nfog-end\z/m', $this->_captureProbe($command), $match)
-            && strtolower($match[1]) === strtolower($uuid);
+        // Mounts on top of each other give one line each, the hidden one first,
+        // and an empty one for a mount with no UUID. Each line must be the asked
+        // disk: one disk can be there twice (mount --bind), another one cannot.
+        return 1 === preg_match('/^fog-pool ?((?:\S*\n)+)fog-end\z/m', $this->_captureProbe($command), $match)
+            && [strtolower($uuid)] === array_unique(explode("\n", strtolower(substr($match[1], 0, -1))));
     }
 
     /**
