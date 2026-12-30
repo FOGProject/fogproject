@@ -98,9 +98,9 @@
 # unambiguous *-server names, so pkgFirstAvailable settles on that one and
 # never reaches this entry; Alpine, which has none of them, does. See #863.
 [[ -z $sqlserverlist ]] && sqlserverlist="mariadb-galera-server mariadb-server MariaDB-Galera-server MariaDB-server mysql-server mariadb"
-command -v systemctl >>$error_log 2>&1
+command -v systemctl >/dev/null 2>&1
 exitcode=$?
-grep systemd /proc/1/comm >>$error_log 2>&1
+grep systemd /proc/1/comm >/dev/null 2>&1
 bootcode=$?
 [[ $exitcode -eq 0 && $bootcode -eq 0 && -z $systemctl ]] && systemctl="yes"
 if [[ $systemctl == yes ]]; then
