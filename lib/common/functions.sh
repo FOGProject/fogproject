@@ -816,6 +816,16 @@ _resolveCustomizationsDir() {
     local base="${fogprogramdir:-/opt/fog}"
     customizationsDir="${base%/}/customizations"
 }
+# Is $1 the folder that _publishFwupdEfi() makes, with nothing else in it? That
+# step decides in each run if the helper is offered, so no copy of it may come
+# back. .fwupd-efi.* is what that step leaves when it is stopped. A folder that
+# cannot be read counts as the admin's.
+_isFwupdFolder() {
+    local other
+    [[ ${1##*/} == firmware ]] || return 1
+    other=$(_asSvc find "$1" -mindepth 1 ! \( -type f \( -name fwupdx64.efi -o -name '.fwupd-efi.????????' \) \) \
+        -print -quit 2>>$error_log) && [[ -z $other ]]
+}
 # Copies folder $1 of service/ipxe to ${customizationsDir}/ipxe-folders.
 #
 # The storage account does every read and write of the content. It owns the
@@ -1115,6 +1125,7 @@ backupPreservedCustomizations() {
         # What a stopped restore leaves.
         [[ $bn == .fog-restoring ]] && continue
         [[ -e "${shippeddir}/${bn}" || -L "${shippeddir}/${bn}" ]] && continue
+        _isFwupdFolder "$f" && continue
         _saveIpxeFolder "$f" && continue
         warn=1
         printf 'Could not save the folder %q\n' "$f" >>$error_log
@@ -1250,11 +1261,18 @@ restorePreservedCustomizations() {
     for f in "${saved}"/* "${saved}"/.[!.]* "${saved}"/..?*; do
         [[ -d $f && ! -L $f ]] || continue
         bn="${f##*/}"
+        # A run before #4475 saved it.
+        if _isFwupdFolder "$f"; then
+            rm -rf -- "$f" >>$error_log 2>&1
+            continue
+        fi
         if [[ -e "${ipxedir}/${bn}" || -L "${ipxedir}/${bn}" ]]; then
             printf -v note ' * %q is in the new web folder already. Your saved copy stays in %q\n' "$bn" "$f"
             notes="${notes}${note}"
         elif _asSvc rm -rf -- "$part" >>$error_log 2>&1 \
             && _asSvc cp -aT -- "$f" "$part" >>$error_log 2>&1 \
+            && { [[ $bn != firmware || ! -f ${part}/fwupdx64.efi || -L ${part}/fwupdx64.efi ]] \
+                || { _asSvc chmod u+w "$part" && _asSvc rm -f -- "${part}/fwupdx64.efi"; } >>$error_log 2>&1; } \
             && _asSvc mv -T -- "$part" "${ipxedir}/${bn}" >>$error_log 2>&1; then
             rm -rf -- "$f" >>$error_log 2>&1
             if [[ $ipxeFoldersOlder == *"/${bn}/"* ]]; then
