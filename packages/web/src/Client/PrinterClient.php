@@ -49,6 +49,8 @@ class PrinterClient extends FOGClient
     /**
      * Function returns data that will be translated to json
      *
+     * @throws \RuntimeException when a printer that exists cannot be read
+     *
      * @return array
      */
     public function json()
@@ -143,6 +145,14 @@ class PrinterClient extends FOGClient
         foreach ($printerIDs as $printerID) {
             $Printer = $byID[(int)$printerID] ?? null;
             if (null === $Printer) {
+                // A deleted printer is skipped. One that exists and is not
+                // in the list is an error: the client can remove a printer
+                // that is missing from its answer.
+                if (Resolver::exists('printer', (int)$printerID)) {
+                    throw new \RuntimeException(
+                        sprintf('Printer %d could not be read', $printerID)
+                    );
+                }
                 continue;
             }
             $printers[] = [
