@@ -77,6 +77,9 @@ class TaskQueue extends TaskingElement
      */
     public static function checkoutFirmwareUpdate(bool $refused): int
     {
+        if (NodeWrites::active()) {
+            return 403;
+        }
         $id = filter_input(INPUT_POST, 'taskid', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $result = filter_input(INPUT_POST, 'firmware_result');
         $token = ReportToken::posted();

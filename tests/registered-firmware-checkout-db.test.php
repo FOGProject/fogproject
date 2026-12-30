@@ -3,6 +3,7 @@
 
 use FOG\Base\FOGCore;
 use FOG\Items\TaskType;
+use FOG\Service\NodeWrites;
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
 
@@ -15,13 +16,20 @@ if ('1' === (string)getenv('FIRMWARE_CHECKOUT_CHILD')) {
     FogTestHarness::fakeDb();
     apiRouteBindRealDb((string)getenv('SNAP_REAL_DB'));
     FogTestHarness::setStatic('FOGBase', 'FOGCore', new FOGCore());
+    if ('1' === getenv('FIRMWARE_CHECKOUT_NODE')) {
+        NodeWrites::useForTest(null, true);
+    }
     $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/service/Post_Wipe.php');
     eval('?>' . str_replace("require '../commons/base.inc.php';", '', $src));
     exit;
 }
-if (!getenv('FOG_TEST_DSN') || '' === problemCgiBinary()) {
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP registered firmware checkout: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+if ('' === problemCgiBinary()) {
     FogTestHarness::failIfCiLacksCgi('the registered firmware checkout cases did not run');
-    echo "SKIP registered firmware checkout: needs a test database and php-cgi\n";
+    echo "SKIP registered firmware checkout: no php-cgi binary\n";
     exit(0);
 }
 
@@ -39,8 +47,8 @@ foreach ([1 => 'Queued', 3 => 'In-Progress', 4 => 'Complete', 5 => 'Canceled', 6
     $pdo->prepare("INSERT INTO taskStates (tsID, tsName, tsDescription, tsOrder, tsIcon) VALUES (?, ?, '', ?, 'x')")
         ->execute([$id, $state, $id]);
 }
-$checkout = static function (array $who, array $fields) use ($db): array {
-    return problemCgi(__FILE__, '', wsafeEnv($db, [
+$checkout = static function (array $who, array $fields, array $env = []) use ($db): array {
+    return problemCgi(__FILE__, '', wsafeEnv($db, $env + [
         'FIRMWARE_CHECKOUT_CHILD' => '1',
         'REQUEST_METHOD' => 'POST',
         'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
@@ -116,6 +124,14 @@ $who = $addNormal(TaskType::FIRMWARE_INVENTORY);
 $t->check('a registered inventory task cannot use firmware checkout', 403 === $checkout($who, [
     'firmware_result' => 'failed', 'unwritten' => 'refused', 'firmware_text' => 'wrong type',
 ])['status']);
+$who = $addNormal();
+$id = $who['taskid'];
+$r = $checkout($who, ['firmware_result' => 'complete'], ['FIRMWARE_CHECKOUT_NODE' => '1']);
+$t->check('a storage node cannot end a registered firmware task',
+    403 === $r['status']
+    && 1 === $count('tasks', "taskID = $id AND taskStateID = 3")
+    && 0 === $count('taskLog', "taskID = $id")
+    && 0 === $count('webhookEvents', "wevTaskID = $id"));
 $who = $addNormal();
 $id = $who['taskid'];
 $pdo->exec("UPDATE tasks SET taskStateID = 5 WHERE taskID = $id");
