@@ -736,7 +736,7 @@ exportfsState=''
 _runMaintenanceScript() { echo 'no plan'; return 1; }
 poolStep ''
 _runMaintenanceScript() { printf '%s\n' "$poolPlan"; }
-is "$(grep -c "^$G .*fsid=4)" "$T/table") $(ls "$WORK/pending.pools" 2>/dev/null)" '0 ' 'the next run ends the withdrawal, and the marker goes'
+is "$(grep -c "^$T/new" "$T/table") $(ls "$WORK/pending.pools" 2>/dev/null)" '0 ' 'the next run ends the withdrawal, and the marker goes'
 
 # A run was stopped after it wrote the file. The next one has nothing to write.
 newPool="7"$'\t'"$G"$'\n'"8"$'\t'"$T/new"
