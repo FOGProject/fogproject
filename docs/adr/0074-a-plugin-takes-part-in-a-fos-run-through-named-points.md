@@ -118,6 +118,11 @@ The person at the computer is not signed in, so an answer is a claim:
   stream. Today that limit starts the session without the computers that are
   missing.
 - A computer that waits stays in the list with its reason.
+- When all computers passed, FOG asks the plugins once more for each of them,
+  directly before the sender starts. An answer can be out of date by then: a
+  plugin can move an inventory number to another computer. One refusal holds the
+  session, and the list shows that computer with its reason. It has to start
+  again from the network, or an administrator removes it.
 - An administrator can remove a computer. That cancels its task and lowers the
   count, and the sender starts again with the new count. No computer is removed
   by itself.
