@@ -102,6 +102,13 @@ $imageRow = row('Image', ['imageID' => 7, 'imageName' => 'win',
     'imageProtect' => 0,
     'imageTypeName' => 'Single Disk', 'imageTypeValue' => 'n',
     'imagePartitionTypeName' => 'Everything', 'imagePartitionTypeValue' => 1]);
+$selectedImage = array_replace($imageRow, [
+    'imageID' => 8, 'imageName' => 'selected', 'imagePath' => 'selected',
+]);
+$protectedImage = array_replace($imageRow, [
+    'imageID' => 9, 'imageName' => 'protected', 'imagePath' => 'protected',
+    'imageProtect' => 1,
+]);
 $macRow = row('MACAddressAssociation', ['hmID' => 1, 'hmHostID' => 1,
     'hmMAC' => '00:11:22:33:44:55', 'hmPrimary' => 1]);
 $fixture = [
@@ -110,9 +117,11 @@ $fixture = [
             'hostName' => 'host1', 'hostImage' => 7, 'hostPending' => 0])),
     ],
     'hostMAC' => [$macRow],
-    'images' => [$imageRow],
+    'images' => [$imageRow, $selectedImage, $protectedImage],
     'imageGroupAssoc' => [
         ['igaID' => 1, 'igaImageID' => 7, 'igaStorageGroupID' => 3, 'igaPrimary' => 1, 'igaNewest' => 0, 'igaNewestSince' => null],
+        ['igaID' => 2, 'igaImageID' => 8, 'igaStorageGroupID' => 3, 'igaPrimary' => 1, 'igaNewest' => 0, 'igaNewestSince' => null],
+        ['igaID' => 3, 'igaImageID' => 9, 'igaStorageGroupID' => 3, 'igaPrimary' => 1, 'igaNewest' => 0, 'igaNewestSince' => null],
     ],
     'nfsGroups' => [row('StorageGroup', ['ngID' => 3, 'ngName' => 'default'])],
     'nfsGroupMembers' => [row('StorageNode', ['ngmID' => 5,
@@ -242,26 +251,33 @@ function taskTypeObject($id)
  * Task host 1 through Host::createImagePackage(). Returns [the exception, or
  * null; the task rows written; the updates written].
  */
-function taskHost($tasktype)
+function taskHost($tasktype, ?int $captureImageID = null, bool $pending = false)
 {
     global $inserts, $updates;
     $inserts = [];
     $updates = [];
     $caught = null;
+    $host = new Host(1);
+    if ($pending) {
+        $host->set('pending', 1);
+    }
     try {
-        (new Host(1))->createImagePackage(
+        $host->createImagePackage(
             $tasktype,
             'Task',
             false,
             false,
             false,
             false,
-            'tester'
+            'tester',
+            '', false, false, false, false, 0, 0, false, 0, 0, 0, false, false,
+            null, $captureImageID
         );
     } catch (\Exception $e) {
         $caught = $e;
     }
-    return [$caught, countTaskRows($inserts), count($updates)];
+    $task = $host->get('task');
+    return [$caught, countTaskRows($inserts), count($updates), $host, $task, $updates];
 }
 
 /**
@@ -332,7 +348,39 @@ check(
 );
 $GLOBALS['hostBusy'] = false;
 
-// 5. The text for tasks that the database does not hand out.
+// 5. Capture a selected image without changing the registered host.
+$GLOBALS['otherCapture'] = [];
+list($e, $written, , $host, $task, $writes) = taskHost($capture, 8);
+check('a selected capture uses the selected image on the task (got: ' . ($e ? $e->getMessage() : '') . ')',
+    null === $e && 1 === $written && 8 === (int)$task->get('imageID') && 8 === (int)$task->getImage()->get('id'),
+    $fails, $checks);
+check('a selected capture preserves the host assignment',
+    7 === (int)$host->get('imageID') && !in_array('hosts', array_column($writes, 'table'), true),
+    $fails, $checks);
+
+$GLOBALS['otherCapture'] = [['hid' => 2, 'hname' => 'host2']];
+list($e, $written, $updated) = taskHost($capture, 8);
+check('the capture conflict names the selected image',
+    null !== $e && false !== strpos($e->getMessage(), 'Image selected already has a capture task')
+    && 0 === $written && 0 === $updated, $fails, $checks);
+$GLOBALS['otherCapture'] = [];
+
+list($e, $written, $updated) = taskHost($capture, 9);
+check('a protected selected image cannot be captured',
+    null !== $e && false !== strpos($e->getMessage(), 'Image is protected')
+    && 0 === $written && 0 === $updated, $fails, $checks);
+
+foreach ([[$capture, 0], [$capture, 99], [$deploy, 8]] as [$type, $imageID]) {
+    list($e, $written, $updated) = taskHost($type, $imageID);
+    check('an invalid capture selection does not fall back to the assigned image',
+        null !== $e && 0 === $written && 0 === $updated, $fails, $checks);
+}
+list($e, $written, $updated) = taskHost($capture, 8, true);
+check('a pending host cannot create a selected capture',
+    null !== $e && false !== strpos($e->getMessage(), 'A pending host')
+    && 0 === $written && 0 === $updated, $fails, $checks);
+
+// 6. The text for tasks that the database does not hand out.
 $text = static function ($type, $state, $created) {
     $Task = (new Task())
         ->set('type', (new TaskType())->set('name', $type))

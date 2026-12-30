@@ -297,6 +297,20 @@ foreach ([
         "$page, a complete task: ## and no header: " . $reply['body'],
         '##' === $reply['body'] && !isset($reply['headers']['x-fog-task'])
     );
+    if ('up' === $type) {
+        foreach (['8', 'invalid', ''] as $otherID) {
+            $reply = $checkout(['taskid' => $otherID]);
+            $t->check(
+                'a completed capture cannot acknowledge a different or malformed task ID: ' . $reply['body'],
+                '##' !== $reply['body'] && 'none' === ($reply['headers']['x-fog-task'] ?? null)
+            );
+        }
+        $reply = $checkout();
+        $t->check(
+            'an older FOS can still repeat the completed capture checkout without an ID',
+            '##' === $reply['body'] && !isset($reply['headers']['x-fog-task'])
+        );
+    }
 }
 
 $t->finish();

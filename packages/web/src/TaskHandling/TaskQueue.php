@@ -258,14 +258,25 @@ class TaskQueue extends TaskingElement
         $typeIDs = ($type === 'up')
             ? TaskType::captureIDs()
             : TaskType::deployIDs();
-        $taskIDs = Route::getIds(
-            'task',
-            [
-                'hostID' => self::$Host->get('id'),
-                'typeID' => $typeIDs,
-                'stateID' => self::getCompleteState(),
-            ]
-        );
+        $find = [
+            'hostID' => self::$Host->get('id'),
+            'typeID' => $typeIDs,
+            'stateID' => self::getCompleteState(),
+        ];
+        if ('up' === $type && self::hasRequestParam('taskid')) {
+            $taskID = filter_var(
+                self::requestParam('taskid'),
+                FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]
+            );
+            if (false === $taskID) {
+                return;
+            }
+            // A lost checkout reply can only be acknowledged for the capture
+            // that sent it, never for a different capture of this host.
+            $find['id'] = $taskID;
+        }
+        $taskIDs = Route::getIds('task', $find);
         // Latest completed task wins; ids increase over time.
         $taskID = (int)@max($taskIDs ?: [0]);
         if ($taskID < 1) {
