@@ -14,6 +14,7 @@
 namespace FOG\TaskHandling;
 
 use FOG\Base\FOGBase;
+use FOG\Db\PDODB;
 use FOG\Items\MulticastSession;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskLog;
@@ -67,6 +68,19 @@ abstract class TaskingElement extends FOGBase
      */
     protected $imagingTask;
     /**
+     * Whether a caller whose task is gone also gets X-FOG-Task: none.
+     * service/Pre_Stage1.php sets it: the body is translated, and FOS must
+     * tell a canceled task from a reason to wait. A disk wipe stops on it
+     * (#4443).
+     * Gone means that the host is unknown or has no active task, that the
+     * posted boot token finds no active task, or that the task is not the
+     * taskid the caller posts. A lookup with a failed database read sends no
+     * header: the task can still be there, and FOS stops on the header.
+     *
+     * @var bool
+     */
+    public static $signalNoTask = false;
+    /**
      * Initializes the Tasking stuff
      *
      * @return void
@@ -74,7 +88,12 @@ abstract class TaskingElement extends FOGBase
     public function __construct()
     {
         parent::__construct();
+        $failedQueries = PDODB::$failedQueries;
         try {
+            // Taken back below, once the task is known to wait.
+            if (self::$signalNoTask) {
+                header('X-FOG-Task: none');
+            }
             // Token first, then host. A posted boot token that finds an
             // active hostless task skips the host lookup and leaves
             // self::$Host an empty Host; with no token the host flow runs
@@ -93,6 +112,13 @@ abstract class TaskingElement extends FOGBase
                     self::$Host->get('name'),
                     self::$Host->get('mac')
                 );
+            }
+            if (self::$signalNoTask) {
+                $asked = (string)self::requestParam('taskid', '');
+                if ('' !== $asked && $asked !== (string)$this->Task->get('id')) {
+                    throw new \Exception(_('The task this machine started is no longer active.'));
+                }
+                header_remove('X-FOG-Task');
             }
             $this->imagingTask = $this
                 ->Task
@@ -181,6 +207,9 @@ abstract class TaskingElement extends FOGBase
                 }
             }
         } catch (\Exception $e) {
+            if (self::$signalNoTask && $failedQueries !== PDODB::$failedQueries) {
+                header_remove('X-FOG-Task');
+            }
             echo \Initiator::e($e->getMessage());
             exit;
         }

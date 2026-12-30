@@ -522,6 +522,9 @@ try {
             false,
             (string)FOGCore::$Host->get('name')
         );
+        // FOS posts it back before it wipes a disk, so a task that replaced
+        // this one is not taken for it (#4443).
+        $repFields['fogtaskid'] = (int)$Task->get('id');
     }
     // The firmware approval mode and the decision list (#2457, phase 3).
     // Last, as debugsshkeys is, and always sent, empty unless the task is a
