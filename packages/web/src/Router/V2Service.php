@@ -1013,16 +1013,7 @@ final class V2Service extends FOGBase
     private static function _engineJob(array $body): array
     {
         if (isset($body['job'])) {
-            foreach (['created', 'updated'] as $field) {
-                $body['job'][$field] = V1Shape::dateTimeOut(
-                    $body['job'][$field],
-                    V1Shape::DATETIME,
-                    RoutePrefixShim::_v1Context()
-                );
-            }
-            if ('' === $body['job']['createdBy']) {
-                $body['job']['createdBy'] = null;
-            }
+            $body['job'] = RouteImages::jobOut($body['job']);
         }
 
         return $body;

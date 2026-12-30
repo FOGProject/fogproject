@@ -603,8 +603,7 @@ final class RouteImages extends FOGBase
         }
     }
     /**
-     * The move of an image, with its times in UTC, and null for a value that
-     * is not there.
+     * The move of an image, as jobOut().
      *
      * @param int $id the image
      *
@@ -613,13 +612,25 @@ final class RouteImages extends FOGBase
     private static function _poolJob(int $id): ?array
     {
         $job = ImageMoveJob::status($id);
-        if (null === $job) {
-            return null;
-        }
+        // For the image page only.
+        unset($job['shown']);
+        return null === $job ? null : self::jobOut($job);
+    }
+    /**
+     * A job of an image for an answer: its times in UTC, and null for a value
+     * that is not there (ADR 0050).
+     *
+     * @param array $job status() of ImageMoveJob or ImageEngineJob
+     *
+     * @return array
+     */
+    public static function jobOut(array $job): array
+    {
         foreach (['created', 'updated'] as $field) {
             $job[$field] = V1Shape::dateTimeOut($job[$field], V1Shape::DATETIME, RoutePrefixShim::_v1Context());
         }
-        return array_merge($job, ['createdBy' => '' === $job['createdBy'] ? null : $job['createdBy']]);
+        $job['createdBy'] = '' === $job['createdBy'] ? null : $job['createdBy'];
+        return $job;
     }
     /**
      * Refuses a caller who may not delete the data of an image and change its

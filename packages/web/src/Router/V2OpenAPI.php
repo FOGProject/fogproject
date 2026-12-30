@@ -2157,7 +2157,7 @@ final class V2OpenAPI extends FOGBase
                 ['folders' => ['type' => 'array', 'description' => 'The folders where files can stay. FOG does not delete them.', 'items' => ['$ref' => '#/components/schemas/ImagePoolFolder']]],
                 ['folders']
             ),
-            'OpenApiDocument' => ['type' => 'object','description' => 'An OpenAPI 3.1 document.'],
+            'OpenApiDocument' => ['type' => 'object', 'description' => 'An OpenAPI 3.1 document.'],
             'SnapinFilesUpload' => self::_object(
                 [
                     V2Service::UPLOAD_FIELD . '[]' => [
