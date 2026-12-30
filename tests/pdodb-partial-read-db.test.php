@@ -96,6 +96,21 @@ $t->check('a good read gives every row', 3 === count($all('SELECT `n` FROM `t`')
 $t->check('an empty result is an empty list', [] === $all('SELECT `n` FROM `t` WHERE `n` > 9') && false === $db->error);
 $all('SELECT `n` FROM `no_such_table`');
 $t->check('a missing table is an error, 1146', !empty($db->error) && 1146 === (int)$db->errorCode);
+$t->check(
+    'and its stripped error holds nothing from sqlerror()',
+    false === strpos(FOGBase::stripQueryDebug($db->error), 'Error Code')
+);
+// A missing table fails in prepare(), which leaves sqlerror() no statement
+// to report. A duplicate key fails in execute(), so it has one.
+$db->query('INSERT INTO `t` VALUES (1)');
+$t->check(
+    'a failed execute holds the text of sqlerror()',
+    false !== strpos((string)$db->error, 'Error Code')
+);
+$t->check(
+    'which stripping removes too',
+    false === strpos(FOGBase::stripQueryDebug((string)$db->error), 'Error Code')
+);
 
 foreach ([1 => 'at its first row', 2 => 'after its first row', 3 => 'at its last row'] as $n => $when) {
     $rows = $all($failsAt($n));
@@ -103,6 +118,13 @@ foreach ([1 => 'at its first row', 2 => 'after its first row', 3 => 'at its last
     $t->check('and sets error', is_string($db->error) && '' !== $db->error);
     $t->check('and errorCode', 1242 === (int)$db->errorCode);
     $t->check('and lastErrorInfo', 1242 === (int)($db->lastErrorInfo[1] ?? 0));
+    $stripped = FOGBase::stripQueryDebug((string)$db->error);
+    $t->check('and error holds the debug part', false !== strpos((string)$db->error, "\nDebug: "));
+    $t->check('which stripping removes, keeping the message', false !== strpos($stripped, '1242'));
+    $t->check(
+        'with nothing from sqlerror() or the statement',
+        false === strpos($stripped, 'Error Code') && false === strpos($stripped, 'SELECT')
+    );
 }
 $t->check('the next good read clears error', 3 === count($all('SELECT `n` FROM `t`')) && false === $db->error);
 

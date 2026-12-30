@@ -5,9 +5,9 @@
  * The messages are built from PDODB.php's OWN format strings, read out of the
  * source, not from a copy typed here. A copy would share this test's belief
  * about the format; the source is what query() actually emits. Every format
- * that carries the "\nSQL: " section is filled with a marked value per
- * placeholder: the ones before the tail must survive, the ones in it must
- * not.
+ * that carries the "\nSQL: " section, and fetch()'s "\nDebug: " one, is
+ * filled with a marked value per placeholder: the ones before the tail must
+ * survive, the ones in it must not.
  *
  * Usage: php tests/strip-query-debug.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -29,6 +29,12 @@ $t->check(
     'premise: both of query()\'s error formats were found in PDODB.php',
     2 === count($formats)
 );
+preg_match_all('/"(%s %s: %s: %s\\\\nDebug: %s)"/', $source, $m);
+$t->check(
+    'premise: fetch()\'s error format was found once in PDODB.php',
+    1 === count($m[1])
+);
+$formats = array_merge($formats, array_map('stripcslashes', $m[1]));
 
 foreach ($formats as $i => $format) {
     $cut = strpos($format, "\n");
