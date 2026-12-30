@@ -941,4 +941,45 @@ $t->check(
     && 5 === $count("SELECT fdqState FROM fileDeleteQueue WHERE fdqPathName='u4race'")
 );
 
+// --- A folder that another image uses by now (#4461) -----------------------
+// The restore works, and its notes name the folder. The page shows the notes
+// as text, so the path is not HTML escaped.
+$shareImage = static function ($id, $name, $path) use ($pdo) {
+    $pdo->prepare('INSERT INTO images (imageID,imageName,imagePath,imageTypeID,imagePartitionTypeID,imageProtect,imageOSID)'
+        . ' VALUES (?,?,?,1,1,0,1)')->execute([$id, $name, $path]);
+    $pdo->exec("INSERT INTO imageGroupAssoc (igaID,igaImageID,igaStorageGroupID,igaPrimary) VALUES ($id,$id,801,1)");
+};
+$shareID = 960;
+foreach ([
+    'the same folder' => ['u4dup', 'u4dup', true],
+    'another spelling' => ['win', '/win/', true],
+    'inside the folder of the other' => ['u4outer/sub', 'u4outer', true],
+    'around the folder of the other' => ['u4around', 'u4around/sub', true],
+    'a path with markup' => ["u4<b>&'x", "u4<b>&'x", true],
+    'no other image, one with a longer name' => ['u4alone', 'u4alone2', false]
+] as $label => list($path, $otherPath, $isShared)) {
+    $id = ++$shareID;
+    $other = ++$shareID;
+    $shareImage($id, "u4-back-$id", $path);
+    $status("shared folder, $label: delete", 200, $pageDelete('image', $id, 'mass', 0));
+    $shareImage($other, "u4-other-$other", $otherPath);
+    $r = $page('restore', 'remitems[]=' . $entry('image', $id));
+    $status("shared folder, $label: the restore works", 200, $r);
+    $t->check(
+        "shared folder, $label: the image is back",
+        1 === $count('SELECT COUNT(*) FROM images WHERE imageID=' . $id) && 0 === $entry('image', $id)
+    );
+    $notes = (array)(json_decode((string)$r['body'], true)['skipped'] ?? []);
+    $note = 'The folder ' . $path . ' overlaps the folder of another image. '
+        . 'A capture of one of the two images can replace the files of the other, or FOG refuses the capture. '
+        . 'Change the path of one of the two images.';
+    $t->check(
+        "shared folder, $label: " . ($isShared ? 'the notes name the folder' : 'no note') . ' (' . json_encode($notes) . ')',
+        $isShared
+            ? in_array($note, $notes, true)
+            : [] === preg_grep('/overlaps the folder of another/', $notes)
+    );
+    $t->check("shared folder, $label: the other image is not named", false === strpos($r['body'], "u4-other-$other"));
+}
+
 $t->finish();
