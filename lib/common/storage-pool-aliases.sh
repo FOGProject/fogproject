@@ -343,7 +343,7 @@ _unmountPoolAliases() {
         [[ -n $target && $keep != *" $id "* ]] || continue
         remaining+="$target"$'\n'
         [[ ! $id =~ ^[1-9][0-9]*$ ]] ||
-            _poolAliasFault "$id" "NFSv4 pool alias $prefix$id is mounted, but no record of FOG names this mount. Unmount $target, then rerun the FOG installer."
+            _poolAliasFault "$id" "NFSv4 pool alias $prefix$id is mounted, but no record of FOG names this mount. Run umount -R $prefix$id, then rerun the FOG installer."
     done <<< "$mounts"
     if [[ -n $remaining ]]; then
         printf 'These NFS pool alias mounts remain:\n%s' "$remaining" >&2

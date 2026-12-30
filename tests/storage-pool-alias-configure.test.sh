@@ -511,10 +511,10 @@ refused 'it is mounted, and no record names it'
 is "$(cat "${A}5/name")" three '...and the mount stays'
 umount "${A}5"
 rmdir "${A}5"
-rm "$STATE/mount-7"
+rm "$STATE/mount-7" "$STATE/mount-dev-7"
 run "$(line 8 two)"
-is "$(rows)$(grep -c "${A}7 is mounted, but no record of FOG names this mount\. Unmount ${A}7," /tmp/screen)" "$(both 8)1" 'a mount without a record is named with what to do'
-umount "${A}7"
+is "$(rows)$(grep -c "${A}7 is mounted, but no record of FOG names this mount\. Run umount -R ${A}7," /tmp/screen)" "$(both 8)1" 'a mount without a record is named with what to do'
+umount -R "${A}7"
 run "$(line 7 good)" "$(line 8 two)"
 is "$(cat /tmp/screen)$(rows)" "$(both 7 8)" 'it is unmounted: the alias is back'
 
