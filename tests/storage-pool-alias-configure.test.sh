@@ -148,6 +148,38 @@ mounted() { findmnt -rn -o TARGET | grep '^/images/\.fog-pools-' | sort | tr '\n
 warned() { grep -c '^Warning: .*NFSv4 pool alias' /tmp/screen; }
 A=/images/.fog-pools-
 both() { local id; for id; do printf '%s ' "$A$id" "$A$id/dev"; done; }
+markers() { (cd /etc/fog && ls nfs-refresh-pending.* 2>/dev/null); }
+# served <folder>: how many lines the NFS server has for it.
+served() { grep -c "^$1[ /]" /tmp/exportfs.table; }
+# forget <folder>: the NFS server loses its lines.
+forget() {
+    local file
+    for file in /tmp/exportfs.table /var/lib/nfs/etab; do
+        grep -v "^$1[[:space:]/]" "$file" > /tmp/left
+        cat /tmp/left > "$file"
+    done
+}
+# stopped <number> <plan line>...: a run that is killed at that call of
+# "exportfs -ra". All its shells are in a process group of their own.
+stopped() {
+    : > /tmp/refreshes
+    set -m
+    (
+        run=$BASHPID stopAt=$1
+        shift
+        exportfs() {
+            if [[ $1 == -ra ]]; then
+                echo >> /tmp/refreshes
+                [[ $(wc -l < /tmp/refreshes) != "$stopAt" ]] || kill -9 -- "-$run"
+            fi
+            command exportfs "$@"
+        }
+        run "$@"
+    ) 2>/dev/null &
+    wait "$!" 2>/dev/null
+    is "$?" 137 "a run is stopped at refresh $1"
+    set +m
+}
 
 echo '== no additional pool =='
 before=$(find /etc /run | sort)
@@ -271,6 +303,7 @@ umount "${A}7/dev" "${A}7"
 rmdir "${A}7"
 mkdir "$A.other" "${A}7"
 [[ $(stat -c %i "${A}7") != "$(sed 's/.*://' "$STATE/target-7")" ]] || bad 'the foreign folder has the recorded inode, so this case tests nothing'
+touch "${A}7/foreign"
 record=$(cat "$STATE/target-7")
 reboot
 is "$? $(rows)" "1 $(both 8)" 'boot: the good pool is exported, and the helper still fails'
@@ -280,9 +313,60 @@ is "$(warned)" 1 'installer: the failure is reported'
 is "$(cat "$STATE/target-7")$(stat -c %F "${A}7")" "${record}directory" 'the foreign folder and the record stay'
 reboot
 is "$? $(rows)" "1 $(both 8)" 'the good pool is exported after the next restart too'
-rmdir "${A}7" "$A.other"
+rm "${A}7/foreign"
 run "$(line 7 good)" "$(line 8 two)"
-is "$(cat /tmp/screen)$(rows)" "$(both 7 8)" 'the foreign folder is gone: the pool is back'
+is "$(cat /tmp/screen)$(rows)" "$(both 7 8)" 'the foreign file is gone: FOG adopts the folder, and the pool is back'
+rmdir "$A.other"
+
+echo '== the image folder was copied to a larger disk =='
+umount "${A}7/dev" "${A}7" "${A}8/dev" "${A}8"
+mount -t tmpfs -o mode=0755 disk_larger /images
+mkdir /images/dev
+# Other folders first, so that the copies do not get the recorded inodes.
+mkdir -p /images/old/{1..40}
+mkdir -m 000 "${A}7"
+mkdir -m 755 "${A}8"
+old="$(cat "$STATE/target-7" "$STATE/target-8")"
+new="$(stat -c %i "${A}7" "${A}8")"
+[[ $old != "$new" ]] || bad 'the copies have the recorded inodes, so this case tests nothing'
+run "$(line 7 good)" "$(line 8 two)"
+is "$(cat /tmp/screen)$(rows)$(mounted)" "$(both 7 8)$(both 7 8)" 'the empty copies of the alias folders are adopted'
+is "$(cat "$STATE/target-7" "$STATE/target-8")" "$new" '...and recorded'
+is "$(behind stat -c '%a' .fog-pools-8)" 0 '...and have the mode 000'
+reboot
+is "$? $(rows)" "0 $(both 7 8)" '...also after a restart'
+umount "${A}7/dev" "${A}7" "${A}8/dev" "${A}8"
+umount /images
+run "$(line 7 good)" "$(line 8 two)"
+is "$(cat /tmp/screen)$(rows)" "$(both 7 8)" 'the old disk is back: so are the aliases'
+
+echo '== a run is stopped before the NFS server has the change =='
+stopped 1 "$(line 5 three)" "$(line 7 good)" "$(line 8 two)"
+is "$(grep -c '^/srv/three[ /]' "$V3") $(served /srv/three)" '2 0' 'the NFSv3 file has the new pool, and the server does not'
+is "$(stat -c '%U %a' /etc/fog/nfs-refresh-pending.pools 2>/dev/null)" 'root 600' '...and a marker of root says so'
+run "$(line 5 three)" "$(line 7 good)" "$(line 8 two)"
+is "$(cat /tmp/screen)$(served /srv/three) $(served "${A}5")$(markers)" '2 2' 'the next run refreshes, and the markers are gone'
+run "$(line 7 good)" "$(line 8 two)"
+stopped 2 "$(line 5 three)" "$(line 7 good)" "$(line 8 two)"
+is "$(rows) $(served "${A}5")$(markers)" "$(both 5 7 8) 0nfs-refresh-pending.aliases" 'the alias file has the new pool, and the server does not'
+run "$(line 5 three)" "$(line 7 good)" "$(line 8 two)"
+is "$(cat /tmp/screen)$(rows) $(served "${A}5")$(markers)" "$(both 5 7 8) 2" 'the next run refreshes, and the marker is gone'
+stopped 2 "$(line 7 good)" "$(line 8 two)"
+is "$(rows) $(served "${A}5")" "$(both 7 8) 2" 'a run is stopped in the withdrawal of an alias'
+run "$(line 7 good)" "$(line 8 two)"
+is "$(cat /tmp/screen)$(mounted) $(served "${A}5")$(markers)" "$(both 7 8) 0" 'the next run ends it'
+forget "${A}7"
+run "$(line 7 good)" "$(line 8 two)"
+is "$(cat /tmp/screen)$(served "${A}7")$(markers)" 2 'the server lost the lines of an alias without a marker: the run refreshes'
+forget /srv/good
+run "$(line 7 good)" "$(line 8 two)"
+is "$(cat /tmp/screen)$(served /srv/good)$(markers)" 2 '...and the same for the NFSv3 lines of a pool'
+stopped 1
+is "$(ls "$V3" 2>/dev/null)$(served /srv/good)" "${V3}2" 'a run with no pool is stopped'
+run
+is "$(served /srv/good) $(served "${A}7")$(mounted)$(markers)" '0 0' 'the next run withdraws all, and leaves no marker'
+run "$(line 7 good)" "$(line 8 two)"
+is "$(cat /tmp/screen)$(rows)" "$(both 7 8)" 'the pools are back'
 
 echo '== a busy alias =='
 mount8=$(findmnt -rn -o ID --mountpoint "${A}8")
@@ -347,14 +431,29 @@ behind mkdir .fog-pools-7/foreign
 run "$(line 7 good)" "$(line 8 two)"
 is "$(rows)$(mountIDs)" "$(both 7 8)$mount7" 'a pool that did not change stays exported and mounted'
 is "$(grep -cE '^exportfs -(ra|f)$' /tmp/calls)" 0 '...and its export is not touched'
-is "$(wc -l < /tmp/screen) $(grep -c "^Warning: .*${A}7: .* it is not empty\. The pool stays exported\." /tmp/screen)" '1 1' \
-    '...with one warning that names the folder and the reason'
+is "$(wc -l < /tmp/screen) $(grep -c "^Warning: .*${A}7: .* it is not empty\. Next step: run umount -R ${A}7, move its files away, then rerun the FOG installer\. The pool stays exported\." /tmp/screen)" '1 1' \
+    '...with one warning that names the folder, the reason and the next step'
+rm "$STATE/mount-7" "$STATE/mount-dev-7"
+run "$(line 7 good)" "$(line 8 two)"
+is "$(rows)$(mountIDs)$(grep -c 'The pool stays exported' /tmp/screen)" "$(both 7 8)${mount7}1" 'only the records of its mounts are missing too: the pool stays exported, as the screen says'
+is "$(cat "$STATE/mount-7" "$STATE/mount-dev-7" 2>/dev/null)" "$(for id in $mount7; do echo "$(cat /proc/sys/kernel/random/boot_id) $id"; done)" '...and the records are written again'
+echo "$(cat /proc/sys/kernel/random/boot_id) 1" > "$STATE/mount-7"
+run "$(line 7 good)" "$(line 8 two)"
+is "$(rows)$(served "${A}7") $(grep -c 'The pool stays exported' /tmp/screen) $(grep -c "${A}7: .* it is not empty" /tmp/screen)" "$(both 8)0 0 1" \
+    'the record names another mount of this start: no export, and the screen does not say that it stays'
+rm "$STATE/mount-7"
+run "$(line 7 good)" "$(line 8 two)"
 run "$(line 7 three)" "$(line 8 two)"
 is "$(cat "${A}7/name") $(rows)" "good $(both 8)" 'the pool gets another disk: the old disk is not exported any more'
 run "$(line 7 good)" "$(line 8 two)"
 behind rmdir .fog-pools-7/foreign
 run "$(line 7 good)" "$(line 8 two)"
 is "$(cat /tmp/screen)$(rows)" "$(both 7 8)" 'the folder is right again: no warning'
+mount7=$(mountIDs)
+rm "$STATE/mount-7"
+echo "an-older-start 5" > "$STATE/mount-dev-7"
+run "$(line 7 good)" "$(line 8 two)"
+is "$(cat /tmp/screen)$(rows)$(mountIDs)" "$(both 7 8)$mount7" 'a run was stopped between the mount and its record: the record is written, and the mount stays'
 
 echo '== another process changes the alias folder =='
 run "$(line 8 two)"
@@ -409,6 +508,35 @@ echo '^/images/\.fog-pools-7' > /tmp/exportfs.keep
 # The NFSv3 step needs the table too, so only the withdrawal runs here.
 is "$(_withdrawChangedPoolAliasExports "$A" ' 8 ' 2>/dev/null) $(rows)" "7 $(both 8)" 'no table and a fault: the alias counts as exported'
 rm /tmp/exportfs.keep /tmp/exportfs.no-table
+run "$(line 7 good)" "$(line 8 two)"
+
+echo '== the export table cannot be read =='
+# held: what the withdrawal of all but pool 8 prints.
+held() { _withdrawChangedPoolAliasExports "$A" ' 8 ' 2>/dev/null; }
+touch /tmp/exportfs.locked
+is "$(held) $(rows)" "7 $(both 8)" 'exportfs -s prints nothing and answers 0: the file of the table says that the alias is exported'
+rm /var/lib/nfs/etab
+is "$(held)" 7 '...and without that file the alias counts as exported'
+rm /tmp/exportfs.locked
+run "$(line 7 good)" "$(line 8 two)"
+touch /tmp/exportfs.stuck
+grep -v "^${A}7" /tmp/exportfs.table > /tmp/left
+cat /tmp/left > /tmp/exportfs.table
+is "$(held)" 7 'exportfs -s and the file do not agree: the alias counts as exported'
+rm /tmp/exportfs.stuck
+run "$(line 7 good)" "$(line 8 two)"
+is "$(cat /tmp/screen)$(rows)$(markers)" "$(both 7 8)" 'the table can be read again: both aliases are exported'
+mount7=$(mountIDs)
+touch /tmp/exportfs.locked
+run "$(line 7 good)" "$(line 8 two)"
+is "$(cat /tmp/screen)$(rows)$(mountIDs)" "$(both 7 8)$mount7" 'the table is locked and no pool changed: all stays'
+rm /var/lib/nfs/etab
+run "$(line 7 three)" "$(line 8 two)"
+is "$(cat "${A}7/name") $(rows)$(mountIDs)" "good $mount7" 'a pool gets another disk: nothing is unmounted, and that disk is not bound'
+is "$(grep -c "NFSv4 pool alias ${A}[78] is withdrawn, but FOG cannot read what the NFS server exports, so its mount stays" /tmp/screen)" 2 '...and the screen says why'
+rm /tmp/exportfs.locked
+run "$(line 7 three)" "$(line 8 two)"
+is "$(cat /tmp/screen)$(cat "${A}7/name") $(rows)$(markers)" "three $(both 7 8)" 'the table can be read again: the alias shows the new disk'
 run "$(line 7 good)" "$(line 8 two)"
 
 echo '== the image folder has a new path =='
@@ -487,24 +615,29 @@ run "$(line 5 three)" "$(line 7 good)" "$(line 8 two)" "$(line 9 four)"
 is "$(cat /tmp/screen)$(rows)" "$(both 5 7 8 9)" 'an empty folder of root that no record names is adopted'
 [[ ! -e ${A}11 ]] && ok '...and removed when no pool has it' || bad '...but it stays when no pool has it'
 run "$(line 7 good)" "$(line 8 two)"
-# refused <reason>: folder 5 exists without a record.
+# refused <reason>: folder 5 exists without a record, or with an old one.
 refused() {
     run "$(line 5 three)" "$(line 7 good)" "$(line 8 two)"
     is "$(rows)$(wc -l < /tmp/screen) $(grep -c "${A}5: .* $1" /tmp/screen)" "$(both 7 8)1 1" "a folder is refused, and the screen says why: $1"
 }
 mkdir "${A}5"; touch "${A}5/image"
-refused 'it is not empty'
+refused 'it is not empty\. Next step: move its files away, then rerun the FOG installer\.'
 [[ -f ${A}5/image ]] && ok '...and its file stays' || bad '...and its file is gone'
+echo 99999 > "$STATE/target-5"
+refused 'it is not empty\. Next step: move its files away, then rerun the FOG installer\.'
+is "$(cat "$STATE/target-5")$(ls -A "${A}5")" 99999image '...also with an old record, and the record and the file stay'
 rm "${A}5/image"
 chmod 700 "${A}5"
-refused 'its mode is 700'
+refused 'its mode is 700 .* Next step: move it away, then rerun the FOG installer\.'
 chmod 755 "${A}5"
 if chown 1 "${A}5" 2>/dev/null; then
-    refused 'it does not belong to root'
+    refused 'it does not belong to root\. Next step: move it away, then rerun the FOG installer\.'
+    is "$(stat -c '%u:%a' "${A}5")" 1:755 '...and its owner and mode stay'
 else
     echo '  SKIP  a folder of another owner: no subordinate IDs here'
 fi
 rmdir "${A}5"
+rm "$STATE/target-5"
 mkdir "${A}5"
 mount --bind /srv/three "${A}5"
 refused 'it is mounted, and no record names it'
@@ -531,6 +664,7 @@ else
     echo '  SKIP  the mount units of the pools: no systemd-escape here'
 fi
 is "$(grep -cE '^(Requires|BindsTo|Requisite|RequiresMountsFor)=' "$unit")" 0 'it does not require one'
+is "$(markers)" '' 'no marker of a refresh is left'
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]] || { sed 's/^/  log   /' "$error_log"; exit 1; }
