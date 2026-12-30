@@ -838,7 +838,7 @@ class Image extends FOGController
         $masters = $masters->fetchAll(\PDO::FETCH_NUM);
         // No group of the image can take the upload. The check-in would refuse
         // it, so say it now (#4429). A plugin can choose another group.
-        if (!$masters && !(self::$HookManager && self::$HookManager->hasListeners('HOST_NEW_SETTINGS'))) {
+        if (!$masters && !self::$HookManager->hasListeners('HOST_NEW_SETTINGS')) {
             throw new ImageProtected(ImageSource::noMasterText(), HTTPResponseCodes::HTTP_BAD_REQUEST);
         }
         foreach ($masters as list($group, $ip, $root, $node)) {
