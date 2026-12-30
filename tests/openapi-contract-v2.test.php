@@ -148,8 +148,6 @@ $pdo->exec("INSERT INTO `bootPins` (`bpID`, `bpHash`, `bpScope`, `bpTargetID`, `
 $pdo->prepare('INSERT INTO `peerExportIdentity` VALUES (1, ?)')->execute([bin2hex(random_bytes(16))]);
 $pdo->exec("UPDATE `hosts` SET `hostExportOrigin` = 'local'");
 $pdo->exec("UPDATE `groups` SET `groupExportOrigin` = 'local'");
-// The walk sends more requests a minute than one client may.
-$pdo->exec("UPDATE `globalSettings` SET `settingValue` = '100000' WHERE `settingKey` = 'FOG_API_RATE_LIMIT_PER_MINUTE'");
 // GitHub and the storage node of the live lists: a stub, and one whose node
 // does not answer.
 $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsExternal` = '0'");
