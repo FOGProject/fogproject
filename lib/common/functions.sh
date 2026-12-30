@@ -317,11 +317,11 @@ branchToChannel() {
 # ---------------------------------------------------------------------------
 autoUpdateConfFile="${autoUpdateConfFile:-/etc/fog/update.conf}"
 autoUpdateUnitDir="${autoUpdateUnitDir:-/etc/systemd/system}"
-# The channels a timer may follow. A narrower set than normalizeChannel(): rc is
-# a pre-release line and is not something to apply unattended.
+# The channels a timer may follow, without the retired names that
+# normalizeChannel() also takes.
 validAutoUpdateChannel() {
     case "$1" in
-        stable | patches | beta) return 0 ;;
+        stable | patches | beta | rc) return 0 ;;
     esac
     return 1
 }
@@ -394,14 +394,26 @@ resolveAutoUpdate() {
         FOG_auto_update=""
         return 0
     fi
-    [[ -n $want ]] || return 0
+    if [[ -z $want ]]; then
+        # The timer has its own channel. Without this, a server that moves with
+        # --channel goes back to the old channel at the next run (#4491). A
+        # --channel that names the recorded channel moves nothing, so a timer
+        # that was set to another channel keeps it.
+        if [[ -n ${FOG_auto_update} && -n ${sFOG_update_channel} \
+            && ${FOG_auto_update} != "${sFOG_update_channel}" \
+            && $(normalizeChannel "${recordedUpdateChannel}") != "${sFOG_update_channel}" ]]; then
+            FOG_auto_update="${sFOG_update_channel}"
+            echo " * Unattended updates now follow the ${FOG_auto_update} channel."
+        fi
+        return 0
+    fi
     channel="$want"
     # Bare --auto-update follows the channel this server already tracks.
     if [[ $channel == on ]]; then
         channel="$(normalizeChannel "${FOG_update_channel}" 2>/dev/null)"
     fi
     if ! validAutoUpdateChannel "$channel"; then
-        echo "--auto-update requires one of: stable, patches, beta"
+        echo "--auto-update requires one of: stable, patches, beta, rc"
         return 3
     fi
     FOG_auto_update="$channel"
@@ -2386,7 +2398,7 @@ recordGitUpdateSettings() {
     # "stable, staging, or dev" in the FOG Settings UI forever -- which is the
     # documentation contradiction the rename exists to end, preserved in the one
     # place an admin is most likely to read it.
-    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_UPDATE_CHANNEL', 'Update channel this server tracks: stable, patches, or beta.', \"${FOG_update_channel}\", 'FOG Update') ON DUPLICATE KEY UPDATE settingDesc=VALUES(settingDesc), settingValue=\"${FOG_update_channel}\"" ${DB_name} >>$error_log 2>&1
+    $sqlclient $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_UPDATE_CHANNEL', 'Update channel this server tracks: stable, patches, beta, or rc.', \"${FOG_update_channel}\", 'FOG Update') ON DUPLICATE KEY UPDATE settingDesc=VALUES(settingDesc), settingValue=\"${FOG_update_channel}\"" ${DB_name} >>$error_log 2>&1
     $sqlclient $sqloptionsuser --password="${DB_password}" --execute="INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_EXTRA_SERVER_NAMES', 'Extra vhost/certificate name(s) this server answers to, beyond the primary hostname and detected IPs. Set via --extra-server-name -- editing it here has no effect on the next update.', \"${PKI_san_dns_names}\", 'FOG Update') ON DUPLICATE KEY UPDATE settingValue=\"${PKI_san_dns_names}\"" ${DB_name} >>$error_log 2>&1
     # SERVICE_LOG_PATH used to be an independent control, and nothing kept it
     # in step with where the install actually put its logs. Relocating
@@ -14239,7 +14251,7 @@ writeUpdateFile() {
         # are untouched pending GH-1279, which reconciles them with FOG_CHANNEL.
         FOG_git_path FOG_update_channel
         # Opt-in unattended updates: empty (off) or the channel the systemd timer
-        # updates from (stable, patches or beta). A genuine persisted
+        # updates from (stable, patches, beta or rc). A genuine persisted
         # preference, set by --auto-update and cleared by --no-auto-update. The
         # timer itself never reads this file: it reads /etc/fog/update.conf,
         # which the installer writes from this value.

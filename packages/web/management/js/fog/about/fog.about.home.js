@@ -380,10 +380,13 @@
     }
     published.done(function(available) {
       var comparable = available.filter(function(release) {
-        return versions.key && release.key && release.key[0] === versions.key[0];
+        // The rule of UpdateInformation::compareChannel(): a release candidate
+        // is also compared with the releases (r), and never the other way.
+        return versions.key && release.key && (release.key[0] === versions.key[0]
+          || (versions.key[0] === 'c' && release.key[0] === 'r'));
       });
       var updatesFound = comparable.filter(function(release) {
-        return release.key > versions.key;
+        return release.key.slice(1) > versions.key.slice(1);
       });
       writePeer(row, function(cell) {
         cell('updates').html(updatesFound.length

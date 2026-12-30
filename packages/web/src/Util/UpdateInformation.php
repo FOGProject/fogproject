@@ -34,6 +34,17 @@ class UpdateInformation
      * beta_base in .githooks/lib/fog-version.sh, which says why it never moves.
      */
     public const BETA_BASE = 'e445a422e9512ffe1a8e8ab57490dde1165f7de5';
+    /**
+     * The FOG_CHANNEL value of a release candidate (.githooks/lib/fog-version.sh).
+     */
+    private const CANDIDATE = 'Release Candidate';
+    /**
+     * What follows the prefix in the branch name of each line that has versions.
+     */
+    private const BRANCH_FORMATS = [
+        'working-' => '[0-9]+\.[0-9]+',
+        'rc-' => '[0-9]+(?:\.[0-9]+)+',
+    ];
     private const RELEASE_FORMAT = '/\A[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}(?:\.[0-9]{1,8})?\z/';
 
     /**
@@ -72,6 +83,7 @@ class UpdateInformation
         return [
             'Stable' => $stable,
             'Patches' => $patches,
+            self::CANDIDATE => self::_candidateVersion($fetch),
             'Beta' => self::_betaVersion($fetch),
         ];
     }
@@ -97,12 +109,12 @@ class UpdateInformation
                 $heads[$ref['ref']] = $sha;
             }
         }
-        $beta = preg_grep('/\Arefs\/heads\/working-[0-9]+\.[0-9]+\z/', array_keys($heads));
-        rsort($beta, SORT_NATURAL);
+        $names = array_keys($heads);
         return array_filter([
             'Stable' => $heads['refs/heads/stable'] ?? '',
             'Patches' => $heads['refs/heads/dev-branch'] ?? '',
-            'Beta' => $heads[$beta[0] ?? ''] ?? '',
+            self::CANDIDATE => $heads['refs/heads/' . self::_newestName($names, 'rc-')] ?? '',
+            'Beta' => $heads['refs/heads/' . self::_newestName($names, 'working-')] ?? '',
         ]);
     }
 
@@ -163,7 +175,7 @@ class UpdateInformation
     }
 
     /**
-     * Resolve the newest working branch and count commits as fog-version.sh does.
+     * Count the commits of the newest working branch as fog-version.sh does.
      *
      * @param callable $fetch HTTPS text lookup
      *
@@ -171,33 +183,73 @@ class UpdateInformation
      */
     private static function _betaVersion(callable $fetch): ?string
     {
-        $body = $fetch(self::API . 'git/matching-refs/heads/working-');
-        if (!is_string($body)) {
-            return '';
-        }
-        $refs = json_decode($body);
-        if (!is_array($refs)) {
-            return '';
-        }
-        if ($refs === []) {
-            return null;
-        }
-        $branches = [];
-        foreach ($refs as $ref) {
-            $name = $ref->ref ?? null;
-            // Only a plain working-X.Y branch is a beta line. A name such as
-            // working-1.9-hotfix must not outrank it in the sort below.
-            if (is_string($name) && preg_match('/\Arefs\/heads\/(working-[0-9]+\.[0-9]+)\z/', $name, $parts)) {
-                $branches[] = $parts[1];
-            }
-        }
-        rsort($branches, SORT_NATURAL);
-        $branch = $branches[0] ?? '';
-        if (!preg_match('/\Aworking-([0-9]+\.[0-9]+)\z/', $branch, $series)) {
-            return '';
+        $branch = self::_newestBranch($fetch, 'working-');
+        if ($branch === null || $branch === '') {
+            return $branch;
         }
         $comparison = self::_compareRefs($fetch, self::BETA_BASE, $branch);
-        return $comparison === null ? '' : $series[1] . '.0-beta.' . $comparison['ahead_by'];
+        return $comparison === null
+            ? ''
+            : substr($branch, strlen('working-')) . '.0-beta.' . $comparison['ahead_by'];
+    }
+
+    /**
+     * The version of the newest release candidate, which is in its System.php.
+     *
+     * After the final release the branch can hold that release until it is
+     * deleted. Then no candidate is published.
+     *
+     * @param callable $fetch HTTPS text lookup
+     *
+     * @return string|null Empty for unavailable, null when no candidate is published
+     */
+    private static function _candidateVersion(callable $fetch): ?string
+    {
+        $branch = self::_newestBranch($fetch, 'rc-');
+        if ($branch === null || $branch === '') {
+            return $branch;
+        }
+        $version = self::branchVersion($fetch, $branch);
+        return preg_match(self::RELEASE_FORMAT, $version) ? null : $version;
+    }
+
+    /**
+     * The newest branch of a line, such as working-1.9 or rc-1.9.0.
+     *
+     * @param callable $fetch  HTTPS text lookup
+     * @param string   $prefix A key of BRANCH_FORMATS
+     *
+     * @return string|null Empty for unavailable, null when there is no branch
+     */
+    private static function _newestBranch(callable $fetch, string $prefix): ?string
+    {
+        $body = $fetch(self::API . 'git/matching-refs/heads/' . $prefix);
+        $refs = is_string($body) ? json_decode($body, true) : null;
+        if (!is_array($refs) || isset($refs['message'])) {
+            return '';
+        }
+        return $refs === [] ? null : self::_newestName(array_column($refs, 'ref'), $prefix);
+    }
+
+    /**
+     * The newest branch of a line in a list of refs.
+     *
+     * Only a plain name counts. A name such as working-1.9-hotfix must not
+     * outrank it in the sort.
+     *
+     * @param array  $refs   Full ref names
+     * @param string $prefix A key of BRANCH_FORMATS
+     *
+     * @return string Empty when no name fits
+     */
+    private static function _newestName(array $refs, string $prefix): string
+    {
+        $names = preg_grep(
+            '#\Arefs/heads/' . $prefix . self::BRANCH_FORMATS[$prefix] . '\z#',
+            array_filter($refs, 'is_string')
+        );
+        rsort($names, SORT_NATURAL);
+        return substr($names[0] ?? '', strlen('refs/heads/'));
     }
 
     /**
@@ -276,13 +328,13 @@ class UpdateInformation
      * Stable takes the FOS release of the same version. The other channels
      * are ahead of the last FOS release, so they take the latest FOS build.
      *
-     * @param string $channel Stable, Patches or Beta
+     * @param string $channel Stable, Patches, Release Candidate or Beta
      *
      * @return string
      */
     public static function updateCommand(string $channel): string
     {
-        return './updatefog.sh --channel ' . strtolower($channel)
+        return './updatefog.sh --channel ' . ($channel === self::CANDIDATE ? 'rc' : strtolower($channel))
             . ' --fos-channel ' . ($channel === 'Stable' ? 'release' : 'latest') . ' -y';
     }
 
@@ -323,6 +375,11 @@ class UpdateInformation
     /**
      * Compare builds in the same version family.
      *
+     * A server on a release candidate is also compared with the releases. A
+     * server on a release is never compared with a candidate, so a candidate
+     * is not offered to it as an update. showPeer() in fog.about.home.js has
+     * the same rule for a remote server.
+     *
      * @param string $installed        Installed version
      * @param string $installedChannel Installed build channel
      * @param string $available        Published version
@@ -338,14 +395,20 @@ class UpdateInformation
     ): ?int {
         $left = self::comparisonKey($installed, $installedChannel);
         $right = self::comparisonKey($available, $channel);
-        return $left !== null && $right !== null && $left[0] === $right[0]
-            ? $left <=> $right
-            : null;
+        if ($left === null || $right === null
+            || ($left[0] !== $right[0] && $left[0] . $right[0] !== 'cr')
+        ) {
+            return null;
+        }
+        // Not <=> on the strings: PHP compares two strings of digits as numbers.
+        return strcmp(substr($left, 1), substr($right, 1)) <=> 0;
     }
 
     /**
      * Normalize a known build for comparisons in PHP and the version panel.
-     * The prefix identifies the family. Fixed-width fields sort numerically.
+     * The prefix identifies the family: r for a release, c for a candidate and
+     * b for a beta. Fixed-width fields sort numerically. The end of the key puts
+     * 1.9.0-RC-2 before 1.9.0 and after each older release.
      *
      * @param string $version A version from a known build
      * @param string $channel The source's version channel
@@ -355,20 +418,27 @@ class UpdateInformation
     public static function comparisonKey(string $version, string $channel): ?string
     {
         $prefix = 'r';
+        $end = '~';
         if ($channel === 'Beta') {
             if (!preg_match('/\A([0-9]+\.[0-9]+\.[0-9]+)-beta\.([0-9]+)\z/', $version, $parts)) {
                 return null;
             }
             $version = $parts[1] . '.' . $parts[2];
             $prefix = 'b';
-        } elseif (!in_array($channel, ['Stable', 'Patches'], true)) {
+        } elseif ($channel === self::CANDIDATE
+            && preg_match('/\A([0-9]+\.[0-9]+\.[0-9]+)-RC-([0-9]{1,8})\z/', $version, $parts)
+        ) {
+            $version = $parts[1];
+            $prefix = 'c';
+            $end = sprintf('-%08d', $parts[2]);
+        } elseif (!in_array($channel, ['Stable', 'Patches', self::CANDIDATE], true)) {
             return null;
         }
         if (!preg_match(self::RELEASE_FORMAT, $version)) {
             return null;
         }
         $fields = array_pad(explode('.', $version), 4, '0');
-        return $prefix . sprintf('%08d%08d%08d%08d', ...$fields);
+        return $prefix . sprintf('%08d%08d%08d%08d', ...$fields) . $end;
     }
 
     /**
