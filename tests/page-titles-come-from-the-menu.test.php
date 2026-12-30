@@ -64,6 +64,17 @@ class TitleTestPage extends \FOG\Base\FOGPage
 }
 
 /**
+ * A page whose list has the Add button.
+ */
+class TitleTestAddPage extends TitleTestPage
+{
+    public function addModal()
+    {
+        echo '<form></form>';
+    }
+}
+
+/**
  * A plugin that names its list and its export, and no import.
  */
 class TitleTestHook extends \FOG\Base\Hook
@@ -176,6 +187,28 @@ foreach ([
     $t->check(
         "the Excel file of $node keeps its name",
         false !== strpos($html, 'data-export-file="' . $file . '"')
+    );
+}
+
+// The Add dialog of a list has the title of the menu's add entry (#4465). It
+// was "Create New" and the node name: "Create New Ipxe". A plugin node keeps
+// that form.
+foreach ([
+    'ipxe' => 'Create New iPXE Menu',
+    'usergroup' => 'Create New User Group',
+    'host' => 'Create New Host',
+    'titleplugin' => 'Create New Titleplugin',
+] as $node => $title) {
+    $GLOBALS['node'] = $node;
+    $GLOBALS['sub'] = 'list';
+    $html = (new TitleTestAddPage($node))->process();
+    $t->check(
+        "the Add dialog of $node says \"$title\"",
+        1 === preg_match(
+            '#id="createnewModal".*?<div class="modal-header">([^<]*)</div>#s',
+            $html,
+            $m
+        ) && $title === $m[1]
     );
 }
 

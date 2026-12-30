@@ -1826,8 +1826,8 @@ abstract class FOGPage extends FOGBase
                 // One page: the list and the add card share it (ADR 0055).
                 return ['list' => _('List Remote FOG Servers')];
             case 'ipxe':
-                return ['list' => _('List All Ipxe Menus'),
-                        'add' => _('Create New Ipxe Menu')];
+                return ['list' => _('List All iPXE Menus'),
+                        'add' => _('Create New iPXE Menu')];
             case 'winpe':
                 // Overview first, as for images and snapins (#3842). winpe.view.
                 return ['overview' => _('Overview'),
@@ -3365,7 +3365,8 @@ abstract class FOGPage extends FOGBase
             // ("Hardwaremanufacturer") says the whole title itself.
             method_exists($this, 'createModalTitle') ?
             $this->createModalTitle() :
-            _('Create New') . ' ' . ucfirst(_($node)),
+            (self::_nodeMenuStrings($node)['add']
+                ?? _('Create New') . ' ' . ucfirst(_($node))),
             $add,
             self::makeButton(
                 'closecreateModal',

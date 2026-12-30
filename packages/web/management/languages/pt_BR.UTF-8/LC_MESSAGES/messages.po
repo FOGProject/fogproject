@@ -7156,9 +7156,6 @@ msgstr "Criar novo Imagem"
 msgid "Create New Immediate"
 msgstr "Criar novo %s"
 
-msgid "Create New Ipxe Menu"
-msgstr "Criar novo Ipxe Menu"
-
 #, fuzzy
 msgid "Create New LDAP Group"
 msgstr "Criar novo %s"
@@ -7246,6 +7243,9 @@ msgstr "Criar novo %s"
 #, fuzzy
 msgid "Create New Windows Key"
 msgstr "Criar novo %s"
+
+msgid "Create New iPXE Menu"
+msgstr "Criar novo Ipxe Menu"
 
 #, fuzzy
 msgid "Create New ntfy Account"
@@ -14030,9 +14030,6 @@ msgstr "Listar todos os Anfitriãos"
 msgid "List All Images"
 msgstr "Listar todos os Imagems"
 
-msgid "List All Ipxe Menus"
-msgstr "Listar todos os Ipxe Menus"
-
 #, fuzzy
 msgid "List All LDAP Groups"
 msgstr "Listar todos os Grupos"
@@ -14120,6 +14117,9 @@ msgstr "Listar todos os Impressoras"
 #, fuzzy
 msgid "List All Windows Keys"
 msgstr "Windows 8"
+
+msgid "List All iPXE Menus"
+msgstr "Listar todos os Ipxe Menus"
 
 #, fuzzy
 msgid "List All ntfy Accounts"

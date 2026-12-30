@@ -6728,9 +6728,6 @@ msgstr "新しいイメージを作成"
 msgid "Create New Immediate"
 msgstr "新しい即時実行タスクを作成"
 
-msgid "Create New Ipxe Menu"
-msgstr "新しい iPXE メニューを作成"
-
 msgid "Create New LDAP Group"
 msgstr "新しい LDAP グループを作成"
 
@@ -6804,6 +6801,9 @@ msgstr "新しい WinPE ブートメディアを作成"
 
 msgid "Create New Windows Key"
 msgstr "新しい Windows キーを作成"
+
+msgid "Create New iPXE Menu"
+msgstr "新しい iPXE メニューを作成"
 
 #, fuzzy
 msgid "Create New ntfy Account"
@@ -13026,9 +13026,6 @@ msgstr "すべてのホストを一覧表示"
 msgid "List All Images"
 msgstr "すべてのイメージを一覧表示"
 
-msgid "List All Ipxe Menus"
-msgstr "すべての iPXE メニューを一覧表示"
-
 #, fuzzy
 msgid "List All LDAP Groups"
 msgstr "すべてのグループを一覧表示"
@@ -13109,6 +13106,9 @@ msgstr "すべての WinPE ブートメディアを一覧表示"
 #, fuzzy
 msgid "List All Windows Keys"
 msgstr "Windows キー"
+
+msgid "List All iPXE Menus"
+msgstr "すべての iPXE メニューを一覧表示"
 
 #, fuzzy
 msgid "List All ntfy Accounts"
