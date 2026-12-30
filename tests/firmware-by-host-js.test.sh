@@ -118,18 +118,25 @@ const $ = win.$;
 
 // ------------------------------------------------------------- the server
 const evil = '<script>alert(1)</script>';
+// A layout of the 14 columns before the BIOS columns (#4478): two of them
+// moved, one hidden, and sorted by Updates.
+const oldLayout = {
+  time: Date.now(), start: 0, length: 25, order: [[5, 'desc']], fogOrder: [['updates', 'desc']],
+  columns: Array.from({length: 14}, function(x, i) { return {visible: i < 8 && i !== 1}; }),
+  colReorder: [0, 2, 1, 3, 5, 4, 6, 7, 8, 9, 10, 11, 12, 13]
+};
 const hosts = [
   {id: 12, hostID: 12, host: 'alpha "a" ' + evil, manufacturer: 'Dell', model: 'M', hardwareModel: 'Q',
-    devices: 2, updates: 1, updatesText: '1 update offered', date: '2026-12-01 10:00:00',
+    biosVendor: 'LENOVO', biosVersion: '<b>F1</b>', biosDate: '2022-03-14', devices: 2, updates: 1, updatesText: '1 update offered', date: '2026-12-01 10:00:00',
     date__display: 'Dec 1, 10 AM', policy: 'p'},
   {id: 15, hostID: 15, host: 'delta', manufacturer: '(blank)', model: '(blank)', hardwareModel: '',
-    devices: 0, updates: 0, updatesText: 'No firmware report', date: null, policy: 'p'},
+    biosVendor: '', biosVersion: '', biosDate: '', devices: 0, updates: 0, updatesText: 'No firmware report', date: null, policy: 'p'},
   {id: 20, hostID: 20, host: 'echo', manufacturer: 'HP', model: 'E', hardwareModel: '',
-    devices: 1, updates: 0, updatesText: 'Up to date', date: '2026-12-01 10:00:00',
+    biosVendor: '', biosVersion: '', biosDate: 'unknown', devices: 1, updates: 0, updatesText: 'Up to date', date: '2026-12-01 10:00:00',
     date__display: 'Dec 1, 10 AM', policy: 'p'}
 ];
 const types = {host: 'string', manufacturer: 'string', model: 'string', hardwareModel: 'string',
-  devices: 'num', updates: 'num', updatesText: false, date: 'date', policy: 'string',
+  biosVendor: 'string', biosVersion: 'string', biosDate: 'string', devices: 'num', updates: 'num', updatesText: false, date: 'date', policy: 'string',
   device: 'string', vendor: 'string', installed: 'string', offered: 'string'};
 const devices = [
   {device: evil, vendor: '<b>v</b>', installed: '1.0', offered: '1.1', decision: 'approved',
@@ -138,7 +145,7 @@ const devices = [
     date: '2026-12-01 10:00:00', date__display: 'Dec 1, 10 AM'}
 ];
 // Every list request, and the reads of one host that wait for an answer.
-const lists = [], opened = [];
+const lists = [], opened = [], asked = [];
 $.ajaxTransport('+*', function(opts) {
   return {
     send: function(headers, complete) {
@@ -152,6 +159,10 @@ $.ajaxTransport('+*', function(opts) {
         return;
       }
       let answer = {};
+      if (/system\/userpref\/dt\.firmware\.list\.firmware-by-host$/.test(opts.url) && 'GET' === opts.type.toUpperCase()) {
+        asked.push(opts.url);
+        answer = {value: JSON.stringify(oldLayout)};
+      }
       if ('getFirmwareList' === sub) {
         answer = {data: [], readiness: '', offline: false};
       } else if ('getHostFirmwareList' === sub || 'getHostDeviceList' === sub) {
@@ -214,9 +225,9 @@ const until = async function(cond) {
   check('PHP draws one header for each column of the script', drawn.length === cols.length,
     drawn.length + ' headers, ' + cols.length + ' columns');
   check('in the same order', cols.map(function(c) { return c.data; }).join()
-    === 'host,manufacturer,model,hardwareModel,devices,updates,date,policy,device,vendor,installed,offered,otherTag1,otherTag2'
-    && drawn.slice(0, 12).join()
-    === 'Host,Manufacturer,Model,Hardware model,Devices,Updates,Reported,Firmware policy,Device,Vendor,Installed,Offered',
+    === 'host,manufacturer,model,hardwareModel,biosVendor,biosVersion,biosDate,devices,updates,date,policy,device,vendor,installed,offered,otherTag1,otherTag2'
+    && drawn.slice(0, 15).join()
+    === 'Host,Manufacturer,Model,Hardware model,BIOS vendor,BIOS version,BIOS date,Devices,Updates,Reported,Firmware policy,Device,Vendor,Installed,Offered',
     drawn.join());
   check('the All devices table keeps its columns',
     columns(of('getHostDeviceList')[0].sent).map(function(c) { return c.data; }).join()
@@ -226,12 +237,18 @@ const until = async function(cond) {
   const shown = function() {
     return $('#firmware-by-host thead tr:first th').map(function() { return $(this).text(); }).get().join();
   };
-  check('the device columns are not shown', shown()
-    === 'Host,Manufacturer,Model,Hardware model,Devices,Updates,Reported,Firmware policy', shown());
+  check('the device columns and BIOS vendor are not shown', shown()
+    === 'Host,Manufacturer,Model,Hardware model,BIOS version,BIOS date,Devices,Updates,Reported,Firmware policy', shown());
   const offered = table.columns(':not(.noVis)').dataSrc().toArray();
   check('Column Visibility offers neither the host nor the device columns',
     ['host', 'device', 'vendor', 'installed', 'offered'].every(function(k) { return offered.indexOf(k) < 0; })
       && offered.indexOf('devices') >= 0, offered.join());
+  check('and it lists BIOS vendor, which is hidden at first',
+    offered.indexOf('biosVendor') >= 0 && !table.column(4).visible());
+  check('a saved layout of the old 14 columns is read, and dropped',
+    asked.length === 1 && table.state.loaded() === null
+      && JSON.stringify(table.order()) === '[[0,"asc"]]' && first.get('order[0][column]') === '0'
+      && first.get('order[0][dir]') === 'asc', asked.length + ' ' + JSON.stringify(table.order()));
   const setup = table.settings()[0];
   check('Responsive is off, and Scroller is on only in infinite mode',
     !setup._responsive && !!setup.oScroller === ('infinite' === MODE));
@@ -245,7 +262,7 @@ const until = async function(cond) {
       === ('paged' === MODE ? '1,1' : '0,0'));
   check('the saved layout and the column drag are on', setup.oFeatures.bStateSave && !!setup._colReorder);
   check('the search box can match a device column, which cannot be sorted',
-    cols.slice(8, 12).every(function(c) {
+    cols.slice(11, 15).every(function(c) {
       return c.searchable === 'true' && c.orderable === 'false' && c.globalSearch !== 'false';
     }));
 
@@ -266,11 +283,18 @@ const until = async function(cond) {
   check('and its icon is a list', button(0).children('i.fas.fa-list[aria-hidden="true"]').length === 1);
   check('the host name links to its Firmware tab',
     row(1).find('a').attr('href') === '?node=host&sub=edit&id=15#host-firmware');
-  check('Updates shows the text of the server', row(0).children().eq(5).text() === '1 update offered'
-    && row(1).children().eq(5).text() === 'No firmware report');
+  const cells = function(i) {
+    return row(i).children().slice(1).map(function() { return $(this).text(); }).get().join('|');
+  };
+  check('each value is under its own title', cells(0)
+    === 'Dell|M|Q|<b>F1</b>|2022-03-14|2|1 update offered|Dec 1, 10 AM|p', cells(0));
+  check('a BIOS version with markup is text', row(0).children().eq(4).children().length === 0
+    && row(0).children().eq(4).text() === '<b>F1</b>', row(0).children().eq(4).html());
+  check('Updates shows the text of the server', row(0).children().eq(7).text() === '1 update offered'
+    && row(1).children().eq(7).text() === 'No firmware report');
   check('Reported shows the format of the viewer, and nothing without a report',
-    row(0).children().eq(6).text() === 'Dec 1, 10 AM' && row(1).children().eq(6).text() === '',
-    row(0).children().eq(6).text());
+    row(0).children().eq(8).text() === 'Dec 1, 10 AM' && row(1).children().eq(8).text() === '',
+    row(0).children().eq(8).text());
 
   // ------------------------------------------------------------- open, close
   const modal = $('#firmware-by-host-modal'), body = $('#firmware-by-host-devices');

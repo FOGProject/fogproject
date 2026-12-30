@@ -187,6 +187,10 @@
       escaped('manufacturer'),
       escaped('model'),
       escaped('hardwareModel'),
+      // Hidden at first. Column Visibility shows it.
+      $.extend(escaped('biosVendor'), {visible: false}),
+      escaped('biosVersion'),
+      escaped('biosDate'),
       escaped('devices'),
       {
         data: 'updates',
