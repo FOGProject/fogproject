@@ -7387,17 +7387,23 @@ class OpenAPI extends FOGBase
             'link_mbps' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 400000],
             'partition_bytes' => ['type' => 'integer', 'minimum' => 1, 'description' => _('The size of the partition a capture reads.')],
         ];
+        $measurementReport = [
+            'type' => 'object',
+            'required' => ['mac', 'fogreporttoken', 'bytes_done', 'bytes_total', 'rate_bps', 'elapsed_s', 'remaining_s'],
+            'properties' => $base + $measurements + ['transfer' => $transfer],
+        ];
+        // Keep the unversioned request's existing object shape (ADR 0050).
+        if (!self::$_v1) {
+            return $measurementReport;
+        }
+
         $hasMeasurement = array_map(static function (string $field): array {
             return ['required' => [$field]];
         }, array_keys($measurements));
 
         return [
             'anyOf' => [
-                [
-                    'type' => 'object',
-                    'required' => ['mac', 'fogreporttoken', 'bytes_done', 'bytes_total', 'rate_bps', 'elapsed_s', 'remaining_s'],
-                    'properties' => $base + $measurements + ['transfer' => $transfer],
-                ],
+                $measurementReport,
                 [
                     'type' => 'object',
                     'required' => ['mac', 'fogreporttoken', 'transfer'],
