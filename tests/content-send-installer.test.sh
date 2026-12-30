@@ -800,11 +800,11 @@ is "$(grep -c "^# Reserved: $G" "$POOLS") $(grep '^/' "$POOLS" | grep -cE "fsid=
 is "$(grep '^# Reserved: ' "$POOLS")" "$(grep '^# Reserved: ' "$POOLS" | LC_ALL=C sort)" 'the reserved IDs have a fixed order'
 # A killed run leaves its temporary files. Another file of the server stays.
 cp "$POOLS" "$T/pools-before"
-touch "$POOLS.old.Ab1Cd2" "$T/web/fog-pools-apache.conf.tmp.Ab1Cd2" "$POOLS.old.site"
+touch "$POOLS.fog-old.Ab1Cd2" "$T/web/fog-pools-apache.conf.fog-new.Ab1Cd2" "$POOLS.old.backup"
 poolStep "9"$'\t'"$T/newer"
 is "$(cat "$T/screen")$(cmp "$T/pools-before" "$POOLS" 2>&1)" '' 'a second run changes nothing in the file'
-is "$(ls "$POOLS".old.* "$T"/web/*.tmp.* 2>/dev/null)" "$POOLS.old.site" '...and removes the temporary files of a killed run, and no other file'
-rm -f "$POOLS.old.site"
+is "$(ls "$POOLS".*old.* "$T"/web/*.fog-* 2>/dev/null)" "$POOLS.old.backup" '...and removes the temporary files of a killed run, and no other file'
+rm -f "$POOLS.old.backup"
 
 # The first pool exports of a server are taken back, because the web server
 # refuses its config.

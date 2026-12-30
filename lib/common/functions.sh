@@ -9636,11 +9636,12 @@ configureStoragePools() {
     mkdir -p "$(dirname "$exports")" "$dir" || return 1
     local -a next=() previous=() installed=()
     for i in "${!files[@]}"; do
-        # A run that was killed left its own.
-        rm -f -- "${files[i]}".tmp.?????? "${files[i]}".old.??????
-        next[i]=$(mktemp "${files[i]}.tmp.XXXXXX") || { rc=1; break; }
+        # A run that was killed left its own. The names are FOG's alone, so a copy
+        # that the administrator made stays.
+        rm -f -- "${files[i]}".fog-new.?????? "${files[i]}".fog-old.??????
+        next[i]=$(mktemp "${files[i]}.fog-new.XXXXXX") || { rc=1; break; }
         if [[ -f ${files[i]} ]]; then
-            previous[i]=$(mktemp "${files[i]}.old.XXXXXX") && cp -p "${files[i]}" "${previous[i]}" || { rc=1; break; }
+            previous[i]=$(mktemp "${files[i]}.fog-old.XXXXXX") && cp -p "${files[i]}" "${previous[i]}" || { rc=1; break; }
         fi
     done
     if [[ $rc -eq 0 ]]; then
