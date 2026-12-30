@@ -1478,6 +1478,9 @@ final class V2OpenAPI extends FOGBase
         if ('agentenrolltoken' === $class) {
             $create['uses']['minimum'] = 1;
         }
+        foreach (V2Entity::CREATE_FIELDS[$class] ?? [] as $field => $def) {
+            $create[$field] = $def['schema'];
+        }
         if (in_array('create', $ops, true)) {
             $required = array_keys(
                 array_filter(

@@ -266,8 +266,8 @@ if ($unresolved) {
  * create(), cancel() and getsearchbody(). `new $class` on that name works
  * only through the compatibility alias.
  *
- * Two `new $class($id)` calls legitimately remain, in edit() and create()
- * after a successful save(): $class holds the saved OBJECT by then, and
+ * One `new $class($id)` call legitimately remains, in edit() after a
+ * successful save(): $class holds the saved OBJECT by then, and
  * `new $object` never consulted an alias. So this cannot be a count or a
  * grep for `new $class` -- it has to know which of the two $class is.
  *

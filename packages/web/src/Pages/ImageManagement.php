@@ -149,6 +149,8 @@ class ImageManagement extends FOGPage
                 . ' data-path="' . $folder . '">'
                 . ($pool['default'] ? sprintf(_('Default pool (%s)'), $folder) : $folder)
                 . '</option>';
+            // No folder: FOG chooses it when the image is saved.
+            $options .= $pool['default'] ? '<option value="auto">' . _('Automatic (most free space)') . '</option>' : '';
         }
         $row = [];
         if (count($pools) > 1) {
@@ -160,6 +162,7 @@ class ImageManagement extends FOGPage
                     _('This sets the folder on %s. Other storage nodes use their own default pool.'),
                     \Initiator::e((new StorageNode($nodeID))->get('name'))
                 )
+                . ' ' . _('Automatic chooses when you save the image. The image then stays in that pool.')
                 . '</p>';
         }
         return ['row' => $row, 'path' => $path];
@@ -761,13 +764,15 @@ class ImageManagement extends FOGPage
      */
     public function addPost()
     {
+        /** @var array{nodeID: int, chosen: bool}|null $choice What StoragePools::automaticPool() gave, null when it was not asked. */
+        $choice = null;
         $this->handleAddPost(
             'Image',
             'IMAGE_ADD',
             _('Image added!'),
             _('Image Create Success'),
             _('Image Create Fail'),
-            function () {
+            function () use (&$choice) {
                 $image = trim(
                     (string)filter_input(INPUT_POST, 'image')
                 );
@@ -807,7 +812,7 @@ class ImageManagement extends FOGPage
                 self::_assertRequiredFields($image, $path, $os, $imagetype, $imagepartitiontype);
                 $poolID = filter_input(INPUT_POST, 'storagePoolID', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
                 // The first choice of the select is empty.
-                if (false === $poolID && '' !== filter_input(INPUT_POST, 'storagePoolID')) {
+                if (false === $poolID && !in_array(filter_input(INPUT_POST, 'storagePoolID'), ['', 'auto'], true)) {
                     throw new \Exception(_('Choose a storage pool from the list.'));
                 }
                 // The select offers 0 to 6 only; refuse a forged value as
@@ -860,8 +865,15 @@ class ImageManagement extends FOGPage
                     ->set('cleanBootEntries', $cleanBootEntries)
                     ->addGroup($storagegroup);
                 try {
+                    if (false === $poolID && 'auto' === filter_input(INPUT_POST, 'storagePoolID')) {
+                        // Before the transaction: the node can answer late.
+                        $groupID = (int)$storagegroup;
+                        StoragePools::assertGroupsSeen([$groupID]);
+                        $nodeID = StoragePools::assertMaster([$groupID], StorageNode::groupMasterID($groupID));
+                        $choice = StoragePools::automaticPool($groupID, $nodeID);
+                    }
                     // All or nothing: a refused storage pool leaves no image.
-                    return self::$DB->retryTransaction(static function () use ($Image, $storagegroup, $poolID): Image {
+                    return self::$DB->retryTransaction(static function () use ($Image, $storagegroup, $poolID, $choice): Image {
                         // A new object for each try: a save gives it an ID.
                         $New = clone $Image;
                         if (!self::savePlainInsert($New, _('Add image failed!'))) {
@@ -877,6 +889,8 @@ class ImageManagement extends FOGPage
                         if ($poolID) {
                             list($groupIDs, $nodeID) = StoragePools::groupsAndMaster($newID);
                             StoragePools::assignNewImage($newID, $groupIDs, $nodeID, $poolID);
+                        } elseif (null !== $choice) {
+                            StoragePools::assignAutomatic($newID, $choice);
                         }
                         return $New;
                     });
@@ -888,6 +902,17 @@ class ImageManagement extends FOGPage
                     Problem::logInternal($e, 'image add');
                     throw new ServerFault(_('Add image failed!'), 0, $e);
                 }
+            },
+            static function (Image $New) use (&$choice): string {
+                if (null === $choice || !$choice['chosen']) {
+                    return '';
+                }
+                $node = new StorageNode($choice['nodeID']);
+                return sprintf(
+                    _('FOG chose the storage pool %1$s on %2$s, because it has the most free space above its minimum.'),
+                    StoragePaths::placement($New, $node)['path'],
+                    $node->get('name')
+                );
             }
         );
     }

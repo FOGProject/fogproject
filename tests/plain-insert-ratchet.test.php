@@ -68,6 +68,10 @@ $route = [];
 foreach (fogRouteFiles() as $routerFile) {
     $route += ratchetFunctions($routerFile);
 }
+// create() saves the object that _checkedCreate() made, and that one sets the mode.
+$made = strpos($route['create'], 'list($class, $site, $poolID) = self::_checkedCreate(');
+$t->check('create() saves what _checkedCreate() made', false !== $made && $made < strpos($route['create'], '->save()'));
+$route['create'] .= $route['_checkedCreate'];
 $saving = [];
 foreach ($route as $name => $body) {
     if (false !== strpos($body, '->save()')) {
