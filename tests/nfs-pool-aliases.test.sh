@@ -69,6 +69,8 @@ _protectPoolAliasTarget() {
     chmod 000 -- "$2"
 }
 
+exportfs() { :; }
+
 umount() {
     if [[ $busy == 1 && $2 == "${namespace}42" ]]; then
         return 1
@@ -153,12 +155,21 @@ fi
     _poolAliasExportFile() { printf '%s\n' "$work/fog-pools-v4.exports"; }
     _storagePoolAliasName() { printf '%s\n' '.fog-pools'; }
     _configurePoolAliases() {
-        printf 'FOG could not retire NFS pool alias bind %s42 with a normal unmount.\n' "$namespace" >&2
+        local -a poolAliasFaults=() poolAliasNotices=()
+        busy=1
+        printf '11\t%s42\n' "$namespace" > "$work/mounts"
+        printf '%s 11\n' "$(< /proc/sys/kernel/random/boot_id)" > "$work/state/mount-42"
+        _unmountPoolAliases "$work/state" "$namespace"
+        poolAliasNotices+=('Another fault.')
+        _printPoolAliasReport
         return 2
     }
     configureAdditionalPoolAliases > "$work/installer-screen"
 )
-check grep -F "NFSv4 pool alias ${namespace}42 is still busy. Unmount this pool on its NFS clients, then rerun the FOG installer." "$work/installer-screen"
+check test $? -eq 0
+check grep -F "Warning: NFSv4 pool alias ${namespace}42 is still busy. Unmount this pool on its NFS clients, then rerun the FOG installer." "$work/installer-screen"
+check grep -Fx "Warning: Another fault. See $work/installer-error." "$work/installer-screen"
+check test "$(wc -l < "$work/installer-screen")" -eq 2
 
 if [[ $fail == 0 ]]; then
     echo 'NFSv4 pool alias lifecycle regression checks passed'

@@ -11,6 +11,7 @@
 #   /tmp/calls              each call, one per line
 #   /tmp/exportfs.table     the table
 #   /tmp/exportfs.stuck     when it exists, "-ra" fails and changes nothing
+#   /tmp/exportfs.keep      a pattern: "-ra" cannot end these lines, and fails
 #   /tmp/exportfs.no-table  when it exists, "-s" fails
 
 echo "exportfs $*" >> /tmp/calls
@@ -23,7 +24,12 @@ case ${1:-} in
     -ra)
         [[ ! -e /tmp/exportfs.stuck ]] || { echo 'exportfs: could not open /var/lib/nfs/.etab.lock for locking' >&2; exit 1; }
         rc=0
-        : > "$table"
+        kept=''
+        if [[ -e /tmp/exportfs.keep ]] && kept=$(grep -f /tmp/exportfs.keep "$table"); then
+            echo 'exportfs: could not unexport a folder' >&2
+            rc=1
+        fi
+        printf '%s' "${kept:+$kept$'\n'}" > "$table"
         for file in /etc/exports /etc/exports.d/*.exports; do
             [[ -f $file ]] || continue
             while read -r path clients; do
@@ -36,7 +42,7 @@ case ${1:-} in
                     rc=1
                 fi
                 printf '%s  %s\n' "${path// /\\040}" "$clients" >> "$table"
-            done < <(sed 's/\\040/\\\\040/g' "$file")
+            done < "$file"
         done
         exit "$rc"
         ;;

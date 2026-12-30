@@ -62,7 +62,28 @@ if [[ "$*" == '-rn -o UUID --target '* ]]; then
 fi
 exec /usr/bin/findmnt "$@"
 EOF
-for f in exportfs systemctl nginx; do printf '#!/bin/bash\necho "%s $*" >> /tmp/calls\n' "$f" > "/tmp/bin/$f"; done
+for f in systemctl nginx; do printf '#!/bin/bash\necho "%s $*" >> /tmp/calls\n' "$f" > "/tmp/bin/$f"; done
+cp "$HERE/lib/fake-exportfs.sh" /tmp/bin/exportfs
+# An alias that is unmounted while the server exports it shows the folder below.
+cat > /tmp/bin/umount <<'EOF'
+#!/bin/bash
+! grep -qF "${*: -1}  " /tmp/exportfs.table || echo "umount of an exported folder: ${*: -1}" >> /tmp/calls
+exec /usr/bin/umount "$@"
+EOF
+# With /tmp/swap, another process changes the folder between a check and the
+# next step: the storage account can write the image folder.
+cat > /tmp/bin/ls <<'EOF'
+#!/bin/bash
+/usr/bin/ls "$@"
+rc=$?
+if [[ -e /tmp/swap ]]; then
+    target=$(cat /tmp/swap)
+    rm /tmp/swap
+    mv "$target" "$target.moved"
+    ln -s /srv/victim "$target"
+fi
+exit "$rc"
+EOF
 chmod 755 /tmp/bin/*
 mkdir /tmp/uuid
 export PATH="/tmp/bin:$PATH"
@@ -87,7 +108,11 @@ V4=/etc/exports.d/fog-pools-v4.exports
 STATE=/etc/fog/storage-pool-aliases
 _asSvc() { "$@"; }
 _runMaintenanceScript() {
-    [[ $* != *--mode=aliases ]] || { cat /tmp/plan; return; }
+    if [[ $* == *--mode=aliases ]]; then
+        [[ ! -e /tmp/plan.fails ]] || { cat /tmp/plan.fails; return 1; }
+        cat /tmp/plan
+        return
+    fi
     cut -f 1,2 /tmp/plan
 }
 
@@ -146,12 +171,25 @@ run "$(line 7 good)" "$(line 8 two)"
 is "$(mountIDs)" "$mount7" 'a repeat installer run leaves existing binds mounted'
 is "$(ids "$V4" "${A}7")$(ids "$V4" "${A}8")" "$seven$eight" 'a repeat installer run retains export IDs'
 is "$(flushes)" "$beforeFlushes" 'a repeat installer run does not flush the NFS export cache'
-mkdir /tmp/hidden-alias-parent
-mount --bind /images /tmp/hidden-alias-parent
-mount --make-private /tmp/hidden-alias-parent
-is "$(stat -c '%u:%g:%a' /tmp/hidden-alias-parent/.fog-pools-7)" 0:0:0 'the hidden alias target stays root-owned and mode 000'
-umount /tmp/hidden-alias-parent
-rmdir /tmp/hidden-alias-parent
+# behind <command> [args]: runs it in the image folder without the pools on top.
+behind() {
+    mkdir /tmp/behind
+    mount --bind /images /tmp/behind
+    mount --make-private /tmp/behind
+    (cd /tmp/behind && "$@")
+    umount /tmp/behind
+    rmdir /tmp/behind
+}
+is "$(behind stat -c '%u:%g:%a' .fog-pools-7)" 0:0:0 'the hidden alias target stays root-owned and mode 000'
+# An older version gave it the mode 755. The pool on top keeps its own mode.
+chmod 0751 /srv/good
+behind chmod 755 .fog-pools-7
+run "$(line 7 good)" "$(line 8 two)"
+is "$(behind stat -c '%u:%g:%a' .fog-pools-7)" 0:0:0 'a hidden alias target with mode 755 gets the mode 000 below the live bind'
+is "$(stat -c %a /srv/good) $(stat -c %a "${A}7")" '751 751' '...and the root of the pool keeps its mode'
+is "$(mountIDs)$(flushes)" "$mount7$beforeFlushes" '...and the alias stays mounted and exported'
+is "$(find /run/fog-pool-aliases -mindepth 1 -maxdepth 1 -type d)" '' '...and no inspection bind is left'
+chmod 0755 /srv/good
 
 echo '== a pool is added =='
 disk three
@@ -300,6 +338,185 @@ is "$(cat "$STATE"/target-*)" "$record" 'the records of the alias folders stay'
 umount /images
 reboot
 is "$? $(rows)" "0 $(both 7 8)" 'the disk is back: both aliases are exported'
+
+echo '== the folder behind a live alias cannot be protected =='
+run "$(line 7 good)" "$(line 8 two)"
+mount7=$(mountIDs)
+behind mkdir .fog-pools-7/foreign
+: > /tmp/calls
+run "$(line 7 good)" "$(line 8 two)"
+is "$(rows)$(mountIDs)" "$(both 7 8)$mount7" 'a pool that did not change stays exported and mounted'
+is "$(grep -cE '^exportfs -(ra|f)$' /tmp/calls)" 0 '...and its export is not touched'
+is "$(wc -l < /tmp/screen) $(grep -c "^Warning: .*${A}7: .* it is not empty\. The pool stays exported\." /tmp/screen)" '1 1' \
+    '...with one warning that names the folder and the reason'
+run "$(line 7 three)" "$(line 8 two)"
+is "$(cat "${A}7/name") $(rows)" "good $(both 8)" 'the pool gets another disk: the old disk is not exported any more'
+run "$(line 7 good)" "$(line 8 two)"
+behind rmdir .fog-pools-7/foreign
+run "$(line 7 good)" "$(line 8 two)"
+is "$(cat /tmp/screen)$(rows)" "$(both 7 8)" 'the folder is right again: no warning'
+
+echo '== another process changes the alias folder =='
+run "$(line 8 two)"
+mkdir -m 755 /srv/victim "${A}7"
+stat -c %i "${A}7" > "$STATE/target-7"
+echo "${A}7" > /tmp/swap
+_protectPoolAliasTarget "$STATE/target-7" "${A}7" 2>/dev/null
+is "$(stat -c %a /srv/victim)" 755 'a link that takes the place of the folder does not lead the chmod away'
+is "$(stat -c %a "${A}7.moved")" 0 '...and the folder that FOG checked got the mode'
+rm "${A}7"
+rmdir "${A}7.moved"
+rm "$STATE/target-7"
+ln -s /srv/victim "${A}7"
+run "$(line 7 good)" "$(line 8 two)"
+is "$(rows)$(stat -c %a /srv/victim) $(grep -c "${A}7: .* it is not a folder" /tmp/screen)" "$(both 8)755 1" 'a link is no alias folder, and the screen says so'
+rm "${A}7"
+echo keep > /srv/victim/file
+chmod 644 /srv/victim/file
+ln -s /srv/victim/file /run/fog-pool-aliases/link
+_poolAliasChmod 600 /run/fog-pool-aliases/link 2>/dev/null
+is "$?$(stat -c %a /srv/victim/file)" 1644 'the mode of a file is not changed through a link either'
+rm /run/fog-pool-aliases/link
+is "$(_poolAliasFolderFault /srv/victim "$(stat -c %d /images)" '')" 'it is on another file system than the image folder' \
+    'a folder on another disk is refused'
+
+echo '== a line of the administrator names a folder that is gone =='
+run "$(line 7 good)" "$(line 8 two)"
+echo '/srv/gone *(ro)' > "$nfsconfig"
+run "$(line 8 two)"
+is "$(cat /tmp/screen)$(rows)$(mounted)" "$(both 8)$(both 8)" 'a removed pool is withdrawn and unmounted, though exportfs answers 1'
+run "$(line 7 good)" "$(line 8 two)"
+is "$(cat /tmp/screen)$(rows)" "$(both 7 8)" 'a new pool is exported, though exportfs answers 1'
+is "$(grep -c '^/images/' /tmp/exportfs.table)" 4 '...also by the server'
+: > "$nfsconfig"
+run "$(line 7 good)" "$(line 8 two)"
+
+echo '== the server still exports a withdrawn alias =='
+echo '^/images/\.fog-pools-7' > /tmp/exportfs.keep
+run "$(line 8 two)"
+is "$(rows)" "$(both 8)" 'the alias stays withdrawn in the file'
+is "$(mounted)" "$(both 7 8)" '...and its bind stays'
+is "$(wc -l < /tmp/screen) $(grep -c "NFSv4 pool alias ${A}7 is withdrawn, but the NFS server still exports it" /tmp/screen)" '1 1' '...and the screen names it'
+run "$(line 7 three)" "$(line 8 two)"
+is "$(cat "${A}7/name") $(rows)" "good $(both 8)" 'the alias gets another disk: that disk is not bound, and the old one is not in the file'
+touch /tmp/exportfs.no-table
+run "$(line 7 good)" "$(line 8 two)"
+rm /tmp/exportfs.keep /tmp/exportfs.no-table
+run "$(line 7 three)" "$(line 8 two)"
+is "$(cat /tmp/screen)$(cat "${A}7/name") $(rows)" "three $(both 7 8)" 'the server lets go: the alias shows the new disk'
+touch /tmp/exportfs.no-table
+echo '^/images/\.fog-pools-7' > /tmp/exportfs.keep
+# The NFSv3 step needs the table too, so only the withdrawal runs here.
+is "$(_withdrawChangedPoolAliasExports "$A" ' 8 ' 2>/dev/null) $(rows)" "7 $(both 8)" 'no table and a fault: the alias counts as exported'
+rm /tmp/exportfs.keep /tmp/exportfs.no-table
+run "$(line 7 good)" "$(line 8 two)"
+
+echo '== the image folder has a new path =='
+mkdir /images2
+mount -t tmpfs -o mode=0755 disk_images2 /images2
+mkdir /images2/dev
+# share <path>: as configureNFS writes it.
+share() { STORAGE_image_share_path="$1"; echo "$1 *(ro,sync,fsid=0)" > "$nfsfogexports"; }
+run "$(line 7 good)" "$(line 8 two)"
+: > /tmp/calls
+share /images2
+run "$(line 7 good)" "$(line 8 two)"
+is "$(cat /tmp/screen)$(rows)" '/images2/.fog-pools-7 /images2/.fog-pools-7/dev /images2/.fog-pools-8 /images2/.fog-pools-8/dev ' 'the aliases are below the new path'
+is "$(mounted)$(echo "$A"*)" "$A*" '...and nothing is left below the old one'
+is "$(grep -c '^umount of an exported folder: ' /tmp/calls)" 0 '...and each export was withdrawn before the unmount'
+share /images
+run "$(line 7 good)" "$(line 8 two)"
+exec 8< "${A}7/name"
+share /images2
+run "$(line 7 good)" "$(line 8 two)"
+is "$(rows)$(grep -c "NFSv4 pool alias ${A}7 is still busy" /tmp/screen)$(grep -c '/images2/.fog-pools-8 is not set up: an alias below the old image folder /images must go first' /tmp/screen)" 11 \
+    'an alias below the old path is busy: the screen names it, and why the other pool waits'
+exec 8<&-
+share /images
+run "$(line 7 good)" "$(line 8 two)"
+behind mkdir .fog-pools-7/foreign
+share /images2
+run "$(line 7 good)" "$(line 8 two)"
+is "$(rows)$(mounted)" '' 'the folder behind an old alias has files: the alias is unmounted, and no new one starts'
+[[ -d ${A}7/foreign ]] && ok '...and the files stay' || bad '...and the files are gone'
+rmdir "${A}7/foreign"
+run "$(line 7 good)" "$(line 8 two)"
+is "$(cat /tmp/screen)$(rows | wc -w)" 4 '...until they are moved away'
+share /images
+run "$(line 7 good)" "$(line 8 two)"
+is "$(cat /tmp/screen)$(rows)" "$(both 7 8)" 'the old path is back'
+umount /images2
+
+echo '== two faults at once =='
+exec 8< "${A}7/name"
+mkdir "$A.other"
+umount "${A}8/dev" "${A}8"
+rmdir "${A}8"
+mkdir "${A}8"
+touch "${A}8/foreign"
+run "$(line 5 three)" "$(line 8 two)"
+is "$(rows)" "$(both 5)" 'one pool is busy, one has a foreign folder, one is good'
+is "$(wc -l < /tmp/screen) $(grep -c "${A}7 is still busy\. Unmount this pool on its NFS clients" /tmp/screen) $(grep -c "${A}8: .* it is not" /tmp/screen)" '2 1 1' \
+    'the screen names the busy one with its advice, and the failed one with its reason'
+echo 'no database' > /tmp/plan.fails
+run "$(line 5 three)" "$(line 8 two)"
+is "$(rows)$(grep -c 'could not read which storage pools this server has: no database' /tmp/screen) $(grep -c "${A}7 is still busy" /tmp/screen)" '1 1' \
+    'the plan failed while an alias is busy: the screen says both'
+rm /tmp/plan.fails
+exec 8<&-
+rm "${A}8/foreign"
+rmdir "${A}8" "$A.other"
+run "$(line 7 good)" "$(line 8 two)"
+is "$(cat /tmp/screen)$(rows)" "$(both 7 8)" 'both faults are gone: no warning'
+
+echo '== an earlier run was stopped =='
+mkdir /run/fog-pool-aliases/parent.abc123 /run/fog-pool-aliases/parent.abc124 /run/fog-pool-aliases/parent.abc125 /run/fog-pool-aliases/other
+mount --bind /images /run/fog-pool-aliases/parent.abc123
+mount --bind /srv/good /run/fog-pool-aliases/parent.abc125
+mount --bind /images /run/fog-pool-aliases/other
+run "$(line 7 good)" "$(line 8 two)"
+is "$(cd /run/fog-pool-aliases && echo */)" 'other/ parent.abc125/' 'the inspection binds of the image folder are gone'
+is "$(findmnt -rn -o TARGET | grep -c '^/run/fog-pool-aliases/')" 2 '...and the mounts that are not from FOG stay'
+is "$(wc -l < /tmp/screen) $(grep -c 'parent.abc125 is mounted, but it does not show the image folder' /tmp/screen)" '1 1' '...and the one with a name like ours is named'
+umount /run/fog-pool-aliases/parent.abc125 /run/fog-pool-aliases/other
+rmdir /run/fog-pool-aliases/parent.abc125 /run/fog-pool-aliases/other
+mkdir -m 755 "${A}5"
+mkdir -m 000 "${A}9" "${A}11"
+: > "$STATE/target-9"
+run "$(line 5 three)" "$(line 7 good)" "$(line 8 two)" "$(line 9 four)"
+is "$(cat /tmp/screen)$(rows)" "$(both 5 7 8 9)" 'an empty folder of root that no record names is adopted'
+[[ ! -e ${A}11 ]] && ok '...and removed when no pool has it' || bad '...but it stays when no pool has it'
+run "$(line 7 good)" "$(line 8 two)"
+# refused <reason>: folder 5 exists without a record.
+refused() {
+    run "$(line 5 three)" "$(line 7 good)" "$(line 8 two)"
+    is "$(rows)$(wc -l < /tmp/screen) $(grep -c "${A}5: .* $1" /tmp/screen)" "$(both 7 8)1 1" "a folder is refused, and the screen says why: $1"
+}
+mkdir "${A}5"; touch "${A}5/image"
+refused 'it is not empty'
+[[ -f ${A}5/image ]] && ok '...and its file stays' || bad '...and its file is gone'
+rm "${A}5/image"
+chmod 700 "${A}5"
+refused 'its mode is 700'
+chmod 755 "${A}5"
+if chown 1 "${A}5" 2>/dev/null; then
+    refused 'it does not belong to root'
+else
+    echo '  SKIP  a folder of another owner: no subordinate IDs here'
+fi
+rmdir "${A}5"
+mkdir "${A}5"
+mount --bind /srv/three "${A}5"
+refused 'it is mounted, and no record names it'
+is "$(cat "${A}5/name")" three '...and the mount stays'
+umount "${A}5"
+rmdir "${A}5"
+rm "$STATE/mount-7"
+run "$(line 8 two)"
+is "$(rows)$(grep -c "${A}7 is mounted, but no record of FOG names this mount\. Unmount ${A}7," /tmp/screen)" "$(both 8)1" 'a mount without a record is named with what to do'
+umount "${A}7"
+run "$(line 7 good)" "$(line 8 two)"
+is "$(cat /tmp/screen)$(rows)" "$(both 7 8)" 'it is unmounted: the alias is back'
 
 echo '== the boot unit =='
 mkdir -p '/srv/a b'
