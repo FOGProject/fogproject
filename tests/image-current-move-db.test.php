@@ -881,8 +881,8 @@ $kept = [
         $r->db->prepare("UPDATE nfsGroupMembers SET ngmHostname = '10.0.0.1', ngmRootPath = ?, ngmFTPPath = ? WHERE ngmID = 2")->execute([$m->from, $m->from]);
         $r->sql('DELETE FROM imageStorePlaces WHERE ispNodeID = 2');
         StorePlaces::store(2, $m->from, md5($m->from));
-    }, false, ''],
-    'a node with no store on record' => [$sql('DELETE FROM imageStorePlaces WHERE ispNodeID = 2'), false, ''],
+    }, false, 'or FOG cannot tell'],
+    'a node with no store on record' => [$sql('DELETE FROM imageStorePlaces WHERE ispNodeID = 2'), false, 'or FOG cannot tell'],
     'another image with this folder' => [$sql("UPDATE images SET imagePath = 'win11' WHERE imageID = 2"), false, "Another image uses the folder $old"],
     'the old pool on record again' => [$sql('UPDATE imageOnNode SET ionPathID = 51 WHERE ionImageID = 1 AND ionNodeID = 1'), false, 'changed after the move'],
     'something at the private name' => [static function () use ($m): void {
@@ -911,7 +911,7 @@ foreach ($kept as $what => list($do, $isEnd, $text)) {
         && [] === CurrentMoveTestSsh::$renames && [] === array_filter(CurrentMoveTestSsh::$deletes)
         && ($isEnd ? '' === $m->state() && 0 === strpos($said, 'image.move.kept') && false !== strpos($said, $old)
             : (null === $text ? 'retiring' : 'switched') === $m->state() && '' !== $said)
-        && false !== strpos($said, (string)$text));
+        && (null === $text || false !== strpos($said, $text)));
 }
 $at('switched');
 $r->sql("UPDATE images SET imagePath = 'win11' WHERE imageID = 2");
@@ -1075,7 +1075,7 @@ foreach ([0, 1] as $isStarted) {
         $m->pass();
         $t->check("retiring, delete started $isStarted: $what keeps the old files, and says so: " . $m->reason(), 'retiring' === $m->state()
             && MoveRig::isWhole($aside) && [] === CurrentMoveTestSsh::$deletes && (string)$isStarted === (string)$r->one('SELECT imjDeleting FROM imageMoveJobs')
-            && false !== strpos($m->reason(), $mount) && false !== strpos($m->reason(), "$aside $only"));
+            && ('' === $mount || false !== strpos($m->reason(), $mount)) && false !== strpos($m->reason(), "$aside $only"));
     }
 }
 $alias = $r->root . '/alias';
@@ -1976,10 +1976,9 @@ for ($last = 1; $last <= $writes; ++$last) {
     }
     $isDead = MoveWrites::isDead();
     MoveWrites::live();
-    // The end of the process rolls the transaction back.
-    while ($r->link->inTransaction()) {
-        $r->link->rollBack();
-    }
+    // The end of the process rolls the transaction back. PDO::inTransaction() of
+    // PHP 7.4 does not see one that a statement opened.
+    $r->link->exec('ROLLBACK');
     FogTestHarness::setStatic(\FOG\Db\PDODB::class, '_link', $r->link);
     $isWhole = $m->isRecordedWhole();
     $where = $m->state();
