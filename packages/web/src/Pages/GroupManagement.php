@@ -98,7 +98,7 @@ class GroupManagement extends FOGPage
         ];
         $this->attributes = [
             [],
-            ['width' => 16],
+            [],
             []
         ];
     }

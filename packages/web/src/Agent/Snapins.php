@@ -809,7 +809,7 @@ class Snapins extends FOGBase
             throw new \RuntimeException('no such snapin', 404);
         }
         $exitcode = self::exitCode($exitcode);
-        $details = substr(trim((string)$details), 0, self::MAX_DETAILS);
+        $details = mb_substr(trim((string)$details), 0, self::MAX_DETAILS);
         $outcome = self::outcome($Snapin, $status, $exitcode);
         $date = self::niceDate()->format('Y-m-d H:i:s');
         $HostName = (string)$Host->get('name');

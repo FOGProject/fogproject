@@ -147,7 +147,7 @@ class ApiTokenManagement extends FOGPage
             [],
             [],
             [],
-            ['width' => 22]
+            []
         ];
 
         // Left: what acts on the ticked rows, Delete first. Right: Issue,

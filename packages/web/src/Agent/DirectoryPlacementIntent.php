@@ -468,7 +468,7 @@ class DirectoryPlacementIntent extends FOGBase
             'permission' => 'host.edit',
             'affectedCount' => 1,
             'renderable' => 1,
-            'text' => substr('cleared the ' . $cleared[1] . ' OU placement review of computer object ' . $cleared[0] . ' by ' . substr((string)$actor, 0, 100), 0, Audit::MAX_DETAIL)
+            'text' => mb_substr('cleared the ' . $cleared[1] . ' OU placement review of computer object ' . $cleared[0] . ' by ' . substr((string)$actor, 0, 100), 0, Audit::MAX_DETAIL)
         ]);
     }
 
@@ -1022,7 +1022,7 @@ class DirectoryPlacementIntent extends FOGBase
                     'type' => 'agent.directory.move', 'subjectType' => 'host',
                     'subjectID' => (int)$host->get('id'), 'subjectLabel' => (string)$host->get('name'),
                     'renderable' => 1, 'affectedCount' => 1,
-                    'text' => substr('moved the computer object to ' . $ou, 0, Audit::MAX_DETAIL),
+                    'text' => mb_substr('moved the computer object to ' . $ou, 0, Audit::MAX_DETAIL),
                     'authSource' => Principal::AUTH_SOURCE
                 ]);
             } catch (\Throwable $auditError) {

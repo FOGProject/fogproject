@@ -523,6 +523,34 @@ $test->check('a pairing that is off at the start downloads nothing',
     $downloads === $control->downloads && ['failed', 'The pairing is turned off.'] === $row());
 $pdo->exec('UPDATE remoteServers SET rsEnabled=1 WHERE rsID=2');
 
+// 6. A new token for the pairing (#4405) stops the picks that wait or run. The
+// box of Replace token says so.
+$newToken = static function (string $token) use ($pdo): void {
+    $pdo->prepare('UPDATE remoteServers SET rsTokenCipher=? WHERE rsID=2')->execute([RemoteSecret::encrypt($token)]);
+};
+$pick('Tokenwaits');
+$newToken('second-pairing');
+$downloads = $control->downloads;
+RemoteSnapinPick::runOne();
+$test->check('a new token stops a pick that waits, before the download: ' . json_encode($row()),
+    $downloads === $control->downloads && ['failed', 'The pairing or storage master changed.'] === $row() && !file_exists($file('Tokenwaits')));
+$pick('Tokenruns');
+$control->onDownload = static fn () => $newToken('third-pairing');
+RemoteSnapinPick::runOne();
+$control->onDownload = null;
+$test->check('a new token stops a pick that runs, and publishes nothing: ' . json_encode($row()),
+    $downloads + 1 === $control->downloads && ['failed', 'The pairing changed during the download.'] === $row()
+    && !file_exists($file('Tokenruns')) && 0 === $snapins('Tokenruns'));
+$pick('Tokenagain');
+RemoteSnapinPick::runOne();
+$test->check('a pick that is made after the new token works', 'complete' === $row()[0] && $bytes === @file_get_contents($file('Tokenagain')));
+$forget('Tokenagain');
+// The next part needs the row of a failed job.
+$pick('Offbefore');
+$pdo->exec('UPDATE remoteServers SET rsEnabled=0 WHERE rsID=2');
+RemoteSnapinPick::runOne();
+$pdo->exec('UPDATE remoteServers SET rsEnabled=1 WHERE rsID=2');
+
 // 7. What a stopped worker left of jobs that have no row.
 $failed = (int)$pdo->query('SELECT rspID FROM remoteSnapins WHERE rspServerID=2')->fetchColumn();
 @mkdir($stage, 0700);
@@ -589,10 +617,13 @@ $page = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/Re
 $test->check('a pick of a changed source says what to do, in the words of the page',
     'Changed on the remote server. Delete the local snapin to pick it again.' === $message
     && false !== strpos($page, "'snapin-pick-changed' => _('$message')"));
-foreach ([401 => 'snapintransfer.pull', 403 => 'snapintransfer.pull', 404 => 'too old'] as $code => $want) {
+$message = $refusal(static fn () => $submit(2, ['sourceName' => 'Another name', 'name' => 'Again', 'file' => 'again.bin']));
+$test->check("a pick of another name says Refresh, the button of the list: $message", false !== strpos($message, 'Select Refresh'));
+foreach ([401 => 'or its user is disabled. Check both on the source, or save a new token', 404 => 'too old',
+    403 => 'snapintransfer.pull. To save another token here, select Replace token on this server\'s card.'] as $code => $want) {
     $control->status = $code;
     $message = $refusal(static fn () => RemoteSnapinPick::catalog(2, 0));
-    $test->check("HTTP $code of the source says what is wrong", false !== strpos($message, $want));
+    $test->check("HTTP $code of the source says what is wrong: $message", false !== strpos($message, $want));
 }
 $control->status = 404;
 $message = $refusal(static fn () => $submit(2, ['name' => 'Gone', 'file' => 'gone.bin']));

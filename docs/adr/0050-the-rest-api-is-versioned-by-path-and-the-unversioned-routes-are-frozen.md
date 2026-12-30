@@ -1,5 +1,11 @@
 # The REST API is versioned by path, and the unversioned routes are frozen
 
+Amended 2026-12-29 (#4409): `/api/v2` refuses a request body of more than
+8,388,608 bytes with 413 `request.too_large`. An upload of snapin files keeps the
+limits of php.ini, and a form over `post_max_size` answers 413 in place of a 422
+that said no file was sent. No other route changes. The fixture was captured again
+with `--capture --approved=v2`. Approved by the maintainer on 2026-12-29.
+
 Amended 2026-12-29 (#4216): a write of a task type needs `tasktype.*` beside the
 `task` permission, on the unversioned routes, v1 and v2. Without it the answer is
 403. This is a security fix: a caller who may start one task type could change

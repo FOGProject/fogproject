@@ -511,7 +511,7 @@ class SoftwareSet extends FOGBase
         // (forum 18340).
         $exitcode = Snapins::exitCode($body['exit_code'] ?? 0);
         $version = substr(trim((string)($body['installed_version'] ?? '')), 0, 64);
-        $details = substr(trim((string)($body['details'] ?? '')), 0, Snapins::MAX_DETAILS);
+        $details = mb_substr(trim((string)($body['details'] ?? '')), 0, Snapins::MAX_DETAILS);
         $outcome = self::outcome($Software, $status, $exitcode);
         // What the row keeps: the action word when it succeeded, else the
         // outcome, else the never-ran status verbatim. Same rule as

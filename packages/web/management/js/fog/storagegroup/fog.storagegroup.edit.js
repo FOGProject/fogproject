@@ -125,7 +125,8 @@
     });
 
     var onStoragegroupImagePrimaryCheckboxSelect = function(e) {
-        var method = storagegroupImagePrimaryUpdateBtn.attr('method'),
+        var box = this,
+            method = storagegroupImagePrimaryUpdateBtn.attr('method'),
             action = storagegroupImagePrimaryUpdateBtn.attr('action'),
             opts = {};
         if (this.checked) {
@@ -141,6 +142,8 @@
         }
         $.apiCall(method,action,opts,function(err) {
             if (err) {
+                // As in $.checkItemUpdate(): the server changed nothing.
+                box.checked = !box.checked;
                 return;
             }
             storagegroupImagesTable.draw(false);
@@ -266,7 +269,8 @@
     });
 
     var onStoragegroupSnapinPrimaryCheckboxSelect = function(e) {
-        var method = storagegroupSnapinPrimaryUpdateBtn.attr('method'),
+        var box = this,
+            method = storagegroupSnapinPrimaryUpdateBtn.attr('method'),
             action = storagegroupSnapinPrimaryUpdateBtn.attr('action'),
             opts = {};
         if (this.checked) {
@@ -282,6 +286,8 @@
         }
         $.apiCall(method,action,opts,function(err) {
             if (err) {
+                // As in $.checkItemUpdate(): the server changed nothing.
+                box.checked = !box.checked;
                 return;
             }
             storagegroupSnapinsTable.draw(false);

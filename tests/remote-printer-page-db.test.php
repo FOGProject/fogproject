@@ -398,7 +398,7 @@ $header = static function (string $method, array $post) use ($call, $pdo): array
 foreach ([
     'a map' => ['mapRemotePrinterPost', $other, ['Source A', 'allowed', 'mapped source printer 8 to local printer 22']],
     'an unlink' => ['unlinkRemotePrinterPost', ['expected' => 22] + $other, ['Source A', 'allowed', 'unlinked source printer 8']],
-    'a refused unlink' => ['unlinkRemotePrinterPost', $other, ['Source A', 'failed', 'This printer has no local printer. Reload the list.']],
+    'a refused unlink' => ['unlinkRemotePrinterPost', $other, ['Source A', 'failed', 'This printer has no local printer. Select Refresh.']],
 ] as $what => [$method, $post, $want]) {
     $got = $header($method, $post);
     $t->check("the request row of $what: " . json_encode($got), $want === $got);
@@ -470,13 +470,48 @@ $hooks->hidden = [];
 $pdo->exec('DELETE FROM remotePrinters WHERE rprSourceID>8');
 
 // 9. What a refusal of the source says.
-foreach ([401 => 'printercatalog.export', 403 => 'printercatalog.export', 404 => 'Update FOG on the source server'] as $code => $part) {
+foreach ([
+    401 => ['(HTTP 401)', 'revoked, expired or disabled, or its user is disabled', 'save a new token'],
+    403 => ['(HTTP 403)', 'printercatalog.export', 'scope *', 'printer.view', 'Replace token'],
+    404 => ['Update FOG on the source server'],
+] as $code => $parts) {
     $source->status = $code;
     [$status, $body] = $call('getRemotePrinters', [], ['id' => 1]);
-    $t->check("a source that answers $code gives the next step: " . json_encode($body), 409 === $status && false !== strpos((string)$body['error'], $part)
-        && (404 === $code || (false !== strpos((string)$body['error'], 'scope *') && false !== strpos((string)$body['error'], 'printer.view'))));
+    $text = (string)($body['error'] ?? '');
+    $missing = array_filter($parts, static fn (string $part): bool => false === strpos($text, $part));
+    $t->check("a source that answers $code gives the next step: $text", 409 === $status && [] === $missing);
+    $t->check("only a 403 speaks of the scope, not a $code", (403 === $code) === (false !== strpos($text, 'scope')));
 }
 $source->status = 0;
+// The button of the list is named Refresh.
+$t->check('a refused map says Refresh',
+    false !== strpos((string)$call('mapRemotePrinterPost', ['sourceName' => 'Reception'] + $other)[1]['error'], 'Select Refresh'));
+
+// 9b. A new token for a server that has one (#4405).
+$saveToken = static function (string $token) use ($call): array {
+    // The page reads a token as it was sent, from filter_input().
+    $GLOBALS['filter_input_fixture'][INPUT_POST] = ['token' => $token];
+    return $call('settokenPost', ['id' => 1, 'token' => $token]);
+};
+$pairing = static function () use ($pdo): array {
+    $row = $pdo->query('SELECT * FROM remoteServers WHERE rsID=1')->fetch(\PDO::FETCH_ASSOC);
+    $token = RemoteSecret::decrypt($row['rsTokenCipher']);
+    // What each contact with the source writes.
+    unset($row['rsTokenCipher'], $row['rsLastContact'], $row['rsUnreachableSince'], $row['rsLastError']);
+    return [$token, $row];
+};
+[, $kept] = $pairing();
+$linked = $links();
+$source->status = 401;
+[$status, $body] = $saveToken('refused-token');
+$t->check('a new token that the source refuses leaves the old one: ' . json_encode($body), 409 === $status
+    && ['pair-token', $kept] === $pairing() && $linked === $links());
+$source->status = 0;
+[$status, $body] = $saveToken('');
+$t->check('an empty token is refused, and the old one stays: ' . json_encode($body), 400 === $status && ['pair-token', $kept] === $pairing());
+[$status, $body] = $saveToken('second-token');
+$t->check('a new token replaces the old one, and the pin, the settings and the links stay: ' . json_encode($body),
+    202 === $status && ['second-token', $kept] === $pairing() && [] !== $linked && $linked === $links());
 
 // 10. Another server answers at the address.
 $pdo->exec("INSERT INTO remoteApplyPeers (rapServerID,rapRemoteID,rapPin) VALUES (REPEAT('c',32),1,'')");

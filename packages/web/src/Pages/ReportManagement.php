@@ -681,6 +681,33 @@ class ReportManagement extends FOGPage
     }
 
     /**
+     * A stored date in the viewer's zone, or '' for none.
+     *
+     * A report row carries it twice: `<field>` is the machine string that
+     * the sort, the filter and the export read, and `<field>__display` is
+     * the text that fogApplyDisplayDates() shows over it.
+     *
+     * Not named stamp(): a custom report with its own stamp() would stop
+     * with a fatal signature error.
+     *
+     * @param string $value      the stored value
+     * @param bool   $isDatetime false for a TIMESTAMP column, which is UTC
+     *                           at any age of the row
+     * @param bool   $display    true for the viewer's date and time format
+     *
+     * @return string
+     */
+    protected static function storedStamp($value, $isDatetime, $display = false)
+    {
+        if (!self::validDate($value)) {
+            return '';
+        }
+        return self::toDisplayStored($value, $isDatetime)->format(
+            $display ? self::displayFormat('datetime') : 'Y-m-d H:i:s'
+        );
+    }
+
+    /**
      * Emit a report payload as JSON and stop.
      *
      * @param array $payload the reportRows() envelope

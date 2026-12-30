@@ -57,7 +57,7 @@ $remote = (string)file_get_contents(
     "$web/management/js/fog/remoteserver/fog.remoteserver.list.js"
 );
 foreach ([
-    ['start', 'secondary', ['edit', 'test-run']],
+    ['start', 'secondary', ['edit', 'replace-token', 'test-run']],
     ['end', 'primary', ['show-images', 'show-groups', 'show-snapins', 'show-printers']],
     ['end', 'secondary', ['pull-firmware', 'host-snapins', 'host-printers']]
 ] as [$side, $color, $names]) {

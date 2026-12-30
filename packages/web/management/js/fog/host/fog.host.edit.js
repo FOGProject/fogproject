@@ -392,6 +392,11 @@
             $.apiCall(method,action,opts,function(err) {
                 resetMacButtons();
                 if (err) {
+                    // The server changed nothing. The other radios were
+                    // cleared above, so each one goes back to its last draw.
+                    $('#host-macaddresses-table input.primary').each(function() {
+                        this.checked = $(this).attr('wasoriginalprimary') === ' checked';
+                    });
                     return;
                 }
                 macsTable.draw(false);
@@ -401,7 +406,8 @@
     };
     var onMacsCheckboxSelect = function(event) {
         disableMacButtons(true);
-        var imageIgnore = [],
+        var box = this,
+            imageIgnore = [],
             clientIgnore = [],
             pending = [];
         $('.imageIgnore').each(function() {
@@ -431,6 +437,8 @@
         $.apiCall(method,action,opts,function(err) {
             resetMacButtons();
             if (err) {
+                // As in $.checkItemUpdate(): the server changed nothing.
+                box.checked = !box.checked;
                 return;
             }
             macsTable.draw(false);
