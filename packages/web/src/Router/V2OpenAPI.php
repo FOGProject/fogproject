@@ -99,6 +99,9 @@ final class V2OpenAPI extends FOGBase
                 . 'the answer is a 403.',
             'shutdown' => 'Shut down after deploy. It applies to Deploy by Hardware Model on the boot '
                 . 'menu only, not to the tasks of registered hosts.',
+            'ipxeDriver' => 'Use the network driver of iPXE. The boot menu loads ipxe.efi before it goes '
+                . 'on, for a computer whose screen stays black after init.xz at a network boot. UEFI '
+                . 'computers only. It applies to registered and unregistered computers of the model.',
         ],
         'image' => [
             'engine' => 'The imaging engine of the image. It is set when the image is created, and an image '

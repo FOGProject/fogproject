@@ -271,6 +271,33 @@ foreach (['' => 'hardwaremodel', 'v1' => 'api/v1/hardwaremodel', 'v2' => 'api/v2
 $r = $call('PUT', 'hardwaremodel/' . $model, ['shutdown' => 5]);
 $t->check('a shutdown that is not on or off is 400, got ' . $r['status'], 400 === $r['status'] && 0 === $stored());
 
+// --- use the network driver of iPXE (#4477) ------------------------------------
+$driver = static function () use ($one, $model) {
+    return (int)$one('SELECT `hwmIpxeDriver` FROM `hardwareModels` WHERE `hwmID` = ?', [$model]);
+};
+$t->check('a new model does not use the driver of iPXE', 0 === $driver());
+foreach (['' => 'hardwaremodel', 'v1' => 'api/v1/hardwaremodel', 'v2' => 'api/v2/hardware-models'] as $version => $path) {
+    $label = '' === $version ? 'unversioned' : $version;
+    $method = 'v2' === $version ? 'PATCH' : 'PUT';
+    foreach ([true, false] as $value) {
+        $r = $call($method, $path . '/' . $model, ['ipxeDriver' => '' === $version ? (int)$value : $value]);
+        $t->check(
+            "$label: write ipxeDriver " . (int)$value . ', got ' . $r['status'] . ' ' . substr($r['body'], 0, 200),
+            $ok($r) && (int)$value === $driver()
+        );
+        $r = $call('GET', $path . '/' . $model);
+        $read = $r['json']['ipxeDriver'] ?? null;
+        $t->check(
+            "$label: read ipxeDriver " . (int)$value . ', got ' . json_encode($read),
+            '' === $version ? null !== $read && (int)$value === (int)$read : $value === $read
+        );
+    }
+}
+$r = $call('PUT', 'hardwaremodel/' . $model, ['ipxeDriver' => 5]);
+$t->check('unversioned: an ipxeDriver that is not on or off is 400, got ' . $r['status'], 400 === $r['status'] && 0 === $driver());
+$r = $call('PATCH', 'api/v2/hardware-models/' . $model, ['ipxeDriver' => 5]);
+$t->check('v2: an ipxeDriver that is not on or off is 422, got ' . $r['status'], 422 === $r['status'] && 0 === $driver());
+
 // v1 and v2 answer 422 for a bad field.
 foreach (['' => 'hardwaremodelrule', 'v1' => 'api/v1/hardwaremodelrule', 'v2' => 'api/v2/hardware-model-rules'] as $version => $path) {
     $refused = '' === $version ? 400 : 422;

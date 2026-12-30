@@ -610,6 +610,10 @@ function cfxOverrides($table)
             'hwmShutdown' => static function ($k) {
                 return $k % 2;
             },
+            // The same (#4477).
+            'hwmIpxeDriver' => static function ($k) {
+                return $k % 2;
+            },
         ],
         'fileDeleteQueue' => [
             'fdqPathType' => static function ($k) {

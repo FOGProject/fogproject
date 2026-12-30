@@ -473,17 +473,20 @@ $t->check(
     'create with firmware.approve: a policy of none is accepted (' . json_encode($r) . ')',
     0 === $fwDenied($r) && 403 !== ($r['code'] ?? 0)
 );
-// Shut down after deploy (#3584): hardwaremodel.edit sets it, as the name.
-$r = hmgRun('edit', HMG_MODELEDIT, 'POST', ['stored' => '', 'post' => $name + ['shutdown' => 'on']]);
-$t->check(
-    'edit with hardwaremodel.edit: Shut down after deploy is written (' . json_encode($r) . ')',
-    202 === ($r['code'] ?? 0) && 1 === count($hmWrites($r)) && false !== strpos($hmWrites($r)[0], 'hardwareModels')
-);
-$r = hmgRun('edit', HMG_VIEW, 'POST', ['stored' => '', 'post' => $name + ['shutdown' => 'on']]);
-$t->check(
-    'edit without hardwaremodel.edit: Shut down after deploy is 403, no write (' . json_encode($r) . ')',
-    403 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
-);
+// Shut down after deploy (#3584) and the network driver of iPXE (#4477):
+// hardwaremodel.edit sets them, as the name.
+foreach (['shutdown' => 'Shut down after deploy', 'ipxeDriver' => 'Use the network driver of iPXE'] as $field => $words) {
+    $r = hmgRun('edit', HMG_MODELEDIT, 'POST', ['stored' => '', 'post' => $name + [$field => 'on']]);
+    $t->check(
+        "edit with hardwaremodel.edit: $words is written (" . json_encode($r) . ')',
+        202 === ($r['code'] ?? 0) && 1 === count($hmWrites($r)) && false !== strpos($hmWrites($r)[0], 'hardwareModels')
+    );
+    $r = hmgRun('edit', HMG_VIEW, 'POST', ['stored' => '', 'post' => $name + [$field => 'on']]);
+    $t->check(
+        "edit without hardwaremodel.edit: $words is 403, no write (" . json_encode($r) . ')',
+        403 === ($r['code'] ?? 0) && [] === ($r['writes'] ?? null)
+    );
+}
 $r = hmgRun('edit', HMG_MODELEDIT, 'GET', ['stored' => 'none']);
 $t->check(
     'the General tab disables the policy select without firmware.approve (' . json_encode($r) . ')',

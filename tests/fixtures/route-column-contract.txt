@@ -104,6 +104,7 @@ hardwaremodel	5	hwmCreatedTime	createdTime	f	-
 hardwaremodel	6	hwmCreatedBy	createdBy	-	-
 hardwaremodel	7	hwmFirmwarePolicy	firmwarePolicy	-	-
 hardwaremodel	8	hwmShutdown	shutdown	-	-
+hardwaremodel	9	hwmIpxeDriver	ipxeDriver	-	-
 hardwaremodelbundleassociation	0	hmbaID	id	-	-
 hardwaremodelbundleassociation	1	hmbaID	DT_RowId	f	-
 hardwaremodelbundleassociation	2	hmbaModelID	modelID	-	-

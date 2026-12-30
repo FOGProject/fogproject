@@ -663,6 +663,7 @@
 "description": {"type":"string","x-fog-column":"hwmDescription"},
 "firmwarePolicy": {"enum":["","off","required","none"],"maxLength":20,"type":"string","x-fog-column":"hwmFirmwarePolicy"},
 "id": {"readOnly":true,"type":"integer","x-fog-column":"hwmID"},
+"ipxeDriver": {"default":false,"type":"boolean","x-fog-column":"hwmIpxeDriver"},
 "mainlink": {"readOnly":true,"type":"string","x-fog-list-only":true},
 "name": {"maxLength":250,"type":"string","x-fog-column":"hwmName"},
 "shutdown": {"default":false,"type":"boolean","x-fog-column":"hwmShutdown"}
@@ -690,6 +691,7 @@
 "description": {"type":"string","x-fog-column":"hwmDescription"},
 "firmwarePolicy": {"enum":["","off","required","none"],"maxLength":20,"type":"string","x-fog-column":"hwmFirmwarePolicy"},
 "id": {"readOnly":true,"type":"integer","x-fog-column":"hwmID"},
+"ipxeDriver": {"default":false,"type":"boolean","x-fog-column":"hwmIpxeDriver"},
 "mainlink": {"readOnly":true,"type":"string","x-fog-list-only":true},
 "name": {"maxLength":250,"type":"string","x-fog-column":"hwmName"},
 "shutdown": {"default":false,"type":"boolean","x-fog-column":"hwmShutdown"}

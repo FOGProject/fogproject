@@ -659,7 +659,7 @@ return [
             ],
         ],
         'hardwareModels' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModels` ( `hwmID` int(11) NOT NULL AUTO_INCREMENT, `hwmName` varchar(250) NOT NULL, `hwmDescription` longtext NOT NULL DEFAULT \'\', `hwmCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), `hwmCreatedBy` varchar(50) NOT NULL DEFAULT \'\', `hwmFirmwarePolicy` varchar(20) NOT NULL DEFAULT \'\', `hwmShutdown` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`hwmID`), UNIQUE KEY `hwmName` (`hwmName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModels` ( `hwmID` int(11) NOT NULL AUTO_INCREMENT, `hwmName` varchar(250) NOT NULL, `hwmDescription` longtext NOT NULL DEFAULT \'\', `hwmCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), `hwmCreatedBy` varchar(50) NOT NULL DEFAULT \'\', `hwmFirmwarePolicy` varchar(20) NOT NULL DEFAULT \'\', `hwmShutdown` tinyint(1) NOT NULL DEFAULT 0, `hwmIpxeDriver` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`hwmID`), UNIQUE KEY `hwmName` (`hwmName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'hwmID' => 'int(11) NOT NULL',
                 'hwmName' => 'varchar(250) NOT NULL',
@@ -668,6 +668,7 @@ return [
                 'hwmCreatedBy' => 'varchar(50) NOT NULL DEFAULT \'\'',
                 'hwmFirmwarePolicy' => 'varchar(20) NOT NULL DEFAULT \'\'',
                 'hwmShutdown' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'hwmIpxeDriver' => 'tinyint(1) NOT NULL DEFAULT 0',
             ],
         ],
         'history' => [

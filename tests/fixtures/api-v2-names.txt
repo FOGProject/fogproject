@@ -597,6 +597,7 @@ hardwaremodel.createdTime createdTime
 hardwaremodel.createdBy createdBy
 hardwaremodel.firmwarePolicy firmwarePolicy
 hardwaremodel.shutdown shutdown
+hardwaremodel.ipxeDriver ipxeDriver
 hardwaremodelrule.id id
 hardwaremodelrule.modelID modelId
 hardwaremodelrule.manufacturerID manufacturerId

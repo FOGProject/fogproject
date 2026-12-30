@@ -47,6 +47,8 @@ if ('' !== $case) {
     define('DATABASE_PASSWORD', (string)getenv('NODEBOOT_PASS'));
     define('DATABASE_NAME', (string)getenv('NODEBOOT_DB') . '_node');
     define('FOG_MACHINE_REQUEST', true);
+    // The folder of the .fognetwork file.
+    define('FOG_BASE_DIR', (string)getenv('NODEBOOT_BASE'));
     require __DIR__ . '/lib/fog-test-harness.php';
     FogTestHarness::boot('node-boot-' . $case);
     // A storage node install: the node-side branches run. The main server
@@ -123,6 +125,18 @@ if ('' !== $case) {
             case 'menu':
                 $menu();
                 echo "OK\n";
+                break;
+            case 'driver':
+                // The first request of a boot (#4477), and what it logged.
+                parse_str((string)getenv('NODEBOOT_POST'), $_POST);
+                // IpxeForm reads the body itself.
+                $_SERVER['REQUEST_METHOD'] = 'POST';
+                $_SERVER['CONTENT_TYPE'] = 'application/x-www-form-urlencoded';
+                \FOG\Boot\IpxeForm::$source = 'data:text/plain;base64,' . base64_encode((string)getenv('NODEBOOT_POST'));
+                $faultDir = FOG_LOG_DIR . '/' . \FOG\Base\FOGBase::FAULT_LOG_SUBDIR;
+                mkdir($faultDir);
+                $menu();
+                echo 'FAULTS=[' . implode('', array_map('file_get_contents', (array)glob($faultDir . '/*'))) . "]\n";
                 break;
             case 'valid':
                 // The record through the router, as StorageGroup and ImageVerify read it.
@@ -284,7 +298,17 @@ $pdo->exec(
     . " (5, 'fog.deploymodel', 'Deploy by Hardware Model', 'params', 2, NULL, 0)"
 );
 // A model with an enabled image, so the menu offers the entry (#3584).
-$pdo->exec("INSERT INTO `hardwareModels` (`hwmID`, `hwmName`) VALUES (1, 'model')");
+// It also asks for ipxe.efi, and a rule finds it by an alias (#4477).
+$pdo->exec(
+    'INSERT INTO `hardwareModels` (`hwmID`, `hwmName`, `hwmDescription`, `hwmCreatedBy`, `hwmIpxeDriver`)'
+    . " VALUES (1, 'model', 'why', 'who', 1)"
+);
+$pdo->exec("INSERT INTO `hardwareManufacturers` (`hwfID`, `hwfName`, `hwfCreatedBy`) VALUES (1, 'ACME', 'who')");
+$pdo->exec("INSERT INTO `hardwareManufacturerAliases` (`hwaManufacturerID`, `hwaAlias`) VALUES (1, 'ACME INC.')");
+$pdo->exec(
+    'INSERT INTO `hardwareModelRules` (`hwrModelID`, `hwrManufacturerID`, `hwrSource`, `hwrMode`, `hwrPattern`)'
+    . " VALUES (1, 1, 'sysversion', 'exact', 'V14')"
+);
 $pdo->exec("INSERT INTO `hardwareModelImageAssoc` (`hmiaModelID`, `hmiaImageID`) VALUES (1, 10)");
 $pdo->exec("INSERT INTO `hardwareModelFirmwareMinimums` VALUES (1, '12345678-1111-2222-aaaa-123456789abc', '1.2.3', 'triplet')");
 $pdo->exec("INSERT INTO `taskStates` (`tsID`, `tsName`) VALUES (1, 'Queued'), (2, 'In-Progress'), (3, 'Complete')");
@@ -343,8 +367,21 @@ $admin->exec("GRANT SELECT ON `$nodeDb`.* TO '$nodeUser'@'%'");
 $host = (string)preg_replace('/^host=/', '', (string)preg_replace('/;?port=[0-9]+/', '', (string)preg_replace('/^mysql:/', '', $serverDsn)));
 $port = preg_match('/port=([0-9]+)/', $serverDsn, $pm) ? $pm[1] : '3306';
 $host .= ';port=' . $port;
-$run = static function (string $case, string $mac = '') use ($host, $mainDb, $nodeUser, $nodePass, $taskToken, $transferToken): string {
+$baseDir = sys_get_temp_dir() . '/fog-nodeboot-base-' . getmypid();
+mkdir($baseDir);
+file_put_contents($baseDir . '/.fognetwork', "NET_boot_uefi64='secureboot/snponly-shimx64.efi'\n");
+register_shutdown_function(static function () use ($baseDir, $creator) {
+    if (getmypid() === $creator) {
+        unlink($baseDir . '/.fognetwork');
+        // FOG makes this one at its boot.
+        @rmdir($baseDir . '/sessions');
+        rmdir($baseDir);
+    }
+});
+$run = static function (string $case, string $mac = '', array $post = []) use ($host, $mainDb, $nodeUser, $nodePass, $taskToken, $transferToken, $baseDir): string {
     $env = [
+        'NODEBOOT_BASE' => $baseDir,
+        'NODEBOOT_POST' => http_build_query($post, '', '&', PHP_QUERY_RFC3986),
         'NODEBOOT_TASK_TOKEN' => $taskToken,
         'NODEBOOT_TRANSFER_TOKEN' => $transferToken,
         'NODEBOOT_HOST' => $host,
@@ -411,6 +448,21 @@ $expect(
     $run('menu', 'aa:bb:cc:dd:ee:02'),
     ["\nkernel ", "\nboot\n", "DONE\n"]
 );
+$expect(
+    'an unknown computer whose model asks for ipxe.efi: the short script, and nothing logged',
+    $run('driver', 'aa:bb:cc:dd:ee:99', [
+        'netchip' => 'SNP', 'platform' => 'efi', 'arch' => 'x86_64', 'buildarch' => 'x86_64',
+        'manufacturer' => 'Acme Inc.', 'sysversion' => 'V14',
+    ]),
+    ["\n#!ipxe\nimgfree <CMDLINE> && goto fognetdriver ||\n", '}/secureboot/ipxe.efi fog-netdriver ||', "\nFAULTS=[]\n"]
+);
+$masked = $pdo->query(
+    "SELECT CONCAT(`hwmDescription`, `hwmCreatedBy`, `hwfCreatedBy`) FROM `$nodeDb`.`hardwareModels`"
+    . " JOIN `$nodeDb`.`hardwareManufacturers`"
+)->fetchColumn();
+if ('' !== $masked) {
+    $fails[] = 'the hardware views show who or why: ' . json_encode($masked);
+}
 $expect(
     'the node record is valid on a node without its password, and not on the main server without it',
     $run('valid'),
