@@ -2192,9 +2192,9 @@ final class RouteRead extends FOGBase
      * documents. So the bare name stays the identifier and only the
      * instantiation is qualified.
      *
-     * Not used by the two `new $class($id)` calls in edit() and create()
-     * that follow a successful save(). By that point $class holds the saved
-     * OBJECT, not its name, and `new $object` is alias-independent already.
+     * Not used by the `new $class($id)` call in edit() that follows a
+     * successful save(). By that point $class holds the saved OBJECT, not its
+     * name, and `new $object` is alias-independent already.
      *
      * @param string $class the bare class name the route matched
      * @param mixed  $id    the id to construct with, or null for an empty one

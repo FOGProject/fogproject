@@ -272,6 +272,37 @@ final class V2Entity extends FOGBase
      */
     const ADDED = [];
     /**
+     * Fields that a create takes and that no answer has: class => v2 name => the
+     * key of the write service and the schema. They are no secret, unlike a
+     * WRITE_ONLY field. An edit refuses them as unknown.
+     */
+    const CREATE_FIELDS = [
+        'image' => [
+            'automaticStoragePool' => [
+                'key' => 'automaticStoragePool',
+                'schema' => [
+                    'type' => 'boolean',
+                    'description' => 'true lets FOG choose the storage pool one time, when the image is created: the one '
+                        . 'with the most free space above its minimum, on the master node of the primary storage group. '
+                        . 'When no storage pool can take the image, or something changed before the save, the answer is a '
+                        . '409 `storage_pool.conflict` and nothing is saved. `GET /images/{id}/pools` shows the result. '
+                        . 'Do not send it with a `storagePoolId`.',
+                ],
+            ],
+            'storagePoolId' => [
+                'key' => 'storagePoolID',
+                'schema' => [
+                    'type' => 'integer',
+                    'minimum' => 1,
+                    'nullable' => true,
+                    'description' => 'The storage pool of the new image, on the master node of the primary storage group. '
+                        . 'null is the default pool, and so is a create without this field and without '
+                        . '`automaticStoragePool`. The other storage nodes use their own default pool.',
+                ],
+            ],
+        ],
+    ];
+    /**
      * The field tables built so far, by class.
      *
      * @var array
@@ -1168,6 +1199,16 @@ final class V2Entity extends FOGBase
         $errors = [];
         foreach ($given as $name => $value) {
             $name = (string)$name;
+            $onCreate = null === $entity ? self::CREATE_FIELDS[$class][$name] ?? null : null;
+            if (null !== $onCreate) {
+                $problem = self::_createFieldProblem($onCreate['schema'], $value);
+                if ('' !== $problem) {
+                    $errors[] = self::fieldError($name, 'validation.invalid', $problem);
+                    continue;
+                }
+                $vars->{$onCreate['key']} = $value;
+                continue;
+            }
             if (!isset($fields[$name]) && !isset($relations[$name])) {
                 $errors[] = self::fieldError($name, 'validation.unknown_field', _('There is no such field.'));
                 continue;
@@ -1282,6 +1323,9 @@ final class V2Entity extends FOGBase
         $error = self::_typedReference($class, $vars, $entity);
         if (null !== $error) {
             $errors[] = $error;
+        }
+        if ('image' === $class && !empty($vars->automaticStoragePool) && isset($vars->storagePoolID)) {
+            $errors[] = self::fieldError('automaticStoragePool', 'validation.invalid', _('Send automaticStoragePool or storagePoolId, not both.'));
         }
         if (null === $entity) {
             foreach ($fields as $name => $field) {
@@ -1488,6 +1532,24 @@ final class V2Entity extends FOGBase
             ?? null;
 
         return null === $values || in_array($value, $values, true) ? ['', $value] : [self::_oneOf($values), null];
+    }
+    /**
+     * What is wrong with the value of a CREATE_FIELDS field, '' for nothing.
+     *
+     * @param array $schema The schema of the field: a boolean or an id.
+     * @param mixed $value  The value the client sent.
+     *
+     * @return string
+     */
+    private static function _createFieldProblem(array $schema, $value): string
+    {
+        if ('boolean' === $schema['type']) {
+            return is_bool($value) ? '' : _('This field takes true or false.');
+        }
+
+        return null === $value || (is_int($value) && $value >= $schema['minimum'])
+            ? ''
+            : sprintf(_('This field takes a whole number of %d or more, or null.'), $schema['minimum']);
     }
     /**
      * The text that names the values a field takes.

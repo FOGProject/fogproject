@@ -146,12 +146,16 @@ $t->check(
         && strpos($pw, 'PasswordPolicy::error($password)') < strpos($pw, "->set('password', \$password)")
 );
 $route = $strip(fogRouteSource());
-$body = policyMethodBody($route, 'create');
+// create() saves the object of _checkedCreate(), which sets the fields.
+$create = policyMethodBody($route, 'create');
+$body = policyMethodBody($route, '_checkedCreate');
 $assert = strpos($body, 'self::_assertUserPassword($classname, $vars);');
 $apply = strpos($body, 'self::_applyCreateFields(');
 $t->check(
     'Route::create() checks a user password before it sets any field',
     false !== $assert && false !== $apply && $assert < $apply
+        && false === strpos($create, 'self::_applyCreateFields(')
+        && 1 === preg_match('/= self::_checkedCreate\(.*->save\(\)/s', $create)
 );
 // edit() and the bulk edit (_joiningUpdate()) both set fields through
 // _applyEditFields(), so the check lives there, before its field loop.

@@ -12,7 +12,10 @@
  *    off, one that is gone, one that goes while the request runs, a node or a
  *    group that is hidden, a value that is no ID, and a failed query;
  *  - the folder before the image path is the one of the pool, as text;
- *  - `storagePoolID` is in the answer of one image, and an edit cannot change it.
+ *  - `storagePoolID` is in the answer of one image, and an edit cannot change it;
+ *  - v2 takes `storagePoolId` on a create only, and names it in a refusal.
+ *
+ * tests/image-pool-automatic-db.test.php has the choice "Automatic".
  *
  * Needs FOG_TEST_DSN and php-cgi. The scratch database is per run: wsafeSetup()
  * names it with getmypid().
@@ -271,15 +274,22 @@ $say = static function ($got): string {
 $t->check('the choices need image.create', 'image.create' === Authorization::resolvePagePermission('image', 'addPoolChoices'));
 
 $reset();
-$want = ['' => 'Default pool (/images)', POOL_DATA => '/data/images'];
+$want = ['' => 'Default pool (/images)', 'auto' => 'Automatic (most free space)', POOL_DATA => '/data/images'];
 foreach (['add', 'addModal'] as $method) {
     $html = $print($method);
     $got = $options($html);
-    $t->check("$method: the default first, then the pools that an image can go to" . $say($got), $want === $got);
+    $t->check("$method: the default first, then Automatic, then the pools that an image can go to" . $say($got), $want === $got);
+    preg_match_all('/<option[^>]*>/', (string)strstr($html, 'id="storagePoolID"'), $tags);
+    $t->check(
+        "$method: the default is selected, and Automatic has no folder" . $say(array_slice($tags[0], 0, 3)),
+        '<option value="" data-path="/images">' === $tags[0][0] && '<option value="auto">' === $tags[0][1]
+        && false === strpos(implode('', array_slice($tags[0], 0, 3)), 'selected')
+    );
     $t->check("$method: the folder of the default pool" . $say($prefix($html)), '/images/' === $prefix($html));
     $t->check(
         "$method: the help text names the node",
-        false !== strpos($html, 'This sets the folder on store1. Other storage nodes use their own default pool.')
+        false !== strpos($html, 'This sets the folder on store1. Other storage nodes use their own default pool. '
+            . 'Automatic chooses when you save the image. The image then stays in that pool.')
     );
     $t->check(
         "$method: the select is below the storage group",
@@ -301,7 +311,7 @@ $pdo->exec("UPDATE storageNodePaths SET snpPath = '/data/<b>x</b>' WHERE snpID =
 $pdo->exec("UPDATE storageNodePaths SET snpPath = '/images/<b>y</b>' WHERE snpID = " . POOL_DEFAULT);
 $html = $print('add');
 $t->check('a <b> in a path is text in the form', false === strpos($html, '<b>') && '/images/<b>y</b>/' === $prefix($html)
-    && ['' => 'Default pool (/images/<b>y</b>)', POOL_DATA => '/data/<b>x</b>'] === $options($html));
+    && ['' => 'Default pool (/images/<b>y</b>)', 'auto' => 'Automatic (most free space)', POOL_DATA => '/data/<b>x</b>'] === $options($html));
 $t->check('...and in the row of another group', false === strpos($choices(1)[1]['row'], '<b>'));
 $pdo->exec('DELETE FROM storageNodePaths WHERE snpID <> ' . POOL_DEFAULT);
 $pdo->exec("UPDATE storageNodePaths SET snpPath = '/images' WHERE snpID = " . POOL_DEFAULT);
@@ -493,7 +503,8 @@ foreach ($cases as $name => $case) {
         $t->check("$version: $name leaves no group link and no audit row of the image" . $say($traces()), [] === $traces());
     }
 }
-// v2 has no field for the pool. It refuses a hidden node too (#4164).
+// v2 takes a pool on a create, and no answer has it. It refuses a hidden node
+// too, also when the body names no pool (#4164).
 $v2 = ['name' => 'Win11', 'path' => 'Win11', 'osId' => 1, 'imageTypeId' => 1, 'imagePartitionTypeId' => 1];
 /** The number of rows of each table. */
 $counts = static function () use ($pdo): array {
@@ -548,7 +559,36 @@ foreach (['image' => [], 'api/v1/image' => [], 'api/v2/images' => $v2] as $path 
 }
 $reset();
 $r = $send('POST', 'api/v2/images', ['storagePoolId' => POOL_DATA] + $v2);
-$t->check('v2: the field is not known' . $say($r['body']), 422 === $r['status'] && [] === $images());
+$t->check('v2: an image with a pool is saved, and the answer has no pool' . $say($r['body']), 201 === $r['status']
+    && ['1:' . POOL_DATA] === $pools() && false === stripos($r['body'], 'storagePool'));
+$id = $images()[0] ?? 0;
+foreach (['PUT' => ['etag' => null] + $r['json'], 'PATCH' => []] as $method => $sent) {
+    $r = $send($method, "api/v2/images/$id", ['storagePoolId' => POOL_DATA] + array_filter($sent, static function ($value): bool {
+        return null !== $value;
+    }));
+    $names = array_column($r['json']['errors'] ?? [], 'code', 'field');
+    $t->check("v2: $method does not know the field" . $say([$r['status'], $r['body']]), 422 === $r['status']
+        && 'validation.unknown_field' === ($names['storagePoolId'] ?? '') && ['1:' . POOL_DATA] === $pools());
+}
+$reset();
+$r = $send('POST', 'api/v2/images', ['storagePoolId' => null] + $v2);
+$t->check('v2: null is the default pool' . $say($r['body']), 201 === $r['status'] && 1 === count($images()) && [] === $pools());
+// The field, the group of the image and the field that the refusal names.
+foreach ([
+    'a pool of another node' => [POOL_ELSEWHERE, 1, 'storagePoolId'],
+    'a pool that is gone' => [9999, 1, 'storagePoolId'],
+    'a pool that is off' => [POOL_OFF, 1, 'storagePoolId'],
+    'a text' => [(string)POOL_DATA, 1, 'storagePoolId'],
+    'zero' => [0, 1, 'storagePoolId'],
+    'true' => [true, 1, 'storagePoolId'],
+    'a pool, and a group with no master' => [POOL_DATA, 3, 'storageGroupIds']
+] as $name => [$poolID, $group, $field]) {
+    $reset();
+    $r = $send('POST', 'api/v2/images', ['storagePoolId' => $poolID, 'storageGroupIds' => [$group]] + $v2);
+    $errors = $r['json']['errors'] ?? [];
+    $t->check("v2: $name is refused on $field" . $say([$r['status'], $r['body']]), 422 === $r['status'] && 1 === count($errors)
+        && [$field, 'validation.invalid'] === [$errors[0]['field'], $errors[0]['code']] && [] === $images() && [] === $traces());
+}
 // Every group is checked, not only the primary one.
 $reset();
 $r = $create('image', ['storagegroups' => [1, 2]], $hide('storagegroup:2'));

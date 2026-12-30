@@ -154,6 +154,7 @@ class OpenAPI extends FOGBase
      * And `apiVersions` on system/info (#4020).
      * And `captureFacts` on the read of one image (#4032).
      * And `storagePoolID` on the read and the create of one image (#4098).
+     * And `automaticStoragePool` on the create of an image (#3128).
      * The unversioned document is frozen and keeps API_VERSION.
      */
     const API_VERSION_V1 = '1.2.0';
@@ -3264,9 +3265,19 @@ class OpenAPI extends FOGBase
                 'x-fog-computed' => true,
                 'description' => $single . ' ' . _(
                     'The storage pool of the image on the master node of its primary storage group. '
-                    . 'null is the default pool. A create can name a pool of that node. An edit can '
-                    . 'only send the value that the image has, because an image cannot be moved to '
-                    . 'another pool.'
+                    . 'null is the default pool. A create can name a pool of that node, or let FOG '
+                    . 'choose one with automaticStoragePool. An edit can only send the value that the '
+                    . 'image has. POST /image/{id}/pools/move moves an image to another pool.'
+                )
+            ];
+            $shape['fields']['automaticStoragePool'] = [
+                'type' => 'boolean',
+                'writeOnly' => true,
+                'description' => _(
+                    'Optional. Only a create reads it, and no response has it. true lets FOG choose the '
+                    . 'storage pool one time, when the image is created: the one with the most free space '
+                    . 'above its minimum, on the master node of the primary storage group. Do not send it '
+                    . 'with a storagePoolID. An edit takes only false, which changes nothing.'
                 )
             ];
         }
@@ -4164,7 +4175,8 @@ class OpenAPI extends FOGBase
                     . self::_nodeAddressTaken($class)
                     . self::_nodeStoreShared($class)
                     . ('image' === $class ? ' ' . _('`storage_pool.conflict`: the storage pool is turned off, '
-                        . 'or the storage group has no master node.') : '')
+                        . 'or the storage group has no master node. With automaticStoragePool: no storage pool can '
+                        . 'take the image now, or the storage node or its pools changed before the save.') : '')
                     . self::_idempotencyInProgress()
                 )
                 // The refused classes (task, hostdirectory) never reach here
@@ -6178,7 +6190,8 @@ class OpenAPI extends FOGBase
             . '(see maxLength). One answer names every missing or refused '
             . 'field, each in `errors`.')
             . ('snapin' === $class ? ' ' . _('Also answered when allowRemotePull is on: share a snapin in an edit.') : '')
-            . ('image' === $class ? ' ' . _('`storage_pool.invalid`: storagePoolID is not the ID of a pool.') : '')
+            . ('image' === $class ? ' ' . _('`storage_pool.invalid`: storagePoolID is not the ID of a pool, '
+                . 'automaticStoragePool is not true or false, or the body asks for both.') : '')
             . self::_badReferenceNote($class, true)
             . self::_passwordRuleNote($class)
             . self::_regProfileFormatNote($class)
@@ -6230,7 +6243,7 @@ class OpenAPI extends FOGBase
     private static function _imagePoolMoveNote($class)
     {
         return 'image' === $class
-            ? ' ' . _('`storage_pool.invalid`: storagePoolID is another value than the image has.')
+            ? ' ' . _('`storage_pool.invalid`: storagePoolID is another value than the image has, or automaticStoragePool is not false.')
             : '';
     }
 
