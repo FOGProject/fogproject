@@ -55,6 +55,8 @@ inventory, the task, the image and the answers. Each returns one result:
   over allow.
 - A plugin that throws any `Throwable`, returns no result, or did not load
   refuses. The text names the plugin.
+- Only a plugin that takes part can stop imaging, and only with its check. An
+  error in another plugin, or in a page or a report of this one, stops nothing.
 - Without a plugin that takes part, nothing changes.
 - The check runs before every success answer of the check-in: `##@GO`,
   `##@VERIFY`, the answer for the firmware step, and the repeat of a lost
@@ -199,15 +201,15 @@ also changes fog-sdk.
 |---|---|
 | A plugin writes its line into `fog.postinit` | An admin edits the same file. An uninstall must find and remove the line, and two plugins depend on each other's text. |
 | The check is an ordinary hook event | A later listener can overwrite a refusal, and a listener that did not load allows the task. |
-| Imaging goes on when the plugin is broken | Computers that nobody checked get imaged, and nobody sees it. |
+| Imaging goes on when the check of a plugin is broken | Computers that nobody checked get imaged, and nobody sees it. |
 | The check is a script in FOS | The server cannot know that it ran. A changed or older FOS would skip it. |
 | The scripts are rows in the database | ADR 0047 rejected it: a tree can hold files of 16 MiB, and admins add them by hand. |
 | Each plugin adds its own file to `service/` | Each plugin would check the computer itself, and one mistake opens an address without a login. |
 
 ## Consequences
 
-- A broken plugin can stop all imaging until its author fixes it or someone turns
-  it off. This is expected: the plugin is what needs the fix, and FOG does not
+- A plugin that takes part and whose check is broken stops all imaging, until its
+  author fixes it or someone turns it off. This is expected: the plugin is what needs the fix, and FOG does not
   work around it. The text at the computer and in the task list names it.
 - A computer with nobody in front of it waits at a question. The task list says
   so.
