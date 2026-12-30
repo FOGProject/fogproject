@@ -258,6 +258,19 @@ $t->check('verify repairing with count false: Pending, no attempt, no repair, no
 $t->check('and the Verified record after it writes no audit row', true === wrOne('C', $done)['ok'] && 'verified|0' === $marked() && [] === $audits());
 $r = wrOne('A', $repairOp + ['count' => true]);
 $t->check('verify repairing with count true counts, as without it', true === $r['repair'] && 'pending|1' === $marked() && 1 === count($audits()));
+// ended (#4439): the last copy was interrupted, so the open repair goes on.
+foreach ([0, 1, 'false', null, []] as $bad) {
+    $r = wrOne('A', $repairOp + ['ended' => $bad]);
+    $t->check('verify repairing with an ended that is no boolean is refused: ' . json_encode($bad), false === $r['ok'] && 'pending|1' === $marked());
+}
+$r = wrOne('A', $repairOp + ['ended' => true, 'done' => true]);
+$t->check('verify repairing with an unknown field is refused', false === $r['ok'] && 'pending|1' === $marked());
+$r = wrOne('A', $repairOp + ['ended' => false]);
+$t->check('verify repairing with ended false inside an open repair: no attempt, no repair, no audit row', true === $r['ok'] && false === $r['repair'] && 'pending|1' === $marked() && [] === $audits());
+$r = wrOne('A', $repairOp + ['ended' => true]);
+$t->check('verify repairing with ended true counts', true === $r['repair'] && 'pending|2' === $marked() && 1 === count($audits()));
+$r = wrOne('A', $repairOp);
+$t->check('verify repairing without ended counts, as from an older node', true === $r['repair'] && 'pending|3' === $marked() && 1 === count($audits()));
 
 // ---- hashStore, hashForget -------------------------------------------------
 $sha = str_repeat('a', 64);

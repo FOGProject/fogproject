@@ -57,7 +57,9 @@ use FOG\Util\ImageIntegrity;
  *  - verify{due,repairing}: the mark of an image on a node T whose files the
  *    replicator changes (target rule, the item is the image). repairing
  *    takes a boolean count: false counts no attempt (IMAGEVERIFYREPAIR off).
- *    Without it the mark counts.
+ *    Without it the mark counts. It also takes a boolean ended: false says
+ *    that the last copy was interrupted, so a mark on an open repair is no
+ *    new attempt (#4439). Without it the last copy ended by itself.
  *  - verify{record,scheduled,demote,clearRequested}: what a node read from its
  *    own files, so nodes of N only.
  *  - hashStore(rows): fileHashes rows of a node T (target rule with no item).
@@ -955,13 +957,15 @@ class NodeReportOps extends FOGBase
                 $generation = $op['generation'] ?? null;
                 $generation = null === $generation ? null : self::int($generation);
                 $count = array_key_exists('count', $op) ? $op['count'] : true;
-                if (!self::_only($op, ['op', 'kind', 'image', 'node', 'generation', 'count'])
+                $ended = array_key_exists('ended', $op) ? $op['ended'] : true;
+                if (!self::_only($op, ['op', 'kind', 'image', 'node', 'generation', 'count', 'ended'])
                     || (null === $generation && null !== ($op['generation'] ?? null))
                     || !is_bool($count)
+                    || !is_bool($ended)
                 ) {
                     return self::no();
                 }
-                $repair = (bool)$manager->markRepairing($image, $node, $generation, $count);
+                $repair = (bool)$manager->markRepairing($image, $node, $generation, $count, $ended);
                 if ($repair) {
                     // As for a record: the main server writes the row (#3443).
                     FOGService::auditRepairStarted(
