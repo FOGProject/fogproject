@@ -6535,7 +6535,17 @@ msgstr "läuft bereits mit PID"
 msgid "Copy archived, but its history entry is marked broken: %s"
 msgstr ""
 
+msgid "Copy ended without a result"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Copy failed with exit code %d"
+msgstr "Löschen der Imagedateien fehlgeschlagen"
+
 msgid "Copy failed: select the text and copy it"
+msgstr ""
+
+msgid "Copy finished, the next check compares the files"
 msgstr ""
 
 #, fuzzy
@@ -22672,9 +22682,6 @@ msgstr "Snapin-Replikator"
 msgid "Sync files with a hash"
 msgstr ""
 
-msgid "Sync finished - "
-msgstr ""
-
 msgid "Sync item replication is turned off."
 msgstr ""
 
@@ -24189,6 +24196,9 @@ msgid "The content URL of the chosen node."
 msgstr ""
 
 msgid "The copy changed during the check; no result is written"
+msgstr ""
+
+msgid "The copy ended. The next check compares the files."
 msgstr ""
 
 #, php-format
@@ -33443,6 +33453,10 @@ msgstr "Temporäre Datei konnte nicht gelesen werden."
 #, fuzzy
 msgid "the delete did not end"
 msgstr "Pushbullet Accounts"
+
+#, fuzzy
+msgid "the database refused the write"
+msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 #, fuzzy
 msgid "the file cannot be read"
