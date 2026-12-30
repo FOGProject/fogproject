@@ -7666,6 +7666,15 @@ class HostManagement extends FOGPage
                 rawurlencode($model),
                 \Initiator::e(_('Compare with this model'))
             );
+            if (Authorization::can('task.view')) {
+                printf(
+                    '<p><a href="../management/index.php?node=report&sub=file'
+                    . '&f=%s&model=%s&show=imaging">%s</a></p>',
+                    rawurlencode(base64_encode('performance report')),
+                    rawurlencode($model),
+                    \Initiator::e(_('View imaging tasks for this model'))
+                );
+            }
         }
         $this->renderHistoryTab(
             [

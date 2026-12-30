@@ -123,7 +123,11 @@ namespace {
         );
     };
     $cells = static function (array $got) {
-        return array_column((array)(json_decode($got['body'], true)['data'] ?? []), 'disk', 'hostLink');
+        $decoded = json_decode($got['body'], true);
+        if (!is_array($decoded)) {
+            throw new \RuntimeException('Expected report rows, got ' . $got['body']);
+        }
+        return array_column((array)($decoded['data'] ?? []), 'disk', 'hostLink');
     };
     $link = static function ($id, $name) {
         return '<a href="../management/index.php?node=host&sub=edit&id=' . $id . '">' . $name . ' - (' . $id . ')</a>';
@@ -200,6 +204,92 @@ namespace {
         );
     }
     $t->check('a host with an unknown model has no link, got ' . $href(6), '' === $href(6));
+
+    // --- 6. Real imaging runs from existing transition and rate history ---
+
+    $pdo->exec("INSERT INTO `taskStates` (`tsID`, `tsName`) VALUES (3, 'In Progress'), (4, 'Complete'), (6, 'Failed')");
+    $event = $pdo->prepare(
+        'INSERT INTO `taskLog` (`taskID`, `logHostID`, `logTaskTypeID`, `taskStateID`, `createTime`, `logType`) '
+        . 'VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    foreach ([
+        [100, 1, 1, 3, '2026-05-31 23:59:00', 'state'],
+        [100, 1, 1, 4, '2026-06-01 00:01:00', 'state'],
+        [100, 1, 1, 4, '2026-06-01 00:02:00', 'state'],
+        [101, 3, 2, 3, '2026-06-02 00:00:00', 'state'],
+        [101, 3, 2, 4, '2026-06-02 00:00:00', 'state'],
+        [102, 3, 8, 4, '2026-06-03 00:00:00', 'state'],
+        [103, 2, 8, 4, '2026-06-04 00:00:00', 'state'],
+        [104, 1, 1, 4, '2026-06-05 00:00:00', 'warning'],
+        [105, 1, 1, 3, '2026-06-06 00:00:00', 'state'],
+        [105, 1, 1, 6, '2026-06-06 00:00:02', 'state'],
+        [106, 1, 27, 4, '2026-06-07 00:00:00', 'state'],
+        [107, 99, 1, 4, '2026-06-07 00:00:00', 'state'],
+        [108, 6, 1, 4, '2026-06-08 00:00:00', 'state'],
+    ] as $values) {
+        $event->execute($values);
+    }
+    $pdo->exec(
+        'INSERT INTO `hostImagingRates` (`hirHostID`, `hirTaskID`, `hirTaskTypeID`, `hirRateBytes`, `hirRecordedAt`) VALUES '
+        . "(1,100,1,6000000000,'2026-06-01 00:01:00'),(1,100,1,7500000000,'2026-06-01 00:01:00'),"
+        . "(3,100,1,9000000000,'2026-06-01 00:01:00'),(3,102,8,0,'2026-06-03 00:00:00'),"
+        . "(2,103,8,4800000000,'2026-06-04 00:00:00'),(1,105,1,60000000,'2026-06-06 00:00:02')"
+    );
+    $imaging = $window + ['show' => 'imaging'];
+    $payload = static function ($who, array $get, array $options = []) use ($run) {
+        return (array)(json_decode($run($who, Performance_Report::class, 'reportRows', ['get' => $get] + $options)['body'], true)['data'] ?? []);
+    };
+    $rows = $payload('admin', $imaging);
+    $t->check('one row per real terminal task', 6 === count($rows));
+    $t->check('a completion uses its own latest rate and finds the start before the date filter',
+        125 === ($rows[5]['rate'] ?? null) && 120 === ($rows[5]['duration'] ?? null));
+    $t->check('capture has a measured zero elapsed time and no retained rate',
+        'Capture' === ($rows[4]['operation'] ?? null) && 0 === ($rows[4]['duration'] ?? null)
+        && 'Not recorded' === ($rows[4]['rate'] ?? null));
+    $t->check('multicast with missing start and zero stored rate reports both as missing',
+        'Multicast' === ($rows[3]['operation'] ?? null) && 'Not recorded' === ($rows[3]['duration'] ?? null)
+        && 'Not recorded' === ($rows[3]['rate'] ?? null));
+    $t->check('failed imaging shows its elapsed time and does not borrow a rate',
+        'Failed' === ($rows[1]['state'] ?? null) && 2 === ($rows[1]['duration'] ?? null)
+        && 'Not recorded' === ($rows[1]['rate'] ?? null));
+    $rows = $payload('member', $imaging);
+    $t->check('site scope excludes imaging rows and rates for the other site',
+        4 === count($rows) && !in_array(80, array_column($rows, 'rate'), true));
+    $t->check('imaging rows require task view in addition to host view',
+        [] === $payload('member', $imaging, ['perms' => ['host.view']]));
+    $t->check('imaging rows require host view in addition to task view',
+        [] === $payload('member', $imaging, ['perms' => ['task.view']]));
+    $rows = $payload('member', $imaging, ['where' => ['host', '%s <> 3']]);
+    $t->check('host scope applies independently of task log scope',
+        ['Failed', 'Complete'] === array_column($rows, 'state')
+        && ['Unicast', 'Unicast'] === array_column($rows, 'operation'));
+    $rows = $payload('member', $imaging, [
+        'where' => ['tasklog', '%s NOT IN (SELECT `id` FROM `taskLog` WHERE `taskID` = 100)'],
+    ]);
+    $t->check('task log scope excludes the exact task without hiding the host or leaking its rate',
+        ['Failed', 'Complete', 'Complete'] === array_column($rows, 'state')
+        && !in_array(125, array_column($rows, 'rate'), true));
+    $filtered = $imaging + ['model' => 'id:7'];
+    $t->check('model filter uses the same keys as the Performance Test view',
+        5 === count($payload('admin', $filtered)));
+    $page = $run('admin', Performance_Report::class, 'file', ['get' => $filtered])['body'];
+    $t->check('the imaging view retains the view and model on date changes and explains the Partclone rate',
+        false !== strpos($page, 'name="show" value="imaging"')
+        && false !== strpos($page, '<option value="id:7" selected>Desk 7</option>')
+        && false !== strpos($page, 'last Partclone rate reported by FOS'));
+    $body = $run('admin', HostManagement::class, 'hostPerfTests', ['host' => 1])['body'];
+    $t->check('Host History links to imaging tasks for the same model',
+        false !== strpos($body, 'model=id%3A7&show=imaging'));
+    $csv = $run('member', Performance_Report::class, 'exportAll', ['get' => $filtered])['body'];
+    $t->check('the export uses the imaging columns, model and site scope',
+        false !== strpos($csv, 'hostLink,model,operation,state,finished,finished__display,duration,rate')
+        && false !== strpos($csv, 'Not recorded') && false === strpos($csv, 'south-1'));
+    $csv = $run('member', Performance_Report::class, 'exportAll', [
+        'get' => $filtered, 'perms' => ['host.view'],
+        'post' => ['cols' => ['hostLink', 'rate'], 'heads' => ['Host', 'Rate']],
+    ])['body'];
+    $t->check('direct CSV export without task view returns headings only',
+        "\xEF\xBB\xBFHost,Rate\n" === $csv);
 
     // Only the south has results: a member of the north is told of none.
     $pdo->exec('DELETE FROM `hostPerfTests` WHERE `hptHostID` <> 2');
