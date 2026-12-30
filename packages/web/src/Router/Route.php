@@ -6612,11 +6612,17 @@ class Route extends FOGBase
     /**
      * The request body, decoded, for the routes that take JSON.
      *
+     * A body over MAX_DECOMPRESSED_BODY reads as empty, compressed or plain.
+     *
      * @return array
      */
     private static function _jsonBody()
     {
-        $raw = (string)file_get_contents('php://input');
+        // One byte past the limit, so a body over it is seen.
+        $raw = (string)file_get_contents('php://input', false, null, 0, self::MAX_DECOMPRESSED_BODY + 1);
+        if (strlen($raw) > self::MAX_DECOMPRESSED_BODY) {
+            return [];
+        }
         if ('gzip' === strtolower((string)($_SERVER['HTTP_CONTENT_ENCODING'] ?? ''))
             && '' !== $raw
         ) {
@@ -6627,7 +6633,7 @@ class Route extends FOGBase
         return is_array($decoded) ? $decoded : [];
     }
     /**
-     * The largest body accepted after decompression.
+     * The largest JSON body accepted, plain or after decompression.
      *
      * A compressed body's expansion ratio is the caller's to choose, so
      * the limit web servers put on the upload is no limit at all on what
