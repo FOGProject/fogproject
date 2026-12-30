@@ -966,6 +966,10 @@ class StoragePaths extends FOGBase
 
     /**
      * Filesystem UUID of the local path, or null when it has no usable UUID.
+     *
+     * Mounts on top of each other give one line each, and an empty one for a
+     * mount with no UUID. One disk can be there twice (mount --bind). Two
+     * different lines are two disks, so there is no answer.
      */
     public static function filesystemUuid(string $path): ?string
     {
@@ -975,7 +979,7 @@ class StoragePaths extends FOGBase
         $lines = [];
         $target = escapeshellarg($path) . ' 2>/dev/null';
         exec('findmnt -rn -o UUID --target ' . $target, $lines, $status);
-        if (0 === $status && 1 === count($lines)) {
+        if (0 === $status && 1 === count(array_unique($lines))) {
             $uuid = self::normalizeUuid(trim($lines[0]));
             if (null !== $uuid) {
                 return $uuid;
@@ -986,7 +990,7 @@ class StoragePaths extends FOGBase
         // mount source and the device manager's UUID links are readable.
         $sources = [];
         exec('findmnt -rn -v -o SOURCE --target ' . $target, $sources, $status);
-        if (0 !== $status || 1 !== count($sources) || 0 !== strpos($sources[0], '/dev/')) {
+        if (0 !== $status || 1 !== count(array_unique($sources)) || 0 !== strpos($sources[0], '/dev/')) {
             return null;
         }
         $device = realpath($sources[0]);
@@ -2954,9 +2958,10 @@ class StoragePaths extends FOGBase
         }
         foreach ([$from, $to] as $pool) {
             if ('' === (string)$pool['filesystemUUID']) {
-                throw new \RuntimeException(
-                    sprintf(_('FOG has no filesystem UUID for the storage pool %s. Run the FOG installer on this storage node first.'), $pool['path']),
-                    HTTPResponseCodes::HTTP_CONFLICT
+                throw self::pathProblem(
+                    _('FOG has no filesystem UUID for the storage pool %s. Run the FOG installer on this storage node first.'),
+                    $pool['path'],
+                    _('The storage pool cannot be used now.')
                 );
             }
         }

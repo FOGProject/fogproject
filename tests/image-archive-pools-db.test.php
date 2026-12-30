@@ -287,9 +287,11 @@ foreach ([
     file_put_contents($pool . '.uuid', $lines);
     [$status, $said] = $child($pool, $commands[3], ['FOG_POOL_UUID' => POOLS_DISK]);
     $t->check("$what: the child ends with $want; got $status " . trim($said), $want === $status);
+    $uuid = StoragePaths::filesystemUuid($pool);
+    $t->check("$what: the check of the pool itself follows the same rule: " . json_encode($uuid), (0 === $want ? POOLS_DISK : null) === $uuid);
 }
 unlink($pool . '.uuid');
-$t->check('a disk that gives no UUID is refused',1 === $child($pool, $commands[3], ['FOG_POOL_UUID' => POOLS_DISK])[0]);
+$t->check('a disk that gives no UUID is refused', 1 === $child($pool, $commands[3], ['FOG_POOL_UUID' => POOLS_DISK])[0]);
 @unlink($stubs . '/asked');
 $t->check('with no variable the child does not ask: a claim and an index work', 0 === $child($pool, $commands[3], [])[0]
     && 0 === $child($pool, $commands[1], [])[0] && !file_exists($stubs . '/asked')
