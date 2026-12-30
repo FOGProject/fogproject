@@ -1332,6 +1332,7 @@ $at('');
 $none = ImageMoveJob::status(1);
 // As the plugin of a site does it.
 $hidden = '';
+/** @var array $hiddenRow the class and the ID of one record */
 $hiddenRow = [];
 FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
     'OBJECT_SCOPE_CHECK',
