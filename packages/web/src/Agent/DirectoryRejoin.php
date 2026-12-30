@@ -367,7 +367,7 @@ class DirectoryRejoin extends FOGBase
                 ),
                 'cleared_attempt' => (string)($state['attempt_id'] ?? ''),
                 'cleared_phase' => $readable ? (string)($state['phase'] ?? '') : 'unreadable',
-                'cleared_by' => substr((string)$actor, 0, 100),
+                'cleared_by' => mb_substr((string)$actor, 0, 100),
                 'cleared_at' => gmdate('c')
             ] + $kept;
             $q = $db->prepare('UPDATE hostDirectory SET hdRejoinConfig = ?, hdRejoinState = ? WHERE hdHostID = ?');
@@ -654,12 +654,12 @@ class DirectoryRejoin extends FOGBase
         // write when the stored reason is already this one.
         $saved = self::settings($host)['state'];
         if ((empty($saved['attempt_id']) || 'verified' === ($saved['phase'] ?? ''))
-            && ($saved['reason'] ?? null) === substr((string)$reason, 0, 100)) {
+            && ($saved['reason'] ?? null) === mb_substr((string)$reason, 0, 100)) {
             return;
         }
         self::change($host, function (&$c, &$s) use ($reason) {
             if (empty($s['attempt_id']) || 'verified' === ($s['phase'] ?? '')) {
-                $s['reason'] = substr((string)$reason, 0, 100);
+                $s['reason'] = mb_substr((string)$reason, 0, 100);
             }
             return null;
         });
@@ -728,7 +728,7 @@ class DirectoryRejoin extends FOGBase
         $config = ['version' => 1, 'protocol' => 2,
             'allow_create' => array_key_exists('rejoin_allow_create', $input) ? (bool)$input['rejoin_allow_create'] : self::allowsCreate($saved['config']),
             'name' => (string)$host->get('name'), 'domain' => strtolower(trim((string)$host->get('ADDomain'))),
-            'config_revision' => bin2hex(random_bytes(16)), 'confirmed_by' => substr((string)$actor, 0, 100), 'confirmed_at' => gmdate('c')];
+            'config_revision' => bin2hex(random_bytes(16)), 'confirmed_by' => mb_substr((string)$actor, 0, 100), 'confirmed_at' => gmdate('c')];
         if (!strcasecmp($saved['config']['name'] ?? '', $config['name'])
             && !strcasecmp($saved['config']['domain'] ?? '', $config['domain']) && !empty($saved['config']['target'])) {
             $config['target'] = $saved['config']['target'];

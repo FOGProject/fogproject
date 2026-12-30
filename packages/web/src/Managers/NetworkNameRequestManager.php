@@ -232,7 +232,7 @@ class NetworkNameRequestManager extends FOGManagerController
         $st->execute(
             [
                 $state,
-                substr((string)$message, 0, self::MAX_MESSAGE),
+                mb_substr((string)$message, 0, self::MAX_MESSAGE),
                 $now,
                 (int)$id,
                 'applying'

@@ -794,7 +794,7 @@ class DirectoryOperation extends \FOG\Base\FOGBase
                 'subjectLabel' => (string)$host->get('name'),
                 'renderable' => 1,
                 'affectedCount' => 1,
-                'text' => substr('Deploy ' . $state['trigger_task_id'] . ' rebinds to existing computer account '
+                'text' => mb_substr('Deploy ' . $state['trigger_task_id'] . ' rebinds to existing computer account '
                     . (string)($state['target']['account'] ?? '') . ' without operator confirmation (GUID '
                     . (string)($state['target']['guid'] ?? '') . ', SID ' . (string)($state['target']['sid'] ?? '')
                     . ', DN ' . (string)($state['target']['dn'] ?? '') . ')', 0, Audit::MAX_DETAIL),

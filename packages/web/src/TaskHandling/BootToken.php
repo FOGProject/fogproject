@@ -103,7 +103,7 @@ class BootToken extends FOGBase
                     'node' => (int)$StorageNode->get('id'),
                     'mc' => $mc && $mc->isValid() ? (int)$mc->get('id') : 0,
                     'mac' => $mac,
-                    'who' => substr((string)$createdBy, 0, 200),
+                    'who' => mb_substr((string)$createdBy, 0, 200),
                     'ip' => (string)$bootIp,
                 ],
                 $result
@@ -118,7 +118,7 @@ class BootToken extends FOGBase
             $Task = (new Task())
                 ->set('name', sprintf('Unregistered - %s', $mac))
                 // taskCreateBy is varchar(200).
-                ->set('createdBy', substr((string)$createdBy, 0, 200))
+                ->set('createdBy', mb_substr((string)$createdBy, 0, 200))
                 ->set('isForced', 0)
                 ->set('stateID', TaskState::getQueuedState())
                 ->set('typeID', (int)$TaskType->get('id'))
