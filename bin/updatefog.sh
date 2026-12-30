@@ -239,7 +239,8 @@ error_log="${workingdir}/error_logs/fog_update_error.log"
 updateConfFile=/etc/fog/update.conf
 updateStatusFile=/var/lib/fog/update-status.json
 updateLogFile=/var/lib/fog/update-log.txt
-# The uid that must own the previous status file (root, outside the tests).
+# The uid that must own the previous status file, and update.conf in a run that
+# the lock refuses (root, outside the tests).
 updateOwner=0
 # Private to root: $updateScreen is a copy of the screen output that is not
 # checked yet, $updateSteps the lines that may go into update-log.txt.
@@ -470,15 +471,112 @@ loadUpdateConf() {
             ;;
     esac
 }
+# Prints the answer of the query $1. Fails when no database answers.
+fogQuery() {
+    local db out
+    local -a dbs=("${DB_name:-fog}")
+    # A storage node reads the views without the secret columns in
+    # ${DB_name}_node, and ${DB_name} only while the main server has not built
+    # them (ADR 0063).
+    [[ ${DB_user} == fogstorage ]] && dbs=("${DB_name:-fog}_node" "${DB_name:-fog}")
+    while :; do
+        for db in "${dbs[@]}"; do
+            out=$(MYSQL_PWD="${DB_password}" $sqlclient ${DB_host:+--host="${DB_host}"} --user="${DB_user}" -N -s \
+                $mysqlsslopt --execute="$1" "$db" 2>>"$error_log") || continue
+            printf '%s\n' "$out"
+            return 0
+        done
+        # GH-685: a client that insists on TLS is refused by a server without
+        # it. Find the option once, then ask again.
+        [[ -z $mysqlsslopt ]] || return 1
+        MYSQL_PWD="${DB_password}" detectMysqlSslOption ${DB_host:+--host="${DB_host}"} --user="${DB_user}" -s || return 1
+    done
+}
 # Prints the number of tasks that are queued, checked in or in progress -- the
 # states TaskState::getQueuedStates() and getProgressState() name. Fails when
 # the database cannot be asked.
 activeTaskCount() {
     local n
-    n=$(MYSQL_PWD="${DB_password}" $sqlclient ${DB_host:+--host="${DB_host}"} --user="${DB_user}" -N -s \
-        --execute="SELECT COUNT(*) FROM tasks WHERE taskStateID IN (0,1,2,3)" "${DB_name:-fog}" 2>>"$error_log") || return 1
+    n=$(fogQuery "SELECT COUNT(*) FROM tasks WHERE taskStateID IN (0,1,2,3)") || return 1
     [[ $n =~ ^[0-9]+$ ]] || return 1
     echo "$n"
+}
+# Prints the version that the main server runs. Fails when it cannot be read.
+mainServerVersion() {
+    local host root url body scheme
+    host=$(fogQuery "SELECT settingValue FROM globalSettings WHERE settingKey='FOG_WEB_HOST'") || return 1
+    root=$(fogQuery "SELECT settingValue FROM globalSettings WHERE settingKey='FOG_WEB_ROOT'") || return 1
+    [[ $host == *:*:* && $host != \[* ]] && host="[$host]"
+    [[ $host != NULL && $host =~ ^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+)(:[0-9]+)?$ ]] || return 1
+    root="${root#"${root%%[!/]*}"}"
+    root="${root%"${root##*[!/]}"}"
+    [[ $root =~ ^[A-Za-z0-9._~/-]*$ ]] || return 1
+    url="${host}/${root:+$root/}service/getversion.php"
+    # -k, as the installer's other calls from a node to the main server: a node
+    # may not trust its certificate. The number is public and only decides
+    # whether to wait. A wrong one can make this node wait, or install what it
+    # would install without this check. The code still comes from git.
+    # http after any failure of https: a host:port can serve plain http only,
+    # and another program can answer on 443.
+    for scheme in https http; do
+        body=$(curl -q -sS -f -k -g --noproxy '*' --connect-timeout "$inetConnectTimeout" --max-time "$inetMaxTime" \
+            "${scheme}://${url}" 2>>"$error_log") || continue
+        [[ $body =~ ^[0-9][0-9A-Za-z.-]{0,39}$ ]] || continue
+        echo "$body"
+        return 0
+    done
+    return 1
+}
+# The version in the web tree, which is what is installed. The web server owns
+# those files, so a value that is no version prints nothing.
+installedVersion() {
+    local f v
+    [[ -n $webdirdest ]] || return 1
+    for f in "${webdirdest%/}/commons/version.php" "${webdirdest%/}/src/Base/System.php"; do
+        [[ -r $f ]] || continue
+        v=$(awk -F"'" "/define\\('FOG_VERSION'/ { print \$4; exit }" "$f")
+        [[ $v =~ ^[A-Za-z0-9._+-]{1,64}$ ]] && { echo "$v"; return 0; }
+    done
+    return 1
+}
+# version.php is generated, and a server's checkout has no hooks that do it
+# after the git update. Without this it names the version before.
+writeCheckoutVersion() {
+    [[ -x ${FOG_git_path}/.githooks/lib/write-version-file.sh ]] || return 0
+    (cd "${FOG_git_path}" && asRepoOwner "${FOG_git_path}" sh .githooks/lib/write-version-file.sh) >/dev/null 2>&1
+}
+# ADR 0063: update the main server first. Returns 0, with the skip recorded,
+# when this storage node must not install the checkout yet.
+nodeMustWait() {
+    local mine main release order="" why detail phpbin="php"
+    if ! main=$(mainServerVersion); then
+        why="Could not read the version of the main FOG server; skipping this run."
+        detail="could not read the version of the main server"
+    else
+        mine=$(fogVersionIn "${FOG_git_path}")
+        [[ -n $php_apk ]] && command -v "php${php_apk}" >/dev/null 2>&1 && phpbin="php${php_apk}"
+        # A main server with no build count (a source archive, master, a shallow
+        # clone) names a release only, so compare the release of this node.
+        release="$mine"
+        [[ $main =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $mine =~ ^([0-9]+\.[0-9]+\.[0-9]+)\.[0-9]+$ ]] \
+            && release="${BASH_REMATCH[1]}"
+        [[ -n $mine ]] && order=$("$phpbin" -r 'echo version_compare($argv[1], $argv[2]);' -- "$release" "$main" 2>>"$error_log")
+        case $order in
+            -1 | 0) return 1 ;;
+            1)
+                why="The main FOG server runs ${main}, which is older than ${mine}. This storage node updates after it."
+                detail="the main server runs an older version"
+                ;;
+            *)
+                why="Could not compare this version with the main FOG server's ${main}; skipping this run."
+                detail="could not compare with the version of the main server"
+                ;;
+        esac
+    fi
+    updateSay "$why"
+    updateResult=skipped
+    updateDetail="$detail"
+    return 0
 }
 # Returns 0 when an unattended run has nothing to install: the last installer run,
 # by hand or not, finished every step from this commit (finishInstallRecord), the
@@ -521,7 +619,13 @@ nothingNew() {
     # The installer stamps the tag with its JSON quotes.
     wanted=${wanted//\"/}
     for file in bzImage init.xz; do
-        got=$(attr -q -g tag_name "${webdirdest%/}/service/ipxe/${file}" 2>>"$error_log") || return 1
+        if ! got=$(attr -q -g tag_name "${webdirdest%/}/service/ipxe/${file}" 2>>"$error_log"); then
+            # A storage node gets these files from the main server too
+            # (BootFileMirror), and a copy has no tag.
+            [[ ${FOG_install_type} == [Ss] && -s ${webdirdest%/}/service/ipxe/${file} ]] \
+                && command -v attr >/dev/null 2>&1 || return 1
+            continue
+        fi
         got=${got//\"/}
         [[ $got =~ ^[A-Za-z0-9._-]+$ && $got != null && $got == "$wanted" ]] || return 1
     done
@@ -546,6 +650,10 @@ if [[ $? -ne 0 ]]; then
     if [[ -n $unattended ]]; then
         lockSaid=${lockSaid%%$'\n'*}
         updateSay "${lockSaid# \* }"
+        # The status names the channel. A subshell that records nothing, so an
+        # update.conf that does not load only leaves the channel empty.
+        FOG_update_channel=$(updateSteps=""; loadUpdateConf "$updateConfFile" "$updateOwner" >/dev/null 2>&1 \
+            && echo "$updateConfChannel")
         updateResult=skipped
         updateDetail="another FOG installation or update is running"
         exit 0
@@ -601,6 +709,11 @@ linuxReleaseName_lower="${FOG_os_name,,}"
 
 [[ -n $sgitpath ]] && FOG_git_path="$sgitpath"
 versionBefore=$(fogVersionIn "${FOG_git_path}")
+# A storage node's checkout can be ahead of what it installed, while it waits
+# for its main server.
+if [[ ${FOG_install_type} == [Ss] ]] && installed=$(installedVersion); then
+    versionBefore="$installed"
+fi
 
 if [[ -n $unattended ]]; then
     loadUpdateConf "$updateConfFile" || exit 1
@@ -785,6 +898,11 @@ if [[ $gitStatus -ne 0 ]]; then
     exit 1
 fi
 
+# Before nothingNew, which takes the FOS release from the version.
+if [[ -n $unattended && ${FOG_install_type} == [Ss] ]]; then
+    writeCheckoutVersion
+fi
+
 # A nightly run does not reinstall what is already installed: the installer
 # restarts the FOG services. Success, because "Last successful update" is what
 # an admin reads.
@@ -794,6 +912,12 @@ if [[ -n $unattended ]] && nothingNew; then
     updateDetail="already up to date"
     # The git update can have moved the checkout back to what is installed.
     versionBefore=$(fogVersionIn "${FOG_git_path}")
+    exit 0
+fi
+
+# A storage node never gets ahead of its main server. The next run sees that the
+# checkout is not the recorded install, and installs it then.
+if [[ -n $unattended && ${FOG_install_type} == [Ss] ]] && nodeMustWait; then
     exit 0
 fi
 
