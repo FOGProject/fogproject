@@ -265,6 +265,29 @@ $t->check(
     [true, false] === $answers
         && [true, false] === [$GLOBALS['sent'][0][0]['count'], $GLOBALS['sent'][1][0]['count']]
 );
+// ended (#4439): a boolean in the operation. The replicator sends false for a
+// copy that it did not see end, and forgets the copy when it marks.
+$copies = new \ReflectionProperty(\FOG\Service\FOGService::class, 'imageCopies');
+$copies->setAccessible(true);
+$GLOBALS['sent'] = [];
+(new ImageVerificationManager())->markRepairing(10, 1, 1);
+(new ImageVerificationManager())->markRepairing(10, 1, 1, true, false);
+$copies->setValue(null, ['10|1' => 1, '10|2' => 0]);
+foreach ([1, 2] as $cycle) {
+    $marked = false;
+    $mark->invokeArgs(null, [new \FOG\Items\Image(10), 1, &$marked, 'node1']);
+}
+$t->check(
+    'the repair mark carries ended: true by default, and true once for a copy that ended',
+    [true, false, true, false] === array_map(
+        static function ($ops) {
+            return $ops[0]['ended'];
+        },
+        $GLOBALS['sent']
+    )
+);
+$t->check('a mark forgets the copy to its own target only', ['10|2' => 0] === $copies->getValue());
+$copies->setValue(null, []);
 
 // A node sends no refusal that the row already has, and none with a reason
 // that FOG does not know (#3834).

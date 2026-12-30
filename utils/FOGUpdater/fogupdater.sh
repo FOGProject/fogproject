@@ -135,6 +135,15 @@ echo "Done"
 echo " * Latest FOG Version: $latest"
 [[ $version == $latest ]] && handleError " * You are already up to date!" 0
 echo "   You are not running the latest $branch version"
+# #4441: before the download, because a second updater uses the same file and
+# deletes the same folder. The lock file comes from the folder that utils.sh and
+# functions.sh came from, which only root can write in an install. The installer
+# started below is a child of this script, so it passes.
+installlock="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../../lib/common/installlock.sh"
+if [[ -r $installlock ]]; then
+    . "$installlock"
+    takeInstallLock || exit 13
+fi
 echo " * Preparing to upgrade"
 echo " * Attempting to download $branch to $downloaddir"
 # $updatemirrors keeps working for anyone mirroring internally: each entry is a

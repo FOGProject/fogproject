@@ -209,6 +209,8 @@ none "find fails: no chown"
 fx="$tmp/scripts"
 mkdir -p "$fx/bin" "$fx/tmp" "$fx/packages/web/src/Base" "$fx/packages/web/commons"
 cp -r "$repo/lib" "$repo/.githooks" "$fx/"
+# The lock of the whole machine has its own test, installer-lock.test.sh.
+printf 'takeInstallLock() { :; }\notherInstallRuns() { return 1; }\n' > "$fx/lib/common/installlock.sh"
 for s in installfog.sh revertupdate.sh; do
     sed -e 's/^if \[\[ ! \$EUID -eq 0 \]\]; then$/if false; then/' "$repo/bin/$s" > "$fx/bin/$s"
     grep -q '^if false; then$' "$fx/bin/$s" || bad "$s: root gate line not found, fixture is wrong"

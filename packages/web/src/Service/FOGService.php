@@ -166,6 +166,19 @@ abstract class FOGService extends FOGBase
      */
     protected static $auditOnce = [];
     /**
+     * The last image copy to each target, as this process saw it (#4439).
+     *
+     * 'imageID|nodeID' => [itemType, procKey, index], the place in $procRef,
+     * while the copy runs, or the exit code once lftp ended (-1 after a
+     * signal). No entry means that the copy was interrupted: FOG stopped it,
+     * the target went away, or an earlier process started it. A repair uses
+     * up an attempt only on an exit code. It lives in the process on purpose:
+     * a restart stops the copies, and it empties this list too.
+     *
+     * @var array
+     */
+    protected static $imageCopies = [];
+    /**
      * Process references
      *
      * @var array
@@ -2134,6 +2147,10 @@ abstract class FOGService extends FOGBase
                     'offline',
                     _('server does not appear to be online')
                 );
+                // The copy can end after the last housekeeping, so its end is
+                // noted here first.
+                $this->_transferRunning($itemType, $procKey, $i);
+                self::_forgetFailedCopy($objType, $Obj, $StorageNode->id);
                 continue;
             }
             // A capture of this image is pending into the target's group:
@@ -2187,7 +2204,7 @@ abstract class FOGService extends FOGBase
             if (null !== $running) {
                 self::outall(
                     ' | ' . _('Replication already running with PID')
-                    . ': ' . $this->getPID($running)
+                    . ': ' . $running
                 );
                 $recordState($StorageNode->id, 'running');
                 continue;
@@ -2198,6 +2215,9 @@ abstract class FOGService extends FOGBase
             // generation is left as it is: another delete and recopy would
             // only repeat the failure. An administrator fixes the copy and
             // clicks Verify Image, and a Verified result clears the count.
+            // An interrupted copy is no failed repair (#4439). So a third
+            // attempt that was interrupted goes on: the files are compared,
+            // and a copy that is in sync is left alone.
             if ($repairOn) {
                 if (ImageIntegrity::isBeingDeployedTo(
                     (int)$Obj->get('id'),
@@ -2446,6 +2466,7 @@ abstract class FOGService extends FOGBase
                         sprintf(_('Cannot connect to %s'), $nodename)
                     );
                 }
+                self::_forgetFailedCopy($objType, $Obj, $StorageNode->id);
                 continue;
             }
             // Rule C again, on the real path of this node's ftppath: the text
@@ -3876,6 +3897,12 @@ abstract class FOGService extends FOGBase
                 . ' - '
                 . print_r($this->procRef[$itemType][$procKey][$i], true)
             );
+            // A snapin and a sync item have no verification row, so nothing
+            // asks how their copy ended.
+            if ('Image' === $objType) {
+                self::$imageCopies[(int)$Obj->get('id') . '|' . (int)$StorageNode->id]
+                    = [$itemType, $procKey, $i];
+            }
             // lftp runs in the background and this pass does not wait for
             // it: "copying" means the copy started, never that it finished.
             // The next pass compares again and says insync, or starts the
@@ -4267,6 +4294,10 @@ abstract class FOGService extends FOGBase
      * replica goes through: no attempt, no row (markRepairing() says which).
      * With IMAGEVERIFYREPAIR off, $count is false: never an attempt or a row.
      *
+     * The mark says whether the last copy to the target ended ($imageCopies).
+     * An interrupted copy uses up no attempt (#4439). The mark then forgets
+     * that copy: the next answer is about the copy that starts now.
+     *
      * @param object $Obj             The image the replicator handles.
      * @param int    $nodeID          The target storage node.
      * @param bool   $markedThisCycle Set true once the target is marked;
@@ -4287,11 +4318,14 @@ abstract class FOGService extends FOGBase
             return;
         }
         $markedThisCycle = true;
+        $ended = self::_imageCopyEnded((int)$Obj->get('id'), $nodeID);
+        unset(self::$imageCopies[(int)$Obj->get('id') . '|' . (int)$nodeID]);
         $repair = (new ImageVerificationManager())->markRepairing(
             (int)$Obj->get('id'),
             (int)$nodeID,
             (int)$Obj->get('generation'),
-            $count
+            $count,
+            $ended
         );
         if (!$repair) {
             return;
@@ -4554,6 +4588,11 @@ abstract class FOGService extends FOGBase
     /**
      * Has a target used up its repair attempts at the image's generation?
      *
+     * The last attempt must be over (#4439). It is when its copy ended by
+     * itself, with success or not, or when the row is no longer an open
+     * repair (ImageVerificationManager::isOpenRepair()). An attempt that a
+     * restart interrupted is still open.
+     *
      * @param object $Obj    The image.
      * @param int    $nodeID The target storage node.
      *
@@ -4561,11 +4600,100 @@ abstract class FOGService extends FOGBase
      */
     protected static function _repairCapReached($Obj, $nodeID)
     {
-        return (new ImageVerificationManager())->repairAttempts(
-            (int)$Obj->get('id'),
-            (int)$nodeID,
-            (int)$Obj->get('generation')
-        ) >= ImageVerificationManager::REPAIR_MAX_ATTEMPTS;
+        $rows = new ImageVerificationManager();
+        $imageID = (int)$Obj->get('id');
+        $generation = (int)$Obj->get('generation');
+        if ($rows->repairAttempts($imageID, (int)$nodeID, $generation)
+            < ImageVerificationManager::REPAIR_MAX_ATTEMPTS
+        ) {
+            return false;
+        }
+        if (self::_imageCopyEnded($imageID, $nodeID)) {
+            return true;
+        }
+        $row = $rows->currentRow($imageID, (int)$nodeID);
+        return null === $row
+            || !ImageVerificationManager::isOpenRepair(
+                $row['state'],
+                $row['repairAt'],
+                $row['generation'],
+                $generation
+            );
+    }
+    /**
+     * Did the last copy of an image to a target end by itself (#4439)?
+     *
+     * Any exit code of lftp is an end, and so is a signal. So a copy that fails on every cycle
+     * (the target is full, or it refuses chmod) counts each time, and the
+     * limit stops it, whatever Image Verify records.
+     *
+     * @param int $imageID The image.
+     * @param int $nodeID  The target storage node.
+     *
+     * @return bool false also when this process did not see it end
+     */
+    private static function _imageCopyEnded($imageID, $nodeID)
+    {
+        return is_int(self::$imageCopies[(int)$imageID . '|' . (int)$nodeID] ?? null);
+    }
+    /**
+     * Forgets a copy that ended with an error, because the target cannot be
+     * reached now (#4439).
+     *
+     * lftp gives the same exit code for a full disk and for a target that
+     * went away. A target that is away on a later pass is taken as the cause,
+     * so the copy was interrupted. A copy that runs, or that ended with exit
+     * code 0, stays.
+     *
+     * @param string $objType The short class name of the item.
+     * @param object $Obj     The item the replicator handles.
+     * @param int    $nodeID  The target storage node.
+     *
+     * @return void
+     */
+    private static function _forgetFailedCopy($objType, $Obj, $nodeID)
+    {
+        // A snapin or a sync item can have the ID of an image.
+        if ('Image' !== $objType) {
+            return;
+        }
+        $key = (int)$Obj->get('id') . '|' . (int)$nodeID;
+        $copy = self::$imageCopies[$key] ?? null;
+        if (is_int($copy) && 0 !== $copy) {
+            unset(self::$imageCopies[$key]);
+        }
+    }
+    /**
+     * Notes that the transfer at a place in $procRef is over (#4439).
+     *
+     * It keeps the exit code, and -1 for a copy that a signal ended. That is
+     * an end too: a crash or the out-of-memory killer can end every copy of
+     * the same file, and the limit must stop that. Only a copy that FOG
+     * stopped is forgotten. The caller passes the status: PHP before 8.3
+     * gives the exit code of a process only once. A transfer that is no
+     * image copy has no entry.
+     *
+     * @param string     $itemType The item type, as startTasking() was given it.
+     * @param string     $procKey  The item's key in the process table.
+     * @param mixed      $index    The transfer's index.
+     * @param array|bool $status   What getProcStatus() returned; false when
+     *                             FOG stopped the transfer.
+     *
+     * @return void
+     */
+    private static function _imageCopyOver($itemType, $procKey, $index, $status)
+    {
+        $key = array_search([$itemType, $procKey, $index], self::$imageCopies, true);
+        if (false === $key) {
+            return;
+        }
+        if (!is_array($status)) {
+            unset(self::$imageCopies[$key]);
+            return;
+        }
+        self::$imageCopies[$key] = empty($status['signaled'])
+            ? (int)$status['exitcode']
+            : -1;
     }
     /**
      * Is this machine's own copy of an image recorded as Failed (#2429)?
@@ -5106,6 +5234,8 @@ abstract class FOGService extends FOGBase
                 unset($this->replicaPlacements[$itemType][$filename]);
             }
         }
+        // A copy that is stopped here did not end by itself (#4439).
+        self::_imageCopyOver($itemType, $filename, $index, false);
         return $this->_terminateProc($procRef);
     }
     /**
@@ -5178,7 +5308,12 @@ abstract class FOGService extends FOGBase
         return $ar['running'];
     }
     /**
-     * The still-running transfer for one item, or null.
+     * The PID of the still-running transfer for one item, or null.
+     *
+     * One status read gives the answer, the PID and the exit code. A second
+     * read could find that the process ended in between, and would lose the
+     * exit code (getProcStatus()). A transfer that is over is noted here: it
+     * can end after the last housekeeping and before this pass (#4439).
      *
      * Reads the path startTasking() writes: procRef[type][name][index].
      * The guard in replicateItems() used to test procRef[type][index], a key
@@ -5188,15 +5323,19 @@ abstract class FOGService extends FOGBase
      * @param string $name     the item name
      * @param mixed  $index    the transfer index
      *
-     * @return mixed the process handle, or null
+     * @return int|null the PID, or null
      */
     private function _transferRunning($itemType, $name, $index)
     {
         if (!isset($this->procRef[$itemType][$name][$index])) {
             return null;
         }
-        $procRef = $this->procRef[$itemType][$name][$index];
-        return $this->isRunning($procRef) ? $procRef : null;
+        $status = $this->getProcStatus($this->procRef[$itemType][$name][$index]);
+        if (!empty($status['running'])) {
+            return (int)$status['pid'];
+        }
+        self::_imageCopyOver($itemType, $name, $index, $status);
+        return null;
     }
     /**
      * Returns the full process status (running flag and exit code).
@@ -5285,9 +5424,13 @@ abstract class FOGService extends FOGBase
             foreach (array_keys((array)$this->procRef[$item]) as $image) {
                 foreach (array_keys((array)$this->procRef[$item][$image]) as $i) {
                     $proc = $this->procRef[$item][$image][$i];
-                    if ($this->isRunning($proc)) {
+                    // Not isRunning(): it would use up the exit code, and a
+                    // repair needs to know how its copy ended (#4439).
+                    $status = $this->getProcStatus($proc);
+                    if (!empty($status['running'])) {
                         continue;
                     }
+                    self::_imageCopyOver($item, $image, $i, $status);
                     self::outall(
                         ' | '
                         . _('Sync finished - ')

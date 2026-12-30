@@ -114,6 +114,11 @@ final class ReplicateItemsHarness
             . FogTestHarness::liftMethod($service, '_sourceVerified')
             . FogTestHarness::liftMethod($service, 'copyConfirmed')
             . FogTestHarness::liftMethod($service, '_repairCapReached')
+            // How the last copy of an image ended (#4439).
+            . FogTestHarness::liftMethod($service, '_imageCopyEnded')
+            . FogTestHarness::liftMethod($service, '_imageCopyOver')
+            . FogTestHarness::liftMethod($service, '_forgetFailedCopy')
+            . FogTestHarness::liftMethod($service, 'cleanupProcList')
             . FogTestHarness::liftMethod($service, '_verifyPassSeconds')
             // The audit rows of the replicator (#2429, ADR 0021).
             . FogTestHarness::liftMethod($service, 'auditRepairStarted')
@@ -208,6 +213,9 @@ final class ReplicateItemsHarness
             // generation of the test. The SQL runs in
             // tests/image-integrity-db.test.php.
             . "    const REPAIR_MAX_ATTEMPTS = 3;\n"
+            // The real rule of an open repair (#4439).
+            . "    const OPEN_REPAIR_STATES = " . var_export(\FOG\Managers\ImageVerificationManager::OPEN_REPAIR_STATES, true) . ";\n"
+            . FogTestHarness::liftMethod($root . '/Managers/ImageVerificationManager.php', 'isOpenRepair')
             . "    public static \$repairing = [];\n"
             . "    public static \$attempts = [];\n"
             // "imageID|nodeID" => true for a row of an older generation: the
@@ -216,7 +224,9 @@ final class ReplicateItemsHarness
             . "    public static \$distribute = [];\n"
             // $counted: the $count argument of each $repairing entry (#4321).
             . "    public static \$counted = [];\n"
-            . "    public function markRepairing(\$imageID, \$nodeID, \$generation = null, \$count = true) { self::\$counted[] = \$count; self::\$repairing[] = [\$imageID, \$nodeID, \$generation]; self::\$events[] = 'mark'; return \$count && empty(self::\$distribute[\$imageID . '|' . \$nodeID]); }\n"
+            // $ended: the $ended argument of each $repairing entry (#4439).
+            . "    public static \$ended = [];\n"
+            . "    public function markRepairing(\$imageID, \$nodeID, \$generation = null, \$count = true, \$ended = true) { self::\$counted[] = \$count; self::\$ended[] = \$ended; self::\$repairing[] = [\$imageID, \$nodeID, \$generation]; self::\$events[] = 'mark'; return \$count && empty(self::\$distribute[\$imageID . '|' . \$nodeID]); }\n"
             . "    public function repairAttempts(\$i, \$n, \$g) { return self::\$attempts[\$i . '|' . \$n] ?? 0; }\n"
             // The recorded state of a copy, 'imageID|nodeID' => state. By
             // default a copy is Failed at generation 3 (the test item's).
@@ -226,6 +236,8 @@ final class ReplicateItemsHarness
             . "    public static \$generation = 3;\n"
             // 'imageID|nodeID' => the ivLastSuccessGeneration of the row.
             . "    public static \$lastSuccess = [];\n"
+            // 'imageID|nodeID' => the ivRepairAt of the row.
+            . "    public static \$repairAt = [];\n"
             // Why an image is not copied to a node (#3834): each call. A test
             // with a database sets $real to the real manager; its rows are
             // then read and written.
@@ -235,7 +247,7 @@ final class ReplicateItemsHarness
             . "    public function markRefused(int \$i, int \$n, string \$r) { self::\$refused[] = [\$i, \$n, \$r]; return self::\$real ? self::\$real->markRefused(\$i, \$n, \$r) : 1; }\n"
             . "    public function isRefused(int \$i, int \$n): bool { return self::\$real && self::\$real->isRefused(\$i, \$n); }\n"
             . "    public function clearRefused(int \$i, int \$n, ?bool \$is = null) { self::\$cleared[] = [\$i, \$n]; return self::\$real ? self::\$real->clearRefused(\$i, \$n, \$is) : 0; }\n"
-            . "    public function currentRow(\$i, \$n) { if (self::\$real) { return self::\$real->currentRow(\$i, \$n); } return ['state' => self::\$rows[\$i . '|' . \$n] ?? 'failed', 'generation' => self::\$generation, 'requested' => self::\$requested[\$i . '|' . \$n] ?? 0, 'lastSuccessGeneration' => self::\$lastSuccess[\$i . '|' . \$n] ?? 0, 'repairAt' => null, 'repairAttempts' => self::\$attempts[\$i . '|' . \$n] ?? 0]; }\n"
+            . "    public function currentRow(\$i, \$n) { if (self::\$real) { return self::\$real->currentRow(\$i, \$n); } return ['state' => self::\$rows[\$i . '|' . \$n] ?? 'failed', 'generation' => self::\$generation, 'requested' => self::\$requested[\$i . '|' . \$n] ?? 0, 'lastSuccessGeneration' => self::\$lastSuccess[\$i . '|' . \$n] ?? 0, 'repairAt' => self::\$repairAt[\$i . '|' . \$n] ?? null, 'repairAttempts' => self::\$attempts[\$i . '|' . \$n] ?? 0]; }\n"
             . "}\n"
             // The waits of an image for a node (#4190): each call, and the row
             // it leaves, 'imageID|nodeID' => the reason code. The SQL runs in
@@ -457,6 +469,19 @@ final class ReplicateItemsHarness
             . "        if (false === \$pool) { throw new \\RuntimeException('pool refused'); }\n"
             . "        return \$pool;\n"
             . "    }\n"
+            . "    public \$procPipes = [];\n"
+            // How each image copy ended (FOGService::\$imageCopies, #4439).
+            // Empty it for a restart of the daemon.
+            . "    public static \$imageCopies = [];\n"
+            // A "process" is a string tag. It runs until a test gives it an
+            // exit code here: tag => code (-1 for one that is not known), or
+            // tag => ['signaled' => true, 'exitcode' => code].
+            . "    public static \$exits = [];\n"
+            . "    public function getProcStatus(\$p) {\n"
+            . "        \$end = self::\$exits[\$p] ?? null;\n"
+            . "        return (is_array(\$end) ? \$end : ['exitcode' => \$end ?? -1])\n"
+            . "            + ['running' => null === \$end, 'signaled' => false, 'pid' => 0];\n"
+            . "    }\n"
             // The pass's own transfer log path (FOGService::\$transferLogPath).
             . "    public \$transferLogPath = '';\n"
             . "    public \$binNeeds = [];\n"
@@ -498,15 +523,9 @@ final class ReplicateItemsHarness
             . "    public \$startFailure = '';\n"
             . "    public \$startReason = self::START_FAILED_LOG;\n"
             . ($realGuard
-                ? "    public function isRunning(\$p) { return 'stub' === \$p; }\n"
-                    . str_replace(
-                        'private function',
-                        'public function',
-                        FogTestHarness::liftMethod($service, '_transferRunning')
-                    )
+                ? FogTestHarness::liftMethod($service, '_transferRunning')
                 : "    public function _transferRunning(\$t, \$n, \$i) { return null; }\n")
             . "    public \$startedLogs = [];\n"
-            . "    public function getPID(\$p) { return 0; }\n"
             . "    public function killTasking(\$i, \$t, \$n) { }\n"
             // Each stopTransfers() call (#2961): [type, key, index].
             . "    public \$stopped = [];\n"
