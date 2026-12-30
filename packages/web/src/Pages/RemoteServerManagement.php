@@ -376,6 +376,10 @@ class RemoteServerManagement extends FOGPage
                     'confirm-pin' => _('Confirm pin'),
                     'confirm-new-pin' => _('Confirm new pin'),
                     'save-token' => _('Save token and test'),
+                    'replace-token' => _('Replace token'),
+                    'replace-token-help' => _('The pin and the links stay. Snapin pulls that wait or run stop.'),
+                    'replace-token-pull-all' => _('Pull all images then uses your account. If you may not create images here, or cannot use its storage group, it turns off.'),
+                    'replace-token-schedule' => self::_scheduleStops(),
                     'show-images' => _('Show source images'),
                     'show-groups' => _('Show source groups'),
                     // The same buttons, while their list is open (#3042).
@@ -1135,7 +1139,9 @@ class RemoteServerManagement extends FOGPage
                         'name' => (string)$link['riRemoteName'],
                         'generation' => (int)$link['riRemoteGeneration'],
                         'size' => 0,
-                        'transferable' => false
+                        'transferable' => false,
+                        // The row is there only for its link (#4405).
+                        'gone' => true
                     ],
                     $link,
                     $root
@@ -1363,7 +1369,7 @@ class RemoteServerManagement extends FOGPage
         }
         $path = RemotePrinterCatalog::PATH . ($source ? '?printer=' . $source : ($after ? '?after=' . $after : ''));
         // A * scope opens every other list of a source, but not this one.
-        $refused = _('The source server refused the token (HTTP %d). On the source server, the scope list of the token must name printercatalog.export: the scope * does not include it. The user of the token needs printercatalog.export and printer.view.');
+        $refused = _('The source server refused the token (HTTP 403). On the source server, the scope list of the token must name printercatalog.export: the scope * does not include it. The user of the token needs printercatalog.export and printer.view. To save another token here, select Replace token on this server\'s card.');
         $page = RemotePrinterCatalog::decode(self::_request(
             $row,
             self::_readyToken($row),
@@ -1373,8 +1379,7 @@ class RemoteServerManagement extends FOGPage
             RemotePrinterCatalog::MAX_BYTES,
             '',
             [
-                401 => sprintf($refused, 401),
-                403 => sprintf($refused, 403),
+                403 => $refused,
                 404 => _('The source server has no printer list. Update FOG on the source server, then try again.')
             ]
         ), $after, $source);
@@ -1540,8 +1545,13 @@ class RemoteServerManagement extends FOGPage
                 );
             }
             // The test: a pinned GET of the list. Anything but a 200 with a
-            // list stores nothing.
-            self::_list($row, $token);
+            // list stores nothing. The token that a 401 refuses is the new one,
+            // so the text is not the one of a saved token (#4405).
+            self::_list($row, $token, [
+                401 => self::_hasToken($row)
+                    ? _('The source server refused this token (HTTP 401). Check that you copied the whole token, that it is not revoked, expired or disabled, and that its user is enabled. The saved token stays.')
+                    : _('The source server refused this token (HTTP 401). Check that you copied the whole token, that it is not revoked, expired or disabled, and that its user is enabled.')
+            ]);
             try {
                 $cipher = RemoteSecret::encrypt($token);
             } catch (\RuntimeException $e) {
@@ -1559,6 +1569,9 @@ class RemoteServerManagement extends FOGPage
                     ->set('unreachableSince', null)
                     ->set('lastError', '');
                 $note = self::_setPullAll($server, $now, 1 === (int)$now['rsPullAll'], true, (int)$now['rsStorageGroupID']);
+                if (RemoteApplySchedule::status((int)$now['rsID'])['enabled'] ?? false) {
+                    $note = trim($note . ' ' . self::_scheduleStops());
+                }
                 self::_save($server);
                 return $note;
             });
@@ -1823,6 +1836,16 @@ class RemoteServerManagement extends FOGPage
     private static function _pullAllOff(): string
     {
         return _('"Pull all images that this server offers" is off now. A user who may create images in the storage group can turn it on again.');
+    }
+    /**
+     * What a new token does to a scheduled Apply that is on: the schedule is
+     * tied to the token it was saved with (#4405).
+     *
+     * @return string
+     */
+    private static function _scheduleStops(): string
+    {
+        return _('The scheduled Apply stops. Run Apply once, then save the schedule again.');
     }
     private static function _clearPeerApproval(RemoteServer $server, array $row): void
     {
@@ -2193,8 +2216,8 @@ class RemoteServerManagement extends FOGPage
             RemoteImagePick::assertFree($row, $remoteID, $name, $path, ImagePull::rootOf($master));
             $definition = self::_grantImage($row, $token, $remoteID);
             $ids = RemoteImagePick::references($definition);
-            $created = self::$DB->retryTransaction(
-                static function () use ($row, $remoteID, $listed, $name, $path, $auto, $definition, $ids): int {
+            [$created, $link] = self::$DB->retryTransaction(
+                static function () use ($row, $remoteID, $listed, $name, $path, $auto, $definition, $ids): array {
                     // One at a time with the pull pass, which locks this row
                     // too and can link the same image (#3089). The list and the
                     // grant are of the source that the pick started with.
@@ -2207,7 +2230,9 @@ class RemoteServerManagement extends FOGPage
                     if (RemoteImagePick::linked((int)$row['rsID'], $remoteID)) {
                         throw RemoteImagePick::pickedAlready();
                     }
-                    return RemoteImagePick::create($row, $remoteID, (string)$listed['name'], $name, $path, $auto, $definition, $ids);
+                    $created = RemoteImagePick::create($row, $remoteID, (string)$listed['name'], $name, $path, $auto, $definition, $ids);
+                    $links = RemotePull::rows('SELECT * FROM `remoteImages` WHERE `riLocalImageID` = :i', [':i' => $created]);
+                    return [$created, self::_linkOf($links[0])];
                 }
             );
             Audit::identify('remoteserver', (int)$row['rsID'], $name);
@@ -2215,7 +2240,8 @@ class RemoteServerManagement extends FOGPage
             self::_sendDone(
                 _('Image created. It is pulled at the next pass.'),
                 _('Pull Pick Success'),
-                ['imageid' => $created]
+                // The list shows the link before the source answers again (#4405).
+                ['imageid' => $created, 'link' => $link]
             );
         } catch (\PDOException $e) {
             // A database error: its text is for the log, not the page (#3490).
@@ -2309,15 +2335,27 @@ class RemoteServerManagement extends FOGPage
                 }
             }
             $token = null;
+            // Only a ready card has Replace token (#4405).
+            if (!self::mayPost('remoteserver', 'settoken')) {
+                $newToken = _('Ask an administrator of this server to save a new token on this card.');
+            } elseif (RemoteServer::STATE_READY === self::_stateOf($row)) {
+                $newToken = _('Select Replace token on this card, paste the token and click Save token and test.');
+            } else {
+                $newToken = _('Confirm the pin on this card, then save a token.');
+            }
             if (!self::_hasToken($row)) {
                 $add('fail', 'here', _('No token is saved.'), _('On the source, create an API token for a user that holds imagetransfer.pull. Then paste it on this card and click Save token and test.'), $sourceUsers);
             } else {
                 $token = RemoteSecret::decrypt((string)$row['rsTokenCipher']);
                 if (null === $token) {
-                    $add('fail', 'here', _('The saved token cannot be read.'), _('Paste the token on this card again and click Save token and test.'));
+                    $add('fail', 'here', _('The saved token cannot be read.'), $newToken);
                 }
             }
             if ($reachable && null !== $token) {
+                // A 401: the token is the cause, so no check names a permission.
+                $isRefused = static function (\Exception $e): bool {
+                    return RemoteSnapinSource::tokenRefused() === $e->getMessage();
+                };
                 try {
                     $listed = self::_list($row, $token);
                     try {
@@ -2342,8 +2380,10 @@ class RemoteServerManagement extends FOGPage
                         'fail',
                         'source',
                         $e->getMessage(),
-                        _('On the source, the token\'s user needs imagetransfer.pull, and the API must be on. If a role of that user has Allowed Networks, the list must hold the address of this server.'),
-                        $sourceUsers
+                        $isRefused($e)
+                            ? $newToken
+                            : _('On the source, the token and its user need imagetransfer.pull, and the API must be on. If a role of that user has Allowed Networks, the list must hold the address of this server.'),
+                        $isRefused($e) ? '' : $sourceUsers
                     );
                 }
                 // Pull group, both kinds of Apply and Compare hosts read both
@@ -2356,6 +2396,10 @@ class RemoteServerManagement extends FOGPage
                 $unreadable = [
                     'group' => _('The token cannot read group.view. Show source groups, Pull group, Apply source export, Scheduled Apply and Compare hosts need it.'),
                     'host' => _('The token cannot read host.view. Pull group, Apply source export, Scheduled Apply and Compare hosts need it.')
+                ];
+                $unchecked = [
+                    'group' => _('The groups could not be checked. The source server refused the token (HTTP 401).'),
+                    'host' => _('The hosts could not be checked. The source server refused the token (HTTP 401).')
                 ];
                 foreach (['group' => 'group.view', 'host' => 'host.view'] as $class => $perm) {
                     try {
@@ -2370,7 +2414,9 @@ class RemoteServerManagement extends FOGPage
                             $add('warn', 'source', sprintf(_('The source did not answer as expected for %s. Pull group may not work.'), $perm));
                         }
                     } catch (\Exception $e) {
-                        if (HTTPResponseCodes::HTTP_CONFLICT === $e->getCode()) {
+                        if ($isRefused($e)) {
+                            $add('warn', 'source', $unchecked[$class], $newToken);
+                        } elseif (HTTPResponseCodes::HTTP_CONFLICT === $e->getCode()) {
                             $add(
                                 'warn',
                                 'source',
@@ -2406,7 +2452,7 @@ class RemoteServerManagement extends FOGPage
                             );
                         }
                     } catch (\Exception $e) {
-                        $add('warn', 'source', sprintf(_('The groups on the source could not be counted: %s'), $e->getMessage()));
+                        $add('warn', 'source', sprintf(_('The groups on the source could not be counted: %s'), $e->getMessage()), $isRefused($e) ? $newToken : '');
                     }
                 }
             }
@@ -4206,17 +4252,20 @@ class RemoteServerManagement extends FOGPage
         if (isset($texts[$status])) {
             throw new \Exception($texts[$status], HTTPResponseCodes::HTTP_CONFLICT);
         }
-        if (401 === $status || 403 === $status) {
+        // 409, not the source's code: a 401 or 403 here would read as this
+        // server refusing the administrator.
+        if (401 === $status) {
+            throw new \Exception(RemoteSnapinSource::tokenRefused(), HTTPResponseCodes::HTTP_CONFLICT);
+        }
+        if (403 === $status) {
             throw new \Exception(
                 '' === $needs
                     ? sprintf(_('The source server refused the token (HTTP %d).'), $status)
                     : sprintf(
-                        _('The source server refused the token (HTTP %1$d). On the source server, the token\'s user needs %2$s.'),
+                        _('The source server refused the token (HTTP %1$d). On the source server, the token and its user need %2$s.'),
                         $status,
                         $needs
                     ),
-                // 409, not the source's code: a 401 or 403 here would read as
-                // this server refusing the administrator.
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }
@@ -4289,15 +4338,16 @@ class RemoteServerManagement extends FOGPage
      *
      * @param array  $row   The remoteServers row.
      * @param string $token The token in the clear.
+     * @param array  $texts status => the refusal text, as in _request()
      *
      * @throws \Exception When the list cannot be read.
      *
      * @return array each: id, name, generation, size, transferable
      */
-    private static function _list(array $row, string $token): array
+    private static function _list(array $row, string $token, array $texts = []): array
     {
         $doc = json_decode(
-            self::_request($row, $token, '/api/v1/imagetransfer' . RemotePull::ENGINES_QUERY, 'GET', 200, RemotePull::LIST_MAX, 'imagetransfer.pull'),
+            self::_request($row, $token, '/api/v1/imagetransfer' . RemotePull::ENGINES_QUERY, 'GET', 200, RemotePull::LIST_MAX, 'imagetransfer.pull', $texts),
             true
         );
         if (!is_array($doc) || !is_array($doc['data'] ?? null)) {
@@ -4355,6 +4405,24 @@ class RemoteServerManagement extends FOGPage
         return $doc['image'];
     }
     /**
+     * What the page shows of the link of an image.
+     *
+     * @param array $link The remoteImages row.
+     *
+     * @return array
+     */
+    private static function _linkOf(array $link): array
+    {
+        return [
+            'id' => (int)$link['riID'],
+            'imageID' => (int)$link['riLocalImageID'],
+            'state' => (string)$link['riState'],
+            'message' => (string)$link['riMessage'],
+            'auto' => (int)$link['riAuto'],
+            'lastSuccess' => (string)$link['riLastSuccess']
+        ];
+    }
+    /**
      * One row of the source image table: the listed image, its link, and the
      * defaults the pull form shows.
      *
@@ -4366,18 +4434,9 @@ class RemoteServerManagement extends FOGPage
      */
     private static function _imageRow(array $item, ?array $link, string $root): array
     {
-        $row = $item + ['link' => null];
-        if (null !== $link) {
-            $row['link'] = [
-                'id' => (int)$link['riID'],
-                'imageID' => (int)$link['riLocalImageID'],
-                'state' => (string)$link['riState'],
-                'message' => (string)$link['riMessage'],
-                'auto' => (int)$link['riAuto'],
-                'lastSuccess' => (string)$link['riLastSuccess']
-            ];
-            return $row;
-        }
+        // A linked row has the defaults too: after an unlink the page offers
+        // Pull at once, also when the source does not answer (#4405).
+        $row = $item + ['link' => null === $link ? null : self::_linkOf($link)];
         $row['defaultName'] = self::_freeName($item['name']);
         $row['defaultPath'] = RemoteImagePick::freePath($item['name'], $root);
         return $row;

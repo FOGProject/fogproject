@@ -156,7 +156,7 @@ final class RemotePrinterCatalog extends FOGBase
             return trim(str_replace("\0", '', $source)) === trim($posted);
         };
         if (null === $now || $server !== $page['serverId'] || !$same($now['name'], $name) || !$same($now['type'], $type)) {
-            throw new \RuntimeException(_('This printer changed on the source server. Nothing was saved. Reload the list and choose the printer again.'), 409);
+            throw new \RuntimeException(_('This printer changed on the source server. Nothing was saved. Select Refresh and choose the printer again.'), 409);
         }
         if (null === Printer::knownType($now['type'])) {
             throw new \RuntimeException(_('This server does not know the type of this printer. Update this FOG server, then try again.'), 409);
@@ -341,7 +341,7 @@ final class RemotePrinterCatalog extends FOGBase
         self::$DB->retryTransaction(static function () use ($peer, $server, $source, $expected, $pairLock): void {
             $key = [$peer, $server, $source];
             if (!self::lockLink($key, $expected, $pairLock)) {
-                throw new \InvalidArgumentException(_('This printer has no local printer. Reload the list.'), 400);
+                throw new \InvalidArgumentException(_('This printer has no local printer. Select Refresh.'), 400);
             }
             RemotePull::write('DELETE FROM remotePrinters' . self::LINK, $key);
             self::audit($peer, 'unlink', sprintf('source printer %d of server %s: no local printer, before %d', $source, $server, $expected));
@@ -389,7 +389,7 @@ final class RemotePrinterCatalog extends FOGBase
             self::checkLocal($current);
         }
         if ($current !== $expected) {
-            throw new \RuntimeException(_('The local printer of this row changed. Nothing was saved. Reload the list and try again.'), 409);
+            throw new \RuntimeException(_('The local printer of this row changed. Nothing was saved. Select Refresh and try again.'), 409);
         }
         return $current;
     }
@@ -421,7 +421,7 @@ final class RemotePrinterCatalog extends FOGBase
     {
         if (!Authorization::objectInScope('printer', $id)
             || !RemotePull::rows('SELECT pID FROM printers WHERE pID=? LOCK IN SHARE MODE', [$id])) {
-            throw new \RuntimeException(_('The local printer does not exist, or you may not see it. Reload the list and choose another one.'), 404);
+            throw new \RuntimeException(_('The local printer does not exist, or you may not see it. Select Refresh and choose another one.'), 404);
         }
     }
 

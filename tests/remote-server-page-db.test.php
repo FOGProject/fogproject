@@ -83,6 +83,7 @@ use FOG\Pages\ImageManagement;
 use FOG\Pages\RemoteServerManagement;
 use FOG\Router\V2PeerExport;
 use FOG\Service\ImagePull;
+use FOG\Service\RemoteApplySchedule;
 use FOG\Util\RemoteSecret;
 
 $ctx = rpfBoot('rspage');
@@ -431,6 +432,8 @@ $t->check(
     1 === count($seen->all()) && 'sha256//' . RSP_PIN_A === $seen->all()[0]['pin'] && 'wrong-token' === $seen->all()[0]['bearer'] && 'GET' === $seen->all()[0]['method']
 );
 $t->check('token: the refusal does not hold the token', false === strpos((string)json_encode($body), 'wrong-token'));
+$newRefused = 'The source server refused this token (HTTP 401). Check that you copied the whole token, that it is not revoked, expired or disabled, and that its user is enabled.';
+$t->check('token: the refusal of a first token says what to check: ' . json_encode($body), $newRefused === ($body['error'] ?? ''));
 $world->listErrno = 7;
 $world->listError = 'Failed to connect to src.example.test port 443';
 list($status, $body) = $call('settokenPost', ['id' => 1, 'token' => RPF_API_TOKEN]);
@@ -466,6 +469,9 @@ $cipher = (string)$server()['rsTokenCipher'];
 $t->check('token: a pinned 200 stores a cipher', 202 === $status && '' !== $cipher);
 $t->check('token: the cipher is not the token and decrypts to it', RPF_API_TOKEN !== $cipher && false === strpos($cipher, RPF_API_TOKEN) && RPF_API_TOKEN === RemoteSecret::decrypt($cipher));
 $t->check('token: the answer does not hold the token or the cipher', false === strpos((string)json_encode($body), RPF_API_TOKEN) && false === strpos((string)json_encode($body), $cipher));
+list($status, $body) = $call('settokenPost', ['id' => 1, 'token' => 'wrong-token']);
+$t->check('token: the refusal of another token says that the saved one stays, and it does: ' . json_encode($body),
+    409 === $status && $newRefused . ' The saved token stays.' === ($body['error'] ?? '') && $cipher === $server()['rsTokenCipher']);
 list($status, $body) = $call('getRemoteServerList');
 $t->check(
     'the list holds the state and no token or cipher',
@@ -1462,6 +1468,16 @@ $images = $count('images');
 $picked = ['id' => 60, 'name' => 'picked again', 'path' => 'picked-again'] + $pick;
 list($status, $body) = $call('pickPost', $picked);
 $t->check('pick: an image that was unlinked can be picked again: ' . json_encode($body), 202 === $status && $images + 1 === $count('images') && 1 === $count('remoteImages'));
+// The page shows this link when the source refuses the next list (#4405).
+$shown = array_column((array)($call('getRemoteImages', [], ['id' => 60])[1]['data'] ?? []), null, 'id');
+$t->check('pick: the answer has the link as the list shows it: ' . json_encode($body['link'] ?? null),
+    isset($body['link']) && $body['link'] === ($shown[41]['link'] ?? null));
+$t->check('images: a linked image has the name and path of the pull form too, for after an unlink',
+    '' !== ($shown[41]['defaultName'] ?? '') && '' !== ($shown[41]['defaultPath'] ?? ''));
+$t->check('images: an image that the source lists is not marked as gone', !isset($shown[41]['gone']));
+$pdo->exec('UPDATE remoteImages SET riRemoteImageID = 4141');
+$shown = array_column((array)($call('getRemoteImages', [], ['id' => 60])[1]['data'] ?? []), null, 'id');
+$t->check('images: a linked image that the source does not list is', true === ($shown[4141]['gone'] ?? null));
 $pdo->exec("DELETE FROM images WHERE imageName = 'picked again'");
 $ready(1, 2);
 list($status) = $call('pickPost', $picked);
@@ -1630,6 +1646,19 @@ $actAs(2);
 $setPerms(['remoteserver.*']);
 list($status, $body) = $call('getRemoteGroups', [], ['id' => 9]);
 $t->check('groups: the list names the source groups', 200 === $status && [['name' => 'lab']] === ($body['data'] ?? null));
+// A token that the source does not know any more: no permission helps (#4405).
+$pdo->exec('UPDATE `remoteServers` SET `rsTokenCipher` = ' . $pdo->quote(RemoteSecret::encrypt('old-token')) . ' WHERE `rsID` = 9');
+$savedRefused = 'The source server refused the token (HTTP 401). The token is revoked, expired or disabled, or its user is disabled. Check both on the source, or save a new token on this server\'s card.';
+foreach (['getRemoteImages', 'getRemoteGroups'] as $method) {
+    list($status, $body) = $call($method, [], ['id' => 9]);
+    $text = (string)($body['error'] ?? '');
+    $t->check("$method: a source that answers 401: $text", 409 === $status && $savedRefused === $text);
+}
+$pdo->exec('UPDATE `remoteServers` SET `rsTokenCipher` = ' . $pdo->quote(RemoteSecret::encrypt(RPF_API_TOKEN)) . ' WHERE `rsID` = 9');
+$world->exportDenied = ['group'];
+$text = (string)($call('getRemoteGroups', [], ['id' => 9])[1]['error'] ?? '');
+$world->exportDenied = [];
+$t->check("getRemoteGroups: a 403 names the permission: $text", false !== strpos($text, '(HTTP 403)') && false !== strpos($text, 'the token and its user need group.view'));
 list($status) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
 $t->check(
     'pull group without group.create and host.create is refused and imports nothing',
@@ -1881,6 +1910,39 @@ $t->check(
     && RSP_URL . '/management/index.php?node=user&sub=list' === ($countCheck['link'] ?? '')
 );
 $t->check('test: it changes nothing else here: the server row and the counts of the tables a pull writes', $before === $snapshot());
+// A saved token that this server cannot read any more: the card has Replace token (#4405).
+$nine = $server(9)['rsTokenCipher'];
+$pdo->exec("UPDATE `remoteServers` SET `rsTokenCipher` = 'unreadable' WHERE `rsID` = 9");
+$fixes = array_column((array)($call('testServer', [], ['id' => 9])[1]['data'] ?? []), 'fix', 'message');
+$t->check('test: a viewer has no Replace token, so the fix names an administrator: ' . json_encode($fixes['The saved token cannot be read.'] ?? null),
+    'Ask an administrator of this server to save a new token on this card.' === ($fixes['The saved token cannot be read.'] ?? ''));
+$setPerms(['remoteserver.view', 'remoteserver.edit']);
+$fixes = array_column((array)($call('testServer', [], ['id' => 9])[1]['data'] ?? []), 'fix', 'message');
+$t->check('test: a token that cannot be read names Replace token: ' . json_encode($fixes['The saved token cannot be read.'] ?? null),
+    'Select Replace token on this card, paste the token and click Save token and test.' === ($fixes['The saved token cannot be read.'] ?? ''));
+// A card that waits for its pin has no Replace token.
+foreach (["`rsPin` = '', `rsPendingPin` = '" . RSP_PIN_A . "'", "`rsPendingPin` = '" . RSP_PIN_B . "'"] as $waits) {
+    $pdo->exec("UPDATE `remoteServers` SET $waits WHERE `rsID` = 9");
+    $fixes = array_column((array)($call('testServer', [], ['id' => 9])[1]['data'] ?? []), 'fix', 'message');
+    $pdo->exec("UPDATE `remoteServers` SET `rsPin` = '" . RSP_PIN_A . "', `rsPendingPin` = '' WHERE `rsID` = 9");
+    $t->check("test: ... and with $waits it says to confirm the pin first: " . json_encode($fixes['The saved token cannot be read.'] ?? null),
+        'Confirm the pin on this card, then save a token.' === ($fixes['The saved token cannot be read.'] ?? ''));
+}
+// A token that the source refuses: no check names a permission.
+$pdo->exec('UPDATE `remoteServers` SET `rsTokenCipher` = ' . $pdo->quote(RemoteSecret::encrypt('old-token')) . ' WHERE `rsID` = 9');
+list($status, $body) = $call('testServer', [], ['id' => 9]);
+$steps = array_slice((array)($body['data'] ?? []), 1, 3);
+$t->check('test: a refused token is the cause in each check that needs it: ' . json_encode($steps), 200 === $status && [
+    ['fail', $savedRefused],
+    ['warn', 'The groups could not be checked. The source server refused the token (HTTP 401).'],
+    ['warn', 'The hosts could not be checked. The source server refused the token (HTTP 401).']
+] === array_map(static function (array $step): array {
+    return [$step['level'], $step['message']];
+}, $steps));
+$t->check('test: ... and Replace token is the fix of each, with no permission', false === strpos((string)json_encode($body), '.view')
+    && ['Select Replace token on this card, paste the token and click Save token and test.'] === array_values(array_unique(array_column($steps, 'fix'))));
+$setPerms(['remoteserver.view']);
+$pdo->exec('UPDATE `remoteServers` SET `rsTokenCipher` = ' . $pdo->quote((string)$nine) . ' WHERE `rsID` = 9');
 $world->exportDenied = ['host'];
 list($status, $body) = $call('testServer', [], ['id' => 9]);
 $t->check(
@@ -2047,5 +2109,44 @@ list($saved) = $call('saveapplyschedulePost', $schedule + ['groupsids' => '81, 8
 $t->check('the schedule page validates group IDs and accepts a previously applied pairing',
     400 === $badGroups && 202 === $saved
     && 1 === (int)$pdo->query('SELECT rasEnabled FROM remoteApplySchedules WHERE rasRemoteID=23')->fetchColumn());
+
+// ---------------------------------------------------------------------------
+// What a new token does to a scheduled Apply that is on (#4405).
+// ---------------------------------------------------------------------------
+// The run reads the permissions of its user from the database again.
+$pdo->exec("INSERT INTO roles (rID, rName) VALUES (90, 'schedule operator')");
+$pdo->exec("INSERT INTO rolePermissions (rpRoleID, rpName) VALUES (90, '*')");
+$pdo->exec('INSERT INTO roleUserAssoc (ruaRoleID, ruaUserID) VALUES (90, 2)');
+$actAs(2);
+$setPerms(['*']);
+$on = $schedule + ['groupsids' => '81'];
+/** Runs the schedule now. Returns whether it is still on, its state, and how many requests it made. */
+$runNow = static function () use ($pdo, &$requested): array {
+    $requested = [];
+    $pdo->exec('UPDATE remoteApplySchedules SET rasNext = 0 WHERE rasRemoteID = 23');
+    RemoteApplySchedule::runDue();
+    /** @var array $requested */
+    $row =$pdo->query('SELECT rasEnabled, rasStatus FROM remoteApplySchedules WHERE rasRemoteID = 23')->fetch(\PDO::FETCH_NUM);
+    return [(int)$row[0], (string)$row[1], count($requested)];
+};
+$t->check('the schedule of user 2 is saved', 202 === $call('saveapplyschedulePost', $on)[0]);
+$got = $runNow();
+$t->check('schedule: it runs with the token it was saved with: ' . json_encode($got), 1 === $got[0] && 'success' === $got[1] && $got[2] > 0);
+$stops = 'The scheduled Apply stops. Run Apply once, then save the schedule again.';
+list($status, $body) = $call('settokenPost', ['id' => 23, 'token' => 'second-token']);
+$t->check('schedule: the answer of a new token says that it stops: ' . json_encode($body),
+    202 === $status && false !== strpos((string)($body['msg'] ?? ''), $stops));
+$shown = \FOG\Service\RemoteApplySchedule::status(23);
+$t->check('schedule: the card shows it as paused before the next run: ' . json_encode($shown),
+    [false, 'pairing', 0] === [$shown['enabled'], $shown['status'], $shown['next']]);
+$got = $runNow();
+$t->check('schedule: after a new token it stops, and the source gets no request: ' . json_encode($got), [0, 'pairing', 0] === $got);
+$t->check('schedule: a save alone does not start it again', 409 === $call('saveapplyschedulePost', $on)[0]);
+$t->check('schedule: Apply alone does not either', 202 === $call('applyexportPost', ['id' => 23])[0] && 0 === $runNow()[0]);
+$t->check('schedule: Apply and then a save do', 202 === $call('saveapplyschedulePost', $on)[0] && [1, 'success'] === array_slice($runNow(), 0, 2));
+$t->check('schedule: it is saved as off', 202 === $call('saveapplyschedulePost', ['enabled' => '0'] + $on)[0]);
+list($status, $body) = $call('settokenPost', ['id' => 23, 'token' => 'third-token']);
+$t->check('schedule: the answer does not speak of one that is off: ' . json_encode($body),
+    202 === $status && false === strpos((string)($body['msg'] ?? ''), 'scheduled Apply'));
 
 $t->finish();

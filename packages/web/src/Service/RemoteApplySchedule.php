@@ -237,22 +237,26 @@ final class RemoteApplySchedule extends FOGBase
             }
         }
         $status = (string)$row['rasStatus'];
-        if ((int)$row['rasEnabled'] && !self::ready($row)) {
+        $enabled = (int)$row['rasEnabled'] === 1;
+        // The next run pauses a schedule of another pairing or token. The card
+        // says so now, not first after that run (#4405).
+        if ($enabled && !self::pairMatches($row, $config)) {
             $status = 'pairing';
-        } elseif ((int)$row['rasEnabled'] && (int)$row['rasNext'] <= time()) {
+            $enabled = false;
+        } elseif ($enabled && (int)$row['rasNext'] <= time()) {
             $status = 'due';
         }
         return [
             'ready' => '' !== (string)$row['rasManual'] && self::ready($row)
                 && self::proof($row, RemoteApply::expected($id)) === $row['rasManual'],
-            'enabled' => (int)$row['rasEnabled'] === 1, 'status' => $status ?: 'off',
+            'enabled' => $enabled, 'status' => $status ?: 'off',
             'interval' => $config['interval'] ?? self::DEFAULT_MINUTES,
             'hosts' => $config['hosts'] ?? true, 'groups' => $config['groups'] ?? true,
             'imageAssignments' => $config['imageAssignments'] ?? false,
             'hostSettings' => $config['hostSettings'] ?? false,
             'snapinAssignments' => $config['snapinAssignments'] ?? false,
             'groupIds' => $config['groupIds'] ?? [],
-            'site' => $config['site'] ?? 0, 'next' => (int)$row['rasEnabled'] ? (int)$row['rasNext'] : 0,
+            'site' => $config['site'] ?? 0, 'next' => $enabled ? (int)$row['rasNext'] : 0,
             'attempt' => (int)$row['rasAttempt'], 'success' => (int)$row['rasSuccess'],
             'user' => $user && $user->isValid() ? (string)$user->get('name') : '',
             'summary' => $canSee ? (array)json_decode((string)$row['rasSummary'], true) : [],
@@ -506,12 +510,17 @@ final class RemoteApplySchedule extends FOGBase
         }
     }
 
-    private static function assertPair(array $row, array $config): void
+    /** Whether the server still has the pairing and token the schedule was saved with. */
+    private static function pairMatches(array $row, array $config): bool
     {
         $server = RemoteApply::expected((int)$row['rsID']);
-        if (!self::ready($row) || '' === $server || $server !== ($config['server'] ?? '')
-            || self::proof($row, $server) !== ($config['proof'] ?? '')
-        ) {
+        return self::ready($row) && '' !== $server && $server === ($config['server'] ?? '')
+            && self::proof($row, $server) === ($config['proof'] ?? '');
+    }
+
+    private static function assertPair(array $row, array $config): void
+    {
+        if (!self::pairMatches($row, $config)) {
             throw new \RuntimeException(_('The pairing needs a new manual Apply.'), 409);
         }
     }
