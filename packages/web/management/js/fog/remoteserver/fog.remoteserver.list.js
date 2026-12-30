@@ -163,7 +163,7 @@
       }
     });
     ['created', 'updated', 'conflicts', 'pending', 'missing', 'unshared',
-      'snapinChanges', 'snapinPending', 'snapinWithheld'].forEach(function(key) {
+      'snapinChanges', 'snapinPending', 'snapinWithheld', 'printerChanges', 'printerPending'].forEach(function(key) {
       if (config.summary && Object.prototype.hasOwnProperty.call(config.summary, key)) {
         status.push(e(t('schedule-' + key)) + ' ' + e(config.summary[key]));
       }
@@ -187,6 +187,8 @@
         ? '<p>' + e(t('schedule-settings-unsupported')) + '</p>' : '')
       + (config.summary && config.summary.snapinAssignmentsUnsupported
         ? '<p>' + e(t('schedule-snapins-unsupported')) + '</p>' : '')
+      + (config.summary && config.summary.printerAssignmentsUnsupported
+        ? '<p>' + e(t('schedule-printers-unsupported')) + '</p>' : '')
       + (!config.ready ? '<p>' + e(t('schedule-first')) + '</p>' : '')
       + '<form class="remoteserver-schedule clearfix">'
       + '<label class="form-check"><input class="form-check-input" type="checkbox" name="enabled" value="1"'
@@ -203,6 +205,8 @@
       + '<p class="form-text">' + e(t('apply-host-settings-help')) + '</p>'
       + '<label class="form-check"><input class="form-check-input" type="checkbox" name="snapinAssignments" value="1"'
       + (config.snapinAssignments ? ' checked' : '') + '> ' + e(t('schedule-snapins')) + '</label>'
+      + '<label class="form-check"><input class="form-check-input" type="checkbox" name="printerAssignments" value="1"'
+      + (config.printerAssignments ? ' checked' : '') + '> ' + e(t('schedule-printers')) + '</label>'
       + '<label class="form-check"><input class="form-check-input" type="checkbox" name="groups" value="1"'
       + (config.groups ? ' checked' : '') + '> ' + e(t('schedule-groups')) + '</label>'
       + '<label class="d-block">' + e(t('schedule-group-ids'))
