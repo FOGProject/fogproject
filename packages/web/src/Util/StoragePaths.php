@@ -3070,6 +3070,41 @@ class StoragePaths extends FOGBase
     }
 
     /**
+     * Refuse when the default pool of a node is not in this folder any more. The
+     * node stays locked until the COMMIT, and changeDefault() takes that lock too.
+     *
+     * It compares the folder and not the ID: the node's own folder can have no
+     * record, and get one later.
+     *
+     * @throws \RuntimeException code 404 or 409
+     */
+    public static function assertDefault(int $nodeID, string $path): void
+    {
+        self::assertMainServer();
+        self::$DB->transaction(static function () use ($nodeID, $path): void {
+            $node = self::lockNativeNode($nodeID);
+            $rows = self::statement(
+                'SELECT snpPath, snpFtpPath, snpDefault, snpEnabled FROM storageNodePaths WHERE snpNodeID = ? FOR UPDATE',
+                [$nodeID]
+            )->fetchAll(\PDO::FETCH_ASSOC);
+            // As in poolRows(): the own folder with no record is the default.
+            $default = (string)$node['ngmRootPath'];
+            foreach ($rows as $row) {
+                if (null !== $row['snpDefault']) {
+                    $default = (int)$row['snpEnabled'] ? (string)$row['snpPath'] : '';
+                    break;
+                }
+                if (self::isOwnPool($row, $node)) {
+                    $default = '';
+                }
+            }
+            if ('' === $default || !self::samePath($default, $path)) {
+                throw new \RuntimeException(_('The storage node has another default storage pool now.'), HTTPResponseCodes::HTTP_CONFLICT);
+            }
+        });
+    }
+
+    /**
      * Change the pool default, preserving the old effective placement of
      * each known copy without an explicit assignment on this node.
      * The legacy transport fields stay available to unconverted consumers.
