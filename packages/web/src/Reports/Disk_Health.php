@@ -157,7 +157,8 @@ class Disk_Health extends ReportManagement
                 ),
                 'result' => HostDiskHealth::resultLabel($health['result']),
                 'disks' => implode('; ', $disks),
-                'date' => $health['date']
+                'date' => self::storedStamp($health['date'], true),
+                'date__display' => self::storedStamp($health['date'], true, true)
             ];
         }
 

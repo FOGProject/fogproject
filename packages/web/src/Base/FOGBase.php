@@ -15,6 +15,7 @@
 
 namespace FOG\Base;
 
+use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Auth\CSRF;
 use FOG\Auth\LoginRateLimit;
@@ -4503,7 +4504,11 @@ abstract class FOGBase
         if (self::$DB) {
             $History = (new History())
                 ->set('info', $string)
-                ->set('ip', self::$remoteaddr);
+                ->set('ip', self::$remoteaddr)
+                ->set('createdBy', Audit::fit(self::$FOGUser->get('name'), Audit::MAX_COPIED_NAME));
+            if (isset($frame['subjectLabel'])) {
+                $frame['subjectLabel'] = Audit::fit($frame['subjectLabel'], Audit::MAX_COPIED_NAME);
+            }
             foreach (['type', 'subjectType', 'subjectID', 'subjectLabel'] as $k) {
                 if (!array_key_exists($k, $frame)) {
                     continue;

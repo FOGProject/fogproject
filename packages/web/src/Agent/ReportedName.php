@@ -312,7 +312,7 @@ class ReportedName extends FOGBase
     private static function _clean($text)
     {
         $text = (string)preg_replace('/[\x00-\x1f\x7f]/', ' ', $text);
-        return substr($text, 0, Audit::MAX_DETAIL);
+        return mb_substr($text, 0, Audit::MAX_DETAIL);
     }
 
     /**

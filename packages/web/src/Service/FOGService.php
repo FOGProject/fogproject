@@ -4397,7 +4397,7 @@ abstract class FOGService extends FOGBase
             'outcome' => $outcome,
             'affectedCount' => 1,
             'renderable' => 1,
-            'text' => substr((string)$text, 0, Audit::MAX_DETAIL),
+            'text' => mb_substr((string)$text, 0, Audit::MAX_DETAIL),
             'createdBy' => Audit::MACHINE_ACTOR,
             'authSource' => $authSource
         ];

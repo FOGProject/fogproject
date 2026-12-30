@@ -263,7 +263,12 @@ class Snapin_Report extends ReportManagement
             $data[] = [
                 'snapin' => (string)($row['snapin'] ?? ''),
                 'hostName' => (string)($row['hostName'] ?? ''),
-                'completed' => (string)($row['completed'] ?? ''),
+                'completed' => self::storedStamp($row['completed'] ?? '', true),
+                'completed__display' => self::storedStamp(
+                    $row['completed'] ?? '',
+                    true,
+                    true
+                ),
                 'outcome' => '' !== $status
                     ? ($outcomeLabels[$status] ?? $status)
                     // Said in words as well as in the code, because 0

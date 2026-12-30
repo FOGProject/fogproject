@@ -180,7 +180,7 @@ class Hardware_Report extends ReportManagement
             [],
             [],
             [],
-            ['width' => 40],
+            [],
             [],
             [],
             [],

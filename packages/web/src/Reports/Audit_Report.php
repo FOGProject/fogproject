@@ -268,7 +268,8 @@ class Audit_Report extends ReportManagement
         $data = [];
         foreach ($rows as $row) {
             $data[] = [
-                'at' => (string)($row['at'] ?? ''),
+                'at' => self::storedStamp($row['at'] ?? '', true),
+                'at__display' => self::storedStamp($row['at'] ?? '', true, true),
                 'actor' => '' === (string)($row['actor'] ?? '')
                     ? $unattributed
                     : (string)$row['actor'],

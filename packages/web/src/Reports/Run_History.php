@@ -255,6 +255,13 @@ class Run_History extends ReportManagement
         foreach ($rows as $row) {
             $source = (string)($row['source'] ?? '');
             $hostID = (int)($row['subjectID'] ?? 0);
+            $started = $row['startedAt'] ?? '';
+            // The start column of the other three sources is a TIMESTAMP.
+            $isDatetime = in_array(
+                $source,
+                ['multicastsession', 'filedeletequeue'],
+                true
+            );
             $data[] = [
                 'source' => $labels[$source] ?? $source,
                 'label' => (string)($row['label'] ?? ''),
@@ -265,11 +272,22 @@ class Run_History extends ReportManagement
                 'host' => $hostID < 1
                     ? ''
                     : ($hosts[$hostID] ?? '#' . $hostID),
-                'startedAt' => (string)($row['startedAt'] ?? ''),
+                'startedAt' => self::storedStamp($started, $isDatetime),
+                'startedAt__display' => self::storedStamp(
+                    $started,
+                    $isDatetime,
+                    true
+                ),
                 // Two of the five tables record no finish time at all --
                 // ADR 0022 decision 2 reports that rather than inventing
                 // one -- so this column is legitimately empty for them.
-                'endedAt' => (string)($row['endedAt'] ?? ''),
+                // Each finish column is a DATETIME.
+                'endedAt' => self::storedStamp($row['endedAt'] ?? '', true),
+                'endedAt__display' => self::storedStamp(
+                    $row['endedAt'] ?? '',
+                    true,
+                    true
+                ),
                 'state' => $states[(int)($row['state'] ?? 0)] ?? '',
             ];
         }

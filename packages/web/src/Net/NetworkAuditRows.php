@@ -49,7 +49,7 @@ class NetworkAuditRows
             'subjectID' => $subject,
             'subjectLabel' => $label,
             'permission' => 'settings.edit',
-            'text' => substr($text, 0, Audit::MAX_DETAIL),
+            'text' => mb_substr($text, 0, Audit::MAX_DETAIL),
             'renderable' => 1
         ];
     }
@@ -71,7 +71,7 @@ class NetworkAuditRows
             'subjectID' => $subject,
             'subjectLabel' => 'dns record',
             'permission' => 'network.dns',
-            'text' => substr($text, 0, Audit::MAX_DETAIL),
+            'text' => mb_substr($text, 0, Audit::MAX_DETAIL),
             'renderable' => 1
         ];
     }
@@ -121,7 +121,7 @@ class NetworkAuditRows
             'permission' => 'network.vlan',
             'outcome' => $outcome,
             'affectedCount' => 1,
-            'text' => substr($text, 0, Audit::MAX_DETAIL),
+            'text' => mb_substr($text, 0, Audit::MAX_DETAIL),
             'renderable' => 1
         ];
     }

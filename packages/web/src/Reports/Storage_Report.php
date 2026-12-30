@@ -284,12 +284,19 @@ class Storage_Report extends ReportManagement
                     ? $yes
                     : $no,
                 'enabled' => ((int)($row['enabled'] ?? 0)) > 0 ? $yes : $no,
-                'created' => (string)($row['created'] ?? ''),
-                // Asked of FOGBase::validDate() rather than compared to
-                // a literal: an upgraded server carries the zero date in
-                // two spellings until schema step 344 has run, and there is
-                // one definition of what an empty date means.
-                'lastDeploy' => self::validDate($last) ? $last : $never
+                // false: `images`.`imageDateTime` is a TIMESTAMP.
+                'created' => self::storedStamp($row['created'] ?? '', false),
+                'created__display' => self::storedStamp(
+                    $row['created'] ?? '',
+                    false,
+                    true
+                ),
+                // storedStamp() asks FOGBase::validDate() rather than
+                // comparing to a literal: an upgraded server carries the
+                // zero date in two spellings until schema step 344 has run,
+                // and there is one definition of what an empty date means.
+                'lastDeploy' => self::storedStamp($last, true) ?: $never,
+                'lastDeploy__display' => self::storedStamp($last, true, true)
             ];
         }
 

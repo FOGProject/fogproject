@@ -87,6 +87,9 @@ namespace {
         /** @var string[] */
         public static $urls = [];
 
+        /** @var array the fields of the last request */
+        public static $sent = [];
+
         /** @var int|false the time limit of the last request */
         public static $timeout = false;
 
@@ -110,6 +113,7 @@ namespace {
         ) {
             self::$urls = array_merge(self::$urls, (array)$urls);
             self::$timeout = $timeout;
+            self::$sent = (array)$data;
             return array_fill(0, count((array)$urls), self::$answer);
         }
 
@@ -162,6 +166,18 @@ namespace {
                 }
             }
         );
+        if (isset($get['logFolder'])) {
+            $HookManager->register(
+                'LOG_FOLDERS',
+                static function (array $args) use ($get) {
+                    $args['folders'][] = $get['logFolder'];
+                }
+            );
+        }
+        if (isset($get['clock'])) {
+            FogTestHarness::setStatic('FOGBase', '_displayTimeZone', new \DateTimeZone($get['clock'][0]));
+            FogTestHarness::setStatic('FOGBase', '_displayTimeFormat', $get['clock'][1]);
+        }
         $FOGURLRequests = new FogProxyRequests();
         FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', $FOGURLRequests);
         $_SERVER['REQUEST_METHOD'] = $post ? 'POST' : 'GET';
@@ -207,6 +223,7 @@ namespace {
                 'status' => http_response_code() ?: 200,
                 'urls' => FogProxyRequests::$urls,
                 'timeout' => FogProxyRequests::$timeout,
+                'sent' => FogProxyRequests::$sent,
                 'body' => $body
             ]) . "\n";
             FogTestHarness::markVerdict();
@@ -347,6 +364,39 @@ namespace {
     $t->check('log: a forwarded request is not sent on' . $show($got), [] === $got['urls'] && 200 === $got['status']);
     $got = $ask('status/logtoview.php', $log('10.0.0.2'));
     $t->check('log: a node that hangs has a time limit' . $show($got), 10 === $got['timeout']);
+    // The times are those of the viewer on each server (#4411).
+    $clock = ['clock' => ['America/New_York', 'dmy']];
+    $got = $ask('status/logtoview.php', $log('10.0.0.2'), ['settings.view'], FogProxyWorld::SERVER, $clock);
+    $t->check(
+        'log: the node gets the zone and the format of the viewer' . $show($got),
+        ['America/New_York', 'dmy'] === [$got['sent']['zone'] ?? null, $got['sent']['timeformat'] ?? null]
+    );
+    $folder = sys_get_temp_dir() . '/fog-log-clock-' . bin2hex(random_bytes(6));
+    if (!mkdir($folder, 0700)) {
+        exit("no scratch folder\n");
+    }
+    file_put_contents($folder . '/a.log', "[2026-08-31 15:45:12] one\n");
+    $post = ['file' => $folder . '/a.log'] + $log('10.0.0.2');
+    $signed = ['signed' => 'a1', 'logFolder' => $folder . '/'];
+    foreach (
+        [
+            '31/08/2026 11:45:12 EDT' => ['zone' => 'America/New_York', 'timeformat' => 'dmy'],
+            '2026-08-31 15:45:12 UTC' => ['zone' => 'No/Such_Zone', 'timeformat' => 'nope'],
+        ] as $want => $sent
+    ) {
+        $got = $ask('status/logtoview.php', $sent + $post, null, FogProxyWorld::SERVER, $signed + ['clock' => ['UTC', 'iso']]);
+        $t->check("log: a signed request shows $want" . $show($got), '[' . $want . '] one' === json_decode($got['body']));
+    }
+    $got = $ask(
+        'status/logtoview.php',
+        ['zone' => 'Asia/Tokyo', 'timeformat' => 'dmy', 'file' => $folder . '/a.log'] + $log(FogProxyWorld::SERVER),
+        ['settings.view'],
+        FogProxyWorld::SERVER,
+        ['logFolder' => $folder . '/', 'clock' => ['UTC', 'iso']]
+    );
+    $t->check('log: a browser cannot choose the zone' . $show($got), '[2026-08-31 15:45:12 UTC] one' === json_decode($got['body']));
+    unlink($folder . '/a.log');
+    rmdir($folder);
     // This server by a name or an address that is not SERVER_ADDR reads its log
     // itself (#4294). Loopback is an own address on every machine.
     foreach (['localhost' => 'LOCALHOST', '::1' => '[0::1]'] as $row => $typed) {

@@ -272,12 +272,13 @@ class Imaging_Report extends ReportManagement
                     : $hostName,
                 'imageName' => (string)($row['imageName'] ?? ''),
                 'taskTypeName' => (string)($row['taskTypeName'] ?? ''),
-                'started' => self::stamp($started),
-                'ended' => self::stamp($ended),
+                // false: `taskLog`.`createTime` is a TIMESTAMP.
+                'started' => self::storedStamp($started, false),
+                'ended' => self::storedStamp($ended, false),
                 // The viewer's date and time format (#3154); the two above
                 // stay the sortable machine strings.
-                'started__display' => self::stamp($started, true),
-                'ended__display' => self::stamp($ended, true),
+                'started__display' => self::storedStamp($started, false, true),
+                'ended__display' => self::storedStamp($ended, false, true),
                 'state' => $states[$stateID] ?? '',
                 'createdBy' => (string)($row['createdBy'] ?? '')
             ];
@@ -293,24 +294,5 @@ class Imaging_Report extends ReportManagement
             'data' => $data,
             'truncated' => count($rows) >= ImagingStats::MAX_ROWS
         ];
-    }
-    /**
-     * A stored run time in the viewer's zone, or '' for none.
-     *
-     * @param string $value   the stored value
-     * @param bool   $display true for the viewer's date and time format
-     *
-     * @return string
-     */
-    protected static function stamp($value, $display = false)
-    {
-        if (!self::validDate($value)) {
-            return '';
-        }
-        // false: `taskLog`.`createTime` is a TIMESTAMP, so it is UTC at any
-        // age of the row.
-        return self::toDisplayStored($value, false)->format(
-            $display ? self::displayFormat('datetime') : 'Y-m-d H:i:s'
-        );
     }
 }
