@@ -492,6 +492,10 @@ route that is not in it.
 | `POST /image/{id}/engine` | `POST /images/{id}/actions/change-engine` |
 | `POST /image/{id}/engine/retry` | `POST /images/{id}/actions/retry-engine-change` |
 | `POST /image/{id}/engine/cancel` | `POST /images/{id}/actions/cancel-engine-change` |
+| `GET /image/{id}/pools` | `GET /images/{id}/pools`. The server reads it from its database, so it is a resource and not an action |
+| `POST /image/{id}/pools/move` | `POST /images/{id}/actions/move-to-pool` with `nodeId` and `poolId` |
+| `POST /image/{id}/pools/retry` | `POST /images/{id}/actions/retry-pool-move` |
+| `POST /image/{id}/pools/cancel` | `POST /images/{id}/actions/cancel-pool-move` |
 | `POST /storagegroup/{id}/uploadsnapinfiles` | `POST /storage-groups/{id}/snapin-files`, multipart |
 | `POST /plugin/{id}/install` | `POST /plugins/{id}/actions/install` |
 | `GET /whoami`, `/system/status`, `/system/info` | `GET /server-information`: the version and the facts of the server that answers: `version`, `ip`, `hostname`, `osName`, `installType`. The list limits of `/system/status` are in the v2 document, and they are part of the contract. `apiVersions` stays on the public v1 route, because a client asks before it picks a version |
