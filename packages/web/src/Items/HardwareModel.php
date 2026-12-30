@@ -52,7 +52,8 @@ class HardwareModel extends FOGController
         'createdTime' => 'hwmCreatedTime',
         'createdBy' => 'hwmCreatedBy',
         'firmwarePolicy' => 'hwmFirmwarePolicy',
-        'shutdown' => 'hwmShutdown'
+        'shutdown' => 'hwmShutdown',
+        'ipxeDriver' => 'hwmIpxeDriver'
     ];
     /**
      * The required fields.
@@ -115,6 +116,15 @@ class HardwareModel extends FOGController
             );
         }
         $this->set('shutdown', (int)(bool)$shutdown);
+        // Use the network driver of iPXE (#4477): the same rule.
+        $ipxeDriver = $this->get('ipxeDriver');
+        if (!in_array($ipxeDriver, [null, '', false, true, 0, 1, '0', '1'], true)) {
+            throw new \InvalidArgumentException(
+                _('Use the network driver of iPXE must be 0 or 1.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        $this->set('ipxeDriver', (int)(bool)$ipxeDriver);
         return parent::save();
     }
     /**

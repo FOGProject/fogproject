@@ -85,13 +85,14 @@ foreach (['hardwareManufacturers', 'hardwareManufacturerAliases', 'hardwareModel
     ) ? $m[0] : '';
     $table = $manifest['tables'][$name] ?? null;
     // The manifest is the end state. Later named steps added the firmware
-    // policy and shutdown columns to hardwareModels, so take them out before
-    // the compare.
+    // policy, shutdown and iPXE driver columns to hardwareModels, so take them
+    // out before the compare.
     if ('hardwareModels' === $name && null !== $table) {
         $table['create'] = str_replace(
             [
                 ' `hwmFirmwarePolicy` varchar(20) NOT NULL DEFAULT \'\',',
-                ' `hwmShutdown` tinyint(1) NOT NULL DEFAULT 0,'
+                ' `hwmShutdown` tinyint(1) NOT NULL DEFAULT 0,',
+                ' `hwmIpxeDriver` tinyint(1) NOT NULL DEFAULT 0,'
             ],
             '',
             $table['create']

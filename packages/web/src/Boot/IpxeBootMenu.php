@@ -44,6 +44,7 @@ use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Net\NetworkScopes;
+use FOG\Net\NetworkServices;
 use FOG\Net\SiteBootFiles;
 use FOG\Net\TaskBootArm;
 use FOG\Router\Route;
@@ -1265,6 +1266,10 @@ class IpxeBootMenu extends BootMenuBase
                 trim($StorageNode->get('ip'))
             );
         }
+        // Ahead of the task, the menu and the registration (#4477).
+        if ($this->_loadNetworkDriver()) {
+            return;
+        }
         /**
          * Outside the guard above, which it used to sit inside. This is the
          * only _parseMe() in the constructor and it flushes the whole header
@@ -1402,6 +1407,103 @@ class IpxeBootMenu extends BootMenuBase
         } else {
             $this->getTasking();
         }
+    }
+    /**
+     * Loads ipxe.efi, for a computer whose hardware model asks for the network
+     * driver of iPXE (#4477).
+     *
+     * Only default.ipxe posts netchip, so this answers the first request of a
+     * boot. The chain at the end posts none, and gets the normal answer.
+     *
+     *  - ipxe.efi has no driver of its own for every adapter. It then uses the
+     *    firmware driver again, and would load itself forever. The word
+     *    fog-netdriver is the command line of the second iPXE, which has it as
+     *    the image <CMDLINE>. imgfree succeeds only when that image exists.
+     *  - The image is freed on the good path too: iPXE gives every loaded
+     *    image to the kernel as an initrd.
+     *  - Never a shim: it loads the file that DHCP named, so it starts
+     *    snponly.efi again, forever. ipxe.efi alone loads with Secure Boot on,
+     *    because the first shim is still active.
+     *  - When the chain fails, the boot goes on with the firmware driver.
+     *
+     * @return bool true when it printed the answer
+     */
+    private function _loadNetworkDriver(): bool
+    {
+        if (!self::hasRequestParam('netchip') || 'efi' !== self::requestParam('platform')) {
+            return false;
+        }
+        try {
+            $file = self::_networkDriverFile();
+            if ('' === $file || !self::_wantsNetworkDriver()) {
+                return false;
+            }
+            $lines = ['#!ipxe', 'imgfree <CMDLINE> ||'];
+            // The firmware driver. Another name is a driver of iPXE.
+            if (in_array(self::requestParam('netchip'), ['SNP', 'NII', 'MNP'], true)) {
+                $lines = [
+                    '#!ipxe',
+                    'imgfree <CMDLINE> && goto fognetdriver ||',
+                    'isset ${next-server} || goto fognetdriver',
+                    'echo Loading ipxe.efi for this hardware model...',
+                    'chain --autofree tftp://${next-server}/' . $file . ' fog-netdriver ||',
+                    ':fognetdriver',
+                ];
+            }
+            // A relative URL: the server that got this request gives the normal
+            // answer too, also a storage node, or when a plugin moved _booturl.
+            $lines = array_merge(
+                $lines,
+                $this->_chainParams([], false),
+                [':bootme', 'chain -ar boot.php##params']
+            );
+        } catch (\Throwable $e) {
+            self::logFault('The network driver of a hardware model could not be read: ' . $e->getMessage());
+            return false;
+        }
+        echo implode("\n", $lines), "\n";
+        return true;
+    }
+    /**
+     * The ipxe.efi beside the boot file that DHCP names for this computer.
+     *
+     * @return string '' when the boot file is not known, or is ipxe already
+     */
+    private static function _networkDriverFile(): string
+    {
+        $key = 'NET_boot_uefi64';
+        if (self::_isEfi32()) {
+            $key = 'NET_boot_uefi32';
+        } elseif (self::_arch()['isArm']) {
+            $key = 'NET_boot_arm64';
+        }
+        $name = (string)((new NetworkServices())->config()[$key] ?? '');
+        $folder = substr($name, 0, (int)strrpos('/' . $name, '/'));
+        $last = (string)substr($name, strlen($folder));
+        return '' === $last || 0 === strpos($last, 'ipxe') ? '' : $folder . 'ipxe.efi';
+    }
+    /**
+     * Whether the hardware model of this computer has ipxeDriver on: the model
+     * of its host, else the one that its SMBIOS strings match.
+     *
+     * @return bool
+     */
+    private static function _wantsNetworkDriver(): bool
+    {
+        // First, so a server that does not use the setting matches nothing.
+        $query = self::$DB->link()->prepare('SELECT `hwmID` FROM `hardwareModels` WHERE `hwmIpxeDriver` = 1');
+        $query->execute();
+        $models = array_map('intval', $query->fetchAll(\PDO::FETCH_COLUMN));
+        if (!$models) {
+            return false;
+        }
+        $modelID = self::$Host->isValid() ? (int)self::$Host->get('hardwareModelID') : 0;
+        if ($modelID < 1) {
+            [$manufacturer, $sources] = self::_reportedModelIdentity();
+            $match = HardwareModelMatcher::match($manufacturer, $sources, HardwareModelAssignment::catalog());
+            $modelID = (int)$match['modelID'];
+        }
+        return in_array($modelID, $models, true);
     }
     /**
      * Makes a value safe to interpolate into an iPXE `echo` line.

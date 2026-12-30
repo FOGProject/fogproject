@@ -831,6 +831,110 @@ class VerifyDb extends \VerifiedSetDb
         }
         return null !== $this->_firmware ? $this->_firmware : parent::get();
     }
+    /**
+     * The PDO handle, for the reads of the hardware models (#4477).
+     *
+     * @return ModelCatalogLink
+     */
+    public function link()
+    {
+        return new ModelCatalogLink();
+    }
+}
+/**
+ * Answers the hardware model reads with the rows of a scenario (#4477). It is
+ * the handle and the statement in one, and it knows the hardware tables only.
+ */
+class ModelCatalogLink
+{
+    /**
+     * The rows, by table.
+     *
+     * @var array
+     */
+    public static $tables = [];
+    /**
+     * Whether a read fails.
+     *
+     * @var bool
+     */
+    public static $throws = false;
+    /**
+     * The table of each read, in order.
+     *
+     * @var string[]
+     */
+    public static $reads = [];
+    /**
+     * The faults that the render logged.
+     *
+     * @var string[]
+     */
+    public static $faults = [];
+    /**
+     * The rows of this statement.
+     *
+     * @var array
+     */
+    private $_rows = [];
+    /**
+     * Prepares a read.
+     *
+     * @param string $sql the SELECT
+     *
+     * @throws \Exception on another read, or when the scenario asks for it
+     *
+     * @return self
+     */
+    public function prepare($sql)
+    {
+        if (self::$throws) {
+            throw new \PDOException('model read failed');
+        }
+        if (1 !== preg_match('/ FROM `(hardware(?:Models|ModelRules|Manufacturers|ManufacturerAliases))`/', $sql, $m)) {
+            throw new \Exception("harness: no fixture for the read: $sql");
+        }
+        self::$reads[] = $m[1];
+        $this->_rows = (array)(self::$tables[$m[1]] ?? []);
+        if (false !== strpos($sql, '`hwmIpxeDriver` = 1')) {
+            $this->_rows = array_values(array_filter($this->_rows, static function (array $row): bool {
+                return 1 === $row['hwmIpxeDriver'];
+            }));
+        }
+        return $this;
+    }
+    /**
+     * Runs the read.
+     *
+     * @return bool
+     */
+    public function execute()
+    {
+        return true;
+    }
+    /**
+     * The rows: whole, or the first column of each.
+     *
+     * @param int $mode a PDO fetch mode
+     *
+     * @return array
+     */
+    public function fetchAll($mode)
+    {
+        return \PDO::FETCH_COLUMN === $mode
+            ? array_map(static function (array $row) {
+                return reset($row);
+            }, $this->_rows)
+            : $this->_rows;
+    }
+    /**
+     * Ends the read.
+     *
+     * @return void
+     */
+    public function closeCursor()
+    {
+    }
 }
 /**
  * What the site child stand-ins of MulticastSession record and answer (#2892).
@@ -1605,9 +1709,10 @@ class Route
  */
 class FOGBase
 {
-    /** No persistent log in the rendering harness. */
+    /** No persistent log in the rendering harness; `printFaults` prints them. */
     public static function logFault($message)
     {
+        \FOG\ModelCatalogLink::$faults[] = (string)$message;
     }
 
     /**

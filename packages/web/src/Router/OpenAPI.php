@@ -3621,6 +3621,16 @@ class OpenAPI extends FOGBase
                         . 'Deploy by Hardware Model on the boot menu only, '
                         . 'not to the tasks of registered hosts. A value '
                         . 'other than on or off is refused with a 400.'
+                ],
+                // Use the network driver of iPXE (#4477), typed the same way.
+                'ipxedriver' => [
+                    'description' => 'Use the network driver of iPXE. The '
+                        . 'boot menu loads ipxe.efi before it goes on, for a '
+                        . 'computer whose screen stays black after init.xz at '
+                        . 'a network boot. UEFI computers only. It applies to '
+                        . 'registered and unregistered computers of the '
+                        . 'model. A value other than on or off is refused '
+                        . 'with a 400.'
                 ]
             ],
             // The imaging engine of an image (#3029). The column is a plain

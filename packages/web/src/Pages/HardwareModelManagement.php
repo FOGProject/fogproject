@@ -686,6 +686,35 @@ class HardwareModelManagement extends FOGPage
                         . 'only, not to the tasks of registered hosts.'
                     )
                 )
+                . '</p>',
+            self::makeLabel(
+                $labelClass,
+                'ipxeDriver',
+                _('Use the network driver of iPXE')
+            ) => self::makeInput(
+                'hardwaremodelipxedriver-input',
+                'ipxeDriver',
+                '',
+                'checkbox',
+                'ipxeDriver',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                (!$isNew && $this->obj->get('ipxeDriver') ? 'checked' : '')
+                . self::fogFieldIf(!$isNew, 'ipxeDriver')
+            )
+                . '<p class="form-text">'
+                . \Initiator::e(
+                    _(
+                        'Turn this on when the screen stays black after '
+                        . 'init.xz at a network boot. The boot menu then loads '
+                        . 'ipxe.efi before it goes on. UEFI computers only. It '
+                        . 'applies to registered and unregistered computers of '
+                        . 'this model.'
+                    )
+                )
                 . '</p>'
         ];
     }
@@ -730,7 +759,8 @@ class HardwareModelManagement extends FOGPage
                         trim((string)filter_input(INPUT_POST, 'description'))
                     )
                     // An unchecked box posts nothing (#3584).
-                    ->set('shutdown', (int)(null !== filter_input(INPUT_POST, 'shutdown')));
+                    ->set('shutdown', (int)(null !== filter_input(INPUT_POST, 'shutdown')))
+                    ->set('ipxeDriver', (int)(null !== filter_input(INPUT_POST, 'ipxeDriver')));
                 // A create with a policy is a change from '', so it needs
                 // firmware.approve (the page copy of
                 // RouteEntityWrite::_assertFirmwarePolicyOf). A disabled select posts
@@ -961,8 +991,8 @@ class HardwareModelManagement extends FOGPage
         $this->jsonSend(...HardwareCatalogJson::listing($data));
     }
     /**
-     * General tab post: the name, the description, the firmware policy and
-     * shut down after deploy.
+     * General tab post: the name, the description, the firmware policy, shut
+     * down after deploy and the network driver of iPXE.
      *
      * @return void
      */
@@ -976,7 +1006,8 @@ class HardwareModelManagement extends FOGPage
                 trim((string)filter_input(INPUT_POST, 'description'))
             )
             // An unchecked box posts nothing (#3584).
-            ->set('shutdown', (int)(null !== filter_input(INPUT_POST, 'shutdown')));
+            ->set('shutdown', (int)(null !== filter_input(INPUT_POST, 'shutdown')))
+            ->set('ipxeDriver', (int)(null !== filter_input(INPUT_POST, 'ipxeDriver')));
         $this->_applyFirmwarePolicy($this->obj);
     }
     /**
