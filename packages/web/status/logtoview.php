@@ -69,14 +69,15 @@ $lines = '';
  * whatever zone they carry, and this cannot know it.
  *
  * @param string $output raw log text, possibly spanning many lines.
+ * @param array  $clock  the zone and the date format of the viewer.
  *
  * @return string
  */
-function convertServiceLogTimestamps($output)
+function convertServiceLogTimestamps($output, array $clock)
 {
     return preg_replace_callback(
         '/^\[(\d{2}-\d{2}-\d{2} \d{1,2}:\d{2}:\d{2} [ap]m|\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]/m',
-        function ($matches) {
+        function ($matches) use ($clock) {
             $stamp = \DateTime::createFromFormat(
                 // FOGBase::logFault() stamps the fault log in the second form.
                 'm' === substr($matches[1], -1) ? 'm-d-y g:i:s a' : 'Y-m-d H:i:s',
@@ -86,11 +87,42 @@ function convertServiceLogTimestamps($output)
             if (!$stamp) {
                 return $matches[0];
             }
-            $stamp->setTimezone(FOGCore::displayTimeZone());
-            return '['.$stamp->format(FOGCore::displayFormat('datetime')).']';
+            $stamp->setTimezone($clock[0]);
+            return '['.$stamp->format($clock[1]).']';
         },
         $output
     );
+}
+/**
+ * The zone and the date format of the person who reads the log.
+ *
+ * A signed request comes from the main server and has no user, so the main
+ * server sends both with it (#4411). A value that is not known counts as none.
+ *
+ * @param bool $signed Whether the main server sent the request.
+ *
+ * @return array the DateTimeZone, and the format for DateTime::format()
+ */
+function viewerClock($signed)
+{
+    $clock = [FOGCore::displayTimeZone(), FOGCore::displayFormat('datetime')];
+    if (!$signed) {
+        return $clock;
+    }
+    $zone = $_POST['zone'] ?? '';
+    if (is_string($zone) && '' !== $zone) {
+        try {
+            $clock[0] = new \DateTimeZone($zone);
+        } catch (\Exception $e) {
+            // The zone data of the main server can be newer.
+        }
+    }
+    $key = $_POST['timeformat'] ?? '';
+    if (is_string($key) && isset(FOGCore::TIME_FORMATS[$key])) {
+        list($date, $time) = FOGCore::TIME_FORMATS[$key];
+        $clock[1] = $date . ' ' . $time . ' T';
+    }
+    return $clock;
 }
 /**
  * Returns vals.
@@ -99,10 +131,11 @@ function convertServiceLogTimestamps($output)
  * @param HookManager $HookManager Hook manager item.
  * @param int         $lines       Lines to show.
  * @param string      $file        File to return.
+ * @param array       $clock       The zone and the date format of the viewer.
  *
  * @return string
  */
-function vals($reverse, $HookManager, $lines, $file)
+function vals($reverse, $HookManager, $lines, $file, array $clock)
 {
     ini_set("auto_detect_line_endings", true);
     $folder = sprintf(
@@ -170,7 +203,7 @@ function vals($reverse, $HookManager, $lines, $file)
     if (preg_match('#/(root-)?faults/$#', $folder)) {
         $output = FOGCore::maskQueryValues($output);
     }
-    $output = convertServiceLogTimestamps($output);
+    $output = convertServiceLogTimestamps($output, $clock);
     if ($reverse) {
         $output = implode(
             "\n",
@@ -246,7 +279,8 @@ if ($here) {
         $reverse,
         $HookManager,
         $lines,
-        $file
+        $file,
+        viewerClock($signed)
     );
     echo json_encode($str);
     exit;
@@ -271,6 +305,8 @@ $process = [
     'file' => $file,
     'lines' => $lines,
     'reverse' => $reverse,
+    'zone' => FOGCore::displayTimeZone()->getName(),
+    'timeformat' => FOGCore::displayTimeFormat(),
     'forwarded' => 1
 ];
 $response = $FOGURLRequests->process(
