@@ -389,7 +389,7 @@ class DirectoryRejoin extends FOGBase
             'permission' => 'host.edit',
             'affectedCount' => 1,
             'renderable' => 1,
-            'text' => substr('cleared the directory review of attempt ' . $cleared['cleared_attempt'], 0, \FOG\Audit\Audit::MAX_DETAIL)
+            'text' => mb_substr('cleared the directory review of attempt ' . $cleared['cleared_attempt'], 0, \FOG\Audit\Audit::MAX_DETAIL)
         ]);
     }
 

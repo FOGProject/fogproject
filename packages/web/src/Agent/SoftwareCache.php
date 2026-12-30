@@ -187,7 +187,7 @@ class SoftwareCache extends FOGBase
                 ':node' => $nodeID,
                 ':sha' => $sha,
                 ':state' => $state,
-                ':msg' => substr($message, 0, 255)
+                ':msg' => mb_substr($message, 0, 255)
             ]
         );
     }
@@ -1098,7 +1098,7 @@ class SoftwareCache extends FOGBase
             ':id' => $entry['id'],
             ':pkg' => $entry['package'],
             ':state' => $state,
-            ':msg' => substr($message, 0, 255),
+            ':msg' => mb_substr($message, 0, 255),
             ':now' => $now
         ];
         if ('cached' === $state) {
@@ -1522,7 +1522,7 @@ class SoftwareCache extends FOGBase
                         'node' => $nodeID,
                         'sha' => $sha,
                         'state' => $state,
-                        'message' => substr($message, 0, 255),
+                        'message' => mb_substr($message, 0, 255),
                     ]
                 )) {
                     self::recordNode($id, $nodeID, $sha, $state, $message);
