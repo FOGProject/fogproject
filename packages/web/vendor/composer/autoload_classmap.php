@@ -43,6 +43,7 @@ return array(
     'FOG\\Audit\\AuditStats' => $baseDir . '/src/Audit/AuditStats.php',
     'FOG\\Audit\\Blame' => $baseDir . '/src/Audit/Blame.php',
     'FOG\\Audit\\FleetStats' => $baseDir . '/src/Audit/FleetStats.php',
+    'FOG\\Audit\\ImagingPerformanceStats' => $baseDir . '/src/Audit/ImagingPerformanceStats.php',
     'FOG\\Audit\\ImagingStats' => $baseDir . '/src/Audit/ImagingStats.php',
     'FOG\\Audit\\InventoryStats' => $baseDir . '/src/Audit/InventoryStats.php',
     'FOG\\Audit\\PerformanceStats' => $baseDir . '/src/Audit/PerformanceStats.php',
