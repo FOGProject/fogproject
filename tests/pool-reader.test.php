@@ -212,6 +212,7 @@ foreach ([
     $got = PoolReader::read($node, ['/bad', '/images']);
     $t->check("$label: no facts, and the other folder has its own", null === $got['why'] && null === $got['facts']['/bad']
         && '/images' === $got['facts']['/images']['realpath']);
+    $t->check("$label: the real path is there when it is one good line", ['/bad' => isset($change['realpath']) ? null : '/bad', '/images' => '/images'] === $got['real']);
 }
 PoolSshStub::says(PoolSshStub::whole("2\thung\tyes\n" . PoolSshStub::folder(3, '/images')));
 $got = PoolReader::read($node, ['/first', '/again', '/images']);
@@ -231,13 +232,16 @@ $disk = 'UUID="abcd-1234" TARGET="/data" FSTYPE="ext4"' . "\n";
 foreach ([
     'one mount' => [$disk, 'abcd-1234'], 'the same disk twice' => [$disk . $disk, 'abcd-1234'], 'the same disk three times' => [$disk . $disk . $disk, 'abcd-1234'],
     'another disk on top' => [$disk . str_replace('abcd', 'ffff', $disk), null], 'no UUID on top' => [$disk . str_replace('abcd-1234', '', $disk), null],
-    'no UUID, twice' => [str_repeat(str_replace('abcd-1234', '', $disk), 2), null]
+    'no UUID, twice' => [str_repeat(str_replace('abcd-1234', '', $disk), 2), null],
+    'an automount and its disk' => [str_replace(['abcd-1234', 'ext4'], ['', 'autofs'], $disk) . $disk, null]
 ] as $what => [$mounts, $uuid]) {
     file_put_contents($bin . '/mounts', $mounts);
     $said = (string)shell_exec("printf '/usr\\n' | SSH_ORIGINAL_COMMAND='pool-facts 1' " . escapeshellarg($bin . '/fog-pool-read'));
     PoolSshStub::says($said);
-    $got = PoolReader::read($node, ['/usr'])['facts']['/usr']['uuid'] ?? null;
+    $answer = PoolReader::read($node, ['/usr']);
+    $got = $answer['facts']['/usr']['uuid'] ?? null;
     $t->check("$what: " . json_encode($got), 1 === $changed && false !== strpos($said, "\nend") && $uuid === $got);
+    $t->check("$what: the real path is there", ['/usr' => '/usr'] === $answer['real']);
 }
 
 // ---- a child that stays.

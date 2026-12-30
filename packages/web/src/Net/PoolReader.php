@@ -76,17 +76,20 @@ final class PoolReader extends FOGBase
      * of a folder are null when there are none, and ['hung' => true] when the
      * folder does not answer. Nothing is thrown for a node that does not answer.
      *
+     * `real` has the real path of each folder that said one, also when it has no
+     * facts: an automount gives a mount line that _mount() does not read.
+     *
      * @param StorageNode $node  The node.
      * @param string[]    $paths The folders. An empty list starts nothing.
      *
-     * @return array{at: int, why: ?string, home: ?string, root: ?array, facts: array}
+     * @return array{at: int, why: ?string, home: ?string, root: ?array, facts: array, real: array<string, string|null>}
      */
     public static function read(StorageNode $node, array $paths): array
     {
-        $answer = ['at' => time(), 'why' => null, 'home' => null, 'root' => null, 'facts' => []];
+        $answer = ['at' => time(), 'why' => null, 'home' => null, 'root' => null, 'facts' => [], 'real' => []];
         $asked = [];
         foreach ($paths as $path) {
-            $answer['facts'][$path] = null;
+            $answer['facts'][$path] = $answer['real'][$path] = null;
             $plain = rtrim((string)$path, '/');
             // The script refuses the whole request for one bad folder.
             if (self::_isPath($plain)) {
@@ -135,6 +138,7 @@ final class PoolReader extends FOGBase
                 foreach ($group as $n => $plain) {
                     foreach ($asked[$plain] as $path) {
                         $answer['facts'][$path] = self::_folder($lines[$n + 1] ?? []);
+                        $answer['real'][$path] = self::_one($lines[$n + 1] ?? [], 'realpath');
                     }
                 }
             }
