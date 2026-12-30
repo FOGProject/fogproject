@@ -20,8 +20,7 @@ final class RemoteHostAssignments
         string $kind,
         string $unsupported,
         bool $optional = false
-    ): ?array
-    {
+    ): ?array {
         $capabilityKey = $kind . 'Assignments';
         $idsKey = $kind . 'AssignmentIds';
         $hostKey = $kind . 'Host';

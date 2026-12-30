@@ -119,6 +119,9 @@ msgstr ""
 msgid "\"%s\": This is a placeholder that firmware ships, not a real value. The rule matches every machine that reports it, as the Capone rule did."
 msgstr ""
 
+msgid "\"Pull all images that this server offers\" is off now. A user who may create images in the storage group can turn it on again."
+msgstr ""
+
 #, php-format
 msgid "%1$d changed, %2$d unchanged, %3$d with no match."
 msgstr ""
@@ -206,6 +209,14 @@ msgid "%1$d of %2$d location(s) converted to sites with no network. %3$d host(s)
 msgstr ""
 
 #, php-format
+msgid "%1$d of %2$d selected programs have a package."
+msgstr ""
+
+#, php-format
+msgid "%1$d of %2$d selected programs have a package. The others stay."
+msgstr ""
+
+#, php-format
 msgid "%1$s \"%2$s\" (ID %3$s) failed to delete"
 msgstr ""
 
@@ -282,6 +293,14 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%1$s AND %2$s"
 msgstr "Printer already exists"
+
+#, php-format
+msgid "%1$s The folder %2$s can be the only copy. Do not delete it."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "%1$s The old files stay in %2$s."
+msgstr "Host is not valid"
 
 #, php-format
 msgid "%1$s becomes the master of this group. FOG then copies the images and snapins of %1$s to the other nodes of the group. Files that differ there are replaced, and files that %1$s does not have can be deleted there. Captures also go to %1$s. Make sure that %1$s has all images and snapins of this group."
@@ -539,6 +558,10 @@ msgid "%1$s: these folders inside its folder belong to other images, so they are
 msgstr ""
 
 #, php-format
+msgid "%1$s: this server has no boot file \"%2$s\". The local value stays."
+msgstr ""
+
+#, php-format
 msgid "%1$sFrom the boot menu:%2$s open \"Secure Boot Enrollment\" and choose \"Enroll Secure Boot Key (MOK attended setup)\". It gets the certificate over the network."
 msgstr ""
 
@@ -591,6 +614,12 @@ msgstr "Image is not enabled"
 #, fuzzy, php-format
 msgid "%d client(s) enabled."
 msgstr "Image is not enabled"
+
+#, php-format
+msgid "%d computer has a failing or hot disk"
+msgid_plural "%d computers have a failing or hot disk"
+msgstr[0] ""
+msgstr[1] ""
 
 #, php-format
 msgid "%d day"
@@ -672,6 +701,12 @@ msgid_plural "%d hours"
 msgstr[0] "1 hour"
 msgstr[1] "1 hour"
 
+#, php-format
+msgid "%d image has a copy that failed its check or cannot be read"
+msgid_plural "%d images have a copy that failed its check or cannot be read"
+msgstr[0] ""
+msgstr[1] ""
+
 #, fuzzy, php-format
 msgid "%d image has no newest copy in a storage pool"
 msgid_plural "%d images have no newest copy in a storage pool"
@@ -742,6 +777,24 @@ msgstr ""
 msgid "%d over"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%d pending MAC"
+msgid_plural "%d pending MACs"
+msgstr[0] "Pending MACs"
+msgstr[1] "Pending MACs"
+
+#, fuzzy, php-format
+msgid "%d pending agent"
+msgid_plural "%d pending agents"
+msgstr[0] "Pending hosts"
+msgstr[1] "Pending hosts"
+
+#, fuzzy, php-format
+msgid "%d pending host"
+msgid_plural "%d pending hosts"
+msgstr[0] "Pending hosts"
+msgstr[1] "Pending hosts"
+
 #, php-format
 msgid "%d plugin needs a database update"
 msgid_plural "%d plugins need a database update"
@@ -783,6 +836,10 @@ msgid "%d related row was not restored, because its plugin is not installed now.
 msgid_plural "%d related rows were not restored, because their plugin is not installed now."
 msgstr[0] ""
 msgstr[1] ""
+
+#, fuzzy, php-format
+msgid "%d released"
+msgstr "No node associated"
 
 #, php-format
 msgid "%d row of agent-reported data was left out. The agent sends it again."
@@ -880,6 +937,18 @@ msgid_plural "%d software"
 msgstr[0] "List All %s"
 msgstr[1] "List All %s"
 
+#, fuzzy, php-format
+msgid "%d storage node does not answer"
+msgid_plural "%d storage nodes do not answer"
+msgstr[0] "Method does not exist"
+msgstr[1] "Method does not exist"
+
+#, php-format
+msgid "%d task failed in the last 24 hours"
+msgid_plural "%d tasks failed in the last 24 hours"
+msgstr[0] ""
+msgstr[1] ""
+
 #, php-format
 msgid "%d to %d"
 msgstr ""
@@ -959,6 +1028,10 @@ msgstr "Installed Plugins"
 #, php-format
 msgid "%s (no network)"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%s (not known on this server)"
+msgstr "There are no groups on this server."
 
 #, php-format
 msgid "%s (starts the script)"
@@ -1096,6 +1169,10 @@ msgstr "Printer already exists"
 msgid "%s images"
 msgstr "Images"
 
+#, fuzzy, php-format
+msgid "%s is a link or is not a folder."
+msgstr "Host is not valid"
+
 #, php-format
 msgid "%s is a link, or not a folder. Copy the folder itself, not a link."
 msgstr ""
@@ -1183,6 +1260,10 @@ msgstr ""
 #, php-format
 msgid "%s must be a plain file name: not empty, not . or .., and with no slash, backslash or control character"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%s must be a whole number above 0."
+msgstr "Event must be a string"
 
 #, fuzzy, php-format
 msgid "%s must be a whole number."
@@ -1748,6 +1829,10 @@ msgid "A file must be uploaded via the \"snapinfile\" multipart field"
 msgstr ""
 
 #, fuzzy
+msgid "A file of the current image cannot be read."
+msgstr " | File or path cannot be reached"
+
+#, fuzzy
 msgid "A file with that name already exists."
 msgstr "A hostname with that name already exists."
 
@@ -1772,6 +1857,10 @@ msgstr ""
 #, php-format
 msgid "A folder in the path %s, or something below it, is a symlink."
 msgstr ""
+
+#, fuzzy
+msgid "A folder of the current image cannot be read."
+msgstr " | File or path cannot be reached"
 
 msgid "A folder of this storage node overlaps a folder of another storage node on the same machine. One must not be inside the other."
 msgstr ""
@@ -1915,6 +2004,9 @@ msgstr "No Image defined for this host"
 msgid "A local interface of this server is in this network. Use the Direct kind."
 msgstr ""
 
+msgid "A local printer with this name exists already. Map to it, or enter another name."
+msgstr ""
+
 msgid "A loopback address cannot be a storage node address"
 msgstr ""
 
@@ -1964,6 +2056,10 @@ msgstr ""
 msgid "A module granted here is on for every host in this group, including hosts added later -- unless the host itself says otherwise. A host set to Off on its own Modules tab stays off, and no grant can override that."
 msgstr ""
 
+#, fuzzy
+msgid "A move must be started on the main server."
+msgstr "There are no groups on this server."
+
 msgid "A multicast address cannot be a storage node address"
 msgstr ""
 
@@ -1998,6 +2094,9 @@ msgid "A name that is not already a group is created when you add. Remove only w
 msgstr ""
 
 msgid "A network profile is one JSON file. It holds the Network Settings, the DHCP scopes, the reservations, the VLANs and the menu limits of this server."
+msgstr ""
+
+msgid "A new capture came in. Retry the move."
 msgstr ""
 
 msgid "A new rule goes to the end. To put it before other rules you need the permission to edit hardware models."
@@ -2100,6 +2199,10 @@ msgid "A printer in this bundle is added to every host that gets the bundle. A b
 msgstr ""
 
 #, fuzzy
+msgid "A printer that you may not see"
+msgstr "Could not read temp file"
+
+#, fuzzy
 msgid "A profile already uses this slug."
 msgstr "An image already exists with this name!"
 
@@ -2130,6 +2233,10 @@ msgid "A registration profile manages the networks of this menu entry."
 msgstr "Add snapin failed!"
 
 msgid "A relay scope is a routed network. A DHCP relay forwards the requests of its clients to this server. A direct scope is a network on a local interface of this server."
+msgstr ""
+
+#, php-format
+msgid "A request body can have at most %d bytes."
 msgstr ""
 
 #, php-format
@@ -2435,6 +2542,10 @@ msgstr ""
 msgid "A storage pool cannot be the home folder of the storage account %s, or a folder in it or above it."
 msgstr ""
 
+#, fuzzy
+msgid "A storage pool changed during the move."
+msgstr " | File or path cannot be reached"
+
 #, fuzzy, php-format
 msgid "A storage pool has no setting %s that can be changed."
 msgstr " | File or path cannot be reached"
@@ -2508,6 +2619,10 @@ msgstr "Load failed: %s"
 #, fuzzy
 msgid "A task was canceled."
 msgstr "Load failed: %s"
+
+#, fuzzy
+msgid "A task, a multicast or a capture uses the image on this storage node. FOG waits until it ends."
+msgstr " no longer exists"
 
 #, fuzzy
 msgid "A temporary maintenance host cannot be edited."
@@ -2843,9 +2958,6 @@ msgstr ""
 msgid "Action"
 msgstr "Action"
 
-msgid "Actions"
-msgstr "Actions"
-
 msgid "Activate Plugins"
 msgstr "Activate Plugins"
 
@@ -3033,6 +3145,10 @@ msgstr "Image"
 #, fuzzy
 msgid "Add image failed!"
 msgstr "Add snapin failed!"
+
+#, php-format
+msgid "Add image failed! The log \"%s\" in the Log Viewer has the cause. FOG tries again in the next pass."
+msgstr ""
 
 #, fuzzy
 msgid "Add image or snapin"
@@ -3765,6 +3881,9 @@ msgstr ""
 msgid "An assigned group reaches hosts outside your sites."
 msgstr ""
 
+msgid "An edit cannot change the storage pool of an image. Use POST /image/{id}/pools/move to move it."
+msgstr ""
+
 msgid "An edit of order makes such a change for each model with a rule that then stands before a rule of another model that it stood after. A create with an order before the end needs hardwaremodel.edit too."
 msgstr ""
 
@@ -3824,10 +3943,6 @@ msgstr "An image already exists with this name!"
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr ""
 
-#, fuzzy
-msgid "An image cannot be moved to another pool."
-msgstr " | File or path cannot be reached"
-
 msgid "An image folder that is also the image store of a node in another storage group answers `request.conflict`. Put both nodes in one storage group, or use another folder."
 msgstr ""
 
@@ -3842,6 +3957,10 @@ msgstr " | File or path cannot be reached"
 #, php-format
 msgid "An image in Recently Deleted still has its files in the folder %s. Delete it there for good, or change the path of this image. If you do not see it there, ask an administrator. Nothing was moved or deleted."
 msgstr ""
+
+#, fuzzy
+msgid "An image move uses this storage pool. Wait until the move ends, or cancel it on the page of the image."
+msgstr " no longer exists"
 
 #, fuzzy
 msgid "An image name is required"
@@ -3955,6 +4074,9 @@ msgstr ""
 msgid "An unregistered client on this network registers with this profile. A client on any other network cannot use it."
 msgstr ""
 
+msgid "An unsafe path was found in the current image."
+msgstr ""
+
 msgid "An unspecified address cannot be a storage node address"
 msgstr ""
 
@@ -3974,6 +4096,13 @@ msgstr "Annually"
 msgid "Another DHCP server"
 msgstr "Please enter a valid hostname"
 
+msgid "Another FOG server answers at this address now. Check the address of the source server. If the server was replaced, delete this one and add it again."
+msgstr ""
+
+#, fuzzy
+msgid "Another FOG server can use the old storage pool."
+msgstr "Could not read temp file"
+
 msgid "Another FOG server whose token has the snapin transfer permission can download this file."
 msgstr ""
 
@@ -3984,6 +4113,9 @@ msgstr "Please enter a valid hostname"
 msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
 msgstr ""
 
+msgid "Another `path` answers this too while FOG moves the files of the image to another storage pool, and nothing is written."
+msgstr ""
+
 msgid "Another `path` for a wim image that has an active task answers this too, and nothing is written. The same `path` is not refused."
 msgstr ""
 
@@ -3992,6 +4124,9 @@ msgid "Another capture or a remote pull is still replacing the files in %1$s on 
 msgstr ""
 
 msgid "Another change is not finished. Wait for it, then try again."
+msgstr ""
+
+msgid "Another change of this source server is running. Wait until it ends, then try again."
 msgstr ""
 
 #, fuzzy
@@ -4007,6 +4142,10 @@ msgstr ""
 
 #, php-format
 msgid "Another image now has its files in the folder %s. Change the path of this image. Nothing was moved or deleted."
+msgstr ""
+
+#, php-format
+msgid "Another image uses the folder %s, or FOG cannot tell whether it does."
 msgstr ""
 
 #, php-format
@@ -4034,6 +4173,10 @@ msgstr " no longer exists"
 
 msgid "Another object already has this name. Classes whose names need not be unique never answer this."
 msgstr ""
+
+#, fuzzy
+msgid "Another operation is using the image files. Try again."
+msgstr " no longer exists"
 
 #, fuzzy
 msgid "Another path writes this list. It cannot be changed here."
@@ -4191,7 +4334,15 @@ msgid "Apply host Snapin assignments"
 msgstr "Snapin History"
 
 #, fuzzy
+msgid "Apply host deployment settings"
+msgstr "Snapin History"
+
+#, fuzzy
 msgid "Apply host image assignments"
+msgstr "Snapin History"
+
+#, fuzzy
+msgid "Apply host printer assignments"
 msgstr "Snapin History"
 
 #, fuzzy
@@ -4578,6 +4729,10 @@ msgstr "No file was uploaded"
 msgid "Archived generation %d (settings not recorded)"
 msgstr "Task type is not valid"
 
+#, fuzzy
+msgid "Archived generations stay in the old pool."
+msgstr "No file was uploaded"
+
 msgid "Archived multicast requires an immediate task"
 msgstr ""
 
@@ -4586,6 +4741,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Ask an administrator for the reason."
+msgstr "Latest Version"
+
+#, fuzzy
+msgid "Ask an administrator of this server to save a new token on this card."
 msgstr "Latest Version"
 
 msgid "Ask the source administrator whether its certificate changed, then confirm the new pin."
@@ -4753,12 +4912,18 @@ msgstr ""
 msgid "Automatic"
 msgstr "Auto"
 
+msgid "Automatic (most free space)"
+msgstr ""
+
 #, php-format
 msgid "Automatic (now: %s)"
 msgstr ""
 
 #, php-format
 msgid "Automatic (now: none, %s)"
+msgstr ""
+
+msgid "Automatic chooses when you save the image. The image then stays in that pool."
 msgstr ""
 
 msgid "Automatic enrollment is not ready. You can still enroll a computer by hand. See \"Why automatic enrollment is not ready\" below."
@@ -4826,6 +4991,25 @@ msgstr "BIOS Version"
 #, fuzzy
 msgid "BIOS boot file"
 msgstr "Boot Options:"
+
+#, fuzzy
+msgid "BIOS date"
+msgstr "BIOS Date"
+
+#, fuzzy, php-format
+msgid "BIOS in the inventory: %s"
+msgstr "Username"
+
+msgid "BIOS in the inventory: none yet. Run the Hardware Inventory task."
+msgstr ""
+
+#, fuzzy
+msgid "BIOS vendor"
+msgstr "BIOS Vendor"
+
+#, fuzzy
+msgid "BIOS version"
+msgstr "BIOS Version"
 
 msgid "Back"
 msgstr ""
@@ -5309,6 +5493,10 @@ msgid "Cancel"
 msgstr "Cancelled task"
 
 #, fuzzy
+msgid "Cancel Move Failed"
+msgstr "Default Refresh Rate"
+
+#, fuzzy
 msgid "Cancel Selected"
 msgstr "Delete Selected"
 
@@ -5327,6 +5515,10 @@ msgstr ""
 msgid "Cancel change"
 msgstr "Save Changes"
 
+#, fuzzy
+msgid "Cancel move"
+msgstr "Cancelled task"
+
 msgid "Cancel queued snapins first"
 msgstr ""
 
@@ -5341,6 +5533,13 @@ msgid "Cancel the change? No file is deleted yet, so the image stays as it is."
 msgstr ""
 
 msgid "Cancel the imaging engine change of an image"
+msgstr ""
+
+#, fuzzy
+msgid "Cancel the move of an image"
+msgstr "Unknown upload error occurred.  Return code: "
+
+msgid "Cancel the move? The image stays in its old pool."
 msgstr ""
 
 #, fuzzy
@@ -5712,6 +5911,10 @@ msgstr "Save Changes"
 msgid "Changes the minimum, the switch or the default. All the changes are saved, or none. Send at least one key. Needs storagenode.edit."
 msgstr ""
 
+#, fuzzy
+msgid "Changes the pool"
+msgstr "Primary Storage Group"
+
 msgid "Changing a retention window requires the audit manage permission"
 msgstr ""
 
@@ -5767,6 +5970,12 @@ msgstr ""
 #, fuzzy
 msgid "Check that the FOGImageVerify service runs on that storage node."
 msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
+
+msgid "Check that the image deploys and that no other image uses the folder. Then delete the folder by hand."
+msgstr ""
+
+msgid "Check that the image deploys and that no other image uses these folders. Then delete each of these folders by hand if it is there."
+msgstr ""
 
 msgid "Check that the source is on, and that its web server answers over https."
 msgstr ""
@@ -5825,6 +6034,9 @@ msgstr "Could not find a Storage Node Is there one enabled within this Storage G
 msgid "Checking…"
 msgstr ""
 
+msgid "Checks before the old files are removed"
+msgstr ""
+
 msgid "Checksum differs"
 msgstr ""
 
@@ -5853,6 +6065,10 @@ msgstr ""
 #, fuzzy
 msgid "Choose a bound host"
 msgstr "Primary Storage Group"
+
+#, fuzzy
+msgid "Choose a destination pool"
+msgstr "Latest Version"
 
 #, fuzzy
 msgid "Choose a destination site that you can manage."
@@ -5897,6 +6113,13 @@ msgstr "Chassis Manufacturer"
 msgid "Choose a model"
 msgstr "Primary Storage Group"
 
+msgid "Choose a pool other than the current pool."
+msgstr ""
+
+#, fuzzy
+msgid "Choose a printer or a cursor."
+msgstr "Latest Version"
+
 #, fuzzy
 msgid "Choose a profile file"
 msgstr "Interface"
@@ -5920,6 +6143,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Choose a source host."
+msgstr "Primary Storage Group"
+
+#, fuzzy
+msgid "Choose a source printer and a local target."
 msgstr "Primary Storage Group"
 
 #, fuzzy
@@ -6177,9 +6404,6 @@ msgid "Clearing records your decision and undoes nothing. The move may have run.
 msgid_plural "Clearing records your decision and undoes nothing. The move may have run. FOG may then try the move again. A request cannot be cleared until %d minutes after its last change, because the directory may still apply it."
 msgstr[0] ""
 msgstr[1] ""
-
-msgid "Click"
-msgstr "Click"
 
 msgid "Click \"CSV (All)\" or \"JSON (All)\" to export every matching item."
 msgstr ""
@@ -6492,6 +6716,9 @@ msgstr ""
 msgid "Confirm the pin of the source before you save a token."
 msgstr ""
 
+msgid "Confirm the pin on this card, then save a token."
+msgstr ""
+
 msgid "Confirm the source certificate using manual Apply."
 msgstr ""
 
@@ -6664,6 +6891,13 @@ msgid "Copied. %s checks the large files in full."
 msgstr ""
 
 msgid "Copied. FOG compares the files again."
+msgstr ""
+
+#, fuzzy
+msgid "Copies the files"
+msgstr "Boot Options:"
+
+msgid "Copies the files to another storage pool of the same storage node, changes the storage pool of the image, and then removes the old files. During the copy, this storage node cannot deploy or capture the image. The archived generations stay in the old storage pool. Needs image.edit."
 msgstr ""
 
 msgid "Copy"
@@ -7281,6 +7515,10 @@ msgstr "User created"
 #, fuzzy, php-format
 msgid "Create a %s"
 msgstr "Create New %s"
+
+#, fuzzy
+msgid "Create a local printer"
+msgstr "No node associated"
 
 msgid "Create a new archived multicast session to retry this deployment"
 msgstr ""
@@ -8052,6 +8290,10 @@ msgid "Destination site for new records"
 msgstr "has been successfully updated"
 
 #, fuzzy
+msgid "Destination storage node and pool"
+msgstr "has been successfully updated"
+
+#, fuzzy
 msgid "Destroy failed"
 msgstr "Destroy failed: %s"
 
@@ -8280,7 +8522,7 @@ msgstr "Do not list on menu"
 msgid "Do not use the files in %s. Their iPXE cannot trust a private CA. It stops at the boot menu with \"Permission denied\"."
 msgstr ""
 
-msgid "Do this only when the disk of this folder is new, or when it was replaced. If the share is only not mounted now, FOG would take the empty folder for the image store, and a delete could remove images that another storage node still needs. Is the right disk mounted now?"
+msgid "Do this only when the disk of each folder is new, or when it was replaced. If a share is only not mounted now, FOG would take the empty folder for the image store, and a delete could remove images that another storage node still needs. Is the right disk mounted now for each folder?"
 msgstr ""
 
 #, fuzzy
@@ -8460,6 +8702,10 @@ msgstr ""
 
 msgid "Drift"
 msgstr ""
+
+#, fuzzy
+msgid "Driver file on the source"
+msgstr "Could not read temp file"
 
 #, php-format
 msgid "Drop %s and %s into %s and FOG adopts them -- no setting to edit. Add %s as well if your CA issued intermediates. The installer does the same thing on its next run, so this button only saves you the wait."
@@ -8669,6 +8915,9 @@ msgstr ""
 msgid "Ends the delete of the files, and the image keeps its engine. When files are gone already, the image waits for a new capture. Needs image.edit."
 msgstr ""
 
+msgid "Ends the move. The image stays in the storage pool that it uses now, and FOG deletes no more files. Needs image.edit."
+msgstr ""
+
 msgid "Ends with"
 msgstr ""
 
@@ -8718,6 +8967,9 @@ msgid "Enter a firmware version that matches the selected format."
 msgstr ""
 
 msgid "Enter a full path of letters, digits, spaces and the characters . _ - with no . or .. folder."
+msgstr ""
+
+msgid "Enter a name and, for TCP/IP printers, an IP address or hostname."
 msgstr ""
 
 msgid "Enter a name manually"
@@ -9231,6 +9483,9 @@ msgstr "FOG Settings"
 msgid "FOG Version"
 msgstr "BIOS Version"
 
+msgid "FOG adds each image that the source offers and keeps it up to date. An image that you unlink or delete here is not added again. The source decides how many images it offers, and an image that is enabled there is enabled here after its first pull."
+msgstr ""
+
 #, fuzzy
 msgid "FOG already answers for this name: it is the name of the FOG server."
 msgstr "There are no snapins on this server."
@@ -9266,6 +9521,14 @@ msgstr ""
 
 #, php-format
 msgid "FOG cannot delete %1$s on %2$s, because the address, the SSH port or the FTP path of that node changed. Set the old values and retry, or cancel this change."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "FOG cannot delete the copy yet: %s"
+msgstr "Could not read tmp file."
+
+#, php-format
+msgid "FOG cannot delete the folder %1$s now, so the move cannot start again. Try again later. The reason: %2$s"
 msgstr ""
 
 #, php-format
@@ -9313,6 +9576,9 @@ msgid "FOG cannot remove a link to a directory yet. Update the LDAP plugin on th
 msgstr ""
 
 msgid "FOG cannot sign in to the storage node over SSH, so the capture cannot start. Check the storage account of the node."
+msgstr ""
+
+msgid "FOG cannot store a character of the image name, such as an emoji. Use another name."
 msgstr ""
 
 msgid "FOG cannot store this subject."
@@ -9381,6 +9647,13 @@ msgstr ""
 msgid "FOG channel"
 msgstr "Kernel"
 
+msgid "FOG chooses the storage pool of a new image only. An edit cannot ask for it."
+msgstr ""
+
+#, php-format
+msgid "FOG chose the storage pool %1$s on %2$s, because it has the most free space above its minimum."
+msgstr ""
+
 msgid "FOG could not check if WIM imaging is ready for this task."
 msgstr ""
 
@@ -9409,6 +9682,13 @@ msgid "FOG could not delete %1$s on %2$s. The log of the file delete queue says 
 msgstr ""
 
 #, php-format
+msgid "FOG could not delete all of %s. This folder can be incomplete."
+msgstr ""
+
+msgid "FOG could not do this step. The log of the FOGFileDeleter service says why."
+msgstr ""
+
+#, php-format
 msgid "FOG could not look for older generations of images in this storage pool. They are in the folder %s, if there are any. FOG does not delete them."
 msgstr ""
 
@@ -9432,6 +9712,16 @@ msgid "FOG could not read the state of this pool."
 msgstr "Could not read tmp file."
 
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
+msgstr ""
+
+msgid "FOG could not see whether one of these folders also has the snapins of a storage node. Do not delete them before you looked."
+msgstr ""
+
+#, php-format
+msgid "FOG could not see whether the folder %s also has the snapins of a storage node. Do not delete it before you looked."
+msgstr ""
+
+msgid "FOG could not see whether the old folder also has the snapins of a storage node. Do not delete it before you looked."
 msgstr ""
 
 msgid "FOG could not set the domain of every LDAP server now."
@@ -9490,6 +9780,9 @@ msgstr " | File or path cannot be reached"
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
 msgstr ""
 
+msgid "FOG does not delete the old folder, because it also has the snapins of a storage node. Move them to another folder and change the snapin path of that storage node."
+msgstr ""
+
 msgid "FOG does not find files that are still at an older path of this image. Copies on Remote FOG servers are not changed."
 msgstr ""
 
@@ -9524,6 +9817,10 @@ msgstr ""
 msgid "FOG downloads the list and imports it. This can take a minute or two. Keep this page open."
 msgstr ""
 
+#, fuzzy
+msgid "FOG ended the move."
+msgstr "Could not read tmp file."
+
 #, php-format
 msgid "FOG expected the storage pool folder %1$s, but the server reported %2$s"
 msgstr ""
@@ -9548,6 +9845,10 @@ msgstr " | This is not the master node"
 msgid "FOG found no link to remove. Load the page again."
 msgstr "has been successfully updated"
 
+#, php-format
+msgid "FOG found no storage pool on %s that can take a new image now. Choose a storage pool yourself, or ask an administrator to look at the Storage Pools tab of the storage node."
+msgstr ""
+
 msgid "FOG gives each folder that holds images an ID. By this ID it sees that two storage nodes use one folder, and that a disk is not mounted."
 msgstr ""
 
@@ -9562,6 +9863,10 @@ msgstr ""
 #, php-format
 msgid "FOG has %1$d scopes. The DHCP Scopes page shows only the first %2$d, and it saves no scope until you delete some. Every host still uses its site."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "FOG has no filesystem UUID for the storage pool %s. Run the FOG installer on this storage node first."
+msgstr "There are no snapins on this server."
 
 msgid "FOG has no filesystem UUID for this pool. Remove this pool, and add it again."
 msgstr ""
@@ -9605,11 +9910,34 @@ msgstr ""
 msgid "FOG kept its files and canceled the file delete queued with it."
 msgstr ""
 
+msgid "FOG looks for the packages now."
+msgstr ""
+
 msgid "FOG makes a VLAN interface with its own address. FOG never changes the parent interface."
 msgstr ""
 
 msgid "FOG manages DHCP"
 msgstr ""
+
+#, fuzzy
+msgid "FOG moves the files later. `GET /image/{id}/pools` shows the progress."
+msgstr "No Active Task found for Host"
+
+#, fuzzy
+msgid "FOG moves the files of an image in this storage pool. Turn off the pool when the move is done."
+msgstr " no longer exists"
+
+#, fuzzy
+msgid "FOG moves the files of an image to another storage pool. Wait until the move is done, then delete the image."
+msgstr " no longer exists"
+
+#, fuzzy
+msgid "FOG moves the files of this image to another storage pool. Change the path when the move is done."
+msgstr " | File or path cannot be reached"
+
+#, fuzzy
+msgid "FOG moves the image in the background. This page shows how far the move is."
+msgstr "No Active Task found for Host"
 
 #, php-format
 msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
@@ -9649,10 +9977,10 @@ msgstr ""
 msgid "FOG removes only the names that were added on this page. It never removes the server name, fogserver, fog-server, a name the installer added, or an address."
 msgstr ""
 
-msgid "FOG removes this interface and its address. A DHCP scope on it stops serving."
+msgid "FOG removes these temporary hosts, their reports and their MAC reservations."
 msgstr ""
 
-msgid "FOG removes this temporary host, its report and its MAC reservation."
+msgid "FOG removes this interface and its address. A DHCP scope on it stops serving."
 msgstr ""
 
 msgid "FOG replaces the files that differ on the selected nodes."
@@ -9675,6 +10003,9 @@ msgstr ""
 msgid "FOG set the domain of these LDAP servers: %s."
 msgstr "has failed to save"
 
+msgid "FOG sets each package to Absent for the host. The agent reports the result in Software Status."
+msgstr ""
+
 msgid "FOG sets the domain from the search base when you save."
 msgstr ""
 
@@ -9693,6 +10024,10 @@ msgstr ""
 msgid "FOG signs in to this server with the new key from now on."
 msgstr ""
 
+#, fuzzy
+msgid "FOG starts the move again."
+msgstr "Could not read tmp file."
+
 msgid "FOG starts to delete the files of this image within a few minutes."
 msgstr ""
 
@@ -9708,8 +10043,16 @@ msgstr ""
 msgid "FOG then refuses a server that has only this key at this address. The keys that the node reported still count. If the server answers there again, you can accept its key again on this page."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "FOG tries again in a minute. %s"
+msgstr " no longer exists"
+
 msgid "FOG uses certificates for three unrelated jobs: the web server, the encrypted fog-client check-in, and the signature on the FOS kernels. They are issued by separate CAs beneath one anchor, so replacing any one of them leaves the other two alone."
 msgstr ""
+
+#, fuzzy
+msgid "FOG uses each of these folders as a new image store:"
+msgstr " no longer exists"
 
 msgid "FOG uses the address in the network of the client for image deploys and captures over NFS. Add the network under Network Management."
 msgstr ""
@@ -9727,6 +10070,10 @@ msgstr ""
 
 msgid "FOG will refuse these deploy tasks. Assign an image built for the same architecture, or capture one."
 msgstr ""
+
+#, fuzzy
+msgid "FOG works on the image files now, so you cannot cancel the move. Try again in a minute."
+msgstr " no longer exists"
 
 msgid "FOG_API_TOKEN_MAX_DAYS could not be read from the database, so no token was issued. Try again."
 msgstr ""
@@ -10198,6 +10545,22 @@ msgstr ""
 
 #, php-format
 msgid "Files came back in %1$s on %2$s after FOG deleted them. Find what writes them. A retry deletes them too."
+msgstr ""
+
+#, fuzzy
+msgid "Files can stay in these folders:"
+msgstr "Could not read tmp file."
+
+#, fuzzy
+msgid "Files can stay in this folder:"
+msgstr "Could not read tmp file."
+
+#, php-format
+msgid "Files can stay in: %s. FOG does not use them. Delete each of these folders by hand if it is there."
+msgstr ""
+
+#, php-format
+msgid "Files can stay in: %s. FOG does not use them. Delete the folder by hand if it is there."
 msgstr ""
 
 #, fuzzy
@@ -10716,6 +11079,9 @@ msgid "Give the token a name saying what it is for."
 msgstr ""
 
 msgid "Gives each pool with the state that FOG read last. It does not sign in to the node, so a script can poll it. `state.at` has the time of the read, and is null before the first one. Needs storagenode.view."
+msgstr ""
+
+msgid "Gives each storage node of the image that you can see, with the storage pool that has the files now and the other storage pools of that node. `job` is the move that runs now. FOG asks no storage node."
 msgstr ""
 
 #, fuzzy
@@ -11259,6 +11625,10 @@ msgid "Hide source images"
 msgstr "Images"
 
 #, fuzzy
+msgid "Hide source printers"
+msgstr "Images"
+
+#, fuzzy
 msgid "Hide source snapins"
 msgstr "Images"
 
@@ -11572,8 +11942,19 @@ msgid "Host not allowed"
 msgstr "Not allowed here"
 
 #, fuzzy
+msgid "Host printer assignments"
+msgstr "Snapin History"
+
+#, fuzzy
+msgid "Host printer assignments applied."
+msgstr "Snapin History"
+
+#, fuzzy
 msgid "Host released."
 msgstr "No node associated"
+
+msgid "Host settings must be requested on the host export with hostSettings=1."
+msgstr ""
 
 msgid "Host token is currently in use"
 msgstr ""
@@ -11673,6 +12054,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Hosts with Snapin assignments not shared"
+msgstr "Image is not enabled"
+
+#, fuzzy
+msgid "Hosts with printer assignments not shared"
 msgstr "Image is not enabled"
 
 msgid "Hosts with printer management switched on, with what each one last reported about itself. A printer in Missing was assigned and is not on the machine."
@@ -11891,6 +12276,10 @@ msgstr ""
 msgid "If the disk uses BitLocker, save the recovery key first. New Secure Boot keys can start BitLocker recovery."
 msgstr ""
 
+#, php-format
+msgid "If the folder %s is there, FOG does not use it. Delete it by hand before you retry the move."
+msgstr ""
+
 msgid "If the new subnet contains the address you connect from, the server replies to you can leave through the new VLAN and your session can drop. The change then rolls back, because you cannot confirm it. Confirm from a computer on another subnet."
 msgstr ""
 
@@ -11964,6 +12353,10 @@ msgstr ""
 
 #, php-format
 msgid "Image %1$s already has a capture task (host %2$s). Cancel it first."
+msgstr ""
+
+#, php-format
+msgid "Image %1$s of the remote server %2$s was not added: %3$s"
 msgstr ""
 
 #, fuzzy, php-format
@@ -12394,6 +12787,10 @@ msgstr "Image Name"
 #, fuzzy
 msgid "Images in the Storage Group"
 msgstr "Storage Group"
+
+#, fuzzy, php-format
+msgid "Images of the remote server %1$s were not added: %2$s"
+msgstr "Could not read temp file"
 
 #, fuzzy
 msgid "Images only"
@@ -13060,6 +13457,10 @@ msgid "Invalid pathtype"
 msgstr "Invalid Host"
 
 #, fuzzy
+msgid "Invalid printer, cursor or limit."
+msgstr "Invalid Class"
+
+#, fuzzy
 msgid "Invalid product key supplied"
 msgstr "Invalid token passed"
 
@@ -13233,7 +13634,7 @@ msgstr " | File or path cannot be reached"
 msgid "It has ended, so its state cannot change. Create a new task instead."
 msgstr ""
 
-msgid "It is a copy. To make it a store of its own, delete .fog-store-id and .fog-store-id.copy in this folder, then click the button."
+msgid "It is a copy. To make it a store of its own, delete .fog-store-id and .fog-store-id.copy in this folder. Then refresh the list, select this folder, and click \"Use as a new image store\"."
 msgstr ""
 
 msgid "It is in no site. You cannot see it until an administrator puts it in a site that you are in."
@@ -13358,6 +13759,13 @@ msgstr ""
 msgid "Keep selected"
 msgstr "Delete Selected"
 
+#, fuzzy
+msgid "Keep the old files"
+msgstr "Delete file data"
+
+msgid "Keep the old files? The image stays in its new pool."
+msgstr ""
+
 msgid "Keep the script password check"
 msgstr ""
 
@@ -13397,6 +13805,9 @@ msgstr "Kernel Update"
 #, fuzzy
 msgid "Kernel Update Fail"
 msgstr "Kernel Update"
+
+msgid "Kernel, kernel arguments, primary disk, init, exit types, AD domain and OU. The source can change what these computers boot."
+msgstr ""
 
 #, fuzzy
 msgid "Kernels & Inits"
@@ -14155,6 +14566,9 @@ msgstr ""
 msgid "List of MACs"
 msgstr "List All %s"
 
+msgid "List printers for remote mapping"
+msgstr ""
+
 msgid "List rows only; absent from a single GET."
 msgstr ""
 
@@ -14223,9 +14637,6 @@ msgstr ""
 msgid "Load (Used + Queued / Max Clients)"
 msgstr ""
 
-msgid "Load Average"
-msgstr "Load Average"
-
 #, fuzzy
 msgid "Load failed"
 msgstr "Load failed: %s"
@@ -14282,6 +14693,10 @@ msgstr "Locations"
 #, fuzzy
 msgid "Local image path"
 msgstr "Host Location"
+
+#, fuzzy
+msgid "Local printer"
+msgstr "Printer"
 
 #, fuzzy
 msgid "Local value"
@@ -14591,6 +15006,13 @@ msgstr "CPU Manufacturer"
 #, fuzzy
 msgid "Manufacturers and Aliases"
 msgstr "CPU Manufacturer"
+
+msgid "Map"
+msgstr ""
+
+#, fuzzy
+msgid "Map printer"
+msgstr "Printer"
 
 #, fuzzy
 msgid "Mark selected client ignore"
@@ -14982,17 +15404,41 @@ msgstr ""
 msgid "Move"
 msgstr ""
 
+#, fuzzy
+msgid "Move Image"
+msgstr "Host Image"
+
+#, fuzzy
+msgid "Move Image Failed"
+msgstr "Load failed: %s"
+
+#, fuzzy
+msgid "Move Image Status Failed"
+msgstr "Load failed: %s"
+
+#, fuzzy
+msgid "Move current image"
+msgstr "Images"
+
 msgid "Move down"
 msgstr ""
 
 msgid "Move into the submenu above"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Move of image %1$d on storage node %2$d: %3$s"
+msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
+
 msgid "Move out of this submenu"
 msgstr ""
 
 msgid "Move recorded, activity unconfirmed"
 msgstr ""
+
+#, fuzzy
+msgid "Move the files of an image to another storage pool"
+msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
 
 msgid "Move those scripts to a fog_ API token from the API tab of a user, or to an OAuth client, first."
 msgstr ""
@@ -15131,6 +15577,10 @@ msgstr ""
 msgid "Needs a login. Generated per request from this server's live routing and model metadata. Also served at /swagger.json, which is where most tooling looks first."
 msgstr ""
 
+#, fuzzy
+msgid "Needs attention"
+msgstr "Description"
+
 msgid "Needs operator review"
 msgstr ""
 
@@ -15257,6 +15707,10 @@ msgstr "Image"
 #, fuzzy
 msgid "New image from this edition"
 msgstr "Task type is not valid"
+
+#, fuzzy, php-format
+msgid "New image stores: %d"
+msgstr "Image History"
 
 msgid "New images go here. Images that exist stay where they are."
 msgstr ""
@@ -15388,13 +15842,13 @@ msgstr "No Printer Management"
 msgid "No Report"
 msgstr "Report"
 
-#, fuzzy
-msgid "No WinPE boot media is selected."
-msgstr "Add snapin failed!"
-
 #, fuzzy, php-format
 msgid "No SSH session is open to %s"
 msgstr "Session timeout"
+
+#, fuzzy
+msgid "No WinPE boot media is selected."
+msgstr "Add snapin failed!"
 
 msgid "No access is allowed"
 msgstr ""
@@ -15714,6 +16168,18 @@ msgstr "No icons found"
 msgid "No image"
 msgstr "Image"
 
+msgid "No image is added: the permissions of the user who turned on \"Pull all images\" could not be read. The next pass tries again."
+msgstr ""
+
+msgid "No image is added: the user who turned on \"Pull all images\" cannot use the storage group of this server. Give the user access to it. Or turn the option off, save, turn it on and save again."
+msgstr ""
+
+msgid "No image is added: the user who turned on \"Pull all images\" is disabled or no longer exists. Turn the option off and save. Then turn it on and save again."
+msgstr ""
+
+msgid "No image is added: the user who turned on \"Pull all images\" no longer has the permissions for it. Give them back. Or turn the option off, save, turn it on and save again."
+msgstr ""
+
 #, fuzzy
 msgid "No image is assigned to this storage group."
 msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
@@ -15775,6 +16241,10 @@ msgstr "No file was uploaded"
 msgid "No longer in the export of this server"
 msgstr "There are no locations on this server."
 
+#, fuzzy
+msgid "No longer on the source server"
+msgstr "I am not the fog web server"
+
 msgid "No longer visible"
 msgstr ""
 
@@ -15802,6 +16272,14 @@ msgstr ""
 #, fuzzy
 msgid "No module matches."
 msgstr "Host Location"
+
+#, fuzzy
+msgid "No move"
+msgstr "Failed to connect"
+
+#, fuzzy
+msgid "No move is there, or FOG works on the files at this moment. Then try again."
+msgstr " no longer exists"
 
 msgid "No need to sync"
 msgstr ""
@@ -16151,6 +16629,10 @@ msgstr "Images"
 
 #, fuzzy
 msgid "No such image or generation."
+msgstr "Image Description"
+
+#, fuzzy
+msgid "No such image or storage node."
 msgstr "Image Description"
 
 msgid "No such image, an image without the Allow remote pull box ticked, or an image outside the caller's object scope (core does not scope images; a plugin can). The three are not told apart."
@@ -16828,6 +17310,10 @@ msgstr "Storage Node Name"
 msgid "Nothing listens on UDP port 67, so the DHCP service is not running. Start the DHCP service on this server."
 msgstr ""
 
+#, fuzzy
+msgid "Nothing needs attention"
+msgstr "Storage Node Name"
+
 msgid "Nothing needs it day to day. Restore it only to issue a new intermediate, or a certificate for a new storage node."
 msgstr ""
 
@@ -17116,6 +17602,9 @@ msgstr ""
 msgid "On the source server"
 msgstr "I am not the fog web server"
 
+msgid "On the source, check that Allow remote pull is on for the image and that the user of the API token can see it. FOG tries again in the next pass."
+msgstr ""
+
 msgid "On the source, create an API token for a user that holds imagetransfer.pull. Then paste it on this card and click Save token and test."
 msgstr ""
 
@@ -17123,7 +17612,7 @@ msgstr ""
 msgid "On the source, give the token's user %s."
 msgstr ""
 
-msgid "On the source, the token's user needs imagetransfer.pull, and the API must be on. If a role of that user has Allowed Networks, the list must hold the address of this server."
+msgid "On the source, the token and its user need imagetransfer.pull, and the API must be on. If a role of that user has Allowed Networks, the list must hold the address of this server."
 msgstr ""
 
 msgid "On the source, tick Allow remote pull on each image to share."
@@ -17152,6 +17641,9 @@ msgstr ""
 #, fuzzy
 msgid "One of the selected hosts already has another binding."
 msgstr "Hosts in Task"
+
+msgid "One of these folders also has the snapins of a storage node. Do not delete them. Move the snapins to another folder first, and change the snapin path of that storage node."
+msgstr ""
 
 msgid "One or more entity tags from an earlier ETag header, or `*`. The change is made only if one of them names the stored object now; otherwise the answer is 412 `request.precondition_failed` and nothing changes. The server holds a lock on the object while it compares and saves, so two requests with the same tag cannot both succeed. A lock that stays busy answers 503 `server.busy` with Retry-After. Without the header the request is unconditional."
 msgstr ""
@@ -17222,6 +17714,9 @@ msgid "Only a deploy or a capture task can be forced to start."
 msgstr ""
 
 msgid "Only a host or a group can start a task"
+msgstr ""
+
+msgid "Only a move that failed can start again."
 msgstr ""
 
 msgid "Only a sign-in links an account to a directory."
@@ -17480,6 +17975,9 @@ msgid "Optional. Leave empty to derive it from the type and address above. Examp
 msgstr ""
 
 msgid "Optional. Lowercase letters, digits and \"-\", starting with a letter."
+msgstr ""
+
+msgid "Optional. Only a create reads it, and no response has it. true lets FOG choose the storage pool one time, when the image is created. FOG takes the pool with the most free space above its minimum. It looks at the master node of the primary storage group. Do not send it with a storagePoolID. An edit takes only false, which changes nothing."
 msgstr ""
 
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
@@ -17754,9 +18252,6 @@ msgstr "Install Plugins"
 msgid "Past link, no domain"
 msgstr ""
 
-msgid "Paste the token on this card again and click Save token and test."
-msgstr ""
-
 msgid "Patches"
 msgstr ""
 
@@ -17858,16 +18353,8 @@ msgid "Pending Registration created by FOG_CLIENT"
 msgstr "Pending Registration created by FOG_CLIENT"
 
 #, fuzzy
-msgid "Pending agent"
-msgstr "Pending hosts"
-
-#, fuzzy
 msgid "Pending agent enrollments"
 msgstr "Pending Registered Hosts"
-
-#, fuzzy
-msgid "Pending agents"
-msgstr "Pending macs"
 
 msgid "Pending an admin decision. Poll again after retry_after seconds."
 msgstr ""
@@ -17876,18 +18363,8 @@ msgid "Pending enrollment rows."
 msgstr ""
 
 #, fuzzy
-msgid "Pending host"
-msgstr "Pending hosts"
-
-msgid "Pending hosts"
-msgstr "Pending hosts"
-
-#, fuzzy
 msgid "Pending hosts cannot be tasked"
 msgstr "Pending hosts"
-
-msgid "Pending macs"
-msgstr "Pending macs"
 
 #, php-format
 msgid "Pending membership: %d (group %d of server %s, host %d of server %s)"
@@ -18427,6 +18904,9 @@ msgstr ""
 msgid "Present only when the request sent cursor. The cursor of the previous page, or null on the first page."
 msgstr ""
 
+msgid "Press Ctrl+C"
+msgstr ""
+
 #, fuzzy
 msgid "Preview"
 msgstr "to review."
@@ -18537,6 +19017,23 @@ msgstr "Printer updated!"
 #, fuzzy
 msgid "Printer added!"
 msgstr "Printer Name"
+
+#, fuzzy
+msgid "Printer assignments added"
+msgstr "Group Kernel Arguments"
+
+msgid "Printer assignments must be requested on the host export with printerAssignments=1."
+msgstr ""
+
+#, fuzzy
+msgid "Printer assignments to review"
+msgstr "Image is not enabled"
+
+msgid "Printer links are changed on the main server. Open this page there."
+msgstr ""
+
+msgid "Printer unlinked. The local printer stays."
+msgstr ""
 
 msgid "Printer update failed!"
 msgstr "Printer update failed!"
@@ -18720,6 +19217,12 @@ msgid "Pull Success"
 msgstr "Access"
 
 msgid "Pull again when the source has a new generation"
+msgstr ""
+
+msgid "Pull all images that this server offers"
+msgstr ""
+
+msgid "Pull all images then uses your account. If you may not create images here, or cannot use its storage group, it turns off."
 msgstr ""
 
 msgid "Pull each group below and its hosts? A group or host whose name exists here is skipped."
@@ -18929,6 +19432,9 @@ msgstr ""
 #, fuzzy
 msgid "Read the state of the storage pools of a storage node now"
 msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
+
+msgid "Read where the files of an image are, and where they can go"
+msgstr ""
 
 msgid "Read-only"
 msgstr ""
@@ -19281,8 +19787,16 @@ msgstr "There are no snapins on this server."
 msgid "Remote Image Synchronization"
 msgstr ""
 
+#, fuzzy
+msgid "Remote Printer Catalog"
+msgstr "Printer update failed!"
+
 msgid "Remote address attempting to login"
 msgstr ""
+
+#, fuzzy
+msgid "Remote printers"
+msgstr "Snapin History"
 
 #, fuzzy, php-format
 msgid "Remote pull: %s"
@@ -19483,6 +19997,10 @@ msgstr "Removed"
 msgid "Removed: %s"
 msgstr "Removed"
 
+#, fuzzy
+msgid "Removes the old files"
+msgstr "Removed"
+
 msgid "Removes the pool from FOG. The files on the disk stay, except the uploads of captures that were cut off. Needs full access: a user, and the scopes of a token, that hold `*`."
 msgstr ""
 
@@ -19523,6 +20041,10 @@ msgstr ""
 
 msgid "Replace a storage pool UUID as root on the main server"
 msgstr ""
+
+#, fuzzy
+msgid "Replace token"
+msgstr "Create New %s"
 
 #, fuzzy
 msgid "Replace value"
@@ -19704,6 +20226,9 @@ msgid "Required for v4."
 msgstr "Inventory"
 
 msgid "Required, and unique for this account &mdash; it is the only thing that tells one token from another when it comes time to revoke one."
+msgstr ""
+
+msgid "Requires HTTPS and an API token with the explicit printercatalog.export scope. The scope * does not include it. The user of the token also needs printer.view. The answer has no driver path, no settings path and no address."
 msgstr ""
 
 msgid "Requires HTTPS and an API token with the explicit snapintransfer.pull scope."
@@ -20916,6 +21441,9 @@ msgstr "Select a cron type"
 msgid "Select %s"
 msgstr "Select a cron type"
 
+msgid "Select Replace token on this card, paste the token and click Save token and test."
+msgstr ""
+
 #, fuzzy
 msgid "Select Snapin to run"
 msgstr "Snapin History"
@@ -21019,8 +21547,15 @@ msgstr "has been successfully updated"
 msgid "Select hosts to apply Snapin assignments."
 msgstr ""
 
+msgid "Select hosts to apply host deployment settings."
+msgstr ""
+
 msgid "Select hosts to apply image assignments."
 msgstr ""
+
+#, fuzzy
+msgid "Select hosts to apply printer assignments."
+msgstr "Snapin History"
 
 #, fuzzy
 msgid "Select image generation"
@@ -21098,6 +21633,10 @@ msgid "Select one or more linked images"
 msgstr "Failed to create Host"
 
 #, fuzzy
+msgid "Select one or more printers that have a local printer"
+msgstr "Failed to create Host"
+
+#, fuzzy
 msgid "Select one or more protected rows"
 msgstr "Failed to create Host"
 
@@ -21107,6 +21646,10 @@ msgstr ""
 #, fuzzy
 msgid "Select one or more rows that are not protected"
 msgstr "Failed to create Host"
+
+#, fuzzy
+msgid "Select one printer"
+msgstr "Create New %s"
 
 #, fuzzy
 msgid "Select one row"
@@ -21180,6 +21723,14 @@ msgstr "has been successfully updated"
 #, php-format
 msgid "Send at most %d files in one request. No file was stored."
 msgstr ""
+
+#, fuzzy
+msgid "Send automaticStoragePool or storagePoolID, not both."
+msgstr "Invalid storage node"
+
+#, fuzzy
+msgid "Send automaticStoragePool or storagePoolId, not both."
+msgstr "Invalid storage node"
 
 msgid "Send one of these fields: imageId, multicastSessionId."
 msgstr ""
@@ -21587,9 +22138,6 @@ msgstr ""
 msgid "Set the upstream DNS servers in the Network Settings."
 msgstr ""
 
-msgid "Set this package to Absent for the host. The agent reports the result in Software Status."
-msgstr ""
-
 msgid "Set up ProxyDHCP with dnsmasq."
 msgstr ""
 
@@ -21637,6 +22185,10 @@ msgid "Settings cache state"
 msgstr "Settings Updated"
 
 #, fuzzy
+msgid "Settings file on the source"
+msgstr "Could not read temp file"
+
+#, fuzzy
 msgid "Settings successfully stored!"
 msgstr "has been successfully updated"
 
@@ -21673,6 +22225,14 @@ msgstr ""
 msgid "Shares of Storage Nodes"
 msgstr "Storage Node"
 
+#, php-format
+msgid "Shares that the node is asked to turn off: %d"
+msgstr ""
+
+#, php-format
+msgid "Shares that the node is asked to turn on: %d"
+msgstr ""
+
 msgid "Show"
 msgstr ""
 
@@ -21700,8 +22260,16 @@ msgid "Show source images"
 msgstr "Images"
 
 #, fuzzy
+msgid "Show source printers"
+msgstr "Images"
+
+#, fuzzy
 msgid "Show source snapins"
 msgstr "Images"
+
+#, fuzzy
+msgid "Show the attempts"
+msgstr "Active"
 
 #, fuzzy, php-format
 msgid "Show the whole description of %s"
@@ -22427,6 +22995,10 @@ msgstr "Printer Name"
 msgid "Software removal scheduled."
 msgstr "Printer update failed!"
 
+#, fuzzy, php-format
+msgid "Software removals scheduled: %d"
+msgstr "Printer update failed!"
+
 #, fuzzy
 msgid "Software to link"
 msgstr "Printer update failed!"
@@ -22441,6 +23013,10 @@ msgstr "Printer updated!"
 
 msgid "Some Snapins need a confirmed, unchanged local Pick before they can be assigned."
 msgstr ""
+
+#, fuzzy
+msgid "Some checks gave no answer."
+msgstr " | This is not the master node"
 
 msgid "Some fields are not valid. The errors list names each one."
 msgstr ""
@@ -22459,6 +23035,22 @@ msgid "Somebody added or removed a rule since you opened this list. Nothing was 
 msgstr ""
 
 msgid "Someone must be at the computer. Secure Boot can be on or off."
+msgstr ""
+
+#, php-format
+msgid "Something is at %s already. Look at it, then move it away by hand."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Something is at %s, or the storage node does not answer."
+msgstr "Method does not exist"
+
+#, php-format
+msgid "Something is at %s. FOG does not use this folder. Delete it by hand before you retry the move."
+msgstr ""
+
+#, php-format
+msgid "Something is at %s. Look at it, then move it away by hand."
 msgstr ""
 
 msgid "Source"
@@ -22493,6 +23085,14 @@ msgid "Source host ID %d on a server whose pairing was deleted"
 msgstr ""
 
 msgid "Source or database unavailable. A retry is scheduled."
+msgstr ""
+
+#, php-format
+msgid "Source printer %d"
+msgstr ""
+
+#, php-format
+msgid "Source printer: %s"
 msgstr ""
 
 #, fuzzy
@@ -22576,6 +23176,9 @@ msgstr ""
 msgid "Start the sessions"
 msgstr "Start Multicast Session"
 
+msgid "Start the stopped move of an image again"
+msgstr ""
+
 msgid "Start the transfer now with the hosts that have joined? Every host that has not joined is canceled."
 msgstr ""
 
@@ -22631,6 +23234,9 @@ msgid "Starting now. %d host that had not joined was canceled."
 msgid_plural "Starting now. %d hosts that had not joined were canceled."
 msgstr[0] ""
 msgstr[1] ""
+
+msgid "Starts the move from the beginning. Needs image.edit."
+msgstr ""
 
 #, fuzzy
 msgid "Starts with"
@@ -22889,6 +23495,10 @@ msgstr "Storage Node"
 #, fuzzy
 msgid "Storage Nodes Overview"
 msgstr "Group"
+
+#, fuzzy
+msgid "Storage Pool"
+msgstr "Storage Node"
 
 #, fuzzy
 msgid "Storage Pool Add Fail"
@@ -23269,9 +23879,6 @@ msgstr "System Manufacturer"
 msgid "System Memory Available"
 msgstr "System Serial"
 
-msgid "System Overview"
-msgstr "System Overview"
-
 msgid "System Product"
 msgstr "System Product"
 
@@ -23283,9 +23890,6 @@ msgstr "System Type"
 
 #, fuzzy
 msgid "System UUID"
-msgstr "System Uptime"
-
-msgid "System Uptime"
 msgstr "System Uptime"
 
 msgid "System Version"
@@ -24236,6 +24840,13 @@ msgstr ""
 msgid "The `fileId` of the `GET /image/{id}/wim` answer. Recommended: the import is then refused with 409 when the folder or the file changed after the read."
 msgstr ""
 
+msgid "The `id` of a node in the `GET /image/{id}/pools` answer."
+msgstr ""
+
+#, fuzzy
+msgid "The `id` of one of the `targets` of that node."
+msgstr "Image is not enabled"
+
 #, fuzzy
 msgid "The `id` of the pool."
 msgstr "Could not read temp file"
@@ -24272,6 +24883,9 @@ msgid "The address must be an IPv4 or IPv6 address, not a hostname"
 msgstr ""
 
 msgid "The address must be an https address of another machine, with no user name in it."
+msgstr ""
+
+msgid "The address of the storage node changed during the move. Cancel the move, then start it again."
 msgstr ""
 
 #, fuzzy
@@ -24656,10 +25270,6 @@ msgid "The capture pool mount or its SFTP alias is unavailable. The upload remai
 msgstr ""
 
 #, fuzzy
-msgid "The capture storage node is not an enabled master node"
-msgstr "Storage Group Updated"
-
-#, fuzzy
 msgid "The capture storage node is unavailable"
 msgstr "Storage Group Updated"
 
@@ -24710,6 +25320,10 @@ msgstr "No file was uploaded"
 #, fuzzy
 msgid "The change could not be saved."
 msgstr "has been successfully updated"
+
+#, fuzzy
+msgid "The change could not be written to the audit log. Nothing was saved. Try again."
+msgstr "Could not read temp file"
 
 #, fuzzy
 msgid "The change failed. See the server log."
@@ -24799,6 +25413,10 @@ msgstr ""
 msgid "The copy changed during the check; no result is written"
 msgstr ""
 
+#, fuzzy
+msgid "The copy does not have the same files as the image."
+msgstr "Method does not exist"
+
 msgid "The copy ended. The next check compares the files."
 msgstr ""
 
@@ -24809,12 +25427,34 @@ msgstr ""
 msgid "The copy is being repaired; no result is written yet"
 msgstr ""
 
+msgid "The copy is complete. FOG checks it before it uses the new pool."
+msgstr ""
+
 msgid "The copy is not confirmed yet, so no result is written; the next look tries again"
 msgstr ""
+
+#, fuzzy
+msgid "The copy is not there, or its files changed."
+msgstr " | File or path cannot be reached"
 
 #, fuzzy, php-format
 msgid "The copy of %s in Recently Deleted cannot be read"
 msgstr " | File or path cannot be reached"
+
+#, fuzzy
+msgid "The copy still runs, or the storage node does not say whether it runs."
+msgstr "Storage Group Updated"
+
+#, fuzzy
+msgid "The copy was not the same as the files of the image. Check both disks."
+msgstr "An image already exists with this name!"
+
+msgid "The copy was stopped three times before it ended."
+msgstr ""
+
+#, fuzzy
+msgid "The copy was stopped."
+msgstr "No file was uploaded"
 
 #, fuzzy
 msgid "The count."
@@ -24825,6 +25465,9 @@ msgid "The created endpoint, with its secret."
 msgstr "There are no groups on this server."
 
 msgid "The created object."
+msgstr ""
+
+msgid "The current and destination pools must be enabled and use separate folders."
 msgstr ""
 
 #, fuzzy
@@ -24854,6 +25497,10 @@ msgid "The database connection was lost during the update. The update stopped th
 msgstr ""
 
 #, fuzzy
+msgid "The database connection was lost. Nothing was saved. Try again."
+msgstr "Could not read temp file"
+
+#, fuzzy
 msgid "The database could not be read"
 msgstr "Could not read temp file"
 
@@ -24863,6 +25510,10 @@ msgstr "Could not read temp file"
 
 #, fuzzy
 msgid "The database could not read it. The fault log has the details."
+msgstr "Could not read temp file"
+
+#, fuzzy
+msgid "The database could not record the move."
 msgstr "Could not read temp file"
 
 #, fuzzy
@@ -24879,6 +25530,9 @@ msgstr ""
 #, fuzzy
 msgid "The database did not store the change. Try again."
 msgstr "Could not read temp file"
+
+msgid "The database error is in faults-service.log."
+msgstr ""
 
 #, fuzzy
 msgid "The database refused a read. Nothing was restored."
@@ -24979,6 +25633,10 @@ msgstr ""
 
 #, fuzzy, php-format
 msgid "The disk of the storage pool %s is not mounted, or another disk is mounted there."
+msgstr "Storage Group Updated"
+
+#, fuzzy, php-format
+msgid "The disk of the storage pool %s is not mounted, or it is another disk, or a .mntcheck file is missing."
 msgstr "Storage Group Updated"
 
 #, fuzzy
@@ -25181,8 +25839,23 @@ msgid "The files are stored, but the database was not updated. The media is inco
 msgstr ""
 
 #, fuzzy
+msgid "The files changed during the check."
+msgstr " | File or path cannot be reached"
+
+#, fuzzy
 msgid "The files could not be kept in Recently Deleted, so nothing was deleted."
 msgstr "Could not read temp file"
+
+#, fuzzy
+msgid "The files do not match the check that Image Verify recorded. Run Verify Image."
+msgstr "Method does not exist"
+
+#, fuzzy
+msgid "The files in the new storage pool changed after the copy."
+msgstr " | This is not the primary group"
+
+msgid "The files in the new storage pool changed, so FOG did not compare them."
+msgstr ""
 
 #, php-format
 msgid "The files of the image %s are in this storage pool, and their delete still waits. It runs by itself. Remove the storage pool after that. To see the delete or to cancel it, open Task Management, tab Queued Path Deletions."
@@ -25191,6 +25864,10 @@ msgstr ""
 #, php-format
 msgid "The files of the image %s in Recently Deleted are in this storage pool. Restore the image or delete it permanently in Recently Deleted before removing this storage pool."
 msgstr ""
+
+#, fuzzy
+msgid "The files of the image changed during the copy."
+msgstr " | File or path cannot be reached"
 
 msgid "The files of the local copy changed since the last pull. Accept the source copy to replace it."
 msgstr ""
@@ -25202,6 +25879,10 @@ msgstr "There are no groups on this server."
 #, php-format
 msgid "The files still differ after %d copies."
 msgstr ""
+
+#, fuzzy
+msgid "The filesystem of a storage folder could not be read on the storage node."
+msgstr " | File or path cannot be reached"
 
 #, php-format
 msgid "The filter on %s needs a date and time with a zone, for example 2026-12-12T14:03:00Z."
@@ -25323,6 +26004,10 @@ msgstr ""
 msgid "The folder %1$s overlaps the folder %2$s of the storage node %3$s. One must not be inside the other."
 msgstr "Could not read temp file"
 
+#, php-format
+msgid "The folder %s also has the snapins of a storage node. Do not delete it. Move the snapins to another folder first, and change the snapin path of that storage node."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The folder %s cannot be listed."
 msgstr " | File or path cannot be reached"
@@ -25331,8 +26016,24 @@ msgstr " | File or path cannot be reached"
 msgid "The folder %s cannot be read."
 msgstr " | File or path cannot be reached"
 
+#, fuzzy, php-format
+msgid "The folder %s could not be made on the storage node."
+msgstr " | File or path cannot be reached"
+
+#, php-format
+msgid "The folder %s has the old files of an image that FOG moved. It can be incomplete. Check that the image deploys, then delete this folder by hand."
+msgstr ""
+
+#, php-format
+msgid "The folder %s is a copy that FOG does not use. Delete it by hand."
+msgstr ""
+
 #, php-format
 msgid "The folder %s on the storage node has the upload of a failed capture. Copy what you need, delete the folder, and remove the storage pool again."
+msgstr ""
+
+#, php-format
+msgid "The folder %s overlaps the folder of another image. A capture of one of the two images can replace the files of the other, or FOG refuses the capture. Change the path of one of the two images."
 msgstr ""
 
 #, php-format
@@ -25402,16 +26103,49 @@ msgstr ""
 msgid "The folder of image %1$s is, or contains, the folder of image %2$s in the image store of another storage node record of the same machine, so a capture of %1$s would remove the files of %2$s. Change the image path of %1$s to a folder of its own. Nothing was moved or deleted."
 msgstr ""
 
+#, fuzzy
+msgid "The folder of the image also has the snapins of a storage node. FOG does not move it."
+msgstr "Could not read temp file"
+
+#, fuzzy
+msgid "The folder of the image cannot be moved."
+msgstr " | File or path cannot be reached"
+
+#, fuzzy
+msgid "The folder of the image has a link or a special file."
+msgstr "There are no groups on this server."
+
+msgid "The folder of the image has a link, a special file or a name that FOG cannot move."
+msgstr ""
+
+#, fuzzy
+msgid "The folder of the image has no files in its storage pool."
+msgstr " | File or path cannot be reached"
+
+msgid "The folder of the image has no files, or it has a link, a special file or a name that FOG cannot move."
+msgstr ""
+
 msgid "The folder or the file changed after Read file. Click Read file again, then select the index."
 msgstr ""
 
 msgid "The folder stays exported over NFS until you run the FOG installer again on this node. Do that before you unmount the disk."
 msgstr ""
 
+#, php-format
+msgid "The folders %1$s and %2$s are not on one filesystem, so FOG cannot move an image there."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The folders %1$s and %2$s are one and the same."
+msgstr " | File or path cannot be reached"
+
 msgid "The folders of this node that hold images. A new image goes to the default pool."
 msgstr ""
 
 msgid "The folders that a change with `deleteData` deletes. Empty without image.delete, and while `job` is there."
+msgstr ""
+
+msgid "The folders where files can stay after a cancel. FOG does not delete them."
 msgstr ""
 
 msgid "The form still shows your value, but it is not saved again. Reload the page to see their value."
@@ -25455,6 +26189,10 @@ msgstr "No file was uploaded"
 msgid "The generations and the restore requests."
 msgstr ""
 
+#, php-format
+msgid "The grant request failed: %s. Check that the source works and that this server can reach it. FOG tries again in the next pass."
+msgstr ""
+
 #, fuzzy
 msgid "The grant."
 msgstr "CPU Count"
@@ -25466,6 +26204,10 @@ msgstr "An image name is required!"
 #, fuzzy
 msgid "The grid key."
 msgstr "Failed to create task"
+
+#, fuzzy
+msgid "The groups could not be checked. The source server refused the token (HTTP 401)."
+msgstr "Could not read temp file"
 
 #, fuzzy, php-format
 msgid "The groups on the source could not be counted: %s"
@@ -25495,6 +26237,10 @@ msgid "The history was not deleted, because the audit record could not be writte
 msgstr ""
 
 #, fuzzy
+msgid "The home folder of the storage account cannot be read."
+msgstr "Could not read temp file"
+
+#, fuzzy
 msgid "The host Snapin assignment export was incomplete or invalid."
 msgstr "Task type is not valid"
 
@@ -25516,6 +26262,10 @@ msgstr ""
 msgid "The host has an active task. Review the image assignment after it finishes."
 msgstr ""
 
+#, php-format
+msgid "The host has an active task. Review these settings after it finishes: %s"
+msgstr ""
+
 #, fuzzy
 msgid "The host is outside your sites."
 msgstr "No Image defined for this host"
@@ -25525,8 +26275,20 @@ msgid "The host no longer uses the selected image"
 msgstr " no longer exists"
 
 #, fuzzy
+msgid "The host printer assignment export was incomplete or invalid."
+msgstr "Task type is not valid"
+
+#, fuzzy
+msgid "The host printer assignment schema is not installed."
+msgstr "Donations are disabled"
+
+#, fuzzy
 msgid "The host record could not be updated. Nothing was removed."
 msgstr "Could not read temp file"
+
+#, fuzzy
+msgid "The host settings could not be saved."
+msgstr "has been successfully updated"
 
 #, fuzzy
 msgid "The host snapshot is incomplete or invalid."
@@ -25549,6 +26311,10 @@ msgstr ""
 
 msgid "The hosts changed. Reload the page and try again."
 msgstr ""
+
+#, fuzzy
+msgid "The hosts could not be checked. The source server refused the token (HTTP 401)."
+msgstr "Could not read temp file"
 
 msgid "The hosts that are pinned to this scope lose the pin. If FOG serves the network of the scope, it stops after the next service pass."
 msgstr ""
@@ -25672,6 +26438,22 @@ msgstr ""
 msgid "The image \"%1$s\" now has its files in the folder %2$s. Change the path of this image. Nothing was moved or deleted."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The image %1$s (ID %2$d) can still need the old folder %3$s."
+msgstr "Printer already exists"
+
+#, php-format
+msgid "The image %1$s cannot be deployed now. FOG moves its files to another storage pool on the storage node %3$s, and no other storage node can serve it. Try again when the move is done."
+msgstr ""
+
+#, php-format
+msgid "The image %1$s cannot be deployed now. FOG moves its files to another storage pool on the storage node %3$s, and no other storage node for this host can serve it. Try again when the move is done."
+msgstr ""
+
+#, php-format
+msgid "The image %1$s cannot be deployed now. Multicast sends from the storage node %3$s, and FOG moves the files of the image to another storage pool there. Try again when the move is done."
+msgstr ""
+
 #, php-format
 msgid "The image %1$s cannot be deployed. Its storage pool %2$s on the storage node %3$s is turned off, and no other storage node can serve it."
 msgstr ""
@@ -25709,6 +26491,18 @@ msgid "The image %1$s cannot be deployed. The disk of its storage pool %2$s on t
 msgstr ""
 
 #, php-format
+msgid "The image %s cannot be deployed now. FOG moves its files to another storage pool on the storage node that sends the multicast. Try again when the move is done."
+msgstr ""
+
+#, php-format
+msgid "The image %s cannot be deployed now. FOG moves its files to another storage pool, and no other storage node can serve it. Try again when the move is done."
+msgstr ""
+
+#, php-format
+msgid "The image %s cannot be deployed now. FOG moves its files to another storage pool, and no other storage node for this host can serve it. Try again when the move is done."
+msgstr ""
+
+#, php-format
 msgid "The image %s cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node can serve it."
 msgstr ""
 
@@ -25732,8 +26526,16 @@ msgstr "Method does not exist"
 msgid "The image assignment could not be saved."
 msgstr "Could not read temp file"
 
+#, fuzzy
+msgid "The image cannot move now, or it moves already. `error` says why. Nothing changed."
+msgstr "Could not read temp file"
+
 msgid "The image changed during the check, so no result is written"
 msgstr ""
+
+#, fuzzy
+msgid "The image changed during the move."
+msgstr " | File or path cannot be reached"
 
 #, fuzzy
 msgid "The image changed during the read, so no index is written"
@@ -25752,6 +26554,10 @@ msgstr ""
 #, fuzzy
 msgid "The image does not exist."
 msgstr "Method does not exist"
+
+#, fuzzy
+msgid "The image does not use this storage node."
+msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
 
 msgid "The image file on this node is a symlink, and a symlink is not copied."
 msgstr ""
@@ -25795,6 +26601,12 @@ msgstr ""
 msgid "The image is being moved on this storage node."
 msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
 
+msgid "The image is in its new pool. FOG checks the new files before it removes the old ones."
+msgstr ""
+
+msgid "The image is in its new pool. FOG removes the old files."
+msgstr ""
+
 #, fuzzy
 msgid "The image is not a WIM image, or the file cannot be used."
 msgstr " | File or path cannot be reached"
@@ -25816,6 +26628,10 @@ msgstr ""
 
 msgid "The image or a storage node changed after the preview. Open the preview again."
 msgstr ""
+
+#, fuzzy
+msgid "The image or storage node was not found."
+msgstr " | File or path cannot be reached"
 
 #, fuzzy
 msgid "The image or the generation changed while the request ran. Nothing was restored."
@@ -25886,6 +26702,10 @@ msgstr " | File or path cannot be reached"
 #, fuzzy
 msgid "The image path uses the reserved NFS pool alias folder."
 msgstr " | File or path cannot be reached"
+
+#, fuzzy
+msgid "The image placement changed. Try again."
+msgstr "Images"
 
 #, fuzzy
 msgid "The image pull helper could not be started"
@@ -25988,6 +26808,10 @@ msgstr ""
 #, php-format
 msgid "The imaging engine of image %s is being changed. This upload is kept in the capture folder for at least 7 days after the upload, and nothing was moved or deleted."
 msgstr ""
+
+#, fuzzy
+msgid "The imaging engine of the image changed during the move."
+msgstr " | File or path cannot be reached"
 
 #, fuzzy
 msgid "The imaging engine of this image is being changed. Change the path when that is done."
@@ -26129,6 +26953,9 @@ msgstr ""
 msgid "The last folder name of the image path %1$s is too long. Use %2$d bytes or fewer, so FOG can give a name to the replaced copies of the image."
 msgstr ""
 
+msgid "The last move, {time}, on storage node {node}: {text}"
+msgstr ""
+
 #, fuzzy
 msgid "The last pick of this snapin is not finished."
 msgstr "Storage Group Updated"
@@ -26230,6 +27057,21 @@ msgstr ""
 msgid "The local mail server accepted the email. Check the inbox. If it does not arrive, read the mail server log, for example: journalctl -u postfix"
 msgstr ""
 
+#, fuzzy
+msgid "The local printer could not be saved."
+msgstr "has been successfully updated"
+
+msgid "The local printer does not exist, or you may not see it. Select Refresh and choose another one."
+msgstr ""
+
+#, fuzzy
+msgid "The local printer is saved for this source printer."
+msgstr "There are no groups on this server."
+
+#, fuzzy
+msgid "The local printer of this row changed. Nothing was saved. Select Refresh and try again."
+msgstr "There are no groups on this server."
+
 msgid "The log file paths, or an empty string for an offline node."
 msgstr ""
 
@@ -26252,6 +27094,10 @@ msgstr ""
 #, fuzzy
 msgid "The logo must be between 1 byte and 2 MiB."
 msgstr "Event must be a string"
+
+#, fuzzy
+msgid "The machine ID of the storage node cannot be read."
+msgstr "Could not read temp file"
 
 #, php-format
 msgid "The mail command %s is not installed or is not executable. Install a mail server such as postfix, or set sendmail_path in php.ini."
@@ -26404,6 +27250,54 @@ msgstr "Printer already exists"
 msgid "The most scopes are already defined."
 msgstr "Printer already exists"
 
+#, fuzzy, php-format
+msgid "The mount point %1$s is at the folder %2$s, in it or above it. FOG does not move an image there."
+msgstr "Could not read temp file"
+
+#, fuzzy
+msgid "The move audit entry could not be stored."
+msgstr "has been successfully updated"
+
+msgid "The move failed. The image is still in its old pool."
+msgstr ""
+
+#, fuzzy
+msgid "The move has an unknown state."
+msgstr "Check that database is running"
+
+msgid "The move has changed. Look at its state again."
+msgstr ""
+
+#, fuzzy
+msgid "The move is canceled."
+msgstr "Images"
+
+#, php-format
+msgid "The move is done. A new folder is at %s. FOG did not make it, and leaves it."
+msgstr ""
+
+#, fuzzy
+msgid "The move is not stopped or is not there, or the image cannot move now."
+msgstr " | File or path cannot be reached"
+
+#, fuzzy
+msgid "The move lost its database connection."
+msgstr "Could not read temp file"
+
+msgid "The move that runs now. null when there is none that you can see."
+msgstr ""
+
+msgid "The move waits for earlier writes to end. It starts in a few minutes."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The move waits: %s"
+msgstr "Image updated"
+
+#, fuzzy
+msgid "The move was removed."
+msgstr "Task type is not valid"
+
 #, fuzzy
 msgid "The multicast sender is unavailable"
 msgstr "Storage Group Updated"
@@ -26533,6 +27427,14 @@ msgstr "Images"
 msgid "The new engine."
 msgstr "Images"
 
+#, php-format
+msgid "The new files and the old files are missing. Look for them in %1$s and %2$s."
+msgstr ""
+
+#, php-format
+msgid "The new files are missing. The folder %1$s can be the only copy. Do not delete it. %2$s"
+msgstr ""
+
 msgid "The new groups are in no site. You cannot see them until an administrator puts them in a site that you are in."
 msgstr ""
 
@@ -26558,6 +27460,10 @@ msgstr "Images"
 #, fuzzy
 msgid "The new pool."
 msgstr "Images"
+
+#, fuzzy
+msgid "The new storage pool already has something at the place of this image."
+msgstr "An image already exists with this name!"
 
 #, php-format
 msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."
@@ -26669,6 +27575,25 @@ msgid "The object."
 msgstr "Object"
 
 msgid "The offset of the first row. Null in cursor mode."
+msgstr ""
+
+#, fuzzy
+msgid "The old files can stay in these folders:"
+msgstr "Could not read tmp file."
+
+#, fuzzy
+msgid "The old files can stay in this folder:"
+msgstr "Could not read tmp file."
+
+#, fuzzy, php-format
+msgid "The old files can stay in: %s."
+msgstr "There are no groups on this server."
+
+#, fuzzy
+msgid "The old files changed after the copy."
+msgstr " | File or path cannot be reached"
+
+msgid "The old folder also has the snapins of a storage node. Do not delete it. Move the snapins to another folder first, and change the snapin path of that storage node."
 msgstr ""
 
 msgid "The old name of Problem. Use Problem."
@@ -26865,9 +27790,17 @@ msgstr ""
 msgid "The path of a built-in sync item cannot be changed."
 msgstr " | File or path cannot be reached"
 
+#, fuzzy
+msgid "The path of a storage pool changed during the move."
+msgstr " | File or path cannot be reached"
+
 #, php-format
 msgid "The path of image %s changed while its capture waited. This upload is kept in the capture folder for at least 7 days after the upload, and nothing was moved or deleted. The next try uses the new path."
 msgstr ""
+
+#, fuzzy
+msgid "The path of the image changed during the move."
+msgstr " | File or path cannot be reached"
 
 #, fuzzy
 msgid "The path of the sync item changed."
@@ -26905,6 +27838,9 @@ msgstr ""
 msgid "The permissions of the schedule user could not be read."
 msgstr "Could not read temp file"
 
+msgid "The pin and the links stay. Snapin pulls that wait or run stop."
+msgstr ""
+
 #, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
 msgstr "Method does not exist"
@@ -26921,6 +27857,10 @@ msgid "The ping state. A list row carries an HTML badge here."
 msgstr ""
 
 #, fuzzy
+msgid "The place of the image in the new storage pool is not free."
+msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
+
+#, fuzzy
 msgid "The place was interrupted too often"
 msgstr "No file was uploaded"
 
@@ -26933,6 +27873,10 @@ msgstr ""
 
 msgid "The plan is no longer ready or its host, identity, configuration or directory records changed. The reason codes include these: an OU placement request that may have run still holds the same computer object (directory_placement_target_protected)."
 msgstr ""
+
+#, fuzzy
+msgid "The plan of the copy could not be written on the storage node."
+msgstr "Could not read temp file"
 
 #, fuzzy
 msgid "The plugin directory"
@@ -27021,7 +27965,26 @@ msgstr "Storage Group deleted"
 msgid "The primary storage group of this image has no enabled master node."
 msgstr "Storage Group Updated"
 
+#, fuzzy
+msgid "The printer assignment apply could not be audited."
+msgstr "Could not read temp file"
+
+#, fuzzy
+msgid "The printer assignment request is invalid."
+msgstr "Task type is not valid"
+
+#, fuzzy
+msgid "The printer catalog of the verified source is invalid."
+msgstr "There are no snapins on this server."
+
+#, fuzzy
+msgid "The printer form could not be loaded. Close this dialog and try again."
+msgstr "Could not read temp file"
+
 msgid "The printer is outside your object scope."
+msgstr ""
+
+msgid "The printer links of this server were removed. The local printers stay. Map the printers again."
 msgstr ""
 
 #, fuzzy
@@ -27084,6 +28047,9 @@ msgstr ""
 msgid "The record could not be written."
 msgstr "Could not read temp file"
 
+msgid "The recorded storage pool of this image changed after the move, so FOG does not delete the old files. To end the move, click Keep the old files."
+msgstr ""
+
 msgid "The recovery partition option must be 0 or 1."
 msgstr ""
 
@@ -27110,10 +28076,6 @@ msgid "The remote firmware source does not have a valid HTTPS pairing."
 msgstr "The storage groups associated storage node is not valid"
 
 #, fuzzy
-msgid "The remote pairing changed during the pull."
-msgstr " | File or path cannot be reached"
-
-#, fuzzy
 msgid "The remote server ID changed or belongs to this server."
 msgstr "There are no groups on this server."
 
@@ -27129,7 +28091,7 @@ msgid "The remote server is too old to offer its snapins. Update it to use this.
 msgstr " | This is not the master node"
 
 #, php-format
-msgid "The remote server refused the token (HTTP %1$d). On the remote server, the token and its user need the permission %2$s."
+msgid "The remote server refused the token (HTTP %1$d). On the remote server, the token and its user need the permission %2$s. To save another token here, select Replace token on this server's card."
 msgstr ""
 
 #, fuzzy
@@ -27288,6 +28250,10 @@ msgstr ""
 msgid "The result of the FOGImageVerify service for each storage node. `state` is derived: a verified or failed row whose `generation` differs from `imageGeneration` is stale, because the image was captured again after that check. A verified row whose files were last read (`readAt`) before the validity period of IMAGEVERIFYVALIDDAYS days is expired. A node the service has not seen has state notverified."
 msgstr ""
 
+#, fuzzy
+msgid "The result of the copy cannot be read."
+msgstr " | File or path cannot be reached"
+
 #, php-format
 msgid "The return route uses the interface %s, which is down. Bring the interface up."
 msgstr ""
@@ -27443,6 +28409,9 @@ msgstr "has been successfully updated"
 msgid "The scheduled Apply from %1$s failed: %2$s"
 msgstr "Image updated"
 
+msgid "The scheduled Apply stops. Run Apply once, then save the schedule again."
+msgstr ""
+
 #, fuzzy
 msgid "The scope is outside what this client may request."
 msgstr "No Active Task found for Host"
@@ -27545,6 +28514,10 @@ msgid "The selected local storage pool is unavailable"
 msgstr "No hash available"
 
 #, fuzzy
+msgid "The selected shares are set to that already."
+msgstr "Image is protected and cannot be deleted"
+
+#, fuzzy
 msgid "The selected site no longer exists"
 msgstr " no longer exists"
 
@@ -27566,6 +28539,10 @@ msgstr "Could not read temp file"
 
 msgid "The selected storage pool or its recorded UUID changed"
 msgstr ""
+
+#, fuzzy
+msgid "The selected stores need no new ID."
+msgstr " no longer exists"
 
 #, fuzzy
 msgid "The selection contains a setting that cannot be applied."
@@ -27691,6 +28668,10 @@ msgstr "has been successfully updated"
 msgid "The settings here have no effect now. They depend on %s."
 msgstr ""
 
+#, fuzzy
+msgid "The settings of this source server changed. Nothing was saved. Reload the page and try again."
+msgstr "There are no groups on this server."
+
 #, fuzzy, php-format
 msgid "The share %s could not be turned off again."
 msgstr "Could not read temp file"
@@ -27804,10 +28785,6 @@ msgstr ""
 msgid "The snapin \"%1$s\" in Recently Deleted still needs the file %2$s. Delete it there for good, or use another file name. The file is not replaced."
 msgstr ""
 
-#, fuzzy
-msgid "The snapin catalog is unavailable."
-msgstr "Storage Group Updated"
-
 msgid "The snapin download failed its size or SHA-512 check."
 msgstr ""
 
@@ -27882,10 +28859,6 @@ msgstr ""
 
 #, fuzzy
 msgid "The snapin pick could not be audited."
-msgstr "has been successfully updated"
-
-#, fuzzy
-msgid "The snapin pick could not be saved."
 msgstr "has been successfully updated"
 
 #, fuzzy
@@ -27977,6 +28950,10 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, fuzzy
+msgid "The source did not share the printer assignment list for this host."
+msgstr " | This is not the master node"
+
+#, fuzzy
 msgid "The source does not answer on its address."
 msgstr "Method does not exist"
 
@@ -27986,6 +28963,10 @@ msgstr "Method does not exist"
 
 #, fuzzy
 msgid "The source does not offer host Snapin assignments."
+msgstr "Method does not exist"
+
+#, fuzzy
+msgid "The source does not offer host printer assignments."
 msgstr "Method does not exist"
 
 #, fuzzy
@@ -28004,11 +28985,12 @@ msgstr "Image is not enabled"
 msgid "The source folder holds no file"
 msgstr "Method does not exist"
 
-msgid "The source has a different name or file. Reload the catalog and review the pick."
-msgstr ""
-
 #, fuzzy
 msgid "The source has a different name or file. Review the pick."
+msgstr "Please choose an image"
+
+#, fuzzy
+msgid "The source has a different name or file. Select Refresh and review the pick."
 msgstr "Please choose an image"
 
 msgid "The source has a different name or file. Wait until the running pick ends."
@@ -28028,6 +29010,10 @@ msgstr " | This is not the master node"
 #, fuzzy
 msgid "The source has no verified copy of this image now."
 msgstr "An image already exists with this name!"
+
+#, fuzzy
+msgid "The source identity, visible printers and the next cursor."
+msgstr "has been successfully updated"
 
 #, fuzzy
 msgid "The source image link changed. Review this assignment."
@@ -28094,6 +29080,10 @@ msgid "The source sent an imaging engine that this server does not know."
 msgstr "Image is protected and cannot be deleted"
 
 #, fuzzy
+msgid "The source sent an invalid printer catalog."
+msgstr "Please choose an image"
+
+#, fuzzy
 msgid "The source sent an invalid settings response."
 msgstr "Method does not exist"
 
@@ -28104,6 +29094,14 @@ msgstr "Please choose an image"
 #, fuzzy
 msgid "The source sent duplicate settings keys."
 msgstr "Method does not exist"
+
+#, fuzzy, php-format
+msgid "The source sent no value that this server can use for: %s. The local value stays."
+msgstr " | File or path cannot be reached"
+
+#, fuzzy
+msgid "The source sent too many printers to list."
+msgstr "Please choose an image"
 
 #, fuzzy
 msgid "The source sent too many snapins to list."
@@ -28118,7 +29116,15 @@ msgid "The source server did not answer as expected: %s"
 msgstr ""
 
 #, fuzzy
+msgid "The source server does not support host deployment settings. Update it to use this option."
+msgstr " | This is not the master node"
+
+#, fuzzy
 msgid "The source server does not support image assignments. Update it to use this option."
+msgstr " | This is not the master node"
+
+#, fuzzy
+msgid "The source server has no printer list. Update FOG on the source server, then try again."
 msgstr " | This is not the master node"
 
 #, php-format
@@ -28129,11 +29135,23 @@ msgid "The source server refused the API token (HTTP 401)."
 msgstr ""
 
 #, php-format
-msgid "The source server refused the token (HTTP %1$d). On the source server, the token's user needs %2$s."
+msgid "The source server refused the token (HTTP %1$d). On the source server, the token and its user need %2$s."
 msgstr ""
 
 #, php-format
 msgid "The source server refused the token (HTTP %d)."
+msgstr ""
+
+msgid "The source server refused the token (HTTP 401). The token is revoked, expired or disabled, or its user is disabled. Check both on the source, or save a new token on this server's card."
+msgstr ""
+
+msgid "The source server refused the token (HTTP 403). On the source server, the scope list of the token must name printercatalog.export: the scope * does not include it. The user of the token needs printercatalog.export and printer.view. To save another token here, select Replace token on this server's card."
+msgstr ""
+
+msgid "The source server refused this token (HTTP 401). Check that you copied the whole token, that it is not revoked, expired or disabled, and that its user is enabled."
+msgstr ""
+
+msgid "The source server refused this token (HTTP 401). Check that you copied the whole token, that it is not revoked, expired or disabled, and that its user is enabled. The saved token stays."
 msgstr ""
 
 #, fuzzy
@@ -28150,6 +29168,10 @@ msgstr "Image is protected and cannot be deleted"
 
 #, fuzzy
 msgid "The source shared no Snapin list of a host that is bound here."
+msgstr "Image is protected and cannot be deleted"
+
+#, fuzzy
+msgid "The source shared no printer list for a bound host. Check the source token and printer catalog permissions."
 msgstr "Image is protected and cannot be deleted"
 
 #, fuzzy
@@ -28202,6 +29224,10 @@ msgstr ""
 
 #, fuzzy
 msgid "The storage group of the source has more than one enabled master node, so the source is not clear."
+msgstr "Storage Group Updated"
+
+#, fuzzy
+msgid "The storage group of this capture has no enabled master node. Turn on \"Storage Node Master\" for one of its storage nodes."
 msgstr "Storage Group Updated"
 
 #, fuzzy
@@ -28269,15 +29295,72 @@ msgid "The storage node address could not be saved"
 msgstr "Could not read temp file"
 
 #, fuzzy
+msgid "The storage node cannot copy an image to another storage pool yet. Run the FOG installer on this storage node first."
+msgstr "There are no snapins on this server."
+
+msgid "The storage node cannot keep older generations on an additional pool yet. Update the node and try again."
+msgstr ""
+
+#, fuzzy
 msgid "The storage node changed while FOG read the folder. Try again."
 msgstr "Add snapin failed!"
+
+#, fuzzy
+msgid "The storage node copies the files. The image is still in its old pool."
+msgstr "An image already exists with this name!"
+
+#, fuzzy
+msgid "The storage node could not be reached for the move."
+msgstr "Could not read temp file"
 
 #, fuzzy
 msgid "The storage node could not be saved"
 msgstr "Could not read temp file"
 
 #, fuzzy
+msgid "The storage node could not delete all of it."
+msgstr "Could not read temp file"
+
+#, fuzzy
+msgid "The storage node could not read a file of the image. Check the disk of the old storage pool."
+msgstr "Storage Group Updated"
+
+#, fuzzy
+msgid "The storage node could not read the copy again. Check the disk of the new storage pool."
+msgstr "Storage Group Updated"
+
+msgid "The storage node could not start the copy. Check that the new storage pool is mounted."
+msgstr ""
+
+#, fuzzy
+msgid "The storage node could not write the copy to the disk. Check the disk of the new storage pool."
+msgstr "Storage Group Updated"
+
+msgid "The storage node could not write the copy. Check the disk of the new storage pool and its free space."
+msgstr ""
+
+#, fuzzy
+msgid "The storage node could not write to the disk of the new storage pool, or it gave no answer."
+msgstr "Storage Group Updated"
+
+#, fuzzy
 msgid "The storage node did not give a list of its log files."
+msgstr "Method does not exist"
+
+#, fuzzy
+msgid "The storage node did not say that the folders are written to its disk."
+msgstr "Method does not exist"
+
+#, fuzzy, php-format
+msgid "The storage node did not say whether %s is there."
+msgstr "Method does not exist"
+
+#, fuzzy
+msgid "The storage node did not say whether the folder has its new name."
+msgstr "Method does not exist"
+
+#, fuzzy, php-format
+msgid "The storage node did not say which folder %s is."
 msgstr "Method does not exist"
 
 #, fuzzy
@@ -28303,6 +29386,21 @@ msgstr ""
 msgid "The storage node does not exist any more."
 msgstr "Method does not exist"
 
+#, fuzzy
+msgid "The storage node does not say whether the copy runs."
+msgstr "Method does not exist"
+
+msgid "The storage node gave a result that FOG cannot use. Run the FOG installer on this storage node, then retry the move."
+msgstr ""
+
+#, php-format
+msgid "The storage node gives no answer about the snapin folder %s, so FOG cannot tell whether it is in the folder of the image."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The storage node gives no answer about the storage pool %1$s. %2$s"
+msgstr "Method does not exist"
+
 #, php-format
 msgid "The storage node has no IPv%d address for this multicast session"
 msgstr ""
@@ -28310,8 +29408,32 @@ msgstr ""
 msgid "The storage node has no default pool to preserve"
 msgstr ""
 
+#, fuzzy
+msgid "The storage node is turned off."
+msgstr " | File or path cannot be reached"
+
+#, fuzzy
+msgid "The storage node mount table could not be read for the move."
+msgstr "Could not read temp file"
+
+#, fuzzy
+msgid "The storage node or its storage pools changed while FOG chose a storage pool. Try again."
+msgstr "Add snapin failed!"
+
+#, fuzzy
+msgid "The storage node refused to put the copy in its place."
+msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
+
+#, fuzzy
+msgid "The storage node refused to put the old folder aside."
+msgstr "Could not read temp file"
+
 msgid "The storage node with the archived generation is disabled or has no client slots"
 msgstr ""
+
+#, fuzzy
+msgid "The storage nodes and the move."
+msgstr "Could not read temp file"
 
 #, fuzzy, php-format
 msgid "The storage path %s cannot be entered."
@@ -28326,16 +29448,32 @@ msgid "The storage path of the image is unavailable."
 msgstr "There are no groups on this server."
 
 #, php-format
+msgid "The storage pool %1$s does not have enough free space for this image. The move needs %2$s."
+msgstr ""
+
+#, php-format
 msgid "The storage pool %1$s has %2$s free, and its minimum is %3$s."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "The storage pool %1$s is not ready. Look at the Storage Pools tab of the storage node. %2$s"
+msgstr "Storage Group Updated"
 
 #, fuzzy, php-format
 msgid "The storage pool %s is turned off."
 msgstr " | File or path cannot be reached"
 
 #, fuzzy
-msgid "The storage pool cannot be added, changed or removed now"
+msgid "The storage pool cannot be used now."
 msgstr " | File or path cannot be reached"
+
+#, fuzzy
+msgid "The storage pool cannot be used or changed now"
+msgstr " | File or path cannot be reached"
+
+#, fuzzy
+msgid "The storage pool has too little free space for this image."
+msgstr "An image already exists with this name!"
 
 #, fuzzy
 msgid "The storage pool is disabled"
@@ -28353,12 +29491,19 @@ msgstr "No hash available"
 msgid "The storage pool of the image is turned off."
 msgstr " | File or path cannot be reached"
 
-msgid "The storage pool of the image on the master node of its primary storage group. null is the default pool. A create can name a pool of that node. An edit can only send the value that the image has, because an image cannot be moved to another pool."
+msgid "The storage pool of the image on the master node of its primary storage group. null is the default pool. A create can name a pool of that node, or let FOG choose one with automaticStoragePool. An edit can only send the value that the image has. POST /image/{id}/pools/move moves an image to another pool."
 msgstr ""
 
 #, fuzzy
 msgid "The storage pool of this image could not be read."
 msgstr "Could not read temp file"
+
+#, fuzzy
+msgid "The storage pool of this image is below its minimum free space."
+msgstr "Could not read temp file"
+
+msgid "The storage pools of this storage node where a move can go. Empty when the storage node is disabled, or when `pool.id` is null."
+msgstr ""
 
 #, php-format
 msgid "The storage server is deleting an old file with the name %s now. Try again later."
@@ -28594,6 +29739,10 @@ msgstr "has failed to save"
 msgid "The value must be true or false."
 msgstr "has failed to save"
 
+#, php-format
+msgid "The value of \"%1$s\" is not valid. Enter text of %2$d characters or fewer."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The value of %s is already in use"
 msgstr "There are no groups on this server."
@@ -28619,6 +29768,10 @@ msgstr "Could not read temp file"
 
 #, fuzzy
 msgid "The verified source does not offer host Snapin assignments."
+msgstr "Method does not exist"
+
+#, fuzzy
+msgid "The verified source does not offer host printer assignments."
 msgstr "Method does not exist"
 
 msgid "The version and release could not be recorded on the file, so it will report as unknown. See the PHP error log."
@@ -28781,6 +29934,10 @@ msgid "There is no image.wim in %1$s on the storage node %2$s. Copy the file the
 msgstr ""
 
 #, fuzzy
+msgid "There is no local printer to map to. Create one."
+msgstr "There are no groups on this server."
+
+#, fuzzy
 msgid "There is no manifest yet."
 msgstr "has failed to save"
 
@@ -28868,7 +30025,13 @@ msgstr ""
 msgid "These schedules cannot run with the new engine. They stay, and FOG refuses them:"
 msgstr ""
 
+msgid "These selected folders need no new ID, and FOG does not change them:"
+msgstr ""
+
 msgid "These settings will be turned on. They apply to every image, snapin and boot file on the storage node, not only to WIM images."
+msgstr ""
+
+msgid "These source printers need an available, confirmed local mapping:"
 msgstr ""
 
 #, fuzzy
@@ -28885,6 +30048,10 @@ msgstr ""
 #, fuzzy
 msgid "This DNS record does not exist."
 msgstr "Method does not exist"
+
+#, fuzzy
+msgid "This FOG server has no ID, so it has no folder of its own in a storage pool. Run the FOG installer on this server first."
+msgstr "There are no snapins on this server."
 
 msgid "This Idempotency-Key was used for a different request, or with other access rights. This request did not run. The first request with this key may have run."
 msgstr ""
@@ -29008,6 +30175,10 @@ msgstr "Interface"
 msgid "This computer sent no valid network address."
 msgstr "Method does not exist"
 
+#, php-format
+msgid "This computer started with storage node %s, which cannot take the capture now. Restart the computer. If this message comes back, cancel the task and create it again."
+msgstr ""
+
 msgid "This copy brings back access mappings. Restoring it needs the full administrator permission."
 msgstr ""
 
@@ -29036,6 +30207,10 @@ msgstr ""
 
 msgid "This domain is the local domain of FOG DNS, which FOG answers itself and never forwards."
 msgstr ""
+
+#, fuzzy
+msgid "This edition uses the WIM file of another image. Move that image instead."
+msgstr "No Active Task found for Host"
 
 msgid "This enabled Snapin can run on this host with the next deployment. Confirm this assignment."
 msgstr ""
@@ -29096,6 +30271,10 @@ msgstr ""
 msgid "This field takes a string."
 msgstr "Event must be a string"
 
+#, fuzzy, php-format
+msgid "This field takes a whole number of %d or more, or null."
+msgstr "Event must be a string"
+
 #, fuzzy
 msgid "This field takes a whole number of at least 1, or null for no limit."
 msgstr "Event must be a string"
@@ -29129,6 +30308,10 @@ msgstr ""
 #, fuzzy
 msgid "This file is not valid JSON."
 msgstr "Month value is not valid"
+
+#, fuzzy
+msgid "This folder can be incomplete."
+msgstr " | File or path cannot be reached"
 
 #, fuzzy
 msgid "This folder does not answer. Check its disk on the node."
@@ -29168,6 +30351,10 @@ msgstr ""
 #, php-format
 msgid "This folder is on the disk of the folder %s. Mount the disk first, or confirm that you want a folder on this disk."
 msgstr ""
+
+#, fuzzy
+msgid "This folder is the image path of the node. Change it on the General tab."
+msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
 
 msgid "This folder is the image store of another storage node, in another storage group. Two storage groups must not use one image store: a delete in one group removes the images of the other. Put both nodes in one storage group, or use another folder. To move both nodes, open the page of the storage group and add both at one time. If the other storage node is gone, delete it first."
 msgstr ""
@@ -29277,6 +30464,10 @@ msgstr " no longer exists"
 msgid "This host is Exclusive, so a package it no longer gets is uninstalled."
 msgstr ""
 
+#, php-format
+msgid "This host joins the domain with an account of this server, so its domain stays. To change it, set it by hand. The source has \"%s\"."
+msgstr ""
+
 msgid "This host last booted in legacy BIOS mode, where Secure Boot does not exist. There is nothing for this task to enroll into."
 msgstr ""
 
@@ -29303,8 +30494,16 @@ msgid "This identity is linked to more than one FOG account"
 msgstr ""
 
 #, fuzzy
+msgid "This image already has a move. Retry or cancel that one."
+msgstr "An image already exists with this name!"
+
+#, fuzzy
 msgid "This image already uses this imaging engine. Reload the page."
 msgstr "An image already exists with this name!"
+
+#, fuzzy
+msgid "This image cannot be moved now."
+msgstr " | File or path cannot be reached"
 
 msgid "This image cannot be used now. Its imaging engine is being changed."
 msgstr ""
@@ -29352,6 +30551,10 @@ msgstr ""
 
 #, fuzzy
 msgid "This image has no imported file."
+msgstr "No Active Task found for Host"
+
+#, fuzzy
+msgid "This image has no move."
 msgstr "No Active Task found for Host"
 
 #, fuzzy
@@ -29458,6 +30661,10 @@ msgstr "There are no snapins on this server."
 
 msgid "This is an address. The addresses come from the interfaces of this server, so FOG does not add one here."
 msgstr ""
+
+#, fuzzy
+msgid "This is an external storage node. FOG does not move images on it."
+msgstr "An image already exists with this name!"
 
 #, php-format
 msgid "This is currently in %d sites (%s). Saving here replaces them all with the single site selected below. Use the site's own page to keep more than one."
@@ -29609,6 +30816,10 @@ msgid "This multicast session is no longer active."
 msgstr " no longer exists"
 
 #, fuzzy
+msgid "This must be a whole number above 0."
+msgstr "Event must be a string"
+
+#, fuzzy
 msgid "This name is already a name of this server."
 msgstr "An image already exists with this name!"
 
@@ -29687,6 +30898,14 @@ msgstr ""
 #, fuzzy
 msgid "This parameter takes one value."
 msgstr "Event must be a string"
+
+#, fuzzy
+msgid "This printer changed on the source server. Nothing was saved. Select Refresh and choose the printer again."
+msgstr "Could not read temp file"
+
+#, fuzzy
+msgid "This printer has no local printer. Select Refresh."
+msgstr " no longer exists"
 
 #, php-format
 msgid "This profile has a version that this server does not read. It reads version %d."
@@ -29804,6 +31023,14 @@ msgid "This server could not read this information."
 msgstr " | This is not the master node"
 
 #, fuzzy
+msgid "This server does not know the type of this printer. Update this FOG server, then try again."
+msgstr " | This is not the master node"
+
+#, fuzzy
+msgid "This server does not know this printer type. Update this FOG server."
+msgstr " | This is not the master node"
+
+#, fuzzy
 msgid "This server does not offer settings sync. Update it to use this."
 msgstr " | This is not the master node"
 
@@ -29815,8 +31042,16 @@ msgid "This server does not support the WinPE script protocol version sent."
 msgstr ""
 
 #, php-format
+msgid "This server has another value for: %s. The local value stays."
+msgstr ""
+
+#, php-format
 msgid "This server has its own files for this case. The shim of Microsoft starts the iPXE that has your CA. The computer needs the key of this server first. It is in the MOK list, or in %s when the computer was enrolled in Setup Mode."
 msgstr ""
+
+#, fuzzy
+msgid "This server has no export identity yet. Try again later."
+msgstr " | This is not the master node"
 
 #, php-format
 msgid "This server has no files with a shim for this case. Run the installer with %1$s. It makes the folder %2$s, or it says why it cannot. Without that folder, only the files in the main TFTP folder can have your CA, and a computer with Secure Boot on starts them only when the certificate of this server is in %3$s. The MOK list is not enough."
@@ -29881,6 +31116,13 @@ msgstr ""
 #, php-format
 msgid "This server then signs requests to this node with the server-wide key, at once. A node that shares this server's database follows on its own. A standalone FOG server stops working with this server in both directions until you set its key to the server-wide key with %s; its services pick the change up within 5 minutes. Read the server-wide key on this server with %s."
 msgstr ""
+
+msgid "This server was changed meanwhile, so no image was added. Load the list again with Show source images, then pick the image."
+msgstr ""
+
+#, fuzzy
+msgid "This server was changed meanwhile. Nothing was saved. Reload the page and try again."
+msgstr "Could not read temp file"
 
 msgid "This server's hostname, as its certificate names it."
 msgstr ""
@@ -29971,6 +31213,10 @@ msgstr ""
 msgid "This storage node cannot check whether an image in Recently Deleted has its files in the folder %s: its view of the database is from an older version of FOG. Update the main FOG server first. If it is up to date, run its installer again. Nothing was moved or deleted."
 msgstr ""
 
+#, fuzzy
+msgid "This storage node does not have the storage pool that you chose. Load the page again and choose another pool."
+msgstr "Could not read temp file"
+
 msgid "This storage node has more than one storage pool, so it cannot become external. Remove the additional pools first."
 msgstr ""
 
@@ -29991,6 +31237,10 @@ msgstr ""
 
 msgid "This storage node is this server. Set up HTTPS for this server first. \"Turn on for WIM imaging\" does not change a node with no pin."
 msgstr ""
+
+#, fuzzy
+msgid "This storage node moves another image now. Try again when that move is done."
+msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
 
 #, fuzzy
 msgid "This storage node was not found."
@@ -30046,6 +31296,9 @@ msgid "This temporary firmware action is disabled."
 msgstr "Donations are disabled"
 
 msgid "This token cannot change how its account signs in, because the account holds more than the token."
+msgstr ""
+
+msgid "This token does not allow printer catalog export."
 msgstr ""
 
 msgid "This token does not allow remote snapin pull."
@@ -30315,6 +31568,10 @@ msgstr ""
 msgid "True starts the deploy as soon as the PIN is entered at the iPXE menu, with no \"Deploy this image?\" screen. The disk checks still run. Any value other than true or false is refused with 400."
 msgstr ""
 
+#, fuzzy
+msgid "True when FOG started to delete the folder, so files can be gone."
+msgstr "Could not read temp file"
+
 msgid "True when FOG started to delete, so files can be gone."
 msgstr ""
 
@@ -30338,6 +31595,9 @@ msgstr ""
 #, fuzzy
 msgid "True when the image has files or archived generations."
 msgstr "Host Registration"
+
+msgid "True when the move stopped, or when the new files are missing."
+msgstr ""
 
 msgid "True when the node exports the folder over NFS. null when FOG does not know, and for the folder of the node itself."
 msgstr ""
@@ -30435,6 +31695,9 @@ msgid "Turn these settings on in FOG Settings."
 msgstr ""
 
 msgid "Turn this on for a Let's Encrypt or purchased certificate. It stops FOG re-issuing the leaf, stops it locking the private key to root -- which would break the renewal that writes it -- and steers netboot to HTTPS with no iPXE rebuild, because upstream iPXE cross-certifies public CAs already."
+msgstr ""
+
+msgid "Turn this on when the screen stays black after init.xz at a network boot. The boot menu then loads ipxe.efi before it goes on. UEFI computers only. It applies to registered and unregistered computers of this model."
 msgstr ""
 
 #, php-format
@@ -30887,6 +32150,10 @@ msgstr "Unknown upload error occurred.  Return code: "
 msgid "Unknown module state"
 msgstr ""
 
+#, fuzzy
+msgid "Unknown move state."
+msgstr "Unknown upload error occurred.  Return code: "
+
 msgid "Unknown multicast IP family"
 msgstr ""
 
@@ -30939,6 +32206,9 @@ msgstr ""
 msgid "Unlink each image below? It stays on this server as a local image. The files of an image marked \"%s\" are moving now: that image stays disabled, and its folder holds files of two generations."
 msgstr ""
 
+msgid "Unlink each source printer below? The local printer stays on this server."
+msgstr ""
+
 #, fuzzy
 msgid "Unlink images"
 msgstr "Images"
@@ -30949,6 +32219,10 @@ msgstr ""
 #, fuzzy
 msgid "Unlink its images before you change the storage group."
 msgstr "Snapin Storage Group"
+
+#, fuzzy
+msgid "Unlink printers"
+msgstr "Images"
 
 #, fuzzy
 msgid "Unlink selected"
@@ -31043,6 +32317,9 @@ msgstr ""
 #, fuzzy
 msgid "Until permanently deleted"
 msgstr "Delete Selected"
+
+msgid "Until the image is in its new pool, this storage node cannot deploy or capture it."
+msgstr ""
 
 msgid "Unversioned (frozen, deprecated) contract"
 msgstr ""
@@ -31237,6 +32514,10 @@ msgid "Use a valid file name with a PNG, JPG, or JPEG extension."
 msgstr ""
 
 #, fuzzy
+msgid "Use a valid printer, cursor or limit."
+msgstr "Invalid Class"
+
+#, fuzzy
 msgid "Use as a new image store"
 msgstr "Image is not enabled"
 
@@ -31274,6 +32555,13 @@ msgid "Use the input below to set the name for your new kernel."
 msgstr ""
 
 msgid "Use the links below if you need assistance."
+msgstr ""
+
+#, fuzzy
+msgid "Use the network driver of iPXE"
+msgstr "Image History"
+
+msgid "Use the network driver of iPXE must be 0 or 1."
 msgstr ""
 
 msgid "Use the selector to choose how many items you want exported"
@@ -31861,6 +33149,9 @@ msgstr ""
 msgid "Waiting: the image storage placement changed"
 msgstr ""
 
+msgid "Waits for earlier writes to end"
+msgstr ""
+
 #, php-format
 msgid "Waits for the newest copy since %1$s: %2$s"
 msgstr ""
@@ -31914,9 +33205,6 @@ msgstr ""
 
 msgid "Web CA plus the root that anchors it -- what a client needs to verify this server."
 msgstr ""
-
-msgid "Web Server"
-msgstr "Web Server"
 
 #, fuzzy
 msgid "Web address"
@@ -32102,6 +33390,10 @@ msgstr ""
 
 msgid "While FOG changes the imaging engine of the image (`dataState` is 2), the answer is 409 and nothing is deleted."
 msgstr ""
+
+#, fuzzy
+msgid "While FOG moves the files of the image to another storage pool, the answer is 409 and nothing is deleted."
+msgstr "No connection to the database"
 
 msgid "While a Sync now runs, it refreshes every 5 seconds."
 msgstr ""
@@ -32684,6 +33976,9 @@ msgstr ""
 msgid "You may not save a filter for everyone"
 msgstr ""
 
+msgid "You may not see the local printer of this row. Ask an administrator to change it."
+msgstr ""
+
 msgid "You may use _, ., -, @, or a space between."
 msgstr ""
 
@@ -32756,6 +34051,9 @@ msgstr ""
 msgid "`auth.bearer_required`: this route needs a Bearer API token."
 msgstr "Access Token"
 
+msgid "`auth.tls_required`: the request did not use HTTPS. `auth.forbidden`: the token does not name printercatalog.export, or its user does not have printercatalog.export and printer.view."
+msgstr ""
+
 msgid "`auth.tls_required`: the request did not use HTTPS. `auth.forbidden`: the token or its user does not have the snapintransfer.pull permission by name."
 msgstr ""
 
@@ -32774,6 +34072,9 @@ msgstr ""
 msgid "`resource.duplicate`: a snapin names one of the files in the same place (the same storage group, or a group with a node at the same address and snapin path). The field in `errors` is `snapinfiles`. Upload under another name, or change that snapin first. `request.conflict`: a snapin in Recently Deleted needs one of the files, FOG could not check that, or the storage server is deleting an old file with one of the names now. `detail` names the file and says what to do. No file was written."
 msgstr ""
 
+msgid "`server.unavailable`: this server has no export identity yet."
+msgstr ""
+
 msgid "`snapintransfer.no_serving_node`: no server can serve this snapin over HTTPS."
 msgstr ""
 
@@ -32789,13 +34090,13 @@ msgstr ""
 msgid "`storage_pool.conflict`: the pool is the default, or an image, an archived generation or a task uses it, or it has the upload of a failed capture. Nothing changed."
 msgstr ""
 
-msgid "`storage_pool.conflict`: the storage pool is turned off, or the storage group has no master node."
+msgid "`storage_pool.conflict`: the storage pool is turned off, or the storage group has no master node. With automaticStoragePool: no storage pool can take the image now, or the storage node or its pools changed before the save."
 msgstr ""
 
-msgid "`storage_pool.invalid`: storagePoolID is another value than the image has."
+msgid "`storage_pool.invalid`: storagePoolID is another value than the image has, or automaticStoragePool is not false."
 msgstr ""
 
-msgid "`storage_pool.invalid`: storagePoolID is not the ID of a pool."
+msgid "`storage_pool.invalid`: storagePoolID is not the ID of a pool, automaticStoragePool is not true or false, or the body asks for both."
 msgstr ""
 
 msgid "`storage_pool.invalid`: the body has an unknown key or a bad value, or this folder can never be a pool."
@@ -32947,6 +34248,10 @@ msgstr ""
 #, fuzzy
 msgid "attr is not installed on this server"
 msgstr "There are no groups on this server."
+
+#, fuzzy
+msgid "automaticStoragePool must be true or false."
+msgstr "has failed to save"
 
 msgid "automatically"
 msgstr ""
@@ -33302,9 +34607,6 @@ msgstr ""
 msgid "has started"
 msgstr "Task Started"
 
-msgid "here"
-msgstr "here"
-
 msgid "hit rate"
 msgstr ""
 
@@ -33569,6 +34871,9 @@ msgstr ""
 msgid "limit is a whole number from 1 to %d."
 msgstr "Event must be a string"
 
+msgid "list printer names and types for an independent FOG server"
+msgstr ""
+
 #, fuzzy
 msgid "logout"
 msgstr "Logout"
@@ -33785,6 +35090,9 @@ msgstr "Client Management"
 msgid "null for the folder of the node when it has no record."
 msgstr ""
 
+msgid "null for the own folder of the storage node when it has no record as a storage pool."
+msgstr ""
+
 #, fuzzy
 msgid "object"
 msgstr "Object"
@@ -33884,6 +35192,9 @@ msgid "pull image bytes to an independent FOG server"
 msgstr ""
 
 msgid "pull snapin bytes to an independent FOG server"
+msgstr ""
+
+msgid "queued, copying, staged, switched, retiring or failed. A client must accept a state it does not know."
 msgstr ""
 
 msgid "queued, files, archives, settling or failed. A client must accept a state it does not know."
@@ -34120,16 +35431,16 @@ msgid "the database could not be read"
 msgstr "Could not read temp file"
 
 #, fuzzy
+msgid "the database refused the write"
+msgstr "Could not read temp file"
+
+#, fuzzy
 msgid "the delete could not start"
 msgstr "Could not read temp file"
 
 #, fuzzy
 msgid "the delete did not end"
 msgstr "Pushbullet Accounts"
-
-#, fuzzy
-msgid "the database refused the write"
-msgstr "Could not read temp file"
 
 #, fuzzy
 msgid "the file cannot be read"
@@ -34261,9 +35572,6 @@ msgstr "No key being requested"
 #, fuzzy
 msgid "to get the requested initrd"
 msgstr "No key being requested"
-
-msgid "to review."
-msgstr "to review."
 
 #, fuzzy
 msgid "to transfer to"
@@ -34598,6 +35906,9 @@ msgstr ""
 #~ msgid "Accesscontrol update failed!"
 #~ msgstr "Printer update failed!"
 
+#~ msgid "Actions"
+#~ msgstr "Actions"
+
 #, fuzzy
 #~ msgid "Active Multi-cast Tasks"
 #~ msgstr "Active Multicast Tasks"
@@ -34776,6 +36087,9 @@ msgstr ""
 #, fuzzy
 #~ msgid "Chunk index is on."
 #~ msgstr "Minute value is not valid"
+
+#~ msgid "Click"
+#~ msgstr "Click"
 
 #, fuzzy
 #~ msgid "Click "
@@ -35396,6 +36710,9 @@ msgstr ""
 #~ msgid "List All Modules"
 #~ msgstr "List All %s"
 
+#~ msgid "Load Average"
+#~ msgstr "Load Average"
+
 #~ msgid "Location"
 #~ msgstr "Location"
 
@@ -35650,6 +36967,16 @@ msgstr ""
 
 #, fuzzy
 #~ msgid "Pending Mac List"
+#~ msgstr "Pending macs"
+
+#, fuzzy
+#~ msgid "Pending agents"
+#~ msgstr "Pending macs"
+
+#~ msgid "Pending hosts"
+#~ msgstr "Pending hosts"
+
+#~ msgid "Pending macs"
 #~ msgstr "Pending macs"
 
 #, fuzzy
@@ -35913,9 +37240,15 @@ msgstr ""
 #~ msgid "Successfully added hosts to the provided groups!"
 #~ msgstr "Successfully associated Hosts with the Group "
 
+#~ msgid "System Overview"
+#~ msgstr "System Overview"
+
 #, fuzzy
 #~ msgid "System Tools"
 #~ msgstr "System Type"
+
+#~ msgid "System Uptime"
+#~ msgstr "System Uptime"
 
 #~ msgid "TX"
 #~ msgstr "TX"
@@ -35951,6 +37284,10 @@ msgstr ""
 #~ msgstr "Could not read temp file"
 
 #, fuzzy
+#~ msgid "The capture storage node is not an enabled master node"
+#~ msgstr "Storage Group Updated"
+
+#, fuzzy
 #~ msgid "The created task."
 #~ msgstr "Failed to create task"
 
@@ -35978,13 +37315,17 @@ msgstr ""
 #~ msgid "The requested default storage pool is unavailable on this node"
 #~ msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
 
+#, fuzzy
+#~ msgid "The snapin catalog is unavailable."
+#~ msgstr "Storage Group Updated"
+
+#, fuzzy
+#~ msgid "The snapin pick could not be saved."
+#~ msgstr "has been successfully updated"
+
 #, fuzzy, php-format
 #~ msgid "The upload is kept in %s. Nothing was moved or deleted."
 #~ msgstr "Printer update failed!"
-
-#, fuzzy
-#~ msgid "There are no roles or user groups to map to yet."
-#~ msgstr "There are no groups on this server."
 
 #~ msgid "There are no snapins associated with this host"
 #~ msgstr "There are no snapins associated with this host"
@@ -36150,6 +37491,9 @@ msgstr ""
 #~ msgid "WIM (WinPE imaging unavailable)"
 #~ msgstr "No hash available"
 
+#~ msgid "Web Server"
+#~ msgstr "Web Server"
+
 #, fuzzy
 #~ msgid "What gets enrolled"
 #~ msgstr "has been successfully updated"
@@ -36211,6 +37555,9 @@ msgstr ""
 #, fuzzy
 #~ msgid "has failed to destroy"
 #~ msgstr "has failed to be destroyed"
+
+#~ msgid "here"
+#~ msgstr "here"
 
 #, fuzzy
 #~ msgid "host is"
@@ -36277,6 +37624,9 @@ msgstr ""
 #, fuzzy
 #~ msgid "to clear the field on every host in this group."
 #~ msgstr " | This is not the primary group"
+
+#~ msgid "to review."
+#~ msgstr "to review."
 
 #, fuzzy
 #~ msgid "username"
