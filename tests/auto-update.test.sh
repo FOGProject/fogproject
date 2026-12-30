@@ -70,7 +70,7 @@ is "$(p --auto-update)" "A=on N=" "bare --auto-update means: follow the tracked 
 is "$(p --auto-update=beta)" "A=beta N=" "--auto-update=beta"
 is "$(p --auto-update=staging)" "A=patches N=" "a retired spelling folds to patches"
 is "$(p --no-auto-update)" "A= N=1" "--no-auto-update"
-is "$(pe --auto-update=rc)" "3" "rc is not an allowed auto-update channel"
+is "$(p --auto-update=rc)" "A=rc N=" "--auto-update=rc (#4491)"
 is "$(pe --auto-update=bogus)" "3" "an unknown channel is refused"
 
 echo "== resolveAutoUpdate =="
@@ -85,8 +85,25 @@ PATH="$WORK/bin:$PATH"
   resolveAutoUpdate >/dev/null; [[ $FOG_auto_update == patches ]] ) \
     && ok "bare --auto-update takes the tracked channel" || bad "bare --auto-update did not take the tracked channel"
 ( sAutoUpdate=on sNoAutoUpdate="" FOG_update_channel=rc FOG_auto_update=""
-  resolveAutoUpdate >/dev/null; [[ $? -eq 3 && -z $FOG_auto_update ]] ) \
-    && ok "bare --auto-update on the rc channel is refused" || bad "rc tracked channel was accepted"
+  resolveAutoUpdate >/dev/null; [[ $FOG_auto_update == rc ]] ) \
+    && ok "bare --auto-update follows the rc channel" || bad "rc tracked channel was refused"
+( sAutoUpdate="" sNoAutoUpdate="" sFOG_update_channel=patches recordedUpdateChannel=staging FOG_auto_update=stable
+  resolveAutoUpdate >/dev/null; [[ $FOG_auto_update == stable ]] ) \
+    && ok "--channel with the recorded channel keeps the channel of the timer" || bad "the timer lost its own channel"
+lines=$(sed -n '/^recordedUpdateChannel=/,/^resolveAutoUpdate/p' "$INSTALLER")
+( FOG_update_channel=beta sFOG_update_channel=rc sAutoUpdate="" sNoAutoUpdate="" FOG_auto_update=beta
+  eval "$lines" >/dev/null; [[ $FOG_auto_update == rc && $FOG_update_channel == rc ]] ) \
+    && ok "installfog.sh reads the recorded channel before it changes it" || bad "installfog.sh lost the recorded channel"
+( sAutoUpdate="" sNoAutoUpdate="" sFOG_update_channel=rc recordedUpdateChannel=beta FOG_auto_update=beta
+  out=$(resolveAutoUpdate); resolveAutoUpdate >/dev/null
+  [[ $FOG_auto_update == rc && $out == *"follow the rc channel"* ]] ) \
+    && ok "--channel moves the unattended updates with it (#4491)" || bad "the timer kept the old channel"
+( sAutoUpdate="" sNoAutoUpdate="" sFOG_update_channel=rc FOG_auto_update=""
+  resolveAutoUpdate >/dev/null; [[ -z $FOG_auto_update ]] ) \
+    && ok "--channel does not turn unattended updates on" || bad "--channel turned unattended updates on"
+( sAutoUpdate=stable sNoAutoUpdate="" sFOG_update_channel=rc FOG_auto_update=beta
+  resolveAutoUpdate >/dev/null; [[ $FOG_auto_update == stable ]] ) \
+    && ok "a named --auto-update channel wins over --channel" || bad "--channel replaced the named channel"
 ( sAutoUpdate="" sNoAutoUpdate=1 FOG_auto_update=stable
   resolveAutoUpdate >/dev/null; [[ -z $FOG_auto_update ]] ) \
     && ok "--no-auto-update clears the setting" || bad "--no-auto-update left the setting"
@@ -115,7 +132,7 @@ echo "== rendering =="
 
 is "$(renderUpdateConf stable latest 1 | grep -v '^#')" $'channel=stable\nfos_channel=latest\nenabled=1' "update.conf holds exactly channel, fos_channel, enabled"
 is "$(renderUpdateConf beta "" 1 | grep '^fos_channel')" "fos_channel=release" "an empty FOS channel means release"
-for c in rc dev "stable;reboot" "" "stable
+for c in dev "stable;reboot" "" "stable
 enabled=1"; do
     renderUpdateConf "$c" release 1 >/dev/null 2>&1 && bad "channel '$c' was accepted" || ok "channel '$(echo "$c" | head -c 20 | tr '\n' ' ')' refused"
 done
@@ -222,7 +239,9 @@ load() { ( eval "$body"; loadUpdateConf "$WORK/update.conf" "$(id -u)" >/dev/nul
 conf "channel=stable" "fos_channel=latest" "enabled=1"
 is "$(load)" "0 [stable] [latest] [1]" "a valid update.conf loads"
 conf "channel=rc" "enabled=1"
-[[ $(load) == 1* ]] && ok "a channel outside the allowlist is refused" || bad "rc accepted from update.conf"
+is "$(load)" "0 [rc] [] [1]" "the rc channel loads (#4491)"
+conf "channel=dev" "enabled=1"
+[[ $(load) == 1* ]] && ok "a channel outside the allowlist is refused" || bad "dev accepted from update.conf"
 conf "channel=stable" "enabled=1" 'extra=$(touch x)'
 [[ $(load) == 1* ]] && ok "an unknown key is refused" || bad "unknown key accepted"
 conf "channel=stable" "enabled=1" 'fos_channel=$(id)'
