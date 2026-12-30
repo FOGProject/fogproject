@@ -892,6 +892,10 @@ final class V2OpenAPI extends FOGBase
                 $out = ['204' => ['description' => 'Canceled.']];
                 array_push($errors, '400', '404', '409');
         }
+        // A GET does not read its body.
+        if ('GET' !== $route['method']) {
+            $errors[] = '413';
+        }
         $texts = [
             '400' => self::_badRequest($route),
             '401' => 'No Bearer token, or a bad one.',
@@ -899,6 +903,12 @@ final class V2OpenAPI extends FOGBase
             '404' => 'No such object, or it is outside the caller\'s sites.',
             '409' => 'It conflicts with the stored state.',
             '412' => 'The object changed since the tag was read, or the If-Match is not a strong tag (W/"..." never matches).',
+            '413' => sprintf(
+                'uploadSnapinFiles' === $op
+                    ? 'The form is larger than post_max_size in php.ini, or a body that is not a form has more than %d bytes.'
+                    : 'The body has more than %d bytes.',
+                RouteRequest::MAX_V2_BODY
+            ),
             '422' => 'A field or a query parameter is not valid. `errors` names each one.',
             '429' => 'Too many requests.',
             '500' => 'An internal error. The body holds the request id, not the cause.',
@@ -943,8 +953,9 @@ final class V2OpenAPI extends FOGBase
             // the rate limit, and sends them again. A 403, a 404 and a 5xx are
             // stored only when the request changed something first (#4158).
             // Version 2 is frozen, so its 5xx gets no new header here. The
-            // text of the IdempotencyKey parameter names it.
-            if ($keyed && $status < 500 && 401 !== $status && 429 !== $status) {
+            // text of the IdempotencyKey parameter names it. A 413 comes
+            // before the key is read.
+            if ($keyed && $status < 500 && !in_array($status, [401, 413, 429], true)) {
                 $headers['Idempotent-Replayed'] = 'IdempotentReplayed';
             }
             if ($route['secret'] && $status < 300) {

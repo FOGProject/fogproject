@@ -205,6 +205,33 @@ $text = $doc['paths']['/groups/{id}']['patch']['description'] ?? '';
 $t->check("the edit of a group says how many hosts it can add: $text", false !== strpos($text, 'add at most ' . Route::EXPAND_MAX_ITEMS . ' ids'));
 $t->check("lists in a request: $lists", $lists >= 20);
 
+// ---- the 413 of a body over the limit. FOG never stores it for a replay.
+$refusals = ['get' => 0, 'other' => 0];
+$bad = [];
+foreach ($doc['paths'] as $path => $item) {
+    foreach ($item as $method => $operation) {
+        $refusals['get' === $method ? 'get' : 'other']++;
+        $got = $operation['responses']['413'] ?? null;
+        if ('get' === $method) {
+            $right = null === $got;
+        } else {
+            $text = 'StorageGroup_UploadSnapinFiles' === $operation['operationId']
+                ? 'The form is larger than post_max_size in php.ini, or a body that is not a form has more than 8388608 bytes.'
+                : 'The body has more than 8388608 bytes.';
+            $right = $text === ($got['description'] ?? '')
+                && '#/components/schemas/Problem' === ($got['content']['application/problem+json']['schema']['$ref'] ?? '')
+                && !isset($got['headers']['Idempotent-Replayed']);
+        }
+        if (!$right) {
+            $bad[] = "$method $path";
+        }
+    }
+}
+$t->check(
+    'each operation but a GET has the 413, and it is wrong for ' . count($bad) . ': ' . implode(', ', array_slice($bad, 0, 10)),
+    [] === $bad && $refusals['get'] > 100 && $refusals['other'] > 200
+);
+
 // ---- the words.
 $silent = [];
 foreach ($doc['paths'] as $path => $item) {
