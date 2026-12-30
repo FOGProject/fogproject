@@ -310,6 +310,28 @@ try {
 $t->check('an unknown reason is an error, and nothing is sent', $unknown && [] === $GLOBALS['sent']);
 $pdo->exec('DELETE FROM `imageVerifications`');
 
+// ended (#4446): a node sends false only while there is an attempt to give
+// back, also when the refusal itself needs no write.
+$pdo->exec(
+    'INSERT INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivState`, `ivGeneration`, `ivRepairAt`, `ivRepairAttempts`)'
+    . " SELECT 10, 1, 'pending', `imageGeneration`, NOW(), 2 FROM `images` WHERE `imageID` = 10"
+);
+$GLOBALS['sent'] = [];
+(new ImageVerificationManager())->markRefused(10, 1, 'deleted', false);
+$t->check(
+    'a node sends ended false for an open repair, and writes no row',
+    [[['op' => 'verify', 'kind' => 'refused', 'image' => 10, 'node' => 1, 'reason' => 'deleted', 'ended' => false]]] === $GLOBALS['sent']
+        && '2' === (string)$pdo->query('SELECT `ivRepairAttempts` FROM `imageVerifications`')->fetchColumn()
+);
+$GLOBALS['sent'] = [];
+(new ImageVerificationManager())->markRefused(10, 1, 'deleted');
+$t->check('a copy that ended sends no ended', 1 === count($GLOBALS['sent']) && !isset($GLOBALS['sent'][0][0]['ended']));
+$pdo->exec("UPDATE `imageVerifications` SET `ivState` = 'verified', `ivRepairAt` = NULL, `ivRequested` = 0");
+$GLOBALS['sent'] = [];
+(new ImageVerificationManager())->markRefused(10, 1, 'deleted', false);
+$t->check('with no open repair, a confirmed copy sends nothing', [] === $GLOBALS['sent']);
+$pdo->exec('DELETE FROM `imageVerifications`');
+
 // A node takes a refusal back only when a row has one (#3834).
 $pdo->exec(
     "INSERT INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivState`, `ivMessage`, `ivFailures`)"

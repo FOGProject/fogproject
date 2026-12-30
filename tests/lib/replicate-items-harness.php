@@ -244,7 +244,7 @@ final class ReplicateItemsHarness
             . "    public static \$real = null;\n"
             . "    public static \$refused = [];\n"
             . "    public static \$cleared = [];\n"
-            . "    public function markRefused(int \$i, int \$n, string \$r) { self::\$refused[] = [\$i, \$n, \$r]; return self::\$real ? self::\$real->markRefused(\$i, \$n, \$r) : 1; }\n"
+            . "    public function markRefused(int \$i, int \$n, string \$r, bool \$e = true) { self::\$refused[] = [\$i, \$n, \$r]; return self::\$real ? self::\$real->markRefused(\$i, \$n, \$r, \$e) : 1; }\n"
             . "    public function isRefused(int \$i, int \$n): bool { return self::\$real && self::\$real->isRefused(\$i, \$n); }\n"
             . "    public function clearRefused(int \$i, int \$n, ?bool \$is = null) { self::\$cleared[] = [\$i, \$n]; return self::\$real ? self::\$real->clearRefused(\$i, \$n, \$is) : 0; }\n"
             . "    public function currentRow(\$i, \$n) { if (self::\$real) { return self::\$real->currentRow(\$i, \$n); } return ['state' => self::\$rows[\$i . '|' . \$n] ?? 'failed', 'generation' => self::\$generation, 'requested' => self::\$requested[\$i . '|' . \$n] ?? 0, 'lastSuccessGeneration' => self::\$lastSuccess[\$i . '|' . \$n] ?? 0, 'repairAt' => self::\$repairAt[\$i . '|' . \$n] ?? null, 'repairAttempts' => self::\$attempts[\$i . '|' . \$n] ?? 0]; }\n"

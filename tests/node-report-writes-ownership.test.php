@@ -258,9 +258,22 @@ $t->check(
     'and a check is due',
     \FOG\Util\ImageIntegrity::DUE === (int)wrVal($pdo, 'SELECT `ivRequested` FROM `imageVerifications` WHERE `ivImageID` = 12 AND `ivNodeID` = 3')
 );
-// FOG stopped a repair (#4446): the row still has its repair time.
-$pdo->exec("UPDATE `imageVerifications` SET `ivState` = 'failed', `ivFailures` = '[]', `ivRepairAt` = NOW() WHERE `ivImageID` = 12 AND `ivNodeID` = 3");
-$t->check('verify unrefused of a stopped repair makes it Pending again', true === $mark('A', 'unrefused', 3) && 'pending||1|none' === $state(12, 3));
+// A refusal that stopped a repair gives its attempt back (#4446).
+$repair = static function () use ($pdo): void {
+    $pdo->exec("UPDATE `imageVerifications` SET `ivState` = 'pending', `ivRequested` = 2, `ivRepairAt` = NOW(), `ivRepairAttempts` = 3 WHERE `ivImageID` = 12 AND `ivNodeID` = 3");
+};
+$count = static function () use ($pdo) {
+    return wrVal($pdo, 'SELECT CONCAT(`ivRepairAttempts`, IF(`ivRepairAt` IS NULL, "", "+")) FROM `imageVerifications` WHERE `ivImageID` = 12 AND `ivNodeID` = 3');
+};
+$repair();
+$t->check('verify refused with no ended keeps the count', true === $mark('A', 'refused', 3, $refusedOp) && '3+' === $count());
+$repair();
+$t->check('verify refused with ended true keeps the count', true === $mark('A', 'refused', 3, $refusedOp + ['ended' => true]) && '3+' === $count());
+$repair();
+$t->check('verify refused with an ended that is no boolean is refused', false === $mark('A', 'refused', 3, $refusedOp + ['ended' => 0]) && '3+' === $count());
+$t->check('verify refused with ended false for a node of another key is refused', false === $mark('B', 'refused', 3, $refusedOp + ['ended' => false]) && '3+' === $count());
+$t->check('verify refused with ended false gives the attempt back', true === $mark('A', 'refused', 3, $refusedOp + ['ended' => false]) && '2' === $count());
+$t->check('and only once', true === $mark('A', 'refused', 3, $refusedOp + ['ended' => false]) && '2' === $count());
 foreach (['a check' => "'[{}]'", 'a pull that stopped' => 'NULL'] as $what => $failures) {
     $pdo->exec("UPDATE `imageVerifications` SET `ivState` = 'failed', `ivMessage` = 'x', `ivFailures` = $failures WHERE `ivImageID` = 12 AND `ivNodeID` = 3");
     $mark('A', 'unrefused', 3);
