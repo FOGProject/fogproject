@@ -134,6 +134,8 @@ class CurrentMoveTestSsh extends IejSsh
     public static $same = '';
     /** @var string fails, or leaves: it also leaves its folder */
     public static $probe = '';
+    /** @var string an SFTP call that fails: lstat or mkdir */
+    public static $sftp = '';
     /** @var int the writes that were tried on the new disk */
     public static $probes = 0;
     /** @var bool */
@@ -160,7 +162,7 @@ class CurrentMoveTestSsh extends IejSsh
         self::$hasProgram = true;
         self::$status = self::$onRename = self::$onMounts = self::$beforeRename = self::$beforeStart = self::$beforeSync = null;
         self::$isSilent = self::$isStopped = self::$hasMount = self::$isSyncLost = false;
-        self::$otherDisk = self::$rename = self::$same = self::$probe = '';
+        self::$otherDisk = self::$rename = self::$same = self::$probe = self::$sftp = '';
         self::$renames = self::$calls = self::$mounts = self::$ownPaths = [];
         self::$probes = 0;
         WidSsh::$fail = '';
@@ -300,6 +302,9 @@ class CurrentMoveTestSsh extends IejSsh
     public function __call($func, $args)
     {
         MoveWrites::look();
+        if ('sftp_' . self::$sftp === $func) {
+            return false;
+        }
         if ('sftp_realpath' === $func) {
             return '.' === $args[0] ? dirname(self::$home) . '/home'
                 : (in_array($args[0], self::$ownPaths, true) ? $args[0] : realpath($args[0]));
@@ -696,6 +701,8 @@ foreach ($results as $what => $change) {
     $t->check("copying: a result $what fails, and no value of it is shown: " . $m->reason(), 'failed' === $m->state() && !$m->isFenced()
         && false === strpos($m->reason(), '<') && MoveRig::isWhole($old)
         && ('mismatch' !== $what || 'The files do not match the check that Image Verify recorded. Run Verify Image.' === $m->reason()));
+    $short = json_decode((string)$r->one('SELECT imjPlan FROM imageMoveJobs'), true)['short'];
+    $t->check("copying: a result $what: only a text about a disk is short for others: $short", ('failed' === $what ? 'The storage pool cannot be used now.' : $m->reason()) === $short);
 }
 
 // ==== staged
@@ -1376,7 +1383,7 @@ FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
 );
 foreach (['switched', 'failed'] as $state) {
     $at($state);
-    $r->sql("UPDATE imageMoveJobs SET imjReason = 'Something is at $old'");
+    $r->sql("UPDATE imageMoveJobs SET imjReason = 'Something is at $old', imjPlan = JSON_REMOVE(imjPlan, '$.short')");
     // Whoever can start a move needs no more to see it.
     $r->may('image.edit', 'image.view');
     foreach (['storagegroup' => 'a storage group of the image', 'storagenode' => 'its storage node'] as $hidden => $what) {
@@ -1390,7 +1397,8 @@ foreach (['switched', 'failed'] as $state) {
     }
     $hidden = '';
     $status = ImageMoveJob::status(1);
-    $t->check("$state: a user with image.edit and image.view sees the job and its reason: " . json_encode($status), false !== strpos($status['message'], $old)
+    $t->check("$state: a user with image.edit and image.view sees the job, and no reason that has no short text: " . json_encode($status), false === strpos($status['message'], $old)
+        && 'The storage pool cannot be used now.' === substr($status['message'], -36)
         && $status['canCancel'] && ('failed' === $state) === $status['canRetry']);
     foreach ('failed' === $state ? ['retry' => 'queued', 'cancel' => ''] : ['cancel' => ''] as $verb => $next) {
         $said = $ask(static function () use ($verb): void {
@@ -1465,6 +1473,139 @@ $log = (string)@file_get_contents($faultLog);
 $t->check("the job is hidden: the start tells nothing of it, and the log has the reason: $said $log", '409 This image cannot be moved now.' === $said
     && false !== strpos($log, 'Image 1 has a move on storage node 1 already') && 'queued' === $m->state());
 
+$waits = 'FOG tries again in a minute. ';
+/** @return string[] what a user who may see the node reads, one without storagenode.view, and a computer */
+$readers = static function () use ($r): array {
+    $message = static function (): string {
+        return (string)(ImageMoveJob::status(1)['message'] ?? '');
+    };
+    $r->may('image.view', 'storagenode.view');
+    $said = [$message()];
+    $r->may('image.view');
+    $said[] = $message();
+    $user = FogTestHarness::getStatic('FOGBase', 'FOGUser');
+    $r->may('image.view', 'storagenode.view');
+    FogTestHarness::setStatic('FOGBase', 'FOGUser', new \FOG\Items\User());
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $said[] = $message();
+    unset($_SERVER['REQUEST_METHOD']);
+    FogTestHarness::setStatic('FOGBase', 'FOGUser', $user);
+    $r->may('*');
+    return $said;
+};
+
+// ==== Snapins in the folder of the image. The move would take them along.
+$snapins = static function (int $nodeID, string $column, string $path) use ($r): void {
+    $r->db->prepare("UPDATE nfsGroupMembers SET $column = ? WHERE ngmID = ?")->execute([$path, $nodeID]);
+    if (1 !== $nodeID) {
+        // Another record of the same machine.
+        $r->db->prepare("UPDATE nfsGroupMembers SET ngmHostname = '10.0.0.1' WHERE ngmID = ?")->execute([$nodeID]);
+    }
+};
+$has = 'The folder of the image also has the snapins of a storage node. FOG does not move it.';
+$bad = [
+    'the image folder' => [1, 'ngmSnapinPath', $old], 'a folder in it, with a slash' => [1, 'ngmSnapinPath', "$old/snapins/"],
+    'the SSL folder in it' => [1, 'ngmSSLPath', "$old/ssl"], 'another record of the machine' => [2, 'ngmSnapinPath', "$old/snapins"],
+    'a record that has a name with no address' => [3, 'ngmSnapinPath', "$old/snapins"]
+];
+foreach ($bad as $what => [$nodeID, $column, $path]) {
+    $set = static function () use ($snapins, $nodeID, $column, $path, $r): void {
+        $snapins($nodeID, $column, $path);
+        3 === $nodeID && $r->sql("UPDATE nfsGroupMembers SET ngmHostname = 'no-such-host.invalid' WHERE ngmID = 3");
+    };
+    $at('');
+    $set();
+    $before = MoveRig::tree($old);
+    $r->may('image.edit', 'image.view', 'storagenode.view');
+    $said = [$ask($request)];
+    $r->may('image.edit', 'image.view');
+    $said[] = $ask($request);
+    $r->may('*');
+    $t->check("snapins, $what: no start: " . json_encode($said), ["409 $has", '409 This image cannot be moved now.'] === $said && '' === $m->state() && !$m->isFenced());
+    foreach (['queued', 'staged'] as $state) {
+        $at($state);
+        $set();
+        $m->pass();
+        [$sees, $other] = $readers();
+        $t->check("snapins, $what: $state fails, and the image stays: $sees $other", 'failed' === $m->state() && !$m->isFenced() && 51 === $m->pool()
+            && $before === MoveRig::tree($old) && 0 === strpos($sees, $has) && 0 === strpos($other, 'This image cannot be moved now.') && false === strpos($other, 'snapins'));
+    }
+    $at('switched');
+    $set();
+    $m->pass();
+    [$sees, $other] = $readers();
+    // The look for another image comes first. It cannot read the store of record 2.
+    $isSaid = 2 === $nodeID ? 0 === strpos($sees, "{$waits}Another image uses") : "$waits$has" === $sees && "{$waits}This image cannot be moved now." === $other;
+    $t->check("snapins, $what: switched waits with the old folder in its place: $sees $other", 'switched' === $m->state() && $before === MoveRig::tree($old)
+        && [] === CurrentMoveTestSsh::$renames && $isSaid);
+    $at('retiring');
+    $set();
+    $m->pass();
+    $t->check("snapins, $what: retiring deletes nothing: " . $m->reason(), 'retiring' === $m->state() && $has === $m->reason() && MoveRig::isWhole($m->aside('old')));
+}
+foreach ([
+    'the usual folder' => '/opt/fog/snapins', 'beside the image' => $m->from . '/snapins', 'a name that starts the same' => $old . '-snapins',
+    'the pool, above the image' => $m->from, 'no folder' => ''
+] as $what => $path) {
+    $at('');
+    $snapins(1, 'ngmSnapinPath', $path);
+    $snapins(1, 'ngmSSLPath', '' === $path ? '' : "$path/ssl");
+    $said = $ask($request);
+    $t->check("snapins, $what: the move runs to its end: $said " . $m->reason(), '' === $said && $m->until('') && MoveRig::isWhole($new) && !file_exists($old));
+}
+$at('');
+$r->db->prepare('UPDATE nfsGroupMembers SET ngmSnapinPath = ? WHERE ngmID = 3')->execute(["$old/snapins"]);
+$t->check('snapins, the same path on another machine: the move starts', '' === $ask($request));
+
+// ==== Who reads the reason of a job. The step stores two texts.
+$cannot = 'The storage pool cannot be used now.';
+$noDisk = static function () use ($make): void {
+    $make['unmounted']();
+};
+foreach ([
+    'a pool that is not mounted' => ['copying', static function () use ($make, $r): void {
+        $r->sql('UPDATE imageMoveJobs SET imjStarts = 0');
+        $make['unmounted']();
+    }, '.mntcheck', $cannot],
+    'a pool that is not mounted, before the switch' => ['staged', $noDisk, '.mntcheck', $cannot],
+    'a node with no answer' => ['switched', $make['silent'], 'gives no answer', $cannot],
+    'a mount, and the old folder can be the only copy' => ['switched', static function (): void {
+        CurrentMoveTestSsh::$hasMount = true;
+    }, 'a mount', "$cannot The folder $old can be the only copy. Do not delete it."],
+    'a folder at the private name' => ['switched', static function () use ($m): void {
+        mkdir($m->aside('old'), 0755, true);
+    }, 'Something is at ', null]
+] as $what => [$state, $change, $has, $short]) {
+    $at($state);
+    $change();
+    $m->pass();
+    $full = $m->reason();
+    [$sees, $other, $computer] = $readers();
+    $t->check("$state, $what: a user who may see the node reads all of it: $sees", $state === $m->state() && false !== strpos($full, $has) && $waits . $full === $sees);
+    $t->check("$state, $what: all others read the short text: $other", $waits . ($short ?? $full) === $other && $other === $computer);
+    $t->check("$state, $what: the service log has all of it", false !== strpos((string)file_get_contents($r->log), $full));
+}
+// A failed move: why it failed, and why FOG cannot delete the copy.
+$at('failed');
+$why = 'A new capture came in. Retry the move.';
+$t->check('failed, no fact of a pool: all read the same: ' . json_encode($readers()), 1 === count(array_unique($readers())) && 0 === strpos($readers()[0], $why));
+$first = $m->reason();
+$make['unmounted']();
+$m->pass();
+[$sees, $other, $computer] = $readers();
+$t->check("failed, and the copy cannot be deleted: $sees", $m->reason() === $sees && false !== strpos($sees, '.mntcheck'));
+$t->check("...and others read no fact: $other", "$first FOG cannot delete the copy yet: $cannot" === $other && $other === $computer);
+$r->may('image.edit', 'image.view');
+$said = $ask(static function (): void {
+    ImageMoveJob::retry(1);
+});
+$t->check("...also in the refusal of a retry: $said", 0 === strpos($said, '409') && $cannot === substr($said, -strlen($cannot)) && false === strpos($said, '.mntcheck'));
+$r->may('*');
+$m->mounted();
+$m->pass();
+$t->check('...and when the copy is gone, the first text is back for all: ' . json_encode($readers()), [$first, $first, $first] === $readers()
+    && '1' === (string)$r->one('SELECT imjNewGone FROM imageMoveJobs'));
+
 // ==== Who reads the facts of a pool in a refused start (#4423).
 $noPool = 'The storage pool cannot be used now.';
 $poolFacts = [
@@ -1472,8 +1613,20 @@ $poolFacts = [
     'an old pool with another disk' => $noPool, 'no UUID of the new pool' => $noPool, 'an image folder on another filesystem' => $noPool,
     'a mount in the folder' => $noPool, 'a node with no session' => 'The storage node could not be reached for the move.',
     'too little space' => 'The storage pool has too little free space for this image.',
-    'the minimum of the pool' => 'The storage pool has too little free space for this image.'
+    'the minimum of the pool' => 'The storage pool has too little free space for this image.',
+    'a folder at the target' => 'The new storage pool already has something at the place of this image.',
+    'a link at the target' => 'The new storage pool already has something at the place of this image.',
+    'a file in place of .chunks' => 'The folder of the image cannot be moved.',
+    'a link in place of .chunks' => 'The folder of the image cannot be moved.',
+    'a move folder that cannot be made' => 'The folder of the image cannot be moved.',
+    'no answer about a folder' => 'The folder of the image cannot be moved.'
 ];
+$refusals['a move folder that cannot be made'] = [static function (): void {
+    CurrentMoveTestSsh::$sftp = 'mkdir';
+}, 'could not be made'];
+$refusals['no answer about a folder'] = [static function (): void {
+    CurrentMoveTestSsh::$sftp = 'lstat';
+}, 'did not say whether'];
 foreach ($poolFacts as $what => $short) {
     $at('');
     $refusals[$what][0]();

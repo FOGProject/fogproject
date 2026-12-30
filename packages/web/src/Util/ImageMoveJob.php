@@ -426,7 +426,7 @@ final class ImageMoveJob extends FOGBase
     /** Reads the files of the image again, after the earlier writes ended. */
     private static function _queued(array $job, array $plan, StorageNode $node, callable $alive): void
     {
-        $why = self::_changed($job, $plan);
+        [$why, $short] = self::_changed($job, $plan);
         if ('' !== $why) {
             self::_fail($job, $plan, $why, $short);
             return;
@@ -494,12 +494,13 @@ final class ImageMoveJob extends FOGBase
     /** Puts the copy at the image path of the new pool, and records the new pool. */
     private static function _staged(array $job, array $plan, StorageNode $node, callable $alive): void
     {
-        $why = self::_changed($job, $plan);
+        [$why, $short] = self::_changed($job, $plan);
         if ('' !== $why) {
-            self::_fail($job, $plan, $why . ' ' . sprintf(
+            $more = ' ' . sprintf(
                 _('If the folder %s is there, FOG does not use it. Delete it by hand before you retry the move.'),
                 self::_paths($plan)['target']
-            ));
+            );
+            self::_fail($job, $plan, $why . $more, $short . $more);
             return;
         }
         $roots = self::_assertPoolsRight($node, $plan);
@@ -644,6 +645,7 @@ final class ImageMoveJob extends FOGBase
             ) {
                 throw self::_openProblem(_('The files changed during the check.'));
             }
+            self::_assertNoSnapins((int)$job['imjNodeID'], $plan['from'], substr($shown['old'], strlen($plan['from']['path'])));
             self::_store($job, self::RETIRING);
             $alive();
             if (!$ssh->publishCurrentMove($paths['old'], $paths['aside'])) {
@@ -690,6 +692,12 @@ final class ImageMoveJob extends FOGBase
                 return;
             }
             self::_assertNewWrites($ssh, $files, $plan, $shown['aside']);
+            if (!$isStarted) {
+                // The snapins of the old folder are in the one that is aside now.
+                foreach (['old', 'aside'] as $name) {
+                    self::_assertNoSnapins((int)$job['imjNodeID'], $plan['from'], substr($shown[$name], strlen($plan['from']['path'])));
+                }
+            }
             // The last checks before the delete. Nothing comes between them and
             // the delete but the mark.
             if (!self::_isNewRight($files, $plan, $shown['aside'], $isStarted)) {
@@ -811,6 +819,7 @@ final class ImageMoveJob extends FOGBase
     {
         $nodeID = (int)$node->get('id');
         $relative = (string)$image->get('path');
+        self::_assertNoSnapins($nodeID, $pools['from'], '/' . trim($relative, '/'));
         $server = ImageArchiveStore::serverDir((string)self::getSetting('FOG_UUID'));
         if ('' === $server) {
             throw self::_refusal(_('This FOG server has no ID, so it has no folder of its own in a storage pool. Run the FOG installer on this server first.'));
@@ -877,6 +886,22 @@ final class ImageMoveJob extends FOGBase
             }
             return ['from' => $from, 'to' => $to, 'server' => $server, 'engine' => (string)$image->get('engine')];
         });
+    }
+
+    /**
+     * A move takes everything in the image folder along. Snapins there would
+     * be gone from the place where the storage node looks for them.
+     *
+     * @param array $pool The pool with the folder: path and ftppath
+     */
+    private static function _assertNoSnapins(int $nodeID, array $pool, string $folder): void
+    {
+        if (StoragePaths::hasSnapinsIn($nodeID, [$pool['path'] . $folder, $pool['ftppath'] . $folder])) {
+            throw self::_poolProblem(
+                _('The folder of the image also has the snapins of a storage node. FOG does not move it.'),
+                _('This image cannot be moved now.')
+            );
+        }
     }
 
     /**
@@ -995,8 +1020,29 @@ final class ImageMoveJob extends FOGBase
         return ImageMoveFiles::RIGHT === $look;
     }
 
-    /** Why a move cannot switch any more, as the database knows it. '' for nothing. */
-    private static function _changed(array $job, array $plan): string
+    /**
+     * Why a move cannot switch any more, as the database knows it.
+     *
+     * @return array{0: string, 1: string} $why and $short of _fail(), '' for nothing
+     */
+    private static function _changed(array $job, array $plan): array
+    {
+        $why = self::_changedFields($job, $plan);
+        if ('' !== $why) {
+            return [$why, $why];
+        }
+        try {
+            self::_assertNoSnapins((int)$job['imjNodeID'], $plan['from'], '/' . trim($plan['path'], '/'));
+        } catch (\PDOException $error) {
+            throw $error;
+        } catch (\RuntimeException $error) {
+            return [$error->getMessage(), self::_shortText($error)];
+        }
+        return ['', ''];
+    }
+
+    /** What changed in the records of the image and the pools. '' for nothing. */
+    private static function _changedFields(array $job, array $plan): string
     {
         $image = self::_query(
             'SELECT imageGeneration, imagePath, imageEngine, imageDataState FROM images WHERE imageID = ?',

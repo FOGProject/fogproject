@@ -2238,6 +2238,32 @@ class StoragePaths extends FOGBase
     }
 
     /**
+     * Is the snapin or the SSL folder of a record of the machine of this node
+     * one of these folders, or in one? A record that can be this machine
+     * counts, because the caller deletes the folder. A snapin folder above or
+     * beside them does not count. It compares text, as overlaps().
+     *
+     * @param int      $nodeID  The node.
+     * @param string[] $folders Full paths on the node.
+     */
+    public static function hasSnapinsIn(int $nodeID, array $folders): bool
+    {
+        $nodes = self::nodeRows(false);
+        [$here, $unknown] = self::machineOf($nodeID, $nodes, self::machineMarks(false));
+        foreach (self::storesOf(array_intersect_key($nodes, $here + $unknown), false) as $store) {
+            if (!in_array($store['column'], ['ngmSnapinPath', 'ngmSSLPath'], true)) {
+                continue;
+            }
+            foreach ($folders as $folder) {
+                if (0 === strpos(StorageNode::plainPath($store['path']) . '/', StorageNode::plainPath($folder) . '/')) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
      * Every storage node record, every folder, and the extra pools by ID: each
      * one with another path than its node.
      *
