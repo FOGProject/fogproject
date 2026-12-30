@@ -78,7 +78,7 @@ const load = () => {
     dialogs = [];
     table = make({ isReady: true });
     new Function('$', 'Common', 'document', 'bootbox', 'engineQuiet', 'fogStartLists', 'setInterval', 'clearInterval', 'setTimeout', code)(
-        $, { id: 7 }, { body: { contains: () => isHere } }, { confirm: box => { dialogs.push({ text: box.message, answer: box.callback, buttons: box.buttons }); } }, engineQuiet,
+        $, { id: 7 }, { body: { contains: () => isHere } }, { confirm: box => { dialogs.push({ text: box.message, answer: box.callback, buttons: box.buttons, look: box.className }); } }, engineQuiet,
         () => { table.isStarted = true; }, (run, ms) => { polls.push({ run, ms }); return polls.length; },
         id => { polls[id - 1].isEnded = true; }, run => run()
     );
@@ -153,6 +153,8 @@ dialog().answer(false);
 same('Cancel asks with the text of the server, and a No sends nothing', [box('Cancel the move?<br>/a/b'), before], [dialog().text, calls.length]);
 const buttons = commit => ({ cancel: { label: 'Close it', className: 'btn-outline-secondary float-start' }, confirm: { label: commit, className: 'btn-danger' } });
 same('the buttons say what they do, and no one is a second Cancel', buttons('Cancel move'), dialog().buttons);
+// The style of a dialog sets the color of its button, so btn-danger alone is blue.
+same('the button is red', 'modal-danger', dialog().look);
 click('#image-move-cancel');
 poll();
 last().done(null, runs({ cancel: 'Keep the old files', confirm: 'Keep the old files?<br>/a/b', shown: 'two' }));
