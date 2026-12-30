@@ -68,10 +68,10 @@ class System
             include_once $generated;
         }
         if (!defined('FOG_VERSION')) {
-            define('FOG_VERSION', '1.8.1');
+            define('FOG_VERSION', '1.9.0-RC-1');
         }
         if (!defined('FOG_CHANNEL')) {
-            define('FOG_CHANNEL', 'Stable');
+            define('FOG_CHANNEL', 'Release Candidate');
         }
         // The installed commit and its Unix time. A git checkout, a shallow
         // clone included, has them in the generated commit.php. git archive
