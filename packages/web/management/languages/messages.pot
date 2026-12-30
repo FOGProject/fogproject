@@ -6371,9 +6371,6 @@ msgstr ""
 msgid "Create New Immediate"
 msgstr ""
 
-msgid "Create New Ipxe Menu"
-msgstr ""
-
 msgid "Create New LDAP Group"
 msgstr ""
 
@@ -6444,6 +6441,9 @@ msgid "Create New WinPE Boot Media"
 msgstr ""
 
 msgid "Create New Windows Key"
+msgstr ""
+
+msgid "Create New iPXE Menu"
 msgstr ""
 
 msgid "Create New ntfy Account"
@@ -12308,9 +12308,6 @@ msgstr ""
 msgid "List All Images"
 msgstr ""
 
-msgid "List All Ipxe Menus"
-msgstr ""
-
 msgid "List All LDAP Groups"
 msgstr ""
 
@@ -12381,6 +12378,9 @@ msgid "List All WinPE Boot Media"
 msgstr ""
 
 msgid "List All Windows Keys"
+msgstr ""
+
+msgid "List All iPXE Menus"
 msgstr ""
 
 msgid "List All ntfy Accounts"

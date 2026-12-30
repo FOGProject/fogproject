@@ -308,6 +308,8 @@ class SoftwareSet extends FOGBase
      * @param Host $Host        the principal
      * @param bool $allBackends whether every backend is sent
      *
+     * @throws \RuntimeException when an entry that exists cannot be read
+     *
      * @return array [loaded, byID, gets, retained]: loaded and byID are
      *               keyed by software id (Software, resolver link); gets
      *               and retained are splitResolved()'s two lists
@@ -321,6 +323,16 @@ class SoftwareSet extends FOGBase
         $byID = [];
         foreach ($links as $link) {
             $Software = new Software((int)$link['id']);
+            // A deleted entry is skipped. One that exists and was not read
+            // is an error: at LEVEL_EXCLUSIVE the agent uninstalls what is
+            // not on this list.
+            if (!$Software->wasFound()
+                && Resolver::exists('software', (int)$link['id'])
+            ) {
+                throw new \RuntimeException(
+                    sprintf('Software %d could not be read', $link['id'])
+                );
+            }
             if (!$Software->isValid()) {
                 continue;
             }

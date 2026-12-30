@@ -79,6 +79,8 @@ mk "$snapindir/ssl/CA/root.cnf" 640
 chmod 750 "$snapindir/ssl" "$snapindir/ssl/CA"
 mk "$fogprogramdir/customizations/kernel-backups/gen-1/bzImage" 640
 mk "$fogprogramdir/customizations/ipxe-bg/bg.png" 640
+mk "$fogprogramdir/customizations/ipxe-folders/recovery/rz/vmlinuz" 640
+chmod 700 "$fogprogramdir/customizations/ipxe-folders/recovery/rz"
 chmod 750 "$fogprogramdir/customizations" "$fogprogramdir/customizations/kernel-backups" \
     "$fogprogramdir/customizations/ipxe-bg"
 mk "$fogprogramdir/pkiadmin-staging/" 750
@@ -118,6 +120,9 @@ is "$fogprogramdir/customizations" 755 opened
 is "$fogprogramdir/customizations/kernel-backups" 755 opened
 is "$fogprogramdir/customizations/kernel-backups/gen-1/bzImage" 644 opened
 is "$fogprogramdir/customizations/ipxe-bg/bg.png" 644 opened
+# #4464: the admin's folders go back with the modes they had.
+is "$fogprogramdir/customizations/ipxe-folders/recovery/rz" 700 "left alone"
+is "$fogprogramdir/customizations/ipxe-folders/recovery/rz/vmlinuz" 640 "left alone"
 is "$servicelogs/plugins" 755 opened
 is "${webdirdest}management/other/agent-ca-bundle.pem" 644 opened
 is "$webredirect" 644 opened
@@ -220,6 +225,18 @@ if chmod -R -P --version >/dev/null 2>&1; then
 else
     echo "  skip  this chmod has no -P, so a swapped-in link is followed"
 fi
+
+# Where chmod has no -P, a customizations link that root placed is followed.
+mk "$SWP/bigdisk/ipxe-bg/bg.png" 640
+chmod 750 "$SWP/bigdisk"
+ln -sfn "$SWP/bigdisk" "$fogprogramdir/customizations"
+(
+    _rootSafePath() { [[ $1 == "$fogprogramdir/customizations" ]]; }
+    _chmodHasNoFollow() { return 1; }
+    _repairHardenedUmaskModes
+)
+is "$SWP/bigdisk" 755 "opened through root's link"
+is "$SWP/bigdisk/ipxe-bg/bg.png" 644 "opened through root's link"
 
 # The guard trusts a link that root placed in a root-only directory. Without
 # that, an admin's /var/www -> /srv/www would undo the whole repair. On a

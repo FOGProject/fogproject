@@ -7156,9 +7156,6 @@ msgstr "新建图片"
 msgid "Create New Immediate"
 msgstr "新建%s"
 
-msgid "Create New Ipxe Menu"
-msgstr "新建Ipxe Menu"
-
 #, fuzzy
 msgid "Create New LDAP Group"
 msgstr "新建%s"
@@ -7246,6 +7243,9 @@ msgstr "新建%s"
 #, fuzzy
 msgid "Create New Windows Key"
 msgstr "新建%s"
+
+msgid "Create New iPXE Menu"
+msgstr "新建Ipxe Menu"
 
 #, fuzzy
 msgid "Create New ntfy Account"
@@ -14030,9 +14030,6 @@ msgstr "列表中的所有主办s"
 msgid "List All Images"
 msgstr "列表中的所有图片s"
 
-msgid "List All Ipxe Menus"
-msgstr "列表中的所有Ipxe Menus"
-
 #, fuzzy
 msgid "List All LDAP Groups"
 msgstr "列表中的所有组s"
@@ -14120,6 +14117,9 @@ msgstr "列表中的所有打印机s"
 #, fuzzy
 msgid "List All Windows Keys"
 msgstr "Windows 8的"
+
+msgid "List All iPXE Menus"
+msgstr "列表中的所有Ipxe Menus"
 
 #, fuzzy
 msgid "List All ntfy Accounts"

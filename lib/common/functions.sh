@@ -816,6 +816,51 @@ _resolveCustomizationsDir() {
     local base="${fogprogramdir:-/opt/fog}"
     customizationsDir="${base%/}/customizations"
 }
+# Copies folder $1 of service/ipxe to ${customizationsDir}/ipxe-folders.
+#
+# The storage account does every read and write of the content. It owns the
+# folder, so a copy by root would apply an owner or a setuid bit that the
+# account chose. Root only makes the parent folders, renames and deletes.
+#
+# The copy gets its name only when it is complete. When a step fails, an older
+# saved copy stays or goes back. If that rename fails too, the next run deletes
+# the older one, and the web backup has the newer folder.
+_saveIpxeFolder() {
+    local name="${1##*/}" saved="${customizationsDir}/ipxe-folders" new="${customizationsDir}/ipxe-folders.new"
+    local need free tmp st=1
+    mkdir -p "$saved" "$new" >>$error_log 2>&1 || return 1
+    chmod 0755 "$saved" "$new" >>$error_log 2>&1 || return 1
+    # These folders can have several GB, and a full disk stops a later step.
+    need=$(_asSvc du -sk -- "$1" 2>>$error_log) || return 1
+    need="${need%%[!0-9]*}"
+    free=$(df -Pk "$customizationsDir" 2>>$error_log | awk 'NR == 2 { print $4 }')
+    [[ $need =~ ^[0-9]+$ && $free =~ ^[0-9]+$ ]] || return 1
+    if [[ $free -lt $((need + 1048576)) ]]; then
+        printf 'Not enough space in %q for %q: it needs %s KB and 1 GiB more, and %s KB is free\n' \
+            "$customizationsDir" "$1" "$need" "$free" >>$error_log
+        return 1
+    fi
+    tmp=$(mktemp -d "${new}/XXXXXX" 2>>$error_log) || return 1
+    # The account owns $tmp, so what is there after cp can be a link. The two
+    # devices are compared because mv to another one is a copy, by root.
+    if chown "${SVC_user}" "$tmp" >>$error_log 2>&1 \
+        && _asSvc cp -a -- "$1" "${tmp}/data" >>$error_log 2>&1 \
+        && [[ -d ${tmp}/data && ! -L ${tmp}/data ]] \
+        && [[ $(stat -c %d "${tmp}/data" 2>>$error_log) == "$(stat -c %d "${saved}/." 2>>$error_log)" ]]; then
+        # The older copy goes beside $tmp, where only root can change it.
+        if [[ ! -e ${saved}/${name} && ! -L ${saved}/${name} ]] \
+            || mv -T -- "${saved}/${name}" "${tmp}.older" >>$error_log 2>&1; then
+            if mv -T -- "${tmp}/data" "${saved}/${name}" >>$error_log 2>&1; then
+                st=0
+                rm -rf -- "${tmp}.older" >>$error_log 2>&1
+            elif [[ -e ${tmp}.older || -L ${tmp}.older ]]; then
+                mv -T -- "${tmp}.older" "${saved}/${name}" >>$error_log 2>&1
+            fi
+        fi
+    fi
+    rm -rf -- "$tmp" >>$error_log 2>&1
+    return $st
+}
 # Backs up whatever is actually customized under $webdirdest/service/ipxe/
 # BEFORE configureHttpd() destroys that tree.
 #
@@ -1050,6 +1095,32 @@ backupPreservedCustomizations() {
         done
     fi
 
+    # The folders in service/ipxe that FOG does not ship, by the same
+    # subtraction. They have no generations, because one can have several GB:
+    # restorePreservedCustomizations() deletes the copy once the folder is back.
+    #
+    # Only a folder that is live now is saved, and no other saved copy is
+    # touched. After a run that stopped between the save and the restore, that
+    # copy can be the only one, and this run's restore puts it back.
+    #
+    # The storage account writes through $fogprogramdir: see the restore side.
+    chmod a+x "$fogprogramdir" >>$error_log 2>&1
+    rm -rf -- "${customizationsDir}/ipxe-folders.new" >>$error_log 2>&1
+    # The names whose saved copy is older than the live folder, each between
+    # slashes. Not local: the restore reports them.
+    ipxeFoldersOlder="/"
+    for f in "${ipxedir}"/* "${ipxedir}"/.[!.]* "${ipxedir}"/..?*; do
+        [[ -d $f && ! -L $f ]] || continue
+        bn="${f##*/}"
+        # What a stopped restore leaves.
+        [[ $bn == .fog-restoring ]] && continue
+        [[ -e "${shippeddir}/${bn}" || -L "${shippeddir}/${bn}" ]] && continue
+        _saveIpxeFolder "$f" && continue
+        warn=1
+        printf 'Could not save the folder %q\n' "$f" >>$error_log
+        [[ -d "${customizationsDir}/ipxe-folders/${bn}" ]] && ipxeFoldersOlder="${ipxeFoldersOlder}${bn}/"
+    done
+
     if [[ $warn -ne 0 ]]; then
         # The web backup then keeps its marker: see _finishWebBackup().
         asidefailed=1
@@ -1171,6 +1242,32 @@ restorePreservedCustomizations() {
             [[ -e "${ipxedir}/${bn}" ]] || _asSvc cp -a "$f" "${ipxedir}/${bn}" >>$error_log 2>&1 || st=1
         done
     fi
+    # The admin's folders. The copy has another name until it is complete, so
+    # a failed or stopped restore never leaves a part of a folder as <name>.
+    # The saved copy is deleted once the folder is back: a folder that the
+    # admin deletes later must not come back.
+    local saved="${customizationsDir}/ipxe-folders" part="${ipxedir}/.fog-restoring" note notes=""
+    for f in "${saved}"/* "${saved}"/.[!.]* "${saved}"/..?*; do
+        [[ -d $f && ! -L $f ]] || continue
+        bn="${f##*/}"
+        if [[ -e "${ipxedir}/${bn}" || -L "${ipxedir}/${bn}" ]]; then
+            printf -v note ' * %q is in the new web folder already. Your saved copy stays in %q\n' "$bn" "$f"
+            notes="${notes}${note}"
+        elif _asSvc rm -rf -- "$part" >>$error_log 2>&1 \
+            && _asSvc cp -aT -- "$f" "$part" >>$error_log 2>&1 \
+            && _asSvc mv -T -- "$part" "${ipxedir}/${bn}" >>$error_log 2>&1; then
+            rm -rf -- "$f" >>$error_log 2>&1
+            if [[ $ipxeFoldersOlder == *"/${bn}/"* ]]; then
+                printf -v note ' * %q is an older copy. The newer one is in the web backup: %q\n' "${ipxedir}/${bn}" \
+                    "${DB_backup_path%/}/fog_web_${version}.BACKUP/service/ipxe/${bn}"
+                notes="${notes}${note}"
+            fi
+        else
+            # As root: the account cannot empty a folder that it cannot write.
+            rm -rf -- "$part" >>$error_log 2>&1
+            st=1
+        fi
+    done
     [[ -d $ipxedir ]] && chown -R ${SVC_user}:${apacheuser} "$ipxedir" >>$error_log 2>&1
     # Never fatal, unlike the backup side. By this point configureHttpd() has
     # already rebuilt the web tree, so aborting would strand a nearly-complete
@@ -1182,11 +1279,13 @@ restorePreservedCustomizations() {
         echo " * One or more customizations could not be restored to ${ipxedir}."
         echo " * Nothing was lost -- your files are still in ${customizationsDir}."
         echo "   Copy them back by hand once the install finishes. See $error_log."
+        printf '%s' "$notes"
         # The web backup then keeps its marker: see _finishWebBackup().
         webrestorefailed=1
         return 0
     fi
     errorStat 0
+    printf '%s' "$notes"
     # Say it plainly rather than picking for them -- see the detection comment
     # in backupPreservedCustomizations.
     if [[ -n $customDefaultKernels ]]; then
@@ -15406,6 +15505,8 @@ _fogShippedReadmeSums() {
             echo b6c5abd15b7bf6120005fa32b346d07df4ce9259ba6922613d5677b85fffd736
             # GH-1684, adds kernel-backups/keep/ and the rewrite note
             echo 521105edd799740d61d5d138df5cec37576c42e0693c238d474186d0b9b9edcc
+            # #4464, adds ipxe-folders/, which a good restore empties
+            echo a5838c54d472cc3dab28431fcce6765d02cf84de0a29e127b6fd1949b6ddee8c
             ;;
     esac
 }
@@ -15529,6 +15630,7 @@ what it finds into here, and restores it afterward:
 
   ipxe-bg/          the iPXE boot menu background image
   ipxe-legacy/      iPXE binaries you replaced in the TFTP tree
+  ipxe-folders/     folders you put in service/ipxe, only until they are back
   kernel-backups/   previous kernel and init generations, newest kept first.
                     bin/restorekernel.sh restores from these.
 
@@ -15541,8 +15643,7 @@ rather than as part of a rebuild:
                     a later run puts it back if it is missing from the live
                     tree. Unmark it there and the copy goes away.
 
-If a restore ever fails, your files are still here -- nothing is deleted on the
-way through.
+If a restore ever fails, your files are still here.
 
 There is a second customizations directory, and it works the other way round:
 
@@ -21893,8 +21994,21 @@ _repairHardenedUmaskModes() {
     # tree from here with cp -a, so a closed copy here would close the
     # restored file again. kernel-backups/keep is www-data-writable; see
     # _rootSafePath.
+    #
+    # Not the admin's folders that a stopped run left in ipxe-folders: they go
+    # back with their own modes, and the storage account owns what is in them.
     d="${fogprogramdir}/customizations"
-    [[ -d $d ]] && _rootSafePath "$d" && _chmodNoFollow go+rX "$d" >>$error_log 2>&1
+    [[ -d $d ]] && _rootSafePath "$d" && (
+        # A link at $d leads to another folder. As in _chmodNoFollow, it is
+        # followed only where chmod has no -P.
+        cd -P "$d" || exit
+        [[ $PWD == "$(readlink -f "$fogprogramdir")/customizations" ]] || ! _chmodHasNoFollow || exit
+        chmod go+rx .
+        for f in * .[!.]* ..?*; do
+            [[ -e $f && ! -L $f && $f != ipxe-folders && $f != ipxe-folders.new ]] || continue
+            _chmodNoFollow go+rX "./$f"
+        done
+    ) >>$error_log 2>&1
     # Debian's a2enmod and a2ensite record their state here. The first FOG
     # install created these directories under the admin's umask. They hold
     # only empty marker files.
