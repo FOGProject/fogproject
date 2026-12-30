@@ -983,6 +983,8 @@
         bootbox.confirm({
             // The name of a folder can be longer than the box.
             message: '<div class="text-break">' + moveAnswer.confirm + '</div>',
+            // The color of the button is the one of the dialog.
+            className: 'modal-danger',
             buttons: {
                 // Not "Cancel": the question is whether to cancel.
                 cancel: {label: moveAnswer.close, className: 'btn-outline-secondary float-start'},
