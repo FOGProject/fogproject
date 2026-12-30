@@ -166,7 +166,7 @@ abstract class NetworkRowManager extends FOGManagerController
             $st->execute(
                 [
                     $one['state'],
-                    substr((string)$one['message'], 0, static::MAX_MESSAGE),
+                    mb_substr((string)$one['message'], 0, static::MAX_MESSAGE),
                     (int)$id,
                     $one['updatedAt'] ?? null,
                 ]

@@ -207,7 +207,7 @@ final class HardwareModelAssignment extends FOGBase
                         'subjectLabel' => (string)$host['hostName'],
                         'renderable' => 1,
                         'authSource' => $source,
-                        'text' => substr(
+                        'text' => mb_substr(
                             sprintf(
                                 'hardware model: %s -> %s (%s)',
                                 null === $old ? 'none' : (string)($names[$old] ?? $old),

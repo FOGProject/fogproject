@@ -6215,7 +6215,7 @@ class NetworkManagement extends FOGPage
                 'subjectLabel' => 'network profile',
                 'permission' => 'settings.edit',
                 'affectedCount' => $total['add'] + $total['change'],
-                'text' => substr(implode('; ', $parts), 0, Audit::MAX_DETAIL),
+                'text' => mb_substr(implode('; ', $parts), 0, Audit::MAX_DETAIL),
                 'renderable' => 1
             ]
         );

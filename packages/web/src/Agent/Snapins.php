@@ -837,7 +837,7 @@ class Snapins extends FOGBase
             // The cap: this answer fails the task, and the job continues
             // (or aborts) as for any failure.
             $outcome = self::OUTCOME_FAILED;
-            $details = substr(
+            $details = mb_substr(
                 sprintf(
                     _('Reboot and run again limit (%d) reached.'),
                     $limit
@@ -1009,7 +1009,7 @@ class Snapins extends FOGBase
                 'subjectID' => (int)$Host->get('id'),
                 'subjectLabel' => (string)$Host->get('name'),
                 'renderable' => 1,
-                'text' => substr(
+                'text' => mb_substr(
                     sprintf(
                         'snapin "%s" (task %d) %s%s',
                         $name,

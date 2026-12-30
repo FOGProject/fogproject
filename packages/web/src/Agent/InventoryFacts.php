@@ -94,7 +94,7 @@ class InventoryFacts extends FOGBase
             if (!array_key_exists($field, $block)) {
                 continue;
             }
-            $value = substr(trim((string)$block[$field]), 0, self::MAX_VALUE);
+            $value = mb_substr(trim((string)$block[$field]), 0, self::MAX_VALUE);
             if ((string)$Inventory->get($field) === $value) {
                 continue;
             }

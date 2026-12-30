@@ -390,7 +390,7 @@ class DirectoryJoin extends FOGBase
             return '';
         }
 
-        return substr(trim($error), 0, self::MAX_ERROR);
+        return mb_substr(trim($error), 0, self::MAX_ERROR);
     }
 
     /**
@@ -716,7 +716,7 @@ class DirectoryJoin extends FOGBase
                 'subjectID' => (int)$Host->get('id'),
                 'subjectLabel' => (string)$Host->get('name'),
                 'renderable' => 1,
-                'text' => substr(
+                'text' => mb_substr(
                     sprintf(
                         'directory join %s%s',
                         $status,

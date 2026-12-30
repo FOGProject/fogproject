@@ -510,7 +510,7 @@ class SoftwareSet extends FOGBase
         // A DWORD from Windows is folded to the column's signed range
         // (forum 18340).
         $exitcode = Snapins::exitCode($body['exit_code'] ?? 0);
-        $version = substr(trim((string)($body['installed_version'] ?? '')), 0, 64);
+        $version = mb_substr(trim((string)($body['installed_version'] ?? '')), 0, 64);
         $details = mb_substr(trim((string)($body['details'] ?? '')), 0, Snapins::MAX_DETAILS);
         $outcome = self::outcome($Software, $status, $exitcode);
         // What the row keeps: the action word when it succeeded, else the
@@ -548,7 +548,7 @@ class SoftwareSet extends FOGBase
                     'subjectID' => $hostID,
                     'subjectLabel' => (string)$Host->get('name'),
                     'renderable' => 1,
-                    'text' => substr(
+                    'text' => mb_substr(
                         sprintf(
                             'software "%s" (%s) %s, exit %d, %s%s%s',
                             (string)$Software->get('name'),
