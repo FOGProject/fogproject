@@ -21738,7 +21738,7 @@ msgid "This client holds too many live tokens. Retry after the time in the Retry
 msgstr ""
 
 #, php-format
-msgid "This computer started with storage node %s, which cannot take the capture now. Restart the computer, so that it uses the master node."
+msgid "This computer started with storage node %s, which cannot take the capture now. Restart the computer. If this message comes back, cancel the task and create it again."
 msgstr ""
 
 #, php-format
