@@ -20,7 +20,8 @@
  * -- an unbounded log, and proc_close() called repeatedly on one handle.
  *
  * Observed on the 1.6 lab the moment Group -> Group replication started
- * working: 'Sync finished - Resource id #1348' filled the log at roughly
+ * working: the line of one finished transfer (now 'Copy finished, the next
+ * check compares the files - Resource id #1348') filled the log at roughly
  * ten lines a second. The casts had been added the same day for PHP 8 null
  * safety, which is a real need -- so the fix keeps them and iterates over
  * array_keys() snapshots instead, writing through $this->procRef by path.
@@ -81,6 +82,10 @@ $harness = "namespace FOGTest;\n"
     . "    }\n"
     . "    public static \$over = [];\n"
     . "    private static function _imageCopyOver(\$t, \$n, \$i, \$status) { self::\$over[] = [\$t, \$n, \$i, \$status['exitcode']]; }\n"
+    // The state of a sync item or a snapin (#4453) is tested in
+    // tests/sync-copy-result.test.php. No transfer here is one.
+    . "    private \$_endStatuses = [];\n"
+    . "    private static function _takeSyncCopy(\$t, \$n, \$i) { return null; }\n"
     . "    public static \$log = [];\n"
     . "    public static function outall(\$s) { self::\$log[] = \$s; }\n"
     . $method
@@ -164,6 +169,7 @@ $svc4->procRef = ['group' => ['test' => [0 => 'GOOD', 1 => 'BAD', 2 => 'KILLED',
 $svc4->running = ['BUSY' => true];
 $svc4->codes = ['GOOD' => 0, 'BAD' => 1, 'KILLED' => -1];
 \FOGTest\Svc::$over = [];
+\FOGTest\Svc::$log = [];
 $svc4->cleanupProcList();
 if ([
     ['group', 'test', 0, 0],
@@ -174,6 +180,16 @@ if ([
         . json_encode(\FOGTest\Svc::$over);
 }
 
+// 6. Each line says how its transfer ended (#4453).
+if ([
+    ' | Copy finished, the next check compares the files - GOOD',
+    ' | Copy failed with exit code 1 - BAD',
+    ' | Copy ended without a result - KILLED'
+] !== \FOGTest\Svc::$log) {
+    $failures[] = '  the lines do not say how the transfers ended: '
+        . json_encode(\FOGTest\Svc::$log);
+}
+
 if ($failures) {
     fwrite(
         STDERR,
@@ -182,5 +198,5 @@ if ($failures) {
     exit(1);
 }
 
-echo "PASS: service proclist cleanup (8 checks)\n";
+echo "PASS: service proclist cleanup (9 checks)\n";
 exit(0);

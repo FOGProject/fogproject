@@ -119,6 +119,9 @@ final class ReplicateItemsHarness
             . FogTestHarness::liftMethod($service, '_imageCopyOver')
             . FogTestHarness::liftMethod($service, '_forgetFailedCopy')
             . FogTestHarness::liftMethod($service, 'cleanupProcList')
+            // How the last copy of a sync item or a snapin ended (#4453).
+            . FogTestHarness::liftMethod($service, '_takeSyncCopy')
+            . FogTestHarness::liftMethod($service, '_recordSyncState')
             . FogTestHarness::liftMethod($service, '_verifyPassSeconds')
             // The audit rows of the replicator (#2429, ADR 0021).
             . FogTestHarness::liftMethod($service, 'auditRepairStarted')
@@ -473,6 +476,10 @@ final class ReplicateItemsHarness
             // How each image copy ended (FOGService::\$imageCopies, #4439).
             // Empty it for a restart of the daemon.
             . "    public static \$imageCopies = [];\n"
+            // The newest copy of each sync item and snapin, and the statuses
+            // that the guard kept (FOGService, #4453).
+            . "    private static \$_syncCopies = [];\n"
+            . "    private \$_endStatuses = [];\n"
             // A "process" is a string tag. It runs until a test gives it an
             // exit code here: tag => code (-1 for one that is not known), or
             // tag => ['signaled' => true, 'exitcode' => code].
