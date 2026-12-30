@@ -46,9 +46,9 @@ $fetchers = [
         ['/api/v2'],
         'reads the Remote FOG export of v2: object() marks each new host and group',
     ],
-    'web/src/Service/RemoteHostSnapinApply.php' => [
+    'web/src/Service/RemoteHostAssignments.php' => [
         ['/api/v2'],
-        'reads host assignment references and writes only assignments of existing local hosts',
+        'reads assignment references and resolves only existing, bound local hosts',
     ],
     'web/src/Service/RemoteApplySchedule.php' => [
         ['/api/v1/snapintransfer'],

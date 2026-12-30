@@ -36,6 +36,8 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
 use FOG\Service\RemoteHostSnapinApply;
+use FOG\Service\RemoteHostAssignments;
+use FOG\Service\RemoteHostPrinterApply;
 use FOG\Service\RemoteSnapinSource;
 use FOG\Service\RemoteApply;
 use FOG\Service\RemoteApplySchedule;
@@ -249,6 +251,11 @@ class RemoteServerManagement extends FOGPage
                     'host-snapins-pending' => _('Some Snapins need a confirmed, unchanged local Pick before they can be assigned.'),
                     'host-snapins-empty' => _('There are no changes to apply.'),
                     'host-snapins-none' => _('The source shared no Snapin list of a host that is bound here.'),
+                    'may-apply-host-printers' => self::mayPost('remoteserver', 'applyhostprinters')
+                        && Authorization::can('host.edit') && Authorization::can('printer.view') ? '1' : '',
+                    'apply-host-printers' => _('Apply host printer assignments'),
+                    'host-printers-pending' => _('These source printers need an available, confirmed local mapping:'),
+                    'host-printers-none' => _('The source shared no printer list for a bound host. Check the source token and printer catalog permissions.'),
                     'schedule-groups' => _('Groups'),
                     'schedule-group-ids' => _('Source group IDs'),
                     'schedule-group-help' => _('Leave empty for all visible records. When hosts are selected, the chosen groups include their visible hosts.'),
@@ -3431,6 +3438,80 @@ class RemoteServerManagement extends FOGPage
             });
             if (isset($result['applied'])) {
                 self::_sendDone(_('Host Snapin assignments applied.'), $title, $result);
+            }
+            static::jsonSend(HTTPResponseCodes::HTTP_SUCCESS, (string)json_encode($result, JSON_INVALID_UTF8_SUBSTITUTE));
+        } catch (\Exception $error) {
+            self::sendFail($error, $title);
+        }
+    }
+
+    public function applyhostprinters()
+    {
+        self::methodNotAllowed();
+    }
+
+    /** List eligible hosts, preview their mappings, or add reviewed assignments. */
+    public function applyhostprintersPost()
+    {
+        self::checkAuthAndCSRF();
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        header('Content-Type: application/json');
+        $title = _('Apply host printer assignments');
+        try {
+            RemoteHostPrinterApply::authorize();
+            $peer = filter_var(self::requestParam('id', 0), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $host = filter_var(self::requestParam('source', 0), FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 2147483647]]);
+            $review = self::requestParam('review', '');
+            if ($peer === false || $host === false || !is_string($review)
+                || ($review !== '' && ($host === 0 || !preg_match('/^[0-9a-f]{64}$/D', $review)))
+            ) {
+                throw new \RuntimeException(_('The printer assignment request is invalid.'), 400);
+            }
+            $result = RemoteApplySchedule::withPeer($peer, static function (callable $held) use ($peer, $host, $review): array {
+                $row = self::_serverRow($peer);
+                $server = RemoteApply::expected($peer);
+                if ($server === '' || (int)$row['rsEnabled'] !== 1 || self::_stateOf($row) !== RemoteServer::STATE_READY) {
+                    throw new \RuntimeException(_('Apply a verified export from this pairing first.'), 409);
+                }
+                $token = self::_readyToken($row);
+                $read = static fn (string $path): string =>
+                    self::_request($row, $token, $path, 'GET', 200, self::EXPORT_MAX, 'host.view');
+                $records = RemoteHostAssignments::fetch(
+                    $read,
+                    $server,
+                    'printer',
+                    _('The verified source does not offer host printer assignments.')
+                );
+                if ($host === 0) {
+                    return ['hosts' => RemoteHostAssignments::hosts($records)];
+                }
+                $record = $records[$host] ?? null;
+                if ($record === null) {
+                    throw new \RuntimeException(_('The source did not share the printer assignment list for this host.'), 409);
+                }
+                $catalog = RemoteHostPrinterApply::catalog(
+                    static fn (int $after): array => self::_printerCatalog($row, $after),
+                    $server,
+                    $record['assignments']
+                );
+                $pair = self::_applyPairLock($peer, $row);
+                return RemoteHostPrinterApply::take(
+                    $peer,
+                    $server,
+                    $host,
+                    $record,
+                    $catalog,
+                    static function () use ($held, $pair): string {
+                        $held();
+                        return $pair();
+                    },
+                    $review
+                );
+            });
+            if (isset($result['applied'])) {
+                self::_sendDone(_('Host printer assignments applied.'), $title, $result);
             }
             static::jsonSend(HTTPResponseCodes::HTTP_SUCCESS, (string)json_encode($result, JSON_INVALID_UTF8_SUBSTITUTE));
         } catch (\Exception $error) {

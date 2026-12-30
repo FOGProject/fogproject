@@ -59,7 +59,7 @@ $remote = (string)file_get_contents(
 foreach ([
     ['start', 'secondary', ['edit', 'replace-token', 'test-run']],
     ['end', 'primary', ['show-images', 'show-groups', 'show-snapins', 'show-printers']],
-    ['end', 'secondary', ['pull-firmware', 'host-snapins']]
+    ['end', 'secondary', ['pull-firmware', 'host-snapins', 'host-printers']]
 ] as [$side, $color, $names]) {
     $handlers = [];
     if (preg_match("/actionGroup\('$side', '$color', \[(.*?)\]\)/s", $remote, $group)) {

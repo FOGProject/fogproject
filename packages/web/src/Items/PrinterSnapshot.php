@@ -14,6 +14,7 @@ namespace FOG\Items;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Service\RemoteHostPrinterApply;
 
 /**
  * Printer snapshot handler. The caller owns the database transaction.
@@ -45,6 +46,24 @@ class PrinterSnapshot extends FOGBase
     ];
 
     /**
+     * LINKS as this server's schema has it.
+     *
+     * `defaults` fills a field that a snapshot made before it does not have.
+     *
+     * @return array
+     */
+    private static function _links()
+    {
+        $links = self::LINKS;
+        // The column comes with a schema step that may not have run yet.
+        if (RemoteHostPrinterApply::supported()) {
+            $links['printerAssoc']['fields'][] = 'paRemoteApplied';
+            $links['printerAssoc']['defaults'] = ['paRemoteApplied' => 0];
+        }
+        return $links;
+    }
+
+    /**
      * Captures the locked printer and locks the assignments before deletion.
      *
      * @param array $row the live printer
@@ -55,7 +74,7 @@ class PrinterSnapshot extends FOGBase
     {
         $id = (int)$row['pID'];
         $tables = [];
-        foreach (self::LINKS as $table => $definition) {
+        foreach (self::_links() as $table => $definition) {
             $tables[$table] = self::_scopedLinkRows($table, $definition, $id, true);
         }
         return RowSnapshot::encode('printers', self::_pick($row, self::FIELDS), $tables);
@@ -74,7 +93,7 @@ class PrinterSnapshot extends FOGBase
      */
     public static function assertDeleteInScope($id)
     {
-        foreach (self::LINKS as $table => $definition) {
+        foreach (self::_links() as $table => $definition) {
             self::_scopedLinkRows($table, $definition, (int)$id, false);
         }
     }
@@ -171,14 +190,15 @@ class PrinterSnapshot extends FOGBase
         }
 
         $links = [];
-        foreach (self::LINKS as $table => $definition) {
+        $definitions = self::_links();
+        foreach ($definitions as $table => $definition) {
             $rows = $snapshot['links'][$table] ?? null;
             if (!is_array($rows)) {
                 throw new \RuntimeException(_('The printer snapshot is missing assignment data.'), 409);
             }
             $fields = $definition['fields'];
             foreach ($rows as $link) {
-                $link = self::_pick($link, $fields);
+                $link = self::_pick($link + ($definition['defaults'] ?? []), $fields);
                 if ((int)$link[$fields[0]] !== $id
                     || ('bundleItems' === $table && BundleItem::TYPE_PRINTER !== $link['biType'])
                 ) {
@@ -192,7 +212,7 @@ class PrinterSnapshot extends FOGBase
         $report = self::emptyReport();
         foreach ($links as $table => $rows) {
             foreach ($rows as $link) {
-                self::_restoreLink($table, self::LINKS[$table], $link, $report);
+                self::_restoreLink($table, $definitions[$table], $link, $report);
             }
         }
         return $report;

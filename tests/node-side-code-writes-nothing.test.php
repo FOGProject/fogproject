@@ -57,6 +57,7 @@ const MASTER_ONLY = [
     'web/src/Service/RemoteApply.php' => 'manual export apply: apply() refuses a storage node before opening its write transaction',
     'web/src/Service/RemoteApplySchedule.php' => 'scheduled export apply runs only on the main server',
     'web/src/Service/RemoteHostSnapinApply.php' => 'manual host Snapin apply refuses storage nodes before opening the assignment transaction',
+    'web/src/Service/RemoteHostPrinterApply.php' => 'manual host printer Apply rejects storage nodes before writing any assignments',
     'web/src/Service/RemotePrinterCatalog.php' => 'remotePrinters, printers: map() and unlink() refuse a storage node before their transaction; forget() runs in a save of the server page',
     'web/src/Service/RemoteSnapinPick.php' => 'a manual pick and its worker publish only on the main server and local storage master',
     'web/src/Service/WebhookSender.php' => 'webhook tables: the main server sends',

@@ -16,7 +16,10 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Db\DatabaseManager;
 use FOG\Items\APIToken;
+use FOG\Items\Printer;
 use FOG\Net\SnapinTransfer;
+use FOG\Service\RemoteHostPrinterApply;
+use FOG\Service\RemotePrinterCatalog;
 
 /**
  * The export wire format is independent of the editable resource fields.
@@ -163,12 +166,13 @@ final class V2PeerExport extends FOGBase
         bool $observations = false,
         bool $assignments = false,
         bool $snapins = false,
-        bool $settings = false
+        bool $settings = false,
+        bool $printers = false
     ): array {
         // Outside the transaction, as in V2Handler::_list(): it signs the cursors.
         ETag::key();
         // It can run again (#3799), as the read of a v2 list.
-        list($result, $page) = self::$DB->retryTransaction(static function () use ($scope, $class, $limit, $cursor, $observations, $assignments, $snapins, $settings) {
+        list($result, $page) = self::$DB->retryTransaction(static function () use ($scope, $class, $limit, $cursor, $observations, $assignments, $snapins, $settings, $printers) {
             $serverId = self::$DB->link()->query(
                 'SELECT `peiServerID` FROM `peerExportIdentity` WHERE `peiSlot` = 1'
             )->fetchColumn();
@@ -181,7 +185,11 @@ final class V2PeerExport extends FOGBase
             }
             $supported = self::hasObservations();
             $where = $membership ? self::membershipWhere() : self::OWNERSHIP[$class];
-            if ('host' === $class && $snapins) {
+            $printerExport = 'host' === $class && RemoteHostPrinterApply::supported();
+            if ($printers && !$printerExport) {
+                throw new \RuntimeException(_('The host printer assignment schema is not installed.'), 503);
+            }
+            if ('host' === $class && ($snapins || $printers)) {
                 $where = "hostPending=0 AND (hostExportOrigin='local' OR (hostExportOrigin='imported'"
                     . " AND EXISTS (SELECT 1 FROM remoteApplyObjects WHERE raoType='host' AND raoLocalID=hostID)))";
             }
@@ -219,7 +227,8 @@ final class V2PeerExport extends FOGBase
                 'cursor' => $cursor,
                 'bind' => ($observations ? 'peer inventory observations' : ($assignments ? 'peer host image assignments' : 'peer export'))
                     . ($snapins ? ' with snapin assignments' : '')
-                    . ($settings ? ' with host settings' : ''),
+                    . ($settings ? ' with host settings' : '')
+                    . ($printers ? ' with printer assignments' : ''),
                 'limit' => $limit,
                 'columns' => $columns,
                 'where' => $where,
@@ -266,15 +275,20 @@ final class V2PeerExport extends FOGBase
                 }
                 unset($record);
             }
-            if ('host' === $class && $snapins) {
-                $refs = self::snapinAssignments($data);
+            if ('host' === $class && ($snapins || $printers)) {
+                $snapinRefs = $snapins ? self::snapinAssignments($data) : [];
+                $printerRefs = $printers ? self::printerAssignments($data) : [];
                 $hostRefs = $data ? self::originRefs('host', array_map(static function (array $record): array {
                     return ['hostId' => $record['id']];
                 }, $data), $serverId) : [];
                 foreach ($data as &$record) {
-                    if (isset($refs[$record['id']])) {
+                    if (isset($snapinRefs[$record['id']])) {
                         $record['snapinHost'] = $hostRefs[$record['id']];
-                        $record['snapinAssignmentIds'] = $refs[$record['id']];
+                        $record['snapinAssignmentIds'] = $snapinRefs[$record['id']];
+                    }
+                    if (isset($printerRefs[$record['id']])) {
+                        $record['printerHost'] = $hostRefs[$record['id']];
+                        $record['printerAssignmentIds'] = $printerRefs[$record['id']];
                     }
                 }
                 unset($record);
@@ -299,6 +313,9 @@ final class V2PeerExport extends FOGBase
                 $result['imageAssignments'] = 1;
                 $result['snapinAssignments'] = 1;
                 $result['hostSettings'] = 1;
+            }
+            if ($printerExport) {
+                $result['printerAssignments'] = 1;
             }
             return [$result, $page];
         });
@@ -413,6 +430,47 @@ final class V2PeerExport extends FOGBase
                 continue;
             }
             $refs[$host][] = $snapin;
+        }
+        return $refs;
+    }
+
+    /** Direct, locally assigned printer references visible to the paired token. */
+    private static function printerAssignments(array $hosts): array
+    {
+        $token = RouteAuth::bearerTokenID();
+        if (!$hosts || $token < 1
+            || !RemotePrinterCatalog::mayExport(new APIToken($token))
+            || !HttpsOnly::requestIsHttps($_SERVER, (string)self::getSetting('FOG_API_TRUSTED_PROXIES'))
+        ) {
+            return [];
+        }
+        $ids = array_column($hosts, 'id');
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $scope = Authorization::scopedObjectWhere('printer', 'pID') ?? '1=1';
+        $query = self::$DB->link()->prepare(
+            "SELECT paHostID,pID,pConfig FROM printerAssoc JOIN printers ON pID=paPrinterID
+             WHERE paRemoteApplied=0 AND paHostID IN ($marks) AND ($scope)
+             ORDER BY paHostID,pID LIMIT 100001"
+        );
+        $query->execute($ids);
+        $rows = $query->fetchAll(\PDO::FETCH_ASSOC);
+        if (count($rows) > 100000) {
+            return [];
+        }
+        $refs = [];
+        foreach ($ids as $id) {
+            if (Authorization::objectInScope('host', $id)) {
+                $refs[$id] = [];
+            }
+        }
+        $visible = [];
+        foreach ($rows as $row) {
+            $host = (int)$row['paHostID'];
+            $printer = (int)$row['pID'];
+            if (isset($refs[$host]) && ($visible[$printer] ??= Printer::knownType((string)$row['pConfig']) !== null
+                && Authorization::objectInScope('printer', $printer))) {
+                $refs[$host][] = $printer;
+            }
         }
         return $refs;
     }
