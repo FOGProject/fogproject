@@ -225,13 +225,20 @@ WEB_server_engine='apache2'
 SVC_user='fogproject'
 ## End of FOG Settings
 EOF
+    # The script runs from a copy whose lock is a stub: the lock belongs to the
+    # whole machine, and it has its own test, installer-lock.test.sh.
+    tree="$rv/tree"
+    mkdir "$tree"
+    cp -r "$repo/bin" "$repo/lib" "$tree/"
+    ln -s "$repo/packages" "$tree/packages"
+    echo 'takeInstallLock() { :; }' > "$tree/lib/common/installlock.sh"
     # run <su|sudo>: --checkout from the newer commit back to the recorded one.
     revert_case() {
         git -C "$co" checkout -q working-1.6
         : > "$log"
         local sudo_uid=""
         [[ $1 == sudo ]] && sudo_uid=1000
-        (cd "$repo/bin" && unshare -r env \
+        (cd "$tree/bin" && unshare -r env \
             PATH="$stub:$PATH" RUNUSER_LOG="$log" SUDO_UID="$sudo_uid" \
             fogprogramdir="$prog" systemctl=yes \
             bash ./revertupdate.sh --checkout --yes >"$rv/out" 2>&1)

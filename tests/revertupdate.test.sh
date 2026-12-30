@@ -67,6 +67,13 @@ GITREPO="$WORK/checkout"
 BACKUPS="$WORK/backups"
 DUMPS="$BACKUPS/fogDBbackups"
 mkdir -p "$STUB" "$PROG" "$DUMPS" "$GITREPO/packages/web/src/Base"
+# The script runs from a copy whose lock is a stub: the lock belongs to the whole
+# machine, and it has its own test, installer-lock.test.sh.
+TREE="$WORK/tree"
+mkdir "$TREE"
+cp -r "$REPO/bin" "$REPO/lib" "$TREE/"
+ln -s "$REPO/packages" "$TREE/packages"
+echo 'takeInstallLock() { :; }' > "$TREE/lib/common/installlock.sh"
 
 # The mysql stub answers the schema read and logs everything else. It must
 # SUCCEED on the destructive calls, so that anything past a guard runs to
@@ -143,7 +150,7 @@ mkdump "$DUMPS/fog_sql_4650_20260902_120000.sql" 415
 
 run() {
     : > "$LOG"
-    out=$(cd "$REPO/bin" && unshare -r env \
+    out=$(cd "$TREE/bin" && unshare -r env \
         PATH="${GITSTUB:+$GITSTUB:}$STUB:$PATH" \
         STUBLOG="$LOG" \
         FAKE_LIVE_SCHEMA="${LIVE:-415}" \
