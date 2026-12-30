@@ -670,6 +670,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\TaskHandling\\FosProgress' => __DIR__ . '/../..' . '/src/TaskHandling/FosProgress.php',
         'FOG\\TaskHandling\\MaintenanceInventory' => __DIR__ . '/../..' . '/src/TaskHandling/MaintenanceInventory.php',
         'FOG\\TaskHandling\\TaskError' => __DIR__ . '/../..' . '/src/TaskHandling/TaskError.php',
+        'FOG\\TaskHandling\\TaskHealth' => __DIR__ . '/../..' . '/src/TaskHandling/TaskHealth.php',
         'FOG\\TaskHandling\\TaskQueue' => __DIR__ . '/../..' . '/src/TaskHandling/TaskQueue.php',
         'FOG\\TaskHandling\\TaskingElement' => __DIR__ . '/../..' . '/src/TaskHandling/TaskingElement.php',
         'FOG\\Util\\ArchiveOperationSnapshot' => __DIR__ . '/../..' . '/src/Util/ArchiveOperationSnapshot.php',

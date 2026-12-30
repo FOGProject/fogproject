@@ -300,8 +300,11 @@
             // A task with no transfer data (queued, a snapin task, any
             // non-imaging task) has nothing to show here -- rendering the
             // fields anyway reads as "/ of (/min)" with an empty bar.
+            var warning = row.healthWarning
+              ? '<div class="badge text-bg-warning text-wrap">' + $.escapeHtml(row.healthWarning) + '</div>'
+              : '';
             if (!row.dataTotal) {
-              return '';
+              return warning;
             }
             // The bar comes first, so the ellipsis cuts the text, not it.
             return taskProgressBar(data, row.pct)
@@ -314,7 +317,8 @@
               + $.escapeHtml(row.dataTotal)
               + ' ('
               + $.escapeHtml(row.bpm)
-              + '/min)';
+              + '/min)'
+              + (warning ? '<br>' + warning : '');
           },
           targets: 8
         }

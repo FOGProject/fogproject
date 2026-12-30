@@ -717,6 +717,7 @@ class Route extends FOGBase
             'readTokenHash',
             // The per-task report token's hash for the report endpoints.
             'reportTokenHash',
+            'healthEvidence',
             // The per-task upload token's hash for a capture upload (#3028).
             'uploadTokenHash',
             // Internal binding until the archive delivery history surface lands.
@@ -895,6 +896,7 @@ class Route extends FOGBase
             // Only service/hostinfo.php sets it. A REST caller choosing it
             // could name a token hash that the report endpoints accept.
             'reportTokenHash',
+            'healthEvidence',
             // Only service/hostinfo.php sets it. A REST caller choosing it
             // could name a token hash that a capture upload accepts (#3028).
             'uploadTokenHash',

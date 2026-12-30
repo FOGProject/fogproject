@@ -549,7 +549,9 @@
       return '<tr><td>' + host + '</td><td>'
         + $.escapeHtml(r.tasktypename || '') + '</td><td>'
         + $.escapeHtml(r.taskstatename || '') + '</td><td>'
-        + progress + '</td></tr>';
+        + progress + (r.healthWarning
+          ? '<div class="badge text-bg-warning text-wrap">' + $.escapeHtml(r.healthWarning) + '</div>'
+          : '') + '</td></tr>';
     }
 
     function draw(res) {

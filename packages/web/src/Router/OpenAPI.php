@@ -8272,7 +8272,11 @@ class OpenAPI extends FOGBase
                     [
                         'content' => ['application/json' => ['schema' => [
                             'type' => 'object',
-                            'required' => ['mac', 'fogreporttoken', 'bytes_done', 'bytes_total', 'rate_bps', 'elapsed_s', 'remaining_s'],
+                            'required' => ['mac', 'fogreporttoken'],
+                            'anyOf' => [
+                                ['required' => ['bytes_done', 'bytes_total', 'rate_bps', 'elapsed_s', 'remaining_s']],
+                                ['required' => ['transfer']],
+                            ],
                             'properties' => [
                                 'mac' => ['type' => 'string'],
                                 'fogreporttoken' => ['type' => 'string', 'writeOnly' => true, 'description' => _('The report token of the host\'s task: 64 lowercase hex characters.')],
@@ -8283,7 +8287,18 @@ class OpenAPI extends FOGBase
                                 'remaining_s' => ['type' => 'integer', 'minimum' => 0],
                                 'percent' => ['type' => 'number', 'minimum' => 0, 'maximum' => 100, 'description' => _('Worked out from the bytes when absent.')],
                                 'link_mbps' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 400000],
-                                'partition_bytes' => ['type' => 'integer', 'minimum' => 1, 'description' => _('The size of the partition a capture reads.')]
+                                'partition_bytes' => ['type' => 'integer', 'minimum' => 1, 'description' => _('The size of the partition a capture reads.')],
+                                'transfer' => [
+                                    'type' => 'object',
+                                    'description' => _('Native deployment transfer event. Omit measurements for a phase-only event.'),
+                                    'required' => ['attempt', 'segment', 'sequence', 'ended'],
+                                    'properties' => [
+                                        'attempt' => ['type' => 'string', 'pattern' => '^[0-9a-f]{32}$'],
+                                        'segment' => ['type' => 'integer', 'minimum' => 1],
+                                        'sequence' => ['type' => 'integer', 'minimum' => 1],
+                                        'ended' => ['type' => 'boolean'],
+                                    ],
+                                ],
                             ]
                         ]]]
                     ]

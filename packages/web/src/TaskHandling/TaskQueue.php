@@ -914,6 +914,7 @@ class TaskQueue extends TaskingElement
                 }
             }
             if (null !== $prepare) {
+                $fields['healthEvidence'] = null;
                 $fields['stateID'] = self::getProgressState();
                 $fields['checkInTime'] = self::niceDate()->format('Y-m-d H:i:s');
                 $updates = FirmwareApproval::isFirmwareFirst($this->Task);
@@ -938,6 +939,19 @@ class TaskQueue extends TaskingElement
                 'subjectLabel' => BootToken::label($this->Task, self::$Host),
                 'renderable' => 1
             ]);
+            $healthAttempt = '';
+            if ($this->imagingTask && !$this->Task->isCapture() && !$this->Task->isHostless()) {
+                // A new native admission replaces observations from the previous boot.
+                $fields['healthEvidence'] = null;
+                $token = ReportToken::posted();
+                if ('1' === (string)self::requestParam('transfer_health')
+                    && !$this->Task->isDebug()
+                    && '' === ReportToken::refusalForHash((string)$this->Task->get('reportTokenHash'), $token)
+                ) {
+                    $healthAttempt = bin2hex(random_bytes(16));
+                    $fields['healthEvidence'] = json_encode(['attempt' => $healthAttempt], JSON_THROW_ON_ERROR);
+                }
+            }
             if ($fromFirmware) {
                 $fields['firmwareStage'] = FirmwareApproval::STAGE_JOINED;
             } elseif ($MulticastSession
@@ -1078,6 +1092,9 @@ class TaskQueue extends TaskingElement
                 echo '##@GO nofirmware';
             } else {
                 echo '##@GO';
+            }
+            if ('' !== $healthAttempt) {
+                echo ' health=' . $healthAttempt;
             }
         } catch (DeployRefused $e) {
             // A refused unicast deploy has not started, whatever state it

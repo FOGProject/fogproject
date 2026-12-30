@@ -126,9 +126,9 @@ class FosProgress extends FOGBase
      * @param Task  $Task   the host's imaging task
      * @param array $report what parse() returned
      *
-     * @return void
+     * @return bool Whether the progress fields were stored.
      */
-    public static function apply(Task $Task, array $report): void
+    public static function apply(Task $Task, array $report): bool
     {
         $percent = round($report['percent'], 2);
         $Task->set('bpm', Task::formatRate($report['rate_bps'] * 60.0))
@@ -141,11 +141,11 @@ class FosProgress extends FOGBase
         if (null !== $report['link_mbps']) {
             $Task->set('linkMbps', $report['link_mbps']);
         }
-        $Task->save();
-        if (null === $report['partition_bytes'] || !$Task->isCapture()) {
-            return;
+        $saved = $Task->save();
+        if (null !== $report['partition_bytes'] && $Task->isCapture()) {
+            $Task->addCapturedSize((string)$report['partition_bytes']);
         }
-        $Task->addCapturedSize((string)$report['partition_bytes']);
+        return (bool)$saved;
     }
     /**
      * Seconds as HH:MM:SS, the form partclone writes.

@@ -103,6 +103,7 @@ class Task extends TaskType
         'dataCopied' => 'taskDataCopied',
         'percent' => 'taskPercentText',
         'dataTotal' => 'taskDataTotal',
+        'healthEvidence' => 'taskHealthEvidence',
         'storagegroupID' => 'taskNFSGroupID',
         'storagenodeID' => 'taskNFSMemberID',
         'NFSFailures' => 'taskNFSFailures',

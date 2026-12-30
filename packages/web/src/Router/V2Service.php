@@ -13,6 +13,7 @@
 
 namespace FOG\Router;
 
+use FOG\TaskHandling\TaskHealth;
 use FOG\Agent\Token;
 use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
@@ -215,6 +216,22 @@ final class V2Service extends FOGBase
         switch ($class) {
             case 'image':
                 return ['captureFacts' => OpenAPI::captureFacts(true)];
+            case 'task':
+                $timestamp = ['type' => ['string', 'null'], 'format' => 'date-time'];
+                return [
+                    'health' => [
+                        'type' => 'object',
+                        'description' => 'Server assessment of the current native deployment transfer.',
+                        'properties' => [
+                            'lastProgressAt' => $timestamp,
+                            'lastProgressAgeSeconds' => ['type' => ['integer', 'null'], 'minimum' => 0],
+                            'warning' => ['type' => ['string', 'null'], 'enum' => ['no_progress', null]],
+                            'lastProgressReportAt' => $timestamp,
+                        ],
+                        'required' => ['lastProgressAt', 'lastProgressAgeSeconds', 'warning', 'lastProgressReportAt'],
+                        'additionalProperties' => false,
+                    ],
+                ];
             case 'plugin':
                 return ['icon' => null];
             case 'webhookendpoint':
@@ -310,6 +327,19 @@ final class V2Service extends FOGBase
     public static function shape($class, array $rows, $only = null)
     {
         switch ($class) {
+            case 'task':
+                if (null === $only || in_array('health', $only, true)) {
+                    $now = time();
+                    $inProgress = (int)self::getProgressState();
+                    foreach ($rows as &$row) {
+                        $row['health'] = TaskHealth::assess(
+                            (string)($row['healthEvidence'] ?? ''),
+                            (int)$row['stateID'] === $inProgress,
+                            $now
+                        );
+                    }
+                }
+                break;
             case 'image':
                 // The facts can be large, so read them only when they are
                 // wanted, with one query for the whole page.
