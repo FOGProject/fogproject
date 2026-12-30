@@ -272,8 +272,8 @@ $t->check('verify refused with ended true keeps the count', true === $mark('A', 
 $repair();
 $t->check('verify refused with an ended that is no boolean is refused', false === $mark('A', 'refused', 3, $refusedOp + ['ended' => 0]) && '3+' === $count());
 $t->check('verify refused with ended false for a node of another key is refused', false === $mark('B', 'refused', 3, $refusedOp + ['ended' => false]) && '3+' === $count());
-$t->check('verify refused with ended false gives the attempt back', true === $mark('A', 'refused', 3, $refusedOp + ['ended' => false]) && '2' === $count());
-$t->check('and only once', true === $mark('A', 'refused', 3, $refusedOp + ['ended' => false]) && '2' === $count());
+$t->check('verify refused with ended false gives the attempt back', true === $mark('A', 'refused', 3, $refusedOp + ['ended' => false]) && '2+' === $count());
+$t->check('and only once', true === $mark('A', 'refused', 3, $refusedOp + ['ended' => false]) && '2+' === $count());
 foreach (['a check' => "'[{}]'", 'a pull that stopped' => 'NULL'] as $what => $failures) {
     $pdo->exec("UPDATE `imageVerifications` SET `ivState` = 'failed', `ivMessage` = 'x', `ivFailures` = $failures WHERE `ivImageID` = 12 AND `ivNodeID` = 3");
     $mark('A', 'unrefused', 3);

@@ -104,9 +104,10 @@ and fail on a node: see "Known gaps".
     when the row already says the same. An older node does not send the refusal
     of a copy with problems, and an older main server ignores it.
     It also takes an optional boolean `ended` (#4446). `false` says that the
-    last copy did not end by itself: the main server then gives the attempt of
-    an open repair back. The node sends it only while there is such a repair.
-    Without `ended` the count stays. A value that is not a boolean is refused.
+    node stops a running copy to the target now: the main server then gives the
+    attempt of an open repair back, and the repair ends. The node sends it only
+    while there is such a repair. Without `ended` the count stays. A value that
+    is not a boolean is refused.
   - `verify waiting` says that the newest copy of an image waits for a node,
     and why (#4190). The node sends a reason code here too, and the main server
     refuses a code that it does not know. The main server gives the row its

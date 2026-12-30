@@ -771,17 +771,17 @@ class ImageVerificationManager extends FOGManagerController
      * image, for the same reason.
      *
      * A refusal that stops a running repair copy gives its attempt back, once
-     * (#4446): the count goes down by one and ivRepairAt is cleared, so the
-     * repair is no longer open and a second call changes nothing. That happens
-     * here, not when the refusal ends: it can last days, and a full pass
-     * records Failed meanwhile.
+     * (#4446): the count goes down by one, and the row goes to Failed when it
+     * has problems, else to Not Verified. So the repair is no longer open. That
+     * happens here, not when the refusal ends: it can last days, and a full
+     * pass records Failed meanwhile.
      *
      * @param int    $imageID The image.
      * @param int    $nodeID  The storage node that gets no files.
      * @param string $reason  Why, as a code of Image::refusalText(). Every
      *                        viewer of the image reads its text.
-     * @param bool   $ended   False when the last copy to the node did not end
-     *                        by itself.
+     * @param bool   $ended   False when FOG stops a running copy to the node
+     *                        now.
      *
      * @throws \InvalidArgumentException For a code that FOG does not know.
      *
@@ -819,11 +819,19 @@ class ImageVerificationManager extends FOGManagerController
             )) {
                 return 0;
             }
+            // The new state ends the open repair, so a second call changes
+            // nothing. ivRepairAt stays: record() needs it to refuse the
+            // Verified result of a pass that began before the mark.
+            // ivState is assigned last, so the problems test reads the old one.
+            $generation = '(SELECT `imageGeneration` FROM `images` WHERE `imageID` = `ivImageID`)';
             self::$DB->link()->prepare(
                 'UPDATE `imageVerifications` SET `ivRepairAttempts` = GREATEST(`ivRepairAttempts`, 1) - 1,'
-                . ' `ivRepairAt` = NULL WHERE `ivImageID` = ? AND `ivNodeID` = ? AND '
-                . self::_openRepairSql('(SELECT `imageGeneration` FROM `images` WHERE `imageID` = `ivImageID`)')
-            )->execute([$imageID, $nodeID]);
+                . ' `ivState` = IF(' . self::problemsSql($generation) . ', ?, ?)'
+                . ' WHERE `ivImageID` = ? AND `ivNodeID` = ? AND ' . self::_openRepairSql($generation)
+            )->execute([ImageIntegrity::FAILED, ImageIntegrity::NOT_VERIFIED, $imageID, $nodeID]);
+            // Again, on the row as it is now: a half copied one is not
+            // confirmed any more.
+            return $this->markRefused($imageID, $nodeID, $reason);
         }
         if ((int)$row[3]) {
             return (new ImageCopyWaitManager())->store($imageID, $nodeID, $reason);
@@ -960,8 +968,8 @@ class ImageVerificationManager extends FOGManagerController
      * ivRepairAt must be set. A Verified result clears it, and so does a
      * Failed one after the window. Without it a Pending row is a request for
      * a check, and an Unavailable row is a copy that no repair is running on.
-     * A refusal that stops an open repair gives its attempt back and clears
-     * ivRepairAt (markRefused()), so the repair is then over.
+     * A refusal that stops an open repair gives its attempt back and ends it
+     * with another state (markRefused()). ivRepairAt stays.
      * _openRepairSql() is the same rule for a statement.
      *
      * @param string      $state         The row's ivState.
