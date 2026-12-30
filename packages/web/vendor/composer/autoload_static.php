@@ -677,6 +677,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Util\\Attention' => __DIR__ . '/../..' . '/src/Util/Attention.php',
         'FOG\\Util\\BackgroundOperationOverview' => __DIR__ . '/../..' . '/src/Util/BackgroundOperationOverview.php',
         'FOG\\Util\\BackgroundOperationProvider' => __DIR__ . '/../..' . '/src/Util/BackgroundOperationProvider.php',
+        'FOG\\Util\\BiosCredential' => __DIR__ . '/../..' . '/src/Util/BiosCredential.php',
         'FOG\\Util\\CaptureFacts' => __DIR__ . '/../..' . '/src/Util/CaptureFacts.php',
         'FOG\\Util\\CaptureLeftovers' => __DIR__ . '/../..' . '/src/Util/CaptureLeftovers.php',
         'FOG\\Util\\ChunkIndexOverview' => __DIR__ . '/../..' . '/src/Util/ChunkIndexOverview.php',
