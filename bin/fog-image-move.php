@@ -31,11 +31,8 @@ const BLOCK = 1048576;
 const JOBS = '/.fog-image-move/';
 // The age at which a job folder that nobody uses goes away.
 const OLD_JOB = 86400;
-
-/** A copy that ends. The message is the reason code for result.json. */
-final class CopyEnds extends \RuntimeException
-{
-}
+// A copy that ends throws a DomainException. Its message is the reason code for
+// result.json.
 
 /** Runs a program from an argument list, with no shell. */
 function runChild(array $argv, callable $wanted): int
@@ -50,7 +47,7 @@ function runChild(array $argv, callable $wanted): int
             $wanted();
             usleep(20000);
         }
-    } catch (CopyEnds $end) {
+    } catch (\DomainException $end) {
         proc_terminate($child, 9);
         throw $end;
     } finally {
@@ -149,11 +146,11 @@ function readThrough(string $path, ?string $copy, callable $wanted): array
 {
     $in = @fopen($path, 'rbe');
     if (!$in) {
-        throw new CopyEnds('read');
+        throw new \DomainException('read');
     }
     $out = null === $copy ? null : @fopen($copy, 'xbe');
     if (false === $out) {
-        throw new CopyEnds('write');
+        throw new \DomainException('write');
     }
     $size = 0;
     $hash = hash_init('sha256');
@@ -161,17 +158,17 @@ function readThrough(string $path, ?string $copy, callable $wanted): array
         $wanted();
         $bytes = fread($in, BLOCK);
         if (false === $bytes || ('' === $bytes && !feof($in))) {
-            throw new CopyEnds('read');
+            throw new \DomainException('read');
         }
         if ($out && '' !== $bytes && @fwrite($out, $bytes) !== strlen($bytes)) {
-            throw new CopyEnds('write');
+            throw new \DomainException('write');
         }
         hash_update($hash, $bytes);
         $size += strlen($bytes);
     }
     fclose($in);
     if ($out && !fclose($out)) {
-        throw new CopyEnds('write');
+        throw new \DomainException('write');
     }
     return [$size, hash_final($hash)];
 }
@@ -203,10 +200,10 @@ function walk(string $from, ?string $to, callable $wanted, string $below = ''): 
     $names = @scandir($from . $below);
     $stat = @stat($from . $below);
     if (false === $names || false === $stat) {
-        throw new CopyEnds('read');
+        throw new \DomainException('read');
     }
     if (null !== $to && '' !== $below && !@mkdir($to . $below, 0700)) {
-        throw new CopyEnds('write');
+        throw new \DomainException('write');
     }
     $found = [];
     foreach (array_diff($names, ['.', '..']) as $name) {
@@ -219,14 +216,14 @@ function walk(string $from, ?string $to, callable $wanted, string $below = ''): 
             $before = @stat($from . $path);
             $found[substr($path, 1)] = $read = readThrough($from . $path, null === $to ? null : $to . $path, $wanted);
             if (!$before || $read[0] !== $before['size']) {
-                throw new CopyEnds('read');
+                throw new \DomainException('read');
             }
             if (null !== $to) {
                 keepFacts($to . $path, $before);
             }
         } else {
             // A link, a device, a pipe or a socket.
-            throw new CopyEnds('' === $type ? 'read' : 'type');
+            throw new \DomainException('' === $type ? 'read' : 'type');
         }
     }
     if (null !== $to) {
@@ -240,7 +237,7 @@ function walk(string $from, ?string $to, callable $wanted, string $below = ''): 
 function keepFacts(string $path, array $stat): void
 {
     if (!@chmod($path, $stat['mode'] & 0777) || !@touch($path, $stat['mtime'], $stat['mtime'])) {
-        throw new CopyEnds('write');
+        throw new \DomainException('write');
     }
 }
 
@@ -261,11 +258,11 @@ function compareManifest(array $files, array $manifest): string
 function copyImage(array $plan, callable $wanted): string
 {
     if (!removeTree($plan['to']) || !makeCopy($plan['to'])) {
-        throw new CopyEnds('write');
+        throw new \DomainException('write');
     }
     $source = walk($plan['from'], $plan['to'], $wanted);
     if (0 !== runChild(['sync', '-f', '--', $plan['to']], $wanted)) {
-        throw new CopyEnds('sync');
+        throw new \DomainException('sync');
     }
     foreach (array_keys(array_filter($source)) as $name) {
         // The next read must come from the disk. A dd that cannot do this leaves
@@ -276,7 +273,7 @@ function copyImage(array $plan, callable $wanted): string
     ksort($source, SORT_STRING);
     ksort($copy, SORT_STRING);
     if ($copy !== $source) {
-        throw new CopyEnds('compare');
+        throw new \DomainException('compare');
     }
     $word = compareManifest(array_filter($source), $plan['manifest']);
     $wanted();
@@ -337,7 +334,7 @@ removeOldJobs($home . JOBS, $token);
 $wanted = static function () use ($dir): void {
     clearstatcache(true, "$dir/stop");
     if (file_exists("$dir/stop")) {
-        throw new CopyEnds('stopped');
+        throw new \DomainException('stopped');
     }
 };
 $result = ['token' => $token, 'state' => 'failed', 'manifest' => 'none', 'reason' => 'plan'];
@@ -347,7 +344,7 @@ if (null !== $plan) {
         $result['manifest'] = copyImage($plan, $wanted);
         $result['state'] = 'copied';
         $result['reason'] = '';
-    } catch (CopyEnds $end) {
+    } catch (\DomainException $end) {
         $result['reason'] = $end->getMessage();
         removeTree($plan['to']);
     }

@@ -6,6 +6,9 @@
  *
  * tests/fogssh-pool-archive-capability.test.php covers the headers themselves.
  *
+ * It uses no database. It names FOG_TEST_DSN because only the CI job with that
+ * variable allows `unshare`, which the real mounts need. The other job skips them.
+ *
  * Usage: php tests/fogssh-pool-check.test.php
  * Exit status 0 = pass or skip, 1 = fail.
  */
@@ -86,7 +89,7 @@ if (0 === $code && '' !== $real) {
         && !$ssh->matchesCapturePool("$work/plain", "$work/plain", ''));
 } else {
     echo 'SKIP real mounts: no namespace or no findmnt here (', implode(' ', $said), ")\n";
-    $t->check('CI allows unshare', 'true' !== getenv('CI'));
+    $t->check('a machine that lets a user make a namespace runs them', '0' !== trim((string)@file_get_contents('/proc/sys/kernel/apparmor_restrict_unprivileged_userns')));
 }
 $ssh->disconnect();
 $t->finish();
