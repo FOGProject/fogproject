@@ -5104,9 +5104,6 @@ msgstr ""
 msgid "Create New Immediate"
 msgstr "Create New %s"
 
-msgid "Create New Ipxe Menu"
-msgstr ""
-
 #, fuzzy
 msgid "Create New LDAP Group"
 msgstr "Create New %s"
@@ -5202,6 +5199,9 @@ msgstr "Create New %s"
 #, fuzzy
 msgid "Create New Windows Key"
 msgstr "Create New %s"
+
+msgid "Create New iPXE Menu"
+msgstr ""
 
 #, fuzzy
 msgid "Create New ntfy Account"
@@ -10733,10 +10733,6 @@ msgid "List All Images"
 msgstr "List All %s"
 
 #, fuzzy
-msgid "List All Ipxe Menus"
-msgstr "List All %s"
-
-#, fuzzy
 msgid "List All LDAP Groups"
 msgstr "List All %s"
 
@@ -10839,6 +10835,10 @@ msgstr "Printers"
 #, fuzzy
 msgid "List All Windows Keys"
 msgstr "Windows 8"
+
+#, fuzzy
+msgid "List All iPXE Menus"
+msgstr "List All %s"
 
 #, fuzzy
 msgid "List All ntfy Accounts"

@@ -5106,9 +5106,6 @@ msgstr "Neue Image erstellen"
 msgid "Create New Immediate"
 msgstr "Neuen Schlüssel erstellen"
 
-msgid "Create New Ipxe Menu"
-msgstr "Neue Ipxe Menu erstellen"
-
 #, fuzzy
 msgid "Create New LDAP Group"
 msgstr "Neuen Schlüssel erstellen"
@@ -5203,6 +5200,9 @@ msgstr "Neuen Drucker erstellen"
 #, fuzzy
 msgid "Create New Windows Key"
 msgstr "Neuen Drucker erstellen"
+
+msgid "Create New iPXE Menu"
+msgstr "Neue Ipxe Menu erstellen"
 
 #, fuzzy
 msgid "Create New ntfy Account"
@@ -10736,9 +10736,6 @@ msgstr "Alle Hosts auflisten"
 msgid "List All Images"
 msgstr "Alle Images auflisten"
 
-msgid "List All Ipxe Menus"
-msgstr "Alle Ipxe Menus auflisten"
-
 #, fuzzy
 msgid "List All LDAP Groups"
 msgstr "Alle Gruppes auflisten"
@@ -10833,6 +10830,9 @@ msgstr "Alle Druckers auflisten"
 #, fuzzy
 msgid "List All Windows Keys"
 msgstr "Windows Keys"
+
+msgid "List All iPXE Menus"
+msgstr "Alle Ipxe Menus auflisten"
 
 #, fuzzy
 msgid "List All ntfy Accounts"
