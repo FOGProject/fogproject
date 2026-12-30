@@ -24,6 +24,7 @@ require_once __DIR__ . '/lib/image-move-rig.php';
 use FOG\Items\Image;
 use FOG\Items\StorageNode;
 use FOG\Net\FOGSSH;
+use FOG\Net\NetworkScopes;
 use FOG\Service\NodeWrites;
 use FOG\Util\ImageEngineChange;
 use FOG\Util\ImageMoveJob;
@@ -857,6 +858,12 @@ $kept = [
     'a changed old folder' => [static function () use ($old): void {
         file_put_contents("$old/late", 'x');
     }, true, 'The old files changed'],
+    'an old folder with a new folder in it' => [static function () use ($old): void {
+        mkdir("$old/late");
+    }, true, 'The old files changed'],
+    'an old folder with a new link in it' => [static function () use ($old): void {
+        symlink('/srv/snapins', "$old/late");
+    }, true, 'The old files changed'],
     'an old folder that is a link' => [static function () use ($old, $m): void {
         rename($old, $m->from . '/kept');
         symlink($m->from . '/kept', $old);
@@ -1503,6 +1510,7 @@ $snapins = static function (int $nodeID, string $column, string $path) use ($r):
     }
 };
 $has = 'The folder of the image also has the snapins of a storage node. FOG does not move it.';
+$stays = 'FOG does not delete the old folder, because it also has the snapins of a storage node. Move them to another folder and change the snapin path of that storage node.';
 $bad = [
     'the image folder' => [1, 'ngmSnapinPath', $old], 'a folder in it, with a slash' => [1, 'ngmSnapinPath', "$old/snapins/"],
     'the SSL folder in it' => [1, 'ngmSSLPath', "$old/ssl"], 'another record of the machine' => [2, 'ngmSnapinPath', "$old/snapins"],
@@ -1533,16 +1541,126 @@ foreach ($bad as $what => [$nodeID, $column, $path]) {
     $at('switched');
     $set();
     $m->pass();
-    [$sees, $other] = $readers();
-    // The look for another image comes first. It cannot read the store of record 2.
-    $isSaid = 2 === $nodeID ? 0 === strpos($sees, "{$waits}Another image uses") : "$waits$has" === $sees && "{$waits}This image cannot be moved now." === $other;
-    $t->check("snapins, $what: switched waits with the old folder in its place: $sees $other", 'switched' === $m->state() && $before === MoveRig::tree($old)
-        && [] === CurrentMoveTestSsh::$renames && $isSaid);
+    $t->check("snapins, $what: switched waits with the old folder in its place: " . json_encode($readers()), 'switched' === $m->state()
+        && $before === MoveRig::tree($old) && [] === CurrentMoveTestSsh::$renames && array_fill(0, 3, "$waits$stays") === $readers());
     $at('retiring');
     $set();
     $m->pass();
-    $t->check("snapins, $what: retiring deletes nothing: " . $m->reason(), 'retiring' === $m->state() && $has === $m->reason() && MoveRig::isWhole($m->aside('old')));
+    $t->check("snapins, $what: retiring deletes nothing: " . $m->reason(), 'retiring' === $m->state() && $stays === $m->reason() && MoveRig::isWhole($m->aside('old')));
 }
+// The two paths differ as text, and only the node can tell that they are one.
+$links = [
+    'the pool is behind a link' => ['/data/images/win11/snapins', ['from' => ['realpath' => '/data/images']], []],
+    'the snapin folder is behind a link' => ['/srv/snapins', [], ['/srv/snapins' => ['realpath' => "$old/snapins"]]]
+];
+$noAnswer = 'The storage node gives no answer about the snapin folder /srv/snapins, so FOG cannot tell whether it is in the folder of the image.';
+foreach ($links + ['the snapin folder does not answer' => ['/srv/snapins', [], ['/srv/snapins' => ['hung' => true]]]] as $what => [$path, $pools, $more]) {
+    $isHung = !isset($links[$what]);
+    $set = static function () use ($snapins, $m, $path, $pools, $more): void {
+        $snapins(1, 'ngmSnapinPath', $path);
+        $m->mounted($pools, $more);
+    };
+    $at('');
+    $set();
+    $said = $ask($request);
+    $t->check("snapins, $what: no start: $said", '409 ' . ($isHung ? $noAnswer : $has) === $said && '' === $m->state());
+    foreach (['queued', 'staged', 'switched', 'retiring'] as $state) {
+        $at($state);
+        $set();
+        $m->pass();
+        $isNew = in_array($state, ['switched', 'retiring'], true);
+        $t->check("snapins, $what: $state: " . $m->reason(), ($isNew || $isHung ? $state : 'failed') === $m->state()
+            && 0 === strpos($m->reason(), $isHung ? $noAnswer : ($isNew ? $stays : $has)) && MoveRig::isWhole('retiring' === $state ? $m->aside('old') : $old)
+            && [] === CurrentMoveTestSsh::$renames);
+    }
+}
+$at('');
+$snapins(1, 'ngmSnapinPath', '/srv/snapins');
+$m->mounted([], ['/srv/snapins' => ['realpath' => '']]);
+$t->check('snapins, a snapin folder that is not there: the move runs to its end', '' === $ask($request) && $m->until('') && !file_exists($old));
+
+// ==== The end of a move whose old folder has snapins.
+$byHand = 'delete the folder by hand';
+$one = "The folder %s also has the snapins of a storage node. Do not delete it. Move the snapins to another folder first, and change the snapin path of that storage node.";
+$at('switched');
+$snapins(1, 'ngmSnapinPath', "$old/snapins");
+mkdir("$old/snapins");
+file_put_contents("$old/snapins/setup.exe", 'x');
+$m->pass();
+$t->check('a snapin that is new in the old folder: the reason names the snapins, and the job waits: ' . $m->reason(), 'switched' === $m->state() && $stays === $m->reason());
+foreach (['switched', 'retiring'] as $state) {
+    foreach (['has snapins', 'does not answer'] as $case) {
+        $at($state);
+        $folder = 'switched' === $state ? $old : $m->aside('old');
+        $snapins(1, 'ngmSnapinPath', 'has snapins' === $case ? "$old/snapins" : '/srv/snapins');
+        $m->mounted([], ['/srv/snapins' => ['hung' => true]]);
+        'retiring' === $state && $r->sql('UPDATE imageMoveJobs SET imjDeleting = 1');
+        $make['changed']();
+        $m->pass();
+        $said = $m->audit();
+        $t->check("$state, the new files changed, and the old folder $case: $said", '' === $m->state() && 0 === strpos($said, 'image.move.kept')
+            && false !== strpos($said, sprintf($one, $folder)) && false === strpos($said, $byHand)
+            && MoveRig::isWhole($folder));
+        $t->check("$state, the new files changed, and the old folder $case: the service log has it", false !== strpos((string)file_get_contents($r->log), sprintf($one, $folder)));
+    }
+}
+$several = 'One of these folders also has the snapins of a storage node. Do not delete them. Move the snapins to another folder first, and change the snapin path of that storage node.';
+$cancels = [
+    'the path as text' => static function () use ($snapins, $old): void {
+        $snapins(1, 'ngmSnapinPath', "$old/snapins");
+    },
+    'a link that a look of the service found' => static function () use ($snapins, $m, $old): void {
+        $snapins(1, 'ngmSnapinPath', '/srv/snapins');
+        $m->mounted([], ['/srv/snapins' => ['realpath' => "$old/snapins"]]);
+        $m->pass();
+        $m->mounted(null);
+    },
+    'a new snapin path that is a link' => static function () use ($snapins, $m, $old): void {
+        $snapins(1, 'ngmSnapinPath', '/srv/new-link');
+        $m->mounted([], ['/srv/new-link' => ['realpath' => "$old/snapins"]]);
+    },
+    'a new snapin path, and the node is off' => static function () use ($snapins, $m): void {
+        $snapins(1, 'ngmSnapinPath', '/srv/new-off');
+        $m->mounted(null);
+    }
+];
+foreach ($cancels as $what => $set) {
+    foreach (['switched', 'retiring'] as $state) {
+        foreach ([true, false] as $isSeen) {
+            $at($state);
+            $set();
+            $isSeen ? $r->may('image.edit', 'image.view', 'storagenode.view') : $r->may('image.edit', 'image.view');
+            $dialog = ImageMoveJob::status(1)['snapins'];
+            $said = ImageMoveJob::cancel(1)['text'];
+            $r->may('*');
+            $full = 'retiring' === $state ? $several : sprintf($one, $old);
+            $want = 'switched' === $state && !$isSeen ? sprintf(str_replace('The folder %s', 'The old folder', $one)) : $full;
+            $t->check("keep the old files in $state, $what, " . ($isSeen ? 'sees' : 'does not see') . " the node: $said", $want === $dialog
+                && $want === substr($said, -strlen($want)) && false === strpos($said, 'by hand') && false !== strpos($m->audit(), $full)
+                && false === strpos($m->audit(), 'by hand'));
+        }
+    }
+}
+$at('switched');
+$snapins(1, 'ngmSnapinPath', '/srv/new-normal');
+$t->check('keep the old files, and a new snapin path that is elsewhere: ' . json_encode(ImageMoveJob::status(1)['snapins']), '' === ImageMoveJob::status(1)['snapins']
+    && false !== strpos(ImageMoveJob::cancel(1)['text'], $byHand));
+
+// ==== A name of a storage node is looked up again at each look for work.
+foreach (['queued', 'staged'] as $state) {
+    $at($state);
+    // Record 3 is another machine. Its name did not resolve once.
+    $r->sql("UPDATE nfsGroupMembers SET ngmHostname = 'localhost' WHERE ngmID = 3");
+    $snapins(1, 'ngmSnapinPath', '/opt/fog/snapins');
+    $r->db->prepare('UPDATE nfsGroupMembers SET ngmSnapinPath = ? WHERE ngmID = 3')->execute(["$old/snapins"]);
+    NetworkScopes::forgetAddresses();
+    NetworkScopes::addressesByNode([['address' => 'localhost']], static function (): array {
+        return [];
+    });
+    $m->pass();
+    $t->check("$state: one failed look for a name is over at the next look: " . $m->reason(), !in_array($m->state(), ['failed', $state], true));
+}
+NetworkScopes::forgetAddresses();
 foreach ([
     'the usual folder' => '/opt/fog/snapins', 'beside the image' => $m->from . '/snapins', 'a name that starts the same' => $old . '-snapins',
     'the pool, above the image' => $m->from, 'no folder' => ''

@@ -100,10 +100,11 @@ class MoveRig
      *
      * @param array|null $folders changes for `from` and `to`, as
      *                            PoolSshStub::folder(). Null: no answer
+     * @param array      $more    path => changes, for other folders
      */
-    public function mounted(?array $folders = []): void
+    public function mounted(?array $folders = [], array $more = []): void
     {
-        $said = null;
+        $said = null === $folders ? null : $more;
         foreach (null === $folders ? [] : ['from', 'to'] as $side) {
             // The usual free space of the stub is less than a move needs.
             $said[$this->$side] = ($folders[$side] ?? []) + ['size' => '9000000000 1000 8000000000'];

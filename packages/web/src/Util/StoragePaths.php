@@ -2238,26 +2238,33 @@ class StoragePaths extends FOGBase
     }
 
     /**
-     * Is the snapin or the SSL folder of a record of the machine of this node
-     * one of these folders, or in one? A record that can be this machine
-     * counts, because the caller deletes the folder. A snapin folder above or
-     * beside them does not count. It compares text, as overlaps().
+     * The snapin and the SSL folder of each record of the machine of this node.
+     * A record that can be this machine counts, because the caller deletes a
+     * folder there.
      *
-     * @param int      $nodeID  The node.
-     * @param string[] $folders Full paths on the node.
+     * @return string[]
      */
-    public static function hasSnapinsIn(int $nodeID, array $folders): bool
+    public static function snapinFolders(int $nodeID): array
     {
         $nodes = self::nodeRows(false);
         [$here, $unknown] = self::machineOf($nodeID, $nodes, self::machineMarks(false));
-        foreach (self::storesOf(array_intersect_key($nodes, $here + $unknown), false) as $store) {
-            if (!in_array($store['column'], ['ngmSnapinPath', 'ngmSSLPath'], true)) {
-                continue;
-            }
-            foreach ($folders as $folder) {
-                if (0 === strpos(StorageNode::plainPath($store['path']) . '/', StorageNode::plainPath($folder) . '/')) {
-                    return true;
-                }
+        $stores = array_filter(self::storesOf(array_intersect_key($nodes, $here + $unknown), false), static function (array $store): bool {
+            return in_array($store['column'], ['ngmSnapinPath', 'ngmSSLPath'], true);
+        });
+        return array_values(array_unique(array_column($stores, 'path')));
+    }
+
+    /**
+     * Is a folder one of these, or in one? A folder above or beside them is
+     * not. It compares text, as overlaps().
+     *
+     * @param string[] $folders
+     */
+    public static function isInFolders(string $path, array $folders): bool
+    {
+        foreach ($folders as $folder) {
+            if (0 === strpos(StorageNode::plainPath($path) . '/', StorageNode::plainPath($folder) . '/')) {
+                return true;
             }
         }
         return false;

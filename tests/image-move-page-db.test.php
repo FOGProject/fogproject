@@ -213,6 +213,13 @@ foreach ([
         && ('retiring' === $state) === in_array('This folder can be incomplete.', $lines, true));
 }
 
+$at('switched');
+$plain = $post('currentmovestatus')[1];
+$rig->db->prepare('UPDATE nfsGroupMembers SET ngmSnapinPath = ? WHERE ngmID = 1')->execute([$m->from . '/win11/snapins']);
+$body = $post('currentmovestatus')[1];
+$t->check("snapins in the old folder: the dialog says so, and it is another dialog than before: $body[confirm]", false === strpos($plain['confirm'], 'snapins')
+    && false !== strpos($body['confirm'], 'also has the snapins of a storage node. Do not delete it.') && $plain['shown'] !== $body['shown']);
+
 // ------------------------------------------------------- 4. what a site hides
 $at('');
 $rig->sql('UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = ' . MoveRig::TO);

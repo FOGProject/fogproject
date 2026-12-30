@@ -174,6 +174,12 @@ final class PoolReader extends FOGBase
             && !array_intersect(['.', '..'], explode('/', $path));
     }
 
+    /** Can read() ask for this folder? One that it cannot ask for has no facts. */
+    public static function canAsk(string $path): bool
+    {
+        return self::_isPath(rtrim($path, '/'));
+    }
+
     /** The known_hosts lines of a node, empty when it reported no host key. */
     private static function _hostKeys(int $id): string
     {

@@ -613,7 +613,7 @@ final class RouteImages extends FOGBase
     {
         $job = ImageMoveJob::status($id);
         // For the image page only.
-        unset($job['shown']);
+        unset($job['shown'], $job['snapins']);
         return null === $job ? null : self::jobOut($job);
     }
     /**
