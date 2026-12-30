@@ -224,6 +224,13 @@ is "$? $(warnings)" '0 1' 'a longer path of the administrator is another folder'
 : > /etc/exports
 install /images
 is "$? $(marker)" '0 ' 'no marker is left'
+echo '/images *(rw,sync,no_subtree_check)' > /etc/exports.d/zz-site.exports
+rm -f /tmp/exportfs.table /var/lib/nfs/etab
+install /images
+is "$? $(warnings) $(marker)" '0 1 ' 'a second line of the administrator for the share is a warning, and the installer goes on'
+grep -q 'duplicated export entries' /tmp/screen && ok '...and the screen shows it' || bad '...but the screen does not show it'
+rm /etc/exports.d/zz-site.exports
+install /images
 
 echo '== rpcbind does not run =='
 # case <name>: NFS runs, and rpcbind does not. A new rpcbind knows no service.

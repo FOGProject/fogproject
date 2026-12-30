@@ -9778,8 +9778,10 @@ _nfsExportsImageShare() {
         _nfsTableHas "${STORAGE_image_share_path}/dev" "$table"
 }
 
-# True when the message $1 of exportfs names the folder $2, under its own name or as
-# the folder that a symbolic link points to. A longer path is another folder.
+# True when the message $1 of exportfs names a fault of the folder $2, under its own
+# name or as the folder that a symbolic link points to. A longer path is another
+# folder. A second line of the administrator for the same folder is no fault: the
+# server uses one of the two.
 _exportfsNames() {
     raw="$2" real="$(readlink -f -- "$2")" awk '
         function named(path,    text, at, before) {
@@ -9794,6 +9796,9 @@ _exportfsNames() {
             }
             return 0
         }
+        /duplicated export entries:/ { duplicate = 1; next }
+        duplicate && /^exportfs: *\t/ { next }
+        { duplicate = 0 }
         named(ENVIRON["raw"]) || named(ENVIRON["real"]) { found = 1 }
         END { exit !found }
     ' <<< "$1"
