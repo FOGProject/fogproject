@@ -117,8 +117,8 @@ class StoragePaths extends FOGBase
      */
     public static function screenText(\RuntimeException $e, StorageNode $node): string
     {
-        $short = $e->getPrevious();
-        if (self::canReadPath($node) || !$short instanceof \RuntimeException || $short instanceof \PDOException) {
+        $short = self::shortText($e);
+        if (null === $short || self::canReadPath((int)$node->get('id'))) {
             return $e->getMessage();
         }
         self::$logged[$e->getMessage()] = true;
@@ -128,7 +128,14 @@ class StoragePaths extends FOGBase
             $node->get('name'),
             $e->getMessage()
         ));
-        return $short->getMessage();
+        return $short;
+    }
+
+    /** The text of a refusal without its path or name, null when it has none. */
+    public static function shortText(\Throwable $e): ?string
+    {
+        $short = $e->getPrevious();
+        return $short instanceof \RuntimeException && !$short instanceof \PDOException ? $short->getMessage() : null;
     }
 
     /** Did screenText() log this refusal in this request? */
@@ -138,9 +145,9 @@ class StoragePaths extends FOGBase
     }
 
     /** Can the reader of a refusal see a path of this storage node? A service can. */
-    private static function canReadPath(StorageNode $node): bool
+    private static function canReadPath(int $nodeID): bool
     {
-        return !self::isComputer() && self::canName((int)$node->get('id'));
+        return !self::isComputer() && self::canName($nodeID);
     }
 
     /** Is this a web request with no signed-in user, such as a boot? */
@@ -1285,11 +1292,8 @@ class StoragePaths extends FOGBase
         }
         $refusal = StoragePools::spaceRefusal($node, $poolID);
         if (null !== $refusal) {
-            if (!self::canReadPath($node)) {
-                self::logFaultOnce(sprintf('A capture was refused. Storage node %s: %s', $node->get('name'), $refusal));
-                $refusal = StoragePools::shortSpaceText();
-            }
-            throw new DeployRefused($refusal);
+            $short = new \RuntimeException(StoragePools::shortSpaceText());
+            throw new DeployRefused(self::screenText(new \RuntimeException($refusal, 0, $short), $node));
         }
         return $poolID;
     }
@@ -1536,12 +1540,15 @@ class StoragePaths extends FOGBase
         // either. Asked only when a pool is out.
         if ($refusal && (!$serving || !DeployPolicy::filterCandidates((int)$image->get('id'), $serving))) {
             list($row, $why) = $refusal;
-            $isComputer = self::isComputer();
-            if ($isComputer) {
-                self::logFaultOnce('A computer was refused. ' . self::deployRefusal($image, $row, $why, $kind, true));
+            $canRead = self::canReadPath((int)$row['nodeID']);
+            if (!$canRead) {
+                self::logFaultOnce(
+                    (self::isComputer() ? 'A computer' : 'A user') . ' was refused. '
+                    . self::deployRefusal($image, $row, $why, $kind, true)
+                );
             }
             throw new DeployRefused(
-                self::deployRefusal($image, $row, $why, $kind, !$isComputer && self::canName((int)$row['nodeID'])),
+                self::deployRefusal($image, $row, $why, $kind, $canRead),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
@@ -1740,10 +1747,11 @@ class StoragePaths extends FOGBase
     public static function assertPoolArchive(StorageNode $node, $ssh): void
     {
         if (!$ssh->supportsPoolArchive((string)$node->get('webroot'))) {
-            throw new \RuntimeException(sprintf(
+            throw self::pathProblem(
                 _('The storage node %s cannot keep older generations on an additional pool yet. Update the node and try again.'),
-                $node->get('name')
-            ));
+                (string)$node->get('name'),
+                _('The storage node cannot keep older generations on an additional pool yet. Update the node and try again.')
+            );
         }
     }
 

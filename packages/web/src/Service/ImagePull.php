@@ -633,7 +633,7 @@ class ImagePull extends FOGBase
         try {
             $receiver = $this->_receiver($target, $imageID);
         } catch (\RuntimeException $error) {
-            return $this->_waiting($src, $name, $this->_reason($error, $name));
+            return $this->_waitingFor($src, $name, $error);
         }
         $this->_receiving = [$target, $imageID];
         $this->noteRoot($receiver);
@@ -867,8 +867,8 @@ class ImagePull extends FOGBase
                     try {
                         $noSpace = $this->copySpaceRefusal($target, $imageID);
                     } catch (\RuntimeException $error) {
-                        $reason = $this->_reason($error, $name);
-                        $noSpace = ['text' => $reason, 'log' => $reason, 'isNews' => true];
+                        $this->_endChild();
+                        return $this->_waitingFor($src, $name, $error);
                     }
                     if (null !== $noSpace) {
                         $this->_endChild();
@@ -1116,6 +1116,15 @@ class ImagePull extends FOGBase
             $this->_line(sprintf(_('Image %1$s: %2$s'), $name, addcslashes($error->getMessage(), "\0..\37\177")));
         }
         return self::reasonText($error);
+    }
+    /**
+     * _waiting() for a refusal of the store. The stored text has no path: a
+     * user who may not see the storage node can read it. The log has the path.
+     */
+    private function _waitingFor(ImagePullSource $src, string $name, \RuntimeException $error): string
+    {
+        $reason = $this->_reason($error, $name);
+        return $this->_waiting($src, $name, StoragePaths::shortText($error) ?? $reason, true, $reason);
     }
     /**
      * Ends an image that cannot be pulled now. This records no result (see
@@ -1779,7 +1788,7 @@ class ImagePull extends FOGBase
             try {
                 $this->receiverRoot(...$this->_receiving);
             } catch (\RuntimeException $error) {
-                return $this->_waiting($src, $name, $this->_reason($error, $name));
+                return $this->_waitingFor($src, $name, $error);
             }
         }
         $message = addcslashes($message, "\0..\37\177");

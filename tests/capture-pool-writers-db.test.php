@@ -286,7 +286,7 @@ foreach ([
             $status === $r['status'] && '' === $tasks() && ($isFull
                 ? false !== strpos($answer, $full)
                 : false !== strpos($answer, $short) && false === strpos($answer, __DIR__) && !preg_match('/\bn1\b|[KMGTPE]iB/', $answer)
-                    && false !== strpos($r['log'], "A capture was refused. Storage node n1: $full"))
+                    && false !== strpos($r['log'], "A user was refused. Storage node n1: $full"))
         );
     }
 }
@@ -450,8 +450,8 @@ $t->check('a node that is off, for a user, a user who may not see it, and a comp
 $log = (string)@file_get_contents($faultLog);
 $t->check("the log names the node each time: $log", 3 === substr_count($log, "] Storage node n1: $short"));
 
-// The path of a pool that is off (#4423): the same readers, for a capture and
-// for an older generation of an image.
+// The path of a pool that is off, and the name of a node that is too old
+// (#4423): the same readers, for a capture and for an older generation.
 $seed();
 $pdo->exec('UPDATE `storageNodePaths` SET `snpEnabled` = 0 WHERE `snpID` = 10');
 $archived = static function () use ($thrown): string {
@@ -459,7 +459,18 @@ $archived = static function () use ($thrown): string {
         \FOG\Managers\ImageArchiveManager::deploymentStore(1, ['iaPathID' => 10]);
     })[1];
 };
+$old = static function () use ($pdo, $off): string {
+    $pdo->exec('UPDATE `storageNodePaths` SET `snpEnabled` = 1 WHERE `snpID` = 10');
+    $pdo->exec('UPDATE `images` SET `imageArchiveKeep` = 2');
+    CpwSsh::$archive = false;
+    $text = $off();
+    CpwSsh::$archive = true;
+    $pdo->exec('UPDATE `storageNodePaths` SET `snpEnabled` = 0 WHERE `snpID` = 10');
+    return $text;
+};
+$noArchive = ' cannot keep older generations on an additional pool yet. Update the node and try again.';
 foreach ([
+    [$old, 'The storage node n1' . $noArchive, 'The storage node' . $noArchive],
     [$off, 'The storage pool /pool is turned off.', 'The storage pool of the image is turned off.'],
     [$archived, 'Archive storage pool /pool is unavailable.', 'The storage pool of the archived image is unavailable.'],
 ] as list($refused, $full, $short)) {

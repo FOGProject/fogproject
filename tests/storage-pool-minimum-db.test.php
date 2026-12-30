@@ -333,7 +333,7 @@ foreach ([
             $hidden->exchangeArray([]);
             FogTestHarness::setStatic('Authorization', '_permCache', $perms);
             FogTestHarness::setStatic('FOGBase', 'FOGUser', $user);
-            $want = '] A capture was refused. Storage node n' . $place[0] . ': ' . $text($path) . PHP_EOL;
+            $want = '] A ' . ($reader->isValid() ? 'user' : 'computer') . ' was refused. Storage node n' . $place[0] . ': ' . $text($path) . PHP_EOL;
             $t->check(
                 "$who, $kind, capture to $what: " . ($isFull ? 'the numbers' : 'the short text, and the numbers in the log') . ' ' . json_encode($got),
                 [['refusal', $isFull ? $text($path) : $short], ''] === $got

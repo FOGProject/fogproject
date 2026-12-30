@@ -1542,7 +1542,9 @@ $poolPuller = static function (): RpfPoolPull {
 };
 $replica = $ctx['work'] . '/replica';
 $gonePool = $ctx['work'] . '/gone-pool';
-$waits = "Waiting: Storage path $gonePool is unavailable";
+// The link has no path in its message (#4423), the log has it.
+$waits = 'Waiting: The storage path of the image is unavailable.';
+$waitsLog = "Waiting: Storage path $gonePool is unavailable";
 mkdir($replica);
 $addNode = $pdo->prepare(
     'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmRootPath`, `ngmFTPPath`, `ngmHostname`, `ngmIsExternal`, `ngmUser`) '
@@ -1699,6 +1701,18 @@ RpfSource::$taskHook = null;
 $t->check(
     'remote, a query fails at the move: no database text in the message (' . $link()['riMessage'] . ')',
     'pulling' === $link()['riState'] && "Stopped: $fixed" === $link()['riMessage'] && RpfPoolPull::loggedLike('/raw text/')
+);
+RpfSource::$taskHook = static function () use ($pdo): void {
+    RpfSource::$taskHook = null;
+    $pdo->exec('INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (10, 7, 7)');
+};
+$pullNow();
+RpfSource::$taskHook = null;
+$pdo->exec('DELETE FROM `imageOnNode`');
+$t->check(
+    'remote, the pool goes away during the move: no path in the message, and the log has it (' . $link()['riState'] . ': ' . $link()['riMessage'] . ')',
+    'moving' === $link()['riState'] && 'Stopped: The storage path of the image is unavailable.' === $link()['riMessage']
+    && RpfPoolPull::loggedLike('/stopped: Storage path ' . preg_quote($gonePool, '/') . ' is unavailable/')
 );
 
 // Equal relative paths are only a live ownership conflict on the same pool.
@@ -1875,7 +1889,7 @@ $ended = $runNode();
 $t->check(
     'node, a pool that is not there: the Verified copy stays Verified, and the log says why (' . $verified(10, 8) . ')',
     '' === $ended && 'verified 1' === $verified(10, 8) && $gen1 === rpfLive($replica . '/win11')
-    && RpfPoolPull::logged(" * Image first: $waits")
+    && RpfPoolPull::logged(" * Image first: $waitsLog")
 );
 $t->check(
     'node, a pool that is not there: the next image is pulled (' . $verified(12, 8) . ')',
