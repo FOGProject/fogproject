@@ -789,9 +789,14 @@ poolStep "7"$'\t'"$G"
 is "$(cat "$T/screen")$(ls "$POOLS.inactive" 2>/dev/null)$(pending)" '' '...until the server lets go of it'
 # The administrator copies a line of a pool with its fsid.
 grep "^$G" "$POOLS" >> "$nfsconfig"
+gIDs=$(grep "^$G" "$POOLS" | grep -o 'fsid=[0-9]*' | cut -d= -f2 | paste -sd'|')
 poolStep "$newPool"
 is "$(grep -c 'withdr' "$T/screen") $(grep -c "^$G" "$POOLS") $(grep -c "^$T/new" "$POOLS")$(pending)" '0 0 2' 'the administrator took the lines of a pool with their fsid: the other pool is exported'
+# The administrator removes them again, and another pool is new. A client can
+# still have the first pool mounted, so its IDs stay its own.
 : > "$nfsconfig"
+poolStep "9"$'\t'"$T/newer"
+is "$(grep -c "^# Reserved: $G" "$POOLS") $(grep '^/' "$POOLS" | grep -cE "fsid=($gIDs)\)")" '2 0' 'the administrator removed the lines: no other pool gets their fsid'
 
 # The first pool exports of a server are taken back, because the web server
 # refuses its config.

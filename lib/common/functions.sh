@@ -9442,7 +9442,7 @@ _storagePoolExportMountpoint() {
 renderStoragePoolExports() {
     local plan="$1" old="$2" id path escaped offset fsid rootMount devMount
     shift 2
-    local -A used=([0]=1 [1]=1) previous=() adminPaths=()
+    local -A used=([0]=1 [1]=1) previous=() adminPaths=() adminLines=()
     local input
     # The caller sets storagePoolAliasExports to the saved NFSv4 alias exports.
     # Their live copy is empty while the installer runs.
@@ -9450,7 +9450,7 @@ renderStoragePoolExports() {
         [[ -f $input && $input != "$old" ]] || continue
         while IFS=$'\t' read -r path fsid; do
             if [[ -n $path ]]; then adminPaths[$path]=1; fi
-            if [[ -n $fsid ]]; then used[$fsid]=1; fi
+            if [[ -n $fsid ]]; then used[$fsid]=1 adminLines["$path:$fsid"]=1; fi
         done < <(awk '
             # The other pool file reserves this ID. It does not export the path.
             /^# Reserved: / && match($0, /fsid=[0-9]+/) { printf "-\t%d\n", substr($0,RSTART+5,RLENGTH-5)+0; next }
@@ -9536,8 +9536,13 @@ renderStoragePoolExports() {
     # no other pool ever gets them: a client that still has it mounted would
     # reach the other pool. The next run reads these comments. The paths come
     # from the previous file of the installer, never from the plan.
-    for path in "${!kept[@]}"; do
-        [[ ${written[$path]+set} ]] || printf '# Reserved: %s fsid=%s\n' "$path" "${kept[$path]}" || return 1
+    # A line that the administrator copied with its ID counts too: the ID stays
+    # with this path when they remove that line.
+    local adminLine
+    for path in "${!previous[@]}"; do
+        adminLine="${path//\\040/ }:${previous[$path]}"
+        [[ ${kept[$path]+set} || ${adminLines[$adminLine]+set} ]] || continue
+        [[ ${written[$path]+set} ]] || printf '# Reserved: %s fsid=%s\n' "$path" "${previous[$path]}" || return 1
     done
     return 0
 }
