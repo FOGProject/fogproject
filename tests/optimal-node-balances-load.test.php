@@ -97,18 +97,21 @@ class LoadRoute
     /** @var array the filter of the last listem() call */
     public static $lastFind = [];
     /**
-     * Lists the nodes asked for.
+     * Lists the nodes asked for. Without $inputoverride the real one follows
+     * the page of the request. That page is past the end here, so the list is
+     * empty (#4407).
      *
-     * @param string $class The route class.
-     * @param array  $find  The filter.
+     * @param string $class         The route class.
+     * @param array  $find          The filter.
+     * @param bool   $inputoverride Whether the request is ignored.
      *
      * @return void
      */
-    public static function listem($class, $find = [])
+    public static function listem($class, $find = [], $inputoverride = false)
     {
         self::$lastFind = $find;
         $rows = [];
-        foreach ((array)$find['id'] as $id) {
+        foreach ($inputoverride ? (array)$find['id'] : [] as $id) {
             $rows[] = ['id' => $id];
         }
         self::$_data = (string)json_encode(['data' => $rows]);
