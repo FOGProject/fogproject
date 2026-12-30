@@ -51,8 +51,11 @@ final class ImageMoveJob extends FOGBase
     const LABEL = 'Current image move';
     /** The code of a wait because the new files are missing. A person must look. */
     const NEW_MISSING = HTTPResponseCodes::HTTP_GONE;
-    /** The code of a wait because the old folder also has snapins. */
-    const HAS_SNAPINS = HTTPResponseCodes::HTTP_LOCKED;
+    /** `snapins` of the plan: what the last look said about snapins in the old folder. */
+    const SNAPINS_NONE = 'none';
+    const SNAPINS_HAS = 'has';
+    /** That look failed. */
+    const SNAPINS_UNKNOWN = 'unknown';
 
     /** Start a move through the same scopes as choosing a pool for an image. */
     public static function request(int $imageID, int $nodeID, int $poolID): void
@@ -121,12 +124,25 @@ final class ImageMoveJob extends FOGBase
         return WimImport::guard(static function () use ($imageID, $shown): array {
             [$job, $plan, , $node] = self::_held($imageID);
             $locked = self::_lockRoot($job, $plan);
+            // Before the lock: the node, or a name server, can answer late. Every
+            // other page of this user waits for a session that is open.
+            $looks = [];
+            if (self::_isAfterSwitch($job)) {
+                if (PHP_SESSION_ACTIVE === session_status()) {
+                    session_write_close();
+                }
+                $looks[$job['imjID']] = self::_snapinsForCancel($plan, $node);
+            }
             $release = self::_lock($imageID, $node, $locked, $plan['path']);
             try {
                 [$job, $plan] = self::_read($imageID);
                 self::_assertShown($job, $plan, $shown);
                 if (self::_lockRoot($job, $plan) !== $locked) {
                     throw self::_refusal(_('Another operation is using the image files. Try again.'));
+                }
+                if (self::_isAfterSwitch($job)) {
+                    // No look is there when the move switched since the first read.
+                    $plan['snapins'] = $looks[$job['imjID']] ?? self::_snapinsForCancel($plan, $node);
                 }
                 $text = self::_leftText($job, $plan);
                 $said = StoragePaths::canReadPath((int)$job['imjNodeID']) ? $text : self::_leftText($job, $plan, true);
@@ -274,7 +290,7 @@ final class ImageMoveJob extends FOGBase
             // The mark stays in the plan when the next look has no reason.
             'needsHelp' => $isFailed || ('' !== $reason && ($plan['isNewMissing'] ?? false)),
             'folders' => self::_left($job, $plan),
-            // For the dialog of a cancel.
+            // For the dialog of a cancel. It can be one look old.
             'snapins' => self::_snapinsLeft($job, $plan, !StoragePaths::canReadPath((int)$job['imjNodeID'])),
             'shown' => self::_shown($job, $plan),
             'createdBy' => $job['imjUser'],
@@ -319,6 +335,8 @@ final class ImageMoveJob extends FOGBase
             // look is each minute, so between two passes of the service.
             StoreUser::clear();
             NetworkScopes::forgetAddresses();
+            // Now, because each step holds the lock of its image files.
+            StoragePaths::lookUpNames();
             foreach ($ids as $id) {
                 try {
                     self::_pass((int)$id);
@@ -387,11 +405,8 @@ final class ImageMoveJob extends FOGBase
             // The step can have changed the plan, so this reads it again.
             $stored = self::_job($id);
             if ($stored) {
-                // isNewMissing is for needsHelp of status(), and hasSnapins for
-                // _snapinsText().
-                $now = [
-                    'short' => $short, 'isNewMissing' => self::NEW_MISSING === $error->getCode(), 'hasSnapins' => self::HAS_SNAPINS === $error->getCode()
-                ] + self::_plan($stored);
+                // isNewMissing is for needsHelp of status().
+                $now = ['short' => $short, 'isNewMissing' => self::NEW_MISSING === $error->getCode()] + self::_plan($stored);
                 self::_query('UPDATE imageMoveJobs SET imjReason = ?, imjPlan = ?, imjUpdated = NOW() WHERE imjID = ?', [$reason, self::_encode($now), $id]);
             }
             if ($error instanceof \PDOException || $reason !== $job['imjReason']) {
@@ -405,11 +420,24 @@ final class ImageMoveJob extends FOGBase
     private static function _step(array $job, array $plan, callable $alive): void
     {
         $node = new StorageNode((int)$job['imjNodeID']);
-        if (!$node->isValid() || $node->get('ip') !== $plan['address'] || (int)$node->sshPort() !== $plan['port']) {
-            throw self::_openProblem(_('The address of the storage node changed during the move. Cancel the move, then start it again.'));
+        $isAfterSwitch = self::_isAfterSwitch($job);
+        try {
+            self::_assertAddress($node, $plan);
+        } catch (\RuntimeException $error) {
+            $isAfterSwitch && self::_recordSnapins($job, $plan, self::SNAPINS_UNKNOWN);
+            throw $error;
         }
-        $waits = in_array($job['imjState'], [self::QUEUED, self::SWITCHED], true);
-        if ($waits && (int)$job['age'] < ImageEngineJob::SETTLE_SECONDS) {
+        $isEarly = in_array($job['imjState'], [self::QUEUED, self::SWITCHED], true) && (int)$job['age'] < ImageEngineJob::SETTLE_SECONDS;
+        $roots = [];
+        try {
+            // Also in the wait: the page shows what this look says.
+            $roots = $isAfterSwitch ? self::_rootsAfterSwitch($job, $plan, $node) : [];
+        } catch (\RuntimeException $error) {
+            if (!$isEarly || $error instanceof \PDOException) {
+                throw $error;
+            }
+        }
+        if ($isEarly) {
             return;
         }
         switch ($job['imjState']) {
@@ -423,16 +451,23 @@ final class ImageMoveJob extends FOGBase
                 self::_staged($job, $plan, $node, $alive);
                 break;
             case self::SWITCHED:
-                self::_switched($job, $plan, $node, $alive);
+                self::_switched($job, $plan, $node, $alive, $roots);
                 break;
             case self::RETIRING:
-                self::_retiring($job, $plan, $node, $alive);
+                self::_retiring($job, $plan, $node, $alive, $roots);
                 break;
             case self::FAILED:
                 self::_removeCopy($job, $plan, $node, $alive);
                 break;
             default:
                 throw self::_openProblem(_('The move has an unknown state.'));
+        }
+    }
+
+    private static function _assertAddress(StorageNode $node, array $plan): void
+    {
+        if (!$node->isValid() || $node->get('ip') !== $plan['address'] || (int)$node->sshPort() !== $plan['port']) {
+            throw self::_openProblem(_('The address of the storage node changed during the move. Cancel the move, then start it again.'));
         }
     }
 
@@ -600,16 +635,19 @@ final class ImageMoveJob extends FOGBase
         });
     }
 
-    /** Puts the old folder aside, when the new one is right and nobody uses the old one. */
-    private static function _switched(array $job, array $plan, StorageNode $node, callable $alive): void
+    /**
+     * Puts the old folder aside, when the new one is right and nobody uses the old one.
+     *
+     * @param array $roots of _rootsAfterSwitch()
+     */
+    private static function _switched(array $job, array $plan, StorageNode $node, callable $alive, array $roots): void
     {
-        $roots = self::_assertPoolsRight($node, $plan);
         self::_session($node, static function (FOGSSH $ssh) use ($job, $plan, $node, $alive, $roots): void {
             $files = new ImageMoveFiles($ssh, $alive);
             $paths = self::_paths($plan, 'ftppath');
             $shown = self::_paths($plan);
             if (!self::_isNewRight($files, $plan, $shown['old'])) {
-                self::_keep($job, $plan, $roots, $shown['old'], _('The files in the new storage pool changed, so FOG did not compare them.'));
+                self::_keep($job, $plan, $shown['old'], _('The files in the new storage pool changed, so FOG did not compare them.'));
                 return;
             }
             if (!$files->exists($paths['old'])) {
@@ -625,11 +663,11 @@ final class ImageMoveJob extends FOGBase
             // and the reason must name it.
             self::_assertNoSnapins($plan, $roots);
             if (ImageMoveFiles::RIGHT !== $files->look($plan['from']['ftppath'], $plan['path'], $plan['files'])) {
-                self::_keep($job, $plan, $roots, $shown['old'], _('The old files changed after the copy.'));
+                self::_keep($job, $plan, $shown['old'], _('The old files changed after the copy.'));
                 return;
             }
             if (self::_isPoolShared($ssh, $files, $plan)) {
-                self::_keep($job, $plan, $roots, $shown['old'], _('Another FOG server can use the old storage pool.'));
+                self::_keep($job, $plan, $shown['old'], _('Another FOG server can use the old storage pool.'));
                 return;
             }
             try {
@@ -663,7 +701,7 @@ final class ImageMoveJob extends FOGBase
             $files->moveFolder($plan['from']['ftppath'], $plan['server']);
             // The look for a user can take minutes. The last checks before the
             // old folder gets another name are these.
-            $roots = self::_assertPoolsRight($node, $plan);
+            $roots = self::_rootsAfterSwitch($job, $plan, $node);
             self::_assertNoSnapins($plan, $roots);
             if (ImageMoveFiles::RIGHT !== $files->look($plan['to']['ftppath'], $plan['path'], $plan['files'])
                 || ImageMoveFiles::RIGHT !== $files->look($plan['from']['ftppath'], $plan['path'], $plan['files'])
@@ -679,7 +717,7 @@ final class ImageMoveJob extends FOGBase
                 $why = _('The storage node refused to put the old folder aside.');
                 $refusals = ($plan['refusals'] ?? 0) + 1;
                 if ($refusals >= self::REFUSALS) {
-                    self::_keep($job, $plan, $roots, $shown['old'], $why);
+                    self::_keep($job, $plan, $shown['old'], $why);
                     return;
                 }
                 self::_store($job, self::RETIRING, ['imjPlan' => self::_encode(['refusals' => $refusals] + $plan)]);
@@ -689,10 +727,13 @@ final class ImageMoveJob extends FOGBase
         });
     }
 
-    /** Deletes the old folder. No other method deletes one. */
-    private static function _retiring(array $job, array $plan, StorageNode $node, callable $alive): void
+    /**
+     * Deletes the old folder. No other method deletes one.
+     *
+     * @param array $roots of _rootsAfterSwitch()
+     */
+    private static function _retiring(array $job, array $plan, StorageNode $node, callable $alive, array $roots): void
     {
-        $roots = self::_assertPoolsRight($node, $plan);
         self::_session($node, static function (FOGSSH $ssh) use ($job, $plan, $alive, $roots): void {
             $files = new ImageMoveFiles($ssh, $alive);
             $paths = self::_paths($plan, 'ftppath');
@@ -722,12 +763,12 @@ final class ImageMoveJob extends FOGBase
             // The last checks before the delete. Nothing comes between them and
             // the delete but the mark.
             if (!self::_isNewRight($files, $plan, $shown['aside'], $isStarted)) {
-                self::_keep($job, $plan, $roots, $shown['aside'], _('The files in the new storage pool changed, so FOG did not compare them.'));
+                self::_keep($job, $plan, $shown['aside'], _('The files in the new storage pool changed, so FOG did not compare them.'));
                 return;
             }
             // A delete that was cut off left a part of them.
             if (!$isStarted && ImageMoveFiles::RIGHT !== $files->look($plan['from']['ftppath'], substr($paths['aside'], strlen($plan['from']['ftppath']) + 1), $plan['files'])) {
-                self::_keep($job, $plan, $roots, $shown['aside'], _('The old files changed after the copy.'));
+                self::_keep($job, $plan, $shown['aside'], _('The old files changed after the copy.'));
                 return;
             }
             // A mount can show the old folder at the image path of the new
@@ -816,7 +857,8 @@ final class ImageMoveJob extends FOGBase
             if ($previous) {
                 self::_query('DELETE FROM imageMoveJobs WHERE imjID = ?', [$previousID]);
             }
-            $plan['roots'] = $checked['roots'];
+            // _checkNode() refuses a start with any other result.
+            $plan['snapins'] = self::SNAPINS_NONE;
             $plan['engine'] = $checked['engine'];
             $plan['address'] = (string)$node->get('ip');
             $plan['port'] = (int)$node->sshPort();
@@ -911,7 +953,7 @@ final class ImageMoveJob extends FOGBase
             } catch (\RuntimeException $error) {
                 throw self::_poolProblem($error->getMessage());
             }
-            return ['from' => $from, 'to' => $to, 'server' => $server, 'engine' => (string)$image->get('engine'), 'roots' => $roots];
+            return ['from' => $from, 'to' => $to, 'server' => $server, 'engine' => (string)$image->get('engine')];
         });
     }
 
@@ -966,14 +1008,8 @@ final class ImageMoveJob extends FOGBase
     {
         $real = [];
         foreach ($snapins as $path) {
-            $facts = $answer['facts'][$path] ?? null;
-            if (!PoolReader::canAsk($path)) {
-                $real[$path] = $path;
-            } elseif (null === $facts || isset($facts['hung'])) {
-                $real[$path] = null;
-            } else {
-                $real[$path] = '' === $facts['realpath'] ? $path : $facts['realpath'];
-            }
+            $said = PoolReader::canAsk($path) ? ($answer['real'][$path] ?? null) : $path;
+            $real[$path] = '' === $said ? $path : $said;
         }
         return $real;
     }
@@ -992,50 +1028,104 @@ final class ImageMoveJob extends FOGBase
     {
         if (self::_hasSnapins($plan, $roots)) {
             throw self::_openProblem(
-                _('FOG does not delete the old folder, because it also has the snapins of a storage node. Move them to another folder and change the snapin path of that storage node.'),
-                self::HAS_SNAPINS
+                _('FOG does not delete the old folder, because it also has the snapins of a storage node. Move them to another folder and change the snapin path of that storage node.')
             );
         }
     }
 
     /**
-     * What a cancel says about snapins in the folders that stay. The node can
-     * be off, so the paths are the ones of the start of the move. It asks the
-     * node only for a snapin folder that is newer.
+     * Has the old folder snapins now? A look that failed is UNKNOWN: nobody can
+     * tell, so no text may say to delete the folder.
+     *
+     * @param array $roots of _assertPoolsRight()
+     */
+    private static function _snapinsNow(array $plan, array $roots): string
+    {
+        try {
+            return self::_hasSnapins($plan, $roots) ? self::SNAPINS_HAS : self::SNAPINS_NONE;
+        } catch (\PDOException $error) {
+            throw $error;
+        } catch (\RuntimeException $error) {
+            return self::SNAPINS_UNKNOWN;
+        }
+    }
+
+    /** Puts the result of a look in the plan and in the row. The page reads it there. */
+    private static function _recordSnapins(array $job, array &$plan, string $snapins): void
+    {
+        if ($snapins !== ($plan['snapins'] ?? '')) {
+            $plan['snapins'] = $snapins;
+            self::_query('UPDATE imageMoveJobs SET imjPlan = ? WHERE imjID = ? AND imjState = ?', [self::_encode($plan), $job['imjID'], $job['imjState']]);
+        }
+    }
+
+    /** _assertPoolsRight() for a job after the switch. It records what it says about snapins. */
+    private static function _rootsAfterSwitch(array $job, array &$plan, StorageNode $node): array
+    {
+        try {
+            $roots = self::_assertPoolsRight($node, $plan);
+        } catch (\RuntimeException $error) {
+            self::_recordSnapins($job, $plan, self::SNAPINS_UNKNOWN);
+            throw $error;
+        }
+        self::_recordSnapins($job, $plan, self::_snapinsNow($plan, $roots));
+        return $roots;
+    }
+
+    /**
+     * The look of a cancel, for a job after the switch. It can take many
+     * seconds. A failed one is UNKNOWN, also when the node has another address
+     * now.
+     */
+    private static function _snapinsForCancel(array $plan, StorageNode $node): string
+    {
+        try {
+            self::_assertAddress($node, $plan);
+            return self::_snapinsNow($plan, self::_assertPoolsRight($node, $plan));
+        } catch (\PDOException $error) {
+            throw $error;
+        } catch (\RuntimeException $error) {
+            return self::SNAPINS_UNKNOWN;
+        }
+    }
+
+    /**
+     * What to do about snapins in the folders that stay, '' for nothing. It
+     * reads the plan alone: the page asks each few seconds.
      *
      * @param bool $isShort True for a reader who may not see the node: no path
-     *
-     * @return string '' for no snapins
      */
     private static function _snapinsLeft(array $job, array $plan, bool $isShort): string
     {
-        if (!in_array($job['imjState'], [self::SWITCHED, self::RETIRING], true)) {
-            return '';
-        }
-        $has = '' !== (string)$job['imjReason'] && ($plan['hasSnapins'] ?? false);
-        try {
-            $roots = $plan['roots'];
-            $snapins = StoragePaths::snapinFolders((int)$job['imjNodeID']);
-            $new = array_values(array_filter($snapins, static function (string $path) use ($roots): bool {
-                return !isset($roots['snapins'][$path]);
-            }));
-            if ($new && !$has) {
-                $answer = StoragePools::facts(new StorageNode((int)$job['imjNodeID']), $new, false);
-                $roots['snapins'] += self::_realSnapins($new, $answer);
-            }
-            $roots['snapins'] = array_intersect_key($roots['snapins'], array_flip($snapins));
-            $has = $has || self::_hasSnapins($plan, $roots);
-        } catch (\Throwable $error) {
-            // Nobody can tell, so the text must not say to delete them.
-            $has = true;
-        }
-        $folders = array_column(self::_left($job, $plan), 'path');
-        return $has ? self::_snapinsStay($folders, $isShort) : '';
+        return !self::_isAfterSwitch($job) ? ''
+            : self::_snapinsStay($plan['snapins'] ?? self::SNAPINS_UNKNOWN, array_column(self::_left($job, $plan), 'path'), $isShort);
     }
 
-    /** @param string[] $folders the folders that stay */
-    private static function _snapinsStay(array $folders, bool $isShort = false): string
+    /** Is the image in its new pool, and FOG has to look after the old folder? */
+    private static function _isAfterSwitch(array $job): bool
     {
+        return in_array($job['imjState'], [self::SWITCHED, self::RETIRING], true);
+    }
+
+    /**
+     * @param string   $snapins a SNAPINS_ value
+     * @param string[] $folders the folders that stay
+     *
+     * @return string '' for no snapins
+     */
+    private static function _snapinsStay(string $snapins, array $folders, bool $isShort = false): string
+    {
+        if (self::SNAPINS_NONE === $snapins) {
+            return '';
+        }
+        if (self::SNAPINS_HAS !== $snapins) {
+            if (1 !== count($folders)) {
+                return _('FOG could not see whether one of these folders also has the snapins of a storage node. Do not delete them before you looked.');
+            }
+            return $isShort
+                ? _('FOG could not see whether the old folder also has the snapins of a storage node. Do not delete it before you looked.')
+                : sprintf(_('FOG could not see whether the folder %s also has the snapins of a storage node. Do not delete it before you looked.'), $folders[0]);
+        }
         if (1 !== count($folders)) {
             return _('One of these folders also has the snapins of a storage node. Do not delete them. Move the snapins to another folder first, and change the snapin path of that storage node.');
         }
@@ -1280,17 +1370,13 @@ final class ImageMoveJob extends FOGBase
     }
 
     /** Ends a move after the switch and leaves the old files. It touches no file. */
-    private static function _keep(array $job, array $plan, array $roots, string $folder, string $why): void
+    private static function _keep(array $job, array $plan, string $folder, string $why): void
     {
-        try {
-            $hasSnapins = self::_hasSnapins($plan, $roots);
-        } catch (\RuntimeException $error) {
-            // Nobody can tell, so the text must not say to delete the folder.
-            $hasSnapins = true;
-        }
+        // The look of this step is in the plan.
+        $stays = self::_snapinsStay($plan['snapins'], [$folder]);
         $text = sprintf(_('%1$s The old files stay in %2$s.'), $why, $folder)
             . ((int)$job['imjDeleting'] ? ' ' . _('This folder can be incomplete.') : '')
-            . ' ' . ($hasSnapins ? self::_snapinsStay([$folder]) : _('Check that the image deploys, then delete the folder by hand.'));
+            . ' ' . ('' !== $stays ? $stays : _('Check that the image deploys, then delete the folder by hand.'));
         self::$DB->retryTransaction(static function () use ($job, $plan, $text): void {
             self::_end($job, $plan, Audit::IMAGE_MOVE_KEPT, $text);
         });
@@ -1382,14 +1468,13 @@ final class ImageMoveJob extends FOGBase
 
     /**
      * A name for what a cancel or a retry does now: the job, the pool that the
-     * image keeps, the folders that can stay, and snapins in them. Two states with the same name
-     * mean the same to the user.
+     * image keeps, and the folders that can stay. Two states with the same name
+     * mean the same to the user. What the last look said about snapins is not
+     * in it: a click must not be refused for that, and a cancel looks again.
      */
     private static function _shown(array $job, array $plan): string
     {
-        $isNew = in_array($job['imjState'], [self::SWITCHED, self::RETIRING], true);
-        $hasSnapins = '' !== self::_snapinsLeft($job, $plan, true);
-        return md5((string)json_encode([(int)$job['imjID'], $isNew, self::_left($job, $plan), $hasSnapins]));
+        return md5((string)json_encode([(int)$job['imjID'], self::_isAfterSwitch($job), self::_left($job, $plan)]));
     }
 
     /** The caller holds the locks, so the move cannot change after this. */
@@ -1409,7 +1494,7 @@ final class ImageMoveJob extends FOGBase
         }
         $folders = implode(', ', array_column($left, 'path'));
         $isOne = 1 === count($left);
-        if (!in_array($job['imjState'], [self::SWITCHED, self::RETIRING], true)) {
+        if (!self::_isAfterSwitch($job)) {
             return sprintf(
                 $isOne ? _('Files can stay in: %s. FOG does not use them. Delete the folder by hand if it is there.')
                     : _('Files can stay in: %s. FOG does not use them. Delete each of these folders by hand if it is there.'),

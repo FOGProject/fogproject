@@ -112,6 +112,15 @@ class MoveRig
         PoolSshStub::world($this->_stub, $said, [$this->from => 'aaaa-1111', $this->to => 'bbbb-2222']);
     }
 
+    /** How often FOG asked a node about its folders, in this test.
+     *
+     * @phpstan-impure
+     */
+    public function asks(): int
+    {
+        return (int)@filesize($this->_stub . '/starts');
+    }
+
     /** One look of the service. The times of a wait are over, unless told.
      *
      * @phpstan-impure

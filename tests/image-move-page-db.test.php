@@ -216,9 +216,14 @@ foreach ([
 $at('switched');
 $plain = $post('currentmovestatus')[1];
 $rig->db->prepare('UPDATE nfsGroupMembers SET ngmSnapinPath = ? WHERE ngmID = 1')->execute([$m->from . '/win11/snapins']);
+$t->check('snapins in the old folder since the last look of the service: the page does not look itself', $plain['confirm'] === $post('currentmovestatus')[1]['confirm']);
+$m->pass();
 $body = $post('currentmovestatus')[1];
-$t->check("snapins in the old folder: the dialog says so, and it is another dialog than before: $body[confirm]", false === strpos($plain['confirm'], 'snapins')
-    && false !== strpos($body['confirm'], 'also has the snapins of a storage node. Do not delete it.') && $plain['shown'] !== $body['shown']);
+$t->check("...and after a look the dialog says so, for the same move: $body[confirm]", false === strpos($plain['confirm'], 'snapins')
+    && false !== strpos($body['confirm'], 'also has the snapins of a storage node. Do not delete it.') && $plain['shown'] === $body['shown']);
+[$status, $body] = $post('cancelmove', EDITOR, ['shown' => $plain['shown']]);
+$t->check("...a click on the dialog from before is no 409, and the answer names the snapins: $status " . json_encode($body['canceled'] ?? $body), 200 === $status
+    && false !== strpos($body['canceled'], 'also has the snapins of a storage node. Do not delete it.'));
 
 // ------------------------------------------------------- 4. what a site hides
 $at('');
