@@ -738,7 +738,7 @@ byHand() {
 }
 byHand 2
 grep -qxF "$warnCount" "$WORK/e2e.out" && ok "active tasks are named, also with --yes" || bad "no warning: $(cat "$WORK/e2e.out")"
-[[ $rc -eq 0 && -e $WORK/installer-ran ]] && ok "and the update runs, also with nothing new" || bad "the update did not run ($rc)"
+[[ $rc -eq 0 && -e $WORK/installer-ran ]] && ok "and the update runs: .fogsettings has no channel, so --channel is new" || bad "the update did not run ($rc)"
 byHand fail
 grep -qxF "$warnRead" "$WORK/e2e.out" && ok "a count that cannot be read is said" || bad "no message: $(cat "$WORK/e2e.out")"
 [[ $rc -eq 0 && -e $WORK/installer-ran ]] && ok "and the update runs" || bad "the update did not run ($rc)"

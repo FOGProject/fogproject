@@ -69,7 +69,7 @@ export PATH
 # Prints only. The caller picks the exit status, so an error path's own
 # `exit N` runs.
 usage() {
-    echo -e "Usage: $0 [-h?y] [--unattended] [--auto-update[=channel]|--no-auto-update] [--channel stable|patches|beta|rc] [--fos-channel release|latest] [--branch <name>] [--git-path </path>]"
+    echo -e "Usage: $0 [-h?y] [--force] [--unattended] [--auto-update[=channel]|--no-auto-update] [--channel stable|patches|beta|rc] [--fos-channel release|latest] [--branch <name>] [--git-path </path>]"
     echo -e "\t-h -? --help\t\tDisplay this info"
     echo -e "\t      --channel\tUpdate channel to track: stable, patches, beta or rc"
     echo -e "\t               \t\tdefaults to whatever this server already tracks."
@@ -95,7 +95,10 @@ usage() {
     echo -e "\t-y    --yes\t\tSkip the confirmation prompt AND run the installer"
     echo -e "\t               \t\tunattended (-Y). Without it the installer runs"
     echo -e "\t               \t\tinteractively, which is what a 1.5 -> 1.6"
-    echo -e "\t               \t\tupgrade wants. Pass it from cron and the GUI"
+    echo -e "\t               \t\tupgrade wants. Pass it from cron and the GUI."
+    echo -e "\t               \t\tInstalls nothing when nothing is new"
+    echo -e "\t      --force\t\tWith -y, install also when nothing is new. Does not"
+    echo -e "\t               \t\timply -y"
     echo -e "\n\tEvery other install option belongs to installfog.sh and is no"
     echo -e "\tlonger mirrored here. Run it directly if you need one:"
     echo -e "\t  cd ${bindir} && ./installfog.sh --help"
@@ -104,15 +107,16 @@ usage() {
 }
 
 shortopts="h?y"
-longopts="help,channel:,fos-channel:,branch:,git-path:,yes,auto-update::,no-auto-update,unattended"
+longopts="help,channel:,fos-channel:,branch:,git-path:,yes,force,auto-update::,no-auto-update,unattended"
+# Kept before getopt changes them: the re-exec below needs the ORIGINAL arguments.
+# getopt writes --auto-update=beta as two words, and a second getopt then loses
+# the channel.
+origArgs=("$@")
 optargs=$(getopt -o $shortopts -l $longopts -n "$0" -- "$@")
 [[ $? -ne 0 ]] && { usage; exit 1; }
 eval set -- "$optargs"
-
-# Kept before the option loop shifts them away: the re-exec below needs the
-# ORIGINAL arguments.
-origArgs=("$@")
 autoYes=""
+forceInstall=""
 while :; do
     case $1 in
         -h | -\? | --help)
@@ -153,6 +157,10 @@ while :; do
             autoYes=1
             shift
             ;;
+        --force)
+            forceInstall=1
+            shift
+            ;;
         --auto-update)
             case "${2:-on}" in
                 on | stable | patches | beta) sautoupdate="${2:-on}" ;;
@@ -181,7 +189,7 @@ done
 # --unattended is what fog-update.service runs, and it takes no other input:
 # every value comes from /etc/fog/update.conf, so a unit that was edited to carry
 # an argument fails here instead of acting on it.
-if [[ -n $unattended ]] && [[ -n $schannel$sfoschannel$sbranch$sgitpath$sautoupdate || -n $autoYes || $# -gt 0 ]]; then
+if [[ -n $unattended ]] && [[ -n $schannel$sfoschannel$sbranch$sgitpath$sautoupdate || -n $autoYes$forceInstall || $# -gt 0 ]]; then
     echo "Error: --unattended takes no other option; it reads /etc/fog/update.conf"
     exit 1
 fi
@@ -578,7 +586,24 @@ nodeMustWait() {
     updateDetail="$detail"
     return 0
 }
-# Returns 0 when an unattended run has nothing to install: the last installer run,
+# Returns 0 when this run may end without an installation, so nothingNew decides.
+# An unattended run always asks it. A run by hand asks it with --yes, unless
+# --force is given or the installer has a value to record that .fogsettings does
+# not hold: an option, or the path of the checkout.
+mayInstallNothing() {
+    local channel here recorded
+    [[ -n $unattended ]] && return 0
+    [[ -n $autoYes && -z $forceInstall && -z $sautoupdate ]] || return 1
+    if [[ -n $schannel ]]; then
+        channel=$(normalizeChannel "$schannel") || return 1
+        [[ $channel == "$(normalizeChannel "$recordedChannel")" ]] || return 1
+    fi
+    [[ -z $sfoschannel || $sfoschannel == "${BOOT_fos_channel:-release}" ]] || return 1
+    # readlink fails on an empty path, so no recorded path installs.
+    here=$(readlink -f "${FOG_git_path}") && recorded=$(readlink -f "$recordedGitPath") || return 1
+    [[ $here == "$recorded" ]]
+}
+# Returns 0 when there is nothing to install: the last installer run,
 # by hand or not, finished every step from this commit (finishInstallRecord), the
 # web tree is from it too, the installer's folders are unchanged, and the FOS files
 # are the ones the installer would download.
@@ -702,6 +727,10 @@ fi
 # doOSSpecificIncludes below is -n guarded, so without this the distro config
 # is silently SKIPPED rather than failing loudly.
 migrateDeprecatedKeys
+# What .fogsettings holds, for mayInstallNothing. config.sh fills an empty channel
+# from the branch, and replaces the path.
+recordedChannel="${FOG_update_channel}"
+recordedGitPath="${FOG_git_path}"
 linuxReleaseName_lower="${FOG_os_name,,}"
 . ../lib/common/config.sh
 [[ -n ${FOG_os_id} ]] && doOSSpecificIncludes >/dev/null
@@ -899,15 +928,17 @@ if [[ $gitStatus -ne 0 ]]; then
 fi
 
 # Before nothingNew, which takes the FOS release from the version.
-if [[ -n $unattended && ${FOG_install_type} == [Ss] ]]; then
+# --unattended sets $autoYes too.
+if [[ -n $autoYes && ${FOG_install_type} == [Ss] ]]; then
     writeCheckoutVersion
 fi
 
-# A nightly run does not reinstall what is already installed: the installer
-# restarts the FOG services. Success, because "Last successful update" is what
-# an admin reads.
-if [[ -n $unattended ]] && nothingNew; then
+# A nightly run, or one with --yes, does not reinstall what is already installed:
+# the installer restarts the FOG services. Success, because "Last successful
+# update" is what an admin reads.
+if mayInstallNothing && nothingNew; then
     updateSay "This server is already up to date; nothing was installed."
+    [[ -z $unattended ]] && echo " * To install it again, for example after a change in .fogsettings, add --force."
     updateResult=success
     updateDetail="already up to date"
     # The git update can have moved the checkout back to what is installed.
