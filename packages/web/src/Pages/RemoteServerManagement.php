@@ -377,6 +377,8 @@ class RemoteServerManagement extends FOGPage
                     'confirm-new-pin' => _('Confirm new pin'),
                     'save-token' => _('Save token and test'),
                     'replace-token' => _('Replace token'),
+                    'replace-token-help' => _('The pin, the links and the settings stay. Snapin pulls that wait or run stop.'),
+                    'replace-token-schedule' => self::_scheduleStops(),
                     'show-images' => _('Show source images'),
                     'show-groups' => _('Show source groups'),
                     // The same buttons, while their list is open (#3042).
@@ -1540,8 +1542,13 @@ class RemoteServerManagement extends FOGPage
                 );
             }
             // The test: a pinned GET of the list. Anything but a 200 with a
-            // list stores nothing.
-            self::_list($row, $token);
+            // list stores nothing. The token that a 401 refuses is the new one,
+            // so the text is not the one of a saved token (#4405).
+            self::_list($row, $token, [
+                401 => self::_hasToken($row)
+                    ? _('The source server refused this token (HTTP 401). Check that you copied the whole token, and that it is not revoked, expired or disabled. The saved token stays.')
+                    : _('The source server refused this token (HTTP 401). Check that you copied the whole token, and that it is not revoked, expired or disabled.')
+            ]);
             try {
                 $cipher = RemoteSecret::encrypt($token);
             } catch (\RuntimeException $e) {
@@ -1559,6 +1566,9 @@ class RemoteServerManagement extends FOGPage
                     ->set('unreachableSince', null)
                     ->set('lastError', '');
                 $note = self::_setPullAll($server, $now, 1 === (int)$now['rsPullAll'], true, (int)$now['rsStorageGroupID']);
+                if (RemoteApplySchedule::status((int)$now['rsID'])['enabled'] ?? false) {
+                    $note = trim($note . ' ' . self::_scheduleStops());
+                }
                 self::_save($server);
                 return $note;
             });
@@ -1823,6 +1833,16 @@ class RemoteServerManagement extends FOGPage
     private static function _pullAllOff(): string
     {
         return _('"Pull all images that this server offers" is off now. A user who may create images in the storage group can turn it on again.');
+    }
+    /**
+     * What a new token does to a scheduled Apply that is on: the schedule is
+     * tied to the token it was saved with (#4405).
+     *
+     * @return string
+     */
+    private static function _scheduleStops(): string
+    {
+        return _('The scheduled Apply stops. Run Apply once, then save the schedule again.');
     }
     private static function _clearPeerApproval(RemoteServer $server, array $row): void
     {
@@ -2314,7 +2334,7 @@ class RemoteServerManagement extends FOGPage
             } else {
                 $token = RemoteSecret::decrypt((string)$row['rsTokenCipher']);
                 if (null === $token) {
-                    $add('fail', 'here', _('The saved token cannot be read.'), _('Paste the token on this card again and click Save token and test.'));
+                    $add('fail', 'here', _('The saved token cannot be read.'), _('Select Replace token on this card, paste the token and click Save token and test.'));
                 }
             }
             if ($reachable && null !== $token) {
@@ -4296,15 +4316,16 @@ class RemoteServerManagement extends FOGPage
      *
      * @param array  $row   The remoteServers row.
      * @param string $token The token in the clear.
+     * @param array  $texts status => the refusal text, as in _request()
      *
      * @throws \Exception When the list cannot be read.
      *
      * @return array each: id, name, generation, size, transferable
      */
-    private static function _list(array $row, string $token): array
+    private static function _list(array $row, string $token, array $texts = []): array
     {
         $doc = json_decode(
-            self::_request($row, $token, '/api/v1/imagetransfer' . RemotePull::ENGINES_QUERY, 'GET', 200, RemotePull::LIST_MAX, 'imagetransfer.pull'),
+            self::_request($row, $token, '/api/v1/imagetransfer' . RemotePull::ENGINES_QUERY, 'GET', 200, RemotePull::LIST_MAX, 'imagetransfer.pull', $texts),
             true
         );
         if (!is_array($doc) || !is_array($doc['data'] ?? null)) {

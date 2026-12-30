@@ -91,8 +91,9 @@
     });
   }
 
-  function tokenSection() {
-    return '<p>' + e(t('token-help')) + '</p>'
+  // effects: what a new token stops, for a server that has a token.
+  function tokenSection(effects) {
+    return [t('token-help')].concat(effects || []).map(function(text) { return '<p>' + e(text) + '</p>'; }).join('')
       + '<input type="password" class="form-control remoteserver-token" '
       + 'autocomplete="new-password" spellcheck="false" placeholder="' + e(t('token-placeholder')) + '">';
   }
@@ -1155,9 +1156,13 @@
   // Replace token: the box of a server with no token, in a card that has one
   // (#4405). It never shows the saved token. A refused save leaves it open.
   root.on('click', '.remoteserver-replace-token', function() {
-    var card = $(this).closest('.remoteserver-card');
+    var card = $(this).closest('.remoteserver-card'), effects = [t('replace-token-help')];
     if (!card.find('.remoteserver-new-token').length) {
-      card.find('.remoteserver-test').after('<div class="remoteserver-new-token mb-3">' + tokenSection()
+      // The saved schedule, not a tick that is not saved yet.
+      if (card.find('.remoteserver-schedule [name="enabled"]').prop('defaultChecked')) {
+        effects.push(t('replace-token-schedule'));
+      }
+      card.find('.remoteserver-test').after('<div class="remoteserver-new-token mb-3">' + tokenSection(effects)
         + '<div class="clearfix mt-2">' + tokenButton()
         + '<button type="button" class="btn btn-outline-secondary float-start remoteserver-close-token">'
         + e(t('snapin-close')) + '</button></div></div>');

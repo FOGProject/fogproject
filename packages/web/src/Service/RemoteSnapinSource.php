@@ -43,7 +43,14 @@ final class RemoteSnapinSource
         $status = (int)($reply['status'] ?? 0);
         // 409, not the source's code: a 401 or a 403 here would read as this
         // server refusing the administrator.
-        if ($status === 401 || $status === 403) {
+        if ($status === 401) {
+            // The source does not know the token, so no permission helps (#4405).
+            throw new \RuntimeException(
+                _('The source server refused the token (HTTP 401). The token is revoked, expired or disabled. Save a new token on this server\'s card.'),
+                409
+            );
+        }
+        if ($status === 403) {
             throw new \RuntimeException(sprintf(
                 _('The remote server refused the token (HTTP %1$d). On the remote server, the token and its user need the permission %2$s.'),
                 $status,

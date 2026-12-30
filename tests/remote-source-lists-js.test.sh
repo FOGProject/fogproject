@@ -709,9 +709,12 @@ const texts = p => p.toasts.map(toast => toast[1]);
   await p.click(7, 'show-printers');
   await p.click(7, 'replace-token');
   await p.click(7, 'replace-token');
-  same('Replace token: one empty password box, the help, Save and Close', [1, 'password', '', 'API token',
-    'Save an API token of the source. The token is tested before it is saved and is never shown again.', ['Save token and test', 'Close']],
-  [input().length, input().attr('type'), input().val(), input().attr('placeholder'), tokenBox().find('p').text(), labels()]);
+  const help = () => tokenBox().find('p').get().map(line => p.$(line).text());
+  const HELP = ['Save an API token of the source. The token is tested before it is saved and is never shown again.',
+    'The pin, the links and the settings stay. Snapin pulls that wait or run stop.'];
+  const STOPS = 'The scheduled Apply stops. Run Apply once, then save the schedule again.';
+  same('Replace token: one empty password box, the help, Save and Close', [1, 'password', '', 'API token', HELP, ['Save token and test', 'Close']],
+    [input().length, input().attr('type'), input().val(), input().attr('placeholder'), help(), labels()]);
   input().val('typed');
   await p.click(7, 'close-token');
   same('Replace token: Close puts the card back, and an open list stays', [0, 5], [tokenBox().length, p.rows(7, 'printers').length]);
@@ -736,6 +739,15 @@ const texts = p => p.toasts.map(toast => toast[1]);
   await lib.settle();
   same('Replace token: a saved token closes the box and shows the message', [0, 'The source accepted the token.', 'getRemoteServerList'],
     [tokenBox().length, texts(p).pop(), p.last().sub]);
+  const plan = enabled => ({enabled: enabled, ready: true, status: 'waiting', interval: 15, groupIds: [], site: 0});
+  p = await open({}, [{id: 7, schedule: plan(true)}, {id: 8, schedule: plan(false)}, {id: 9, state: 'needs_token', schedule: plan(true)}]);
+  await p.click(7, 'replace-token');
+  same('Replace token: a schedule that is on stops', HELP.concat(STOPS), help());
+  p.card(8).find('[name=enabled]').prop('checked', true);
+  await p.click(8, 'replace-token');
+  same('Replace token: a schedule that is not saved as on does not', HELP, p.btn(8, 'new-token').find('p').get().map(line => p.$(line).text()));
+  same('Replace token: a server with no token gets no line on what stops', [1, false],
+    [p.btn(9, 'token').length, /stop/.test(p.btn(9, 'token').parent().children('p').text())]);
   p = await open({}, null, html.view);
   same('Replace token: not for a user who may only view', [1, 0], [p.btn(7, 'test-run').length, p.btn(7, 'replace-token').length]);
 
