@@ -450,12 +450,27 @@ class FOGSSH
         return $this->data[$key];
     }
     /**
+     * Refuses a call when no session is open. PHP 8 answers such a call with a
+     * TypeError, which @ does not suppress and the callers do not catch.
+     *
+     * @throws \Exception
+     *
+     * @return void
+     */
+    private function _needsSession(): void
+    {
+        if (!is_resource($this->_link)) {
+            throw new \Exception(sprintf(_('No SSH session is open to %s'), $this->data['host']));
+        }
+    }
+    /**
      * Open the sftp connection automatedly.
      *
      * @return void
      */
     public function sftp()
     {
+        $this->_needsSession();
         if (!isset($this->_sftp) && !($this->_sftp = @ssh2_sftp($this->_link))) {
             // A failed open must not stay cached as false: isset(false) is
             // true, so the next call would skip the open and use a dead handle.
@@ -500,9 +515,9 @@ class FOGSSH
     public function __call($func, $args)
     {
         return $this->within(function () use ($func, $args) {
-            if (str_contains($func, 'scp')) {
+            if (false !== strpos($func, 'scp')) {
                 $linker = $this->_link;
-            } elseif (str_contains($func, 'sftp_')) {
+            } elseif (false !== strpos($func, 'sftp_')) {
                 if (!$this->_sftp) {
                     $this->sftp();
                 }
@@ -511,6 +526,7 @@ class FOGSSH
                 $linker = $this->_link;
             }
             if ($func != 'fetch_stream') {
+                $this->_needsSession();
                 array_unshift(
                     $args,
                     $linker

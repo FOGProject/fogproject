@@ -52,8 +52,8 @@ class RoleManagement extends FOGPage
         ['image', 'postdownload', 'fossecret', 'ipxe', 'winpe', 'bootpin'],
         [
             'storagegroup', 'storagenode', 'nodeshare', 'syncpath',
-            'remoteserver', 'imagetransfer', 'snapintransfer', 'agentpeer',
-            'network'
+            'remoteserver', 'imagetransfer', 'snapintransfer', 'printercatalog',
+            'agentpeer', 'network'
         ],
         ['service', 'module', 'bundle', 'software', 'snapin', 'printer', 'agent'],
         [
@@ -440,7 +440,7 @@ class RoleManagement extends FOGPage
         unset($registry['tasktype']);
         $perms = (array)$this->obj->get('permissions');
         $hasStar = in_array('*', $perms, true);
-        $areaLabels = Authorization::permNodeLabels();
+        $areaLabels = Authorization::permNodeLabels() + self::menuTitles();
         $actionLabels = Authorization::permActionLabels();
         // One box. data-perm-fills names the buttons above the table that
         // tick it: the script reads nothing else.

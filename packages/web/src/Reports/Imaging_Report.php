@@ -253,6 +253,10 @@ class Imaging_Report extends ReportManagement
             }
             $hostName = (string)($row['hostName'] ?? '');
             $mac = (string)($row['mac'] ?? '');
+            $started = $row['started'] ?? '';
+            $ended = in_array($stateID, $terminal, true)
+                ? ($row['ended'] ?? '')
+                : '';
             $data[] = [
                 // The name as it was AT THE TIME, out of the log row, not
                 // resolved from `hosts` now. A machine that has since been
@@ -268,10 +272,12 @@ class Imaging_Report extends ReportManagement
                     : $hostName,
                 'imageName' => (string)($row['imageName'] ?? ''),
                 'taskTypeName' => (string)($row['taskTypeName'] ?? ''),
-                'started' => (string)($row['started'] ?? ''),
-                'ended' => in_array($stateID, $terminal, true)
-                    ? (string)($row['ended'] ?? '')
-                    : '',
+                'started' => self::stamp($started),
+                'ended' => self::stamp($ended),
+                // The viewer's date and time format (#3154); the two above
+                // stay the sortable machine strings.
+                'started__display' => self::stamp($started, true),
+                'ended__display' => self::stamp($ended, true),
                 'state' => $states[$stateID] ?? '',
                 'createdBy' => (string)($row['createdBy'] ?? '')
             ];
@@ -287,5 +293,24 @@ class Imaging_Report extends ReportManagement
             'data' => $data,
             'truncated' => count($rows) >= ImagingStats::MAX_ROWS
         ];
+    }
+    /**
+     * A stored run time in the viewer's zone, or '' for none.
+     *
+     * @param string $value   the stored value
+     * @param bool   $display true for the viewer's date and time format
+     *
+     * @return string
+     */
+    protected static function stamp($value, $display = false)
+    {
+        if (!self::validDate($value)) {
+            return '';
+        }
+        // false: `taskLog`.`createTime` is a TIMESTAMP, so it is UTC at any
+        // age of the row.
+        return self::toDisplayStored($value, false)->format(
+            $display ? self::displayFormat('datetime') : 'Y-m-d H:i:s'
+        );
     }
 }

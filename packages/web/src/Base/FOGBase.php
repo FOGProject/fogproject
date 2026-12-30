@@ -1877,7 +1877,8 @@ abstract class FOGBase
             // this method exists to keep. The pattern carries no /u, so it
             // works bytewise and invalid UTF-8 cannot trip it; this covers
             // whatever else might.
-            $line = trim(null === $flat ? $raw : $flat);
+            // Hidden on the one line, so that a value cannot span two (#4377).
+            $line = trim(self::maskQueryValues(null === $flat ? $raw : $flat));
             if ('' === $line) {
                 return;
             }
@@ -1903,6 +1904,41 @@ abstract class FOGBase
         }
     }
     /**
+     * The lines of a fault log without the values that a database error quotes.
+     *
+     * The server names the value in some errors: "Duplicate entry 'x' for key
+     * 'y'", "Incorrect integer value: 'x' for column `y`". The Log Viewer
+     * shows the fault log, and x can be anything that was to be stored
+     * (#4377). The key, the column and the statement stay. logFault() uses
+     * this on each write, and logtoview.php on each read, for the lines of an
+     * older FOG.
+     *
+     * When a pattern fails, all from the first quote on goes.
+     *
+     * @param string $text one line or more
+     *
+     * @return string
+     */
+    public static function maskQueryValues($text)
+    {
+        $masked = preg_replace(
+            [
+                // A value can hold the text that ends it: cut to the last end.
+                "#(Duplicate entry )'.*'(?= for key )#",
+                "#( value: )'.*'(?= for (?:column|function) )#",
+                "#( near )'.*'(?= at line \d)#",
+                // No such end here, and the statement can follow.
+                "#( value: | string:? )'(?!\.\.\.').*?'(?=[\s,.\")\]}]|$)#m",
+                // PDODB::sqlerror() adds the statement with its literals.
+                '#: SQL: \[\d+\].*$#m'
+            ],
+            ["$1'...'", "$1'...'", "$1'...'", "$1'...'", ''],
+            (string) $text
+        );
+
+        return null === $masked ? (string) strtok((string) $text, "'") : $masked;
+    }
+    /**
      * logFault() for a text that a computer can cause again and again: the same
      * line is written once in $seconds (#4172).
      *
@@ -1921,7 +1957,9 @@ abstract class FOGBase
         if ($size > 0) {
             // The end of the log is enough: older lines are older than that.
             $tail = "\n" . @file_get_contents($file, false, null, max(0, $size - 65536));
-            $end = strrpos($tail, '] ' . trim((string)preg_replace('#\s+#', ' ', $message)) . PHP_EOL);
+            // As logFault() writes it, without the quoted values (#4377).
+            $line = trim(self::maskQueryValues((string)preg_replace('#\s+#', ' ', $message)));
+            $end = strrpos($tail, '] ' . $line . PHP_EOL);
             if (false !== $end && $end >= 20) {
                 $at = \DateTime::createFromFormat('Y-m-d H:i:s', substr($tail, $end - 19, 19), self::niceDate()->getTimezone());
                 if (false !== $at && abs(self::niceDate()->getTimestamp() - $at->getTimestamp()) < $seconds) {
@@ -2491,7 +2529,7 @@ abstract class FOGBase
      */
     protected static function formatByteSize($size)
     {
-        $units = ['iB', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB', 'ZiB', 'YiB'];
+        $units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB', 'ZiB', 'YiB'];
         $size = (float)$size;
         if ($size <= 0) {
             return sprintf('%3.2f %s', 0, $units[0]);

@@ -75,8 +75,8 @@ class HardwareManufacturerManagement extends FOGPage
         $this->attributes = [
             [],
             [],
-            ['width' => 5],
-            ['width' => 5]
+            [],
+            []
         ];
     }
     /**

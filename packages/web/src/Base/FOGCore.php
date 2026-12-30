@@ -102,19 +102,43 @@ class FOGCore extends FOGBase
         ];
     }
     /**
+     * Reads the CPU facts by key, because only x86 has them on fixed lines.
+     *
+     * @param string $cpuinfo the text of /proc/cpuinfo
+     * @param string $lscpu   the output of lscpu in the C locale
+     *
+     * @return array cputype, cpumodel, cpuspeed and cpucache, '' if unknown
+     */
+    public static function cpuFacts(string $cpuinfo, string $lscpu): array
+    {
+        $find = static function ($text, $key) {
+            foreach (explode("\n", $text) as $line) {
+                $parts = explode(':', $line, 2);
+                if (isset($parts[1]) && trim($parts[0]) === $key) {
+                    return trim($parts[1]);
+                }
+            }
+            return '';
+        };
+        $type = $find($cpuinfo, 'vendor_id');
+        $model = $find($cpuinfo, 'model name');
+        return [
+            'cputype' => '' !== $type ? $type : $find($lscpu, 'Vendor ID'),
+            'cpumodel' => '' !== $model ? $model : $find($lscpu, 'Model name'),
+            'cpuspeed' => $find($cpuinfo, 'cpu MHz'),
+            'cpucache' => $find($cpuinfo, 'cache size'),
+        ];
+    }
+    /**
      * Gets the hardware information of the selected item
      *
      * @return array
      */
     public static function getHWInfo()
     {
-        $cpucmd = sprintf(
-            '%s | %s | %s | %s | %s',
-            'cat /proc/cpuinfo',
-            'head -n%d',
-            'tail -n1',
-            'cut -f2 -d:',
-            "sed 's| ||'"
+        $cpu = self::cpuFacts(
+            (string)shell_exec('cat /proc/cpuinfo'),
+            (string)shell_exec('LC_ALL=C lscpu 2>/dev/null')
         );
         $memcmd = sprintf(
             '%s | %s | %s | %s',
@@ -130,11 +154,11 @@ class FOGCore extends FOGBase
             'kernel' => php_uname('r'),
             'hostname' => php_uname('n'),
             'uptimeload' => implode(' Load: ', self::systemUptime()),
-            'cputype' => shell_exec(sprintf($cpucmd, 2)),
+            'cputype' => $cpu['cputype'],
             'cpucount' => shell_exec('nproc'),
-            'cpumodel' => shell_exec(sprintf($cpucmd, 5)),
-            'cpuspeed' => shell_exec(sprintf($cpucmd, 8)),
-            'cpucache' => shell_exec(sprintf($cpucmd, 9)),
+            'cpumodel' => $cpu['cpumodel'],
+            'cpuspeed' => $cpu['cpuspeed'],
+            'cpucache' => $cpu['cpucache'],
             'totmem' => self::formatByteSize($totmem),
             'usedmem' => self::formatByteSize($usedmem),
             'freemem' => self::formatByteSize($freemem),

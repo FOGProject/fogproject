@@ -47,3 +47,47 @@ log=/var/log/fogcustom/fogsnapinhash.log dev=/dev/tty6 zzz=1800
    * Completed.
   [serviceRun end]
 
+=== SnapinHash :: paths below the node folder ===
+log=/var/log/fogcustom/fogsnapinhash.log dev=/dev/tty6 zzz=1800
+   * Starting Snapin Hashing Service.
+   * We are group ID: 3. We are group name: GroupOne
+   * We are node ID: 7. We are node name: NodeSeven
+   * Finding any snapins associated with this group as its primary group
+  [primarySnapinIDs 3]
+  [getIds snapin field=- find={"id":[31,32,33,34,35],"isEnabled":1}]
+   * Found 5 snapins to update hash values as needed.
+  [getList snapin]
+   * Trying Snapin hash for: item31, ID: 31
+   * Getting snapin hash and size for: item31.
+   | Hash: 774088f7162cadae8f37c603afc7eb4bacde033e28123cdae7ce47ebb71bc843d087d8698a946d7dfea73747bf3b645d1dfd0e3909c2a4bd72b184d546ce0d14
+  [set Snapin#31 hash='<128 hex chars>']
+  [set Snapin#31 size=11]
+  [set Snapin#31 fileMtime=0]
+  [set Snapin#31 fileSource='']
+  [save Snapin#31]
+   * Trying Snapin hash for: item32, ID: 32
+   * Getting snapin hash and size for: item32.
+   | Hash: 774088f7162cadae8f37c603afc7eb4bacde033e28123cdae7ce47ebb71bc843d087d8698a946d7dfea73747bf3b645d1dfd0e3909c2a4bd72b184d546ce0d14
+  [set Snapin#32 hash='<128 hex chars>']
+  [set Snapin#32 size=11]
+  [set Snapin#32 fileMtime=0]
+  [set Snapin#32 fileSource='']
+  [save Snapin#32]
+   * Trying Snapin hash for: item33, ID: 33
+  | item33: Path is unavailable
+  [set Snapin#33 hash='']
+  [set Snapin#33 size=0]
+  [save Snapin#33]
+   * Trying Snapin hash for: item34, ID: 34
+  | item34: Path is unavailable
+  [set Snapin#34 hash='']
+  [set Snapin#34 size=0]
+  [save Snapin#34]
+   * Trying Snapin hash for: item35, ID: 35
+  | item35: Path is unavailable
+  [set Snapin#35 hash='']
+  [set Snapin#35 size=0]
+  [save Snapin#35]
+   * Completed.
+  [serviceRun end]
+

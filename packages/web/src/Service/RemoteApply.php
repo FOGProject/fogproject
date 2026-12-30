@@ -236,7 +236,14 @@ final class RemoteApply extends FOGBase
         return ['values' => $values, 'bad' => $bad];
     }
 
-    private static function serverId(string $id): bool
+    /**
+     * Whether this is a well-formed export identity of a FOG server.
+     *
+     * @param string $id The value.
+     *
+     * @return bool
+     */
+    public static function serverId(string $id): bool
     {
         return 1 === preg_match('/^[0-9a-f]{32}$/D', $id);
     }

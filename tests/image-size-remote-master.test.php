@@ -95,7 +95,7 @@ $t->check(
 );
 
 /*
- * 2. The path comes from one function: ftppath + / + the basename.
+ * 2. The path comes from one function: ftppath + / + the whole stored path (#4366).
  */
 $t->check(
     'remoteImagePath joins ftppath and the name',
@@ -103,9 +103,20 @@ $t->check(
         === \FOG\Service\ImageSize::remoteImagePath('/mnt/nas/images', 'win11')
 );
 $t->check(
-    'a trailing slash on ftppath is dropped and a directory part is stripped',
-    '/mnt/nas/images/win11'
-        === \FOG\Service\ImageSize::remoteImagePath('/mnt/nas/images/', '/images/win11')
+    'a trailing slash on ftppath is dropped and a subfolder is kept',
+    '/mnt/nas/images/win/11'
+        === \FOG\Service\ImageSize::remoteImagePath('/mnt/nas/images/', '/win/11/')
+);
+$fs = new FakeRemoteFs();
+$fs->files = ['/mnt/nas/images/11' => 7, '/mnt/nas/images/win/11' => 9];
+$t->check(
+    'an image in a subfolder gets its own size, not the size of its last name',
+    9 === \FOG\Service\ImageSize::remoteSize($fs, '/mnt/nas/images', 'win/11')
+);
+$t->check(
+    'an empty path and a path with .. are not read',
+    null === \FOG\Service\ImageSize::remoteSize($fs, '/mnt/nas/images', '')
+        && null === \FOG\Service\ImageSize::remoteSize($fs, '/mnt/nas/images', 'win/../11')
 );
 
 /*

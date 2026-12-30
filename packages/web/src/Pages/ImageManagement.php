@@ -4420,7 +4420,6 @@ class ImageManagement extends FOGPage
         echo '</h4>';
         echo '<div class="card-tools float-end">';
         echo self::$FOGCollapseBox;
-        echo self::$FOGCloseBox;
         echo '</div>';
         echo '</div>';
         echo '<div class="card-body table-responsive">';
@@ -4552,7 +4551,6 @@ class ImageManagement extends FOGPage
         echo _('FOG refuses to deploy an image to a host that cannot run it.');
         echo '<div class="card-tools float-end">';
         echo self::$FOGCollapseBox;
-        echo self::$FOGCloseBox;
         echo '</div>';
         echo '</div>';
         echo '<div class="card-body">';
@@ -4582,7 +4580,6 @@ class ImageManagement extends FOGPage
         echo _('An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them.');
         echo '<div class="card-tools float-end">';
         echo self::$FOGCollapseBox;
-        echo self::$FOGCloseBox;
         echo '</div>';
         echo '</div>';
         echo '<div class="card-body">';
@@ -4614,7 +4611,6 @@ class ImageManagement extends FOGPage
         echo _('of how much disk space the image is using.');
         echo '<div class="card-tools float-end">';
         echo self::$FOGCollapseBox;
-        echo self::$FOGCloseBox;
         echo '</div>';
         echo '</div>';
         echo '<div class="card-body" id="image-info-srvsize">';
@@ -4637,7 +4633,6 @@ class ImageManagement extends FOGPage
         echo _('of how big a disk the image will need.');
         echo '<div class="card-tools float-end">';
         echo self::$FOGCollapseBox;
-        echo self::$FOGCloseBox;
         echo '</div>';
         echo '</div>';
         echo '<div class="card-body">';

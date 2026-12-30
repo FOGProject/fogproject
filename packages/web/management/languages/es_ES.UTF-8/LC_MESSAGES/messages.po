@@ -9211,6 +9211,15 @@ msgstr ""
 msgid "FOG DNS runs on the dnsmasq engine only, and this server uses another DHCP engine."
 msgstr ""
 
+msgid "FOG Errors (services of root)"
+msgstr ""
+
+msgid "FOG Errors (services)"
+msgstr ""
+
+msgid "FOG Errors (web pages)"
+msgstr ""
+
 msgid "FOG Forums"
 msgstr "Foros FOG"
 
@@ -15422,6 +15431,10 @@ msgstr "Reiniciar"
 msgid "No WinPE boot media is selected."
 msgstr "Añadir fallidos SNAPin!"
 
+#, fuzzy, php-format
+msgid "No SSH session is open to %s"
+msgstr "Nombre de sesión"
+
 msgid "No access is allowed"
 msgstr ""
 
@@ -19687,6 +19700,10 @@ msgstr ""
 
 msgid "Request body must be a JSON object with source and leases"
 msgstr ""
+
+#, fuzzy
+msgid "Request refused"
+msgstr "Ningún archivo fue subido"
 
 msgid "Requested"
 msgstr ""

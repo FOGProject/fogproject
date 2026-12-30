@@ -39,7 +39,7 @@ class ProblemCode extends FOGBase
     /**
      * Objects the API names in a 404 that are not in Route::$validClasses.
      */
-    const EXTRA_ENTITIES = ['bootpin', 'webhook', 'imagetransfer', 'snapintransfer'];
+    const EXTRA_ENTITIES = ['bootpin', 'webhook', 'imagetransfer', 'snapintransfer', 'printercatalog'];
     /**
      * The service classes that only v2 names in a 404. v1 answers one of its
      * own codes there, and keeps it.

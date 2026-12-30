@@ -190,6 +190,7 @@ class FOGConfigurationPage extends FOGPage
             echo '</div>';
             echo '</div>';
             echo '</div>';
+            echo '</div>';
             unset($StorageNode);
         }
         $renderNodes = ob_get_clean();

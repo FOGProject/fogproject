@@ -7,7 +7,7 @@ return [
         return [
             (require dirname(__DIR__) . '/schema-expected.php')['tables']['imageMoveJobs']['create'],
             static function () {
-                return \FOG\Db\SchemaReconciler::applyConstraints(44);
+                return \FOG\Db\SchemaReconciler::applyConstraints(45);
             },
         ];
     },

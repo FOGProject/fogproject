@@ -302,6 +302,9 @@ class Authorization extends FOGBase
             'getremoteimages' => 'remoteserver.view',
             'getremotesnapins' => 'remoteserver.edit',
             'picksnapin' => 'remoteserver.edit',
+            'getremoteprinters' => 'remoteserver.edit',
+            'mapremoteprinter' => 'remoteserver.edit',
+            'unlinkremoteprinter' => 'remoteserver.edit',
             'getremotegroups' => 'remoteserver.view',
             // Test reads only, as the lists do: same node.
             'testserver' => 'remoteserver.view',
@@ -844,6 +847,7 @@ class Authorization extends FOGBase
         'imagetransfergrant' => 'imagetransfer.pull',
         'snapintransferlist' => 'snapintransfer.pull',
         'snapintransfergrant' => 'snapintransfer.pull',
+        'printercataloglist' => 'printercatalog.export',
         'peerversioninformation' => 'imagetransfer.pull',
         'peerfirmwarecache' => 'imagetransfer.pull',
         'peersharedsettings' => 'imagetransfer.pull',
@@ -1261,9 +1265,9 @@ class Authorization extends FOGBase
      * Display names for registry nodes: the role editor's matrix rows and
      * the Custom grid of an API token or OAuth client.
      *
-     * Every core node has one. A plugin node has none and reads as
-     * ucfirst() of its name. permNodeHelp() says what a node grants when the
-     * name does not.
+     * Every core node has one. A plugin node has none: it reads as the title
+     * of its menu entry (FOGPage::menuTitles()), else as ucfirst() of its
+     * name. permNodeHelp() says what a node grants when the name does not.
      *
      * @return array registry node => label
      */
@@ -1295,6 +1299,7 @@ class Authorization extends FOGBase
             'remoteserver' => _('Remote FOG Servers'),
             'imagetransfer' => _('Image Transfer'),
             'snapintransfer' => _('Snapin Transfer'),
+            'printercatalog' => _('Remote Printer Catalog'),
             'agentpeer' => _('Agent enrollment checks for an explicitly paired FOG server'),
             'firmware' => _('Firmware'),
             'bootpin' => _('Image Boot PINs'),
@@ -1339,6 +1344,7 @@ class Authorization extends FOGBase
             'remoteserver' => _('pull image bytes from another FOG server'),
             'imagetransfer' => _('pull image bytes to an independent FOG server'),
             'snapintransfer' => _('pull snapin bytes to an independent FOG server'),
+            'printercatalog' => _('list printer names and types for an independent FOG server'),
             'firmware' => _('one approval flashes the whole fleet'),
             'bootpin' => _('read an issued PIN again'),
             'plugin' => _('uploading a plugin needs full access'),
@@ -1544,6 +1550,7 @@ class Authorization extends FOGBase
             // administrator grants it.
             'imagetransfer' => ['pull'],
             'snapintransfer' => ['pull'],
+            'printercatalog' => ['export'],
             'agentpeer' => ['read'],
             // Approve, exclude or clear a firmware release (#2457, phase 3).
             // One approval flashes the whole fleet, so it is its own grant.

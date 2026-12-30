@@ -58,14 +58,18 @@ final class RemoteApplySchedule extends FOGBase
         }
     }
 
-    /** A zero-wait lock covering the read and write, using the same session. */
-    public static function withPeer(int $id, callable $work): array
+    /**
+     * A zero-wait lock covering the read and write, using the same session.
+     * $busy is the refusal while another change holds the lock, or '' for the
+     * one of Apply.
+     */
+    public static function withPeer(int $id, callable $work, string $busy = ''): array
     {
         self::mainServer();
-        return self::withLock('peer:' . $id, $work);
+        return self::withLock('peer:' . $id, $work, $busy);
     }
 
-    private static function withLock(string $key, callable $work): array
+    private static function withLock(string $key, callable $work, string $busy = ''): array
     {
         $pdo = self::$DB->link();
         $database = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
@@ -75,15 +79,18 @@ final class RemoteApplySchedule extends FOGBase
         $acquired = 1 === (int)$get->fetchColumn();
         $get->closeCursor();
         if (!$acquired) {
-            throw new \RuntimeException(_('An Apply is already running.'), 423);
+            throw new \RuntimeException('' !== $busy ? $busy : _('An Apply is already running.'), 423);
         }
-        $held = static function () use ($pdo, $name): void {
+        $held = static function () use ($pdo, $name, $busy): void {
             $check = $pdo->prepare('SELECT IS_USED_LOCK(?) = CONNECTION_ID()');
             $check->execute([$name]);
             $owned = 1 === (int)$check->fetchColumn();
             $check->closeCursor();
             if (!$owned || $pdo !== self::$DB->link()) {
-                throw new \RuntimeException(_('The Apply lock was lost.'), 503);
+                throw new \RuntimeException(
+                    '' !== $busy ? _('The database connection was lost. Nothing was saved. Try again.') : _('The Apply lock was lost.'),
+                    503
+                );
             }
         };
         try {
