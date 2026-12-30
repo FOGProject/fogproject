@@ -1,0 +1,245 @@
+<?php
+/**
+ * The Move Image tab of the image page (#3128): the list of the storage nodes,
+ * the choice, the buttons and the job. tests/image-move-js.test.sh has the
+ * script, and tests/image-move-routes-db.test.php has the API.
+ *
+ * Runs the real ImageManagement page, ImageMoveJob and Authorization. The
+ * storage node accepts each move: tests/lib/image-move-ssh.php.
+ *
+ *  1. The permission of each sub.
+ *  2. Who gets the tab, and what is in it.
+ *  3. The card in each state, and the same facts from the status.
+ *  4. What a site hides: the page answers as for an image with no move.
+ *  5. The start, the retry and the cancel.
+ *
+ * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
+ * Its scratch database is per run: efdBoot() names it with getmypid().
+ *
+ * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/image-move-page-db.test.php
+ * Exit status 0 = pass or skip, 1 = fail.
+ */
+
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP image move page DB: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+require_once __DIR__ . '/lib/image-move-rig.php';
+
+use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
+use FOG\Util\ImageMoveJob;
+
+const EDITOR = ['image.view', 'image.edit'];
+const VIEWER = ['image.view'];
+
+$rig = new IejRig('imagemovepage');
+$m = new MoveRig($rig);
+$t = new FogChecks();
+require_once __DIR__ . '/lib/image-move-ssh.php';
+FogTestHarness::setStatic('FOGBase', 'FOGSSH', new MoveYesSsh());
+$_SESSION['_csrf_token'] = $_SERVER['HTTP_X_CSRF_TOKEN'] = 'move-token';
+
+/** The real image page. Only the answer is caught. */
+class ImpPage extends \FOG\Pages\ImageManagement
+{
+    use EfdPageStub;
+
+    public function __construct()
+    {
+    }
+}
+
+/** The same page with its constructor, to render the whole edit page. */
+class ImpEditPage extends \FOG\Pages\ImageManagement
+{
+    use EfdPageStub;
+}
+
+/** @var string[] $deny the objects that a site hides, each as node:ID */
+$deny = [];
+FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+    'OBJECT_SCOPE_CHECK',
+    static function ($arguments) use (&$deny) {
+        if (in_array($arguments['node'] . ':' . $arguments['id'], $deny, true)) {
+            $arguments['allowed'] = false;
+        }
+    }
+);
+/** A new world, and a move in this state, '' for none. A failed move has no copy left to delete. */
+$at = static function (string $state, string $set = '') use ($rig, $m): void {
+    $m->seed();
+    if ('' !== $state) {
+        ImageMoveJob::request(1, 1, MoveRig::TO);
+        $rig->sql("UPDATE imageMoveJobs SET imjState = '$state', imjUser = 'a<b>{time}', imjNewGone = " . (int)('failed' === $state) . ('' === $set ? '' : ", $set"));
+    }
+    if ('failed' === $state) {
+        $rig->sql('UPDATE imageOnNode SET ionMoving = 0');
+    }
+    // A site that hides the master node of a group hides the group too.
+    $rig->sql("UPDATE nfsGroupMembers SET ngmIsMasterNode = '0' WHERE ngmID = 1", "UPDATE nfsGroupMembers SET ngmIsMasterNode = '1' WHERE ngmID = 2");
+};
+$render = static function (array $can) use ($rig): \DOMDocument {
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $rig->may(...$can);
+    SiteScope::forgetCaches();
+    return efdParse(efdRender(ImpEditPage::class, 'image'));
+};
+/** @return array [status, body] */
+$post = static function (string $sub, array $can = EDITOR, array $given = []) use ($rig): array {
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    $_POST = $GLOBALS['filter_input_fixture'][INPUT_POST] = $given + ['imageid' => '1'];
+    $rig->may(...$can);
+    SiteScope::forgetCaches();
+    try {
+        (new ImpPage())->{$sub . 'Post'}();
+    } catch (EfdSent $sent) {
+        return [$sent->status, $sent->body];
+    }
+    return [0, []];
+};
+$text = static function (\DOMDocument $doc, string $id): ?string {
+    $element = $doc->getElementById($id);
+    return null === $element ? null : trim($element->textContent);
+};
+$has = static function (\DOMDocument $doc, string $id, string $class): bool {
+    $element = $doc->getElementById($id);
+    return null !== $element && in_array($class, preg_split('/\s+/', $element->getAttribute('class')), true);
+};
+/** The cells of each row of the list. */
+$rows = static function (string $html): array {
+    $found = [];
+    foreach (efdParse($html)->getElementsByTagName('tr') as $row) {
+        $cells = [];
+        foreach ($row->getElementsByTagName('td') as $cell) {
+            $cells[] = $cell->textContent;
+        }
+        $cells && $found[] = $cells;
+    }
+    return $found;
+};
+$panel = static function (\DOMDocument $doc): string {
+    $element = $doc->getElementById('image-move-panel');
+    return null === $element ? '' : (string)$doc->saveHTML($element);
+};
+$leaks = static function (string $said): array {
+    return array_values(array_filter(['aaaa-1111', 'bbbb-2222', 'UUID', 'free', 'Free', 'minimum'], static function (string $fact) use ($said): bool {
+        return false !== strpos($said, $fact);
+    }));
+};
+
+// ---------------------------------------------------------- 1. the permissions
+foreach (['movecurrent' => 'image.edit', 'retrymove' => 'image.edit', 'cancelmove' => 'image.edit', 'currentmovestatus' => 'image.view'] as $sub => $needs) {
+    $got = Authorization::resolvePagePermission('image', $sub, true);
+    $t->check("$sub needs $needs, got " . json_encode($got), $needs === $got);
+}
+
+// --------------------------------------------------------------- 2. the tab
+$at('');
+$list = [['node1', $m->from, 'No move']];
+foreach ([2, 3, 4] as $id) {
+    $list[] = ["node$id", $rig->root . "/n$id", 'No move'];
+}
+foreach (['editor' => EDITOR, 'viewer' => VIEWER] as $who => $can) {
+    $doc = $render($can);
+    $t->check("the $who has the tab with each storage node of the image: " . json_encode($rows($panel($doc))), $list === $rows($panel($doc)));
+    foreach (['image-move-target', 'image-move-start', 'image-move-cancel', 'image-move-retry'] as $id) {
+        $t->check("...and #$id is there only for the editor", ('editor' === $who) === (null !== $doc->getElementById($id)));
+    }
+    $t->check("...with no job and no fact of a pool: " . json_encode($leaks($panel($doc))), $has($doc, 'image-move-job', 'd-none') && [] === $leaks($panel($doc))
+        && null === $doc->getElementById('image-move-refresh'));
+}
+$doc = $render(EDITOR);
+$options = [];
+foreach ($doc->getElementById('image-move-target')->getElementsByTagName('option') as $option) {
+    $options[$option->getAttribute('value')] = $option->textContent;
+}
+$t->check('the choice has the node and the path: ' . json_encode($options), ['' => 'Choose a destination pool', '1:' . MoveRig::TO => "node1 · $m->to"] === $options);
+$t->check('the tab says what stays and what cannot run', false !== strpos($panel($doc), 'Archived generations stay in the old pool.')
+    && false !== strpos($panel($doc), 'During the copy, this storage node cannot deploy or capture this image.'));
+$t->check('Move is blue on the right, Cancel red on the left, Retry gray on the right', $has($doc, 'image-move-start', 'btn-primary') && $has($doc, 'image-move-start', 'float-end')
+    && $has($doc, 'image-move-cancel', 'btn-danger') && $has($doc, 'image-move-cancel', 'float-start')
+    && $has($doc, 'image-move-retry', 'btn-secondary') && $has($doc, 'image-move-retry', 'float-end'));
+$deny = ['storagenode:1'];
+$t->check('no tab when the one node with two pools is hidden', '' === $panel($render(EDITOR)));
+$deny = [];
+$rig->sql('DELETE FROM storageNodePaths WHERE snpID = ' . MoveRig::TO);
+$t->check('no tab when each node has one pool', '' === $panel($render(EDITOR)));
+$at('copying');
+$rig->sql('UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = ' . MoveRig::TO);
+$t->check('a job alone gives the tab', '' !== $panel($render(EDITOR)));
+
+// ------------------------------------------------------ 3. the card in each state
+foreach ([
+    'queued' => ['Waits for earlier writes to end', 'Cancel move', []], 'copying' => ['Copies the files', 'Cancel move', ['new']],
+    'staged' => ['Changes the pool', 'Cancel move', ['new', 'target']], 'switched' => ['Checks before the old files are removed', 'Keep the old files', ['old']],
+    'retiring' => ['Removes the old files', 'Keep the old files', ['aside']], 'failed' => ['Stopped', 'Cancel move', ['target']]
+] as $state => [$step, $cancel, $names]) {
+    $at($state, "imjReason = 'It <i>waits</i>.'" . ('retiring' === $state ? ', imjDeleting = 1' : ''));
+    $paths = ['new' => $m->aside('new'), 'target' => $m->to . '/win11', 'old' => $m->from . '/win11', 'aside' => $m->aside('old')];
+    $doc = $render(EDITOR);
+    $message = ('failed' === $state ? '' : 'FOG tries again in a minute. ') . 'It <i>waits</i>.';
+    $t->check("$state: the step, the reason, and the list has the step: " . $text($doc, 'image-move-job'), $step === $text($doc, 'image-move-step')
+        && $message === $text($doc, 'image-move-message') && !$has($doc, 'image-move-job', 'd-none')
+        && ['node1', $m->from, $step] === $rows($panel($doc))[0] && 'No move' === $rows($panel($doc))[1][2]);
+    $t->check("$state: who started it and the last change: " . $text($doc, 'image-move-by'), 1 === preg_match('/^Started by a<b>\{time\}, .*\d/', (string)$text($doc, 'image-move-by'))
+        && 1 === preg_match('/^Last change: .*\d/', (string)$text($doc, 'image-move-updated')));
+    $t->check("$state: red only for a stopped move, and Retry only then", ('failed' === $state) === $has($doc, 'image-move-job', 'alert-danger')
+        && ('failed' === $state) === !$has($doc, 'image-move-retry', 'd-none') && $cancel === $text($doc, 'image-move-cancel') && !$has($doc, 'image-move-cancel', 'd-none'));
+    [$status, $body] = $post('currentmovestatus', VIEWER);
+    $t->check("$state: the status has the same texts: " . json_encode($body), 200 === $status && [$step, $message, $cancel] === [$body['step'], $body['message'], $body['cancel']]
+        && $text($doc, 'image-move-by') === $body['by'] && $text($doc, 'image-move-updated') === $body['updated']
+        && $doc->getElementById('image-move-panel')->getAttribute('data-places') === $body['placesKey']
+        && [true, 'failed' !== $state] === [$body['isActive'], $body['isRunning']] && [] === $leaks((string)json_encode($body))
+        && !isset($body['title']) && !isset($body['msg']));
+    $lines = explode("\n", $body['confirm']);
+    $named = array_keys(array_filter($paths, static function (string $path) use ($lines): bool {
+        return in_array($path, $lines, true);
+    }));
+    $t->check("$state: the dialog names each folder that can stay: " . json_encode($lines), $names === $named
+        && ('retiring' === $state) === in_array('This folder can be incomplete.', $lines, true));
+}
+
+// ------------------------------------------------------- 4. what a site hides
+$at('');
+$rig->sql('UPDATE storageNodePaths SET snpEnabled = 0 WHERE snpID = ' . MoveRig::TO);
+$none = [];
+foreach (['currentmovestatus', 'retrymove', 'cancelmove'] as $sub) {
+    $none[$sub] = $post($sub);
+}
+$t->check('no move: a retry and a cancel are a 409: ' . json_encode($none), 409 === $none['retrymove'][0] && 409 === $none['cancelmove'][0]
+    && 'This image has no move.' === $none['cancelmove'][1]['error'] && 'This image has no move.' === $none['retrymove'][1]['error']);
+$at('failed', "imjReason = 'Look at $m->from'");
+foreach (['storagenode:1', 'storagegroup:2'] as $hidden) {
+    $deny = [$hidden];
+    $t->check("$hidden is hidden: no tab", '' === $panel($render(EDITOR)));
+    foreach (['retrymove', 'cancelmove'] as $sub) {
+        $got = $post($sub);
+        $t->check("$hidden is hidden: $sub answers as with no move: " . json_encode($got), $none[$sub] === $got && 'failed' === $m->state());
+    }
+    [$status, $body] = $post('currentmovestatus');
+    $said = (string)json_encode($body, JSON_UNESCAPED_SLASHES);
+    $t->check("$hidden is hidden: the status has no job and does not name it: $said", 200 === $status && !$body['isActive'] && '' === $body['message']
+        && false === strpos($said, 'node1') && false === strpos($said, $m->from));
+    [$status, $body] = $post('movecurrent', EDITOR, ['nodeid' => '1', 'poolid' => (string)MoveRig::TO]);
+    $t->check("$hidden is hidden: no start: $status " . json_encode($body), 404 === $status && 'failed' === $m->state());
+}
+$deny = [];
+
+// ----------------------------------------------- 5. the start, the retry, the cancel
+$at('');
+[$status, $body] = $post('movecurrent', EDITOR, ['nodeid' => '1', 'poolid' => (string)MoveRig::TO]);
+$t->check('a start is a 202 with a message and the new card: ' . json_encode($body), 202 === $status && 'queued' === $m->state() && '' !== $body['msg'] && '' !== $body['title']
+    && true === $body['isRunning'] && false !== strpos($body['places'], 'Waits for earlier writes to end'));
+[$status, $body] = $post('movecurrent', EDITOR, ['nodeid' => '1', 'poolid' => (string)MoveRig::TO]);
+$t->check('a second start is a 409: ' . json_encode($body), 409 === $status && '' !== $body['error']);
+$at('failed');
+[$status, $body] = $post('retrymove');
+$t->check('a retry is a 202: ' . json_encode($body), 202 === $status && 'queued' === $m->state() && !$body['canRetry'] && '' !== $body['msg']);
+$at('switched');
+[$status, $body] = $post('cancelmove');
+$t->check('a cancel names the folder that can stay, and the card has no job: ' . json_encode($body), 200 === $status && '' === $m->state() && !$body['isActive']
+    && false !== strpos($body['canceled'], $m->from . '/win11') && '' !== $body['msg']);
+
+$t->finish();

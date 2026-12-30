@@ -47,6 +47,8 @@ final class ImageMoveJob extends FOGBase
     /** Seconds that a cancel waits for the node. */
     const STOP_LIMIT = 5;
     const LABEL = 'Current image move';
+    /** The code of a wait because the new files are missing. A person must look. */
+    const NEW_MISSING = HTTPResponseCodes::HTTP_GONE;
 
     /** Start a move through the same scopes as choosing a pool for an image. */
     public static function request(int $imageID, int $nodeID, int $poolID): void
@@ -102,11 +104,13 @@ final class ImageMoveJob extends FOGBase
     /**
      * End a move. It changes no file: FOG keeps the pool that is recorded now.
      *
-     * @return string the folders that can stay on the node, '' for none
+     * @return array{text: string, folders: list<array{path: string, incomplete: bool}>}
+     *         the folders that can stay on the node, and a text about them, ''
+     *         for none
      */
-    public static function cancel(int $imageID): string
+    public static function cancel(int $imageID): array
     {
-        return (string)WimImport::guard(static function () use ($imageID): string {
+        return WimImport::guard(static function () use ($imageID): array {
             [$job, $plan, , $node] = self::_held($imageID);
             $locked = self::_lockRoot($job, $plan);
             $release = self::_lock($imageID, $node, $locked, $plan['path']);
@@ -126,7 +130,7 @@ final class ImageMoveJob extends FOGBase
             if (self::COPYING === $job['imjState']) {
                 self::_stop($node, $plan['token']);
             }
-            return $text;
+            return ['text' => $text, 'folders' => self::_left($job, $plan)];
         }, self::LABEL);
     }
 
@@ -157,28 +161,73 @@ final class ImageMoveJob extends FOGBase
         return Authorization::objectInScope('storagenode', $nodeID) && null === StoragePools::hiddenGroup($groups);
     }
 
-    /** The job of an image, or null when there is none and when isPlaceSeen() says no. */
-    private static function _view(int $imageID): ?array
+    /**
+     * Where the image is, and where a move can take it. It has each native node
+     * of the storage groups of the image that isPlaceSeen() allows. A node that
+     * is turned off, and one whose own folder has no record, has no targets.
+     *
+     * @return list<array{id: int, name: string, pool: array{id: ?int, path: string}, targets: list<array{id: int, path: string}>}>
+     */
+    public static function places(int $imageID): array
     {
-        $row = self::_query('SELECT imjNodeID, imjState AS state, imjReason AS reason FROM imageMoveJobs WHERE imjImageID = ?', [$imageID])
-            ->fetch(\PDO::FETCH_ASSOC);
-        return $row && self::isPlaceSeen($imageID, (int)$row['imjNodeID']) ? $row : null;
+        return array_map(static function (array $place): array {
+            return [
+                'id' => $place['id'], 'name' => $place['name'], 'pool' => $place['pool'],
+                'targets' => $place['enabled'] && null !== $place['pool']['id'] ? $place['others'] : []
+            ];
+        }, self::_places($imageID));
+    }
+
+    /** Does the image page have the tab: is there a job, or a node with two or more pools? */
+    public static function hasPlaces(int $imageID): bool
+    {
+        return [] !== array_filter(array_column(self::_places($imageID), 'others')) || null !== self::status($imageID);
+    }
+
+    /** The places of the image that the user can see, as StoragePaths::currentPlaces(). */
+    private static function _places(int $imageID): array
+    {
+        return WimImport::guard(static function () use ($imageID): array {
+            self::_assertMain();
+            // An edition has no files of its own.
+            if (WimEdition::isEdition(new Image($imageID))) {
+                return [];
+            }
+            [$groups] = StoragePools::groupsAndMaster($imageID);
+            return array_values(array_filter(
+                StoragePaths::currentPlaces($imageID, $groups),
+                static function (array $place) use ($imageID): bool {
+                    return self::isPlaceSeen($imageID, $place['id']);
+                }
+            ));
+        }, self::LABEL);
     }
 
     /**
-     * What the image page shows. A job that the user must not see looks like no
-     * job.
+     * What the job of an image does now, for the page and the API.
      *
-     * @return array{text: string, reason: string, active: bool, retry: bool, cancel: string}
-     *         active: no other move can start; cancel: the text of the button
+     * The caller checks image.view and the object scope of the image. A job that
+     * the user must not see looks like no job.
+     *
+     * @return array{nodeID: int, from: array{id: int, path: string}, to: array{id: int, path: string}, state: string, message: string, needsHelp: bool, folders: list<array{path: string, incomplete: bool}>, createdBy: string, created: string, updated: string, canRetry: bool, canCancel: bool}|null
+     *         null for no job. folders: what a cancel can leave. created and
+     *         updated: as stored
      */
-    public static function status(int $imageID): array
+    public static function status(int $imageID): ?array
     {
-        self::_assertMain();
-        $job = self::_view($imageID);
-        $state = $job['state'] ?? '';
+        return WimImport::guard(static function () use ($imageID): ?array {
+            self::_assertMain();
+            $job = self::_query('SELECT * FROM imageMoveJobs WHERE imjImageID = ?', [$imageID])->fetch(\PDO::FETCH_ASSOC);
+            return $job && self::isPlaceSeen($imageID, (int)$job['imjNodeID']) ? self::_view($job) : null;
+        }, self::LABEL);
+    }
+
+    /** The answer of status() for a row. */
+    private static function _view(array $job): array
+    {
+        $plan = self::_plan($job);
+        $state = $job['imjState'];
         $texts = [
-            '' => _('Choose a pool to move the current copy.'),
             self::QUEUED => _('The move waits for earlier writes to end. It starts in a few minutes.'),
             self::COPYING => _('The storage node copies the files. The image is still in its old pool.'),
             self::STAGED => _('The copy is complete. FOG checks it before it uses the new pool.'),
@@ -186,18 +235,26 @@ final class ImageMoveJob extends FOGBase
             self::RETIRING => _('The image is in its new pool. FOG removes the old files.'),
             self::FAILED => _('The move failed. The image is still in its old pool.'),
         ];
-        $cancel = [
-            '' => '',
-            self::SWITCHED => _('Keep the old files'),
-            self::RETIRING => _('Keep the old files'),
-        ];
-        $reason = (string)($job['reason'] ?? '');
+        $reason = (string)$job['imjReason'];
+        $isFailed = self::FAILED === $state;
+        $pool = static function (string $side) use ($plan): array {
+            return ['id' => (int)$plan[$side]['id'], 'path' => $plan[$side]['path']];
+        };
         return [
-            'text' => $texts[$state] ?? _('Unknown move state.'),
-            'reason' => '' === $reason || self::FAILED === $state ? $reason : sprintf(_('FOG tries again in a minute. %s'), $reason),
-            'active' => '' !== $state,
-            'retry' => self::FAILED === $state,
-            'cancel' => $cancel[$state] ?? _('Cancel the move'),
+            'nodeID' => (int)$job['imjNodeID'],
+            'from' => $pool('from'),
+            'to' => $pool('to'),
+            'state' => $state,
+            'message' => '' === $reason ? ($texts[$state] ?? _('Unknown move state.'))
+                : ($isFailed ? $reason : sprintf(_('FOG tries again in a minute. %s'), $reason)),
+            // The mark stays in the plan when the next look has no reason.
+            'needsHelp' => $isFailed || ('' !== $reason && ($plan['isNewMissing'] ?? false)),
+            'folders' => self::_left($job, $plan),
+            'createdBy' => $job['imjUser'],
+            'created' => $job['imjCreated'],
+            'updated' => $job['imjUpdated'],
+            'canRetry' => $isFailed,
+            'canCancel' => true,
         ];
     }
 
@@ -293,6 +350,14 @@ final class ImageMoveJob extends FOGBase
                 $reason = $plan['why'] . ' ' . sprintf(_('FOG cannot delete the copy yet: %s'), $reason);
             }
             self::_query('UPDATE imageMoveJobs SET imjReason = ?, imjUpdated = NOW() WHERE imjID = ?', [$reason, $id]);
+            // For needsHelp of status(). The step can have changed the plan, so
+            // this reads it again.
+            $isMissing = self::NEW_MISSING === $error->getCode();
+            $stored = self::_job($id);
+            $now = $stored ? self::_plan($stored) : [];
+            if ($stored && $isMissing !== ($now['isNewMissing'] ?? false)) {
+                self::_query('UPDATE imageMoveJobs SET imjPlan = ? WHERE imjID = ?', [self::_encode(['isNewMissing' => $isMissing] + $now), $id]);
+            }
             if ($error instanceof \PDOException || $reason !== $job['imjReason']) {
                 self::_log($job, sprintf(_('The move waits: %s'), $error->getMessage()));
             }
@@ -594,7 +659,10 @@ final class ImageMoveJob extends FOGBase
                     // A stop came before the rename.
                     self::_store($job, self::SWITCHED);
                 } elseif (ImageMoveFiles::MISSING === $files->look($plan['to']['ftppath'], $plan['path'], $plan['files'])) {
-                    throw new \RuntimeException(sprintf(_('The new files and the old files are missing. Look for them in %1$s and %2$s.'), $shown['target'], $shown['old']));
+                    throw new \RuntimeException(
+                        sprintf(_('The new files and the old files are missing. Look for them in %1$s and %2$s.'), $shown['target'], $shown['old']),
+                        self::NEW_MISSING
+                    );
                 } else {
                     self::_done($job, $plan, $ssh, $files);
                 }
@@ -895,7 +963,7 @@ final class ImageMoveJob extends FOGBase
                 _('The new files are missing. The folder %1$s can be the only copy. Do not delete it. %2$s'),
                 $old,
                 $isStarted ? _('This folder can be incomplete.') : ''
-            )));
+            )), self::NEW_MISSING);
         }
         return ImageMoveFiles::RIGHT === $look;
     }
@@ -1081,8 +1149,12 @@ final class ImageMoveJob extends FOGBase
         ];
     }
 
-    /** The folders that a cancel can leave, from the row alone: the node can be off. */
-    private static function _leftText(array $job, array $plan): string
+    /**
+     * The folders that a cancel can leave, from the row alone: the node can be off.
+     *
+     * @return list<array{path: string, incomplete: bool}>
+     */
+    private static function _left(array $job, array $plan): array
     {
         $paths = self::_paths($plan);
         $isStarted = 1 === (int)$job['imjDeleting'];
@@ -1094,17 +1166,24 @@ final class ImageMoveJob extends FOGBase
             self::SWITCHED => ['old'],
             self::RETIRING => $isStarted ? ['aside'] : ['old', 'aside'],
         ][$job['imjState']] ?? ['new', 'target', 'old', 'aside'];
-        if ([] === $names) {
+        return array_map(static function (string $name) use ($paths, $isStarted): array {
+            return ['path' => $paths[$name], 'incomplete' => $isStarted];
+        }, $names);
+    }
+
+    /** What a cancel says about the folders of _left(). */
+    private static function _leftText(array $job, array $plan): string
+    {
+        $left = self::_left($job, $plan);
+        if ([] === $left) {
             return '';
         }
-        $folders = implode(', ', array_map(static function (string $name) use ($paths): string {
-            return $paths[$name];
-        }, $names));
+        $folders = implode(', ', array_column($left, 'path'));
         if (!in_array($job['imjState'], [self::SWITCHED, self::RETIRING], true)) {
             return sprintf(_('Files can stay in: %s. FOG does not use them. Delete the folder by hand if it is there.'), $folders);
         }
         return sprintf(_('The old files can stay in: %s.'), $folders)
-            . ($isStarted ? ' ' . _('This folder can be incomplete.') : '')
+            . (1 === (int)$job['imjDeleting'] ? ' ' . _('This folder can be incomplete.') : '')
             . ' ' . _('Check that the image deploys, then delete the folder by hand.');
     }
 

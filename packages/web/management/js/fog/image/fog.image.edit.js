@@ -946,52 +946,121 @@
         engineShow({});
     });
 
+    // ---------------------------------------------------------------
+    // MOVE IMAGE (#3128). The server gives every text of the card. It is drawn
+    // from the answer of each request, and asked for again while FOG works.
     var move = $('#image-move-panel'),
+        moveList = $('#image-move-places'),
         moveTarget = $('#image-move-target'),
         moveStart = $('#image-move-start'),
         moveCancel = $('#image-move-cancel'),
         moveRetry = $('#image-move-retry'),
-        moveActive = true;
-    function moveUpdate() {
-        moveStart.prop('disabled', moveActive || !moveTarget.val());
+        // The nodes and the pools that the card shows.
+        movePlaces = move.attr('data-places'),
+        // Until the first answer, no button works, and the card asks again.
+        moveAnswer = {isActive: true, isRunning: true},
+        // The requests with no answer yet, and the number of the newest one.
+        moveOpen = 0,
+        moveSeq = 0,
+        // Does a start, a cancel or a retry have no answer yet?
+        moveBusy = false,
+        moveTimer = null;
+
+    // Is the card of this page still there? Another image page has its own.
+    function moveShown() {
+        return document.body.contains(move[0]);
     }
-    // quiet: no message. The card shows the answer.
-    function moveCall(sub, values, quiet) {
-        $.apiCall('post', '../management/index.php?node=image&sub=' + sub,
-            $.extend({imageid: Common.id}, values), function(err, answer) {
-                if (!move[0] || !document.body.contains(move[0])) {
-                    return;
+    function moveUpdate() {
+        moveStart.prop('disabled', moveBusy || moveAnswer.isActive || !moveTarget.val());
+        moveCancel.add(moveRetry).prop('disabled', moveBusy || !moveAnswer.confirm);
+    }
+    function moveDrawPlaces() {
+        var old = moveList.find('table[data-fog-list]'),
+            chosen = moveTarget.val();
+        if (!moveShown() || moveAnswer.placesKey === movePlaces) {
+            return;
+        }
+        if (old.length && $.fn.dataTable.isDataTable(old[0])) {
+            // destroy() throws while the saved layout of the table still loads.
+            if (!old.DataTable().ready()) {
+                old.off('init.dt.move').one('init.dt.move', function() {
+                    setTimeout(moveDrawPlaces, 0);
+                });
+                return;
+            }
+            old.DataTable().destroy();
+        }
+        movePlaces = moveAnswer.placesKey;
+        moveList.html(moveAnswer.places);
+        fogStartLists(moveList);
+        // A pool that is not there any more leaves nothing chosen.
+        moveTarget.html(moveAnswer.options).val(chosen);
+        moveUpdate();
+    }
+    function moveDraw(answer) {
+        moveAnswer = answer;
+        $('#image-move-job').toggleClass('d-none', !answer.isActive)
+            .toggleClass('alert-danger', answer.needsHelp).toggleClass('alert-warning', !answer.needsHelp);
+        $('#image-move-step').text(answer.step);
+        $('#image-move-message').text(answer.message);
+        $('#image-move-by').text(answer.by);
+        $('#image-move-updated').text(answer.updated);
+        moveCancel.text(answer.cancel).toggleClass('d-none', !answer.isActive);
+        moveRetry.toggleClass('d-none', !answer.canRetry);
+        // It names the folders to look at, so it stays until the user leaves.
+        if (answer.canceled) {
+            $('#image-move-canceled').text(answer.canceled).removeClass('d-none');
+        }
+        moveDrawPlaces();
+    }
+    function moveCall(call, sub, values) {
+        var isChange = call === $.apiCall,
+            mine = ++moveSeq;
+        moveOpen++;
+        moveBusy = moveBusy || isChange;
+        moveUpdate();
+        call('post', '../management/index.php?node=image&sub=' + sub, $.extend({imageid: Common.id}, values), function(err, answer) {
+            moveOpen--;
+            moveBusy = moveBusy && !isChange;
+            if (!moveShown()) {
+                return;
+            }
+            if (!err && answer) {
+                // An answer from before a click says nothing about now.
+                if (mine === moveSeq) {
+                    moveDraw(answer);
                 }
-                if (!err && answer) {
-                    $('#image-move-status').text(answer.text);
-                    $('#image-move-reason').text(answer.reason);
-                    moveActive = answer.active;
-                    moveCancel.text(answer.cancel).toggleClass('d-none', !answer.cancel);
-                    moveRetry.toggleClass('d-none', !answer.retry);
-                } else {
-                    // The server refuses a second move, so another try is safe.
-                    moveActive = false;
-                }
-                moveCancel.add(moveRetry).prop('disabled', false);
-                moveUpdate();
-            }, undefined, quiet);
+            } else if (isChange) {
+                // Refused: another user can have changed the move.
+                moveCall(engineQuiet, 'currentmovestatus', {});
+            }
+            moveUpdate();
+        });
+    }
+    function movePoll() {
+        if (!moveShown()) {
+            clearInterval(moveTimer);
+        } else if (moveAnswer.isRunning && !moveOpen && !$.pageLoading()) {
+            moveCall(engineQuiet, 'currentmovestatus', {});
+        }
     }
     if (move.length) {
         moveTarget.on('change', moveUpdate);
-        $('#image-move-refresh').on('click', function() {
-            moveCall('currentmovestatus', {}, true);
-        });
         moveStart.on('click', function() {
             var pair = moveTarget.val().split(':');
-            moveActive = true;
-            moveUpdate();
-            moveCall('movecurrent', {nodeid: pair[0], poolid: pair[1]});
+            moveCall($.apiCall, 'movecurrent', {nodeid: pair[0], poolid: pair[1]});
         });
-        moveCancel.add(moveRetry).on('click', function() {
-            moveCancel.add(moveRetry).prop('disabled', true);
-            moveCall(this === moveRetry[0] ? 'retrymove' : 'cancelmove', {});
+        moveCancel.on('click', function() {
+            if (window.confirm(moveAnswer.confirm)) {
+                moveCall($.apiCall, 'cancelmove', {});
+            }
         });
-        moveCall('currentmovestatus', {}, true);
+        moveRetry.on('click', function() {
+            moveCall($.apiCall, 'retrymove', {});
+        });
+        moveCall(engineQuiet, 'currentmovestatus', {});
+        // An interval, because doPageLoad() clears those when the new page is here.
+        moveTimer = setInterval(movePoll, 5000);
     }
 
     // ---------------------------------------------------------------

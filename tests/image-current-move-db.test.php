@@ -1291,7 +1291,12 @@ foreach (['queued', 'copying', 'staged', 'failed', 'switched', 'retiring', 'dele
             $make['no session']();
             $m->mounted(null);
         }
-        $said = ImageMoveJob::cancel(1);
+        $promised = ImageMoveJob::status(1)['folders'];
+        ['text' => $said, 'folders' => $left] = ImageMoveJob::cancel(1);
+        $t->check("cancel in $case, node $power: the folders are a list too, and the read had the same ones: " . json_encode($left), $left === $promised
+            && $left === array_map(static function (string $name) use ($names, $case): array {
+                return ['path' => $names[$name], 'incomplete' => 'delete started' === $case];
+            }, $want));
         $isNamed = array_keys(array_filter($names, static function (string $name) use ($said): bool {
             return 1 === preg_match('~' . preg_quote($name, '~') . '[,. ]~', $said);
         }));
@@ -1323,9 +1328,29 @@ if ($t->check('the test holds the lock of the image', $hold(1))) {
     $t->check('...and the service waits', 'staged' === $m->pass());
 }
 $hold = $other = null;
-$at('switched');
-$status = ImageMoveJob::status(1);
-$t->check('the button says Keep the old files after the switch', 'Keep the old files' === $status['cancel'] && !$status['retry'] && $status['active']);
+// A person must look when the new files are missing, and not when a node is off.
+foreach (['switched', 'retiring'] as $state) {
+    $at($state);
+    $asked = [ImageMoveJob::status(1)['needsHelp']];
+    $m->mounted(null);
+    $m->pass();
+    $asked[] = ImageMoveJob::status(1)['needsHelp'];
+    $m->mounted();
+    rename($new, "$m->to/away");
+    $m->pass();
+    $asked[] = ImageMoveJob::status(1)['needsHelp'];
+    $said = $m->reason();
+    $m->pass();
+    $asked[] = ImageMoveJob::status(1)['needsHelp'];
+    $m->mounted(null);
+    $m->pass();
+    $asked[] = ImageMoveJob::status(1)['needsHelp'];
+    $t->check("$state: needsHelp at the start, node off, new files missing twice, node off: " . json_encode($asked) . " $said", [false, false, true, true, false] === $asked
+        && false !== strpos($said, 'missing') && $state === $m->state());
+    $m->mounted();
+    rename("$m->to/away", $new);
+    $t->check("$state: the files are back, and the move ends", $m->until('') && MoveRig::isWhole($new));
+}
 
 // ==== Who sees the job.
 $at('');
@@ -1365,8 +1390,8 @@ foreach (['switched', 'failed'] as $state) {
     }
     $hidden = '';
     $status = ImageMoveJob::status(1);
-    $t->check("$state: a user with image.edit and image.view sees the job and its reason: " . json_encode($status), false !== strpos($status['reason'], $old)
-        && '' !== $status['cancel'] && ('failed' === $state) === $status['retry']);
+    $t->check("$state: a user with image.edit and image.view sees the job and its reason: " . json_encode($status), false !== strpos($status['message'], $old)
+        && $status['canCancel'] && ('failed' === $state) === $status['canRetry']);
     foreach ('failed' === $state ? ['retry' => 'queued', 'cancel' => ''] : ['cancel' => ''] as $verb => $next) {
         $said = $ask(static function () use ($verb): void {
             ImageMoveJob::$verb(1);
@@ -1433,7 +1458,7 @@ foreach (['' => ['movecurrentPost', 202], 'copying' => ['cancelmovePost', 200], 
     } catch (EfdSent $sent) {
     }
     $t->check("$method answers $code with a title and a message: " . json_encode($sent ? $sent->body : null), $sent && $code === $sent->status
-        && '' !== ($sent->body['title'] ?? '') && '' !== ($sent->body['msg'] ?? '') && isset($sent->body['text']));
+        && '' !== ($sent->body['title'] ?? '') && '' !== ($sent->body['msg'] ?? '') && isset($sent->body['step']));
 }
 
 // ==== Retry

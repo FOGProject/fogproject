@@ -2215,7 +2215,9 @@ class ImageManagement extends FOGPage
         ];
 
         if (!$isEdition) {
-            if (!\FOG\Service\NodeWrites::active() && Authorization::can('image.edit')) {
+            // Move Image (#3128). Read-only for a viewer; the choice and the
+            // buttons are drawn only for a user who may edit the image.
+            if (!\FOG\Service\NodeWrites::active() && ImageMoveJob::hasPlaces((int)$this->obj->get('id'))) {
                 $tabData[] = [
                     'name' => _('Move Image'),
                     'id' => 'image-current-move',
@@ -3467,54 +3469,113 @@ class ImageManagement extends FOGPage
     }
 
     /**
-     * Prints the card that moves the current copy of the image to another pool
-     * of the same storage node (#3128). It offers only the nodes and the pools
-     * that the user can see.
+     * Prints the card that shows where the image is, and that moves its current
+     * copy to another pool of the same storage node (#3128). It shows only the
+     * nodes, the pools and the job that the user can see. fog.image.edit.js
+     * draws it again from the answers of currentmovestatus.
      *
      * @return void
      */
     private function _imageCurrentMove(): void
     {
-        $id = (int)$this->obj->get('id');
-        [$groups] = StoragePools::groupsAndMaster($id);
-        $options = '';
-        foreach (Route::getList('storagenode', ['storagegroupID' => $groups, 'isEnabled' => 1]) as $node) {
-            $nodeID = (int)$node->id;
-            if (!ImageMoveJob::isPlaceSeen($id, $nodeID)) {
-                continue;
-            }
-            $pools = StoragePools::imagePools((int)$node->storagegroupID, $nodeID);
-            $source = StoragePools::assignedPool($id, $nodeID);
-            if ($source === null) {
-                foreach ($pools as $pool) {
-                    if ($pool['default']) {
-                        $source = $pool['id'];
-                        break;
-                    }
-                }
-            }
-            foreach ($pools as $pool) {
-                if ($pool['id'] !== null && $pool['id'] !== $source) {
-                    $options .= '<option value="' . $nodeID . ':' . (int)$pool['id'] . '">'
-                        . \Initiator::e($node->name . ' · ' . $pool['path']) . '</option>';
-                }
+        $body = self::_moveBody((int)$this->obj->get('id'));
+        $isHidden = static function (bool $hidden): string {
+            return $hidden ? ' d-none' : '';
+        };
+        echo '<div id="image-move-panel" class="card" data-places="' . $body['placesKey'] . '"><div class="card-body">'
+            . '<p>' . _('Archived generations stay in the old pool.') . ' '
+            . _('During the copy, this storage node cannot deploy or capture this image.') . '</p>'
+            . '<div id="image-move-places">' . $body['places'] . '</div>'
+            . '<div id="image-move-job" role="status" class="alert ' . ($body['needsHelp'] ? 'alert-danger' : 'alert-warning') . ' mt-3'
+            . $isHidden(!$body['isActive']) . '">'
+            . '<p class="mb-1"><strong id="image-move-step">' . \Initiator::e($body['step']) . '</strong></p>'
+            . '<p class="mb-1" id="image-move-message">' . \Initiator::e($body['message']) . '</p>'
+            . '<p class="mb-1" id="image-move-by">' . \Initiator::e($body['by']) . '</p>'
+            . '<p class="mb-0" id="image-move-updated">' . \Initiator::e($body['updated']) . '</p></div>'
+            . '<div id="image-move-canceled" role="status" class="alert alert-info mt-3 d-none"></div>';
+        // The permission of a start, a cancel and a retry is one and the same.
+        if (!self::mayPost('image', 'movecurrent')) {
+            echo '</div></div>';
+            return;
+        }
+        echo '<label for="image-move-target" class="mt-3">' . _('Destination storage node and pool') . '</label>'
+            . '<select id="image-move-target" class="form-select"' . self::fogNoField() . '>' . $body['options'] . '</select>'
+            . '</div><div class="card-footer">'
+            . self::makeButton(
+                'image-move-cancel',
+                \Initiator::e($body['cancel']),
+                'btn btn-danger float-start' . $isHidden(!$body['isActive']),
+                'type="button"'
+            )
+            . self::makeButton('image-move-start', _('Move current image'), 'btn btn-primary float-end', 'type="button" disabled')
+            . self::makeButton('image-move-retry', _('Retry'), 'btn btn-secondary float-end' . $isHidden(!$body['canRetry']), 'type="button"')
+            . '</div></div>';
+    }
+
+    /**
+     * What the card of the move shows, in the words of the page. The nodes, the
+     * pools and the job come from ImageMoveJob, as for the API.
+     *
+     * @return array{places: string, options: string, placesKey: string, step: string, message: string, by: string, updated: string, cancel: string, confirm: string, needsHelp: bool, canRetry: bool, isActive: bool, isRunning: bool}
+     *         places, options: escaped HTML. placesKey changes when one of them
+     *         does. isActive: there is a job, so no other one can start.
+     *         isRunning: the job goes on by itself, so the page asks again
+     */
+    private static function _moveBody(int $id): array
+    {
+        $job = ImageMoveJob::status($id);
+        $steps = [
+            ImageMoveJob::QUEUED => _('Waits for earlier writes to end'),
+            ImageMoveJob::COPYING => _('Copies the files'),
+            ImageMoveJob::STAGED => _('Changes the pool'),
+            ImageMoveJob::SWITCHED => _('Checks before the old files are removed'),
+            ImageMoveJob::RETIRING => _('Removes the old files'),
+            ImageMoveJob::FAILED => _('Stopped')
+        ];
+        $step = $job ? ($steps[$job['state']] ?? $job['state']) : '';
+        $rows = '';
+        $options = '<option value="">' . _('Choose a destination pool') . '</option>';
+        foreach (ImageMoveJob::places($id) as $node) {
+            $rows .= '<tr><td>' . \Initiator::e($node['name']) . '</td><td>' . \Initiator::e($node['pool']['path']) . '</td><td>'
+                . \Initiator::e($job && $job['nodeID'] === $node['id'] ? $step : _('No move')) . '</td></tr>';
+            foreach ($node['targets'] as $pool) {
+                $options .= '<option value="' . $node['id'] . ':' . $pool['id'] . '">'
+                    . \Initiator::e($node['name'] . ' · ' . $pool['path']) . '</option>';
             }
         }
-        $state = ImageMoveJob::status($id);
-        echo '<div id="image-move-panel" class="card"><div class="card-body">'
-            . '<p>' . _('The current copy moves on one storage node. Archived generations stay in their existing pools.') . '</p>'
-            . '<p id="image-move-status" role="status">' . \Initiator::e($state['text']) . '</p>'
-            . '<p id="image-move-reason" role="status">' . \Initiator::e($state['reason']) . '</p>'
-            . '<label for="image-move-target">' . _('Destination storage node and pool') . '</label>'
-            . '<select id="image-move-target" class="form-select"' . self::fogNoField() . '><option value="">' . _('Choose a destination pool')
-            . '</option>' . $options . '</select></div><div class="card-footer">'
-            . '<button type="button" class="btn btn-danger float-start' . ('' === $state['cancel'] ? ' d-none' : '')
-            . '" id="image-move-cancel">' . \Initiator::e($state['cancel']) . '</button>'
-            . '<button type="button" class="btn btn-secondary float-start" id="image-move-refresh">' . _('Refresh') . '</button>'
-            . '<button type="button" class="btn btn-primary float-end" id="image-move-start" disabled>' . _('Move current image')
-            . '</button>'
-            . '<button type="button" class="btn btn-secondary float-end' . ($state['retry'] ? '' : ' d-none')
-            . '" id="image-move-retry">' . _('Retry the move') . '</button></div></div>';
+        $places = self::listTable('image-move-places-table', [_('Storage Node'), _('Storage Pool'), _('State')], $rows);
+        $body = [
+            'places' => $places, 'options' => $options, 'placesKey' => md5($places . $options),
+            'step' => $step, 'message' => '', 'by' => '', 'updated' => '', 'cancel' => '', 'confirm' => '',
+            'needsHelp' => false, 'canRetry' => false, 'isActive' => false, 'isRunning' => false
+        ];
+        if (!$job) {
+            return $body;
+        }
+        $isNew = in_array($job['state'], [ImageMoveJob::SWITCHED, ImageMoveJob::RETIRING], true);
+        $confirm = [$isNew ? _('Keep the old files? The image stays in its new pool.') : _('Cancel the move? The image stays in its old pool.')];
+        if ($job['folders']) {
+            $confirm[] = $isNew ? _('The old files can stay in this folder:') : _('Files can stay in this folder:');
+            $isIncomplete = false;
+            foreach ($job['folders'] as $folder) {
+                $confirm[] = $folder['path'];
+                $isIncomplete = $isIncomplete || $folder['incomplete'];
+            }
+            if ($isIncomplete) {
+                $confirm[] = _('This folder can be incomplete.');
+            }
+        }
+        return array_merge($body, [
+            'message' => $job['message'],
+            'by' => strtr(_('Started by {user}, {time}'), ['{user}' => $job['createdBy'], '{time}' => self::_shownTime($job['created'])]),
+            'updated' => strtr(_('Last change: {time}'), ['{time}' => self::_shownTime($job['updated'])]),
+            'cancel' => $isNew ? _('Keep the old files') : _('Cancel move'),
+            'confirm' => implode("\n", $confirm),
+            'needsHelp' => $job['needsHelp'],
+            'canRetry' => $job['canRetry'],
+            'isActive' => true,
+            'isRunning' => ImageMoveJob::FAILED !== $job['state']
+        ]);
     }
 
     /**
@@ -3566,19 +3627,23 @@ class ImageManagement extends FOGPage
             $node = (int)filter_input(INPUT_POST, 'nodeid', FILTER_VALIDATE_INT);
             $pool = (int)filter_input(INPUT_POST, 'poolid', FILTER_VALIDATE_INT);
             ImageMoveJob::request($id, $node, $pool);
-            return [HTTPResponseCodes::HTTP_ACCEPTED, ImageMoveJob::status($id) + [
+            return [HTTPResponseCodes::HTTP_ACCEPTED, self::_moveBody($id) + [
                 'title' => _('Move Image'),
                 'msg' => _('FOG moves the image in the background. This page shows how far the move is.')
             ]];
         });
     }
 
-    /** Ends a move (#3128). The reason names the folders that can stay. */
+    /**
+     * Ends a move (#3128). `canceled` names the folders that can stay. The page
+     * shows it until the user leaves.
+     */
     public function cancelmovePost()
     {
         $this->_generationSub(_('Cancel Move Failed'), static function ($image, $id): array {
-            $left = ImageMoveJob::cancel($id);
-            return [HTTPResponseCodes::HTTP_OK, ['reason' => $left] + ImageMoveJob::status($id) + [
+            $left = ImageMoveJob::cancel($id)['text'];
+            return [HTTPResponseCodes::HTTP_OK, self::_moveBody($id) + [
+                'canceled' => trim(_('FOG ended the move.') . ' ' . $left),
                 'title' => _('Move Image'),
                 'msg' => _('FOG ended the move.')
             ]];
@@ -3590,7 +3655,7 @@ class ImageManagement extends FOGPage
     {
         $this->_generationSub(_('Move Image Failed'), static function ($image, $id): array {
             ImageMoveJob::retry($id);
-            return [HTTPResponseCodes::HTTP_ACCEPTED, ImageMoveJob::status($id) + [
+            return [HTTPResponseCodes::HTTP_ACCEPTED, self::_moveBody($id) + [
                 'title' => _('Move Image'),
                 'msg' => _('FOG starts the move again.')
             ]];
@@ -3606,7 +3671,7 @@ class ImageManagement extends FOGPage
     public function currentmovestatusPost()
     {
         $this->_generationSub(_('Move Image Status Failed'), static function ($image, $id): array {
-            return [HTTPResponseCodes::HTTP_OK, ImageMoveJob::status($id)];
+            return [HTTPResponseCodes::HTTP_OK, self::_moveBody($id)];
         });
     }
     /**

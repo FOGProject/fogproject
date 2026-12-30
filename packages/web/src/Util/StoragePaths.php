@@ -2892,6 +2892,43 @@ class StoragePaths extends FOGBase
     }
 
     /**
+     * Where the current copy of an image is on each native node of some storage
+     * groups, and the other pools of that node that are on. It reads the
+     * database only. The caller checks what the user can see.
+     *
+     * @param int[] $groupIDs
+     *
+     * @return list<array{id: int, name: string, enabled: bool, pool: array{id: ?int, path: string}, others: list<array{id: int, path: string}>}>
+     */
+    public static function currentPlaces(int $imageID, array $groupIDs): array
+    {
+        if (!$groupIDs) {
+            return [];
+        }
+        $marks = implode(',', array_fill(0, count($groupIDs), '?'));
+        $places = [];
+        foreach (self::selections($imageID, "WHERE n.ngmGroupID IN ($marks) AND n.ngmIsExternal = 0 ORDER BY n.ngmMemberName, n.ngmID", array_values($groupIDs)) as $row) {
+            $source = self::currentMoveSource($row);
+            // With no record, the files are in the own folder of the node.
+            $here = ['id' => null, 'path' => (string)$row['legacyPath']];
+            $others = [];
+            foreach (self::poolRows((int)$row['nodeID'], false) as $pool) {
+                $shown = ['id' => $pool['id'], 'path' => $pool['path']];
+                if ((int)$pool['id'] === $source) {
+                    $here = $shown;
+                } elseif (null !== $pool['id'] && $pool['enabled']) {
+                    $others[] = $shown;
+                }
+            }
+            $places[] = [
+                'id' => (int)$row['nodeID'], 'name' => (string)$row['nodeName'], 'enabled' => 1 === (int)$row['nodeEnabled'],
+                'pool' => $here, 'others' => $others
+            ];
+        }
+        return $places;
+    }
+
+    /**
      * The two pools of a move, before it starts. Each refusal says what to do.
      * capturePool() refuses a pool with no UUID too, but it does not say that.
      *
