@@ -2336,9 +2336,13 @@ class RemoteServerManagement extends FOGPage
             }
             $token = null;
             // Only a ready card has Replace token (#4405).
-            $newToken = RemoteServer::STATE_READY === self::_stateOf($row)
-                ? _('Select Replace token on this card, paste the token and click Save token and test.')
-                : _('Confirm the pin on this card, then save a token.');
+            if (!self::mayPost('remoteserver', 'settoken')) {
+                $newToken = _('Ask an administrator of this server to save a new token on this card.');
+            } elseif (RemoteServer::STATE_READY === self::_stateOf($row)) {
+                $newToken = _('Select Replace token on this card, paste the token and click Save token and test.');
+            } else {
+                $newToken = _('Confirm the pin on this card, then save a token.');
+            }
             if (!self::_hasToken($row)) {
                 $add('fail', 'here', _('No token is saved.'), _('On the source, create an API token for a user that holds imagetransfer.pull. Then paste it on this card and click Save token and test.'), $sourceUsers);
             } else {
@@ -2378,7 +2382,7 @@ class RemoteServerManagement extends FOGPage
                         $e->getMessage(),
                         $isRefused($e)
                             ? $newToken
-                            : _('On the source, the token\'s user needs imagetransfer.pull, and the API must be on. If a role of that user has Allowed Networks, the list must hold the address of this server.'),
+                            : _('On the source, the token and its user need imagetransfer.pull, and the API must be on. If a role of that user has Allowed Networks, the list must hold the address of this server.'),
                         $isRefused($e) ? '' : $sourceUsers
                     );
                 }
@@ -4258,7 +4262,7 @@ class RemoteServerManagement extends FOGPage
                 '' === $needs
                     ? sprintf(_('The source server refused the token (HTTP %d).'), $status)
                     : sprintf(
-                        _('The source server refused the token (HTTP %1$d). On the source server, the token\'s user needs %2$s.'),
+                        _('The source server refused the token (HTTP %1$d). On the source server, the token and its user need %2$s.'),
                         $status,
                         $needs
                     ),
