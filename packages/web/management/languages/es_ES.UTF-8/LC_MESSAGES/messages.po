@@ -4769,7 +4769,17 @@ msgstr ""
 msgid "Copy archived, but its history entry is marked broken: %s"
 msgstr ""
 
+msgid "Copy ended without a result"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Copy failed with exit code %d"
+msgstr "No se pudo crear la tarea"
+
 msgid "Copy failed: select the text and copy it"
+msgstr ""
+
+msgid "Copy finished, the next check compares the files"
 msgstr ""
 
 #, fuzzy
@@ -18262,9 +18272,6 @@ msgstr "snapin replicador"
 msgid "Sync files with a hash"
 msgstr ""
 
-msgid "Sync finished - "
-msgstr ""
-
 msgid "Sync item replication is turned off."
 msgstr ""
 
@@ -19411,6 +19418,9 @@ msgid "The content URL of the chosen node."
 msgstr ""
 
 msgid "The copy changed during the check; no result is written"
+msgstr ""
+
+msgid "The copy ended. The next check compares the files."
 msgstr ""
 
 #, php-format
@@ -25546,6 +25556,10 @@ msgstr "No hay grupos en este servidor."
 
 msgid "the Linux kernel which is used to"
 msgstr ""
+
+#, fuzzy
+msgid "the database refused the write"
+msgstr "No se pudo leer el archivo temporal"
 
 #, fuzzy
 msgid "the file cannot be read"
