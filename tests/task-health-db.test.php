@@ -38,8 +38,13 @@ foreach ($step['run']() as $sql) {
 $t->check('upgrade preserves existing rows and is repeatable', [] === $step['run']()
     && null === $pdo->query('SELECT taskHealthEvidence FROM tasks WHERE taskID=9')->fetchColumn());
 
-$pdo->exec("INSERT INTO images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID, imageOSID, imageDateTime)
-    VALUES (1, 'sample', 'sample', 1, 1, 1, NOW())");
+$pdo->exec("INSERT INTO imageTypes (imageTypeID, imageTypeName, imageTypeValue) VALUES (1, 'Fixture type', 'n')");
+$pdo->exec("INSERT INTO imagePartitionTypes (imagePartitionTypeID, imagePartitionTypeName, imagePartitionTypeValue)
+    VALUES (1, 'All partitions', 'all')");
+$pdo->exec("INSERT INTO images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID, imageOSID, imageDateTime,
+    imageEnabled, imageEngine) VALUES (1, 'sample', 'sample', 1, 1, 1, NOW(), '1', 'partclone')");
+$pdo->exec('INSERT INTO imageGroupAssoc (igaImageID, igaStorageGroupID, igaPrimary) VALUES (1, 1, 1)');
+$pdo->exec("INSERT INTO multicastSessions (msID, msName, msImage, msState, msNFSGroupID) VALUES (5, 'fixture', '1', 3, 1)");
 $pdo->exec("INSERT INTO taskTypes (ttID, ttName, ttIcon, ttKernelArgs, ttType) VALUES (8, 'Multicast', 'tasks', 'type=8', 'fog')");
 $pdo->exec("INSERT INTO hosts (hostID, hostName, hostImage, hostPending) VALUES (1, 'one', 1, 0), (2, 'two', 1, 0), (3, 'three', 1, 0)");
 $pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary, hmPending) VALUES
@@ -47,10 +52,14 @@ $pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary, hmPending) VALUES
 $attempt = str_repeat('a', 32);
 $token = str_repeat('c', 64);
 $insert = $pdo->prepare('INSERT INTO tasks
-    (taskID, taskName, taskHostID, taskImageID, taskStateID, taskTypeID, taskReportTokenHash, taskHealthEvidence)
-    VALUES (?, ?, ?, 1, ?, 8, ?, ?)');
+    (taskID, taskName, taskHostID, taskImageID, taskStateID, taskTypeID, taskNFSGroupID,
+        taskMulticastSessionID, taskReportTokenHash, taskHealthEvidence)
+    VALUES (?, ?, ?, 1, ?, 8, 1, 5, ?, ?)');
 foreach ([1 => 3, 2 => 3, 3 => 2] as $id => $state) {
     $insert->execute([$id, 'participant ' . $id, $id, $state, hash('sha256', $token), json_encode(['attempt' => $attempt])]);
+}
+if (!(new \FOG\Items\Task(1))->getImage()->isValid()) {
+    throw new \RuntimeException('The synthetic task image must be valid before sending reports.');
 }
 $payload = static function (int $id, int $sequence, ?int $bytes = null, int $segment = 1, bool $ended = false) use ($attempt, $token): array {
     $body = [
@@ -127,12 +136,18 @@ $t->check('late and replayed samples preserve stored evidence', 200 === $send($p
     && 200 === $send($payload(1, 4, 22)) && 12 === $evidence(1)['bytes']);
 $t->check('closing a partition and opening another resets its counter', 200 === $send($payload(1, 5, null, 1, true))
     && 200 === $send($payload(1, 6, 1, 2)) && 1 === $evidence(1)['bytes']);
-$t->check('health reading cannot change native task states',
-    [3, 3, 2] === array_map('intval', $pdo->query('SELECT taskStateID FROM tasks WHERE taskID < 9 ORDER BY taskID')->fetchAll(PDO::FETCH_COLUMN)));
+$t->check('health reading cannot change native task or session states',
+    [3, 3, 2] === array_map('intval', $pdo->query('SELECT taskStateID FROM tasks WHERE taskID < 9 ORDER BY taskID')->fetchAll(PDO::FETCH_COLUMN))
+    && 3 === (int)$pdo->query('SELECT msState FROM multicastSessions WHERE msID=5')->fetchColumn());
 
 $pdo->exec("INSERT INTO sites (siteID, siteName) VALUES (1, 'fixture')");
 $pdo->exec('INSERT INTO siteUserMembers (sumSiteID, sumUserID) VALUES (1, 1)');
 $pdo->exec('INSERT INTO siteHostMembers (shmSiteID, shmHostID) VALUES (1, 1)');
-$scoped = wsafeRequest(__FILE__, $database, 'GET', '/fog/api/v2/tasks/2', '', $headers, false);
+$bounded = $headers + ['SNAP_PERMS' => 'task.view'];
+$scoped = wsafeRequest(__FILE__, $database, 'GET', '/fog/api/v2/tasks/2', '', $bounded, false);
 $t->check('a scoped user cannot read a different site participant', 404 === (int)$scoped['status']);
+$list = wsafeRequest(__FILE__, $database, 'GET', '/fog/api/v2/tasks?fields=id,health', '', $bounded, false);
+$rows = json_decode($list['body'], true)['data'] ?? [];
+$t->check('the scoped collection includes health for the visible participant only', 200 === (int)$list['status']
+    && [1] === array_map('intval', array_column($rows, 'id')) && isset($rows[0]['health']));
 $t->finish();
