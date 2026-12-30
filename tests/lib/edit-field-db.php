@@ -106,7 +106,10 @@ function efdConnect($database)
     $user = getenv('FOG_TEST_USER');
     $pass = getenv('FOG_TEST_PASS');
     return new \PDO(
-        rtrim(preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')), ';') . ';dbname=' . $database,
+        rtrim(preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')), ';') . ';dbname=' . $database
+            // As in PDODB. Without it the server default counts the bytes of a
+            // UTF-8 text on some servers, and refuses a full column.
+            . ';charset=utf8',
         false === $user ? 'root' : $user,
         false === $pass ? '' : $pass,
         [
