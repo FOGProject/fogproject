@@ -904,6 +904,9 @@ final class RouteEntityWrite extends FOGBase
         if ('image' === $classname && property_exists($vars, 'storagePoolID')) {
             self::_assertSamePool($class, $vars->storagePoolID);
         }
+        if ('image' === $classname && property_exists($vars, 'automaticStoragePool')) {
+            self::_refuseAutomaticPool($vars->automaticStoragePool);
+        }
         // v1: dates need a zone and booleans arrive as JSON booleans. Before
         // the checks below, which judge what is stored.
         $vars = RoutePrefixShim::_v1NormalizeBody($classVars, $vars);
@@ -4304,28 +4307,119 @@ final class RouteEntityWrite extends FOGBase
     }
     /**
      * The storage pool that a body asks for a new image. An empty value asks
-     * for none.
+     * for none, and so does Automatic.
      *
      * @param object $vars The decoded request body.
      *
-     * @throws RouteProblem 400 when it is not the ID of a pool
+     * @throws RouteProblem 400 when it is not the ID of a pool, when
+     *                      automaticStoragePool is not a boolean, or when the
+     *                      body asks for both
      *
      * @return int|null
      */
     private static function _newImagePool($vars): ?int
     {
         $sent = $vars->storagePoolID ?? '';
-        if ('' === $sent) {
-            return null;
+        if ('' !== $sent && !self::_isReferenceId($sent)) {
+            throw self::_invalidPool(_('storagePoolID must be the ID of a storage pool, or null for the default pool.'));
         }
-        if (!self::_isReferenceId($sent)) {
-            throw RouteProblem::coded(
-                HTTPResponseCodes::HTTP_BAD_REQUEST,
-                'storage_pool.invalid',
-                _('storagePoolID must be the ID of a storage pool, or null for the default pool.')
-            );
+        if (property_exists($vars, 'automaticStoragePool')) {
+            self::_assertAutomaticValue($vars->automaticStoragePool);
+            if ($vars->automaticStoragePool && '' !== $sent) {
+                throw self::_invalidPool(_('Send automaticStoragePool or storagePoolID, not both.'));
+            }
         }
-        return (int)$sent;
+        return '' === $sent ? null : (int)$sent;
+    }
+    /**
+     * The 400 for a body that asks for a storage pool in a wrong way.
+     *
+     * @param string $text What the client reads.
+     *
+     * @return RouteProblem
+     */
+    private static function _invalidPool(string $text): RouteProblem
+    {
+        return RouteProblem::coded(HTTPResponseCodes::HTTP_BAD_REQUEST, 'storage_pool.invalid', $text);
+    }
+    /**
+     * Refuses an automaticStoragePool that is not a boolean.
+     *
+     * @param mixed $sent The value of the body.
+     *
+     * @throws RouteProblem 400
+     *
+     * @return void
+     */
+    private static function _assertAutomaticValue($sent): void
+    {
+        if (!is_bool($sent)) {
+            throw self::_invalidPool(_('automaticStoragePool must be true or false.'));
+        }
+    }
+    /**
+     * The storage pool of a new image that asks for Automatic. It can wait for
+     * the storage node, so call it before the transaction, and after the checks
+     * of the body.
+     *
+     * @param object $vars The decoded request body.
+     *
+     * @throws RouteProblem 400, 404 or 409, on v2 409 or 422
+     *
+     * @return array What StoragePools::automaticPool() gave.
+     */
+    private static function _automaticPool($vars): array
+    {
+        // A create marks no group as the primary one, so the lowest one is it, as
+        // in StoragePools::groupsAndMaster().
+        $groupIDs = self::positiveIntIds((array)($vars->storagegroups ?? [])) ?: [StoragePools::defaultGroupID()];
+        sort($groupIDs);
+        self::_assertGroupsSeen('image', $groupIDs, $vars);
+        try {
+            $nodeID = StoragePools::assertMaster($groupIDs, StorageNode::groupMasterID($groupIDs[0]));
+        } catch (\RuntimeException $e) {
+            throw RouteStoragePools::groupRefusal($e, 'storageGroupIds');
+        }
+        try {
+            return StoragePools::automaticPool($groupIDs[0], $nodeID);
+        } catch (\RuntimeException $e) {
+            throw RouteStoragePools::automaticRefusal($e);
+        }
+    }
+    /**
+     * Puts a new image in the storage pool that its create asks for, in the
+     * transaction of the create.
+     *
+     * @param int        $imageID The new image.
+     * @param int|null   $poolID  The pool that the body names, if any.
+     * @param array|null $choice  What _automaticPool() gave, if it was asked.
+     *
+     * @throws RouteProblem 404 or 409, on v2 409 or 422
+     *
+     * @return void
+     */
+    private static function _assignPool(int $imageID, ?int $poolID, ?array $choice): void
+    {
+        if (null !== $choice) {
+            try {
+                StoragePools::assignAutomatic($imageID, $choice);
+            } catch (\RuntimeException $e) {
+                throw RouteStoragePools::automaticRefusal($e);
+            }
+        } elseif (null !== $poolID) {
+            list($groupIDs, $nodeID) = StoragePools::groupsAndMaster($imageID);
+            // Two calls, because v2 names the field that is wrong.
+            try {
+                $nodeID = StoragePools::assertMaster($groupIDs, $nodeID);
+            } catch (\RuntimeException $e) {
+                throw RouteStoragePools::groupRefusal($e, 'storageGroupIds');
+            }
+            try {
+                StoragePools::assignNewImage($imageID, $groupIDs, $nodeID, $poolID);
+            } catch (\RuntimeException $e) {
+                throw RouteStoragePools::groupRefusal($e, 'storagePoolId');
+            }
+        }
     }
     /**
      * Refuses an edit that names another storage pool than the image has. An
@@ -4345,11 +4439,23 @@ final class RouteEntityWrite extends FOGBase
             ? in_array($sent, [null, ''], true)
             : self::_isReferenceId($sent) && (int)$sent === $poolID;
         if (!$isSame) {
-            throw RouteProblem::coded(
-                HTTPResponseCodes::HTTP_BAD_REQUEST,
-                'storage_pool.invalid',
-                _('An image cannot be moved to another pool.')
-            );
+            throw self::_invalidPool(_('An edit cannot change the storage pool of an image. Use POST /image/{id}/pools/move to move it.'));
+        }
+    }
+    /**
+     * Refuses an edit that asks for Automatic: it is only for a new image.
+     *
+     * @param mixed $sent The automaticStoragePool of the body.
+     *
+     * @throws RouteProblem 400
+     *
+     * @return void
+     */
+    private static function _refuseAutomaticPool($sent): void
+    {
+        self::_assertAutomaticValue($sent);
+        if ($sent) {
+            throw self::_invalidPool(_('FOG chooses the storage pool of a new image only. An edit cannot ask for it.'));
         }
     }
     /**
@@ -4428,6 +4534,66 @@ final class RouteEntityWrite extends FOGBase
         }
     }
     /**
+     * The new object with the fields and the lists of the body, after each check
+     * that needs no save. It writes nothing.
+     *
+     * @param string $class     The class to work with.
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's reflected variables.
+     * @param mixed  $vars      Gets the decoded request body.
+     *
+     * @throws \Exception when the body is refused
+     *
+     * @return array{0: object, 1: int, 2: int|null} the object, its site, and the
+     *   storage pool that the body names for an image
+     */
+    private static function _checkedCreate($class, $classname, $classVars, &$vars): array
+    {
+        $class = RouteRead::_newEntity($class);
+        // #2756: a create never overwrites. A duplicate unique key
+        // throws DuplicateKey, answered by create() as 409 resource.duplicate.
+        $class->plainInsert();
+
+        $vars = RouteRequest::_requestObject();
+
+        self::_assertCreateName($classname, $vars);
+        self::_assertUserPassword($classname, $vars);
+        self::_assertStorageNodeAddress($class, $classname, $vars);
+        // Before any key compare (#2708).
+        self::_assertGrantIdsWhole($classname, $vars);
+        $problems = self::_applyCreateFields($class, $classname, $classVars, $vars);
+        // A value that cannot be stored is answered now, with every
+        // missing or invalid field beside it (#3294). The checks below
+        // would judge an object that lacks the refused value.
+        if ([] !== $problems) {
+            self::_assertCreateRequired($class, $classname, $classVars, $problems);
+        }
+        self::_assertTaskTypeOf($class, $classname);
+        if ('multicastsession' === $classname) {
+            self::_setSessionSite($class, $vars);
+        }
+        if (isset(Route::SESSION_FIELDS[$classname])) {
+            self::_assertSessionAccepts($class, $classname);
+        }
+        self::_assertCaptureAllowed($class, $classname, []);
+        self::_assertFirmwarePolicyOf($class, $classname, '');
+        self::_assertScheduledMulticastOneGroup($class, $classname);
+        self::_assertScheduledGroupInScope($class, $classname);
+        self::_assertScheduledDeployInScope($class, $classname);
+        self::_assertGroupGrantRowInScope($class, $classname);
+        self::_assertBundleItemGrantInScope($class, $classname);
+        self::_assertGroupBundleGrantInScope($class, $classname);
+        self::_applyCreateAssociations($class, $classname, $vars);
+        self::_assertCreateRequired($class, $classname, $classVars);
+        if ('filedeletequeue' === $classname) {
+            $class->assertObjectDeletable();
+        }
+        self::_assertPrinterType($class);
+        $site = self::_newObjectSite($classname, $vars);
+
+        return [$class, $site, 'image' === $classname ? self::_newImagePool($vars) : null];
+    }
+    /**
      * Creates an item.
      *
      * @param string $class The class to work with.
@@ -4446,6 +4612,12 @@ final class RouteEntityWrite extends FOGBase
             if ('storagenode' === $classname) {
                 self::askStoreClash(0);
             }
+            $choice = null;
+            if ('image' === $classname && true === (RouteRequest::_requestObject()->automaticStoragePool ?? null)) {
+                // The body is checked before the node is asked, and again in the transaction.
+                self::_checkedCreate($class, $classname, $classVars, $vars);
+                $choice = self::_automaticPool($vars);
+            }
             // One transaction for every write: a refusal at any step leaves
             // nothing stored (#3392).
             $id = self::$DB->retryTransaction(
@@ -4453,69 +4625,22 @@ final class RouteEntityWrite extends FOGBase
                     $class,
                     $classname,
                     $classVars,
+                    $choice,
                     &$vars
                 ) {
-                    $class = RouteRead::_newEntity($class);
-                    // #2756: a create never overwrites. A duplicate unique key
-                    // throws DuplicateKey, answered below as 409 resource.duplicate.
-                    $class->plainInsert();
-
-                    $vars = RouteRequest::_requestObject();
-
-                    self::_assertCreateName($classname, $vars);
-                    self::_assertUserPassword($classname, $vars);
-                    self::_assertStorageNodeAddress($class, $classname, $vars);
-                    // Before any key compare (#2708).
-                    self::_assertGrantIdsWhole($classname, $vars);
-                    $problems = self::_applyCreateFields($class, $classname, $classVars, $vars);
-                    // A value that cannot be stored is answered now, with every
-                    // missing or invalid field beside it (#3294). The checks below
-                    // would judge an object that lacks the refused value.
-                    if ([] !== $problems) {
-                        self::_assertCreateRequired($class, $classname, $classVars, $problems);
-                    }
-                    self::_assertTaskTypeOf($class, $classname);
-                    if ('multicastsession' === $classname) {
-                        self::_setSessionSite($class, $vars);
-                    }
-                    if (isset(Route::SESSION_FIELDS[$classname])) {
-                        self::_assertSessionAccepts($class, $classname);
-                    }
-                    self::_assertCaptureAllowed($class, $classname, []);
-                    self::_assertFirmwarePolicyOf($class, $classname, '');
-                    self::_assertScheduledMulticastOneGroup($class, $classname);
-                    self::_assertScheduledGroupInScope($class, $classname);
-                    self::_assertScheduledDeployInScope($class, $classname);
-                    self::_assertGroupGrantRowInScope($class, $classname);
-                    self::_assertBundleItemGrantInScope($class, $classname);
-                    self::_assertGroupBundleGrantInScope($class, $classname);
-                    self::_applyCreateAssociations($class, $classname, $vars);
-                    self::_assertCreateRequired($class, $classname, $classVars);
-                    if ('filedeletequeue' === $classname) {
-                        $class->assertObjectDeletable();
-                    }
-                    self::_assertPrinterType($class);
-                    $site = self::_newObjectSite($classname, $vars);
-                    $poolID = 'image' === $classname ? self::_newImagePool($vars) : null;
+                    list($class, $site, $poolID) = self::_checkedCreate($class, $classname, $classVars, $vars);
                     $placesBefore = self::_places($classname, self::_placedItems($class, $classname));
                     // Store the data and recreate.
                     // If failed present so.
                     if ($class->save()) {
                         $id = $class->get('id');
                         Site::addNewMember($classname, $id, $site);
-                        $class = new $class($id);
+                        $class = RouteRead::_newEntity($classname, $id);
                         if ('id' === (self::PLACED[$classname][1] ?? '')) {
                             if (StoragePools::canHidePlace()) {
                                 self::_assertGroupsSeen($classname, StoragePools::groupsAndMaster((int)$id, $classname)[0], $vars);
                             }
-                            try {
-                                if (null !== $poolID) {
-                                    list($groupIDs, $nodeID) = StoragePools::groupsAndMaster((int)$id);
-                                    StoragePools::assignNewImage((int)$id, $groupIDs, $nodeID, $poolID);
-                                }
-                            } catch (\RuntimeException $e) {
-                                throw RouteStoragePools::groupRefusal($e, 'storageGroupIds');
-                            }
+                            self::_assignPool((int)$id, $poolID, $choice);
                         }
                         self::_assertPlacesSeen($classname, $placesBefore, $vars);
                         if ('host' === $classname && !empty($vars->macs)) {

@@ -438,7 +438,9 @@ eval "_real$(declare -f configureStoragePools)"
 configureStoragePools() { _realconfigureStoragePools "$1" "$T"; }
 _runMaintenanceScript() { "$php" "$T/../web/maintenance/$1" "${@:2}"; }
 _asSvc() { "$@"; }
-exportfs() { return 0; }
+exportfs() { [[ $1 != -s ]] || cat "$T"/exports.d/*.exports; }
+_nfsEtab() { :; }
+_nfsRefreshMarker() { echo "$T/pending.$1"; }
 nginx() { return 0; }
 _reloadStoragePoolWeb() { return 0; }
 configureAdditionalStoragePools

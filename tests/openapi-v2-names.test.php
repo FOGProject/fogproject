@@ -287,7 +287,8 @@ $names = array_merge($names, ['GroupConflicts', 'ImageVerificationFailures', 'Im
     'ImageWimFile', 'ImageWimEdition', 'ImageWimImport', 'ImageWimImported', 'ImageWimEditionCreate', 'ImageWimEditionCreated',
     'FirmwareMinimum', 'FirmwareMinimumChange', 'FirmwareMinimumList',
     'ImageEnginePreview', 'ImageEngineRefusal', 'ImageEngineChange', 'ImageEngineChanged',
-    'ImageEngineDelete', 'ImageEngineJob', 'ImageEngineJobAnswer', 'ImageEngineCanceled']);
+    'ImageEngineDelete', 'ImageEngineJob', 'ImageEngineJobAnswer', 'ImageEngineCanceled',
+    'ImagePools', 'ImagePoolNode', 'ImagePoolCurrent', 'ImagePool', 'ImagePoolMove', 'ImagePoolJob', 'ImagePoolFolder', 'ImagePoolJobAnswer', 'ImagePoolCanceled']);
 $wires = array_merge(\FOG\Webhook\Endpoints::WIRE_NAMES, [\FOG\Webhook\Endpoints::TEST_WIRE]);
 foreach ($wires as $wire) {
     $event = 'Event' . V2Name::pascal(str_replace('.', '-', $wire));
@@ -311,7 +312,7 @@ foreach ($schemas as $name => $schema) {
         $ref = (string)substr((string)($property['$ref'] ?? $property['anyOf'][0]['$ref'] ?? ''), strlen('#/components/schemas/'));
         if ('' !== $ref && !isset($schemas[$ref]['enum']) && $ref !== $name . 'Data'
             && $ref !== $name . V2Name::pascal($field)
-            && !in_array($ref, ['ImageCaptureFactsInput', 'ImageEngineJob', 'ImageVerificationFailures', 'Page', 'PageLinks'], true)
+            && !in_array($ref, ['ImageCaptureFactsInput', 'ImageEngineJob', 'ImagePool', 'ImagePoolCurrent', 'ImagePoolJob', 'ImageVerificationFailures', 'Page', 'PageLinks'], true)
         ) {
             $wrong[] = "$name.$field is $ref";
         }

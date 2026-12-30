@@ -615,6 +615,10 @@ $expected = [
     // (gh4190-image-copy-waits). `work` and CASCADE both ways.
     'imageCopyWaits.icwImageID',
     'imageCopyWaits.icwNodeID',
+    // The move of an image to another pool of a node
+    // (gh3128-current-move-jobs). `work` and CASCADE both ways.
+    'imageMoveJobs.imjImageID',
+    'imageMoveJobs.imjNodeID',
     // Plugin groups, named for the plugin rather than numbered. Each
     // lands in that plugin's own repo, in an appended step of its
     // manager's schema(); see fog-plugins tests/foreign-keys.test.php,

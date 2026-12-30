@@ -653,6 +653,9 @@ try {
             false,
             (string)FOGCore::$Host->get('name')
         );
+        // FOS posts it back before it wipes a disk, so a task that replaced
+        // this one is not taken for it (#4443).
+        $repFields['fogtaskid'] = (int)$Task->get('id');
     }
     // The task a locally staged WinPE got this reply for. It posts the id at
     // the check-in, so it never checks in a task that replaced this one.

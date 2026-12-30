@@ -140,33 +140,47 @@ $t->check(
 // Guesses at the same moment. The lock is held here while 10 processes each
 // count one: a count that reads outside the lock reads the same file as the
 // others, and they write over each other.
+// A guess gives up after 50 tries with 20 ms between them. So when this machine
+// stalls and the lock is held for longer than that, a lost guess says nothing,
+// and the round starts again.
 $ready = $file . '.ready';
-$held = fopen($file, 'c+');
-flock($held, LOCK_EX);
-$children = [];
-for ($i = 0; $i < 10; $i++) {
-    $children[] = proc_open(
-        [PHP_BINARY, __FILE__, 'child', $ip, $ready, $file . '.go'],
-        [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
-        $pipes
-    );
+for ($round = 0; $round < 10; $round++) {
+    @unlink($file);
+    $held = fopen($file, 'c+');
+    flock($held, LOCK_EX);
+    $children = [];
+    for ($i = 0; $i < 10; $i++) {
+        $children[] = proc_open(
+            [PHP_BINARY, __FILE__, 'child', $ip, $ready, $file . '.go'],
+            [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+            $pipes
+        );
+    }
+    $until = microtime(true) + 60;
+    while (count(glob($ready . '.*')) < 10 && microtime(true) < $until) {
+        usleep(10000);
+    }
+    // All are booted. They start together, and the lock goes before their one
+    // second of tries ends.
+    $start = hrtime(true);
+    touch($file . '.go');
+    usleep(300000);
+    flock($held, LOCK_UN);
+    $heldFor = (hrtime(true) - $start) / 1e9;
+    fclose($held);
+    foreach ($children as $child) {
+        proc_close($child);
+    }
+    array_map('unlink', (array)glob($ready . '.*'));
+    @unlink($file . '.go');
+    if ($heldFor < 0.9) {
+        break;
+    }
 }
-$until = microtime(true) + 60;
-while (count(glob($ready . '.*')) < 10 && microtime(true) < $until) {
-    usleep(10000);
-}
-// All are booted. They start together, and the lock goes before their one
-// second of tries ends.
-touch($file . '.go');
-usleep(300000);
-flock($held, LOCK_UN);
-fclose($held);
-foreach ($children as $child) {
-    proc_close($child);
-}
-array_map('unlink', (array)glob($ready . '.*'));
-@unlink($file . '.go');
-$t->check('10 guesses at the same moment count 10 (got: ' . json_encode($stored()['attempts'] ?? null) . ')', 10 === ($stored()['attempts'] ?? null));
+$t->check(
+    '10 guesses at the same moment count 10 (got: ' . json_encode($stored()['attempts'] ?? null) . ', lock held ' . round($heldFor, 2) . ' s)',
+    10 === ($stored()['attempts'] ?? null)
+);
 @unlink($file);
 
 // A window older than 300 s: not locked, and the next bad login restarts at 1.

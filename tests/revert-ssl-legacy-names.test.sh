@@ -52,6 +52,13 @@ PKIROOT="$WORK/etc/fog/pki"
 BACKUPS="$WORK/backups"
 DUMPS="$BACKUPS/fogDBbackups"
 mkdir -p "$STUB" "$PROG" "$DUMPS" "$WORK/www/fog/src/Base"
+# The script runs from a copy whose lock is a stub: the lock belongs to the whole
+# machine, and it has its own test, installer-lock.test.sh.
+TREE="$WORK/tree"
+mkdir "$TREE"
+cp -r "$REPO/bin" "$REPO/lib" "$TREE/"
+ln -s "$REPO/packages" "$TREE/packages"
+echo 'takeInstallLock() { :; }' > "$TREE/lib/common/installlock.sh"
 
 for c in mysql mysqldump systemctl chown; do
     cat > "$STUB/$c" <<EOF
@@ -137,7 +144,7 @@ EOF
 
 runrevert() {
     : > "$LOG"
-    out=$(cd "$REPO/bin" && unshare -r env \
+    out=$(cd "$TREE/bin" && unshare -r env \
         PATH="$STUB:$PATH" \
         STUBLOG="$LOG" \
         fogprogramdir="$PROG" \

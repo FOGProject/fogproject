@@ -264,7 +264,9 @@ check "updatefog.sh forwards --channel to the installer" \
 # ---------------------------------------------------------------------------
 updater="$root/bin/updatefog.sh"
 uwork="$work/selfrewrite"
-mkdir -p "$uwork/bin"
+mkdir -p "$uwork/bin" "$uwork/lib/common"
+# The lock of the whole machine has its own test, installer-lock.test.sh.
+echo 'takeInstallLock() { :; }' > "$uwork/lib/common/installlock.sh"
 
 # Built fresh each time, because running it is what destroys it.
 #
@@ -313,7 +315,8 @@ fi
 # against the new directory and failed, breaking an invocation form that worked
 # before the copy existed. It must read the path resolved before the cd.
 relwork="$work/relative"
-mkdir -p "$relwork/repo/bin"
+mkdir -p "$relwork/repo/bin" "$relwork/repo/lib/common"
+cp "$uwork/lib/common/installlock.sh" "$relwork/repo/lib/common/"
 sed -e 's/^if \[\[ ! \$EUID -eq 0 \]\]; then$/if false; then/' \
     -e 's#^\. \.\./lib/common/functions\.sh$#echo reached-past-the-relaunch; exit 0#' \
     "$updater" > "$relwork/repo/bin/updatefog.sh"

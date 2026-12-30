@@ -1364,7 +1364,7 @@ class FirmwareApproval extends FOGBase
                     'permission' => 'firmware.approve',
                     'renderable' => 1,
                     'affectedCount' => count($group['guids']),
-                    'text' => substr(
+                    'text' => mb_substr(
                         sprintf(
                             'firmware %s by %s: guids %s, version %s, cab %s',
                             $state,

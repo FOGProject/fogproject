@@ -47,6 +47,10 @@
  *     image, live or in Recently Deleted, and one that it cannot look into.
  *     The capture lands, and the audit row says why the copy stays.
  *
+ * 10. No storage group of the image has an enabled master node (#4429): the
+ *     capture is refused before it starts. One group that has one is enough,
+ *     and a plugin that chooses the group is asked at the check-in.
+ *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
  *
@@ -976,6 +980,37 @@ $t->check(
     "an image whose path names no folder is refused before it starts ($early)",
     0 === strpos($early, 'The folder of image Mine is, holds or is part of the image store of storage node node3, ')
 );
+
+// No enabled master node (#4429). Image Mine is in groups 3 and 4.
+$capture(['both' => true, 'store' => '/n', 'host' => '10.9.1.2']);
+$pdo->exec("UPDATE `images` SET `imagePath` = 'alone' WHERE `imageID` = 60");
+$starts = static function (string $three, string $four, string $enabled = '1') use ($pdo) {
+    $set = $pdo->prepare('UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = ?, `ngmIsEnabled` = ? WHERE `ngmID` = ?');
+    $set->execute([$three, $enabled, 3]);
+    $set->execute([$four, $enabled, 4]);
+    try {
+        (new Image(60))->assertCapturable();
+        return '';
+    } catch (ImageProtected $e) {
+        return $e->getCode() . ' ' . $e->getMessage();
+    }
+};
+$noMaster = '400 The storage group of this capture has no enabled master node.';
+$t->check('a master in the primary group: allowed (' . $starts('1', '0') . ')', '' === $starts('1', '0'));
+$t->check('a master in another group only: allowed (' . $starts('0', '1') . ')', '' === $starts('0', '1'));
+$t->check('no master in any group: refused (' . $starts('0', '0') . ')', 0 === strpos($starts('0', '0'), $noMaster));
+$t->check('every master is disabled: refused (' . $starts('1', '1', '0') . ')', 0 === strpos($starts('1', '1', '0'), $noMaster));
+$hooks = FogTestHarness::getStatic('FOGBase', 'HookManager');
+FogTestHarness::setStatic('FOGBase', 'HookManager', new class () extends \FOG\Base\HookManager {
+    public function hasListeners($event)
+    {
+        return 'HOST_NEW_SETTINGS' === $event;
+    }
+});
+$got = $starts('0', '0');
+FogTestHarness::setStatic('FOGBase', 'HookManager', $hooks);
+$t->check("a plugin chooses the group: the check-in asks ($got)", '' === $got);
+
 // The next parts have node1 and node2 only.
 foreach (['imageOnNode', 'storageNodePaths', 'nodeAddresses', 'syncPathGroupAssoc', 'syncPaths'] as $table) {
     $pdo->exec("DELETE FROM `$table`");

@@ -633,7 +633,7 @@ class ImagePull extends FOGBase
         try {
             $receiver = $this->_receiver($target, $imageID);
         } catch (\RuntimeException $error) {
-            return $this->_waiting($src, $name, $this->_reason($error, $name));
+            return $this->_waitingFor($src, $name, $error);
         }
         $this->_receiving = [$target, $imageID];
         $this->noteRoot($receiver);
@@ -867,11 +867,12 @@ class ImagePull extends FOGBase
                     try {
                         $noSpace = $this->copySpaceRefusal($target, $imageID);
                     } catch (\RuntimeException $error) {
-                        $noSpace = ['text' => $this->_reason($error, $name), 'isNews' => true];
+                        $this->_endChild();
+                        return $this->_waitingFor($src, $name, $error);
                     }
                     if (null !== $noSpace) {
                         $this->_endChild();
-                        return $this->_waiting($src, $name, $noSpace['text'], $noSpace['isNews']);
+                        return $this->_waiting($src, $name, $noSpace['text'], $noSpace['isNews'], $noSpace['log']);
                     }
                 }
                 // A file with a local index is built from chunks. The try
@@ -1117,6 +1118,15 @@ class ImagePull extends FOGBase
         return self::reasonText($error);
     }
     /**
+     * _waiting() for a refusal of the store. The stored text has no path: a
+     * user who may not see the storage node can read it. The log has the path.
+     */
+    private function _waitingFor(ImagePullSource $src, string $name, \RuntimeException $error): string
+    {
+        $reason = $this->_reason($error, $name);
+        return $this->_waiting($src, $name, StoragePaths::shortText($error) ?? $reason, true, $reason);
+    }
+    /**
      * Ends an image that cannot be pulled now. This records no result (see
      * _refused() for one that does), the sweep keeps its staged files, and the
      * next pass tries again.
@@ -1125,15 +1135,18 @@ class ImagePull extends FOGBase
      * @param string          $name   The image name, escaped.
      * @param string          $reason Why, one line.
      * @param bool            $isNews False when the log has the reason already.
+     * @param string|null     $log    The reason for the log, null for $reason.
      *
      * @return string waiting
      */
-    private function _waiting(ImagePullSource $src, string $name, string $reason, bool $isNews = true): string
+    private function _waiting(ImagePullSource $src, string $name, string $reason, bool $isNews = true, ?string $log = null): string
     {
-        $message = sprintf(_('Waiting: %s'), addcslashes($reason, "\0..\37\177"));
-        $src->waiting($message);
+        $text = static function (string $why): string {
+            return sprintf(_('Waiting: %s'), addcslashes($why, "\0..\37\177"));
+        };
+        $src->waiting($text($reason));
         if ($isNews) {
-            $this->_line(sprintf(_('Image %1$s: %2$s'), $name, $message));
+            $this->_line(sprintf(_('Image %1$s: %2$s'), $name, $text($log ?? $reason)));
         }
         return 'waiting';
     }
@@ -1363,7 +1376,7 @@ class ImagePull extends FOGBase
      *
      * @throws \RuntimeException when the image has no usable place there
      *
-     * @return array{text: string, isNews: bool}|null
+     * @return array{text: string, log: string, isNews: bool}|null
      */
     protected function copySpaceRefusal($node, int $imageID): ?array
     {
@@ -1775,7 +1788,7 @@ class ImagePull extends FOGBase
             try {
                 $this->receiverRoot(...$this->_receiving);
             } catch (\RuntimeException $error) {
-                return $this->_waiting($src, $name, $this->_reason($error, $name));
+                return $this->_waitingFor($src, $name, $error);
             }
         }
         $message = addcslashes($message, "\0..\37\177");

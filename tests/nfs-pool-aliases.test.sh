@@ -31,8 +31,11 @@ findmnt() {
 }
 
 stat() {
-    if [[ $* == '-c %u:%a -- '* ]]; then
-        printf '0:755\n'
+    if [[ $* == '-c %u:%g:%a -- '* ]]; then
+        # The fixture has no privileged user namespace. Model root ownership
+        # while reading its real mode, so both 755 migration and 000 checks
+        # still exercise the production guard on ordinary CI runners.
+        printf '0:0:%s\n' "$(command stat -c '%a' -- "${@: -1}")"
     else
         command stat "$@"
     fi
@@ -58,6 +61,15 @@ _poolAliasBind() {
 _makePoolAliasPrivate() {
     printf '%s\n' "$2" >> "$work/private"
 }
+
+# This test replaces the kernel mount table. Keep the hidden-target inspection
+# in that same fixture; the namespace test exercises the real parent bind.
+_protectPoolAliasTarget() {
+    [[ -f $1 && -d $2 ]] || return 1
+    chmod 000 -- "$2"
+}
+
+exportfs() { :; }
 
 umount() {
     if [[ $busy == 1 && $2 == "${namespace}42" ]]; then
@@ -133,6 +145,31 @@ if _poolAliasMountTable "$namespace" "$work/none" 2>/dev/null; then
     echo 'FAIL: an unreadable mount table was accepted'
     fail=1
 fi
+
+# The full installer must finish successfully and tell the operator which
+# retired client mount to release before a later installer run.
+(
+    STORAGE_rebuild_nfs_exports=yes
+    STORAGE_image_share_path="$work/images"
+    error_log="$work/installer-error"
+    _poolAliasExportFile() { printf '%s\n' "$work/fog-pools-v4.exports"; }
+    _storagePoolAliasName() { printf '%s\n' '.fog-pools'; }
+    _configurePoolAliases() {
+        local -a poolAliasFaults=() poolAliasNotices=()
+        busy=1
+        printf '11\t%s42\n' "$namespace" > "$work/mounts"
+        printf '%s 11\n' "$(< /proc/sys/kernel/random/boot_id)" > "$work/state/mount-42"
+        _unmountPoolAliases "$work/state" "$namespace"
+        poolAliasNotices+=('Another fault.')
+        _printPoolAliasReport
+        return 2
+    }
+    configureAdditionalPoolAliases > "$work/installer-screen"
+)
+check test $? -eq 0
+check grep -F "Warning: NFSv4 pool alias ${namespace}42 is still busy. Unmount this pool on its NFS clients, then rerun the FOG installer." "$work/installer-screen"
+check grep -Fx "Warning: Another fault. See $work/installer-error." "$work/installer-screen"
+check test "$(wc -l < "$work/installer-screen")" -eq 2
 
 if [[ $fail == 0 ]]; then
     echo 'NFSv4 pool alias lifecycle regression checks passed'

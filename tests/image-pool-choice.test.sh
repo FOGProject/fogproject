@@ -6,6 +6,7 @@
 # the real jQuery. The answers of the server are made here, and
 # tests/image-pool-choice-db.test.php checks the real ones. Checks that:
 #  - the folder before the image path follows the select, as text;
+#  - Automatic shows no folder, and each other choice after it shows its own;
 #  - another storage group loads its own row, and a group with one pool has none;
 #  - the last group wins when the answers come in another order;
 #  - a failed load leaves no row and no folder, and says so;
@@ -58,6 +59,7 @@ function check(name, ok) {
 const row = extra => '<div class="row mb-3" id="pool-row"><label for="storagePoolID">Storage pool</label>'
     + '<select name="storagePoolID" id="storagePoolID">'
     + '<option value="" data-path="/images">Default pool (/images)</option>'
+    + '<option value="auto">Automatic (most free space)</option>'
     + '<option value="12" data-path="' + extra + '">extra</option></select></div>';
 const form = (pools, folder) => '<form id="create-form">'
     + '<div class="row mb-3"><div class="input-group">'
@@ -175,6 +177,28 @@ function page(body) {
     check('a reset to another group asks for its pools', p.asked.length === 2 && p.asked[1].group === '1');
     p.asked[1].answer.resolve({row: row('/data/images'), path: '/images'});
     check('...and shows them', p.prefix() === '/images/' && p.el('pool-row') !== null);
+
+    // ----- Automatic
+    p = page(form(row('/data/images'), '/images'));
+    p.set('storagePoolID', 'auto');
+    check('Automatic shows no folder: ' + p.prefix(), p.prefix() === 0 && p.asked.length === 0);
+    p.set('storagePoolID', '');
+    check('...and the default pool after it shows its own', p.prefix() === '/images/');
+    p.set('storagePoolID', 'auto');
+    p.set('storagePoolID', '12');
+    check('...and so does a named pool', p.prefix() === '/data/images/');
+    p.set('storagePoolID', 'auto');
+    p.el('create-form').reset();
+    await p.settle();
+    check('a reset after Automatic gives the default pool and its folder',
+        p.asked.length === 0 && p.el('storagePoolID').value === '' && p.prefix() === '/images/');
+    p.set('storagePoolID', 'auto');
+    p.set('storagegroup', '2');
+    p.asked[0].answer.resolve({row: '', path: '/one'});
+    check('another group after Automatic shows its own folder', p.prefix() === '/one/' && p.el('pool-row') === null);
+    p.set('storagegroup', '1');
+    p.asked[1].answer.resolve({row: row('/data/images'), path: '/images'});
+    check('...and a group with a choice starts with its default pool', p.el('storagePoolID').value === '' && p.prefix() === '/images/');
 
     // ----- one path
     p = page(form('', '/images'));

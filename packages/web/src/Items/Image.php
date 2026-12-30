@@ -25,6 +25,7 @@ use FOG\Router\Route;
 use FOG\Service\ImagePull;
 use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
+use FOG\Util\ImageMoveJob;
 use FOG\Util\ImageSource;
 use FOG\Util\StoragePaths;
 use FOG\Util\StoragePools;
@@ -492,7 +493,8 @@ class Image extends FOGController
         $query->execute($ids);
         $moving = $query->fetchColumn();
         $query->closeCursor();
-        return false !== $moving;
+        // The old files are still there after the switch, with the fence down.
+        return false !== $moving || ImageMoveJob::isMoving($ids);
     }
     /**
      * The fields that a save gives a new or a changed value.
@@ -667,18 +669,23 @@ class Image extends FOGController
      *
      * @param string $folder        the folder, relative to the image store
      * @param int    $exceptImageID an image that does not count, 0 for none
+     * @param callable|null $counts gets the ID and the plain path of an image
+     *                              that overlaps, and says whether it counts.
+     *                              Null when each one counts
      *
      * @throws \PDOException when the read fails, so the caller keeps the folder
      *
      * @return array|null ['id' => int, 'name' => string, 'path' => string, as
      *                    stored] of the lowest image ID, or null
      */
-    public static function pathOverlap(string $folder, int $exceptImageID = 0): ?array
+    public static function pathOverlap(string $folder, int $exceptImageID = 0, ?callable $counts = null): ?array
     {
         $mine = StorageNode::plainPath($folder);
         $rows = self::$DB->link()->query('SELECT `imageID`, `imageName`, `imagePath` FROM `images` ORDER BY `imageID`');
         foreach ($rows->fetchAll(\PDO::FETCH_NUM) as list($id, $name, $path)) {
-            if ((int)$id !== $exceptImageID && self::isOverlap($mine, StorageNode::plainPath((string)$path))) {
+            if ((int)$id !== $exceptImageID && self::isOverlap($mine, StorageNode::plainPath((string)$path))
+                && (null === $counts || $counts((int)$id, StorageNode::plainPath((string)$path)))
+            ) {
                 return ['id' => (int)$id, 'name' => (string)$name, 'path' => (string)$path];
             }
         }
@@ -1095,6 +1102,7 @@ class Image extends FOGController
      * Refuses one into the files of an image in Recently Deleted (#3781).
      * Refuses one of an edition: its file is that of another image (#3571).
      * Refuses one that another image store needs: assertNoOtherStore().
+     * Refuses one that no enabled master node can take (#4429).
      *
      * Host::createImagePackage() and Group::createImagePackage() call it,
      * so every way to start a capture has the check. Route calls it when an
@@ -1130,6 +1138,11 @@ class Image extends FOGController
         // plugin can still send it to another group, so TaskQueue::checkout()
         // asks again.
         $places = $this->_capturePlaces((array)$this->get('storagegroups') ?: [$this->getStorageGroup()->get('id')]);
+        // No group of the image can take the upload. The check-in would refuse
+        // it, so say it now (#4429). A plugin can choose another group.
+        if (!$places && !self::$HookManager->hasListeners('HOST_NEW_SETTINGS')) {
+            throw new ImageProtected(ImageSource::noMasterText(), HTTPResponseCodes::HTTP_BAD_REQUEST);
+        }
         foreach ($places as list($group, $ip, $root, $nodeID, $node)) {
             $this->assertNoOtherStore(
                 (object)['id' => $nodeID, 'name' => $node, 'ip' => $ip, 'storagegroupID' => $group, 'ftppath' => $root]

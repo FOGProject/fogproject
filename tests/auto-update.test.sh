@@ -359,6 +359,8 @@ git -C "$origin" config user.name t
 git -C "$origin" config commit.gpgsign false
 mkdir -p "$origin/bin" "$origin/lib/common" "$origin/packages/web/src/Base"
 cp "$REPO"/lib/common/{functions,update,repoowner}.sh "$origin/lib/common/"
+# The real one uses /run of this machine (tests/installer-lock.test.sh runs it).
+echo 'takeInstallLock() { :; }' > "$origin/lib/common/installlock.sh"
 # The real config.sh links systemd units on the host.
 echo 'FOG_git_path="$(cd "$workingdir/.." && pwd)"' > "$origin/lib/common/config.sh"
 printf 'error_logs/\n' > "$origin/.gitignore"

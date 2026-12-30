@@ -231,6 +231,12 @@ cd "$workingdir"
 # redirect into a file named "".
 [[ ! -d ./error_logs/ ]] && mkdir -p ./error_logs >/dev/null 2>&1
 error_log="${workingdir}/error_logs/fog_update_error.log"
+# #4441: before the log is emptied, because it can be the log of the run that is
+# busy. A refusal is added to it. installfog.sh, started below, knows that it
+# belongs to this run.
+. ../lib/common/installlock.sh
+takeInstallLock | tee -a "$error_log"
+[[ ${PIPESTATUS[0]} -eq 0 ]] || exit 8
 : > "$error_log"
 # It holds the output of every tool, so only root may read it. What others may
 # see is update-log.txt. The installer's own logs beside it keep their mode.

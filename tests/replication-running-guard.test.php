@@ -54,8 +54,15 @@ $harness = "namespace FOGTest;\n"
     . "class Svc {\n"
     . "    public \$procRef = [];\n"
     . "    public \$running = [];\n"
-    // A "process" is a string tag; isRunning() looks it up by tag.
-    . "    public function isRunning(\$p) { return !empty(\$this->running[\$p]); }\n"
+    . "    public \$reads = 0;\n"
+    . "    public static \$over = [];\n"
+    // A "process" is a string tag; getProcStatus() looks it up by tag. As in
+    // PHP before 8.3, only the first read after the end has the exit code.
+    . "    public function getProcStatus(\$p) {\n"
+    . "        if (!empty(\$this->running[\$p])) { return ['running' => true, 'exitcode' => -1, 'pid' => 77]; }\n"
+    . "        return ['running' => false, 'exitcode' => 1 === ++\$this->reads ? 0 : -1, 'pid' => 77];\n"
+    . "    }\n"
+    . "    private static function _imageCopyOver(\$t, \$n, \$i, \$status) { self::\$over[] = [\$t, \$n, \$i, \$status['exitcode']]; }\n"
     . $method
     . "\n}\n";
 eval($harness);
@@ -75,12 +82,15 @@ $svc = new \FOGTest\Svc();
 $svc->procRef['image']['win11'][0] = 'lftp-a';
 $svc->running['lftp-a'] = true;
 
-$check('a running transfer is seen', $svc->_transferRunning('image', 'win11', 0), 'lftp-a');
+$check('a running transfer is seen, by its PID', $svc->_transferRunning('image', 'win11', 0), 77);
 $check('another index of the same item is not', $svc->_transferRunning('image', 'win11', 1), null);
 $check('another item is not', $svc->_transferRunning('image', 'other', 0), null);
 $check('an item type with no transfers is not', $svc->_transferRunning('snapin', 'win11', 0), null);
 
+$check('and nothing is noted as over', \FOGTest\Svc::$over, []);
+
 $svc->running['lftp-a'] = false;
 $check('a finished transfer is not', $svc->_transferRunning('image', 'win11', 0), null);
+$check('its end is noted with the exit code of the first read (#4439)', \FOGTest\Svc::$over, [['image', 'win11', 0, 0]]);
 
 exit($fail ? 1 : 0);

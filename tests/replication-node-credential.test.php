@@ -317,7 +317,7 @@ class Svc
     }
     // The real lookup is tested in tests/replication-running-guard. Here the
     // test chooses the answer: null (nothing running) for the credential
-    // run, a handle for the run that proves the call site skips.
+    // run, a PID for the run that proves the call site skips.
     public static $running = null;
     // $log is the transfer log PATH the method derives its log name from;
     // $out collects what outall() prints.
@@ -326,6 +326,8 @@ class Svc
     private function _transferRunning($t, $n, $i) { return self::$running; }
     public function getPID($p) { return 4242; }
     protected function mayChangeTarget() { return true; }
+    // How a copy ended (#4439) is tested in tests/replicator-repair.test.php.
+    protected static $imageCopies = [];
 HARNESS;
 
 $harness .= "\n" . $method . "\n}\n";
@@ -449,7 +451,7 @@ if (!$reached && !$failures) {
 // before the FTP login. The old guard tested a key startTasking() never
 // writes, so it went on, deleted the half-copied file and restarted lftp
 // every cycle (forum 18301).
-\FOGTest\Svc::$running = 'lftp-handle';
+\FOGTest\Svc::$running = 4242;
 \FOGTest\Svc::$out = [];
 try {
     $svc->replicateItems(1, 1, new ReplItem(), true);

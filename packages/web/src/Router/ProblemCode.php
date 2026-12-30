@@ -143,7 +143,7 @@ class ProblemCode extends FOGBase
                 // a pool that is not there, or that the caller cannot see.
                 'storage_pool.invalid' => [400, _('The request for the storage pool is not valid')],
                 'storage_pool.not_found' => [404, _('Storage pool or storage node not found')],
-                'storage_pool.conflict' => [409, _('The storage pool cannot be added, changed or removed now')],
+                'storage_pool.conflict' => [409, _('The storage pool cannot be used or changed now')],
             ];
         }
 

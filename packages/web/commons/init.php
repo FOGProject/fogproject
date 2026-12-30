@@ -707,6 +707,11 @@ class Initiator
                 continue;
             }
             $short = strtolower(substr($fqcn, strrpos($fqcn, '\\') + 1));
+            if ($fqcn === ($byShort[$short] ?? '')) {
+                // One class, found again: lib/plugins links to the folder of
+                // an external plugin, and both roots are read (#4430).
+                continue;
+            }
             if (isset($byShort[$short])) {
                 // Two plugins declaring the same class name. This is what
                 // namespacing is FOR -- both classes exist, both resolve, and

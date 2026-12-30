@@ -28,6 +28,8 @@ trap 'rm -rf "$work"' EXIT
 # fixture mirrors bin/ and lib/ in a scratch tree. Nothing is written outside it.
 mkdir -p "$work/bin" "$work/lib"
 cp -r "$root/lib/." "$work/lib/"
+# The lock of the whole machine has its own test, installer-lock.test.sh.
+printf 'takeInstallLock() { :; }\notherInstallRuns() { return 1; }\n' > "$work/lib/common/installlock.sh"
 
 scripts=(installfog.sh updatefog.sh restorekernel.sh revertfog.sh revertupdate.sh)
 for s in "${scripts[@]}"; do

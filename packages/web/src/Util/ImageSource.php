@@ -386,8 +386,9 @@ class ImageSource extends FOGBase
     /**
      * Refuse a capture upload that cannot land.
      *
-     * The node must exist, be enabled and be the master of its group. FOS
-     * retries the checkout, and the upload stays in dev/<mac>. The caller
+     * The node must exist, be enabled and be the master of its group. The
+     * check-in asks before the upload starts (#4429), and the checkout asks
+     * again: FOS retries it, and the upload stays in dev/<mac>. The caller
      * runs this before it commits anything.
      *
      * @param mixed $node The StorageNode the upload is on, or null.
@@ -403,9 +404,14 @@ class ImageSource extends FOGBase
             || 1 !== (int)$node->get('isMaster')
         ) {
             throw new \Exception(
-                _('The capture storage node is not an enabled master node')
+                self::noMasterText()
             );
         }
+    }
+    /** Why a capture cannot start or land, and what an administrator does. */
+    public static function noMasterText(): string
+    {
+        return _('The storage group of this capture has no enabled master node. Turn on "Storage Node Master" for one of its storage nodes.');
     }
     /**
      * Mark the group a capture landed in as the group with the newest copy.

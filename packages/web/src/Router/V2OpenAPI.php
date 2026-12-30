@@ -575,6 +575,7 @@ final class V2OpenAPI extends FOGBase
             'importWim' => 'ImageWimImport',
             'createWimEdition' => 'ImageWimEditionCreate',
             'changeEngine' => 'ImageEngineChange',
+            'moveToPool' => 'ImagePoolMove',
         ];
         if (isset($bodies[$op])) {
             $operation['requestBody'] = [
@@ -621,6 +622,7 @@ final class V2OpenAPI extends FOGBase
             'openapi' => 'The server makes the document for each request, so it has the resources of the installed plugins too.',
             'serverInformation' => 'A fact that the server does not know is null.',
             'getFirmwareMinimums' => 'Each entry has the GUID of a device, the lowest version that is accepted, and the format of that version.',
+            'getPools' => 'Answers each storage node of the image that the caller can see, with the storage pool that has the files now and the other storage pools of that node. `job` is the move that runs now. The server asks no storage node.',
             'list' => 'Answers one page of the objects that the caller can see, and `page.nextCursor` gives the next page.',
             'get' => 'Answers the object with its `etag`, or a 304 with no body when `If-None-Match` holds the current one.',
             'create' => $tag
@@ -709,6 +711,10 @@ final class V2OpenAPI extends FOGBase
             'changeEngine' => 'Change the imaging engine of an image.',
             'retryEngineChange' => 'Try the stopped imaging engine change of an image again.',
             'cancelEngineChange' => 'Cancel the imaging engine change of an image.',
+            'getPools' => 'Get where the files of an image are, and where they can go.',
+            'moveToPool' => 'Move the files of an image to another storage pool.',
+            'retryPoolMove' => 'Start the stopped move of an image again.',
+            'cancelPoolMove' => 'Cancel the move of an image.',
             'install' => 'Install a plugin.',
             'rotateSecret' => 'Make a new signing secret for a webhook.',
             'approve' => 'Approve the sign-up of an agent.',
@@ -886,6 +892,19 @@ final class V2OpenAPI extends FOGBase
                 break;
             case 'cancelEngineChange':
                 $out = ['200' => ['description' => 'The change is canceled.', 'content' => $ref('ImageEngineCanceled')]];
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'getPools':
+                $out = ['200' => ['description' => 'The storage nodes of the image, and the move.', 'content' => $ref('ImagePools')]];
+                array_push($errors, '404', '409');
+                break;
+            case 'moveToPool':
+            case 'retryPoolMove':
+                $out = ['202' => ['description' => 'FOG moves the files later. `/images/{id}/pools` shows the progress.', 'content' => $ref('ImagePoolJobAnswer')]];
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'cancelPoolMove':
+                $out = ['200' => ['description' => 'The move is canceled.', 'content' => $ref('ImagePoolCanceled')]];
                 array_push($errors, '400', '404', '409');
                 break;
             case 'install':
@@ -1466,6 +1485,9 @@ final class V2OpenAPI extends FOGBase
         }
         if ('agentenrolltoken' === $class) {
             $create['uses']['minimum'] = 1;
+        }
+        foreach (V2Entity::CREATE_FIELDS[$class] ?? [] as $field => $def) {
+            $create[$field] = $def['schema'];
         }
         if (in_array('create', $ops, true)) {
             $required = array_keys(
@@ -2085,6 +2107,66 @@ final class V2OpenAPI extends FOGBase
                     'generation' => ['type' => 'integer', 'minimum' => 1, 'description' => 'The new generation of the image.'],
                 ],
                 ['engine', 'from', 'generation']
+            ),
+            'ImagePools' => self::_object(
+                [
+                    'nodes' => ['type' => 'array', 'description' => 'The storage nodes of the image that the caller can see.', 'items' => ['$ref' => '#/components/schemas/ImagePoolNode']],
+                    'job' => ['$ref' => '#/components/schemas/ImagePoolJob', 'nullable' => true, 'description' => 'The move that runs now. null when there is none that the caller can see.'],
+                ],
+                ['nodes', 'job']
+            ),
+            'ImagePoolNode' => self::_object(
+                [
+                    'id' => ['type' => 'integer', 'description' => 'The id of the storage node.'],
+                    'name' => $text + ['description' => 'The name of the storage node.'],
+                    'pool' => ['$ref' => '#/components/schemas/ImagePoolCurrent', 'description' => 'The storage pool that has the files now.'],
+                    'targets' => ['type' => 'array', 'description' => 'The storage pools of this storage node where a move can go. Empty when the storage node is disabled, or when `pool.id` is null.', 'items' => ['$ref' => '#/components/schemas/ImagePool']],
+                ],
+                ['id', 'name', 'pool', 'targets']
+            ),
+            'ImagePoolCurrent' => self::_object(
+                [
+                    'id' => ['type' => 'integer', 'nullable' => true, 'description' => 'null for the own folder of the storage node when it has no record as a storage pool.'],
+                    'path' => $text,
+                ],
+                ['id', 'path']
+            ),
+            'ImagePool' => self::_object(['id' => ['type' => 'integer'], 'path' => $text], ['id', 'path']),
+            'ImagePoolMove' => self::_object(
+                [
+                    'nodeId' => ['type' => 'integer', 'minimum' => 1, 'description' => 'The `id` of a node in the answer of `/images/{id}/pools`.'],
+                    'poolId' => ['type' => 'integer', 'minimum' => 1, 'description' => 'The `id` of one of the `targets` of that node.'],
+                ],
+                ['nodeId', 'poolId']
+            ),
+            'ImagePoolJob' => self::_object(
+                [
+                    'nodeId' => ['type' => 'integer', 'description' => 'The id of the storage node.'],
+                    'from' => ['$ref' => '#/components/schemas/ImagePool', 'description' => 'The storage pool that had the files at the start.'],
+                    'to' => ['$ref' => '#/components/schemas/ImagePool', 'description' => 'The storage pool that gets the files.'],
+                    'state' => $text + ['description' => '`queued`, `copying`, `staged`, `switched`, `retiring` or `failed`. A client must accept a state it does not know.', 'example' => 'copying'],
+                    'message' => $text + ['description' => 'What FOG does now, or why it waits or stopped.'],
+                    'needsHelp' => ['type' => 'boolean', 'description' => 'True when the move stopped, or when the new files are missing.'],
+                    'folders' => ['type' => 'array', 'description' => 'The folders where files can stay after a cancel.', 'items' => ['$ref' => '#/components/schemas/ImagePoolFolder']],
+                    'createdBy' => $text + ['nullable' => true, 'description' => 'The user who started it. null when FOG has no record of it.'],
+                    'created' => $text + ['format' => 'date-time', 'nullable' => true, 'description' => 'When it started. null when it is not known.'],
+                    'updated' => $text + ['format' => 'date-time', 'nullable' => true, 'description' => 'When FOG last changed it. null when it is not known.'],
+                    'canRetry' => ['type' => 'boolean', 'description' => 'Whether retry-pool-move can run now.'],
+                    'canCancel' => ['type' => 'boolean', 'description' => 'Whether cancel-pool-move can run now.'],
+                ],
+                ['nodeId', 'from', 'to', 'state', 'message', 'needsHelp', 'folders', 'createdBy', 'created', 'updated', 'canRetry', 'canCancel']
+            ),
+            'ImagePoolFolder' => self::_object(
+                [
+                    'path' => $text + ['description' => 'The full path of the folder on the storage node.'],
+                    'incomplete' => ['type' => 'boolean', 'description' => 'True when FOG started to delete the folder, so files can be gone.'],
+                ],
+                ['path', 'incomplete']
+            ),
+            'ImagePoolJobAnswer' => self::_object(['job' => ['$ref' => '#/components/schemas/ImagePoolJob']], ['job']),
+            'ImagePoolCanceled' => self::_object(
+                ['folders' => ['type' => 'array', 'description' => 'The folders where files can stay. FOG does not delete them.', 'items' => ['$ref' => '#/components/schemas/ImagePoolFolder']]],
+                ['folders']
             ),
             'OpenApiDocument' => ['type' => 'object', 'description' => 'An OpenAPI 3.1 document.'],
             'SnapinFilesUpload' => self::_object(

@@ -147,7 +147,7 @@ $t->check('a captured image has no imported file', false !== strpos($html, 'This
 
 $js = (string)file_get_contents($web . '/management/js/fog/image/fog.image.edit.js');
 $from = strpos($js, 'WIM FILE TAB');
-$js = substr($js, (int)$from, strpos($js, 'GENERATIONS TAB') - $from);
+$js = substr($js, (int)$from, (int)strpos($js, '// ------', (int)$from) - (int)$from);
 $t->check(
     'the script posts imageid to both subs, and starts no timer',
     $from > 0 && false !== strpos($js, 'imageid: Common.id') && false !== strpos($js, "'readwim'") && false !== strpos($js, "'importwim'")

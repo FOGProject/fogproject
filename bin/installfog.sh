@@ -106,8 +106,14 @@ fi
 # repoowner.sh, so it is sourced here, ahead of them. Its top level defines
 # functions and a few defaults, and reads neither $version nor $error_log.
 . ../lib/common/functions.sh
+# #4441: the lock is taken after the options, because --help and a wrong option
+# must work while another run is busy. The two steps before it that write in the
+# checkout (this one, and giveBackCheckout below) are left out in that case.
+. ../lib/common/installlock.sh
+otherInstall=""
+otherInstallRuns && otherInstall=1
 fogRepoDir="$(cd .. && pwd)"
-if [[ -x ../.githooks/lib/write-version-file.sh ]]; then
+if [[ -z ${otherInstall:-} && -x ../.githooks/lib/write-version-file.sh ]]; then
     asRepoOwner "$fogRepoDir" sh ../.githooks/lib/write-version-file.sh >/dev/null 2>&1 || true
 fi
 
@@ -139,7 +145,7 @@ fi
 error_log=${workingdir}/error_logs/fog_error_${version}.log
 # The version file step above wrote as root under sudo (#3971). Here and not
 # beside it, because a failure goes to $error_log.
-giveBackCheckout "$fogRepoDir"
+[[ -n $otherInstall ]] || giveBackCheckout "$fogRepoDir"
 timestamp=$(date +%s)
 backupconfig=""
 # Set only by _authorizeFogSshKey in this run; an exported value from the
@@ -1107,6 +1113,21 @@ listPackages
 [[ -z $fogprogramdir && -r /etc/fog/fog.conf ]] && . /etc/fog/fog.conf
 [[ -n $sfogprogramdir ]] && fogprogramdir="$sfogprogramdir"
 fogprogramdir="${fogprogramdir%/}"
+# #4441: before config.sh, which can already make links for the database service,
+# and before the EXIT trap, so a refused run names no commit to go back to.
+# --uninstall --dry-run removes nothing, so it takes no lock.
+dryUninstall=""
+[[ $douninstall -eq 1 && $uninstalldryrun -eq 1 ]] && dryUninstall=1
+if [[ -z $dryUninstall ]]; then
+    takeInstallLock || exit 8
+    # The other run ended after the look above. It can have moved the checkout,
+    # and this run has already read its version and functions from it.
+    if [[ -n $otherInstall ]]; then
+        echo " * Another FOG installation or update was running when this one started."
+        echo " | It is done now. Nothing was changed by this one. Start it again."
+        exit 8
+    fi
+fi
 . ../lib/common/config.sh
 
 # Armed here because config.sh has just resolved FOG_git_path, and disarmed by
@@ -1167,8 +1188,11 @@ resolvedfoggitpath="${FOG_git_path}"
 [[ -z $fogpriorconfig ]] && fogpriorconfig="$fogprogramdir/.fogsettings"
 #clearScreen
 if [[ -z $* || $* != +(-h|-?|--help|--uninstall) ]]; then
-    echo > "$workingdir/error_logs/foginstall.log"
-    _scrubLoggedPasswords "$workingdir"/error_logs/*.log
+    # A dry run has no lock (#4441), so another run can be writing these logs.
+    if [[ -z $dryUninstall ]]; then
+        echo > "$workingdir/error_logs/foginstall.log"
+        _scrubLoggedPasswords "$workingdir"/error_logs/*.log
+    fi
     exec &> >(tee -a "$workingdir/error_logs/foginstall.log")
 fi
 displayBanner
@@ -1670,7 +1694,8 @@ fi
 # to safety first. Handles a path from .fogsettings as well as one from this
 # run's flags, and no-ops once the recorded path is already protected.
 # $fogprogramdir is settled by config.sh above, so the destination is real.
-preserveSecureBootAdminFiles
+# Not in a dry run: it copies keys and can move the PKI tree, without the lock.
+[[ -n $dryUninstall ]] || preserveSecureBootAdminFiles
 
 [[ -f $fogpriorconfig ]] && grep -l webroot $fogpriorconfig >>$error_log 2>&1
 case $? in
@@ -1967,8 +1992,6 @@ while [[ -z $blGo ]]; do
                     installRootCode
                     installFOGServices
                     configureFOGService
-                    suspendManagedStoragePoolExports
-                    suspendManagedPoolAliases
                     configureNFS
                     # GH-964 sibling: after every service is configured, so
                     # the port set matches what was actually installed, and
@@ -2237,8 +2260,6 @@ while [[ -z $blGo ]]; do
                     configureUDPCast
                     installInitScript
                     configureFOGService
-                    suspendManagedStoragePoolExports
-                    suspendManagedPoolAliases
                     configureNFS
                     # GH-964 sibling: after every service is configured, so
                     # the port set matches what was actually installed, and

@@ -1104,6 +1104,24 @@ return [
                 'imfCreatedAt' => 'datetime NOT NULL',
             ],
         ],
+        'imageMoveJobs' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageMoveJobs` ( `imjID` int(11) NOT NULL AUTO_INCREMENT, `imjImageID` int(11) NOT NULL, `imjNodeID` int(11) NOT NULL, `imjState` varchar(16) NOT NULL DEFAULT \'queued\', `imjStateAt` datetime NOT NULL, `imjPlan` mediumtext NOT NULL, `imjStarts` tinyint(3) unsigned NOT NULL DEFAULT 0, `imjDeleting` tinyint(1) NOT NULL DEFAULT 0, `imjNewGone` tinyint(1) NOT NULL DEFAULT 0, `imjReason` text DEFAULT NULL, `imjUser` varchar(255) NOT NULL DEFAULT \'\', `imjCreated` datetime NOT NULL, `imjUpdated` datetime NOT NULL, PRIMARY KEY (`imjID`), UNIQUE KEY `imjImageID` (`imjImageID`), KEY `imjNodeID` (`imjNodeID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'imjID' => 'int(11) NOT NULL',
+                'imjImageID' => 'int(11) NOT NULL',
+                'imjNodeID' => 'int(11) NOT NULL',
+                'imjState' => 'varchar(16) NOT NULL DEFAULT \'queued\'',
+                'imjStateAt' => 'datetime NOT NULL',
+                'imjPlan' => 'mediumtext NOT NULL',
+                'imjStarts' => 'tinyint(3) unsigned NOT NULL DEFAULT 0',
+                'imjDeleting' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'imjNewGone' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'imjReason' => 'text DEFAULT NULL',
+                'imjUser' => 'varchar(255) NOT NULL DEFAULT \'\'',
+                'imjCreated' => 'datetime NOT NULL',
+                'imjUpdated' => 'datetime NOT NULL',
+            ],
+        ],
         'imageOnNode' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `imageOnNode` ( `ionImageID` int(11) NOT NULL, `ionNodeID` int(11) NOT NULL, `ionPathID` int(11) NOT NULL, `ionMoving` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`ionImageID`,`ionNodeID`), KEY `fk_imageOnNode_ionNodeID` (`ionNodeID`), KEY `fk_imageOnNode_ionPathID` (`ionPathID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

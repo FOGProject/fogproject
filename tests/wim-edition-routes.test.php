@@ -698,7 +698,7 @@ $t->check('the v2 document: wimSourceId is read-only and nullable: ' . json_enco
 
 $js = (string)file_get_contents(dirname(__DIR__) . '/packages/web/management/js/fog/image/fog.image.edit.js');
 $from = (int)strpos($js, 'WIM FILE TAB');
-$js = substr($js, $from, strpos($js, 'GENERATIONS TAB') - $from);
+$js = substr($js, $from, (int)strpos($js, '// ------', $from) - $from);
 $t->check(
     'the script posts the index, the name and the file, and escapes the name that it draws',
     $has($js, "wimCall('createwimedition', {index: wimSelected(), name: wimName.val(), fileId: wimFileId}") && $has($js, '$.escapeHtml(answer.name)')

@@ -309,7 +309,7 @@ final class PxeHealth
                     explode("\n", (string)stream_get_contents($trace, 65536))
                 );
                 if ($lines) {
-                    $error = substr(trim(substr((string)end($lines), 2)), 0, 200);
+                    $error = mb_substr(trim(substr((string)end($lines), 2)), 0, 200);
                 }
             }
         }

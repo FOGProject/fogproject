@@ -374,6 +374,19 @@ $t->check('verify repairing with count false: Pending, no attempt, no repair, no
 $t->check('and the Verified record after it writes no audit row', true === wrOne('C', $done)['ok'] && 'verified|0' === $marked() && [] === $audits());
 $r = wrOne('A', $repairOp + ['count' => true]);
 $t->check('verify repairing with count true counts, as without it', true === $r['repair'] && 'pending|1' === $marked() && 1 === count($audits()));
+// ended (#4439): the last copy was interrupted, so the open repair goes on.
+foreach ([0, 1, 'false', null, []] as $bad) {
+    $r = wrOne('A', $repairOp + ['ended' => $bad]);
+    $t->check('verify repairing with an ended that is no boolean is refused: ' . json_encode($bad), false === $r['ok'] && 'pending|1' === $marked());
+}
+$r = wrOne('A', $repairOp + ['ended' => true, 'done' => true]);
+$t->check('verify repairing with an unknown field is refused', false === $r['ok'] && 'pending|1' === $marked());
+$r = wrOne('A', $repairOp + ['ended' => false]);
+$t->check('verify repairing with ended false inside an open repair: no attempt, no repair, no audit row', true === $r['ok'] && false === $r['repair'] && 'pending|1' === $marked() && [] === $audits());
+$r = wrOne('A', $repairOp + ['ended' => true]);
+$t->check('verify repairing with ended true counts', true === $r['repair'] && 'pending|2' === $marked() && 1 === count($audits()));
+$r = wrOne('A', $repairOp);
+$t->check('verify repairing without ended counts, as from an older node', true === $r['repair'] && 'pending|3' === $marked() && 1 === count($audits()));
 
 // ---- hashStore, hashForget -------------------------------------------------
 $sha = str_repeat('a', 64);
@@ -885,8 +898,9 @@ $t->check('bootToken of a join of a session of the group and image issues a toke
 $t->check('bootToken of a join of a session of another group is refused', false === wrOne('A', ['mc' => 701, 'image' => 11, 'node' => 2] + $join)['ok'] && false === wrOne('A', ['mc' => 702] + $join)['ok'] && 3 === $tasks());
 $t->check('bootToken with a MAC that is no MAC is refused', false === wrOne('A', ['mac' => 'x'] + $tok)['ok']);
 $t->check('bootToken with an address that is no IP is refused', false === wrOne('A', ['ip' => 'x; DROP'] + $tok)['ok']);
-$t->check('bootToken with a user name over 200 bytes is refused', false === wrOne('A', ['who' => str_repeat('a', 201)] + $tok)['ok']);
+$t->check('bootToken with a user name over 200 characters is refused', false === wrOne('A', ['who' => str_repeat('a', 201)] + $tok)['ok']);
 $t->check('bootToken with a state or a token from the node is refused', false === wrOne('A', $tok + ['tokenHash' => str_repeat('a', 64)])['ok'] && 3 === $tasks());
+$t->check('bootToken with 200 characters of two bytes each is accepted', true === wrOne('A', ['who' => str_repeat("\u{00e9}", 200)] + $tok)['ok']);
 
 // ---- unknown operation -----------------------------------------------------
 $t->check('an operation that does not exist is refused', false === wrOne('A', ['op' => 'dropEverything'])['ok']);

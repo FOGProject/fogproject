@@ -585,13 +585,13 @@ $_POST['mac'] = 'aa:bb:cc:dd:ee:ff';
  *
  * @return string
  */
-function newestCheckout()
+function newestCheckout($step = 'checkout')
 {
     FogTestHarness::setStatic('FOGBase', 'Host', new NewestHost());
     $tq = newestQueue(new Task(7));
     ob_start();
     try {
-        $tq->checkout();
+        $tq->$step();
     } catch (\Throwable $e) {
         echo 'THROWN ' . $e->getMessage();
     }
@@ -758,7 +758,7 @@ foreach ([
     $out = newestCheckout();
     $t->check(
         "d. a node that is $label: FOS gets the reason, not '##' (got: $out)",
-        '##' !== $out && false !== strpos($out, 'not an enabled master node')
+        '##' !== $out && false !== strpos($out, 'has no enabled master node')
     );
     $t->check(
         "d. $label: no task write, no flag write, no move",
@@ -768,6 +768,15 @@ foreach ([
             && $progress === (int)$tasks[7]['taskStateID']
     );
     $t->check("d. $label: the run is marked FAILED", newestAudit(Audit::FAILED));
+    // The check-in asks the same, before the computer uploads (#4429).
+    newestWorld(TaskType::CAPTURE, $fields);
+    $before = $tasks[7];
+    $out = newestCheckout('checkIn');
+    $t->check(
+        "d. $label: the check-in refuses the upload, and the task keeps its state (got: $out)",
+        false !== strpos($out, 'has no enabled master node') && $before === $tasks[7]
+            && [] === newestWrites($seen, 'tasks')
+    );
 }
 
 // ----- e. a failed move puts the flag back, then the task

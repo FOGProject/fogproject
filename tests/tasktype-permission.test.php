@@ -89,7 +89,8 @@ $mustCheck = [
     'src/Pages/HostManagement.php' => ['deploy', 'deployPost', 'deployMultiPost'],
     'src/Pages/GroupManagement.php' => ['deploy', 'deployPost'],
     'src/Pages/ImageManagement.php' => ['sessionCreate'],
-    'src/Router/Route.php' => ['task', 'create', 'edit'],
+    // create() saves the object of _checkedCreate(): the check below.
+    'src/Router/Route.php' => ['task', '_checkedCreate', 'edit'],
     'src/Boot/IpxeBootMenu.php' => ['verifyCreds'],
     'src/Boot/Registration.php' => ['_deployHost'],
     'src/Base/FOGPageRender.php' => ['renderQuickTaskActions', 'taskTypeRows'],
@@ -117,6 +118,14 @@ foreach ($mustCheck as $file => $methods) {
         );
     }
 }
+
+$check(
+    1 === preg_match(
+        '/function create\(\$class\)(?:(?!\n    (?:public|protected|private) ).)*\) = self::_checkedCreate\((?:(?!\n    (?:public|protected|private) ).)*->save\(\)/s',
+        (string)file_get_contents(fogRouteFileOf('create'))
+    ),
+    'Route::create() saves an object that _checkedCreate() did not check'
+);
 
 // Every caller of createImagePackage(), outside comments. A caller not
 // listed here is a new way to start a task: give it the check, and add it

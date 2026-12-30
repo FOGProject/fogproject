@@ -279,7 +279,7 @@ class UserSessions extends FOGBase
      */
     private static function _trim($val, $column)
     {
-        return substr(trim((string)$val), 0, self::WIDTHS[$column]);
+        return mb_substr(trim((string)$val), 0, self::WIDTHS[$column]);
     }
 
     /**
@@ -512,12 +512,12 @@ class UserSessions extends FOGBase
             [],
             [
                 ':host' => (int)$Host->get('id'),
-                ':user' => substr(strtolower($s['user']), 0, 50),
+                ':user' => mb_substr(strtolower($s['user']), 0, 50),
                 ':action' => (string)$action,
                 ':when' => $when,
                 ':date' => substr($when, 0, 10),
-                ':ip' => substr($s['remote_host'], 0, 50),
-                ':name' => substr((string)$Host->get('name'), 0, 16),
+                ':ip' => mb_substr($s['remote_host'], 0, 50),
+                ':name' => mb_substr((string)$Host->get('name'), 0, 16),
                 ':by' => 'fog-agent'
             ]
         );

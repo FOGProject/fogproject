@@ -30,6 +30,7 @@ if (!getenv('FOG_TEST_DSN')) {
     exit(0);
 }
 
+use FOG\Exception\StoreUnread;
 use FOG\Items\Image;
 use FOG\Items\StorageNode;
 use FOG\Service\FileDeleter;
@@ -838,6 +839,36 @@ $files('nas/images/win');
 $unmark('nas/images');
 $addImage(5, 'images', 1);
 $goes('the whole store is an image, and it has neither file: the answer of today', $delete(2, 'win'), 'nas/images/win');
+
+// ---- a node with no store on record, with and without the argument of a move (#3128) ---------------------------------
+/** What the check says about "win" on node 1: 'nobody', 'image5' or 'unknown'. */
+$needs = static function (?array $move) use ($disk, $port): string {
+    StoreUser::clear();
+    $binNeeds = [];
+    try {
+        $found = StoreUser::folderUser(1, '10.9.0.1', $port, "$disk/nas", 'win', 0, $binNeeds, false, $move);
+        return null === $found ? 'nobody' : $found['name'];
+    } catch (StoreUnread $error) {
+        return 'unknown';
+    }
+};
+$move = ['imageID' => 9, 'nodeID' => 1];
+foreach ([true, false] as $isOnRecord) {
+    $reset();
+    $files('nas/win');
+    // Node 3 shows another ID. When FOG never read it before, that can be the
+    // local folder below a share that is not mounted.
+    $addImage(5, 'win', 3);
+    if (!$isOnRecord) {
+        $pdo->exec('DELETE FROM `imageStorePlaces` WHERE `ispNodeID` = 3');
+    }
+    $said = [$needs(null), $needs($move)];
+    $t->check(
+        'a node ' . ($isOnRecord ? 'with a' : 'with no') . ' store on record, for a delete and for a move: ' . implode(', ', $said),
+        ['nobody', $isOnRecord ? 'nobody' : 'unknown'] === $said
+    );
+    $stays('...and a normal delete has one answer for both', $delete(1, 'win'), 'nas/win', FileDeleter::USED, false, 'image image5 (id 5) has the image path win');
+}
 
 // ---- a change during the check, at another depth -------------------------------------------------------------------
 $changes = [

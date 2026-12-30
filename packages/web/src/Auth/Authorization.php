@@ -533,6 +533,11 @@ class Authorization extends FOGBase
             'retryengine' => 'image.delete',
             'cancelengine' => 'image.edit',
             'enginestatus' => 'image.view',
+            // A move to another storage pool of a node (#3128). POST only.
+            'movecurrent' => 'image.edit',
+            'cancelmove' => 'image.edit',
+            'retrymove' => 'image.edit',
+            'currentmovestatus' => 'image.view',
             // The archive tier (#2331, S3). POST only, each anchored on the
             // base method like verifyimage. Listing is reading the image;
             // restoring makes a new image; deleting removes history.
@@ -866,6 +871,12 @@ class Authorization extends FOGBase
         // the two permissions, for a change with deleteData and for a retry.
         'imageengineretry' => 'image.delete',
         'imageenginecancel' => 'image.edit',
+        // The storage pools of an image (#3128). ImageMoveJob shows and moves
+        // only what the user can see: isPlaceSeen().
+        'imagepools' => 'image.view',
+        'imagepoolmove' => 'image.edit',
+        'imagepoolretry' => 'image.edit',
+        'imagepoolcancel' => 'image.edit',
         // The archive tier (#2331, S3): list, restore as a new image, delete.
         'imagegenerations' => 'image.view',
         'imagerestore' => 'image.create',

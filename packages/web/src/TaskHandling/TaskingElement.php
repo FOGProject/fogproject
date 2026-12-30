@@ -78,8 +78,9 @@ abstract class TaskingElement extends FOGBase
      * posted boot token finds no active task (#3576), or that the task is not
      * the taskid the caller posts. A locally staged WinPE and a WinPE with a
      * boot token post one: they must not check in a task they have no tokens
-     * for. A lookup with a failed database read sends no header: the task can
-     * still be there, and FOS stops on the header.
+     * for. FOS posts one before it wipes a disk (#4443). A lookup with a failed
+     * database read sends no header: the task can still be there, and FOS stops
+     * on the header.
      *
      * @var bool
      */

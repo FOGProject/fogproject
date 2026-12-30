@@ -60,7 +60,9 @@ use FOG\Util\SyncNow;
  *  - verify{due,repairing}: the mark of an image on a node T whose files the
  *    replicator changes (target rule, the item is the image). repairing
  *    takes a boolean count: false counts no attempt (IMAGEVERIFYREPAIR off).
- *    Without it the mark counts.
+ *    Without it the mark counts. It also takes a boolean ended: false says
+ *    that the last copy was interrupted, so a mark on an open repair is no
+ *    new attempt (#4439). Without it the last copy ended by itself.
  *  - verify{refused,unrefused}: why the replicator does not copy an image to a
  *    node T, and that nothing stops it any more (the same rule, #3834). The
  *    node sends a code of Image::refusalText(), and the text is made here. A
@@ -740,7 +742,7 @@ class NodeReportOps extends FOGBase
             || null === $image || null === $node || null === $mc
             || !in_array($type, [1, 8], true) || (8 === $type) !== ($mc > 0)
             || !is_string($mac) || 1 !== preg_match('/^[0-9a-fA-F]{2}([:-][0-9a-fA-F]{2}){5}$/', $mac)
-            || !is_string($who) || strlen($who) > 200
+            || !is_string($who) || mb_strlen($who) > 200
             || !is_string($ip) || ('' !== $ip && false === filter_var($ip, FILTER_VALIDATE_IP))
         ) {
             return self::no();
@@ -1106,13 +1108,15 @@ class NodeReportOps extends FOGBase
                 $generation = $op['generation'] ?? null;
                 $generation = null === $generation ? null : self::int($generation);
                 $count = array_key_exists('count', $op) ? $op['count'] : true;
-                if (!self::_only($op, ['op', 'kind', 'image', 'node', 'generation', 'count'])
+                $ended = array_key_exists('ended', $op) ? $op['ended'] : true;
+                if (!self::_only($op, ['op', 'kind', 'image', 'node', 'generation', 'count', 'ended'])
                     || (null === $generation && null !== ($op['generation'] ?? null))
                     || !is_bool($count)
+                    || !is_bool($ended)
                 ) {
                     return self::no();
                 }
-                $repair = (bool)$manager->markRepairing($image, $node, $generation, $count);
+                $repair = (bool)$manager->markRepairing($image, $node, $generation, $count, $ended);
                 if ($repair) {
                     // As for a record: the main server writes the row (#3443).
                     FOGService::auditRepairStarted(

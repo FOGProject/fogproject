@@ -412,16 +412,17 @@ $reset();
 $currentArch(0);
 
 // An unavailable historical store refuses the deploy. A change to Current
-// does not change the root of a legacy archived generation.
+// does not change the root of a legacy archived generation. The user of this
+// test may not see the storage node, so the text has no path (#4423).
 $db->exec("INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled, snpFilesystemUUID)
     VALUES (7, 1, '/pool', '/pool', 0, 'abcd-7551')");
 $db->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID, ionMoving) VALUES (10, 1, 7, 0)');
 $db->exec('UPDATE imageArchive SET iaPathID = 7 WHERE iaID = 12');
 $originalArchives = $archives();
 $denied('single host: a disabled archive pool', $single(['archiveGeneration' => 'archive:0']),
-    400, 'Archive storage pool /pool is unavailable');
+    400, 'The storage pool of the archived image is unavailable');
 $reset();
-$denied('bulk: a disabled archive pool', $post($archiveForm), 400, 'Archive storage pool /pool is unavailable');
+$denied('bulk: a disabled archive pool', $post($archiveForm), 400, 'The storage pool of the archived image is unavailable');
 $reset();
 $db->exec('UPDATE imageArchive SET iaPathID = NULL WHERE iaID = 12');
 $originalArchives = $archives();

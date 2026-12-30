@@ -103,11 +103,15 @@ if (false !== $poolUuid) {
     );
     $mounted = '';
     if (is_resource($find)) {
-        $mounted = trim((string)stream_get_contents($pipes[1]));
+        $mounted = (string)stream_get_contents($pipes[1]);
         fclose($pipes[1]);
         proc_close($find);
     }
-    if ('' === $mounted || strtolower($mounted) !== strtolower($poolUuid)) {
+    // Mounts on top of each other give one line each, the hidden one first, and
+    // an empty one for a mount with no UUID. Each line must be the asked disk,
+    // as in FOGSSH::matchesCapturePool().
+    $lines = array_unique(explode("\n", strtolower((string)preg_replace('/\n\z/', '', $mounted))));
+    if ([''] === $lines || [strtolower($poolUuid)] !== $lines) {
         fwrite(STDERR, _('The filesystem of the storage pool is not the recorded one') . ': ' . $root . "\n");
         exit(1);
     }

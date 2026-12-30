@@ -278,7 +278,7 @@ class WakeRelay extends FOGBase
             // be a lie -- and FOG's existing wake path cannot tell the
             // difference at all.
             ->set('packets', max(0, (int)($body['packets'] ?? 0)))
-            ->set('detail', substr(
+            ->set('detail', mb_substr(
                 trim((string)($body['details'] ?? '')),
                 0,
                 self::MAX_DETAIL
