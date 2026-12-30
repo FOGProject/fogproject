@@ -142,6 +142,17 @@ class CurrentMoveTestSsh extends IejSsh
     public static $renames = [];
     /** @var string[] the calls of the program */
     public static $calls = [];
+    /** @var int */
+    private static $_tries = 0;
+
+    /** The renames that were asked for, also the refused ones.
+     *
+     * @phpstan-impure
+     */
+    public static function tries(): int
+    {
+        return self::$_tries;
+    }
 
     public static function fresh(): void
     {
@@ -294,6 +305,7 @@ class CurrentMoveTestSsh extends IejSsh
                 : (in_array($args[0], self::$ownPaths, true) ? $args[0] : realpath($args[0]));
         }
         if ('sftp_rename' === $func) {
+            ++self::$_tries;
             self::_once(self::$beforeRename);
             if ('refused' === self::$rename) {
                 return false;
@@ -850,7 +862,7 @@ $kept = [
     }, true, 'Another FOG server'],
     'a refused rename' => [static function (): void {
         CurrentMoveTestSsh::$rename = 'refused';
-    }, true, 'refused'],
+    }, false, null],
     'a second node record with this folder' => [static function () use ($r, $m): void {
         $r->db->prepare("UPDATE nfsGroupMembers SET ngmHostname = '10.0.0.1', ngmRootPath = ?, ngmFTPPath = ? WHERE ngmID = 2")->execute([$m->from, $m->from]);
         $r->sql('DELETE FROM imageStorePlaces WHERE ispNodeID = 2');
@@ -893,6 +905,73 @@ $m->pass();
 $m->pass();
 $t->check('switched: the reason names no other image, and the log of the service names it once', false === strpos($m->reason(), 'secret-image')
     && 1 === substr_count((string)file_get_contents($r->log), 'secret-image'));
+// The texts of the look name other images, folders and nodes.
+$general = "Another image uses the folder $old, or FOG cannot tell whether it does.";
+foreach ([
+    'a store that cannot be read' => [static function () use ($r): void {
+        $r->sql("UPDATE images SET imagePath = 'secretdept/win11' WHERE imageID = 2", 'DELETE FROM imageStorePlaces WHERE ispNodeID = 2');
+        mkdir($r->root . '/n2/secretdept/win11', 0755, true);
+        CurrentMoveTestSsh::$fault['login'] = ['10.0.0.2'];
+    }, 'storage node'],
+    'an entry of Recently Deleted that cannot be read' => [static function () use ($r): void {
+        $r->sql("INSERT INTO deletedObjects (doType, doObjectID, doName, doDeletedAt, doSnapshot) VALUES ('image', 77, 'secretdept', NOW(), 'x')");
+    }, 'The copy of secretdept in Recently Deleted cannot be read']
+] as $what => list($do, $logged)) {
+    $at('switched');
+    file_put_contents($r->log, '');
+    $do();
+    $m->pass();
+    $m->pass();
+    $log = (string)file_get_contents($r->log);
+    $t->check("switched: $what: the page has the general text: " . $m->reason(), $general === $m->reason() && 'switched' === $m->state() && MoveRig::isWhole($old));
+    $t->check("switched: $what: the log has the text itself, once: $log", 1 === substr_count($log, 'Move of image 1') - substr_count($log, 'The move waits')
+        && false !== strpos($log, $logged));
+    $r->sql('DELETE FROM deletedObjects');
+}
+$at('switched');
+CurrentMoveTestSsh::$onMounts = static function (): void {
+    throw new \Exception('a text about secretdept');
+};
+$m->pass();
+$t->check('switched: an exception that is not of the move is for the log only: ' . $m->reason(), false === strpos($m->reason(), 'secretdept')
+    && false !== strpos($m->reason(), 'FOGFileDeleter') && false !== strpos((string)file_get_contents($r->log), 'a text about secretdept'));
+
+// ==== switched: a refused rename waits. Five in a row keep the old files.
+/** Looks until the node refused the rename once more, or the job is gone. */
+$refuse = static function () use ($m): void {
+    $tries = CurrentMoveTestSsh::tries();
+    for ($i = 0; $i < 4 && $tries === CurrentMoveTestSsh::tries() && '' !== $m->state(); ++$i) {
+        $m->pass();
+    }
+};
+$at('switched');
+CurrentMoveTestSsh::$rename = 'refused';
+$tries = CurrentMoveTestSsh::tries();
+for ($i = 1; $i < 5; ++$i) {
+    $refuse();
+    $t->check("refused rename $i: the move waits: " . $m->reason(), 'retiring' === $m->state() && 'The storage node refused to put the old folder aside.' === $m->reason()
+        && $i === CurrentMoveTestSsh::tries() - $tries && MoveRig::isWhole($old) && MoveRig::isWhole($new));
+}
+$refuse();
+$t->check('refused rename 5: the old files stay, and the job ends: ' . $m->audit(), '' === $m->state() && 5 === CurrentMoveTestSsh::tries() - $tries
+    && 0 === strpos($m->audit(), 'image.move.kept') && false !== strpos($m->audit(), "refused to put the old folder aside. The old files stay in $old")
+    && MoveRig::isWhole($old) && MoveRig::isWhole($new) && !array_filter(CurrentMoveTestSsh::deleted()));
+$at('switched');
+CurrentMoveTestSsh::$rename = 'refused';
+for ($i = 1; $i < 5; ++$i) {
+    $refuse();
+}
+CurrentMoveTestSsh::$rename = '';
+$t->check('four refused renames, then a good one: the move ends', $m->until('') && 0 === strpos($m->audit(), 'image.move.completed') && MoveRig::isWhole($new) && !file_exists($old));
+$at('switched');
+CurrentMoveTestSsh::$rename = 'refused';
+$refuse();
+CurrentMoveTestSsh::$rename = '';
+$make['changed']();
+$m->pass();
+$m->pass();
+$t->check('after a refused rename, each check of the new folder runs again: ' . $m->audit(), '' === $m->state() && 0 === strpos($m->audit(), 'image.move.kept') && MoveRig::isWhole($old));
+
 $at('switched');
 widRemove($old);
 $t->check('switched: an old folder that is gone ends the job', '' === $m->pass() && 0 === strpos($m->audit(), 'image.move.completed') && MoveRig::isWhole($new));
@@ -1128,6 +1207,38 @@ $m->pass();
 $t->check('two service processes: one ends the first move while the other renames for the second: ' . $other(), 'now ' === $firstState && 'retiring' === $other()
     && $secondFiles === MoveRig::tree($m->from . '/office') && $isOtherDone());
 $process = null;
+// The retry of another move takes the folder of the moves away and makes it
+// again. The rename of this one comes between the two.
+$at('');
+$second();
+for ($i = 0; $i < 12 && 'staged' !== $other(); ++$i) {
+    $m->pass();
+}
+$r->sql('UPDATE images SET imageGeneration = 5 WHERE imageID = 2');
+$token = json_decode((string)$r->one('SELECT imjPlan FROM imageMoveJobs WHERE imjImageID = 2'), true)['token'];
+CurrentMoveTestSsh::$fault['delete'] = ["$moves[to]/$token-new"];
+$m->pass();
+$request();
+$m->until('switched');
+$isReady = 'failed' === $other() && 'switched' === $m->state();
+$isRemade = false;
+$said = '';
+CurrentMoveTestSsh::$beforeRename = static function () use ($ask, $moves, &$isRemade, &$said): void {
+    CurrentMoveTestSsh::$fault = [];
+    touch($moves['from'], 1);
+    $said = $ask(static function (): void {
+        ImageMoveJob::retry(2);
+    });
+    clearstatcache();
+    $isRemade = is_dir($moves['from']) && 1 !== filemtime($moves['from']);
+    CurrentMoveTestSsh::$rename = 'refused';
+};
+$m->pass();
+CurrentMoveTestSsh::$rename = '';
+$t->check("a retry of another move takes the folder away at the rename, and the move waits: $said " . $m->reason(), $isReady && $isRemade && '' === $said
+    && 'retiring' === $m->state() && MoveRig::isWhole($old));
+$t->check('...and ends: ' . $m->reason(), $m->until('') && 0 === strpos((string)$r->one("SELECT alType FROM auditLog WHERE alSubjectID = 1 AND alType LIKE 'image.move.%'"
+    . ' ORDER BY alID DESC LIMIT 1'), 'image.move.completed') && MoveRig::isWhole($new) && !file_exists($old));
 
 // ==== failed
 $at('failed');
@@ -1221,10 +1332,11 @@ $at('');
 $none = ImageMoveJob::status(1);
 // As the plugin of a site does it.
 $hidden = '';
+$hiddenRow = [];
 FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
     'OBJECT_SCOPE_CHECK',
-    static function ($arguments) use (&$hidden) {
-        if ($hidden === $arguments['node']) {
+    static function ($arguments) use (&$hidden, &$hiddenRow) {
+        if ($hidden === $arguments['node'] || $hiddenRow === [$arguments['node'], (int)$arguments['id']]) {
             $arguments['allowed'] = false;
         }
     }
@@ -1232,18 +1344,28 @@ FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
 foreach (['switched', 'failed'] as $state) {
     $at($state);
     $r->sql("UPDATE imageMoveJobs SET imjReason = 'Something is at $old'");
-    $r->may('image.view', 'storagegroup.view');
-    $t->check("$state: a user who cannot see the storage node gets no job: " . json_encode($status = ImageMoveJob::status(1)), $none === $status);
-    $r->may('image.view', 'storagenode.view', 'storagegroup.view');
+    // Whoever can start a move needs no more to see it.
+    $r->may('image.edit', 'image.view');
     foreach (['storagegroup' => 'a storage group of the image', 'storagenode' => 'its storage node'] as $hidden => $what) {
-        $t->check("$state: ...nor one from whom a site hides $what", $none === ImageMoveJob::status(1));
+        $t->check("$state: a user from whom a site hides $what gets no job", $none === ImageMoveJob::status(1));
+        foreach (['cancel', 'retry'] as $verb) {
+            $said = $ask(static function () use ($verb): void {
+                ImageMoveJob::$verb(1);
+            });
+            $t->check("$state, a hidden $hidden: ...and no $verb: $said", 0 === strpos($said, '404') && $state === $m->state());
+        }
     }
     $hidden = '';
-    $t->check("$state: a user who sees both reads the reason", false !== strpos(ImageMoveJob::status(1)['reason'], $old));
+    $status = ImageMoveJob::status(1);
+    $t->check("$state: a user with image.edit and image.view sees the job and its reason: " . json_encode($status), false !== strpos($status['reason'], $old)
+        && '' !== $status['cancel'] && ('failed' === $state) === $status['retry']);
+    foreach ('failed' === $state ? ['retry' => 'queued', 'cancel' => ''] : ['cancel' => ''] as $verb => $next) {
+        $said = $ask(static function () use ($verb): void {
+            ImageMoveJob::$verb(1);
+        });
+        $t->check("$state: ...and can $verb it: $said", '' === $said && $next === $m->state());
+    }
 }
-$r->may('*');
-
-// ==== The page. $.apiCall() shows an answer with no title and msg as "Bad Response".
 /** The real image page. Only the answer is caught. */
 class MovePage extends \FOG\Pages\ImageManagement
 {
@@ -1252,7 +1374,46 @@ class MovePage extends \FOG\Pages\ImageManagement
     public function __construct()
     {
     }
+
+    public function show(Image $image): self
+    {
+        $this->obj = $image;
+        return $this;
+    }
 }
+/** The destinations that the image page offers to this user. */
+$offer = static function (): string {
+    $page = (new MovePage())->show(new Image(1));
+    $show = new \ReflectionMethod(\FOG\Pages\ImageManagement::class, '_imageCurrentMove');
+    PHP_VERSION_ID < 80100 && $show->setAccessible(true);
+    ob_start();
+    $show->invoke($page);
+    preg_match_all('/<option value="([^"]+)"/', (string)ob_get_clean(), $found);
+    return implode(' ', $found[1]);
+};
+$at('');
+$r->may('image.edit', 'image.view');
+foreach (['storagegroup', 'storagenode'] as $hidden) {
+    $said = $ask($request);
+    $t->check("a hidden $hidden: no offer, and no start: $said", '' === $offer() && 0 === strpos($said, '404') && '' === $m->state() && !$m->isFenced());
+}
+// The image is in the groups 1 and 2, and node 1 is in group 1.
+$hidden = '';
+$hiddenRow = ['storagegroup', 2];
+$said = $ask($request);
+$t->check("another group of the image is hidden: no offer and no start: '" . $offer() . "' $said", '' === $offer() && 0 === strpos($said, '404') && '' === $m->state());
+$hiddenRow = [];
+$t->check("a user with image.edit and image.view has the offer and starts the move: '" . $offer() . "'", '1:' . MoveRig::TO === $offer() && '' === $ask($request)
+    && 'queued' === $m->state() && $none !== ImageMoveJob::status(1));
+// Node 1 alone is hidden, and it is not the master node of its group.
+$r->sql("UPDATE nfsGroupMembers SET ngmIsMasterNode = '0' WHERE ngmID = 1", "UPDATE nfsGroupMembers SET ngmIsMasterNode = '1' WHERE ngmID = 2");
+$hiddenRow = ['storagenode', 1];
+$said = $ask($request);
+$t->check("the node alone is hidden: no offer, no start and no job: '" . $offer() . "' $said", '' === $offer() && 0 === strpos($said, '404') && $none === ImageMoveJob::status(1));
+$hiddenRow = [];
+$r->may('*');
+
+// ==== The page. $.apiCall() shows an answer with no title and msg as "Bad Response".
 $_SESSION['_csrf_token'] = $_SERVER['HTTP_X_CSRF_TOKEN'] = 'move-token';
 $_SERVER['REQUEST_METHOD'] = 'POST';
 foreach (['' => ['movecurrentPost', 202], 'copying' => ['cancelmovePost', 200], 'failed' => ['retrymovePost', 202]] as $state => [$method, $code]) {

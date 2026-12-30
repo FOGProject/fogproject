@@ -38,7 +38,12 @@ nine times, and FOGFileDeleter waited for the whole copy.
   program does nothing when its job has a result.
 - **A cause that goes away makes the job wait.** A node that does not answer never ends a job.
 - **A cause that stays ends the job, and the old files stay.** FOG names their folder in the log
-  and in the audit.
+  and in the audit. When the node refuses the rename of the old folder, nobody can tell which of
+  the two it is. So FOG checks all again and tries again, and keeps the old files after five
+  refusals in a row.
+- **Whoever can start a move sees its job.** The offer, the start and the view have one rule: the
+  user can see the storage node and each storage group of the image. The reason of a wait names no
+  other image and no other node. The log of the service names them.
 - **A cancel changes no file.** It works with the node off, and it names each folder that can stay.
 - **The fence goes down with the switch.** So deploys use the new pool at once. The job itself
   refuses an image delete, a new path, an engine change and a second move until it ends.

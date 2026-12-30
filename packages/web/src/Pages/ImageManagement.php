@@ -3480,6 +3480,9 @@ class ImageManagement extends FOGPage
         $options = '';
         foreach (Route::getList('storagenode', ['storagegroupID' => $groups, 'isEnabled' => 1]) as $node) {
             $nodeID = (int)$node->id;
+            if (!ImageMoveJob::isPlaceSeen($id, $nodeID)) {
+                continue;
+            }
             $pools = StoragePools::imagePools((int)$node->storagegroupID, $nodeID);
             $source = StoragePools::assignedPool($id, $nodeID);
             if ($source === null) {

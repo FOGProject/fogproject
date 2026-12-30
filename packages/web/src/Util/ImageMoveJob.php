@@ -42,6 +42,8 @@ final class ImageMoveJob extends FOGBase
     const FAILED = 'failed';
     /** The starts of a copy before the job fails. */
     const STARTS = 3;
+    /** The refused renames of the old folder before FOG keeps it. */
+    const REFUSALS = 5;
     /** Seconds that a cancel waits for the node. */
     const STOP_LIMIT = 5;
     const LABEL = 'Current image move';
@@ -144,18 +146,23 @@ final class ImageMoveJob extends FOGBase
     }
 
     /**
-     * The job of an image, or null when there is none and when the user cannot
-     * see its storage node or a storage group of the image.
+     * The one rule for the offer, the start and the view of a move: can the user
+     * see the storage node, and every storage group of the image? The caller
+     * checks the image and the permission. It needs no `storagenode.view`: the
+     * list of the pools names the node to this user already.
      */
+    public static function isPlaceSeen(int $imageID, int $nodeID): bool
+    {
+        [$groups] = StoragePools::groupsAndMaster($imageID);
+        return Authorization::objectInScope('storagenode', $nodeID) && null === StoragePools::hiddenGroup($groups);
+    }
+
+    /** The job of an image, or null when there is none and when isPlaceSeen() says no. */
     private static function _view(int $imageID): ?array
     {
         $row = self::_query('SELECT imjNodeID, imjState AS state, imjReason AS reason FROM imageMoveJobs WHERE imjImageID = ?', [$imageID])
             ->fetch(\PDO::FETCH_ASSOC);
-        if (!$row || !StoragePaths::canName((int)$row['imjNodeID'])) {
-            return null;
-        }
-        [$groups] = StoragePools::groupsAndMaster($imageID);
-        return null === StoragePools::hiddenGroup($groups) ? $row : null;
+        return $row && self::isPlaceSeen($imageID, (int)$row['imjNodeID']) ? $row : null;
     }
 
     /**
@@ -274,7 +281,13 @@ final class ImageMoveJob extends FOGBase
             self::_step($job, self::_plan($job), $alive);
         } catch (\Throwable $error) {
             $alive();
-            $reason = $error instanceof \PDOException ? _('The database could not record the move.') : mb_substr($error->getMessage(), 0, 1000);
+            // The page shows it. The texts of a move are RuntimeExceptions. Any
+            // other text is for the log: it can name what the user cannot see.
+            $reason = $error instanceof \RuntimeException ? mb_substr($error->getMessage(), 0, 1000)
+                : _('FOG could not do this step. The log of the FOGFileDeleter service says why.');
+            if ($error instanceof \PDOException) {
+                $reason = _('The database could not record the move.');
+            }
             if (self::FAILED === $state) {
                 // The page of a failed move still shows why it failed.
                 $reason = $plan['why'] . ' ' . sprintf(_('FOG cannot delete the copy yet: %s'), $reason);
@@ -508,13 +521,26 @@ final class ImageMoveJob extends FOGBase
                 self::_keep($job, $plan, $shown['old'], _('Another FOG server can use the old storage pool.'));
                 return;
             }
-            $user = self::_userOfOld($job, $plan, $node);
-            if (null !== $user) {
+            try {
+                $user = self::_userOfOld($job, $plan, $node);
+                $who = null === $user ? null
+                    : sprintf(_('The image %1$s (ID %2$d) can still need the old folder %3$s.'), $user['name'] ?? '', $user['id'] ?? 0, $shown['old']);
+            } catch (\Exception $error) {
+                // A conflict is about this move alone, so the page can show it.
+                if ($error instanceof \PDOException
+                    || ($error instanceof \RuntimeException && HTTPResponseCodes::HTTP_CONFLICT === $error->getCode())
+                ) {
+                    throw $error;
+                }
+                $who = $error->getMessage();
+            }
+            if (null !== $who) {
                 $why = sprintf(_('Another image uses the folder %s, or FOG cannot tell whether it does.'), $shown['old']);
                 // The page shows the reason also to a user who cannot see the
-                // other image, so only the log of the service names it.
+                // other image or its node, so only the log of the service names
+                // them.
                 if ($why !== $job['imjReason']) {
-                    self::_log($job, sprintf(_('The image %1$s (ID %2$d) can still need the old folder %3$s.'), $user['name'] ?? '', $user['id'] ?? 0, $shown['old']));
+                    self::_log($job, $who);
                 }
                 throw new \RuntimeException($why);
             }
@@ -535,12 +561,17 @@ final class ImageMoveJob extends FOGBase
             self::_store($job, self::RETIRING);
             $alive();
             if (!$ssh->publishCurrentMove($paths['old'], $paths['aside'])) {
-                // The end of another move can remove it until the rename.
-                if (!$files->exists(dirname($paths['aside']))) {
-                    throw new \RuntimeException(sprintf(_('The folder %s is gone. FOG makes it again.'), dirname($shown['aside'])));
+                // The cause can be over at the next look: the end or the retry
+                // of another move takes the folder of the moves away for a
+                // moment. The count is in the row, so a restart keeps it.
+                $why = _('The storage node refused to put the old folder aside.');
+                $refusals = ($plan['refusals'] ?? 0) + 1;
+                if ($refusals >= self::REFUSALS) {
+                    self::_keep($job, $plan, $shown['old'], $why);
+                    return;
                 }
-                self::_keep($job, $plan, $shown['old'], _('The storage node refused to put the old folder aside.'));
-                return;
+                self::_store($job, self::RETIRING, ['imjPlan' => self::_encode(['refusals' => $refusals] + $plan)]);
+                throw new \RuntimeException($why);
             }
             $ssh->syncCurrentMove(dirname($shown['old']), dirname($shown['aside']));
         });
@@ -1125,12 +1156,10 @@ final class ImageMoveJob extends FOGBase
         $image = new Image($imageID);
         $node = new StorageNode($nodeID);
         if (!$image->isValid() || !$node->isValid() || !Authorization::objectInScope('image', $imageID)
-            || !Authorization::objectInScope('storagenode', $nodeID)
+            || !self::isPlaceSeen($imageID, $nodeID)
         ) {
             throw new \RuntimeException(_('The image or storage node was not found.'), HTTPResponseCodes::HTTP_NOT_FOUND);
         }
-        [$groups] = StoragePools::groupsAndMaster($imageID);
-        StoragePools::assertGroupsSeen($groups);
         return [$image, $node];
     }
 

@@ -19,6 +19,7 @@ use FOG\Items\RecycleBin;
 use FOG\Items\Snapin;
 use FOG\Items\StorageNode;
 use FOG\Managers\FileDeleteQueueManager;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\ImageEngineJob;
 use FOG\Util\ImageMoveJob;
@@ -337,7 +338,10 @@ class FileDeleter extends FOGService
             if (!StoragePaths::moveCleanupMatches((int)$node->id, $names, $move)
                 || StoragePaths::currentMovePool((int)$node->id, $move['poolID']) !== $move['destination']
             ) {
-                throw new \RuntimeException(_('The recorded storage pool of this image changed after the move, so FOG does not delete the old files. To end the move, click Keep the old files.'));
+                throw new \RuntimeException(
+                    _('The recorded storage pool of this image changed after the move, so FOG does not delete the old files. To end the move, click Keep the old files.'),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
             }
             return StoragePaths::poolFolderUser($node, $path, $names, 0, $move)
                 ?? StoragePaths::folderNeededBy($node, $store, $path, 0, $binNeeds)
