@@ -689,6 +689,73 @@ const texts = p => p.toasts.map(toast => toast[1]);
   await refuse();
   same('a saved row: an unlink during a Refresh stays too', '', local().Room);
 
+  // An answer that comes late changes the list, not the dialog that is open.
+  p = await open();
+  await p.click(7, 'show-printers');
+  await p.tick(7, 'printers', 'Lab');
+  await p.click(7, 'map-printer');
+  choiceOf(p).val('8').trigger('change');
+  await p.press('#remoteserver-map-printer-commit');
+  const lateMap = p.last();
+  await p.press('#remoteserver-map-printer-close');
+  await p.click(7, 'unlink-printer');
+  lateMap.reply(200, {msg: 'ok', localId: 8});
+  await p.press('#remoteserver-unlink-printer-commit');
+  same('a late answer: the dialog posts the printer that it shows', [['Lab (Lab here)'], '9'],
+    [p.names('unlink-printer'), p.last().data.expected]);
+
+  // The images: the same, for an unlink and a pick (#4405).
+  const away = image(9, 'Away', {transferable: false, gone: true, link: link(19, 'idle')});
+  p = await open({getRemoteImages: {data: images().data.concat(away)}});
+  await p.click(7, 'show-images');
+  delete p.answers.getRemoteImages;
+  const copies = () => p.rows(7, 'images').map(tr => p.$(tr).children().get().map(td => p.$(td).text())).map(c => [c[0], c[4], c[5]]);
+  const start = copies();
+  const now = changed => start.map(row => changed[row[0]] ? [row[0]].concat(changed[row[0]]) : row).filter(row => row.length === 3);
+  const refuseImages = async () => {
+    same('a saved image: the list asks the source', 'getRemoteImages', p.last().sub);
+    p.last().reply(409, {error: 'The source refused.'});
+    await lib.settle();
+  };
+  await p.tick(7, 'images', 'B', 'Away');
+  await p.click(7, 'unlink');
+  await p.press('#remoteserver-unlink-commit');
+  p.last().reply(200, {msg: 'ok'});
+  p.last().reply(200, {msg: 'ok'});
+  const unlinked = now({B: ['', ''], Away: ['gone']});
+  same('a saved image: an unlink shows before the source answers, and an image that is gone goes', unlinked, copies());
+  await refuseImages();
+  same('a saved image: an unlink stays when the source refuses', unlinked, copies());
+  await p.tick(7, 'images', 'B');
+  same('a saved image: and only Pull is on for it', [['B'], ['pull-open']], [p.ticked(7, 'images'), p.on(7, 'images')]);
+  await p.click(7, 'pull-open');
+  await p.press('#remoteserver-pull-commit');
+  p.last().reply(202, {msg: 'ok', imageid: 70, link: link(30, 'new', {auto: 1})});
+  const picked = now({B: ['New', 'Yes'], Away: ['gone']});
+  same('a saved image: a pick shows before the source answers', picked, copies());
+  await refuseImages();
+  same('a saved image: a pick stays when the source refuses', picked, copies());
+  same('a saved image: and the buttons of a linked image are on', [['B'], ['unlink', 'pull-now', 'auto-on', 'auto-off']],
+    [p.ticked(7, 'images'), p.on(7, 'images')]);
+  await p.click(7, 'unlink');
+  await p.press('#remoteserver-unlink-commit');
+  same('a saved image: the next post names the new link', ['unlink', {link: '30'}], p.posts().pop());
+
+  // The snapins: a pick.
+  p = await open();
+  await p.click(7, 'show-snapins');
+  delete p.answers.getRemoteSnapins;
+  await p.tick(7, 'snapins', 'Snapin 1');
+  await p.click(7, 'pick-snapin');
+  p.$('form.modal-content').trigger('submit');
+  p.last().reply(202, {msg: 'ok', id: 5, state: 'queued'});
+  same('a saved snapin: a pick shows before the source answers', ['Queued'], p.cells(7, 'snapins', 3));
+  same('a saved snapin: the list asks the source', 'getRemoteSnapins', p.last().sub);
+  p.last().reply(409, {error: 'The source refused.'});
+  await lib.settle();
+  same('a saved snapin: a pick stays when the source refuses, and Pick is off', [['Queued'], [], 'The last pick of this snapin is not finished.'],
+    [p.cells(7, 'snapins', 3), p.on(7, 'snapins'), p.btn(7, 'pick-snapin').attr('data-hint')]);
+
   p = await open({getRemotePrinters: Object.assign(printers(), {local: []})});
   await p.click(7, 'show-printers');
   await p.tick(7, 'printers', 'Desk');
@@ -711,7 +778,8 @@ const texts = p => p.toasts.map(toast => toast[1]);
   await p.click(7, 'replace-token');
   const help = () => tokenBox().find('p').get().map(line => p.$(line).text());
   const HELP = ['Save an API token of the source. The token is tested before it is saved and is never shown again.',
-    'The pin, the links and the settings stay. Snapin pulls that wait or run stop.'];
+    'The pin and the links stay. Snapin pulls that wait or run stop.'];
+  const PULL_ALL = 'Pull all images then uses your account. If you may not create images here, it turns off.';
   const STOPS = 'The scheduled Apply stops. Run Apply once, then save the schedule again.';
   same('Replace token: one empty password box, the help, Save and Close', [1, 'password', '', 'API token', HELP, ['Save token and test', 'Close']],
     [input().length, input().attr('type'), input().val(), input().attr('placeholder'), help(), labels()]);
@@ -740,12 +808,16 @@ const texts = p => p.toasts.map(toast => toast[1]);
   same('Replace token: a saved token closes the box and shows the message', [0, 'The source accepted the token.', 'getRemoteServerList'],
     [tokenBox().length, texts(p).pop(), p.last().sub]);
   const plan = enabled => ({enabled: enabled, ready: true, status: 'waiting', interval: 15, groupIds: [], site: 0});
-  p = await open({}, [{id: 7, schedule: plan(true)}, {id: 8, schedule: plan(false)}, {id: 9, state: 'needs_token', schedule: plan(true)}]);
+  p = await open({}, [{id: 7, pullAll: 1, schedule: plan(true)}, {id: 8, pullAll: 0, schedule: plan(false)}, {id: 9, state: 'needs_token', schedule: plan(true)}]);
   await p.click(7, 'replace-token');
-  same('Replace token: a schedule that is on stops', HELP.concat(STOPS), help());
+  same('Replace token: what happens to Pull all images and a schedule that are on', HELP.concat(PULL_ALL, STOPS), help());
+  input().val('typed here');
+  await p.click(7, 'replace-token');
+  same('Replace token: a second click on the same card keeps the box', 'typed here', input().val());
   p.card(8).find('[name=enabled]').prop('checked', true);
   await p.click(8, 'replace-token');
   same('Replace token: a schedule that is not saved as on does not', HELP, p.btn(8, 'new-token').find('p').get().map(line => p.$(line).text()));
+  same('Replace token: a second card closes the box of the first, with its typed token', [0, 1], [tokenBox().length, p.btn(8, 'new-token').length]);
   same('Replace token: a server with no token gets no line on what stops', [1, false],
     [p.btn(9, 'token').length, /stop/.test(p.btn(9, 'token').parent().children('p').text())]);
   p = await open({}, null, html.view);

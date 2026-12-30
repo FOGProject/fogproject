@@ -471,7 +471,7 @@ $pdo->exec('DELETE FROM remotePrinters WHERE rprSourceID>8');
 
 // 9. What a refusal of the source says.
 foreach ([
-    401 => ['(HTTP 401)', 'revoked, expired or disabled', 'Save a new token'],
+    401 => ['(HTTP 401)', 'revoked, expired or disabled, or its user is disabled', 'save a new token'],
     403 => ['(HTTP 403)', 'printercatalog.export', 'scope *', 'printer.view', 'Replace token'],
     404 => ['Update FOG on the source server'],
 ] as $code => $parts) {

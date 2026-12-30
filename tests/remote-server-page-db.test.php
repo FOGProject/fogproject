@@ -432,7 +432,7 @@ $t->check(
     1 === count($seen->all()) && 'sha256//' . RSP_PIN_A === $seen->all()[0]['pin'] && 'wrong-token' === $seen->all()[0]['bearer'] && 'GET' === $seen->all()[0]['method']
 );
 $t->check('token: the refusal does not hold the token', false === strpos((string)json_encode($body), 'wrong-token'));
-$newRefused = 'The source server refused this token (HTTP 401). Check that you copied the whole token, and that it is not revoked, expired or disabled.';
+$newRefused = 'The source server refused this token (HTTP 401). Check that you copied the whole token, that it is not revoked, expired or disabled, and that its user is enabled.';
 $t->check('token: the refusal of a first token says what to check: ' . json_encode($body), $newRefused === ($body['error'] ?? ''));
 $world->listErrno = 7;
 $world->listError = 'Failed to connect to src.example.test port 443';
@@ -1468,6 +1468,14 @@ $images = $count('images');
 $picked = ['id' => 60, 'name' => 'picked again', 'path' => 'picked-again'] + $pick;
 list($status, $body) = $call('pickPost', $picked);
 $t->check('pick: an image that was unlinked can be picked again: ' . json_encode($body), 202 === $status && $images + 1 === $count('images') && 1 === $count('remoteImages'));
+// The page shows this link when the source refuses the next list (#4405).
+$shown = array_column((array)($call('getRemoteImages', [], ['id' => 60])[1]['data'] ?? []), null, 'id');
+$t->check('pick: the answer has the link as the list shows it: ' . json_encode($body['link'] ?? null),
+    isset($body['link']) && $body['link'] === ($shown[41]['link'] ?? null));
+$t->check('images: an image that the source lists is not marked as gone', !isset($shown[41]['gone']));
+$pdo->exec('UPDATE remoteImages SET riRemoteImageID = 4141');
+$shown = array_column((array)($call('getRemoteImages', [], ['id' => 60])[1]['data'] ?? []), null, 'id');
+$t->check('images: a linked image that the source does not list is', true === ($shown[4141]['gone'] ?? null));
 $pdo->exec("DELETE FROM images WHERE imageName = 'picked again'");
 $ready(1, 2);
 list($status) = $call('pickPost', $picked);
@@ -1638,11 +1646,11 @@ list($status, $body) = $call('getRemoteGroups', [], ['id' => 9]);
 $t->check('groups: the list names the source groups', 200 === $status && [['name' => 'lab']] === ($body['data'] ?? null));
 // A token that the source does not know any more: no permission helps (#4405).
 $pdo->exec('UPDATE `remoteServers` SET `rsTokenCipher` = ' . $pdo->quote(RemoteSecret::encrypt('old-token')) . ' WHERE `rsID` = 9');
+$savedRefused = 'The source server refused the token (HTTP 401). The token is revoked, expired or disabled, or its user is disabled. Check both on the source, or save a new token on this server\'s card.';
 foreach (['getRemoteImages', 'getRemoteGroups'] as $method) {
     list($status, $body) = $call($method, [], ['id' => 9]);
     $text = (string)($body['error'] ?? '');
-    $t->check("$method: a source that answers 401: $text", 409 === $status && false !== strpos($text, '(HTTP 401)')
-        && false !== strpos($text, 'revoked, expired or disabled') && false === strpos($text, 'needs'));
+    $t->check("$method: a source that answers 401: $text", 409 === $status && $savedRefused === $text);
 }
 $pdo->exec('UPDATE `remoteServers` SET `rsTokenCipher` = ' . $pdo->quote(RemoteSecret::encrypt(RPF_API_TOKEN)) . ' WHERE `rsID` = 9');
 $world->exportDenied = ['group'];
@@ -1906,6 +1914,27 @@ $pdo->exec("UPDATE `remoteServers` SET `rsTokenCipher` = 'unreadable' WHERE `rsI
 $fixes = array_column((array)($call('testServer', [], ['id' => 9])[1]['data'] ?? []), 'fix', 'message');
 $t->check('test: a token that cannot be read names Replace token: ' . json_encode($fixes['The saved token cannot be read.'] ?? null),
     'Select Replace token on this card, paste the token and click Save token and test.' === ($fixes['The saved token cannot be read.'] ?? ''));
+// A card that waits for its pin has no Replace token.
+foreach (["`rsPin` = '', `rsPendingPin` = '" . RSP_PIN_A . "'", "`rsPendingPin` = '" . RSP_PIN_B . "'"] as $waits) {
+    $pdo->exec("UPDATE `remoteServers` SET $waits WHERE `rsID` = 9");
+    $fixes = array_column((array)($call('testServer', [], ['id' => 9])[1]['data'] ?? []), 'fix', 'message');
+    $pdo->exec("UPDATE `remoteServers` SET `rsPin` = '" . RSP_PIN_A . "', `rsPendingPin` = '' WHERE `rsID` = 9");
+    $t->check("test: ... and with $waits it says to confirm the pin first: " . json_encode($fixes['The saved token cannot be read.'] ?? null),
+        'Confirm the pin on this card, then save a token.' === ($fixes['The saved token cannot be read.'] ?? ''));
+}
+// A token that the source refuses: no check names a permission.
+$pdo->exec('UPDATE `remoteServers` SET `rsTokenCipher` = ' . $pdo->quote(RemoteSecret::encrypt('old-token')) . ' WHERE `rsID` = 9');
+list($status, $body) = $call('testServer', [], ['id' => 9]);
+$steps = array_slice((array)($body['data'] ?? []), 1, 3);
+$t->check('test: a refused token is the cause in each check that needs it: ' . json_encode($steps), 200 === $status && [
+    ['fail', $savedRefused],
+    ['warn', 'The groups could not be checked. The source server refused the token (HTTP 401).'],
+    ['warn', 'The hosts could not be checked. The source server refused the token (HTTP 401).']
+] === array_map(static function (array $step): array {
+    return [$step['level'], $step['message']];
+}, $steps));
+$t->check('test: ... and Replace token is the fix of each, with no permission', false === strpos((string)json_encode($body), '.view')
+    && ['Select Replace token on this card, paste the token and click Save token and test.'] === array_values(array_unique(array_column($steps, 'fix'))));
 $pdo->exec('UPDATE `remoteServers` SET `rsTokenCipher` = ' . $pdo->quote((string)$nine) . ' WHERE `rsID` = 9');
 $world->exportDenied = ['host'];
 list($status, $body) = $call('testServer', [], ['id' => 9]);

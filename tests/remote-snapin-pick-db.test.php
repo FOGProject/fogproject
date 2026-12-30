@@ -617,13 +617,13 @@ $page = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/Re
 $test->check('a pick of a changed source says what to do, in the words of the page',
     'Changed on the remote server. Delete the local snapin to pick it again.' === $message
     && false !== strpos($page, "'snapin-pick-changed' => _('$message')"));
-foreach ([401 => 'revoked, expired or disabled', 403 => 'snapintransfer.pull', 404 => 'too old'] as $code => $want) {
+$message = $refusal(static fn () => $submit(2, ['sourceName' => 'Another name', 'name' => 'Again', 'file' => 'again.bin']));
+$test->check("a pick of another name says Refresh, the button of the list: $message", false !== strpos($message, 'Select Refresh'));
+foreach ([401 => 'or its user is disabled. Check both on the source, or save a new token', 404 => 'too old',
+    403 => 'snapintransfer.pull. To save another token here, select Replace token on this server\'s card.'] as $code => $want) {
     $control->status = $code;
     $message = $refusal(static fn () => RemoteSnapinPick::catalog(2, 0));
     $test->check("HTTP $code of the source says what is wrong: $message", false !== strpos($message, $want));
-    // The page has the same sentence for its other lists (#4405).
-    $test->check("HTTP $code: only a 401 has the text of the other lists",
-        (401 === $code) === (false !== strpos($page, "_('" . addcslashes($message, "'") . "')")));
 }
 $control->status = 404;
 $message = $refusal(static fn () => $submit(2, ['name' => 'Gone', 'file' => 'gone.bin']));

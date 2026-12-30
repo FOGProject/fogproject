@@ -863,40 +863,60 @@
   }
 
   /**
-   * Shows the new local printer of saved rows at once (#4405). The reload that
-   * follows asks the source, and when the source refuses, it keeps these rows.
+   * Shows the new state of saved rows at once (#4405). The reload that follows
+   * asks the source, and when the source refuses, it keeps these rows.
    *
-   * ids: the rowID of each row. localID: 0 after an unlink.
+   * ids: the rowID of each row. change: gets a row, and returns a new row, or
+   * null when the row goes. It never changes the row itself: an open dialog
+   * holds that one, and posts what it showed when it opened.
    */
-  function relinkPrinters(key, ids, localID, localName) {
-    var list = lists[key], hasTable = list && list.table && !isWaiting(list);
+  function changeRows(key, ids, change) {
+    var list = lists[key], hasTable = list && list.table && !isWaiting(list), rows = [];
     if (!list) {
       return;
     }
-    list.rows = list.rows.filter(function(row) {
-      if (ids.indexOf(row.rowID) < 0) {
-        return true;
-      }
-      // A row whose source printer is gone was there only for its link.
-      var keep = !row.gone || localID > 0, shown = hasTable && list.table.row('#' + row.rowID);
-      row.linked = localID > 0;
-      row.localID = localID;
-      row.localName = localName;
-      row.local = printerLocal(row);
-      // A Refresh that still waits for the source has emptied the table.
-      if (shown && shown.any()) {
-        if (keep) {
-          shown.data(row);
-        } else {
-          shown.remove();
+    $.each(list.rows, function(i, row) {
+      if (ids.indexOf(row.rowID) >= 0) {
+        var shown = hasTable && list.table.row('#' + row.rowID);
+        row = change(row);
+        // A Refresh that still waits for the source has emptied the table.
+        if (shown && shown.any()) {
+          if (row) {
+            shown.data(row);
+          } else {
+            shown.remove();
+          }
         }
       }
-      return keep;
+      if (row) {
+        rows.push(row);
+      }
     });
+    list.rows = rows;
     if (hasTable) {
       list.table.draw(false);
       syncButtons(list);
     }
+  }
+
+  // The new local printer of saved rows. localID: 0 after an unlink.
+  function relinkPrinters(key, ids, localID, localName) {
+    changeRows(key, ids, function(row) {
+      // A row whose source printer is gone was there only for its link.
+      if (row.gone && !localID) {
+        return null;
+      }
+      row = $.extend({}, row, {linked: localID > 0, localID: localID, localName: localName});
+      row.local = printerLocal(row);
+      return row;
+    });
+  }
+
+  // The new link of saved images. link: null after an unlink.
+  function relinkImages(key, ids, link) {
+    changeRows(key, ids, function(row) {
+      return row.gone && !link ? null : imageRow($.extend({}, row, {link: link}));
+    });
   }
 
   function closeList(list) {
@@ -1102,10 +1122,17 @@
       var fields = {id: list.id, source: entry.id, sourceName: entry.name, sourceHash: entry.sha512};
       $.each(form.serializeArray(), function(i, item) { fields[item.name] = item.value; });
       var submit = form.find('[type="submit"]').prop('disabled', true);
-      post('pickSnapin', fields, function(error) {
+      post('pickSnapin', fields, function(error, answer) {
         submit.prop('disabled', false);
         if (!error) {
           dialog.modal('hide');
+          if (answer && answer.state) {
+            changeRows(list.key, [entry.rowID], function(row) {
+              return snapinRows([row], [{
+                rspSourceID: row.id, rspSourceName: entry.name, rspHash: entry.sha512, rspState: answer.state, rspLocalID: null
+              }])[0];
+            });
+          }
           reloadList(list.key);
         }
       });
@@ -1158,6 +1185,11 @@
   root.on('click', '.remoteserver-replace-token', function() {
     var card = $(this).closest('.remoteserver-card'), effects = [t('replace-token-help')];
     if (!card.find('.remoteserver-new-token').length) {
+      // No typed token stays behind in another card.
+      root.find('.remoteserver-new-token').remove();
+      if (Number(card.attr('data-pull-all'))) {
+        effects.push(t('replace-token-pull-all'));
+      }
       // The saved schedule, not a tick that is not saved yet.
       if (card.find('.remoteserver-schedule [name="enabled"]').prop('defaultChecked')) {
         effects.push(t('replace-token-schedule'));
@@ -1571,7 +1603,8 @@
         return row.name + (isMoving(row) ? ' (' + t('state-' + states.linkMoving) + ')' : '');
       },
       sub: 'unlink',
-      body: linkFields
+      body: linkFields,
+      saved: function(ids) { relinkImages(list.key, ids, null); }
     });
   });
 
@@ -1608,7 +1641,7 @@
 
   root.on('click', '.remoteserver-pull-open', function() {
     var list = listOf(this), row = tickedRows(list)[0];
-    pulling = {key: list.key, id: list.id, remote: row.id};
+    pulling = {key: list.key, id: list.id, remote: row.id, rowID: row.rowID};
     $('#remoteserver-pull-source').text(row.name);
     $('#remoteserver-pull-name').val(row.defaultName || '');
     $('#remoteserver-pull-path').val(row.defaultPath || '');
@@ -1629,7 +1662,7 @@
       name: $('#remoteserver-pull-name').val(),
       path: $('#remoteserver-pull-path').val(),
       auto: $('#remoteserver-pull-auto').is(':checked') ? 1 : 0
-    }, function(err) {
+    }, function(err, answer) {
       // The dialog can be open for another image by now.
       if (pulling === pull) {
         btn.prop('disabled', false);
@@ -1638,6 +1671,9 @@
         }
       }
       if (!err) {
+        if (answer && answer.link) {
+          relinkImages(pull.key, [pull.rowID], answer.link);
+        }
         reloadList(pull.key);
       }
     });

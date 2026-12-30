@@ -23,6 +23,16 @@ final class RemoteSnapinSource
         $this->options = RemotePull::curlOptions($server['rsPin'], $checked, $token, ['Accept: application/json']);
     }
 
+    /**
+     * What a 401 of a source says, in each of its lists. A source answers the
+     * same for a token it does not know and for one whose user is disabled, so
+     * no permission helps (#4405).
+     */
+    public static function tokenRefused(): string
+    {
+        return _('The source server refused the token (HTTP 401). The token is revoked, expired or disabled, or its user is disabled. Check both on the source, or save a new token on this server\'s card.');
+    }
+
     private function request(string $suffix, bool $post = false): array
     {
         $body = '';
@@ -44,15 +54,11 @@ final class RemoteSnapinSource
         // 409, not the source's code: a 401 or a 403 here would read as this
         // server refusing the administrator.
         if ($status === 401) {
-            // The source does not know the token, so no permission helps (#4405).
-            throw new \RuntimeException(
-                _('The source server refused the token (HTTP 401). The token is revoked, expired or disabled. Save a new token on this server\'s card.'),
-                409
-            );
+            throw new \RuntimeException(self::tokenRefused(), 409);
         }
         if ($status === 403) {
             throw new \RuntimeException(sprintf(
-                _('The remote server refused the token (HTTP %1$d). On the remote server, the token and its user need the permission %2$s.'),
+                _('The remote server refused the token (HTTP %1$d). On the remote server, the token and its user need the permission %2$s. To save another token here, select Replace token on this server\'s card.'),
                 $status,
                 SnapinTransfer::PERMISSION
             ), 409);
