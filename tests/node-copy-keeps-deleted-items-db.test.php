@@ -106,6 +106,8 @@ ReplicateItemsHarness::load(
         return $lines;
     }
 PHP
+    ,
+    true
 );
 \FOGTest\Image::$refusal = [Image::class, 'copyRefusal'];
 \FOGTest\Image::$source = [Image::class, 'isReplicationSource'];
@@ -289,13 +291,15 @@ PHP
 $replicator = 'NckReplicator';
 /** @var \FOGTest\Svc|null $service the replicator of the next copies, for more than one in a pass; null for a new one each */
 $service = null;
+/** @var array $transfers the transfers that the replicator of the next pass still holds (procRef) */
+$transfers = [];
 /**
  * One pass of the replicator for an item, from node 1 to the other masters, or
  * inside storage group 2.
  *
  * What lftp would bring is there after it: the files of the sender.
  */
-$push = static function (int $id, int $from = 1, string $type = 'Image', bool $toGroups = false, int $generation = 1) use ($pdo, $put, $tree, $replicator, &$texts, &$pools, &$service): array {
+$push = static function (int $id, int $from = 1, string $type = 'Image', bool $toGroups = false, int $generation = 1) use ($pdo, $put, $tree, $replicator, &$texts, &$pools, &$service, &$transfers): array {
     if ('Image' === $type) {
         $row = $pdo->query("SELECT `imageName`, `imagePath` FROM `images` WHERE `imageID` = $id")->fetch(\PDO::FETCH_NUM);
         $groups = $pdo->query("SELECT `igaStorageGroupID` FROM `imageGroupAssoc` WHERE `igaImageID` = $id")->fetchAll(\PDO::FETCH_COLUMN);
@@ -314,6 +318,7 @@ $push = static function (int $id, int $from = 1, string $type = 'Image', bool $t
     foreach (['started', 'stopped', 'procRef'] as $list) {
         $svc->$list = [];
     }
+    $svc->procRef = $transfers;
     $svc->selectedPools = $pools;
     clearstatcache();
     $svc->replicateItems($from, $from, $item, $toGroups || 1 === $from);
@@ -1295,6 +1300,219 @@ $pdo->exec("UPDATE `images` SET `imageGeneration` = 1 WHERE `imageID` = $new");
 $pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new");
 $rows->markRefused($new, 2, 'deleted');
 $t->check('a copy with no problems has the reason in its own row only', $rows->isRefused($new, 2) && !$waits->hasRefusal($new, 2));
+
+// A refusal that stops a running repair gives its attempt back (#4446).
+$reached = new \ReflectionMethod(\FOG\Service\FOGService::class, '_repairCapReached');
+$reached->setAccessible(true);
+$obj = new \FOG\Items\Image($new);
+// The copies that _repairCapReached() of the real class knows.
+$copies = new \ReflectionProperty(\FOG\Service\FOGService::class, 'imageCopies');
+$copies->setAccessible(true);
+$wipe = static function () use ($pdo, &$new, $copies): void {
+    $pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $new");
+    $pdo->exec("DELETE FROM `imageCopyWaits` WHERE `icwImageID` = $new");
+    $copies->setValue(null, []);
+};
+/** What a full pass writes after the window. */
+$failedCheck = static function () use ($rows, &$new, $problem): void {
+    $rows->record($new, 2, ['generation' => 1, 'state' => 'failed', 'failures' => $problem, 'repairAt' => null]);
+};
+// Three attempts on a copy that was Verified, the third still running.
+$repairing = static function () use ($wipe, $rows, &$new): void {
+    $wipe();
+    $rows->record($new, 2, ['generation' => 1, 'state' => 'verified', 'lastSuccess' => '2026-01-01 00:00:00', 'lastSuccessGeneration' => 1]);
+    for ($i = 0; $i < 3; $i++) {
+        $rows->markRepairing($new, 2, 1);
+    }
+};
+/** [attempts, is there a repair time] */
+$count = static function () use ($rows, &$new): array {
+    $row = $rows->currentRow($new, 2);
+    return [$row['repairAttempts'], null !== $row['repairAt']];
+};
+$repairing();
+$rows->markRefused($new, 2, 'deleted', false);
+$t->check(
+    'a refusal that stops a repair gives the attempt back, and the window stays (' . json_encode($count()) . ')',
+    [2, true] === $count() && $rows->isRefused($new, 2) && $rows->repairWindowOpen($new, 2, 3600)
+);
+// A node op that is sent again, and a transfer that did not stop.
+$rows->markRefused($new, 2, 'deleted', false);
+$rows->markRefused($new, 2, 'live', false);
+$t->check('once only for one mark, however often it is said (' . json_encode($count()) . ')', [2, true] === $count());
+// A pass that read the copy before the mark, and ends now.
+$late = static function () use ($rows, &$new): void {
+    $rows->record($new, 2, [
+        'generation' => 1, 'state' => 'verified', 'lastSuccessGeneration' => 1,
+        'repairAt' => null, 'repairAttempts' => 0
+    ], '2000-01-01 00:00:00');
+};
+$during = $shown($new, 2);
+$late();
+$refusedStill = $during === $shown($new, 2) && $rows->isRefused($new, 2);
+$rows->clearRefused($new, 2);
+$lifted = $shown($new, 2);
+$late();
+$t->check(
+    'a pass from before the mark writes no Verified, in the refusal or after it (' . $shown($new, 2) . ')',
+    $refusedStill && $lifted === $shown($new, 2) && 0 === strpos($lifted, 'notverified') && [2, true] === $count()
+);
+// One more copy after the lift, then the limit holds again.
+$kind = $rows->markRepairing($new, 2, 1, true, false);
+$copies->setValue(null, ["$new|2" => 1]);
+$t->check(
+    'inside the window, the copy after the lift counts, and the limit is reached (' . json_encode($count()) . ')',
+    true === $kind && [3, true] === $count() && true === $reached->invoke(null, $obj, 2)
+);
+// A full pass of Image Verify after the window, during a long refusal.
+$repairing();
+$rows->markRefused($new, 2, 'deleted', false);
+$failedCheck();
+$rows->markRefused($new, 2, 'deleted', false);
+$rows->clearRefused($new, 2);
+$t->check('after a failed check and the lift, the limit is not reached', false === $reached->invoke(null, $obj, 2));
+$kind = $rows->markRepairing($new, 2, 1, true, false);
+$t->check('the next mark counts that attempt again, with a new window (' . json_encode($count()) . ')', true === $kind && [3, true] === $count());
+// (i) No check ran: Not Verified, with a success at this generation.
+$repairing();
+$rows->markRefused($new, 2, 'deleted', false);
+$rows->clearRefused($new, 2);
+$state = $rows->currentRow($new, 2)['state'];
+$kind = $rows->markRepairing($new, 2, 1, true, false);
+$t->check('Not Verified after the lift: the mark counts (' . json_encode($count()) . ')', 'notverified' === $state && true === $kind && [3, true] === $count());
+// A repair of a copy with known problems: only the reason is stored.
+$repairing();
+$pdo->exec("UPDATE `imageVerifications` SET `ivFailures` = '$problem' WHERE `ivImageID` = $new");
+$rows->markRefused($new, 2, 'deleted', false);
+$rows->markRefused($new, 2, 'deleted', false);
+$t->check(
+    'a repair of a copy with problems gives it back once too, as Failed (' . json_encode($count()) . ')',
+    [2, true] === $count() && 'failed' === $rows->currentRow($new, 2)['state']
+        && $waits->hasRefusal($new, 2) && !$rows->isRefused($new, 2)
+);
+$rows->clearRefused($new, 2);
+$kind = $rows->markRepairing($new, 2, 1, true, false);
+$t->check('and its next mark counts (' . json_encode($count()) . ')', true === $kind && [3, true] === $count());
+// A running repair copy can read as confirmed: Unavailable, or a check that
+// was asked for. It is half copied, so the refusal is stored.
+foreach (['unavailable' => 0, 'pending' => ImageIntegrity::REQUESTED] as $is => $requested) {
+    $repairing();
+    $pdo->exec("UPDATE `imageVerifications` SET `ivState` = '$is', `ivRequested` = $requested WHERE `ivImageID` = $new");
+    $confirmed = \FOG\Service\FOGService::copyConfirmed($new, 2, 1, true);
+    $rows->markRefused($new, 2, 'deleted', false);
+    $t->check(
+        "a copy that read as confirmed is refused when FOG stops it, $is (" . $shown($new, 2) . ')',
+        $confirmed && [2, true] === $count() && $rows->isRefused($new, 2)
+    );
+}
+$repairing();
+$rows->markRefused($new, 2, 'deleted');
+$copies->setValue(null, ["$new|2" => 1]);
+$rows->clearRefused($new, 2);
+$t->check('a copy that ended by itself keeps its count', [3, true] === $count() && true === $reached->invoke(null, $obj, 2));
+// A distribution has no attempt to give back.
+$wipe();
+$rows->markRepairing($new, 2, 1);
+$rows->markRefused($new, 2, 'deleted', false);
+$t->check('a first copy stays at 0 (' . json_encode($count()) . ')', [0, true] === $count());
+// A new capture: the count starts over anyway, and nothing goes below 0.
+$repairing();
+$pdo->exec("UPDATE `images` SET `imageGeneration` = 2 WHERE `imageID` = $new");
+$rows->markRefused($new, 2, 'deleted', false);
+$t->check('after a new capture, the count starts at 0 (' . json_encode($count()) . ')', [0, false] === $count());
+$repairing();
+$rows->markRefused($new, 2, 'deleted', false);
+$pdo->exec("UPDATE `images` SET `imageGeneration` = 2 WHERE `imageID` = $new");
+$rows->clearRefused($new, 2);
+$kind = $rows->markRepairing($new, 2, 2, true, false);
+$t->check('a new capture during the refusal: the next mark is its first copy', false === $kind && [0, true] === $count());
+$pdo->exec("UPDATE `images` SET `imageGeneration` = 1 WHERE `imageID` = $new");
+// (ii) and (iii) A copy that never verified at this generation. Each mark after
+// a failed check is an attempt.
+foreach (['known problems' => true, 'no check since' => false] as $what => $hasProblems) {
+    $wipe();
+    $failedCheck();
+    $rows->markRepairing($new, 2, 1);
+    $failedCheck();
+    $rows->markRepairing($new, 2, 1);
+    $failedCheck();
+    $rows->markRepairing($new, 2, 1);
+    if (!$hasProblems) {
+        $pdo->exec("UPDATE `imageVerifications` SET `ivFailures` = NULL WHERE `ivImageID` = $new");
+    }
+    $rows->markRefused($new, 2, 'deleted', false);
+    $rows->clearRefused($new, 2);
+    $first = $rows->markRepairing($new, 2, 1, true, false);
+    $after = $count();
+    $window = $rows->currentRow($new, 2)['repairAt'];
+    if ($hasProblems) {
+        // The row is Failed, so the mark after the lift counts at once.
+        $t->check(
+            "never verified, $what: the mark after the lift counts (" . json_encode($after) . ')',
+            true === $first && [3, true] === $after
+        );
+    } else {
+        // The copy ends by itself and the next pass marks it again, before a
+        // check.
+        $again = $rows->markRepairing($new, 2, 1);
+        $t->check(
+            "never verified, $what: one mark is free, and the window stays (" . json_encode($after) . ')',
+            false === $first && false === $again && [2, true] === $after && $window === $rows->currentRow($new, 2)['repairAt']
+        );
+        $failedCheck();
+        $rows->markRepairing($new, 2, 1);
+    }
+    $copies->setValue(null, ["$new|2" => 1]);
+    $t->check(
+        "never verified, $what: the limit is reached (" . json_encode($count()) . ')',
+        [3, true] === $count() && true === $reached->invoke(null, $obj, 2)
+    );
+}
+$wipe();
+
+// The replicator says whether it stops a running copy. $transfers is what it
+// holds, and the stopTransfers() of the harness leaves it there, as a transfer
+// that did not stop.
+$old = $addImage('secret', 'giveback', [2]);
+$put('n2/giveback/d1p1.img', 'the files of the deleted image');
+$delete($old);
+$new = $addImage('New', 'giveback', [1, 2]);
+$put('n1/giveback/d1p1.img', 'the new files');
+$key = 'Image:New';
+/** @var array<string, array{0: int|string|null, 1: int|null, 2: array}> $cases the copy held, its exit, [attempts, window] */
+$cases = [
+    'it has no transfer (the target itself, or after a restart)' => [null, null, [3, true]],
+    'the copy still runs' => ['running', null, [2, true]],
+    'the copy ended after the last look' => ['running', 1, [3, true]],
+    'it saw the copy end' => [0, null, [3, true]]
+];
+foreach ($cases as $what => list($copy, $exit, $want)) {
+    $repairing();
+    \FOGTest\Svc::$exits = null === $exit ? [] : ['stub' => $exit];
+    $transfers = 'running' === $copy ? ['node' => [$key => [0 => 'stub']]] : [];
+    if (null !== $copy) {
+        \FOGTest\Svc::$imageCopies = ["$new|2" => 'running' === $copy ? ['node', $key, 0] : $copy];
+    }
+    $got = $push($new);
+    $push($new);
+    $t->check(
+        "a pass that refuses, when $what (" . json_encode($count()) . ')',
+        $want === $count() && [] === $got['sent'] && $rows->isRefused($new, 2)
+    );
+}
+foreach (['still runs' => [null, [2, true], true], 'has ended' => [1, [3, true], false]] as $what => list($exit, $want, $stored)) {
+    $repairing();
+    $pdo->exec("UPDATE `imageVerifications` SET `ivState` = 'unavailable', `ivRequested` = 0 WHERE `ivImageID` = $new");
+    \FOGTest\Svc::$exits = null === $exit ? [] : ['stub' => $exit];
+    $transfers = ['node' => [$key => [0 => 'stub']]];
+    \FOGTest\Svc::$imageCopies = ["$new|2" => ['node', $key, 0]];
+    $push($new);
+    $t->check(
+        "a pass on a copy that reads as confirmed and $what (" . json_encode($count()) . ')',
+        $want === $count() && $stored === $rows->isRefused($new, 2)
+    );
+}
+\FOGTest\Svc::$imageCopies = \FOGTest\Svc::$exits = $transfers = [];
 
 // The same in whole passes, by both ways. The copy was Verified once at this
 // generation, so with Pending and Unavailable it reads as confirmed.

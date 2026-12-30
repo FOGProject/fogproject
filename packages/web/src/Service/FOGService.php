@@ -1370,10 +1370,20 @@ abstract class FOGService extends FOGBase
                         $this->freedCopies[$imageID . '|' . $nodeID] = true;
                     }
                     $rows->clearRefused($imageID, $nodeID, $isRefused);
-                } elseif (!self::copyConfirmed($imageID, $nodeID, $generation, true)
-                    || $rows->sourceFailed($imageID, $nodeID, $generation)
-                ) {
-                    $rows->markRefused($imageID, $nodeID, $reason);
+                } else {
+                    // A running copy that the refusal stops gets its attempt
+                    // back (#4446), so this runs before stopTransfers(). With
+                    // no transfer of its own, as on the target's machine or
+                    // after a restart, the process stops nothing.
+                    $copy = self::$imageCopies[$imageID . '|' . $nodeID] ?? null;
+                    $ended = !is_array($copy) || null === $this->_transferRunning(...$copy);
+                    // A copy that reads as confirmed can be half copied.
+                    if (!$ended
+                        || !self::copyConfirmed($imageID, $nodeID, $generation, true)
+                        || $rows->sourceFailed($imageID, $nodeID, $generation)
+                    ) {
+                        $rows->markRefused($imageID, $nodeID, $reason, $ended);
+                    }
                 }
             } catch (\Throwable $e) {
                 self::outall(

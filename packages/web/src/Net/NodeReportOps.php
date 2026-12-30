@@ -1079,12 +1079,14 @@ class NodeReportOps extends FOGBase
                 // A code, never a text: every viewer of the image reads it.
                 // markRefused() leaves a confirmed copy alone.
                 $reason = $op['reason'] ?? null;
-                if (!self::_only($op, ['op', 'kind', 'image', 'node', 'reason'])
+                $ended = array_key_exists('ended', $op) ? $op['ended'] : true;
+                if (!self::_only($op, ['op', 'kind', 'image', 'node', 'reason', 'ended'])
                     || !is_string($reason) || null === Image::refusalText($reason, '')
+                    || !is_bool($ended)
                 ) {
                     return self::no();
                 }
-                return self::_wrote($manager->markRefused($image, $node, $reason));
+                return self::_wrote($manager->markRefused($image, $node, $reason, $ended));
             case 'unrefused':
                 if (!self::_only($op, ['op', 'kind', 'image', 'node'])) {
                     return self::no();

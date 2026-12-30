@@ -51,7 +51,8 @@ class ImageVerificationManager extends FOGManagerController
      * Each copy that ends by itself counts, also one that ends with an error,
      * for example on a bad or a full disk. A copy that was interrupted uses
      * up no attempt (#4439): the next mark continues the same one
-     * (markRepairing()).
+     * (markRepairing()). A copy that a refusal stopped gets its attempt back
+     * (markRefused(), #4446).
      *
      * @var int
      */
@@ -769,10 +770,18 @@ class ImageVerificationManager extends FOGManagerController
      * a storage node. The generation and the path of the text are those of the
      * image, for the same reason.
      *
+     * A refusal that stops a running repair copy gives its attempt back, once
+     * (#4446): the count goes down by one, and the row goes to Failed when it
+     * has problems, else to Not Verified. So the repair is no longer open. That
+     * happens here, not when the refusal ends: it can last days, and a full
+     * pass records Failed meanwhile.
+     *
      * @param int    $imageID The image.
      * @param int    $nodeID  The storage node that gets no files.
      * @param string $reason  Why, as a code of Image::refusalText(). Every
      *                        viewer of the image reads its text.
+     * @param bool   $ended   False when FOG stops a running copy to the node
+     *                        now.
      *
      * @throws \InvalidArgumentException For a code that FOG does not know.
      *
@@ -782,11 +791,12 @@ class ImageVerificationManager extends FOGManagerController
      *                   a copy with problems, the answer of
      *                   ImageCopyWaitManager::store().
      */
-    public function markRefused(int $imageID, int $nodeID, string $reason)
+    public function markRefused(int $imageID, int $nodeID, string $reason, bool $ended = true)
     {
         $st = self::$DB->link()->prepare(
             'SELECT `imagePath`, IFNULL(' . self::_keepsSql('`imageGeneration`') . ', 0), `imageGeneration`,'
             . ' IFNULL(' . self::problemsSql('`imageGeneration`') . ', 0),'
+            . ' IFNULL(' . self::_openRepairSql('`imageGeneration`') . ', 0),'
             . ' `ivGeneration`, `ivState`, `ivFailures`, `ivMessage` FROM `images`'
             . ' LEFT JOIN `imageVerifications` ON `ivImageID` = `imageID` AND `ivNodeID` = ? WHERE `imageID` = ?'
         );
@@ -800,12 +810,35 @@ class ImageVerificationManager extends FOGManagerController
         if (null === $message) {
             throw new \InvalidArgumentException(sprintf('Unknown reason: %s', $reason));
         }
+        // Before every branch below: each of them can leave the row as it is.
+        // A storage node sends this only while there is an attempt to give
+        // back, and the main server then does the rest of this method too.
+        if (!$ended && (int)$row[4]) {
+            if (!NodeWrites::route(
+                ['op' => 'verify', 'kind' => 'refused', 'image' => $imageID, 'node' => $nodeID, 'reason' => $reason, 'ended' => false]
+            )) {
+                return 0;
+            }
+            // The new state ends the open repair, so a second call changes
+            // nothing. ivRepairAt stays: record() needs it to refuse the
+            // Verified result of a pass that began before the mark.
+            // ivState is assigned last, so the problems test reads the old one.
+            $generation = '(SELECT `imageGeneration` FROM `images` WHERE `imageID` = `ivImageID`)';
+            self::$DB->link()->prepare(
+                'UPDATE `imageVerifications` SET `ivRepairAttempts` = GREATEST(`ivRepairAttempts`, 1) - 1,'
+                . ' `ivState` = IF(' . self::problemsSql($generation) . ', ?, ?)'
+                . ' WHERE `ivImageID` = ? AND `ivNodeID` = ? AND ' . self::_openRepairSql($generation)
+            )->execute([ImageIntegrity::FAILED, ImageIntegrity::NOT_VERIFIED, $imageID, $nodeID]);
+            // Again, on the row as it is now: a half copied one is not
+            // confirmed any more.
+            return $this->markRefused($imageID, $nodeID, $reason);
+        }
         if ((int)$row[3]) {
             return (new ImageCopyWaitManager())->store($imageID, $nodeID, $reason);
         }
         $message = mb_substr($message, 0, 1000);
         if ((int)$row[1]
-            || [(string)$row[2], ImageIntegrity::FAILED, self::REFUSED, $message] === array_map('strval', array_slice($row, 4))
+            || [(string)$row[2], ImageIntegrity::FAILED, self::REFUSED, $message] === array_map('strval', array_slice($row, 5))
             || !NodeWrites::route(
                 ['op' => 'verify', 'kind' => 'refused', 'image' => $imageID, 'node' => $nodeID, 'reason' => $reason]
             )
@@ -935,6 +968,8 @@ class ImageVerificationManager extends FOGManagerController
      * ivRepairAt must be set. A Verified result clears it, and so does a
      * Failed one after the window. Without it a Pending row is a request for
      * a check, and an Unavailable row is a copy that no repair is running on.
+     * A refusal that stops an open repair gives its attempt back and ends it
+     * with another state (markRefused()). ivRepairAt stays.
      * _openRepairSql() is the same rule for a statement.
      *
      * @param string      $state         The row's ivState.
@@ -951,15 +986,16 @@ class ImageVerificationManager extends FOGManagerController
             && (int)$rowGeneration === (int)$generation;
     }
     /**
-     * The rule of isOpenRepair() as SQL. Its one placeholder is the image's
-     * generation now.
+     * The rule of isOpenRepair() as SQL.
+     *
+     * @param string $generation SQL for the image's generation now.
      *
      * @return string
      */
-    private static function _openRepairSql()
+    private static function _openRepairSql(string $generation = '?')
     {
         return '(`ivState` IN (\'' . implode('\', \'', self::OPEN_REPAIR_STATES) . '\')'
-            . ' AND `ivRepairAt` IS NOT NULL AND `ivGeneration` = ?)';
+            . ' AND `ivRepairAt` IS NOT NULL AND `ivGeneration` = ' . $generation . ')';
     }
     /**
      * The repair attempts of one copy at one generation.
