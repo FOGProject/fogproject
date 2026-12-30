@@ -38,9 +38,11 @@ if ('child' === ($argv[1] ?? '')) {
     while (!file_exists($argv[4]) && microtime(true) < $until) {
         usleep(5000);
     }
+    $start = hrtime(true);
     LoginRateLimit::recordBad($argv[2], 'alice');
     FogTestHarness::markVerdict();
-    exit(0);
+    // 50 tries with 20 ms between them: this guess gave up and says nothing.
+    exit((hrtime(true) - $start) / 1e9 < 1 ? 0 : 3);
 }
 // Another process that holds the exclusive lock, until told or for 8 s.
 if ('hold' === ($argv[1] ?? '')) {
@@ -140,9 +142,9 @@ $t->check(
 // Guesses at the same moment. The lock is held here while 10 processes each
 // count one: a count that reads outside the lock reads the same file as the
 // others, and they write over each other.
-// A guess gives up after 50 tries with 20 ms between them. So when this machine
-// stalls and the lock is held for longer than that, a lost guess says nothing,
-// and the round starts again.
+// A guess gives up after one second. When this machine stalls, the lock can be
+// held for longer than that, here or in one of the processes (#4427). A guess
+// that gave up says nothing about the count, so the round starts again.
 $ready = $file . '.ready';
 for ($round = 0; $round < 10; $round++) {
     @unlink($file);
@@ -162,23 +164,22 @@ for ($round = 0; $round < 10; $round++) {
     }
     // All are booted. They start together, and the lock goes before their one
     // second of tries ends.
-    $start = hrtime(true);
     touch($file . '.go');
     usleep(300000);
     flock($held, LOCK_UN);
-    $heldFor = (hrtime(true) - $start) / 1e9;
     fclose($held);
+    $gaveUp = 0;
     foreach ($children as $child) {
-        proc_close($child);
+        $gaveUp += (int)(3 === proc_close($child));
     }
     array_map('unlink', (array)glob($ready . '.*'));
     @unlink($file . '.go');
-    if ($heldFor < 0.9) {
+    if (0 === $gaveUp) {
         break;
     }
 }
 $t->check(
-    '10 guesses at the same moment count 10 (got: ' . json_encode($stored()['attempts'] ?? null) . ', lock held ' . round($heldFor, 2) . ' s)',
+    '10 guesses at the same moment count 10 (got: ' . json_encode($stored()['attempts'] ?? null) . ', gave up: ' . $gaveUp . ')',
     10 === ($stored()['attempts'] ?? null)
 );
 @unlink($file);
