@@ -13,7 +13,6 @@
 
 namespace FOG\Router;
 
-use FOG\TaskHandling\TaskHealth;
 use FOG\Agent\Token;
 use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
@@ -21,6 +20,7 @@ use FOG\Exception\WebhookProblem;
 use FOG\Items\BootPin;
 use FOG\Items\HardwareModelRule;
 use FOG\Items\Plugin;
+use FOG\TaskHandling\TaskHealth;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\FirmwareCompliance;
 use FOG\Util\ImagingEngine;
@@ -229,7 +229,6 @@ final class V2Service extends FOGBase
                             'lastProgressReportAt' => $timestamp,
                         ],
                         'required' => ['lastProgressAt', 'lastProgressAgeSeconds', 'warning', 'lastProgressReportAt'],
-                        'additionalProperties' => false,
                     ],
                 ];
             case 'plugin':

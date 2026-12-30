@@ -1432,6 +1432,10 @@ final class V2OpenAPI extends FOGBase
             }
             $read[$field] = V2Entity::READ_ONLY === $def['mode'] ? ['readOnly' => true] + $answer : $answer;
             if (V2Entity::READ_ONLY === $def['mode']) {
+                // Health is assessed on read and is never part of a task edit.
+                if ('task' === $class && 'health' === $field) {
+                    continue;
+                }
                 // Taken back with the value the object has.
                 // The tag is the exception: it is a precondition there, and a
                 // generator leaves a readOnly field out of a request.

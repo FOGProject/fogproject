@@ -754,6 +754,8 @@ const TABLE = [
     // Checks and stores the progress FOS posts to /fos/v1/task/progress.
     // Task machinery: it writes the task's progress columns.
     'FosProgress' => 'TaskHandling',
+    // Transfer observations and read-only task health.
+    'TaskHealth' => 'TaskHandling',
     'Timer' => 'Util',
     'FOGCron' => 'Util',
     'FOGLogPaths' => 'Util',

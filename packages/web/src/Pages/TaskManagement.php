@@ -13,7 +13,6 @@
 
 namespace FOG\Pages;
 
-use FOG\TaskHandling\TaskHealth;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGManagerController;
@@ -42,6 +41,7 @@ use FOG\Managers\TaskTypeManager;
 use FOG\Managers\UserManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\TaskHandling\TaskHealth;
 use FOG\Util\ImagingEngine;
 use FOG\Util\WimEdition;
 

@@ -6932,6 +6932,7 @@
 "diskSelect": {"$ref":"#/components/schemas/TaskDiskSelect","default":0},
 "etag": {"readOnly":true,"type":"string"},
 "firmwareFirst": {"default":false,"type":"boolean"},
+"health": {"$ref":"#/components/schemas/TaskHealth","readOnly":true},
 "hostId": {"format":"int64","type":["integer","null"]},
 "id": {"format":"int64","readOnly":true,"type":"integer"},
 "imageId": {"format":"int64","type":["integer","null"]},
@@ -6966,8 +6967,22 @@
 "type": "integer"
 },
 "TaskField": {
-"enum": ["id","name","checkInTime","hostId","stateId","createdTime","createdBy","isForced","scheduledStartTime","typeId","pct","bpm","timeElapsed","timeRemaining","dataCopied","percent","dataTotal","storageGroupId","storageNodeId","nfsLastMemberId","shutdown","passReset","isDebug","imageId","wol","bypassBitlocker","diskSelect","stateChangedTime","mac","multicastSessionId","linkMbps","firmwareFirst","bootIp","bootTime","secretsServed","etag"],
+"enum": ["id","name","checkInTime","hostId","stateId","createdTime","createdBy","isForced","scheduledStartTime","typeId","pct","bpm","timeElapsed","timeRemaining","dataCopied","percent","dataTotal","storageGroupId","storageNodeId","nfsLastMemberId","shutdown","passReset","isDebug","imageId","wol","bypassBitlocker","diskSelect","stateChangedTime","mac","multicastSessionId","linkMbps","firmwareFirst","bootIp","bootTime","secretsServed","health","etag"],
 "type": "string"
+},
+"TaskHealth": {
+"properties": {
+"lastProgressAgeSeconds": {"format":"int64","minimum":0,"type":["integer","null"]},
+"lastProgressAt": {"format":"date-time","type":["string","null"]},
+"lastProgressReportAt": {"format":"date-time","type":["string","null"]},
+"warning": {"$ref":"#/components/schemas/TaskHealthWarning"}
+},
+"required": ["lastProgressAt","lastProgressAgeSeconds","warning","lastProgressReportAt"],
+"type": "object"
+},
+"TaskHealthWarning": {
+"enum": ["no_progress",null],
+"type": ["string","null"]
 },
 "TaskList": {
 "properties": {
