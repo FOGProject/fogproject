@@ -38,6 +38,8 @@
  *    more memory than a request has, and its delete is refused.
  *  - The keys of a plugin table cannot be read during a delete. The copy then
  *    lacks the links, and nobody is told (#4516).
+ *  - The foreign keys cannot be read during a restore. The answer then says
+ *    that the relationship changed, or nothing at all (#4520).
  *  - A user and their provider are restored at the same time. InnoDB ends
  *    one of the two, and it answers 500, or its audit row, history row or
  *    webhook event is written twice.
@@ -815,6 +817,24 @@ $pdo->exec('ALTER TABLE location MODIFY lID INT NOT NULL');
 $pdo->exec('RENAME TABLE location TO missingLocation');
 $status('#3310: missing plugin table gives a conflict', 409, $restore('storagenode', 871));
 $pdo->exec('RENAME TABLE missingLocation TO location');
+// The key itself changed: that is a conflict, with its own text.
+$pdo->exec('ALTER TABLE location DROP FOREIGN KEY fk_location_lStorageNodeID');
+$r = $restore('storagenode', 871);
+$status('#4520: a plugin relationship that really changed refuses the restore', 409, $r);
+$t->check('#4520: and says so',
+    ['error' => 'The plugin relationship in the saved copy has changed.'] === json_decode($r['body'], true));
+$pdo->exec('ALTER TABLE location ADD CONSTRAINT fk_location_lStorageNodeID FOREIGN KEY (lStorageNodeID)'
+    . ' REFERENCES nfsGroupMembers (ngmID) ON DELETE SET NULL');
+// A failed read of the foreign keys is no change of them (#4520).
+$keysMatch = ['SNAP_RACE_MATCH' => '/REFERENTIAL_CONSTRAINTS/'];
+$r = $restore('storagenode', 871, $keysMatch + ['SNAP_RACE_SQL' => 'SELECT * FROM fixture_missing_metadata_table']);
+$status('#4520: a failed read of the foreign keys refuses the restore', 409, $r);
+$t->check('#4520: the answer says that the database could not be read',
+    ['error' => 'The database could not be read. Nothing was restored.'] === json_decode($r['body'], true));
+$t->check('#4520: nothing is restored, and the entry stays',
+    $beforeDrift === $snapshot('storagenode', 871)
+    && 0 === $count('SELECT COUNT(*) FROM nfsGroupMembers WHERE ngmID=871')
+    && 4 === $count('SELECT COUNT(*) FROM location WHERE lStorageNodeID IS NULL'));
 $pdo->exec('DELETE FROM location WHERE lID=874');
 $pdo->exec('UPDATE location SET lStorageNodeID=872 WHERE lID=875');
 $status('#3310: storagenode.create alone cannot restore the node', 403,
@@ -829,6 +849,15 @@ $t->check('#3310: restore points back the Location row that its scope hook hides
 $t->check('#3310: restore leaves deleted and reassigned Location rows alone',
     0 === $count('SELECT COUNT(*) FROM location WHERE lID=874')
     && 1 === $count('SELECT COUNT(*) FROM location WHERE lID=875 AND lStorageNodeID=872'));
+
+// InnoDB ends the restore at that read. It runs again, and works.
+$status('#4520: archive the node again for the deadlock', 200, $delete('storagenode', 871));
+$status('#4520: a deadlock at the read of the foreign keys is tried again', 200, $restore('storagenode', 871, $keysMatch + [
+    'SNAP_RACE_SQL' => "SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO = 1213, MESSAGE_TEXT = 'try restarting transaction'"
+]));
+$t->check('#4520: the second run restores the node and its link',
+    1 === $count('SELECT COUNT(*) FROM nfsGroupMembers WHERE ngmID=871')
+    && 1 === $count('SELECT COUNT(*) FROM location WHERE lID=873 AND lStorageNodeID=871'));
 
 $status('#3310: archive the node again for the metadata fallback', 200, $delete('storagenode', 871));
 $status('#3310: the metadata error skips point-back while the root restores', 200, $restore('storagenode', 871, $metadataFailure));

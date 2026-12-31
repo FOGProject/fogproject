@@ -681,6 +681,35 @@ $t->check(
     false === $r['ok'] && 'A plugin is unavailable to restore saved data.' === $r['message']
         && !isset(binGet('menu')[11]) && isset(binGet('bin')[1])
 );
+// The foreign keys cannot be read for the plugin rows of a copy (#4520): the
+// statement is refused, or it has no answer.
+$copies = binGet('bin');
+$copies[1]['doSnapshot'] = json_encode(
+    ['pluginRows' => [['constraint' => 'fk_none', 'row' => [], 'children' => []]]] + json_decode($copies[1]['doSnapshot'], true)
+);
+binSet('bin', $copies);
+$inner = $db->responder;
+foreach (['a refused read' => 'simulated refusal', 'a read with no answer' => false] as $label => $error) {
+    $db->responder = static function ($sql, $p) use ($inner, $db, $error) {
+        $answer = $inner($sql, $p);
+        if (false === strpos($sql, 'REFERENTIAL_CONSTRAINTS')) {
+            return $answer;
+        }
+        $db->error = $error;
+        return false;
+    };
+    $lines = FogTestHarness::errorLogOf(static function () use (&$r) {
+        $r = RecycleBin::restore(1);
+    });
+    $t->check(
+        "restore: $label of the foreign keys says so, restores nothing and logs the cause (got: {$r['message']})",
+        false === $r['ok'] && 'The database could not be read. Nothing was restored.' === $r['message']
+            && !isset(binGet('menu')[11]) && isset(binGet('bin')[1])
+            && 1 === count(preg_grep('/foreign keys could not be read for a restore: ' . ($error ?: 'no rows') . '/', $lines))
+    );
+}
+$db->responder = $inner;
+$db->error = false;
 // Any other error keeps its details out of the answer and puts them in the log.
 binSet('refuse', 'INSERT INTO `pxeMenu` (');
 $lines = FogTestHarness::errorLogOf(static function () use (&$r) {

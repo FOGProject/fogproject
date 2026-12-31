@@ -42,6 +42,7 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Router\RouteEntityDelete;
+use FOG\Router\RouteResponse;
 use FOG\Service\BootFileProbe;
 use FOG\Service\NodeWrites;
 use FOG\Util\PasswordPolicy;
@@ -3890,6 +3891,52 @@ abstract class FOGPage extends FOGBase
         }
     }
     /**
+     * The start of the error text when a group delete fails after its hosts
+     * were deleted (#4520).
+     *
+     * @param int $hosts  how many hosts the request deleted
+     * @param int $groups how many groups it was to delete
+     *
+     * @return string the sentence and a space, or '' when no host was deleted
+     */
+    private static function _hostsDeletedNote(int $hosts, int $groups): string
+    {
+        if ($hosts < 1) {
+            return '';
+        }
+        $text = $groups > 1
+            ? ngettext('%d host was deleted, but the groups were not.', '%d hosts were deleted, but the groups were not.', $hosts)
+            : ngettext('%d host was deleted, but the group was not.', '%d hosts were deleted, but the group was not.', $hosts);
+        return sprintf($text, $hosts) . ' ';
+    }
+    /**
+     * Runs a group delete whose hosts are deleted already, and puts the note
+     * before the error text when it fails.
+     *
+     * Route::deletemass() answers a failure itself and ends the request, so
+     * deletemulti() cannot catch it.
+     *
+     * @param callable $delete calls Route::deletemass() for the groups
+     * @param string   $note   what _hostsDeletedNote() gave
+     *
+     * @throws \Exception a failure that has no answer of the router
+     *
+     * @return void
+     */
+    private static function _deleteGroupsNoted(callable $delete, string $note): void
+    {
+        try {
+            Route::asValue($delete);
+        } catch (\Exception $e) {
+            $body = json_decode($e->getMessage(), true);
+            if (!is_array($body) || !isset($body['error'])) {
+                throw $e;
+            }
+            $body['error'] = $note . $body['error'];
+            RouteResponse::sendResponse($e->getCode(), json_encode($body, JSON_INVALID_UTF8_SUBSTITUTE));
+        }
+    }
+    /**
      * Actually performs the deletion of selected items.
      *
      * @return void
@@ -3918,6 +3965,7 @@ abstract class FOGPage extends FOGBase
             ['removing' => &$remitems]
         );
         $serverFault = false;
+        $note = '';
         try {
             $where = ['id' => $remitems];
             // A protected image or snapin is refused before any write.
@@ -3932,15 +3980,18 @@ abstract class FOGPage extends FOGBase
             // Same scope rule as deletePost() (#2384): targetHostIDs().
             if ($andhosts && 'group' === strtolower($this->childClass)) {
                 $targets = [];
+                $groups = [];
                 foreach ((array)$remitems as $gid) {
                     $group = new Group($gid);
                     if (!$group->isValid()) {
                         continue;
                     }
+                    $groups[(int)$group->get('id')] = true;
                     $targets = array_merge($targets, $group->targetHostIDs());
                 }
                 $ids = array_values(array_unique($targets));
                 $this->_deleteHostsByID($ids, $serverFault, (array)$remitems);
+                $note = self::_hostsDeletedNote(count($ids), count($groups));
             }
             $childClass = $this->childClass;
             $delete = static function () use ($childClass, $where) {
@@ -3948,6 +3999,8 @@ abstract class FOGPage extends FOGBase
             };
             if ($andfiles) {
                 RouteEntityDelete::withFileDelete($delete);
+            } elseif ('' !== $note) {
+                self::_deleteGroupsNoted($delete, $note);
             } else {
                 $delete();
             }
@@ -3961,7 +4014,7 @@ abstract class FOGPage extends FOGBase
         } catch (\Exception $e) {
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $note . $e->getMessage(),
                     'title' => _('Remove Fail')
                 ]
             );
@@ -5649,6 +5702,7 @@ abstract class FOGPage extends FOGBase
         );
 
         $serverFault = false;
+        $note = '';
         try {
             if ($this->obj->get('protected')) {
                 throw new \Exception(_('Unable to remove protected items'));
@@ -5659,11 +5713,13 @@ abstract class FOGPage extends FOGBase
                 // field either way, so bare isset() read its "no" as yes.
                 if (isset($_POST['andHosts']) && $_POST['andHosts'] == 1) {
                     // Only the members the user can reach are deleted (#2384).
+                    $targets = $this->obj->targetHostIDs();
                     $this->_deleteHostsByID(
-                        $this->obj->targetHostIDs(),
+                        $targets,
                         $serverFault,
                         [$this->obj->get('id')]
                     );
+                    $note = self::_hostsDeletedNote(count($targets), 1);
                 }
             }
             $andFile = false;
@@ -5705,7 +5761,7 @@ abstract class FOGPage extends FOGBase
             $code = self::failureCode($e, $serverFault);
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $note . $e->getMessage(),
                     'title' => _('Delete Fail')
                 ]
             );
