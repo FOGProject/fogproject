@@ -26,8 +26,9 @@
 #
 # The second way it starts: the FOG agent stages the same media and files on
 # the local disk and boots WinPE with no PXE (#3388). Its fog.ini holds the
-# keys web, pin, protocol and ip, and boot=local. It names no host yet, so the
-# script then asks with the MACs of its network cards. No boot menu ran, so
+# keys web, pin, protocol and ip, fogmac and fogtaskid from the agent's poll,
+# and boot=local. An older agent writes neither fogmac nor fogtaskid. The script
+# then asks with the MACs of its network cards. No boot menu ran, so
 # the script does not send taskinfo=1 to hostinfo.php, which then chooses the
 # storage node itself.
 # A failure before the check-in restarts the machine (the task can be gone);
@@ -1346,8 +1347,8 @@ function Get-FogOfferRefusal {
 Why fog.ini does not say whose task this is, or '' when it does (#4563).
 .DESCRIPTION
 With the MACs of its network cards alone, the script could get the task of
-another host. A boot token needs no host. The FOG agent writes a fog.ini that
-names no host, so a locally staged WinPE with neither key is let through.
+another host. A boot token needs no host. An older FOG agent writes a fog.ini
+that names no host, so a locally staged WinPE with neither key is let through.
 #>
 function Get-FogHostRefusal {
     param([hashtable]$Ini)

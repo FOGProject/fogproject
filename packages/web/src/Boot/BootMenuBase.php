@@ -163,13 +163,14 @@ abstract class BootMenuBase extends FOGBase
      *
      * The primary MAC, or else the first additional one. Only a MAC that
      * service/hostinfo.php and the check-in accept: approved, not ignored for
-     * imaging, and not in the pending MAC filter.
+     * imaging, and not in the pending MAC filter. The agent's poll gives this
+     * MAC to a WinPE that the agent stages (Agent\State, #4563).
      *
      * @param Host $Host the host
      *
      * @return string the MAC, or '' when the host has none to use
      */
-    protected static function taskMac(Host $Host)
+    public static function taskMac(Host $Host)
     {
         $Mac = $Host->get('mac');
         $mac = (string)$Mac;

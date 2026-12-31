@@ -7964,7 +7964,18 @@ class OpenAPI extends FOGBase
                                                                 'properties' => [
                                                                     'web' => ['type' => 'string'],
                                                                     'pin' => ['type' => 'string'],
-                                                                    'protocol' => ['type' => 'string']
+                                                                    'protocol' => ['type' => 'string'],
+                                                                    'fogmac' => [
+                                                                        'type' => 'string',
+                                                                        'description' => _('The MAC address by '
+                                                                            . 'which WinPE asks for the task of '
+                                                                            . 'this host.')
+                                                                    ],
+                                                                    'fogtaskid' => [
+                                                                        'type' => 'string',
+                                                                        'description' => _('The ID of the task '
+                                                                            . 'that WinPE runs.')
+                                                                    ]
                                                                 ]
                                                             ]
                                                         ]
