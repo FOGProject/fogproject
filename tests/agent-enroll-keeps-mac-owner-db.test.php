@@ -444,4 +444,28 @@ foreach (['pending', 'issued'] as $state) {
     }
 }
 
+// More MACs than MachineIdentity::MAX_MACS: a conflict with no host on both
+// paths, also on a later poll. 64 is still a normal request.
+$many = static function ($count) {
+    $list = [];
+    for ($i = 0; $i < $count; $i++) {
+        $list[] = sprintf('02:45:08:%02x:%02x:%02x', $count, $i >> 8, $i & 255);
+    }
+
+    return $list;
+};
+foreach (['old' => false, 'dir' => true] as $path => $feature) {
+    list($poll, $fp) = enrollMacAgent("long-$path", $many(65), $feature);
+    $hosts = $hostCount();
+    $answer = $poll();
+    $t->check("$path, 65 MACs: a pending conflict (got: $answer)", $waiting('identity-conflict') === $answer);
+    $answer = $poll();
+    $t->check("$path, 65 MACs: the later poll is the same (got: $answer)", $waiting('identity-conflict') === $answer);
+    $t->check("$path, 65 MACs: no host", $conflict === $row($fp) && $hosts === $hostCount());
+}
+list($poll, $fp) = enrollMacAgent('long-ok', $many(64));
+$answer = $poll();
+$t->check("64 MACs: pending as an unknown host (got: $answer)", $waiting('unknown-host') === $answer);
+$t->check('64 MACs: the new host has each', 64 === count($macsOf($row($fp)[0] ?? 0)));
+
 $t->finish();

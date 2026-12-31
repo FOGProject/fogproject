@@ -416,7 +416,8 @@ class Enrollment extends FOGBase
      * hosts is reported, not guessed at: the firmware's answer is kept, as
      * enforce mode would, and the admin sees the conflict as the reason.
      * A MAC host whose stored serial proves it is a different machine is
-     * not a conflict: its MAC is on a shared adapter.
+     * not a conflict: its MAC is on a shared adapter. A list of more than
+     * MachineIdentity::MAX_MACS MACs is a conflict with no host.
      *
      * @param array  $identity the identity block from the request
      * @param array  $macs     validated MACs
@@ -426,6 +427,9 @@ class Enrollment extends FOGBase
      */
     private static function _resolve(array $identity, array $macs, $os)
     {
+        if (count((array)($identity['macs'] ?? [])) > MachineIdentity::MAX_MACS) {
+            return [0, self::REASON_CONFLICT];
+        }
         $smbiosID = null;
         $ids = [];
         if ('off' !== FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS')) {
@@ -561,9 +565,13 @@ class Enrollment extends FOGBase
         $identity = json_decode((string)$Row->get('identity'), true) ?: [];
         $macs = self::_macs($identity['macs'] ?? []);
         if (empty($identity['_directoryIdentity']['required'])) {
-            // Without the feature, a conflict has no host only when no MAC
-            // was free at first contact (#4507).
-            list($hostID) = self::_resolve($identity, $macs, (string)$Row->get('os'));
+            // Without the feature, a conflict has no host when no MAC was
+            // free at first contact (#4507), or when the list is too long,
+            // which _resolve() answers the same way each time.
+            list($hostID, $reason) = self::_resolve($identity, $macs, (string)$Row->get('os'));
+            if ($hostID < 1 && self::REASON_CONFLICT === $reason) {
+                return;
+            }
         } else {
             $resolved = MachineIdentity::resolve($identity, true);
             if ('conflict' === $resolved['status']) {
