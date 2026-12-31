@@ -172,8 +172,9 @@ abstract class FOGService extends FOGBase
      */
     private $_masterCopies = [];
     /**
-     * The copies that this process started on a target that had none (#4582):
-     * 'procKey|nodeID' => stamp. Such a copy that stopped goes on.
+     * The copies that this process started and did not yet find complete
+     * (#4582): 'procKey|nodeID' => stamp. A copy that stopped goes on, also in
+     * a storage group with two masters.
      *
      * @var array
      */
@@ -1157,9 +1158,10 @@ abstract class FOGService extends FOGBase
             );
             return;
         }
-        // Two enabled masters in one group (#4582). Each can hold another copy,
-        // and a copy is replaced only when FOG knows that this node holds the
-        // current one. With one master in each group nothing below changes.
+        // Two enabled masters in one group (#4582). FOG does not know which one
+        // has the newest copy. So a node that lacks the item gets it, and a
+        // different copy is never replaced. With one master in each group
+        // nothing below changes.
         $mastersOf = [];
         $ownMasters = [];
         foreach ($StorageNodes as $target) {
@@ -1179,88 +1181,53 @@ abstract class FOGService extends FOGBase
                 return count($names) > 1;
             }
         );
-        $isCurrent = false;
-        if ('Image' === $objType && ($isShared || [] !== $mastersOf)) {
-            if ($isShared && in_array((int)$myStorageGroupID, ImageSource::pendingCaptureGroupIDs((int)$Obj->get('id')), true)) {
-                $this->stopTransfers($itemType, $procKey);
-                self::outall(
-                    ' | ' . sprintf(
-                        _('%1$s: a capture into this storage group is pending; nothing is sent'),
-                        $shownName
-                    )
-                );
-                return;
-            }
-            $holders = ImageSource::currentHolders((int)$Obj->get('id'), array_keys($ownMasters));
-            if (null !== $holders) {
-                // Each holder has the same copy. The first by name that answers
-                // sends it, so that two do not write at one time.
-                $senders = array_filter(
-                    array_intersect_key($ownMasters, array_flip($holders)),
-                    static function ($node) use ($myStorageNodeID) {
-                        if ($node->id == $myStorageNodeID) {
-                            return true;
-                        }
-                        $node = self::storageNodeItem($node->id);
-                        return $node && $node->online;
-                    }
-                );
-                $isCurrent = (int)$myStorageNodeID === key($senders);
-                if (!$isCurrent) {
-                    $this->stopTransfers($itemType, $procKey);
-                    self::outall(
-                        ' | ' . sprintf(
-                            _('%1$s: master node %2$s has the current copy, so master node %3$s sends nothing'),
-                            $shownName,
-                            addcslashes((string)$ownMasters[key($senders) ?? reset($holders)]->name, "\0..\37\177"),
-                            addcslashes((string)$myStorageNode->name, "\0..\37\177")
-                        )
-                    );
-                    return;
-                }
-            }
-        }
         // What the other masters of this group hold, as the node pass finds
-        // it: lacks, same, near (equal, but not by a full hash), differs or
-        // unknown. The group pass uses what the last node pass found. A new
+        // it: lacks, same, differs or unknown. The group pass uses what the
+        // last node pass found, and waits for it after a restart. A new
         // capture or a new snapin file starts it over.
-        $copyStamp = $objType . '|' . (int)$Obj->get('generation') . '|' . $Obj->get('hash');
+        $stampKey = $objType . '|' . (int)$Obj->get('generation') . '|';
+        $copyStamp = $stampKey . $Obj->get('hash');
         $copies = array_fill_keys(array_keys($ownMasters), 'unknown');
         unset($copies[(int)$myStorageNodeID]);
+        $isWaiting = $isShared && $master;
         if ($copyStamp === ($this->_masterCopies[$procKey]['stamp'] ?? null)) {
             $copies = array_intersect_key($this->_masterCopies[$procKey]['copies'], $copies) + $copies;
+            $isWaiting = false;
         }
-        // Whether this node sends an item that a target lacks, and whether it
-        // replaces another copy there. Null: another master sends it.
-        $mayWrite = function ($targetID) use (&$copies, $ownMasters, $myStorageNodeID, $objType): ?array {
-            $others = array_diff_key($copies, [(int)$targetID => true]);
-            if (array_intersect($others, ['differs', 'unknown'])) {
-                return ['send' => false, 'replace' => false];
-            }
-            $having = array_intersect($others, ['same', 'near']);
-            $first = key(array_intersect_key($ownMasters, $having + [(int)$myStorageNodeID => true]));
-            if ($first !== (int)$myStorageNodeID) {
+        // Whether this node sends the item to a target that lacks it. Null:
+        // another master sends it, or this pass has to wait.
+        $maySend = function ($targetID) use (&$copies, $ownMasters, $myStorageNodeID, $isWaiting): ?bool {
+            if ($isWaiting) {
                 return null;
             }
-            return [
-                'send' => true,
-                // A master that is a target itself is never replaced. A snapin
-                // and a sync item have no generation, so neither are they.
-                'replace' => 'Image' === $objType
-                    && !isset($copies[(int)$targetID])
-                    && [] !== $having
-                    && !in_array('near', $having, true)
-            ];
+            $others = array_diff_key($copies, [(int)$targetID => true]);
+            if (array_intersect($others, ['differs', 'unknown'])) {
+                return false;
+            }
+            $having = array_keys($others, 'same', true);
+            $having[] = (int)$myStorageNodeID;
+            // The first by name: the list is in that order.
+            return (int)$myStorageNodeID === key(array_intersect_key($ownMasters, array_flip($having))) ? true : null;
+        };
+        // The state that is stored for a target, null for an image.
+        $storedState = static function ($nodeID) use ($stateKind, $stateItemID): ?string {
+            return null === $stateKind
+                ? null
+                : self::_storedSyncState($stateKind, $stateItemID, (int)$nodeID);
         };
         // The targets that keep what they have, for one log line.
         $held = [];
-        $holdTarget = function ($node) use (&$held, $recordState) {
+        $holdTarget = function ($node, $isMine) use (&$held, $recordState, $storedState) {
             $held[] = addcslashes((string)$node->name, "\0..\37\177");
-            $recordState(
-                $node->id,
-                'refused',
-                _('A storage group has more than one master node, and FOG does not know which copy is current. Nothing is replaced. Keep only the master node that has the current copy.')
-            );
+            // Another master can be sending to it, and needs its own state to
+            // go on after a restart.
+            if ($isMine || !in_array($storedState($node->id), ['copying', 'running'], true)) {
+                $recordState(
+                    $node->id,
+                    'refused',
+                    _('A storage group has more than one master node, and FOG does not know which copy is current. Nothing is replaced. Keep only the master node that has the current copy.')
+                );
+            }
         };
         // The other masters first: what they hold decides about the rest.
         if ($isShared && !$master) {
@@ -1537,7 +1504,9 @@ abstract class FOGService extends FOGBase
         // the push into $StorageNode must stop now.
         $guardPush = 'Image' === $objType && $master;
         $imageIDForPush = (int)$Obj->get('id');
-        $pendingGroups = $guardPush
+        // With two masters a capture can land on a target of the own group too
+        // (#4582).
+        $pendingGroups = $guardPush || ($isShared && 'Image' === $objType)
             ? ImageSource::pendingCaptureGroupIDs($imageIDForPush)
             : [];
         // A non-primary group that holds the newest copy is a temporary
@@ -1573,23 +1542,12 @@ abstract class FOGService extends FOGBase
                 )
             );
         }
-        // With two masters, a capture can also land on the other one (#4582).
-        $isOvertaken = function () use ($isShared, $objType, $imageIDForPush, $myStorageGroupID, $myStorageNodeID, $ownMasters, $isCurrent) {
-            if (!$isShared || 'Image' !== $objType) {
-                return false;
-            }
-            if (in_array((int)$myStorageGroupID, ImageSource::pendingCaptureGroupIDs($imageIDForPush), true)) {
-                return true;
-            }
-            $holders = ImageSource::currentHolders($imageIDForPush, array_keys($ownMasters));
-            return null === $holders ? $isCurrent : !in_array((int)$myStorageNodeID, $holders, true);
-        };
-        $pushBlocked = function ($StorageNode, $nodename) use ($guardPush, $imageIDForPush, $myStorageGroupID, $shownName, $isOvertaken) {
-            if ((!$guardPush || ImageSource::pushAllowed(
+        $pushBlocked = function ($StorageNode, $nodename) use ($guardPush, $imageIDForPush, $myStorageGroupID, $shownName) {
+            if (!$guardPush || ImageSource::pushAllowed(
                 $imageIDForPush,
                 (int)$StorageNode->storagegroupID,
                 (int)$myStorageGroupID
-            )) && !$isOvertaken()) {
+            )) {
                 return false;
             }
             self::outall(
@@ -1709,17 +1667,6 @@ abstract class FOGService extends FOGBase
         // The same folders for the lftp excludes, as name => true, with each
         // spelling the source has: its disk can ignore letter case.
         $nestedNames = array_fill_keys($nested, true);
-        // The masters of the primary group that have this copy: the source goes
-        // back when all of them have it (#4582).
-        $hubSynced = 0;
-        $hubMasters = count(
-            array_filter(
-                $StorageNodes,
-                static function ($target) use ($branchHubGroupID) {
-                    return $branchHubGroupID > 0 && (int)$target->storagegroupID === $branchHubGroupID;
-                }
-            )
-        );
         foreach ($StorageNodes as $i => &$StorageNode) {
             if ($StorageNode->id == $myStorageNodeID) {
                 continue;
@@ -1828,9 +1775,7 @@ abstract class FOGService extends FOGBase
             // into that group now, and a transfer already running into it
             // stops (#2961). This runs before the running-transfer skip
             // below, which would otherwise leave the old copy writing.
-            if ($guardPush
-                && in_array((int)$StorageNode->storagegroupID, $pendingGroups, true)
-            ) {
+            if (in_array((int)$StorageNode->storagegroupID, $pendingGroups, true)) {
                 $this->stopTransfers($itemType, $procKey, $i);
                 self::outall(
                     ' | ' . sprintf(
@@ -1841,27 +1786,6 @@ abstract class FOGService extends FOGBase
                     )
                 );
                 continue;
-            }
-            // Two masters, and it is not known who has the current copy (#4582):
-            // this target gets the item only when it has none.
-            $hold = !$isCurrent && ($isShared || isset($mastersOf[(int)$StorageNode->storagegroupID]));
-            $mayFill = true;
-            $fillKey = $procKey . '|' . (int)$StorageNode->id;
-            $isOurs = $hold && $copyStamp === ($this->_fills[$fillKey] ?? null);
-            if ($hold) {
-                $may = $mayWrite($StorageNode->id);
-                $mayFill = $may['send'] ?? false;
-                $hold = empty($may['replace']);
-                // A copy that replaces files, and began when this was allowed.
-                if (!$mayFill || ($hold && !$isOurs)) {
-                    $this->stopTransfers($itemType, $procKey, $i);
-                }
-                if (!$mayFill && !$isOwnMaster) {
-                    if (null !== $may) {
-                        $holdTarget($StorageNode);
-                    }
-                    continue;
-                }
             }
             // Skip an item whose transfer is still going. Without this the
             // checks below see the half-copied remote file, delete it for a
@@ -1877,6 +1801,28 @@ abstract class FOGService extends FOGBase
                     $copies[(int)$StorageNode->id] = 'lacks';
                 }
                 continue;
+            }
+            // Two masters (#4582): this target gets the item only when it has
+            // none. A copy that this process started goes on. After a restart
+            // only the stored state tells of one, and it does not say which
+            // master sent it, so this node must also be the sender.
+            $hold = $isShared || isset($mastersOf[(int)$StorageNode->storagegroupID]);
+            $fillKey = $procKey . '|' . (int)$StorageNode->id;
+            $isOurs = false;
+            $mayFill = true;
+            if ($hold) {
+                $may = $maySend($StorageNode->id);
+                $mayFill = true === $may;
+                // The hash of a snapin can come after its copy began.
+                $isOurs = isset($this->_fills[$fillKey])
+                    ? in_array($this->_fills[$fillKey], [$copyStamp, $stampKey], true)
+                    : $mayFill && in_array($storedState($StorageNode->id), ['copying', 'running'], true);
+                if (!$mayFill && !$isOurs && !$isOwnMaster) {
+                    if (false === $may) {
+                        $holdTarget($StorageNode, isset($this->_fills[$fillKey]));
+                    }
+                    continue;
+                }
             }
             // #2429, IMAGEVERIFYREPAIR: a target that a client images from
             // right now keeps its files, and only that target is skipped. A
@@ -2433,14 +2379,13 @@ abstract class FOGService extends FOGBase
                     $myAddItem = $isSyncItem ? $realAdd : $myAdd;
                 }
             }
-            if ($hold && [] === $remotefilescheck && !$mayFill) {
+            if ([] === $remotefilescheck && !$mayFill && !$isOurs) {
                 // Another master can have it too: the next pass knows.
                 $copies[(int)$StorageNode->id] = 'lacks';
                 continue;
             }
             // Files that are there and are not from a copy of this node that
             // stopped: they are not replaced, and none is added.
-            $isOurs = $isOurs && $mayFill;
             $isKept = $hold && [] !== $remotefilescheck;
             $differs = false;
             // Only the folder in front goes: a folder below the item can have
@@ -3000,7 +2945,7 @@ abstract class FOGService extends FOGBase
                 if ($isOwnMaster) {
                     $copies[(int)$StorageNode->id] = 'differs';
                 }
-                $holdTarget($StorageNode);
+                $holdTarget($StorageNode, $isOurs || isset($this->_fills[$fillKey]));
                 continue;
             }
             $unconfirmedText = $keepReason;
@@ -3050,11 +2995,10 @@ abstract class FOGService extends FOGBase
                 );
             }
             if ($isOwnMaster) {
-                $copies[(int)$StorageNode->id] = $transfer ? 'lacks' : ($allsynced ? 'same' : 'near');
+                $copies[(int)$StorageNode->id] = $transfer ? 'lacks' : 'same';
             }
             if (!$transfer) {
                 unset($this->_fills[$fillKey]);
-                $hubSynced += $allsynced && !($isShared && $hold) ? 1 : 0;
                 // Nothing to copy. "All files synced" is true only when no
                 // file was left unconfirmed.
                 if ($allsynced) {
@@ -3070,15 +3014,23 @@ abstract class FOGService extends FOGBase
                     // keeps the branch as the source.
                     // A storage node writes nothing (ADR 0062): the main
                     // server decides (ImageSource::handBackVerified()).
-                    $isHubSynced = $branchHubGroupID > 0 && $hubSynced === $hubMasters;
-                    if ($isHubSynced && static::onStorageNodeInstall()) {
+                    if ($branchHubGroupID > 0 && $hold) {
+                        self::outall(
+                            ' | ' . sprintf(
+                                _('%1$s: a storage group has more than one master node, so the primary group does not become the source again'),
+                                $shownName
+                            )
+                        );
+                    } elseif ($branchHubGroupID > 0
+                        && static::onStorageNodeInstall()
+                    ) {
                         self::outall(
                             ' | ' . sprintf(
                                 _('%1$s: the primary group becomes the source again when Image Verify has verified the copies on both group masters'),
                                 $shownName
                             )
                         );
-                    } elseif ($isHubSynced
+                    } elseif ($branchHubGroupID > 0
                         && ImageSource::handBack(
                             $imageIDForPush,
                             (int)$myStorageGroupID,
@@ -3286,7 +3238,7 @@ abstract class FOGService extends FOGBase
                 $stdin
             );
             unset($stdin);
-            if ($hold && false !== $started) {
+            if (false !== $started) {
                 $this->_fills[$fillKey] = $copyStamp;
             }
             if (false === $started) {
@@ -4175,6 +4127,31 @@ abstract class FOGService extends FOGBase
                 $why
             )
         );
+    }
+    /**
+     * The stored sync state of an item on a target. A read that fails is
+     * logged, and answers null.
+     *
+     * @param string $kind   syncpath or snapin.
+     * @param int    $itemID The sync item or the snapin.
+     * @param int    $nodeID The target storage node.
+     *
+     * @return string|null
+     */
+    private static function _storedSyncState($kind, $itemID, $nodeID): ?string
+    {
+        try {
+            return (new SyncStateManager())->stored($kind, $itemID, $nodeID);
+        } catch (\Throwable $e) {
+            self::outall(
+                ' * ' . sprintf(
+                    _('Could not read the sync state of node %1$d: %2$s'),
+                    $nodeID,
+                    addcslashes($e->getMessage(), "\0..\37\177")
+                )
+            );
+            return null;
+        }
     }
     /**
      * Is this machine's own copy of an image recorded as Failed (#2429)?

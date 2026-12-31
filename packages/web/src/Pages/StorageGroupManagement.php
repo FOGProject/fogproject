@@ -926,7 +926,7 @@ class StorageGroupManagement extends FOGPage
         return '<div class="alert alert-warning storagegroup-two-masters" role="alert">'
             . \Initiator::e(
                 ($names ? sprintf(_('Master nodes: %s.'), implode(', ', $names)) . ' ' : '')
-                . _('This storage group has more than one master node. FOG then replaces a file on a storage node only when it knows which master node has the current copy. Keep only one master node. First make sure that it has the newest copy of each image and snapin, because the other nodes get their files from it. The replication log names the items that differ.')
+                . _('This storage group has more than one master node. FOG does not know which one has the newest files. So it copies an image or a snapin only to a node that has none, and replaces nothing. Keep only one master node. First make sure that it has the newest copy of each image and snapin, because the other nodes get their files from it. The replication log names the items that differ.')
             )
             . '</div>';
     }

@@ -56,12 +56,9 @@ eval(
     . 'class ImageSource {'
     . '  public static $source = 2;'
     . '  public static $landing = false;'
-    . '  public static $landed = 0;'
-    . '  public static function landingNodeID($image) { return self::$landed; }'
     . '  public static function isSource($group, $image) { return $group === self::$source; }'
     . '  public static function isLanding($image) { return self::$landing; }'
     . '}'
-    . 'class Route { public static $masters = [1]; public static function getIds($c, $f) { return self::$masters; } }'
     . 'class FileHashCache { public static function flush() { } }'
     . 'class ImageVerificationManager { }'
     . 'class ApiArchiveWrites { const E_UNAVAILABLE = 5001; }'
@@ -81,7 +78,6 @@ eval(
     . '  public static function serveImage($v, $m, $node, $image, $name, $gen, $folder, $root, $canBuild, $isCurrent = null, $tick = false, $nodeName = "", array $nested = []) { if (self::$throw) { throw self::$throw; } self::$canBuild = $canBuild; self::$nested = $nested; return null; }'
     . '  public static $nested = null;'
     . FogTestHarness::liftMethod($verify, '_verifyImage')
-    . FogTestHarness::liftMethod($verify, '_otherMasterHasCapture')
     . '}'
 );
 
@@ -127,18 +123,6 @@ $t->check(
     null === canBuildFor(1, 1) && false !== strpos(\FOGTest\Probe::$log, 'img7: images table is gone')
 );
 \FOGTest\Image::$throw = false;
-
-// Two masters in the group (#4582): this one is node 9, the other is 8.
-\FOGTest\Route::$masters = [8, 9];
-\FOGTest\ImageSource::$landed = 8;
-$t->check('7: the last capture is on the other master: this one does not build', false === canBuildFor(1, 1));
-foreach ([9 => 'it is on this one', 0 => 'it is not certain where', 5 => 'it is on a node that is no master here'] as $landed => $why) {
-    \FOGTest\ImageSource::$landed = $landed;
-    $t->check("7b: $why: this master builds, as before", true === canBuildFor(1, 1));
-}
-\FOGTest\Route::$masters = [9];
-\FOGTest\ImageSource::$landed = 8;
-$t->check('7c: one master in the group builds, as before', true === canBuildFor(1, 1));
 
 // An error on one image is logged and does not end the pass (#3469).
 \FOGTest\Probe::$throw = new \PDOException('Incorrect string value');

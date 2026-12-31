@@ -376,6 +376,13 @@ $t->check(
         && 'failed' === $one('syncpath', 7, 2)[0]['ssState']
 );
 
+$t->check(
+    'stored() reads the state of one item on one node, null without a row',
+    'insync' === $manager->stored('syncpath', 7, 1)
+        && 'refused' === $manager->stored('snapin', 7, 1)
+        && null === $manager->stored('snapin', 7, 2)
+);
+
 $pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 1');
 $t->check(
     'deleting a node removes its rows, and only its rows',

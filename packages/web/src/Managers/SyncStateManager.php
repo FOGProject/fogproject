@@ -124,4 +124,24 @@ class SyncStateManager extends FOGManagerController
             [$kind, $itemID, $nodeID, $state, mb_substr($message, 0, 1024)]
         ) ? $st->rowCount() : false;
     }
+    /**
+     * The state that is stored for one item on one target node.
+     *
+     * @param string $kind   syncpath or snapin.
+     * @param int    $itemID The sync item or the snapin.
+     * @param int    $nodeID The target storage node.
+     *
+     * @throws \PDOException When the read fails.
+     *
+     * @return string|null Null when there is no row.
+     */
+    public function stored(string $kind, int $itemID, int $nodeID): ?string
+    {
+        $st = self::$DB->link()->prepare(
+            'SELECT `ssState` FROM `syncStates` WHERE `ssKind` = ? AND `ssItemID` = ? AND `ssNodeID` = ?'
+        );
+        $st->execute([$kind, $itemID, $nodeID]);
+        $state = $st->fetchColumn();
+        return false === $state ? null : (string)$state;
+    }
 }

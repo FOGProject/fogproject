@@ -87,6 +87,7 @@ final class ReplicateItemsHarness
             // How the last copy of a sync item or a snapin ended (#4453).
             . FogTestHarness::liftMethod($service, '_takeSyncCopy')
             . FogTestHarness::liftMethod($service, '_recordSyncState')
+            . FogTestHarness::liftMethod($service, '_storedSyncState')
             . FogTestHarness::liftMethod($service, '_verifyPassSeconds')
             // The audit rows of the replicator (#2429, ADR 0021).
             . FogTestHarness::liftMethod($service, 'auditRepairStarted')
@@ -213,6 +214,7 @@ final class ReplicateItemsHarness
             // runs in tests/sync-state-manager.test.php. A test sets $fail to
             // make the write throw.
             . "class SyncStateManager {\n"
+            . "    public function stored(\$k, \$i, \$n) { return self::\$rows[\$k . '|' . \$i . '|' . \$n][0] ?? null; }\n"
             . "    public static \$calls = [];\n"
             . "    public static \$rows = [];\n"
             . "    public static \$fail = false;\n"
@@ -266,10 +268,6 @@ final class ReplicateItemsHarness
             . "class ImageSource {\n"
             . "    public static \$pending = [];\n"
             . "    public static \$source = [];\n"
-            // The masters that have the current copy (#4582): image ID => node
-            // IDs, absent for not known. The SQL runs in image-source-db.
-            . "    public static \$holders = [];\n"
-            . "    public static function currentHolders(int \$i, array \$ids) { return isset(self::\$holders[\$i]) ? (array_values(array_intersect(\$ids, self::\$holders[\$i])) ?: null) : null; }\n"
             . "    public static \$queue = [];\n"
             . "    public static \$asked = [];\n"
             // The branch sender rules (D6): \$primary is the primary group;

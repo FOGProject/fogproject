@@ -260,7 +260,7 @@ if (1 !== preg_match('/NodeWrites::route\(\[\'op\' => \'syncCycle\'/', $fr)) {
 // its two callers is a replicator pass that a storage node install leaves first.
 $svc = (string)file_get_contents($root . '/web/src/Service/FOGService.php');
 if (1 !== substr_count($svc, 'ImageSource::handBack(')
-    || 1 !== preg_match('/&& static::onStorageNodeInstall\(\)\s*\) \{[^{}]*\} elseif \(\$isHubSynced\s*&& ImageSource::handBack\(/', $svc)
+    || 1 !== preg_match('/&& static::onStorageNodeInstall\(\)\s*\) \{[^{}]*\} elseif \(\$branchHubGroupID > 0\s*&& ImageSource::handBack\(/', $svc)
 ) {
     $fail[] = 'FOGService calls ImageSource::handBack() without the storage-node gate before it';
 }

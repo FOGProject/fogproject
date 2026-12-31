@@ -84,6 +84,13 @@ overwrites a new capture with old files.
   of the primary group is Verified at the current generation, after the copy
   landed, with no check due. The rejected option was a node report that asks for
   the hand-back: a node could then move the source with its own word.
+- **D6b. A group with two enabled masters (#4582).** FOG refuses a second
+  master, but an older server can have one. FOG does not know which master holds
+  the newest copy, so it does not guess. When the source group or the target
+  group has two, a node that lacks the item gets it, a different copy is never
+  replaced, and D6 and D6a do not hand the source back. This holds for images,
+  snapins and sync paths. When one master is left, replication continues as
+  above.
 - **D7. One capture per image.** `Host::createImagePackage()` and the group
   capture arm refuse a second capture task for an image, with the host that
   holds the first. A capture of one image by two hosts would write two uploads
