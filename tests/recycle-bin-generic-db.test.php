@@ -23,6 +23,8 @@
  *    are outside the caller's sites, no REST route that restores;
  *  - two at once: restore and the retention sweep, restore and purge, two
  *    restores;
+ *  - a database fault: a restore and a purge answer 500 with a reference, and
+ *    the server log has the cause under it (#4630);
  *  - fails open: a missing table (a null constraintSnapshot() is in
  *    tests/recycle-policy.test.php);
  *  - edge input: a name a live object now holds, a truncated snapshot, an
@@ -523,6 +525,41 @@ $t->check(
     )
 );
 $status('unreadable list: it is back with its table', 200, $page('list', ''));
+
+// --- A restore and a purge that the database refuses (#4630) -----------------
+$pdo->exec("INSERT INTO os (osID,osName) VALUES (1013,'rt-os-fault')");
+$status('database fault: delete the os', 200, $api('os', 1013));
+$faulty = $entry('os', 1013);
+$pdo->exec('RENAME TABLE `os` TO `osAway`');
+$answers = ['restore' => $page('restore', 'remitems[]=' . $faulty)];
+$pdo->exec('RENAME TABLE `osAway` TO `os`');
+$pdo->exec("CREATE TRIGGER rt_no_purge BEFORE DELETE ON deletedObjects FOR EACH ROW"
+    . " SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'rt-refused-delete'");
+$answers['purge'] = $page('purge', 'remitems[]=' . $faulty);
+$pdo->exec('DROP TRIGGER rt_no_purge');
+foreach (['restore' => '\.os\b', 'purge' => 'rt-refused-delete'] as $action => $cause) {
+    $r = $answers[$action];
+    $status("$action with a database fault: the answer is a 500", 500, $r);
+    $t->check("$action with a database fault: the answer has the text of the page, its code and a reference, and nothing else", [
+        'error' => 'The recycle bin operation failed.',
+        'code' => 'server.internal',
+        'instance' => 'urn:fog:request:ID'
+    ] === json_decode($r['body'], true));
+    $id = preg_match('/urn:fog:request:([0-9a-f]{32})/', $r['raw'], $match) ? $match[1] : 'no reference';
+    $t->check(
+        "$action with a database fault: the reference $id finds the cause: " . $r['log'],
+        1 === preg_match("/FOG API $id\\b.* recycle bin: .*SQLSTATE.*$cause/", $r['log'])
+    );
+}
+$t->check('database fault: the entry stays in Recently Deleted', $faulty > 0 && $faulty === $entry('os', 1013));
+$status('database fault: the restore works again', 200, $page('restore', 'remitems[]=' . $faulty));
+$r = $page('restore', 'remitems[]=' . $faulty);
+$status('an entry that is gone: 404', 404, $r);
+$t->check(
+    'an entry that is gone: the refusal has no reference and writes no entry: ' . $r['log'],
+    ['error' => 'That item is no longer in Recently Deleted.'] === json_decode($r['body'], true)
+    && false === strpos($r['log'], 'FOG API')
+);
 
 // --- The script folder of a storage group (#4185) ---------------------------
 $work = sys_get_temp_dir() . '/recycle-bin-scripts-' . getmypid() . '-' . bin2hex(random_bytes(4));
