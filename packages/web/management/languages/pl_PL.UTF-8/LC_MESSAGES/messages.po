@@ -290,7 +290,23 @@ msgid "%1$s: a part of the folder on this node could not be read; no file that e
 msgstr ""
 
 #, php-format
+msgid "%1$s: a storage group has more than one master node, so the primary group does not become the source again"
+msgstr ""
+
+#, php-format
 msgid "%1$s: cannot read %2$s on this node, so it is skipped; a copy on %3$s stays as it is"
+msgstr ""
+
+#, php-format
+msgid "%1$s: not copied to %2$s. A storage group has more than one master node (%3$s), and FOG does not know which copy is current. Nothing is replaced. Keep only the master node that has the current copy."
+msgstr ""
+
+#, php-format
+msgid "%1$s: not copying to %2$s now: could not check whether a capture is pending: %3$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s: nothing is deleted or copied in this pass: could not check whether a capture is pending: %2$s"
 msgstr ""
 
 #, php-format
@@ -1590,6 +1606,9 @@ msgstr "Grupa magazynowania o tej nazwie już istnieje!"
 msgid "A storage group exists with this name!"
 msgstr "Grupa magazynowania o tej nazwie już istnieje!"
 
+msgid "A storage group has more than one master node, and FOG does not know which copy is current. Nothing is replaced. Keep only the master node that has the current copy."
+msgstr ""
+
 msgid "A storage group must be selected."
 msgstr "Należy wybrać grupę magazynowania."
 
@@ -1713,6 +1732,9 @@ msgstr ""
 
 msgid "A worked example of the first one, end to end:"
 msgstr "Przykład kompletnego zastosowania pierwszej metody:"
+
+msgid "A write that gives a storage group a second enabled master node answers `request.conflict`."
+msgstr ""
 
 #, fuzzy
 msgid "A zero padded decimal string, or a JSON number on some PHP versions."
@@ -2751,6 +2773,9 @@ msgstr "Inny profil używa już tego identyfikatora."
 #, fuzzy
 msgid "Another storage node already uses this address."
 msgstr "Ten węzeł magazynowania ma już taki adres"
+
+msgid "Another storage node is the master node of this storage group, and a storage group can have only one."
+msgstr ""
 
 msgid "Another update of the list runs now. Try again when it is done."
 msgstr ""
@@ -6556,6 +6581,9 @@ msgid "FOG could not record who the accounts belong to, so it did not remove the
 msgstr ""
 
 msgid "FOG deletes the list."
+msgstr ""
+
+msgid "FOG does not check this image, because the storage group has more than one master node. Keep only one master node."
 msgstr ""
 
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
@@ -10526,6 +10554,10 @@ msgstr "Węzeł główny"
 msgid "Master node"
 msgstr "Węzeł główny"
 
+#, fuzzy, php-format
+msgid "Master nodes: %s."
+msgstr "Węzeł główny"
+
 msgid "Matches grouped by class. Each other key is a class name that holds its matching rows. A key that a plugin adds with the API_UNISEARCH_RESULTS hook is not described here."
 msgstr ""
 
@@ -11927,6 +11959,9 @@ msgstr "nie zapisano w tym pliku"
 #, fuzzy
 msgid "Not checked yet"
 msgstr "Nie zapisano"
+
+msgid "Not checked: the storage group has more than one master node. Keep only the one that has the newest copy."
+msgstr ""
 
 msgid "Not confirmed. MokManager was opened for this certificate, and nothing reported the result. Run the Enroll Secure Boot task to verify it, or set Enrolled Via to mok after you confirm it."
 msgstr "Nie potwierdzono. Otwarto MokManager dla tego certyfikatu, ale nie zgłoszono wyniku. Uruchom zadanie „Enroll Secure Boot”, aby to zweryfikować, albo ustaw sposób rejestracji na mok po ręcznym potwierdzeniu."
@@ -16533,6 +16568,10 @@ msgstr "Nazwa grupy magazynu"
 msgid "Storage Group updated!"
 msgstr "Zaktualizowano grupę magazynowania!"
 
+#, php-format
+msgid "Storage Group updated! No longer a master node, because this group has a master node already: %s."
+msgstr ""
+
 msgid "Storage Groups"
 msgstr "Grupy magazynowania"
 
@@ -16713,6 +16752,10 @@ msgstr "Ten węzeł magazynowania ma już taki adres"
 #, fuzzy, php-format
 msgid "Storage node %s does not answer over SSH. Repair that node."
 msgstr "Nie udało się skontaktować z dostawcą tożsamości"
+
+#, php-format
+msgid "Storage node %s is the master node of this storage group, and a storage group can have only one. Turn off \"Storage Node Master\" for that node first."
+msgstr ""
 
 #, fuzzy
 msgid "Storage node views"
@@ -18863,6 +18906,10 @@ msgid "The master node of this storage group is not on this machine."
 msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
 
 #, fuzzy
+msgid "The master nodes of the storage group could not be read."
+msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
+
+#, fuzzy
 msgid "The menu item to clone does not exist."
 msgstr "Jedna z pozycji menu na liście nie istnieje."
 
@@ -19840,6 +19887,9 @@ msgstr ""
 
 msgid "The staged plugin no longer matches its manifest."
 msgstr "Przygotowana wtyczka nie zgadza się już ze swoim manifestem."
+
+msgid "The storage group has more than one master node, so FOG does not check a new capture. Keep only the master node that has the current copy."
+msgstr ""
 
 msgid "The storage group of this capture has no enabled master node. Turn on \"Storage Node Master\" for one of its storage nodes."
 msgstr ""
@@ -20883,6 +20933,9 @@ msgstr "To ustawienie pozwala dodawać na komputer tylko drukarki przypisane prz
 
 msgid "This should ease migration or mass import new items."
 msgstr "Powinno to ułatwić migrację i masowy import nowych elementów."
+
+msgid "This storage group has more than one master node. FOG does not know which one has the newest files. So it copies an image or a snapin only to a node that has none, and replaces nothing. Keep only one master node. First make sure that it has the newest copy of each image and snapin, because the other nodes get their files from it. The replication log names the items that differ."
+msgstr ""
 
 msgid "This storage node already has that address"
 msgstr "Ten węzeł magazynowania ma już taki adres"
@@ -24424,10 +24477,6 @@ msgstr[2] "Problem"
 
 #~ msgid "Management Username"
 #~ msgstr "Nazwa użytkownika zarządzającego"
-
-#, fuzzy, php-format
-#~ msgid "Master node: %s (%s)"
-#~ msgstr "Węzeł główny"
 
 #~ msgid "Membership"
 #~ msgstr "Członkostwo"

@@ -280,7 +280,23 @@ msgid "%1$s: a part of the folder on this node could not be read; no file that e
 msgstr ""
 
 #, php-format
+msgid "%1$s: a storage group has more than one master node, so the primary group does not become the source again"
+msgstr ""
+
+#, php-format
 msgid "%1$s: cannot read %2$s on this node, so it is skipped; a copy on %3$s stays as it is"
+msgstr ""
+
+#, php-format
+msgid "%1$s: not copied to %2$s. A storage group has more than one master node (%3$s), and FOG does not know which copy is current. Nothing is replaced. Keep only the master node that has the current copy."
+msgstr ""
+
+#, php-format
+msgid "%1$s: not copying to %2$s now: could not check whether a capture is pending: %3$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s: nothing is deleted or copied in this pass: could not check whether a capture is pending: %2$s"
 msgstr ""
 
 #, php-format
@@ -1538,6 +1554,9 @@ msgstr "この名前のストレージグループは既に存在します！"
 msgid "A storage group exists with this name!"
 msgstr "この名前のストレージグループは既に存在します！"
 
+msgid "A storage group has more than one master node, and FOG does not know which copy is current. Nothing is replaced. Keep only the master node that has the current copy."
+msgstr ""
+
 msgid "A storage group must be selected."
 msgstr "ストレージグループを選択してください。"
 
@@ -1663,6 +1682,9 @@ msgstr ""
 
 msgid "A worked example of the first one, end to end:"
 msgstr "最初の方法について、最初から最後までの具体例:"
+
+msgid "A write that gives a storage group a second enabled master node answers `request.conflict`."
+msgstr ""
 
 msgid "A zero padded decimal string, or a JSON number on some PHP versions."
 msgstr ""
@@ -2685,6 +2707,9 @@ msgstr "この名前のロールは既に存在します！"
 #, fuzzy
 msgid "Another storage node already uses this address."
 msgstr "この名前のストレージノードは既に存在します！"
+
+msgid "Another storage node is the master node of this storage group, and a storage group can have only one."
+msgstr ""
 
 #, fuzzy
 msgid "Another update of the list runs now. Try again when it is done."
@@ -6390,6 +6415,9 @@ msgid "FOG could not record who the accounts belong to, so it did not remove the
 msgstr ""
 
 msgid "FOG deletes the list."
+msgstr ""
+
+msgid "FOG does not check this image, because the storage group has more than one master node. Keep only one master node."
 msgstr ""
 
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
@@ -10310,6 +10338,10 @@ msgstr "マスターノード"
 msgid "Master node"
 msgstr "マスターノード"
 
+#, fuzzy, php-format
+msgid "Master nodes: %s."
+msgstr "マスターノード"
+
 msgid "Matches grouped by class. Each other key is a class name that holds its matching rows. A key that a plugin adds with the API_UNISEARCH_RESULTS hook is not described here."
 msgstr ""
 
@@ -11700,6 +11732,9 @@ msgstr "このファイルには記録されていません"
 #, fuzzy
 msgid "Not checked yet"
 msgstr "未記録"
+
+msgid "Not checked: the storage group has more than one master node. Keep only the one that has the newest copy."
+msgstr ""
 
 msgid "Not confirmed. MokManager was opened for this certificate, and nothing reported the result. Run the Enroll Secure Boot task to verify it, or set Enrolled Via to mok after you confirm it."
 msgstr "未確認です。この証明書の登録用に MokManager が開かれましたが、結果は報告されていません。Secure Boot 登録タスクを実行して確認するか、登録済みであることを確認してから「登録方法」を mok に設定してください。"
@@ -16212,6 +16247,10 @@ msgstr "ストレージグループ名"
 msgid "Storage Group updated!"
 msgstr "ストレージグループを更新しました！"
 
+#, php-format
+msgid "Storage Group updated! No longer a master node, because this group has a master node already: %s."
+msgstr ""
+
 msgid "Storage Groups"
 msgstr "ストレージグループ"
 
@@ -16380,6 +16419,10 @@ msgstr "この名前のストレージノードは既に存在します！"
 #, fuzzy, php-format
 msgid "Storage node %s does not answer over SSH. Repair that node."
 msgstr "ID プロバイダーに接続できませんでした"
+
+#, php-format
+msgid "Storage node %s is the master node of this storage group, and a storage group can have only one. Turn off \"Storage Node Master\" for that node first."
+msgstr ""
 
 #, fuzzy
 msgid "Storage node views"
@@ -18515,6 +18558,10 @@ msgid "The master node of this storage group is not on this machine."
 msgstr "このストレージグループに割り当てられたストレージノードがありません"
 
 #, fuzzy
+msgid "The master nodes of the storage group could not be read."
+msgstr "このストレージグループに割り当てられたストレージノードがありません"
+
+#, fuzzy
 msgid "The menu item to clone does not exist."
 msgstr "ファイルまたはパスが存在しません"
 
@@ -19473,6 +19520,9 @@ msgstr ""
 
 msgid "The staged plugin no longer matches its manifest."
 msgstr "準備されたプラグインの内容がマニフェストと一致しなくなりました。"
+
+msgid "The storage group has more than one master node, so FOG does not check a new capture. Keep only the master node that has the current copy."
+msgstr ""
 
 msgid "The storage group of this capture has no enabled master node. Turn on \"Storage Node Master\" for one of its storage nodes."
 msgstr ""
@@ -20500,6 +20550,9 @@ msgstr "この設定では、FOG で割り当てたプリンターだけをホ�
 
 msgid "This should ease migration or mass import new items."
 msgstr "これにより、移行や新しい項目の一括インポートが容易になります。"
+
+msgid "This storage group has more than one master node. FOG does not know which one has the newest files. So it copies an image or a snapin only to a node that has none, and replaces nothing. Keep only one master node. First make sure that it has the newest copy of each image and snapin, because the other nodes get their files from it. The replication log names the items that differ."
+msgstr ""
 
 #, fuzzy
 msgid "This storage node already has that address"
@@ -25016,10 +25069,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Management Username"
 #~ msgstr "管理ユーザー名"
-
-#, fuzzy, php-format
-#~ msgid "Master node: %s (%s)"
-#~ msgstr "マスターノード"
 
 #~ msgid "Max"
 #~ msgstr "最大"
