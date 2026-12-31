@@ -7020,9 +7020,12 @@ class OpenAPI extends FOGBase
                     '',
                     'agentenrollments',
                     _('Pending agent enrollments'),
-                    _('The enrollments of the hosts in the caller\'s sites, and '
-                        . 'those with no host, that still wait for a decision, '
-                        . 'without the CSR. What the Pending Agents page reads.'),
+                    _('The enrollments of the hosts in the caller\'s sites that '
+                        . 'still wait for a decision, without the CSR. One with '
+                        . 'no host is listed when a host in those sites, and no '
+                        . 'host outside them, has one of its MAC addresses. A '
+                        . 'caller with no site limit gets all of them. What the '
+                        . 'Pending Agents page reads.'),
                     $json(
                         [
                             'type' => 'object',

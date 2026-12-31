@@ -14,6 +14,10 @@
  * group, and any person on an install with no sites. tests/lib/site-walk.php
  * holds the two sites and their rows.
  *
+ * An agent request with no host is of the caller's sites when a host there
+ * holds one of its MACs and no host outside does (#4519). The list, the total,
+ * Approve and Deny agree about it, on the page and in the REST route.
+ *
  * Needs FOG_TEST_DSN. A run without it prints SKIP. It makes its own database,
  * fog_editfield_sitewalk_<pid>.
  *
@@ -69,7 +73,8 @@ $lists = [
     'the Pending MACs report' => [$page(Pending_MAC_List::class, 'reportRows'), [1, 2, 3], [1, 3]],
     'the REST pendingmacs list' => [$route('pendingmacs'), [1, 2, 3], [1, 3]],
     'the Pending Hosts page' => [$page(HostManagement::class, 'getPendingList'), [4, 5], [4]],
-    'the Pending Agents page' => [$page(HostManagement::class, 'getPendingAgentList'), [1, 2, 3], [1, 3]],
+    // Request 3 has no host and no MAC. Section 5 has more of its kind.
+    'the Pending Agents page' => [$page(HostManagement::class, 'getPendingAgentList'), [1, 2, 3], [1]],
     'the user tracking list' => [
         $page(ActivityManagement::class, 'getList', ['get' => ['source' => 'usertracking']]), [1, 2], [1],
     ],
@@ -310,6 +315,130 @@ $got = $act(2, $route('ids', 'usergroupmember', ['id' => 9]), true, $own);
 $t->check('a person reads their own membership, got ' . json_encode($got['ids']), [9] === $got['ids']);
 $got = $act(2, $route('assertRowsVisible', 'usergroupmember', [9]), true, $own);
 $t->check("... and a bulk write of it is not found, got {$got['status']}", 404 === $got['status']);
+
+// --- 5. The agent requests with no host (#4519) ----------------------------
+
+// Host 6 waits for approval and is in no site, as the host of a new machine.
+// MAC 3 has no host. MAC 1 waits for approval on host 1.
+$unbound = [
+    "INSERT INTO `hosts` (`hostID`, `hostName`, `hostPending`) VALUES (6, 'new', 1)",
+    "INSERT INTO `hostMAC` (`hmID`, `hmHostID`, `hmMAC`, `hmPrimary`) VALUES (5, 4, '02:00:00:00:00:05', 1), (6, 6, '02:00:00:00:00:06', 1)",
+];
+// id => [the MACs, of the north]
+$requests = [
+    11 => [['02:00:00:00:00:04'], true],
+    12 => [['02:00:00:00:00:02'], false],
+    13 => [['02:00:00:00:00:04', '02:00:00:00:00:02'], false],
+    14 => [['02:00:00:00:00:0a'], false],
+    15 => [[], false],
+    16 => [['02:00:00:00:00:06'], false],
+    17 => [['02:00:00:00:00:01'], true],
+    18 => [['02:00:00:00:00:03'], false],
+    19 => [['02:00:00:00:00:04', '02:00:00:00:00:06'], false],
+    20 => [['02:00:00:00:00:0A', '02-00-00-00-00-04'], true],
+    21 => [['02:00:00:00:00:05'], true],
+    22 => ['02:00:00:00:00:04 is not a list', false],
+];
+foreach ($requests as $id => list($macs)) {
+    // The serial is not a MAC, whatever it looks like.
+    $unbound[] = "INSERT INTO `agentEnrollment` (`aeID`, `aeFingerprint`, `aeCSR`, `aeIdentity`, `aeState`) VALUES "
+        . "($id, 'u$id', 'csr', '" . json_encode(['system_serial' => '02:00:00:00:00:04', 'macs' => $macs]) . "', 'pending')";
+}
+$ofNorth = array_keys(array_filter($requests, static function ($request) {
+    return $request[1];
+}));
+$agentPage = $page(HostManagement::class, 'getPendingAgentList');
+$agentRoute = $route('agentEnrollments');
+$agentCount = $route('getVisibleCount', 'agentenrollment', ['state' => 'pending']);
+$decide = static function ($id, $what) use ($bulk, $route) {
+    return [
+        'the page' => $bulk('pendingAgentsAjax', 'pending', ['approve' === $what ? 'approvepending' : 'deny' => 1])([$id]),
+        'the REST route' => $route('agentEnrollmentDecide', $id, $what),
+    ];
+};
+$seed = static function ($sites = true, array $more = []) use ($pdo, $unbound) {
+    siteWalkSeed($pdo, $sites);
+    foreach (array_merge($unbound, $more) as $sql) {
+        $pdo->exec($sql);
+    }
+};
+foreach (['admin' => true, 'nosites' => false, 'member' => true, 'role' => true, 'usergroup' => true] as $who => $sites) {
+    $seed($sites);
+    $limited = in_array($who, $scoped, true);
+    $want = $limited ? array_merge([1], $ofNorth) : array_merge([1, 2, 3], array_keys($requests));
+    foreach (['the page' => $agentPage, 'the REST route' => $agentRoute] as $where => $request) {
+        $got = siteWalkRun(__FILE__, $pdo, $people[$who], $request);
+        $t->check("$who: no host: the list of $where, got " . json_encode($got['ids']) . substr($got['body'], 0, 90), $want === $got['ids']);
+    }
+    $got = siteWalkRun(__FILE__, $pdo, $people[$who], $agentCount);
+    $t->check("$who: no host: the total agrees, got {$got['body']}", count($want) === json_decode($got['body'], true)['data']);
+}
+// The read of one row, which has no route for this class here.
+$seed();
+foreach ([1 => true, 2 => false] + array_combine(array_keys($requests), array_column($requests, 1)) as $id => $north) {
+    $got = siteWalkRun(__FILE__, $pdo, 2, ['kind' => 'get', 'class' => 'agentenrollment', 'id' => $id]);
+    $t->check(
+        "no host: a read of request $id alone " . ($north ? 'works' : 'is not found') . ", got {$got['status']}",
+        $north ? $id === (int)(json_decode($got['body'], true)['id'] ?? 0) : 404 === $got['status']
+    );
+}
+foreach (['admin', 'member'] as $who) {
+    foreach ($requests as $id => list(, $north)) {
+        foreach (['deny', 'approve'] as $what) {
+            foreach ($decide($id, $what) as $where => $request) {
+                $got = $act($people[$who], $request, true, $unbound);
+                $seen = 'admin' === $who || $north;
+                // A request with no host has nothing to approve.
+                $answer = $seen ? ('deny' === $what ? 200 : ('the page' === $where ? 400 : 409)) : 404;
+                $t->check(
+                    "$who: no host: $what request $id on $where answers $answer, got {$got['status']} " . substr($got['body'], 0, 90),
+                    $answer === $got['status'] || (200 === $answer && in_array($got['status'], [0, 202], true))
+                );
+                $t->check(
+                    "$who: no host: $what request $id on $where changes what it says, got " . json_encode($got['changed']),
+                    ('deny' === $what && $seen ? ["agentEnrollment:$id"] : []) === $got['changed']
+                );
+            }
+        }
+    }
+}
+foreach ($decide(12, 'deny') as $where => $request) {
+    $hidden = $act(2, $request, true, $unbound);
+    $missing = $act(2, $decide(999, 'deny')[$where], true, $unbound);
+    $t->check("no host: a hidden request answers as a missing one on $where", siteWalkSaid($missing) === siteWalkSaid($hidden));
+}
+$got = $act(2, $bulk('pendingAgentsAjax', 'pending', ['deny' => 1])([11, 12]), true, $unbound);
+$t->check('no host: a hidden request refuses the whole batch, got ' . json_encode($got['changed']), 404 === $got['status'] && [] === $got['changed']);
+// A read that fails shows nothing and decides nothing.
+foreach (['the requests' => 'AS `identity` FROM', 'the owners' => 'AS `mac`, ('] as $what => $text) {
+    $seed();
+    $got = siteWalkRun(__FILE__, $pdo, 2, $agentPage + ['fail' => $text]);
+    $t->check(
+        "no host: the read of $what fails: the list has the rows with a host only, got " . json_encode($got['ids']),
+        [1] === $got['ids'] && false !== strpos(implode("\n", $got['sql']), $text)
+    );
+    foreach ($decide(11, 'deny') as $where => $request) {
+        $got = $act(2, $request + ['fail' => $text], true, $unbound);
+        $t->check(
+            "no host: the read of $what fails: Deny on $where is not found, got {$got['status']} " . json_encode($got['changed']),
+            404 === $got['status'] && [] === $got['changed']
+        );
+    }
+}
+// Hundreds of requests cost a few block reads, not a query each.
+$seed();
+$few = count(siteWalkRun(__FILE__, $pdo, 2, $agentRoute)['sql']);
+$rows = [];
+for ($i = 100; $i < 700; $i++) {
+    $rows[] = "($i, 'm$i', 'csr', '{\"macs\":[\"02:00:00:00:00:04\",\"02:00:00:01:" . sprintf('%02x:%02x', $i >> 8, $i & 255) . "\"]}', 'pending')";
+}
+$seed(true, ['INSERT INTO `agentEnrollment` (`aeID`, `aeFingerprint`, `aeCSR`, `aeIdentity`, `aeState`) VALUES ' . implode(', ', $rows)]);
+$got = siteWalkRun(__FILE__, $pdo, 2, $agentRoute);
+$t->check(
+    'no host: 600 more requests are listed, got ' . count((array)$got['ids']),
+    count($ofNorth) + 601 === count((array)$got['ids'])
+);
+$t->check("no host: ... with a few more queries, got $few and then " . count($got['sql']), count($got['sql']) <= $few + 4);
 
 if ('--capture' === ($argv[1] ?? '')) {
     file_put_contents($fixture, json_encode($captured, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
