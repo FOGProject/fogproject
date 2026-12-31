@@ -1174,11 +1174,12 @@ class Registration extends FOGBase
      * quickreg or full reg.
      *
      * @param $quickReg bool Is this from quick registration
+     * @param $shutdown bool Whether the task ends with a shutdown (#4609)
      *
      * @throws Exception
      * @return void
      */
-    private static function _deployHost($quickReg = false)
+    private static function _deployHost($quickReg = false, $shutdown = false)
     {
         $registrant = self::_registrant();
         if (!$registrant->isValid() && !$quickReg) {
@@ -1209,7 +1210,7 @@ class Registration extends FOGBase
         $creator = $registrant->isValid()
             ? $registrant->get('name')
             : Audit::MACHINE_ACTOR;
-        self::queueDeploy(self::$Host, $creator);
+        self::queueDeploy(self::$Host, $creator, 'AutoRegTask', $shutdown);
     }
     /**
      * Queue the deploy task of a host that was just registered or replaced.
@@ -1221,6 +1222,8 @@ class Registration extends FOGBase
      * @param Host   $Host     the host to image
      * @param string $username the task's creator
      * @param string $taskName the task's name, before the host and the time
+     * @param bool   $shutdown whether the task ends with a shutdown, for a
+     *                         registration profile that says so (#4609)
      *
      * @throws \Exception always; the message is the outcome
      * @return void
@@ -1228,7 +1231,8 @@ class Registration extends FOGBase
     public static function queueDeploy(
         Host $Host,
         $username,
-        $taskName = 'AutoRegTask'
+        $taskName = 'AutoRegTask',
+        $shutdown = false
     ) {
         if (!$Host->get('token')) {
             $Host->getManager()->update(
@@ -1268,7 +1272,7 @@ class Registration extends FOGBase
         $task = $Host->createImagePackage(
             $tasktype,
             $taskName,
-            false,
+            $shutdown,
             false,
             true,
             false,
@@ -1571,7 +1575,11 @@ class Registration extends FOGBase
                         _('Done, without imaging!')
                     );
                 }
-                self::_deployHost(true);
+                // Only this task: the host and its later tasks do not change.
+                self::_deployHost(
+                    true,
+                    null !== $profile && (bool)$profile->get('shutdown')
+                );
             } catch (\Exception $e) {
                 echo $e->getMessage();
             }

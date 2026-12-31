@@ -431,6 +431,26 @@ $t->check('and it did ask', [] !== StoreIdSsh::$signIns);
 $start($onStore + ['ngmGroupID' => 2]);
 $body(['ids' => [3], 'storagegroupID' => 4]);
 $is('control: one of the two alone is refused', [$refused, [], '2'], [$join(), $inside->getArrayCopy(), (string)$row(3)['ngmGroupID']]);
+
+// A node with an empty required setting opens for its repair (#4571).
+$broken = ['ngmPass' => ''];
+$start($broken);
+$body(['pass' => 'p', 'path' => "$disk/nas/images", 'ftppath' => "$disk/nas/images"]);
+$is('REST: the repair of a broken node is refused too, and nothing is asked in the transaction', [$refused, [], ''], [
+    $edit(), $inside->getArrayCopy(), $row(3)['ngmPass']
+]);
+$start($broken);
+$body(['pass' => 'p', 'path' => "$disk/nas/images", 'ftppath' => "$disk/nas/images", 'storagegroupID' => 2]);
+$is('control: with the group of the other node it is repaired', ['saved', true], [$edit(), '' !== $row(3)['ngmPass']]);
+$start($broken + $onStore + ['ngmGroupID' => 2]);
+$body(['ids' => [3], 'storagegroupID' => 3, 'pass' => 'p']);
+$is('REST bulk edit: the same', [$refused, [], '2'], [$join(), $inside->getArrayCopy(), (string)$row(3)['ngmGroupID']]);
+// The page sends only the fields that changed, so the address is the stored one.
+$start($broken + $onStore + ['ngmGroupID' => 2]);
+$base = $item('StorageNode', 3)->editBaselineData()['fields'];
+$is('a save of the page: the same, with the stored address', [$refused, '10.9.0.3'], [
+    $try([$item('StorageNode', 3)->setEditBaseline($base)->set('pass', 'p')->set('storagegroupID', 3), 'save']), StoreIdSsh::$connects[0] ?? null
+]);
 $body([]);
 
 // ---- the import ---------------------------------------------------------------

@@ -3436,8 +3436,9 @@ final class RouteEntityWrite extends FOGBase
             };
             $node = new StorageNode($id);
             // The stored password never goes to a new target. The edit itself
-            // refuses this body too (_assertStorageNodePassword()).
-            if (!$node->isValid() || null !== $node->targetChangeRefusal(
+            // refuses this body too (_assertStorageNodePassword()). canOpen(),
+            // because an edit can repair a node that is not valid (#4571).
+            if (!$node->canOpen() || null !== $node->targetChangeRefusal(
                 '' === $text('pass'),
                 isset($settings['ip']) ? $text('ip') : $node->get('ip'),
                 isset($settings['user']) ? $text('user') : $node->get('user'),
