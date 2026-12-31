@@ -861,8 +861,8 @@ class RecycleBin extends FOGBase
             try {
                 $snapshot = json_decode((string)$row['doSnapshot'], true, 512, JSON_THROW_ON_ERROR);
             } catch (\JsonException $e) {
-                // A restore stops below. A purge goes on with no site, so only a
-                // user without a site limit passes the scope check.
+                // A restore stops below. A purge goes on, and the scope check
+                // there does not need the copy.
                 $snapshot = null;
             }
             if (!is_array($snapshot)) {
@@ -870,9 +870,15 @@ class RecycleBin extends FOGBase
                     throw new \RuntimeException(_('The saved copy cannot be read.'), 409);
                 }
                 $snapshot = [];
+                // The copy names the sites of a user or a group. Unknown sites
+                // are not "no site": 0 is a site that nobody is in, so only a
+                // user without a site limit passes (#4504). An image or another
+                // type without sites follows its usual rule, which is the
+                // delete permission.
+                $sites = [0];
             }
             $objectID = (int)$row['doObjectID'];
-            $sites = RecyclePolicy::membershipSites($entry['node'], $snapshot);
+            $sites = $sites ?? RecyclePolicy::membershipSites($entry['node'], $snapshot);
             if (!RecyclePolicy::archivedInScope($entry, $objectID, $sites)) {
                 throw new \RuntimeException(_('The saved item is outside your scope.'), 403);
             }

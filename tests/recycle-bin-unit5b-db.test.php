@@ -648,4 +648,22 @@ foreach (['oidcIdentity' => $ldap, 'ldapIdentity' => $oidc] as $table => $want) 
     );
 }
 
+// --- #4504: a copy that cannot be read --------------------------------------
+// The install has no site now, and this copy was saved with one. A caller
+// with no site may not purge it. The same must hold when nobody can read
+// which sites it had.
+$pdo->exec('DELETE FROM sites');
+$insert = $pdo->prepare('INSERT INTO deletedObjects (doType,doObjectID,doName,doSnapshot,doDeletedBy,doDeletedAt) VALUES (?,?,?,?,1,NOW())');
+$insert->execute(['usergroup', 7901, 'u5b-readable', json_encode(['version' => 1, 'tables' => ['siteUserGroupMembers' => [['sugmSiteID' => 5]]]])]);
+$insert->execute(['usergroup', 7902, 'u5b-no-copy', '{bad']);
+$insert->execute(['image', 7903, 'u5b-image', '{bad']);
+$groupGrants = ['BIN_GRANTS' => 'usergroup.view,usergroup.delete'];
+foreach ([7901 => 'a copy with a site', 7902 => 'a copy that cannot be read'] as $id => $what) {
+    $status("$what: usergroup.delete alone cannot purge it", 403, $page('purge', 'remitems[]=' . $entry('usergroup', $id), $groupGrants));
+    $t->check("$what: the entry stays", $entry('usergroup', $id) > 0);
+}
+$status('a copy that cannot be read: a full administrator purges it', 200, $page('purge', 'remitems[]=' . $entry('usergroup', 7902)));
+$status('an image has no site: image.delete purges it, as it deletes a live one', 200,
+    $page('purge', 'remitems[]=' . $entry('image', 7903), ['BIN_GRANTS' => 'image.view,image.delete']));
+
 $t->finish();
