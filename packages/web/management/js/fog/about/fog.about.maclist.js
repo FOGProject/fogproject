@@ -65,7 +65,7 @@
             if (res.count !== undefined) {
               $('#lookupcount').text(res.count);
             }
-            reason.text(res.error).removeClass('d-none');
+            reason.text($.apiErrorText(res)).removeClass('d-none');
             // The button lost the focus when it was turned off, and Esc works
             // only with the focus in the dialog.
             confirmBtn.trigger('focus');

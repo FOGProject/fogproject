@@ -994,7 +994,7 @@
                         + $.escapeHtml(
                             String(
                                 (jqXHR.responseJSON
-                                    && jqXHR.responseJSON.error)
+                                    && $.apiErrorText(jqXHR.responseJSON))
                                 || jqXHR.statusText
                                 || 'Request failed'
                             )
