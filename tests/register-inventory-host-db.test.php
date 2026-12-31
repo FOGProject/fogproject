@@ -57,7 +57,8 @@ if ('' !== $file) {
         });
     }
     $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/' . $file);
-    eval('?>' . str_replace("require '../commons/base.inc.php';", '', $src));
+    FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
+    eval('?>' . preg_replace("#^\h*require '(\.\./)+commons/base\.inc\.php';#m", '', $src));
     exit;
 }
 
@@ -348,5 +349,100 @@ foreach (['a tie' => [NIC, DOCK], 'a MAC of no host' => [FREE]] as $what => $mac
     $isRefused("$what, the read of the maintenance flag fails", $r, $dump());
     $t->check("$what, the read of the maintenance flag: it did fail" . $show($r), false !== strpos($r['log'], 'zz_failed_read'));
 }
+
+// 7. One shared adapter, register mode: NIC is the primary MAC of host 1, and
+//    the serial contradicts host 1. The hardware decides, and every check runs
+//    on the host of the hardware.
+$reset('register', [], 1);
+$r = $register([NIC], $new);
+$id = (int)$pdo->query('SELECT MAX(hostID) FROM hosts')->fetchColumn();
+$t->check('one shared adapter of an old host: a new host' . $show($r), $id > 3);
+$isStored('one shared adapter of an old host, the inventory after the registration', $inventory([NIC], $new), $id);
+$t->check('one shared adapter: one line in the log names both hosts' . $show($r = $inventory([NIC], $new)), 1 === preg_match_all('/FOG host identity \(inventory, register\).*zz-nic.*SMBIOS decides/', $r['log']));
+$reset('register', [1], 1);
+$isRefused('one shared adapter of a fresh host, the hardware names an old host, no token', $inventory([NIC], $other), $dump());
+$reset('register', [3], 1);
+$isStored('one shared adapter of an old host, the hardware names a fresh host, no token', $inventory([NIC], $other), 3);
+$reset('register', [1, 3], 1);
+$task(1, '', 60);
+$isStored('one shared adapter, an old task of the owner does not count', $inventory([NIC], $other), 3);
+$reset('register', [1, 3], 1);
+$task(3, '', 60);
+$isRefused('one shared adapter, a task older than the host of the hardware', $inventory([NIC], $other), $dump());
+$reset('register', [1, 2, 3], 1);
+$isRefused('one shared adapter, the hardware names no host', $inventory([NIC], $new), $dump());
+$isRefused('one shared adapter, the serial contradicts the host of the UUID', $inventory([NIC], $copied), $dump());
+foreach (['hostMaintenanceOnly', 'hostPending'] as $column) {
+    $reset('register', [1, 2, 3], 1);
+    $pdo->exec("UPDATE hosts SET $column = 1 WHERE hostID = 3");
+    $isRefused("one shared adapter, $column on the host of the hardware", $inventory([NIC], $other), $dump());
+}
+$reset('register', [], 1);
+$task(1, REPORT_TOKEN);
+$isRefused('one shared adapter, the token of its owner', $inventory([NIC], $other, REPORT_TOKEN), $dump());
+$task(3, strrev(REPORT_TOKEN));
+$isRefused('one shared adapter, the token of its owner, and both hosts have a task', $inventory([NIC], $other, REPORT_TOKEN), $dump());
+$isStored('one shared adapter, the token of the host of the hardware', $inventory([NIC], $other, strrev(REPORT_TOKEN)), 3);
+foreach (['log', 'enforce'] as $mode) {
+    $reset($mode, [1], 1);
+    $isStored("$mode, one shared adapter: the MAC decides, as before", $inventory([NIC], $other), 1);
+}
+
+// 8. A failed read refuses also when a MAC finds the host.
+foreach (['the MAC of one host' => OTHER, 'one shared adapter' => NIC] as $what => $mac) {
+    $refused = 0;
+    for ($n = 1; $n < 80; $n++) {
+        $reset('register', [3], 1);
+        $r = $inventory([$mac], $other, '', $fail($n));
+        if (false === strpos($r['log'], 'zz_failed_read')) {
+            break;
+        }
+        $done = 'Done' === trim($r['body']);
+        $refused += $done ? 0 : 1;
+        $t->check("$what, failed read $n: the right host or no host, got " . json_encode($stored()) . $show($r), $done ? [3] === $stored() : [] === array_diff($stored(), [3]));
+    }
+    $t->check("$what: reads failed and were refused, $refused of " . ($n - 1), $refused > 3 && $n < 80);
+    foreach (['register', 'off'] as $mode) {
+        if ('off' === $mode && NIC === $mac) {
+            continue;
+        }
+        $reset($mode, [3], 1);
+        $task(3, '', 60);
+        $r = $inventory([$mac], $other, '', $fail(1, '/^SELECT `taskID` FROM `tasks`/'));
+        $isRefused("$what, $mode, the read of the tasks fails", $r, $dump());
+        $t->check("$what, $mode, the read of the tasks: it did fail" . $show($r), false !== strpos($r['log'], 'zz_failed_read'));
+    }
+}
+
+// 9. Whose task and token it is, through the real boot, key and hostinfo
+//    requests. Boot takes the task of the host of the hardware, and puts the
+//    MAC of that host on the kernel line. FOS then asks for the key and the
+//    token with the MACs of its adapters, so it gets those of their owner.
+foreach (['FOG_WEB_HOST' => '192.0.2.1', 'FOG_TFTP_HOST' => '192.0.2.1', 'FOG_TFTP_PXE_KERNEL' => 'bzImage', 'FOG_PXE_BOOT_IMAGE' => 'init.xz', 'FOG_KERNEL_LOGLEVEL' => '4'] as $key => $value) {
+    $setting->execute([$key, $value]);
+}
+$pdo->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (1, 'default')");
+$pdo->exec("INSERT INTO nfsGroupMembers (ngmID, ngmMemberName, ngmGroupID, ngmIsMasterNode, ngmIsEnabled, ngmHostname, ngmRootPath, ngmFTPPath, ngmMaxClients, ngmUser, ngmPass) VALUES (1, 'node', 1, 1, 1, '192.0.2.1', '/images', '/images', 10, 'x', 'x')");
+$pdo->exec("INSERT INTO taskTypes (ttID, ttName, ttIcon, ttType, ttKernelArgs) VALUES (10, 'Hardware Inventory', 'x', 'fog', 'mode=inventory')");
+$hostinfo = static function (array $macs) use ($send, $b64): array {
+    $key = trim($send('status/hostgetkey.php', 'mac=' . $b64(implode('|', $macs)))['body']);
+    $r = $send('service/hostinfo.php', 'sysuuid=x&mac=' . implode('|', $macs) . "&hosttoken=$key&taskinfo=1&content=1&report=1");
+    preg_match("/export fogreporttoken='([0-9a-f]{64})'/", $r['body'], $m);
+    return [$m[1] ?? '', $r];
+};
+$reset('register', [], 1);
+$pdo->exec("INSERT INTO tasks (taskID, taskName, taskHostID, taskStateID, taskTypeID) VALUES (81, 'zz-task', 1, 1, 10), (83, 'zz-task', 3, 1, 10)");
+$r = $send('service/ipxe/boot.php', $join(['arch' => 'x86_64', 'platform' => 'efi', 'mac0' => NIC, 'sysuuid' => $other[0], 'sysserial' => $other[1]]));
+$t->check('boot, one shared adapter: the kernel line has the MAC of the host of the hardware' . $show($r), false !== strpos($r['body'], 'mac=' . OTHER) && false === strpos($r['body'], 'mac=' . NIC));
+$hash = static function (int $id) use ($pdo): string {
+    return (string)$pdo->query("SELECT taskReportTokenHash FROM tasks WHERE taskID = $id")->fetchColumn();
+};
+list($token, $r) = $hostinfo([NIC]);
+$t->check('hostinfo by the adapter: the token is the one of its owner' . $show($r), '' !== $token && hash('sha256', $token) === $hash(81) && '' === $hash(83)
+    && false !== strpos($r['body'], "export mac='" . NIC . "'"));
+$isRefused('the inventory with that token', $inventory([NIC], $other, $token), $dump());
+list($token, $r) = $hostinfo([OTHER]);
+$t->check('hostinfo by the MAC of the kernel line: the token of the host of the hardware' . $show($r), '' !== $token && hash('sha256', $token) === $hash(83));
+$isStored('the inventory with that token, by the adapter', $inventory([NIC], $other, $token), 3);
 
 $t->finish();

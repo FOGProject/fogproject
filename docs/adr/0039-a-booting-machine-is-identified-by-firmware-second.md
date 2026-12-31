@@ -177,11 +177,23 @@ sure, and only when told to.**
 9. **The inventory after a registration finds the host of the registration**
    (added 2026-12-30, #4522). FOS posts it with the MACs of the computer, not
    with the MAC of the host. So a new computer with a generated MAC was
-   refused. `service/inventory.php` now settles a tie as registration does.
-   When no host has a MAC, it uses a unique firmware match in `enforce` and
-   `register` only, and never one whose stored serial contradicts the reported
-   one. The maintenance check, the report token and the registration window
-   then run on that host. A failed read refuses the post.
+   refused. `service/inventory.php` now decides the host first, in one place:
+
+   - The MACs name one host: that host. In `register`, when the reported serial
+     contradicts that host, the firmware decides (forum 18319).
+   - The MACs tie: `settleMacTie()`, as at registration.
+   - No host has a MAC: the firmware decides, in `enforce` and `register` only.
+
+   The firmware decides only with a unique match on a host that is not pending
+   and whose stored serial does not contradict the reported one. Else nothing
+   is written.
+
+   The maintenance check, the report token and the registration window then run
+   on that host only. Before, a serial clash was checked on the owner of the
+   MAC and written to the other host. So a new computer on the adapter of an
+   old host was refused, and the adapter of a fresh host opened an old one.
+   A token of the owner of the adapter is no proof for the other host. A
+   failed read refuses the post in every case.
 
 ## Why log mode first
 

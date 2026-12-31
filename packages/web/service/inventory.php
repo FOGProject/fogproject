@@ -92,7 +92,7 @@ try {
     }
     $failedQueries = PDODB::$failedQueries;
     $smbiosMode = SmbiosIdentity::mode(FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
-    $byHardware = false;
+    // The host of the post is decided here only. Every check below runs on it.
     try {
         // The host is not required here, so "no host" is not an exception
         // that a database error could look like.
@@ -103,24 +103,52 @@ try {
         if (FOGCore::$Host->get('pending')) {
             throw new \Exception(_('Invalid Host'));
         }
-        // No host has a MAC of the computer. Registration then uses the
-        // hardware in enforce and register mode only.
-        if (!FOGCore::$Host->isValid() && SmbiosIdentity::enforces($smbiosMode)) {
+        // Two cases go by the hardware, as at registration:
+        // - Register mode (forum 18319): the MAC of a shared USB adapter
+        //   belongs to another host, and the reported serial contradicts the
+        //   serial of that host.
+        // - Enforce and register mode: no host has a MAC of the computer.
+        $macID = (int)FOGCore::$Host->get('id');
+        $clash = 'register' === $smbiosMode
+            ? MachineIdentity::serialClash($macID, $posted)
+            : null;
+        if (null !== $clash
+            || ($macID < 1 && SmbiosIdentity::enforces($smbiosMode))
+        ) {
             $hostID = (int)HostManager::resolveHostBySmbios($posted);
-            if ($hostID > 0 && null === MachineIdentity::serialClash($hostID, $posted)) {
-                FOGCore::$Host = new Host($hostID);
-                $byHardware = true;
+            // A copied UUID names a host that this computer is not.
+            if (null !== MachineIdentity::serialClash($hostID, $posted)) {
+                $hostID = 0;
+            }
+            if (null !== $clash || $hostID > 0) {
                 error_log(
                     sprintf(
-                        'FOG host identity (inventory, %s): MAC %s resolved no '
-                        . 'host; SMBIOS resolved "%s" (id %d); SMBIOS decides',
+                        'FOG host identity (inventory, %s): MAC %s resolved %s; '
+                        . 'SMBIOS resolved %s',
                         $smbiosMode,
                         implode(',', FOGCore::$requestMacs),
-                        FOGCore::$Host->get('name'),
-                        $hostID
+                        null !== $clash
+                            ? sprintf(
+                                '"%s" (id %d) but its %s contradicts the firmware',
+                                FOGCore::$Host->get('name'),
+                                $macID,
+                                $clash
+                            )
+                            : 'no host',
+                        $hostID > 0
+                            ? sprintf('"%s" (id %d); SMBIOS decides', (new Host($hostID))->get('name'), $hostID)
+                            : 'no host, nothing stored'
                     )
                 );
             }
+            // The inventory of one machine must not replace the inventory of
+            // another.
+            if (null !== $clash && $hostID < 1) {
+                throw new \Exception(
+                    _('This machine is not the host its MAC belongs to')
+                );
+            }
+            FOGCore::$Host = new Host($hostID);
         }
     } catch (MacTie $tie) {
         $hostID = (int)HostManager::settleMacTie($tie, $posted, 'inventory');
@@ -128,7 +156,6 @@ try {
             throw $tie;
         }
         FOGCore::$Host = new Host($hostID);
-        $byHardware = true;
     }
     if (!FOGCore::$Host->isValid()) {
         throw new \Exception(_('Invalid Host'));
@@ -138,10 +165,10 @@ try {
     if (FOGCore::$Host->isMaintenanceOnly()) {
         throw new \Exception(_('Invalid Host'));
     }
-    // The report token of the host's task (#2549). Before the register-mode
-    // redirect and the audit row, so a refused post writes nothing. The
-    // token is checked against the host found above, by its MACs or by its
-    // hardware: the host that booted with the task. A post with no token is
+    // The report token of the host's task (#2549). Before the audit row, so a
+    // refused post writes nothing. The token is checked against the host that
+    // the inventory is written to. The task of another host, such as the
+    // owner of a shared adapter, is no proof. A post with no token is
     // accepted only in the registration window: the host is no older than
     // HOST_TOKEN_TTL, and no active task of it is older than the host. A post
     // that carries a token is decided by the token, inside the window too.
@@ -189,42 +216,9 @@ try {
         }
     }
     // Most failed reads do not throw. They look like no host, no task or no
-    // reservation, so the hardware must not pick a host after one.
-    if ($byHardware && $failedQueries !== PDODB::$failedQueries) {
+    // reservation, so nothing is written after one.
+    if ($failedQueries !== PDODB::$failedQueries) {
         throw new \Exception(_('Invalid Host'));
-    }
-    // Register mode (forum 18319). After a registration, FOS posts the
-    // inventory with the MAC of the NIC it booted through. The MAC of a
-    // shared USB adapter belongs to another host. If the reported serial
-    // contradicts the serial of that host, the firmware decides the host.
-    // If the firmware names no host, nothing is written. The inventory of
-    // one machine must not replace the inventory of another. A host that the
-    // hardware named above passed this check there.
-    if ($smbiosMode === 'register' && !$byHardware) {
-        $macID = (int)FOGCore::$Host->get('id');
-        $clash = MachineIdentity::serialClash($macID, $posted);
-        if (null !== $clash) {
-            $otherID = (int)HostManager::resolveHostBySmbios($posted);
-            $moved = $otherID > 0 && $otherID !== $macID;
-            error_log(
-                sprintf(
-                    'FOG host identity (inventory, register): MAC resolved '
-                    . '"%s" (id %d) but its %s contradicts the firmware; %s',
-                    FOGCore::$Host->get('name'),
-                    $macID,
-                    $clash,
-                    $moved
-                        ? sprintf('stored on SMBIOS host id %d', $otherID)
-                        : 'no SMBIOS host, nothing stored'
-                )
-            );
-            if (!$moved) {
-                throw new \Exception(
-                    _('This machine is not the host its MAC belongs to')
-                );
-            }
-            FOGCore::$Host = new Host($otherID);
-        }
     }
     // Before the fields are set, so the auditChange rows carry what moved.
     // On a re-inventory that is the whole point: a swapped disk, a changed
