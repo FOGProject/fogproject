@@ -26,6 +26,7 @@ use FOG\Items\TaskType;
 use FOG\Managers\GroupPowerManagementManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\Route;
+use FOG\TaskHandling\FosScreen;
 use FOG\Util\FirmwareAfterDeploy;
 
 /**
@@ -642,6 +643,12 @@ class TaskScheduler extends FOGService
         // Not in _commonOutput(): its switch turns scheduled tasks off, and a
         // wish to turn a share off must still reach the node.
         $this->_startShareWorker();
+        // Not in it either: the screen of a task that ended is not kept (#4012).
+        try {
+            FosScreen::purge();
+        } catch (\Throwable $e) {
+            self::outall(' * ' . _('Could not delete the screens of ended tasks') . ': ' . $e->getMessage());
+        }
         $this->_commonOutput();
         parent::serviceRun();
     }

@@ -50,9 +50,9 @@ final class FosScreen extends FOGBase
      */
     const WATCHED_FOR = 10;
     /**
-     * The last screen of a task is kept for a week.
+     * A post sooner than this after the last one is not stored.
      */
-    const KEEP_SECONDS = 604800;
+    const MIN_SECONDS = 2;
 
     /**
      * The screen in a body, checked.
@@ -92,7 +92,15 @@ final class FosScreen extends FOGBase
     {
         $link = self::$DB->link();
         $now = time();
-        $link->prepare('DELETE FROM `taskScreens` WHERE `tscTime` < ?')->execute([$now - self::KEEP_SECONDS]);
+        $get = $link->prepare('SELECT `tscTime`, `tscViewTime` FROM `taskScreens` WHERE `tscTaskID` = ?');
+        $get->execute([$taskID]);
+        $row = $get->fetch(\PDO::FETCH_ASSOC) ?: ['tscTime' => 0, 'tscViewTime' => 0];
+        $next = (int)$row['tscViewTime'] >= $now - self::WATCHED_FOR
+            ? self::WATCHED_SECONDS
+            : self::IDLE_SECONDS;
+        if ($now - (int)$row['tscTime'] < self::MIN_SECONDS) {
+            return $next;
+        }
         $put = $link->prepare(
             'INSERT INTO `taskScreens` (`tscTaskID`, `tscRows`, `tscCols`, `tscData`, `tscTime`, `tscViewTime`)'
             . ' VALUES (?, ?, ?, ?, ?, 0) ON DUPLICATE KEY UPDATE `tscRows` = VALUES(`tscRows`),'
@@ -102,11 +110,28 @@ final class FosScreen extends FOGBase
             $put->bindValue($i + 1, $value, is_int($value) ? \PDO::PARAM_INT : \PDO::PARAM_LOB);
         }
         $put->execute();
-        $viewed = $link->prepare('SELECT `tscViewTime` FROM `taskScreens` WHERE `tscTaskID` = ?');
-        $viewed->execute([$taskID]);
-        return (int)$viewed->fetchColumn() >= $now - self::WATCHED_FOR
-            ? self::WATCHED_SECONDS
-            : self::IDLE_SECONDS;
+        return $next;
+    }
+    /**
+     * Deletes the screens of the tasks that ended. FOGTaskScheduler calls it
+     * on each pass. It reads first and deletes by the key, so that it holds no
+     * lock that a computer or a task waits for.
+     *
+     * @return void
+     */
+    public static function purge(): void
+    {
+        $link = self::$DB->link();
+        $active = array_map('intval', array_merge(self::getQueuedStates(), [self::getProgressState()]));
+        $ended = $link->query(
+            'SELECT `tscTaskID` FROM `taskScreens` INNER JOIN `tasks` ON `taskID` = `tscTaskID`'
+            . ' WHERE `taskStateID` NOT IN (' . implode(',', $active) . ')'
+        )->fetchAll(\PDO::FETCH_COLUMN);
+        if ($ended) {
+            $link->exec(
+                'DELETE FROM `taskScreens` WHERE `tscTaskID` IN (' . implode(',', array_map('intval', $ended)) . ')'
+            );
+        }
     }
     /**
      * The last screen of a task, for the browser. It also records that a

@@ -8390,7 +8390,9 @@ function fogHoldEarlyDraw(table) {
  * hidden. The rest of the layout stays.
  *
  * @param {object} state the saved layout
- * @param {object} added {at, count}: the opts.addedColumns of registerTable()
+ * @param {object} added {at, count, width}: the opts.addedColumns of
+ *                       registerTable(). width names the column whose text went
+ *                       to the new ones: its saved width is not right any more.
  *
  * @return {object} the same layout
  */
@@ -8402,6 +8404,9 @@ function fogAddColumnsToState(state, added) {
       return index < added.at ? index : index + added.count;
     },
     i;
+  if (state.fogColWidths) {
+    delete state.fogColWidths[added.width];
+  }
   if (state.colReorder) {
     state.colReorder = state.colReorder.map(shift);
   }

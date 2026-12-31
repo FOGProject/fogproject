@@ -2371,7 +2371,7 @@ return [
             ],
         ],
         'taskScreens' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `taskScreens` ( `tscTaskID` int(11) NOT NULL, `tscRows` smallint(5) unsigned NOT NULL, `tscCols` smallint(5) unsigned NOT NULL, `tscData` mediumblob NOT NULL, `tscTime` int(10) unsigned NOT NULL, `tscViewTime` int(10) unsigned NOT NULL DEFAULT 0, PRIMARY KEY (`tscTaskID`), KEY `tscTime` (`tscTime`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `taskScreens` ( `tscTaskID` int(11) NOT NULL, `tscRows` smallint(5) unsigned NOT NULL, `tscCols` smallint(5) unsigned NOT NULL, `tscData` mediumblob NOT NULL, `tscTime` int(10) unsigned NOT NULL, `tscViewTime` int(10) unsigned NOT NULL DEFAULT 0, PRIMARY KEY (`tscTaskID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'tscTaskID' => 'int(11) NOT NULL',
                 'tscRows' => 'smallint(5) unsigned NOT NULL',

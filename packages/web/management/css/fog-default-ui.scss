@@ -2380,18 +2380,10 @@ div.dts div.dt-scroll-body:has(tr.child) {
   margin: 0 0.5rem;
 }
 
-// A button for all the tabs of a card, at the end of their row.
-.card-header:has(> .fog-tab-tools) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-
-  .nav-tabs {
-    flex: 1;
-  }
-  .fog-tab-tools {
-    padding: 0.25rem 0.5rem;
-  }
+// Tabs as a list on the left. The list is as wide as its text, and the pane
+// may be narrower than its table, which then folds or scrolls.
+.fog-tab-list > .col-lg {
+  min-width: 0;
 }
 
 // A bar that fills its cell, with its percentage at the end of the line.
