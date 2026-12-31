@@ -1685,7 +1685,7 @@ class SnapinManagement extends FOGPage
                 $storagegroups = $this->obj->get('storagegroups');
                 if (self::$FOGSSH->exists($dest)) {
                     $aside = $dest . '.fogold-' . $rand;
-                    if (!self::$FOGSSH->sftp_rename($dest, $aside)) {
+                    if (!Snapin::moveAside($StorageNode, $dest, $aside)) {
                         throw new \Exception(
                             _('Failed to move the existing snapin file aside')
                             . ': ' . $dest
@@ -2000,6 +2000,7 @@ class SnapinManagement extends FOGPage
             try {
                 $moved = !$taken && self::$FOGSSH->sftp_rename($tmp, $dest);
             } catch (\Throwable $e) {
+                Snapin::logKeptUpload($pending['node'], $tmp, $e->getMessage());
                 if (null !== $pending['old']) {
                     Snapin::restoreAfterThrow(
                         $pending['node'],
@@ -2011,6 +2012,11 @@ class SnapinManagement extends FOGPage
                 throw $e;
             }
             if (!$moved) {
+                Snapin::logKeptUpload(
+                    $pending['node'],
+                    $tmp,
+                    $taken ? 'another snapin names the file' : 'the rename answered false'
+                );
                 // Put the original back; the row is saved, so the failure
                 // is still reported, naming the uploaded file -- and the
                 // original too, if putting it back failed as well.
@@ -2110,11 +2116,7 @@ class SnapinManagement extends FOGPage
         // restoreReplacedFile() logs it instead, naming where the original
         // file now sits, because the row still names $dest.
         if (null !== $pending['old']) {
-            try {
-                Snapin::restoreReplacedFile($pending['node'], $pending['old'], $pending['dest']);
-            } catch (\Throwable $e) {
-                // Logged there; the save's own outcome is the answer.
-            }
+            Snapin::restoreReplacedFile($pending['node'], $pending['old'], $pending['dest']);
         }
         self::$FOGSSH->disconnect();
     }

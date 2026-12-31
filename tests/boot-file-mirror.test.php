@@ -121,6 +121,8 @@ class BfmFakeSsh
     public $throwRenames = [];
     /** @var int[] the renames that happen and then throw */
     public $landedRenames = [];
+    /** @var int[] the renames that happen and then answer false */
+    public $landedFalse = [];
     /** @var string '', 'false', 'throw' or 'lies', for a path with $unlinkOf */
     public $unlinkAs = '';
     public $unlinkOf = '.fogold-';
@@ -181,6 +183,10 @@ class BfmFakeSsh
         if (in_array($this->renames, $this->landedRenames, true)) {
             rename($from, $to);
             throw new \Exception('rename broke');
+        }
+        if (in_array($this->renames, $this->landedFalse, true)) {
+            rename($from, $to);
+            return false;
         }
         if (file_exists($to) || is_link($to)) {
             return false;
@@ -686,6 +692,12 @@ $swaps = [
     'the move in throws, isGone() throws' => [
         ['throwRenames' => [3], 'isGoneThrows' => true], true, 'rename broke', null, true, 'FOG cannot tell'
     ],
+    'the move aside lands and answers false' => [['landedFalse' => [2]], true, 'Cannot write', 'old', false, null],
+    'the move aside lands and throws' => [['landedRenames' => [2]], true, 'rename broke', 'old', false, null],
+    'the move aside lands, the rename back fails' => [
+        ['landedFalse' => [2], 'failRenames' => [3]], true, 'Cannot write', null, true, 'the rename answered false'
+    ],
+    'the move aside fails, nothing moved' => [['failRenames' => [2]], true, 'Cannot write', 'old', false, null],
     'the old file cannot be removed' => [['unlinkAs' => 'false'], true, null, 'new', true, 'the removal answered false'],
     'the removal of the old file throws' => [['unlinkAs' => 'throw'], true, null, 'new', true, 'unlink broke'],
     'the removal answers false for a file it removed' => [['unlinkAs' => 'lies'], true, null, 'new', false, null],
@@ -735,6 +747,45 @@ foreach ($swaps as $how => list($breaks, $good, $wantError, $atName, $aside, $ca
             && false !== strpos($lines[0], $cause)
             && false === strpos($lines[0], 'sup-secret-pass')
             && false === strpos($lines[0], '://')
+    );
+}
+
+// The temporary .bf- file of a failed install (#4503): one line when it stays,
+// and the first error reaches the caller.
+foreach (
+    [
+        'it is removed' => ['', null],
+        'the removal answers false' => ['false', 'the removal answered false'],
+        'the removal throws' => ['throw', 'unlink broke'],
+    ] as $how => list($as, $cause)
+) {
+    $dir = $root . '/tmp-' . bin2hex(random_bytes(4));
+    mkdir($dir, 0700);
+    file_put_contents($dir . '.new', 'new');
+    $ssh = new BfmFakeSsh();
+    $ssh->host = '10.0.0.9';
+    $ssh->chmodFails = true;
+    $ssh->unlinkAs = $as;
+    $ssh->unlinkOf = '.bf-';
+    $error = null;
+    $lines = FogTestHarness::errorLogOf(static function () use ($ssh, $dir, &$error) {
+        try {
+            BootFileMirror::installFile($ssh, $dir . '.new', $dir . '/bzImage', static function (): bool {
+                return true;
+            });
+        } catch (\Throwable $e) {
+            $error = $e->getMessage();
+        }
+    });
+    $lines = array_values(preg_grep('/boot file/', $lines));
+    $left = glob($dir . '/.bf-*');
+    $t->check("temporary file, $how: the first error [$error]", false !== strpos((string)$error, 'Cannot write'));
+    $t->check(
+        "temporary file, $how: " . (null === $cause ? 'no line' : 'one line names the node, the path and the cause') . ' [' . implode(' | ', $lines) . ']',
+        null === $cause ? [] === $lines && [] === $left : 1 === count($lines) && 1 === count($left)
+            && false !== strpos($lines[0], '10.0.0.9')
+            && false !== strpos($lines[0], $left[0])
+            && false !== strpos($lines[0], $cause)
     );
 }
 

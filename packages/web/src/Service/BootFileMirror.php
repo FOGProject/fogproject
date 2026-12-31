@@ -18,6 +18,7 @@ use FOG\Boot\FosTlsPin;
 use FOG\Items\StorageNode;
 use FOG\Items\WinpeMedia;
 use FOG\Net\ContentToken;
+use FOG\Net\FOGSSH;
 use FOG\Net\SiteBootFiles;
 use FOG\Router\Route;
 use FOG\Util\WinpeStore;
@@ -485,7 +486,17 @@ class BootFileMirror extends FOGBase
             self::_swapIn($ssh, $tmp, $dest, $verify);
         } catch (\Throwable $e) {
             // Whatever failed, no half-written temporary name stays behind.
-            $ssh->unlinkFile($tmp);
+            // One that cannot be removed is logged; the first error stands.
+            $why = FOGSSH::whyStillThere($ssh, $tmp);
+            if (null !== $why) {
+                error_log(sprintf(
+                    'FOG: a temporary boot file could not be removed from the'
+                    . ' storage node %s: it remains at %s: %s',
+                    $ssh->host,
+                    $tmp,
+                    $why
+                ));
+            }
             throw $e instanceof \RuntimeException
                 ? $e
                 : new \RuntimeException($e->getMessage());
@@ -520,7 +531,16 @@ class BootFileMirror extends FOGBase
             // The server's rename will not replace a name that is there.
             if (false !== @$ssh->sftp_lstat($dest)) {
                 $aside = $dest . '.fogold-' . bin2hex(random_bytes(6));
-                if (!$ssh->sftp_rename($dest, $aside)) {
+                // A move that the node made and then reported as failed is
+                // undone, so the boot name is not left empty.
+                try {
+                    $movedAside = $ssh->sftp_rename($dest, $aside);
+                } catch (\Throwable $e) {
+                    self::_undoMoveAside($ssh, $aside, $dest, $e->getMessage());
+                    throw $e;
+                }
+                if (!$movedAside) {
+                    self::_undoMoveAside($ssh, $aside, $dest, 'the move aside answered false');
                     throw $fail;
                 }
             }
@@ -573,20 +593,9 @@ class BootFileMirror extends FOGBase
      */
     private static function _removeAside(object $ssh, string $aside): void
     {
-        $why = 'the removal answered false';
-        try {
-            if ($ssh->unlinkFile($aside)) {
-                return;
-            }
-        } catch (\Throwable $e) {
-            $why = $e->getMessage();
-        }
-        try {
-            if ($ssh->isGone($aside)) {
-                return;
-            }
-        } catch (\Throwable $e) {
-            // Not known to be gone, so it is logged.
+        $why = FOGSSH::whyStillThere($ssh, $aside);
+        if (null === $why) {
+            return;
         }
         error_log(sprintf(
             'FOG: a replaced boot file could not be removed from the storage'
@@ -622,9 +631,31 @@ class BootFileMirror extends FOGBase
     }
 
     /**
-     * After the move in threw: puts the old file back when nothing is at
-     * $dest. When a file is there, or FOG cannot tell, both stay where they
-     * are and the log names them.
+     * After a failed move aside: nothing to do when the file is not at $aside.
+     *
+     * @param object $ssh   the open session
+     * @param string $aside the path the move named
+     * @param string $dest  the boot file's name
+     * @param string $why   the cause
+     *
+     * @return void
+     */
+    private static function _undoMoveAside(object $ssh, string $aside, string $dest, string $why): void
+    {
+        try {
+            if ($ssh->isGone($aside)) {
+                return;
+            }
+        } catch (\Throwable $e) {
+            // Not known, so the file can be there.
+        }
+        self::_restoreAfterThrow($ssh, $aside, $dest, $why);
+    }
+
+    /**
+     * After a move that threw or cannot be trusted: puts the old file back when
+     * nothing is at $dest. When a file is there, or FOG cannot tell, the old
+     * one stays where it is and the log names both paths.
      *
      * @param object $ssh   the open session
      * @param string $aside the path the old file moved to
@@ -635,19 +666,12 @@ class BootFileMirror extends FOGBase
      */
     private static function _restoreAfterThrow(object $ssh, string $aside, string $dest, string $why): void
     {
-        $there = 'FOG cannot tell whether a file is there';
-        try {
-            if ($ssh->isGone($dest)) {
-                self::_restoreAside($ssh, $aside, $dest);
-                return;
-            }
-            if ($ssh->exists($dest)) {
-                $there = 'a file is there';
-            }
-        } catch (\Throwable $e) {
-            // Not known, so both files stay.
+        $stays = FOGSSH::whyNotBack($ssh, $dest);
+        if (null === $stays) {
+            self::_restoreAside($ssh, $aside, $dest);
+            return;
         }
-        self::_logStranded($ssh, $aside, $dest, $why . ' (not renamed back: ' . $there . ')');
+        self::_logStranded($ssh, $aside, $dest, $why . ' (not renamed back: ' . $stays . ')');
     }
 
     /**

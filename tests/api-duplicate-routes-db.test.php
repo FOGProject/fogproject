@@ -640,7 +640,7 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     foreach (
         [
             'it is removed' => [[], null],
-            'the node refuses the delete' => [['SNAP_SSH_FAIL_UNLINK' => 'false'], ''],
+            'the node refuses the delete' => [['SNAP_SSH_FAIL_UNLINK' => 'false'], 'the removal answered false'],
             'the delete throws' => [['SNAP_SSH_FAIL_UNLINK' => 'throw'], 'unlink broke'],
             'the node takes no second connection' => [['SNAP_SSH_CONNECTS' => '1'], 'the SSH connection failed'],
         ] as $what => list($env, $why)
@@ -659,7 +659,7 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
             null === $why
                 ? [] === $left && [] === $lines
                 : 1 === count($left) && 1 === count($lines) && false !== strpos($lines[0], 'node1')
-                    && false !== strpos($lines[0], $left[0]) && ('' === $why || false !== strpos($lines[0], $why))
+                    && false !== strpos($lines[0], $left[0]) && false !== strpos($lines[0], $why)
         );
     }
     $setFiles([]);
@@ -804,7 +804,7 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
 
     // The same, and the node does not delete the two temporary files: one log
     // line for each one (#4501).
-    foreach (['false' => '', 'throw' => 'unlink broke'] as $how => $why) {
+    foreach (['false' => 'the removal answered false', 'throw' => 'unlink broke'] as $how => $why) {
         $pdo->exec('DELETE FROM `snapins` WHERE `sID` <> 77');
         $setFiles($start);
         $race = ['SNAP_DUP_RACE' => json_encode(['name' => $random('pick-'), 'file' => $picked])];
@@ -812,7 +812,7 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
         $left = array_keys(array_diff_key($getFiles(), $start));
         $lines = array_values(preg_grep('/temporary file of a snapin upload/', explode("\n", $r['log'])));
         $named = array_filter($left, static function ($path) use ($lines, $why) {
-            return 1 === count(preg_grep('~node1: it remains at ' . preg_quote($path, '~') . ('' === $why ? '$' : ': ' . $why) . '~', $lines));
+            return 1 === count(preg_grep('~node1: it remains at ' . preg_quote($path, '~') . ': ' . $why . '~', $lines));
         });
         $t->check(
             "$label uploadsnapinfiles: the delete of the temporary files fails ($how): 409, and one line for each [" . $r['status'] . ' ' . implode(' | ', $lines) . ']',

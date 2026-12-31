@@ -21,6 +21,7 @@ use FOG\Exception\SnapinSaveException;
 use FOG\Exception\UploadException;
 use FOG\Managers\FileDeleteQueueManager;
 use FOG\Managers\SnapinManager;
+use FOG\Net\FOGSSH;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\StoragePaths;
@@ -1120,22 +1121,10 @@ class Snapin extends FOGController
      */
     public static function removeUploadTemp($StorageNode, string $tmp): void
     {
-        $why = '';
-        try {
-            if (self::$FOGSSH->unlinkFile($tmp)) {
-                return;
-            }
-        } catch (\Throwable $e) {
-            $why = $e->getMessage();
+        $why = FOGSSH::whyStillThere(self::$FOGSSH, $tmp);
+        if (null !== $why) {
+            self::_logUploadTemp($StorageNode, $tmp, $why);
         }
-        try {
-            if (self::$FOGSSH->isGone($tmp)) {
-                return;
-            }
-        } catch (\Throwable $e) {
-            // Not known to be gone, so it is logged.
-        }
-        self::_logUploadTemp($StorageNode, $tmp, $why);
     }
     /**
      * Logs a temporary file that stays on a node. error_log(), not
@@ -1174,20 +1163,9 @@ class Snapin extends FOGController
      */
     public static function removeReplacedFile($StorageNode, string $aside): void
     {
-        $why = 'the removal answered false';
-        try {
-            if (self::$FOGSSH->unlinkFile($aside)) {
-                return;
-            }
-        } catch (\Throwable $e) {
-            $why = $e->getMessage();
-        }
-        try {
-            if (self::$FOGSSH->isGone($aside)) {
-                return;
-            }
-        } catch (\Throwable $e) {
-            // Not known to be gone, so it is logged.
+        $why = FOGSSH::whyStillThere(self::$FOGSSH, $aside);
+        if (null === $why) {
+            return;
         }
         error_log(
             sprintf(
@@ -1200,35 +1178,110 @@ class Snapin extends FOGController
         );
     }
     /**
+     * Logs an uploaded file that could not take its name and stays on the
+     * node. Nothing is logged when it is gone from its temporary name.
+     *
+     * @param object $StorageNode the node the file is on
+     * @param string $tmp         the temporary path of the upload
+     * @param string $why         the cause
+     *
+     * @return void
+     */
+    public static function logKeptUpload($StorageNode, string $tmp, string $why): void
+    {
+        try {
+            if (self::$FOGSSH->isGone($tmp)) {
+                return;
+            }
+        } catch (\Throwable $e) {
+            // Not known to be gone, so it is logged.
+        }
+        error_log(
+            sprintf(
+                'FOG: an uploaded snapin file could not be moved into place on'
+                . ' the storage node %s: it remains at %s: %s',
+                $StorageNode->get('name'),
+                $tmp,
+                $why
+            )
+        );
+    }
+    /**
+     * Moves the current file aside, on the open connection. A move that the
+     * node made and then reported as failed is undone, so the row does not
+     * name a file that is only at $aside.
+     *
+     * @param object $StorageNode the node the file is on
+     * @param string $dest        the path the row names
+     * @param string $aside       the path to move it to
+     *
+     * @throws \Throwable what the rename throws
+     *
+     * @return bool whether the node said that the file moved
+     */
+    public static function moveAside($StorageNode, string $dest, string $aside): bool
+    {
+        try {
+            if (self::$FOGSSH->sftp_rename($dest, $aside)) {
+                return true;
+            }
+        } catch (\Throwable $e) {
+            self::_undoMoveAside($StorageNode, $aside, $dest, $e->getMessage());
+            throw $e;
+        }
+        self::_undoMoveAside($StorageNode, $aside, $dest, 'the move aside answered false');
+        return false;
+    }
+    /**
+     * After a failed move aside: nothing to do when the file is not at $aside.
+     *
+     * @param object $StorageNode the node the file is on
+     * @param string $aside       the path the move named
+     * @param string $dest        the path the row names
+     * @param string $why         the cause
+     *
+     * @return void
+     */
+    private static function _undoMoveAside($StorageNode, string $aside, string $dest, string $why): void
+    {
+        try {
+            if (self::$FOGSSH->isGone($aside)) {
+                return;
+            }
+        } catch (\Throwable $e) {
+            // Not known, so the file can be there.
+        }
+        self::restoreAfterThrow($StorageNode, $aside, $dest, $why);
+    }
+    /**
      * Renames the old file that was moved aside back to its name, on the open
-     * connection, and logs a failure. The caller still reports its own error.
+     * connection, and logs a failure. It never throws, so the caller reports
+     * its own error.
      *
      * @param object $StorageNode the node the file is on
      * @param string $aside       the path the old file moved to
      * @param string $dest        the path the row names
      *
-     * @throws \Throwable what the rename throws, after the log line
-     *
      * @return bool whether the file went back
      */
     public static function restoreReplacedFile($StorageNode, string $aside, string $dest): bool
     {
+        $why = 'the rename answered false';
         try {
             if (self::$FOGSSH->sftp_rename($aside, $dest)) {
                 return true;
             }
         } catch (\Throwable $e) {
-            self::_logStrandedFile($StorageNode, $aside, $dest, $e->getMessage());
-            throw $e;
+            $why = $e->getMessage();
         }
-        self::_logStrandedFile($StorageNode, $aside, $dest, 'the rename answered false');
+        self::_logStrandedFile($StorageNode, $aside, $dest, $why);
         return false;
     }
     /**
-     * After the move into place threw: puts the old file back when nothing is
-     * at $dest. When the new file is there, or FOG cannot tell, both stay
-     * where they are and the log names them. It never throws, so the caller
-     * reports the first error.
+     * After a move that threw or cannot be trusted: puts the old file back when
+     * nothing is at $dest. When a file is there, or FOG cannot tell, the old
+     * one stays where it is and the log names both paths. It never throws, so
+     * the caller reports the first error.
      *
      * @param object $StorageNode the node the file is on
      * @param string $aside       the path the old file moved to
@@ -1239,23 +1292,12 @@ class Snapin extends FOGController
      */
     public static function restoreAfterThrow($StorageNode, string $aside, string $dest, string $why): void
     {
-        $there = 'FOG cannot tell whether a file is there';
-        try {
-            if (self::$FOGSSH->isGone($dest)) {
-                try {
-                    self::restoreReplacedFile($StorageNode, $aside, $dest);
-                } catch (\Throwable $e) {
-                    // Logged there; the first error is the answer.
-                }
-                return;
-            }
-            if (self::$FOGSSH->exists($dest)) {
-                $there = 'a file is there';
-            }
-        } catch (\Throwable $e) {
-            // Not known, so both files stay.
+        $stays = FOGSSH::whyNotBack(self::$FOGSSH, $dest);
+        if (null === $stays) {
+            self::restoreReplacedFile($StorageNode, $aside, $dest);
+            return;
         }
-        self::_logStrandedFile($StorageNode, $aside, $dest, $why . ' (not renamed back: ' . $there . ')');
+        self::_logStrandedFile($StorageNode, $aside, $dest, $why . ' (not renamed back: ' . $stays . ')');
     }
     /**
      * Logs an old file that stays under its moved-aside name, while the row
@@ -1322,7 +1364,7 @@ class Snapin extends FOGController
         $aside = null;
         if (self::$FOGSSH->exists($dest)) {
             $aside = $dest . '.fogold-' . bin2hex(random_bytes(6));
-            if (!self::$FOGSSH->sftp_rename($dest, $aside)) {
+            if (!self::moveAside($StorageNode, $dest, $aside)) {
                 throw self::_notInPlace($dest);
             }
         }

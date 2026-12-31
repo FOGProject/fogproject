@@ -832,7 +832,62 @@ class FOGSSH
     {
         $this->sftp();
         $sftp_wrap = "ssh2.sftp://{$this->_sftp}{$path}";
+        // PHP keeps the last good stat, and a rename or an unlink on the node
+        // does not clear it, so a file that moved would still be there.
+        clearstatcache();
         return @is_dir($sftp_wrap) || @file_exists($sftp_wrap);
+    }
+    /**
+     * Removes a file that FOG made on a node, and says why when it stays.
+     *
+     * It never throws, so the caller keeps its own answer.
+     *
+     * @param object $ssh  the open session
+     * @param string $path the absolute path on the node
+     *
+     * @return string|null null when the file is removed or gone, else the cause
+     */
+    public static function whyStillThere(object $ssh, string $path): ?string
+    {
+        $why = 'the removal answered false';
+        try {
+            if ($ssh->unlinkFile($path)) {
+                return null;
+            }
+        } catch (\Throwable $e) {
+            $why = $e->getMessage();
+        }
+        try {
+            if ($ssh->isGone($path)) {
+                return null;
+            }
+        } catch (\Throwable $e) {
+            // Not known to be gone, so the cause stands.
+        }
+        return $why;
+    }
+    /**
+     * Whether a file that was moved aside can go back to its name: only when
+     * nothing is there. It never throws.
+     *
+     * @param object $ssh  the open session
+     * @param string $dest the name the file had
+     *
+     * @return string|null null when it can go back, else the reason it stays
+     */
+    public static function whyNotBack(object $ssh, string $dest): ?string
+    {
+        try {
+            if ($ssh->isGone($dest)) {
+                return null;
+            }
+            if ($ssh->exists($dest)) {
+                return 'a file is there';
+            }
+        } catch (\Throwable $e) {
+            // Not known, so the file stays where it is.
+        }
+        return 'FOG cannot tell whether a file is there';
     }
     /**
      * Whether a path is a folder. exists() is true for a file too.

@@ -117,6 +117,8 @@ class SupSsh
     public $throws = [];
     /** @var bool Whether unlinkFile() removes the file and answers false. */
     public $lies = false;
+    /** @var string 'false' or 'throw': the move aside happens, then says so. */
+    public $aside = '';
     /** @var bool Whether the upload names a folder of the node. */
     public $folder = false;
     public $putThrows = false;
@@ -214,6 +216,12 @@ class SupSsh
         }
         $this->files = array_values(array_diff($this->files, [$from]));
         $this->files[] = $to;
+        if ('' !== $this->aside && false !== strpos($to, '.fogold-')) {
+            if ('throw' === $this->aside) {
+                throw new \RuntimeException('sftp_rename broke');
+            }
+            return false;
+        }
         // The server renamed, and the answer was lost.
         foreach ($this->throws as $f) {
             if (0 === strpos($f, 'landed:') && false !== strpos($from, substr($f, 7))) {
@@ -883,6 +891,11 @@ foreach ($restores as $how => list($fail, $throws, $cause)) {
         $oneLine($lines, [$asideOf($w[0][1]), $dest], $cause)
     );
     $t->check("$case: the old file is kept", in_array($asideOf($w[0][1]), $ssh->files, true));
+    // FOG's own answer, also when the rename back throws.
+    $t->check(
+        "$case: the message names both files [{$answer[1]}]",
+        false !== strpos($answer[1], $w[0][1]) && false !== strpos($answer[1], $asideOf($w[0][1]))
+    );
     $t->check("$case: the session is disconnected", 'disconnect' === end($ssh->calls)[0]);
 }
 
@@ -928,7 +941,7 @@ foreach ($restores as $how => list($fail, $throws, $cause)) {
     $ssh->throws = $throws;
     list($error, $lines) = $moveIt($ssh);
     $w = supWrites($ssh);
-    $t->check("$case: still an error [$error]", null !== $error);
+    $t->check("$case: still an error [$error]", false !== strpos((string)$error, 'Failed to move the uploaded'));
     $t->check(
         "$case: one line names the node, both paths and the cause [" . implode(' | ', $lines) . ']',
         $oneLine($lines, [$w[0][2], $dest], $cause)
@@ -1036,6 +1049,88 @@ foreach (['set', 'get'] as $breaks) {
         $t->check("$case: the request fails [$status]", $status >= 400 && 'set broke' === $error);
         $t->check("$case: the snapin row is unchanged", $before === efdRow($pdo, 'snapins', 'sID'));
     }
+}
+
+// u) The move aside happens, and then answers false or throws (#4503). The row
+// names a file that is only at the aside name, so it goes back. Each case: the
+// answer, the calls that answer false, where the old file ends, and the cause
+// in the line, null when no line is due.
+$asides = [
+    'it landed and answers false' => ['false', [], 'back', null],
+    'it landed and throws' => ['throw', [], 'back', null],
+    'it landed, the rename back answers false' => ['false', ['rename:.fogold-'], 'aside', 'the rename answered false'],
+    'nothing moved, nothing can be confirmed' => ['', ['rename:/b.sh', 'isGone'], 'never moved', 'a file is there'],
+];
+foreach ($asides as $how => list($answerAs, $fail, $old, $cause)) {
+    foreach (['edit page', 'create and upload'] as $path) {
+        $case = "u) $path, the move aside: $how";
+        $ssh = new SupSsh();
+        $ssh->aside = $answerAs;
+        $ssh->fail = $fail;
+        if ('edit page' === $path) {
+            supSeed($pdo);
+            $post = supGeneralPost();
+            $ssh->files = [$dest];
+            $answer = [];
+            $lines = $replaced(static function () use ($post, $ssh, &$answer) {
+                $answer = supPost($post, 'b.sh', $ssh);
+            });
+            $failed = $answer[0] >= 400;
+        } else {
+            list($error, $lines) = $moveIt($ssh);
+            $failed = null !== $error;
+        }
+        $aside = '';
+        foreach (supWrites($ssh) as $call) {
+            if ('sftp_rename' === $call[0] && $dest === $call[1]) {
+                $aside = $call[2];
+            }
+        }
+        $t->check("$case: an error", $failed);
+        $t->check(
+            "$case: the old file is $old [" . implode(' ', $ssh->files) . ']',
+            ('aside' === $old) === in_array($aside, $ssh->files, true)
+            && ('aside' !== $old) === in_array($dest, $ssh->files, true)
+        );
+        $t->check(
+            "$case: " . (null === $cause ? 'no line' : 'one line names the node, both paths and the cause') . ' [' . implode(' | ', $lines) . ']',
+            null === $cause ? [] === $lines : $oneLine($lines, [$aside, $dest], $cause)
+        );
+        $t->check("$case: the session is disconnected", 'disconnect' === end($ssh->calls)[0]);
+    }
+}
+
+// v) The move into place fails on the edit page: the upload stays on the node,
+// and one line names it (#4503). Each case: the calls that answer false, the
+// calls that throw, whether another snapin takes the name, and the cause, null
+// when the upload is gone.
+/** @var array<string, array{0: string[], 1: string[], 2: bool, 3: ?string}> $uploads */
+$uploads = [
+    'the rename answers false' => [['rename:.fogupload-'], [], false, 'the rename answered false'],
+    'the rename throws' => [[], ['rename:.fogupload-'], false, 'sftp_rename broke'],
+    'another snapin names the file' => [[], [], true, 'another snapin names the file'],
+    'the rename lands and throws' => [[], ['landed:.fogupload-'], false, null],
+];
+foreach ($uploads as $how => list($fail, $throws, $taken, $cause)) {
+    $case = "v) $how";
+    supSeed($pdo);
+    $post = supGeneralPost();
+    $ssh = new SupSsh();
+    $ssh->files = [$dest];
+    $ssh->fail = $fail;
+    $ssh->throws = $throws;
+    $ssh->onRename = $taken ? $rival : null;
+    $lines = FogTestHarness::errorLogOf(static function () use ($post, $ssh) {
+        supPost($post, 'b.sh', $ssh);
+    });
+    $lines = array_values(preg_grep('/uploaded snapin file/', $lines));
+    $tmp = supWrites($ssh)[0][1];
+    $t->check(
+        "$case: " . (null === $cause ? 'no upload left, no line' : 'the upload is kept and one line names it') . ' [' . implode(' | ', $lines) . ']',
+        null === $cause
+            ? [] === $lines && !in_array($tmp, $ssh->files, true)
+            : $oneLine($lines, [$tmp], $cause) && in_array($tmp, $ssh->files, true)
+    );
 }
 
 $t->finish();
