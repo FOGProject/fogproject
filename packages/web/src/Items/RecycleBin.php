@@ -861,6 +861,8 @@ class RecycleBin extends FOGBase
             try {
                 $snapshot = json_decode((string)$row['doSnapshot'], true, 512, JSON_THROW_ON_ERROR);
             } catch (\JsonException $e) {
+                // A restore stops below. A purge goes on with no site, so only a
+                // user without a site limit passes the scope check.
                 $snapshot = null;
             }
             if (!is_array($snapshot)) {

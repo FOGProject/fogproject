@@ -348,6 +348,8 @@ class StoredSecret
         try {
             $width = self::_width(DatabaseManager::getLink(), $table, $column);
         } catch (\Throwable $e) {
+            // Keep the sealed text when the width is unknown. Plain text would
+            // expose the secret.
             return $stored;
         }
         if (null !== $width && strlen($stored) > $width) {
@@ -622,6 +624,8 @@ class StoredSecret
         try {
             return (string)FOGBase::getSetting(self::CANARY_SETTING);
         } catch (\Throwable $e) {
+            // An unreadable canary counts as none, so the key file alone
+            // decides. "Not usable" would make seal() store plain text.
             return '';
         }
     }
