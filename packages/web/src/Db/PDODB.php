@@ -1561,6 +1561,13 @@ class PDODB extends DatabaseManager
                     $e->getMessage(),
                     $this->sqlerror()
                 );
+                // query() has written the line for a refused statement. Its
+                // time stamp can read the storage epoch with this object, so
+                // write it before the error is put back (#4586).
+                if (!$queryError && $failedCode) {
+                    self::$failedQueries++;
+                    self::_faultLine($failedInfo, $e->getMessage(), $failedSql);
+                }
             } finally {
                 self::$throwOnQueryError = $throwing;
                 self::$_txOpen = $txOpen;
@@ -1580,11 +1587,6 @@ class PDODB extends DatabaseManager
             $this->errorCode = $failedCode;
             $this->lastErrorInfo = $failedInfo;
             $this->lastSql = $failedSql;
-            // query() has written the line for a refused statement.
-            if (!$queryError && $failedCode) {
-                self::$failedQueries++;
-                self::_faultLine($failedInfo, $e->getMessage(), $failedSql);
-            }
             // A locking read can meet its deadlock here, not in query().
             self::_probeTransaction($e);
 

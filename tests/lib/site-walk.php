@@ -333,6 +333,8 @@ function siteWalkChild()
         ini_set('log_errors', '1');
         ini_set('error_log', $request['log']);
     }
+    // The caller compares the SQL of the request.
+    FogTestHarness::holdStorageEpochRead();
     SiteWalkStatement::$log = [];
     // With a memory limit, one buffer with a callback, as base.inc.php has.
     // Its text goes to stdout, so no copy of the test counts.
