@@ -289,6 +289,16 @@ $refusal(
     400,
     'The address must be an IPv4 or IPv6 address, not a hostname'
 );
+// NodeAddress::save() catches its own database error too: here the read of
+// the pools in its transaction fails.
+$pdo->exec('ALTER TABLE `storageNodePaths` CHANGE `snpPath` `snpPathAway` varchar(255) NOT NULL');
+try {
+    $r = $post($route, $form);
+} finally {
+    $pdo->exec('ALTER TABLE `storageNodePaths` CHANGE `snpPathAway` `snpPath` varchar(255) NOT NULL');
+}
+$fault('node address, a failed read in the save', $r, 'Failed to add the address', 'snpPath');
+$checks->check('node address, a failed read in the save: nothing is stored', '0' === $value($addresses));
 $r = $post($route, $form);
 $good('node address', $r, '1' === $value($addresses));
 

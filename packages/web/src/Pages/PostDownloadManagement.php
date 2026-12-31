@@ -448,6 +448,7 @@ class PostDownloadManagement extends FOGPage
         if ($e instanceof StorageScriptConflict) {
             return HTTPResponseCodes::HTTP_CONFLICT;
         }
+        // The server is at fault, so not the 400 of a refusal (#4640).
         if ($e instanceof ServerFault) {
             return HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
         }

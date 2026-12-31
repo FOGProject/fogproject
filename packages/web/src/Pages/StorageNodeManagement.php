@@ -2314,6 +2314,7 @@ class StorageNodeManagement extends FOGPage
             // refuse it rather than overwrite that row's interface.
             throw new \Exception(_('This storage node already has that address'));
         }
+        // A failed write, not a refusal: handleEditPost() answers 500 (#4640).
         if (!$addressSaved) {
             throw new ServerFault(_('Failed to add the address'));
         }
