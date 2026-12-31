@@ -677,7 +677,7 @@ class TaskQueue extends TaskingElement
             throw $this->_taskEnded();
         }
         if (null === $shared) {
-            throw new \Exception($this->_diskCheckText($failed, $uploaded));
+            throw new \Exception($this->_diskCheckText($failed, $uploaded, $BootNode));
         }
         if ($uploaded) {
             $text = _('The image was not saved. The upload is on storage node %1$s, but the capture goes to storage node %2$s, which has another disk. Restart the computer to capture it again. If the computer started from the FOS USB kit or U-Boot, cancel the task and create it again.');
@@ -698,12 +698,13 @@ class TaskQueue extends TaskingElement
      * Two or three whole sentences in a row. FOS asks again without an end at
      * the check-in, so there the capture starts as soon as the check works.
      *
-     * @param array $failed   step and node of _sharesUploads()
-     * @param bool  $uploaded Whether FOS has uploaded, so at the checkout.
+     * @param array       $failed   step and node of _sharesUploads()
+     * @param bool        $uploaded Whether FOS has uploaded, so at the checkout.
+     * @param StorageNode $BootNode The node that the computer started with.
      *
      * @return string
      */
-    private function _diskCheckText(array $failed, bool $uploaded): string
+    private function _diskCheckText(array $failed, bool $uploaded, StorageNode $BootNode): string
     {
         $texts = [
             'answer' => _('Storage node %s does not answer over SSH. Repair that node.'),
@@ -715,8 +716,9 @@ class TaskQueue extends TaskingElement
             return _('The image was not saved.') . ' ' . $reason . ' '
                 . _('Then capture this computer again. If the computer started from the FOS USB kit or U-Boot, cancel the task and create it again.');
         }
-        if ('answer' === $failed['step']) {
-            // The next boot can take a node that answers.
+        if ('answer' === $failed['step'] || $BootNode === $failed['node']) {
+            // The next boot can take another node: one that answers, or the
+            // node of the checkout, and then no check is necessary.
             return $reason . ' '
                 . _('Then the capture starts. Or restart the computer. If this message comes back, cancel the task and create it again.');
         }
@@ -746,6 +748,7 @@ class TaskQueue extends TaskingElement
         $here = clone self::$FOGSSH;
         $there = clone self::$FOGSSH;
         $here->calltimeout = $there->calltimeout = 10;
+        $isAsked = false;
         $isMade = false;
         $log = static function ($node, string $what): void {
             self::logFault(
@@ -785,6 +788,7 @@ class TaskQueue extends TaskingElement
                 }
             }
             $now = [$Node, "to make the folder $made"];
+            $isAsked = true;
             $isMade = (bool)@$here->sftp_mkdir($made, 0755);
             if (!$isMade) {
                 return $fail('folder', $Node, "the folder $made could not be made.");
@@ -801,14 +805,18 @@ class TaskQueue extends TaskingElement
             // The message of an SSH error has the user name of the node.
             return $fail('folder', $now[0], $now[1] . ' failed (' . self::shortName($e) . ').');
         } finally {
-            if ($isMade) {
+            if ($isAsked) {
+                // A call that gave up after the time limit can still make the
+                // folder. The node handles the calls of one session in order,
+                // so this one comes after it.
                 try {
-                    $isGone = (bool)@$here->sftp_rmdir($made);
+                    $isGone = (bool)@$here->sftp_rmdir($made)
+                        || (!$isMade && $here->isGone($made));
                 } catch (\Throwable $e) {
                     $isGone = false;
                 }
                 if (!$isGone) {
-                    $log($Node, "the empty folder $made could not be removed. Remove it by hand.");
+                    $log($Node, "the empty folder $made could not be removed. If it is there, remove it by hand.");
                 }
             }
             $there->disconnect();

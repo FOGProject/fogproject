@@ -335,7 +335,10 @@ $t->check("two masters that are one disk with two addresses: the capture starts 
 $t->check('and the check leaves nothing in the capture folder', [] === glob($store . '/*/dev/.fog-same-disk-*'));
 $first = $pdo->query('SELECT `ngmMemberName` FROM `nfsGroupMembers` WHERE `ngmID` = 1')->fetchColumn();
 rmdir($store . '/one/dev');
-list($out, $now) = $boot($CAPTURE, 2);
+$log = implode("\n", FogTestHarness::errorLogOf(static function () use ($boot, $CAPTURE, &$out, &$now) {
+    list($out, $now) = $boot($CAPTURE, 2);
+}));
+$t->check("a folder that was never made is not in the log as left (got $log)", false === strpos($log, 'could not be removed'));
 $t->check("FOG cannot tell whether it is one disk: refused (got '$out', $now)", false !== strpos($out, 'Repair that folder') && 1 === $now);
 $t->check('and the text names the node whose folder is bad', false !== strpos($out, 'dev of storage node ' . $first . ' over SSH'));
 mkdir($store . '/one/dev');
@@ -392,9 +395,12 @@ foreach ([[1, '127.0.0.1', $first], [2, '127.0.0.2', 'second']] as list($nodeID,
     });
     LocalDiskSsh::$broken = '';
     $t->check(
-        "a wrong login of node $nodeID: the text names it and does not say to restart (got '$out', $now)",
+        "a wrong login of node $nodeID: the text names it and says whether a restart can help (got '$out', $now)",
         0 === strpos($out, "FOG cannot sign in to storage node $nodeName over SSH.")
-        && false === strpos($out, 'Restart') && false === strpos($out, 'Or restart') && 1 === $now
+        // After a restart the boot node can be another node. The node of the
+        // checkout stays the same.
+        && (2 === $nodeID) === (false !== strpos($out, 'Or restart the computer.'))
+        && (1 === $nodeID) === (false !== strpos($out, 'A restart of this computer does not help.')) && 1 === $now
     );
     $log = implode("\n", $log);
     $t->check(
@@ -423,6 +429,24 @@ $t->check(
     '##@GO' === $out && 1 === count($left) && false !== strpos($log, "Storage node $first (ID 1): the empty folder {$left[0]} could not be removed")
 );
 array_map('rmdir', $left);
+// The call that makes the folder gives up, and the node makes it later.
+foreach (['mkdir' => 0, 'mkdir rmdir' => 1] as $broken => $stays) {
+    LocalDiskSsh::$broken = $broken;
+    $log = implode("\n", FogTestHarness::errorLogOf(static function () use ($boot, $CAPTURE, &$out) {
+        list($out) = $boot($CAPTURE, 2);
+    }));
+    LocalDiskSsh::$broken = '';
+    $left = glob($store . '/one/dev/.fog-same-disk-*');
+    $t->check(
+        "$broken: the capture is refused, and " . ($stays ? 'the log names the folder that stays' : 'the folder is removed')
+        . " (got '$out', $log)",
+        0 === strpos($out, 'FOG cannot use the folder dev') && $stays === count($left)
+        && ($stays
+            ? false !== strpos($log, "Storage node $first (ID 1): the empty folder {$left[0]} could not be removed")
+            : false === strpos($log, 'could not be removed'))
+    );
+    array_map('rmdir', $left);
+}
 // A storage node install has a storage account of its own. No other node gets it.
 define('TFTP_FTP_USERNAME', 'own-user');
 define('TFTP_FTP_PASSWORD', 'own-pass');

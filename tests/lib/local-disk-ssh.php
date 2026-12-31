@@ -15,7 +15,8 @@ class LocalDiskSsh
     public $calltimeout = 0;
     /** @var array[] host, user name and password of each connection */
     public static $logins = [];
-    /** @var string what fails now: 'login' or 'sftp' at $badHost, 'rmdir', or '' */
+    /** @var string what fails now: 'login' or 'sftp' at $badHost, 'rmdir',
+     *             'mkdir' (it gives up, and the folder is made), 'mkdir rmdir' (both), or '' */
     public static $broken = '';
     /** @var string the host that refuses the login */
     public static $badHost = '';
@@ -61,11 +62,11 @@ class LocalDiskSsh
     }
     public function sftp_rmdir($path)
     {
-        return 'rmdir' !== self::$broken && @rmdir($path);
+        return false === strpos(self::$broken, 'rmdir') && @rmdir($path);
     }
     public function sftp_mkdir($path, $mode = 0777, $deep = false)
     {
-        return @mkdir($path, $mode, $deep);
+        return @mkdir($path, $mode, $deep) && 0 !== strpos(self::$broken, 'mkdir');
     }
     public function sftp_chmod($path, $mode)
     {

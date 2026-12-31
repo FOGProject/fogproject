@@ -2564,6 +2564,14 @@ class Host extends FOGController
             if ($busy && !headers_sent()) {
                 header('Retry-After: 1');
             }
+            // The API answers a server fault with its documented error body. The
+            // log then holds the cause with the reference of that body.
+            if (Route::$apiRequest && HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $errcode) {
+                if (Problem::genericText() !== $message) {
+                    Problem::logInternal($e, 'task create');
+                }
+                Route::sendResponse($errcode, Problem::internalBody('server.internal'));
+            }
             http_response_code($errcode);
             // The generic text asks for a reference, and jsonSend() is not used
             // here.
