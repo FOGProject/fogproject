@@ -169,4 +169,34 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $t->check("$label join: an edit that fills it in answers 202, got {$r['status']}", 202 === $r['status']);
 }
 
+// /api/v2 has its own handler: the same rule for a node with empty settings.
+$pdo->exec('DELETE FROM `nfsGroupMembers`');
+$id = $addNode();
+$uri = '/fog/api/v2/storage-nodes/';
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmPass` = '', `ngmFTPPath` = '' WHERE `ngmID` = $id");
+$before = $row($id);
+$r = $req('GET', $uri . $id, '');
+$read = json_decode($r['body'], true) ?: [];
+$t->check("v2: a node with empty settings is read, got {$r['status']}", 200 === $r['status'] && $id === ($read['id'] ?? null));
+foreach (['GET' => '', 'PATCH' => '{"maxClients":3}'] as $method => $body) {
+    $r = $req($method, $uri . '424242', $body);
+    $t->check("v2: $method of a node that is gone, got {$r['status']}", 404 === $r['status']);
+}
+foreach ([
+    'PATCH, both stay empty' => ['PATCH', ['maxClients' => 3], ['ftpPath', 'pass']],
+    'PATCH, one stays empty' => ['PATCH', ['pass' => 'again'], ['ftpPath']],
+    'PUT, both stay empty' => ['PUT', ['maxClients' => 3] + $read, ['ftpPath', 'pass']],
+] as $what => list($method, $body, $fields)) {
+    $r = $req($method, $uri . $id, json_encode($body));
+    $named = array_column((array)((json_decode($r['body'], true) ?: [])['errors'] ?? []), 'field');
+    sort($named);
+    $t->check("v2: $what: 422 that names them, got {$r['status']} " . substr($r['body'], 0, 400), 422 === $r['status'] && $fields === $named);
+    $t->check("v2: $what: nothing changes", $before === $row($id));
+}
+$r = $req('PATCH', $uri . $id, json_encode(['pass' => 'again', 'ftpPath' => '/images']));
+$t->check("v2: a PATCH that fills them in answers 200, got {$r['status']} " . substr($r['body'], 0, 300), 200 === $r['status']);
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '' WHERE `ngmID` = $id");
+$r = $req('PUT', $uri . $id, json_encode(['ftpPath' => '/images'] + array_diff_key($read, ['etag' => 1])));
+$t->check("v2: a PUT that fills it in answers 200, got {$r['status']} " . substr($r['body'], 0, 300), 200 === $r['status']);
+
 $t->finish();

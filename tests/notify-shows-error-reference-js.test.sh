@@ -30,7 +30,7 @@ const toast = (res) => {
 };
 
 const id = '0123456789abcdef0123456789abcdef';
-const text = 'An internal error occurred. Quote the reference in instance to the administrator.';
+const text = 'An internal error occurred. Give the reference to your administrator.';
 const problem = (code, more) => ({ title: 'Error', error: text, code, ...more });
 const instance = 'urn:fog:request:' + id;
 
@@ -46,5 +46,12 @@ check('an empty instance adds nothing', ['Error', text, 'error'],
   toast(problem('server.internal', { instance: '' })));
 check('a success answer is as before', ['Saved', 'Done.', 'success'],
   toast({ title: 'Saved', msg: 'Done.' }));
+
+// A dialog that shows the text itself has the reference too (#4556).
+const holder = open('<div id="task-modal"><div class="modal-dialog"></div></div><div id="task-form-holder"></div>');
+holder.$.notify = () => {};
+holder.$.debugLog = () => {};
+holder.$.taskFormFailed({ status: 500, statusText: 'x', responseJSON: problem('server.internal', { instance }) }, 'Deploy');
+check('the tasking dialog shows it', text + '\nReference: ' + id, holder.$('#task-form-holder').text());
 finish();
 NODEEOF

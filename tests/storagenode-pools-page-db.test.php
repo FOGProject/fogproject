@@ -577,4 +577,24 @@ foreach (['fog project', 'fog;id', '$(id)', '-R'] as $account) {
     $t->check("the account '$account' gets into no command", !$has($view($render())['commands'], '<pre'));
 }
 
+// ---- a node with an empty required setting --------------------------------------
+// Its page opens, so that a person can repair it (#4571). StoragePools refuses
+// such a node, so the page has no Storage Pools tab, and the rest must render.
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmPass` = '' WHERE `ngmID` = 1");
+$pdo->exec("INSERT INTO `nodeShares` (`nshNodeID`, `nshName`, `nshKind`, `nshAccess`, `nshPath`, `nshWho`, `nshState`, `nshRev`, `nshReported`, `nshMachine`)"
+    . " VALUES (1, 'share1', 'nfs', 'read-only', '/share1', '{}', 'on', 'r', NOW(), '')");
+efdRequest('storagenode', '', []);
+$GLOBALS['id'] = 1;
+$_SERVER['REQUEST_METHOD'] = 'GET';
+ob_start();
+$got = '';
+try {
+    $newPage()->edit();
+} catch (\Throwable $e) {
+    $got = $e->getMessage();
+}
+$html = (string)ob_get_clean();
+$t->check("the page of a node with no password renders: $got", '' === $got && $has($html, 'id="storagenode-general"', 'id="storagenode-shares"', 'share1'));
+$t->check('and has no Storage Pools tab', !$has($html, 'id="storagenode-pools"'));
+
 $t->finish();

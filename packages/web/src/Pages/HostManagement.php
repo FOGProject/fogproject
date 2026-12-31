@@ -1949,7 +1949,7 @@ class HostManagement extends FOGPage
         // The one server fault whose text the admin needs and may see.
         return \FOG\Agent\Enrollment::NOT_CONFIGURED === $e->getMessage()
             ? _('agent certificate issuance is not configured')
-            : _('An internal error occurred. Give the reference to your administrator.');
+            : Problem::genericText();
     }
     /**
      * The bare half of removeAgentSeatAjax(). FOGPageManager appends the

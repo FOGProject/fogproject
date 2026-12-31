@@ -167,10 +167,9 @@ final class RouteResponse extends FOGBase
         // class funnel through it, and paths like getsearchbody() end the
         // response without ever reaching listem()'s own catch.
         if (Route::$_rethrowDepth > 0) {
-            throw new \RuntimeException(
-                is_string($msg) && $msg !== '' ? $msg : (string)$code,
-                (int)$code
-            );
+            $message = is_string($msg) && $msg !== '' ? $msg : (string)$code;
+            Problem::noteThrown((int)$code, $message);
+            throw new \RuntimeException($message, (int)$code);
         }
         // The gate could only say the action was ALLOWED. Whether it then
         // worked is known here, and "allowed, and it failed" is a different

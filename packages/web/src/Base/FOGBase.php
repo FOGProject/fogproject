@@ -40,6 +40,7 @@ use FOG\Managers\SettingManager;
 use FOG\Managers\UserPrefManager;
 use FOG\Net\NetworkScopes;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Util\OwnedFile;
 use FOG\Util\ServiceLog;
@@ -2064,6 +2065,30 @@ abstract class FOGBase
         return $raw;
     }
     /**
+     * The exception for a statement that the database refused.
+     *
+     * PDODB::query() does not throw outside a transaction, so a caller that
+     * must stop throws this. It has the type and the server's error code that
+     * PDODB throws inside one. A page knows it as a failure, and does not show
+     * its text (#4556).
+     *
+     * @param string $context Optional text to put before the error.
+     *
+     * @return \PDOException
+     */
+    protected static function statementRefused(string $context = ''): \PDOException
+    {
+        // Without PDODB's debug tail, which prints every bound value.
+        $fault = new \PDOException($context . self::stripQueryDebug((string)self::$DB->error));
+        $info = self::$DB->lastErrorInfo ?? null;
+        if ($info) {
+            $fault->errorInfo = (array)$info;
+        }
+        Problem::noteThrown(HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, $fault->getMessage());
+
+        return $fault;
+    }
+    /**
      * The error text for a task that was not created (#3459).
      *
      * A refusal keeps its own text. A server fault sets $serverFault and goes
@@ -2078,9 +2103,9 @@ abstract class FOGBase
     public static function taskFailureText(\Throwable $e, &$serverFault): string
     {
         $message = $e->getMessage();
-        // insertBatch() and the assignment reads throw the database error as
-        // a plain exception, and a failed list read throws the API's JSON
-        // error, so the text is the only mark.
+        // A failed list read throws the API's JSON error, and a plugin can
+        // throw the database error as a plain exception, so the text is a
+        // mark too.
         $database = $e instanceof \PDOException
             || false !== strpos($message, 'SQLSTATE')
             || false !== strpos($message, '"code":"server.');

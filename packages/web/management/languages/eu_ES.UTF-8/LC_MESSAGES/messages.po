@@ -5656,6 +5656,9 @@ msgstr ""
 msgid "Cannot delete the primary mac address, please reselect"
 msgstr ""
 
+msgid "Cannot delete this record because another record still refers to it. Reassign or remove it first."
+msgstr ""
+
 #, php-format
 msgid "Cannot filter %s on: %s"
 msgstr ""
@@ -19746,6 +19749,9 @@ msgid "Redirect Login To This Provider"
 msgstr ""
 
 msgid "Redirect URI"
+msgstr ""
+
+msgid "Reference"
 msgstr ""
 
 #, fuzzy

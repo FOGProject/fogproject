@@ -1206,22 +1206,15 @@ class Resolver extends FOGBase
      * @param string $sql the statement to run
      *
      * @return array the rows, as associative arrays
-     * @throws \RuntimeException when the query or the fetch failed
+     * @throws \PDOException when the query or the fetch failed
      */
     private static function _rows($sql)
     {
         $res = self::$DB->query($sql);
         $rows = $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         if (false !== $res->error) {
-            throw new \RuntimeException(
-                sprintf(
-                    'Assignment resolution failed: %s',
-                    // Without PDODB's debug tail: this message is the
-                    // reply body an agent route or the legacy client gets
-                    // (Route's agent catches, FOGClient's catch).
-                    self::stripQueryDebug((string)$res->error)
-                )
-            );
+            // The agent routes and the legacy client answer the generic text.
+            throw self::statementRefused('Assignment resolution failed: ');
         }
 
         return (array)$rows;

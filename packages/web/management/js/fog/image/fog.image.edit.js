@@ -892,7 +892,7 @@
                 if (failed) {
                     failed();
                 } else if (mySeq === engineSeq) {
-                    engineShow({error: (answer && answer.error) || engineI18n.failed});
+                    engineShow({error: (answer && $.apiErrorText(answer)) || engineI18n.failed});
                 }
             }
         );

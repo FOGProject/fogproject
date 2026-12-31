@@ -56,6 +56,12 @@ require '../commons/base.inc.php';
 header('Content-Type: text/plain');
 try {
     FOGCore::getHostItem(false);
+    // This request already holds the report token of its boot. Without a taskid
+    // the token names the task, or the first task by name would be refused for
+    // it. It proves nothing here: withAdmission() below checks it.
+    if ('1' === (string)FOGCore::requestParam('firmwarecontent', '')) {
+        ReportToken::selectTaskForPost(FOGCore::$Host);
+    }
     $Task = FOGCore::$Host->get('task');
     //if (FOGCore::$useragent) {
     //    throw new Exception(_('Cannot view from browser'));

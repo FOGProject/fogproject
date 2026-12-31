@@ -286,7 +286,7 @@ foreach ([0 => 'additional MACs', 1 => 'primary MACs'] as $primary => $kind) {
             $r = $inventory([NIC, DOCK], $hardware[$match]);
             if ($id < 1) {
                 $isRefused($label, $r, $before);
-                $t->check("$label: the answer of before" . $show($r), 0 === strpos($r['body'], $primary ? 'Unable to determine the suspected true host' : 'Invalid Host'));
+                $t->check("$label: the answer of before" . $show($r), 0 === strpos($r['body'], $primary ? 'FOG cannot tell which host this computer is.' : 'Invalid Host'));
                 continue;
             }
             $isStored($label, $r, $id);

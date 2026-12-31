@@ -71,7 +71,8 @@ function check(name, got, want) {
 const read = file => fs.readFileSync(path.join(js, file), 'utf8');
 const common = read('fog/fog.common.js');
 const from = common.indexOf('$.escapeHtml = function(');
-const escapeHtml = common.slice(from, common.indexOf('\n}\n', from) + 3);
+const escapeHtml = common.slice(from, common.indexOf('\n}\n', from) + 3)
+    + common.slice(common.indexOf('$.apiErrorText = '), common.indexOf('$.notifyFromAPI = '));
 const attr = value => JSON.stringify(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
 // The texts of overviewPane() and of _syncNowModal().
@@ -424,8 +425,8 @@ check('the dialog has the new plan, with no node selected and the reason', [p.bo
 p.box(2);
 p.click('#syncpath-syncnow-start');
 check('the next Start sends the new plan, and clears the reason', [p.posts[1].data, p.error()], [{item: 2, path: 'new', nodes: {2: 1}}, '']);
-p.posts[1].cb({status: 500}, {error: 'No database.'});
-check('another error keeps the selection, and Start is on again', [p.boxes(), p.off(), p.error()], [['2:true', '3:false'], false, 'No database.']);
+p.posts[1].cb({status: 500}, {code: 'server.internal', error: 'No database.', instance: 'urn:fog:request:ab12'});
+check('another error keeps the selection, and Start is on again', [p.boxes(), p.off(), p.error()], [['2:true', '3:false'], false, 'No database.\nReference: ab12']);
 p.answer('getOverview', busy());
 p.tick(5000);
 check('... and the pane loads again, for a request that was taken before its answer was lost', [p.cells(), p.polls(), p.boxes()], [['Copying 10:00 · ann'], 1, ['2:true', '3:false']]);
