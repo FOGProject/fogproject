@@ -1174,13 +1174,14 @@ $clear();
 foreach (['a Current' => null, 'an archived' => 0] as $what => $generation) {
     null === $generation ? $sessionRow('lab', null) : $nearArchive('lab');
     $got = '';
+    FogTestHarness::setStatic('FOGBase', '_wakeIncomplete', false);
     try {
         $noWake()->createImagePackage(Route::getItem('tasktype', 8), 'lab', false, false, -1, false, 'fixture', '', true, true);
     } catch (\Exception $error) {
         $got = $error->getMessage();
     }
-    $checks->check("a join by name of $what session outside the menu still reports a wake that fails; got '$got'",
-        'The wake fails' === $got && 1 === $tasks());
+    $checks->check("a join by name of $what session outside the menu: a wake that fails is a warning, not a failed task (#4571); got '$got'",
+        '' === $got && 1 === $tasks() && [] !== FogTestHarness::callStatic('FOGBase', 'wakeWarning', []));
     $clear();
 }
 // The task type row is missing: a fault of the server.

@@ -568,6 +568,11 @@ async function purging(rows, ids) {
   p.last().reply(200, {msg: 'm'});
   p.last().reply(409, {error: 'no'});
   same('without quiet each answer shows a message, as before', [[200, 'm'], [409, 'no']], p.api);
+  const reasons = [];
+  p.$.postInTurn('?node=recyclebin&sub=wpurge', ['a'], function() { return {}; },
+    function(item, reason) { reasons.push(reason); }, function(refused) { reasons.push(refused[0].reason); }, true);
+  p.last().reply(500, {error: 'Internal <b>.', code: 'server.internal', instance: 'urn:fog:request:0123abcd'});
+  same('the reason of an internal error has its reference (#4617)', ['Internal <b>.\nReference: 0123abcd', 'Internal <b>.\nReference: 0123abcd'], reasons);
   p.$.apiCall('post', '?node=recyclebin&sub=zpurge', {}, function(err, answer) { calls.push([err, answer]); }, undefined, true);
   p.last().reply(200, {msg: 'q'});
   same('a quiet $.apiCall() still calls back', [[null, {msg: 'q'}], 2], [calls[calls.length - 1], p.api.length]);

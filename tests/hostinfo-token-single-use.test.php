@@ -238,6 +238,24 @@ class FOGCore
 }
 
 /**
+ * Stand-in for TaskingElement: the request names no task (#4587).
+ */
+class TaskingElement
+{
+    /**
+     * The task that the lookup found.
+     *
+     * @param StubTask $task the task
+     *
+     * @return StubTask
+     */
+    public static function namedTask($task)
+    {
+        return $task;
+    }
+}
+
+/**
  * The token the caller posts.
  *
  * @var string

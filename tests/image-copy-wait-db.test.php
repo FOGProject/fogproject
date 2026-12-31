@@ -195,12 +195,14 @@ $t->check('nor does one second less than 4 hours', null === $notice($now + $hour
 $seen = $notice($now + $hour);
 $t->check('a wait of 4 hours does, one page later', null !== $seen);
 $t->check(
-    'the notice has the image, the storage node and the reason as plain text, for the page to escape: ' . json_encode($seen),
+    'the notice has the image with its page, the storage node and the reason as plain text, for the page to escape: ' . json_encode($seen),
     [
         'key' => 'pool-copy-wait',
         'level' => 'warning',
         'title' => '1 image has no newest copy in a storage pool',
-        'text' => '<b>Lab</b> & 100% on <i>two</i>: the target is still reading its files.'
+        'names' => [['text' => '<b>Lab</b> & 100%', 'url' => '?node=image&sub=edit&id=10']],
+        'more' => '',
+        'text' => 'On storage node <i>two</i>: the target is still reading its files.'
             . ' Computers can still get the older copy from there.'
             . ' Check that the FOGImageVerify service runs on that storage node.',
         'link' => ['url' => '?node=image&sub=edit&id=10', 'text' => 'Open the image']
@@ -216,9 +218,12 @@ $seen = (array)$notice($now);
 $t->check(
     'it counts images and not copies, and names the one that waits longest: ' . json_encode($seen),
     '2 images have no newest copy in a storage pool' === $seen['title']
-        && 'image12 on node1: the target did not answer. Computers can still get the older copy from there.' === $seen['text']
+        && [['text' => 'image12', 'url' => '?node=image&sub=edit&id=12']] === ($seen['names'] ?? null) && '' === $seen['more']
+        && 'On storage node node1: the target did not answer. Computers can still get the older copy from there.' === $seen['text']
         && '?node=image&sub=edit&id=12' === $seen['link']['url']
 );
+
+$t->check('the stamp is that of the images and their storage nodes', hash('sha256', '[[10,2],[12,1],[12,3]]') === $seen['stamp']);
 
 // ---- what the user may see -----------------------------------------------------
 $as(2, ['image' => '10,11']);
@@ -231,10 +236,11 @@ $as(2, ['storagenode' => '3']);
 $seen = (array)$notice($now);
 $t->check(
     'a storage node that the user may not see: not counted and not named',
-    '1 image has no newest copy in a storage pool' === $seen['title'] && 0 === strpos($seen['text'], 'image12 on node3: ')
+    '1 image has no newest copy in a storage pool' === $seen['title'] && ['image12'] === array_column($seen['names'] ?? [], 'text')
+        && 0 === strpos($seen['text'], 'On storage node node3: ')
 );
 $as(2, ['storagegroup' => '2']);
-$t->check('the same for a storage group', 0 === strpos((string)($notice($now)['text'] ?? ''), 'image12 on node3: '));
+$t->check('the same for a storage group', 0 === strpos((string)($notice($now)['text'] ?? ''), 'On storage node node3: '));
 $as(2, [], ['host.view']);
 $t->check('a user without image.view gets no notice', null === $notice($now));
 $as(2);

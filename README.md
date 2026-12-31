@@ -32,6 +32,14 @@ Nightly results across supported PHP and database versions. Pull requests gate o
 | MySQL 8.0.13 | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/dev-branch/mysql-8.0.13.json) | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/beta/mysql-8.0.13.json) |
 | MySQL 9 | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/dev-branch/mysql-9.json) | ![](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/FOGProject/fogproject/ci-badges/beta/mysql-9.json) |
 
+## Support FOG
+
+FOG is free. If it saves your school or company time, please
+[sponsor Tom Elliott](https://github.com/sponsors/mastacontrola), FOG's lead developer.
+Sponsorships go to Tom personally and help pay for development tools.
+
+To help with project hosting instead, [donate to FOG Project](https://fogproject.org/donate).
+
 ## Install
 
 Install and update your Linux server first.
@@ -146,11 +154,6 @@ Reference files in this repository:
 FOG uses [Weblate](https://weblate.org/) for its translations. To help with your
 language, sign in at <https://hosted.weblate.org/projects/fogproject/>. You need no
 Git and no code.
-
-## Donate
-
-FOG is free, and volunteers build it. To support the project, donate at
-<https://fogproject.org/donate>.
 
 ## Development
 

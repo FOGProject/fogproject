@@ -78,12 +78,9 @@ class MulticastTask extends FOGService
         $myStorageNodeID,
         $queuedStates
     ) {
-        // getItem(), not indiv(): a miss answers with null here rather than
-        // exiting the forked daemon child outright. Refs #907.
-        $StorageNode = Route::getItem(
-            'storagenode',
-            $myStorageNodeID
-        );
+        // A node that is gone or does not load answers null, so the daemon
+        // goes on with its other nodes. Refs #907, #4571.
+        $StorageNode = self::storageNodeItem($myStorageNodeID);
         if (!$StorageNode) {
             return;
         }

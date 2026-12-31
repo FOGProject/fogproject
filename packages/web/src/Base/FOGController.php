@@ -29,8 +29,11 @@ use FOG\Exception\EditConflict;
 use FOG\Items\AuditChange;
 use FOG\Items\AuditLog;
 use FOG\Items\History;
+use FOG\Items\HookEvent;
+use FOG\Items\NotifyEvent;
 use FOG\Items\Plugin;
 use FOG\Items\RecyclePolicy;
+use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
 use FOG\Util\StoredSecret;
@@ -808,6 +811,20 @@ abstract class FOGController extends FOGBase
         return $this instanceof History
             || $this instanceof AuditLog
             || $this instanceof AuditChange;
+    }
+    /**
+     * Is this a row that stores the name of an event?
+     *
+     * FOG saves one for itself the first time that it meets a name. The
+     * `..._FAIL` event of a page fires after the failed save and before the
+     * answer, so save() must not take such a row for the save of the page
+     * (#4627). Not in _isLogTable(): these rows do have a history row.
+     *
+     * @return bool
+     */
+    private function _isEventName(): bool
+    {
+        return $this instanceof HookEvent || $this instanceof NotifyEvent;
     }
     /**
      * The stored history line for a save or a destroy.
@@ -1605,6 +1622,12 @@ abstract class FOGController extends FOGBase
      */
     public function save()
     {
+        // The cause of an older failure is not the cause of this one (#4627).
+        // A row that FOG saves for itself changes nothing here.
+        $noted = !$this->_isLogTable() && !$this->_isEventName();
+        if ($noted) {
+            Problem::noteFailedSave('');
+        }
         $this->assertRegularHostAssignment();
         // Before the try: the refusal is the caller's to answer, not a
         // failed write to log.
@@ -2253,6 +2276,9 @@ abstract class FOGController extends FOGBase
              * only the message: there is no row to join back to.
              */
             self::logFault($msg);
+            if ($noted) {
+                Problem::noteFailedSave(self::faultText($msg));
+            }
 
             return false;
         }
@@ -3237,6 +3263,18 @@ abstract class FOGController extends FOGBase
     public function wasFound()
     {
         return $this->found;
+    }
+    /**
+     * Whether the edit page and the API may open the object.
+     *
+     * A model overrides this when a row that is not valid must open, so that
+     * its settings can be filled in again.
+     *
+     * @return bool
+     */
+    public function canOpen(): bool
+    {
+        return (bool)$this->isValid();
     }
     /**
      * Tests if an object is valid.

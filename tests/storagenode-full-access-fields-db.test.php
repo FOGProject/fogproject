@@ -130,6 +130,18 @@ $t->check(
     'the bulk edit of a path is 403, changes no node and keeps its audit row, got ' . $r['status'],
     403 === $r['status'] && $before === $rows() && 1 === $denied()
 );
+// The access answer goes before the one for an empty setting (#4571).
+$reset();
+$before = $rows();
+$r = $call('PUT', 'storagenode/1', ['path' => '/other', 'ftppath' => ''], $limited);
+$t->check(
+    'a refused path beside an emptied setting is 403 and audited, got ' . $r['status'],
+    403 === $r['status'] && $before === $rows() && 1 === $denied()
+);
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmPass` = '' WHERE `ngmID` = 1");
+$r = $call('PUT', 'storagenode/1', ['description' => 'x'], $limited);
+$t->check('a limited user cannot repair a broken node: 403, got ' . $r['status'], 403 === $r['status']);
+$reset();
 $free = [
     'name' => 'renamed', 'description' => 'text', 'bandwidth' => 5, 'maxClients' => 3,
     'isEnabled' => 0, 'isGraphEnabled' => 0

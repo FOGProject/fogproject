@@ -1396,9 +1396,10 @@ $.apiCall = function(method, action, data, cb, processData, quiet) {
 // rows  - the rows, in order. The list itself does not change.
 // body  - body(row) returns the fields of the post for one row.
 // each  - each(row, reason, answer, status) runs after each answer. reason is ''
-//         for success, else the reason the server gave, or null when it gave
-//         none. answer is the body. status is the HTTP status: 200 for each
-//         success, 0 for no answer.
+//         for success, else the reason the server gave, with its reference
+//         when it has one (#4617), or null when it gave none. answer is the
+//         body. status is the HTTP status: 200 for each success, 0 for no
+//         answer.
 // done  - done(refused) runs once at the end, also after stop(). refused is a
 //         list of {row, reason}.
 // quiet - optional: true shows no message for each answer.
@@ -1417,7 +1418,7 @@ $.postInTurn = function(url, rows, body, each, done, quiet) {
     }
     var row = waiting.shift();
     $.apiCall('post', typeof url === 'function' ? url(row) : url, body(row), function(err, answer) {
-      var reason = err ? answer && answer.error || null : '';
+      var reason = err ? answer && answer.error && $.apiErrorText(answer) || null : '';
       if (err) {
         refused.push({row: row, reason: reason});
       }
@@ -1598,7 +1599,7 @@ $.fogRenderAgentVersions = function(box, headline, agents, t) {
 // 400 says "Assigned image is invalid". The mass edit modal fixed the same
 // race the same way ($.registerMassEdit).
 $.taskFormFailed = function(jqXHR, taskName) {
-  var reason = (jqXHR.responseJSON && jqXHR.responseJSON.error)
+  var reason = (jqXHR.responseJSON && $.apiErrorText(jqXHR.responseJSON))
     || jqXHR.statusText
     || 'Request failed';
   $('#task-modal .modal-dialog').setLoading(false);
@@ -1610,6 +1611,18 @@ $.taskFormFailed = function(jqXHR, taskName) {
     + '</div>'
   );
   $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
+};
+// Create in the "Create new tasking" modal. The modal opens before its form
+// arrives, so Create stays off until then.
+//
+// handler - the click handler for the form that arrived: Create goes on.
+//      None, at each open: Create goes off, and the last form's handler with it.
+$.setTaskingSend = function(handler) {
+  var sendBtn = $('#tasking-send').off('click.fogTaskingSend');
+  if (handler) {
+    sendBtn.on('click.fogTaskingSend', handler);
+  }
+  sendBtn.prop('disabled', !handler);
 };
 // What a modal that opened above another must put back when it closes.
 //
@@ -2171,6 +2184,7 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
   // Show Modal loading
   $('.task-name').text('Loading...');
   $('#task-form-holder').html("Loading, please wait...");
+  $.setTaskingSend();
   $('#task-modal .modal-dialog').setLoading(true);
   taskModal.modal('show'); // NOTE: If you remove modal loading UI, you will need to put this after the HTML is added.
   // END: Show modal loading
@@ -2208,7 +2222,7 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
         Common.iCheck('#task-form-holder input');
         $.wireTaskSchedule($(groupDeployForm));
 
-        $('#tasking-send').on('click', function(e) {
+        $.setTaskingSend(function(e) {
           e.stopImmediatePropagation();
           // processForm hands the callback the jqXHR on a
           // failure. A 409 lists member hosts that already
@@ -3707,6 +3721,8 @@ function wireCreateModal(slug, opts) {
       return;
     }
     loaded = true;
+    // Off until the form is there. It stays off when the form does not load.
+    sendBtn.prop('disabled', true);
     holder.setLoading(true);
     $.get(
       '../management/index.php?node=' + createNode + '&sub=addModal',
@@ -3739,6 +3755,7 @@ function wireCreateModal(slug, opts) {
         if (typeof onForm === 'function') {
           onForm(holder.find('form'));
         }
+        sendBtn.prop('disabled', false);
         // Submit on Enter, matching the list page's create modal.
         holder.find(':input:not(textarea)').on('keypress', function(ev) {
           if (ev.which == 13) {
@@ -3750,11 +3767,11 @@ function wireCreateModal(slug, opts) {
         // caret in a field the user can actually see.
         holder.find(':input:visible:first').trigger('focus');
       }
-    ).fail(function() {
+    ).fail(function(jqXHR) {
       // Let them retry by closing and reopening.
       loaded = false;
       holder.setLoading(false);
-      $.notify('Error', 'Could not load the create form.', 'error');
+      $.notify('Error', $.apiErrorText(jqXHR.responseJSON || {}) || 'Could not load the create form.', 'error');
     });
   });
 
@@ -5787,7 +5804,7 @@ $.registerMassEdit = function(opts) {
           // "Loading, please wait..." indefinitely, with only a toast beside
           // it to say why. Writing the reason where the person is already
           // looking needs no race won, and is what they wanted anyway.
-          var reason = (jqXHR.responseJSON && jqXHR.responseJSON.error)
+          var reason = (jqXHR.responseJSON && $.apiErrorText(jqXHR.responseJSON))
             || jqXHR.statusText
             || 'Request failed';
           holder.html(
@@ -6088,12 +6105,25 @@ $(function() {
 // The error text of an answer. The text of an internal failure asks for a
 // reference (#4543). The server log has it without the URN prefix. A dialog
 // that shows the text itself uses this too.
+//
+// The API words that text for a program (#4556). In a problem document of a
+// server fault `detail` is the same text, and the page shows its own sentence
+// from the page shell. An answer of a page has that sentence already, maybe
+// after a text of its own ("4 hosts were deleted, but ..."), and stays.
 $.apiErrorText = function(res) {
-  if ((res.code === 'server.internal' || res.code === 'server.database')
-    && typeof res.instance === 'string' && res.instance) {
-    return res.error + '\nReference: ' + res.instance.replace(/^urn:fog:request:/, '');
+  var text = res.error,
+    own;
+  if (res.code !== 'server.internal' && res.code !== 'server.database') {
+    return text;
   }
-  return res.error;
+  own = $('#internalErrorText').val();
+  if (own && typeof text === 'string' && res.detail === text && text.indexOf(own) < 0) {
+    text = own;
+  }
+  if (typeof res.instance === 'string' && res.instance) {
+    text += '\nReference: ' + res.instance.replace(/^urn:fog:request:/, '');
+  }
+  return text;
 };
 
 $.notifyFromAPI = function(res, isError) {
@@ -8013,7 +8043,7 @@ if ($.fn.dataTable) {
 
     if (xhr) {
       if (xhr.responseJSON && xhr.responseJSON.error) {
-        detail = xhr.responseJSON.error;
+        detail = $.apiErrorText(xhr.responseJSON);
       } else if (xhr.responseText) {
         // Truncated for the toast only; the console below keeps all of it. An
         // HTML error page is worth showing the first line of -- it is usually
@@ -12277,7 +12307,7 @@ $(document)
       var res = req.responseJSON || {};
       $.notify(
         res.title || 'Error',
-        res.error || 'The page could not be loaded. Try again.',
+        $.apiErrorText(res) || 'The page could not be loaded. Try again.',
         'error'
       );
     });

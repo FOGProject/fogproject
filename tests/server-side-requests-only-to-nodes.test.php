@@ -17,6 +17,9 @@
  * The shipped status files run here, each case in its own process, because
  * they end with exit. Only commons/base.inc.php is replaced, by the harness.
  *
+ * A database fault in the Log Viewer answers 500 with the generic text and a
+ * reference, and the server log has the cause under that reference (#4630).
+ *
  * Usage: php tests/server-side-requests-only-to-nodes.test.php
  * Exit status 0 = pass, 1 = fail.
  */
@@ -143,8 +146,14 @@ namespace {
         $db = FogTestHarness::fakeDb();
         // No node has an extra address (nodeAddresses).
         $db->pdo->rowCount = 0;
-        $db->responder = static function ($sql) {
-            return false === strpos($sql, 'FROM `nfsGroupMembers`') ? null : FogProxyWorld::$nodes;
+        $db->responder = static function ($sql) use ($get) {
+            if (false === strpos($sql, 'FROM `nfsGroupMembers`')) {
+                return null;
+            }
+            if (isset($get['noNodes'])) {
+                throw new \PDOException("SQLSTATE[42S02]: Table 'fog.nfsGroupMembers' doesn't exist");
+            }
+            return FogProxyWorld::$nodes;
         };
         $user = new User();
         if (null !== $perms) {
@@ -156,6 +165,7 @@ namespace {
         FogTestHarness::setStatic('Authorization', '_permCache', [1 => (array)$perms]);
         FogTestHarness::setStatic('FOGBase', 'httpproto', 'https');
         FogTestHarness::setStatic('FOGBase', 'ajax', true);
+        FogTestHarness::setStatic('FOGBase', 'httpreqwith', 'XMLHttpRequest');
         FogTestHarness::setStatic('HookManager', 'knownEvents', ['OBJECT_SCOPE_CHECK' => true]);
         $HookManager = FogTestHarness::getStatic('FOGBase', 'HookManager');
         $HookManager->register(
@@ -255,18 +265,24 @@ namespace {
      * @param string   $server the address that the request arrived on
      * @param array    $get    the query fields
      *
-     * @return array status, urls, body
+     * @return array status, urls, body, before (what a handler sent that
+     *               closed the output buffers), log (the server log)
      */
     $ask = static function (string $what, array $post, ?array $perms = ['settings.view'], string $server = FogProxyWorld::SERVER, array $get = []): array {
-        $command = [PHP_BINARY, __FILE__, base64_encode((string)json_encode([$what, $perms, $post, $server, $get]))];
+        $logFile = (string)tempnam(sys_get_temp_dir(), 'fog-proxy-log-');
+        $command = [PHP_BINARY, '-d', 'log_errors=1', '-d', 'error_log=' . $logFile, __FILE__, base64_encode((string)json_encode([$what, $perms, $post, $server, $get]))];
         $child = proc_open($command, [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'a']], $pipes);
         if (!is_resource($child)) {
-            return ['status' => 0, 'urls' => [], 'body' => 'no child'];
+            unlink($logFile);
+            return ['status' => 0, 'urls' => [], 'body' => 'no child', 'before' => '', 'log' => ''];
         }
         $out = (string)stream_get_contents($pipes[1]);
         proc_close($child);
-        $answer = 1 === preg_match('/^ANSWER (.*)$/m', $out, $m) ? json_decode($m[1], true) : null;
-        return is_array($answer) ? $answer : ['status' => 0, 'urls' => [], 'body' => $out];
+        $log = (string)file_get_contents($logFile);
+        unlink($logFile);
+        $answer = 1 === preg_match('/^(.*?)^ANSWER (.*?)$/ms', $out, $m) ? json_decode($m[2], true) : null;
+        return (is_array($answer) ? $answer : ['status' => 0, 'urls' => [], 'body' => $out])
+            + ['before' => trim($m[1] ?? ''), 'log' => $log];
     };
     $show = static function (array $answer): string {
         return ' [' . json_encode($answer) . ']';
@@ -422,6 +438,31 @@ namespace {
     $t->check(
         'log: an answer that is not JSON becomes a message' . $show($got),
         '"The storage node did not send this log"' === $got['body']
+    );
+
+    // A read of the nodes that fails was a 500 with an empty body (#4630).
+    foreach ([FogProxyWorld::SERVER, '10.0.0.2'] as $address) {
+        $got = $ask('status/logtoview.php', $log($address), ['settings.view'], FogProxyWorld::SERVER, ['noNodes' => '1']);
+        $sent = (array)json_decode($got['before'], true);
+        $id = 1 === preg_match('/^urn:fog:request:([0-9a-f]{32})$/D', (string)($sent['instance'] ?? ''), $m) ? $m[1] : 'no reference';
+        $t->check(
+            "log: $address, and the nodes cannot be read: a 500 with the generic text and a reference" . $show($got),
+            500 === $got['status'] && [] === $got['urls'] && '' === $got['body']
+            && \FOG\Router\Problem::genericText() === ($sent['error'] ?? '')
+            && 'server.internal' === ($sent['code'] ?? '') && 'no reference' !== $id
+        );
+        $t->check("log: $address: the answer names no table and no error of the driver", '' !== $got['before']
+            && 0 === preg_match('/SQLSTATE|nfsGroupMembers|SELECT/', $got['before']));
+        $t->check(
+            "log: $address: the reference $id finds the cause" . $show($got),
+            1 === preg_match("/FOG API $id\b.* uncaught: PDOException: SQLSTATE\[42S02\]: Table 'fog\.nfsGroupMembers'/", $got['log'])
+        );
+    }
+    $got = $ask('status/logtoview.php', $log('10.0.0.3'));
+    $t->check(
+        'log: a refusal has no reference and writes no entry' . $show($got),
+        403 === $got['status'] && '"Host not allowed"' === $got['body'] && '' === $got['before']
+        && false === strpos($got['log'], 'FOG API')
     );
 
     // ------------------------------------------------- the name of the script

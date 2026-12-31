@@ -16,6 +16,7 @@ use FOG\Assign\InstalledSoftwareRemoval;
 use FOG\Assign\Resolver;
 use FOG\Items\Host;
 use FOG\Pages\HostManagement;
+use FOG\Router\Problem;
 
 $pdo = efdBoot('installed_software_removal');
 
@@ -97,6 +98,44 @@ foreach ([2 => 'dpkg', 4 => 'rpm'] as $rowID => $source) {
 }
 $checks->check('refused writes leave no mappings or host overrides', 0 === (int)$pdo->query('SELECT COUNT(*) FROM softwareAssoc')->fetchColumn()
     && 0 === (int)$pdo->query('SELECT COUNT(*) FROM installedSoftwareMappings')->fetchColumn());
+
+// A fault is in the log with its label, and the answer has only the generic
+// text (#4622). The stub replaces jsonSend(), so its reference is not here.
+$logFile = tempnam(sys_get_temp_dir(), 'isr-log-') ?: exit(1);
+register_shutdown_function(static function () use ($logFile) {
+    @unlink($logFile);
+});
+$logged = static function (string $method, int $host, int $row, int $software) use ($request, $logFile): array {
+    file_put_contents($logFile, '');
+    $before = ini_set('error_log', $logFile);
+    $sent = $request($method, $host, $row, $software);
+    ini_set('error_log', (string)$before);
+    return [$sent, (string)file_get_contents($logFile)];
+};
+$faults = [
+    'getInstalledSoftwareRemoval' => 'software removal picker: RuntimeException: Installed software removal query failed',
+    'removeInstalledSoftwarePost' => 'software removal: PDOException: SQLSTATE[42S02]'
+];
+$pdo->exec('RENAME TABLE `hostSoftware` TO `hostSoftwareAway`');
+foreach ($faults as $method => $entry) {
+    list($sent, $log) = $logged($method, 1, 1, 1);
+    $checks->check("$method: a fault answers 500 with the generic text only", 500 === $sent->status
+        && ['error' => Problem::genericText()] === $sent->body);
+    $checks->check("$method: the fault has one log entry, with its label and message: $log", 1 === substr_count($log, 'FOG API ')
+        && false !== strpos($log, ': ' . $entry));
+}
+$checks->check('the log entry of the removal names the table', false !== strpos($log, 'hostSoftware'));
+$pdo->exec('RENAME TABLE `hostSoftwareAway` TO `hostSoftware`');
+foreach (array_keys($faults) as $method) {
+    list($sent, $log) = $logged($method, 2, 1, 1);
+    $checks->check("$method: a refused row keeps its sentence, and is not in the log", 404 === $sent->status
+        && ['error' => 'That installed software record is no longer available for this host.'] === $sent->body
+        && '' === $log);
+}
+list($sent, $log) = $logged('removeInstalledSoftwarePost', 1, 1, 2);
+$checks->check('an incompatible package keeps its sentence, and is not in the log', 422 === $sent->status
+    && ['error' => 'This software backend cannot remove packages from the reported inventory source.'] === $sent->body
+    && '' === $log);
 
 for ($attempt = 0; $attempt < 2; $attempt++) {
     $checks->check('successful explicit removal or repeat', 200 === $request('removeInstalledSoftwarePost', 1, 1, 1)->status);

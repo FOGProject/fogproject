@@ -383,14 +383,15 @@ final class V2Handler extends FOGBase
      * first: a wait for the lock would show that a hidden object exists. The
      * caller loads the object again under the lock.
      *
-     * @param string $class The lowercased class.
-     * @param int    $id    The id.
+     * @param string $class  The lowercased class.
+     * @param int    $id     The id.
+     * @param bool   $toOpen as _load()
      *
      * @return string The lock name, for ETag::unlock().
      */
-    private static function _lock($class, $id)
+    private static function _lock($class, $id, bool $toOpen = false)
     {
-        self::_load($class, $id);
+        self::_load($class, $id, $toOpen);
 
         return ETag::lock(RouteRead::_classVars($class)['databaseTable'], $id);
     }
@@ -479,15 +480,17 @@ final class V2Handler extends FOGBase
     /**
      * Loads an object the caller may see, or refuses with 404.
      *
-     * @param string $class The lowercased class.
-     * @param int    $id    The id.
+     * @param string $class  The lowercased class.
+     * @param int    $id     The id.
+     * @param bool   $toOpen The request edits this object: see
+     *                       RouteTasking::_requireFound().
      *
      * @return object
      */
-    private static function _load($class, $id)
+    private static function _load($class, $id, bool $toOpen = false)
     {
         $entity = RouteRead::_newEntity($class, $id);
-        RouteTasking::_requireFound($entity);
+        RouteTasking::_requireFound($entity, $toOpen);
         self::_assertVisible($class, $entity, $id);
 
         return $entity;
@@ -638,7 +641,7 @@ final class V2Handler extends FOGBase
         // Two writes of one object run one after the other: the body check,
         // the write and the answer are one step. The edit service takes the
         // same lock again for If-Match, which the database counts.
-        $lock = self::_lock($class, $id);
+        $lock = self::_lock($class, $id, true);
         try {
             return self::_updateLocked($scope, $class, $id, $replace);
         } finally {
@@ -658,7 +661,7 @@ final class V2Handler extends FOGBase
     private static function _updateLocked(ReadScope $scope, $class, $id, $replace)
     {
         $given = RouteRequest::_requestObject();
-        $before = self::_load($class, $id);
+        $before = self::_load($class, $id, true);
         // The tag in the body is a second place for If-Match (Google AIP-154).
         $conditional = '' !== RouteEntityWrite::_ifMatch();
         if (V2Routes::hasTag($class) && is_string($given->{V2Entity::TAG_FIELD} ?? null)) {

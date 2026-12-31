@@ -48,6 +48,7 @@ use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskType;
 use FOG\Managers\TaskManager;
+use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\ImagingEngine;
 use FOG\Util\PasswordPolicy;
@@ -1349,6 +1350,33 @@ final class RouteEntityWrite extends FOGBase
         );
     }
     /**
+     * Refuses an edit that leaves a required setting of a storage node empty.
+     *
+     * Such a node opens for an edit, so that it can be repaired (#4571). The
+     * edit must fill in every empty setting, as on create. The full access rule
+     * of the model goes first: a user who cannot repair the node is told so.
+     *
+     * @param object $class The object, with the body applied.
+     *
+     * @return void
+     */
+    public static function _assertNodeComplete($class)
+    {
+        if (!$class instanceof StorageNode) {
+            return;
+        }
+        $class->assertAssignable();
+        $errors = [];
+        foreach ($class->emptySettings() as $field) {
+            $errors[] = self::_fieldProblem(
+                $field,
+                'validation.required',
+                _('Required database field is empty') . ': ' . $field
+            )['errors'][0];
+        }
+        self::_sendFieldProblems($errors);
+    }
+    /**
      * Whether a row of the class has this name. A class with no name field
      * has none: exists() would build a query on an empty column, which the
      * database refuses, and in a transaction that fails the request (#3392).
@@ -2135,6 +2163,70 @@ final class RouteEntityWrite extends FOGBase
         if ($nodeID > 0 && !(int)$class->get('capturePathID')) {
             StoragePaths::assertCaptureStore($Image, new StorageNode($nodeID), 0);
         }
+    }
+    /**
+     * What a multicast session sends: its image, and the storage group whose
+     * master sends it when no site node does. Read before the body is
+     * applied, for _assertSessionVerified().
+     *
+     * @param object $class     the entity
+     * @param string $classname the lowercased class name
+     *
+     * @return array the two ids; [] for another class
+     */
+    public static function _sessionKey($class, $classname)
+    {
+        if ('multicastsession' !== $classname) {
+            return [];
+        }
+        // The id that save() stores: the first entry of a list, and trimmed
+        // text. The object that a read embeds is no id: a cast makes it 1.
+        $image = $class->get('image');
+        if (is_array($image)) {
+            $image = $image[0] ?? '';
+        }
+        $image = is_scalar($image) ? trim((string)$image) : '';
+        return [
+            is_numeric($image) ? (int)$image : 0,
+            (int)$class->get('storagegroupID')
+        ];
+    }
+    /**
+     * Refuse a multicast session whose image is not verified on the node that
+     * sends it, under the deploy policy Require Verified (#4643).
+     *
+     * The sender would refuse such a session on each pass. An edit that
+     * leaves the image and the storage group alone passes, so a waiting
+     * session can still be canceled. A session with no image has nothing to
+     * check, and the save answers a storage group that does not exist. The
+     * policy does not cover a session of an archived generation.
+     *
+     * @param object $class     the entity, after the body is applied
+     * @param string $classname the lowercased class name
+     * @param array  $before    _sessionKey() before that; [] on a create
+     *
+     * @throws \FOG\Exception\DeployRefused when the copy is not verified
+     * @throws \Exception when the storage group has no node
+     *
+     * @return void
+     */
+    public static function _assertSessionVerified($class, $classname, $before)
+    {
+        $after = self::_sessionKey($class, $classname);
+        // The policy before the node: the master lookup probes the nodes.
+        if ($before === $after || null !== $class->archiveGeneration() || !DeployPolicy::isRequired()) {
+            return;
+        }
+        list($imageID, $groupID) = $after;
+        $Image = new Image($imageID);
+        $StorageGroup = new StorageGroup($groupID);
+        if (!$Image->isValid() || !$StorageGroup->isValid()) {
+            return;
+        }
+        DeployPolicy::assertSessionVerified(
+            $Image,
+            $class->siteNode() ?: $StorageGroup->getMasterStorageNode()
+        );
     }
     /**
      * The stored firmware policy of a hardware model, read before the body is
@@ -3027,7 +3119,7 @@ final class RouteEntityWrite extends FOGBase
                 ) {
                     $endedTasks = [];
                     $class = RouteRead::_newEntity($class, $id);
-                    RouteTasking::_requireFound($class);
+                    RouteTasking::_requireFound($class, true);
                     if ('' !== $ifMatch) {
                         self::_requirePrecondition($class, $classname, $ifMatch);
                     }
@@ -3044,11 +3136,13 @@ final class RouteEntityWrite extends FOGBase
                     self::_assertTaskTypeOf($class, $classname);
                     $policyBefore = self::_firmwarePolicyBefore($class, $classname);
                     $captureBefore = self::_captureKey($class, $classname);
+                    $sessionBefore = self::_sessionKey($class, $classname);
                     $stateBefore = self::_editState($class);
                     $placed = self::_placedItems($class, $classname);
                     self::_applyEditFields($class, $classname, $classVars, $vars);
                     self::_assertTaskTypeOf($class, $classname);
                     self::_assertCaptureAllowed($class, $classname, $captureBefore);
+                    self::_assertSessionVerified($class, $classname, $sessionBefore);
                     self::_assertFirmwarePolicyOf($class, $classname, $policyBefore);
                     self::_assertScheduledMulticastOneGroup($class, $classname);
                     self::_assertScheduledEditInScope(
@@ -3088,6 +3182,7 @@ final class RouteEntityWrite extends FOGBase
                         self::_sendFieldProblems($formatErrors);
                     }
                     self::_assertPrinterType($class);
+                    self::_assertNodeComplete($class);
                     $placesBefore = self::_places(
                         $classname,
                         array_merge($placed, self::_placedItems($class, $classname))
@@ -3408,8 +3503,9 @@ final class RouteEntityWrite extends FOGBase
             };
             $node = new StorageNode($id);
             // The stored password never goes to a new target. The edit itself
-            // refuses this body too (_assertStorageNodePassword()).
-            if (!$node->isValid() || null !== $node->targetChangeRefusal(
+            // refuses this body too (_assertStorageNodePassword()). canOpen(),
+            // because an edit can repair a node that is not valid (#4571).
+            if (!$node->canOpen() || null !== $node->targetChangeRefusal(
                 '' === $text('pass'),
                 isset($settings['ip']) ? $text('ip') : $node->get('ip'),
                 isset($settings['user']) ? $text('user') : $node->get('user'),
@@ -4588,6 +4684,7 @@ final class RouteEntityWrite extends FOGBase
         self::_assertGroupBundleGrantInScope($class, $classname);
         self::_applyCreateAssociations($class, $classname, $vars);
         self::_assertCreateRequired($class, $classname, $classVars);
+        self::_assertSessionVerified($class, $classname, []);
         if ('filedeletequeue' === $classname) {
             $class->assertObjectDeletable();
         }

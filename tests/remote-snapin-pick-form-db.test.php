@@ -115,4 +115,13 @@ $pdo->exec('DROP TABLE remoteSnapins');
 $reply = webPageFormPost(__FILE__, ['node' => 'remoteserver', 'sub' => 'pickSnapin'], $form, $env);
 $checks->check('a database error answers with the text that names the fault log: ' . $reply['body'], 500 === $reply['status']
     && 'The database reported an error. The fault log has the details.' === (json_decode($reply['body'], true)['error'] ?? ''));
+// The answer has a reference, and the server log has the cause under it (#4630).
+$sent = (array)json_decode($reply['body'], true);
+$id = preg_match('/^urn:fog:request:([0-9a-f]{32})$/D', (string)($sent['instance'] ?? ''), $match) ? $match[1] : 'no reference';
+$checks->check('the answer has the code and a reference, and nothing of the driver: ' . $reply['body'], 'server.internal' === ($sent['code'] ?? '')
+    && 'no reference' !== $id && 0 === preg_match('/SQLSTATE|remoteSnapins|INSERT|SELECT/', $reply['body']));
+$checks->check("the reference $id finds the cause: " . $reply['log'], 1 === preg_match(
+    "/FOG API $id\\b.* sendFail: .*remoteSnapins/",
+    $reply['log']
+));
 $checks->finish();

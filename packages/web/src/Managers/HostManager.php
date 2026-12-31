@@ -46,25 +46,105 @@ class HostManager extends FOGManagerController
      * in `log` mode exists to report where the two disagree.
      *
      * A pending host is never returned: it is not a host yet, and the MAC
-     * path applies the same rule.
+     * path applies the same rule. Its row is still scored, so it can tie with
+     * an approved host or outscore it, and then the answer is null.
      *
-     * @param array $ids field => raw value, keyed by SmbiosIdentity::FIELDS
+     * Register mode has one exception (_hostMadeForIt(), #4642): the host
+     * that register mode itself made for this hardware is found although a
+     * pending row ties with it.
+     *
+     * @param array      $ids  field => raw value, keyed by
+     *                         SmbiosIdentity::FIELDS
+     * @param array|null $macs the MACs the computer sent; null takes the ones
+     *                         of this request
+     * @param bool       $madeForIt false leaves out the exception of register
+     *                              mode
      *
      * @return int|null
      */
-    public static function resolveHostBySmbios(array $ids)
+    public static function resolveHostBySmbios(array $ids, ?array $macs = null, bool $madeForIt = true)
     {
         $filter = SmbiosIdentity::usable($ids);
         if (empty($filter)) {
             return null;
         }
-        $rows = Route::getList('inventory', SmbiosIdentity::storedForms($filter), 'OR');
-        $hostID = SmbiosIdentity::pick($filter, (array)$rows);
+        $rows = (array)Route::getList('inventory', SmbiosIdentity::storedForms($filter), 'OR');
+        $hostID = self::_approvedHost(SmbiosIdentity::pick($filter, $rows));
+        if (null !== $hostID || !$madeForIt
+            || 'register' !== strtolower(trim((string)self::getSetting('FOG_HOST_IDENTIFY_SMBIOS')))
+        ) {
+            return $hostID;
+        }
+        return self::_hostMadeForIt($filter, $rows, $ids, $macs ?? self::$postedMacs);
+    }
+    /**
+     * The id, when it is of a host that is approved.
+     *
+     * @param int|null $hostID the host pick() named
+     *
+     * @return int|null
+     */
+    private static function _approvedHost($hostID)
+    {
         if (null === $hostID) {
             return null;
         }
         $Host = new Host($hostID);
-        if (!$Host->isValid() || $Host->get('pending')) {
+        return $Host->isValid() && !$Host->get('pending') ? $hostID : null;
+    }
+    /**
+     * The host that register mode made for this hardware, when only pending
+     * rows hide it (#4642).
+     *
+     * An agent can make a pending host of a computer that FOG registered. Its
+     * row ties with the registered host. So score again without the pending
+     * rows. Accept only a host whose primary MAC is the one computed from
+     * these values (madeForFirmware()). A UUID can be copied, so never when a
+     * pending host of these rows holds a MAC that the computer sent: the
+     * pending host is this computer, and its MAC decides.
+     *
+     * @param array $filter the usable reported values
+     * @param array $rows   the inventory rows of the first scoring
+     * @param array $ids    field => value the computer reported
+     * @param array $macs   the MACs the computer sent
+     *
+     * @return int|null
+     */
+    private static function _hostMadeForIt(array $filter, array $rows, array $ids, array $macs)
+    {
+        $hostOf = static function ($row) {
+            return (int)(((array)$row)['hostID'] ?? 0);
+        };
+        $hostIDs = array_map($hostOf, array_values($rows));
+        if (!$hostIDs) {
+            return null;
+        }
+        // A read that fails looks like "no pending host" or "no such MAC".
+        $failedReads = PDODB::$failedQueries;
+        $pending = array_map(
+            'intval',
+            (array)Route::getIds('host', ['id' => $hostIDs, 'pending' => [1]], 'id')
+        );
+        if (!$pending
+            || ($macs && Route::getIds('macaddressassociation', ['hostID' => $pending, 'mac' => $macs], 'hostID'))
+        ) {
+            return null;
+        }
+        $hostID = self::_approvedHost(
+            SmbiosIdentity::pick(
+                $filter,
+                array_filter(
+                    $rows,
+                    static function ($row) use ($hostOf, $pending) {
+                        return !in_array($hostOf($row), $pending, true);
+                    }
+                )
+            )
+        );
+        if (null === $hostID
+            || !MachineIdentity::madeForFirmware($hostID, $ids)
+            || $failedReads !== PDODB::$failedQueries
+        ) {
             return null;
         }
         return $hostID;
@@ -123,8 +203,9 @@ class HostManager extends FOGManagerController
      * A computer whose hosts match by an additional MAC only can also be a
      * new one that uses shared adapters. A failed read is never proof of it.
      * - In register mode it is proven new when no host matches the hardware
-     *   and the serials show that every tied host is another machine. Boot
-     *   and registration both accept that.
+     *   and the hardware shows that every tied host is another machine
+     *   (MachineIdentity::hardwareClash()). Boot and registration both accept
+     *   that.
      * - Else registration makes a new host only when no host has the FIRST
      *   MAC. The computer can be a tied host with a replaced network card,
      *   and that host would then be registered twice.
@@ -155,13 +236,17 @@ class HostManager extends FOGManagerController
         $unread = $tie->unread;
         if (!$unread && 'off' !== $mode) {
             try {
-                $smbiosID = (int)self::resolveHostBySmbios($ids);
+                $smbiosID = (int)self::resolveHostBySmbios($ids, $tie->macs, !$agent);
                 $clash = MachineIdentity::serialClash($smbiosID, $usable);
                 $allOthers = !in_array(
                     null,
                     array_map(
-                        function ($hostID) use ($usable) {
-                            return MachineIdentity::serialClash($hostID, $usable);
+                        // For an agent only a serial proves it, as in
+                        // MachineIdentity::resolve(): a UUID can be copied.
+                        function ($hostID) use ($usable, $agent, $mode) {
+                            return $agent
+                                ? MachineIdentity::serialClash($hostID, $usable)
+                                : MachineIdentity::hardwareClash($hostID, $usable, $mode);
                         },
                         $tie->hostIDs
                     ),
@@ -278,6 +363,9 @@ class HostManager extends FOGManagerController
      */
     public function getHostByMacAddresses($macs, $anyTie = false)
     {
+        // The lines of the last conflict. The check-in of the FOG Client asks
+        // two times in one request, and the log needs them once (#4547).
+        static $logged = [];
         self::$Host = new Host();
         if (!is_array($macs)) {
             $macs = [$macs];
@@ -342,7 +430,7 @@ class HostManager extends FOGManagerController
             }
             if (count($MACHost ?? []) > 1 && count($macs ?? []) > 0) {
                 $hostIDCounts = [];
-                error_log(_('Error multiple hosts returned for list of mac addresses').'.');
+                $lines = [_('Error multiple hosts returned for list of mac addresses').'.'];
                 foreach ($macs as $mac) {
 
                     // So we can loop and print the individual host IDs
@@ -356,7 +444,7 @@ class HostManager extends FOGManagerController
                     // can be suspected "true" host and we can
                     // return that one.
                     foreach ($hostIDs as $hostID) {
-                        $err = sprintf(
+                        $lines[] = sprintf(
                             '%s: %s, %s: %s, %s: %s',
                             _('MAC'),
                             $mac,
@@ -365,13 +453,18 @@ class HostManager extends FOGManagerController
                             _('Hostname'),
                             (new Host($hostID))->get('name')
                         );
-                        // Print it in the error log.
-                        error_log($err);
                         if (!isset($hostIDCounts[$hostID])) {
                             $hostIDCounts[$hostID] = 0;
                         }
                         $hostIDCounts[$hostID]++;
                     }
+                }
+                // Print them in the error log.
+                if ($lines !== $logged) {
+                    foreach ($lines as $line) {
+                        error_log($line);
+                    }
+                    $logged = $lines;
                 }
                 // A failed read counts as no MAC, so the votes prove nothing.
                 if ($queries !== PDODB::$failedQueries) {

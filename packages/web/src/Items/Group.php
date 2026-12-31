@@ -2650,7 +2650,17 @@ class Group extends FOGController
         if ($wol) {
             ignore_user_abort(true);
             set_time_limit(0);
-            $this->wakeOnLAN($targets);
+            try {
+                $this->wakeOnLAN($targets);
+            } catch (\Throwable $e) {
+                // A Wake-up is only the wake, so its failure is the answer.
+                if (TaskType::WAKE_UP == $TaskType->id) {
+                    throw $e;
+                }
+                // Any other task is made and stays queued (#4571). With the
+                // task scheduler on, each pass wakes its hosts again.
+                self::wakeFailed('The tasks were created,', $e);
+            }
         }
         // Batched, not one materialize() per host: queuing this group task
         // may have just tasked 100+ hosts, and that should open one SSH

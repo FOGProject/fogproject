@@ -45,6 +45,7 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Util\CaptureFacts;
+use FOG\Util\DeployPolicy;
 use FOG\Util\ImageEngineChange;
 use FOG\Util\ImageEngineJob;
 use FOG\Util\ImageMoveJob;
@@ -5784,6 +5785,10 @@ class ImageManagement extends FOGPage
             if ($holder) {
                 list($StorageGroup, $StorageNode) = $holder;
             }
+        } else {
+            // Under Require Verified the sender would refuse it on each pass
+            // (#4643). The policy does not cover an archived generation.
+            DeployPolicy::assertSessionVerified($Image, $StorageNode);
         }
         $session = (new MulticastSession())
             ->set('name', $sessionname)
