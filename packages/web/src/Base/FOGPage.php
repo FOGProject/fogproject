@@ -9674,17 +9674,45 @@ abstract class FOGPage extends FOGBase
             return false;
         }
         /**
-         * The copy first, then the flag.
-         *
-         * The copy is what actually protects the file, so a flag written
-         * without one would promise something nothing delivers -- and on the
-         * next upgrade the file would be gone with the record still saying
-         * it was kept. Unpinning goes the same way round for the same
-         * reason: remove the copy, then say it is no longer kept.
+         * The copy is what protects the file, so the record says "kept" only
+         * while the copy is there. Keep places the copy and then writes the
+         * record. Stop keeping writes the record and then removes the copy.
+         * When the second step fails, the first one is undone.
          */
-        if (!self::_bootFileKeepCopy($name, $keep)) {
+        if (!$keep) {
+            if (!self::_bootFileRecordPinned($name, false)) {
+                return false;
+            }
+            if (!self::_bootFileKeepCopy($name, false)) {
+                self::_bootFileRecordPinned($name, true);
+                return false;
+            }
+            return true;
+        }
+        $row = self::_bootFileRow($name);
+        $wasKept = $row && (int)$row->get('pinned') > 0;
+        if (!self::_bootFileKeepCopy($name, true)) {
             return false;
         }
+        if (!self::_bootFileRecordPinned($name, true)) {
+            if (!$wasKept) {
+                self::_bootFileKeepCopy($name, false);
+            }
+            return false;
+        }
+
+        return true;
+    }
+    /**
+     * Writes whether a boot file is kept to its record.
+     *
+     * @param string $name filename in the boot directory
+     * @param bool   $keep the value to store
+     *
+     * @return bool whether the record was written
+     */
+    private static function _bootFileRecordPinned($name, $keep)
+    {
         try {
             $row = self::_bootFileRow($name) ?: new BootFile();
             $row->set('name', $name)

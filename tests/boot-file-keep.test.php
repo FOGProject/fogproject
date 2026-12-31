@@ -8,14 +8,13 @@
  * drift from what it describes, which is the same reasoning
  * bin/restorekernel.sh gives for using xattrs rather than a manifest.
  *
- * Two orderings matter and are pinned here:
+ * The record says "kept" only while the copy is there, and both are pinned
+ * here for a step that fails:
  *
- *   - the copy is placed BEFORE the flag is written. A flag without a copy
- *     promises protection nothing delivers, and the file would be gone after
- *     the next upgrade with the record still claiming it was kept.
- *   - unpinning removes the copy BEFORE clearing the flag, for the mirror
- *     reason: a cleared flag with the copy still there leaves a file
- *     protected that the UI says is not.
+ *   - Keep places the copy, then writes the record. A refused record takes
+ *     the new copy away again.
+ *   - Stop keeping writes the record, then removes the copy. A copy that
+ *     stays puts the record back to kept.
  *
  * A record that the database refuses is a failure for the page too (#4502).
  * The last part drives KernelManagement::bootfilekeepPost() in a php-cgi
@@ -195,26 +194,64 @@ $t->check(
     false === $copy->invoke(null, '../../../../etc/passwd', true)
 );
 
-// --- the ordering, which is what makes the flag honest ------------------
+// --- the record and the copy agree, also when one step fails (#4502) ----
 
-$src = file_get_contents(
-    dirname(__DIR__) . '/packages/web/src/Base/FOGPage.php'
-);
-$at = strpos($src, 'function bootFileSetPinned(');
-$body = false === $at ? '' : substr($src, $at, 1800);
+$name = 'bzImage.20260701-093344';
+$state = new \ArrayObject(['refuse' => false, 'writes' => 0]);
+$db->responder = function ($sql, $params) use ($ipxe, $db, $state) {
+    $db->error = false;
+    if (false !== stripos($sql, 'FROM `globalSettings`')) {
+        return [[
+            'settingKey' => 'FOG_TFTP_PXE_KERNEL_DIR',
+            'settingValue' => $ipxe . '/'
+        ]];
+    }
+    if (1 === preg_match('/^\s*(INSERT INTO|UPDATE) `bootFile`/', $sql)) {
+        if ($state['refuse']) {
+            $db->error = 'the test refuses this write';
+            return false;
+        }
+        $state['writes']++;
+        return [];
+    }
+    return null;
+};
+$set = function ($keepIt, $refuse) use ($name, $state) {
+    $state['refuse'] = $refuse;
+    $state['writes'] = 0;
+    FogTestHarness::setStatic('FOGPage', '_bootFileRows', []);
+    return FOG\Base\FOGPage::bootFileSetPinned($name, $keepIt);
+};
 $t->check(
-    'the copy is attempted before the record is written',
-    false !== strpos($body, '_bootFileKeepCopy(')
-    && strpos($body, '_bootFileKeepCopy(') < strpos($body, "->save()")
+    'a Keep whose record is refused leaves no copy',
+    false === $set(true, true) && !is_file($keep . '/' . $name)
 );
 $t->check(
-    'and a failed copy stops the record being written at all',
-    1 === preg_match(
-        '/if \(!self::_bootFileKeepCopy\(\$name, \$keep\)\) \{\s*'
-        . 'return false;/',
-        $body
-    )
+    'a Keep that works leaves the copy',
+    true === $set(true, false) && is_file($keep . '/' . $name)
 );
+$t->check(
+    'a Stop keeping whose record is refused leaves the copy',
+    false === $set(false, true) && is_file($keep . '/' . $name)
+);
+$t->check(
+    'a Stop keeping that works removes the copy',
+    true === $set(false, false) && !is_file($keep . '/' . $name)
+);
+// A read-only folder makes unlink() fail.
+file_put_contents($keep . '/' . $name, 'known-good-kernel');
+chmod($keep, 0555);
+if (is_writable($keep)) {
+    echo "skip  root may write to a read-only folder\n";
+} else {
+    $t->check(
+        'a copy that cannot be removed puts the record back to kept',
+        false === $set(false, false) && 2 === $state['writes']
+        && is_file($keep . '/' . $name)
+    );
+}
+chmod($keep, 0755);
+@unlink($keep . '/' . $name);
 
 // --- what the page answers (#4502) --------------------------------------
 
