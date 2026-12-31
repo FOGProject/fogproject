@@ -109,8 +109,8 @@ try {
     // If the firmware names no host, nothing is written. The inventory of
     // one machine must not replace the inventory of another.
     // The memory serials, one per line (#2329). FOS base64-encodes them. They
-    // are read raw here, as Registration does, so that the serials hash alike
-    // on the two paths. The fingerprint is computed once.
+    // are read raw here, as Registration does: the fingerprint needs the true
+    // bytes, and decodeItem() can change them. It is computed once.
     $memSerials = null;
     if (FOGCore::hasRequestParam('memserials')) {
         $rawMem = (string)(
@@ -182,7 +182,7 @@ try {
         // The host filled this object without a load. The save compares with
         // the row that load() reads. Without it, each posted field is a change
         // from nothing, and gets an audit row (#4546).
-        $Inventory->load();
+        $Inventory->load()->reported();
     }
     // Explicit allowlist of fields a client is permitted to write. Server
     // managed fields (id, hostID, createdTime, deleteDate) are intentionally

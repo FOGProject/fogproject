@@ -52,6 +52,27 @@ if ('1' === (string)getenv('ISF_CHILD')) {
         ));
         exit;
     }
+    if ('escape' === $case) {
+        // What the host page and a report chart make of a reported value.
+        $bad = (string)filter_input(INPUT_POST, 'value');
+        echo \FOG\Base\FOGPage::makeInput('form-control', 'sysserial', '', 'text', 'sysserial', $bad);
+        echo \FOG\Base\FOGPage::renderChartPanel('c', 'T', ['labels' => [$bad]]);
+        exit;
+    }
+    if ('edit' === $case || 'facts' === $case) {
+        \FOG\Audit\Audit::record(['type' => 'test.' . $case, 'subjectType' => 'host', 'subjectID' => 50]);
+        if ('facts' === $case) {
+            \FOG\Agent\InventoryFacts::report(new \FOG\Items\Host(50), $_POST);
+        } else {
+            // The save of the host page and of the API: load, set, save.
+            $row = (new \FOG\Items\Inventory())->set('hostID', 50)->load('hostID');
+            foreach ($_POST as $field => $value) {
+                $row->set($field, $value);
+            }
+            $row->save();
+        }
+        exit;
+    }
     $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/service/' . basename($case));
     $src = str_replace("require '../commons/base.inc.php';", '', $src);
     eval('?>' . $src);
@@ -204,19 +225,40 @@ foreach (['C&amp;D-7', 'C&D-8', 'C%D-7', 'C&%-7', 'CD-7'] as $other) {
 }
 $t->check('the refused posts changed nothing', 'C&D-7' === $stored(50) && 'OWNER-1' === $stored(1));
 
-// 4. A value that only changes its form gets no audit row. A new value does.
-$pdo->exec("UPDATE `inventory` SET `iSysman` = 'R&amp;D', `iSysproduct` = 'P&amp;Q' WHERE `iHostID` = 50");
-$pdo->exec('DELETE FROM `auditChange`');
-$r = $run('inventory.php', ['mac' => $adapter, 'sysserial' => 'C&D-7', 'sysman' => 'R&D', 'sysproduct' => 'P&R']);
-$t->check('the inventory makes the old values plain, got ' . $said($r), 'R&D' === $stored(50, 'iSysman'));
-$changes = $pdo->query(
-    "SELECT `acField`, `acOldValue`, `acNewValue` FROM `auditChange` WHERE `acSubjectType` = 'inventory'"
-    . " AND `acField` LIKE 'sys%'"
-)->fetchAll(\PDO::FETCH_NUM);
-$t->check(
-    'only the new value has an audit row, got ' . json_encode($changes),
-    [['sysproduct', 'P&amp;Q', 'P&R']] === $changes
-);
+// 4. A computer that only changes the form of a value gets no audit row. A
+//    new value does, and so does every edit by a person.
+$mac = ['mac' => $adapter];
+foreach (['inventory.php' => $mac, 'facts' => [], 'edit' => []] as $case => $extra) {
+    $pdo->exec(
+        "UPDATE `inventory` SET `iSysserial` = 'C&amp;D-7', `iSysman` = 'R&amp;D', `iSysproduct` = 'P&amp;Q',"
+        . " `iSysversion` = 'V&W' WHERE `iHostID` = 50"
+    );
+    $pdo->exec('DELETE FROM `auditChange`');
+    $r = $run($case, $extra + [
+        'sysserial' => 'C&D-7',
+        'sysman' => 'R&D',
+        'sysproduct' => 'P&R',
+        'sysversion' => 'V&amp;W',
+    ]);
+    $t->check(
+        "$case makes the old values plain, got " . $said($r),
+        'R&D' === $stored(50, 'iSysman') && 'C&D-7' === $stored(50)
+    );
+    $changes = $pdo->query(
+        "SELECT `acField`, `acOldValue`, `acNewValue` FROM `auditChange` WHERE `acSubjectType` = 'inventory'"
+        . " AND `acField` LIKE 'sys%' ORDER BY `acField`"
+    )->fetchAll(\PDO::FETCH_NUM);
+    $want = [['sysproduct', 'P&amp;Q', 'P&R'], ['sysversion', 'V&W', 'V&amp;W']];
+    if ('edit' === $case) {
+        $want = [
+            ['sysman', 'R&amp;D', 'R&D'],
+            $want[0],
+            ['sysserial', 'C&amp;D-7', 'C&D-7'],
+            $want[1],
+        ];
+    }
+    $t->check("$case has the right audit rows, got " . json_encode($changes), $want === $changes);
+}
 
 // 5. A plain value with a byte that is not UTF-8 does not lose the inventory.
 $r = $run('inventory.php', ['mac' => $adapter, 'sysserial' => 'C&D-7'], 0, ['sysman' => "Caf\xE9 & <Co>"]);
@@ -224,6 +266,23 @@ $t->check('a value that is not UTF-8 is accepted, got ' . $said($r), 'Done' === 
 $t->check(
     'its bad byte is U+FFFD and the rest stays plain, got ' . $stored(50, 'iSysman'),
     "Caf\u{FFFD} & <Co>" === $stored(50, 'iSysman')
+);
+// The base64 of such a value stays as it was sent: it can be a plain serial.
+$run('inventory.php', ['mac' => $adapter, 'sysserial' => 'C&D-7', 'sysman' => "Caf\xE9 1"]);
+$t->check(
+    'a base64 value with a bad byte stays base64 text, got ' . $stored(50, 'iSysman'),
+    base64_encode("Caf\xE9 1") === $stored(50, 'iSysman')
+);
+
+// 6. The stored text is plain, so the host page and the report charts escape it.
+$page = $run('escape', ['value' => '"><img src=x onerror=alert(1)>'])['body'];
+$t->check(
+    'makeInput() escapes the value',
+    false !== strpos($page, 'value="&quot;&gt;&lt;img src=x onerror=alert(1)&gt;"')
+);
+$t->check(
+    'renderChartPanel() puts no markup of a label in the page',
+    false === strpos($page, '<img') && false !== strpos($page, '\u003Cimg')
 );
 
 $t->finish();

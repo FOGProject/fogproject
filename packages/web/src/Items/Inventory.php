@@ -130,8 +130,28 @@ class Inventory extends FOGController
         return $this->get('host');
     }
     /**
+     * Whether a computer reported the values, and no person edited them.
+     *
+     * @var bool
+     */
+    private $_reported = false;
+    /**
+     * Marks the next saves of this object as a report from a computer.
+     *
+     * Only the inventory post and the agent call it. An edit on the page or
+     * through the API must not: it always gets its audit row.
+     *
+     * @return self
+     */
+    public function reported(): self
+    {
+        $this->_reported = true;
+
+        return $this;
+    }
+    /**
      * An earlier version stored the HTML-escaped form of a value (#4546). The
-     * plain value that replaces it is the same value.
+     * plain value that a computer reports in its place is the same value.
      *
      * @param string $old the stored text
      * @param string $new the text that the save wrote
@@ -140,7 +160,7 @@ class Inventory extends FOGController
      */
     protected function onlyFormChanged(string $old, string $new): bool
     {
-        return $old !== $new && $old === \Initiator::e($new);
+        return $this->_reported && $old !== $new && $old === \Initiator::e($new);
     }
     /**
      * Cleanly represent the memory.

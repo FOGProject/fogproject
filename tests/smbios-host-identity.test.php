@@ -575,21 +575,6 @@ $t->check(
         ]
     )
 );
-// The inventory holds the plain text, so the host page and the report charts
-// escape it.
-$bad = '"><img src=x onerror=alert(1)>';
-$t->check(
-    'makeInput() escapes the value',
-    false !== strpos(
-        \FOG\Base\FOGPage::makeInput('form-control', 'sysserial', '', 'text', 'sysserial', $bad),
-        'value="&quot;&gt;&lt;img src=x onerror=alert(1)&gt;"'
-    )
-);
-$chart = (string)\FOG\Base\FOGPage::renderChartPanel('c', 'T', ['labels' => [$bad]]);
-$t->check(
-    'renderChartPanel() puts no markup of a label in the page',
-    false === strpos($chart, '<img') && false !== strpos($chart, '\u003Cimg')
-);
 $t->check(
     'pick: one serial on two hosts, plain and escaped, is a tie',
     null === SmbiosIdentity::pick(

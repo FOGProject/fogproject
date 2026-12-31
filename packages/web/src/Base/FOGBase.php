@@ -5390,8 +5390,10 @@ abstract class FOGBase
      * escaping. For a value that is stored or compared, such as a serial
      * number (#4546). The caller escapes it at output.
      *
-     * A byte that is not UTF-8 becomes U+FFFD, as \Initiator::e() makes it: the
-     * database refuses the whole row for such a byte.
+     * In a value sent plain, a byte that is not UTF-8 becomes U+FFFD, as
+     * \Initiator::e() makes it: the database refuses the whole row for such a
+     * byte. A base64 value that decodes to such a byte stays base64 text,
+     * because a plain serial such as ABCD1234 is valid base64 too.
      *
      * @param mixed $val the value to decode
      *
