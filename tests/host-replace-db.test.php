@@ -444,6 +444,19 @@ namespace {
             '#!no MAC ' . $mac . ' belongs to another host.' === $body && $s === $state()
         );
     }
+    // Two MACs, each the primary MAC of another host: a tie (#4506).
+    $reset();
+    $tieMac = '02:00:00:00:49:b2';
+    $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (4, '$tieMac', 1)");
+    $f = $base();
+    $f['mac'] = $otherMac . '|' . $tieMac;
+    $s = $state();
+    $body = $preview($f);
+    $t->check(
+        "(f) MACs that tie between two other hosts are refused, naming one of them: $body",
+        1 === preg_match("/^#!no MAC ($otherMac|$tieMac) belongs to another host\.$/", $body) && $s === $state()
+    );
+    $pdo->exec("DELETE FROM `hostMAC` WHERE `hmMAC` = '$tieMac'");
     $reset();
     $f = $base();
     $f['mac'] = $oldMacs[0] . '|' . $newMacs[0];
