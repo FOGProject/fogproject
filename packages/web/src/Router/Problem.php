@@ -70,6 +70,12 @@ class Problem
      */
     private static $_logged = [];
     /**
+     * The messages of the 5xx answers that the router threw, as keys.
+     *
+     * @var array
+     */
+    private static $_thrown = [];
+    /**
      * The class of the object the last scope refusal named.
      *
      * @var string
@@ -131,9 +137,50 @@ class Problem
     {
         self::$_requestId = null;
         self::$_logged = [];
+        self::$_thrown = [];
         self::$_scopeClass = '';
         self::$strict = false;
         self::$agentRoute = false;
+    }
+    /**
+     * Notes an answer that the router throws and does not send. A page often
+     * has only the message, so the status is kept here (#4556). A daemon runs
+     * for a long time and shows no page, so it keeps none.
+     *
+     * @param int    $status  The status of the answer.
+     * @param string $message The message of the exception.
+     *
+     * @return void
+     */
+    public static function noteThrown(int $status, string $message): void
+    {
+        if ($status >= 500 && 'cli' !== PHP_SAPI) {
+            self::$_thrown[$message] = true;
+        }
+    }
+    /**
+     * Whether the router threw this message for a 5xx answer.
+     *
+     * @param string $message The message of the exception.
+     *
+     * @return bool
+     */
+    public static function isThrownFault(string $message): bool
+    {
+        return isset(self::$_thrown[$message]);
+    }
+    /**
+     * Writes a text to the server log, when it is not there yet.
+     *
+     * @param string $text The full text of the failure.
+     *
+     * @return void
+     */
+    public static function logOnce(string $text): void
+    {
+        if (!isset(self::$_logged[$text])) {
+            self::logInternal($text);
+        }
     }
     /**
      * Reads a request header from the server table.

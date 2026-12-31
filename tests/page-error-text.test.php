@@ -63,6 +63,15 @@ if (isset($_GET['case'])) {
                             break;
                         case 'error':
                             throw new \TypeError('at /var/www/x.php');
+                        case 'no code':
+                            Route::sendResponse(500, json_encode(['error' => 'ssh 192.0.2.9: refused']));
+                            break;
+                        case 'another code':
+                            Route::sendResponse(502, json_encode(['error' => 'ssh 192.0.2.9: refused', 'code' => 'image.not_found']));
+                            break;
+                        case 'plain text':
+                            Route::sendResponse(503, 'ssh 192.0.2.9: refused');
+                            break;
                         default:
                             FogTestHarness::callStatic('Route', '_sendCaught', [new \PDOException('SQLSTATE[42S22]')]);
                     }
@@ -72,6 +81,32 @@ if (isset($_GET['case'])) {
             ob_start();
             echo 'and a card';
             if ('no page catch' === $_GET['case']) {
+                if ('' !== (string)getenv('PROBE_OPEN')) {
+                    // A download in a transaction, after its audit row. Both
+                    // doubles say in the log that they were asked.
+                    FogTestHarness::setStatic('FOGBase', 'DB', new class () extends \FOG\Db\PDODB {
+                        public function __construct()
+                        {
+                        }
+                        public function rollBackOpen(): bool
+                        {
+                            error_log('PROBE rolled back');
+                            return true;
+                        }
+                    });
+                    FogTestHarness::setStatic('Audit', '_current', new class () extends \FOG\Items\AuditLog {
+                        public function isValid()
+                        {
+                            return true;
+                        }
+                        public function save(): object
+                        {
+                            error_log('PROBE saved ' . $this->get('outcome') . ' ' . $this->get('text'));
+                            return $this;
+                        }
+                    });
+                    header('Content-Disposition: attachment; filename=hosts.csv');
+                }
                 $fail();
             }
             ob_end_clean();
@@ -79,8 +114,42 @@ if (isset($_GET['case'])) {
             try {
                 $fail();
             } catch (\Exception $e) {
+                if ('' !== (string)getenv('PROBE_JOIN')) {
+                    echo 'Row #2: ' . \FOG\Base\FOGPage::errorSentence($e);
+                    break;
+                }
                 FogTestHarness::callStatic('FOGPage', 'jsonSend', [400, json_encode(['error' => $e->getMessage(), 'title' => 'Fail'])]);
             }
+            break;
+        case 'an import':
+            // Row 1 names a host, and the read of the list of hosts fails.
+            // Then the write of an association fails.
+            $user = (new \FOG\Items\User())->set('id', 43)->set('name', 'probe');
+            foreach (['FOGBase', 'Authorization', 'Route'] as $class) {
+                FogTestHarness::setStatic($class, 'FOGUser', $user);
+            }
+            FogTestHarness::setStatic('Authorization', '_permCache', [43 => ['*']]);
+            $page = Route::importExportPage('printer', 'import');
+            FogTestHarness::getStatic('FOGBase', 'DB')->pdo->rowFactory = static function ($columns, $n) {
+                if (in_array('hostName', $columns, true)) {
+                    throw new \PDOException('SQLSTATE[42S22]');
+                }
+                return FogFakePdo::defaultRow($columns, $n);
+            };
+            list($code, $answer) = $page->importText("name,associations\nprobe,hosts:probe\n", false);
+            FogTestHarness::setStatic('FOGPage', 'associationMaps', ['Host|name' => [['5' => true], [], []]]);
+            $warnings = [];
+            \FOG\Base\FOGPage::applyAssociations(
+                ['hosts' => ['class' => 'Host', 'namefield' => 'name', 'apply' => static function () {
+                    Route::asValue(static function () {
+                        Route::sendResponse(500, json_encode(['error' => 'ssh 192.0.2.9: refused']));
+                    });
+                }]],
+                new \stdClass(),
+                'hosts:5',
+                $warnings
+            );
+            echo json_encode([$code, $answer, $warnings]);
             break;
     }
     exit(0);
@@ -223,6 +292,41 @@ $t->check(
     ['error' => 'No <b>such</b> image.', 'title' => 'Fail'] === json_decode($got['body'], true)
 );
 
+// Every 5xx of the router, also one that has no server.* code.
+foreach (['no code', 'another code', 'plain text'] as $fail) {
+    $got = problemCgi(__FILE__, 'a page catch', ['PROBE_FAIL' => $fail]);
+    $t->check(
+        "a page catch of a 5xx, $fail: the generic text and the reference, got {$got['body']}",
+        '{"error":"' . FOR_PAGE . '","title":"Fail","code":"server.internal","instance":"urn:fog:request:ID"}' === $json($got)
+    );
+    $t->check(
+        "a page catch of a 5xx, $fail: the log has the reference and the full text",
+        $inLog($got) && false !== strpos($got['log'], 'ssh 192.0.2.9: refused')
+    );
+}
+
+// ---- A page that puts the text in a text of its own.
+$joined = FOR_PAGE . ' Reference: ID';
+foreach (['' => $joined, 'no code' => $joined, 'plain text' => $joined, 'refused' => 'No <b>such</b> image.'] as $fail => $want) {
+    $got = problemCgi(__FILE__, 'a page catch', ['PROBE_FAIL' => $fail, 'PROBE_JOIN' => '1']);
+    $t->check(
+        "a joined text, $fail: the sentence, got {$got['body']}",
+        "Row #2: $want" === $json($got) && ('refused' === $fail || $inLog($got))
+    );
+}
+$got = problemCgi(__FILE__, 'an import');
+list($code, $answer, $warnings) = (array)json_decode($got['body'], true) + [0, [], []];
+$text = (string)preg_replace('/[0-9a-f]{32}/', 'ID', (string)($answer['warning'] ?? ''));
+$t->check(
+    "an import: the row has the sentence and the reference, got $code $text",
+    202 === $code && false !== strpos($text, "Row #2: $joined\n") && $inLog($got)
+);
+$text = (string)preg_replace('/[0-9a-f]{32}/', 'ID', implode("\n", $warnings));
+$t->check(
+    "an import: an association that fails has them too, got $text",
+    "Could not apply hosts: $joined" === $text && false !== strpos($got['log'], 'ssh 192.0.2.9: refused')
+);
+
 // ---- An exception that no page catches: it was a blank 500.
 $want = '{"error":"' . FOR_PAGE . '","title":"Error","code":"server.internal","instance":"urn:fog:request:ID"}';
 foreach (['XMLHttpRequest', 'AjaxPageLink'] as $script) {
@@ -249,6 +353,16 @@ $t->check(
 );
 $got = problemCgi(__FILE__, 'no page catch', ['PROBE_NODE' => 'host', 'PROBE_FAIL' => 'refused']);
 $t->check("no page catch, a refusal, no script: it is escaped, got {$got['body']}", false !== strpos($got['body'], 'No &lt;b&gt;such&lt;/b&gt; image.'));
+$got = problemCgi(__FILE__, 'no page catch', ['PROBE_NODE' => 'host', 'PROBE_OPEN' => '1']);
+$undone = strpos($got['log'], 'PROBE rolled back');
+$saved = strpos($got['log'], 'PROBE saved failed {"error":');
+$t->check('no page catch: the open transaction is rolled back', false !== $undone);
+$t->check('no page catch: the audit row says that the request failed', false !== $saved);
+$t->check('no page catch: in that order, or the audit row is undone too', false !== $undone && $undone < $saved);
+$t->check(
+    'no page catch: the answer is not a download, got ' . json_encode($got['headers']),
+    500 === $got['status'] && !isset($got['headers']['content-disposition'])
+);
 // The legacy client reads its own answers.
 foreach ([['client', ''], ['', 'requestClientInfo'], ['', 'configure'], ['', 'authorize']] as list($node, $sub)) {
     $got = problemCgi(__FILE__, 'no page catch', ['PROBE_NODE' => $node, 'PROBE_SUB' => $sub, 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
