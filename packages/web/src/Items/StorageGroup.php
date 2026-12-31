@@ -715,11 +715,21 @@ class StorageGroup extends FOGController
     }
     /**
      * The masters that the last addNode() made normal nodes: node ID => name
-     * (#4582). The page tells the user.
+     * (#4582). Private, because the older API answers print each public field.
      *
      * @var string[]
      */
-    public $madeNormal = [];
+    private $_madeNormal = [];
+    /**
+     * The masters that the last addNode() made normal nodes. The page tells the
+     * user.
+     *
+     * @return string[] node ID => name
+     */
+    public function getMadeNormal(): array
+    {
+        return $this->_madeNormal;
+    }
     /**
      * Adds nodes to this storage group
      *
@@ -753,7 +763,7 @@ class StorageGroup extends FOGController
         }
         natcasesort($arriving);
         $normal = $hasMaster ? $moved : array_slice(array_keys($arriving), 1);
-        $this->madeNormal = array_intersect_key($arriving, array_flip($normal));
+        $this->_madeNormal = array_intersect_key($arriving, array_flip($normal));
         if ($normal) {
             (new StorageNodeManager())
                 ->update(['id' => $normal], '', ['storagegroupID' => $id, 'isMaster' => '0']);

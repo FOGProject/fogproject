@@ -84,11 +84,21 @@ class StorageNode extends FOGController
     /**
      * Whether the caller takes the master flag from the other nodes of the group
      * after the save, as the node pages do. The save then does not refuse a
-     * second master (#4582).
+     * second master (#4582). Private, because the older API answers print each
+     * public field.
      *
      * @var bool
      */
-    public $replacesMaster = false;
+    private $_replacesMaster = false;
+    /**
+     * Says that the caller takes the master flag from the other nodes itself.
+     *
+     * @return void
+     */
+    public function replaceMaster(): void
+    {
+        $this->_replacesMaster = true;
+    }
     /**
      * Builds the request object imagingBudgetMbps() fetches with. Null builds
      * a new FOGURLRequests. A test sets a callable that returns a stub.
@@ -400,7 +410,7 @@ class StorageNode extends FOGController
      */
     private function _assertOnlyMaster(): void
     {
-        if ($this->replacesMaster
+        if ($this->_replacesMaster
             || 1 !== (int)$this->get('isMaster')
             || 1 !== (int)$this->get('isEnabled')
         ) {

@@ -976,7 +976,7 @@ class StorageGroupManagement extends FOGPage
     private function _madeNormalText(): string
     {
         $names = [];
-        foreach ($this->obj->madeNormal as $id => $name) {
+        foreach ($this->obj->getMadeNormal() as $id => $name) {
             if (Authorization::objectInScope('storagenode', (int)$id)) {
                 $names[] = $name;
             }

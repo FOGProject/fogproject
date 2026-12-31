@@ -54,7 +54,7 @@ try {
     $error = $e->getCode() . ' ' . $e->getMessage();
 }
 $t->check("a save refuses a second master and names the first (got '$error')", 0 === strpos($error, '409 Storage node node1 is the master'));
-$node->replacesMaster = true;
+$node->replaceMaster();
 $t->check('a page that replaces the master can save', (bool)$node->save() && [1 => '1/1', 2 => '1/1'] === $nodes());
 
 // Group 1 has master 1, group 2 has master 2 and node 3.
