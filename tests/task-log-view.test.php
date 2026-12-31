@@ -86,7 +86,8 @@ foreach (['hostid', 'tasktypeicon', 'taskstateicon'] as $key) {
 
 // Every radio the pane offers has to be a case the endpoint handles.
 preg_match('#private function _logsPane\(\).*?\n    \}#s', $page, $pane);
-preg_match_all("#'([a-z]+)' => _\(#", $pane[0] ?? '', $offered);
+$paneSource = $pane[0] ?? '';
+preg_match_all("#'([a-z]+)' => _\(#", $paneSource, $offered);
 preg_match_all("#case '([a-z]+)':#", $endpoint[0] ?? '', $handled);
 $handledSet = array_flip($handled[1]);
 // 'reports' is the default arm, so it is deliberately not a case.
@@ -104,8 +105,8 @@ if (count($offered[1]) < 2) {
 
 // The general tab favors reports. A link from component history shows every
 // entry in its original task, including state transitions.
-if (false === strpos($pane[0] ?? '', '$selectedType = $firmwareTask ? \'all\' : \'reports\';')
-    || false === strpos($pane[0] ?? '', '($value === $selectedType ? \' checked\' : \'\')')
+if (false === strpos($paneSource, '$selectedType = $firmwareTask ? \'all\' : \'reports\';')
+    || false === strpos($paneSource, '($value === $selectedType ? \' checked\' : \'\')')
 ) {
     $fails[] = 'the logs pane must default to reports except for a scoped firmware task';
 }
