@@ -2510,20 +2510,21 @@ abstract class FOGBase
      * A date is also asked for between an INSERT and its insertId(). The read
      * then waits for a later date, because it would set insertId() to 0.
      *
-     * @param string $what    The name of the value.
-     * @param bool   $isFirst Whether there was no try yet, and the value has
-     *                        no stand-in. Such a read never waits.
+     * @param string $what         The name of the value.
+     * @param bool   $hasNoStandIn Whether nothing right can answer in its
+     *                             place. Its first read then never waits.
      *
      * @return bool
      */
-    protected static function readIsDue($what, $isFirst = false): bool
+    protected static function readIsDue($what, $hasNoStandIn = false): bool
     {
         // Not time(): that clock can be set back.
         $now = hrtime(true);
         if ($now < (self::$_nextRead[$what] ?? $now)) {
             return false;
         }
-        if (!$isFirst && PDODB::insertIdIsPending()) {
+        $mayWait = !$hasNoStandIn || isset(self::$_nextRead[$what]);
+        if ($mayWait && PDODB::insertIdIsPending()) {
             return false;
         }
         self::pauseRead($what, self::READ_PAUSE_SECONDS);
@@ -2690,8 +2691,7 @@ abstract class FOGBase
             return $storage;
         }
         // Nor is an answer kept that a failed read gave (#4529).
-        $isFirst = !isset(self::$_nextRead['displayTimeZone']);
-        if (self::$timeZoneUnread || !self::readIsDue('displayTimeZone', $isFirst)) {
+        if (self::$timeZoneUnread || !self::readIsDue('displayTimeZone', true)) {
             return $storage;
         }
         $pref = '';

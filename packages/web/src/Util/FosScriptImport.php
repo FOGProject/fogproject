@@ -86,8 +86,8 @@ final class FosScriptImport
     {
         $io += self::_defaultIo();
         $root = FosScriptStore::root();
-        $st = @lstat($root);
-        if (false === $st || ScriptTree::S_DIR !== ($st['mode'] & ScriptTree::S_FMT)) {
+        $hasRun = FosScriptStore::importHasRun();
+        if (null === $hasRun) {
             return [
                 'ran' => false,
                 'lines' => ['The script store ' . $root . ' does not exist.'],
@@ -95,7 +95,7 @@ final class FosScriptImport
                 'imported' => [],
             ];
         }
-        if (false !== @lstat($root . '/' . FosScriptStore::DONE)) {
+        if ($hasRun) {
             return ['ran' => false, 'lines' => [], 'failed' => [], 'imported' => []];
         }
         $lines = [];

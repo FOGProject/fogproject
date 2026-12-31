@@ -251,11 +251,33 @@ final class FosScriptStore
         if (self::isPending($group)) {
             return true;
         }
+        return false === self::importHasRun() && !self::hasGroup($group);
+    }
+    /**
+     * Has the import of the upgrade run?
+     *
+     * @return bool|null Null when there is no store: its folder is missing,
+     *                   or is not a plain folder.
+     */
+    public static function importHasRun(): ?bool
+    {
         $st = @lstat(self::root());
-        return false !== $st
-            && ScriptTree::S_DIR === ($st['mode'] & ScriptTree::S_FMT)
-            && false === @lstat(self::root() . '/' . self::DONE)
-            && !self::hasGroup($group);
+        if (false === $st || ScriptTree::S_DIR !== ($st['mode'] & ScriptTree::S_FMT)) {
+            return null;
+        }
+        return false !== @lstat(self::root() . '/' . self::DONE);
+    }
+    /**
+     * Is there a store that this user may not search?
+     *
+     * Every file in it then looks missing, the marker and the folders of an
+     * imported group too.
+     *
+     * @return bool
+     */
+    public static function isClosed(): bool
+    {
+        return null !== self::importHasRun() && !is_executable(self::root());
     }
     /**
      * Writes the list of the groups that stay not imported.

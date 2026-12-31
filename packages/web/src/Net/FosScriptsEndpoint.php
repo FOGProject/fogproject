@@ -41,7 +41,7 @@ use FOG\Util\ScriptTree;
  *    file, 404 a path that is not one (a symlink, a `..` form, a file that
  *    is not listed);
  *  - both: 500 "unavailable" when the database could not say whether G exists
- *    or which set it uses.
+ *    or which set it uses, or when the web user may not open the store.
  *
  * An empty op means scripts. Each error is a short text body with no path
  * in it. The group lookup goes through $io, so a test needs no database.
@@ -107,6 +107,15 @@ class FosScriptsEndpoint extends FOGBase
             $set = (int)$io['effective']($groupID, $tree);
         } catch (\RuntimeException $e) {
             // Not 503: FOS prints "is not imported" for each 503.
+            return self::_text(500, 'unavailable');
+        }
+        if (FosScriptStore::isClosed()) {
+            self::logFault(
+                sprintf(
+                    'FOG fosscripts: the web user may not open the script store %s',
+                    FosScriptStore::root()
+                )
+            );
             return self::_text(500, 'unavailable');
         }
         if (FosScriptStore::awaitsImport($set)) {

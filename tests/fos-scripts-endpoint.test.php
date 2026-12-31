@@ -375,6 +375,25 @@ foreach ($unread as $seam => $fails) {
     }
 }
 
+// 500: a store that the web user may not open. Its marker and its folders look
+// missing, so an imported group would read as not imported.
+if (function_exists('posix_geteuid') && 0 === posix_geteuid()) {
+    echo "SKIP the closed store checks: root may open every folder\n";
+} else {
+    chmod($store, 0600);
+    clearstatcache();
+    foreach (['scripts', 'script'] as $op) {
+        $r = $ask(['op' => $op, 'tree' => 'postinit', 'group' => '1', 'path' => 'fog.postinit']);
+        $t->check(
+            "500: a store that the web user may not open, with one fault line that names it ($op)",
+            500 === $r['status'] && 'unavailable' === $r['body']
+            && 1 === count($r['faults']) && false !== strpos($r['faults'][0], $store)
+        );
+    }
+    chmod($store, 0777);
+    clearstatcache();
+}
+
 // The entry point takes no credential and reads only the four values.
 $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/service/fosscripts.php');
 $t->check(
