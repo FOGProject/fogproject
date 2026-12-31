@@ -15,6 +15,9 @@ declare(strict_types=1);
 
 namespace FOG\Util;
 
+use FOG\Db\DatabaseManager;
+use FOG\Db\PDODB;
+
 /**
  * The script store, ${fogprogramdir}/fos-scripts/ (default /opt/fog/fos-scripts/).
  *
@@ -161,10 +164,17 @@ final class FosScriptStore
      * The group whose set a group uses for one tree.
      *
      * Read from the built-in sync item of the tree and its group rows. A
-     * missing item gives the group's own set.
+     * missing item gives the group's own set. So does a missing table: an old
+     * database before its update.
+     *
+     * A failed read looks like no rows in that code, so the count of failed
+     * statements tells it. The group's own set would be a guess then, and
+     * FOS would run the wrong scripts as root (#4530).
      *
      * @param int    $groupID The group.
      * @param string $tree    postinit or postdownload.
+     *
+     * @throws \RuntimeException When the item could not be read.
      *
      * @return int
      */
@@ -173,16 +183,23 @@ final class FosScriptStore
         if (!self::validTree($tree)) {
             return $groupID;
         }
+        $failed = PDODB::$failedQueries;
         try {
             $item = StorageScripts::syncPathFor($tree);
-            return self::effectiveFrom(
+            $set = self::effectiveFrom(
                 $groupID,
                 (array)$item->get('storagegroups'),
                 (int)$item->getPrimaryStorageGroup()->get('id')
             );
         } catch (\Exception $e) {
-            return $groupID;
+            $set = $groupID;
         }
+        if ($failed !== PDODB::$failedQueries
+            && 1146 !== (int)DatabaseManager::getDB()->errorCode
+        ) {
+            throw new \RuntimeException('the Storage Sync item of the scripts could not be read');
+        }
+        return $set;
     }
     /**
      * The groups whose import failed and that stay not imported.

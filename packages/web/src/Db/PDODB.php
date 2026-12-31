@@ -1418,6 +1418,7 @@ class PDODB extends DatabaseManager
             $this->lastSql = $failedSql;
             // query() has written the line for a refused statement.
             if (!$queryError && $failedCode) {
+                self::$failedQueries++;
                 self::_faultLine($failedInfo, $e->getMessage(), $failedSql);
             }
             // A locking read can meet its deadlock here, not in query().

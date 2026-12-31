@@ -105,7 +105,7 @@ final class FosScriptImport
                 continue;
             }
             $trees = self::_ownTrees($gid, $io);
-            if (count($trees) < 1) {
+            if (null !== $trees && count($trees) < 1) {
                 continue;
             }
             $one = self::_importGroup($gid, $trees, $io);
@@ -223,34 +223,42 @@ final class FosScriptImport
      * @param int   $gid The group.
      * @param array $io  The seams.
      *
-     * @return string[]
+     * @return string[]|null Null when that could not be read.
      */
-    private static function _ownTrees(int $gid, array $io): array
+    private static function _ownTrees(int $gid, array $io): ?array
     {
         $own = [];
-        foreach (array_keys(FosScriptStore::TREES) as $tree) {
-            if ((int)$io['effective']($gid, $tree) === $gid) {
-                $own[] = $tree;
+        try {
+            foreach (array_keys(FosScriptStore::TREES) as $tree) {
+                if ((int)$io['effective']($gid, $tree) === $gid) {
+                    $own[] = $tree;
+                }
             }
+        } catch (\RuntimeException $e) {
+            return null;
         }
         return $own;
     }
     /**
      * Imports one group into a temporary folder, then renames it into place.
      *
-     * @param int      $gid   The group.
-     * @param string[] $trees The trees the group's own set serves.
-     * @param array    $io    The seams.
+     * @param int           $gid   The group.
+     * @param string[]|null $trees The trees the group's own set serves. Null
+     *                             fails the import: they could not be read.
+     * @param array         $io    The seams.
      *
      * @return array ok (bool), reason (string), lines (string[])
      */
-    private static function _importGroup(int $gid, array $trees, array $io): array
+    private static function _importGroup(int $gid, ?array $trees, array $io): array
     {
         $root = FosScriptStore::root();
         $lines = [];
         $tmp = $root . '/.import-' . $gid . '-' . bin2hex(random_bytes(6));
         $ssh = null;
         try {
+            if (null === $trees) {
+                throw new \RuntimeException('the Storage Sync item of the scripts could not be read');
+            }
             [$ssh, $nfs, $label] = $io['connect']($gid);
             if (!@mkdir($tmp, FosScriptStore::DIR_MODE) && !is_dir($tmp)) {
                 throw new \RuntimeException('the temporary folder could not be created');

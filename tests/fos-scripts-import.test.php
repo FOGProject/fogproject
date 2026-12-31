@@ -445,6 +445,37 @@ $t->check(
 );
 ImportWorld::$effective = [];
 
+// A read of the set that failed (#4530): the own set would be a guess, so
+// nothing is imported and the group stays pending.
+$unread = ['effective' => function (int $g, string $tree): int {
+    if ('postinit' === $tree) {
+        throw new \RuntimeException('not read');
+    }
+    return 2;
+}];
+$store = $fresh();
+$ssh = $mkShare();
+try {
+    $r = FosScriptImport::run($unread + $io([3]));
+} catch (\RuntimeException $e) {
+    $r = ['failed' => [], 'imported' => [], 'lines' => ['']];
+}
+$t->check(
+    'a group whose set could not be read is not imported, and is listed pending',
+    [3] === $r['failed'] && [] === $r['imported'] && !file_exists($store . '/3')
+    && [3] === FosScriptStore::pending() && [] === $ssh->reads
+    && false !== strpos($r['lines'][0], 'could not be read')
+);
+try {
+    $r = FosScriptImport::importOne(3, $unread + $io([3]));
+} catch (\RuntimeException $e) {
+    $r = ['ok' => true];
+}
+$t->check(
+    'importOne() does not import it either',
+    !$r['ok'] && !file_exists($store . '/3') && [3] === FosScriptStore::pending()
+);
+
 // A group with a folder is left alone.
 $store = $fresh();
 mkdir($store . '/1/postinit', 0777, true);

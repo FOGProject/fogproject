@@ -34,8 +34,8 @@ use FOG\Util\ScriptTree;
  *    {"dir": "postinitscripts"|"postdownloadscripts", "files": [...]} of the
  *    set that group G uses for tree T (FosScriptStore::effectiveGroup()); 200
  *    with an empty files list for G=0 and for an empty set; 413 a tree over
- *    a cap; 503 a group that is not imported; 404 an unknown tree, or a
- *    group id that does not exist;
+ *    a cap; 503 a group that is not imported, or a failed read of the set
+ *    that G uses; 404 an unknown tree, or a group id that does not exist;
  *  - op=script&tree=T&group=G&path=P: 200 the bytes of a listed regular
  *    file, 404 a path that is not one (a symlink, a `..` form, a file that
  *    is not listed).
@@ -97,7 +97,11 @@ class FosScriptsEndpoint extends FOGBase
         if (!$io['groupExists']($groupID)) {
             return self::_text(404, 'not found');
         }
-        $set = (int)$io['effective']($groupID, $tree);
+        try {
+            $set = (int)$io['effective']($groupID, $tree);
+        } catch (\RuntimeException $e) {
+            return self::_text(503, 'unavailable');
+        }
         if (FosScriptStore::isPending($set)) {
             return self::_text(503, 'unavailable');
         }

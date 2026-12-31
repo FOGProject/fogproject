@@ -230,6 +230,43 @@ $t->check(
     2 === FOG\Util\FosScriptStore::effectiveGroup(3, 'postinit')
         && 'refused:403' === $outcome('postinit', '3')
 );
+// A read that failed is not a missing item (#4530). PDODB answers no rows for
+// it, and counts it.
+$works = $db->responder;
+$effective = function ($failTable, $code) use ($db, $works) {
+    $db->responder = function ($sql, $params) use ($db, $works, $failTable, $code) {
+        if (false === strpos($sql, $failTable)) {
+            return $works($sql, $params);
+        }
+        FOG\Db\PDODB::$failedQueries++;
+        $db->errorCode = $code;
+        return [];
+    };
+    try {
+        return FOG\Util\FosScriptStore::effectiveGroup(3, 'postinit');
+    } catch (\RuntimeException $e) {
+        return 'not read';
+    } finally {
+        $db->responder = $works;
+        $db->errorCode = false;
+    }
+};
+$t->check(
+    'effectiveGroup() gives no group when the sync item could not be read',
+    'not read' === $effective('`syncPaths`', 2006)
+);
+$t->check(
+    'effectiveGroup() gives no group when the groups of the item could not be read',
+    'not read' === $effective('`syncPathGroupAssoc`', 1205)
+);
+$t->check(
+    'effectiveGroup() gives the own set on a database without the table',
+    3 === $effective('`syncPaths`', 1146)
+);
+$t->check(
+    'effectiveGroup() gives the primary again after the failure',
+    2 === FOG\Util\FosScriptStore::effectiveGroup(3, 'postinit')
+);
 // Every group associated and none primary: every group uses its own set, so
 // every group is allowed.
 $assoc = [
