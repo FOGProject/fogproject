@@ -3687,6 +3687,9 @@ final class RouteEntityWrite extends FOGBase
                         );
                     }
                 }
+                // A MAC that another request stores after this check stays
+                // with its host too (#4508).
+                $class->keepMacOwners();
                 if (isset($vars->mac)) {
                     $vars->macs = array_merge(
                         (array)$vars->mac,
@@ -4632,7 +4635,16 @@ final class RouteEntityWrite extends FOGBase
                     $placesBefore = self::_places($classname, self::_placedItems($class, $classname));
                     // Store the data and recreate.
                     // If failed present so.
-                    if ($class->save()) {
+                    try {
+                        $saved = $class->save();
+                    } catch (DuplicateKey $e) {
+                        // The primary MAC, taken after the check.
+                        if ('host' === $classname && $e->isHostMac()) {
+                            throw DuplicateKey::hostMac(self::_macField($vars, $class->get('mac')));
+                        }
+                        throw $e;
+                    }
+                    if ($saved) {
                         $id = $class->get('id');
                         Site::addNewMember($classname, $id, $site);
                         $class = RouteRead::_newEntity($classname, $id);
@@ -4644,7 +4656,12 @@ final class RouteEntityWrite extends FOGBase
                         }
                         self::_assertPlacesSeen($classname, $placesBefore, $vars);
                         if ('host' === $classname && !empty($vars->macs)) {
-                            $class->addMAC($vars->macs);
+                            $class->addMacsOrRefuse(
+                                (array)$vars->macs,
+                                static function ($mac) use ($vars) {
+                                    return self::_macField($vars, $mac);
+                                }
+                            );
                         }
                         // A group's grants need its id; see the group arm of
                         // _applyCreateAssociations() (#2395).
@@ -4681,6 +4698,28 @@ final class RouteEntityWrite extends FOGBase
             self::_refuseMulticast($classname, $e);
             throw RouteProblem::caughtWrite($e);
         }
+    }
+    /**
+     * The field of a create that carried a MAC.
+     *
+     * For the refusal of a MAC that another request stored between the check
+     * and the write (#4508): it names the field, as the check does.
+     *
+     * @param object $vars The body, after _applyCreateAssociations().
+     * @param mixed  $mac  The taken MAC.
+     *
+     * @return string
+     */
+    private static function _macField($vars, $mac)
+    {
+        // `macs` holds the MACs of the other two by now, so it is not asked.
+        foreach (['primac', 'mac'] as $name) {
+            $sent = array_map('strval', Host::parseMacList((array)($vars->$name ?? [])));
+            if (in_array(Host::macToLower((string)$mac), $sent, true)) {
+                return $name;
+            }
+        }
+        return 'macs';
     }
     /**
      * A session that no storage node can send (#4172) is a 422 on v2, as a host

@@ -175,7 +175,11 @@ foreach ($creates as list($file, $fn)) {
     $fns = ratchetFunctions($src . '/' . $file . '.php');
     $body = $fns[$fn] ?? '';
     $t->check("$file::$fn() sets plainInsert()", false !== strpos($body, '->plainInsert('));
-    $t->check("$file::$fn() answers DuplicateKey", false !== strpos($body, 'catch (DuplicateKey'));
+    // The three registrations share one save.
+    $save = 'Boot/Registration' === $file && false !== strpos($body, 'self::_saveNewHost(')
+        ? ($fns['_saveNewHost'] ?? '')
+        : $body;
+    $t->check("$file::$fn() answers DuplicateKey", false !== strpos($save, 'catch (DuplicateKey'));
 }
 // No exemption: RegisterClient::json() creates a host only for a name no host
 // holds, so its plainInsert() is unconditional. A host found by name takes

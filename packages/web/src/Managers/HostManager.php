@@ -58,7 +58,7 @@ class HostManager extends FOGManagerController
         if (empty($filter)) {
             return null;
         }
-        $rows = Route::getList('inventory', $filter, 'OR');
+        $rows = Route::getList('inventory', SmbiosIdentity::storedForms($filter), 'OR');
         $hostID = SmbiosIdentity::pick($filter, (array)$rows);
         if (null === $hostID) {
             return null;
@@ -102,11 +102,11 @@ class HostManager extends FOGManagerController
     /**
      * Which host a computer is when its MAC addresses tie (#4506).
      *
-     * The boot menu, registration and the ordinary fog-agent enrollment call
-     * it. An agent with the directory feature has a resolver of its own,
-     * MachineIdentity::resolve(). Each passes the values it already decodes:
-     * getHostItem() cannot, because its callers send the same field names in
-     * different encodings (ADR 0039).
+     * The boot menu, registration, the FOS inventory post and the ordinary
+     * fog-agent enrollment call it. An agent with the directory feature has a
+     * resolver of its own, MachineIdentity::resolve(). Each passes the values
+     * it already decodes: getHostItem() cannot, because its callers send the
+     * same field names in different encodings (ADR 0039).
      *
      * Every mode but `off` asks the hardware identity. A unique match on a
      * tied host is the answer. A match on another host counts in enforce and
@@ -134,7 +134,8 @@ class HostManager extends FOGManagerController
      * @param MacTie $tie    the tie that getHostByMacAddresses() threw
      * @param array  $ids    field => decoded value, keyed by
      *                       SmbiosIdentity::FIELDS
-     * @param string $source who asks: boot, registration or agent
+     * @param string $source who asks: boot, registration, inventory or agent.
+     *                       An inventory gets the answer of a registration
      *
      * @throws \Exception for the agent, when the hardware cannot be read
      *
@@ -213,7 +214,10 @@ class HostManager extends FOGManagerController
         if ($counts) {
             $decision = 'SMBIOS decides';
         } elseif ($new) {
-            $decision = 'handled as an unregistered machine on shared adapters';
+            // An inventory makes no host, so a new computer is refused.
+            $decision = 'inventory' === $source
+                ? 'no host, nothing stored'
+                : 'handled as an unregistered machine on shared adapters';
         } else {
             $decision = 'no decision, an administrator must correct the MACs';
         }

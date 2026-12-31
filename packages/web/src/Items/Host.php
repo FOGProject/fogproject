@@ -52,6 +52,7 @@ use FOG\Util\ImageSource;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePaths;
 use FOG\Util\WimEdition;
+use FOG\Webhook\EntityEvents;
 
 /**
  * The host object (main item FOG deals with
@@ -1081,6 +1082,41 @@ class Host extends FOGController
         ];
     }
     /**
+     * Whether a MAC stays with the host that has it. See keepMacOwners().
+     *
+     * @var bool
+     */
+    private $_keepMacOwners = false;
+    /**
+     * The MACs the last write left out. See keptMacs().
+     *
+     * @var array
+     */
+    private $_keptMacs = [];
+    /**
+     * The rows that show that a request uses a host, besides the one that
+     * made it: table => [host column, key column]. See removeHalfMade().
+     */
+    private const USED_BY = [
+        'hostMAC' => ['hmHostID', 'hmMAC'],
+        'inventory' => ['iHostID', 'iID'],
+        'tasks' => ['taskHostID', 'taskID'],
+        'agentEnrollment' => ['aeHostID', 'aeID'],
+        'groupMembers' => ['gmHostID', 'gmGroupID']
+    ];
+    /**
+     * The rows of USED_BY that this object wrote: table => keys.
+     *
+     * @var array
+     */
+    private $_ownRows = [];
+    /**
+     * Whether removeHalfMade() left the host. See isKeptHalfMade().
+     *
+     * @var bool
+     */
+    private $_keptHalfMade = false;
+    /**
      * Display val storage
      *
      * @var array
@@ -1342,10 +1378,19 @@ class Host extends FOGController
         // Propagate a failed write rather than reporting success; the
         // association work below has no row to attach to either. See
         // tests/save-propagates-failure.test.php.
+        $isNew = (int)$this->get('id') < 1;
         if (!parent::save()) {
             return false;
         }
-        if (array_key_exists('mac', $this->data)) {
+        if ($isNew) {
+            // Written below.
+            $this->_ownRows['groupMembers'] = (array)($this->data['groups'] ?? []);
+        }
+        if ($this->_keepMacOwners) {
+            if (!$this->_saveUnheldPrimary($isNew)) {
+                return false;
+            }
+        } elseif (array_key_exists('mac', $this->data)) {
             // A failed primary MAC write is a failed save, as the host row's
             // is above: a caller must not report a host with no primary MAC
             // as registered (#2968). The host row itself stays written.
@@ -4100,6 +4145,9 @@ class Host extends FOGController
         }
         $addArray = array_map([self::class, 'macToLower'], $addArray);
         $addArray = self::parseMacList($addArray);
+        if ($this->_keepMacOwners) {
+            return $this->_addUnheldMacs((array)$addArray, false);
+        }
         $insert_fields = ['hostID', 'mac'];
         $insert_values = [];
         foreach ((array)$addArray as &$mac) {
@@ -4125,6 +4173,9 @@ class Host extends FOGController
      * and the rest is stored. When the reservation is gone again, the write is
      * tried once more. Every other error is thrown as it is.
      *
+     * With keepMacOwners(), a MAC that a host has already is not in the answer
+     * either: see keptMacs().
+     *
      * @param array $macs    the MACs to add
      * @param bool  $pending whether an administrator must approve them
      *
@@ -4136,7 +4187,9 @@ class Host extends FOGController
         while (true) {
             try {
                 $pending ? $this->addPendMAC($macs) : $this->addMAC($macs);
-                return $macs;
+                return array_values(array_filter($macs, function ($mac): bool {
+                    return !in_array(self::macToLower($mac), $this->_keptMacs, true);
+                }));
             } catch (\RuntimeException $e) {
                 if (409 !== $e->getCode()) {
                     throw $e;
@@ -4173,7 +4226,7 @@ class Host extends FOGController
     public function assertMacsFree(array $macs, $field)
     {
         if (count($this->macsOwnedElsewhere($macs)) > 0) {
-            throw new DuplicateKey('hostMAC', 'hmMAC', ['hmMAC'], [$field]);
+            throw DuplicateKey::hostMac($field);
         }
     }
     /**
@@ -4183,7 +4236,12 @@ class Host extends FOGController
      * A MAC this host already owns is not returned. The MACs come back
      * lower-cased, as parseMacList() normalizes them.
      *
+     * A failed read throws. An empty list would say that each MAC is free
+     * (#4508).
+     *
      * @param array $macs the MACs to check
+     *
+     * @throws \RuntimeException when the owners cannot be read
      *
      * @return array
      */
@@ -4210,6 +4268,11 @@ class Host extends FOGController
             )
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
+        if (self::$DB->error) {
+            throw new \RuntimeException(
+                _('FOG could not check which hosts have these MAC addresses. Please try again.')
+            );
+        }
         $owned = [];
         foreach ((array)$rows as $row) {
             if (is_array($row) && isset($row['hmMAC'])) {
@@ -4217,6 +4280,463 @@ class Host extends FOGController
             }
         }
         return array_values(array_unique($owned));
+    }
+    /**
+     * Makes this object leave a MAC with the host that has it (#4508).
+     *
+     * For each host that a registration writes, new or not, and for a new
+     * host of an admin. save(), addMAC() and addPendMAC() then write each MAC
+     * with a plain INSERT, so no check before the write is needed to protect
+     * a MAC. Without this mode they upsert, which moves a MAC that another
+     * host has.
+     *
+     * save() of a new host throws DuplicateKey when another host has its
+     * primary MAC, and removes the host it just made: see removeHalfMade().
+     * addMAC() and addPendMAC() leave a taken MAC out: see keptMacs().
+     *
+     * @return object
+     */
+    public function keepMacOwners()
+    {
+        $this->_keepMacOwners = true;
+        return $this;
+    }
+    /**
+     * The MACs the last addMAC() or addPendMAC() left out, because a host has
+     * them already. That host can be this one. Only with keepMacOwners().
+     *
+     * @return array
+     */
+    public function keptMacs()
+    {
+        return $this->_keptMacs;
+    }
+    /**
+     * Adds the other MACs of a new host of an admin: all of them, or a refusal.
+     *
+     * @param array         $macs    the MACs
+     * @param callable|null $fieldOf names the request field of a MAC; without
+     *                               it the refusal names `macs`
+     *
+     * @throws DuplicateKey when another host has one of them
+     * @throws \Exception   when a write fails
+     *
+     * @return object
+     */
+    public function addMacsOrRefuse(array $macs, ?callable $fieldOf = null)
+    {
+        $this->keepMacOwners()->addMAC($macs)->_refuseTakenMacs($fieldOf);
+        return $this;
+    }
+    /**
+     * addMacsOrRefuse() for an import: a MAC that a temporary maintenance host
+     * reserved after the check of the row (#3146) is left out, and does not
+     * refuse the row. A MAC that a regular host has does.
+     *
+     * @param array $macs the MACs
+     *
+     * @throws DuplicateKey when another regular host has one of them
+     * @throws \Exception   when a write fails
+     *
+     * @return bool whether a reserved MAC was left out
+     */
+    public function addUnreservedMacsOrRefuse(array $macs)
+    {
+        $added = $this->keepMacOwners()->addUnreservedMacs($macs);
+        $this->_refuseTakenMacs();
+        return count($added) + count($this->_keptMacs) < count($macs);
+    }
+    /**
+     * Refuses when the last write left a MAC with another host.
+     *
+     * @param callable|null $fieldOf names the request field of a MAC
+     *
+     * @throws DuplicateKey
+     *
+     * @return void
+     */
+    private function _refuseTakenMacs(?callable $fieldOf = null)
+    {
+        $taken = $this->_takenMacs();
+        if (count($taken) > 0) {
+            throw DuplicateKey::hostMac($fieldOf ? $fieldOf($taken[0]) : 'macs');
+        }
+    }
+    /**
+     * keptMacs() without the ones this host has: another host has these.
+     *
+     * Not a new read of the owners: a transaction does not see the row that
+     * another request stored after it began, but the INSERT meets it.
+     *
+     * @return array
+     */
+    private function _takenMacs()
+    {
+        if (count($this->_keptMacs) < 1) {
+            return [];
+        }
+        // Plain SQL: getMyMacs() is limited to the sites of the caller.
+        $mine = (array)self::$DB
+            ->query(
+                'SELECT `hmMAC` FROM `hostMAC` WHERE `hmHostID` = :id',
+                [],
+                [':id' => (int)$this->get('id')]
+            )
+            ->fetch(\PDO::FETCH_COLUMN, 'fetch_all')
+            ->get();
+        return array_values(
+            array_diff(
+                $this->_keptMacs,
+                array_map([self::class, 'macToLower'], $mine)
+            )
+        );
+    }
+    /**
+     * Removes a new host that could not be completed, unless another request
+     * uses it: that one found the host by its name or by a MAC, and its
+     * computer was told that it is registered (#4508).
+     *
+     * The host is locked first. A row that names a host needs that lock too
+     * (its foreign key), so none can come between the check and the delete.
+     * No deadlock: this holds nothing while it waits for the host, and then
+     * it touches only rows of its own. For the same reason it does not call
+     * destroy(), whose deletes can read the uncommitted row of a request that
+     * waits for this lock. The MACs go with the host: a MAC left behind would
+     * refuse the next registration. Once that is committed, _announceRemoved()
+     * does the rest of destroy(): the events, and the other rows of a server
+     * without the foreign keys.
+     *
+     * It does not name the host in the audit row of the request, which stays
+     * about what it was about.
+     *
+     * In a transaction, no other request sees the host, so there is nothing to
+     * check. It deletes the host all the same: the caller can go on and commit
+     * (an import in the transaction of a remote pull). The rest runs after the
+     * COMMIT, and not after a rollback: that host never was.
+     *
+     * The host does not go to Recently Deleted: nobody asked for its delete.
+     * An admin can delete it before this does. That delete made its own entry
+     * and sent its own events, so nothing is announced again.
+     *
+     * A failure is logged and not thrown, and keeps the host: a spare host
+     * does less harm than a lost one. In a transaction it is thrown, and the
+     * transaction cannot commit any more.
+     *
+     * @throws \Exception when the delete fails in a transaction
+     *
+     * @return bool whether the host is gone; its id is 0 then
+     */
+    public function removeHalfMade()
+    {
+        $id = (int)$this->get('id');
+        if ($id < 1) {
+            return true;
+        }
+        $inTransaction = self::$DB->hasActiveTransaction();
+        $used = '';
+        $gone = false;
+        $audience = [];
+        try {
+            self::$DB->retryTransaction(function () use ($id, $inTransaction, &$used, &$gone, &$audience) {
+                $gone = !$inTransaction && !$this->_lockRow($id);
+                $used = $inTransaction || $gone ? '' : $this->_usedBy($id);
+                if ('' !== $used) {
+                    return;
+                }
+                // Who gets host.deleted: read while the host has its sites.
+                $audience = $gone ? [] : EntityEvents::audienceBefore('host', [$id]);
+                foreach ($this->_ownRows['hostMAC'] ?? [] as $mac) {
+                    // Not when an admin moved it to another host by now.
+                    self::$DB->query(
+                        'DELETE FROM `hostMAC` WHERE `hmMAC` = :mac AND `hmHostID` = :id',
+                        [],
+                        [':mac' => $mac, ':id' => $id]
+                    );
+                }
+                self::$DB->query('DELETE FROM `hosts` WHERE `hostID` = :id', [], [':id' => $id]);
+            });
+        } catch (\Exception $e) {
+            if ($inTransaction) {
+                // The caller may catch this for one row and go on. It must not
+                // commit a host without its MACs.
+                throw self::$DB->loseTransaction($e->getMessage());
+            }
+            $used = $e->getMessage();
+        }
+        if ('' !== $used) {
+            $this->_keptHalfMade = true;
+            self::logFault(
+                sprintf('Host %d is not complete, and stays: %s', $id, $used)
+            );
+            return false;
+        }
+        $Gone = clone $this;
+        $this->set('id', 0);
+        if ($gone) {
+            return true;
+        }
+        $rest = static function ($committed) use ($Gone, $audience) {
+            if ($committed) {
+                $Gone->_announceRemoved($audience);
+            }
+        };
+        if (!PDODB::afterTransaction($rest)) {
+            $rest(true);
+        }
+        return true;
+    }
+    /**
+     * What destroy() does besides the delete of the row, for a host that
+     * removeHalfMade() deleted: the history line, the events, and the rows
+     * that a server without the foreign keys still has.
+     *
+     * A failure is logged: the host is gone, and that stands.
+     *
+     * @param array $audience EntityEvents::audienceBefore() of the host
+     *
+     * @return void
+     */
+    private function _announceRemoved(array $audience)
+    {
+        try {
+            self::logHistory(
+                sprintf('%s: %s', _('Removed a new host that could not be completed'), $this->get('name')),
+                [
+                    'type' => History::TYPE_DELETE,
+                    'subjectType' => 'host',
+                    'subjectID' => (int)$this->get('id'),
+                    'subjectLabel' => (string)$this->get('name')
+                ]
+            );
+            Route::hostRemoved($this, $audience);
+        } catch (\Exception $e) {
+            self::logFault($e->getMessage());
+        }
+    }
+    /**
+     * What a person reads about a host that removeHalfMade() left.
+     *
+     * True for both reasons: another request uses it, or the delete failed.
+     *
+     * @return string
+     */
+    public function keptHalfMadeText()
+    {
+        return _('The new host stays, because FOG could not remove it safely. Check it in the host list.');
+    }
+    /**
+     * Whether removeHalfMade() left the host.
+     *
+     * @return bool
+     */
+    public function isKeptHalfMade()
+    {
+        return $this->_keptHalfMade;
+    }
+    /**
+     * Notes a row of USED_BY that the request itself wrote for this host.
+     *
+     * @param string $table the table
+     * @param mixed  $key   the value of its key column
+     *
+     * @return void
+     */
+    public function noteOwnRow($table, $key)
+    {
+        $this->_ownRows[$table][] = (string)$key;
+    }
+    /**
+     * Locks the row of the host.
+     *
+     * @param int $id the host
+     *
+     * @return bool false when another request deleted it
+     */
+    private function _lockRow($id)
+    {
+        $rows = self::$DB
+            ->query('SELECT `hostID` FROM `hosts` WHERE `hostID` = :id FOR UPDATE', [], [':id' => $id])
+            ->fetch(\PDO::FETCH_COLUMN, 'fetch_all')
+            ->get();
+        return count((array)$rows) > 0;
+    }
+    /**
+     * Looks for a row that names the host and that this object did not write.
+     *
+     * After _lockRow(), the first read of the transaction, so these reads see
+     * each row that is stored by then.
+     *
+     * @param int $id the host
+     *
+     * @return string '' for none, else the table of the row, as a sentence
+     */
+    private function _usedBy($id)
+    {
+        foreach (self::USED_BY as $table => list($host, $key)) {
+            $keys = (array)self::$DB
+                ->query("SELECT `$key` FROM `$table` WHERE `$host` = :id", [], [':id' => $id])
+                ->fetch(\PDO::FETCH_COLUMN, 'fetch_all')
+                ->get();
+            // One spelling: hmMAC does not depend on case.
+            $own = array_map('strtolower', array_map('strval', $this->_ownRows[$table] ?? []));
+            if (count(array_diff(array_map('strtolower', array_map('strval', $keys)), $own)) > 0) {
+                return "another request stored a row for it in $table";
+            }
+        }
+        return '';
+    }
+    /**
+     * Stores one MAC on this new host, and never takes it from another one.
+     *
+     * Another request can find the new host by its name and store the MAC
+     * there first, for an admin to approve (#4508). That row is the one this
+     * request wants. As the primary MAC it becomes what this request stores,
+     * primary and approved. An additional MAC stays as it is.
+     *
+     * The row is locked while its owner is read. No deadlock: nothing else is
+     * locked, and the change does not touch a foreign key.
+     *
+     * @param mixed $mac     the MAC
+     * @param bool  $primary whether it is the primary MAC
+     *
+     * @throws DuplicateKey      when another host has the MAC
+     * @throws \RuntimeException 409 when a temporary maintenance host reserved
+     *                           it (#3146) or its lock does not come free, 503
+     *                           when that check fails
+     *
+     * @return bool false when the write failed
+     */
+    public function storeMac($mac, $primary)
+    {
+        try {
+            return $this->_insertMac($mac, ['primary' => $primary ? '1' : '0']);
+        } catch (DuplicateKey $e) {
+            if (self::$DB->hasActiveTransaction()) {
+                // No other request sees this host yet, so another one has it.
+                throw $e;
+            }
+            $duplicate = $e;
+        }
+        try {
+            $mine = self::$DB->retryTransaction(function () use ($mac, $primary) {
+                $owner = self::$DB
+                    ->query(
+                        'SELECT `hmHostID` FROM `hostMAC` WHERE `hmMAC` = :mac FOR UPDATE',
+                        [],
+                        [':mac' => (string)$mac]
+                    )
+                    ->fetch(\PDO::FETCH_COLUMN, 'fetch_all')
+                    ->get();
+                if ((int)(((array)$owner)[0] ?? 0) !== (int)$this->get('id')) {
+                    return false;
+                }
+                if ($primary) {
+                    self::$DB->query(
+                        "UPDATE `hostMAC` SET `hmPrimary` = '1', `hmPending` = '0' WHERE `hmMAC` = :mac",
+                        [],
+                        [':mac' => (string)$mac]
+                    );
+                }
+                return true;
+            });
+        } catch (\Exception $e) {
+            self::logFault($e->getMessage());
+            return false;
+        }
+        if (!$mine) {
+            throw $duplicate;
+        }
+        return true;
+    }
+    /**
+     * Stores one MAC on this host with a plain INSERT.
+     *
+     * @param mixed $mac    the MAC
+     * @param array $fields more fields of the row
+     *
+     * @throws DuplicateKey      when a host has the MAC, this one included
+     * @throws \RuntimeException as storeMac()
+     *
+     * @return bool false when the write failed
+     */
+    private function _insertMac($mac, array $fields)
+    {
+        $Row = (new MACAddressAssociation())
+            ->set('hostID', $this->get('id'))
+            ->set('mac', (string)$mac)
+            ->plainInsert();
+        foreach ($fields as $field => $value) {
+            $Row->set($field, $value);
+        }
+        $saved = (bool)$Row->save();
+        if ($saved) {
+            $this->noteOwnRow('hostMAC', $mac);
+        }
+        return $saved;
+    }
+    /**
+     * save()'s write of the primary MAC with keepMacOwners().
+     *
+     * @param bool $isNew whether this save made the host row
+     *
+     * @throws DuplicateKey      when another host has the MAC of a new host
+     * @throws \RuntimeException when the check for a reserved MAC fails (#3146)
+     *
+     * @return bool false when the write failed
+     */
+    private function _saveUnheldPrimary($isNew)
+    {
+        if (!array_key_exists('mac', $this->data)) {
+            return true;
+        }
+        if (!$isNew) {
+            try {
+                return $this->_insertMac($this->get('mac'), ['primary' => '1']);
+            } catch (DuplicateKey $e) {
+                // The row of this host, or a MAC that an admin just moved.
+                return true;
+            }
+        }
+        try {
+            $saved = $this->storeMac($this->get('mac'), true);
+        } catch (\Exception $e) {
+            $this->removeHalfMade();
+            throw $e;
+        }
+        if (!$saved) {
+            $this->removeHalfMade();
+        }
+        return $saved;
+    }
+    /**
+     * addMAC() and addPendMAC() with keepMacOwners().
+     *
+     * @param array $macs    the MACs, from parseMacList()
+     * @param bool  $pending whether an admin must approve them
+     *
+     * @throws \Exception when a write fails
+     *
+     * @return object
+     */
+    private function _addUnheldMacs(array $macs, $pending)
+    {
+        $this->_keptMacs = [];
+        foreach ($macs as $mac) {
+            if (in_array((string)$mac, $this->_ownRows['hostMAC'] ?? [], true)) {
+                // Stored by the first try of addUnreservedMacs().
+                continue;
+            }
+            try {
+                $saved = $this->_insertMac($mac, ['pending' => $pending ? '1' : '0']);
+            } catch (DuplicateKey $e) {
+                $this->_keptMacs[] = (string)$mac;
+                continue;
+            }
+            if (!$saved) {
+                throw new \Exception(_('A MAC address could not be stored.'));
+            }
+        }
+        return $this;
     }
     /**
      * Removes additional macs
@@ -4261,7 +4781,7 @@ class Host extends FOGController
         ) {
             // A DuplicateKey is an \Exception, so a caller that catches
             // \Exception still does. Route answers it as 409 (#2763).
-            throw new DuplicateKey('hostMAC', 'hmMAC', ['hmMAC'], ['mac']);
+            throw DuplicateKey::hostMac('mac');
         }
         return $this->set('mac', $mac);
     }
@@ -4279,6 +4799,9 @@ class Host extends FOGController
         }
         $mac = array_map([self::class, 'macToLower'], $mac);
         $mac = self::parseMacList($mac);
+        if ($this->_keepMacOwners) {
+            return $this->_addUnheldMacs((array)$mac, true);
+        }
         $insert_fields = ['hostID', 'mac', 'pending'];
         $insert_values = [];
         foreach ((array)$mac as &$m) {

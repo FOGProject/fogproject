@@ -64,7 +64,9 @@ if ('' !== $hmiChild) {
         'confirminventoryadd' => '1', 'pu' => '', 'other1' => '', 'other2' => '',
         'hardwaremodel' => '2', '_csrf' => 'hmi-token',
     ];
+    $hmiFields = array_merge($hmiFields, (array)json_decode((string)getenv('HMI_FIELDS'), true));
     efdRequest('host', 'host-inventory', $hmiFields);
+    $GLOBALS['id'] = (int)getenv('HMI_HOST');
     $GLOBALS['sub'] = 'edit';
     $_SESSION[\FOG\Auth\CSRF::SESSION_KEY] = 'hmi-token';
     register_shutdown_function(function () {
@@ -140,7 +142,7 @@ $t->check(
 // change for the second and stay put for the first.
 $pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (2, 'hmi-user', 'x')");
 $pdo->exec('UPDATE `hosts` SET `hostHardwareModelID` = 1, `hostHardwareModelManual` = 0 WHERE `hostID` = 1');
-$run = static function ($perms) {
+$run = static function ($perms, array $fields = [], $hostID = 1) {
     $out = '';
     $proc = proc_open(
         [PHP_BINARY, __FILE__],
@@ -150,6 +152,8 @@ $run = static function ($perms) {
         array_merge(getenv(), [
             'HMI_CHILD' => '2',
             'HMI_PERMS' => $perms,
+            'HMI_FIELDS' => (string)json_encode((object)$fields),
+            'HMI_HOST' => (string)$hostID,
             'HMI_DB' => 'fog_editfield_hwminv_' . getmypid(),
         ])
     );
@@ -168,6 +172,31 @@ $out = $run('edit');
 $t->check(
     'host.edit (control): the same POST changes the model, got ' . json_encode($state()) . ' ' . substr(trim($out), 0, 200),
     [2, 1] === $state()
+);
+
+// The audit log of the tab (#4546). The page saved the inventory without a
+// load, so each posted field was a change from nothing.
+$pdo->exec("UPDATE `inventory` SET `iPrimaryUser` = 'A&amp;B', `iOtherTag` = 'tag', `iOtherTag1` = 'old' WHERE `iHostID` = 1");
+$pdo->exec('DELETE FROM `auditChange`');
+$out = $run('edit', ['pu' => 'A&B', 'other1' => 'tag', 'other2' => 'new']);
+$changes = $pdo->query(
+    "SELECT `acField`, `acOldValue`, `acNewValue` FROM `auditChange` WHERE `acSubjectType` = 'inventory'"
+    . ' ORDER BY `acField`'
+)->fetchAll(\PDO::FETCH_NUM);
+$t->check(
+    'only a changed field has an audit row, with its old value, got ' . json_encode($changes)
+    . ' ' . substr(trim($out), 0, 200),
+    [['other2', 'old', 'new'], ['primaryUser', 'A&amp;B', 'A&B']] === $changes
+);
+$pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`) VALUES (2, 'hmihost02')");
+$pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (2, '00:11:22:33:44:66', 1)");
+$out = $run('edit', ['pu' => 'New user'], 2);
+$rows = $pdo->query('SELECT `iHostID`, `iPrimaryUser` FROM `inventory` ORDER BY `iHostID`')->fetchAll(\PDO::FETCH_NUM);
+$t->check(
+    'a host with no inventory gets one, got ' . json_encode($rows) . ' ' . substr(trim($out), 0, 200),
+    [['1', 'A&B'], ['2', 'New user']] === array_map(static function ($row) {
+        return array_map('strval', $row);
+    }, $rows)
 );
 efdRequest('host', '', []);
 $view = static function (array $perms) {

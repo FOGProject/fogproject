@@ -43,7 +43,7 @@ if (isset($argv[1]) && '--child' === $argv[1]) {
     } else {
         $ok = Mailer::send(
             'one@example.com,two@example.com',
-            'Subject line',
+            (string)($argv[4] ?? 'Subject line'),
             "Body text\n",
             (string)$argv[3]
         );
@@ -244,6 +244,20 @@ foreach ([
     $t->check(
         'a From built to add a sendmail option adds none (' . $label . ')',
         ['-t', '-i'] === $seen
+    );
+}
+
+// The subject of the image report holds the Other Tag #1 of the host, which a
+// computer can post (#4546). It stays on one line.
+foreach (["\r\n", "\n", "\r", "\n\n", "\x0B\n", "\r\n ", "\r\n \r\n", "\r\n\t\r\n "] as $break) {
+    @unlink($work . '/stdin');
+    $subject = 'ISSUE=1' . $break . 'Bcc: x@y.com PROJ=1';
+    $child($capture . ' -t -i', ['send', 'noreply@fog.example.com', $subject]);
+    $seen = is_file($work . '/stdin') ? (string)file_get_contents($work . '/stdin') : '';
+    $t->check(
+        'a line break in the subject adds no line: ' . json_encode($break),
+        1 === preg_match('/^Subject: ISSUE=1 +Bcc: x@y\.com PROJ=1\r?$/m', $seen)
+        && 1 === preg_match('/^From: noreply@fog\.example\.com\r?$/m', $seen)
     );
 }
 

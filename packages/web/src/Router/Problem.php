@@ -195,6 +195,15 @@ class Problem
         return self::requestId() . ('' !== $trace ? ' trace=' . $trace : '');
     }
     /**
+     * The `instance` member that names this request.
+     *
+     * @return string
+     */
+    public static function instance()
+    {
+        return 'urn:fog:request:' . self::requestId();
+    }
+    /**
      * Sets or clears strict mode.
      *
      * @param bool $strict Whether to apply the versioned status rules.
@@ -553,7 +562,12 @@ class Problem
             if (null === $registered || (int)$registered[0] < 500) {
                 $code = self::_defaultCode($status);
             }
-            if (null !== $detail
+            // The answer names this request, so the log must hold it too
+            // (#4543). A caller that gave no cause may not have logged one.
+            // Only for 500: anybody can send an unmatched method (501).
+            if (500 === $status && null === $detail && !self::$_logged) {
+                self::logInternal('The request failed and gave no cause');
+            } elseif (null !== $detail
                 && self::genericText() !== $detail
                 && !isset(self::$_logged[$detail])
             ) {
@@ -583,7 +597,7 @@ class Problem
             'title' => $title,
             'status' => $status,
             'detail' => $detail,
-            'instance' => '' !== $instance ? $instance : 'urn:fog:request:' . self::requestId(),
+            'instance' => '' !== $instance ? $instance : self::instance(),
             'code' => $code
         ];
         if (null !== $errors) {

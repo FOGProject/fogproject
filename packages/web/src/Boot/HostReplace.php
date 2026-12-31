@@ -525,13 +525,16 @@ class HostReplace extends FOGBase
         $params = [':id' => (int)$hostID];
         $or = [];
         $i = 0;
-        foreach ($filter as $field => $value) {
+        // Both forms: an earlier version stored the HTML-escaped one (#4546).
+        foreach (SmbiosIdentity::storedForms($filter) as $field => $forms) {
             if (!isset(self::IDENTITY_COLUMNS[$field])) {
                 continue;
             }
-            $or[] = '`' . self::IDENTITY_COLUMNS[$field] . '` = :f' . $i;
-            $params[':f' . $i] = (string)$value;
-            $i++;
+            foreach ((array)$forms as $value) {
+                $or[] = '`' . self::IDENTITY_COLUMNS[$field] . '` = :f' . $i;
+                $params[':f' . $i] = (string)$value;
+                $i++;
+            }
         }
         if (!count($or)) {
             return false;
