@@ -797,6 +797,12 @@ class StorageGroupManagement extends FOGPage
                 $this->obj->get('allnodes'),
                 [$master]
             );
+            $replaced = [];
+            foreach (Route::getIds('storagenode', ['storagegroupID' => $this->obj->get('id'), 'isMaster' => 1], ['id', 'name']) as $node) {
+                if ((int)$node['id'] !== (int)$master) {
+                    $replaced[(int)$node['id']] = (string)$node['name'];
+                }
+            }
             (new StorageNodeManager())->update(
                 [
                     'storagegroupID' => $this->obj->get('id'),
@@ -816,6 +822,10 @@ class StorageGroupManagement extends FOGPage
                     '',
                     ['isMaster' => '1']
                 );
+                $text = StorageNode::replacedMastersText($replaced);
+                if ('' !== $text) {
+                    $this->editPostWarning = _('Storage Group updated!') . "\n\n" . $text;
+                }
             }
         }
     }
@@ -928,6 +938,7 @@ class StorageGroupManagement extends FOGPage
             . \Initiator::e(
                 ($names ? sprintf(_('Master nodes: %s.'), implode(', ', $names)) . ' ' : '')
                 . _('This storage group has more than one master node. FOG does not know which one has the newest files. So it copies an image or a snapin only to a node that has none, and replaces nothing. Keep only one master node. First make sure that it has the newest copy of each image and snapin, because the other nodes get their files from it. The replication log names the items that differ.')
+                . ' ' . _('To choose it, use "Storage Group Master Storage Node" on the Storage Nodes tab, or turn off "Storage Node Master" on the page of each other master node.')
             )
             . '</div>';
     }
