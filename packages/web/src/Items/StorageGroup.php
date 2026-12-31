@@ -16,8 +16,10 @@ namespace FOG\Items;
 use FOG\Base\FOGController;
 use FOG\Db\PDODB;
 use FOG\Exception\DeployRefused;
+use FOG\Exception\ServerFault;
 use FOG\Managers\StorageNodeManager;
 use FOG\Net\NetworkScopes;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FosScriptStore;
@@ -735,47 +737,113 @@ class StorageGroup extends FOGController
      *
      * The group keeps one master (#4582). When it has one, the nodes that move
      * into it arrive as normal nodes. When it has none, the first master by
-     * name that moves stays the master.
+     * name that moves stays the master. The roles are read under a lock, and all
+     * writes are one transaction. A node that the user may not see does not move.
      *
      * @param array $addArray the nodes to add
+     *
+     * @throws \PDOException|ServerFault nothing is changed
      *
      * @return object
      */
     public function addNode($addArray)
     {
-        $id = (int)$this->get('id');
-        $moved = [];
-        $hasMaster = false;
-        $arriving = [];
-        foreach (Route::getIds('storagenode', false, ['id', 'name', 'storagegroupID', 'isMaster', 'isEnabled']) as $node) {
-            $isMaster = 1 === (int)$node['isMaster'] && 1 === (int)$node['isEnabled'];
-            if ($id === (int)$node['storagegroupID']) {
-                $hasMaster = $hasMaster || $isMaster;
-                continue;
+        $this->_madeNormal = self::$DB->retryTransaction(function () use ($addArray): array {
+            $id = (int)$this->get('id');
+            $moved = [];
+            $hasMaster = false;
+            $arriving = [];
+            $nodes = StorageNode::lockRoles();
+            $add = StorageNode::visibleNodes(array_map('intval', array_values((array)$addArray)));
+            foreach ($nodes as $nodeID => $node) {
+                $isMaster = 1 === (int)$node['master'] && 1 === (int)$node['enabled'];
+                if ($id === (int)$node['group']) {
+                    $hasMaster = $hasMaster || $isMaster;
+                    continue;
+                }
+                if (!in_array($nodeID, $add, true)) {
+                    continue;
+                }
+                $moved[] = $nodeID;
+                if ($isMaster) {
+                    $arriving[$nodeID] = (string)$node['name'];
+                }
             }
-            if (!in_array((int)$node['id'], array_map('intval', (array)$addArray), true)) {
-                continue;
+            natcasesort($arriving);
+            $normal = $hasMaster ? $moved : array_slice(array_keys($arriving), 1);
+            $manager = new StorageNodeManager();
+            if ($normal) {
+                $manager->update(['id' => $normal], '', ['storagegroupID' => $id, 'isMaster' => '0']);
             }
-            $moved[] = (int)$node['id'];
-            if ($isMaster) {
-                $arriving[(int)$node['id']] = (string)$node['name'];
+            if (array_diff($moved, $normal)) {
+                $manager->update(['id' => array_values(array_diff($moved, $normal))], '', ['storagegroupID' => $id]);
             }
-        }
-        natcasesort($arriving);
-        $normal = $hasMaster ? $moved : array_slice(array_keys($arriving), 1);
-        $this->_madeNormal = array_intersect_key($arriving, array_flip($normal));
-        if ($normal) {
-            (new StorageNodeManager())
-                ->update(['id' => $normal], '', ['storagegroupID' => $id, 'isMaster' => '0']);
-        }
-        if (array_diff($moved, $normal)) {
-            (new StorageNodeManager())
-                ->update(['id' => array_values(array_diff($moved, $normal))], '', ['storagegroupID' => $id]);
-        }
+            return array_intersect_key($arriving, array_flip($normal));
+        });
         $this->loadAllnodes();
         $this->loadEnabledNodes();
         $this->loadUsedtasks();
         return $this;
+    }
+    /**
+     * Makes one node the only master of this group (#4582).
+     *
+     * @param string $nodeID the node as posted; '' leaves the group with no master
+     *
+     * @throws \InvalidArgumentException code 400 for a node that is not in this
+     *                                   group, is hidden from the user, or is
+     *                                   disabled; nothing is changed
+     * @throws \Exception                code 409 when the user may not see a
+     *                                   master that would lose the flag; nothing
+     *                                   is changed
+     * @throws \PDOException|ServerFault nothing is changed
+     *
+     * @return string[] the nodes that are not a master any more, node ID => name
+     */
+    public function setMasterNode(string $nodeID): array
+    {
+        return self::$DB->retryTransaction(function () use ($nodeID): array {
+            $members = array_filter(StorageNode::lockRoles(), function (array $node): bool {
+                return (int)$node['group'] === (int)$this->get('id');
+            });
+            $others = [];
+            foreach ($members as $id => $node) {
+                if ((string)$id !== $nodeID && 1 === (int)$node['master']) {
+                    $others[$id] = $node;
+                }
+            }
+            $manager = new StorageNodeManager();
+            if ('' !== $nodeID) {
+                if (!in_array($nodeID, array_map('strval', array_keys($members)), true)
+                    || !StorageNode::visibleNodes([(int)$nodeID])
+                ) {
+                    throw new \InvalidArgumentException(
+                        _('This storage node is not in this storage group. Nothing was changed.'),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    );
+                }
+                $isMaster = 1 === (int)$members[$nodeID]['master'];
+                if ($isMaster && !$others) {
+                    return [];
+                }
+                // The group would have no working master. Its older copies would
+                // replace newer ones when someone enables the node later.
+                if (1 !== (int)$members[$nodeID]['enabled']) {
+                    throw new \InvalidArgumentException(
+                        _('This storage node is disabled, so it cannot become the master node. Enable it first. Nothing was changed.'),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    );
+                }
+                if (!$isMaster) {
+                    $manager->update(['id' => $nodeID], '', ['isMaster' => '1']);
+                }
+            }
+            $replaced = StorageNode::replaceableMasters($others);
+            if ($replaced) {
+                $manager->update(['id' => array_keys($replaced)], '', ['isMaster' => '0']);
+            }
+            return $replaced;
+        });
     }
     /**
      * Removes nodes from this storage group.

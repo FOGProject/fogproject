@@ -324,12 +324,22 @@
                 + Common.node
                 + '&sub=getStoragegroupMasterStoragenodes&id='
                 + Common.id;
+            // With no list there is no choice, and an empty one clears the
+            // master of the group (#4582).
+            disableStoragenodeMasterButtons(true);
+            storagegroupStoragenodeMasterSelector.html('');
             Pace.ignore(function() {
-                storagegroupStoragenodeMasterSelector.html('');
-                $.get(url, function(data) {
-                    storagegroupStoragenodeMasterSelector.html(data.content);
-                    storagegroupStoragenodeMasterUpdateBtn.prop('disabled', data.disablebtn);
-                }, 'json');
+                $.ajax({
+                    url: url,
+                    dataType: 'json',
+                    success: function(data) {
+                        storagegroupStoragenodeMasterSelector.html(data.content);
+                        disableStoragenodeMasterButtons(data.disablebtn);
+                    },
+                    error: function(jqXHR) {
+                        $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
+                    }
+                });
             });
         };
 
@@ -341,17 +351,13 @@
 
     storagegroupStoragenodeMasterUpdateBtn.on('click', function(e) {
         e.preventDefault();
-        var method = $(this).attr('method'),
-            action = $(this).attr('action'),
-            opts = {
-                confirmmaster: 1,
-                master: $('#storagenode option:selected').val()
-            };
-        $.apiCall(method,action,opts,function(err) {
-            disableStoragenodeMasterButtons(false);
-            if (err) {
-                return;
-            }
+        var list = $('#storagenode');
+        if (!list.length) {
+            return;
+        }
+        $.apiCall($(this).attr('method'), $(this).attr('action'), {
+            confirmmaster: 1,
+            master: list.val()
         });
     });
 

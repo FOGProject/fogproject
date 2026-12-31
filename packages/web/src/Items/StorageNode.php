@@ -18,6 +18,7 @@ use FOG\Base\FOGController;
 use FOG\Boot\FosTlsPin;
 use FOG\Db\NodeReadSchema;
 use FOG\Exception\ServerFault;
+use FOG\Managers\StorageNodeManager;
 use FOG\Net\ContentToken;
 use FOG\Net\FOGURLRequests;
 use FOG\Net\NetworkScopes;
@@ -82,22 +83,64 @@ class StorageNode extends FOGController
         'key'
     ];
     /**
-     * Whether the caller takes the master flag from the other nodes of the group
-     * after the save, as the node pages do. The save then does not refuse a
-     * second master (#4582). Private, because the older API answers print each
-     * public field.
+     * Whether a save that makes this node the master takes the flag from the
+     * other nodes of the group, as the node pages do. The save then does not
+     * refuse a second master (#4582). Private, because the older API answers
+     * print each public field.
      *
      * @var bool
      */
     private $_replacesMaster = false;
     /**
-     * Says that the caller takes the master flag from the other nodes itself.
+     * The masters that the last save made normal nodes, node ID => name.
+     *
+     * @var string[]
+     */
+    private $_replacedMasters = [];
+    /**
+     * Says that a save can take the master flag from the other nodes.
      *
      * @return void
      */
     public function replaceMaster(): void
     {
         $this->_replacesMaster = true;
+    }
+    /**
+     * The masters that the last save made normal nodes. The page tells the user.
+     *
+     * @return string[] node ID => name
+     */
+    public function getReplacedMasters(): array
+    {
+        return $this->_replacedMasters;
+    }
+    /**
+     * Tells the user which nodes are not a master any more (#4582).
+     *
+     * It names only the nodes that the user may see.
+     *
+     * @param string[] $nodes node ID => name
+     *
+     * @return string '' for no node
+     */
+    public static function replacedMastersText(array $nodes): string
+    {
+        if (!$nodes) {
+            return '';
+        }
+        $names = [];
+        foreach ($nodes as $id => $name) {
+            if (Authorization::objectInScope('storagenode', (int)$id)) {
+                $names[] = $name;
+            }
+        }
+        return $names
+            ? sprintf(
+                _('No longer a master node, because a storage group can have only one: %s.'),
+                implode(', ', $names)
+            )
+            : _('Another storage node of this storage group is no longer a master node, because a storage group can have only one.');
     }
     /**
      * Builds the request object imagingBudgetMbps() fetches with. Null builds
@@ -396,7 +439,147 @@ class StorageNode extends FOGController
     {
         $this->assertAssignable();
         $this->_assertOnlyMaster();
-        return parent::save();
+        $this->_replacedMasters = [];
+        if (!$this->_replacesMaster) {
+            return parent::save();
+        }
+        try {
+            // All or nothing: the group never keeps two masters, or none.
+            return self::$DB->transaction(function () {
+                return $this->_saveAndReplaceMaster();
+            });
+        } catch (\PDOException | ServerFault $e) {
+            $this->_replacedMasters = [];
+            self::logFault($e->getMessage());
+            return false;
+        }
+    }
+    /**
+     * Locks each node until the COMMIT, in ID order, and reads its role. All of
+     * them, because a node can move to another group. Call it in a transaction.
+     *
+     * @throws \PDOException
+     *
+     * @return array node ID => name, group, master, enabled
+     */
+    public static function lockRoles(): array
+    {
+        return self::$DB->link()->query(
+            'SELECT `ngmID`, `ngmMemberName` AS `name`, `ngmGroupID` AS `group`, `ngmIsMasterNode` AS `master`,'
+            . ' `ngmIsEnabled` AS `enabled` FROM `nfsGroupMembers` ORDER BY `ngmID` FOR UPDATE'
+        )->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
+    }
+    /**
+     * The given nodes that the user of this request may see. A plugin can hide
+     * nodes from a user, and lockRoles() reads each row.
+     *
+     * Call it in a transaction: a failed query throws there, and gives an empty
+     * list elsewhere.
+     *
+     * @param int[] $nodeIDs the node IDs
+     *
+     * @throws ServerFault when the nodes cannot be read
+     *
+     * @return int[]
+     */
+    public static function visibleNodes(array $nodeIDs): array
+    {
+        $visible = [];
+        try {
+            // asValue(): a failure throws here. It does not end the request.
+            Route::asValue(static function () use ($nodeIDs, &$visible) {
+                $visible = Route::getIds('storagenode', ['id' => $nodeIDs]);
+            });
+        } catch (\Exception $e) {
+            throw new ServerFault(Problem::genericText(), 0, $e);
+        }
+        return array_map('intval', (array)$visible);
+    }
+    /**
+     * Which of these masters can lose the flag. Nobody changes a node that they
+     * may not see. So an enabled one that is hidden refuses the change, and a
+     * disabled one keeps its flag: it does not count as a master.
+     *
+     * @param array $masters rows of lockRoles()
+     *
+     * @throws \Exception   code 409 for a hidden enabled master
+     * @throws ServerFault  when the nodes cannot be read
+     *
+     * @return string[] node ID => name
+     */
+    public static function replaceableMasters(array $masters): array
+    {
+        if (!$masters) {
+            return [];
+        }
+        $visible = self::visibleNodes(array_keys($masters));
+        $names = [];
+        foreach ($masters as $id => $node) {
+            if (in_array($id, $visible, true)) {
+                $names[$id] = (string)$node['name'];
+            } elseif (1 === (int)$node['enabled']) {
+                throw self::_hiddenMaster();
+            }
+        }
+        return $names;
+    }
+    /**
+     * The refusal for a master that the user may not see.
+     *
+     * @return \Exception
+     */
+    private static function _hiddenMaster(): \Exception
+    {
+        return new \Exception(
+            _('Another storage node is the master node of this storage group, and a storage group can have only one.'),
+            HTTPResponseCodes::HTTP_CONFLICT
+        );
+    }
+    /**
+     * Stores the node. When the save makes it an enabled master of its group,
+     * takes the flag from the other nodes of that group (#4582).
+     *
+     * A node that was an enabled master of the group already changes no other
+     * node. So a save of another field does not choose between two masters: the
+     * replication would then replace and delete files from the one it chose.
+     *
+     * The rows decide, not the form. They stay locked until the COMMIT, so two
+     * saves at the same time run one after the other.
+     *
+     * @throws \PDOException|ServerFault
+     * @throws \Exception as replaceableMasters()
+     *
+     * @return bool|object
+     */
+    private function _saveAndReplaceMaster()
+    {
+        // The group that a node is an enabled master of, or 0.
+        $masterOf = static function (array $node): int {
+            return $node && 1 === (int)$node['master'] && 1 === (int)$node['enabled'] ? (int)$node['group'] : 0;
+        };
+        $before = self::lockRoles()[(int)$this->get('id')] ?? [];
+        $saved = parent::save();
+        if (!$saved) {
+            return $saved;
+        }
+        $id = (int)$this->get('id');
+        $nodes = self::lockRoles();
+        $group = $masterOf($nodes[$id] ?? []);
+        if (!$group || $group === $masterOf($before)) {
+            return $saved;
+        }
+        $this->_replacedMasters = self::replaceableMasters(array_filter(
+            $nodes,
+            static function (array $node, int $other) use ($id, $group): bool {
+                return $other !== $id && $group === (int)$node['group'] && 1 === (int)$node['master'];
+            },
+            ARRAY_FILTER_USE_BOTH
+        ));
+        if ($this->_replacedMasters) {
+            (new StorageNodeManager())
+                ->update(['id' => array_keys($this->_replacedMasters)], '', ['isMaster' => '0']);
+        }
+        return $saved;
     }
     /**
      * Refuses a save that gives a storage group a second enabled master (#4582).
@@ -427,13 +610,14 @@ class StorageNode extends FOGController
         }
         $id = (int)key($masters);
         // The caller may not be allowed to see the other node.
+        if (!Authorization::objectInScope('storagenode', $id)) {
+            throw self::_hiddenMaster();
+        }
         throw new \Exception(
-            Authorization::objectInScope('storagenode', $id)
-                ? sprintf(
-                    _('Storage node %s is the master node of this storage group, and a storage group can have only one. Turn off "Storage Node Master" for that node first.'),
-                    $masters[$id]
-                )
-                : _('Another storage node is the master node of this storage group, and a storage group can have only one.'),
+            sprintf(
+                _('Storage node %s is the master node of this storage group, and a storage group can have only one. Turn off "Storage Node Master" for that node first.'),
+                $masters[$id]
+            ),
             HTTPResponseCodes::HTTP_CONFLICT
         );
     }

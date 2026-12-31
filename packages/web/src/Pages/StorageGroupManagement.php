@@ -15,6 +15,7 @@ namespace FOG\Pages;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
+use FOG\Exception\ServerFault;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Managers\ImageArchiveManager;
@@ -22,7 +23,6 @@ use FOG\Managers\ImageAssociationManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Managers\SnapinGroupAssociationManager;
 use FOG\Managers\StorageGroupManager;
-use FOG\Managers\StorageNodeManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\ImageIntegrity;
@@ -770,8 +770,12 @@ class StorageGroupManagement extends FOGPage
             );
             $storagenodes = $storagenodes['additems'];
             if (count($storagenodes ?: []) > 0) {
-                $this->obj->addNode($storagenodes);
-                $this->editPostWarning = $this->_madeNormalText();
+                try {
+                    $this->obj->addNode($storagenodes);
+                } catch (\PDOException | ServerFault $e) {
+                    throw self::_nodesFailed($e);
+                }
+                $this->editPostWarning = $this->_replacedText($this->obj->getMadeNormal());
             }
         }
         if (isset($_POST['confirmdel'])) {
@@ -793,31 +797,33 @@ class StorageGroupManagement extends FOGPage
                 INPUT_POST,
                 'master'
             );
-            $storagenodes = array_diff(
-                $this->obj->get('allnodes'),
-                [$master]
-            );
-            (new StorageNodeManager())->update(
-                [
-                    'storagegroupID' => $this->obj->get('id'),
-                    'id' => $storagenodes,
-                    'isMaster' => '1'
-                ],
-                '',
-                ['isMaster' => '0']
-            );
-            if ($master) {
-                (new StorageNodeManager())->update(
-                    [
-                        'storagegroupID' => $this->obj->get('id'),
-                        'id' => $master,
-                        'isMaster' => ['0', '']
-                    ],
-                    '',
-                    ['isMaster' => '1']
-                );
+            // A blank choice clears the master. A post with no choice, or with
+            // one that is no node ID, is a mistake of its sender.
+            if (!is_string($master) || !preg_match('/^([1-9][0-9]*)?$/D', $master)) {
+                throw new \Exception(_('Choose a storage node. Nothing was changed.'));
+            }
+            try {
+                $replaced = $this->obj->setMasterNode($master);
+            } catch (\PDOException | ServerFault $e) {
+                throw self::_nodesFailed($e);
+            }
+            if ('' !== $master) {
+                $this->editPostWarning = $this->_replacedText($replaced);
             }
         }
+    }
+    /**
+     * A failed read or write of the nodes. The text of the driver names the SQL, so it
+     * goes to the log.
+     *
+     * @param \Exception $e what failed
+     *
+     * @return ServerFault
+     */
+    private static function _nodesFailed(\Exception $e): ServerFault
+    {
+        self::logFault($e->getMessage());
+        return new ServerFault(_('Storage Group Update Failed'), 0, $e);
     }
     /**
      * Edit a storage group.
@@ -928,6 +934,7 @@ class StorageGroupManagement extends FOGPage
             . \Initiator::e(
                 ($names ? sprintf(_('Master nodes: %s.'), implode(', ', $names)) . ' ' : '')
                 . _('This storage group has more than one master node. FOG does not know which one has the newest files. So it copies an image or a snapin only to a node that has none, and replaces nothing. Keep only one master node. First make sure that it has the newest copy of each image and snapin, because the other nodes get their files from it. The replication log names the items that differ.')
+                . ' ' . _('To choose it, use "Storage Group Master Storage Node" on the Storage Nodes tab, or turn off "Storage Node Master" on the page of each other master node.')
             )
             . '</div>';
     }
@@ -969,24 +976,16 @@ class StorageGroupManagement extends FOGPage
         );
     }
     /**
-     * Says which moved nodes are not a master any more (#4582).
+     * The answer of a post that made masters normal nodes (#4582).
      *
-     * @return string '' when each node kept its role.
+     * @param string[] $nodes node ID => name
+     *
+     * @return string '' for no node
      */
-    private function _madeNormalText(): string
+    private function _replacedText(array $nodes): string
     {
-        $names = [];
-        foreach ($this->obj->getMadeNormal() as $id => $name) {
-            if (Authorization::objectInScope('storagenode', (int)$id)) {
-                $names[] = $name;
-            }
-        }
-        return $names
-            ? sprintf(
-                _('Storage Group updated! No longer a master node, because this group has a master node already: %s.'),
-                implode(', ', $names)
-            )
-            : '';
+        $text = StorageNode::replacedMastersText($nodes);
+        return '' === $text ? '' : _('Storage Group updated!') . "\n\n" . $text;
     }
     /**
      * Presents the images list table.
@@ -1116,8 +1115,11 @@ class StorageGroupManagement extends FOGPage
             'storagenode',
             ['id' => $storagenodesAssigned]
         );
+        $enabled = Route::getIds('storagenode', ['id' => $storagenodesAssigned, 'isEnabled' => 1]);
         foreach ($storagenodeNames as &$storagenode) {
-            $storagenodes[$storagenode->id] = $storagenode->name;
+            $storagenodes[$storagenode->id] = in_array($storagenode->id, $enabled)
+                ? $storagenode->name
+                : sprintf(_('%s (disabled)'), $storagenode->name);
             unset($storagenode);
         }
         unset($storagenodeNames);
