@@ -459,7 +459,7 @@ class Enrollment extends FOGBase
     {
         $smbiosID = null;
         $ids = [];
-        if ('off' !== FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS')) {
+        if ('off' !== SmbiosIdentity::mode(FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))) {
             foreach (self::IDENTITY_MAP as $key => $field) {
                 $ids[$field] = MachineIdentity::reportedValue($identity, $key, $field);
             }

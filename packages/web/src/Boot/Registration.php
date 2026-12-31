@@ -308,8 +308,8 @@ class Registration extends FOGBase
         // regExists(), which can attach a previously unknown adapter.
         $smbios = self::smbiosFromRequest();
         $macHosts = MachineIdentity::macHostIDs([$this->PriMAC]);
-        $mode = self::getSetting('FOG_HOST_IDENTIFY_SMBIOS');
-        $smbiosID = in_array($mode, SmbiosIdentity::MODES, true)
+        $mode = SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
+        $smbiosID = 'off' !== $mode
             ? (int) HostManager::resolveHostBySmbios($smbios)
             : 0;
         $hostID = count($macHosts ?? []) === 1 ? (int) reset($macHosts) : 0;

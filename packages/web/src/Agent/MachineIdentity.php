@@ -85,7 +85,7 @@ class MachineIdentity extends FOGBase
             }
         }
         $ids = [];
-        if ('off' !== self::getSetting('FOG_HOST_IDENTIFY_SMBIOS')) {
+        if ('off' !== SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))) {
             foreach (Enrollment::IDENTITY_MAP as $key => $field) {
                 $ids[$field] = self::reportedValue($identity, $key, $field);
             }
