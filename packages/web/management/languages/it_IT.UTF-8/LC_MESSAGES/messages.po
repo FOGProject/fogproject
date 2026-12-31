@@ -560,6 +560,12 @@ msgid_plural "%d software"
 msgstr[0] "Elencare tutti Sitis"
 msgstr[1] "Elencare tutti Sitis"
 
+#, fuzzy, php-format
+msgid "%d storage group has more than one master node"
+msgid_plural "%d storage groups have more than one master node"
+msgstr[0] "Aggiornamento Gruppo di archiviazione fallito"
+msgstr[1] "Aggiornamento Gruppo di archiviazione fallito"
+
 #, php-format
 msgid "%d to %d"
 msgstr ""
@@ -11818,6 +11824,12 @@ msgstr "Nuovo"
 msgid "New Address"
 msgstr "Indirizzo IP"
 
+msgid "New captures do not replace older copies in these storage groups, so a computer can get an old image. With Require Verified, FOG refuses to deploy a new capture. Each storage group needs one master node. The page of each one says what to check first."
+msgstr ""
+
+msgid "New captures do not replace older copies in this storage group, so a computer can get an old image. With Require Verified, FOG refuses to deploy a new capture. The storage group needs one master node. Its page says what to check first."
+msgstr ""
+
 #, fuzzy
 msgid "New image"
 msgstr "Immagine"
@@ -13464,6 +13476,10 @@ msgstr ""
 msgid "Only when no Authorization header is sent."
 msgstr ""
 
+#, fuzzy
+msgid "Open Storage Groups"
+msgstr "gruppo di archiviazione"
+
 msgid "Open VNC Connection To"
 msgstr ""
 
@@ -13481,6 +13497,10 @@ msgstr ""
 #, fuzzy
 msgid "Open the setting"
 msgstr "Crea nuovo snapin"
+
+#, fuzzy
+msgid "Open the storage group"
+msgstr "gruppo di archiviazione"
 
 msgid "OpenID Connect"
 msgstr ""
@@ -17869,11 +17889,25 @@ msgid "Storage group %s (its enabled nodes at boot)"
 msgstr "Aggiornamento Gruppo di archiviazione fallito"
 
 #, fuzzy, php-format
+msgid "Storage group %s has more than one master node"
+msgstr "Aggiornamento Gruppo di archiviazione fallito"
+
+#, fuzzy, php-format
 msgid "Storage group %s:"
 msgstr "gruppo di archiviazione"
 
 #, fuzzy
 msgid "Storage group:"
+msgstr "gruppo di archiviazione"
+
+#, fuzzy, php-format
+msgid "Storage groups: %1$s and %2$d more."
+msgid_plural "Storage groups: %1$s and %2$d more."
+msgstr[0] "gruppo di archiviazione"
+msgstr[1] "gruppo di archiviazione"
+
+#, fuzzy, php-format
+msgid "Storage groups: %s."
 msgstr "gruppo di archiviazione"
 
 #. translators: %1$s is a storage node name, %2$d its ID, %3$s a
