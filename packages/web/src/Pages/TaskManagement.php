@@ -477,19 +477,12 @@ class TaskManagement extends FOGPage
             _('Last Check In'),
             _('Task Type'),
             _('Status'),
-            _('Progress')
+            _('Progress'),
+            _('Elapsed / Left'),
+            _('Copied'),
+            _('Speed')
         ];
-        $this->attributes = [
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
-            []
-        ];
+        $this->attributes = array_fill(0, count($this->headerData), []);
         if (Authorization::can('host.view')) {
             $this->appendHostAssetHeaders();
         }
