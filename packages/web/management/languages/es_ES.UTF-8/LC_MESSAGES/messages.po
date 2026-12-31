@@ -20111,6 +20111,9 @@ msgstr ""
 msgid "The image is not enabled."
 msgstr "La imagen no está habilitada"
 
+msgid "The image is not verified on the master node of the storage group; the multicast session is refused (policy Require Verified)"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The image name %s has a control character."
 msgstr "está protegido, no se permite la eliminación"
