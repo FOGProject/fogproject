@@ -276,6 +276,18 @@ function filter_input($type, $name)
     return INPUT_POST === $type ? $posted : null;
 }
 
+/**
+ * Stand-in for time(): the clock stands still, so a slow machine cannot use up
+ * the one second that the boundary case has.
+ *
+ * @return int
+ */
+function time()
+{
+    static $now = null;
+    return $now = $now ?? \time();
+}
+
 $t = new \FogChecks();
 
 $source = (string)file_get_contents(
