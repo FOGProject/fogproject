@@ -63,6 +63,7 @@ register_shutdown_function(static function () use ($base, $owner) {
     @unlink($base . '/cert.pem');
     @unlink($base . '/meanwhile');
     @unlink($base . '/done');
+    @unlink($base . '/log');
     @rmdir($base . '/nodecert-staging');
     @rmdir($base . '/bin');
     @rmdir($base);
@@ -254,15 +255,24 @@ $call = static function ($method, ...$args) {
 
     return $reflect->invoke(null, ...$args);
 };
+// The automatic decision, with the ID that it sets for _issueNow().
+$approval = static function ($Row, $token, &$tokenID) {
+    $reflect = new \ReflectionMethod(Enrollment::class, '_autoApproval');
+    $reflect->setAccessible(true);
+    $args = [$Row, $token, &$tokenID];
+
+    return $reflect->invokeArgs(null, $args);
+};
 $pdo->exec("UPDATE `hosts` SET `hostPending` = 0 WHERE `hostID` = 1");
 foreach (['seat-removed' => 202, 'identity-conflict' => 202, 'rebind' => 202, 'known-host-no-agent' => 200] as $now => $want) {
     $seed();
     $pdo->exec("UPDATE `agentEnrollment` SET `aeReason` = 'known-host-no-agent' WHERE `aeID` = 1");
     $token = $mint(1);
     $Row = new \FOG\Items\AgentEnrollment(1);
-    $via = $call('_autoApproval', $Row, $token);
+    $tokenID = 0;
+    $via = $approval($Row, $token, $tokenID);
     $pdo->exec("UPDATE `agentEnrollment` SET `aeReason` = '$now' WHERE `aeID` = 1");
-    $got = $call('_issueNow', $Row, $via, '127.0.0.1', $token);
+    $got = $call('_issueNow', $Row, $via, '127.0.0.1', $tokenID);
     if (202 === $want) {
         $t->check("reason now $now: the agent waits, got " . json_encode($got), 202 === $got[0] && 'pending' === $got[1]['status']);
         $t->check("reason now $now: no seat, and the token keeps its use", 0 === $row()['seats'] && 1 === $uses());
@@ -277,11 +287,12 @@ $sudo = (string)file_get_contents($base . '/bin/sudo');
 $signer = static function ($script) use ($base) {
     file_put_contents($base . '/bin/sudo', $script);
 };
-$automatic = static function ($token) use ($call) {
+$automatic = static function ($token) use ($call, $approval) {
     $Row = new \FOG\Items\AgentEnrollment(1);
-    $via = $call('_autoApproval', $Row, $token);
+    $tokenID = 0;
+    $via = $approval($Row, $token, $tokenID);
     try {
-        return [$via, $call('_issueNow', $Row, $via, '127.0.0.1', $token)[0]];
+        return [$via, $call('_issueNow', $Row, $via, '127.0.0.1', $tokenID)[0]];
     } catch (\Error $e) {
         return [$via, $e->getMessage()];
     }
@@ -300,6 +311,11 @@ $other = static function ($sql) use ($database) {
         efdConnect($database)->exec($sql);
     };
 };
+$refused = static function () {
+    $error = new \PDOException('adw 1644');
+    $error->errorInfo = ['45000', 1644, 'adw'];
+    throw $error;
+};
 $seat = '/^\s*(INSERT|UPDATE)\b.*hostAgents/is';
 $last = '/^\s*(INSERT|UPDATE)\b.*auditLog/is';
 $host = '/FROM hosts WHERE hostID = :id FOR UPDATE/';
@@ -310,6 +326,7 @@ $mustReturn = [
     'error 1020 before the seat' => [$sudo, $seat, $ended(1020), 503],
     // The audit catches its own errors, so only the COMMIT notices this one.
     'a deadlock in the audit line' => [$sudo, $last, $ended(1213), 503],
+    'the certificate is not stored' => [$sudo, '/^\s*UPDATE\b.*agentEnrollment\b/is', $refused, 503],
     'the read before the transaction is refused' => [$sudo, '/^SELECT aeHostID, aeOS FROM agentEnrollment/', $ended(1213), 503],
     'the first lock is refused' => [$sudo, $host, $ended(1213), 503],
     'the request names another host' => [$sudo, $host, $other('UPDATE `agentEnrollment` SET `aeHostID` = 2 WHERE `aeID` = 1'), 503],
@@ -357,6 +374,87 @@ foreach (['COMMIT' => 1, 'ROLLBACK' => 0] as $stored => $seats) {
     $t->check("no answer to the COMMIT ($stored): got " . json_encode($got), ['token', 503] === $got && $seats === $row()['seats']);
     $t->check("no answer to the COMMIT ($stored): the use stays spent", 0 === $uses());
 }
+// The reason changed, so no seat was made: the use comes back once, also when
+// the COMMIT fails, stored or not.
+foreach (['COMMIT', 'ROLLBACK'] as $stored) {
+    $ready();
+    $token = $mint(1);
+    $Row = new \FOG\Items\AgentEnrollment(1);
+    $tokenID = 0;
+    $via = $approval($Row, $token, $tokenID);
+    $pdo->exec("UPDATE `agentEnrollment` SET `aeReason` = 'seat-removed' WHERE `aeID` = 1");
+    AdwStatement::$before = '/^\s*COMMIT\b/';
+    AdwStatement::$second = static function () use ($pdo, $stored) {
+        $pdo->exec($stored);
+        $error = new \PDOException('adw gone');
+        $error->errorInfo = ['HY000', 2013, 'adw'];
+        throw $error;
+    };
+    $got = $call('_issueNow', $Row, $via, '127.0.0.1', $tokenID);
+    $t->check("reason changed, the COMMIT fails ($stored): 503, got {$got[0]}", 503 === $got[0] && 0 === $row()['seats']);
+    $t->check("reason changed, the COMMIT fails ($stored): one use, got " . $uses(), 1 === $uses());
+}
+
+// The agent asks again with the same one-time token.
+$ready();
+$token = $mint(1);
+$signer("#!/bin/sh\nexit 1\n");
+$t->check('the signer fails', ['token', 503] === $automatic($token) && 1 === $uses());
+$signer($sudo);
+$t->check('asked again, it gets its certificate', ['token', 200] === $automatic($token) && 1 === $row()['seats']);
+$t->check('... and no use is left', 0 === $uses());
+
+// An administrator revokes the token while the signer runs.
+$ready();
+$token = $mint(1);
+putenv('ADW_DB=' . $database);
+putenv('ADW_DONE=' . $base . '/done');
+$signer(
+    "#!/bin/sh\nADW_SQL='DELETE FROM agentEnrollToken' " . escapeshellarg(PHP_BINARY) . ' '
+    . escapeshellarg(__FILE__) . " >/dev/null 2>&1\nexit 1\n"
+);
+$got = $automatic($token);
+$t->check('revoked while signing: 503', ['token', 503] === $got && file_exists($base . '/done'));
+@unlink($base . '/done');
+$t->check('... and it stays revoked', 0 === (int)$value('SELECT COUNT(*) FROM `agentEnrollToken`'));
+
+// The database refuses the refund.
+$ready();
+$token = $mint(1);
+$signer("#!/bin/sh\nexit 1\n");
+$pdo->exec(
+    'CREATE TRIGGER `adw_refund` BEFORE UPDATE ON `agentEnrollToken` FOR EACH ROW BEGIN '
+    . "IF NEW.`atUses` > OLD.`atUses` THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'adw refund'; END IF; END"
+);
+$logged = (string)ini_get('error_log');
+ini_set('error_log', $base . '/log');
+$got = $automatic($token);
+ini_set('error_log', $logged);
+$pdo->exec('DROP TRIGGER `adw_refund`');
+$log = (string)@file_get_contents($base . '/log');
+@unlink($base . '/log');
+$t->check('a refused refund: still 503, got ' . json_encode($got), ['token', 503] === $got);
+$t->check('... with a line that names the enrollment', false !== strpos($log, 'enrollment 1 got no certificate'));
+$t->check('... beside the line of the signer', false !== strpos($log, 'signing for host 1 from 127.0.0.1 failed'));
+$t->check(
+    '... and neither the token nor its hash',
+    false === strpos($log, $token) && false === strpos($log, hash('sha256', $token))
+);
+
+// A deploy vouches: no token was used, so none gets a use.
+$ready();
+$token = $mint(1);
+$pdo->exec('UPDATE `agentEnrollToken` SET `atUses` = 0');
+$pdo->exec("REPLACE INTO `globalSettings` (`settingKey`, `settingValue`) VALUES ('FOG_AGENT_ENROLL_DEPLOY_WINDOW', '24')");
+FOG\Base\FOGBase::setSetting('FOG_AGENT_ENROLL_DEPLOY_WINDOW', '24');
+$pdo->prepare('UPDATE `hosts` SET `hostLastDeploy` = ? WHERE `hostID` = 1')
+    ->execute([FOG\Base\FOGBase::niceDate()->format('Y-m-d H:i:s')]);
+$got = $automatic($token);
+$t->check('approved by a deploy, the signer fails: got ' . json_encode($got), ['deploy', 503] === $got);
+$t->check('... and the used token stays used', 0 === $uses());
+$pdo->exec('UPDATE `hosts` SET `hostLastDeploy` = NULL WHERE `hostID` = 1');
+$signer($sudo);
+
 // Nor a use for a certificate that went out.
 $ready();
 $token = $mint(1);
