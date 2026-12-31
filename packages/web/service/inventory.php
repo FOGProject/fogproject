@@ -50,8 +50,18 @@ unset($_POST['sbstate'], $_GET['sbstate']);
 // request up front before any field is read. stripAndDecode() takes the
 // array by reference and decodes it in place, so run it on both sources
 // that FOGCore::requestParam() reads.
+//
+// The hardware identity stays plain (#4546). stripAndDecode() HTML-escapes, and
+// the boot menu, registration and the agent compare and store the plain value.
+$identity = [];
+foreach (array_diff(SmbiosIdentity::FIELDS, [SmbiosIdentity::MEMORY_FIELD]) as $field) {
+    if (FOGCore::hasRequestParam($field)) {
+        $identity[$field] = FOGCore::decodeItem(FOGCore::requestParam($field));
+    }
+}
 FOGCore::stripAndDecode($_POST);
 FOGCore::stripAndDecode($_GET);
+$_POST = array_merge($_POST, $identity);
 try {
     // Authenticate by host/MAC the same way the other FOS-facing service
     // endpoints do; getHostItem() reads the mac itself (via filter_input on

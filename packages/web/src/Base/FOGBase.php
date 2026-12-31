@@ -5262,6 +5262,19 @@ abstract class FOGBase
      */
     public static function stripAndDecodeItem($val)
     {
+        return \Initiator::e(self::decodeItem($val));
+    }
+    /**
+     * Decodes a single value as stripAndDecodeItem() does, without the HTML
+     * escaping. For a value that is compared, such as a serial number (#4546).
+     * The caller escapes it at output.
+     *
+     * @param mixed $val the value to decode
+     *
+     * @return string
+     */
+    public static function decodeItem($val)
+    {
         $val = (string) ($val ?? '');
         $tmp = str_replace(' ', '+', $val);
         $tmp = base64_decode($tmp);
@@ -5270,7 +5283,7 @@ abstract class FOGBase
             $val = $tmp;
         }
 
-        return \Initiator::e(trim($val));
+        return trim($val);
     }
     /**
      * Strips and decodes a mac, or a '|' separated list of macs.

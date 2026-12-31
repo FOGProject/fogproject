@@ -97,7 +97,9 @@ class MachineIdentity extends FOGBase
             }
         }
         $filter = SmbiosIdentity::usable($ids);
-        $rows = empty($filter) ? [] : (array)Route::getList('inventory', $filter, 'OR');
+        $rows = empty($filter)
+            ? []
+            : (array)Route::getList('inventory', SmbiosIdentity::storedForms($filter), 'OR');
         $smbios = SmbiosIdentity::pick($filter, $rows);
         // Only a row that matches the UUID or a serial is a candidate. A row
         // found only through the asset tag or the memory fingerprint must not
