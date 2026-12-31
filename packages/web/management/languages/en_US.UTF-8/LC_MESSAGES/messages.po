@@ -2671,6 +2671,9 @@ msgstr "%s is required"
 msgid "An address of this interface is inside the DHCP range."
 msgstr ""
 
+msgid "An administrator must correct the MAC addresses."
+msgstr ""
+
 #, fuzzy
 msgid "An alias already uses this name."
 msgstr "An image already exists with this name!"
@@ -6953,6 +6956,9 @@ msgstr ""
 msgid "FOG cannot tell whether %1$s and %2$s (storage node %3$s) are one machine: one of them does not resolve, or one has only IPv4 and the other only IPv6. Correct the address, add the missing address to the storage node, or delete the storage node if it is gone."
 msgstr ""
 
+msgid "FOG cannot tell which host this computer is."
+msgstr ""
+
 msgid "FOG cannot tell which upload is the new capture. It keeps the previous image. Cancel this task and create a new one."
 msgstr ""
 
@@ -10064,6 +10070,10 @@ msgstr ""
 #, php-format
 msgid "Item %s: %s"
 msgstr ""
+
+#, fuzzy
+msgid "Its MAC addresses belong to more than one host."
+msgstr "Latest Version"
 
 #, php-format
 msgid "Its hooks do not run in the FOG services that run as root, because its folder is a symbolic link. Move the plugin to %1$s, run this as root on the server, then restart the FOG services: %2$s"
@@ -19519,6 +19529,10 @@ msgstr " no longer exists"
 
 msgid "The enrollments of the hosts in the caller's sites that still wait for a decision, without the CSR. One with no host is listed when a host in those sites, and no host outside them, has one of its MAC addresses. A caller with no site limit gets all of them. An identity that is much larger than an agent sends is cut to the fields that name the machine. A usual one is cut too when the identities before it fill the size limit of the list. When many are cut, the last of them have no MAC addresses. Nothing in a row says that its identity is cut. What the Pending Agents page reads."
 msgstr ""
+
+#, fuzzy
+msgid "The error log of the FOG server names the hosts."
+msgstr "There are no snapins on this server."
 
 msgid "The event id, as in `X-FOG-Delivery`."
 msgstr ""
