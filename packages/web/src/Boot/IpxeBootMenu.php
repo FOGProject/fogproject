@@ -6344,7 +6344,7 @@ class IpxeBootMenu extends BootMenuBase
             $stored = SmbiosIdentity::canonicalize($Inventory->get($field));
             if ($stored === '') {
                 $write[$field] = $value;
-            } elseif (strcasecmp($stored, $value) !== 0) {
+            } elseif (!SmbiosIdentity::same($stored, $value)) {
                 error_log(
                     sprintf(
                         'FOG host identity: host "%s" (id %d) %s is "%s" in '

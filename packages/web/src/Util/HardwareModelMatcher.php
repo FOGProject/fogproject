@@ -82,10 +82,10 @@ final class HardwareModelMatcher
     /**
      * Normalizes a string for storing and for comparing.
      *
-     * HTML entities are decoded, because the inventory endpoint HTML-escapes
-     * what it stores. The ends are trimmed, each run of white space becomes
-     * one space, and the ASCII letters become upper case. A multibyte
-     * character stays as it is.
+     * HTML entities are decoded, because the inventory endpoint HTML-escaped
+     * what it stored in earlier versions (#4546). The ends are trimmed, each
+     * run of white space becomes one space, and the ASCII letters become
+     * upper case. A multibyte character stays as it is.
      *
      * @param string $value the raw string
      *

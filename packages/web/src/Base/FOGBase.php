@@ -5383,6 +5383,24 @@ abstract class FOGBase
      */
     public static function stripAndDecodeItem($val)
     {
+        return \Initiator::e(self::decodeItem($val));
+    }
+    /**
+     * Decodes a single value as stripAndDecodeItem() does, without the HTML
+     * escaping. For a value that is stored or compared, such as a serial
+     * number (#4546). The caller escapes it at output.
+     *
+     * In a value sent plain, a byte that is not UTF-8 becomes U+FFFD, as
+     * \Initiator::e() makes it: the database refuses the whole row for such a
+     * byte. A base64 value that decodes to such a byte stays base64 text,
+     * because a plain serial such as ABCD1234 is valid base64 too.
+     *
+     * @param mixed $val the value to decode
+     *
+     * @return string
+     */
+    public static function decodeItem($val)
+    {
         $val = (string) ($val ?? '');
         $tmp = str_replace(' ', '+', $val);
         $tmp = base64_decode($tmp);
@@ -5390,8 +5408,16 @@ abstract class FOGBase
         if (mb_detect_encoding($tmp, 'utf-8', true)) {
             $val = $tmp;
         }
+        $val = trim($val);
+        if (!mb_check_encoding($val, 'UTF-8')) {
+            // The escape replaces the bytes, and the decode undoes the rest.
+            $val = htmlspecialchars_decode(
+                htmlspecialchars($val, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+                ENT_QUOTES
+            );
+        }
 
-        return \Initiator::e(trim($val));
+        return $val;
     }
     /**
      * Strips and decodes a mac, or a '|' separated list of macs.

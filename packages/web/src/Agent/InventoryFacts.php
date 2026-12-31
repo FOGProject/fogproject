@@ -88,6 +88,10 @@ class InventoryFacts extends FOGBase
             || !$Inventory->isValid()
         ) {
             $Inventory = (new Inventory())->set('hostID', $hostID);
+        } else {
+            // As in service/inventory.php: the save compares with the row
+            // that load() reads (#4546).
+            $Inventory->load()->reported();
         }
         $changed = [];
         foreach (self::FIELDS as $field) {

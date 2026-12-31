@@ -6833,8 +6833,14 @@ class HostManagement extends FOGPage
             $pu = filter_input(INPUT_POST, 'pu');
             $other1 = filter_input(INPUT_POST, 'other1');
             $other2 = filter_input(INPUT_POST, 'other2');
-            $this->obj
-                ->get('inventory')
+            $Inventory = $this->obj->get('inventory');
+            if ($Inventory->isValid()) {
+                // The host filled this object without a load. The save
+                // compares with the row that load() reads, so the audit rows
+                // hold the true old values (#4546).
+                $Inventory->load();
+            }
+            $Inventory
                 ->set('primaryUser', $pu)
                 ->set('other1', $other1)
                 ->set('other2', $other2)

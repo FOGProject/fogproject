@@ -661,6 +661,9 @@ abstract class FOGController extends FOGBase
             if (null === $changed && (string)$old === (string)$new) {
                 continue;
             }
+            if ($this->onlyFormChanged((string)$old, (string)$new)) {
+                continue;
+            }
             $diff[$key] = [$old, $new];
         }
         if (count($diff) < 1) {
@@ -670,6 +673,19 @@ abstract class FOGController extends FOGBase
         // This state is now the state of record. Without it a second save in
         // the same request re-reports the first save's changes.
         $this->original = $this->data;
+    }
+    /**
+     * Whether a write changed only how a value is stored, not the value. Such
+     * a write gets no audit row. A model that has such writes overrides it.
+     *
+     * @param string $old the stored text
+     * @param string $new the text that the save wrote
+     *
+     * @return bool
+     */
+    protected function onlyFormChanged(string $old, string $new): bool
+    {
+        return false;
     }
     /**
      * Is this model one of the tables that RECORDS what happened?
