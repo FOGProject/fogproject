@@ -77,15 +77,29 @@ $t->check(
     'the menu item delete modal does not say "This cannot be undone."',
     false === strpos($html, 'This cannot be undone.')
 );
+
+// The confirm button adds "s" to the node name unless the list gives a noun.
+// That reads well only for these nodes. syncpath has no Delete selected.
+$plain = [
+    'bundle', 'group', 'host', 'image', 'printer', 'role', 'site', 'snapin',
+    'user', 'syncpath'
+];
+$unnamed = [];
+$lists = glob(dirname(__DIR__) . '/packages/web/management/js/fog/*/*.js');
+foreach ($lists as $file) {
+    $js = (string)file_get_contents($file);
+    $node = basename(dirname($file));
+    if (false !== strpos($js, '$.registerListPage(')
+        && !in_array($node, $plain, true)
+        && !preg_match('/\bnoun:/', $js)
+    ) {
+        $unnamed[] = basename($file);
+    }
+}
 $t->check(
-    'the menu item list names menu items on the confirm button',
-    false !== strpos(
-        (string)file_get_contents(
-            dirname(__DIR__)
-            . '/packages/web/management/js/fog/ipxe/fog.ipxe.list.js'
-        ),
-        "noun: 'menu item'"
-    )
+    'every list with Delete selected names its rows in words: '
+    . implode(' ', $unnamed),
+    [] === $unnamed
 );
 
 $t->finish();
