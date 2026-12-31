@@ -14,6 +14,7 @@
 namespace FOG\Boot;
 
 use FOG\Base\FOGBase;
+use FOG\Db\PDODB;
 use FOG\Exception\ArchivePreparing;
 use FOG\Exception\DeployRefused;
 use FOG\Items\Host;
@@ -158,10 +159,71 @@ abstract class BootMenuBase extends FOGBase
     abstract protected function _printMemtestTasking();
 
     /**
+     * The MAC by which FOS names this host to the server for a whole task.
+     *
+     * The primary MAC, or else the first additional one. Only a MAC that
+     * service/hostinfo.php and the check-in accept: approved, not ignored for
+     * imaging, and not in the pending MAC filter.
+     *
+     * @param Host $Host the host
+     *
+     * @return string the MAC, or '' when the host has none to use
+     */
+    protected static function taskMac(Host $Host)
+    {
+        $Mac = $Host->get('mac');
+        $mac = (string)$Mac;
+        if ('' !== $mac
+            && !$Mac->isPending()
+            && !$Mac->isImageIgnored()
+            && self::parseMacList($mac, true)
+        ) {
+            return $mac;
+        }
+        $macs = (array)Route::getIds(
+            'macaddressassociation',
+            ['hostID' => (int)$Host->get('id'), 'pending' => [0, '']],
+            'mac'
+        );
+        sort($macs);
+        $macs = $macs ? self::parseMacList($macs, true) : [];
+        return $macs ? (string)$macs[0] : '';
+    }
+
+    /**
+     * Why no task of this host can start: it has no taskMac() (#4550).
+     *
+     * @param Host $Host the host
+     *
+     * @return string what the person at the computer reads, '' when it can start
+     */
+    private static function _taskMacRefusal(Host $Host)
+    {
+        $failedReads = PDODB::$failedQueries;
+        if ('' !== self::taskMac($Host)) {
+            return '';
+        }
+        $find = ['hostID' => (int)$Host->get('id')];
+        $ignored = Route::getIds('macaddressassociation', $find + ['pending' => [0, ''], 'imageIgnore' => 1], 'mac');
+        $pending = Route::getIds('macaddressassociation', $find + ['pending' => 1], 'mac');
+        // A failed read looks like a host with no MAC.
+        if ($failedReads !== PDODB::$failedQueries) {
+            return _('The task does not start: the FOG server could not read its database. This computer tries again at its next network boot.');
+        }
+        if ($pending) {
+            return _('The task does not start: the MAC address of this host waits for approval. Approve it in FOG.');
+        }
+        if ($ignored) {
+            return _('The task does not start: the MAC address of this host is ignored for imaging. Turn off Ignore Imaging for it in FOG, or add another one.');
+        }
+        return _('The task does not start: this host has no MAC address that FOG can use. Add one to the host in FOG.');
+    }
+
+    /**
      * The renderer for a task-specific WinPE boot, when supported.
      *
-     * Its arguments are bool $verificationPending = false and, for a task
-     * with no host, string $token = '' (IpxeBootMenu, #3576).
+     * Its arguments are bool $verificationPending = false and array $post =
+     * [], the fields that name the task to WinPE (IpxeBootMenu).
      *
      * @return callable|null
      */
@@ -225,13 +287,15 @@ abstract class BootMenuBase extends FOGBase
         if ('' !== $reason) {
             return $reason;
         }
-        // The host, the task and the image.
+        // The host, the task and the image. Then the MAC by which WinPE asks
+        // for the task: by its network cards it could get the task of another
+        // host (#4563).
         return ImagingEngine::hostTaskRefusal(
             $Task,
             $TaskType,
             $Image,
             self::$Host
-        );
+        ) ?: self::_taskMacRefusal(self::$Host);
     }
 
     /**
@@ -393,7 +457,11 @@ abstract class BootMenuBase extends FOGBase
                         true,
                         (string)self::$Host->get('name')
                     );
-                    $winpe();
+                    // The host and the task that this boot is for (#4563).
+                    $winpe(false, [
+                        WinpeConfig::MAC_FIELD => strtolower(self::taskMac(self::$Host)),
+                        WinpeConfig::TASK_FIELD => (string)(int)$Task->get('id'),
+                    ]);
                     return;
                 }
             }

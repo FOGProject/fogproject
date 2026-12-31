@@ -160,6 +160,19 @@ class StubModel
 }
 
 /**
+ * Database stub: nothing here has a database, so no query fails.
+ */
+class PDODB
+{
+    /**
+     * The count of failed queries, as the real class declares it.
+     *
+     * @var int
+     */
+    public static $failedQueries = 0;
+}
+
+/**
  * MAC list stub. IpxeBootMenu stringifies this when logging the request.
  */
 class StubMac extends StubModel
@@ -181,6 +194,15 @@ class StubMac extends StubModel
     public function isImageIgnored()
     {
         return (bool)$this->get('ignored');
+    }
+    /**
+     * Whether the MAC waits for approval, read only on the tasking path.
+     *
+     * @return bool
+     */
+    public function isPending()
+    {
+        return (bool)$this->get('pending');
     }
 }
 

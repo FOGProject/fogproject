@@ -2061,10 +2061,11 @@ class IpxeBootMenu extends BootMenuBase
     /**
      * Prepare the native WinPE loader for an eligible live task.
      *
-     * The caller gives the renderer the boot token of a task with no host
-     * (#3576), as its second argument: iPXE posts it for fog.ini, and
-     * service/winpe/config.php writes it in that file. The task is made after
-     * the media is found, so the token is not known here.
+     * The caller gives the renderer the fields that name the task, as its
+     * second argument: the MAC of the host and the task ID (#4563), or the
+     * boot token of a task with no host (#3576). iPXE posts them for fog.ini,
+     * and service/winpe/config.php writes them in that file. A task with no
+     * host is made after the media is found, so its token is not known here.
      *
      * @return callable|null
      */
@@ -2075,7 +2076,7 @@ class IpxeBootMenu extends BootMenuBase
             return null;
         }
         $mediaID = (int)$media->get('id');
-        return function (bool $verificationPending = false, string $token = '') use ($mediaID): void {
+        return function (bool $verificationPending = false, array $post = []) use ($mediaID): void {
             if ($verificationPending) {
                 $this->_printWimVerificationWait();
                 return;
@@ -2088,13 +2089,15 @@ class IpxeBootMenu extends BootMenuBase
             $lines = $this->_winpeLines($mediaID, true, [
                 'fogwinpe.ps1' => "$this->_booturl/winpe/fogwinpe.ps1",
                 'winpeshl.ini' => "$this->_booturl/winpe/winpeshl.ini",
-                'fog.ini' => "$this->_booturl/winpe/config.php" . ('' === $token ? '' : '##params'),
+                'fog.ini' => "$this->_booturl/winpe/config.php##params",
             ]);
-            if ('' !== $token) {
-                // Directly before the line of fog.ini, the last one. iPXE
-                // posts the list to that one URL, so the token is in no URL.
-                array_splice($lines, -1, 0, ['params', 'param ' . BootToken::FIELD . " $token"]);
+            // Directly before the line of fog.ini, the last one. iPXE posts
+            // the list to that one URL, so no value is in a URL.
+            $params = ['params'];
+            foreach (array_filter($post) as $field => $value) {
+                $params[] = "param $field $value";
             }
+            array_splice($lines, -1, 0, $params);
             $lines[] = 'boot';
             $lines = array_map(static function (string $line): string {
                 return $line . ' || goto winpetaskfailed';
@@ -4113,7 +4116,7 @@ class IpxeBootMenu extends BootMenuBase
             return false;
         }
         $this->_endPinRow(Audit::ALLOWED, 'joined by host');
-        $winpe(false, $token);
+        $winpe(false, [BootToken::FIELD => $token]);
         return true;
     }
     /**

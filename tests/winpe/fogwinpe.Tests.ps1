@@ -663,9 +663,12 @@ CheckRun 'local boot, one no-task answer between others: keeps waiting' `
 CheckRun 'local boot, a refusal with no header: keeps waiting' `
     'post service/Pre_Stage1.php taskid=9; post service/Pre_Stage1.php taskid=9; deploy checkedin=True; report error; cmd.exe' `
     @('-Boot', 'local', '-CheckIn', 'wait,go')
-CheckRun 'PXE boot, no active task: keeps waiting' `
-    'post service/Pre_Stage1.php; post service/Pre_Stage1.php; post service/Pre_Stage1.php; deploy checkedin=True; report error; cmd.exe' `
+CheckRun 'PXE boot, no active task: two answers stop it, with no report' `
+    'post service/Pre_Stage1.php taskid=9; post service/Pre_Stage1.php taskid=9; cmd.exe' `
     @('-CheckIn', 'none,none,go')
+CheckRun 'PXE boot, one no-task answer between others: keeps waiting' `
+    'post service/Pre_Stage1.php taskid=9; post service/Pre_Stage1.php taskid=9; post service/Pre_Stage1.php taskid=9; post service/Pre_Stage1.php taskid=9; deploy checkedin=True; report error; cmd.exe' `
+    @('-CheckIn', 'none,wait,none,go')
 CheckRun 'local boot, failure after the check-in: error, prompt' `
     'post service/Pre_Stage1.php taskid=9; deploy checkedin=True; report error; cmd.exe' @('-Boot', 'local')
 CheckRun 'local boot, capture failure after the check-in: error, prompt' `
@@ -688,8 +691,8 @@ CheckOutRun 'local boot, task gone at the checkout: six answers stop a deploy, w
     (@($localIn) + $downDone) 'post service/Post_Stage3.php taskid=9' 6 'cmd.exe' ($ended + $diskGone) @('-Boot', 'local', '-CheckOut', "$six,done")
 CheckOutRun 'local boot, task gone at the checkout: six answers stop a capture, with no report' `
     @($localIn, 'capture checkedin=True') 'post service/Post_Stage2.php taskid=9' 6 'cmd.exe' $ended @('-Boot', 'local', '-Type', 'up', '-CheckOut', "$six,done")
-CheckOutRun 'PXE boot, task gone at the checkout: six answers stop it, and no task ID is sent' `
-    (@('post service/Pre_Stage1.php') + $downDone) 'post service/Post_Stage3.php' 6 'cmd.exe' ($ended + $diskGone) @('-CheckOut', "$six,done")
+CheckOutRun 'PXE boot, task gone at the checkout: six answers stop it' `
+    (@($localIn) + $downDone) 'post service/Post_Stage3.php taskid=9' 6 'cmd.exe' ($ended + $diskGone) @('-CheckOut', "$six,done")
 CheckOutRun 'five no-task answers and then ##: the task completes' `
     (@($localIn) + $downDone) 'post service/Post_Stage3.php taskid=9' 6 'wpeutil reboot' 'Task complete.' @('-Boot', 'local', '-CheckOut', "$five,done")
 CheckOutRun 'another answer between no-task answers: the count starts again' `
@@ -771,20 +774,54 @@ foreach ($k in 'uppercase', '65 characters') {
         'cmd.exe' @('-ShowStart') `
         'FAILED: fog.ini has a task token that the script cannot read; the disk was not changed.' $badTokens[$k]
 }
-# Without a boot token, the requests are those of a registered host.
+# Without a boot token, the requests are those of a registered host. Each one
+# has the MAC of fog.ini, and never the one of the network card (#4563).
 $got = Invoke-Run @('-ShowFields', '-Finish')
+$mac = 'mac=02:00:00:00:00:0a'
 $want = @(
     "form status/hostgetkey.php $mac"
     "form service/hostinfo.php $mac&hosttoken=$('a' * 128)&taskinfo=1&report=1&content=1&contentup=1&engine=wim&winpever=1"
-    "form service/Pre_Stage1.php $mac&type=down&engine=wim&winpever=1"
+    "form service/Pre_Stage1.php $mac&type=down&engine=wim&winpever=1&taskid=9"
     'deploy checkedin=True'
     'json fos/v1/task/progress mac,fogreporttoken,bytes_done,bytes_total,rate_bps,elapsed_s,remaining_s,percent'
     "form service/taskerror.php $mac&type=warning&script=fogwinpe&text=a warning"
-    "form service/Post_Stage3.php $mac&type=down&engine=wim&winpever=1"
+    "form service/Post_Stage3.php $mac&type=down&engine=wim&winpever=1&taskid=9"
     'wpeutil reboot'
 ) -join '; '
 Check "no boot token: the requests of a registered host [$got]" ($want -ceq $got)
 Check 'no boot token: the log names the host' $script:RunLog.Contains('Task: deploy of image i for host h')
+
+# ----- the task of the host that fog.ini names, and of no other (#4563)
+
+$noHost = 'The FOG server did not say which host this task is for, so no task was started and the disk was not changed. Restart this computer from the network.'
+$otherTask = 'The server did not confirm the task that this computer started with; the disk was not changed. Restart this computer from the network.'
+foreach ($type in 'down', 'up') {
+    $does = @{ down = 'deploy'; up = 'capture' }[$type]
+    foreach ($owner in 'wim', 'partclone') {
+        CheckRun "shared adapter, a $owner task waits for its owner ($type): the task of this host runs" `
+            "post service/Pre_Stage1.php taskid=9; $does checkedin=True; report error; cmd.exe" @('-Type', $type, '-Owner', $owner)
+    }
+}
+CheckRun 'the server answers for another task: no check-in, no report' 'cmd.exe' @('-ReplyTask', '8')
+Check 'the server answers for another task: the screen says it' $script:RunShown.Contains("FAILED: $otherTask")
+CheckRun 'the server names no task: no check-in, no report' 'cmd.exe' @('-ReplyTask', '')
+foreach ($case in @(
+        @('no host', @('-NoHost')),
+        @('no MAC', @('-HostMac', '')),
+        @('no task ID', @('-HostTask', '')),
+        @('two MACs', @('-HostMac', '02:00:00:00:00:0a|02:00:00:00:00:01')),
+        @('a task ID that is no number', @('-HostTask', '9x')),
+        @('another boot value and no host', @('-NoHost', '-Boot', 'LOCAL')),
+        @('a local boot with no task ID', @('-HostTask', '', '-Boot', 'local')))) {
+    $end = if ('a local boot with no task ID' -ceq $case[0]) { 'wpeutil reboot' } else { 'cmd.exe' }
+    CheckRun "fog.ini, $($case[0]): no request at all" $end (@('-ShowStart', '-Owner', 'wim') + $case[1])
+    Check "fog.ini, $($case[0]): the screen says it" $script:RunShown.Contains("FAILED: $noHost")
+}
+CheckRun 'local boot with a host in fog.ini: the server answers for another task, no report, restart' 'wpeutil reboot' `
+    @('-Boot', 'local', '-HostMac', '02:00:00:00:00:0a', '-ReplyTask', '8')
+CheckRun 'local boot with a host in fog.ini: its task runs' `
+    'post service/Pre_Stage1.php taskid=9; deploy checkedin=True; report error; cmd.exe' `
+    @('-Boot', 'local', '-HostMac', '02:00:00:00:00:0a', '-Owner', 'wim')
 
 # ----- the real Invoke-FogDeploy up to diskpart, with a target disk menu (#3575)
 
