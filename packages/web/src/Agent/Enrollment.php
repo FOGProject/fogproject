@@ -307,6 +307,7 @@ class Enrollment extends FOGBase
                     // may have finished since the agent first asked.
                     self::_bindFromStoredIdentity($Row);
                     self::_conflictOnPendingHost($Row);
+                    self::_conflictInRegisterMode($Row);
                     $Row->save();
                     $tokenID = 0;
                     $via = self::_autoApproval($Row, $token, $tokenID);
@@ -789,12 +790,13 @@ class Enrollment extends FOGBase
     }
 
     /**
-     * Whether register mode refuses a first contact that only its MAC ties to
-     * a host (#4642): the answer the boot menu gives the same machine. The
-     * live resolver asks only for serials, which covers no UUID.
+     * Whether register mode refuses to take a request for its host (#4642):
+     * the answer the boot menu gives the same machine. The firmware names
+     * another host, or it names none and the hardware contradicts the host.
+     * The live resolver asks only for serials, which covers no UUID.
      *
      * @param array $identity the identity block from the request
-     * @param int   $hostID   the host resolve() named
+     * @param int   $hostID   the host of the request
      *
      * @return bool
      */
@@ -805,8 +807,10 @@ class Enrollment extends FOGBase
             return false;
         }
         $ids = self::_reportedIds($identity);
-        return !HostManager::resolveHostBySmbios($ids)
-            && null !== MachineIdentity::hardwareClash($hostID, SmbiosIdentity::usable($ids), $mode);
+        $smbiosID = (int)HostManager::resolveHostBySmbios($ids);
+        return $smbiosID
+            ? $smbiosID !== (int)$hostID
+            : null !== MachineIdentity::hardwareClash($hostID, SmbiosIdentity::usable($ids), $mode);
     }
 
     /**
@@ -968,6 +972,32 @@ class Enrollment extends FOGBase
         }
         $Row->set('reason', self::REASON_CONFLICT);
         self::_audit($Row, 'waiting: identity-conflict, only a MAC address names the pending host ' . $hostID);
+    }
+
+    /**
+     * Makes a waiting request an identity conflict when register mode now
+     * refuses its host (#4642). The request can be older than the mode, and a
+     * token or a recent deploy must not approve it then. The host stays on the
+     * row, so an admin can still approve it.
+     *
+     * @param AgentEnrollment $Row the pending request
+     *
+     * @return void
+     */
+    private static function _conflictInRegisterMode(AgentEnrollment $Row)
+    {
+        $hostID = (int)$Row->get('hostID');
+        // An unknown-host row made its host. The other two wait for an admin.
+        $skip = [self::REASON_UNKNOWN, self::REASON_CONFLICT, self::REASON_REMOVED];
+        if ($hostID < 1 || in_array($Row->get('reason'), $skip, true)) {
+            return;
+        }
+        $identity = json_decode((string)$Row->get('identity'), true) ?: [];
+        if (!self::_registerModeRefuses($identity, $hostID)) {
+            return;
+        }
+        $Row->set('reason', self::REASON_CONFLICT);
+        self::_audit($Row, 'waiting: identity-conflict, register mode does not take this machine for host ' . $hostID);
     }
 
     /**

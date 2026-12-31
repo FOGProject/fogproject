@@ -121,6 +121,7 @@ $pdo->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (1, 'default')");
 $pdo->exec("INSERT INTO nfsGroupMembers (ngmID, ngmMemberName, ngmGroupID, ngmIsMasterNode, ngmIsEnabled, ngmHostname, ngmRootPath, ngmFTPPath, ngmMaxClients, ngmUser, ngmPass) VALUES (1, 'node', 1, 1, 1, '192.0.2.1', '/images', '/images', 10, 'x', 'x')");
 
 const ADAPTER = '02:45:85:00:00:01';
+const UNKNOWN_MAC = '02:45:85:00:00:09';
 const OWN = '4c4c4544-0031-4a10-8052-b4c04f4a3101';
 // OWN with its first three fields in the other byte order.
 const OWN_SWAPPED = '44454c4c-3100-104a-8052-b4c04f4a3101';
@@ -452,6 +453,87 @@ $r = $send(
 $t->check(
     'a failed inventory read does not unregister a host [' . substr($r['log'], -300) . ']',
     false !== strpos($r['log'], 'zz_failed_read') && false === strpos($r['log'], 'booting as an unregistered machine')
+);
+
+
+// 5. The review findings of #4644.
+$setting->execute(['FOG_HOST_IDENTIFY_SMBIOS', 'register']);
+// A computer that can be another one fills no identity field of the owner.
+foreach ([
+    'no stored board serial' => ['sysuuid' => OWN, 'sysserial' => 'SER-1'],
+    'no stored serial' => ['sysuuid' => OWN],
+] as $label => $row) {
+    $reset($row);
+    $queue();
+    $r = $posted(['sysuuid' => ZERO, 'sysserial' => OEM, 'mbserial' => 'MB-9', 'caseasset' => 'TAG-9', 'memserials' => 'NEWRAM02']);
+    $t->check(
+        "register, $label: nothing of another computer lands in an empty field [" . json_encode($stored()) . ' ' . $r['body'] . ']',
+        $row + $empty == $stored()
+    );
+}
+// A failed firmware lookup makes no second host.
+$second = static function () use ($pdo): void {
+    $pdo->exec("INSERT INTO hosts (hostID, hostName, hostCreateDate) VALUES (2, 'zz-second', '2026-01-01 00:00:00')");
+    $pdo->exec("INSERT INTO inventory (iHostID, iSystemUUID) VALUES (2, '" . OTHER . "')");
+};
+$maxHost = static function () use ($pdo): int {
+    return (int)$pdo->query('SELECT MAX(hostID) FROM hosts')->fetchColumn();
+};
+$register = static function (array $env = []) use ($send, $laptop): array {
+    return $send('service/auto.register.php', array_map('base64_encode', ['mac' => ADAPTER] + $laptop), $env);
+};
+// Each read of the request fails once. Some answer an error, and some answer
+// nothing, which looks like "no host".
+$seconds = [];
+for ($n = 1; $n < 80; $n++) {
+    $reset($owner);
+    $second();
+    $r = $register(['BOOT_UUID_FAIL' => '/^\s*SELECT/i', 'BOOT_UUID_FAIL_NTH' => (string)$n]);
+    if (false === strpos($r['log'], 'zz_failed_read')) {
+        break;
+    }
+    if (2 !== $maxHost()) {
+        $seconds[] = $n;
+    }
+}
+$t->check('register: no failed read makes a second host, ' . ($n - 1) . ' reads, got ' . json_encode($seconds), [] === $seconds && $n > 3 && $n < 80);
+
+// A pending host with the same UUID (an agent over Wi-Fi) makes no tie.
+$pending = static function (string $serial = '') use ($pdo): void {
+    $pdo->exec("INSERT INTO hosts (hostID, hostName, hostCreateDate, hostPending) VALUES (3, 'zz-pending', '2026-01-01 00:00:00', 1)");
+    $pdo->exec("INSERT INTO inventory (iHostID, iSystemUUID, iSysserial) VALUES (3, '" . OTHER . "', '$serial')");
+};
+$exists = static function (array $hw, string $mac = ADAPTER) use ($send): string {
+    return trim($send('service/man.hostexists.php', array_map('base64_encode', ['mac' => $mac] + $hw))['body']);
+};
+foreach (['register', 'enforce'] as $mode) {
+    $setting->execute(['FOG_HOST_IDENTIFY_SMBIOS', $mode]);
+    $reset($owner);
+    $second();
+    $pending();
+    // In enforce mode registration asks the firmware only for an unknown MAC.
+    $body = $exists($laptop, 'register' === $mode ? ADAPTER : UNKNOWN_MAC);
+    $t->check("$mode: a pending host makes no tie for an approved one [$body]", false !== strpos($body, 'zz-second'));
+}
+$setting->execute(['FOG_HOST_IDENTIFY_SMBIOS', 'enforce']);
+$reset($owner);
+$pending();
+$body = $exists($laptop, UNKNOWN_MAC);
+$t->check("enforce: a pending host is not chosen [$body]", '#!ok' === $body);
+$reset($owner);
+$second();
+$pending('SER-7');
+$body = $exists(['sysuuid' => OTHER, 'sysserial' => 'SER-7'], UNKNOWN_MAC);
+$t->check("enforce: a pending host does not outscore an approved one [$body]", false !== strpos($body, 'zz-second'));
+$setting->execute(['FOG_HOST_IDENTIFY_SMBIOS', 'register']);
+$reset($owner);
+$pending();
+$register();
+$new = $maxHost();
+$body = $exists($laptop);
+$t->check(
+    "register: with a pending host, the laptop registers once and is known at the next boot [$new $body]",
+    $new > 3 && false === strpos($body, 'zz-owner') && false !== strpos($body, 'registered')
 );
 
 $t->finish();

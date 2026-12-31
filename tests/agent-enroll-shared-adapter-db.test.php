@@ -19,7 +19,10 @@
  *   - an unregistered machine's conflict becomes a pending host once the
  *     stray MAC is removed, also still a conflict;
  *   - a request with no MAC is stored with no host, and a token is not
- *     spent on it.
+ *     spent on it;
+ *   - register mode (#4642): a request that only its MAC ties to the host,
+ *     with another UUID and no usable serial, is a conflict on both paths
+ *     (case 8), also a request that waits from before the mode (case 9).
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  *
@@ -227,5 +230,27 @@ foreach (['register' => 'identity-conflict', 'enforce' => 'known-host-no-agent']
         $t->check("$mode, $path: the stored UUID is a first binding", [41, 'known-host-no-agent'] === enrollRow($pdo, $fp));
     }
 }
+
+// 9. A request that waits from before register mode was turned on. The token
+//    must not approve it now.
+$pdo->exec("UPDATE globalSettings SET settingValue = 'enforce' WHERE settingKey = 'FOG_HOST_IDENTIFY_SMBIOS'");
+FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+$waiting = [];
+foreach (['directory identity' => true, 'legacy' => false] as $path => $feature) {
+    list($poll, $fp) = enrollClient("waiting-$path", $identity('To Be Set By OEM', ['02:18:31:9a:00:41'], $foreign), $feature, $token);
+    // The token is refused while it has no use left, so the request waits.
+    $pdo->exec('UPDATE agentEnrollToken SET atUses = 0');
+    $poll();
+    $t->check("$path: the request waits for host 41 before register mode", [41, 'known-host-no-agent'] === enrollRow($pdo, $fp));
+    $waiting[$path] = [$poll, $fp];
+}
+$pdo->exec('UPDATE agentEnrollToken SET atUses = 5');
+$pdo->exec("UPDATE globalSettings SET settingValue = 'register' WHERE settingKey = 'FOG_HOST_IDENTIFY_SMBIOS'");
+FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+foreach ($waiting as $path => list($poll, $fp)) {
+    $t->check("register, $path: the token does not approve the waiting request", '202 pending identity-conflict' === $poll());
+    $t->check("register, $path: the request is a conflict on host 41", [41, 'identity-conflict'] === enrollRow($pdo, $fp));
+}
+$t->check('register: no use of the token is spent', 5 === $tokenUses());
 
 $t->finish();

@@ -251,6 +251,11 @@ class Registration extends FOGBase
                     $macID,
                     $contradicted
                 );
+                // A failed read can hide the host that the firmware names, and
+                // 'new' would then make a second host of this machine.
+                if ($action === 'new' && $failedReads !== PDODB::$failedQueries) {
+                    throw new \Exception(_('Invalid Host'));
+                }
                 // 'new': not the MAC host, so it registers like a machine
                 // the MAC never found.
                 if ($action !== 'new') {
