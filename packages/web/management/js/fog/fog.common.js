@@ -5010,12 +5010,25 @@ $.notify = function(title, body, type) {
 // The error text of an answer. The text of an internal failure asks for a
 // reference (#4543). The server log has it without the URN prefix. A dialog
 // that shows the text itself uses this too.
+//
+// The API words that text for a program (#4556). In a problem document of a
+// server fault `detail` is the same text, and the page shows its own sentence
+// from the page shell. An answer of a page has that sentence already, maybe
+// after a text of its own ("4 hosts were deleted, but ..."), and stays.
 $.apiErrorText = function(res) {
-  if ((res.code === 'server.internal' || res.code === 'server.database')
-    && typeof res.instance === 'string' && res.instance) {
-    return res.error + '\nReference: ' + res.instance.replace(/^urn:fog:request:/, '');
+  var text = res.error,
+    own;
+  if (res.code !== 'server.internal' && res.code !== 'server.database') {
+    return text;
   }
-  return res.error;
+  own = $('#internalErrorText').val();
+  if (own && typeof text === 'string' && res.detail === text && text.indexOf(own) < 0) {
+    text = own;
+  }
+  if (typeof res.instance === 'string' && res.instance) {
+    text += '\nReference: ' + res.instance.replace(/^urn:fog:request:/, '');
+  }
+  return text;
 };
 
 $.notifyFromAPI = function(res, isError) {

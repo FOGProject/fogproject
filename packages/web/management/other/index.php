@@ -19,6 +19,7 @@ use FOG\Auth\CSRF;
 use FOG\Base\FOGPage;
 use FOG\Base\Page;
 use FOG\Items\Setting;
+use FOG\Router\Problem;
 use FOG\Util\VersionLabel;
 
 // Not an entry point: this is the page shell, included by Page::render()
@@ -486,6 +487,11 @@ if (in_array(strtolower($pageLength), ['search', 'list'])) {
 $apiBase = '/' . ($apiBase === '' ? '' : $apiBase . '/');
 ?>
                 <?= FOGPage::makeInput('apiBase', 'apiBase', '', 'hidden', 'apiBase', $apiBase); ?>
+                <?php
+                // For $.apiErrorText(): what a page says in place of the
+                // internal error text of an API answer (#4556).
+?>
+                <?= FOGPage::makeInput('internalErrorText', 'internalErrorText', '', 'hidden', 'internalErrorText', Problem::genericText()); ?>
                 <?php
                 // Display-timezone picker. Lives in the shell rather than on a
                 // page of its own because every signed-in user must be able to

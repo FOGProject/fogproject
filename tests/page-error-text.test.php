@@ -54,8 +54,8 @@ $t = new FogChecks();
 
 // ---- No other place has one of the two texts, so no page has its own copy.
 $web = dirname(__DIR__) . '/packages/web';
-$found = ['Quote the reference' => [], 'Give the reference to' => [], '$apiRequest = true' => [], 'new Route(' => []];
-$inScripts = [];
+$found = ['Quote the reference' => [], 'Give the reference to' => [], '$apiRequest = true' => []];
+$routes = $inScripts = $noReference = [];
 $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($web, \FilesystemIterator::SKIP_DOTS));
 foreach ($files as $file) {
     $path = substr((string)$file, strlen($web) + 1);
@@ -67,6 +67,12 @@ foreach ($files as $file) {
         if (false !== strpos($source, 'urn:fog:request') || preg_match('/(Quote|Give) the reference/', $source)) {
             $inScripts[] = $path;
         }
+        // Read for more than a condition: shown with no reference.
+        foreach (explode("\n", $source) as $line) {
+            if (preg_match('/response(JSON)?\.error\b/', $line) && !preg_match('/^\s*(\} else )?if \(.*\{$/', $line)) {
+                $noReference[] = $path . ': ' . trim($line);
+            }
+        }
     }
     if ('php' !== $file->getExtension()) {
         continue;
@@ -77,6 +83,10 @@ foreach ($files as $file) {
         if (!is_array($token) || !in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true)) {
             $source .= is_array($token) ? $token[1] : $token;
         }
+    }
+    // Also by its full name, and with no parentheses.
+    if (preg_match('/\bnew\s+\\\\?(FOG\\\\Router\\\\)?Route\b(?!\\\\)/i', $source)) {
+        $routes[] = $path;
     }
     foreach ($found as $text => $paths) {
         for ($i = substr_count($source, $text); $i > 0; $i--) {
@@ -102,8 +112,22 @@ $t->check(
     1 === count($found['$apiRequest = true'])
 );
 $t->check(
-    'only the API entry point makes a Route, got ' . implode(', ', $found['new Route(']),
-    ['api/index.php'] === $found['new Route(']
+    'only the API entry point makes a Route, got ' . implode(', ', $routes),
+    ['api/index.php'] === $routes
+);
+// The log viewer reads the file through a script that is not the API, and
+// shows whatever that one says.
+$t->check(
+    'every other script shows an error with $.apiErrorText(), got ' . implode(' | ', $noReference),
+    1 === count($noReference) && 0 === strpos($noReference[0], 'management/js/fog/logviewer/fog.logviewer.list.js: ')
+);
+// $.apiErrorText() has its sentence from the page shell.
+$t->check(
+    'the shell gives the page text to the scripts',
+    1 === preg_match(
+        "/makeInput\('internalErrorText', 'internalErrorText', '', 'hidden', 'internalErrorText', Problem::genericText\(\)\)/",
+        (string)file_get_contents("$web/management/other/index.php")
+    )
 );
 $t->check(
     'one script shows the reference, got ' . implode(', ', $inScripts),
