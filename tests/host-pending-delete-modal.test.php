@@ -79,26 +79,37 @@ $t->check(
 );
 
 // The confirm button adds "s" to the node name unless the list gives a noun.
-// That reads well only for these nodes. syncpath has no Delete selected.
+// That reads well only for the lists named here. The last three have no such
+// button: syncpath has no Delete selected, and the pending pages say "Delete".
 $plain = [
-    'bundle', 'group', 'host', 'image', 'printer', 'role', 'site', 'snapin',
-    'user', 'syncpath'
+    'fog.bundle.list.js', 'fog.group.list.js', 'fog.host.list.js',
+    'fog.image.list.js', 'fog.printer.list.js', 'fog.role.list.js',
+    'fog.site.list.js', 'fog.snapin.list.js', 'fog.user.list.js',
+    'fog.syncpath.list.js', 'fog.host.pending.js', 'fog.host.pendingMacs.js'
 ];
 $unnamed = [];
+$nouns = [];
 $lists = glob(dirname(__DIR__) . '/packages/web/management/js/fog/*/*.js');
 foreach ($lists as $file) {
     $js = (string)file_get_contents($file);
-    $node = basename(dirname($file));
-    if (false !== strpos($js, '$.registerListPage(')
-        && !in_array($node, $plain, true)
-        && !preg_match('/\bnoun:/', $js)
-    ) {
-        $unnamed[] = basename($file);
+    $name = basename($file);
+    if (false === strpos($js, '$.registerListPage(')) {
+        continue;
+    }
+    // Not on a comment line.
+    if (preg_match('~^(?!\s*(?://|\*)).*\bnoun:\s*([^,}\n]+)~m', $js, $noun)) {
+        $nouns[$name] = $noun[1];
+    } elseif (!in_array($name, $plain, true)) {
+        $unnamed[] = $name;
     }
 }
 $t->check(
-    'every list with Delete selected names its rows in words: '
-    . implode(' ', $unnamed),
+    'the menu item list names its rows "menu item"',
+    "'menu item'" === ($nouns['fog.ipxe.list.js'] ?? '')
+);
+$t->check(
+    'each list has a noun, or is in $plain because its node name reads well or'
+    . ' it has no Delete selected: ' . implode(' ', $unnamed),
     [] === $unnamed
 );
 
