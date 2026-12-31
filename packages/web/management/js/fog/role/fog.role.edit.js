@@ -108,8 +108,9 @@ $(function() {
         taskTypeDeny = $('#tasktype-deny'),
         // The types on this server. A grant can name one that is gone.
         taskTypesKnown = (taskTypeList.attr('data-types') || '').split(' ').filter(Boolean),
-        // A full access role has the box disabled, and no buttons.
-        taskTypeFullAccess = taskTypeAll.is(':disabled'),
+        // A full access role has the box disabled. The box is also disabled
+        // while the task types cannot be read, and then there is no Update.
+        taskTypeFullAccess = taskTypeAll.is(':disabled') && taskTypeFormBtn.length > 0,
         taskTypeSending = false,
         // What the server has.
         taskTypeSaved = {

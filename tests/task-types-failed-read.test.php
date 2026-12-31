@@ -69,6 +69,9 @@ $reset = static function (string $how, int $times = -1) use (&$fails, &$failsLef
     $fails = $how;
 };
 
+$t->check('the wait after a failed read is 5 seconds', 5 === FogTestHarness::getStatic('Authorization', '_taskTypesRetry'));
+// An hour, so a slow test run does not end the wait.
+FogTestHarness::setStatic('Authorization', '_taskTypesRetry', 3600);
 foreach (['false', 'error'] as $how) {
     $reset($how);
     $t->check("$how: the list is empty and every type is denied", [] === Authorization::taskTypeNames() && !Authorization::canTaskType(1, 3));
@@ -79,7 +82,7 @@ foreach (['false', 'error'] as $how) {
     $t->check("$how: 200 more checks do not read again: $reads", 1 === $reads);
     $fails = '';
     $t->check("$how: within the wait, the answer stays closed", !Authorization::canTaskType(1, 3) && 1 === $reads);
-    FogTestHarness::setStatic('Authorization', '_taskTypesFailed', hrtime(true) - 6000000000);
+    FogTestHarness::setStatic('Authorization', '_taskTypesFailed', hrtime(true) - 3601 * 1000000000);
     $t->check("$how: after it, the next read that works counts, with no restart", [1 => 'Deploy', 2 => 'Capture'] === Authorization::taskTypeNames() && Authorization::canTaskType(1, 3));
     $t->check("$how: and a type that does not exist stays denied", !Authorization::canTaskType(9, 3));
 }
@@ -102,9 +105,17 @@ $reset('false');
 $html = $draw();
 $t->check('the tab says that the types could not be read', false !== strpos($html, 'The task types could not be read'));
 $t->check('it has no button that saves', false === strpos($html, 'tasktype-send') && false === strpos($html, 'tasktype-allow'));
+$t->check(
+    'the box "All task types" is off too',
+    1 === preg_match('/<input[^>]*id="role-tasktype-all"[^>]*>/', $html, $box) && false !== strpos($box[0], 'disabled')
+);
 $t->check('it does not call a grant a removed type', false === strpos($html, 'Removed task type'));
 $reset('');
 $html = $draw();
+$t->check(
+    'with the types, the box is on',
+    1 === preg_match('/<input[^>]*id="role-tasktype-all"[^>]*>/', $html, $box) && false === strpos($box[0], 'disabled')
+);
 $t->check(
     'with the types, the tab has its buttons and no warning',
     false !== strpos($html, 'tasktype-send') && false !== strpos($html, 'tasktype-allow') && false === strpos($html, 'could not be read')

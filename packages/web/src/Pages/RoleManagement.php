@@ -927,7 +927,7 @@ class RoleManagement extends FOGPage
             false,
             -1,
             -1,
-            ($hasAll ? 'checked' : '') . ($hasStar ? ' disabled' : '')
+            ($hasAll ? 'checked' : '') . ($hasStar || $unreadable ? ' disabled' : '')
                 . self::fogNoField()
         );
         echo self::makeLabel(

@@ -191,6 +191,12 @@ async function role(name) {
   await p.click('tasktype-allow');
   check('after one is allowed the sentence goes', false, p.notask());
 
+  // ---- The task types cannot be read (#4504).
+  p = await role('unread');
+  check('the box All task types is off, and there is no Update', [true, null], [p.off('role-tasktype-all'), p.el('tasktype-send')]);
+  await p.click('perm-host-task');
+  check('a role with all task types still counts as one that has them', false, p.notask());
+
   // ---- Task Types: Allow selected, while a search hides the allowed rows.
   p = await role('some');
   check('the page shows two allowed types', [[1, 3], 'Allowed task types: 2 of 4'], [p.allowed(), p.state()]);
