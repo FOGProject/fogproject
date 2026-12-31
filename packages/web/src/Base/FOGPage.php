@@ -599,7 +599,7 @@ abstract class FOGPage extends FOGBase
             $childClass = self::qualify($this->childClass);
             $this->obj = new $childClass($id);
             if (isset($id)) {
-                if ($id === 0 || !is_numeric($id) || !$this->obj->isValid()) {
+                if ($id === 0 || !is_numeric($id) || !$this->obj->canOpen()) {
                     unset($this->obj);
                     self::objectNotFound($this->node, $id);
                 }

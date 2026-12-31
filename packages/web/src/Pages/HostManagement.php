@@ -9986,7 +9986,7 @@ class HostManagement extends FOGPage
                             _('Power action sent to %d host(s)'),
                             count($hosts)
                         )
-                    ]
+                    ] + self::wakeWarning()
                 )
             );
         } catch (\Exception $e) {
@@ -10476,7 +10476,7 @@ class HostManagement extends FOGPage
                         count($hosts)
                     ),
                     'title' => _('Create Task Success')
-                ]
+                ] + self::wakeWarning()
             );
         } catch (MulticastSplitRequired $e) {
             // The selection spans storage groups and nothing was created.
@@ -10877,18 +10877,11 @@ class HostManagement extends FOGPage
                 [
                     'msg' => _('Create tasking succeeded'),
                     'title' => _('Create Task Success')
-                ]
+                ] + self::wakeWarning()
             );
         } catch (\Exception $e) {
             // 403 for a task type the role may not start.
-            $code = (
-                HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode() ?
-                HTTPResponseCodes::HTTP_FORBIDDEN : (
-                    $serverFault ?
-                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                    HTTPResponseCodes::HTTP_BAD_REQUEST
-                )
-            );
+            $code = self::failureCode($e, $serverFault || $e instanceof ServerFault);
             $hook = 'HOST_DEPLOY_FAIL';
             $msg = json_encode(
                 [

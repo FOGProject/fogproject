@@ -4265,7 +4265,7 @@ class GroupManagement extends FOGPage
                 [
                     'msg' => $okMsg,
                     'title' => _('Create Task Success')
-                ]
+                ] + self::wakeWarning()
             );
         } catch (MulticastSplitRequired $e) {
             // The hosts span storage groups and nothing was created. Answer

@@ -148,6 +148,7 @@ eval(
     . ' public static function parseMacList($m) { return $m; }'
     . ' public static function getSetting($k) { return "fd00::1"; }'
     . $urlHost
+    . ' public static function storageNodeItem($id) { return Route::getItem("storagenode", $id); }'
     . urlHostSourceOf($web . 'Base/FOGBase.php', 'wakeUp')
     . '}'
 );

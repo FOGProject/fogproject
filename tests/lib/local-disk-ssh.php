@@ -12,10 +12,31 @@ class LocalDiskSsh
     public $username;
     public $password;
     public $host;
+    public $calltimeout = 0;
+    /** @var array[] host, user name and password of each connection */
+    public static $logins = [];
+    /** @var string what fails now: 'login' or 'sftp' at $badHost, 'rmdir',
+     *             'mkdir' (it gives up, and the folder is made), 'mkdir rmdir' (both), or '' */
+    public static $broken = '';
+    /** @var string the host that refuses the login */
+    public static $badHost = '';
+    private $_failure = '';
 
     public function connect($a = '', $port = 22)
     {
-        return true;
+        self::$logins[] = [$this->host, $this->username, $this->password, $this->calltimeout];
+        $this->_failure = 'login' === self::$broken && self::$badHost === $this->host ? 'login' : '';
+        return '' === $this->_failure;
+    }
+    public function sftp()
+    {
+        if ('sftp' === self::$broken && self::$badHost === $this->host) {
+            throw new \Exception('no file session');
+        }
+    }
+    public function lastFailure()
+    {
+        return $this->_failure;
     }
     public function disconnect()
     {
@@ -41,11 +62,11 @@ class LocalDiskSsh
     }
     public function sftp_rmdir($path)
     {
-        return @rmdir($path);
+        return false === strpos(self::$broken, 'rmdir') && @rmdir($path);
     }
     public function sftp_mkdir($path, $mode = 0777, $deep = false)
     {
-        return @mkdir($path, $mode, $deep);
+        return @mkdir($path, $mode, $deep) && 0 !== strpos(self::$broken, 'mkdir');
     }
     public function sftp_chmod($path, $mode)
     {

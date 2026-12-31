@@ -1585,6 +1585,10 @@ msgid "A storage node always belongs to exactly one storage group. Adding a node
 msgstr "Un nœud de stockage appartient toujours à un seul groupe de stockage. Ajouter un nœud ici le déplace vers ce groupe depuis son emplacement actuel ; un groupe vide convient. Pour retirer un nœud de ce groupe, ajoutez-le au groupe auquel il devrait appartenir."
 
 #, fuzzy
+msgid "A storage node could not be read from the database. The error log of the FOG server names it."
+msgstr "Impossible de joindre le fournisseur d'identité"
+
+#, fuzzy
 msgid "A storage node is required"
 msgstr "L'ajout du nœud de stockage a échoué !"
 
@@ -6523,6 +6527,10 @@ msgstr ""
 msgid "FOG cannot remove a link to a directory yet. Update the LDAP plugin on the plugin page, and try again."
 msgstr ""
 
+#, php-format
+msgid "FOG cannot sign in to storage node %s over SSH. Correct the Node Service Account or its password on the page of that node."
+msgstr ""
+
 msgid "FOG cannot store this subject."
 msgstr ""
 
@@ -6534,6 +6542,13 @@ msgid "FOG cannot tell which host this computer is."
 msgstr ""
 
 msgid "FOG cannot tell which upload is the new capture. It keeps the previous image. Cancel this task and create a new one."
+msgstr ""
+
+#, php-format
+msgid "FOG cannot use the folder dev of storage node %s over SSH. Repair that folder."
+msgstr ""
+
+msgid "FOG checks the storage nodes for another capture now. This computer asks again in a few seconds."
 msgstr ""
 
 msgid "FOG could not check which hosts have these MAC addresses. Please try again."
@@ -7059,6 +7074,9 @@ msgstr "Taille du fichier"
 
 msgid "Filesize"
 msgstr "Taille du fichier"
+
+msgid "Fill in the settings that this check names on the page of the node, then run the check again."
+msgstr ""
 
 msgid "Filter"
 msgstr "Filtre"
@@ -16741,9 +16759,19 @@ msgstr "Groupe de stockage"
 msgid "Storage group:"
 msgstr "Groupe de stockage"
 
+#. translators: %1$s is a storage node name, %2$d its ID, %3$s a
+#. list of setting names
+#, php-format
+msgid "Storage node %1$s (ID %2$d) cannot be used. These settings are empty or cannot be read: %3$s. Set them on the page of the node."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "Storage node %s already uses this address."
 msgstr "Un nœud de stockage existe déjà sous ce nom !"
+
+#, fuzzy, php-format
+msgid "Storage node %s does not answer over SSH. Repair that node."
+msgstr "Impossible de joindre le fournisseur d'identité"
 
 #, fuzzy
 msgid "Storage node views"
@@ -18615,6 +18643,17 @@ msgstr "Calcul de la taille de l'image pour"
 msgid "The image verification schedule is not valid and is off"
 msgstr "L'image n'est pas activée."
 
+msgid "The image was not saved, because the storage node that has the upload cannot be used now. Repair that node, then capture this computer again. If the computer started from the FOS USB kit or U-Boot, cancel the task and create it again. The fault log of the FOG server names the node and the reason."
+msgstr ""
+
+#, fuzzy
+msgid "The image was not saved."
+msgstr "L'image n'est pas activée."
+
+#, php-format
+msgid "The image was not saved. The upload is on storage node %1$s, but the capture goes to storage node %2$s, which has another disk. Restart the computer to capture it again. If the computer started from the FOS USB kit or U-Boot, cancel the task and create it again."
+msgstr ""
+
 msgid "The images whose Allow remote pull box is ticked and that the acting user's object scope allows. Core does not scope images; a plugin can. On /api/v1 only."
 msgstr ""
 
@@ -19886,6 +19925,9 @@ msgstr "Le nœud n'a pas répondu sur le réseau"
 msgid "The storage node has no IPv%d address for this multicast session"
 msgstr ""
 
+msgid "The storage node of this task cannot be used. An administrator finds the reason in the error log of the FOG server."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The storage path %s cannot be entered."
 msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
@@ -20093,6 +20135,13 @@ msgstr ""
 msgid "The waiting copy of generation %1$d of image ID %2$d on %3$s is there again: its history entry is pending again"
 msgstr ""
 
+#, fuzzy
+msgid "The wake on lan requests could not be sent"
+msgstr "La demande de signature n'a pas pu être générée."
+
+msgid "The wake request did not go to every storage node, so a computer can stay off. An administrator finds the reason in the error log of the FOG server."
+msgstr ""
+
 msgid "The web address is the source server's FOG web root. FOG reads the key of its web certificate and shows its pin. You compare that pin with \"TLS pin for remote FOG servers\" on the Certificates page of the source, then confirm it. Only then can you save a token. The storage group must have its master node on this machine."
 msgstr ""
 
@@ -20151,6 +20200,15 @@ msgstr ""
 
 msgid "Theme"
 msgstr "Thème"
+
+msgid "Then capture this computer again. If the computer started from the FOS USB kit or U-Boot, cancel the task and create it again."
+msgstr ""
+
+msgid "Then the capture starts. A restart of this computer does not help."
+msgstr ""
+
+msgid "Then the capture starts. Or restart the computer. If this message comes back, cancel the task and create it again."
+msgstr ""
 
 msgid "There are"
 msgstr "Il y a"
@@ -20320,8 +20378,15 @@ msgstr "Un nœud de stockage existe déjà sous ce nom !"
 msgid "This client holds too many live tokens. Retry after the time in the Retry-After header."
 msgstr ""
 
+msgid "This computer started with a storage node that cannot be used now. Restart the computer. If this message comes back, cancel the task and create it again. The fault log of the FOG server names the node and the reason."
+msgstr ""
+
 #, php-format
-msgid "This computer started with storage node %s, which cannot take the capture now. Restart the computer. If this message comes back, cancel the task and create it again."
+msgid "This computer started with storage node %1$s, but the capture goes to storage node %2$s, which has another disk. Both are master nodes of the storage group. Restart the computer. If this message comes back, keep only one master node in the storage group."
+msgstr ""
+
+#, php-format
+msgid "This computer started with storage node %1$s, but the capture goes to storage node %2$s. Restart the computer. If this message comes back, cancel the task and create it again."
 msgstr ""
 
 #, php-format

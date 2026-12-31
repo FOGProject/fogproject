@@ -110,9 +110,11 @@ class RemoteServerManagement extends FOGPage
     {
         $this->title = _('Remote FOG Servers');
         $labelClass = 'col-sm-3 col-form-label';
-        $groups = [];
+        $groups = $unusable = [];
         foreach ((array)Route::getIds('storagegroup') as $groupID) {
-            if (null !== RemotePull::localMaster((int)$groupID)) {
+            if (null === RemotePull::localMaster((int)$groupID, $why)) {
+                $unusable[] = $why;
+            } else {
                 $names = Route::getIds('storagegroup', ['id' => $groupID], 'name');
                 $groups[(int)$groupID] = (string)array_shift($names);
             }
@@ -158,6 +160,12 @@ class RemoteServerManagement extends FOGPage
                         . 'Run the FOG installer again to create it.'
                     )
                 )
+                . '</div>';
+        }
+        // Why a storage group is not in the list (#4571).
+        foreach (array_filter($unusable) as $why) {
+            echo '<div class="alert alert-warning remoteserver-node-unusable" role="alert">'
+                . \Initiator::e($why)
                 . '</div>';
         }
         if (self::mayPost('remoteserver', 'addserver')) {
@@ -946,10 +954,10 @@ class RemoteServerManagement extends FOGPage
             }
             $row = self::_serverRow((int)self::requestParam('id', 0));
             $token = self::_readyToken($row);
-            $master = RemotePull::localMaster((int)$row['rsStorageGroupID']);
+            $master = RemotePull::localMaster((int)$row['rsStorageGroupID'], $why);
             if (null === $master) {
                 throw new \Exception(
-                    _('The master node of the storage group is not on this machine.'),
+                    $why ?? _('The master node of the storage group is not on this machine.'),
                     HTTPResponseCodes::HTTP_CONFLICT
                 );
             }
@@ -1245,14 +1253,19 @@ class RemoteServerManagement extends FOGPage
                 }
             }
             $groupID = (int)$row['rsStorageGroupID'];
-            $master = RemotePull::localMaster($groupID);
+            $master = RemotePull::localMaster($groupID, $why);
             if (null === $master) {
                 $add(
                     'fail',
                     'here',
-                    _('The master node of the storage group is not on this machine.'),
-                    _('Pick a storage group whose master node is this server, or make this server its master.'),
-                    '?node=storagegroup&sub=edit&id=' . $groupID
+                    $why ?? _('The master node of the storage group is not on this machine.'),
+                    // $why names the settings to set on the node's own page.
+                    null !== $why
+                        ? _('Fill in the settings that this check names on the page of the node, then run the check again.')
+                        : _('Pick a storage group whose master node is this server, or make this server its master.'),
+                    null !== $why
+                        ? '?node=storagenode&sub=list'
+                        : '?node=storagegroup&sub=edit&id=' . $groupID
                 );
             } else {
                 $root = ImagePull::rootOf($master);
@@ -1835,9 +1848,9 @@ class RemoteServerManagement extends FOGPage
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }
-        if ($checkGroup && null === RemotePull::localMaster($groupID)) {
+        if ($checkGroup && null === RemotePull::localMaster($groupID, $why)) {
             throw new \Exception(
-                _('The master node of this storage group is not on this machine.'),
+                $why ?? _('The master node of this storage group is not on this machine.'),
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }

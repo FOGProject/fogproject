@@ -330,8 +330,13 @@ class MulticastManager extends FOGService
             $unclaimed[] = $id;
             $nodeName = '';
             if ((int)$Session['nodeID'] > 0) {
-                $Node = Route::getItem('storagenode', $Session['nodeID']);
-                $nodeName = $Node ? (string)$Node->name : '';
+                // The name only, so a node that does not load has one (#4571).
+                $names = Route::getIds(
+                    'storagenode',
+                    ['id' => (int)$Session['nodeID']],
+                    'name'
+                );
+                $nodeName = (string)array_shift($names);
             }
             self::_noteOnce(
                 $this->_unclaimedNoted,
@@ -604,9 +609,11 @@ class MulticastManager extends FOGService
             if (!$pinned && !$sending) {
                 continue;
             }
-            $Node = Route::getItem('storagenode', $id);
+            $Node = self::storageNodeItem($id, $why);
             if ($Node) {
                 $nodes[] = $Node;
+            } elseif (null !== $why) {
+                $none = new \Exception(' | ' . $why);
             }
         }
         if ($nodes) {

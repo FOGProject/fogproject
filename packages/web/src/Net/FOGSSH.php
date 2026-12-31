@@ -68,6 +68,9 @@ class FOGSSH
         // Seconds ssh2_connect() waits for the TCP connection; the port
         // test uses the same 30.
         'timeout' => 30,
+        // Seconds the login and each later call may wait for an answer, 0 for
+        // no limit. ssh2_connect() itself takes none for its key exchange.
+        'calltimeout' => 0,
         'usekey' => true,
     ];
     /**
@@ -343,6 +346,10 @@ class FOGSSH
             if ($this->_link === false) {
                 trigger_error(_('SSH Connection Failed'), E_USER_NOTICE);
                 $this->ssherror($this->data);
+            }
+            if ($this->data['calltimeout'] > 0 && function_exists('ssh2_set_timeout')) {
+                // An old version of the extension does not have it.
+                ssh2_set_timeout($this->_link, (int)$this->data['calltimeout']);
             }
             if ($autologin) {
                 $this->_lastFailure = 'login';

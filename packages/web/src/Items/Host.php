@@ -32,6 +32,7 @@ use FOG\Managers\SnapinTaskManager;
 use FOG\Managers\SoftwareAssociationManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
 use FOG\Util\ImageSource;
@@ -2541,7 +2542,18 @@ class Host extends FOGController
                     ->save();
             }
             if ($wol || $TaskType->id == 14) {
-                $this->wakeOnLAN();
+                try {
+                    $this->wakeOnLAN();
+                } catch (\Throwable $e) {
+                    // A Wake-up is only the wake: end its row and report it.
+                    if ($TaskType->id == 14) {
+                        (new TaskManager())->failTaskRows($Task->get('id'));
+                        throw $e;
+                    }
+                    // Any other task is made and stays queued (#4571). With
+                    // the task scheduler on, each pass wakes its host again.
+                    self::wakeFailed('Task ' . (int)$Task->get('id') . ' was created,', $e);
+                }
             }
             if ($TaskType->id == 14) {
                 // The row, with its event and log row (#3409).
@@ -2599,12 +2611,24 @@ class Host extends FOGController
             if ($busy && !headers_sent()) {
                 header('Retry-After: 1');
             }
+            // The API answers a server fault with its documented error body. The
+            // log then holds the cause with the reference of that body.
+            if (Route::$apiRequest && HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $errcode) {
+                if (Problem::genericText() !== $message) {
+                    Problem::logInternal($e, 'task create');
+                }
+                Route::sendResponse($errcode, Problem::internalBody('server.internal'));
+            }
             http_response_code($errcode);
+            // The generic text asks for a reference, and jsonSend() is not used
+            // here.
             echo json_encode(
                 [
                     'error' => $message,
                     'title' => $title
-                ]
+                ] + (Problem::genericText() === $message
+                    ? ['code' => 'server.internal', 'instance' => Problem::instance()]
+                    : [])
             );
             exit;
         }

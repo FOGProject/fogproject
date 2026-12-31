@@ -11875,7 +11875,7 @@ class Route extends FOGBase
                 self::_armV1('single', $classname);
             }
             $class = self::_newEntity($class, $id);
-            self::_requireFound($class);
+            self::_requireFound($class, $ownerScope);
             // A row on another site's host or group reads as missing (#2719).
             if ($ownerScope) {
                 self::_assertReadRowInScope(
@@ -14622,7 +14622,7 @@ class Route extends FOGBase
                 ) {
                     $endedTasks = [];
                     $class = self::_newEntity($class, $id);
-                    self::_requireFound($class);
+                    self::_requireFound($class, true);
                     if ('' !== $ifMatch) {
                         self::_requirePrecondition($class, $classname, $ifMatch);
                     }
@@ -14681,6 +14681,7 @@ class Route extends FOGBase
                         self::_sendFieldProblems($formatErrors);
                     }
                     self::_assertPrinterType($class);
+                    self::_assertNodeComplete($class);
                     // Store the data and recreate.
                     // If failed present so.
                     if (self::_saveEdited($class, $endedTasks, $stateBefore)) {
@@ -14708,6 +14709,33 @@ class Route extends FOGBase
         } finally {
             ETag::unlock($lock);
         }
+    }
+    /**
+     * Refuses an edit that leaves a required setting of a storage node empty.
+     *
+     * Such a node opens for an edit, so that it can be repaired (#4571). The
+     * edit must fill in every empty setting, as on create. The full access rule
+     * of the model goes first: a user who cannot repair the node is told so.
+     *
+     * @param object $class The object, with the body applied.
+     *
+     * @return void
+     */
+    private static function _assertNodeComplete($class)
+    {
+        if (!$class instanceof StorageNode) {
+            return;
+        }
+        $class->assertAssignable();
+        $errors = [];
+        foreach ($class->emptySettings() as $field) {
+            $errors[] = self::_fieldProblem(
+                $field,
+                'validation.required',
+                _('Required database field is empty') . ': ' . $field
+            )['errors'][0];
+        }
+        self::_sendFieldProblems($errors);
     }
     /**
      * The classes whose run ends once: every class with a task state, except
@@ -16872,16 +16900,20 @@ class Route extends FOGBase
      * Answers through sendResponse(), which throws, so this either returns
      * having found the item or does not return at all.
      *
-     * @param object $class The item addressed by the request.
+     * @param object $class  The item addressed by the request.
+     * @param bool   $toOpen The request reads or edits this item, so a row
+     *                       that is not valid counts too when its class says
+     *                       so (canOpen(), #4571). Never for a caller in PHP:
+     *                       it uses the item, and takes 404 for "not usable".
      *
      * @return void
      */
-    private static function _requireFound($class)
+    private static function _requireFound($class, bool $toOpen = false)
     {
         // isValid() alone passes any positive id for a class with no
         // required fields (ipxe, multicastsession, tasklog), so also ask
         // that load() found a row.
-        if (!$class->isValid() || !$class->wasFound()) {
+        if (!($toOpen ? $class->canOpen() : $class->isValid()) || !$class->wasFound()) {
             // ADR 0049: a body naming `<class>.not_found`. It is the same
             // body an out-of-scope object gets on the versioned prefix.
             self::sendResponse(
@@ -21901,7 +21933,7 @@ class Route extends FOGBase
             $copy = self::getClass($classname, $row->id);
             // A row deleted since _joinRows() answers 404 before anything is
             // written (#2929).
-            self::_requireFound($copy);
+            self::_requireFound($copy, true);
             self::_assertEditReferences(
                 $copy,
                 $classname,
@@ -21994,10 +22026,11 @@ class Route extends FOGBase
         if (method_exists(self::qualify($classname), 'assertAssignable')) {
             foreach ($classes->data as $row) {
                 $copy = self::getClass($classname, $row->id);
-                self::_requireFound($copy);
+                self::_requireFound($copy, true);
                 self::_assertEditName($copy, $classname, $vars);
                 self::_applyEditFields($copy, $classname, $classVars, $vars);
                 $copy->assertAssignable();
+                self::_assertNodeComplete($copy);
             }
         }
         // One transaction for every object (scorecard row 66): a clash, or
@@ -22028,7 +22061,7 @@ class Route extends FOGBase
                         // that holds the body's unique value. Answer 404
                         // instead; sendResponse() rolls back every row, as
                         // for the refusals below (#2929).
-                        self::_requireFound($c);
+                        self::_requireFound($c, true);
                         // Mirrors edit(), so one object behaves the same
                         // through PUT /{class}/join as through
                         // PUT /{class}/{id}. GH-1950.

@@ -242,7 +242,7 @@ class ImagePull extends FOGBase
             if (!in_array($ip, self::$ips)) {
                 continue;
             }
-            $StorageNode = Route::getItem('storagenode', $id);
+            $StorageNode = self::storageNodeItem($id);
             if (!$StorageNode || 1 === (int)$StorageNode->isMaster) {
                 continue;
             }

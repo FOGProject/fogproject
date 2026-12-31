@@ -1276,4 +1276,21 @@ $t->check(
     'dupsrvB' === $pdo->query('SELECT `rsName` FROM `remoteServers` WHERE `rsID` = 22')->fetchColumn()
 );
 
+// A master node here that cannot be used: the page says why its group is not
+// in the list (#4571).
+$page = function () {
+    efdRequest('remoteserver', '', []);
+    ob_start();
+    (new RspPage())->index();
+
+    return (string)ob_get_clean();
+};
+$t->check('page: no warning when the master node can be used', false === strpos($page(), 'remoteserver-node-unusable'));
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '' WHERE `ngmMemberName` = 'master1'");
+$html = $page();
+$t->check(
+    'page: it names the master node that cannot be used',
+    1 === substr_count($html, 'remoteserver-node-unusable') && false !== strpos($html, 'Storage node master1')
+);
+
 $t->finish();
