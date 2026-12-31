@@ -451,7 +451,7 @@ class MachineIdentity extends FOGBase
      * enrollment all ask it. In every mode a serial that differs answers it
      * (serialClash()). Register mode also answers 'sysuuid' when no serial
      * can be compared and the UUID shows another machine
-     * (SmbiosIdentity::otherMachine(), #4642). The agent's live identity
+     * (SmbiosIdentity::otherUuidMachine(), #4642). The agent's live identity
      * check (resolve()) asks serialClash() only: the certificate of an
      * enrolled agent already binds it to its host.
      *
@@ -472,7 +472,7 @@ class MachineIdentity extends FOGBase
         $clash = SmbiosIdentity::contradicts($stored, $ids);
         if (null === $clash
             && 'register' === strtolower(trim((string)$mode))
-            && SmbiosIdentity::otherMachine($stored, $ids)
+            && SmbiosIdentity::otherUuidMachine($stored, $ids)
         ) {
             return 'sysuuid';
         }

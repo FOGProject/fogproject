@@ -43,8 +43,10 @@ class HostManager extends FOGManagerController
      * the MAC's answer and this one side by side -- FOG_HOST_IDENTIFY_SMBIOS
      * in `log` mode exists to report where the two disagree.
      *
-     * A pending host is never returned: it is not a host yet, and the MAC
-     * path applies the same rule.
+     * A pending host is not a host yet, and the MAC path applies the same
+     * rule. Its row is not scored: it is never returned, and it cannot tie
+     * with an approved host or outscore it (#4642). The answer is the one of
+     * a database without the pending hosts.
      *
      * @param array $ids field => raw value, keyed by SmbiosIdentity::FIELDS
      *
@@ -57,7 +59,24 @@ class HostManager extends FOGManagerController
             return null;
         }
         $rows = Route::getList('inventory', SmbiosIdentity::storedForms($filter), 'OR');
-        $hostID = SmbiosIdentity::pick($filter, (array)$rows);
+        $rows = (array)$rows;
+        $hostIDs = [];
+        foreach ($rows as $row) {
+            $hostIDs[] = (int)(((array)$row)['hostID'] ?? 0);
+        }
+        if ($hostIDs) {
+            $pending = array_map(
+                'intval',
+                (array)Route::getIds('host', ['id' => $hostIDs, 'pending' => [1]], 'id')
+            );
+            $rows = array_filter(
+                $rows,
+                function ($row) use ($pending) {
+                    return !in_array((int)(((array)$row)['hostID'] ?? 0), $pending, true);
+                }
+            );
+        }
+        $hostID = SmbiosIdentity::pick($filter, $rows);
         if (null === $hostID) {
             return null;
         }

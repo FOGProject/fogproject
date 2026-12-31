@@ -511,12 +511,17 @@ final class SmbiosIdentity
      * by a serial that this one does not have. A machine with no usable UUID
      * gives no such proof: only a serial that differs speaks against it.
      *
+     * Limit: sameMachine() takes a UUID in the other byte order for the same
+     * one, but the resolver (same()) does not. So a machine whose boot loader
+     * and FOS report two byte orders is not found by its UUID. No such machine
+     * is known.
+     *
      * @param array $stored   field => value from the host's inventory
      * @param array $reported field => value the machine sent
      *
      * @return bool
      */
-    public static function otherMachine(array $stored, array $reported)
+    public static function otherUuidMachine(array $stored, array $reported)
     {
         return false === self::sameMachine($stored, $reported)
             && isset(self::storable($reported)['sysuuid']);

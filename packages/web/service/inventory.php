@@ -225,18 +225,22 @@ try {
         // from nothing, and gets an audit row (#4546).
         $Inventory->load()->reported();
     }
-    // Register mode: a machine with nothing usable to say cannot be told
-    // from the host (#4642), so it must not replace a usable identity either.
+    // Register mode (#4642). A computer that can be another one
+    // (sameMachine() is false) writes no identity field: an empty field or a
+    // memory fingerprint that it fills would make it the host on every adapter.
+    // One with nothing usable to say must not replace a usable identity.
     $keepStored = [];
     if ('register' === $smbiosMode) {
         $stored = [];
         foreach (SmbiosIdentity::FIELDS as $field) {
             $stored[$field] = $Inventory->get($field);
         }
-        $keepStored = array_diff_key(
-            array_intersect_key(SmbiosIdentity::storable($stored), SmbiosIdentity::PRIMARY),
-            SmbiosIdentity::storable($posted)
-        );
+        $keepStored = false === SmbiosIdentity::sameMachine($stored, $posted)
+            ? array_flip(SmbiosIdentity::FIELDS)
+            : array_diff_key(
+                array_intersect_key(SmbiosIdentity::storable($stored), SmbiosIdentity::PRIMARY),
+                SmbiosIdentity::storable($posted)
+            );
     }
     // Explicit allowlist of fields a client is permitted to write. Server
     // managed fields (id, hostID, createdTime, deleteDate) are intentionally
