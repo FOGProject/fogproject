@@ -257,7 +257,10 @@ $t = new \FogChecks();
 $source = (string)file_get_contents(
     dirname(__DIR__) . '/packages/web/status/hostgetkey.php'
 );
-$start = strpos($source, "    FOGCore::getHostItem(false, true);");
+// The block starts after the host lookup (MachineIdentity::fosHost()).
+$lookup = "    \$namedMac = MachineIdentity::fosHost();\n";
+$at = strpos($source, $lookup);
+$start = false === $at ? false : $at + strlen($lookup);
 $end = strpos($source, '} catch (\\Exception $e) {');
 $t->check(
     'the token block is found by its anchors',
@@ -280,7 +283,7 @@ function run($block)
     // The script runs at file scope, where $DB is the global PDODB.
     $GLOBALS['DB'] = FOGCore::$DB;
     try {
-        eval("namespace HostgetkeyTest;\n" . $block);
+        eval("namespace HostgetkeyTest;\n\$namedMac = '';\n" . $block);
     } catch (\Exception $e) {
         return $e->getMessage();
     }
