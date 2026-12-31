@@ -64,6 +64,7 @@ class Enrollment extends FOGBase
     /**
      * The failure of a server that cannot sign. It names nothing private, so
      * a page may show it (#4543).
+     * HostManagement::_agentFailText() repeats the text in _() to translate it.
      */
     const NOT_CONFIGURED = 'agent certificate issuance is not configured';
 
@@ -291,7 +292,7 @@ class Enrollment extends FOGBase
                     $Row->save();
                     $via = self::_autoApproval($Row, $token);
                     if ($via) {
-                        return self::_issueNow($Row, $via, $remoteIP);
+                        return self::_issueNow($Row, $via, $remoteIP, $token);
                     }
                     return [202, self::_pendingPayload($Row)];
             }
@@ -363,7 +364,7 @@ class Enrollment extends FOGBase
 
         $via = self::_autoApproval($Row, $token);
         if ($via) {
-            return self::_issueNow($Row, $via, $remoteIP);
+            return self::_issueNow($Row, $via, $remoteIP, $token);
         }
         self::_audit($Row, 'waiting: ' . $Row->get('reason'));
         return [202, self::_pendingPayload($Row)];
@@ -521,7 +522,7 @@ class Enrollment extends FOGBase
                 throw new \RuntimeException('could not store the certificate', 500);
             }
             return $Row;
-        });
+        }, true);
     }
 
     /**
@@ -556,19 +557,48 @@ class Enrollment extends FOGBase
     /**
      * Runs one decision on a pending request, in one transaction and with its
      * row locked. A step that throws rolls every write back, so nothing is
-     * left half done and the request can be decided again (#4545). A signing
-     * call inside it holds the lock of this one row only.
+     * left half done and the request can be decided again (#4545).
      *
-     * @param int      $id   the pending enrollment
-     * @param callable $work the decision; its return value is returned
+     * A decision that issues also locks the host and its seats, before the
+     * request, and holds them while the signer runs. Seat::remove() takes the
+     * same order: hosts, hostAgents, agentEnrollment.
+     *
+     * @param int      $id     the pending enrollment
+     * @param callable $work   the decision; its return value is returned
+     * @param bool     $issues whether the decision binds a seat to the host
      *
      * @throws \RuntimeException with an HTTP code when it cannot be done
      *
      * @return mixed
      */
-    private static function _decidePending(int $id, callable $work)
+    private static function _decidePending(int $id, callable $work, bool $issues = false)
     {
-        return self::$DB->transaction(static function () use ($id, $work) {
+        // Read before the transaction. A plain read inside it starts the
+        // snapshot, and MariaDB 11.6.2 and later then refuse to write a row
+        // that changed since (error 1020), so every lock comes first.
+        $hostID = 0;
+        $seats = [];
+        if ($issues) {
+            $seen = RemotePull::rows('SELECT aeHostID, aeOS FROM agentEnrollment WHERE aeID = :id', ['id' => $id]);
+            $hostID = (int)($seen[0]['aeHostID'] ?? 0);
+            $seats = RemotePull::rows(
+                "SELECT haOS FROM hostAgents WHERE haHostID = :host AND haOS IN ('', :os)",
+                ['host' => $hostID, 'os' => (string)($seen[0]['aeOS'] ?? '')]
+            );
+        }
+        return self::$DB->transaction(static function () use ($id, $work, $issues, $hostID, $seats) {
+            if ($issues) {
+                RemotePull::rows('SELECT hostID FROM hosts WHERE hostID = :id FOR UPDATE', ['id' => $hostID]);
+                // Only seats that exist, by their (host, OS) key: a search that
+                // finds none locks a gap that other hosts insert into, and
+                // deadlocks them.
+                foreach ($seats as $seat) {
+                    RemotePull::rows(
+                        'SELECT haID FROM hostAgents WHERE haHostID = :host AND haOS = :os FOR UPDATE',
+                        ['host' => $hostID, 'os' => $seat['haOS']]
+                    );
+                }
+            }
             RemotePull::rows('SELECT aeID FROM agentEnrollment WHERE aeID = :id FOR UPDATE', ['id' => $id]);
             $row = new AgentEnrollment($id);
             if (!$row->isValid()) {
@@ -576,6 +606,13 @@ class Enrollment extends FOGBase
             }
             if ($row->get('state') !== AgentEnrollment::STATE_PENDING) {
                 throw new \RuntimeException('enrollment is not pending', 409);
+            }
+            // The host lock above is for the host the request named then.
+            if ($issues && (int)$row->get('hostID') !== $hostID) {
+                throw new \RuntimeException(
+                    _('This request names another host now. Load the page again and check it.'),
+                    409
+                );
             }
             return $work($row);
         });
@@ -927,6 +964,23 @@ class Enrollment extends FOGBase
     }
 
     /**
+     * Gives back the use _consumeToken() took for a request that was not
+     * issued after all. An unlimited token has none to give back.
+     *
+     * @param string $token the token as presented
+     *
+     * @return void
+     */
+    private static function _returnToken($token)
+    {
+        self::$DB->query(
+            'UPDATE `agentEnrollToken` SET `atUses` = `atUses` + 1 WHERE `atHash` = :hash AND `atUses` >= 0',
+            [],
+            ['hash' => hash('sha256', $token)]
+        );
+    }
+
+    /**
      * Creates the pending host an unknown machine becomes, with an
      * inventory row carrying the firmware identity so the next boot or
      * request resolves to it.
@@ -1142,18 +1196,30 @@ class Enrollment extends FOGBase
      * @param AgentEnrollment $Row      the request
      * @param string          $via      token or deploy
      * @param string          $remoteIP the caller
+     * @param string          $token    the token presented, if any
      *
      * @return array [int, array]
      */
-    private static function _issueNow(AgentEnrollment $Row, $via, $remoteIP)
+    private static function _issueNow(AgentEnrollment $Row, $via, $remoteIP, $token)
     {
+        // What _autoApproval() decided on. It read it without the lock.
+        $reason = $Row->get('reason');
+        $work = static function (AgentEnrollment $row) use ($via, $reason, $token) {
+            // Changed since, for example to a removed seat: it waits for an
+            // admin, and the token keeps its use.
+            if ($row->get('reason') !== $reason) {
+                if (self::VIA_TOKEN === $via) {
+                    self::_returnToken($token);
+                }
+                return [202, self::_pendingPayload($row)];
+            }
+            $cert = self::_issue($row, $via, '');
+            // Collected in this response; nothing left in the row to hand out.
+            $row->set('cert', '')->save();
+            return [200, self::_issuedPayload($row, $cert)];
+        };
         try {
-            return self::_decidePending((int)$Row->get('id'), static function (AgentEnrollment $row) use ($via) {
-                $cert = self::_issue($row, $via, '');
-                // Collected in this response; nothing left in the row to hand out.
-                $row->set('cert', '')->save();
-                return [200, self::_issuedPayload($row, $cert)];
-            });
+            return self::_decidePending((int)$Row->get('id'), $work, true);
         } catch (\RuntimeException $e) {
             error_log(
                 sprintf(

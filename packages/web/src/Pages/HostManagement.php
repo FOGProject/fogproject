@@ -1406,9 +1406,9 @@ class HostManagement extends FOGPage
             );
             $msg = json_encode(
                 [
-                    'error' => $error . self::_referenceLine($faults),
+                    'error' => $error,
                     'title' => $errt
-                ]
+                ] + ($faults ? ['code' => 'server.internal', 'instance' => Problem::instance()] : [])
             );
             $code = $done > 0
                 ? HTTPResponseCodes::HTTP_ACCEPTED
@@ -1455,18 +1455,6 @@ class HostManagement extends FOGPage
         return \FOG\Agent\Enrollment::NOT_CONFIGURED === $e->getMessage()
             ? _('agent certificate issuance is not configured')
             : Problem::genericText();
-    }
-    /**
-     * The line that gives the reference of the logged failures, or ''. The
-     * same form as $.notifyFromAPI() shows it.
-     *
-     * @param int $faults how many failures were logged
-     *
-     * @return string
-     */
-    private static function _referenceLine($faults)
-    {
-        return $faults ? "\nReference: " . Problem::requestId() : '';
     }
     /**
      * The bare half of removeAgentSeatAjax(). FOGPageManager appends the
@@ -1758,9 +1746,9 @@ class HostManagement extends FOGPage
                 : HTTPResponseCodes::HTTP_BAD_REQUEST;
             $msg = json_encode(
                 [
-                    'error' => $error . self::_referenceLine($faults),
+                    'error' => $error,
                     'title' => _('Token Create Fail')
-                ]
+                ] + ($faults ? ['code' => 'server.internal', 'instance' => Problem::instance()] : [])
             );
         }
         $this->jsonSend($code, $msg);
@@ -1794,9 +1782,9 @@ class HostManagement extends FOGPage
                 : HTTPResponseCodes::HTTP_BAD_REQUEST;
             $msg = json_encode(
                 [
-                    'error' => implode('; ', $failed) . self::_referenceLine($faults),
+                    'error' => implode('; ', $failed),
                     'title' => _('Token Revoke Fail')
-                ]
+                ] + ($faults ? ['code' => 'server.internal', 'instance' => Problem::instance()] : [])
             );
         } else {
             $code = HTTPResponseCodes::HTTP_SUCCESS;

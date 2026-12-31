@@ -85,11 +85,14 @@ $fault = static function ($what, array $got, $cause) use ($t, $generic) {
     $t->check("$what: answers 500 (got {$got['status']})", 500 === $got['status']);
     $t->check("$what: the generic text [{$got['error']}]", false !== strpos($got['error'], $generic));
     $t->check("$what: not the cause", false === strpos($got['body'], $cause));
-    $one = 1 === preg_match_all('/\nReference: ([0-9a-f]{32})/', $got['error'], $m);
-    $t->check("$what: one reference line", $one);
+    // $.notifyFromAPI() shows the reference from these two members.
+    $body = (array)json_decode($got['body'], true);
+    $one = 'server.internal' === ($body['code'] ?? '')
+        && 1 === preg_match('/^urn:fog:request:([0-9a-f]{32})$/', (string)($body['instance'] ?? ''), $m);
+    $t->check("$what: a code and a reference " . substr($got['body'], 0, 200), $one);
     $t->check(
         "$what: the log has that id and the cause",
-        $one && 1 === preg_match('/FOG API ' . $m[1][0] . ' [^\n]*agent page: [^\n]*' . preg_quote($cause, '/') . '/', $got['log'])
+        $one && 1 === preg_match('/FOG API ' . $m[1] . '[^\n]*agent page: [^\n]*' . preg_quote($cause, '/') . '/', $got['log'])
     );
 };
 // The host the row names gets past the check. This server has no signer, so

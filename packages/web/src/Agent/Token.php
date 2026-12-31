@@ -107,7 +107,8 @@ class Token extends FOGBase
      * @param int    $id the token row
      * @param string $by the revoking user's name
      *
-     * @throws \RuntimeException 404 when there is no such token
+     * @throws \RuntimeException 404 when there is no such token, 500 when the
+     *                           delete failed
      *
      * @return void
      */
@@ -121,7 +122,10 @@ class Token extends FOGBase
             throw new \RuntimeException('no such token', 404);
         }
         $name = (string)$Row->get('name');
-        $Row->destroy();
+        // A token that is still stored still approves agents.
+        if (!$Row->destroy()) {
+            throw new \RuntimeException('could not revoke the token', 500);
+        }
         Audit::record(
             [
                 'type' => 'agent.token',
