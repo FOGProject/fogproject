@@ -848,7 +848,7 @@ class IpxeBootMenu extends BootMenuBase
         parent::__construct();
         // Before every other rule, so what follows sees one host or none.
         $asked = null !== $tie;
-        if (null !== $tie) {
+        if ($asked) {
             $hostID = HostManager::settleMacTie($tie, self::_requestedIdentity(), 'boot');
             if (0 !== $hostID) {
                 // Null is a new computer: no host, as for an unknown MAC.

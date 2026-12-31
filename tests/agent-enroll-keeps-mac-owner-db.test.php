@@ -230,6 +230,36 @@ $t->check('two hosts, none free: stored with no host', $conflict === $row($fp));
 $t->check('two hosts, none free: each keeps its MAC', $beforeA === $macsOf($a) && $beforeB === $macsOf($b));
 $t->check('two hosts, none free: the token is not spent', 5 === $tokenUses());
 
+// A pending host never settles a tie (#4506). Anybody can make one with the
+// public route, here with the serial of the next request. An agent with the
+// directory feature has a resolver that accepts pending hosts.
+foreach (['a tie' => 1, 'most of the MACs' => 2] as $what => $count) {
+    foreach (['old' => false, 'dir' => true] as $path => $feature) {
+        $name = "made-$path-$count";
+        $sent = 1 === $count ? [$mac()] : [$mac(), $mac()];
+        list($poll, $fp) = enrollMacAgent($name, $sent, $feature);
+        $poll();
+        $made = (int)($row($fp)[0] ?? 0);
+        $sent[] = $mac();
+        enrollMacHost($pdo, "reg-$path-$count", 0, [$sent[$count]]);
+        if ($feature || 1 === $count) {
+            list($poll, $fp) = enrollMacAgent($name, $sent, $feature, $token);
+            foreach (['first contact', 'later poll'] as $when) {
+                $answer = $poll();
+                $t->check("$path, pending host, $what, $when: a pending conflict (got: $answer)", $waiting('identity-conflict') === $answer);
+                $t->check("$path, pending host, $what, $when: stored with no host", $made > 0 && $conflict === $row($fp));
+                $t->check("$path, pending host, $what, $when: the token is not spent", 5 === $tokenUses());
+            }
+        }
+        // Approved by an administrator, the same host settles it.
+        $pdo->exec("UPDATE `hosts` SET `hostPending` = 0 WHERE `hostID` = $made");
+        list($poll, $fp) = enrollMacAgent($name, $sent, $feature);
+        $answer = $poll();
+        $t->check("$path, registered host, $what: it is the answer (got: $answer)", $waiting('known-host-no-agent') === $answer);
+        $t->check("$path, registered host, $what: stored with it", [$made, 'known-host-no-agent', 'pending'] === $row($fp));
+    }
+}
+
 // A MAC of a pending host, later in the list and first in the list.
 $dock = $mac();
 $pending = enrollMacHost($pdo, 'pend-owner', 1, [$mac(), $dock]);
@@ -448,9 +478,9 @@ foreach (['old' => false, 'dir' => true] as $path => $feature) {
     $answer = $poll();
     EnrollMacPdo::$before = null;
     $lines = $kept();
-    // While the reservation lasts, the MACs name two hosts. The hardware and
-    // most of the MACs name the new one, so it is the answer (#4506).
-    $want = $waiting('unknown-host');
+    // The directory identity names two hosts while the reservation lasts, so
+    // guardDirectoryIdentity() answers "ask again" for the stored row.
+    $want = $feature ? '409 enrollment_identity_unresolved' : $waiting('unknown-host');
     $t->check("$path, an additional MAC reserved: the answer (got: $answer)", $want === $answer);
     $t->check("$path, an additional MAC reserved: the request waits", ['unknown-host', 'pending'] === array_slice((array)$row($fp), 1));
     $t->check(

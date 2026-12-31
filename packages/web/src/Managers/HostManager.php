@@ -322,12 +322,12 @@ class HostManager extends FOGManagerController
                 $matched
             );
             $macs = (array)$macs;
+            $text = _('Unable to determine the suspected true host') . ': ' . implode(', ', $matched);
 
             if (count($MACHost ?? []) < 1) {
                 if ($anyTie) {
                     throw new MacTie(
-                        _('Unable to determine the suspected true host') . ': '
-                        . implode(', ', $matched),
+                        $text,
                         $matched,
                         $macs,
                         true,
@@ -372,8 +372,7 @@ class HostManager extends FOGManagerController
                 // A failed read counts as no MAC, so the votes prove nothing.
                 if ($queries !== PDODB::$failedQueries) {
                     throw new MacTie(
-                        _('Unable to determine the suspected true host') . ': '
-                        . implode(', ', $matched),
+                        $text,
                         $matched,
                         $macs,
                         false,

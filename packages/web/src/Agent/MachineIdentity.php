@@ -67,9 +67,10 @@ class MachineIdentity extends FOGBase
      * Unlike the legacy MAC resolver, it never votes between different
      * hosts by itself: any disagreement is a conflict, with two exceptions.
      * A MAC host whose stored serial proves it is a different machine does
-     * not count (choose()). SMBIOS settles MACs of several hosts when it names a
-     * host that they tie on, or the one that they name (_macsAllow()), and
-     * the reported serial does not contradict that host (#4506).
+     * not count (choose()). SMBIOS settles MACs of several hosts when it
+     * names a host that they tie on, or the one that they name
+     * (_macsAllow()), and the reported serial does not contradict that host
+     * (#4506). A pending host never settles them.
      *
      * @param array $identity     the identity block from the request
      * @param bool  $allowPending whether a pending host may resolve
@@ -144,7 +145,10 @@ class MachineIdentity extends FOGBase
             return ['status' => 'conflict', 'host_id' => 0];
         }
         // SMBIOS settles MACs of several hosts, so choose() sees one MAC host.
+        // Not for a pending host, as in HostManager::resolveHostBySmbios():
+        // anybody can make one with a serial of their choice.
         if (count($macHosts) > 1 && isset($macHosts[(int)$smbios])
+            && !(new Host((int)$smbios))->get('pending')
             && null === self::serialClash((int)$smbios, $filter)
             && self::_macsAllow((int)$smbios, $identity['macs'])
         ) {
@@ -202,7 +206,7 @@ class MachineIdentity extends FOGBase
             (new HostManager())->getHostByMacAddresses($macs, true);
             return $hostID === (int)self::$Host->get('id');
         } catch (MacTie $tie) {
-            return in_array($hostID, array_map('intval', $tie->hostIDs), true);
+            return in_array($hostID, $tie->hostIDs, true);
         } finally {
             self::$Host = $current;
         }

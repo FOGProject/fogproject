@@ -109,6 +109,8 @@ sure, and only when told to.**
    - In every mode, a match whose stored serial contradicts the reported one
      is no answer. A copied UUID names a host that the computer is not. This
      rule is for a tie only: decision 3 does not change.
+   - A pending host never settles a tie, in both resolvers: anybody can make
+     one through the public enrollment, with a serial of their choice.
    - A failed read is no answer, and the log line says so. That includes a
      failed read of the MACs: it is never a majority for one host.
 

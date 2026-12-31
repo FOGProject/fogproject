@@ -635,13 +635,7 @@ class Enrollment extends FOGBase
      * not a conflict: its MAC is on a shared adapter. A list of more than
      * MachineIdentity::MAX_MACS MACs is a conflict with no host.
      *
-     * MACs that tie between hosts name none of them. A firmware match on a
-     * tied host is the answer, in every mode but off
-     * (HostManager::settleMacTie(), #4506). Everything else is a conflict
-     * with no host, also a match on a host outside the tie. The one
-     * exception, also in log mode: when the serials prove that every tied
-     * host is another machine, the firmware's host outside the tie is the
-     * answer (sharedAdapter()).
+     * MACs that tie: HostManager::settleMacTie() and ADR 0039, decision 8.
      *
      * @param array  $identity the identity block from the request
      * @param array  $macs     validated MACs
