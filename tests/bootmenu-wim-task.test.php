@@ -277,7 +277,14 @@ $mcast['host']['task']['tasktype'] = ['id' => 8, 'imaging' => true, 'initneeded'
 $check('a multicast WIM task refuses', $refused($render($mcast, $ipxe), 'WIM images do not support multicast.'));
 $noMac = $deploy;
 $noMac['host']['mac'] = '';
-$check('a host with no MAC refuses: WinPE could not name it (#4563)', $refused($render($noMac, $ipxe), 'The task does not start: this host has no MAC address that FOG can use.'));
+// Refused before a node is picked, so `storage=` is the one of the default menu.
+$out = $render($noMac, $ipxe);
+$check(
+    'a host with no MAC refuses: WinPE could not name it (#4563)',
+    false !== strpos($out, 'The task does not start: this host has no MAC address that FOG can use.')
+        && false === strpos($out, '/ipxe/wimboot') && false === strpos($out, 'type=down') && false === strpos($out, 'img=wimimage')
+        && false !== strpos($out, "#harness-task-saves 0\n") && false !== strpos($out, "#harness-arms 0\n")
+);
 $ignored = $deploy;
 $ignored['host']['imageignored'] = true;
 $out = $render($ignored, $ipxe);
