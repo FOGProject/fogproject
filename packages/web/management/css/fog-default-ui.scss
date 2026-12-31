@@ -2396,6 +2396,12 @@ div.dts div.dt-scroll-body:has(tr.child) {
     padding-left: 0.5rem;
   }
 }
+@media (min-width: 992px) and (max-width: 1599.98px) {
+  .fog-tab-list .dt-buttons > .btn {
+    padding-right: 0.28rem;
+    padding-left: 0.28rem;
+  }
+}
 @media (max-width: 767.98px) {
   .fog-task-progress {
     width: 4rem;
