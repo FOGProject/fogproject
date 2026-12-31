@@ -302,11 +302,13 @@ foreach ($files as $file) {
         if (false !== strpos($source, 'urn:fog:request') || preg_match('/(Quote|Give) the reference/', $source)) {
             $inScripts[] = $path;
         }
-        // Read for more than a condition: shown with no reference.
+        // Read for more than a condition: shown with no reference. The one
+        // exact line is in $.apiErrorText() itself.
         foreach (explode("\n", $source) as $line) {
-            if (preg_match('/\b(response(JSON)?|answer|data)\.error\b/', $line)
+            if (preg_match('/\b(response(JSON)?|answer|data|res)\.error\b/', $line)
                 && false === strpos($line, '$.apiErrorText(')
-                && !preg_match('/^\s*(\} else )?if \(.*\{$/', $line)
+                && !preg_match('/^\s*((\} else )?if \(.*\{$|\/\/)/', $line)
+                && !('management/js/fog/fog.common.js' === $path && 'var text = res.error,' === trim($line))
             ) {
                 $noReference[] = $path . ': ' . trim($line);
             }
