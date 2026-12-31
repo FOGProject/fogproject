@@ -359,20 +359,68 @@ foreach (['log', 'register'] as $mode) {
     $t->check("agent, $mode, two shared adapters: the host of the hardware" . $show($r), $is($row(), 3, 'known-host-no-agent'));
 }
 
-//    With no match, the computer is new, and boot shows the menu in register
-//    mode. Its first MAC belongs to a tied host, so registration refuses.
-foreach (['register' => true, 'log' => false] as $mode => $new) {
-    $reset($mode, 0);
-    $pdo->exec("INSERT INTO inventory (iHostID, iSysserial) VALUES (2, 'DOCK-SERIAL-2')");
-    $owners = $pdo->query('SELECT hmMAC, hmHostID FROM hostMAC WHERE hmHostID < 4 ORDER BY 1')->fetchAll(\PDO::FETCH_NUM);
-    $r = $boot([NIC, DOCK], $hardware['no host']);
-    $t->check("boot, $mode, two shared adapters on a new computer: " . ($new ? 'the menu' : 'the message') . $show($r), 200 === $r['status']
-        && $new === (false === strpos($r['body'], $sorry)) && false === strpos($r['body'], 'zz-') && 1 === count($tieLines($r)));
-    $r = $register([NIC, DOCK], $hardware['no host']);
-    $t->check("registration, $mode, two shared adapters on a new computer: refused" . $show($r),
-        3 === (int)$pdo->query('SELECT COUNT(*) FROM hosts')->fetchColumn() && 0 === strpos($r['body'], $sorry));
-    $t->check("registration, $mode, two shared adapters on a new computer: no MAC moves",
-        $owners === $pdo->query('SELECT hmMAC, hmHostID FROM hostMAC WHERE hmHostID < 4 ORDER BY 1')->fetchAll(\PDO::FETCH_NUM));
+//    With no match, register mode proves that the computer is new, also when
+//    its first MAC belongs to a tied host. Boot and registration agree. The
+//    new host gets the free MACs or a generated one, and no MAC moves.
+const FREE = '02:45:06:00:00:0a';
+$proof = "INSERT INTO inventory (iHostID, iSysserial) VALUES (2, 'DOCK-SERIAL-2')";
+$owners = static function () use ($pdo): array {
+    return $pdo->query('SELECT hmMAC, hmHostID, hmPrimary, hmPending FROM hostMAC WHERE hmHostID < 4 ORDER BY 1')->fetchAll(\PDO::FETCH_NUM);
+};
+$made = static function () use ($pdo): array {
+    return $pdo->query('SELECT hmMAC FROM hostMAC WHERE hmHostID > 3 ORDER BY 1')->fetchAll(\PDO::FETCH_COLUMN);
+};
+foreach (['none' => [NIC, DOCK], 'second' => [NIC, FREE, DOCK]] as $place => $macs) {
+    foreach (
+        [
+            'register' => ['register', $proof, true],
+            'log' => ['log', $proof, false],
+            'enforce' => ['enforce', $proof, false],
+            'off' => ['off', $proof, false],
+            'register, a tied host with no inventory' => ['register', '', false],
+            'register, a tied host with an empty serial' => ['register', "INSERT INTO inventory (iHostID, iSysserial) VALUES (2, '')", false],
+            'register, a tied host with a placeholder serial' => ['register', "INSERT INTO inventory (iHostID, iSysserial) VALUES (2, 'To Be Filled By O.E.M.')", false],
+        ] as $what => list($mode, $sql, $new)
+    ) {
+        $label = "$what, a new computer on two shared adapters, free MAC: $place";
+        $reset($mode, 0);
+        if ('' !== $sql) {
+            $pdo->exec($sql);
+        }
+        $had = $owners();
+        $r = $boot($macs, $hardware['no host']);
+        $menu = $new || 'second' === $place;
+        $t->check("boot, $label: " . ($menu ? 'the menu' : 'the message') . $show($r), 200 === $r['status']
+            && $menu === (false === strpos($r['body'], $sorry)) && $menu === (false !== strpos($r['body'], ':MENU'))
+            && false === strpos($r['body'], 'zz-') && 1 === count($tieLines($r)));
+        $r = $register($macs, $hardware['no host'], 'service/man.hostexists.php');
+        $t->check("service/man.hostexists.php, $label" . $show($r), 0 === strpos($r['body'], $new ? '#!ok' : $sorry) && [] === $made());
+        $r = $register($macs, $hardware['no host']);
+        $mine = $made();
+        $t->check("service/auto.register.php, $label: " . ($new ? 'a new host' : 'refused') . $show($r), $new
+            ? 1 === count($mine) && ('second' === $place ? FREE === $mine[0] : !in_array($mine[0], $macs, true)) && false === strpos($r['body'], $sorry)
+            : [] === $mine && 0 === strpos($r['body'], $sorry));
+        $t->check("service/auto.register.php, $label: no MAC moves", $had === $owners());
+        if ($new && 'none' === $place) {
+            $id = (int)$pdo->query('SELECT MAX(hostID) FROM hosts')->fetchColumn();
+            $name = (string)$pdo->query("SELECT hostName FROM hosts WHERE hostID = $id")->fetchColumn();
+            $r = $boot($macs, $hardware['no host']);
+            $t->check("boot, $label: the next boot finds the new host" . $show($r), false !== strpos($r['body'], "set hostname $name"));
+            $r = $register($macs, $hardware['no host']);
+            $t->check("service/auto.register.php, $label: it registers once" . $show($r), 0 === strpos($r['body'], "This machine already registered as $name")
+                && $mine === $made());
+            // FOS then reports the Secure Boot setup of that host.
+            $setting->execute(['FOG_REGISTRATION_SB_SETUP', '1']);
+            $nonce = str_repeat('ab', 32);
+            $done = ['regcomplete' => 'sb-v1', 'result' => 'none', 'nonce' => $nonce];
+            $pdo->exec("UPDATE hosts SET hostSbRegistrationPending = CONCAT(UNIX_TIMESTAMP() + 600, ':', '" . hash('sha256', $nonce) . "') WHERE hostID IN (1, $id)");
+            $r = $register($macs, $hardware['no host'], 'service/auto.register.php', $done + ['registeredid' => '1']);
+            $t->check("completion, $label: refused for a tied host" . $show($r), 0 === strpos($r['body'], '##refused'));
+            $r = $register($macs, $hardware['no host'], 'service/auto.register.php', $done + ['registeredid' => (string)$id]);
+            $t->check("completion, $label: accepted for the new host" . $show($r), 0 === strpos($r['body'], '##ok'));
+            $setting->execute(['FOG_REGISTRATION_SB_SETUP', '0']);
+        }
+    }
 }
 
 // 6. A failed read is no answer: nothing is stored, and the agent asks again.
@@ -484,10 +532,6 @@ $t->check('directory agent: a later poll binds a stored conflict, for an adminis
 //     hardware answer counts. Boot shows the unregistered menu. Registration
 //     makes a new host only when that MAC is the first one: else it can be a
 //     tied host with a new network card. The agent waits for a person.
-const FREE = '02:45:06:00:00:0a';
-$owners = static function () use ($pdo): array {
-    return $pdo->query('SELECT hmMAC, hmHostID, hmPrimary, hmPending FROM hostMAC WHERE hmHostID < 4 ORDER BY 1')->fetchAll(\PDO::FETCH_NUM);
-};
 $owner = static function () use ($pdo): array {
     return $pdo->query("SELECT hmHostID > 3, hmPrimary, (SELECT COUNT(*) FROM hosts) FROM hostMAC WHERE hmMAC = '" . FREE . "'")->fetchAll(\PDO::FETCH_NUM);
 };
@@ -555,6 +599,21 @@ foreach (['log', 'enforce', 'register'] as $mode) {
             $t->check("$what, $label: the message, and no new host" . $show($r), false !== strpos($r['body'], $sorry) && $before === $dump());
             $t->check("$what, $label: the log" . $show($r), 1 === count($lines)
                 && ('inventory' !== $table || (false !== strpos($lines[0], 'SMBIOS could not be read') && false === strpos($lines[0], 'resolved no host'))));
+        }
+    }
+}
+
+//     The same for the proof of register mode: each read in turn, and the tied
+//     hosts have the first MAC. The first two host reads are the tied hosts.
+foreach (['the setting' => '/`settingKey` IN \\(\'FOG_HOST_IDENTIFY_SMBIOS/', 'the serials' => '/^\s*SELECT.*FROM\s+`inventory`/s', 'the MACs' => '/^SELECT `hmMAC` FROM `hostMAC` WHERE `hmMAC` IN \\([^)]*\\) ORDER/s', 'a tied host' => '/^\s*SELECT.*FROM\s+`hosts`/s'] as $read => $pattern) {
+    foreach ('a tied host' === $read ? [1, 2] : [1] as $n) {
+        $reset('register', 0);
+        $pdo->exec($proof);
+        $before = $dump();
+        $env = ['MAC_TIE_FAIL' => $pattern, 'MAC_TIE_FAIL_NTH' => $n];
+        foreach (['boot' => $boot([NIC, DOCK], $hardware['no host'], $env), 'registration' => $register([NIC, DOCK], $hardware['no host'], 'service/auto.register.php', [], $env)] as $what => $r) {
+            $t->check("$what, register, the proof of a new computer, failed read $n of $read: the message, and no new host" . $show($r),
+                false !== strpos($r['log'], 'zz_failed_read') && false !== strpos($r['body'], $sorry) && $before === $dump());
         }
     }
 }

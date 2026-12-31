@@ -60,7 +60,7 @@ class MacTie extends \Exception
     public $unread;
     /**
      * The MAC addresses that no host has, in the order of $macs. Set by
-     * HostManager::settleMacTie() for a new computer.
+     * HostManager::settleMacTie(). A new computer can have none.
      *
      * @var string[]
      */

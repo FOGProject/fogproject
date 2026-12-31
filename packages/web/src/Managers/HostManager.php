@@ -122,12 +122,14 @@ class HostManager extends FOGManagerController
      *
      * A computer whose hosts match by an additional MAC only can also be a
      * new one that uses shared adapters. A failed read is never proof of it.
-     * - Registration makes a new host only when no host has the FIRST MAC.
-     *   Else it can be a tied host with a replaced network card, and that
-     *   host would then be registered twice.
-     * - Boot shows the menu of an unregistered computer when any MAC is free.
-     *   In register mode it also does so when no host matches the hardware
-     *   and the serials prove that every tied host is another machine.
+     * - In register mode it is proven new when no host matches the hardware
+     *   and the serials show that every tied host is another machine. Boot
+     *   and registration both accept that.
+     * - Else registration makes a new host only when no host has the FIRST
+     *   MAC. The computer can be a tied host with a replaced network card,
+     *   and that host would then be registered twice.
+     * - Else boot shows the menu of an unregistered computer when any MAC is
+     *   free.
      *
      * @param MacTie $tie    the tie that getHostByMacAddresses() threw
      * @param array  $ids    field => decoded value, keyed by
@@ -137,7 +139,8 @@ class HostManager extends FOGManagerController
      * @throws \Exception for the agent, when the hardware cannot be read
      *
      * @return int|null the host ID, 0 when a person must decide, null when
-     *                  the computer is new ($tie->free has its own MACs)
+     *                  the computer is new ($tie->free has its own MACs,
+     *                  if any)
      */
     public static function settleMacTie(MacTie $tie, array $ids, $source)
     {
@@ -180,9 +183,11 @@ class HostManager extends FOGManagerController
         $new = false;
         if (!$unread && !$counts && !$agent && $tie->additional) {
             $tie->free = self::_freeMacs($tie->macs);
-            $new = 'boot' === $source
-                ? [] !== $tie->free || ('register' === $mode && $smbiosID < 1 && $allOthers)
-                : [] !== $tie->free && strtolower($tie->macs[0]) === $tie->free[0];
+            $tie->unread = $unread = $queries !== PDODB::$failedQueries;
+            $proven = 'register' === $mode && $smbiosID < 1 && $allOthers;
+            $new = !$unread && ($proven || ('boot' === $source
+                ? [] !== $tie->free
+                : [] !== $tie->free && strtolower($tie->macs[0]) === $tie->free[0]));
         }
         $name = function ($hostID) {
             return sprintf(

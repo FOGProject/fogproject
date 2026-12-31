@@ -134,13 +134,20 @@ class Registration extends FOGBase
                     true
                 );
             } catch (MacTie $tie) {
-                $answer = self::_macTieAnswer($tie);
-                if ('' !== $answer) {
-                    throw new \Exception($answer);
+                if (null !== $completion && $tie->additional) {
+                    // A completion makes no host and moves no MAC. Its own
+                    // rules find the host that the nonce belongs to, also a
+                    // new one with a generated MAC on shared adapters.
+                    $this->MACs = $tie->macs;
+                } else {
+                    $answer = self::_macTieAnswer($tie);
+                    if ('' !== $answer) {
+                        throw new \Exception($answer);
+                    }
+                    // The MACs that hosts have stay with them.
+                    $this->MACs = $tie->free;
+                    $settled = true;
                 }
-                // The MACs that hosts have stay with them.
-                $this->MACs = $tie->free;
-                $settled = true;
             }
             $this->PriMAC = array_shift($this->MACs);
             /** @var Host|null $host */
@@ -160,10 +167,14 @@ class Registration extends FOGBase
             }
             // A settled tie is a new computer. regExists() would ask the
             // hardware again, and could attach the free MACs to its host.
-            if ($settled && $check) {
-                throw new \Exception('#!ok');
-            }
-            if (!$settled && $this->regExists($check)) {
+            if ($settled) {
+                if (!$this->PriMAC) {
+                    $this->_useSyntheticMac(self::smbiosFromRequest());
+                }
+                if ($check) {
+                    throw new \Exception('#!ok');
+                }
+            } elseif ($this->regExists($check)) {
                 throw new \Exception();
             }
             $this->macsimple = strtolower(
@@ -220,7 +231,8 @@ class Registration extends FOGBase
      * identity settles the tie, it is the answer that a known MAC gets.
      *
      * Empty when the computer is a new one on shared adapters. It then
-     * registers with $tie->free, and the MACs that hosts have stay with them.
+     * registers with $tie->free, or with a generated MAC when that is empty.
+     * The MACs that hosts have stay with them.
      *
      * @param MacTie $tie the tie
      *

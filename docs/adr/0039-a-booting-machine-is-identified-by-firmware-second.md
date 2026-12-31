@@ -114,17 +114,21 @@ sure, and only when told to.**
    tie of additional MACs only, with no answer that counts. A pending MAC of a
    host is not free.
 
-   - Registration makes a new host, in every mode, only when no host has the
-     first MAC of the list. FOS sends its interfaces in the order of the
-     kernel. The new host gets the free MACs, and the others stay with their
-     hosts. When a tied host has the first MAC, registration refuses: the
+   - In `register`, the computer is proven new when no host matches the
+     firmware and the reported serial contradicts every tied host. A tied host
+     with no usable serial proves nothing. Boot shows the menu of an
+     unregistered computer. Registration makes a new host, as for one shared
+     adapter (forum 18319).
+   - Without that proof, registration makes a new host only when no host has
+     the first MAC of the list. FOS sends its interfaces in the order of the
+     kernel. When a tied host has the first MAC, registration refuses: the
      computer can be that host with a new network card, and it would then have
-     two records. This also ends the generated MAC for a tie in `register`
-     mode. One shared adapter still gets it (forum 18319).
-   - Boot changes nothing, so it only needs one free MAC, at any place in the
-     list, to show the menu of an unregistered computer. In `register` it also
-     shows it when no host matches and the reported serial contradicts every
-     tied host.
+     two records.
+   - Without that proof, boot shows the menu when any MAC of the list is free.
+     Boot makes no host, so the order does not matter.
+
+   The new host gets the free MACs, or a generated MAC when there is none. The
+   other MACs stay with their hosts.
 
    The agent does not have this rule: it waits for a person.
 
