@@ -40,7 +40,7 @@ FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(2));
 try {
     BiosProfileCatalog::save(1, 'Refused', 0, true, $target, $enable, $report);
     requireCatalogResult(false, 'Model viewing does not grant profile editing');
-} catch (Exception $exception) {
+} catch (\Exception $exception) {
     requireCatalogResult($exception->getCode() === 403, 'Model editing does not grant profile editing');
 }
 FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(1));
@@ -64,7 +64,7 @@ requireCatalogResult(BiosProfileCatalog::revision(1) === null, 'Default can be c
 try {
     BiosProfileCatalog::save(1, 'Quiet', $initial, false, $target, $disable, $report, $id);
     requireCatalogResult(false, 'Stale edits must fail');
-} catch (RuntimeException $exception) {
+} catch (\RuntimeException $exception) {
     requireCatalogResult($exception->getCode() === 409, 'Stale edits fail with a conflict');
 }
 try {
@@ -72,7 +72,7 @@ try {
         'KeyboardBeep' => ['mode' => 'required', 'value' => 'Undefined'],
     ], $report);
     requireCatalogResult(false, 'Undocumented choices must fail');
-} catch (InvalidArgumentException $exception) {
+} catch (\InvalidArgumentException $exception) {
     requireCatalogResult($exception->getCode() === 400, 'Unknown choice is invalid input');
 }
 $count = $pdo->query('SELECT COUNT(*) FROM `hardwareModelBiosProfileRevisions`');

@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 use FOG\Items\Host;
 use FOG\Base\FOGBase;
+use FOG\Boot\IpxeBootMenu;
+use FOG\Items\MACAddress;
 use FOG\Items\Task;
 use FOG\Items\TaskState;
 use FOG\Items\User;
+use FOG\Net\FosSecretsEndpoint;
 use FOG\Net\ReportToken;
 use FOG\Net\TaskBootArm;
 use FOG\Router\RouteBiosProfiles;
@@ -27,10 +30,13 @@ if (PHP_SAPI === 'cli-server') {
     $database = (string)getenv('FOG_A1_FIXTURE_DB');
     FogTestHarness::boot('bios-profile-runtime');
     efdBind(efdConnect($database), $database);
+    $GLOBALS['DB'] = FogTestHarness::getStatic(FOGBase::class, 'DB');
+    $GLOBALS['HookManager'] = FogTestHarness::getStatic(FOGBase::class, 'HookManager');
     FogTestHarness::setStatic(FOGBase::class, 'remoteaddr', '127.0.0.1');
     $path = (string)parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
-    $file = ['/service/bios-profile.php' => 'bios-profile.php', '/service/Pre_Stage1.php' => 'Pre_Stage1.php'][$path] ?? null;
-    if ($file === null) {
+    $files = ['bios-profile.php', 'hostinfo.php', 'Pre_Stage1.php', 'Post_Stage3.php'];
+    $file = basename($path);
+    if ($path !== '/service/' . $file || !in_array($file, $files, true)) {
         http_response_code(404);
         exit;
     }
@@ -57,7 +63,7 @@ $status = static function (callable $work): int {
     try {
         $work();
         return 200;
-    } catch (Exception $exception) {
+    } catch (\Exception $exception) {
         return (int)$exception->getCode();
     }
 };
@@ -107,7 +113,55 @@ $checks->check('view cannot queue this native task', 403 === $status(static func
 FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(1));
 $task = $queue('host', 1)[0]['id'];
 $host = new Host(1);
+$bootMenu = new class extends IpxeBootMenu {
+    public $args = [];
+
+    public function __construct()
+    {
+        $this->_kernel = '';
+        $this->_storage = '';
+    }
+
+    protected function _printTasking($kernelArgsArray, array $messages = [])
+    {
+        $this->args = $kernelArgsArray;
+    }
+};
+$previousHost = FogTestHarness::getStatic(FOGBase::class, 'Host');
+$previousAddress = FogTestHarness::getStatic(FOGBase::class, 'remoteaddr');
+try {
+    FogTestHarness::setStatic(FOGBase::class, 'Host', $host->set('mac', new MACAddress('02:00:00:00:00:01')));
+    FogTestHarness::setStatic(FOGBase::class, 'remoteaddr', $address);
+    $bootMenu->getTasking();
+    $checks->check('the PXE menu offers and arms A1 without choosing a storage node',
+        strpos(\FOG\Boot\BootMenuBase::flattenKernelArgs($bootMenu->args), 'mode=biosprofile') !== false
+        && (new Task($task))->get('bootIP') === $address && (int)(new Task($task))->get('storagenodeID') === 0);
+} finally {
+    FogTestHarness::setStatic(FOGBase::class, 'Host', $previousHost);
+    FogTestHarness::setStatic(FOGBase::class, 'remoteaddr', $previousAddress);
+}
 $token = $start($task);
+$allowedSources = FOGBase::getSetting('FOG_HOSTKEY_ALLOWED_SOURCES');
+FOGBase::setSetting('FOG_HOSTKEY_ALLOWED_SOURCES', '192.0.2.0/24');
+try {
+    $secretReads = 0;
+    $legacy = FosSecretsEndpoint::handle(
+        ['mac' => '02:00:00:00:00:01', 'reporttoken' => $token, 'remote' => $address],
+        [
+            'resolve' => static function ($mac) {
+                return [new Host(1), [$mac]];
+            },
+            'secrets' => static function () use (&$secretReads): array {
+                ++$secretReads;
+                return ['TEST_SECRET' => 'fixture'];
+            },
+        ]
+    );
+    $checks->check('a current BIOS profile token cannot release post-init secrets', $legacy['body'] === ''
+        && $legacy['why'] === 'release: read-only BIOS profile task' && $secretReads === 0);
+} finally {
+    FOGBase::setSetting('FOG_HOSTKEY_ALLOWED_SOURCES', $allowedSources);
+}
 $first = BiosProfileTask::exchange($host, $task, $token, $address, null, null);
 $r2 = BiosProfileCatalog::save(
     1,
@@ -209,7 +263,7 @@ $count = (int)$pdo->query('SELECT COUNT(*) FROM `biosProfileTasks`')->fetchColum
 try {
     $queue('group', 1, $r2);
     $checks->check('a member without a model refuses the batch', false);
-} catch (Exception $refusal) {
+} catch (\Exception $refusal) {
     $checks->check('a member without a model refuses the batch by name',
         strpos($refusal->getMessage(), 'fixture-two') !== false
         && (int)$pdo->query('SELECT COUNT(*) FROM `biosProfileTasks`')->fetchColumn() === $count);
@@ -230,11 +284,15 @@ foreach ($members as $member) {
 $runtime = getenv('FOG_A1_RUNTIME_SCRIPT');
 if ($runtime !== false && is_file($runtime)) {
     $runtimeTask = $queue('host', 1, $r2)[0]['id'];
-    TaskBootArm::arm($runtimeTask, '127.0.0.1', true, 'fixture-one');
-    $runtimeToken = ReportToken::forTask(new Task($runtimeTask), true);
+    $hostToken = 'fixture-host-info-token';
+    $pdo->prepare('UPDATE `hosts` SET `hostInfoKey` = ?, `hostInfoLock` = 1, `hostInfoLockTime` = ?, '
+        . "`hostUseAD` = '1', `hostADUser` = 'fixture-join-user', `hostADPass` = 'fixture-join-password', "
+        . "`hostProductKey` = 'fixture-product-key' WHERE `hostID` = 1")
+        ->execute([hash('sha256', $hostToken), time()]);
+    FOGBase::setSetting('FOG_HOSTKEY_ALLOWED_SOURCES', '127.0.0.1/32');
     $socket = stream_socket_server('tcp://127.0.0.1:0');
     if ($socket === false) {
-        throw new RuntimeException('Could not reserve a fixture HTTP port.');
+        throw new \RuntimeException('Could not reserve a fixture HTTP port.');
     }
     $listen = (string)stream_socket_get_name($socket, false);
     fclose($socket);
@@ -243,11 +301,11 @@ if ($runtime !== false && is_file($runtime)) {
     putenv('FOG_A1_FIXTURE_DB=' . ($database ? $database->fetchColumn() : ''));
     $log = tempnam(sys_get_temp_dir(), 'bios-profile-http-');
     if ($log === false) {
-        throw new RuntimeException('Could not allocate the fixture HTTP log.');
+        throw new \RuntimeException('Could not allocate the fixture HTTP log.');
     }
     $server = proc_open([PHP_BINARY, '-S', $listen, __FILE__], [STDIN, ['file', $log, 'a'], ['file', $log, 'a']], $pipes);
     if (!is_resource($server)) {
-        throw new RuntimeException('Could not start the fixture HTTP server.');
+        throw new \RuntimeException('Could not start the fixture HTTP server.');
     }
     try {
         for ($attempt = 0; $attempt < 50; $attempt++) {
@@ -258,6 +316,31 @@ if ($runtime !== false && is_file($runtime)) {
             }
             usleep(100000);
         }
+        $post = static function (string $service, array $fields) use ($listen): array {
+            $context = stream_context_create(['http' => [
+                'method' => 'POST', 'header' => 'Content-Type: application/x-www-form-urlencoded',
+                'content' => http_build_query(['mac' => '02:00:00:00:00:01'] + $fields),
+                'ignore_errors' => true, 'timeout' => 5,
+            ]]);
+            $body = file_get_contents('http://' . $listen . '/service/' . $service, false, $context);
+            return [(string)($http_response_header[0] ?? ''), (string)$body];
+        };
+        [$infoStatus, $info] = $post('hostinfo.php', ['hosttoken' => $hostToken, 'report' => '1']);
+        preg_match("/export fogreporttoken='([0-9a-f]{64})'/", $info, $report);
+        $runtimeToken = $report[1] ?? '';
+        $hostInfoOk = strpos($infoStatus, ' 200 ') !== false && strpos($info, "export mode='biosprofile'") !== false
+            && strpos($info, "export hostaduser=''") !== false
+            && strpos($info, "export hostadpass=''") !== false
+            && strpos($info, "export hostproductkey=''") !== false && $runtimeToken !== ''
+            && (new Task($runtimeTask))->get('bootIP') === '127.0.0.1';
+        $checks->check('BIOS profile hostinfo arms a USB boot without releasing credentials or choosing a node', $hostInfoOk);
+        if (!$hostInfoOk && strpos($info, 'export ') === false) {
+            fwrite(STDERR, $infoStatus . "\n" . $info . "\n");
+        }
+        [$checkoutStatus] = $post('Post_Stage3.php', ['fogreporttoken' => $runtimeToken]);
+        $checks->check('a legacy checkout without a BIOS observation cannot complete the task',
+            strpos($checkoutStatus, ' 409 ') !== false && BiosProfileTask::result($runtimeTask) === null
+            && (int)(new Task($runtimeTask))->get('stateID') !== (int)TaskState::getCompleteState());
         $runner = proc_open(['bash', $runtime, (string)$port, (string)$runtimeTask, $runtimeToken], [STDIN, STDOUT, STDERR], $pipes);
         $code = is_resource($runner) ? proc_close($runner) : -1;
         $checks->check('the FOS shell runner completes through the real Core HTTP entry points', $code === 0);
@@ -266,12 +349,13 @@ if ($runtime !== false && is_file($runtime)) {
             $outcome !== null && $outcome['settings']->Beep->status === 'different'
             && $outcome['settings']->Beep->mode === 'optional'
         );
-        if ($code !== 0) {
+        if ($code !== 0 || !$hostInfoOk) {
             fwrite(STDERR, (string)file_get_contents($log));
         }
     } finally {
         proc_terminate($server);
         proc_close($server);
+        FOGBase::setSetting('FOG_HOSTKEY_ALLOWED_SOURCES', $allowedSources);
     }
 }
 

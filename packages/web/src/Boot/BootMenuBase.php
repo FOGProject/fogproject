@@ -22,6 +22,7 @@ use FOG\Items\MulticastSession;
 use FOG\Items\MulticastSessionAssociation;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
+use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Net\ContentToken;
@@ -30,6 +31,7 @@ use FOG\Net\TaskBootArm;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
 use FOG\Util\ArchiveUnicast;
+use FOG\Util\BiosProfileTask;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\ImagingEngine;
@@ -280,7 +282,10 @@ abstract class BootMenuBase extends FOGBase
                 $this->_kernel
             );
             $winpe = null;
-            if ($TaskType->isInitNeededTasking()) {
+            if ($Task instanceof Task && BiosProfileTask::isBiosTask($Task)) {
+                // The comparison boots FOS without choosing imaging storage.
+                $Image = $Task->getImage();
+            } elseif ($TaskType->isInitNeededTasking()) {
                 $Image = $Task->getImage();
                 // With no session there is no recorded engine to judge.
                 // archivedSource() below judges the one an archive recorded.
@@ -1408,6 +1413,7 @@ abstract class BootMenuBase extends FOGBase
         string $runner = ImagingEngine::RUNNER_FOS
     ) {
         $imagingTasks = $TaskType->isImagingTask();
+        $biosProfile = $Task instanceof Task && BiosProfileTask::isBiosTask($Task);
         $archive = ArchiveUnicast::selected($Task) ? ArchiveUnicast::forTask($Task, $StorageNode, true) : null;
         $archiveMulticast = $MulticastSession && null !== $MulticastSession->archiveGeneration();
         if ($archiveMulticast) {
@@ -1572,7 +1578,7 @@ abstract class BootMenuBase extends FOGBase
                     $wimcompress = (string)$Image->get('wimCompress');
                     $wim = self::wimApplyValues($Task, $Image);
                 }
-            } else {
+            } elseif (!$biosProfile) {
                 // These setup so postinit scripts can operate.
                 if ($StorageNode instanceof StorageNode
                     && $StorageNode->isValid()
