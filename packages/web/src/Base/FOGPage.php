@@ -6644,6 +6644,8 @@ abstract class FOGPage extends FOGBase
     /**
      * Saves a new item and puts it in a site, both or neither (#3414). An
      * item stored without its site is hidden from the user who imported it.
+     * Also in a transaction of the caller, which can go on after a failed row
+     * and commit (a remote pull, #4508).
      *
      * @param object $item   the new, unsaved item
      * @param string $node   host, group or user
@@ -6656,7 +6658,7 @@ abstract class FOGPage extends FOGBase
     protected static function saveInSite($item, $node, $siteID): bool
     {
         try {
-            return self::$DB->transaction(
+            return self::$DB->savepointTransaction(
                 static function () use ($item, $node, $siteID) {
                     if (!$item->save()) {
                         throw new \Exception(_('The row could not be saved'));
@@ -6795,6 +6797,8 @@ abstract class FOGPage extends FOGBase
      *
      * @param string $text   The file contents.
      * @param bool   $isJson True for a JSON document, false for a CSV.
+     *
+     * @throws \PDOException when the transaction of the caller cannot commit
      *
      * @return array [int $httpStatus, array $body], the body holding
      *               msg|warning|error and title.
@@ -7480,6 +7484,12 @@ abstract class FOGPage extends FOGBase
                     $rowError = $e->getMessage();
                 }
                 if (null !== $rowError) {
+                    // In the transaction of a caller that can only roll back
+                    // now, no later row can be stored (#4508).
+                    $lost = self::$DB->lostTransaction();
+                    if (null !== $lost) {
+                        throw $lost;
+                    }
                     if ($Item instanceof Host && $Item->isKeptHalfMade()) {
                         // The new host is in the database all the same.
                         $rowSaved = true;
@@ -7564,6 +7574,11 @@ abstract class FOGPage extends FOGBase
                 $body['warning'] = $siteNotes;
             }
         } catch (\Exception $e) {
+            // Not a refusal: the transaction of the caller is gone (#4508).
+            $lost = self::$DB->lostTransaction();
+            if (null !== $lost) {
+                throw $lost;
+            }
             // Every refusal in this import is the caller's: 400.
             list($code, $body) = self::importFailure($e, false);
             $hook = 'IMPORT_FAILED';

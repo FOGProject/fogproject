@@ -452,6 +452,28 @@ class FogFakeDb
     }
 
     /**
+     * PDODB::savepointTransaction(), without the savepoint.
+     *
+     * @param callable $work does the writes; its return value is returned
+     *
+     * @return mixed
+     */
+    public function savepointTransaction(callable $work)
+    {
+        return $this->transaction($work);
+    }
+
+    /**
+     * PDODB::lostTransaction(): no server here can end a transaction.
+     *
+     * @return null
+     */
+    public function lostTransaction()
+    {
+        return null;
+    }
+
+    /**
      * PDODB::transaction(), recorded in ->log: START TRANSACTION, then
      * COMMIT, or ROLLBACK when $work throws. The real one is driven against
      * a server in tests/pdodb-transaction-and-faults-db.test.php. A call

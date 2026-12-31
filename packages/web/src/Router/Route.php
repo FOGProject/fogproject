@@ -20270,8 +20270,10 @@ class Route extends FOGBase
      *
      * Host::removeHalfMade() deletes the row under a lock. Then this fires the
      * events of a host delete, and deletes what a server without the foreign
-     * keys still has of the host. The row is gone, so the DESTROY_HOST
-     * listener gets the object as it was.
+     * keys still has of the host. The DESTROY_HOST listener gets the object
+     * with the fields it holds; its rows are gone.
+     *
+     * A host whose row is still there, or cannot be read, keeps everything.
      *
      * @param Host $Host The host, with its id.
      *
@@ -20283,6 +20285,17 @@ class Route extends FOGBase
     {
         $classname = 'host';
         $itemIDs = [(int)$Host->get('id')];
+        $rows = self::$DB->query(
+            'SELECT COUNT(*) AS `n` FROM `hosts` WHERE `hostID` = :id',
+            [],
+            [':id' => $itemIDs[0]]
+        )->fetch()->get('n');
+        if (!is_numeric($rows) || (int)$rows > 0) {
+            self::logFault(
+                sprintf('Host %d is not deleted, so its rows stay', $itemIDs[0])
+            );
+            return;
+        }
         self::asValue(static function () use (&$classname, &$itemIDs, &$Host) {
             self::$_deleteDepth++;
             try {

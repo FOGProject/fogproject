@@ -1148,6 +1148,101 @@ class PDODB extends DatabaseManager
     }
 
     /**
+     * How many savepointTransaction() calls are open, for their names.
+     *
+     * @var int
+     */
+    private static $_savepoints = 0;
+
+    /**
+     * transaction() that undoes its own work also inside an open transaction
+     * (#4508).
+     *
+     * transaction() joins an open one, so a caller that catches the error and
+     * goes on commits what $work wrote before it failed. This one goes back to
+     * a savepoint. Work that was held for the end of the transaction is told
+     * that it was not committed.
+     *
+     * If the server cannot go back, the open transaction counts as lost: each
+     * statement after it is refused, and so is the COMMIT.
+     *
+     * @param callable $work does the writes; its return value is returned
+     *
+     * @throws \Throwable whatever $work threw
+     *
+     * @return mixed
+     */
+    public function savepointTransaction(callable $work)
+    {
+        if (self::$_txDepth < 1) {
+            return $this->transaction($work);
+        }
+        $name = 'fog_inner_' . ++self::$_savepoints;
+        $held = count(self::$_afterTransaction);
+        try {
+            $this->query("SAVEPOINT $name");
+            try {
+                return $work();
+            } catch (\Throwable $e) {
+                foreach (array_slice(self::$_afterTransaction, $held, null, true) as $i => $after) {
+                    self::$_afterTransaction[$i] = static function () use ($after) {
+                        $after(false);
+                    };
+                }
+                list($code, $why) = self::$_link && self::$_link === self::$_txLink
+                    ? self::_ask("ROLLBACK TO SAVEPOINT $name")
+                    : [-1, 'the database connection was replaced'];
+                if (0 !== $code) {
+                    $this->loseTransaction($why);
+                }
+                throw $e;
+            }
+        } finally {
+            self::$_savepoints--;
+        }
+    }
+
+    /**
+     * Gives the open transaction up, because a part of it that must go could
+     * not be undone (#4508).
+     *
+     * A caller can catch the error and go on, but it cannot commit: each
+     * statement after this is refused, and transaction() throws the error
+     * returned here in place of the COMMIT. One that is lost already keeps its
+     * own error, so askedToRestart() still knows a deadlock.
+     *
+     * @param string $why what the server said; it goes to the fault log only
+     *
+     * @return \PDOException the error the transaction ends with
+     */
+    public function loseTransaction($why)
+    {
+        if (self::$_txOpen && null !== self::$_txLost) {
+            return self::$_txLost;
+        }
+        $lost = new \PDOException(
+            _('A part of the work could not be undone, so nothing was saved. The fault log has the details.')
+        );
+        self::logFault('A part of the open transaction could not be undone: ' . $why . ' | ' . self::_caller());
+        if (self::$_txOpen) {
+            self::$_txLost = $lost;
+        }
+        return $lost;
+    }
+
+    /**
+     * What ended the open transaction early, for a caller that catches the
+     * errors of its parts and would go on (#4508).
+     *
+     * @return \PDOException|null null when the transaction is alive, or when
+     *                            none is open
+     */
+    public function lostTransaction()
+    {
+        return self::_lostTransaction();
+    }
+
+    /**
      * Rolls back a transaction() that a request ended with exit.
      *
      * A refusal that calls setErrorMessage() ends the request inside the

@@ -269,15 +269,177 @@ foreach (['no site' => '', 'a site' => 'site:north'] as $case => $assoc) {
             $t->check("$what: no event before the end", 0 === $inside);
             $fired = $events->take();
             $id = (int)($fired[0][1] ?? 0);
+            // With a site, a failed save goes back to its savepoint, so that
+            // host never was, as after a rollback.
+            $undone = !$commit || ('' !== $assoc && 'primary' === $which);
             $t->check(
                 "$what: the events (got " . json_encode($fired) . ')',
-                $commit
+                !$undone
                     ? $id > 0 && [['DESTROY_HOST', $id, $name], ['DELETEMASS_API', $id, true]] === $fired
                     : [] === $fired
             );
         }
     }
 }
+
+// The site step of one row fails, in the transaction of a caller that commits:
+// the item of that row goes, and the other rows are stored with their site.
+foreach (
+    [
+        'siteHostMembers' => '(SELECT `hostName` FROM `hosts` WHERE `hostID` = NEW.`shmHostID`)',
+        'siteGroupMembers' => '(SELECT `groupName` FROM `groups` WHERE `groupID` = NEW.`sgmGroupID`)',
+    ] as $table => $name
+) {
+    $pdo->exec(
+        "CREATE TRIGGER `fog_test_$table` BEFORE INSERT ON `$table` FOR EACH ROW "
+        . "BEGIN IF $name LIKE '%-bad' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused'; END IF; END"
+    );
+}
+$names = static function ($sql) use ($pdo) {
+    return $pdo->query($sql)->fetchAll(\PDO::FETCH_COLUMN);
+};
+$pull = static function ($tag, array $bad) use ($conn) {
+    return $conn->getValue()->transaction(
+        static function () use ($tag, $bad) {
+            $answers = [];
+            foreach (
+                [
+                    'group' => "name,associations\n$tag-one,site:north\n$tag-bad,site:north\n$tag-two,site:north\n",
+                    'host' => "primac,name,associations\n02:45:08:02:$tag:01,$tag-one,site:north\n"
+                        . implode('|', $bad) . ",$tag-bad,site:north\n02:45:08:02:$tag:02,$tag-two,site:north\n",
+                ] as $class => $text
+            ) {
+                list(, $body) = Route::importExportPage($class, 'import')->importText($text, false);
+                $answers[$class] = (string)($body['warning'] ?? ($body['error'] ?? ''));
+            }
+
+            return $answers;
+        }
+    );
+};
+$bad = [$mac(), $mac()];
+$answers = $pull('10', $bad);
+foreach ($answers as $class => $answer) {
+    $t->check(
+        "failed site step, $class: one row fails (got " . json_encode($answer) . ')',
+        0 === strpos($answer, 'Imported: 2. Already exist: 0. Failed: 1.') && false !== strpos($answer, 'Row #3: The row could not be saved')
+    );
+}
+$stored = [
+    'host' => $names("SELECT `hostName` FROM `hosts` JOIN `siteHostMembers` ON `shmHostID` = `hostID` WHERE `hostName` LIKE '10-%' ORDER BY `hostID`"),
+    'group' => $names("SELECT `groupName` FROM `groups` JOIN `siteGroupMembers` ON `sgmGroupID` = `groupID` WHERE `groupName` LIKE '10-%' ORDER BY `groupID`"),
+];
+$t->check('failed site step: the other rows are stored with their site (got ' . json_encode($stored) . ')', ['host' => ['10-one', '10-two'], 'group' => ['10-one', '10-two']] === $stored);
+$t->check('failed site step: the host is gone', 0 === $hostID('10-bad'));
+$t->check('failed site step: the group is gone', [] === $names("SELECT `groupID` FROM `groups` WHERE `groupName` = '10-bad'"));
+$t->check('failed site step: no MAC is left', [] === $names("SELECT `hmMAC` FROM `hostMAC` WHERE `hmMAC` IN ('" . implode("','", $bad) . "')"));
+
+// The savepoint is gone when the row has to be undone: the caller's COMMIT is
+// refused, and nothing of the import stays.
+EnrollMacPdo::$before = ['/INSERT INTO `siteGroupMembers`/', static function () use ($conn) {
+    $conn->getValue()->link()->exec('RELEASE SAVEPOINT `fog_inner_1`');
+}];
+$answer = 'committed';
+try {
+    $pull('11', [$mac()]);
+} catch (\PDOException $e) {
+    $answer = $e->getMessage();
+}
+EnrollMacPdo::$before = null;
+$t->check('savepoint lost, control: the first row alone does not need it (got ' . $answer . ')', 'committed' === $answer);
+$seen = 0;
+$second = static function () use (&$second, &$seen, $conn) {
+    if (++$seen < 2) {
+        EnrollMacPdo::$before = ['/INSERT INTO `siteGroupMembers`/', $second];
+        return;
+    }
+    $conn->getValue()->link()->exec('RELEASE SAVEPOINT `fog_inner_1`');
+};
+EnrollMacPdo::$before = ['/INSERT INTO `siteGroupMembers`/', $second];
+$answer = 'committed';
+try {
+    // asValue(): a read of a lost transaction throws, where it ends a request.
+    Route::asValue(static function () use ($pull, $mac) {
+        $pull('12', [$mac()]);
+    });
+} catch (\PDOException $e) {
+    $answer = $e->getMessage();
+}
+EnrollMacPdo::$before = null;
+$notSaved = 'A part of the work could not be undone, so nothing was saved. The fault log has the details.';
+$t->check("savepoint lost: the caller does not commit (got $answer)", $notSaved === $answer);
+$t->check(
+    'savepoint lost: nothing of the import stays',
+    [] === $names("SELECT `hostName` FROM `hosts` WHERE `hostName` LIKE '12-%' UNION SELECT `groupName` FROM `groups` WHERE `groupName` LIKE '12-%'")
+);
+
+// Row 3 loses a MAC, and the server refuses to delete its host. The caller's
+// transaction ends, so no host without its MACs is committed. An import with
+// no transaction around it goes on with the next row.
+$pdo->exec(
+    'CREATE TRIGGER `fog_test_refuse_delete` BEFORE DELETE ON `hosts` FOR EACH ROW '
+    . "BEGIN IF OLD.`hostName` LIKE '%-stuck' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'delete refused'; END IF; END"
+);
+foreach (['no site' => '', 'a site' => 'site:north'] as $case => $assoc) {
+    foreach (['primary' => 2, 'extra' => 3] as $which => $nth) {
+        foreach (['pull', 'import'] as $how) {
+            $tag = "d$nth" . ('' === $assoc ? 'n' : 's') . $how;
+            $macs = [$mac(), $mac(), $mac(), $mac()];
+            $text = "primac,name,associations\n{$macs[0]},$tag-one,$assoc\n{$macs[1]}|{$macs[2]},$tag-stuck,$assoc\n{$macs[3]},$tag-two,$assoc\n";
+            // The associations of row 2 save it again, with its MAC.
+            $rivalStores($macs[$nth - 1], '' === $assoc ? $nth : $nth + 1);
+            $answer = '';
+            $run = static function () use ($text, &$answer) {
+                list(, $body) = Route::importExportPage('host', 'import')->importText($text, false);
+                $answer = (string)($body['warning'] ?? ($body['error'] ?? ''));
+            };
+            $log = implode("\n", FogTestHarness::errorLogOf(static function () use ($run, $how, $conn, &$answer) {
+                try {
+                    // asValue(): see above.
+                    Route::asValue(static function () use ($run, $how, $conn) {
+                        'pull' === $how ? $conn->getValue()->transaction($run) : $run();
+                    });
+                } catch (\PDOException $e) {
+                    $answer = 'thrown: ' . $e->getMessage();
+                }
+            }));
+            EnrollMacPdo::$before = null;
+            $what = "failed removal, $how, $case, $which MAC";
+            $stored = $names("SELECT `hostName` FROM `hosts` WHERE `hostName` LIKE '$tag-%' ORDER BY `hostID`");
+            if ('pull' === $how) {
+                $t->check("$what: the caller's transaction ends (got " . json_encode($answer) . ')', "thrown: $notSaved" === $answer);
+                $t->check("$what: nothing is stored (got " . json_encode($stored) . ')', [] === $stored);
+            } else {
+                $t->check(
+                    "$what: the import goes on (got " . json_encode($answer) . ')',
+                    0 === strpos($answer, 'Imported: ') && false === strpos($answer, 'SQLSTATE')
+                );
+                $t->check(
+                    "$what: the other rows are stored (got " . json_encode($stored) . ')',
+                    ["$tag-one", "$tag-two"] === array_values(array_diff($stored, ["$tag-stuck"]))
+                );
+            }
+            $t->check("$what: the fault log has the cause (got " . json_encode($log) . ')', false !== strpos($log, 'delete refused'));
+        }
+    }
+}
+$pdo->exec('DROP TRIGGER `fog_test_refuse_delete`');
+
+// A host that is not deleted keeps its rows, whoever calls hostRemoved().
+$macs = [$mac()];
+$import('alive', $macs, 'site:north');
+$Alive = new \FOG\Items\Host($hostID('alive'));
+$events->take();
+$log = implode("\n", FogTestHarness::errorLogOf(static function () use ($Alive) {
+    Route::hostRemoved($Alive);
+}));
+$t->check('hostRemoved, live host: it keeps its MAC', $macs === $macsOf($hostID('alive')));
+$t->check(
+    'hostRemoved, live host: it keeps its site',
+    1 === count($names('SELECT `shmID` FROM `siteHostMembers` WHERE `shmHostID` = ' . $hostID('alive')))
+);
+$t->check('hostRemoved, live host: no event', [] === $events->take());
+$t->check('hostRemoved, live host: a fault is logged (got ' . json_encode($log) . ')', false !== strpos($log, 'is not deleted, so its rows stay'));
 
 // A removal outside a transaction, on a server without the foreign keys: each
 // row of the host goes, and so do its events, once and after the delete.

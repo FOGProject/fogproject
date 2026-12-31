@@ -2809,8 +2809,8 @@ class Host extends FOGController
      * COMMIT, and not after a rollback: that host never was.
      *
      * A failure is logged and not thrown, and keeps the host: a spare host
-     * does less harm than a lost one. In a transaction it is thrown, because
-     * the transaction is not good any more.
+     * does less harm than a lost one. In a transaction it is thrown, and the
+     * transaction cannot commit any more.
      *
      * @throws \Exception when the delete fails in a transaction
      *
@@ -2842,7 +2842,9 @@ class Host extends FOGController
             });
         } catch (\Exception $e) {
             if ($inTransaction) {
-                throw $e;
+                // The caller may catch this for one row and go on. It must not
+                // commit a host without its MACs.
+                throw self::$DB->loseTransaction($e->getMessage());
             }
             $used = $e->getMessage();
         }
@@ -2896,13 +2898,11 @@ class Host extends FOGController
      *
      * True for both reasons: another request uses it, or the delete failed.
      *
-     * @return string '' when it left none
+     * @return string
      */
     public function keptHalfMadeText()
     {
-        return $this->_keptHalfMade
-            ? _('The new host stays, because FOG could not remove it safely. Check it in the host list.')
-            : '';
+        return _('The new host stays, because FOG could not remove it safely. Check it in the host list.');
     }
     /**
      * Whether removeHalfMade() left the host.
