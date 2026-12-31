@@ -225,7 +225,7 @@ class Registration extends FOGBase
         $mode = strtolower(
             trim((string)self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))
         );
-        $smbios = $this->_smbiosFromRequest();
+        $smbios = self::smbiosFromRequest();
         $smbiosID = 0;
         if (in_array($mode, SmbiosIdentity::MODES, true)
             && strlen(implode('', $smbios))
@@ -293,7 +293,7 @@ class Registration extends FOGBase
      *
      * @return array field => canonicalized value, every field present
      */
-    private function _smbiosFromRequest()
+    public static function smbiosFromRequest()
     {
         $smbios = [];
         foreach (SmbiosIdentity::FIELDS as $field) {

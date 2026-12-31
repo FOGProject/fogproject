@@ -14,8 +14,11 @@
 namespace FOG\Agent;
 
 use FOG\Base\FOGBase;
+use FOG\Base\FOGCore;
 use FOG\Base\SmbiosIdentity;
+use FOG\Boot\Registration;
 use FOG\Items\Host;
+use FOG\Managers\HostManager;
 use FOG\Router\Route;
 
 /**
@@ -474,6 +477,147 @@ class MachineIdentity extends FOGBase
             return 'sysuuid';
         }
         return $clash;
+    }
+
+    /**
+     * The host that a booting computer is, by its MAC host and its firmware.
+     *
+     * The one rule of the boot menu and of a boot from USB (#4645):
+     *
+     *  - enforce and register: a unique firmware match wins over the MAC.
+     *  - register: when the firmware names no host and the hardware
+     *    contradicts the MAC host (hardwareClash()), it is no host.
+     *  - else the MAC's answer stays.
+     *
+     * @param int    $macID the host the MACs name, 0 for none
+     * @param array  $ids   field => value the computer reported
+     * @param string $mode  the FOG_HOST_IDENTIFY_SMBIOS value, lowercased,
+     *                      one of SmbiosIdentity::MODES
+     *
+     * @return array [int host to use (0 = none), int host the firmware names,
+     *               string|null the field that contradicts the MAC host]
+     */
+    public static function bootHost($macID, array $ids, $mode)
+    {
+        $smbiosID = (int)HostManager::resolveHostBySmbios($ids);
+        $clash = null;
+        if ($smbiosID < 1) {
+            if ('register' === $mode) {
+                $clash = self::hardwareClash($macID, $ids, $mode);
+            }
+            return [null === $clash ? (int)$macID : 0, 0, $clash];
+        }
+        return [SmbiosIdentity::enforces($mode) ? $smbiosID : (int)$macID, $smbiosID, null];
+    }
+
+    /**
+     * Sets the host of a request of FOS for the key or the settings of its
+     * task (#4645).
+     *
+     * A network boot is decided by the boot menu, on its kernel line. A boot
+     * from USB has no menu, so FOS sends the identity of the computer with
+     * these two requests, and bootHost() answers as the menu does. Without
+     * the fields (a network boot, an older FOS), in off and log mode, and
+     * from a source that gets no key (FOG_HOSTKEY_ALLOWED_SOURCES), the MAC
+     * decides, as before.
+     *
+     * The requests have no login, and the identity is a claim. So another
+     * host is named only when this caller could get it without the claim: it
+     * sent a MAC of that host, or that MAC is the one register mode computes
+     * from the sent values (SmbiosIdentity::syntheticMac()). Else there is no
+     * host.
+     *
+     * @throws \Exception when there is no host, or not the one of the MAC
+     *
+     * @return string the MAC by which FOS names the host from now on, when it
+     *                is not the host of the MACs it sent; else ''
+     */
+    public static function fosHost()
+    {
+        $mode = strtolower(trim((string)self::getSetting('FOG_HOST_IDENTIFY_SMBIOS')));
+        // The server field, as status/hostgetkey.php reads it.
+        if (null === filter_input(INPUT_POST, 'sysserial')
+            || !SmbiosIdentity::enforces($mode)
+            || !FOGCore::hostKeySourceAllowed(filter_input(INPUT_SERVER, 'REMOTE_ADDR'))
+        ) {
+            self::getHostItem(false);
+            return '';
+        }
+        self::getHostItem(false, false, true);
+        $macID = self::$Host->isValid() && !self::$Host->get('pending')
+            ? (int)self::$Host->get('id')
+            : 0;
+        $ids = Registration::smbiosFromRequest();
+        list($hostID, , $clash) = self::bootHost($macID, $ids, $mode);
+        if ($hostID > 0 && $hostID === $macID) {
+            return '';
+        }
+        $mac = $hostID > 0 ? self::_claimableMac($hostID, $ids) : '';
+        if ('' !== $mac) {
+            error_log(
+                sprintf(
+                    'FOG host identity (USB boot, %s): MAC resolved host id %d; SMBIOS '
+                    . 'resolved host id %d; SMBIOS decides',
+                    $mode,
+                    $macID,
+                    $hostID
+                )
+            );
+            self::$Host = new Host($hostID);
+            return $mac;
+        }
+        self::$Host = new Host(0);
+        // With no host of the MAC there is nothing to explain, and a caller
+        // with made-up values must not learn that a host has them.
+        if ($macID < 1) {
+            throw new \Exception(_('Invalid Host'));
+        }
+        error_log(
+            sprintf(
+                'FOG host identity (USB boot, %s): MAC resolved host id %d, but %s; '
+                . 'no key and no task',
+                $mode,
+                $macID,
+                null !== $clash
+                    ? "its $clash contradicts the firmware"
+                    : sprintf('SMBIOS resolved host id %d', $hostID)
+            )
+        );
+        throw new \Exception(
+            _('The hardware of this computer does not match the host of its network card. Boot it from the network, or register it.')
+        );
+    }
+
+    /**
+     * A MAC of a host that this caller has: one it sent, or the one register
+     * mode computes from the values it sent. Both are approved rows of the
+     * host, and both pass the filter that getHostItem() applies to a sent MAC.
+     *
+     * @param int   $hostID the host the firmware names
+     * @param array $ids    field => value the computer reported
+     *
+     * @return string '' when it has none
+     */
+    private static function _claimableMac($hostID, array $ids)
+    {
+        $macs = self::$requestMacs;
+        $generated = SmbiosIdentity::syntheticMac($ids);
+        if (null !== $generated) {
+            foreach (self::parseMacList($generated, true, false) as $MAC) {
+                $macs[] = (string)$MAC;
+            }
+        }
+        $macs = array_map('strtolower', $macs);
+        if (!$macs) {
+            return '';
+        }
+        $own = array_map('strtolower', (array)Route::getIds(
+            'macaddressassociation',
+            ['hostID' => $hostID, 'mac' => $macs, 'pending' => [0, '']],
+            'mac'
+        ));
+        $own = array_values(array_intersect($macs, $own));
+        return $own[0] ?? '';
     }
 
     /**

@@ -11,6 +11,7 @@
  * @link     https://fogproject.org
  */
 
+use FOG\Agent\MachineIdentity;
 use FOG\Base\FOGCore;
 
 /**
@@ -33,7 +34,8 @@ define('FOG_MACHINE_REQUEST', true);
 require '../commons/base.inc.php';
 header('Content-Type: text/plain');
 try {
-    FOGCore::getHostItem(false, true);
+    // A boot from USB sends the identity of the computer too (#4645).
+    $namedMac = MachineIdentity::fosHost();
     if (!FOGCore::$Host->isValid()) {
         throw new \Exception(_('Host Invalid'));
     }
@@ -92,6 +94,10 @@ try {
     );
     if ($DB->affectedRows() !== 1) {
         throw new \Exception(_('Host token is currently in use'));
+    }
+    // FOS asks with this MAC from now on, as after a registration (#4550).
+    if ('' !== $namedMac) {
+        header('X-FOG-Host-MAC: ' . $namedMac);
     }
     // Echo the token just minted: only its hash is stored.
     throw new \Exception($newToken);
