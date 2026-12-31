@@ -52,11 +52,11 @@ final class TaskHealth extends FOGBase
             ) {
                 return;
             }
-            $evidence = self::advance((string)$task->get('healthEvidence'), $event, $report, $receivedAt);
+            $evidence = self::advance((string)$task->get(Task::HEALTH_EVIDENCE_FIELD), $event, $report, $receivedAt);
             if (null === $evidence) {
                 return;
             }
-            $task->set('healthEvidence', json_encode($evidence, JSON_THROW_ON_ERROR));
+            $task->set(Task::HEALTH_EVIDENCE_FIELD, json_encode($evidence, JSON_THROW_ON_ERROR));
             $saved = null === $report ? $task->save() : FosProgress::apply($task, $report);
             if (!$saved) {
                 throw new \PDOException('The transfer observation could not be saved.');

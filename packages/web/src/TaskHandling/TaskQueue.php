@@ -914,7 +914,7 @@ class TaskQueue extends TaskingElement
                 }
             }
             if (null !== $prepare) {
-                $fields['healthEvidence'] = null;
+                $fields[Task::HEALTH_EVIDENCE_FIELD] = null;
                 $fields['stateID'] = self::getProgressState();
                 $fields['checkInTime'] = self::niceDate()->format('Y-m-d H:i:s');
                 $updates = FirmwareApproval::isFirmwareFirst($this->Task);
@@ -942,14 +942,14 @@ class TaskQueue extends TaskingElement
             $healthAttempt = '';
             if ($this->imagingTask && !$this->Task->isCapture() && !$this->Task->isHostless()) {
                 // A new native admission replaces observations from the previous boot.
-                $fields['healthEvidence'] = null;
+                $fields[Task::HEALTH_EVIDENCE_FIELD] = null;
                 $token = ReportToken::posted();
                 if ('1' === (string)self::requestParam('transfer_health')
                     && !$this->Task->isDebug()
                     && '' === ReportToken::refusalForHash((string)$this->Task->get('reportTokenHash'), $token)
                 ) {
                     $healthAttempt = bin2hex(random_bytes(16));
-                    $fields['healthEvidence'] = json_encode(['attempt' => $healthAttempt], JSON_THROW_ON_ERROR);
+                    $fields[Task::HEALTH_EVIDENCE_FIELD] = json_encode(['attempt' => $healthAttempt], JSON_THROW_ON_ERROR);
                 }
             }
             if ($fromFirmware) {

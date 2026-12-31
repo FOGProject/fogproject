@@ -20,6 +20,7 @@ use FOG\Exception\WebhookProblem;
 use FOG\Items\BootPin;
 use FOG\Items\HardwareModelRule;
 use FOG\Items\Plugin;
+use FOG\Items\Task;
 use FOG\TaskHandling\TaskHealth;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\FirmwareCompliance;
@@ -332,7 +333,7 @@ final class V2Service extends FOGBase
                     $inProgress = (int)self::getProgressState();
                     foreach ($rows as &$row) {
                         $row['health'] = TaskHealth::assess(
-                            (string)($row['healthEvidence'] ?? ''),
+                            (string)($row[Task::HEALTH_EVIDENCE_FIELD] ?? ''),
                             (int)$row['stateID'] === $inProgress,
                             $now
                         );
