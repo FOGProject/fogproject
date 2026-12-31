@@ -78,8 +78,7 @@ $as = static function ($id) {
     FogTestHarness::setStatic('FOGBase', 'FOGUser', new User($id));
 };
 $list = static function () {
-    Route::agentEnrollments();
-    $rows = json_decode(Route::getData(), true)['data'];
+    $rows = array_merge([], ...iterator_to_array(Route::pendingEnrollments(), false));
     $conflicts = [];
     foreach ($rows as $row) {
         if ('north-1' === $row['hostname']) {

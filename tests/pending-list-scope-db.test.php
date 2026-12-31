@@ -458,7 +458,8 @@ $big = static function ($count, $macs) use ($pdo) {
     }
     $pdo->commit();
 };
-$limit = ['memory' => '256M'];
+// The default limit of PHP and of FOG_MEMORY_LIMIT.
+$limit = ['memory' => '128M'];
 $audit = $route('getVisibleCount', 'auditlog');
 $requestsOf = ['the page' => $agentPage, 'the REST route' => $agentRoute, 'the total' => $agentCount, 'the audit total' => $audit];
 $seed();
@@ -649,8 +650,13 @@ $copies(7900, array_fill_keys(['system_uuid', 'system_serial', 'board_serial', '
 $short = substr($long, 0, 64);
 $short = array_fill_keys(['system_uuid', 'system_serial', 'board_serial', 'chassis_asset'], $short) + ['memory_serials' => array_fill(0, 8, $short)];
 foreach (['the page' => $agentPage, 'the REST route' => $agentRoute] as $where => $request) {
-    $got = siteWalkRun(__FILE__, $pdo, 1, $request + ['memory' => '226M']);
+    $got = siteWalkRun(__FILE__, $pdo, 1, $request + ['memory' => '98M']);
     $rows = array_column((array)(json_decode($got['body'], true)['data'] ?? []), 'identity', 'id');
+    // The blocks are joined as one json_encode() writes the whole list.
+    $t->check(
+        "the answer of $where is the JSON of the whole list",
+        $got['body'] === json_encode(json_decode($got['body']), JSON_UNESCAPED_UNICODE)
+    );
     $t->check(
         "2000 large identities and 7900 cut ones leave 30 MB on $where, got " . count($rows) . ' ' . substr($got['body'], -120),
         json_decode($text, true) === ($rows[2999] ?? null)

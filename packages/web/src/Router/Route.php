@@ -7451,11 +7451,26 @@ class Route extends FOGBase
      *
      * A CSR and an identity can each fill 64 KB, and the enroll route is
      * public. So the rows are read in blocks, and an identity that is larger
-     * than a real agent sends is cut (_cutIdentity()).
+     * than a real agent sends is cut (_cutIdentity()). The answer is made in
+     * the same blocks, and it ends the request.
      *
      * @return void
      */
     public static function agentEnrollments()
+    {
+        HTTPResponseCodes::breakHead(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            HTTPResponseCodes::spoolRows(self::pendingEnrollments(), ['msg' => _('success')])
+        );
+    }
+    /**
+     * The rows of agentEnrollments(), up to 100 at a time.
+     *
+     * @throws \RuntimeException When a read fails.
+     *
+     * @return \Generator lists of rows
+     */
+    public static function pendingEnrollments()
     {
         $classVars = self::_classVars('agentenrollment');
         $table = $classVars['databaseTable'];
@@ -7476,11 +7491,11 @@ class Route extends FOGBase
         }
         $ids = array_map('intval', $ids);
         sort($ids);
-        $rows = [];
         $room = $cutRoom = self::ENROLLMENT_LIST;
         // The oldest rows. HostManagement::pendingAgents() says when more wait.
         foreach (array_chunk(array_slice($ids, 0, FOGManagerController::MAX_ROWS), 100) as $some) {
             $pending = self::getList('agentenrollment', ['id' => $some, 'state' => 'pending'], 'AND', 'id');
+            $rows = [];
             // Position in $rows => the MACs of an identity conflict.
             $conflicts = [];
             foreach ($pending as $row) {
@@ -7525,8 +7540,9 @@ class Route extends FOGBase
                 unset($hosts[$rows[$at]['hostID']]);
                 $rows[$at]['conflictHosts'] = array_values($hosts);
             }
+            unset($pending);
+            yield $rows;
         }
-        self::$data = ['data' => $rows, 'msg' => _('success')];
     }
     /**
      * About how many bytes a decoded identity uses in the admin's list.
