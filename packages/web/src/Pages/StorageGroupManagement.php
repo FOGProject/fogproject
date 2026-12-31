@@ -797,17 +797,17 @@ class StorageGroupManagement extends FOGPage
                 INPUT_POST,
                 'master'
             );
-            // A blank choice clears the master. A post with no choice at all
-            // is a mistake of its sender.
-            if (null === $master) {
+            // A blank choice clears the master. A post with no choice, or with
+            // one that is no node ID, is a mistake of its sender.
+            if (!is_string($master) || !preg_match('/^([1-9][0-9]*)?$/D', $master)) {
                 throw new \Exception(_('Choose a storage node. Nothing was changed.'));
             }
             try {
-                $replaced = $this->obj->setMasterNode($master ? (string)$master : '');
+                $replaced = $this->obj->setMasterNode($master);
             } catch (\PDOException $e) {
                 throw self::_nodesFailed($e);
             }
-            if ($master) {
+            if ('' !== $master) {
                 $this->editPostWarning = $this->_replacedText($replaced);
             }
         }

@@ -163,8 +163,8 @@ $group = static function (string $tab, array $post, ?array $seeded = null, ?call
     return [$status, $nodes(), $answer()];
 };
 $expect('the General tab of the group', $group('storagegroup-general', ['storagegroup' => 'one', 'description' => 'new']), [1 => '1/1', 2 => '1/1', 3 => '2/1'], '');
-$expect('the group page picks the first master', $group('storagegroup-storagenode', ['confirmmaster' => 1, 'master' => 1]), [1 => '1/1', 2 => '1/0', 3 => '2/1'], 'node2');
-$expect('the group page picks the second master', $group('storagegroup-storagenode', ['confirmmaster' => 1, 'master' => 2]), [1 => '1/0', 2 => '1/1', 3 => '2/1'], 'node1');
+$expect('the group page picks the first master', $group('storagegroup-storagenode', ['confirmmaster' => 1, 'master' => '1']), [1 => '1/1', 2 => '1/0', 3 => '2/1'], 'node2');
+$expect('the group page picks the second master', $group('storagegroup-storagenode', ['confirmmaster' => 1, 'master' => '2']), [1 => '1/0', 2 => '1/1', 3 => '2/1'], 'node1');
 
 // Group 1 has master 1, group 2 has master 2 and node 3.
 $move = static function (array $seeded, array $ids) use ($seed, $nodes) {
@@ -191,22 +191,22 @@ $t->check('two masters into a group that has none: the first by name stays the m
 $pick = static function ($master, array $seeded) use ($group) {
     return $group('storagegroup-storagenode', ['confirmmaster' => 1, 'master' => $master], $seeded);
 };
-$expect('the node that is the master already', $pick(1, [1 => [1, 1, 1], 2 => [1, 0, 1]]), [1 => '1/1', 2 => '1/0'], '');
-$expect('a disabled node that is the only master already', $pick(1, [1 => [1, 1, 0], 2 => [1, 0, 1]]), [1 => '1/1', 2 => '1/0'], '');
-$expect('the present master is disabled', $pick(2, [1 => [1, 1, 0], 2 => [1, 0, 1]]), [1 => '1/0', 2 => '1/1'], 'node1');
+$expect('the node that is the master already', $pick('1', [1 => [1, 1, 1], 2 => [1, 0, 1]]), [1 => '1/1', 2 => '1/0'], '');
+$expect('a disabled node that is the only master already', $pick('1', [1 => [1, 1, 0], 2 => [1, 0, 1]]), [1 => '1/1', 2 => '1/0'], '');
+$expect('the present master is disabled', $pick('2', [1 => [1, 1, 0], 2 => [1, 0, 1]]), [1 => '1/0', 2 => '1/1'], 'node1');
 $expect('a blank choice', $pick('', [1 => [1, 1, 1], 2 => [1, 0, 1]]), [1 => '1/0', 2 => '1/0'], '');
 $refused = static function ($what, array $got, int $status, array $want, string $says) use ($t) {
     $t->check("$what changes nothing: " . json_encode($got), $status === $got[0] && $want === $got[1] && false !== strpos($got[2], $says));
 };
-$refused('a disabled pick', $pick(2, [1 => [1, 1, 1], 2 => [1, 0, 0]]), 400, [1 => '1/1', 2 => '1/0'], 'Enable it first');
-$refused('a disabled pick of two masters', $pick(2, [1 => [1, 1, 1], 2 => [1, 1, 0]]), 400, [1 => '1/1', 2 => '1/1'], 'Enable it first');
-$refused('a node that moved to another group', $pick(2, [1 => [1, 1, 1], 2 => [2, 0, 1]]), 400, [1 => '1/1', 2 => '2/0'], 'is not in this storage group');
+$refused('a disabled pick', $pick('2', [1 => [1, 1, 1], 2 => [1, 0, 0]]), 400, [1 => '1/1', 2 => '1/0'], 'Enable it first');
+$refused('a disabled pick of two masters', $pick('2', [1 => [1, 1, 1], 2 => [1, 1, 0]]), 400, [1 => '1/1', 2 => '1/1'], 'Enable it first');
+$refused('a node that moved to another group', $pick('2', [1 => [1, 1, 1], 2 => [2, 0, 1]]), 400, [1 => '1/1', 2 => '2/0'], 'is not in this storage group');
 // The server refuses one write of the two, each in turn.
 foreach (['1' => 'the new master', '0' => 'the old master'] as $flag => $which) {
     $pdo->exec("CREATE TRIGGER `refuse_flag` BEFORE UPDATE ON `nfsGroupMembers` FOR EACH ROW"
         . " IF NEW.`ngmIsMasterNode` = '$flag' AND OLD.`ngmIsMasterNode` <> '$flag' THEN"
         . " SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused by the test'; END IF");
-    $refused("a failed write of $which", $pick(2, [1 => [1, 1, 1], 2 => [1, 0, 1]]), 500, [1 => '1/1', 2 => '1/0'], 'Storage Group Update Failed');
+    $refused("a failed write of $which", $pick('2', [1 => [1, 1, 1], 2 => [1, 0, 1]]), 500, [1 => '1/1', 2 => '1/0'], 'Storage Group Update Failed');
     if ('0' === (string)$flag) {
         // On the node page the node itself is written first.
         $refused('a node save that cannot change the other master', $edit([1 => [1, 0, 1], 2 => [1, 1, 1]], ['isMaster' => 'on']), 500, [1 => '1/0', 2 => '1/1'], 'Storage Node Update Failed');
@@ -214,6 +214,10 @@ foreach (['1' => 'the new master', '0' => 'the old master'] as $flag => $which) 
     $pdo->exec('DROP TRIGGER `refuse_flag`');
 }
 $refused('a post with no choice', $group('storagegroup-storagenode', ['confirmmaster' => 1], [1 => [1, 1, 1], 2 => [1, 0, 1]]), 400, [1 => '1/1', 2 => '1/0'], 'Choose a storage node');
+
+foreach ([['1'], '0', '-1', '1x', ' 1', "1\n", 'null'] as $bad) {
+    $refused('the choice ' . json_encode($bad), $pick($bad, [1 => [1, 1, 1], 2 => [1, 0, 1]]), 400, [1 => '1/1', 2 => '1/0'], 'Choose a storage node');
+}
 
 // Two nodes move into group 1. Node 3 goes there as a normal node, and node 2
 // stays the master. The write of node 2 fails, or another request holds node 1.

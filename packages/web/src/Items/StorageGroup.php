@@ -16,6 +16,7 @@ namespace FOG\Items;
 use FOG\Base\FOGController;
 use FOG\Db\PDODB;
 use FOG\Exception\DeployRefused;
+use FOG\Exception\ServerFault;
 use FOG\Managers\StorageNodeManager;
 use FOG\Net\NetworkScopes;
 use FOG\Router\HTTPResponseCodes;
@@ -732,6 +733,32 @@ class StorageGroup extends FOGController
         return $this->_madeNormal;
     }
     /**
+     * The given nodes that the user of this request may see. A plugin can hide
+     * nodes from a user, and lockRoles() reads each row.
+     *
+     * Call it in a transaction: a failed query throws there, and gives an empty
+     * list elsewhere.
+     *
+     * @param int[] $nodeIDs the node IDs
+     *
+     * @throws ServerFault when the nodes cannot be read
+     *
+     * @return int[]
+     */
+    private static function _visibleNodes(array $nodeIDs): array
+    {
+        $visible = [];
+        try {
+            // asValue(): a failure throws here. It does not end the request.
+            Route::asValue(static function () use ($nodeIDs, &$visible) {
+                $visible = Route::getIds('storagenode', ['id' => $nodeIDs]);
+            });
+        } catch (\Exception $e) {
+            throw new ServerFault(_('Storage Group Update Failed'), 0, $e);
+        }
+        return array_map('intval', (array)$visible);
+    }
+    /**
      * Adds nodes to this storage group
      *
      * The group keeps one master (#4582). When it has one, the nodes that move
@@ -741,7 +768,9 @@ class StorageGroup extends FOGController
      *
      * @param array $addArray the nodes to add
      *
-     * @throws \PDOException nothing is changed
+     * A node that the user may not see does not move.
+     *
+     * @throws \PDOException|ServerFault nothing is changed
      *
      * @return object
      */
@@ -749,11 +778,12 @@ class StorageGroup extends FOGController
     {
         $this->_madeNormal = self::$DB->retryTransaction(function () use ($addArray): array {
             $id = (int)$this->get('id');
-            $add = array_map('intval', (array)$addArray);
             $moved = [];
             $hasMaster = false;
             $arriving = [];
-            foreach (StorageNode::lockRoles() as $nodeID => $node) {
+            $nodes = StorageNode::lockRoles();
+            $add = self::_visibleNodes(array_map('intval', array_values((array)$addArray)));
+            foreach ($nodes as $nodeID => $node) {
                 $isMaster = 1 === (int)$node['master'] && 1 === (int)$node['enabled'];
                 if ($id === (int)$node['group']) {
                     $hasMaster = $hasMaster || $isMaster;
@@ -789,8 +819,9 @@ class StorageGroup extends FOGController
      * @param string $nodeID the node as posted; '' leaves the group with no master
      *
      * @throws \InvalidArgumentException code 400 for a node that is not in this
-     *                                   group, or is disabled; nothing is changed
-     * @throws \PDOException             nothing is changed
+     *                                   group, is hidden from the user, or is
+     *                                   disabled; nothing is changed
+     * @throws \PDOException|ServerFault nothing is changed
      *
      * @return string[] the nodes that are not a master any more, node ID => name
      */
@@ -808,7 +839,9 @@ class StorageGroup extends FOGController
             }
             $manager = new StorageNodeManager();
             if ('' !== $nodeID) {
-                if (!in_array($nodeID, array_map('strval', array_keys($members)), true)) {
+                if (!in_array($nodeID, array_map('strval', array_keys($members)), true)
+                    || !self::_visibleNodes([(int)$nodeID])
+                ) {
                     throw new \InvalidArgumentException(
                         _('This storage node is not in this storage group. Nothing was changed.'),
                         HTTPResponseCodes::HTTP_BAD_REQUEST
