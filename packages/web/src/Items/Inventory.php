@@ -130,6 +130,19 @@ class Inventory extends FOGController
         return $this->get('host');
     }
     /**
+     * An earlier version stored the HTML-escaped form of a value (#4546). The
+     * plain value that replaces it is the same value.
+     *
+     * @param string $old the stored text
+     * @param string $new the text that the save wrote
+     *
+     * @return bool
+     */
+    protected function onlyFormChanged(string $old, string $new): bool
+    {
+        return $old !== $new && $old === \Initiator::e($new);
+    }
+    /**
      * Cleanly represent the memory.
      *
      * @return string

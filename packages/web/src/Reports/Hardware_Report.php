@@ -53,6 +53,12 @@ use FOG\Router\Route;
 class Hardware_Report extends ReportManagement
 {
     /**
+     * Every other column is a value from the inventory row or the host name.
+     *
+     * @var array|null
+     */
+    protected static $markupColumns = ['hostLink'];
+    /**
      * How far back "recently inventoried" reaches when nobody has said.
      *
      * A quarter, matching Fleet Report, because the two are read together

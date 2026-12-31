@@ -1514,8 +1514,9 @@ class HardwareModelManagement extends FOGPage
      *
      * Each row names the manufacturer of the catalog the manufacturer string
      * resolves to, and the reason no rule gave the host a model, so Create
-     * rule can pre-fill the form. The inventory endpoint stores the strings
-     * HTML-escaped, so they are decoded here and the page escapes them once.
+     * rule can pre-fill the form. The inventory endpoint stored the strings
+     * HTML-escaped in earlier versions (#4546), so they are decoded here and
+     * the page escapes them once.
      *
      * @return void
      */

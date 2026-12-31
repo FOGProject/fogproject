@@ -34,6 +34,15 @@ class ReportManagement extends FOGPage
      */
     public $node = 'report';
     /**
+     * The columns whose cells hold markup that FOG made, or null when the
+     * report does not say. The CSV export strips tags from these only, so a
+     * stored value such as `A<b>9` keeps its text (#4546). With null it strips
+     * them from each cell that holds a tag.
+     *
+     * @var array|null
+     */
+    protected static $markupColumns = null;
+    /**
      * Loads custom reports.
      *
      * @return array
@@ -406,7 +415,10 @@ class ReportManagement extends FOGPage
             $row = (array) $row;
             $line = [];
             foreach ($cols as $col) {
-                $line[] = self::_exportCell($row[$col] ?? '');
+                $line[] = self::_exportCell(
+                    $row[$col] ?? '',
+                    null === static::$markupColumns || in_array($col, static::$markupColumns, true)
+                );
             }
             fputcsv($fh, $line);
         }
@@ -514,17 +526,18 @@ class ReportManagement extends FOGPage
      * costs nothing here; the node export, which import reads back, does
      * not quote.
      *
-     * @param mixed $value the row value
+     * @param mixed $value  the row value
+     * @param bool  $markup whether the column can hold markup that FOG made
      *
      * @return string
      */
-    private static function _exportCell($value)
+    private static function _exportCell($value, $markup = true)
     {
         if (is_array($value) || is_object($value)) {
             $value = json_encode($value, JSON_UNESCAPED_UNICODE);
         }
         $value = (string) $value;
-        if (1 === preg_match('#<\/?[a-z][a-z0-9]*(\s[^>]*)?\/?>#i', $value)) {
+        if ($markup && 1 === preg_match('#<\/?[a-z][a-z0-9]*(\s[^>]*)?\/?>#i', $value)) {
             $value = trim(
                 html_entity_decode(
                     strip_tags($value),

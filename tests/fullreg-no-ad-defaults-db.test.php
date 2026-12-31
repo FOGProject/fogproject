@@ -55,7 +55,10 @@ foreach (
     $p->setValue($reg, $value);
 }
 // FOS posts these base64-encoded; no doad, so no AD join is asked for.
-$_POST = array_map('base64_encode', ['host' => 'noad-host']);
+$_POST = array_map(
+    'base64_encode',
+    ['host' => 'noad-host', 'primaryuser' => 'P&U', 'other1' => 'O&1', 'other2' => 'O<2>']
+);
 $run = new \ReflectionMethod($reg, '_fullReg');
 $run->setAccessible(true);
 
@@ -91,6 +94,11 @@ $t->check(
     && '0' === (string)$row['hostEnforce']
     && in_array((string)$row['hostUseAD'], ['', '0'], true)
     && '' === $row['hostADDomain'] . $row['hostADOU'] . $row['hostADUser'] . $row['hostADPass']
+);
+$tags = $pdo->query('SELECT `iPrimaryUser`, `iOtherTag`, `iOtherTag1` FROM `inventory`')->fetchAll(\PDO::FETCH_NUM);
+$t->check(
+    'the user and the tags are stored plain (#4546) (got: ' . json_encode($tags) . ')',
+    [['P&U', 'O&1', 'O<2>']] === $tags
 );
 
 $t->finish();

@@ -91,10 +91,11 @@ $host = static function ($id, $name, $mac, $serial) use ($pdo) {
     $pdo->prepare('INSERT INTO `inventory` (`iHostID`, `iSysserial`) VALUES (?, ?)')->execute([$id, $serial]);
 };
 /** Runs one request. The FOS endpoints get base64, the others plain values. */
-$run = static function ($case, array $post, $macHost = 0) use ($db) {
+$run = static function ($case, array $post, $macHost = 0, array $plain = []) use ($db) {
     if ('.php' === substr($case, -4)) {
         $post = array_map('base64_encode', $post);
     }
+    $post += $plain;
 
     return problemCgi(
         __FILE__,
@@ -125,7 +126,7 @@ $adapter = '02:45:46:00:00:01';
 $host(1, 'adapter-owner', $adapter, 'OWNER-1');
 
 // 1. The report: a new computer on the adapter registers, and its inventory
-//    is stored. The other values keep their form.
+//    is stored. The other values are stored plain too.
 $serial = 'A&B <9> "x" \'y\'';
 $escaped = 'A&amp;B &lt;9&gt; &quot;x&quot; &#039;y&#039;';
 $r = $run('auto.register.php', ['mac' => $adapter, 'sysserial' => $serial]);
@@ -137,13 +138,30 @@ $r = $run('inventory.php', [
     'sysserial' => $serial,
     'mbserial' => 'M&B',
     'caseasset' => 'T&G',
+    'sysuuid' => 'U&U-1',
     'sysman' => 'R&D',
+    'other1' => 'O&1',
+    'primaryUser' => 'P&U',
+    'hdinfo' => 'Model=H&D "x", FwRev=F&W, SerialNo=S&N',
 ]);
 $t->check('the inventory of the new host is accepted, got ' . $said($r), 'Done' === trim($r['body']));
 $t->check('the inventory stores the plain serial, got ' . $stored($new), $serial === $stored($new));
 $t->check('the inventory stores the plain board serial', 'M&B' === $stored($new, 'iMbserial'));
 $t->check('the inventory stores the plain asset tag', 'T&G' === $stored($new, 'iCaseasset'));
-$t->check('a value that is not an identity keeps its form', 'R&amp;D' === $stored($new, 'iSysman'));
+foreach ([
+    'iSystemUUID' => 'U&U-1',
+    'iSysman' => 'R&D',
+    'iOtherTag' => 'O&1',
+    'iPrimaryUser' => 'P&U',
+    'iHdmodel' => 'H&D "x"',
+    'iHdfirmware' => 'F&W',
+    'iHdserial' => 'S&N',
+] as $column => $plain) {
+    $t->check(
+        "the inventory stores a plain $column, got " . $stored($new, $column),
+        0 === strcasecmp($plain, $stored($new, $column))
+    );
+}
 $t->check('the owner of the adapter keeps its inventory', 'OWNER-1' === $stored(1));
 
 // 2. Host 50 has a row from an earlier version. Every path finds it.
@@ -185,5 +203,27 @@ foreach (['C&amp;D-7', 'C&D-8', 'C%D-7', 'C&%-7', 'CD-7'] as $other) {
     $t->check("the inventory of $other is refused, got " . $said($r), 'Done' !== trim($r['body']));
 }
 $t->check('the refused posts changed nothing', 'C&D-7' === $stored(50) && 'OWNER-1' === $stored(1));
+
+// 4. A value that only changes its form gets no audit row. A new value does.
+$pdo->exec("UPDATE `inventory` SET `iSysman` = 'R&amp;D', `iSysproduct` = 'P&amp;Q' WHERE `iHostID` = 50");
+$pdo->exec('DELETE FROM `auditChange`');
+$r = $run('inventory.php', ['mac' => $adapter, 'sysserial' => 'C&D-7', 'sysman' => 'R&D', 'sysproduct' => 'P&R']);
+$t->check('the inventory makes the old values plain, got ' . $said($r), 'R&D' === $stored(50, 'iSysman'));
+$changes = $pdo->query(
+    "SELECT `acField`, `acOldValue`, `acNewValue` FROM `auditChange` WHERE `acSubjectType` = 'inventory'"
+    . " AND `acField` LIKE 'sys%'"
+)->fetchAll(\PDO::FETCH_NUM);
+$t->check(
+    'only the new value has an audit row, got ' . json_encode($changes),
+    [['sysproduct', 'P&amp;Q', 'P&R']] === $changes
+);
+
+// 5. A plain value with a byte that is not UTF-8 does not lose the inventory.
+$r = $run('inventory.php', ['mac' => $adapter, 'sysserial' => 'C&D-7'], 0, ['sysman' => "Caf\xE9 & <Co>"]);
+$t->check('a value that is not UTF-8 is accepted, got ' . $said($r), 'Done' === trim($r['body']));
+$t->check(
+    'its bad byte is U+FFFD and the rest stays plain, got ' . $stored(50, 'iSysman'),
+    "Caf\u{FFFD} & <Co>" === $stored(50, 'iSysman')
+);
 
 $t->finish();

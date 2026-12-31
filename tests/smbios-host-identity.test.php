@@ -555,6 +555,7 @@ foreach ([
     ['A&B', 'A&amp;B', false, 'the machine reports the escaped text'],
     ['A&amp;C', 'A&B', false, 'escaped, another serial'],
     ['A&amp;amp;B', 'A&B', false, 'escaped twice'],
+    ['A&amp;B&amp;C', 'A&amp;B&C', true, 'an earlier version did not escape an entity again'],
     ["A&amp;\u{FFFD}", "A&\xFF", false, 'a byte that is not UTF-8'],
 ] as list($stored, $reported, $want, $label)) {
     $t->check("same: $label", $want === SmbiosIdentity::same($stored, $reported));
@@ -569,9 +570,42 @@ $t->check(
         SmbiosIdentity::usable(['sysuuid' => $uuidA, 'caseasset' => 'T&G']),
         [
             ['hostID' => 1, 'sysuuid' => $uuidA, 'caseasset' => 'T&G'],
-            ['hostID' => 2, 'sysuuid' => $uuidA, 'caseasset' => 'T&amp;G']
+            ['hostID' => 2, 'caseasset' => 'T&amp;G'],
+            ['hostID' => 3, 'sysuuid' => $uuidA]
         ]
     )
+);
+// The inventory holds the plain text, so the host page and the report charts
+// escape it.
+$bad = '"><img src=x onerror=alert(1)>';
+$t->check(
+    'makeInput() escapes the value',
+    false !== strpos(
+        \FOG\Base\FOGPage::makeInput('form-control', 'sysserial', '', 'text', 'sysserial', $bad),
+        'value="&quot;&gt;&lt;img src=x onerror=alert(1)&gt;"'
+    )
+);
+$chart = (string)\FOG\Base\FOGPage::renderChartPanel('c', 'T', ['labels' => [$bad]]);
+$t->check(
+    'renderChartPanel() puts no markup of a label in the page',
+    false === strpos($chart, '<img') && false !== strpos($chart, '\u003Cimg')
+);
+$t->check(
+    'pick: one serial on two hosts, plain and escaped, is a tie',
+    null === SmbiosIdentity::pick(
+        ['sysserial' => 'A&B'],
+        [['hostID' => 1, 'sysserial' => 'A&B'], ['hostID' => 2, 'sysserial' => 'A&amp;B']]
+    )
+);
+$t->check(
+    'primaryMatch: an escaped serial is a match',
+    SmbiosIdentity::primaryMatch(['sysserial' => 'A&B'], ['sysserial' => 'A&amp;B'])
+    && !SmbiosIdentity::primaryMatch(['sysserial' => 'A&B'], ['sysserial' => 'A&amp;C'])
+);
+$t->check(
+    'movedModules: an escaped serial is the same machine',
+    !SmbiosIdentity::movedModules(['mbserial' => 'A&amp;B'], ['mbserial' => 'A&B'])
+    && SmbiosIdentity::movedModules(['mbserial' => 'A&amp;C'], ['mbserial' => 'A&B'])
 );
 $t->check(
     'storedForms: both forms only where they differ',

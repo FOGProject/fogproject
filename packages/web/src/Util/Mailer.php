@@ -257,6 +257,9 @@ class Mailer
         // relay rule written for it keeps matching. An admin who wants a
         // different one adds -f to sendmail_path in php.ini. No setting
         // value reaches the sendmail command line (CVE-2016-10033 class).
+        // The subject can hold text that a computer posted (#4546). mail() keeps
+        // a line break with a space after it, so the breaks go first.
+        $subject = preg_replace('/[\x00-\x1F\x7F]+/', ' ', (string)$subject);
         return mail($to, $subject, $body, $headers);
     }
 }

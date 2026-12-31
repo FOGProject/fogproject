@@ -248,6 +248,9 @@ final class SmbiosIdentity
      * is never decoded. So a machine that reports `A&amp;B` does not match a
      * stored `A&B`.
      *
+     * Two hosts that hold one serial, one plain and one escaped, both match.
+     * They are a tie for pick(), as two equal rows are.
+     *
      * @param mixed $stored   the value from the inventory row
      * @param mixed $reported the value the machine reported
      *
@@ -718,17 +721,16 @@ final class SmbiosIdentity
         if (empty($filter) || empty($rows)) {
             return null;
         }
-        $want = $filter;
-        if (isset($want['caseasset'])) {
+        if (isset($filter['caseasset'])) {
             $tagHosts = [];
             foreach ($rows as $row) {
                 $row = (array)$row;
-                if (self::same($row['caseasset'] ?? '', $want['caseasset'])) {
+                if (self::same($row['caseasset'] ?? '', $filter['caseasset'])) {
                     $tagHosts[(int)($row['hostID'] ?? 0)] = true;
                 }
             }
             if (count($tagHosts) > 1) {
-                unset($want['caseasset']);
+                unset($filter['caseasset']);
             }
         }
         $best = 0;
@@ -737,7 +739,7 @@ final class SmbiosIdentity
         foreach ($rows as $row) {
             $row = (array)$row;
             $matched = [];
-            foreach ($want as $field => $value) {
+            foreach ($filter as $field => $value) {
                 if (self::same($row[$field] ?? '', $value)) {
                     $matched[$field] = true;
                 }
@@ -747,7 +749,7 @@ final class SmbiosIdentity
             // Moved modules: the fingerprint says nothing about a host that
             // a serial proves is another machine.
             if (isset($matched[self::MEMORY_FIELD])
-                && self::movedModules($row, $want)
+                && self::movedModules($row, $filter)
             ) {
                 unset($matched[self::MEMORY_FIELD]);
             }
