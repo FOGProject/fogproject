@@ -65,6 +65,14 @@ class MacTie extends \Exception
      * @var string[]
      */
     public $free = [];
+    /**
+     * Whether register mode proves that the computer is new: no host matches
+     * its hardware, and its serial contradicts every tied host. Set by
+     * HostManager::settleMacTie().
+     *
+     * @var bool
+     */
+    public $proven = false;
 
     /**
      * @param string $message    the text for an administrator, with the host IDs
@@ -85,6 +93,16 @@ class MacTie extends \Exception
         $this->macs = array_values(array_map('strval', $macs));
         $this->additional = $additional;
         $this->unread = $unread;
+    }
+
+    /**
+     * Whether no host has the first MAC address of the computer.
+     *
+     * @return bool
+     */
+    public function firstIsFree(): bool
+    {
+        return [] !== $this->free && strtolower($this->macs[0]) === $this->free[0];
     }
 
     /**

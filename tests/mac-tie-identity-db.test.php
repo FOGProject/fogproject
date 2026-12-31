@@ -370,7 +370,7 @@ $owners = static function () use ($pdo): array {
 $made = static function () use ($pdo): array {
     return $pdo->query('SELECT hmMAC FROM hostMAC WHERE hmHostID > 3 ORDER BY 1')->fetchAll(\PDO::FETCH_COLUMN);
 };
-foreach (['none' => [NIC, DOCK], 'second' => [NIC, FREE, DOCK]] as $place => $macs) {
+foreach (['none' => [NIC, DOCK], 'second' => [NIC, FREE, DOCK], 'first' => [FREE, NIC, DOCK]] as $place => $macs) {
     foreach (
         [
             'register' => ['register', $proof],
@@ -382,7 +382,8 @@ foreach (['none' => [NIC, DOCK], 'second' => [NIC, FREE, DOCK]] as $place => $ma
             'register, a tied host with a placeholder serial' => ['register', "INSERT INTO inventory (iHostID, iSysserial) VALUES (2, 'To Be Filled By O.E.M.')"],
         ] as $what => list($mode, $sql)
     ) {
-        $new = 'register' === $what;
+        // No host has the first MAC: a new computer in every mode.
+        $new = 'register' === $what || 'first' === $place;
         $label = "$what, a new computer on two shared adapters, free MAC: $place";
         $reset($mode, 0);
         if ('' !== $sql) {
@@ -394,7 +395,7 @@ foreach (['none' => [NIC, DOCK], 'second' => [NIC, FREE, DOCK]] as $place => $ma
         $result = $new ? 'a new host' : 'refused';
         $follow = $new && 'none' === $place;
         $count = $new ? 1 : 0;
-        $menu = $new || 'second' === $place;
+        $menu = $new || 'none' !== $place;
         $t->check("boot, $label: " . ($menu ? 'the menu' : 'the message') . $show($r), 200 === $r['status']
             && $menu === (false === strpos($r['body'], $sorry)) && $menu === (false !== strpos($r['body'], ':MENU'))
             && false === strpos($r['body'], 'zz-') && 1 === count($tieLines($r)));
@@ -407,6 +408,10 @@ foreach (['none' => [NIC, DOCK], 'second' => [NIC, FREE, DOCK]] as $place => $ma
             && [] === array_intersect($mine, [NIC, DOCK]) && ('none' === $place || [] === array_diff($mine, [FREE]))
             && (0 === $count) === (0 === strpos($r['body'], $sorry)));
         $t->check("service/auto.register.php, $label: no MAC moves", $had === $owners());
+        if ('register' === $what) {
+            $t->check("service/auto.register.php, $label: the new host has its hardware identity", [[$hardware['no host']['uuid'], $hardware['no host']['serial']]]
+                === $pdo->query('SELECT iSystemUUID, iSysserial FROM inventory WHERE iHostID > 3')->fetchAll(\PDO::FETCH_NUM));
+        }
         if ($follow) {
             $id = (int)$pdo->query('SELECT MAX(hostID) FROM hosts')->fetchColumn();
             $name = (string)$pdo->query("SELECT hostName FROM hosts WHERE hostID = $id")->fetchColumn();
@@ -554,15 +559,20 @@ foreach ($answers as $mode => $cases) {
         $t->check("boot, $label: one log line" . $show($r), 1 === count($lines)
             && ('a host outside the tie' !== $match || 'off' === $mode || false !== strpos($lines[0], 'zz-other')));
         foreach (['first' => [FREE, NIC, DOCK], 'second' => [NIC, FREE, DOCK]] as $place => $macs) {
+            // The host of the hardware gets the free MAC, as an additional one.
+            $attach = '' !== $host && 'log' !== $mode && 'first' === $place;
             $new = '' === $host && 'first' === $place;
             $text = '' !== $host ? "This machine already registered as $host" : $sorry;
             $r = $register($macs, $hardware[$match], 'service/man.hostexists.php');
             $t->check("service/man.hostexists.php, $label, the free MAC is $place" . $show($r), 0 === strpos($r['body'], $new ? '#!ok' : $text));
             $r = $register($macs, $hardware[$match]);
             $t->check("service/auto.register.php, $label, the free MAC is $place: " . ($new ? 'a new host with that MAC only' : $text) . $show($r),
-                ($new ? [[1, 1, 4]] : []) === array_map(static function ($one) {
+                ($new ? [[1, 1, 4]] : ($attach ? [[0, 0, 3]] : [])) === array_map(static function ($one) {
                     return array_map('intval', $one);
                 }, $owner()) && ($new || 0 === strpos($r['body'], $text)));
+            $with = $pdo->query("SELECT hostName FROM hosts JOIN hostMAC ON hmHostID = hostID WHERE hostID < 4 AND hmMAC = '" . FREE . "'")->fetchAll(\PDO::FETCH_COLUMN);
+            $t->check("service/auto.register.php, $label, the free MAC is $place: " . ($attach ? "$host gets it" : 'no host gets it'), ($attach ? [$host] : []) === $with);
+            $pdo->exec("DELETE FROM hostMAC WHERE hmHostID < 4 AND hmMAC = '" . FREE . "'");
             $t->check("service/auto.register.php, $label, the free MAC is $place: no MAC moves", $had === $owners());
             $reset($mode, 0);
         }

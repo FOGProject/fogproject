@@ -181,13 +181,15 @@ class HostManager extends FOGManagerController
             && (in_array($smbiosID, $tie->hostIDs, true)
             || ($agent ? $allOthers : SmbiosIdentity::enforces($mode)));
         $new = false;
-        if (!$unread && !$counts && !$agent && $tie->additional) {
+        if (!$unread && !$agent && $tie->additional) {
+            // Registration can also add the free MACs to the host that counts.
             $tie->free = self::_freeMacs($tie->macs);
-            $tie->unread = $unread = $queries !== PDODB::$failedQueries;
-            $proven = 'register' === $mode && $smbiosID < 1 && $allOthers;
-            $new = !$unread && ($proven || ('boot' === $source
-                ? [] !== $tie->free
-                : [] !== $tie->free && strtolower($tie->macs[0]) === $tie->free[0]));
+            if (!$counts) {
+                $tie->unread = $unread = $queries !== PDODB::$failedQueries;
+                $tie->proven = !$unread && 'register' === $mode && $smbiosID < 1 && $allOthers;
+                $new = !$unread && ($tie->proven
+                    || ('boot' === $source ? [] !== $tie->free : $tie->firstIsFree()));
+            }
         }
         $name = function ($hostID) {
             return sprintf(

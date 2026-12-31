@@ -102,7 +102,9 @@ sure, and only when told to.**
    - `log`: a unique match on one of the tied hosts is the answer. The MACs
      give no answer here that the firmware could overrule. A match on another
      host is no answer.
-   - `enforce` and `register`: a unique match wins, as in decision 3.
+   - `enforce` and `register`: a unique match wins, as in decision 3. At
+     registration that host also gets the free MACs, as in decision 7, when no
+     host has the first MAC of the list and the tie is of additional MACs only.
    - `off`: the firmware is not read, so there is no answer.
    - In every mode, a match whose stored serial contradicts the reported one
      is no answer. A copied UUID names a host that the computer is not. This
@@ -118,7 +120,13 @@ sure, and only when told to.**
      firmware and the reported serial contradicts every tied host. A tied host
      with no usable serial proves nothing. Boot shows the menu of an
      unregistered computer. Registration makes a new host, as for one shared
-     adapter (forum 18319).
+     adapter (forum 18319), and stores the firmware with it.
+
+     Before #4506, a serial that contradicted only the host of the first MAC
+     was enough. So a computer that `register` took as new is now refused when
+     another tied host has no stored serial. An administrator then runs an
+     inventory on that host, which stores its serial, or removes the MAC of the
+     shared adapter from it. The computer can then register.
    - Without that proof, registration makes a new host only when no host has
      the first MAC of the list. FOS sends its interfaces in the order of the
      kernel. When a tied host has the first MAC, registration refuses: the
