@@ -26,13 +26,14 @@ $(function() {
         return byte.charCodeAt(0);
       }))),
       biosForm = $('#hardwaremodel-bios-form'),
-      profileChoice = $('#bios-profile-choice'),
       observationChoice = $('#bios-profile-observation'),
       profileName = $('#bios-profile-name'),
       modelDefault = $('#bios-profile-default'),
       biosStatus = $('#bios-profile-status'),
       controls = $('#bios-profile-settings'),
       saveProfile = $('#bios-profile-save'),
+      renameProfile = $('#bios-profile-rename'),
+      deleteProfile = $('#bios-profile-delete'),
       evidence = [],
       activeHead = null,
       selectedObservation = null,
@@ -43,15 +44,11 @@ $(function() {
     }
 
     function sameTarget(a, b) {
-      return ['vendor', 'model', 'variant', 'firmware', 'provider'].every(function(key) {
+      return ['vendor', 'model', 'variant', 'provider'].every(function(key) {
         return a[key] === b[key];
       });
     }
 
-    option(profileChoice, '', editor.labels.new);
-    editor.profiles.forEach(function(profile, index) {
-      option(profileChoice, index, profile.name + ' · ' + profile.revision);
-    });
     option(observationChoice, '', editor.labels.snapshot);
     editor.observations.forEach(function(observation) {
       Object.keys(observation.providers).forEach(function(provider) {
@@ -107,7 +104,7 @@ $(function() {
         option(mode, 'required', editor.labels.required);
         option(mode, 'optional', editor.labels.optional);
         value.attr('aria-labelledby', id).val(preset ? preset.value : field.current).appendTo(valueCell);
-        if (!preset || value.val() !== null) {
+        if (!preset || (value.val() !== null && (!preset.type || preset.type === field.type))) {
           missingManaged.delete(field.id);
         }
         mode.val(preset ? preset.mode : 'unmanaged').prop('disabled', !saveProfile.length);
@@ -123,8 +120,9 @@ $(function() {
       saveProfile.prop('disabled', missingManaged.size > 0);
     }
 
-    profileChoice.on('change', function() {
-      activeHead = profileChoice.val() === '' ? null : editor.profiles[Number(profileChoice.val())];
+    function selectProfile(profile) {
+      activeHead = profile;
+      renameProfile.add(deleteProfile).prop('disabled', !activeHead);
       profileName.val(activeHead ? activeHead.name : '').prop('readonly', !!activeHead || !saveProfile.length);
       modelDefault.prop('checked', !!(activeHead && activeHead.default));
       if (activeHead) {
@@ -132,6 +130,37 @@ $(function() {
         observationChoice.val(match < 0 ? '' : String(match));
       }
       drawBiosSettings();
+    }
+
+    bios.on('click', '.bios-profile-open', function() {
+      var id = Number($(this).attr('data-profile'));
+      selectProfile(editor.profiles.find(function(profile) { return profile.id === id; }));
+    });
+    $('#bios-profile-new').on('click', function() { selectProfile(null); });
+
+    function postProfile(action, body, done) {
+      $('#bios-profile-id').val(activeHead ? activeHead.id : '');
+      $('#bios-profile-action').val(action);
+      $('#bios-profile-body').val(JSON.stringify(body));
+      biosForm.processForm(function(error) {
+        if (error) {
+          if (done) { done(); }
+        } else {
+          window.location.reload();
+        }
+      });
+    }
+    renameProfile.on('click', function() {
+      if (!activeHead) { return; }
+      bootbox.prompt({title: editor.labels.rename, value: activeHead.name, callback: function(name) {
+        if (name !== null && name.trim() !== '') { postProfile('rename', {name: name}); }
+      }});
+    });
+    deleteProfile.on('click', function() {
+      if (!activeHead) { return; }
+      bootbox.confirm(editor.labels.archive, function(ok) {
+        if (ok) { postProfile('delete', {}); }
+      });
     });
     observationChoice.on('change', drawBiosSettings);
     biosForm.on('submit', function(event) {
@@ -139,32 +168,31 @@ $(function() {
       if (!selectedObservation || saveProfile.prop('disabled')) {
         return;
       }
-      var desired = Object.create(null);
+      var desired = [];
       entries.forEach(function(entry) {
         if (entry.mode.val() !== 'unmanaged') {
           var value = entry.value.val();
-          desired[entry.field.id] = {
-            mode: entry.mode.val(),
-            value: entry.field.type === 'integer' ? Number(value) : value
+          var record = {
+            id: entry.field.id,
+            mode: entry.mode.val()
           };
+          if (entry.field.type === 'integer') {
+            record.integerValue = Number(value);
+          } else {
+            record.textValue = value;
+          }
+          desired.push(record);
         }
       });
-      $('#bios-profile-body').val(JSON.stringify({
+      saveProfile.prop('disabled', true);
+      postProfile('save', {
         observation: selectedObservation.id,
         provider: selectedObservation.snapshot.target.provider,
         name: profileName.val(),
         expectedRevision: activeHead ? activeHead.revision : 0,
         default: modelDefault.prop('checked'),
         desired: desired
-      }));
-      saveProfile.prop('disabled', true);
-      biosForm.processForm(function(error) {
-        if (error) {
-          saveProfile.prop('disabled', false);
-        } else {
-          window.location.reload();
-        }
-      });
+      }, function() { saveProfile.prop('disabled', false); });
     });
   }
 

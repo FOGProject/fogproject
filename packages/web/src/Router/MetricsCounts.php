@@ -121,7 +121,8 @@ final class MetricsCounts extends FOGBase
         29 => 'firmware_inventory',
         30 => 'firmware_update',
         31 => 'network_discovery',
-        32 => 'secure_boot_dbx_update'
+        32 => 'secure_boot_dbx_update',
+        33 => 'bios_profile_read_and_compare'
     ];
     /**
      * Asks the nodes. Only a test sets it. Null is NodeProbe::ask().

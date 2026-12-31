@@ -49,27 +49,23 @@ final class V2OpenAPI extends FOGBase
         'BiosProfileStatus',
         'BiosProfileSettingStatus',
         'BiosProfileChange',
-        'BiosProfileChangeDesired',
+        'BiosProfileRename',
         'BiosProfileValue',
-        'BiosProfileRevisionProfileDesired',
+        'BiosProfileDesiredValue',
         'BiosProfileObservationProviderTarget',
         'BiosProfileRevisionProfileTarget',
         'BiosProfileRevisionProfile',
-        'BiosProfileCatalogProfileProfile',
         'BiosProfileRevision',
         'BiosProfileCatalog',
         'BiosProfileCatalogProfile',
         'BiosProfileCatalogObservation',
-        'BiosProfileCatalogObservationProviders',
+        'BiosProfileObservationPage',
         'BiosProfileObservationProvider',
         'BiosProfileCapability',
         'BiosProfileCapabilityType',
         'BiosProfileCapabilityAccess',
         'BiosProfileSaved',
-        'BiosProfileTaskStart',
-        'BiosProfileTaskQueued',
         'BiosProfileTaskResult',
-        'BiosProfileTaskResultSettings',
         'BiosProfileTaskSettingResult',
     ];
 
@@ -477,7 +473,12 @@ final class V2OpenAPI extends FOGBase
         if (false !== strpos($route['path'], '{id}')) {
             $parameters[] = 'Id';
         }
-        if ('list' === $op || 'peerExport' === $op || 'liveList' === $op) {
+        foreach (['ProfileId', 'RevisionId'] as $parameter) {
+            if (strpos($route['path'], '{' . lcfirst($parameter) . '}') !== false) {
+                $parameters[] = $parameter;
+            }
+        }
+        if (in_array($op, ['list', 'peerExport', 'liveList', 'listBiosProfileObservations'], true)) {
             array_push($parameters, 'Limit', 'Cursor');
         } elseif ('get' === $op) {
             $parameters[] = 'IfNoneMatch';
@@ -598,12 +599,6 @@ final class V2OpenAPI extends FOGBase
         if ($parameters) {
             $operation['parameters'] = $parameters;
         }
-        if ($op === 'getBiosProfileRevision') {
-            $operation['parameters'][] = [
-                'name' => 'revision', 'in' => 'query', 'required' => true,
-                'schema' => ['type' => 'integer', 'minimum' => 1],
-            ];
-        }
         $bodies = [
             'create' => $name . 'Create',
             'replace' => $name . 'Replace',
@@ -612,7 +607,8 @@ final class V2OpenAPI extends FOGBase
             'removeAgentSeat' => 'AgentSeatRemoval',
             'setFirmwareMinimum' => 'FirmwareMinimumChange',
             'saveBiosProfile' => 'BiosProfileChange',
-            'queueBiosProfileTask' => 'BiosProfileTaskStart',
+            'saveBiosProfileRevision' => 'BiosProfileChange',
+            'renameBiosProfile' => 'BiosProfileRename',
             'importWim' => 'ImageWimImport',
             'createWimEdition' => 'ImageWimEditionCreate',
             'changeEngine' => 'ImageEngineChange',
@@ -663,10 +659,13 @@ final class V2OpenAPI extends FOGBase
             'openapi' => 'The server makes the document for each request, so it has the resources of the installed plugins too.',
             'serverInformation' => 'A fact that the server does not know is null.',
             'getFirmwareMinimums' => 'Each entry has the GUID of a device, the lowest version that is accepted, and the format of that version.',
-            'getBiosProfiles' => 'Lists named BIOS profiles and capability observations the caller may see.',
+            'getBiosProfiles' => 'Lists named BIOS profiles for this model.',
+            'listBiosProfileObservations' => 'Lists BIOS capability observations the caller may see, newest first.',
             'getBiosProfileRevision' => 'Returns an immutable revision of this hardware model.',
-            'saveBiosProfile' => 'Requires hardwaremodel.edit and access to the selected host observation. An outdated revision is refused.',
-            'queueBiosProfileTask' => 'Requires tasktype.33. Queues a registered read-only BIOS profile task.',
+            'saveBiosProfile' => 'Requires biosprofile.edit and access to the selected host observation.',
+            'saveBiosProfileRevision' => 'Requires biosprofile.edit and access to the selected host observation. An outdated revision is refused.',
+            'renameBiosProfile' => 'Changes the name without changing any saved revision.',
+            'deleteBiosProfile' => 'Archives the profile and clears its model default if selected.',
             'getBiosProfileResult' => 'Returns the result recorded for this registered BIOS profile task.',
             'getPools' => 'Answers each storage node of the image that the caller can see, with the storage pool that has the files now and the other storage pools of that node. `job` is the move that runs now. The server asks no storage node.',
             'list' => 'Answers one page of the objects that the caller can see, and `page.nextCursor` gives the next page.',
@@ -771,7 +770,10 @@ final class V2OpenAPI extends FOGBase
             'getBiosProfiles' => 'List named profile heads and scoped BIOS capability observations.',
             'getBiosProfileRevision' => 'Read a specific immutable revision of this hardware model.',
             'saveBiosProfile' => 'Create a revision using an authorized BIOS capability observation.',
-            'queueBiosProfileTask' => 'Queue a registered read-only BIOS discovery or profile comparison.',
+            'saveBiosProfileRevision' => 'Save a new revision of a BIOS profile.',
+            'renameBiosProfile' => 'Rename a BIOS profile.',
+            'deleteBiosProfile' => 'Archive a BIOS profile.',
+            'listBiosProfileObservations' => 'List scoped BIOS capability observations.',
             'getBiosProfileResult' => 'Read the recorded observation outcome for a registered BIOS profile task.',
             'uploadSnapinFiles' => 'Put snapin files on the master node of the storage group.',
             'serverInformation' => 'Get the version and the facts of the server that answers.',
@@ -885,23 +887,33 @@ final class V2OpenAPI extends FOGBase
                 array_push($errors, '400', '404', '409');
                 break;
             case 'getBiosProfiles':
-                $out = ['200' => ['description' => 'Profile heads and scoped observations.', 'content' => $ref('BiosProfileCatalog')]];
+                $out = ['200' => ['description' => 'Profile heads.', 'content' => $ref('BiosProfileCatalog')]];
                 $errors[] = '404';
+                break;
+            case 'listBiosProfileObservations':
+                $out = ['200' => ['description' => 'A page of scoped observations.', 'content' => $ref('BiosProfileObservationPage')]];
+                array_push($errors, '404', '422');
                 break;
             case 'getBiosProfileRevision':
                 $out = ['200' => ['description' => 'The immutable model revision.', 'content' => $ref('BiosProfileRevision')]];
-                array_push($errors, '400', '404');
+                $errors[] = '404';
                 break;
             case 'getBiosProfileResult':
                 $out = ['200' => ['description' => 'The recorded result for the task.', 'content' => $ref('BiosProfileTaskResult')]];
                 $errors[] = '404';
                 break;
             case 'saveBiosProfile':
-            case 'queueBiosProfileTask':
+            case 'saveBiosProfileRevision':
                 $out = ['201' => [
-                    'description' => 'The new revision or task identifier.',
-                    'content' => $ref($op === 'saveBiosProfile' ? 'BiosProfileSaved' : 'BiosProfileTaskQueued'),
+                    'description' => 'The profile and new revision identifiers.',
+                    'headers' => $location,
+                    'content' => $ref('BiosProfileSaved'),
                 ]];
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'renameBiosProfile':
+            case 'deleteBiosProfile':
+                $out = ['204' => ['description' => 'The change was saved.']];
                 array_push($errors, '400', '404', '409');
                 break;
             case 'replace':
@@ -1017,7 +1029,7 @@ final class V2OpenAPI extends FOGBase
                 ? ' Or GitHub did not give the FOS releases (`upstream.unavailable`). The list is never empty for that.'
                 : ' Or the storage node does not answer (`storagenode.unavailable`). The list is never empty for that.';
         }
-        if ('delete' === $op && !$read) {
+        if (('delete' === $op && !$read) || in_array($op, ['renameBiosProfile', 'deleteBiosProfile'], true)) {
             $texts['422'] = 'A field or a query parameter is not valid, and `errors` names each one. Or the '
                 . 'request has an If-Match (`request.if_match_refused`): no operation gives the tag of this object.';
         }
@@ -1821,6 +1833,7 @@ final class V2OpenAPI extends FOGBase
     {
         $texts = [
             'taskTypeID' => 'The id of the task type, from /task-types.',
+            'biosProfileRevisionID' => 'BIOS Profile Read and Compare only: omit for the model default, or use zero for discovery alone.',
             'deploySnapins' => 'true for every snapin of the host, or the id of one. An All Snapins task '
                 . 'without it runs every snapin. A Single Snapin task must name one snapin. For both, a value '
                 . 'that is not usable answers 400.',
@@ -1862,7 +1875,7 @@ final class V2OpenAPI extends FOGBase
             if ('conflicts' === $key) {
                 $schema = self::_enum($schemas, V2Routes::noun($class) . 'Conflicts', V2Handler::CONFLICTS);
             }
-            if ('generation' === $key) {
+            if ('generation' === $key || 'biosProfileRevisionID' === $key) {
                 $schema['minimum'] = 0;
                 $schema['maximum'] = 2147483647;
             }
@@ -2038,14 +2051,22 @@ final class V2OpenAPI extends FOGBase
                 'name' => ['type' => 'string', 'maxLength' => 128],
                 'expectedRevision' => ['type' => 'integer', 'minimum' => 0],
                 'default' => ['type' => 'boolean'],
-                'desired' => ['$ref' => '#/components/schemas/BiosProfileChangeDesired'],
+                'desired' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/BiosProfileValue']],
             ], ['observation', 'provider', 'name', 'expectedRevision', 'default', 'desired']),
-            'BiosProfileChangeDesired' => ['type' => 'object', 'additionalProperties' => ['$ref' => '#/components/schemas/BiosProfileValue']],
+            'BiosProfileRename' => self::_object(['name' => ['type' => 'string', 'maxLength' => 128]], ['name']),
             'BiosProfileValue' => self::_object([
+                'id' => ['type' => 'string'],
                 'mode' => ['$ref' => '#/components/schemas/BiosProfileMode'],
-                'value' => ['type' => ['string', 'integer']],
-            ], ['mode']),
-            'BiosProfileRevisionProfileDesired' => ['type' => 'object', 'additionalProperties' => ['$ref' => '#/components/schemas/BiosProfileValue']],
+                'textValue' => ['type' => 'string'],
+                'integerValue' => ['type' => 'integer'],
+            ], ['id', 'mode']),
+            'BiosProfileDesiredValue' => self::_object([
+                'id' => ['type' => 'string'],
+                'mode' => ['$ref' => '#/components/schemas/BiosProfileMode'],
+                'type' => ['$ref' => '#/components/schemas/BiosProfileCapabilityType'],
+                'textValue' => ['type' => 'string'],
+                'integerValue' => ['type' => 'integer'],
+            ], ['id', 'mode', 'type']),
             'BiosProfileObservationProviderTarget' => self::_object([
                 'vendor' => ['type' => 'string'],
                 'model' => ['type' => 'string'],
@@ -2053,32 +2074,40 @@ final class V2OpenAPI extends FOGBase
                 'firmware' => ['type' => 'string'],
                 'provider' => ['$ref' => '#/components/schemas/BiosProfileProvider'],
             ], ['vendor', 'model', 'variant', 'firmware', 'provider']),
-            'BiosProfileRevisionProfileTarget' => ['$ref' => '#/components/schemas/BiosProfileObservationProviderTarget'],
+            'BiosProfileRevisionProfileTarget' => self::_object([
+                'vendor' => ['type' => 'string'],
+                'model' => ['type' => 'string'],
+                'variant' => ['type' => 'string'],
+                'provider' => ['$ref' => '#/components/schemas/BiosProfileProvider'],
+            ], ['vendor', 'model', 'variant', 'provider']),
             'BiosProfileRevisionProfile' => self::_object([
                 'target' => ['$ref' => '#/components/schemas/BiosProfileRevisionProfileTarget'],
-                'desired' => ['$ref' => '#/components/schemas/BiosProfileRevisionProfileDesired'],
+                'desired' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/BiosProfileDesiredValue']],
             ], ['target', 'desired']),
-            'BiosProfileCatalogProfileProfile' => ['$ref' => '#/components/schemas/BiosProfileRevisionProfile'],
             'BiosProfileRevision' => self::_object([
                 'revision' => ['type' => 'integer'],
                 'profile' => ['$ref' => '#/components/schemas/BiosProfileRevisionProfile'],
             ], ['revision', 'profile']),
             'BiosProfileCatalog' => self::_object([
                 'profiles' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/BiosProfileCatalogProfile']],
-                'observations' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/BiosProfileCatalogObservation']],
-            ], ['profiles', 'observations']),
+            ], ['profiles']),
             'BiosProfileCatalogProfile' => self::_object([
+                'id' => ['type' => 'integer'],
                 'name' => ['type' => 'string'],
                 'default' => ['type' => 'boolean'],
                 'revision' => ['type' => 'integer'],
-                'profile' => ['$ref' => '#/components/schemas/BiosProfileCatalogProfileProfile'],
-            ], ['name', 'default', 'revision', 'profile']),
+                'profile' => ['$ref' => '#/components/schemas/BiosProfileRevisionProfile'],
+            ], ['id', 'name', 'default', 'revision', 'profile']),
             'BiosProfileCatalogObservation' => self::_object([
                 'id' => ['type' => 'integer'],
                 'observedAt' => ['type' => 'string', 'format' => 'date-time'],
-                'providers' => ['$ref' => '#/components/schemas/BiosProfileCatalogObservationProviders'],
+                'providers' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/BiosProfileObservationProvider']],
             ], ['id', 'observedAt', 'providers']),
-            'BiosProfileCatalogObservationProviders' => ['type' => 'object', 'additionalProperties' => ['$ref' => '#/components/schemas/BiosProfileObservationProvider']],
+            'BiosProfileObservationPage' => self::_object([
+                'data' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/BiosProfileCatalogObservation']],
+                'page' => ['$ref' => '#/components/schemas/Page'],
+                'links' => ['$ref' => '#/components/schemas/PageLinks'],
+            ], ['data', 'page', 'links']),
             'BiosProfileObservationProvider' => self::_object([
                 'target' => ['$ref' => '#/components/schemas/BiosProfileObservationProviderTarget'],
                 'settings' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/BiosProfileCapability']],
@@ -2096,32 +2125,29 @@ final class V2OpenAPI extends FOGBase
                 'type' => ['$ref' => '#/components/schemas/BiosProfileCapabilityType'],
                 'access' => ['$ref' => '#/components/schemas/BiosProfileCapabilityAccess'],
                 'choices' => ['type' => 'array', 'items' => ['type' => 'string']],
-                'current' => ['type' => ['string', 'integer', 'null']],
+                'textValue' => ['type' => 'string'],
+                'integerValue' => ['type' => 'integer'],
                 'min' => ['type' => 'integer', 'nullable' => true],
                 'max' => ['type' => 'integer', 'nullable' => true],
                 'step' => ['type' => 'integer', 'nullable' => true],
                 'minLength' => ['type' => 'integer', 'nullable' => true],
                 'maxLength' => ['type' => 'integer', 'nullable' => true],
-            ], ['provider', 'id', 'label', 'type', 'access', 'choices', 'current', 'min', 'max', 'step', 'minLength', 'maxLength']),
+            ], ['provider', 'id', 'label', 'type', 'access', 'choices', 'min', 'max', 'step', 'minLength', 'maxLength']),
             'BiosProfileSaved' => self::_object([
+                'id' => ['type' => 'integer'],
                 'revision' => ['type' => 'integer'],
-            ], ['revision']),
-            'BiosProfileTaskStart' => self::_object([
-                'revision' => ['type' => 'integer', 'nullable' => true, 'minimum' => 0, 'description' => 'Omit for the model default, or use zero for discovery alone.'],
-            ], []),
-            'BiosProfileTaskQueued' => self::_object([
-                'task' => ['type' => 'integer'],
-            ], ['task']),
+            ], ['id', 'revision']),
             'BiosProfileTaskResult' => self::_object([
                 'revision' => ['type' => 'integer'],
                 'status' => ['$ref' => '#/components/schemas/BiosProfileStatus'],
-                'settings' => ['$ref' => '#/components/schemas/BiosProfileTaskResultSettings'],
-            ], ['revision', 'status', 'settings']),
-            'BiosProfileTaskResultSettings' => ['type' => 'object', 'additionalProperties' => ['$ref' => '#/components/schemas/BiosProfileTaskSettingResult']],
+                'settings' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/BiosProfileTaskSettingResult']],
+                'observedTargets' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/BiosProfileObservationProviderTarget']],
+            ], ['revision', 'status', 'settings', 'observedTargets']),
             'BiosProfileTaskSettingResult' => self::_object([
+                'id' => ['type' => 'string'],
                 'mode' => ['$ref' => '#/components/schemas/BiosProfileMode'],
                 'status' => ['$ref' => '#/components/schemas/BiosProfileSettingStatus'],
-            ], ['mode', 'status']),
+            ], ['id', 'mode', 'status']),
             'FirmwareMinimumList' => self::_object([
                 'minimums' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/FirmwareMinimum']],
             ], ['minimums']),
@@ -2555,6 +2581,8 @@ final class V2OpenAPI extends FOGBase
                 'required' => true,
                 'schema' => ['type' => 'integer', 'minimum' => 1],
             ],
+            'ProfileId' => ['name' => 'profileId', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'integer', 'minimum' => 1]],
+            'RevisionId' => ['name' => 'revisionId', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'integer', 'minimum' => 1]],
             'Limit' => [
                 'name' => 'limit',
                 'in' => 'query',

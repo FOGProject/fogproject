@@ -10,6 +10,11 @@ use FOG\Items\User;
 use FOG\Net\ReportToken;
 use FOG\Net\TaskBootArm;
 use FOG\Router\RouteBiosProfiles;
+use FOG\Router\ApiVersion;
+use FOG\Router\ReadScope;
+use FOG\Router\RouteRequest;
+use FOG\Router\V2Handler;
+use FOG\Router\V2Routes;
 use FOG\Util\BiosProfileCatalog;
 use FOG\Util\BiosProfileTask;
 
@@ -39,6 +44,8 @@ $step = require __DIR__ . '/../packages/web/commons/schema-named/gh4069-bios-pro
 foreach ($step['run']() as $statement) {
     if (is_string($statement)) {
         $pdo->exec($statement);
+    } else {
+        $statement();
     }
 }
 $pdo->exec("INSERT INTO `hardwareModels` (`hwmID`, `hwmName`) VALUES (1,'Fixture model'),(2,'Other model')");
@@ -69,6 +76,22 @@ $read = static function (string $current) use ($target): array {
 };
 $desired = ['Beep' => ['mode' => 'required', 'value' => 'Enable']];
 $r1 = BiosProfileCatalog::save(1, 'Quiet', 0, true, $target, $desired, $read('Enable'));
+$queue = static function (string $class, int $id, ?int $revision = null): array {
+    [$route] = V2Routes::match('POST', '/' . $class . 's/' . $id . '/tasks');
+    ApiVersion::setV2(true);
+    $body = (object)['taskTypeId' => 33, 'wol' => false];
+    if ($revision !== null) {
+        $body->biosProfileRevisionId = $revision;
+    }
+    $previousBody = FogTestHarness::getStatic(RouteRequest::class, '_body');
+    RouteRequest::useBody($body);
+    try {
+        return V2Handler::handle(ReadScope::forRoute('task', $class), $route, $id)[1]['tasks'];
+    } finally {
+        FogTestHarness::setStatic(RouteRequest::class, '_body', $previousBody);
+        ApiVersion::setV2(false);
+    }
+};
 $address = '192.0.2.2';
 $start = static function (int $id) use ($address): string {
     $task = new Task($id);
@@ -78,11 +101,11 @@ $start = static function (int $id) use ($address): string {
 };
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*'], 2 => ['host.view', 'hardwaremodel.view']]);
 FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(2));
-$checks->check('view cannot queue this native task', 403 === $status(static function () {
-    BiosProfileTask::queue(1, null);
+$checks->check('view cannot queue this native task', 403 === $status(static function () use ($queue) {
+    $queue('host', 1);
 }));
 FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(1));
-$task = BiosProfileTask::queue(1, null);
+$task = $queue('host', 1)[0]['id'];
 $host = new Host(1);
 $token = $start($task);
 $first = BiosProfileTask::exchange($host, $task, $token, $address, null, null);
@@ -93,10 +116,11 @@ $r2 = BiosProfileCatalog::save(
     true,
     $target,
     ['Beep' => ['mode' => 'optional', 'value' => 'Disable']],
-    $read('Enable')
+    $read('Enable'),
+    BiosProfileCatalog::profileOfRevision($r1)
 );
 $checks->check('start resolves its immutable queued revision', $first['revision'] === $r1 && $r2 !== $r1);
-$json = (string)json_encode($read('Disable'));
+$json = (string)json_encode(['firmware' => 'V2'] + $read('Disable'));
 $checks->check('wrong host is refused', 403 === $status(static function () use ($task, $token, $address, $r1, $json) {
     BiosProfileTask::exchange(new Host(2), $task, $token, $address, $r1, $json);
 }));
@@ -114,27 +138,38 @@ $checks->check('a renewed native token ends the old attempt', 403 === $status(st
 $checks->check('the new token needs its own start', 409 === $status(static function () use ($host, $task, $replacement, $address, $r1, $json) {
     BiosProfileTask::exchange($host, $task, $replacement, $address, $r1, $json);
 }));
-BiosProfileTask::exchange($host, $task, $replacement, $address, null, null);
-$result = BiosProfileTask::exchange($host, $task, $replacement, $address, $r1, $json);
+$changedIP = '192.0.2.3';
+$checks->check('the default policy refuses a new report address', 403 === $status(static function () use ($host, $task, $replacement, $changedIP) {
+    BiosProfileTask::exchange($host, $task, $replacement, $changedIP, null, null);
+}));
+FOGBase::setSetting('FOG_FOS_SECRETS_REQUIRE_BOOT_IP', '0');
+$checks->check('disabling IP matching still refuses the former boot token', 403 === $status(static function () use ($host, $task, $token, $changedIP) {
+    BiosProfileTask::exchange($host, $task, $token, $changedIP, null, null);
+}));
+BiosProfileTask::assertCheckIn(new Task($task), $host, $task, $replacement, $changedIP);
+BiosProfileTask::exchange($host, $task, $replacement, $changedIP, null, null);
+$result = BiosProfileTask::exchange($host, $task, $replacement, $changedIP, $r1, $json);
+FOGBase::setSetting('FOG_FOS_SECRETS_REQUIRE_BOOT_IP', '1');
 $checks->check('fresh read uses R1 and reports the changed required value', $result['revision'] === $r1
-    && $result['settings']->Beep === ['mode' => 'required', 'status' => 'different']);
+    && $result['settings']->Beep === ['mode' => 'required', 'status' => 'different']
+    && $result['observedTargets'][0]['firmware'] === 'V2');
 $checks->check('the result ends the native task', (int)(new Task($task))->get('stateID') === (int)TaskState::getCompleteState());
 $checks->check('the result also wrote capability provenance', count(BiosProfileCatalog::editor(1)['observations']) === 1);
-$catalog = RouteBiosProfiles::read(1)[1];
+$catalog = RouteBiosProfiles::observations(1, 24, '')[1];
 $payload = (object)[
-    'observation' => $catalog['observations'][0]['id'],
+    'observation' => $catalog['data'][0]['id'],
     'provider' => 'thinklmi',
     'name' => 'API fixture profile',
     'expectedRevision' => 0,
     'default' => false,
-    'desired' => (object)['Beep' => (object)['mode' => 'optional', 'value' => 'Disable']],
+    'desired' => [(object)['id' => 'Beep', 'mode' => 'optional', 'textValue' => 'Disable']],
 ];
 $checks->check('the v2 profile writer resolves capabilities on the server', RouteBiosProfiles::saveBody(1, $payload) > $r2);
 $checks->check('a capability observation cannot cross a model boundary', 404 === $status(static function () use ($payload) {
     RouteBiosProfiles::saveBody(2, $payload);
 }));
 FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(2));
-$checks->check('the v2 profile writer requires the model edit permission', 403 === $status(static function () use ($payload) {
+$checks->check('the v2 profile writer requires the dedicated permission', 403 === $status(static function () use ($payload) {
     RouteBiosProfiles::saveBody(1, $payload);
 }));
 FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(1));
@@ -144,7 +179,7 @@ $checks->check('the result also uses the native history', 1 === (int)$pdo->query
 $checks->check('a repeat cannot record another observation', 409 === $status(static function () use ($host, $task, $replacement, $address, $r1, $json) {
     BiosProfileTask::exchange($host, $task, $replacement, $address, $r1, $json);
 }));
-$second = BiosProfileTask::queue(2, $r2);
+$second = $queue('host', 2, $r2)[0]['id'];
 $other = new Host(2);
 $token = $start($second);
 BiosProfileTask::exchange($other, $second, $token, $address, null, null);
@@ -167,9 +202,34 @@ $checks->check('a canceled task cannot restart', 409 === $status(static function
     BiosProfileTask::exchange($other, $second, $token, $address, null, null);
 }));
 
+$pdo->exec("INSERT INTO `groups` (`groupID`, `groupName`) VALUES (1, 'fixture group')");
+$pdo->exec('INSERT INTO `groupMembers` (`gmGroupID`, `gmHostID`) VALUES (1, 1), (1, 2)');
+$pdo->exec('UPDATE `hosts` SET `hostHardwareModelID` = NULL WHERE `hostID` = 2');
+$count = (int)$pdo->query('SELECT COUNT(*) FROM `biosProfileTasks`')->fetchColumn();
+try {
+    $queue('group', 1, $r2);
+    $checks->check('a member without a model refuses the batch', false);
+} catch (Exception $refusal) {
+    $checks->check('a member without a model refuses the batch by name',
+        strpos($refusal->getMessage(), 'fixture-two') !== false
+        && (int)$pdo->query('SELECT COUNT(*) FROM `biosProfileTasks`')->fetchColumn() === $count);
+}
+$pdo->exec('UPDATE `hosts` SET `hostHardwareModelID` = 1 WHERE `hostID` = 2');
+$members = $queue('group', 1, $r2);
+$checks->check('the native group route starts both participants', count($members) === 2);
+foreach ($members as $member) {
+    $memberTask = new Task($member['id']);
+    $memberHost = (int)$memberTask->get('hostID');
+    $binding = $pdo->query('SELECT `bptRevisionID` FROM `biosProfileTasks` WHERE `bptTaskID` = ' . $member['id']);
+    $checks->check('group participant pins the revision', (int)$binding->fetchColumn() === $r2);
+    $groupToken = $start($member['id']);
+    BiosProfileTask::assertCheckIn(new Task($member['id']), new Host($memberHost), $member['id'], $groupToken, $address);
+    $pdo->exec('UPDATE `tasks` SET `taskStateID` = ' . (int)TaskState::getCancelledState() . ' WHERE `taskID` = ' . $member['id']);
+}
+
 $runtime = getenv('FOG_A1_RUNTIME_SCRIPT');
 if ($runtime !== false && is_file($runtime)) {
-    $runtimeTask = BiosProfileTask::queue(1, $r2);
+    $runtimeTask = $queue('host', 1, $r2)[0]['id'];
     TaskBootArm::arm($runtimeTask, '127.0.0.1', true, 'fixture-one');
     $runtimeToken = ReportToken::forTask(new Task($runtimeTask), true);
     $socket = stream_socket_server('tcp://127.0.0.1:0');
@@ -214,4 +274,47 @@ if ($runtime !== false && is_file($runtime)) {
         proc_close($server);
     }
 }
+
+$put = $pdo->prepare(
+    'INSERT INTO `biosProfileObservations` (`bpoTaskID`, `bpoHostID`, `bpoModelID`, `bpoObserved`, `bpoBody`) '
+    . 'SELECT ?, ?, 1, `bpoObserved`, `bpoBody` FROM `biosProfileObservations` WHERE `bpoTaskID` = ?'
+);
+for ($i = 100; $i < 130; ++$i) {
+    $put->execute([$i, 1, $task]);
+    $put->execute([$i + 100, 2, $task]);
+}
+$pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`) VALUES (10,'fixture-a'),(11,'fixture-b')");
+$pdo->exec('INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (10,1),(11,2)');
+$pdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (10,2)');
+foreach (['_sitesInUse' => null, '_userSites' => [], '_unreadableSites' => [], '_catchAll' => []] as $prop => $value) {
+    FogTestHarness::setStatic('SiteScope', $prop, $value);
+}
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*'], 2 => ['host.view', 'hardwaremodel.view', 'biosprofile.edit']]);
+FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(2));
+$page1 = RouteBiosProfiles::observations(1, 24, '')[1];
+$page2 = RouteBiosProfiles::observations(1, 24, $page1['page']['nextCursor'])[1];
+$previous = RouteBiosProfiles::observations(1, 24, $page2['page']['prevCursor'])[1];
+$checks->check('scope filters the total before paginating',
+    $page1['page']['total'] === (int)$pdo->query('SELECT COUNT(*) FROM `biosProfileObservations` WHERE `bpoHostID`=1')->fetchColumn()
+    && $page1['page']['returned'] === 24 && $page1['page']['prevCursor'] === null);
+$checks->check('the next page is stable and has a path back to the first',
+    $page2['page']['nextCursor'] === null && count($page2['data']) > 0
+    && !array_intersect(array_column($page1['data'], 'id'), array_column($page2['data'], 'id'))
+    && $previous['data'] === $page1['data']);
+$checks->check('an empty model has an empty page with no continuation',
+    RouteBiosProfiles::observations(2, 24, '')[1]['page']['nextCursor'] === null
+    && RouteBiosProfiles::observations(2, 24, '')[1]['data'] === []);
+$checks->check('a scoped holder of biosprofile.edit cannot change a shared profile', 403 === $status(static function () use ($r2) {
+    BiosProfileCatalog::change(1, BiosProfileCatalog::profileOfRevision($r2), 'Refused name');
+}));
+FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(1));
+$last = $queue('host', 1, $r2)[0]['id'];
+$lastToken = $start($last);
+$checks->check('the native model delete detaches active profiles', (new \FOG\Items\HardwareModel(1))->destroy()
+    && BiosProfileCatalog::revision(1) === null);
+$detachedHost = new Host(1);
+BiosProfileTask::exchange($detachedHost, $last, $lastToken, $address, null, null);
+$lastReport = BiosProfileTask::exchange($detachedHost, $last, $lastToken, $address, $r2, $json);
+$checks->check('the scheduled revision still finishes after the model is deleted', $lastReport['revision'] === $r2
+    && $lastReport['status'] === 'compared');
 $checks->finish();

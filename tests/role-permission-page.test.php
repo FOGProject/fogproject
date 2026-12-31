@@ -217,7 +217,7 @@ foreach ($x->query("//table[@id='role-perm-table']/tbody/tr") as $tr) {
     $groups[$group][] = explode('.', $box ? $box->getAttribute('value') : '?')[0];
 }
 $wantGroups = [
-    'Inventory' => ['host', 'group', 'task', 'regprofile', 'hardwaremodel'],
+    'Inventory' => ['host', 'group', 'task', 'regprofile', 'hardwaremodel', 'biosprofile'],
     'Imaging' => ['image', 'postdownload', 'fossecret', 'ipxe', 'winpe', 'bootpin'],
     'Infrastructure' => [
         'storagegroup', 'storagenode', 'nodeshare', 'syncpath',
@@ -260,7 +260,7 @@ $maintainer = [
     'bundle.view', 'bundle.create', 'bundle.edit',
     'printer.view', 'printer.create', 'printer.edit',
     'regprofile.view', 'regprofile.create', 'regprofile.edit',
-    'hardwaremodel.view', 'hardwaremodel.create', 'hardwaremodel.edit',
+    'hardwaremodel.view', 'hardwaremodel.create', 'hardwaremodel.edit', 'biosprofile.edit',
     'task.view', 'task.task',
     'module.view', 'storagenode.view', 'storagegroup.view',
     'ipxe.view', 'service.view', 'report.view'

@@ -7,7 +7,7 @@ return [
         return [
             'CREATE TABLE IF NOT EXISTS `hardwareModelBiosProfiles` ( '
             . '`hbpID` int(11) NOT NULL AUTO_INCREMENT, '
-            . '`hbpModelID` int(11) NOT NULL, '
+            . '`hbpModelID` int(11) DEFAULT NULL, '
             . '`hbpName` varchar(128) NOT NULL, '
             . '`hbpDefaultModelID` int(11) DEFAULT NULL, '
             . 'PRIMARY KEY (`hbpID`), UNIQUE KEY `hbpModelName` (`hbpModelID`,`hbpName`), '
@@ -26,7 +26,7 @@ return [
             . '`bpoID` int(11) NOT NULL AUTO_INCREMENT, '
             . '`bpoTaskID` int(11) NOT NULL, '
             . '`bpoHostID` int(11) NOT NULL, '
-            . '`bpoModelID` int(11) NOT NULL, '
+            . '`bpoModelID` int(11) DEFAULT NULL, '
             . '`bpoObserved` bigint NOT NULL, '
             . '`bpoBody` mediumtext NOT NULL, '
             . 'PRIMARY KEY (`bpoID`), KEY `bpoModelID` (`bpoModelID`), '

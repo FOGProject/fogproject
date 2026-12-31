@@ -706,16 +706,6 @@ final class V2Service extends FOGBase
     {
         $id = (int)$entity->get('id');
         switch ($op) {
-            case 'getBiosProfiles':
-                return RouteBiosProfiles::read($id);
-            case 'getBiosProfileRevision':
-                return RouteBiosProfiles::revision($id);
-            case 'saveBiosProfile':
-                return RouteBiosProfiles::save($id);
-            case 'queueBiosProfileTask':
-                return RouteBiosProfiles::queue($id);
-            case 'getBiosProfileResult':
-                return RouteBiosProfiles::result($id);
             case 'getFirmwareMinimums':
                 return [HTTPResponseCodes::HTTP_SUCCESS, ['minimums' => FirmwareCompliance::minimums($id)], []];
             case 'setFirmwareMinimum':

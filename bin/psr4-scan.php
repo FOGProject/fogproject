@@ -238,6 +238,10 @@ const TABLE = [
     'FirmwareApproval' => 'Util',
     // Firmware minimum comparison and model-level report evaluation.
     'FirmwareCompliance' => 'Util',
+    'BiosProfileCatalog' => 'Util',
+    'BiosProfileComparison' => 'Util',
+    'BiosProfileTask' => 'Util',
+    'RouteBiosProfiles' => 'Router',
     'FirmwareObservation' => 'Util',
     // The firmware update that follows a deploy (#3147). It sits beside
     // FirmwareApproval, whose setting it reads.

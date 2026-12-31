@@ -269,6 +269,13 @@ foreach ($map as $rel) {
  *   own schema() in the fog-plugins repo, not by a core step.
  */
 $expected = [
+    'biosProfileObservations.bpoHostID',
+    'biosProfileObservations.bpoModelID',
+    'biosProfileTasks.bptRevisionID',
+    'biosProfileTasks.bptTaskID',
+    'hardwareModelBiosProfiles.hbpDefaultModelID',
+    'hardwareModelBiosProfiles.hbpModelID',
+    'hardwareModelBiosProfileRevisions.hbrProfileID',
     // Group 1
     'groupMembers.gmHostID',
     'groupMembers.gmGroupID',

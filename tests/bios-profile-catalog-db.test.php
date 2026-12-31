@@ -35,13 +35,13 @@ $report = $target + ['schema' => 1, 'settings' => $settings];
 $enable = ['KeyboardBeep' => ['mode' => 'required', 'value' => 'Enable']];
 $disable = ['KeyboardBeep' => ['mode' => 'required', 'value' => 'Disable']];
 
-FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*'], 2 => ['hardwaremodel.view']]);
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*'], 2 => ['hardwaremodel.view', 'hardwaremodel.edit']]);
 FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(2));
 try {
     BiosProfileCatalog::save(1, 'Refused', 0, true, $target, $enable, $report);
     requireCatalogResult(false, 'Model viewing does not grant profile editing');
 } catch (Exception $exception) {
-    requireCatalogResult($exception->getCode() === 403, 'The edit requires native hardware model permission');
+    requireCatalogResult($exception->getCode() === 403, 'Model editing does not grant profile editing');
 }
 FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(1));
 
@@ -49,7 +49,8 @@ requireCatalogResult(BiosProfileCatalog::revision(1) === null, 'A model has no d
 $initial = BiosProfileCatalog::save(1, 'Quiet', 0, true, $target, $disable, $report);
 $pinned = BiosProfileCatalog::revision(1);
 requireCatalogResult($pinned !== null && $pinned['id'] === $initial, 'Resolve the new default');
-$updated = BiosProfileCatalog::save(1, 'Quiet', $initial, true, $target, $enable, $report);
+$id = BiosProfileCatalog::profileOfRevision($initial);
+$updated = BiosProfileCatalog::save(1, 'Quiet', $initial, true, $target, $enable, $report, $id);
 requireCatalogResult($updated !== $initial, 'Edits append revisions');
 requireCatalogResult(BiosProfileCatalog::revision(1, $initial) === $pinned, 'An already pinned revision cannot change');
 requireCatalogResult(BiosProfileCatalog::revision(1, $initial) !== BiosProfileCatalog::revision(1), 'Default uses the new head');
@@ -57,11 +58,11 @@ requireCatalogResult(BiosProfileCatalog::revision(2, $initial) === null, 'Revisi
 
 $other = BiosProfileCatalog::save(1, 'Diagnostic', 0, true, $target, [], $report);
 requireCatalogResult((BiosProfileCatalog::revision(1)['id'] ?? null) === $other, 'A second profile may own the default');
-BiosProfileCatalog::save(1, 'Diagnostic', $other, false, $target, [], $report);
+BiosProfileCatalog::save(1, 'Diagnostic', $other, false, $target, [], $report, BiosProfileCatalog::profileOfRevision($other));
 requireCatalogResult(BiosProfileCatalog::revision(1) === null, 'Default can be cleared without deleting a revision');
 
 try {
-    BiosProfileCatalog::save(1, 'Quiet', $initial, false, $target, $disable, $report);
+    BiosProfileCatalog::save(1, 'Quiet', $initial, false, $target, $disable, $report, $id);
     requireCatalogResult(false, 'Stale edits must fail');
 } catch (RuntimeException $exception) {
     requireCatalogResult($exception->getCode() === 409, 'Stale edits fail with a conflict');
@@ -78,5 +79,13 @@ $count = $pdo->query('SELECT COUNT(*) FROM `hardwareModelBiosProfileRevisions`')
 requireCatalogResult($count !== false && (int)$count->fetchColumn() === 4, 'Failed saves leave the catalog unchanged');
 $audits = $pdo->query("SELECT COUNT(*) FROM `auditLog` WHERE `alType` = 'hardwaremodel.biosprofile'");
 requireCatalogResult($audits !== false && (int)$audits->fetchColumn() === 4, 'Each saved revision is audited');
+BiosProfileCatalog::change(1, $id, 'Renamed');
+$profiles = array_column(BiosProfileCatalog::profiles(1), null, 'id');
+requireCatalogResult($profiles[$id]['name'] === 'Renamed' && $profiles[$id]['revision'] === $updated, 'Rename keeps the ID and head revision');
+requireCatalogResult(BiosProfileCatalog::revision(1, $initial, $id) === $pinned, 'Revision resolution binds the profile ID');
+requireCatalogResult(BiosProfileCatalog::revision(1, $initial, BiosProfileCatalog::profileOfRevision($other)) === null, 'A foreign profile ID cannot read the revision');
+BiosProfileCatalog::change(1, $id, null);
+requireCatalogResult(BiosProfileCatalog::revision(1, $initial, $id) === null, 'An archived profile is absent from the model resource');
+requireCatalogResult(BiosProfileCatalog::pinnedRevision($initial) === $pinned, 'Archiving preserves task revision lookup');
 echo "PASS BIOS profile catalog\n";
 FogTestHarness::verdict();

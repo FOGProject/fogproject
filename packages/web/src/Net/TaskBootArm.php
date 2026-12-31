@@ -279,6 +279,16 @@ class TaskBootArm extends FOGBase
             return true;
         }
     }
+
+    /**
+     * A registered report always needs an armed boot. The site setting
+     * controls whether the report must come from that boot's address.
+     */
+    public static function reportAddressMatches(string $boot, string $address): bool
+    {
+        return $boot !== '' && $address !== ''
+            && ($boot === $address || !self::_matchRequired(self::defaultIo()));
+    }
     /**
      * The default seams: the FOG database, the clock and the fault log.
      *

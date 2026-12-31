@@ -59,6 +59,15 @@ final class RouteTasking extends FOGBase
         self::_requireFound($class);
         $tids = Route::getIds('tasktype', false);
         $task = RouteRequest::_requestObject();
+        $profileRevision = null;
+        if (ApiVersion::isV2() && property_exists($task, 'biosProfileRevisionID')) {
+            $profileRevision = $task->biosProfileRevisionID;
+            if (($task->taskTypeID ?? null) !== \FOG\Items\TaskType::BIOS_PROFILE_COMPARE
+                || !is_int($profileRevision) || $profileRevision < 0
+            ) {
+                throw RouteProblem::message(_('Choose a BIOS profile revision for a BIOS profile task.'), 400);
+            }
+        }
         try {
             Authorization::assertTaskType(
                 $task->taskTypeID ?? 0,
@@ -298,8 +307,11 @@ final class RouteTasking extends FOGBase
                 $packageArgs[] = 0;
                 $packageArgs[] = false;
                 $packageArgs[] = $firmwareFirst;
-                if (null !== $generation) {
+                if (null !== $generation || null !== $profileRevision) {
                     $packageArgs[] = $generation;
+                }
+                if (null !== $profileRevision) {
+                    $packageArgs[] = $profileRevision;
                 }
             }
             if ($class instanceof Group) {
@@ -318,6 +330,9 @@ final class RouteTasking extends FOGBase
                 $packageArgs[] = $firmwareFirst;
                 // Slot 24: null is Current.
                 $packageArgs[] = $generation;
+                if (null !== $profileRevision) {
+                    $packageArgs[] = $profileRevision;
+                }
             }
             // A host may already hold a task, and a snapin task converts it
             // and makes none. Read its id before the call to tell the two.

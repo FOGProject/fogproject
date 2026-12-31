@@ -14,7 +14,25 @@ final class BiosProfileComparison
     private const MAX_VALUE_BYTES = 256;
     private const MAX_INTEGER = 999999999;
     private const PROVIDERS = ['thinklmi', 'hp-bioscfg', 'dell-wmi-sysman'];
+    private const STABLE_TARGET = ['vendor', 'model', 'variant', 'provider'];
     private const TARGET_FIELDS = ['vendor', 'model', 'variant', 'firmware', 'provider'];
+
+    /** @param array<string, mixed> $target */
+    public static function targetIdentity(array $target): array
+    {
+        return array_intersect_key($target, array_flip(self::STABLE_TARGET));
+    }
+
+    /** Compare model variant and provider independently of the observed firmware. */
+    public static function targetMatches(array $expected, array $observed): bool
+    {
+        foreach (self::STABLE_TARGET as $field) {
+            if (!self::text($expected[$field] ?? null) || $expected[$field] !== ($observed[$field] ?? null)) {
+                return false;
+            }
+        }
+        return true;
+    }
 
     /**
      * Project a machine report to the catalog format. Keep observations from
@@ -181,7 +199,9 @@ final class BiosProfileComparison
      */
     public static function compare(array $target, array $desired, array $report): array
     {
-        $settings = self::settings($target, $report);
+        $settings = self::targetMatches($target, $report + ['provider' => $target['provider'] ?? null])
+            ? self::settings(self::targetIdentity($target) + ['firmware' => $report['firmware'] ?? null], $report)
+            : null;
         $result = [];
         foreach ($desired as $id => $entry) {
             $mode = array_key_exists('mode', $entry) ? $entry['mode'] : 'unmanaged';
@@ -194,7 +214,10 @@ final class BiosProfileComparison
                 $status = 'unmanaged';
             } elseif ($mode === 'invalid' || $settings === null) {
                 $status = 'unknown';
-            } elseif ($setting === null || !self::accepts($value, $setting)) {
+            } elseif ($setting === null
+                || (isset($entry['type']) && $entry['type'] !== ($setting['type'] ?? null))
+                || !self::accepts($value, $setting)
+            ) {
                 $status = 'unsupported';
             } elseif (!self::accepts($setting['current'] ?? null, $setting)) {
                 $status = 'unknown';

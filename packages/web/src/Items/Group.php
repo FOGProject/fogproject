@@ -1926,7 +1926,8 @@ class Group extends FOGController
         $speedSplit = 'keep',
         array $slowHostIDs = [],
         $firmwareFirst = false,
-        ?int $archiveGeneration = null
+        ?int $archiveGeneration = null,
+        ?int $biosProfileRevisionID = null
     ) {
         if (null !== $archiveGeneration && (!$TaskType->isMulticast || $archiveGeneration < 0)) {
             throw new DeployRefused(_('Select a valid archived generation for multicast'));
@@ -2629,9 +2630,49 @@ class Group extends FOGController
                         $wol,
                     ];
                 }
-                // One row for each host, and $hostIDs holds at least one.
-                $stat = (new TaskManager())
-                    ->insertBatch($batchFields, $batchTask);
+                if ((int)$TaskType->id === TaskType::BIOS_PROFILE_COMPARE
+                    && ($TaskType->kernelArgs ?? '') === 'mode=biosprofile'
+                ) {
+                    $batchFields[] = 'shutdown';
+                    foreach ($batchTask as &$row) {
+                        $row[] = $shutdown;
+                    }
+                    unset($row);
+                    $stat = self::$DB->retryTransaction(static function () use ($hostIDs, $biosProfileRevisionID, $batchFields, $batchTask) {
+                        $selection = [];
+                        $refusals = [];
+                        $ordered = array_map('intval', $hostIDs);
+                        sort($ordered, SORT_NUMERIC);
+                        foreach ($ordered as $hostID) {
+                            $host = new Host($hostID);
+                            try {
+                                $selection[$hostID] = \FOG\Util\BiosProfileTask::prepare($host, $biosProfileRevisionID);
+                            } catch (DeployRefused $refusal) {
+                                $refusals[] = $host->get('name') . ': ' . $refusal->getMessage();
+                            }
+                        }
+                        if ($refusals) {
+                            throw new DeployRefused(implode("\n", $refusals));
+                        }
+                        $batch = (new TaskManager())->insertBatch($batchFields, $batchTask);
+                        foreach ($batch['ids'] ?? [] as $taskID) {
+                            $task = new Task((int)$taskID);
+                            $hostID = (int)$task->get('hostID');
+                            if (!isset($selection[$hostID])) {
+                                throw new \RuntimeException(_('Could not bind the group BIOS profile tasks.'));
+                            }
+                            \FOG\Util\BiosProfileTask::bind((int)$taskID, $selection[$hostID]);
+                            unset($selection[$hostID]);
+                        }
+                        if ($selection) {
+                            throw new \RuntimeException(_('Could not bind the group BIOS profile tasks.'));
+                        }
+                        return $batch;
+                    });
+                } else {
+                    // One row for each host, and $hostIDs holds at least one.
+                    $stat = (new TaskManager())->insertBatch($batchFields, $batchTask);
+                }
             }
         }
         if ($wol) {

@@ -125,7 +125,9 @@ $gone = array_diff($decided, $served);
 $t->check('every decision names a v1 route: ' . implode(',', $gone), !$gone);
 $t->check('no route has two decisions', count($decided) === count(array_unique($decided)));
 $used = array_values(array_unique(array_column(V2Routes::all(), 'route')));
-$wrong = array_merge(array_diff($used, V2R_DECISIONS['v2']), array_diff(V2R_DECISIONS['v2'], $used));
+$v2Only = ['biosprofileedit'];
+$v2Decisions = array_merge(V2R_DECISIONS['v2'], $v2Only);
+$wrong = array_merge(array_diff($used, $v2Decisions), array_diff($v2Decisions, $used));
 $t->check('v2 has the routes the decisions say: ' . implode(',', $wrong), !$wrong);
 
 // ---- the service classes. Read by reflection, so the checks stay checks for
@@ -221,7 +223,7 @@ foreach (V2Routes::all() as $route) {
     $t->check("$key is there once", !isset($seen[$key]));
     $seen[$key] = true;
     $verbs[$route['class']][] = $route['method'];
-    $t->check("$key is kebab-case", 1 === preg_match('#^(/([a-z0-9]+(-[a-z0-9]+)*|\{id\}))+$#', $route['path']));
+    $t->check("$key is kebab-case", 1 === preg_match('#^(/([a-z0-9]+(-[a-z0-9]+)*|\{(id|profileId|revisionId)\}))+$#', $route['path']));
     if (false !== strpos($route['path'], '/actions/')) {
         $t->check("$key has a reason", '' !== (string)(V2Routes::ACTIONS[$route['path']]['why'] ?? ''));
     }
@@ -254,8 +256,15 @@ list($none, , $allowed) = V2Routes::match('DELETE', '/hosts');
 $t->check('a known path names its methods', null === $none && ['GET', 'POST'] === array_keys($allowed) && 'create' === $allowed['POST']['op']);
 // Every route finds itself, so none hides another.
 foreach (V2Routes::all() as $route) {
-    list($found, $id) = V2Routes::match($route['method'], str_replace('{id}', '7', $route['path']));
-    $t->check("$route[method] $route[path] matches itself", $found === $route);
+    $parameters = ['{id}' => '7', '{profileId}' => '8', '{revisionId}' => '9'];
+    list($found, $id) = V2Routes::match($route['method'], strtr($route['path'], $parameters));
+    $expected = $route;
+    foreach (['profileId' => 8, 'revisionId' => 9] as $name => $value) {
+        if (strpos($route['path'], '{' . $name . '}') !== false) {
+            $expected[$name] = $value;
+        }
+    }
+    $t->check("$route[method] $route[path] matches itself", $found === $expected);
 }
 // A class a hook adds after the first match is in the table.
 $t->check('a path no class has', null === V2Routes::match('GET', '/ext/latecomers')[0]);

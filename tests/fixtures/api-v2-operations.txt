@@ -15,6 +15,7 @@ DELETE /hardware-model-bundle-associations/{id} HardwareModelBundleAssociation_D
 DELETE /hardware-model-image-associations/{id} HardwareModelImageAssociation_Delete
 DELETE /hardware-model-rules/{id} HardwareModelRule_Delete
 DELETE /hardware-models/{id} HardwareModel_Delete
+DELETE /hardware-models/{id}/bios-profiles/{profileId} HardwareModel_DeleteBiosProfile
 DELETE /hook-events/{id} HookEvent_Delete
 DELETE /host-auto-logouts/{id} HostAutoLogout_Delete
 DELETE /host-directories/{id} HostDirectory_Delete
@@ -96,8 +97,9 @@ GET /hardware-model-rules HardwareModelRule_List
 GET /hardware-model-rules/{id} HardwareModelRule_Get
 GET /hardware-models HardwareModel_List
 GET /hardware-models/{id} HardwareModel_Get
+GET /hardware-models/{id}/bios-profile-observations HardwareModel_ListBiosProfileObservations
 GET /hardware-models/{id}/bios-profiles HardwareModel_GetBiosProfiles
-GET /hardware-models/{id}/bios-profiles/revision HardwareModel_GetBiosProfileRevision
+GET /hardware-models/{id}/bios-profiles/{profileId}/revisions/{revisionId} HardwareModel_GetBiosProfileRevision
 GET /hardware-models/{id}/firmware-minimums HardwareModel_GetFirmwareMinimums
 GET /history-entries HistoryEntry_List
 GET /history-entries/{id} HistoryEntry_Get
@@ -250,6 +252,7 @@ PATCH /hardware-model-bundle-associations/{id} HardwareModelBundleAssociation_Pa
 PATCH /hardware-model-image-associations/{id} HardwareModelImageAssociation_Patch
 PATCH /hardware-model-rules/{id} HardwareModelRule_Patch
 PATCH /hardware-models/{id} HardwareModel_Patch
+PATCH /hardware-models/{id}/bios-profiles/{profileId} HardwareModel_RenameBiosProfile
 PATCH /hook-events/{id} HookEvent_Patch
 PATCH /host-auto-logouts/{id} HostAutoLogout_Patch
 PATCH /host-directories/{id} HostDirectory_Patch
@@ -326,6 +329,7 @@ POST /hardware-model-image-associations HardwareModelImageAssociation_Create
 POST /hardware-model-rules HardwareModelRule_Create
 POST /hardware-models HardwareModel_Create
 POST /hardware-models/{id}/bios-profiles HardwareModel_SaveBiosProfile
+POST /hardware-models/{id}/bios-profiles/{profileId}/revisions HardwareModel_SaveBiosProfileRevision
 POST /hardware-models/{id}/firmware-minimums HardwareModel_SetFirmwareMinimum
 POST /hook-events HookEvent_Create
 POST /host-auto-logouts HostAutoLogout_Create
@@ -338,7 +342,6 @@ POST /host-user-sessions HostUserSession_Create
 POST /hosts Host_Create
 POST /hosts/{id}/actions/cancel-task Host_CancelTask
 POST /hosts/{id}/actions/remove-agent-seat Host_RemoveAgentSeat
-POST /hosts/{id}/bios-profile-tasks Host_QueueBiosProfileTask
 POST /hosts/{id}/tasks Host_StartTask
 POST /image-partition-types ImagePartitionType_Create
 POST /image-restores ImageRestore_Create

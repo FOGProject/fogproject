@@ -182,6 +182,10 @@ $intentRequiredColumns = [
     'dpipayload', 'dpihash', 'dpiupdated',
 ];
 $storageRequired = [
+    // The catalog and report receiver always supply these required values.
+    'hardwaremodelbiosprofiles' => ['hbpname' => true],
+    'hardwaremodelbiosprofilerevisions' => ['hbrbody' => true],
+    'biosprofileobservations' => ['bpoobserved' => true, 'bpobody' => true],
     'directoryplacementintent' => array_fill_keys($intentRequiredColumns, true),
     // Another raw-SQL store, not a model: BootPin::recordFailure() writes it
     // with one INSERT ... ON DUPLICATE KEY UPDATE that always names the key.

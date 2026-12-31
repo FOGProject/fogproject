@@ -2798,7 +2798,8 @@ class Host extends FOGController
         $taskImageID = 0,
         $diskSelect = false,
         $firmwareFirst = false,
-        ?int $archiveGeneration = null
+        ?int $archiveGeneration = null,
+        ?int $biosProfileRevisionID = null
     ) {
         $biosProfile = (int)$TaskType->id === TaskType::BIOS_PROFILE_COMPARE
             && ($TaskType->kernelArgs ?? '') === 'mode=biosprofile';
@@ -2808,9 +2809,7 @@ class Host extends FOGController
                 return $this->createImagePackage(...$args);
             });
         }
-        if ($biosProfile) {
-            \FOG\Util\BiosProfileTask::lockModel($this);
-        }
+        $biosSelection = $biosProfile ? \FOG\Util\BiosProfileTask::prepare($this, $biosProfileRevisionID) : null;
         if ($this->isMaintenanceOnly()) {
             throw new DeployRefused(_('A temporary maintenance host cannot receive a regular task.'));
         }
@@ -3619,8 +3618,8 @@ class Host extends FOGController
                 }
                 $newTask = $Task;
                 $this->set('task', $Task);
-                if ($biosProfile) {
-                    \FOG\Util\BiosProfileTask::bindDefault($this, $Task);
+                if ($biosSelection !== null) {
+                    \FOG\Util\BiosProfileTask::bind((int)$Task->get('id'), $biosSelection);
                 }
                 // Best-effort: a wget-less U-Boot board can only find its
                 // task over TFTP (see UbootTftpSync), and this is what
