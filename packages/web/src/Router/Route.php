@@ -14663,19 +14663,7 @@ class Route extends FOGBase
                         self::_sendFieldProblems($formatErrors);
                     }
                     self::_assertPrinterType($class);
-                    // A node with an empty setting opens for an edit (#4571).
-                    // The edit must fill in every one, as on create.
-                    if ($class instanceof StorageNode) {
-                        $emptyErrors = [];
-                        foreach ($class->emptySettings() as $field) {
-                            $emptyErrors[] = self::_fieldProblem(
-                                $field,
-                                'validation.required',
-                                _('Required database field is empty') . ': ' . $field
-                            )['errors'][0];
-                        }
-                        self::_sendFieldProblems($emptyErrors);
-                    }
+                    self::_assertNodeComplete($class);
                     // Store the data and recreate.
                     // If failed present so.
                     if (self::_saveEdited($class, $endedTasks, $stateBefore)) {
@@ -14703,6 +14691,33 @@ class Route extends FOGBase
         } finally {
             ETag::unlock($lock);
         }
+    }
+    /**
+     * Refuses an edit that leaves a required setting of a storage node empty.
+     *
+     * Such a node opens for an edit, so that it can be repaired (#4571). The
+     * edit must fill in every empty setting, as on create. The full access rule
+     * of the model goes first: a user who cannot repair the node is told so.
+     *
+     * @param object $class The object, with the body applied.
+     *
+     * @return void
+     */
+    private static function _assertNodeComplete($class)
+    {
+        if (!$class instanceof StorageNode) {
+            return;
+        }
+        $class->assertAssignable();
+        $errors = [];
+        foreach ($class->emptySettings() as $field) {
+            $errors[] = self::_fieldProblem(
+                $field,
+                'validation.required',
+                _('Required database field is empty') . ': ' . $field
+            )['errors'][0];
+        }
+        self::_sendFieldProblems($errors);
     }
     /**
      * The classes whose run ends once: every class with a task state, except
@@ -21900,7 +21915,7 @@ class Route extends FOGBase
             $copy = self::getClass($classname, $row->id);
             // A row deleted since _joinRows() answers 404 before anything is
             // written (#2929).
-            self::_requireFound($copy);
+            self::_requireFound($copy, true);
             self::_assertEditReferences(
                 $copy,
                 $classname,
@@ -21993,10 +22008,11 @@ class Route extends FOGBase
         if (method_exists(self::qualify($classname), 'assertAssignable')) {
             foreach ($classes->data as $row) {
                 $copy = self::getClass($classname, $row->id);
-                self::_requireFound($copy);
+                self::_requireFound($copy, true);
                 self::_assertEditName($copy, $classname, $vars);
                 self::_applyEditFields($copy, $classname, $classVars, $vars);
                 $copy->assertAssignable();
+                self::_assertNodeComplete($copy);
             }
         }
         // One transaction for every object (scorecard row 66): a clash, or
@@ -22027,7 +22043,7 @@ class Route extends FOGBase
                         // that holds the body's unique value. Answer 404
                         // instead; sendResponse() rolls back every row, as
                         // for the refusals below (#2929).
-                        self::_requireFound($c);
+                        self::_requireFound($c, true);
                         // Mirrors edit(), so one object behaves the same
                         // through PUT /{class}/join as through
                         // PUT /{class}/{id}. GH-1950.
