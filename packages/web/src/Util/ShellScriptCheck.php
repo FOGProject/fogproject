@@ -25,7 +25,8 @@ namespace FOG\Util;
  *
  * An `exit` is a warning, not an error. FOS sources the script, so exit ends
  * FOS's own shell before FOG marks the task complete. `return` is the way out
- * of a sourced script.
+ * of a sourced script. An exit in a subshell ends only that subshell, so it
+ * gives no warning (#4602).
  *
  * The result has the shape IpxeScriptCheck::check() returns. Every method
  * reads the text it is given and nothing else, so a test loads the class by
@@ -81,8 +82,15 @@ final class ShellScriptCheck
         } else {
             $errors = $run['errors'];
         }
-        foreach (explode("\n", $script) as $i => $text) {
-            if (1 === preg_match('/^\s*exit(\s|;|$)/', $text)) {
+        $lines = explode("\n", $script);
+        $subshellEnd = -1;
+        foreach ($lines as $i => $text) {
+            if ($i > $subshellEnd) {
+                $subshellEnd = self::_subshellEnd($lines, $i);
+            }
+            if ($i > $subshellEnd
+                && 1 === preg_match('/^\s*exit(\s|;|$)/', $text)
+            ) {
                 $warnings[] = [
                     'line' => $i + 1,
                     'kind' => 'exit',
@@ -91,6 +99,32 @@ final class ShellScriptCheck
             }
         }
         return ['errors' => $errors, 'warnings' => $warnings];
+    }
+    /**
+     * The last line of the subshell that a line opens.
+     *
+     * This reads the layout, it does not parse shell. It knows a line that
+     * holds only `(` or `name=$(`, with its `)` at the same indentation. Any
+     * other form keeps the warning: a warning too many is safe, a missing one
+     * is not.
+     *
+     * @param string[] $lines The lines of the script.
+     * @param int      $start The index of the line to look at.
+     *
+     * @return int The index of the closing line; -1 when the line opens none.
+     */
+    private static function _subshellEnd(array $lines, int $start): int
+    {
+        $open = '/^(\s*)(?:\w+="?\$)?\(\s*(?:#.*)?$/';
+        if (1 !== preg_match($open, $lines[$start], $m)) {
+            return -1;
+        }
+        for ($i = $start + 1, $n = count($lines); $i < $n; $i++) {
+            if (0 === strpos($lines[$i], $m[1] . ')')) {
+                return $i;
+            }
+        }
+        return -1;
     }
     /**
      * Runs `bash -n` on the text.
