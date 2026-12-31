@@ -17,6 +17,7 @@ use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\Net\ReportToken;
 use FOG\TaskHandling\BootToken;
+use FOG\TaskHandling\TaskingElement;
 
 /**
  * Updates the progress information
@@ -46,7 +47,6 @@ try {
         FOGCore::getHostItem(false);
         $Task = FOGCore::$Host->get('task');
     }
-    $TaskType = new TaskType($Task->get('typeID'));
     if (!$Task->isValid()) {
         throw new \Exception(
             sprintf(
@@ -59,10 +59,11 @@ try {
     }
     // The progress of an old task is not that of the task that replaced it
     // (#4576). A caller that names no task is as before.
-    $asked = (string)FOGCore::requestParam('taskid', '');
-    if ('' !== $asked && $asked !== (string)$Task->get('id')) {
+    $Task = TaskingElement::namedTask($Task);
+    if (null === $Task) {
         throw new \Exception(_('The task this machine started is no longer active.'));
     }
+    $TaskType = new TaskType($Task->get('typeID'));
     $Image = $Task->getImage();
     if (!$Image->isValid()) {
         throw new \Exception(_('Invalid image'));

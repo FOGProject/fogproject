@@ -137,14 +137,18 @@ $post = ['mac' => MAC, 'type' => 'error', 'script' => 'x', 'text' => 'It broke.'
 $states = static function () use ($pdo): array {
     return array_map('intval', $pdo->query('SELECT taskStateID FROM tasks WHERE taskID > 83 ORDER BY taskID')->fetchAll(\PDO::FETCH_COLUMN));
 };
-$reset(false);
-$add(1, 3);
-$reply = $send($post);
-$logged = $pdo->query("SELECT DISTINCT taskID FROM taskLog")->fetchAll(\PDO::FETCH_COLUMN);
-$t->check(
-    'two active tasks, the second one is named: it fails, and the first one stays ' . json_encode([$states(), $logged]) . substr($reply['log'], -200),
-    '##' === $reply['body'] && [QUEUED, FAILED] === $states() && ['85'] === array_map('strval', $logged)
-);
+// The lookup sorts by name, and 84 has the name "new".
+foreach (['after' => 'second', 'before' => 'a'] as $place => $name) {
+    $reset(false);
+    $add(1, 3);
+    $pdo->exec("UPDATE tasks SET taskName = '$name' WHERE taskID = 85");
+    $reply = $send($post);
+    $logged = $pdo->query("SELECT DISTINCT taskID FROM taskLog")->fetchAll(\PDO::FETCH_COLUMN);
+    $t->check(
+        "two active tasks, the named one sorts $place the other: it fails, and the other one stays " . json_encode([$states(), $logged]) . substr($reply['log'], -200),
+        '##' === $reply['body'] && [QUEUED, FAILED] === $states() && ['85'] === array_map('strval', $logged)
+    );
+}
 foreach (['a running task of another host' => [2, 3], 'an ended task of this host' => [1, 4]] as $label => [$host, $state]) {
     $reset(false);
     $add($host, $state);

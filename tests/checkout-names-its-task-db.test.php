@@ -15,7 +15,9 @@
  *     answer, and nothing is written;
  *   - a completed task of this host or of this boot token: '##', and nothing is
  *     written or notified;
- *   - with no active task, the named task decides, not the newest one.
+ *   - with no active task, the named task decides, not the newest one;
+ *   - with two active tasks of one host, every script that takes a taskid
+ *     works on the named one, whichever sorts first.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS) and php-cgi; skips
  * without them. The scratch database is per run: efdBoot() names it with
@@ -60,7 +62,8 @@ if ('cli' !== PHP_SAPI) {
     FogTestHarness::markVerdict();
     $page = [
         'up' => 'Post_Stage2.php', 'down' => 'Post_Stage3.php', 'wipe' => 'Post_Wipe.php',
-        'blame' => 'blame.php', 'progress' => 'progress.php'
+        'blame' => 'blame.php', 'progress' => 'progress.php', 'checkin' => 'Pre_Stage1.php',
+        'checkin of a deploy' => 'Pre_Stage1.php', 'mc_checkin' => 'mc_checkin.php'
     ][$_GET['case']];
     // The whole script. Only its boot is done already, above.
     $boot = "require '../commons/base.inc.php';";
@@ -88,13 +91,14 @@ foreach ([1 => 'Queued', 2 => 'Checked In', 3 => 'In-Progress', 4 => 'Complete',
 }
 $pdo->exec(
     "INSERT INTO `taskTypes` (`ttID`, `ttName`, `ttIcon`, `ttKernelArgs`) VALUES (1, 'Deploy', 'x', 'type=down'),"
-    . " (2, 'Capture', 'x', 'type=up'), (18, 'Fast Wipe', 'x', 'mode=wipe')"
+    . " (2, 'Capture', 'x', 'type=up'), (12, 'All Snapins', 'x', ''), (18, 'Fast Wipe', 'x', 'mode=wipe')"
 );
 $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'g1')");
 $pdo->exec(
     'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmIsMasterNode`, `ngmRootPath`, `ngmFTPPath`,'
     . ' `ngmHostname`, `ngmUser`, `ngmPass`, `ngmMaxClients`, `ngmIsEnabled`)'
-    . " VALUES (1, 'node1', 1, '1', '/images', '/images', '10.9.0.1', 'u', 'p', 10, '1')"
+    . " VALUES (1, 'node1', 1, '1', '/images', '/images', '10.9.0.1', 'u', 'p', 10, '1'),"
+    . " (2, 'node2', 1, '0', '/images', '/images', '10.9.0.1', 'u', 'p', 10, '1')"
 );
 $pdo->exec("INSERT INTO `imageTypes` (`imageTypeID`, `imageTypeName`) VALUES (1, 'Single Disk')");
 $pdo->exec(
@@ -147,8 +151,8 @@ $send = static function (string $type, array $more = []) use ($database): array 
             $env[$name] = getenv($name);
         }
     }
-    // What FOS posts to each script. Post_Wipe.php and progress.php get no type.
-    $base = ['wipe' => [], 'blame' => ['type' => 'down'], 'progress' => [
+    // What FOS posts to each script. Only the scripts of an image get a type.
+    $base = ['wipe' => [], 'checkin' => [], 'mc_checkin' => [], 'checkin of a deploy' => ['type' => 'down'], 'blame' => ['type' => 'down'], 'progress' => [
         'status' => base64_encode(' 13.11GB@00:10@00:20@1G@2G@50')
     ]][$type] ?? ['type' => $type];
     $got = problemCgi(__FILE__, $type, $env, http_build_query($more + ['mac' => MAC] + $base));
@@ -221,7 +225,10 @@ $fresh([
     83 => ['taskStateID' => COMPLETE, 'taskCheckIn' => FOGBase::niceDate('-2 days')->format('Y-m-d H:i:s')],
     84 => ['taskStateID' => RUNS]
 ]);
-$quiet('a task that checked in two days ago', 'down', ['taskid' => '83'], REFUSED, 'none');
+$quiet('a completed task that checked in two days ago', 'down', ['taskid' => '83'], '##', null);
+$pdo->exec('DELETE FROM `tasks` WHERE `taskID` = 84');
+$quiet('the same with no other task', 'down', ['taskid' => '83'], '##', null, '1');
+$quiet('the same with no taskid: refused as before', 'down', [], NO_TASK, 'none');
 
 // ------------------------------------------------- 3. the host has no active task
 $fresh([82 => ['taskStateID' => COMPLETE], 83 => ['taskStateID' => CANCELED]]);
@@ -240,6 +247,9 @@ $hostless = static function (int $state) use ($token): array {
 $waits = [91 => ['taskStateID' => RUNS]];
 $fresh($hostless(COMPLETE) + $waits);
 $quiet('a boot token, its completed task', 'down', ['fogtoken' => $token, 'taskid' => '90'], '##', null, '1');
+$old = FOGBase::niceDate('-2 days')->format('Y-m-d H:i:s');
+$pdo->exec("UPDATE `tasks` SET `taskCheckIn` = '$old' WHERE `taskID` = 90");
+$quiet('a boot token, its completed task of two days ago', 'down', ['fogtoken' => $token, 'taskid' => '90'], '##', null, '1');
 $fresh($hostless(CANCELED) + $waits);
 $gone = 'No Active Task found for Host:  (' . MAC . ')';
 $quiet('a boot token, its canceled task', 'down', ['fogtoken' => $token, 'taskid' => '90'], $gone, 'none');
@@ -288,6 +298,81 @@ foreach ($did as $case => [$typeID, $answer, $worked]) {
         $quiet("$case, no task waits, no taskid: as before", $case, [], NO_TASK, 'none');
     } else {
         $quiet("$case, a completed task", $case, ['taskid' => '83'], REFUSED, $header);
+    }
+}
+
+// ------------------------------- 6. two active tasks of one host, 83 and 84
+// The lookup takes the first one by name. The client works on 83.
+// case => [type, state before, answer, the columns of 83 after it, other types]
+$two = [
+    'checkin' => [18, QUEUED, '##@GO', ['taskStateID' => RUNS], [12, 18]],
+    'mc_checkin' => [18, QUEUED, '##@GO', ['taskStateID' => RUNS], [12, 18]],
+    'checkin of a deploy' => [1, QUEUED, '##@GO', ['taskStateID' => RUNS, 'taskNFSMemberID' => 1], [1]],
+    'down' => [1, RUNS, '##', ['taskStateID' => COMPLETE], [1]],
+    // The capture has no files on a node here, so only its audit row says that
+    // the checkout is about task 83.
+    'up' => [2, RUNS, null, [], [2]],
+    'wipe' => [18, RUNS, '##', ['taskStateID' => COMPLETE], [12, 18]],
+    'blame' => [1, RUNS, '##', ['taskStateID' => QUEUED], [1]],
+    'progress' => [1, RUNS, '', ['taskPCT' => 50], [1, 12]],
+];
+$row = static function (int $id) use ($pdo): array {
+    return (array)$pdo->query("SELECT * FROM `tasks` WHERE `taskID` = $id")->fetch(\PDO::FETCH_ASSOC);
+};
+foreach ($two as $case => [$typeID, $before, $answer, $after, $others]) {
+    foreach ($others as $other) {
+        foreach (['first' => 'a', 'second' => 'z'] as $place => $name) {
+            $what = "$case, two active tasks, the other one is of type $other, 83 sorts $place";
+            // Another node and another final action, so that a mix is seen.
+            $tasks = [
+                82 => ['taskStateID' => CANCELED, 'taskTypeID' => $typeID],
+                83 => ['taskStateID' => $before, 'taskTypeID' => $typeID, 'taskName' => $name, 'taskShutdown' => '0'],
+                84 => ['taskStateID' => $before, 'taskTypeID' => $other, 'taskName' => 'm', 'taskNFSMemberID' => 2]
+            ];
+            $fresh($tasks);
+            $waiting = $row(84);
+            $got = $send($case, ['taskid' => '83']);
+            $now83 = $row(83);
+            $t->check(
+                "$what: it works on 83" . $seen($got) . substr($got['log'], -200),
+                (null === $answer || $answer === $got['body']) && null === $got['task']
+                && $after == array_intersect_key($now83, $after)
+                && (!in_array($case, ['down', 'wipe'], true) || '0' === $got['shutdown'])
+            );
+            $t->check("$what: 84 does not change", $waiting === $row(84));
+            $about = array_map('intval', $pdo->query(
+                "SELECT DISTINCT `alSubjectID` FROM `auditLog` WHERE `alType` LIKE 'task.%'"
+            )->fetchAll(\PDO::FETCH_COLUMN));
+            $t->check("$what: the audit names 83 only", ('progress' === $case ? [] : [83]) === $about);
+            if ('blame' === $case) {
+                $t->check(
+                    "$what: the node of 83 is blamed",
+                    [['1', '83']] === array_map(
+                        static function (array $r): array {
+                            return array_map('strval', $r);
+                        },
+                        $pdo->query('SELECT `nfNodeID`, `nfTaskID` FROM `nfsFailures`')->fetchAll(\PDO::FETCH_NUM)
+                    )
+                );
+            }
+            // The number still has to be an active task of this host.
+            $fresh($tasks);
+            $quiet("$what, but the client names 82", $case, ['taskid' => '82'], REFUSED, 'progress' === $case ? null : 'none');
+            $fresh([83 => ['taskHostID' => 2] + $tasks[83], 85 => $tasks[84]] + $tasks);
+            $quiet("$what, but 83 is of another host", $case, ['taskid' => '83'], REFUSED, 'progress' === $case ? null : 'none');
+        }
+        // No number: the first one by name, as before.
+        $fresh([
+            83 => ['taskStateID' => $before, 'taskTypeID' => $typeID, 'taskName' => 'z'],
+            84 => ['taskStateID' => $before, 'taskTypeID' => $typeID, 'taskName' => 'm']
+        ]);
+        $waiting = $row(83);
+        $send($case);
+        $t->check("$case, two active tasks, no taskid: 83 does not change", $waiting === $row(83));
+        $t->check(
+            "$case, two active tasks, no taskid: it works on the first one",
+            $after == array_intersect_key($row(84), $after)
+        );
     }
 }
 

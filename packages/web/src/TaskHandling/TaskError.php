@@ -19,7 +19,6 @@ use FOG\Boot\UbootTftpSync;
 use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
-use FOG\Router\Route;
 use FOG\Webhook\Outbox;
 
 /**
@@ -171,11 +170,7 @@ class TaskError extends FOGBase
             // A report about a task that ended says nothing about the one that
             // replaced it (#4563). A caller that names no task is as before.
             $about = self::_reported('taskid');
-            if ('' !== $about && $about !== (string)$Task->get('id')) {
-                // A host can have two active tasks, and the lookup gives the
-                // first one (#4576).
-                $Task = self::_activeTask($about);
-            }
+            $Task = TaskingElement::namedTask($Task);
             if (null === $Task) {
                 // The text can name a real fault, so the log line keeps it.
                 throw new \Exception(
@@ -331,38 +326,6 @@ class TaskError extends FOGBase
         }
     }
 
-    /**
-     * The active task of the reporting host with this ID.
-     *
-     * The ID is compared with the IDs of that host's own active tasks, so it
-     * reaches no task of another host. A boot token has one task, so no other
-     * one is looked for when a token was posted.
-     *
-     * @param string $id the posted ID
-     *
-     * @return Task|null
-     */
-    private static function _activeTask($id)
-    {
-        if (!self::$Host->isValid() || BootToken::isToken(BootToken::posted())) {
-            return null;
-        }
-        $active = (array)Route::getIds(
-            'task',
-            [
-                'hostID' => (int)self::$Host->get('id'),
-                'stateID' => self::fastmerge(
-                    self::getQueuedStates(),
-                    (array)self::getProgressState()
-                )
-            ]
-        );
-        if (!in_array($id, array_map('strval', $active), true)) {
-            return null;
-        }
-        $Task = new Task((int)$id);
-        return $Task->isValid() ? $Task : null;
-    }
     /**
      * Always the same ack, always 200, whatever happened.
      *

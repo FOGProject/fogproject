@@ -1171,6 +1171,37 @@ class Host extends FOGController
      */
     protected function loadTask()
     {
+        $taskIDs = $this->_activeTaskIDs();
+        $this->set('task', array_shift($taskIDs));
+    }
+    /**
+     * Makes one active task the current task of this host.
+     *
+     * A host can have two active tasks, and loadTask() takes the first one. A
+     * client that names its task works on that one, and everything that reads
+     * get('task') after this does too (#4576). The ID is compared with the
+     * IDs of this host only, so it reaches no task of another host.
+     *
+     * @param string $id the ID as the client posted it
+     *
+     * @return bool false when it is no active task of this host
+     */
+    public function useTask($id)
+    {
+        if (!in_array((string)$id, array_map('strval', $this->_activeTaskIDs()), true)) {
+            return false;
+        }
+        $this->set('task', (int)$id);
+        return $this->get('task')->isValid();
+    }
+    /**
+     * The active tasks of this host. A posted type of up or down leaves only
+     * the captures or the deploys.
+     *
+     * @return array
+     */
+    private function _activeTaskIDs()
+    {
         $find['hostID'] = $this->get('id');
         $find['stateID'] = self::fastmerge(
             self::getQueuedStates(),
@@ -1192,13 +1223,10 @@ class Host extends FOGController
                 $find['typeID'] = TaskType::deployIDs();
             }
         }
-        $taskID = Route::getIds(
+        return (array)Route::getIds(
             'task',
             $find
         );
-        $taskID = array_shift($taskID);
-        $this->set('task', $taskID);
-        unset($find);
     }
     /**
      * Loads the optimal storage node

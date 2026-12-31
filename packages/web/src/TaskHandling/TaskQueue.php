@@ -74,7 +74,7 @@ class TaskQueue extends TaskingElement
      * through and error exactly as before.
      *
      * A client that posts taskid= is answered for that task and no other: it
-     * must be a Complete task of this host. The rules above stay.
+     * must be a Complete task of this host, however long ago it checked in.
      *
      * Must be static: it is called before TaskQueue is constructed, because
      * the constructor (TaskingElement) echoes the "No Active Task" error and
@@ -105,7 +105,7 @@ class TaskQueue extends TaskingElement
                 return;
             }
             $done = 'down' === $type
-                ? BootToken::completedTask(self::$postedMacs, $token)
+                ? BootToken::completedTask(self::$postedMacs, $token, $asked)
                 : null;
             if (null !== $done) {
                 self::_sendShutdownHeader($done);
@@ -159,24 +159,27 @@ class TaskQueue extends TaskingElement
         if (!$Task->isValid()) {
             return;
         }
-        // Asked of validDate() rather than compared to a literal. It is
-        // falsy for '', for NULL and for BOTH spellings of the zero date,
-        // which an upgraded server carries until schema step 344 has run --
-        // the reason this was two comparisons and not one.
-        $checkin = trim((string)$Task->get('checkInTime'));
-        if (!self::validDate($checkin)) {
-            return;
-        }
-        try {
-            $elapsed = self::niceDate()->getTimestamp()
-                - self::niceDate($checkin)->getTimestamp();
-        } catch (\Exception $e) {
-            return;
-        }
-        // Bound to one day so a stale prior task of the same type can't be
-        // mistaken for the one that just completed.
-        if ($elapsed < 0 || $elapsed > 86400) {
-            return;
+        // A named task cannot be mistaken for another one, so it needs no bound.
+        if ('' === $asked) {
+            // Asked of validDate() rather than compared to a literal. It is
+            // falsy for '', for NULL and for BOTH spellings of the zero date,
+            // which an upgraded server carries until schema step 344 has run --
+            // the reason this was two comparisons and not one.
+            $checkin = trim((string)$Task->get('checkInTime'));
+            if (!self::validDate($checkin)) {
+                return;
+            }
+            try {
+                $elapsed = self::niceDate()->getTimestamp()
+                    - self::niceDate($checkin)->getTimestamp();
+            } catch (\Exception $e) {
+                return;
+            }
+            // Bound to one day so a stale prior task of the same type can't be
+            // mistaken for the one that just completed.
+            if ($elapsed < 0 || $elapsed > 86400) {
+                return;
+            }
         }
         // With a newer task waiting, the end of the old one is not the last word
         // about this machine: its kernel line decides, as with an older server.

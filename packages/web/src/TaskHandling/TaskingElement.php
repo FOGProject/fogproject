@@ -17,6 +17,7 @@ use FOG\Base\FOGBase;
 use FOG\Db\PDODB;
 use FOG\Items\MulticastSession;
 use FOG\Items\StorageNode;
+use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Router\Route;
 
@@ -73,8 +74,8 @@ abstract class TaskingElement extends FOGBase
      * blames a node with sets it: the body is translated, and FOS must tell a
      * canceled task from a reason to wait. A disk wipe stops on it (#4443).
      * Gone means that the host is unknown or has no active task, that the
-     * posted boot token finds no active task, or that the task is not the
-     * taskid the caller posts. A lookup with a failed database read sends no
+     * posted boot token finds no active task, or that the taskid the caller
+     * posts is no active task of it. A lookup with a failed database read sends no
      * header: the task can still be there, and FOS stops on the header.
      *
      * @var bool
@@ -114,8 +115,8 @@ abstract class TaskingElement extends FOGBase
                 );
             }
             if (self::$signalNoTask) {
-                $asked = (string)self::requestParam('taskid', '');
-                if ('' !== $asked && $asked !== (string)$this->Task->get('id')) {
+                $this->Task = self::namedTask($this->Task);
+                if (null === $this->Task) {
                     throw new \Exception(_('The task this machine started is no longer active.'));
                 }
                 $noTask = false;
@@ -213,6 +214,30 @@ abstract class TaskingElement extends FOGBase
             echo \Initiator::e($e->getMessage());
             exit;
         }
+    }
+    /**
+     * The active task that the client names with taskid= (#4576).
+     *
+     * Without a taskid it is the task that the lookup found, as before. A boot
+     * token has one task, so with a token only that one can be named.
+     *
+     * @param Task $Task the task that the token or the host gave
+     *
+     * @return Task|null null when the named task is not active on this host
+     */
+    public static function namedTask($Task)
+    {
+        $asked = (string)self::requestParam('taskid', '');
+        if ('' === $asked || $asked === (string)$Task->get('id')) {
+            return $Task;
+        }
+        if (BootToken::isToken(BootToken::posted())
+            || !self::$Host->isValid()
+            || !self::$Host->useTask($asked)
+        ) {
+            return null;
+        }
+        return self::$Host->get('task');
     }
     /**
      * The answer for a machine with no active task.
