@@ -116,6 +116,11 @@ if (isset($_GET['child'])) {
             return [];
         }
         if (0 === strpos($flat, 'DELETE FROM `deletedObjects`')) {
+            if ((int)$p[':id'] === (int)($_GET['refuse'] ?? 0)) {
+                $db->error = 'the test refuses this delete';
+                $db->errorCode = 1205;
+                return false;
+            }
             unset($bin[(int)$p[':id']]);
             return [];
         }
@@ -165,10 +170,11 @@ function rdCgiBinary()
  *
  * @param string $action purge, restore, sharedpurge or sharedrestore
  * @param string $body   the form-encoded body
+ * @param int    $refuse the doID whose delete the database refuses, 0 for none
  *
  * @return string the child's whole output, or a failure note
  */
-function rdChild($action, $body)
+function rdChild($action, $body, $refuse = 0)
 {
     $bin = rdCgiBinary();
     $env = [
@@ -177,7 +183,7 @@ function rdChild($action, $body)
         'REQUEST_METHOD' => 'POST',
         'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
         'CONTENT_LENGTH' => (string)strlen($body),
-        'QUERY_STRING' => 'child=1&do=' . $action,
+        'QUERY_STRING' => 'child=1&do=' . $action . '&refuse=' . (int)$refuse,
         'HTTP_X_CSRF_TOKEN' => 'tok',
         'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
     ];
@@ -233,6 +239,21 @@ $t->check("purge of an id not in the bin leaves the bin alone (got: $out)", fals
 $out = rdChild('purge', 'remitems[]=1');
 $t->check("purge of a real snapshot answers 200 (got: $out)", false !== strpos($out, 'RESULT code=200'));
 $t->check("purge of a real snapshot removes it (got: $out)", false !== strpos($out, 'bin=2,3 '));
+
+// Purge: a delete that the database refuses is a server error, not an item
+// that was already gone (#4501).
+$out = rdChild('purge', 'remitems[]=1', 1);
+$t->check("purge that the database refuses answers 500 (got: $out)", false !== strpos($out, 'RESULT code=500'));
+$t->check("purge that the database refuses does not say the item is gone (got: $out)", false === strpos($out, 'already be gone')
+    && false !== strpos($out, 'could not delete 1 item(s)'));
+$t->check("purge that the database refuses keeps the item (got: $out)", false !== strpos($out, 'bin=1,2,3'));
+// One deleted, one refused: a warning that counts both.
+$out = rdChild('purge', 'remitems[]=1&remitems[]=3', 3);
+$t->check("purge with one success and one failure answers 200 (got: $out)", false !== strpos($out, 'RESULT code=200'));
+$t->check("purge with one success and one failure removes only the first (got: $out)", false !== strpos($out, 'bin=2,3 '));
+$t->check("purge with one success and one failure warns about the other (got: $out)", false !== strpos($out, '"warning"')
+    && false !== strpos($out, '1 item(s) deleted permanently.')
+    && false !== strpos($out, 'could not delete 1 item(s)'));
 
 // Restore: every item refused (name clash) is a 400.
 $out = rdChild('restore', 'remitems[]=2');

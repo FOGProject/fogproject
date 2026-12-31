@@ -2742,12 +2742,40 @@ class IpxeManagement extends FOGPage
         }
 
         $purged = 0;
+        $failed = 0;
         foreach (self::postedRemItems() as $doID) {
-            if (RecycleBin::purge($doID)) {
+            $result = RecycleBin::purge($doID);
+            if (null === $result) {
+                $failed++;
+            } elseif ($result) {
                 $purged++;
             }
         }
 
+        // An item that is still there must not read as gone or as deleted.
+        if ($failed > 0) {
+            $this->_jsonExit(
+                $purged > 0
+                    ? HTTPResponseCodes::HTTP_SUCCESS
+                    : HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+                $purged > 0
+                    ? [
+                        'warning' => sprintf(
+                            _('%1$d item(s) deleted permanently. FOG could not delete %2$d item(s). The FOG error log has the cause.'),
+                            $purged,
+                            $failed
+                        ),
+                        'title' => _('Delete Partly Done')
+                    ]
+                    : [
+                        'error' => sprintf(
+                            _('Nothing was deleted. FOG could not delete %d item(s). The FOG error log has the cause.'),
+                            $failed
+                        ),
+                        'title' => _('Delete Failed')
+                    ]
+            );
+        }
         // Nothing purged is not a success: the toast must not read as done.
         if ($purged < 1) {
             $this->_jsonExit(

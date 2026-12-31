@@ -3838,7 +3838,7 @@ abstract class FOGPage extends FOGBase
      * Deletes the given hosts, for a group delete with "and hosts" checked.
      *
      * Shared by deletePost() and deletemulti(). An empty list deletes
-     * nothing, because an empty id filter would match every host.
+     * nothing and is no failure: deletemass() would answer it with a 404.
      *
      * Both callers reach this before they delete anything, so the
      * host.delete check here refuses the whole request (#2550).
@@ -5550,9 +5550,9 @@ abstract class FOGPage extends FOGBase
             $hosts = (new Group($groupid))
                 ->targetHostIDs();
         }
-        // An empty id filter would match every host, so a user who reaches
-        // no member resets nothing. The reply is the same either way, so
-        // the page's modal still gets its JSON.
+        // A user who reaches no member resets nothing, so there is nothing to
+        // send. The reply is the same either way, so the page's modal still
+        // gets its JSON.
         if ($hosts) {
             (new HostManager())
                 ->update(
@@ -5653,7 +5653,6 @@ abstract class FOGPage extends FOGBase
                 // field either way, so bare isset() read its "no" as yes.
                 if (isset($_POST['andHosts']) && $_POST['andHosts'] == 1) {
                     // Only the members the user can reach are deleted (#2384).
-                    // An empty id filter would match every host.
                     $this->_deleteHostsByID(
                         $this->obj->targetHostIDs(),
                         $serverFault,

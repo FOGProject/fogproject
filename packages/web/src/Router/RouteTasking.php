@@ -820,9 +820,8 @@ final class RouteTasking extends FOGBase
                     // TaskManager::cancel() is the established bulk path and
                     // re-applies the same state filter itself.
                     //
-                    // Only the members the user can reach (#2384). An empty
-                    // hostID filter would match every active task, so no
-                    // target means no ids.
+                    // Only the members the user can reach (#2384). With no
+                    // target the query is not needed.
                     $targets = $class->targetHostIDs();
                     $taskIDs = count($targets) > 0 ? Route::getIds(
                         'task',

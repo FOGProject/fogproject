@@ -115,7 +115,7 @@ eval(
     . '}'
     . 'class ImageArchiveManager {'
     . '  public static $captured = [];'
-    . '  public static $throwSettings = false;'
+    . '  public static $throwSettings = false; public static $throwHas = false;'
     . '  public function capturedSettings(int $imageID, int $generation): ?string {'
     . '    if (self::$throwSettings) { throw new \\RuntimeException("settings read failed"); }'
     . '    return 7 === $imageID && 2 === $generation ? "{\"format\":4}" : null;'
@@ -132,7 +132,10 @@ eval(
     . '  public function waitingCopies($imageID, $nodeID, array $storeIDs) {'
     . '    self::$asked[] = [$imageID, $nodeID, $storeIDs]; return self::$old;'
     . '  }'
-    . '  public function hasGeneration($imageID, $gen) { return in_array($gen, self::$has, true); }'
+    . '  public function hasGeneration($imageID, $gen) {'
+    . '    if (self::$throwHas) { throw new \\RuntimeException("generation read failed"); }'
+    . '    return in_array($gen, self::$has, true);'
+    . '  }'
     . '  public function putBack($id) { self::$back[] = $id; return true; }'
     . '  public function markBroken($id) { Ssh::$log[] = "broken $id"; if (self::$onBroken) { (self::$onBroken)($id); } }'
     . '  public function dropBroken($id) { self::$dropped[] = $id; }'
@@ -787,6 +790,19 @@ foreach ([
         0 === strpos($error, $text) && $start === \FOGTest\Ssh::$paths && [] === preg_grep('/^delete /', \FOGTest\Ssh::$log)
     );
 }
+// The lookup that tells the generation of the kept copy fails. The copy gets
+// the number of the image, which can be wrong, so the log must say it (#4501).
+\FOGTest\Q::$faults = [];
+\FOGTest\ImageArchiveManager::$throwHas = true;
+$error = runArchive(2, [], [], null, 'test-uuid', null, 'img7', $start);
+\FOGTest\ImageArchiveManager::$throwHas = false;
+$guess = array_values(preg_grep('/kept copy/', \FOGTest\Q::$faults));
+$t->check(
+    'the generation of the kept copy cannot be looked up: one log line names the image, the number it got and the error',
+    '' === $error && 1 === count($guess) && false !== strpos($guess[0], 'image 7')
+        && false !== strpos($guess[0], 'generation 2') && false !== strpos($guess[0], 'generation read failed')
+);
+\FOGTest\Q::$faults = [];
 // The put-back fails too. The retry finds the image only at the .movetmp
 // path: it is the previous copy, and it is archived as one.
 \FOGTest\Ssh::$failMoves = ["$src -> $dest", "$backup -> $dest"];

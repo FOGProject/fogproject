@@ -2353,7 +2353,7 @@ trait FOGPageRender
         if ($imageID > 0) {
             $imageIDs = [$imageID];
         } elseif ($hostIDs) {
-            // An empty id filter matches every host, hence the guard above.
+            // With no host there is no image to read, hence the guard above.
             $imageIDs = array_unique(
                 array_map(
                     'intval',

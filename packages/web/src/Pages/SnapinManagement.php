@@ -1680,17 +1680,14 @@ class SnapinManagement extends FOGPage
                 $assertFileFree();
                 Snapin::takeBackDeletes([$snapinfile], $group, $StorageNode);
             } catch (\Throwable $e) {
-                try {
-                    self::$FOGSSH->unlinkFile($tmp);
-                } catch (\Throwable $ignored) {
-                }
+                Snapin::removeUploadTemp($StorageNode, $tmp);
                 self::$FOGSSH->disconnect();
                 throw $e;
             }
             if (self::$FOGSSH->exists($dest)) {
                 $aside = $dest . '.fogold-' . $rand;
                 if (!self::$FOGSSH->sftp_rename($dest, $aside)) {
-                    self::$FOGSSH->unlinkFile($tmp);
+                    Snapin::removeUploadTemp($StorageNode, $tmp);
                     self::$FOGSSH->disconnect();
                     throw new \Exception(
                         _('Failed to move the existing snapin file aside')
@@ -2085,10 +2082,7 @@ class SnapinManagement extends FOGPage
         }
         $pending = $this->_pendingSnapinFile;
         $this->_pendingSnapinFile = null;
-        try {
-            self::$FOGSSH->unlinkFile($pending['tmp']);
-        } catch (\Throwable $e) {
-        }
+        Snapin::removeUploadTemp($pending['node'], $pending['tmp']);
         // The caller reports the save's own outcome (a 409 or a failure),
         // so a failure to put the original back cannot ride that response.
         // It is logged instead, naming where the original file now sits,
