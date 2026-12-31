@@ -1557,26 +1557,23 @@ class TaskQueue extends TaskingElement
      * another path. Image::ASIDE names no image, so that copy becomes one of
      * this image.
      *
-     * @throws \Exception when a lookup fails: a guess could store the copy in
-     *                    the history under the number of another one (#4516)
+     * @param string $dest The image folder.
+     *
+     * @throws \Exception when the database cannot be read: a guess could store
+     *                    the copy in the history under the number of another
+     *                    one (#4516)
      *
      * @return int
      */
-    private function _asideGeneration()
+    private function _asideGeneration($dest)
     {
         $own = (int)$this->Image->get('generation');
         if ($own < 1) {
             return $own;
         }
         try {
-            $taken = (new ImageArchiveManager())->hasGeneration((int)$this->Image->get('id'), $own - 1);
-            $kept = $taken ? [] : $this->_keptCopies();
-            if (null === $kept) {
-                throw new \RuntimeException('the folder that holds the image could not be listed');
-            }
-            foreach ($kept as $copy) {
-                $taken = $taken || $own - 1 === $copy['generation'];
-            }
+            $taken = (new ImageArchiveManager())->hasGeneration((int)$this->Image->get('id'), $own - 1)
+                || $this->_isKept($dest, $own - 1);
         } catch (\Throwable $e) {
             // The answer goes to the computer that images, so the cause goes
             // to the log only.
@@ -1596,6 +1593,74 @@ class TaskQueue extends TaskingElement
         return $taken ? $own : $own - 1;
     }
     /**
+     * Whether a kept copy of this image has a generation (#4516).
+     *
+     * A folder that cannot be listed, or a storage node whose name does not
+     * resolve, can stay so. It must not stop every capture of the image. Then
+     * FOG asks for each name that _parkCopy() can have given such a copy, so
+     * the answer is still no guess.
+     *
+     * @param string $dest       The image folder.
+     * @param int    $generation The generation.
+     *
+     * @throws \Exception when the database cannot be read, or the session to
+     *                    the storage node ended
+     *
+     * @return bool
+     */
+    private function _isKept($dest, $generation)
+    {
+        $why = 'the folder that holds the image could not be listed';
+        try {
+            $copies = $this->_keptCopies(false, true);
+            if (null !== $copies) {
+                return in_array($generation, array_column($copies, 'generation'), true);
+            }
+        } catch (\PDOException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            $why = $e->getMessage();
+        }
+        $name = $this->_asideName($dest, $generation);
+        $isKept = false;
+        for ($n = 1; $n < 1000 && !$isKept; $n++) {
+            $isKept = false !== @self::$FOGSSH->sftp_lstat(1 === $n ? $name : $name . '.' . $n);
+        }
+        // This copy is there, so a session that does not see it saw nothing.
+        if (!$isKept && false === @self::$FOGSSH->sftp_lstat($dest . \FOG\Items\Image::ASIDE)) {
+            throw new \RuntimeException('the session to the storage node ended');
+        }
+        self::logFault(
+            sprintf(
+                'The kept copies of image %d could not all be checked, so FOG looked for each name of generation %d. That number is %s: %s',
+                (int)$this->Image->get('id'),
+                $generation,
+                $isKept ? 'taken, so the older copy gets the next one' : 'free, so the older copy gets it',
+                $why
+            )
+        );
+        return $isKept;
+    }
+    /**
+     * _asideGeneration(), asked before the task is saved as Complete (#4516).
+     * A database that is gone during the move cannot put the task back.
+     *
+     * Uses the open session of _assertNoImageInside(). The lock of the folder
+     * is held from before this to the end of the move, so no other landing
+     * changes the answer.
+     *
+     * @throws \Exception as _asideGeneration() does
+     *
+     * @return int|null null when no copy is at Image::ASIDE beside an image
+     */
+    private function _asideBeforeCommit()
+    {
+        $dest = rtrim((string)$this->StorageNode->get('ftppath'), '/') . '/' . trim((string)$this->Image->get('path'), '/');
+        return false !== @self::$FOGSSH->sftp_lstat($dest . \FOG\Items\Image::ASIDE) && false !== @self::$FOGSSH->sftp_lstat($dest)
+            ? $this->_asideGeneration($dest)
+            : null;
+    }
+    /**
      * The copies that earlier captures of this image kept beside it (#3494),
      * the oldest first. The folder of another image is never one, and neither
      * is a copy with the ID of another image. A copy with a higher generation
@@ -1604,7 +1669,8 @@ class TaskQueue extends TaskingElement
      * Copies at a path the image had before are not looked for. A change of
      * the path moves no files, so they stay there, as the image folder does.
      *
-     * @param bool $dropped true for those that a delete began on instead
+     * @param bool $dropped  true for those that a delete began on instead
+     * @param bool $skipLost as for _isImageFolder()
      *
      * @throws \Exception when _isImageFolder() cannot tell
      *
@@ -1612,7 +1678,7 @@ class TaskQueue extends TaskingElement
      *                    int, 'number' => int]; null when the folder that
      *                    holds the image cannot be listed
      */
-    private function _keptCopies($dropped = false)
+    private function _keptCopies($dropped = false, $skipLost = false)
     {
         $rel = trim((string)$this->Image->get('path'), '/');
         $slash = strrpos($rel, '/');
@@ -1630,7 +1696,7 @@ class TaskQueue extends TaskingElement
                 // Only the running landing and its delete have no ID.
                 || ($copy['image'] > 0 && $copy['image'] !== (int)$this->Image->get('id'))
                 || $copy['generation'] > (int)$this->Image->get('generation')
-                || $this->_isImageFolder($parent . $name)
+                || $this->_isImageFolder($parent . $name, $skipLost)
             ) {
                 continue;
             }
@@ -1648,13 +1714,16 @@ class TaskQueue extends TaskingElement
      * through another storage node record of the machine, or a record has its
      * image store there (#3882).
      *
-     * @param string $rel the folder, relative to the node's ftppath
+     * @param string $rel      the folder, relative to the node's ftppath
+     * @param bool   $skipLost true to log a damaged entry in Recently Deleted
+     *                         and go on, as a capture does (#3781). Never for
+     *                         a delete
      *
      * @throws \Exception when nobody can tell
      *
      * @return bool
      */
-    private function _isImageFolder($rel)
+    private function _isImageFolder($rel, $skipLost = false)
     {
         $node = (object)[
             'id' => (int)$this->StorageNode->get('id'),
@@ -1666,7 +1735,7 @@ class TaskQueue extends TaskingElement
             return true;
         }
         $binNeeds = [];
-        return null !== StoragePaths::folderNeededBy($node, $node->ftppath, $rel, 0, $binNeeds, false);
+        return null !== StoragePaths::folderNeededBy($node, $node->ftppath, $rel, 0, $binNeeds, false, $skipLost);
     }
     /**
      * Orders two copies, the oldest first.
@@ -2358,6 +2427,9 @@ class TaskQueue extends TaskingElement
      * no files, so with a new path for the inner image its files would stay in
      * this folder with nothing to protect them.
      *
+     * The session to the node stays open for _asideBeforeCommit(). checkout()
+     * closes it.
+     *
      * @throws \Exception also when the images, Recently Deleted or the node
      *                    cannot be read
      *
@@ -2423,8 +2495,6 @@ class TaskQueue extends TaskingElement
                     0,
                     $e
                 );
-            } finally {
-                self::$FOGSSH->disconnect();
             }
         }
         if ($found) {
@@ -2673,10 +2743,12 @@ class TaskQueue extends TaskingElement
      *
      * checkout() holds the lock of the folder: _lockLanding().
      *
+     * @param int|null $asideGeneration What _asideBeforeCommit() answered.
+     *
      * @throws Exception
      * @return void
      */
-    private function _moveUpload()
+    private function _moveUpload($asideGeneration = null)
     {
         if (!$this->Task->isCapture()) {
             return;
@@ -2869,7 +2941,8 @@ class TaskQueue extends TaskingElement
         $keep = $moved ? \FOG\Util\ImageGenerations::keepFor($this->Image) : 0;
         if ($hasDestination) {
             try {
-                $generation = $hasBackup ? $this->_asideGeneration() : 0;
+                // Asked here only for a copy that was not there before.
+                $generation = $hasBackup ? $asideGeneration ?? $this->_asideGeneration($dest) : 0;
             } catch (\Throwable $e) {
                 self::$FOGSSH->disconnect();
                 throw $e;
@@ -3281,6 +3354,7 @@ class TaskQueue extends TaskingElement
             // copy (ImageSource, ADR 0060).
             $isCapture = !$isDeploy && $this->Task->isCapture();
             $landGroup = 0;
+            $asideGeneration = null;
             $promoted = null;
             $deploymentRecorded = false;
             if ($isCapture) {
@@ -3292,7 +3366,12 @@ class TaskQueue extends TaskingElement
                 $endLanding = $this->_lockLanding();
                 $this->_reloadImage();
                 $this->_checkCapturePool();
-                $this->_assertNoImageInside();
+                try {
+                    $this->_assertNoImageInside();
+                    $asideGeneration = $this->_asideBeforeCommit();
+                } finally {
+                    self::$FOGSSH->disconnect();
+                }
                 $landGroup = (int)$this->StorageNode->get('storagegroupID');
                 // The partition facts go into the image record, so they need
                 // the report token of this task (#2549, #4025). Checked here,
@@ -3421,7 +3500,7 @@ class TaskQueue extends TaskingElement
             // Complete with the image still in dev/ would lose the capture.
             if ($isCapture) {
                 try {
-                    $this->_moveUpload();
+                    $this->_moveUpload($asideGeneration);
                 } catch (\Throwable $e) {
                     // The capture did not land: the flag goes back first,
                     // while it is still what promote() left (#2961). A
