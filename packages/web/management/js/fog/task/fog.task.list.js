@@ -173,8 +173,149 @@
       + '</a></div>';
   }
 
+  // ---------------------------------------------------------------
+  // THE SCREEN OF FOS (#4012)
+  //
+  // An icon in the Status cell. The mouse on it shows a small copy of the
+  // screen of the computer; a click opens it large. The server sends text and
+  // colors, and each piece goes in as a text node, never as HTML.
+  var screenModal = $('#fos-screen-modal'),
+    screenTip = null,
+    screenShown = null,
+    screenTimer = null,
+    // The order of the colors is the one of a VGA console.
+    screenColors = [
+      '#000000', '#0000aa', '#00aa00', '#00aaaa', '#aa0000', '#aa00aa', '#aa5500', '#aaaaaa',
+      '#555555', '#5555ff', '#55ff55', '#55ffff', '#ff5555', '#ff55ff', '#ffff55', '#ffffff'
+    ];
+
+  function screenLink(row) {
+    if (!row.hasScreen) {
+      return '';
+    }
+    return ' <a href="#" class="fos-screen-link" data-task="' + parseInt(row.id, 10)
+      + '" data-host="' + $.escapeHtml(row.hostname || row.hostLabel || '')
+      + '" aria-label="' + $.escapeHtml(initialTabEl.getAttribute('data-screen-label'))
+      + '"><i class="fas fa-desktop"></i></a>';
+  }
+
+  function drawScreen(box, data) {
+    var pre = document.createElement('pre');
+    pre.className = 'fos-screen';
+    data.lines.forEach(function(line) {
+      line.forEach(function(run) {
+        var span = document.createElement('span');
+        span.style.color = screenColors[run[1] & 15];
+        if (run[1] >> 4) {
+          span.style.backgroundColor = screenColors[(run[1] >> 4) & 7];
+        }
+        span.textContent = run[0];
+        pre.appendChild(span);
+      });
+      pre.appendChild(document.createTextNode('\n'));
+    });
+    box.replaceChildren(pre);
+    // One character is 0.6 of the font size wide, so the whole line fits.
+    pre.style.fontSize = Math.min(18, box.clientWidth / (data.cols * 0.605)) + 'px';
+  }
+
+  // Asks for the screen that is open now, and again after 3 seconds.
+  function pollScreen() {
+    clearTimeout(screenTimer);
+    var shown = screenShown;
+    if (!shown || !document.body.contains(shown.box)) {
+      return;
+    }
+    $.ajax({
+      type: 'get',
+      url: '../management/index.php?node=' + Common.node + '&sub=fosscreen&taskid=' + shown.task,
+      dataType: 'json',
+      success: function(data) {
+        if (screenShown !== shown) {
+          return;
+        }
+        drawScreen(shown.box, data);
+        if (shown.age) {
+          shown.age.text(shown.age.data('text').replace('%s', data.age));
+        }
+      },
+      error: function(jqXHR) {
+        // Not there: the task is gone. The last screen stays on the page.
+        if (screenShown === shown && jqXHR.status === 404) {
+          if (shown.age) {
+            shown.age.text(shown.age.data('none'));
+          }
+          screenShown = null;
+        }
+      },
+      complete: function() {
+        if (screenShown === shown) {
+          screenTimer = setTimeout(pollScreen, 3000);
+        }
+      }
+    });
+  }
+
+  function hideScreenTip() {
+    if (screenTip) {
+      if (screenShown && screenShown.box === screenTip) {
+        screenShown = null;
+      }
+      screenTip.remove();
+      screenTip = null;
+    }
+  }
+
+  function wireScreens() {
+    // On the document: the list draws its rows again every 5 seconds, so an
+    // icon can go away under the mouse with no mouseleave.
+    $(document).off('.fosscreen').on('mouseover.fosscreen', function(e) {
+      var link = e.target.closest ? e.target.closest('.fos-screen-link') : null;
+      if (!link) {
+        hideScreenTip();
+        return;
+      }
+      if (screenModal.hasClass('show') || (screenTip && screenTip.dataset.task === link.dataset.task)) {
+        return;
+      }
+      hideScreenTip();
+      var at = link.getBoundingClientRect();
+      screenTip = document.createElement('div');
+      screenTip.className = 'fos-screen-tip';
+      screenTip.dataset.task = link.dataset.task;
+      document.body.appendChild(screenTip);
+      screenTip.style.left = Math.max(8, Math.min(at.left, window.innerWidth - screenTip.offsetWidth - 8)) + 'px';
+      if (at.bottom + 330 > window.innerHeight) {
+        screenTip.style.bottom = (window.innerHeight - at.top + 6) + 'px';
+      } else {
+        screenTip.style.top = (at.bottom + 6) + 'px';
+      }
+      screenShown = {task: link.dataset.task, box: screenTip};
+      pollScreen();
+    });
+    // The click must not select the row.
+    $('#active-tasks-table').on('click', '.fos-screen-link', function(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      hideScreenTip();
+      screenModal.find('.fos-screen-host').text(this.dataset.host);
+      screenModal.find('.fos-screen-box').empty();
+      screenShown = {
+        task: this.dataset.task,
+        box: screenModal.find('.fos-screen-box')[0],
+        age: screenModal.find('.fos-screen-age').text('')
+      };
+      screenModal.modal('show');
+    });
+    // The width of the dialog is known only now, and the size of the text needs it.
+    screenModal.on('shown.bs.modal', pollScreen).on('hidden.bs.modal', function() {
+      screenShown = null;
+    });
+  }
+
   function buildActive(pane) {
     nameUnregisteredGroup(pane);
+    wireScreens();
     // A click on the link opens the page only. Select listens on the container
     // of the table, so the click must stop here.
     $('#active-tasks-table').on('click', '.no-report-link', function(e) {
@@ -287,6 +428,7 @@
             return row.taskstatename
               + ' <i class="fas fa-' + row.taskstateicon + '"></i>'
               + forced + ' '
+              + screenLink(row)
               + noReportLine(row);
           },
           targets: 7

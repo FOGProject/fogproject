@@ -41,6 +41,7 @@ use FOG\Managers\TaskTypeManager;
 use FOG\Managers\UserManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\TaskHandling\FosScreen;
 use FOG\Util\ImagingEngine;
 use FOG\Util\WimEdition;
 
@@ -332,6 +333,7 @@ class TaskManagement extends FOGPage
         if (self::_mayTaskMulticast()) {
             echo $this->_bootPinModal();
         }
+        echo $this->_fosScreenModal();
         if (ImageManagement::mayCreateSession()) {
             echo ImageManagement::sessionCreateDialog();
         }
@@ -362,6 +364,8 @@ class TaskManagement extends FOGPage
             . \Initiator::e(_('Unregistered hosts'))
             . '" data-no-report-link="'
             . \Initiator::e(_('What can cause this?'))
+            . '" data-screen-label="'
+            . \Initiator::e(_('Show the screen of this computer'))
             . '"/>';
     }
     /**
@@ -590,6 +594,50 @@ class TaskManagement extends FOGPage
             ),
             '',
             'success'
+        );
+    }
+    /**
+     * The dialog that shows the screen of FOS for one task (#4012).
+     *
+     * Outside the tab pane, as _bootPinModal() is. fog.task.list.js fills it.
+     *
+     * @return string
+     */
+    private function _fosScreenModal()
+    {
+        return self::makeModal(
+            'fos-screen-modal',
+            '<h4 class="card-title">' . _('Screen of')
+            . ' <span class="fos-screen-host"></span></h4>',
+            '<div class="fos-screen-box"></div>'
+            . '<p class="fos-screen-age small text-body-secondary mt-2 mb-0" data-text="'
+            . \Initiator::e(_('Sent %s seconds ago')) . '" data-none="'
+            . \Initiator::e(_('There is no screen for this task.')) . '"></p>',
+            self::makeButton(
+                'fos-screen-close',
+                _('Close'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+        );
+    }
+    /**
+     * The last screen that FOS sent for a task, as JSON (#4012).
+     *
+     * The task comes as "taskid": see forcestartPost(). A task that this user
+     * cannot see does not exist.
+     *
+     * @return void
+     */
+    public function fosscreen()
+    {
+        header('Content-type: application/json');
+        $id = (int)filter_input(INPUT_GET, 'taskid', FILTER_VALIDATE_INT);
+        $found = $id > 0 ? (array)Route::getIds('task', ['id' => [$id]]) : [];
+        $screen = $found ? FosScreen::view($id) : null;
+        $this->jsonSend(
+            null === $screen ? HTTPResponseCodes::HTTP_NOT_FOUND : HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode($screen ?? ['error' => _('There is no screen for this task.')])
         );
     }
     /**
@@ -2194,8 +2242,10 @@ class TaskManagement extends FOGPage
             $where
         );
         $hints = self::_noReportHints(array_column($output['data'], 'id'), time());
+        $screens = FosScreen::present(array_column($output['data'], 'id'));
         foreach ($output['data'] as &$row) {
             $row['noReport'] = $hints[(int)$row['id']] ?? '';
+            $row['hasScreen'] = isset($screens[(int)$row['id']]);
         }
         unset($row);
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($output));

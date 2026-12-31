@@ -88,6 +88,7 @@ const WIDENED = [
     'web/service/perftest.php' => [1, false, 'FOS report endpoint, main server (web=)'],
     'web/service/progress.php' => [2, false, 'FOS report endpoint, main server (web=)'],
     'web/src/TaskHandling/FosProgress.php' => [2, false, 'FOS progress route (/fos/v1/task/progress), main server (web=)'],
+    'web/src/TaskHandling/FosScreen.php' => [3, false, 'FOS screen route (/fos/v1/task/screen) and the task page, main server (web=)'],
     'web/service/secureboot.report.php' => [2, false, 'FOS report endpoint, main server (web=)'],
     'web/src/TaskHandling/TaskError.php' => [4, false, 'FOS check-in and error endpoints, main server (web=)'],
     'web/src/TaskHandling/TaskQueue.php' => [19, false, 'FOS check-in and check-out on the main server (web=), including pending and decided firmware verification in the task log. Registered firmware checkout refuses storage nodes before ending the task'],
