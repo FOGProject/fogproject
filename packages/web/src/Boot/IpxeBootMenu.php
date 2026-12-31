@@ -1780,7 +1780,7 @@ class IpxeBootMenu extends BootMenuBase
     /**
      * Prints the refusal of a deploy by the image deploy policy (#2429)
      *
-     * Says why, for fifteen seconds, then shows the default menu. Unlike
+     * Says why, for fifteen seconds, then shows the default menu. Like
      * _printImageIgnored() it is followed by a return in getTasking(), so no
      * kernel line goes out after it.
      *

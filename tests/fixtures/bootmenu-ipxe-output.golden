@@ -1657,9 +1657,6 @@ goto bootme
 chain -ar http://10.0.0.1/fog/service/ipxe/boot.php##params ||
 goto MENU
 autoboot
-kernel bzImage loglevel=4 initrd=init.xz root=/dev/ram0 rw ramdisk_size=275000 web=http://10.0.0.1/fog/ consoleblank=0  rootfstype=ext4  nvme_core.default_ps_max_latency_us=0 setmacto=${setmacto} mac=00:11:22:33:44:55 ftp=10.0.0.1 storage=10.0.0.1:/images/ fosscripts=1 storageip=10.0.0.1 osid=50 osfamily=linux irqpoll hostname=testhost chkdsk=0 img=testimage imgType=mps imgPartitionType=all imgid=1 imgFormat=5 PIGZ_COMP=-6 taskinfo=1 type=down
-imgfetch init.xz
-boot
 
 ########## registered-efi-mok-authvars ##########
 #!ipxe
