@@ -858,14 +858,9 @@ class RecycleBin extends FOGBase
             if (!$row || $type !== $row['doType']) {
                 throw new \RuntimeException(_('That item is no longer in Recently Deleted.'), 404);
             }
-            try {
-                $snapshot = json_decode((string)$row['doSnapshot'], true, 512, JSON_THROW_ON_ERROR);
-            } catch (\JsonException $e) {
-                // A restore stops below. A purge goes on: membershipSites()
-                // answers for a copy that cannot be read.
-                $snapshot = null;
-            }
-            $snapshot = is_array($snapshot) ? $snapshot : null;
+            // A purge goes on without the copy: membershipSites() answers for
+            // one that cannot be read.
+            $snapshot = RecyclePolicy::readCopy($row['doSnapshot']);
             if ($restore && null === $snapshot) {
                 throw new \RuntimeException(_('The saved copy cannot be read.'), 409);
             }
@@ -1071,18 +1066,13 @@ class RecycleBin extends FOGBase
                 throw new \RuntimeException(_('That host is no longer in Recently Deleted.'), 404);
             }
             $hostID = (int)$row['doObjectID'];
-            $snapshot = json_decode((string)$row['doSnapshot'], true);
-            $snapshot = is_array($snapshot) ? $snapshot : null;
+            // As in changeGeneric(), also for a copy that cannot be read (#4511).
+            $snapshot = RecyclePolicy::readCopy($row['doSnapshot']);
             if ($restore && null === $snapshot) {
                 throw new \RuntimeException(_('The saved copy cannot be read.'), 409);
             }
-            // The sites of a copy that cannot be read are unknown. A purge
-            // then needs a caller without a site limit, as in
-            // changeGeneric() (#4511).
-            $inScope = null === $snapshot
-                ? Authorization::archivedObjectInScope(self::TYPE_HOST, $hostID, RecyclePolicy::membershipSites(self::TYPE_HOST, null))
-                : HostSnapshot::inScope($snapshot);
-            if (!$inScope) {
+            $sites = RecyclePolicy::membershipSites(self::TYPE_HOST, $snapshot);
+            if (!Authorization::archivedObjectInScope(self::TYPE_HOST, $hostID, $sites)) {
                 throw new \RuntimeException(_('The saved host is outside your sites.'), 403);
             }
             $report = PrinterSnapshot::emptyReport();
@@ -1296,8 +1286,7 @@ class RecycleBin extends FOGBase
             if ($type !== $row['doType']) {
                 continue;
             }
-            $snapshot = $sited || $plugin ? json_decode((string)$row['doSnapshot'], true) : [];
-            $snapshot = is_array($snapshot) ? $snapshot : null;
+            $snapshot = $sited || $plugin ? RecyclePolicy::readCopy($row['doSnapshot']) : [];
             $sites = RecyclePolicy::membershipSites($entry['node'], $snapshot);
             if (!RecyclePolicy::archivedInScope($entry, (int)$row['doObjectID'], $sites)) {
                 continue;

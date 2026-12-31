@@ -155,17 +155,6 @@ class HostSnapshot extends FOGBase
         return (int)($rows[0]['c'] ?? 0);
     }
 
-    /** Tests the archived scope independently of any live row using the ID. */
-    public static function inScope(array $snapshot)
-    {
-        $id = (int)($snapshot['root']['row']['hostID'] ?? 0);
-        return $id > 0 && Authorization::archivedObjectInScope(
-            'host',
-            $id,
-            RecyclePolicy::membershipSites('host', $snapshot)
-        );
-    }
-
     /** Restores the host and those links whose other parent is still usable. */
     public static function restore($id, $name, array $snapshot)
     {

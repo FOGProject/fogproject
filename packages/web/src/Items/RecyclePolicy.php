@@ -789,6 +789,24 @@ class RecyclePolicy extends FOGBase
     }
 
     /**
+     * The saved copy of an entry, or null when it cannot be read.
+     *
+     * Each copy has the row of its object (RowSnapshot::encode()). One without
+     * it, such as {}, says nothing about the object, so it counts as one that
+     * cannot be read (#4511).
+     *
+     * @param mixed $json the stored doSnapshot
+     *
+     * @return array|null
+     */
+    public static function readCopy($json): ?array
+    {
+        $copy = json_decode((string)$json, true);
+        $row = is_array($copy) ? ($copy['root']['row'] ?? null) : null;
+        return is_array($row) && [] !== $row ? $copy : null;
+    }
+
+    /**
      * The site ids saved with an object of a site-scoped node, from the
      * membership rows in its snapshot.
      *
