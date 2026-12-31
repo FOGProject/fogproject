@@ -3447,8 +3447,7 @@
 "assignments": {"items":{"$ref":"#/components/schemas/ImagePostDownloadScript"},"type":"array"},
 "editable": {"type":"boolean"},
 "etag": {"type":"string"},
-"groups": {"items":{"$ref":"#/components/schemas/ImagePostDownloadScriptOwner"},"type":"array"},
-"ownersByGroup": {"additionalProperties":{"format":"int64","type":"integer"},"type":"object"}
+"groups": {"items":{"$ref":"#/components/schemas/ImagePostDownloadScriptOwner"},"type":"array"}
 },
 "required": ["assignments","groups","editable"],
 "type": "object"

@@ -22,12 +22,12 @@
             _csrf: form.find('[name=_csrf]').val()
         }).done(function(response) {
             if (response && response.error) {
-                form.find('[role=status]').text(response.error);
+                form.find('[role=status]').text($.apiErrorText(response));
                 return;
             }
-            window.location.reload();
+            $.reloadKeepingToasts();
         }).fail(function(xhr) {
-            form.find('[role=status]').text(xhr.responseJSON && xhr.responseJSON.error || xhr.statusText);
+            form.find('[role=status]').text($.apiErrorText(xhr.responseJSON || {}) || xhr.statusText);
         }).always(function() {
             button.prop('disabled', false);
         });

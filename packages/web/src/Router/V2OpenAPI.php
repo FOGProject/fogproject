@@ -729,8 +729,8 @@ final class V2OpenAPI extends FOGBase
             'retryEngineChange' => 'Try the stopped imaging engine change of an image again.',
             'cancelEngineChange' => 'Cancel the imaging engine change of an image.',
             'getPools' => 'Get where the files of an image are, and where they can go.',
-            'getPostDownloadScripts' => 'Get an image’s post-download script assignments.',
-            'replacePostDownloadScripts' => 'Replace an image’s post-download script assignments.',
+            'getPostDownloadScripts' => 'Get the post-download script assignments for an image.',
+            'replacePostDownloadScripts' => 'Replace the post-download script assignments for an image.',
             'moveToPool' => 'Move the files of an image to another storage pool.',
             'retryPoolMove' => 'Start the stopped move of an image again.',
             'cancelPoolMove' => 'Cancel the move of an image.',
@@ -2167,7 +2167,6 @@ final class V2OpenAPI extends FOGBase
                 'groups' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/ImagePostDownloadScriptOwner']],
                 'editable' => ['type' => 'boolean'],
                 'etag' => ['type' => 'string'],
-                'ownersByGroup' => ['type' => 'object', 'additionalProperties' => ['type' => 'integer']],
             ], ['assignments', 'groups', 'editable']),
             'ImagePools' => self::_object(
                 [

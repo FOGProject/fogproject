@@ -570,6 +570,7 @@ final class RouteImages extends FOGBase
             $view['etag'] = $scripts::revision($view);
             $headers[] = 'ETag: ' . $view['etag'];
         }
+        unset($view['ownersByGroup']);
         return [HTTPResponseCodes::HTTP_SUCCESS, $view, $headers];
     }
 
