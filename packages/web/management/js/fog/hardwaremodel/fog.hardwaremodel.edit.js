@@ -146,7 +146,7 @@ $(function() {
         if (error) {
           if (done) { done(); }
         } else {
-          window.location.reload();
+          $.reloadKeepingToasts();
         }
       });
     }

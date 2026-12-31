@@ -128,6 +128,10 @@ function collectFiles($root, array $paths)
 function findRefs(array $tokens)
 {
     $n = count($tokens);
+    $memberOperators = [T_OBJECT_OPERATOR];
+    if (defined('T_NULLSAFE_OBJECT_OPERATOR')) {
+        $memberOperators[] = constant('T_NULLSAFE_OBJECT_OPERATOR');
+    }
 
     // Index of the significant tokens, so "the previous token" means the
     // previous real one rather than a run of whitespace.
@@ -161,8 +165,7 @@ function findRefs(array $tokens)
             continue;
         }
         // A method call, a property fetch, or the name being declared.
-        if ($pv === T_OBJECT_OPERATOR
-            || $pv === T_NULLSAFE_OBJECT_OPERATOR
+        if (in_array($pv, $memberOperators, true)
             || $pv === T_FUNCTION
             || $pv === T_CONST
             || $pv === T_CLASS

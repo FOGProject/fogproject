@@ -93,7 +93,7 @@ const page = (script, root, missing = [], refuse = []) => {
             return false;
         }
         return sel === root || (root === '#hardwaremodel-rules' && sel === '#hardwaremodel-hosts')
-            || !/^#hardwaremodel-(rules|bundles|images|hosts|list|unassigned|minimums-table)$/.test(sel);
+            || !/^#hardwaremodel-(rules|bundles|images|hosts|list|unassigned|minimums-table|bios-profiles)$/.test(sel);
     };
     const $ = sel => {
         if (typeof sel === 'function') {

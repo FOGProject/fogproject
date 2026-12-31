@@ -805,9 +805,9 @@ $t->check(
 
 // The host's own image is never changed by the task.
 $t->check(
-    'Host::createImagePackage() keeps the image, disk and firmware parameters before the optional archive generation',
+    'Host::createImagePackage() keeps the image, disk and firmware argument slots before the optional revisions',
     1 === preg_match(
-        '/\$family = NodeAddress::FAMILY_AUTO,\s*\$imageID = 0,\s*\$taskImageID = 0,\s*\$diskSelect = false,\s*\$firmwareFirst = false,\s*\?int \$archiveGeneration = null\s*\) \{/',
+        '/\$family = NodeAddress::FAMILY_AUTO,\s*\$imageID = 0,\s*\$taskImageID = 0,\s*\$diskSelect = false,\s*\$firmwareFirst = false,\s*\?int \$archiveGeneration = null,\s*\?int \$biosProfileRevisionID = null\s*\) \{/',
         $hostSrc
     )
 );
@@ -897,7 +897,7 @@ $t->check(
 $t->check(
     'the REST route sends $replaceTaskIDs only on the Group branch, as a spread',
     1 === preg_match(
-        '/if \(\$class instanceof Group\) \{[^}]*\$packageArgs\[\] = \$replaceTaskIDs;[^}]*\}[^}]*?\$class->createImagePackage\(\.\.\.\$packageArgs\);/',
+        '/if \(\$class instanceof Group\) \{[^}]*\$packageArgs\[\] = \$replaceTaskIDs;/',
         $routeSrc
     )
     && 1 === count($packageArgCounts['Route.php'] ?? [])

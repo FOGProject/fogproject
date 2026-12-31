@@ -622,7 +622,8 @@ sort($ticked);
 $got = $post([], $ticked);
 $t->check(
     'the boxes of Maintainer are stored by name, and nothing else [' . $got . ']',
-    38 === count($ticked) && '202  ' . implode(',', $ticked) === $got
+    39 === count($ticked) && in_array('biosprofile.edit', $ticked, true)
+    && '202  ' . implode(',', $ticked) === $got
 );
 $t->check(
     'Maintainer stores no Delete, no Users, no Roles and no Create or Edit on Tasks',

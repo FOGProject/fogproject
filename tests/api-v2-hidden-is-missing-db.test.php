@@ -84,6 +84,17 @@ $pdo->exec("INSERT INTO `agentEnrollment` (`aeID`, `aeHostID`, `aeFingerprint`, 
 $pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostMaintenanceOnly`) VALUES (930, 'temporary', 1)");
 // The key of another request. A request with it is a 422 when it is compared.
 $pdo->exec("INSERT INTO `apiIdempotencyKeys` (`ikUserID`, `ikKey`, `ikRequestHash`, `ikStatus`, `ikContentType`, `ikBody`, `ikCreated`) VALUES (1, 'him-used', '" . str_repeat('0', 64) . "', 200, 'application/json', '{}', NOW())");
+$profileModel = (int)$one('SELECT MIN(`hwmID`) FROM `hardwareModels`');
+$profileID = 901;
+$revisionID = 902;
+$profileContent = json_encode([
+    'target' => ['vendor' => 'Fixture', 'model' => 'Model', 'variant' => 'A', 'provider' => 'thinklmi'],
+    'desired' => (object)[],
+]);
+$pdo->prepare('INSERT INTO `hardwareModelBiosProfiles` (`hbpID`, `hbpModelID`, `hbpName`) VALUES (?, ?, ?)')
+    ->execute([$profileID, $profileModel, 'Scope profile']);
+$pdo->prepare('INSERT INTO `hardwareModelBiosProfileRevisions` (`hbrID`, `hbrProfileID`, `hbrBody`) VALUES (?, ?, ?)')
+    ->execute([$revisionID, $profileID, $profileContent]);
 
 // ---- the operations.
 $operations = array_filter(V2Routes::all(), static function ($route) {
@@ -97,6 +108,7 @@ foreach ($operations as $route) {
 }
 // A write of a task type needs this too (#4216).
 $nodes['tasktype.*'] = true;
+$nodes['biosprofile.*'] = true;
 // Every permission and no `*`: the site limits this user.
 $limited = ['SNAP_PERMS' => implode(',', array_keys($nodes))];
 
@@ -148,8 +160,12 @@ $seen = static function (array $r) {
 
     return $r['status'] . ' ' . preg_replace('/urn:fog:request:[0-9a-f]{32}/', 'urn:fog:request:ID', $r['body']) . ' ' . json_encode($headers);
 };
-$path = static function ($route, $id) {
-    return str_replace('{id}', (string)$id, $route['path']);
+$path = static function ($route, $id) use ($profileID, $revisionID) {
+    return strtr($route['path'], [
+        '{id}' => (string)$id,
+        '{profileId}' => (string)$profileID,
+        '{revisionId}' => (string)$revisionID,
+    ]);
 };
 /** A request with all of it bad. A GET takes no body, so it has none. */
 $bad = static function ($route, $id, array $env) use ($ask, $path) {
@@ -176,7 +192,7 @@ $lists = $run($requests);
 $ids = static function ($r) {
     return array_map('intval', array_column((array)($r['json']['data'] ?? []), 'id'));
 };
-$exists = ['bootpin' => 1, 'agentenrollment' => 1];
+$exists = ['bootpin' => 1, 'agentenrollment' => 1, 'hardwaremodel' => $profileModel];
 $hidden = ['bootpin' => [1], 'agentenrollment' => [702]];
 foreach ($lists as $key => $r) {
     list($who, $class) = explode(' ', $key);
@@ -232,6 +248,24 @@ foreach ($answers as $key => $r) {
         continue;
     }
     $t->check("$label: $who answers as a missing one: " . $seen($r) . ' is not ' . $seen($missing), $seen($r) === $seen($missing));
+}
+
+// Model profiles are shared across sites. The same site-scoped principal can
+// read the revision but cannot modify the shared profile even with its edit grant.
+$resource = "/hardware-models/$profileModel/bios-profiles/$profileID";
+$scopeAnswers = $run([
+    'read' => $ask('GET', "$resource/revisions/$revisionID", null, $limited),
+    'rename' => $ask('PATCH', $resource, ['name' => 'Cross-site rename'], $limited),
+    'revision' => $ask('POST', "$resource/revisions", [
+        'name' => 'Scope profile', 'expectedRevision' => $revisionID, 'provider' => 'thinklmi',
+        'observation' => 1, 'default' => false, 'desired' => [],
+    ], $limited),
+    'delete' => $ask('DELETE', $resource, null, $limited),
+]);
+$t->check('the visible BIOS revision reads through its real resource path',
+    200 === $scopeAnswers['read']['status'] && $revisionID === ($scopeAnswers['read']['json']['revision'] ?? null));
+foreach (['rename', 'revision', 'delete'] as $operation) {
+    $t->check("a site-scoped editor cannot $operation a shared BIOS profile", 403 === $scopeAnswers[$operation]['status']);
 }
 
 // ---- the document says so.

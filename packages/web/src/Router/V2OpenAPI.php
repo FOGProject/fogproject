@@ -1881,6 +1881,9 @@ final class V2OpenAPI extends FOGBase
                 $schema['minimum'] = 0;
                 $schema['maximum'] = 2147483647;
             }
+            if ('biosProfileRevisionID' === $key) {
+                $schema['format'] = 'int64';
+            }
             if (isset($texts[$key])) {
                 $schema['description'] = $texts[$key];
             }

@@ -1564,7 +1564,7 @@
 "GroupTaskStart": {
 "additionalProperties": false,
 "properties": {
-"biosProfileRevisionId": {"format":"int32","maximum":2147483647,"minimum":0,"type":"integer"},
+"biosProfileRevisionId": {"format":"int64","maximum":2147483647,"minimum":0,"type":"integer"},
 "cancelSnapins": {"type":"boolean"},
 "conflicts": {"$ref":"#/components/schemas/GroupConflicts"},
 "debug": {"type":"boolean"},
@@ -2936,7 +2936,7 @@
 "HostTaskStart": {
 "additionalProperties": false,
 "properties": {
-"biosProfileRevisionId": {"format":"int32","maximum":2147483647,"minimum":0,"type":"integer"},
+"biosProfileRevisionId": {"format":"int64","maximum":2147483647,"minimum":0,"type":"integer"},
 "cancelSnapins": {"type":"boolean"},
 "debug": {"type":"boolean"},
 "deploySnapins": {"format":"int64","type":["boolean","integer"]},

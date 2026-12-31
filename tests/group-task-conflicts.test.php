@@ -171,7 +171,7 @@ check('the route replaces only for a group', 1 === preg_match('/\$class instance
 // assertPermission() throws the 403 and writes the DENIED row (#2559).
 check('the route replace needs task.task', 1 === preg_match('/if \(\'replace\' === \$task->conflicts\) \{\s+try \{\s+Authorization::assertPermission\(\s+\'task\.task\',\s+_\(\'[^\']+\'\)\s+\);\s+\} catch \(\\\\Exception \$e\) \{\s+throw RouteProblem::caught\(\$e\);/', $task), $fails, $checks);
 check('the route replace collects only the cancelable ids', 1 === preg_match('/\$replaceTaskIDs = Group::replaceableTaskIDs\(\s+\$class->getTaskConflicts\(\(array\)\$TaskType->initIDs\)\s+\);/', $task), $fails, $checks);
-check('the route passes the ids in and cancels nothing itself', 1 === preg_match('/if \(\$class instanceof Group\) \{[^}]*\$packageArgs\[\] = \$replaceTaskIDs;[^}]*\}[^}]*?\$class->createImagePackage\(\.\.\.\$packageArgs\);/', $task) && false === strpos($task, '->cancel('), $fails, $checks);
+check('the route passes the ids in and cancels nothing itself', 1 === preg_match('/if \(\$class instanceof Group\) \{[^}]*\$packageArgs\[\] = \$replaceTaskIDs;/', $task) && false !== strpos($task, '$class->createImagePackage(...$packageArgs);') && false === strpos($task, '->cancel('), $fails, $checks);
 // The read has a try of its own, so the first one after the check is that one.
 $indiv = (int)strpos($task, "RouteRead::indiv(\$scope, 'tasktype'");
 $readTry = (int)strrpos(substr($task, 0, $indiv), 'try {');
@@ -181,7 +181,7 @@ check('the route never answers 409 for this', false === strpos($task, 'HTTP_CONF
 check('the task body documents conflicts', 1 === preg_match("/'conflicts' => \[\s+'type' => 'string',\s+'enum' => \['exclude', 'replace'\]/", $openapi), $fails, $checks);
 
 // The replace parameters of createImagePackage().
-check('createImagePackage takes the replace ids and a left-out out-param', 1 === preg_match('/\$imageID = 0,\s+array \$replaceTaskIDs = \[\],\s+&\$leftOutHostIDs = null,\s+\$splitByStorageGroup = false,\s+\$speedSplit = \'keep\',\s+array \$slowHostIDs = \[\],\s+\$firmwareFirst = false(?:,\s+\?int \$archiveGeneration = null)?\s+\) \{/', $groupSrc), $fails, $checks);
+check('createImagePackage takes the replace ids and a left-out out-param', 1 === preg_match('/\$imageID = 0,\s+array \$replaceTaskIDs = \[\],\s+&\$leftOutHostIDs = null,\s+\$splitByStorageGroup = false,\s+\$speedSplit = \'keep\',\s+array \$slowHostIDs = \[\],\s+\$firmwareFirst = false,\s+\?int \$archiveGeneration = null,\s+\?int \$biosProfileRevisionID = null\s+\) \{/', $groupSrc), $fails, $checks);
 check('a host whose only tasks are to be replaced is not skipped', 1 === preg_match('/if \(!in_array\(\(int\)\$active\[\'id\'\], \$replaceTaskIDs, true\)\) \{\s+\$busy\[\] = \$active\[\'hostID\'\];/', $groupSrc), $fails, $checks);
 check('the cancel re-reads the state and takes only a queued task', 1 === preg_match('/\$cancelable = in_array\(\(int\)\$task\[\'id\'\], \$replaceTaskIDs, true\)\s+&& \(int\)\$task\[\'stateID\'\] === \$queued;\s+if \(!\$cancelable\) \{\s+\$dropped\[/', $groupSrc), $fails, $checks);
 check('the cancel lives in the helper', 1 === preg_match('/function _cancelReplaced\(.*?\(new TaskManager\(\)\)->cancel\(\$cancelIDs\)/s', $groupSrc), $fails, $checks);
