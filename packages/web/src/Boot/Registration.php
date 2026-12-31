@@ -400,6 +400,7 @@ class Registration extends FOGBase
 
         // Resolve through registration's MAC and SMBIOS rules without calling
         // regExists(), which can attach a previously unknown adapter.
+        $failedReads = PDODB::$failedQueries;
         $smbios = self::smbiosFromRequest();
         $macHosts = MachineIdentity::macHostIDs([$this->PriMAC]);
         $mode = SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
@@ -407,10 +408,14 @@ class Registration extends FOGBase
             ? (int) HostManager::resolveHostBySmbios($smbios)
             : 0;
         $hostID = count($macHosts ?? []) === 1 ? (int) reset($macHosts) : 0;
-        if ($hostID && MachineIdentity::serialClash($hostID, $smbios) !== null) {
+        if ($hostID && MachineIdentity::hardwareClash($hostID, $smbios, $mode) !== null) {
             $hostID = $mode === 'register' ? $smbiosID : 0;
         }
-        if ($hostID !== $expectedID || ($smbiosID && $smbiosID !== $hostID)) {
+        // A failed read does not throw. It looks like a host that nothing
+        // contradicts.
+        if ($failedReads !== PDODB::$failedQueries
+            || $hostID !== $expectedID || ($smbiosID && $smbiosID !== $hostID)
+        ) {
             return '##refused';
         }
 
@@ -512,9 +517,10 @@ class Registration extends FOGBase
             if (self::$Host->isValid()) {
                 $macID = (int)self::$Host->get('id');
                 // Register mode only: does this machine contradict the
-                // MAC host's stored serial (a shared USB adapter)?
+                // MAC host's stored hardware (a shared USB adapter)? The
+                // boot menu asks the same question.
                 $contradicted = $mode === 'register'
-                    && null !== MachineIdentity::serialClash($macID, $smbios);
+                    && null !== MachineIdentity::hardwareClash($macID, $smbios, $mode);
                 $action = $this->_smbiosOutcome(
                     $mode,
                     $smbios,
@@ -522,6 +528,11 @@ class Registration extends FOGBase
                     $macID,
                     $contradicted
                 );
+                // A failed read can hide the host that the firmware names, and
+                // 'new' would then make a second host of this machine.
+                if ($action === 'new' && $failedReads !== PDODB::$failedQueries) {
+                    throw new \Exception(_('Invalid Host'));
+                }
                 // 'new': not the MAC host, so it registers like a machine
                 // the MAC never found.
                 if ($action !== 'new') {
@@ -601,8 +612,8 @@ class Registration extends FOGBase
      * and left with a record. The MACs are known to belong to no host at
      * this point, or the MAC lookup would have found one.
      *
-     * Register mode adds two outcomes for a machine whose serial
-     * contradicts the MAC host's (a shared USB adapter, forum 18319).
+     * Register mode adds two outcomes for a machine whose hardware
+     * contradicts the MAC host (a shared USB adapter, forum 18319).
      * 'other' makes the host the firmware named self::$Host, so the
      * answer is "already registered" as that host. 'new' picks the MACs
      * the new host registers with (_useSyntheticMac()) and empties self::$Host,
@@ -612,7 +623,7 @@ class Registration extends FOGBase
      * @param array  $smbios       the fields as sent
      * @param int    $smbiosID     host the firmware resolved to, 0 for none
      * @param int    $macID        host the MACs resolved to, 0 for none
-     * @param bool   $contradicted the serial contradicts the MAC host's
+     * @param bool   $contradicted the hardware contradicts the MAC host
      *
      * @throws \Exception when 'new' cannot generate a unique MAC
      *
@@ -642,9 +653,9 @@ class Registration extends FOGBase
         $macs = array_merge([$this->PriMAC], (array)$this->MACs);
         $outcomes = [
             'attach' => 'MACs attached to it, registration answered as existing',
-            'other' => 'serial contradicts the MAC host; answered as the '
+            'other' => 'hardware contradicts the MAC host; answered as the '
                 . 'SMBIOS host, MAC kept',
-            'new' => 'serial contradicts the MAC host; registering a new '
+            'new' => 'hardware contradicts the MAC host; registering a new '
                 . 'host without its MACs'
         ];
         error_log(
