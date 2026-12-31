@@ -185,11 +185,19 @@ class Problem
     /**
      * The text every redacted 5xx carries.
      *
+     * An API answer names its own field `instance`, and that text is frozen
+     * (ADR 0050). Any other answer is for a person: the page shows the
+     * reference below the text ($.apiErrorText(), #4556). This is the only
+     * place that picks one, so no page has a copy of its own.
+     *
      * @return string
      */
     public static function genericText()
     {
-        return _('An internal error occurred. Quote the reference in instance to the administrator.');
+        // Only a Route that was made sets the mark, so do not load the class.
+        return class_exists(Route::class, false) && Route::$apiRequest
+            ? _('An internal error occurred. Quote the reference in instance to the administrator.')
+            : _('An internal error occurred. Give the reference to your administrator.');
     }
     /**
      * The JSON a call site sends for an internal failure.
