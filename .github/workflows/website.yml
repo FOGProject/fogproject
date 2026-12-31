@@ -3,6 +3,10 @@
 # gets its news post. This fires for every release, whether a person or the
 # stable-releases workflow in fog-workflows publishes it.
 #
+# Before that, it adds the sponsor footer to the release notes. It is added
+# here because named releases are published by hand and build releases by
+# stable-releases, and this is the one place that sees both.
+#
 # A release event runs the copy of this file on the default branch (stable).
 #
 # The site: FOGProject/fogproject.org. Its build reads the latest release,
@@ -16,7 +20,37 @@ on:
 permissions: {}
 
 jobs:
+  footer:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # Notes that already link to the sponsor page are left as they are.
+      - name: Add the sponsor footer to the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release view "$TAG" --json body --jq .body > notes.md
+          if grep -qF 'https://github.com/sponsors/mastacontrola' notes.md; then
+            echo "The notes already have the sponsor link."
+            exit 0
+          fi
+          {
+            echo
+            echo '---'
+            echo
+            echo 'FOG is free and built in my own time. If this release helps you,'
+            echo '[sponsor the work](https://github.com/sponsors/mastacontrola).'
+          } >> notes.md
+          gh release edit "$TAG" --notes-file notes.md
+
   rebuild:
+    # After the footer, because the news post is a copy of the notes. A failed
+    # footer must not stop the rebuild.
+    needs: footer
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       # The fog-workflows App, scoped to the one repository it writes to.
