@@ -239,7 +239,7 @@
                 selectBody.empty();
                 if (err || !answer || !answer.hosts) {
                     selectBody.append(
-                        $('<p class="text-danger mb-0">').text((answer && answer.error) || text('no-answer'))
+                        $('<p class="text-danger mb-0">').text((answer && answer.error && $.apiErrorText(answer)) || text('no-answer'))
                     );
                     return;
                 }

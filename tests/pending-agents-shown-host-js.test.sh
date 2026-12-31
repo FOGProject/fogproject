@@ -147,5 +147,13 @@ $('#selectHost').trigger('click');
 answer({}, { error: 'It failed' });
 late(null, { computer: 'old', text: 'old', selectable: true, hosts });
 check('an old answer is dropped, and an error shows', ['It failed', true], [body.text(), confirm.prop('disabled')]);
+// The check of the person's sites answers before the page, with the reference
+// in a field of its own (#4567). The page's own text has it already.
+$('#selectHost').trigger('click');
+answer({}, { error: 'It failed', code: 'server.internal', instance: 'urn:fog:request:0123abcd' });
+check('an internal failure shows its reference', 'It failed\nReference: 0123abcd', body.text());
+$('#selectHost').trigger('click');
+answer({}, { error: 'It failed\nReference: 0123abcd' });
+check('a text with the reference shows it once', 'It failed\nReference: 0123abcd', body.text());
 finish();
 NODEEOF

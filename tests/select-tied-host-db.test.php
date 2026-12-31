@@ -368,8 +368,17 @@ $got = $dialog(2);
 $gone = $dialog(2, [], 4711);
 unset($got['instance'], $gone['instance']);
 $t->check('a tie with a host of another site: as a missing request, got ' . json_encode($got), 404 === $got['status'] && [] === $got['names'] && $got === $gone);
+$logged();
 $got = $dialog(1, ['fail' => 'FROM `hostMAC`']);
+$text = $logged();
 $t->check("a failed read is an error, got {$got['status']} {$got['error']}", 500 === $got['status'] && false === strpos($got['error'], 'this read fails'));
+// $.apiErrorText() makes the reference of the dialog from these two fields.
+$t->check(
+    'and the answer has the reference of the log, got ' . json_encode($got),
+    in_array($got['code'] ?? '', ['server.internal', 'server.database'], true)
+    && 1 === preg_match('/^urn:fog:request:([0-9a-f]{32})$/', $got['instance'] ?? '', $m)
+    && false === strpos($got['error'], $m[1]) && false !== strpos($text, 'FOG API ' . $m[1])
+);
 
 $logged();
 $got = $dialog(1, ['fail' => 'FROM `agentEnrollment`']);
