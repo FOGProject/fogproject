@@ -19400,6 +19400,10 @@ msgid "The database could not be read"
 msgstr "Could not read temp file"
 
 #, fuzzy
+msgid "The database could not be read."
+msgstr "Could not read temp file"
+
+#, fuzzy
 msgid "The database could not delete the list. The PHP error log has the cause."
 msgstr "Could not read temp file"
 

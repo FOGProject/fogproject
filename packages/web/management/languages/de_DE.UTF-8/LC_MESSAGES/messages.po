@@ -19408,6 +19408,10 @@ msgid "The database could not be read"
 msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 #, fuzzy
+msgid "The database could not be read."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
+
+#, fuzzy
 msgid "The database could not delete the list. The PHP error log has the cause."
 msgstr "Temporäre Datei konnte nicht gelesen werden."
 

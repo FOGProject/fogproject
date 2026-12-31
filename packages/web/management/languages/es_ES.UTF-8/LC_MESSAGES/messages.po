@@ -19482,6 +19482,10 @@ msgid "The database could not be read"
 msgstr "No se pudo leer el archivo temporal"
 
 #, fuzzy
+msgid "The database could not be read."
+msgstr "No se pudo leer el archivo temporal"
+
+#, fuzzy
 msgid "The database could not delete the list. The PHP error log has the cause."
 msgstr "No se pudo leer el archivo temporal"
 

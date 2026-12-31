@@ -18,6 +18,8 @@
  *     fog.postdownload with the real size and sha256 of the file.
  *   - op=script: status 200, application/octet-stream, the body equal to the
  *     file byte for byte, with the size and sha256 of the listing.
+ *   - both, when the read of the group or of its set fails: status 500,
+ *     text/plain, "unavailable", and no script (#4530).
  *
  * php-cgi is required. Without it this test FAILS rather than skips.
  *
@@ -38,6 +40,11 @@ if ('cli' !== PHP_SAPI) {
     $db = FogTestHarness::fakeDb();
     // Storage group 1 exists: the endpoint reads its row from nfsGroups.
     $db->responder = function ($sql, $params) {
+        if (isset($_GET['unread']) && false !== strpos($sql, '`' . $_GET['unread'] . '`')) {
+            // As PDODB answers for a failed read: no rows, and it is counted.
+            \FOG\Db\PDODB::$failedQueries++;
+            return null;
+        }
         if (false !== strpos($sql, 'FROM `nfsGroups`')) {
             return [
                 'ngID' => 1,
@@ -141,6 +148,7 @@ register_shutdown_function(function () use ($base, $dir) {
     }
     foreach ([
         $dir,
+        $base . '/fos-scripts/1/postinit',
         $base . '/fos-scripts/1',
         $base . '/fos-scripts',
         $base . '/sessions',
@@ -153,6 +161,8 @@ register_shutdown_function(function () use ($base, $dir) {
 // spaces inside a line.
 $script = "#!/bin/bash\n\nif true; then\n    echo  two  spaces\nfi\n";
 file_put_contents($dir . '/fog.postdownload', $script);
+// Both folders: the group is imported.
+mkdir($base . '/fos-scripts/1/postinit', 0700);
 $sha = hash('sha256', $script);
 
 $run = fsRun($bin, $base, ['op' => 'scripts', 'tree' => 'postdownload', 'group' => '1']);
@@ -193,5 +203,21 @@ $t->check(
         && strlen($run['body']) === $names['fog.postdownload']['size']
         && hash('sha256', $run['body']) === $names['fog.postdownload']['sha256']
 );
+
+foreach (['nfsGroups', 'syncPaths'] as $unread) {
+    foreach (['scripts', 'script'] as $op) {
+        $run = fsRun(
+            $bin,
+            $base,
+            ['op' => $op, 'tree' => 'postdownload', 'group' => '1', 'path' => 'fog.postdownload', 'unread' => $unread]
+        );
+        $t->check(
+            "op=$op: 500, text/plain, unavailable when $unread could not be read",
+            500 === $run['status']
+                && 0 === strpos($run['headers']['content-type'] ?? '', 'text/plain')
+                && 'unavailable' === $run['body']
+        );
+    }
+}
 
 $t->finish();

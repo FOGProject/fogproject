@@ -17587,6 +17587,10 @@ msgid "The database could not be read"
 msgstr "アーカイブを読み取れませんでした。"
 
 #, fuzzy
+msgid "The database could not be read."
+msgstr "アーカイブを読み取れませんでした。"
+
+#, fuzzy
 msgid "The database could not delete the list. The PHP error log has the cause."
 msgstr "データベースが更新を拒否したため、変更はありませんでした"
 

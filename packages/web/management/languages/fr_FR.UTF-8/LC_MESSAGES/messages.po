@@ -18004,6 +18004,10 @@ msgid "The database could not be read"
 msgstr "Impossible de lire l’archive."
 
 #, fuzzy
+msgid "The database could not be read."
+msgstr "Impossible de lire l’archive."
+
+#, fuzzy
 msgid "The database could not delete the list. The PHP error log has the cause."
 msgstr "La base de données a refusé la mise à jour ; rien n'a été modifié."
 
