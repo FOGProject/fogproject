@@ -772,7 +772,7 @@ class StorageGroupManagement extends FOGPage
             if (count($storagenodes ?: []) > 0) {
                 try {
                     $this->obj->addNode($storagenodes);
-                } catch (\PDOException $e) {
+                } catch (\PDOException | ServerFault $e) {
                     throw self::_nodesFailed($e);
                 }
                 $this->editPostWarning = $this->_replacedText($this->obj->getMadeNormal());
@@ -804,7 +804,7 @@ class StorageGroupManagement extends FOGPage
             }
             try {
                 $replaced = $this->obj->setMasterNode($master);
-            } catch (\PDOException $e) {
+            } catch (\PDOException | ServerFault $e) {
                 throw self::_nodesFailed($e);
             }
             if ('' !== $master) {
@@ -813,14 +813,14 @@ class StorageGroupManagement extends FOGPage
         }
     }
     /**
-     * A failed write of the nodes. The text of the driver names the SQL, so it
+     * A failed read or write of the nodes. The text of the driver names the SQL, so it
      * goes to the log.
      *
-     * @param \PDOException $e what the database answered
+     * @param \Exception $e what failed
      *
      * @return ServerFault
      */
-    private static function _nodesFailed(\PDOException $e): ServerFault
+    private static function _nodesFailed(\Exception $e): ServerFault
     {
         self::logFault($e->getMessage());
         return new ServerFault(_('Storage Group Update Failed'), 0, $e);

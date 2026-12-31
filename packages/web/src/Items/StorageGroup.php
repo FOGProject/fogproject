@@ -733,42 +733,14 @@ class StorageGroup extends FOGController
         return $this->_madeNormal;
     }
     /**
-     * The given nodes that the user of this request may see. A plugin can hide
-     * nodes from a user, and lockRoles() reads each row.
-     *
-     * Call it in a transaction: a failed query throws there, and gives an empty
-     * list elsewhere.
-     *
-     * @param int[] $nodeIDs the node IDs
-     *
-     * @throws ServerFault when the nodes cannot be read
-     *
-     * @return int[]
-     */
-    private static function _visibleNodes(array $nodeIDs): array
-    {
-        $visible = [];
-        try {
-            // asValue(): a failure throws here. It does not end the request.
-            Route::asValue(static function () use ($nodeIDs, &$visible) {
-                $visible = Route::getIds('storagenode', ['id' => $nodeIDs]);
-            });
-        } catch (\Exception $e) {
-            throw new ServerFault(_('Storage Group Update Failed'), 0, $e);
-        }
-        return array_map('intval', (array)$visible);
-    }
-    /**
      * Adds nodes to this storage group
      *
      * The group keeps one master (#4582). When it has one, the nodes that move
      * into it arrive as normal nodes. When it has none, the first master by
      * name that moves stays the master. The roles are read under a lock, and all
-     * writes are one transaction.
+     * writes are one transaction. A node that the user may not see does not move.
      *
      * @param array $addArray the nodes to add
-     *
-     * A node that the user may not see does not move.
      *
      * @throws \PDOException|ServerFault nothing is changed
      *
@@ -782,7 +754,7 @@ class StorageGroup extends FOGController
             $hasMaster = false;
             $arriving = [];
             $nodes = StorageNode::lockRoles();
-            $add = self::_visibleNodes(array_map('intval', array_values((array)$addArray)));
+            $add = StorageNode::visibleNodes(array_map('intval', array_values((array)$addArray)));
             foreach ($nodes as $nodeID => $node) {
                 $isMaster = 1 === (int)$node['master'] && 1 === (int)$node['enabled'];
                 if ($id === (int)$node['group']) {
@@ -821,6 +793,9 @@ class StorageGroup extends FOGController
      * @throws \InvalidArgumentException code 400 for a node that is not in this
      *                                   group, is hidden from the user, or is
      *                                   disabled; nothing is changed
+     * @throws \Exception                code 409 when the user may not see a
+     *                                   master that would lose the flag; nothing
+     *                                   is changed
      * @throws \PDOException|ServerFault nothing is changed
      *
      * @return string[] the nodes that are not a master any more, node ID => name
@@ -834,13 +809,13 @@ class StorageGroup extends FOGController
             $others = [];
             foreach ($members as $id => $node) {
                 if ((string)$id !== $nodeID && 1 === (int)$node['master']) {
-                    $others[$id] = (string)$node['name'];
+                    $others[$id] = $node;
                 }
             }
             $manager = new StorageNodeManager();
             if ('' !== $nodeID) {
                 if (!in_array($nodeID, array_map('strval', array_keys($members)), true)
-                    || !self::_visibleNodes([(int)$nodeID])
+                    || !StorageNode::visibleNodes([(int)$nodeID])
                 ) {
                     throw new \InvalidArgumentException(
                         _('This storage node is not in this storage group. Nothing was changed.'),
@@ -863,10 +838,11 @@ class StorageGroup extends FOGController
                     $manager->update(['id' => $nodeID], '', ['isMaster' => '1']);
                 }
             }
-            if ($others) {
-                $manager->update(['id' => array_keys($others)], '', ['isMaster' => '0']);
+            $replaced = StorageNode::replaceableMasters($others);
+            if ($replaced) {
+                $manager->update(['id' => array_keys($replaced)], '', ['isMaster' => '0']);
             }
-            return $others;
+            return $replaced;
         });
     }
     /**
