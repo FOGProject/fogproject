@@ -37,6 +37,7 @@ use FOG\Managers\RemoteImageManager;
 use FOG\Managers\StorageGroupManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\DeployPolicy;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
@@ -3269,6 +3270,8 @@ class ImageManagement extends FOGPage
         MulticastSession::assertCapacity();
         $StorageGroup = $Image->getStorageGroup();
         $StorageNode = $StorageGroup->getMasterStorageNode();
+        // Under Require Verified the sender would refuse it on each pass (#4643).
+        DeployPolicy::assertSessionVerified($Image, $StorageNode);
         return (new MulticastSession())
             ->set('name', $sessionname)
             ->set('port', MulticastSession::allocatePort())
