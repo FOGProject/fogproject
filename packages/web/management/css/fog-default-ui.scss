@@ -2453,18 +2453,15 @@ div.dts div.dt-scroll-body:has(tr.child) {
   }
 }
 
-// Room for the sort arrow. The compact cells above set 0.5rem, which wins over
-// the 30px of DataTables, so the arrow was drawn over the end of the heading.
-.app-main .table:not(.table-sm) > thead > tr > th {
-  &.dt-orderable-asc,
-  &.dt-orderable-desc,
-  &.dt-ordering-asc,
-  &.dt-ordering-desc {
-    padding-right: 1.5rem;
+// Room for the sort arrow in every list. The compact cells above set 0.5rem,
+// which wins over the 30px of DataTables, so the arrow was drawn over the end of
+// the heading. It asks for the arrow and not for the class of a sortable
+// heading: makeColumnsResizable() measures the columns before that class is there.
+.app-main .table:not(.table-sm) > thead > tr > th:has(.dt-column-order) {
+  padding-right: 1.5rem;
 
-    .dt-column-order {
-      right: 0.5rem;
-    }
+  .dt-column-order {
+    right: 0.5rem;
   }
 }
 
