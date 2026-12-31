@@ -216,6 +216,17 @@ function pdhChild()
             return null;
         }
     );
+    if (!empty($state['unreadHistory'])) {
+        $answer = $db->responder;
+        $db->responder = function ($sql, $params) use ($answer) {
+            if (1 === preg_match('/^SELECT .* FROM `storageScriptRevisions`/s', $sql)) {
+                // As PDODB answers for a failed read.
+                FOG\Db\PDODB::$failedQueries++;
+                return [];
+            }
+            return $answer($sql, $params);
+        };
+    }
     // The revision statements are logged by the fake in $db->log, in order.
     $db->nextInsertId = empty($state['failAudit']) ? 1 : 0;
 
@@ -264,7 +275,8 @@ if (false !== getenv('PDH_STATE') && '' !== (string)getenv('PDH_STATE')) {
  * @param string $sub    the method of the page to call
  * @param array  $params the request values
  * @param array  $state  files, rows, nextId, failInsert, failAudit, unread (a
- *                       table that cannot be read)
+ *                       table that cannot be read), unreadHistory (no read of
+ *                       the revisions works)
  * @param bool   $csrf   send the token
  *
  * @return array status, body (decoded), files, rows, log, audit
@@ -628,6 +640,31 @@ $res = pdhReq('POST', 'purgehistoryPost', ['id' => '1', 'group' => '2'], ['rows'
 $t->check('purge without the CSRF token is 403 and deletes nothing', 403 === $res['status'] && 5 === count($res['rows']));
 $res = pdhReq('GET', 'purgehistory', ['id' => '1', 'group' => '2'], ['rows' => $prows, 'nextId' => 6]);
 $t->check('purgehistory by GET is 405 and deletes nothing', 405 === $res['status'] && 5 === count($res['rows']));
+
+// ---------------------------------------------------------------------------
+// A failed read of the history is 503. "No history" would tell an admin that
+// a stored secret is gone.
+// ---------------------------------------------------------------------------
+$script = ['root' => 'postdownload', 'name' => 'a.sh', 'group' => '2'];
+foreach ([
+    'gethistory' => ['GET', $script],
+    'getrevision' => ['GET', ['id' => '1', 'group' => '2']],
+    'restorescriptPost' => ['POST', ['id' => '1', 'group' => '2', 'hash' => $H($old)]],
+    'purgehistoryPost' => ['POST', $script + ['all' => '1']],
+    'savePost' => ['POST', $script + ['hash' => $H($old), 'content' => "echo new\n"]],
+] as $sub => [$method, $params]) {
+    $res = pdhReq(
+        $method,
+        $sub,
+        $params,
+        ['files' => $files, 'rows' => $prows, 'nextId' => 6, 'unreadHistory' => true]
+    );
+    $t->check(
+        "$sub is 503 with an error, and changes nothing, when the history could not be read",
+        503 === $res['status'] && !empty($res['body']['error']) && !isset($res['body']['revisions'])
+            && $prows === $res['rows'] && $old === ($res['files'][$dir . '/a.sh'] ?? null)
+    );
+}
 
 // ---------------------------------------------------------------------------
 // The page: the History card for every viewer, the write buttons for edit only.

@@ -109,7 +109,7 @@ class FosScriptsEndpoint extends FOGBase
             // Not 503: FOS prints "is not imported" for each 503.
             return self::_text(500, 'unavailable');
         }
-        if (FosScriptStore::isPending($set)) {
+        if (FosScriptStore::awaitsImport($set)) {
             return self::_text(503, 'unavailable');
         }
         if ('script' === $op) {

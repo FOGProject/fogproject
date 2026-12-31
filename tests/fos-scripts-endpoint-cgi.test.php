@@ -148,6 +148,7 @@ register_shutdown_function(function () use ($base, $dir) {
     }
     foreach ([
         $dir,
+        $base . '/fos-scripts/1/postinit',
         $base . '/fos-scripts/1',
         $base . '/fos-scripts',
         $base . '/sessions',
@@ -160,6 +161,8 @@ register_shutdown_function(function () use ($base, $dir) {
 // spaces inside a line.
 $script = "#!/bin/bash\n\nif true; then\n    echo  two  spaces\nfi\n";
 file_put_contents($dir . '/fog.postdownload', $script);
+// Both folders: the group is imported.
+mkdir($base . '/fos-scripts/1/postinit', 0700);
 $sha = hash('sha256', $script);
 
 $run = fsRun($bin, $base, ['op' => 'scripts', 'tree' => 'postdownload', 'group' => '1']);

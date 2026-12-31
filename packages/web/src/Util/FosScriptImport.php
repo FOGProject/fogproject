@@ -230,9 +230,7 @@ final class FosScriptImport
                 $ssh->disconnect();
             },
             'newestHash' => function (string $root, string $name, int $gid): ?string {
-                $rows = PDODB::readOrFail(static function () use ($root, $name, $gid): array {
-                    return (new StorageScriptRevisionManager())->history($root, $name, $gid);
-                });
+                $rows = (new StorageScriptRevisionManager())->history($root, $name, $gid);
                 return isset($rows[0]) ? (string)$rows[0]['ssrHash'] : null;
             },
             'now' => function (): int {

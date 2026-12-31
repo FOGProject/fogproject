@@ -233,6 +233,31 @@ final class FosScriptStore
         return in_array($group, self::pending(), true);
     }
     /**
+     * Do the scripts of the group still wait for the import?
+     *
+     * Its import failed, or the import of the upgrade has not ended and the
+     * group has no folders. An empty set would then hide the scripts that are
+     * still on the share.
+     *
+     * With the marker a group with no folders has no scripts: the database
+     * moved to a new server. With no store the installer skipped it.
+     *
+     * @param int $group The group.
+     *
+     * @return bool
+     */
+    public static function awaitsImport(int $group): bool
+    {
+        if (self::isPending($group)) {
+            return true;
+        }
+        $st = @lstat(self::root());
+        return false !== $st
+            && ScriptTree::S_DIR === ($st['mode'] & ScriptTree::S_FMT)
+            && false === @lstat(self::root() . '/' . self::DONE)
+            && !self::hasGroup($group);
+    }
+    /**
      * Writes the list of the groups that stay not imported.
      *
      * @param int[] $groups The groups. An empty list removes the file.

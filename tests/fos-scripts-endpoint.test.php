@@ -95,6 +95,9 @@ $fifo($g1 . '/postdownload/fifo');
 $put($g1 . '/postdownload/bad' . "\x01" . 'name', 'x');
 mkdir($store . '/2/postinit', 0777, true);
 mkdir($store . '/2/postdownload', 0777, true);
+// The import of the upgrade has run.
+$done = $store . '/' . FosScriptStore::DONE;
+$put($done);
 
 $existing = [1, 2, 3, 4];
 $effective = [3 => 1];
@@ -234,6 +237,26 @@ $t->check(
     '200: a group with no folders lists no file',
     200 === $r['status'] && '{"dir":"postinitscripts","files":[]}' === $r['body']
 );
+// Before the import of the upgrade has ended, that answer would hide the
+// scripts that are still on the share.
+unlink($done);
+foreach (['scripts', 'script'] as $op) {
+    $r = $ask(['op' => $op, 'tree' => 'postinit', 'group' => '4', 'path' => 'fog.postinit']);
+    $t->check(
+        "503: a group with no folders, before the import has run ($op)",
+        503 === $r['status'] && 'unavailable' === $r['body']
+    );
+}
+$r = $ask(['op' => 'scripts', 'tree' => 'postinit', 'group' => '3']);
+$t->check('a group that is imported is served before the marker is there', 200 === $r['status']);
+FosScriptStore::useRoot($base . '/no-store');
+$r = $ask(['op' => 'scripts', 'tree' => 'postinit', 'group' => '4']);
+$t->check(
+    '200: a server whose store was skipped lists no file',
+    200 === $r['status'] && '{"dir":"postinitscripts","files":[]}' === $r['body']
+);
+FosScriptStore::useRoot($store);
+$put($done);
 // Group 3 is associated and not primary: it reads group 1's set.
 $r = $ask(['op' => 'scripts', 'tree' => 'postdownload', 'group' => '3']);
 $t->check(
