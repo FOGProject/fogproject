@@ -13,6 +13,7 @@
 
 use FOG\Base\FOGBase;
 use FOG\Base\FOGCore;
+use FOG\Db\PDODB;
 use FOG\Items\HostPerfTest;
 use FOG\Net\ReportToken;
 
@@ -73,6 +74,12 @@ foreach (
     $in[$key] = (string)filter_input(INPUT_POST, $key);
 }
 
+// Most failed reads do not throw. They look like an unknown host or no task
+// (#4547).
+$failedQueries = PDODB::$failedQueries;
+$refuse = function ($reason) use ($done, $failedQueries) {
+    $done($failedQueries === PDODB::$failedQueries ? $reason : 'The database could not be read');
+};
 try {
     FOGCore::getHostItem(false, false, true, false, false, $in['mac']);
 } catch (\Exception $e) {
@@ -85,13 +92,13 @@ $Host = FOGBase::$Host;
 $row = [];
 $reason = HostPerfTest::refusal($Host, $in, $row);
 if ('' !== $reason) {
-    $done($reason);
+    $refuse($reason);
 }
 // The report token of the host's task (#2549), after the task checks, so a
 // host with no task still gets the reason above.
 $reason = ReportToken::refusalForPost($Host);
 if ('' !== $reason) {
-    $done($reason);
+    $refuse($reason);
 }
 
 $row['dateTime'] = FOGBase::niceDate()->format('Y-m-d H:i:s');

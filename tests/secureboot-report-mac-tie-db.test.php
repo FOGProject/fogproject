@@ -15,8 +15,10 @@
  *     cards. After ##unknownhost, FOS does not try to complete a task;
  *   - a failed read is never ##unknownhost or ##notasking. FOS would leave a
  *     scheduled task open and run it again at the next boot;
+ *     The performance test says that the database could not be read;
  *   - status/hostgetkey.php gives no key for a tie;
- *   - the check-in of the FOG Client answers a tie with "ih" and HTTP 200;
+ *   - the check-in of the FOG Client answers HTTP 200 and a word of the client:
+ *     "ih" for a tie, "im" for no valid MAC, "db" for a failed write;
  *   - a page for a caller with no sign-in does not name the tied hosts. The
  *     error log does. The lookup of the host import keeps its text.
  *
@@ -123,12 +125,12 @@ $enroll = static function (string $mac, string $fail = '', string $token = TOKEN
         'mac' => $mac, 'result' => 'db', 'cert' => str_repeat('ab', 32), 'fogreporttoken' => $token,
     ], $fail);
 };
-$perf = static function (string $mac) use ($send): array {
+$perf = static function (string $mac, string $fail = '') use ($send): array {
     return $send('service/perftest.php', [
         'mac' => $mac, 'disk' => '/dev/nvme0n1', 'diskmbps' => '1800', 'netmbps' => '110',
         'cpumbps' => '650', 'ratio' => '250', 'format' => 'zstd', 'sample' => base64_encode('win11/d1p2.img'),
         'bottleneck' => 'network', 'kernel' => '6.18.59', 'initversion' => '20261027', 'fogreporttoken' => TOKEN,
-    ]);
+    ], $fail);
 };
 $enrolled = static function () use ($pdo): int {
     return (int)$pdo->query("SELECT COUNT(*) FROM hosts WHERE hostSbEnrollCert <> ''")->fetchColumn();
@@ -158,14 +160,13 @@ $r = $enroll(FIRST);
 $t->check('enroll: a host with no task is still ##notasking' . $show($r), '200 ##notasking' === $r['answer']);
 
 $reset($type);
-foreach (
-    [
-        'the owner of the MAC' => [FIRST, '/SELECT\s+`hmHostID`\s+FROM\s+`hostMAC`/i'],
-        'the MACs of a tie' => [$tie, '/FROM\s+`hostMAC`.*hmPrimary/is'],
-        'the host' => [FIRST, '/^\s*SELECT.*FROM\s+`hosts`/is'],
-        'the task' => [FIRST, '/FROM\s+`tasks`/i'],
-    ] as $what => $case
-) {
+$reads = [
+    'the owner of the MAC' => [FIRST, '/SELECT\s+`hmHostID`\s+FROM\s+`hostMAC`/i'],
+    'the MACs of a tie' => [$tie, '/FROM\s+`hostMAC`.*hmPrimary/is'],
+    'the host' => [FIRST, '/^\s*SELECT.*FROM\s+`hosts`/is'],
+    'the task' => [FIRST, '/FROM\s+`tasks`/i'],
+];
+foreach ($reads as $what => $case) {
     $r = $enroll($case[0], $case[1]);
     $t->check("enroll: a failed read of $what is ##dberror" . $show($r), '200 ##dberror' === $r['answer'] && 0 === $enrolled());
 }
@@ -184,7 +185,19 @@ $reset(\FOG\Items\TaskType::PERF_TEST);
 $r = $perf($tie);
 $t->check('perftest: a tie gives a reason and records nothing' . $show($r), '200 Unknown host' === $r['answer'] && 0 === (int)$pdo->query($rows)->fetchColumn());
 
+foreach ($reads as $what => $case) {
+    $r = $perf($case[0], $case[1]);
+    $t->check(
+        "perftest: a failed read of $what is named, and nothing is recorded" . $show($r),
+        '200 The database could not be read' === $r['answer'] && 0 === (int)$pdo->query($rows)->fetchColumn()
+    );
+}
+$reset(0);
+$r = $perf(FIRST);
+$t->check('perftest: a host with no task still gets that reason' . $show($r), '200 No active Performance Test task for this host' === $r['answer']);
+
 // --- status/hostgetkey.php ---------------------------------------------------
+$reset(\FOG\Items\TaskType::PERF_TEST);
 $r = $send('status/hostgetkey.php', ['mac' => base64_encode(FIRST)]);
 $t->check('hostgetkey: the host of the task gets a key' . $show($r), 1 === preg_match('/^200 [0-9a-f]{128}$/', $r['answer']));
 $reset(\FOG\Items\TaskType::PERF_TEST);
@@ -220,8 +233,8 @@ $t->check('the lookup of the host import still names the hosts' . $show($r), 1 =
 // --- the check-in of the FOG Client ------------------------------------------
 // Service/FOGSystemService.cs of fog-client sends this GET. The client reads
 // "ih" as an invalid host, and it reads no body with an HTTP error.
-$checkIn = static function (string $mac) use ($send): array {
-    return $send('management/index.php', [], '', 'sub=requestClientInfo&mac=' . rawurlencode($mac) . '&newService&json');
+$checkIn = static function (string $mac, string $fail = '') use ($send): array {
+    return $send('management/index.php', [], $fail, 'sub=requestClientInfo&mac=' . rawurlencode($mac) . '&newService&json');
 };
 $error = static function (array $r): string {
     return $r['status'] . ' ' . (json_decode($r['body'], true)['error'] ?? '');
@@ -239,8 +252,18 @@ $t->check('client check-in: a MAC of no host is ih' . $show($r), '200 ih' === $e
 $r = $checkIn($tie);
 $t->check('client check-in: a tie is ih' . $show($r), '200 {"error":"ih"}' === $r['answer']);
 $t->check(
-    'client check-in: the error log names each host of the tie' . $show($r),
-    false !== strpos($r['log'], 'Host ID: 1, Hostname: zz-first') && false !== strpos($r['log'], 'Host ID: 2, Hostname: zz-second')
+    'client check-in: the error log names each host of the tie once' . $show($r),
+    1 === substr_count($r['log'], 'Host ID: 1, Hostname: zz-first') && 1 === substr_count($r['log'], 'Host ID: 2, Hostname: zz-second')
+    && 1 === substr_count($r['log'], 'Error multiple hosts returned')
+);
+$r = $checkIn('');
+$t->check('client check-in: no valid MAC is im' . $show($r), '200 {"error":"im"}' === $r['answer']);
+$pdo->exec("INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_QUICKREG_MAX_PENDING_MACS', '', '4', 'test') ON DUPLICATE KEY UPDATE settingValue = '4'");
+$r = $checkIn(FIRST . '|' . FREE, '/INSERT\s+INTO\s+`hostMAC`/i');
+$t->check('client check-in: a failed write of a new MAC is db' . $show($r), '200 {"error":"db"}' === $r['answer']);
+$t->check(
+    'client check-in: the log has the cause of the failed write' . $show($r),
+    1 === substr_count($r['log'], 'FOG: client check-in failed: ') && false !== strpos($r['log'], 'zz_failed_read')
 );
 
 $t->finish();

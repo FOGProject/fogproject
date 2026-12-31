@@ -4931,13 +4931,22 @@ abstract class FOGPage extends FOGBase
         ob_start();
         try {
             (new RegisterClient())->json();
-        } catch (MacTie $tie) {
-            // "ih" is the word of the client for an invalid host. It reads
-            // no body with an HTTP error, so the status stays 200 (#4547).
+        } catch (\Exception $e) {
+            // The client reads no body with an HTTP error, so the status
+            // stays 200, with a word that it knows (#4547): an invalid host,
+            // an invalid MAC address or a database error.
             ob_end_clean();
+            $error = 'db';
+            if ($e instanceof MacTie) {
+                $error = 'ih';
+            } elseif ('#!im' === $e->getMessage()) {
+                $error = 'im';
+            } else {
+                self::logFault('FOG: client check-in failed: ' . $e->getMessage());
+            }
             $this->jsonSend(
                 HTTPResponseCodes::HTTP_SUCCESS,
-                json_encode(['error' => 'ih'])
+                json_encode(['error' => $error])
             );
         }
         ob_end_clean();
