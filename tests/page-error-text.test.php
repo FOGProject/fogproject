@@ -46,6 +46,42 @@ if (isset($_GET['case'])) {
                 [new \FOG\Exception\ServerFault(Problem::genericText()), 'Save Failed']
             );
             break;
+        case 'a page catch':
+        case 'no page catch':
+            // As management/index.php sets it, for the node and the sub.
+            $index = (string)file_get_contents(dirname(__DIR__) . '/packages/web/management/index.php');
+            $from = (int)strpos($index, "if ('client' !==");
+            $node = (string)getenv('PROBE_NODE');
+            $sub = (string)getenv('PROBE_SUB');
+            FogTestHarness::setStatic('FOGBase', 'httpreqwith', $_SERVER['HTTP_X_REQUESTED_WITH'] ?? '');
+            eval('use FOG\Base\FOGPage; ' . substr($index, $from, strpos($index, '// Initialize required') - $from));
+            $fail = static function () {
+                Route::asValue(static function () {
+                    switch (getenv('PROBE_FAIL')) {
+                        case 'refused':
+                            Route::sendResponse(404, json_encode(['error' => 'No <b>such</b> image.', 'code' => 'image.not_found']));
+                            break;
+                        case 'error':
+                            throw new \TypeError('at /var/www/x.php');
+                        default:
+                            FogTestHarness::callStatic('Route', '_sendCaught', [new \PDOException('SQLSTATE[42S22]')]);
+                    }
+                });
+            };
+            echo 'the start of a page';
+            ob_start();
+            echo 'and a card';
+            if ('no page catch' === $_GET['case']) {
+                $fail();
+            }
+            ob_end_clean();
+            ob_clean();
+            try {
+                $fail();
+            } catch (\Exception $e) {
+                FogTestHarness::callStatic('FOGPage', 'jsonSend', [400, json_encode(['error' => $e->getMessage(), 'title' => 'Fail'])]);
+            }
+            break;
     }
     exit(0);
 }
@@ -168,5 +204,55 @@ $t->check(
     500 === $got['status'] && FOR_PAGE === ($body['error'] ?? '') && 'server.internal' === ($body['code'] ?? '')
     && 1 === preg_match('/^urn:fog:request:[0-9a-f]{32}$/', $body['instance'] ?? '')
 );
+
+// ---- An error of the router below a page. The exception has the JSON body of
+// the answer as its message (ADR 0011), and a page printed that.
+$json = static function ($got) {
+    return (string)preg_replace('/[0-9a-f]{32}/', 'ID', $got['body']);
+};
+$inLog = static function ($got) {
+    return 1 === preg_match('/[0-9a-f]{32}/', $got['body'], $id) && false !== strpos($got['log'], $id[0]);
+};
+$got = problemCgi(__FILE__, 'a page catch');
+$want = '{"error":"' . FOR_PAGE . '","title":"Fail","code":"server.database","instance":"urn:fog:request:ID"}';
+$t->check('a page catch: the sentence and the reference, got ' . $got['body'], 400 === $got['status'] && $want === $json($got));
+$t->check('a page catch: the log has the reference', $inLog($got));
+$got = problemCgi(__FILE__, 'a page catch', ['PROBE_FAIL' => 'refused']);
+$t->check(
+    'a page catch of a refusal: its sentence alone, got ' . $got['body'],
+    ['error' => 'No <b>such</b> image.', 'title' => 'Fail'] === json_decode($got['body'], true)
+);
+
+// ---- An exception that no page catches: it was a blank 500.
+$want = '{"error":"' . FOR_PAGE . '","title":"Error","code":"server.internal","instance":"urn:fog:request:ID"}';
+foreach (['XMLHttpRequest', 'AjaxPageLink'] as $script) {
+    foreach (['', 'error'] as $fail) {
+        $got = problemCgi(__FILE__, 'no page catch', ['PROBE_NODE' => 'host', 'PROBE_FAIL' => $fail, 'HTTP_X_REQUESTED_WITH' => $script]);
+        $t->check(
+            "no page catch, $script $fail: a 500 with the sentence and the reference, got {$got['status']} {$got['body']}",
+            500 === $got['status'] && $want === $json($got) && $inLog($got)
+            && 0 === strpos($got['headers']['content-type'] ?? '', 'application/json')
+        );
+    }
+}
+$got = problemCgi(__FILE__, 'no page catch', ['PROBE_NODE' => 'host', 'PROBE_FAIL' => 'refused', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+$t->check(
+    "no page catch, a refusal: its status and its sentence, got {$got['status']} {$got['body']}",
+    404 === $got['status'] && ['error' => 'No <b>such</b> image.', 'title' => 'Error'] === json_decode($got['body'], true)
+);
+$got = problemCgi(__FILE__, 'no page catch', ['PROBE_NODE' => 'host']);
+$t->check(
+    "no page catch, no script: a page with the sentence and the reference, got {$got['status']} {$got['body']}",
+    500 === $got['status'] && $inLog($got) && false === strpos($got['body'], 'card')
+    && false !== strpos($json($got), '<p>' . FOR_PAGE . '</p><p>Reference: ID</p>')
+    && 0 === strpos($got['headers']['content-type'] ?? '', 'text/html')
+);
+$got = problemCgi(__FILE__, 'no page catch', ['PROBE_NODE' => 'host', 'PROBE_FAIL' => 'refused']);
+$t->check("no page catch, a refusal, no script: it is escaped, got {$got['body']}", false !== strpos($got['body'], 'No &lt;b&gt;such&lt;/b&gt; image.'));
+// The legacy client reads its own answers.
+foreach ([['client', ''], ['', 'requestClientInfo'], ['', 'configure'], ['', 'authorize']] as list($node, $sub)) {
+    $got = problemCgi(__FILE__, 'no page catch', ['PROBE_NODE' => $node, 'PROBE_SUB' => $sub, 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+    $t->check("no page catch, the client $node$sub: as before", false === strpos($got['body'], FOR_PAGE . '","title":"Error"'));
+}
 
 $t->finish();

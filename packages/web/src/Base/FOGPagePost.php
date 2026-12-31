@@ -27,6 +27,7 @@ namespace FOG\Base;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
+use FOG\Db\PDODB;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\EditConflict;
 use FOG\Exception\ServerFault;
@@ -450,7 +451,8 @@ trait FOGPagePost
 
     /**
      * Adds the reference that the generic error text asks the user to quote
-     * (#4543). Every other body is returned as it is.
+     * (#4543), and puts the sentence in place of a router error (#4556). Every
+     * other body is returned as it is.
      *
      * @param string $body The response body (already JSON-encoded).
      *
@@ -459,19 +461,101 @@ trait FOGPagePost
     private static function _withReference($body)
     {
         $payload = json_decode((string)$body, true);
-        if (!is_array($payload)
-            || ($payload['error'] ?? null) !== Problem::genericText()
-            || isset($payload['instance'])
-        ) {
+        if (!is_array($payload) || !is_string($payload['error'] ?? null)) {
+            return $body;
+        }
+        $code = 'server.internal';
+        $router = self::_routerError($payload['error']);
+        if (null !== $router) {
+            list($payload['error'], $routerCode) = $router;
+            if (0 !== strpos($routerCode, 'server.')) {
+                return json_encode($payload);
+            }
+            $code = $routerCode;
+        } elseif (Problem::genericText() !== $payload['error'] || isset($payload['instance'])) {
             return $body;
         }
 
         return json_encode(
             $payload + [
-                'code' => 'server.internal',
+                'code' => $code,
                 'instance' => Problem::instance()
             ]
         );
+    }
+
+    /**
+     * Reads the error that Route::sendResponse() throws when a page calls the
+     * router. Its message is the JSON body of the answer, not a sentence
+     * (ADR 0011).
+     *
+     * @param string $message The message of the exception.
+     *
+     * @return string[]|null [sentence, problem code or ''], or null when the
+     *                       message is no such body.
+     */
+    private static function _routerError($message)
+    {
+        $body = json_decode($message, true);
+        if (!is_array($body) || !is_string($body['error'] ?? null)) {
+            return null;
+        }
+
+        return [$body['error'], (string)($body['code'] ?? '')];
+    }
+
+    /**
+     * Answers a page request whose exception no page caught, and exits.
+     * management/index.php sets this as the exception handler (#4556).
+     *
+     * A refusal of the router (4xx) keeps its status and its sentence. Any
+     * other text can name a file or a statement, so it goes to the log, and
+     * the page gets the generic text with its reference and a 500.
+     *
+     * @param \Throwable $e The exception.
+     *
+     * @return never
+     */
+    public static function answerUncaught(\Throwable $e)
+    {
+        Problem::logInternal($e, 'uncaught');
+        if (headers_sent()) {
+            exit;
+        }
+        // What the page printed before it failed is not an answer.
+        while (ob_get_level() > 0 && @ob_end_clean()) {
+            continue;
+        }
+        header_remove('Content-Disposition');
+        $code = (int)$e->getCode();
+        list($error, $problem) = self::_routerError($e->getMessage()) ?? ['', 'server.internal'];
+        if (0 === strpos($problem, 'server.') || $code < 400 || $code > 499) {
+            $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            $error = Problem::genericText();
+        }
+        try {
+            if (self::$DB instanceof PDODB) {
+                self::$DB->rollBackOpen();
+            }
+            Audit::markOutcome(Audit::FAILED, $e->getMessage());
+        } catch (\Throwable $second) {
+            // The database can be the fault, and the user still gets an answer.
+            Problem::logInternal($second, 'uncaught, audit');
+        }
+        // A script asked, also the one that loads a page into the shell.
+        if ('' !== (string)self::$httpreqwith) {
+            header('Content-Type: application/json');
+            self::jsonSend($code, (string)json_encode(['error' => $error, 'title' => _('Error')]));
+        }
+        http_response_code($code);
+        header('Content-Type: text/html; charset=utf-8');
+        echo '<!DOCTYPE html><html><head><title>' . \Initiator::e(_('Error')) . '</title></head><body><p>'
+            . \Initiator::e($error) . '</p>';
+        if (HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $code) {
+            echo '<p>' . \Initiator::e(_('Reference')) . ': ' . Problem::requestId() . '</p>';
+        }
+        echo '</body></html>';
+        exit;
     }
 
     /**

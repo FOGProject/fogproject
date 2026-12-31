@@ -103,6 +103,15 @@ const reference = '\nReference: ' + id;
   filters('the shares of a filter', () => button('Share').click());
   shares = true;
   filters('the save of the shares', () => { button('Share').click(); button('Save sharing').click(); });
+
+  // ---- the create form of a tab, which a page answers.
+  $('body').append('<button id="host-group-create" data-create-node="group"></button>'
+    + '<div id="host-group-createModal"><div id="host-group-create-form"></div><button id="host-group-create-send"></button></div>');
+  $.registerCreateAndAssociate('host-group', {});
+  shares = false;
+  shown = [];
+  $('#host-group-createModal').trigger('show.bs.modal');
+  check('the create form', [['Error', ofPage + reference, 'error']], shown);
   finish();
 })().catch(e => {
   console.log('FAIL: ' + e.stack);

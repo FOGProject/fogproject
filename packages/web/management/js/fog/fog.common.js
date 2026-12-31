@@ -3119,11 +3119,11 @@ function wireCreateModal(slug, opts) {
         // caret in a field the user can actually see.
         holder.find(':input:visible:first').trigger('focus');
       }
-    ).fail(function() {
+    ).fail(function(jqXHR) {
       // Let them retry by closing and reopening.
       loaded = false;
       holder.setLoading(false);
-      $.notify('Error', 'Could not load the create form.', 'error');
+      $.notify('Error', $.apiErrorText(jqXHR.responseJSON || {}) || 'Could not load the create form.', 'error');
     });
   });
 

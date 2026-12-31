@@ -16,6 +16,7 @@ declare(strict_types=1);
 
 use FOG\Auth\Identity;
 use FOG\Base\FOGCore;
+use FOG\Base\FOGPage;
 use FOG\Base\FOGPageManager;
 use FOG\Base\Page;
 use FOG\Pages\ProcessLogin;
@@ -31,6 +32,18 @@ use FOG\Router\HTTPResponseCodes;
 define('FOG_WANTS_SESSION', true);
 
 require '../commons/base.inc.php';
+
+// An exception that no page catches was a blank 500 (#4556). The legacy
+// client reads its own answers, so its requests stay as they are.
+if ('client' !== ($node ?? '')
+    && !in_array($sub ?? '', ['configure', 'authorize', 'requestClientInfo'], true)
+) {
+    set_exception_handler(
+        static function (\Throwable $e) {
+            FOGPage::answerUncaught($e);
+        }
+    );
+}
 
 // Initialize required classes
 $FOGPageManager = new FOGPageManager();
