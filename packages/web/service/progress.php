@@ -57,6 +57,12 @@ try {
             )
         );
     }
+    // The progress of an old task is not that of the task that replaced it
+    // (#4576). A caller that names no task is as before.
+    $asked = (string)FOGCore::requestParam('taskid', '');
+    if ('' !== $asked && $asked !== (string)$Task->get('id')) {
+        throw new \Exception(_('The task this machine started is no longer active.'));
+    }
     $Image = $Task->getImage();
     if (!$Image->isValid()) {
         throw new \Exception(_('Invalid image'));

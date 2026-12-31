@@ -58,7 +58,10 @@ if ('cli' !== PHP_SAPI) {
     // The node is at an address of this machine: online, unasked.
     FogTestHarness::setStatic('FOGBase', 'ips', ['10.9.0.1']);
     FogTestHarness::markVerdict();
-    $page = 'up' === $_GET['case'] ? 'Post_Stage2.php' : 'Post_Stage3.php';
+    $page = [
+        'up' => 'Post_Stage2.php', 'down' => 'Post_Stage3.php', 'wipe' => 'Post_Wipe.php',
+        'blame' => 'blame.php', 'progress' => 'progress.php'
+    ][$_GET['case']];
     // The whole script. Only its boot is done already, above.
     $boot = "require '../commons/base.inc.php';";
     $src = (string)file_get_contents(dirname(__DIR__) . "/packages/web/service/$page");
@@ -85,7 +88,7 @@ foreach ([1 => 'Queued', 2 => 'Checked In', 3 => 'In-Progress', 4 => 'Complete',
 }
 $pdo->exec(
     "INSERT INTO `taskTypes` (`ttID`, `ttName`, `ttIcon`, `ttKernelArgs`) VALUES (1, 'Deploy', 'x', 'type=down'),"
-    . " (2, 'Capture', 'x', 'type=up')"
+    . " (2, 'Capture', 'x', 'type=up'), (18, 'Fast Wipe', 'x', 'mode=wipe')"
 );
 $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'g1')");
 $pdo->exec(
@@ -112,7 +115,7 @@ const CANCELED = 5;
 const FAILED = 6;
 // The tasks of a case: id => columns. A row that names no host is of host 1.
 $fresh = static function (array $tasks) use ($pdo, $now): void {
-    foreach (['tasks', 'taskLog', 'auditLog', 'hosts'] as $table) {
+    foreach (['tasks', 'taskLog', 'auditLog', 'hosts', 'nfsFailures'] as $table) {
         $pdo->exec("DELETE FROM `$table`");
     }
     $pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`) VALUES (1, 'h1'), (2, 'h2')");
@@ -130,10 +133,7 @@ $fresh = static function (array $tasks) use ($pdo, $now): void {
 // All that a checkout can write.
 $stored = static function () use ($pdo): array {
     $all = [];
-    foreach (['tasks', 'taskLog', 'auditLog', 'hosts', 'images', 'webhookOutbox'] as $table) {
-        if ([] === $pdo->query("SHOW TABLES LIKE '$table'")->fetchAll()) {
-            continue;
-        }
+    foreach (['tasks', 'taskLog', 'auditLog', 'hosts', 'images', 'nfsFailures'] as $table) {
         $all[$table] = $pdo->query("SELECT * FROM `$table`")->fetchAll(\PDO::FETCH_ASSOC);
     }
     return $all;
@@ -147,7 +147,11 @@ $send = static function (string $type, array $more = []) use ($database): array 
             $env[$name] = getenv($name);
         }
     }
-    $got = problemCgi(__FILE__, $type, $env, http_build_query($more + ['mac' => MAC, 'type' => $type]));
+    // What FOS posts to each script. Post_Wipe.php and progress.php get no type.
+    $base = ['wipe' => [], 'blame' => ['type' => 'down'], 'progress' => [
+        'status' => base64_encode(' 13.11GB@00:10@00:20@1G@2G@50')
+    ]][$type] ?? ['type' => $type];
+    $got = problemCgi(__FILE__, $type, $env, http_build_query($more + ['mac' => MAC] + $base));
     $got['body'] = trim($got['body']);
     $got['task'] = $got['headers']['x-fog-task'] ?? null;
     $got['shutdown'] = $got['headers']['x-fog-shutdown'] ?? null;
@@ -241,5 +245,50 @@ $gone = 'No Active Task found for Host:  (' . MAC . ')';
 $quiet('a boot token, its canceled task', 'down', ['fogtoken' => $token, 'taskid' => '90'], $gone, 'none');
 $fresh($hostless(RUNS) + $waits);
 $quiet('a boot token with the ID of the task of the host', 'down', ['fogtoken' => $token, 'taskid' => '91'], REFUSED, 'none');
+
+// ------------------ 5. the end of another task, a blamed node and the progress
+// case => [type of the task, its answer, whether it did its work]
+$did = [
+    'wipe' => [18, '##', static function () use ($state): bool {
+        return COMPLETE === $state(84);
+    }],
+    'blame' => [1, '##', static function () use ($state, $pdo): bool {
+        return QUEUED === $state(84)
+            && 1 === (int)$pdo->query('SELECT COUNT(*) FROM `nfsFailures` WHERE `nfTaskID` = 84')->fetchColumn();
+    }],
+    'progress' => [1, '', static function () use ($pdo): bool {
+        return 50 === (int)$pdo->query('SELECT `taskPCT` FROM `tasks` WHERE `taskID` = 84')->fetchColumn();
+    }],
+];
+foreach ($did as $case => [$typeID, $answer, $worked]) {
+    // progress.php has no caller that reads a header.
+    $header = 'progress' === $case ? null : 'none';
+    $waits = [84 => ['taskStateID' => RUNS, 'taskTypeID' => $typeID]];
+    foreach (['no taskid' => [], 'an empty taskid' => ['taskid' => ''], 'its own taskid' => ['taskid' => '84']] as $what => $post) {
+        $fresh([83 => ['taskStateID' => CANCELED, 'taskTypeID' => $typeID]] + $waits);
+        $got = $send($case, $post);
+        $t->check(
+            "$case, $what: it acts on task 84 as before" . $seen($got) . substr($got['log'], -200),
+            $answer === $got['body'] && null === $got['task'] && $worked()
+        );
+    }
+    foreach (['a canceled task' => CANCELED, 'a failed task' => FAILED] as $what => $ended) {
+        $fresh([83 => ['taskStateID' => $ended, 'taskTypeID' => $typeID]] + $waits);
+        $quiet("$case, $what", $case, ['taskid' => '83'], REFUSED, $header);
+    }
+    $fresh([83 => ['taskStateID' => COMPLETE, 'taskTypeID' => $typeID, 'taskHostID' => 2]] + $waits);
+    $quiet("$case, a completed task of another host", $case, ['taskid' => '83'], REFUSED, $header);
+    $fresh([83 => ['taskStateID' => RUNS, 'taskTypeID' => $typeID, 'taskHostID' => 2]] + $waits);
+    $quiet("$case, a running task of another host", $case, ['taskid' => '83'], REFUSED, $header);
+    $fresh([83 => ['taskStateID' => COMPLETE, 'taskTypeID' => $typeID]] + $waits);
+    if ('wipe' === $case) {
+        $quiet("$case, a completed task whose answer was lost", $case, ['taskid' => '83'], '##', null);
+        $fresh([83 => ['taskStateID' => COMPLETE, 'taskTypeID' => $typeID]]);
+        $quiet("$case, the same with no other task", $case, ['taskid' => '83'], '##', null, '1');
+        $quiet("$case, no task waits, no taskid: as before", $case, [], NO_TASK, 'none');
+    } else {
+        $quiet("$case, a completed task", $case, ['taskid' => '83'], REFUSED, $header);
+    }
+}
 
 $t->finish();

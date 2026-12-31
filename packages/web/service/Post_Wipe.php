@@ -33,5 +33,8 @@ use FOG\TaskHandling\TaskQueue;
 define('FOG_MACHINE_REQUEST', true);
 
 require '../commons/base.inc.php';
+// As in Post_Stage3.php, for a client that names its task (#4576).
+TaskQueue::ackIfAlreadyComplete();
+TaskQueue::$signalNoTask = true;
 (new TaskQueue())
     ->checkout();

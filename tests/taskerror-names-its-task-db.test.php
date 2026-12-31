@@ -125,4 +125,38 @@ foreach (['a host' => false, 'a boot token' => true] as $who => $hostless) {
     }
 }
 
+// A host can have two active tasks. The lookup gives the first one, 84 (#4576).
+$add = static function (int $host, int $state) use ($pdo): void {
+    $pdo->exec("INSERT IGNORE INTO hosts (hostID, hostName) VALUES (2, 'zz-other')");
+    $pdo->exec(
+        'INSERT INTO tasks (taskID, taskName, taskHostID, taskMAC, taskTokenHash, taskImageID, taskTypeID, taskStateID)'
+        . " VALUES (85, 'second', $host, '', '', 0, 1, $state)"
+    );
+};
+$post = ['mac' => MAC, 'type' => 'error', 'script' => 'x', 'text' => 'It broke.', 'taskid' => '85'];
+$states = static function () use ($pdo): array {
+    return array_map('intval', $pdo->query('SELECT taskStateID FROM tasks WHERE taskID > 83 ORDER BY taskID')->fetchAll(\PDO::FETCH_COLUMN));
+};
+$reset(false);
+$add(1, 3);
+$reply = $send($post);
+$logged = $pdo->query("SELECT DISTINCT taskID FROM taskLog")->fetchAll(\PDO::FETCH_COLUMN);
+$t->check(
+    'two active tasks, the second one is named: it fails, and the first one stays ' . json_encode([$states(), $logged]) . substr($reply['log'], -200),
+    '##' === $reply['body'] && [QUEUED, FAILED] === $states() && ['85'] === array_map('strval', $logged)
+);
+foreach (['a running task of another host' => [2, 3], 'an ended task of this host' => [1, 4]] as $label => [$host, $state]) {
+    $reset(false);
+    $add($host, $state);
+    $before = $rows();
+    $reply = $send($post);
+    $t->check("$label is named: nothing changes", '##' === $reply['body'] && $before === $rows());
+}
+// The token has one task, 84. The computer can be a host by now, with task 85.
+$reset(true);
+$add(1, 3);
+$before = $rows();
+$reply = $send($post + ['fogtoken' => $token]);
+$t->check('a boot token that names a task of the host: nothing changes', '##' === $reply['body'] && $before === $rows());
+
 $t->finish();

@@ -88,7 +88,10 @@ class TaskQueue extends TaskingElement
         if (!$type) {
             $type = trim((string)filter_input(INPUT_GET, 'type'));
         }
-        if ($type !== 'up' && $type !== 'down') {
+        $asked = (string)self::requestParam('taskid', '');
+        // Post_Wipe.php has no type, so there only a named task is looked for.
+        $imaging = $type === 'up' || $type === 'down';
+        if (!$imaging && '' === $asked) {
             return;
         }
         // The token variant, for a hostless deploy: the newest Complete task
@@ -130,22 +133,20 @@ class TaskQueue extends TaskingElement
         // moved out of dev/.
         // A client that names its task is answered for that task alone, also
         // while a newer one waits (#4576).
-        $asked = (string)self::requestParam('taskid', '');
         $newer = self::$Host->get('task')->isValid();
         if ($newer && '' === $asked) {
             return;
         }
-        $typeIDs = ($type === 'up')
-            ? TaskType::captureIDs()
-            : TaskType::deployIDs();
-        $taskIDs = Route::getIds(
-            'task',
-            [
-                'hostID' => self::$Host->get('id'),
-                'typeID' => $typeIDs,
-                'stateID' => self::getCompleteState(),
-            ]
-        );
+        $find = [
+            'hostID' => self::$Host->get('id'),
+            'stateID' => self::getCompleteState(),
+        ];
+        if ($imaging) {
+            $find['typeID'] = ($type === 'up')
+                ? TaskType::captureIDs()
+                : TaskType::deployIDs();
+        }
+        $taskIDs = Route::getIds('task', $find);
         if ('' !== $asked) {
             $taskIDs = array_intersect(array_map('strval', $taskIDs ?: []), [$asked]);
         }
@@ -179,9 +180,11 @@ class TaskQueue extends TaskingElement
         }
         // With a newer task waiting, the end of the old one is not the last word
         // about this machine: its kernel line decides, as with an older server.
-        if (!$newer) {
-            self::_sendShutdownHeader($Task);
+        if ($newer) {
+            echo '##';
+            exit;
         }
+        self::_sendShutdownHeader($Task);
         echo '##';
         exit;
     }
