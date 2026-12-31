@@ -2385,8 +2385,7 @@ class MulticastSession extends FOGController
             );
         }
         $ids = $this->getAssociatedTaskIDs();
-        // An empty id list can match every row in a filter, so it is never
-        // passed to one.
+        // With no task the query is not needed.
         $arrived = [];
         if (count($ids)) {
             $arrived = self::arrivedTaskIDs($ids);
@@ -2698,8 +2697,7 @@ class MulticastSession extends FOGController
                 $unfinished[] = $taskID;
             }
         }
-        // An empty id list can match every row in a filter, so it is never
-        // passed to one.
+        // With no unfinished task the update is not needed.
         if (count($unfinished) > 0) {
             (new TaskManager())->update(
                 ['id' => $unfinished],
@@ -2811,8 +2809,8 @@ class MulticastSession extends FOGController
         ) as $task) {
             $tasks[(int)$task['id']] = $task;
         }
-        // A task that has an association row and no link yet. An empty id
-        // list must never reach a filter: it could match all rows.
+        // A task that has an association row and no link yet. With none the
+        // second query is not needed.
         $assocIDs = array_diff(
             array_map('intval', $this->getAssociatedTaskIDs()),
             array_keys($tasks)
