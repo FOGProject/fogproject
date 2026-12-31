@@ -1734,7 +1734,8 @@ class Host extends FOGController
      * a new image has no association to find yet.
      *
      * This method reads and fires a hook. It does not check permissions and
-     * writes nothing.
+     * writes nothing to the database. A refusal that hides a name writes it
+     * to the fault log: see DeployPolicy::scopedText().
      *
      * @param Image  $Image      The image the task carries.
      * @param object $TaskType   The task type, as Route::getItem('tasktype')

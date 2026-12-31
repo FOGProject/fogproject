@@ -442,8 +442,8 @@ class DeployPolicy extends FOGBase
      * the fault log, so an administrator can still find it.
      *
      * @param string $named   The text with the names.
-     * @param string $unnamed The text without names.
-     * @param array  $objects The objects $named names: node => id.
+     * @param string $unnamed The text without the names of $objects.
+     * @param array  $objects The objects to ask about: node => id.
      *
      * @return string
      */

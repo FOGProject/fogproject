@@ -160,12 +160,13 @@ check('require: a retry whose session master has no verified copy is refused (go
 check('require: the refused retry writes nothing and cancels nothing', [] === insertedRows('multicastSessions') && [] === $GLOBALS['updates'], $fails, $checks);
 // The user may not see node 6 (#4647): the same refusal without the names,
 // and the names in the fault log. There is no log directory, so that is PHP's.
+$oldUser = FogTestHarness::getStatic('FOGBase', 'FOGUser');
 FogTestHarness::setStatic('FOGBase', 'FOGUser', (new User())->set('id', 2)->set('name', 'limited'));
 FogTestHarness::setStatic('Authorization', '_permCache', [2 => ['task.*']]);
 FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
     'OBJECT_SCOPE_CHECK',
     static function ($arguments) {
-        if ('storagenode' === $arguments['node'] && 6 === $arguments['id']) {
+        if (2 === $arguments['userID'] && 'storagenode' === $arguments['node'] && 6 === $arguments['id']) {
             $arguments['allowed'] = false;
         }
     }
@@ -182,6 +183,7 @@ try {
     $hidden = $e->getMessage();
 }
 ini_set('error_log', (string)$oldLog);
+FogTestHarness::setStatic('FOGBase', 'FOGUser', $oldUser);
 $logged = (string)file_get_contents($log);
 unlink($log);
 check('require: a retry with a hidden session master names nothing (got: ' . $hidden . ')', 'The image is not verified on the master node of the storage group; the multicast session is refused (policy Require Verified)' === $hidden, $fails, $checks);

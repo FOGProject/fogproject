@@ -255,7 +255,7 @@ class ImageSource extends FOGBase
      * The SQL condition on `tasks` for "a capture is pending": a task of a
      * capture type, custom types included, in a pending state. The one
      * definition, read by pendingCaptureGroupIDs(), handBack() and
-     * activeCapture(). The caller adds the image.
+     * _activeCaptureRow(). The caller adds the image.
      *
      * @return string
      */

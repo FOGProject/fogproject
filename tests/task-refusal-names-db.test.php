@@ -224,6 +224,11 @@ $cases = [
         ['image:950', 'storagegroup:961'], 500
     ],
     'host capture' => ['host/911', 2, 'off', [], $otherCapture, $capture, $captureHidden, ['image:950', 'host:912'], 400],
+    // A task without a host has no name to hide.
+    'host capture, the other task has no host' => [
+        'host/911', 2, 'off', [], ['INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskTypeID`, `taskStateID`, `taskImageID`) VALUES (980, \'cap\', NULL, 2, 1, 950)'],
+        'Image image-red already has a capture task (host ). Cancel it first.', $captureHidden, ['image:950'], 400
+    ],
     'group capture' => ['group/921', 2, 'off', [], $otherCapture, $capture, $captureHidden, ['image:950', 'host:912'], 500],
 ];
 foreach (['/fog', '/fog/api/v1'] as $base) {
@@ -258,7 +263,7 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
             $r = $send($env);
             $t->check("$label, $who: $status, writes nothing and cancels nothing: " . $show($r), $status === $r['status'] && $r['same']);
             if (500 === $status) {
-                $t->check("$label, $who: a general text: " . $show($r), [] === $named($r['body']) && false === strpos($r['body'], $lacks));
+                $t->check("$label, $who: a general text: " . $show($r), [] === $named($r['body']) && false === strpos($r['body'], $full));
                 $t->check("$label, $who: the log has no text without names", false === strpos($r['log'], $hidden) && false !== strpos($r['log'], $full));
                 continue;
             }
@@ -306,7 +311,7 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
                 $before = $stored();
                 $r = wsafeRequest(__FILE__, $db, $method, "$base/$path", (string)json_encode($body), $limited + $plugin + ['TRN_HIDE' => $object]);
                 $label = "$base, scheduled group multicast $what, $why, " . ($sees ? 'every member visible' : 'a hidden member');
-                $t->check("$label: refused, writes nothing: " . $show($r), $r['status'] >= 400 && $before === $stored());
+                $t->check("$label: refused as today, writes nothing: " . $show($r), ('/fog' === $base ? 406 : 422) === $r['status'] && $before === $stored());
                 $t->check("$label: the text: " . $show($r), ($sees ? "host-two: $reason" : $reason) === $text($r));
                 $t->check("$label: the name in the answer: " . $show($r), $sees === (false !== strpos($r['body'], 'host-two')));
                 $t->check("$label: the name in the log: " . substr($r['log'], 0, 400), $sees === (false === strpos($r['log'], "host-two: $reason")));

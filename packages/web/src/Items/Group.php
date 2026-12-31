@@ -1246,7 +1246,8 @@ class Group extends FOGController
      * when the user may see it. A schedule asks for every member of the
      * group, also one outside the user's scope (#4647).
      *
-     * Reads and fires a hook. Writes nothing.
+     * Reads and fires a hook. Writes nothing to the database. A refusal that
+     * hides a name writes it to the fault log.
      *
      * @param array  $hostIDs  The hosts to task.
      * @param Image  $Image    The image.
