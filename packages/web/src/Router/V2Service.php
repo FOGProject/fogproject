@@ -607,13 +607,22 @@ final class V2Service extends FOGBase
      * The v1 service checks the host of the row, so it is asked first and a
      * row the caller may not see is not read here.
      *
-     * @param int    $id The id.
-     * @param string $op `approve` or `deny`.
+     * @param int         $id    The id.
+     * @param string      $op    `approve` or `deny`.
+     * @param object|null $given The decoded body of an approval, or null for
+     *                           none. V2Handler refuses the body of a denial.
      *
      * @return array [status, body, header lines]
      */
-    public static function decide($id, $op)
+    public static function decide($id, $op, $given = null)
     {
+        if (null !== $given) {
+            $errors = self::_closedBody($given, ['hostId' => ['integer']]);
+            if (count($errors)) {
+                throw V2Entity::refuse($errors);
+            }
+            RouteRequest::useBody((object)(isset($given->hostId) ? ['hostID' => $given->hostId] : []));
+        }
         try {
             $row = RouteAgent::agentEnrollmentDecide($id, $op);
         } catch (RouteProblem $e) {

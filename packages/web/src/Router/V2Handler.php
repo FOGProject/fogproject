@@ -54,6 +54,7 @@ final class V2Handler extends FOGBase
         'patch',
         'startTask',
         'removeAgentSeat',
+        'approve',
         'setFirmwareMinimum',
         'uploadSnapinFiles',
         'importWim',
@@ -254,8 +255,10 @@ final class V2Handler extends FOGBase
 
                 return V2LiveList::answer($route, $id, $query, $node);
             case 'approve':
+                // The body is optional: an approval needs no host as a rule.
+                return V2Service::decide($id, 'approve', self::_noBody() ? null : RouteRequest::_requestObject());
             case 'deny':
-                return V2Service::decide($id, $route['op']);
+                return V2Service::decide($id, 'deny');
             case 'create':
                 if ($route['secret']) {
                     return V2Service::issue($class, RouteRequest::_requestObject());
@@ -317,6 +320,18 @@ final class V2Handler extends FOGBase
         }
     }
     /**
+     * Whether the request has no body.
+     *
+     * PHP gives php://input no bytes of a multipart form. That form is a body
+     * that is no object, and _requestObject() refuses the empty text.
+     *
+     * @return bool
+     */
+    private static function _noBody()
+    {
+        return '' === trim(RouteRequest::_rawRequestBody()) && empty($_POST) && empty($_FILES);
+    }
+    /**
      * Refuses the body of an operation that takes none: 400 when it is not an
      * object, 422 for each field. No body and an empty object are the same.
      *
@@ -326,9 +341,7 @@ final class V2Handler extends FOGBase
      */
     private static function _refuseBody()
     {
-        // PHP gives php://input no bytes of a multipart form. That form is no
-        // object, and _requestObject() refuses the empty text.
-        if ('' === trim(RouteRequest::_rawRequestBody()) && empty($_POST) && empty($_FILES)) {
+        if (self::_noBody()) {
             return;
         }
         $errors = [];
