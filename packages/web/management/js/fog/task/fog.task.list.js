@@ -931,6 +931,10 @@
         type: 'post',
         data: function(d) {
           d.logtypes = $('input[name="log-type-filter"]:checked').val();
+          var task = new URLSearchParams(window.location.search).get('firmwareTask');
+          if (task !== null) {
+            d.firmwareTask = task;
+          }
         }
       },
       createdRow: function(row) {

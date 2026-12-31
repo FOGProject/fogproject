@@ -43,15 +43,30 @@ class FirmwareOfferManager extends FOGManagerController
      * @param int    $hostID the host id
      * @param array  $rows   the rows, keyed by common name
      * @param string $date   the report date, Y-m-d H:i:s
+     * @param array|null $devices rated devices for a partial discovery
      *
      * @return void
      */
-    public static function replaceForHost($hostID, array $rows, $date)
+    public static function replaceForHost($hostID, array $rows, $date, ?array $devices = null)
     {
+        if ($devices === []) {
+            return;
+        }
+        $args = [':host' => (int)$hostID];
+        $where = '';
+        if ($devices !== null) {
+            $ids = [];
+            foreach (array_values($devices) as $index => $device) {
+                $key = ':device' . $index;
+                $ids[] = $key;
+                $args[$key] = $device;
+            }
+            $where = ' AND `foDeviceID` IN (' . implode(',', $ids) . ')';
+        }
         self::$DB->query(
-            'DELETE FROM `firmwareOffer` WHERE `foHostID` = :host',
+            'DELETE FROM `firmwareOffer` WHERE `foHostID` = :host' . $where,
             [],
-            [':host' => (int)$hostID]
+            $args
         );
         foreach ($rows as $row) {
             $Item = new FirmwareOffer();

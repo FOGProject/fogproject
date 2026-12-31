@@ -1397,6 +1397,7 @@
             $.escapedColumn('plugin'),
             $.escapedColumn('updatable'),
             $.escapedColumn('guids'),
+            $.extend($.escapedColumn('status'), {searchable: false, orderable: false}),
             $.escapedColumn('date')
         ],
         order: [

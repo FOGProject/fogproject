@@ -143,6 +143,13 @@ class FirmwareManagement extends FOGPage
                 'generator' => function () {
                     $this->_devicesTable();
                 }
+            ],
+            [
+                'name' => _('Update history'),
+                'id' => 'firmware-tab-history',
+                'generator' => function () {
+                    $this->_historyTable();
+                }
             ]
         ];
         echo '<div class="card card-primary card-outline">';
@@ -156,6 +163,7 @@ class FirmwareManagement extends FOGPage
         echo '<label class="form-check-label" for="firmware-offered-only">'
             . _('Update offered only') . '</label>';
         echo '</div>';
+        echo '<p>' . \Initiator::e(\FOG\Util\FirmwareDiscovery::cachedCatalogLabel()) . '</p>';
         echo self::tabFields($tabData, false);
         echo '</div>';
         echo '</div>';
@@ -218,6 +226,8 @@ class FirmwareManagement extends FOGPage
                 'installed' => _('Installed'),
                 'offered' => _('Offered'),
                 'decision' => _('Decision'),
+                'status' => _('Status'),
+                'history' => _('Update history'),
                 'reported' => _('Reported')
             ])
             . '></span>';
@@ -241,6 +251,7 @@ class FirmwareManagement extends FOGPage
                 _('Installed'),
                 _('Offered'),
                 _('Decision'),
+                _('Status'),
                 _('Reported'),
                 _('Firmware policy')
             ]
@@ -280,6 +291,25 @@ class FirmwareManagement extends FOGPage
                 . \Initiator::e($label) . '</th>';
         }
         echo '</tr></thead><tbody></tbody></table>';
+    }
+
+    private function _historyTable(): void
+    {
+        $this->headerData = [
+            _('Host'), _('Component'), _('Previous'), _('Target'), _('Checked'),
+            _('Result'), _('Reason'), _('Observed'), _('Task'),
+        ];
+        $this->attributes = array_fill(0, count($this->headerData), []);
+        $this->render(12, 'firmware-update-history');
+    }
+
+    public function getFirmwareHistory(): void
+    {
+        parse_str(file_get_contents('php://input'), $request);
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode(\FOG\Util\FirmwareUpdateHistory::grid($request), JSON_UNESCAPED_UNICODE)
+        );
     }
     /**
      * Serves the server-side By host grid.

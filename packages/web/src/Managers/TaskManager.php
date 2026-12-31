@@ -536,7 +536,7 @@ class TaskManager extends FOGManagerController
                 $live,
                 $wire,
                 function () use ($live, $notComplete, $stateID) {
-                    return $this->update(
+                    $saved = $this->update(
                         ['id' => $live, 'stateID' => $notComplete],
                         '',
                         [
@@ -545,6 +545,10 @@ class TaskManager extends FOGManagerController
                                 ->format('Y-m-d H:i:s')
                         ]
                     );
+                    if ($saved) {
+                        \FOG\Util\FirmwareUpdateHistory::end($live, $stateID);
+                    }
+                    return $saved;
                 },
                 $stateID
             );

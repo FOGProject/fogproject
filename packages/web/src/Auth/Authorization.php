@@ -280,6 +280,7 @@ class Authorization extends FOGBase
             'getfirmwarelist' => 'host.view',
             'gethostdevicelist' => 'host.view',
             'gethostfirmwarelist' => 'host.view',
+            'getfirmwarehistory' => 'host.view',
             'approve' => 'firmware.approve',
             'exclude' => 'firmware.approve',
             'clear' => 'firmware.approve',

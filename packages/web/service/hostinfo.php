@@ -656,6 +656,14 @@ try {
         // FOS posts it back before it wipes a disk, so a task that replaced
         // this one is not taken for it (#4443).
         $repFields['fogtaskid'] = (int)$Task->get('id');
+        if (in_array((int)$Task->get('typeID'), [
+            \FOG\Items\TaskType::FIRMWARE_INVENTORY,
+            \FOG\Items\TaskType::FIRMWARE_UPDATE,
+        ], true) && \FOG\Util\FirmwareDiscovery::installed()
+            && \FOG\Util\FirmwareUpdateHistory::installed()
+        ) {
+            $repFields['fogfirmwarev1'] = 1;
+        }
     }
     // The task a locally staged WinPE got this reply for. It posts the id at
     // the check-in, so it never checks in a task that replaced this one.

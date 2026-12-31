@@ -45,6 +45,7 @@ class HostFirmwareManager extends FOGManagerController
      * @param string $date   the report date, Y-m-d H:i:s
      * @param array|null $offers the offer rows, or null when the report has
      *                           none: only the installed ones go then
+     * @param array|null $evaluated the devices whose offers can be replaced
      *
      * @return void
      */
@@ -52,13 +53,17 @@ class HostFirmwareManager extends FOGManagerController
         $hostID,
         array $rows,
         $date,
-        ?array $offers = null
+        ?array $offers = null,
+        ?array $evaluated = null
     ) {
         self::$DB->transaction(
-            function () use ($hostID, $rows, $date, $offers) {
+            function () use ($hostID, $rows, $date, $offers, $evaluated) {
                 // Same transaction as the device rows (#2457, phase 3).
                 if (null !== $offers) {
-                    FirmwareOfferManager::replaceForHost($hostID, $offers, $date);
+                    FirmwareOfferManager::replaceForHost($hostID, $offers, $date, $evaluated);
+                    if ($evaluated !== null) {
+                        FirmwareOfferManager::dropInstalled($hostID, $rows);
+                    }
                 } else {
                     FirmwareOfferManager::dropInstalled($hostID, $rows);
                 }

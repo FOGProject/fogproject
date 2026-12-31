@@ -130,6 +130,11 @@ class Retention extends FOGBase
                 'date' => 'createTime',
                 'id' => 'id',
             ],
+            'firmwareUpdateResult' => [
+                'setting' => 'FOG_TASKLOG_RETENTION_DAYS',
+                'date' => 'endedAt',
+                'id' => 'id',
+            ],
             'userTracking' => [
                 'setting' => 'FOG_USERTRACKING_RETENTION_DAYS',
                 'date' => 'utDateTime',

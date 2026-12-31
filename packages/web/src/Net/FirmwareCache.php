@@ -17,6 +17,7 @@ use FOG\Agent\SoftwareCache;
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
 use FOG\Items\Host;
+use FOG\Items\Task;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\TaskHandling\MaintenanceInventory;
@@ -803,6 +804,70 @@ final class FirmwareCache
     {
         $file = $this->_resolve($mac, $file, $sha256, true);
         return is_resource($file) ? $file : null;
+    }
+
+    /**
+     * Open a catalog file for a checked-in registered Inventory task.
+     *
+     * @return resource|null
+     */
+    public function openInventoryMetadata(string $mac, string $file, string $token, int $taskID)
+    {
+        if (!in_array($file, self::METADATA, true)
+            || !self::_inventoryTask($mac, $token, $taskID)
+        ) {
+            return null;
+        }
+        return $this->_withActiveCache(function () use ($mac, $file, $token, $taskID) {
+            $path = $this->_metadata($file);
+            return $path !== null && self::_inventoryTask($mac, $token, $taskID)
+                ? (@fopen($path, 'rb') ?: null)
+                : null;
+        });
+    }
+
+    /**
+     * Inventory authorizes only the metadata POST, never the CAB or node paths.
+     */
+    private static function _inventoryTask(string $mac, string $token, int $taskID): bool
+    {
+        if ($taskID < 1 || !trim($mac) || !preg_match('/\A[0-9a-f]{64}\z/', $token)
+            || \FOG\Service\NodeWrites::active()
+        ) {
+            return false;
+        }
+        FOGBase::getHostItem(false, false, true, false, false, $mac);
+        $host = FOGBase::$Host;
+        if (!$host->isValid() || $host->isMaintenanceOnly()) {
+            return false;
+        }
+        $task = new Task($taskID);
+        return $task->isValid()
+            && (int)$task->get('id') === $taskID
+            && (int)$task->get('hostID') === (int)$host->get('id')
+            && (int)$task->get('typeID') === TaskType::FIRMWARE_INVENTORY
+            && (int)$task->get('stateID') === (int)TaskState::getProgressState()
+            && '' === ReportToken::refusalForHash((string)$task->get('reportTokenHash'), $token);
+    }
+
+    /**
+     * Return the fetch time and identity of the cached metadata without refreshing it.
+     */
+    public function catalog(): array
+    {
+        $read = $this->_withActiveCache(function () {
+            return $this->_locked('metadata.lock', function () {
+                $path = $this->_path(self::METADATA[0]);
+                if (!is_file($path) || !is_file($this->_path(self::METADATA[1]))) {
+                    return [];
+                }
+                clearstatcache(true, $path);
+                $time = @filemtime($path);
+                $hash = @hash_file('sha256', $path);
+                return $time && $hash ? ['time' => $time, 'hash' => $hash] : [];
+            }, LOCK_SH);
+        });
+        return $read ?? [];
     }
 
     /**

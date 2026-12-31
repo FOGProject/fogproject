@@ -30,6 +30,16 @@
     };
   }
 
+  function componentHistoryLink(row, label) {
+    var host = parseInt(row.hostID, 10) || 0,
+      component = String(row.deviceID || '');
+    if (!host || !/^[0-9a-f]{40}$/.test(component)) {
+      return '';
+    }
+    return '<a href="?node=firmware&historyHost=' + host + '&historyDevice='
+      + component + '#firmware-tab-history">' + $.escapeHtml(label) + '</a>';
+  }
+
   function onSelect(selected) {
     var none = selected.count() === 0;
     approveBtn.prop('disabled', none);
@@ -111,6 +121,16 @@
         escaped('installed'),
         escaped('offered'),
         escaped('decision'),
+        {
+          data: 'status',
+          searchable: false,
+          orderable: false,
+          render: function(d, t, row) {
+            return t === 'display'
+              ? $.escapeHtml(d || '') + ' · ' + componentHistoryLink(row, texts.history)
+              : d;
+          }
+        },
         escaped('date'),
         escaped('policy')
       ],
@@ -222,7 +242,7 @@
     if (!rows.length) {
       return $.escapeHtml(texts.none);
     }
-    $.each(['device', 'vendor', 'installed', 'offered', 'decision', 'reported'], function(i, key) {
+    $.each(['device', 'vendor', 'installed', 'offered', 'decision', 'status', 'reported', 'history'], function(i, key) {
       html += '<th>' + $.escapeHtml(texts[key]) + '</th>';
     });
     html += '</tr></thead><tbody>';
@@ -234,11 +254,12 @@
         row.installed,
         row.offered,
         row.decision,
+        row.status,
         row.date__display || row.date
       ], function(j, value) {
         html += '<td>' + $.escapeHtml(value) + '</td>';
       });
-      html += '</tr>';
+      html += '<td>' + componentHistoryLink(row, texts.history) + '</td></tr>';
     });
     return html + '</tbody></table>';
   }
@@ -280,6 +301,47 @@
     deviceTable.draw();
     byHostTable.draw();
   });
+
+  var historyParams = new URLSearchParams(window.location.search);
+  $('#firmware-update-history').registerTable(null, {
+    columns: [
+      escaped('host'),
+      escaped('component'),
+      escaped('previousVersion'),
+      escaped('targetVersion'),
+      escaped('checkedVersion'),
+      escaped('result'),
+      escaped('reason'),
+      escaped('observedAt'),
+      {
+        data: 'task',
+        render: function(d, t) {
+          var id = parseInt(d, 10) || 0;
+          return t === 'display' && id
+            ? '<a href="?node=task&firmwareTask=' + id + '#logs">' + id + '</a>'
+            : (d || '');
+        }
+      }
+    ],
+    order: [[7, 'desc']],
+    serverSide: true,
+    processing: true,
+    select: false,
+    ajax: {
+      url: base + 'getFirmwareHistory',
+      type: 'post',
+      data: function(request) {
+        ['historyHost', 'historyDevice'].forEach(function(key) {
+          if (historyParams.has(key)) {
+            request[key] = historyParams.get(key);
+          }
+        });
+      }
+    }
+  });
+  if (window.location.hash === '#firmware-tab-history') {
+    $('[data-bs-toggle="tab"][href="#firmware-tab-history"]').tab('show');
+  }
 
   approveBtn.on('click', function() {
     send('approve', approveBtn);

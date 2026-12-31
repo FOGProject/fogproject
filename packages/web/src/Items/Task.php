@@ -631,16 +631,19 @@ class Task extends TaskType
     {
         return $this->_whileLive(
             ['stateID' => $stateID] + $fields,
-            function () use ($wire, $also) {
+            function () use ($wire, $also, $stateID) {
                 return Outbox::announce(
                     $this,
                     $wire,
-                    function () use ($also) {
+                    function () use ($also, $stateID) {
                         if (!$this->save()) {
                             return false;
                         }
                         if (null !== $also) {
                             $also();
+                        }
+                        if ((int)$this->get('typeID') === TaskType::FIRMWARE_UPDATE) {
+                            \FOG\Util\FirmwareUpdateHistory::end([(int)$this->get('id')], (int)$stateID);
                         }
                         return true;
                     }

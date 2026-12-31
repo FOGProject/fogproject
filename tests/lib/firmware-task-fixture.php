@@ -83,6 +83,7 @@ function firmwareTaskResponder(string $mac, callable $task, ?callable $onMacLook
                 'taskHostID' => 12,
                 'taskStateID' => $held['state'],
                 'taskTypeID' => $held['type'],
+                'taskReportTokenHash' => $held['reportTokenHash'] ?? '',
                 // Update firmware first (#2457); '0' when the case names none.
                 'taskFirmwareFirst' => $held['firmwareFirst'] ?? '0',
             ]));

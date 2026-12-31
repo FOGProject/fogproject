@@ -485,7 +485,7 @@ $t->check(
     'no sub of the firmware node falls to the default view or edit mapping',
     1 === preg_match(
         "/'firmware' => \[\s*'' => 'host\.view',\s*'list' => 'host\.view',\s*'getfirmwarelist' => 'host\.view',"
-        . "\s*'gethostdevicelist' => 'host\.view',\s*'gethostfirmwarelist' => 'host\.view',\s*'approve' => 'firmware\.approve',\s*'exclude' => 'firmware\.approve',\s*'clear' => 'firmware\.approve',\s*'fetchapproved' => 'firmware\.approve'\s*\]/",
+        . "\s*'gethostdevicelist' => 'host\.view',\s*'gethostfirmwarelist' => 'host\.view',\s*'getfirmwarehistory' => 'host\.view',\s*'approve' => 'firmware\.approve',\s*'exclude' => 'firmware\.approve',\s*'clear' => 'firmware\.approve',\s*'fetchapproved' => 'firmware\.approve'\s*\]/",
         $src('src/Auth/Authorization.php')
     )
 );
