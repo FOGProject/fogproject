@@ -2879,6 +2879,9 @@ msgstr "Un host già esiste con questo nome!"
 msgid "Another storage node is the master node of this storage group, and a storage group can have only one."
 msgstr ""
 
+msgid "Another storage node of this storage group is no longer a master node, because a storage group can have only one."
+msgstr ""
+
 msgid "Another update of the list runs now. Try again when it is done."
 msgstr ""
 
@@ -12192,6 +12195,10 @@ msgstr ""
 msgid "No link established to the database"
 msgstr "Nessun collegamento stabilito al database"
 
+#, php-format
+msgid "No longer a master node, because a storage group can have only one: %s."
+msgstr ""
+
 msgid "No mac addresses to be removed"
 msgstr ""
 
@@ -17687,10 +17694,6 @@ msgstr "Nome gruppo di archiviazione"
 msgid "Storage Group updated!"
 msgstr "Gruppo di archiviazione aggiornato!"
 
-#, php-format
-msgid "Storage Group updated! No longer a master node, because this group has a master node already: %s."
-msgstr ""
-
 #, fuzzy
 msgid "Storage Groups"
 msgstr "gruppo di archiviazione"
@@ -22158,6 +22161,13 @@ msgstr "Un host già esiste con questo nome!"
 msgid "This storage node has no node key. Set one on the page of the storage node."
 msgstr ""
 
+msgid "This storage node is disabled, so it cannot become the master node. Enable it first. Nothing was changed."
+msgstr ""
+
+#, fuzzy
+msgid "This storage node is not in this storage group. Nothing was changed."
+msgstr "c'è uno abilitato all'interno di questo gruppo di archiviazione"
+
 msgid "This subnet overlaps a DHCP scope."
 msgstr ""
 
@@ -22285,6 +22295,9 @@ msgid "To back up your FOG database yourself, run the command below in a termina
 msgstr ""
 
 msgid "To change the name, password, type or API fields of another account, the caller must hold every permission and site of that account. The sign-in source, and the name of an account that has one, need full access. A token with a scope list can change these fields of its own account only when the list covers the whole account. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
+msgid "To choose it, use \"Storage Group Master Storage Node\" on the Storage Nodes tab, or turn off \"Storage Node Master\" on the page of each other master node."
 msgstr ""
 
 msgid "To get started please select an item from the menu."
