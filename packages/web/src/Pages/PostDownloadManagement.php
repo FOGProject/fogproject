@@ -116,7 +116,7 @@ class PostDownloadManagement extends FOGPage
             'tooLarge' => _('Too large to compare.'),
             'same' => _('This version is the same as the text in the editor.'),
             'confirmRestore' => _(
-                'Restore this version of %s? The script on the storage node '
+                'Restore this version of %s? The script on the FOG server '
                 . 'is replaced, and any unsaved changes in the editor are lost.'
             ),
             'confirmPurgeOne' => _(
