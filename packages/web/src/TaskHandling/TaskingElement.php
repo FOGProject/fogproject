@@ -89,11 +89,11 @@ abstract class TaskingElement extends FOGBase
     {
         parent::__construct();
         $failedQueries = PDODB::$failedQueries;
+        // Until the task is known to wait. The catch sends the header: a failed
+        // read of the MACs ends the request inside the lookup, so a header
+        // sent here would go out with it (#4563).
+        $noTask = self::$signalNoTask;
         try {
-            // Taken back below, once the task is known to wait.
-            if (self::$signalNoTask) {
-                header('X-FOG-Task: none');
-            }
             // Token first, then host. A posted boot token that finds an
             // active hostless task skips the host lookup and leaves
             // self::$Host an empty Host; with no token the host flow runs
@@ -118,7 +118,7 @@ abstract class TaskingElement extends FOGBase
                 if ('' !== $asked && $asked !== (string)$this->Task->get('id')) {
                     throw new \Exception(_('The task this machine started is no longer active.'));
                 }
-                header_remove('X-FOG-Task');
+                $noTask = false;
             }
             $this->imagingTask = $this
                 ->Task
@@ -207,8 +207,8 @@ abstract class TaskingElement extends FOGBase
                 }
             }
         } catch (\Exception $e) {
-            if (self::$signalNoTask && $failedQueries !== PDODB::$failedQueries) {
-                header_remove('X-FOG-Task');
+            if ($noTask && $failedQueries === PDODB::$failedQueries) {
+                header('X-FOG-Task: none');
             }
             echo \Initiator::e($e->getMessage());
             exit;
