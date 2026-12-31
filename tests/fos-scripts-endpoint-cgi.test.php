@@ -18,8 +18,8 @@
  *     fog.postdownload with the real size and sha256 of the file.
  *   - op=script: status 200, application/octet-stream, the body equal to the
  *     file byte for byte, with the size and sha256 of the listing.
- *   - both, when the read of the group's set fails: status 503, text/plain,
- *     "unavailable", and no script (#4530).
+ *   - both, when the read of the group or of its set fails: status 500,
+ *     text/plain, "unavailable", and no script (#4530).
  *
  * php-cgi is required. Without it this test FAILS rather than skips.
  *
@@ -40,6 +40,11 @@ if ('cli' !== PHP_SAPI) {
     $db = FogTestHarness::fakeDb();
     // Storage group 1 exists: the endpoint reads its row from nfsGroups.
     $db->responder = function ($sql, $params) {
+        if (isset($_GET['unread']) && false !== strpos($sql, '`' . $_GET['unread'] . '`')) {
+            // As PDODB answers for a failed read: no rows, and it is counted.
+            \FOG\Db\PDODB::$failedQueries++;
+            return null;
+        }
         if (false !== strpos($sql, 'FROM `nfsGroups`')) {
             return [
                 'ngID' => 1,
@@ -47,11 +52,6 @@ if ('cli' !== PHP_SAPI) {
                 'ngDesc' => '',
                 'ngTrustedCIDRs' => '',
             ];
-        }
-        if (isset($_GET['unread']) && false !== strpos($sql, '`syncPaths`')) {
-            // As PDODB answers for a failed read: no rows, and it is counted.
-            \FOG\Db\PDODB::$failedQueries++;
-            return [];
         }
         return null;
     };
@@ -201,18 +201,20 @@ $t->check(
         && hash('sha256', $run['body']) === $names['fog.postdownload']['sha256']
 );
 
-foreach (['scripts', 'script'] as $op) {
-    $run = fsRun(
-        $bin,
-        $base,
-        ['op' => $op, 'tree' => 'postdownload', 'group' => '1', 'path' => 'fog.postdownload', 'unread' => '1']
-    );
-    $t->check(
-        "op=$op: 503, text/plain, unavailable when the group's set could not be read",
-        503 === $run['status']
-            && 0 === strpos($run['headers']['content-type'] ?? '', 'text/plain')
-            && 'unavailable' === $run['body']
-    );
+foreach (['nfsGroups', 'syncPaths'] as $unread) {
+    foreach (['scripts', 'script'] as $op) {
+        $run = fsRun(
+            $bin,
+            $base,
+            ['op' => $op, 'tree' => 'postdownload', 'group' => '1', 'path' => 'fog.postdownload', 'unread' => $unread]
+        );
+        $t->check(
+            "op=$op: 500, text/plain, unavailable when $unread could not be read",
+            500 === $run['status']
+                && 0 === strpos($run['headers']['content-type'] ?? '', 'text/plain')
+                && 'unavailable' === $run['body']
+        );
+    }
 }
 
 $t->finish();

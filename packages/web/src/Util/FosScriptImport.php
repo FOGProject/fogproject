@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 namespace FOG\Util;
 
+use FOG\Db\PDODB;
 use FOG\Items\StorageGroup;
 use FOG\Managers\StorageScriptRevisionManager;
 use FOG\Router\Route;
@@ -38,7 +39,8 @@ use FOG\Router\Route;
  * succeeds (fail closed). The file under a tree over 1000 files or 64 MiB
  * fails the group too.
  *
- * The network and the database go through $io, so a test needs neither:
+ * The network and the database go through $io, so a test needs neither. A
+ * read that failed throws a \RuntimeException:
  *
  *  - groups(): int[], every storage group id;
  *  - effective(int, string): int, FosScriptStore::effectiveGroup();
@@ -73,7 +75,8 @@ final class FosScriptImport
      *
      * Does nothing when the store has the .import-done marker. A group that
      * already has a folder in the store is left alone. The marker is written
-     * when the run ends, whatever the groups' results.
+     * when the run ends, whatever the groups' results. When the list of the
+     * groups could not be read, nothing runs and no marker is written.
      *
      * @param array $io The seams.
      *
@@ -98,7 +101,21 @@ final class FosScriptImport
         $lines = [];
         $failed = [];
         $imported = [];
-        $groups = array_values(array_unique(array_map('intval', $io['groups']())));
+        try {
+            $groups = array_values(array_unique(array_map('intval', $io['groups']())));
+        } catch (\RuntimeException $e) {
+            // Not "no groups": the marker would end the import for good, and
+            // the installer would then make an empty folder for each group.
+            return [
+                'ran' => false,
+                'lines' => [
+                    'The storage groups could not be read from the database. '
+                    . 'Nothing was imported. Run the installer again.'
+                ],
+                'failed' => [],
+                'imported' => [],
+            ];
+        }
         sort($groups);
         foreach ($groups as $gid) {
             if ($gid < 1 || null !== ScriptTree::lstatChain($root, [(string)$gid])) {
@@ -178,14 +195,18 @@ final class FosScriptImport
     {
         return [
             'groups' => function (): array {
-                return (array)Route::getIds('storagegroup');
+                return PDODB::readOrFail(static function (): array {
+                    return (array)Route::getIds('storagegroup');
+                });
             },
             'effective' => function (int $gid, string $tree): int {
                 return FosScriptStore::effectiveGroup($gid, $tree);
             },
             'connect' => function (int $gid): array {
-                $group = new StorageGroup($gid);
-                $node = $group->getMasterStorageNode();
+                [$node, $port] = PDODB::readOrFail(static function () use ($gid): array {
+                    $node = (new StorageGroup($gid))->getMasterStorageNode();
+                    return [$node, $node->sshPort()];
+                });
                 if (!$node->get('id') || !$node->get('isMaster')) {
                     throw new \RuntimeException('the group has no master node');
                 }
@@ -193,7 +214,7 @@ final class FosScriptImport
                 $ssh->username = $node->get('user');
                 $ssh->password = $node->get('pass');
                 $ssh->host = $node->get('ip');
-                if (!$ssh->connect('', $node->sshPort())) {
+                if (!$ssh->connect('', $port)) {
                     throw new \RuntimeException(
                         'the SSH connection to ' . $node->get('ip') . ' failed'
                     );
@@ -209,7 +230,9 @@ final class FosScriptImport
                 $ssh->disconnect();
             },
             'newestHash' => function (string $root, string $name, int $gid): ?string {
-                $rows = (new StorageScriptRevisionManager())->history($root, $name, $gid);
+                $rows = PDODB::readOrFail(static function () use ($root, $name, $gid): array {
+                    return (new StorageScriptRevisionManager())->history($root, $name, $gid);
+                });
                 return isset($rows[0]) ? (string)$rows[0]['ssrHash'] : null;
             },
             'now' => function (): int {
@@ -281,7 +304,7 @@ final class FosScriptImport
             }
         } catch (\Throwable $e) {
             self::_rmTree($tmp);
-            $reason = $e->getMessage();
+            $reason = rtrim($e->getMessage(), '.');
             // The lines of a tree that did copy would mislead: nothing of
             // this group was imported.
             $lines = [];

@@ -155,7 +155,12 @@ function pdhChild()
     $sqlLog = [];
     $store->install(
         $db,
-        function ($sql, $params) use ($assoc, &$auditParams, &$sqlLog) {
+        function ($sql, $params) use ($assoc, $state, &$auditParams, &$sqlLog) {
+            if (!empty($state['unread']) && false !== strpos($sql, $state['unread'])) {
+                // As PDODB answers for a failed read.
+                FOG\Db\PDODB::$failedQueries++;
+                return [];
+            }
             if (false !== strpos($sql, 'syncPathGroupAssoc')) {
                 if (0 !== strpos($sql, 'SELECT')) {
                     return null;
@@ -258,7 +263,8 @@ if (false !== getenv('PDH_STATE') && '' !== (string)getenv('PDH_STATE')) {
  * @param string $method GET or POST
  * @param string $sub    the method of the page to call
  * @param array  $params the request values
- * @param array  $state  files, rows, nextId, failInsert, failAudit
+ * @param array  $state  files, rows, nextId, failInsert, failAudit, unread (a
+ *                       table that cannot be read)
  * @param bool   $csrf   send the token
  *
  * @return array status, body (decoded), files, rows, log, audit
@@ -360,6 +366,15 @@ $of = function ($res, $name, $group, $root = 'postdownload') {
 // ---------------------------------------------------------------------------
 $old = "#!/bin/bash\necho old\n";
 $files = [$dir . '/a.sh' => $old, $dir . '/fog.postdownload' => "#!/bin/bash\n"];
+
+// The group rule could not be read (#4530): no save, not even to a group that
+// the rule allows.
+$res = pdhReq('POST', 'savePost', ['root' => 'postdownload', 'name' => 'a.sh', 'group' => '2', 'hash' => $H($old), 'content' => "echo new\n"], ['files' => $files, 'unread' => 'syncPathGroupAssoc']);
+$t->check(
+    'a save is 503 with an error, and writes nothing, when the group rule could not be read',
+    503 === $res['status'] && !empty($res['body']['error'])
+        && $old === ($res['files'][$dir . '/a.sh'] ?? null) && [] === $res['rows']
+);
 
 $res = pdhReq('POST', 'savePost', ['root' => 'postdownload', 'name' => 'a.sh', 'group' => '2', 'hash' => $H($old), 'content' => "echo new\r\n"], ['files' => $files]);
 $rows = $of($res, 'a.sh', 2);

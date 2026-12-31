@@ -1811,6 +1811,32 @@ class PDODB extends DatabaseManager
         }
     }
     /**
+     * Runs a read, and throws when a statement in it failed.
+     *
+     * For the readers that turn a failed statement into "no rows".
+     *
+     * @param callable $read The read.
+     *
+     * @throws \RuntimeException When a statement failed. The code is 503.
+     *
+     * @return mixed What $read returned.
+     */
+    public static function readOrFail(callable $read)
+    {
+        $failed = self::$failedQueries;
+        try {
+            $answer = $read();
+        } catch (\Exception $e) {
+            if ($failed === self::$failedQueries) {
+                throw $e;
+            }
+        }
+        if ($failed !== self::$failedQueries) {
+            throw new \RuntimeException(_('The database could not be read.'), 503);
+        }
+        return $answer ?? null;
+    }
+    /**
      * The storageEpoch row, as read when a connection was made.
      *
      * StorageEpoch asks this when its own read fails. The row is written

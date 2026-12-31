@@ -476,6 +476,46 @@ $t->check(
     !$r['ok'] && !file_exists($store . '/3') && [3] === FosScriptStore::pending()
 );
 
+// The real reads of the other seams, on a database that fails for one table.
+$db = FogTestHarness::fakeDb();
+$fails = '';
+$db->responder = function ($sql) use (&$fails) {
+    if ('' !== $fails && false !== strpos($sql, $fails)) {
+        FOG\Db\PDODB::$failedQueries++;
+        return [];
+    }
+    return null;
+};
+$without = function (string $seam) use ($io): array {
+    $all = $io([1]);
+    unset($all[$seam]);
+    return $all;
+};
+// The group list. import_fos_scripts.php exits 1 for ran=false with a line.
+$store = $fresh();
+$ssh = $mkShare();
+$fails = '`nfsGroups`';
+$r = FosScriptImport::run($without('groups'));
+$t->check(
+    'a failed read of the group list runs nothing, and says so in one line',
+    !$r['ran'] && 1 === count($r['lines']) && false !== strpos($r['lines'][0], 'could not be read')
+);
+$t->check('and leaves the store as it was: no marker, no folder, no list', ['.', '..'] === scandir($store));
+$r = FosScriptImport::run($io([1]));
+$t->check('so the next run imports', $r['ran'] && [1] === $r['imported']);
+// The master node, and the newest revision that the report compares with.
+foreach (['connect' => '`nfsGroups`', 'newestHash' => 'storageScriptRevisions'] as $seam => $fails) {
+    $store = $fresh();
+    $ssh = $mkShare();
+    $r = FosScriptImport::run($without($seam));
+    $t->check(
+        "a failed read in $seam fails the group, and names the database",
+        [1] === $r['failed'] && [1] === FosScriptStore::pending() && !file_exists($store . '/1')
+        && false !== strpos($r['lines'][0], 'database could not be read. The share')
+    );
+}
+$db->responder = null;
+
 // A group with a folder is left alone.
 $store = $fresh();
 mkdir($store . '/1/postinit', 0777, true);

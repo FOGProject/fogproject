@@ -325,23 +325,31 @@ symlink('1', $store . '/8');
 $r = $ask(['op' => 'script', 'tree' => 'postinit', 'group' => '8', 'path' => 'fog.postinit']);
 $t->check('op=script 404: a group folder that is a symlink', 404 === $r['status']);
 
-// 503: the set of the group could not be read (#4530). Not another set.
-$unread = ['effective' => function (int $id, string $tree): int {
-    throw new \RuntimeException('not read');
-}] + $io;
-foreach (['scripts', 'script'] as $op) {
-    try {
-        $r = FosScriptsEndpoint::handle(
-            ['op' => $op, 'tree' => 'postinit', 'group' => '1', 'path' => 'fog.postinit'],
-            $unread
+// 500: the group or its set could not be read (#4530). Not another set, not
+// "no such group", and not the 503 that FOS prints as "is not imported".
+$unread = [
+    'effective' => function (int $id, string $tree): int {
+        throw new \RuntimeException('not read');
+    },
+    'groupExists' => function (int $id): bool {
+        throw new \RuntimeException('not read');
+    },
+];
+foreach ($unread as $seam => $fails) {
+    foreach (['scripts', 'script'] as $op) {
+        try {
+            $r = FosScriptsEndpoint::handle(
+                ['op' => $op, 'tree' => 'postinit', 'group' => '1', 'path' => 'fog.postinit'],
+                [$seam => $fails] + $io
+            );
+        } catch (\RuntimeException $e) {
+            $r = [];
+        }
+        $t->check(
+            "500: a failed read of $seam ($op)",
+            ['status' => 500, 'type' => 'text/plain', 'body' => 'unavailable'] === $r
         );
-    } catch (\RuntimeException $e) {
-        $r = [];
     }
-    $t->check(
-        "503: a failed read of the group's set ($op), in the shape of a pending group",
-        ['status' => 503, 'type' => 'text/plain', 'body' => 'unavailable'] === $r
-    );
 }
 
 // The entry point takes no credential and reads only the four values.

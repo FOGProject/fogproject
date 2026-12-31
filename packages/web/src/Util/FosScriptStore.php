@@ -15,7 +15,7 @@ declare(strict_types=1);
 
 namespace FOG\Util;
 
-use FOG\Db\DatabaseManager;
+use FOG\Base\FOGBase;
 use FOG\Db\PDODB;
 
 /**
@@ -167,9 +167,8 @@ final class FosScriptStore
      * missing item gives the group's own set. So does a missing table: an old
      * database before its update.
      *
-     * A failed read looks like no rows in that code, so the count of failed
-     * statements tells it. The group's own set would be a guess then, and
-     * FOS would run the wrong scripts as root (#4530).
+     * After a failed read the group's own set would be a guess, and FOS would
+     * run the wrong scripts as root (#4530).
      *
      * @param int    $groupID The group.
      * @param string $tree    postinit or postdownload.
@@ -183,23 +182,23 @@ final class FosScriptStore
         if (!self::validTree($tree)) {
             return $groupID;
         }
-        $failed = PDODB::$failedQueries;
         try {
-            $item = StorageScripts::syncPathFor($tree);
-            $set = self::effectiveFrom(
-                $groupID,
-                (array)$item->get('storagegroups'),
-                (int)$item->getPrimaryStorageGroup()->get('id')
-            );
+            return PDODB::readOrFail(static function () use ($groupID, $tree): int {
+                $item = StorageScripts::syncPathFor($tree);
+                return self::effectiveFrom(
+                    $groupID,
+                    (array)$item->get('storagegroups'),
+                    (int)$item->getPrimaryStorageGroup()->get('id')
+                );
+            });
+        } catch (\RuntimeException $e) {
+            if (!FOGBase::tableIsMissing()) {
+                throw $e;
+            }
         } catch (\Exception $e) {
-            $set = $groupID;
+            // No such item.
         }
-        if ($failed !== PDODB::$failedQueries
-            && 1146 !== (int)DatabaseManager::getDB()->errorCode
-        ) {
-            throw new \RuntimeException('the Storage Sync item of the scripts could not be read');
-        }
-        return $set;
+        return $groupID;
     }
     /**
      * The groups whose import failed and that stay not imported.
