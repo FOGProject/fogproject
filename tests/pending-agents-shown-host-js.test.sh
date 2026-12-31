@@ -78,6 +78,31 @@ check('a row with no host says so', ['new-pcNo host is chosen yet', 0], [div.tex
 check('a search finds the host in FOG', true,
   render('says-pc9', 'filter', { hostID: 3, hostName: 'north-1' }).includes('north-1'));
 
+// A search finds the text of a cell, and the stored value.
+const reason = options.columnDefs.find(d => d.targets === 1).render;
+const words = (html) => {
+  const box = win.document.createElement('div');
+  box.innerHTML = html.replace(/<br>/g, ' ');
+  return box.textContent;
+};
+[
+  ['a host in FOG', render, 'says-pc9', { hostID: 3, hostName: 'north-1' }],
+  ['a host with no name', render, 'says-pc9', { hostID: 3, hostName: '' }],
+  ['no host', render, 'new-pc', { hostID: 0, hostName: '' }],
+  ['an open tag in a name', render, 'T&<box', { hostID: 0, hostName: '' }],
+  ['markup in both names', render, 'T&<i>box</i>', { hostID: 3, hostName: bad }],
+  ['a new seat', reason, 'new-seat', { conflictHosts: [] }],
+  ['a conflict', reason, 'identity-conflict', { conflictHosts: [{ id: 1, name: 'a' }, { id: 2, name: 'b&<c' }] }],
+].forEach(([what, column, value, row]) => {
+  // As DataTables 2 reads a value: no tags, and a value with & is HTML.
+  const box = win.document.createElement('div');
+  box.innerHTML = column(value, 'filter', row).replace(/<[^>]*>/g, '');
+  const found = box.textContent;
+  check('a search finds the shown text: ' + what, [true, true], [found.includes(words(column(value, 'display', row))), found.includes(value)]);
+});
+check('the order of the rows stays: by the stored value', ['new-pc ', 'new-seat '],
+  [render('new-pc', 'sort', { hostID: 0, hostName: '' }), reason('new-seat', 'sort', {})]);
+
 $('#confirmApproveModal').trigger('click');
 check('an approval sends the host of each ticked row',
   { pending: ['7', '8'], hosts: { 7: 3, 8: 0 }, approvepending: 1 }, sent.data);
@@ -147,5 +172,13 @@ $('#selectHost').trigger('click');
 answer({}, { error: 'It failed' });
 late(null, { computer: 'old', text: 'old', selectable: true, hosts });
 check('an old answer is dropped, and an error shows', ['It failed', true], [body.text(), confirm.prop('disabled')]);
+// The check of the person's sites answers before the page, with the reference
+// in a field of its own (#4567). The page's own text has it already.
+$('#selectHost').trigger('click');
+answer({}, { error: 'It failed', code: 'server.internal', instance: 'urn:fog:request:0123abcd' });
+check('an internal failure shows its reference', 'It failed\nReference: 0123abcd', body.text());
+$('#selectHost').trigger('click');
+answer({}, { error: 'It failed\nReference: 0123abcd' });
+check('a text with the reference shows it once', 'It failed\nReference: 0123abcd', body.text());
 finish();
 NODEEOF

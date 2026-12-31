@@ -1755,8 +1755,8 @@ function Invoke-FogCheckIn {
             # Windows. Two answers in a row, because one failed query on the
             # server also looks like no task. An answer with an error status
             # says nothing about the task (#4563). A PXE boot stops, and the
-            # person starts again at the boot menu. It sends no report: there
-            # is no task that it could be about.
+            # person starts again at the boot menu. It sends no report: its
+            # task has ended already.
             if ('none' -ceq $a.Task -and 200 -eq $a.Status) { $gone++ } else { $gone = 0 }
             if ($gone -ge 2) {
                 if ('local' -ceq $script:FogBoot) {
@@ -1795,8 +1795,8 @@ function Invoke-FogCheckOut {
             }
             # A canceled task never answers ##. Six answers in a row, because
             # a failed query on the server also looks like no task. This is
-            # for each boot type: after the transfer there is no newer task
-            # to wait for. An error status counts as at the check-in.
+            # for each boot type: the answer is about the task that this WinPE
+            # names, and a newer one does not change it. An error status counts as at the check-in.
             if ('none' -ceq $a.Task -and 200 -eq $a.Status) { $gone++ } else { $gone = 0 }
             if ($gone -ge 6) {
                 Stop-FogTask 'This task is no longer active. FOG may not have recorded its result.' -NoReport

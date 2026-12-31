@@ -170,6 +170,23 @@ $t->check(
         && 1 === count($store->of('postinit', 'a.sh', 2))
 );
 
+// The prune cannot read its boundary: the row is stored all the same.
+$pruneStore = new RevisionStore();
+$pruneStore->install($db);
+$answer = $db->responder;
+$db->responder = function ($sql, $params) use ($answer) {
+    if (false !== strpos($sql, 'OFFSET')) {
+        \FOG\Db\PDODB::$failedQueries++;
+        return [];
+    }
+    return $answer($sql, $params);
+};
+$t->check(
+    'a failed read in the prune does not say that the revision was not stored',
+    true === $mgr->record('postdownload', 'a.sh', 2, 'save', 'x', 'h') && 1 === count($pruneStore->rows)
+);
+$store->install($db);
+
 $history = $mgr->history('postdownload', 'a.sh', 2);
 $t->check(
     'history lists newest first and carries no content',

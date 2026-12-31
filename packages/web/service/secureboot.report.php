@@ -100,6 +100,8 @@ $Host = FOGBase::$Host;
 if (!$Host || !$Host->isValid()) {
     $done('unknownhost');
 }
+// The task checks are about the task that holds the token (#4576).
+ReportToken::selectTaskForPost($Host);
 
 // The task must be in flight. getTaskType() is read off the host's current
 // task rather than trusting anything posted, so a caller cannot nominate the

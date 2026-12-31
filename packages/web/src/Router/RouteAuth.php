@@ -273,7 +273,7 @@ final class RouteAuth extends FOGBase
                                 'title' => 'Internal error',
                                 'status' => HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
                                 'detail' => $generic,
-                                'instance' => 'urn:fog:request:' . Problem::requestId(),
+                                'instance' => Problem::instance(),
                                 'code' => 'server.internal'
                             ] + (ApiVersion::isV2() ? [] : ['error' => $generic]) + ('' !== Problem::traceId() ? ['traceId' => Problem::traceId()] : [])
                         ),

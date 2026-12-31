@@ -61,13 +61,22 @@ sure, and only when told to.**
    base64 payloads, and its check-in sends a MAC that already came from the
    resolved host. Deciding once, where the values originate, is enough.
 5. **Boot fills the inventory row.** A host created in the UI, by CSV or
-   over the API has no inventory row until it has run a full FOS inventory,
-   so nothing could find it by firmware. The boot path now creates the row
-   with just the identity fields when it is missing, and fills empty fields
-   on an existing one. It never overwrites a serial FOS stored; when the two
-   disagree it logs the pair. The UUID keeps its existing rule: a
-   well-formed UUID that differs replaces the stored one (motherboard swap),
-   validated on every write (Aisle 019).
+   over the API has no inventory row until a full FOS inventory. The boot
+   path creates the row with the usable identity fields. On an existing row
+   it fills an empty field only when the UUID or a serial agrees, or when the
+   row holds no usable UUID or serial. It never overwrites a stored serial.
+   When the two disagree, it logs the pair. A usable stored UUID or memory
+   fingerprint is replaced only when a serial that both sides know is equal
+   (a new mainboard, new memory). The system serial decides before the board
+   serial. A placeholder never replaces a usable value. A different UUID with
+   no equal serial can be another computer on a shared adapter, so nothing is
+   stored and one line is logged (#4585). The next FOS inventory with a task
+   token is the authority, and it brings the new values, also a placeholder.
+   An inventory without a token is accepted only when the UUID or a serial
+   agrees, or when the row holds no usable UUID or serial. An accepted one
+   replaces the values, as one with a token does. A storage node sends the
+   UUID and the serials that agree as proof, and the main server checks the
+   rule again. Every UUID is validated on every write (Aisle 019).
 6. **The four columns get indexes** (schema step 413). The lookup runs on
    every boot request and `inventory` had none.
 7. **Registration asks the firmware too** (added 2026-09-02). FOS already
@@ -170,8 +179,8 @@ sure, and only when told to.**
    Each caller passes the values that it already decodes. Every other caller
    gets what it got before: an exception when a tied host has its primary MAC
    among them, and no host when they match by additional MACs only. The three
-   callers above ask for both as a `MacTie` (`$anyTie`). `HostReplace` catches
-   the first one: its MACs are good, and its own check then names the MAC that
+   callers above, and the FOS inventory post (decision 9), ask for both as a
+   `MacTie` (`$anyTie`). `HostReplace` catches the first one: its MACs are good, and its own check then names the MAC that
    another host has. The FOG Client must not get the second one: it goes on
    by its host name, and an exception would stop it from reporting a new
    adapter. A failed read while the MACs are counted is an exception for every
@@ -179,6 +188,28 @@ sure, and only when told to.**
 
    U-Boot needs no answer for a tie. Its `wget` sends one MAC, `${ethaddr}`,
    and `hmMAC` is unique, so one MAC never names two hosts.
+9. **The inventory after a registration finds the host of the registration**
+   (added 2026-12-30, #4522). FOS posts it with the MACs of the computer, not
+   with the MAC of the host. So a new computer with a generated MAC was
+   refused. `service/inventory.php` now decides the host first, in one place:
+
+   - The MACs name one host: that host. In `register`, when the reported serial
+     contradicts that host, the firmware decides (forum 18319).
+   - The MACs tie: `settleMacTie()`, as at registration.
+   - No host has a MAC: the firmware decides, in `enforce` and `register` only.
+
+   The firmware decides only with a unique match on a host that is not pending
+   and whose stored serial does not contradict the reported one. Else nothing
+   is written.
+
+   The maintenance check, the report token and the registration window then run
+   on that host only. Before, on a serial clash, those checks ran on the owner
+   of the MAC, and the inventory was then written to the other host. So a new
+   computer on the adapter of an old host was refused, and the adapter of a
+   fresh host opened an old one. A token of the owner of the adapter is no
+   proof for the other host. A failed read of the data that decides the host,
+   the task or the window refuses the post. In the window, a post without a
+   token must also be from the same computer (decision 5, #4585).
 
 ## Why log mode first
 
@@ -237,5 +268,6 @@ toggle and a revert.
   inventory, as the UUID already was. They are canonicalized and limited to
   printable ASCII within the column; the Inventory report escapes on
   output. A crafted POST can fill an empty serial on a host it knows the
-  MAC of, which is the same exposure the UUID write has carried since it
-  was validated, and cannot overwrite a value FOS stored.
+  MAC of only when the row holds no usable UUID or serial, or when the POST
+  also carries a UUID or serial that agrees. It cannot overwrite a serial
+  FOS stored.

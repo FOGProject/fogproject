@@ -141,8 +141,9 @@ final class RouteQuery extends FOGBase
      * a role or a user group is in no site's user list. Both are rules for
      * reads. A write is judged by every reference.
      *
-     * A multicast session has its own rule (#3535), and an audit or a history
-     * row follows its subject (_subjectScopeWhere()).
+     * A multicast session has its own rule (#3535), and so has an agent
+     * request (_enrollmentScopeWhere()). An audit or a history row follows its
+     * subject (_subjectScopeWhere()).
      *
      * @param string $classname The lowercased class name.
      * @param array  $classVars The class's field definitions.
@@ -163,6 +164,9 @@ final class RouteQuery extends FOGBase
         }
         if (in_array($classname, Route::SUBJECT_ROW_CLASSES, true)) {
             return self::_subjectScopeWhere($classname, $classVars, $table);
+        }
+        if ('agentenrollment' === $classname) {
+            return self::_enrollmentScopeWhere($classVars, $table);
         }
         $fields = (array)($classVars['databaseFields'] ?? []);
         $col = function ($column) use ($table) {
@@ -245,6 +249,126 @@ final class RouteQuery extends FOGBase
             }
         }
         return count($parts) ? implode(' AND ', $parts) : null;
+    }
+    /**
+     * The site rule of an agent's request for a certificate (#4519).
+     *
+     * The host of a request decides. A request with no host names machines
+     * only by the MACs the agent sent, so it is of the caller's sites when a
+     * host there holds one of them and no host outside does.
+     *
+     * @param array  $classVars The class's field definitions.
+     * @param string $table     The table to qualify columns with.
+     *
+     * @return string|null The fragment in parentheses, or null for no limit.
+     */
+    private static function _enrollmentScopeWhere($classVars, $table)
+    {
+        $fields = $classVars['databaseFields'];
+        $host = sprintf('`%s`.`%s`', $table, $fields['hostID']);
+        $where = Authorization::scopedObjectWhere('host', $host);
+        if (null === $where) {
+            return null;
+        }
+        $ids = self::_ownUnboundEnrollments($classVars);
+        return sprintf(
+            '((%1$s > 0 AND %2$s) OR ((%1$s IS NULL OR %1$s = 0) AND %3$s))',
+            $host,
+            $where,
+            count($ids) > 0
+                ? sprintf('`%s`.`%s` IN (%s)', $table, $fields['id'], implode(',', $ids))
+                : '1=0'
+        );
+    }
+    /**
+     * The requests with no host that are of the limited caller's sites.
+     *
+     * The MACs are inside the identity JSON, which the oldest supported
+     * MariaDB cannot join to a table. So the rows are read in blocks, with one
+     * query for the owners of all MACs of a block. A MAC counts for its host
+     * also while it waits for approval. A read that fails answers no request.
+     *
+     * Anyone can send a request to the enroll route, so a large one is of no
+     * site: a text over RouteAgent::ENROLLMENT_TEXT, or more MACs than
+     * enrollment takes. Only the ids are kept from one block to the next.
+     *
+     * @param array $classVars The class's field definitions.
+     *
+     * @return int[] The request ids.
+     */
+    private static function _ownUnboundEnrollments($classVars)
+    {
+        $fields = $classVars['databaseFields'];
+        $owner = RouteRead::_classVars('macaddressassociation');
+        $column = $owner['databaseFields']['hostID'];
+        $own = Authorization::scopedObjectWhere(
+            'host',
+            sprintf('`%s`.`%s`', $owner['databaseTable'], $column)
+        );
+        $block = 250;
+        $last = 0;
+        $ids = [];
+        do {
+            $rows = RouteRead::_rowsOrNull(
+                sprintf(
+                    'SELECT `%1$s` AS `id`, `%2$s` AS `identity` FROM `%3$s`'
+                    . ' WHERE (`%4$s` IS NULL OR `%4$s` = 0) AND `%1$s` > %5$d'
+                    . ' AND LENGTH(`%2$s`) <= %7$d'
+                    . ' ORDER BY `%1$s` LIMIT %6$d',
+                    $fields['id'],
+                    $fields['identity'],
+                    $classVars['databaseTable'],
+                    $fields['hostID'],
+                    $last,
+                    $block,
+                    RouteAgent::ENROLLMENT_TEXT
+                )
+            );
+            if (null === $rows) {
+                return [];
+            }
+            // Request id => [MAC => null], and the MACs of the whole block.
+            $requests = [];
+            $macs = [];
+            foreach ($rows as $row) {
+                $last = (int)$row['id'];
+                $identity = json_decode((string)$row['identity'], true);
+                foreach (\FOG\Agent\MachineIdentity::sentMacs($identity['macs'] ?? []) ?? [] as $mac) {
+                    $mac = \FOG\Agent\MachineIdentity::normalMac($mac);
+                    if (null !== $mac) {
+                        $requests[$last][$mac] = $macs[$mac] = null;
+                    }
+                }
+            }
+            if (count($macs) > 0) {
+                $owners = RouteRead::_rowsOrNull(
+                    sprintf(
+                        'SELECT `%1$s` AS `mac`, (%2$s) AS `own` FROM `%3$s`'
+                        . " WHERE `%4\$s` > 0 AND `%1\$s` IN ('%5\$s')",
+                        $owner['databaseFields']['mac'],
+                        $own ?? '1=0',
+                        $owner['databaseTable'],
+                        $column,
+                        implode("','", array_keys($macs))
+                    )
+                );
+                if (null === $owners) {
+                    return [];
+                }
+                // MAC => whether its host is of the caller's sites.
+                $held = [];
+                foreach ($owners as $row) {
+                    $held[strtolower($row['mac'])] = (bool)$row['own'];
+                }
+                foreach ($requests as $id => $sent) {
+                    $hosts = array_intersect_key($held, $sent);
+                    if (count($hosts) > 0 && !in_array(false, $hosts, true)) {
+                        $ids[] = $id;
+                    }
+                }
+            }
+        } while (count($rows) === $block);
+        return $ids;
     }
     /**
      * The site rule of an audit row, an audit change and a history row: each
@@ -525,7 +649,7 @@ final class RouteQuery extends FOGBase
             return;
         }
         // These rules are SQL only, so the row is matched with the list's own.
-        if ('multicastsession' === $classname
+        if (in_array($classname, ['multicastsession', 'agentenrollment'], true)
             || in_array($classname, Route::SUBJECT_ROW_CLASSES, true)
         ) {
             $where = self::_ownerScopeWhere(

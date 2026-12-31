@@ -17,11 +17,8 @@ namespace FOG\Boot;
  * Signal that UbootBootMenu has nothing more to render
  *
  * The in-process equivalent of the exit() a directly-served HTTP request
- * uses to stop after _printImageIgnored(): BootMenuBase::getTasking() has no
- * return after calling that hook (IpxeBootMenu deliberately falls through
- * instead -- an iPXE script is a sequence and a later chain simply wins), so
- * something has to stop extlinux's single-document output from being
- * overwritten by whatever getTasking() would otherwise render next. exit()
+ * uses to stop after _printImageIgnored() or _printDeployRefused(): nothing
+ * may overwrite extlinux's single-document output after them. exit()
  * did that for a live HTTP response; it also kills the PHP process, which is
  * fine for a request that has nothing left to do and fatal for
  * UbootBootMenu::renderForHost(), which is called in a loop from

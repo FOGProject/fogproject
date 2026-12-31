@@ -17,6 +17,7 @@ use FOG\Base\FOGBase;
 use FOG\Db\PDODB;
 use FOG\Items\MulticastSession;
 use FOG\Items\StorageNode;
+use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Router\Route;
 use FOG\Util\WimEdition;
@@ -70,16 +71,16 @@ abstract class TaskingElement extends FOGBase
     protected $imagingTask;
     /**
      * Whether a caller whose task is gone also gets X-FOG-Task: none
-     * (#3388). service/Pre_Stage1.php, mc_checkin.php, Post_Stage2.php and
-     * Post_Stage3.php set it: the body is translated, and the caller (the FOG
-     * WinPE script, or FOS at check-in) must tell a canceled task from a
+     * (#3388). Each script in service/ that a computer checks in with, checks
+     * out with or blames a node with sets it: the body is translated, and the
+     * caller (FOS, or the FOG WinPE script) must tell a canceled task from a
      * reason to wait.
      * Gone means that the host is unknown or has no active task, that the
-     * posted boot token finds no active task (#3576), or that the task is not
-     * the taskid the caller posts. Every WinPE posts one (#4563): it must not
-     * check in or check out a task it has no tokens for. FOS posts one before
-     * it wipes a disk (#4443). A lookup with a failed database read sends no
-     * header: the task can still be there, and FOS stops on the header.
+     * posted boot token finds no active task (#3576), or that the taskid the
+     * caller posts is no active task of it. Every WinPE posts one (#4563): it
+     * must not check in or check out a task it has no tokens for. FOS posts one
+     * before it wipes a disk (#4443). A lookup with a failed database read sends
+     * no header: the task can still be there, and FOS stops on the header.
      *
      * @var bool
      */
@@ -93,11 +94,11 @@ abstract class TaskingElement extends FOGBase
     {
         parent::__construct();
         $failedQueries = PDODB::$failedQueries;
+        // Until the task is known to wait. The catch sends the header: a failed
+        // read of the MACs ends the request inside the lookup, so a header
+        // sent here would go out with it (#4563).
+        $noTask = self::$signalNoTask;
         try {
-            // Taken back below, once the task is known to wait.
-            if (self::$signalNoTask) {
-                header('X-FOG-Task: none');
-            }
             // Token first, then host. A posted boot token that finds an
             // active hostless task skips the host lookup and leaves
             // self::$Host an empty Host; with no token the host flow runs
@@ -119,11 +120,11 @@ abstract class TaskingElement extends FOGBase
                 );
             }
             if (self::$signalNoTask) {
-                $asked = (string)self::requestParam('taskid', '');
-                if ('' !== $asked && $asked !== (string)$this->Task->get('id')) {
+                $this->Task = self::namedTask($this->Task);
+                if (null === $this->Task) {
                     throw new \Exception(_('The task this machine started is no longer active.'));
                 }
-                header_remove('X-FOG-Task');
+                $noTask = false;
             }
             $this->imagingTask = $this
                 ->Task
@@ -215,12 +216,36 @@ abstract class TaskingElement extends FOGBase
                 }
             }
         } catch (\Exception $e) {
-            if (self::$signalNoTask && $failedQueries !== PDODB::$failedQueries) {
-                header_remove('X-FOG-Task');
+            if ($noTask && $failedQueries === PDODB::$failedQueries) {
+                header('X-FOG-Task: none');
             }
             echo \Initiator::e($e->getMessage());
             exit;
         }
+    }
+    /**
+     * The active task that the client names with taskid= (#4576).
+     *
+     * Without a taskid it is the task that the lookup found, as before. A boot
+     * token has one task, so with a token only that one can be named.
+     *
+     * @param Task $Task the task that the token or the host gave
+     *
+     * @return Task|null null when the named task is not active on this host
+     */
+    public static function namedTask($Task)
+    {
+        $asked = (string)self::requestParam('taskid', '');
+        if ('' === $asked || $asked === (string)$Task->get('id')) {
+            return $Task;
+        }
+        if (BootToken::isToken(BootToken::posted())
+            || !self::$Host->isValid()
+            || !self::$Host->useTask($asked)
+        ) {
+            return null;
+        }
+        return self::$Host->get('task');
     }
     /**
      * The answer for a machine with no active task.
