@@ -13940,6 +13940,10 @@ msgstr "%2$d 個のグループから %1$d 台のホストを削除しました�
 msgid "Removed On"
 msgstr "削除済み"
 
+#, fuzzy
+msgid "Removed a new host that could not be completed"
+msgstr "完了できませんでした"
+
 #. translators: %1$d row count, %2$s group name,
 #. %3$s per-table breakdown
 #, php-format
@@ -18538,6 +18542,9 @@ msgid "The networks of registration profile %s decide where this entry shows."
 msgstr ""
 
 msgid "The new groups are in no site. You cannot see them until an administrator puts them in a site that you are in."
+msgstr ""
+
+msgid "The new host stays, because another request uses it. Check it in the host list."
 msgstr ""
 
 #, fuzzy
