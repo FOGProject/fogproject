@@ -289,10 +289,10 @@ foreach (['/fog' => 400, '/fog/api/v1' => 422] as $base => $missing) {
     }
 }
 
-// --- the route: only the protected refusal of a group is a 400 ------------------
+// --- the route: only two refusals of a group are a 400 --------------------------
 $source = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/Route.php');
 $source = (string)substr($source, (int)strpos($source, 'public static function task('));
-$source = (string)substr($source, (int)strpos($source, '} catch (ImageProtected $e) {'));
+$source = (string)substr($source, (int)strpos($source, '} catch (ImageProtected | DeployRefused $e) {'));
 $generic = (int)strpos($source, '} catch (\Exception $e) {');
 $source = (string)substr($source, $generic, (int)strpos($source, 'The ids of the tasks a task create made') - $generic);
 $t->check(

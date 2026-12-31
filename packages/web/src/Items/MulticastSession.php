@@ -2500,7 +2500,7 @@ class MulticastSession extends FOGController
         }
         // Under Require Verified the master needs a verified copy (#2429),
         // refused before anything is canceled.
-        DeployPolicy::assertNodeVerified($Image, $StorageNode, true);
+        DeployPolicy::assertSessionVerified($Image, $StorageNode);
         // Read before anything is canceled too (#3535).
         $siteID = $this->_retrySite($hostIDs);
         // Past every check: a Deploy starts clean, so cancel the snapins an

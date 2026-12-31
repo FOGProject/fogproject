@@ -881,9 +881,6 @@ class ImageSource extends FOGBase
     /**
      * Another host's capture of an image that is queued or running.
      *
-     * Two captures of one image write one folder. Every capture type
-     * counts, in the states ImageIntegrity::isBeingCaptured() reads.
-     *
      * @param int $imageID       The image.
      * @param int $excludeHostID A host whose own task is not a conflict.
      *
@@ -893,8 +890,27 @@ class ImageSource extends FOGBase
         int $imageID,
         int $excludeHostID = 0
     ): ?string {
+        $row = self::_activeCaptureRow($imageID, $excludeHostID);
+        return null === $row ? null : (string)$row['hname'];
+    }
+    /**
+     * The host of another capture of an image that is queued or running.
+     *
+     * Two captures of one image write one folder. Every capture type
+     * counts, in the states ImageIntegrity::isBeingCaptured() reads.
+     *
+     * @param int $imageID       The image.
+     * @param int $excludeHostID A host whose own task is not a conflict.
+     *
+     * @return array|null The host's `hid` and `hname`, both null for a task
+     *                    without a host; null when there is no capture.
+     */
+    private static function _activeCaptureRow(
+        int $imageID,
+        int $excludeHostID
+    ): ?array {
         $rows = self::$DB->query(
-            'SELECT `hosts`.`hostName` AS `hname` '
+            'SELECT `hosts`.`hostID` AS `hid`, `hosts`.`hostName` AS `hname` '
             . 'FROM `tasks` LEFT JOIN `hosts` ON '
             . '`hosts`.`hostID` = `tasks`.`taskHostID` '
             . 'WHERE `tasks`.`taskImageID` = :image AND '
@@ -908,14 +924,15 @@ class ImageSource extends FOGBase
         if (!is_array($rows) || count($rows) < 1) {
             return null;
         }
-        return (string)$rows[0]['hname'];
+        return $rows[0];
     }
     /**
      * Refuse a second capture of an image.
      *
      * The one refusal that Host::createImagePackage() and the group capture
      * arm both call, before anything is written, so the refusal changes
-     * nothing.
+     * nothing. The text names no object that the user may not see: see
+     * DeployPolicy::scopedText().
      *
      * @param int    $imageID       The image.
      * @param string $imageName     The image name, for the message.
@@ -930,13 +947,17 @@ class ImageSource extends FOGBase
         string $imageName,
         int $excludeHostID
     ): void {
-        $other = self::activeCapture($imageID, $excludeHostID);
+        $other = self::_activeCaptureRow($imageID, $excludeHostID);
         if (null !== $other) {
             throw new \Exception(
-                sprintf(
-                    _('Image %1$s already has a capture task (host %2$s). Cancel it first.'),
-                    $imageName,
-                    $other
+                DeployPolicy::scopedText(
+                    sprintf(
+                        _('Image %1$s already has a capture task (host %2$s). Cancel it first.'),
+                        $imageName,
+                        (string)$other['hname']
+                    ),
+                    _('The image already has a capture task on another host. That task must end or be canceled first.'),
+                    ['image' => $imageID, 'host' => (int)$other['hid']]
                 )
             );
         }

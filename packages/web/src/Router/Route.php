@@ -34,6 +34,7 @@ use FOG\Db\ConstraintViolation;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Db\SchemaReconciler;
+use FOG\Exception\DeployRefused;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\ImageProtected;
 use FOG\Exception\MulticastSplitRequired;
@@ -15214,9 +15215,10 @@ class Route extends FOGBase
                 ),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
-        } catch (ImageProtected $e) {
-            // Nothing was created. Only a group gets here:
-            // Host::createImagePackage() sends its own 400.
+        } catch (ImageProtected | DeployRefused $e) {
+            // The image may not be captured, or the policy Require Verified
+            // refuses the deploy. Nothing was created. Only a group gets
+            // here: Host::createImagePackage() sends its own 400.
             self::setErrorMessage(
                 $e->getMessage(),
                 HTTPResponseCodes::HTTP_BAD_REQUEST

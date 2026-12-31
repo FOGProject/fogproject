@@ -22,8 +22,9 @@ namespace FOG\Exception;
  * it cannot tell the last one. assertCapturable() throws it too when no enabled
  * master node can take the capture (#4429).
  *
- * Route::task() answers it with 400. Any other exception of a group task is
- * a 500 there, whatever its code, so the code alone cannot tell the two.
+ * Route::task() answers it with 400, as it does DeployRefused. Any other
+ * exception of a group task is a 500 there, whatever its code, so the code
+ * alone cannot tell the two.
  *
  * @category ImageProtected
  * @package  FOGProject
