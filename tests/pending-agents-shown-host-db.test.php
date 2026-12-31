@@ -51,12 +51,12 @@ $t->check('the reported name stays in the row', false !== strpos($got['body'], '
 $route = siteWalkRun(__FILE__, $pdo, 1, ['kind' => 'route', 'method' => 'agentEnrollments', 'args' => []]);
 $t->check('the REST answer has no new field', false === strpos($route['body'], 'hostName') && 3 === count((array)$route['ids']));
 
-// The REST approve shows no host, and a poll can bind one after its site
-// check (#4545). approve() checks the host of the locked row itself.
-$decide = static function ($userID, $id) use ($pdo) {
+// The REST decision shows no host, and a poll can bind one after its site
+// check (#4545). approve() and deny() check the host of the locked row.
+$decide = static function ($userID, $id, $method = 'approve') use ($pdo) {
     $got = siteWalkRun(__FILE__, $pdo, $userID, [
         'kind' => 'call', 'class' => \FOG\Agent\Enrollment::class,
-        'method' => 'approve', 'args' => [$id, 'someone'],
+        'method' => $method, 'args' => [$id, 'someone'],
     ]);
 
     return json_decode($got['body'], true);
@@ -72,6 +72,23 @@ foreach (['a host of the site' => [2, 1], 'the administrator' => [1, 2]] as $who
         "$who: past the check, to the signer, got " . json_encode($got),
         'agent certificate issuance is not configured' === ($got['error'] ?? '')
     );
+}
+
+$stateOf = static function ($id) use ($pdo) {
+    return $pdo->query('SELECT `aeState` FROM `agentEnrollment` WHERE `aeID` = ' . (int)$id)->fetchColumn();
+};
+$got = $decide(2, 2, 'deny');
+$t->check(
+    'deny, a host out of reach: the answer of the site check, got ' . json_encode($got),
+    ['code' => 404, 'error' => 'no such enrollment'] === $got && 'pending' === $stateOf(2)
+);
+foreach (['a request with no host' => 3, 'a host of the site' => 1] as $what => $id) {
+    $got = $decide(2, $id, 'deny');
+    $t->check(
+        "deny, $what: denied, got " . json_encode($got),
+        ['code' => 0, 'error' => ''] === $got && 'denied' === $stateOf($id)
+    );
+    $pdo->exec("UPDATE `agentEnrollment` SET `aeState` = 'pending' WHERE `aeID` = $id");
 }
 
 $approve = static function (array $lists) use ($run) {

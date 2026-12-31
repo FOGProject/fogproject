@@ -574,6 +574,11 @@ class Enrollment extends FOGBase
     public static function deny($id, $by)
     {
         return self::_decidePending((int)$id, static function (AgentEnrollment $Row) use ($by) {
+            // As in approve(). A request with no host has no host to check.
+            $hostID = (int)$Row->get('hostID');
+            if ($hostID > 0 && !self::_mayReach($hostID)) {
+                throw new \RuntimeException('no such enrollment', 404);
+            }
             $saved = $Row->set('state', AgentEnrollment::STATE_DENIED)
                 ->set('decided', self::niceDate()->format('Y-m-d H:i:s'))
                 ->set('decidedBy', (string)$by)
