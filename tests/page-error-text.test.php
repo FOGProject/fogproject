@@ -210,6 +210,26 @@ if (isset($_GET['case'])) {
                 }
             };
             break;
+        case 'the module status':
+            FogTestHarness::getStatic('FOGBase', 'DB')->responder = static function ($sql) {
+                return false !== strpos($sql, 'globalSettings')
+                    ? array_fill(0, 9, ['settingValue' => '1'])
+                    : null;
+            };
+            new class (false, false, true) extends \FOG\Client\ServiceModule {
+                public $shortName = 'printermanager';
+
+                /**
+                 * The read of the modules of the host fails.
+                 *
+                 * @return void
+                 */
+                public function send()
+                {
+                    throw new \PDOException(DRIVER);
+                }
+            };
+            break;
         case 'refused statements':
             // What each one throws, and what a computer at the end of a
             // registration and the legacy client show for it.
@@ -434,6 +454,11 @@ foreach (['batch', 'resolver', 'wake', 'mac list', 'transaction'] as $fail) {
 $got = problemCgi(__FILE__, 'a legacy client');
 $t->check(
     "the legacy client: the sentence and the reference, got {$got['body']}",
+    FOR_PAGE . ' Reference: ID' === $json($got) && $inLog($got)
+);
+$got = problemCgi(__FILE__, 'the module status');
+$t->check(
+    "the module status of the legacy client: the same, got {$got['body']}",
     FOR_PAGE . ' Reference: ID' === $json($got) && $inLog($got)
 );
 $got = problemCgi(__FILE__, 'refused statements');
