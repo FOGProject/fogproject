@@ -69,6 +69,9 @@ try {
     // generated MAC. The inventory that FOS posts next must find the same
     // host, so it uses the same rules (#4522).
     //
+    // Each read below counts, the placeholder list of the site too: the memory
+    // serials are the first to read it.
+    $failedQueries = PDODB::$failedQueries;
     // The memory serials, one per line (#2329). FOS base64-encodes them. They
     // are read raw here, as Registration does: the fingerprint needs the true
     // bytes, and decodeItem() can change them. It is computed once.
@@ -91,7 +94,6 @@ try {
             ? (string)$memSerials
             : (string)FOGCore::requestParam($field, '');
     }
-    $failedQueries = PDODB::$failedQueries;
     $smbiosMode = SmbiosIdentity::mode(FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
     // The host of the post is decided here only. Every check below runs on it.
     try {
@@ -216,11 +218,13 @@ try {
             throw new \Exception($reason);
         }
     }
-    $known = [];
+    $same = null;
     if ($inWindow) {
+        $known = [];
         foreach (SmbiosIdentity::FIELDS as $field) {
             $known[$field] = FOGCore::$Host->get('inventory')->get($field);
         }
+        $same = SmbiosIdentity::sameMachine($known, $posted);
     }
     // Most failed reads do not throw. They look like no host, no task, no
     // reservation or no stored identity, so nothing is written after one.
@@ -231,7 +235,7 @@ try {
     // replaces the inventory of another machine, whatever the mode (#4585). A
     // post with the token of the task does: it brings a new mainboard. A UUID
     // can be a copied one, so it only refuses here, and moves no post.
-    if ($inWindow && false === SmbiosIdentity::sameMachine($known, $posted)) {
+    if (false === $same) {
         error_log(
             sprintf(
                 'FOG host identity (inventory, %s): host "%s" (id %d) has another '

@@ -34,6 +34,10 @@ if ('' !== $file) {
     FogTestHarness::fakeDb();
     apiRouteBindRealDb((string)getenv('SNAP_REAL_DB'));
     FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
+    // As LoadGlobals does it.
+    \FOG\Base\SmbiosIdentity::ignoreFrom(static function () {
+        return (string)\FOG\Base\FOGBase::getSetting('FOG_HOST_IDENTIFY_SMBIOS_IGNORE');
+    });
     if ('' !== (string)getenv('REG_INV_FAIL')) {
         // Only the n-th statement that matches fails, as a real query error.
         // Without the cache, each setting is a read of its own.
@@ -166,7 +170,7 @@ $register = static function (array $macs, array $hw) use ($send, $join, $b64, $m
     ]));
 };
 // fog.inventory: $mac is still the value that fog.auto.reg put in base64.
-$inventory = static function (array $macs, array $hw, string $token = '', array $env = []) use ($send, $join, $b64, $memory): array {
+$inventory = static function (array $macs, array $hw, string $token = '', array $env = [], bool $withMemory = true) use ($send, $join, $b64, $memory): array {
     $fields = ['mac' => $b64(implode('|', $macs))];
     foreach (
         [
@@ -180,7 +184,7 @@ $inventory = static function (array $macs, array $hw, string $token = '', array 
     ) {
         $fields[$name] = $b64($value);
     }
-    $fields += ['memserials' => $memory, 'gpuvendors' => $b64('Intel'), 'gpuproducts' => $b64('UHD'), 'sbstate' => 'user'];
+    $fields += ($withMemory ? ['memserials' => $memory] : []) + ['gpuvendors' => $b64('Intel'), 'gpuproducts' => $b64('UHD'), 'sbstate' => 'user'];
     if ('' !== $token) {
         $fields['fogreporttoken'] = $token;
     }
@@ -458,6 +462,33 @@ foreach (['the MAC of one host' => OTHER, 'one shared adapter' => NIC] as $what 
         $t->check("$what, $mode, the read of the tasks: it did fail" . $show($r), false !== strpos($r['log'], 'zz_failed_read'));
     }
 }
+// The placeholder list of the site is a read too. Without it, two computers
+// with the same placeholder serial look like one.
+$setting->execute(['FOG_HOST_IDENTIFY_SMBIOS_IGNORE', 'SITE-PLACEHOLDER']);
+foreach (['off', 'log', 'enforce', 'register'] as $mode) {
+    foreach ([
+        'is read' => [[], true],
+        'cannot be read' => [$fail(1, '/settingValue/'), true],
+        'cannot be read, no memory serials' => [$fail(1, '/settingValue/'), false],
+    ] as $what => [$env, $withMemory]) {
+        $reset($mode, [1], 1);
+        $pdo->exec("UPDATE inventory SET iSysserial = 'SITE-PLACEHOLDER' WHERE iHostID = 1");
+        $seen = 0;
+        for ($n = 1; $n < ([] === $env ? 2 : 40); $n++) {
+            if ([] !== $env) {
+                $env['REG_INV_FAIL_NTH'] = (string)$n;
+            }
+            $r = $inventory([NIC], [$other[0], 'SITE-PLACEHOLDER'], '', $env, $withMemory);
+            if ([] !== $env && false === strpos($r['log'], 'zz_failed_read')) {
+                break;
+            }
+            $seen++;
+            $isRefused("$mode, the same site placeholder on two computers, the list $what ($n)", $r, $dump());
+        }
+        $t->check("$mode, the list $what: checked", $seen > 0);
+    }
+}
+$setting->execute(['FOG_HOST_IDENTIFY_SMBIOS_IGNORE', '']);
 
 // 9. Whose task and token it is, through the real boot, key and hostinfo
 //    requests. Boot takes the task of the host of the hardware, and puts the

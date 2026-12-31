@@ -252,7 +252,9 @@ class TaskQueue extends TaskingElement
             // The constructor of TaskingElement answers the error, as above.
             return;
         }
-        if (!self::$Host->isValid()) {
+        // A temporary maintenance host was found by its MAC only here. Its
+        // answers need the boot proof, which Post_Wipe.php checks next.
+        if (!self::$Host->isValid() || self::$Host->isMaintenanceOnly()) {
             return;
         }
         // Only pre-acknowledge when the host has NO live in-progress task.
