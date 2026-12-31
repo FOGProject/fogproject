@@ -57,16 +57,13 @@
   // bar alone, so the bar keeps the full cell width.
   function taskProgressBar(percentText, pct) {
     var value = percentText ? parseInt(percentText) : parseInt(pct);
-    return '<div class="progress progress-md active">'
+    return '<div class="fog-progress"><div class="progress progress-md active">'
       + '<div class="progress-bar progress-bar-success progress-bar-striped" role="progressbar" aria-valuenow="'
       + value
       + '" aria-valuemin="0" aria-valuemax="100" style="width:'
       + value
-      + '%">'
-      + value
-      + '%'
-      + '</div>'
-      + '</div>';
+      + '%"></div></div>'
+      + '<span>' + value + '%</span></div>';
   }
 
   // The host grid. Client side: a session has one row per host and the
@@ -262,8 +259,8 @@
       hasSpeed = progress.bpm !== null && progress.bpm !== undefined;
     $('#multicast-session-bar')
       .css('width', value + '%')
-      .attr('aria-valuenow', value)
-      .text(value + '%');
+      .attr('aria-valuenow', value);
+    $('#multicast-session-percent').text(value + '%');
     $('#multicast-session-complete').text(
       fmt('complete', [
         parseInt(progress.complete, 10) || 0,

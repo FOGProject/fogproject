@@ -2368,12 +2368,42 @@ div.dts div.dt-scroll-body:has(tr.child) {
 // The Active Tasks Progress cell (fog.task.list.js taskProgressBar()).
 // The bar sits inline, ahead of the transfer text.
 // So the one-line clip above cuts the text, not the bar (forum 18357).
-// 5rem holds the "100%" label.
+// The percentage is after the bar. AdminLTE sets margin 0 on every bar in a
+// table cell, so the gap is on the text and not on the bar.
 .fog-task-progress {
   display: inline-flex;
   width: 5rem;
-  margin-right: 0.5rem;
-  vertical-align: middle;
+  vertical-align: -0.2em;
+}
+.fog-task-percent {
+  display: inline-block;
+  min-width: 2.75rem;
+  margin: 0 0.5rem;
+}
+
+// A button for all the tabs of a card, at the end of their row.
+.card-header:has(> .fog-tab-tools) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+
+  .nav-tabs {
+    flex: 1;
+  }
+  .fog-tab-tools {
+    padding: 0.25rem 0.5rem;
+  }
+}
+
+// A bar that fills its cell, with its percentage at the end of the line.
+.fog-progress {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+
+  .progress {
+    flex: 1;
+  }
 }
 
 // The screen of FOS (#4012): a console, so it is dark in both themes.
@@ -2458,6 +2488,21 @@ div.dts div.dt-scroll-body:has(tr.child) {
   .fog-syncpath-name-col {
     width: 16rem;
     min-width: 16rem !important;
+  }
+}
+
+// Room for the sort arrow. The compact cells above set 0.5rem, which wins over
+// the 30px of DataTables, so the arrow was drawn over the end of the heading.
+.app-main .table:not(.table-sm) > thead > tr > th {
+  &.dt-orderable-asc,
+  &.dt-orderable-desc,
+  &.dt-ordering-asc,
+  &.dt-ordering-desc {
+    padding-right: 1.5rem;
+
+    .dt-column-order {
+      right: 0.5rem;
+    }
   }
 }
 
