@@ -121,6 +121,12 @@ if (!class_exists('VerifyRowsDb', false)) {
                     $ids[] = (int)$value;
                 }
             }
+            // The master count of a refusal (#4582) names no node, and answers
+            // no row: one master.
+            if ([] === $ids) {
+                $this->_rows = [];
+                return $this;
+            }
             static::$queries[] = $ids;
             $this->_rows = verifyRowsForBinds($binds, static::knownCopies());
             return $this;

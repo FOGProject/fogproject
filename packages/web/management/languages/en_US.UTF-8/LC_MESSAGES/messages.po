@@ -293,7 +293,23 @@ msgid "%1$s: a part of the folder on this node could not be read; no file that e
 msgstr ""
 
 #, php-format
+msgid "%1$s: a storage group has more than one master node, so the primary group does not become the source again"
+msgstr ""
+
+#, php-format
 msgid "%1$s: cannot read %2$s on this node, so it is skipped; a copy on %3$s stays as it is"
+msgstr ""
+
+#, php-format
+msgid "%1$s: not copied to %2$s. A storage group has more than one master node (%3$s), and FOG does not know which copy is current. Nothing is replaced. Keep only the master node that has the current copy."
+msgstr ""
+
+#, php-format
+msgid "%1$s: not copying to %2$s now: could not check whether a capture is pending: %3$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s: nothing is deleted or copied in this pass: could not check whether a capture is pending: %2$s"
 msgstr ""
 
 #, php-format
@@ -1606,6 +1622,9 @@ msgstr "An image already exists with this name!"
 msgid "A storage group exists with this name!"
 msgstr "An image already exists with this name!"
 
+msgid "A storage group has more than one master node, and FOG does not know which copy is current. Nothing is replaced. Keep only the master node that has the current copy."
+msgstr ""
+
 #, fuzzy
 msgid "A storage group must be selected."
 msgstr "Storage Group deleted"
@@ -1739,6 +1758,9 @@ msgid "A wildcard name is not allowed. Add each name."
 msgstr ""
 
 msgid "A worked example of the first one, end to end:"
+msgstr ""
+
+msgid "A write that gives a storage group a second enabled master node answers `request.conflict`."
 msgstr ""
 
 msgid "A zero padded decimal string, or a JSON number on some PHP versions."
@@ -2877,6 +2899,9 @@ msgstr "An image already exists with this name!"
 #, fuzzy
 msgid "Another storage node already uses this address."
 msgstr "An image already exists with this name!"
+
+msgid "Another storage node is the master node of this storage group, and a storage group can have only one."
+msgstr ""
 
 msgid "Another update of the list runs now. Try again when it is done."
 msgstr ""
@@ -6990,6 +7015,9 @@ msgid "FOG could not record who the accounts belong to, so it did not remove the
 msgstr ""
 
 msgid "FOG deletes the list."
+msgstr ""
+
+msgid "FOG does not check this image, because the storage group has more than one master node. Keep only one master node."
 msgstr ""
 
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
@@ -11389,6 +11417,10 @@ msgstr "Master Node"
 msgid "Master node"
 msgstr "Master Node"
 
+#, fuzzy, php-format
+msgid "Master nodes: %s."
+msgstr "Master Node"
+
 msgid "Matches grouped by class. Each other key is a class name that holds its matching rows. A key that a plugin adds with the API_UNISEARCH_RESULTS hook is not described here."
 msgstr ""
 
@@ -12902,6 +12934,9 @@ msgstr "Image not found on node"
 #, fuzzy
 msgid "Not checked yet"
 msgstr "Inventory"
+
+msgid "Not checked: the storage group has more than one master node. Keep only the one that has the newest copy."
+msgstr ""
 
 msgid "Not confirmed. MokManager was opened for this certificate, and nothing reported the result. Run the Enroll Secure Boot task to verify it, or set Enrolled Via to mok after you confirm it."
 msgstr ""
@@ -17892,6 +17927,10 @@ msgstr "Storage Group Name"
 msgid "Storage Group updated!"
 msgstr "Storage Group Updated"
 
+#, php-format
+msgid "Storage Group updated! No longer a master node, because this group has a master node already: %s."
+msgstr ""
+
 #, fuzzy
 msgid "Storage Groups"
 msgstr "Storage Group"
@@ -18096,6 +18135,10 @@ msgstr "An image already exists with this name!"
 #, fuzzy, php-format
 msgid "Storage node %s does not answer over SSH. Repair that node."
 msgstr "Could not read temp file"
+
+#, php-format
+msgid "Storage node %s is the master node of this storage group, and a storage group can have only one. Turn off \"Storage Node Master\" for that node first."
+msgstr ""
 
 #, fuzzy
 msgid "Storage node views"
@@ -20337,6 +20380,10 @@ msgid "The master node of this storage group is not on this machine."
 msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
 
 #, fuzzy
+msgid "The master nodes of the storage group could not be read."
+msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
+
+#, fuzzy
 msgid "The menu item to clone does not exist."
 msgstr "Method does not exist"
 
@@ -21317,6 +21364,9 @@ msgid "The stable machine key, such as host.not_found or validation.required."
 msgstr ""
 
 msgid "The staged plugin no longer matches its manifest."
+msgstr ""
+
+msgid "The storage group has more than one master node, so FOG does not check a new capture. Keep only the master node that has the current copy."
 msgstr ""
 
 msgid "The storage group of this capture has no enabled master node. Turn on \"Storage Node Master\" for one of its storage nodes."
@@ -22363,6 +22413,9 @@ msgid "This setting will only allow FOG Assigned printers to be added to the hos
 msgstr "This setting will only allow FOG Assigned printers to be added to the host. Any printer that is not assigned will be removed including non-FOG managed printers."
 
 msgid "This should ease migration or mass import new items."
+msgstr ""
+
+msgid "This storage group has more than one master node. FOG does not know which one has the newest files. So it copies an image or a snapin only to a node that has none, and replaces nothing. Keep only one master node. First make sure that it has the newest copy of each image and snapin, because the other nodes get their files from it. The replication log names the items that differ."
 msgstr ""
 
 #, fuzzy
@@ -26564,10 +26617,6 @@ msgstr[1] "Not a number"
 
 #~ msgid "Management Username"
 #~ msgstr "Management Username"
-
-#, fuzzy, php-format
-#~ msgid "Master node: %s (%s)"
-#~ msgstr "Master Node"
 
 #~ msgid "Membership"
 #~ msgstr "Membership"

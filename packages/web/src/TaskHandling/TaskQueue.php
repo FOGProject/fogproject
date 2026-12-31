@@ -656,9 +656,7 @@ class TaskQueue extends TaskingElement
      * Two records can be one disk, for example one server with two addresses.
      * Then the checkout finds the upload. With two disks the capture is refused:
      * the folder of the checkout's node can hold an older upload of this
-     * computer. To land it on the boot node is no answer: replication copies
-     * from each master to every other node of the group, so the other master
-     * would put its old image over the new one.
+     * computer.
      *
      * One computer at a time asks for a pair of nodes. sshd drops logins when
      * many come at once, and a refused computer asks again each 5 seconds.

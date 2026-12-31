@@ -448,6 +448,9 @@ class ImageVerify extends FOGService
      *                                            recorded and not compared
      *                                            (Image::insideFolder(),
      *                                            #3549).
+     * @param string                   $noManifest Why no node records a
+     *                                            manifest, for the message;
+     *                                            '' when one does.
      *
      * @return array state, failures (the compare() list), message; readAt
      *               (the oldest file read time, Verified only); built => true
@@ -466,7 +469,8 @@ class ImageVerify extends FOGService
         $manifests,
         $isCurrent = null,
         $baseline = false,
-        array $nested = []
+        array $nested = [],
+        string $noManifest = ''
     ) {
         $realRoot = realpath((string)$root);
         $realFolder = realpath((string)$folder);
@@ -610,7 +614,7 @@ class ImageVerify extends FOGService
                 'state' => ImageIntegrity::NOT_VERIFIED,
                 'failures' => [],
                 'message' => count($actual) > 0
-                    ? _('There is no manifest yet.')
+                    ? ('' === $noManifest ? _('There is no manifest yet.') : $noManifest)
                     : _('The image folder holds no files.')
             ];
         }
@@ -3032,6 +3036,19 @@ class ImageVerify extends FOGService
                     $Image
                 ) {
                     try {
+                        // With two masters FOG does not know which one has
+                        // the newest copy, so none records a manifest
+                        // (#4582).
+                        try {
+                            $isShared = ImageSource::hasManyMasters($imageID);
+                        } catch (\RuntimeException $e) {
+                            // Only a node that records needs the answer. A
+                            // group with no master is still compared.
+                            if ($canBuild) {
+                                throw $e;
+                            }
+                            $isShared = false;
+                        }
                         return self::serveImage(
                             new ImageVerificationManager(),
                             $manifests,
@@ -3041,7 +3058,7 @@ class ImageVerify extends FOGService
                             $generation,
                             $folder,
                             (string)$StorageNode->ftppath,
-                            $canBuild,
+                            $canBuild && !$isShared,
                             function () use ($imageID, $generation) {
                                 return self::currentGeneration($imageID) === $generation;
                             },
@@ -3052,7 +3069,10 @@ class ImageVerify extends FOGService
                             array_column(
                                 Image::foldersInside((string)$Image->get('path'), $imageID),
                                 'below'
-                            )
+                            ),
+                            $isShared
+                                ? _('Not checked: the storage group has more than one master node. Keep only the one that has the newest copy.')
+                                : ''
                         );
                     } finally {
                         // A storage node reports the hashes of one image
@@ -3169,6 +3189,7 @@ class ImageVerify extends FOGService
      * @param bool          $tick          True from the 60 second look.
      * @param string        $nodeName      The node's name, for the audit rows.
      * @param array         $nested        See verifyFolder().
+     * @param string        $noManifest    See verifyFolder().
      *
      * @return bool True when a row was written
      */
@@ -3185,7 +3206,8 @@ class ImageVerify extends FOGService
         $isCurrent,
         $tick,
         $nodeName,
-        array $nested = []
+        array $nested = [],
+        string $noManifest = ''
     ) {
         // The clock of the database, taken before the flag is read: a
         // request that arrives later than this keeps its flag (R6).
@@ -3215,7 +3237,8 @@ class ImageVerify extends FOGService
                 $manifests,
                 $isCurrent,
                 ImageIntegrity::REQUESTED === $flag,
-                $nested
+                $nested,
+                $noManifest
             );
         }
         // The manifest was written, whatever becomes of the result below, so

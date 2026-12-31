@@ -5656,9 +5656,9 @@ class OpenAPI extends FOGBase
             . 'is not refused.');
     }
     /**
-     * The sentence a storage node write adds for an address another node
-     * holds (#2965). It starts with a space, to follow the text before it,
-     * and is empty for every other class.
+     * The sentences a storage node write adds for an address another node
+     * holds (#2965) and for a second master (#4582). They start with a
+     * space, to follow the text before them, and are empty for every other class.
      *
      * @param string $class The class the operation belongs to.
      *
@@ -5672,7 +5672,8 @@ class OpenAPI extends FOGBase
         return ' ' . _('An `ip` that another storage node already uses '
             . '(compared without case or surrounding spaces) answers '
             . '`resource.duplicate`, with `ip` in `errors`. A node keeps '
-            . 'its own address on update.');
+            . 'its own address on update.')
+            . ' ' . _('A write that gives a storage group a second enabled master node answers `request.conflict`.');
     }
     /**
      * The sentence an edit adds for a task that has ended (#3448). It starts

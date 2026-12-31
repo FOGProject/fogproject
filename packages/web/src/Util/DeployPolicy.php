@@ -20,6 +20,7 @@ use FOG\Exception\DeployRefused;
 use FOG\Items\Image;
 use FOG\Items\StorageGroup;
 use FOG\Items\TaskLog;
+use FOG\Managers\ImageManifestFileManager;
 
 /**
  * Decides what a deploy does when the copy of the image on its node is not
@@ -308,7 +309,7 @@ class DeployPolicy extends FOGBase
             _('Image %s has no verified copy on any node in storage group %s (policy Require Verified)'),
             (new Image((int)$imageID))->get('name'),
             $groupName
-        );
+        ) . self::_whyUnchecked((int)$imageID);
     }
     /**
      * Refuses a deploy of an image that has no verified copy in any of its
@@ -345,7 +346,7 @@ class DeployPolicy extends FOGBase
                 sprintf(
                     _('Image %s has no verified copy on any storage node (policy Require Verified)'),
                     $Image->get('name')
-                )
+                ) . self::_whyUnchecked($imageID)
             );
         }
     }
@@ -453,7 +454,7 @@ class DeployPolicy extends FOGBase
     private static function _refusal($Image, $StorageNode, $label, $isMulticast)
     {
         return new DeployRefused(
-            $isMulticast
+            ($isMulticast
                 ? sprintf(
                     _('Image %s on master node %s is not verified (%s); the multicast session is refused (policy Require Verified)'),
                     $Image->get('name'),
@@ -465,7 +466,35 @@ class DeployPolicy extends FOGBase
                     $Image->get('name'),
                     $StorageNode->get('name'),
                     $label
-                )
+                )) . self::_whyUnchecked((int)$Image->get('id'))
         );
+    }
+    /**
+     * Why FOG checks no copy of an image, for the end of a refusal (#4582).
+     *
+     * With two enabled masters in the source group no master records the
+     * manifest of a new capture, so no copy can be verified.
+     *
+     * @param int $imageID The image.
+     *
+     * @return string '' when that is not the cause, or it cannot be read.
+     */
+    private static function _whyUnchecked(int $imageID): string
+    {
+        try {
+            // An image with a manifest of its generation is checked.
+            if (!ImageSource::hasManyMasters($imageID)
+                || (new ImageManifestFileManager())->hasGeneration(
+                    $imageID,
+                    (int)(new Image($imageID))->get('generation')
+                )
+            ) {
+                return '';
+            }
+        } catch (\Throwable $e) {
+            // The refusal stands without its reason.
+            return '';
+        }
+        return '. ' . _('FOG does not check this image, because the storage group has more than one master node. Keep only one master node.');
     }
 }

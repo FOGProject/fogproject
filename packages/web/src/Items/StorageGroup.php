@@ -714,7 +714,28 @@ class StorageGroup extends FOGController
         return $best;
     }
     /**
+     * The masters that the last addNode() made normal nodes: node ID => name
+     * (#4582). Private, because the older API answers print each public field.
+     *
+     * @var string[]
+     */
+    private $_madeNormal = [];
+    /**
+     * The masters that the last addNode() made normal nodes. The page tells the
+     * user.
+     *
+     * @return string[] node ID => name
+     */
+    public function getMadeNormal(): array
+    {
+        return $this->_madeNormal;
+    }
+    /**
      * Adds nodes to this storage group
+     *
+     * The group keeps one master (#4582). When it has one, the nodes that move
+     * into it arrive as normal nodes. When it has none, the first master by
+     * name that moves stays the master.
      *
      * @param array $addArray the nodes to add
      *
@@ -722,12 +743,35 @@ class StorageGroup extends FOGController
      */
     public function addNode($addArray)
     {
-        (new StorageNodeManager())
-            ->update(
-                ['id' => $addArray],
-                '',
-                ['storagegroupID' => $this->get('id')]
-            );
+        $id = (int)$this->get('id');
+        $moved = [];
+        $hasMaster = false;
+        $arriving = [];
+        foreach (Route::getIds('storagenode', false, ['id', 'name', 'storagegroupID', 'isMaster', 'isEnabled']) as $node) {
+            $isMaster = 1 === (int)$node['isMaster'] && 1 === (int)$node['isEnabled'];
+            if ($id === (int)$node['storagegroupID']) {
+                $hasMaster = $hasMaster || $isMaster;
+                continue;
+            }
+            if (!in_array((int)$node['id'], array_map('intval', (array)$addArray), true)) {
+                continue;
+            }
+            $moved[] = (int)$node['id'];
+            if ($isMaster) {
+                $arriving[(int)$node['id']] = (string)$node['name'];
+            }
+        }
+        natcasesort($arriving);
+        $normal = $hasMaster ? $moved : array_slice(array_keys($arriving), 1);
+        $this->_madeNormal = array_intersect_key($arriving, array_flip($normal));
+        if ($normal) {
+            (new StorageNodeManager())
+                ->update(['id' => $normal], '', ['storagegroupID' => $id, 'isMaster' => '0']);
+        }
+        if (array_diff($moved, $normal)) {
+            (new StorageNodeManager())
+                ->update(['id' => array_values(array_diff($moved, $normal))], '', ['storagegroupID' => $id]);
+        }
         $this->loadAllnodes();
         $this->loadEnabledNodes();
         $this->loadUsedtasks();

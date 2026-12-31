@@ -771,6 +771,7 @@ class StorageGroupManagement extends FOGPage
             $storagenodes = $storagenodes['additems'];
             if (count($storagenodes ?: []) > 0) {
                 $this->obj->addNode($storagenodes);
+                $this->editPostWarning = $this->_madeNormalText();
             }
         }
         if (isset($_POST['confirmdel'])) {
@@ -895,7 +896,40 @@ class StorageGroupManagement extends FOGPage
                 ]
             ]
         ];
+        echo $this->_twoMastersWarning();
         $this->renderEditTabs($tabData, $this->obj);
+    }
+    /**
+     * The warning of a group with two or more enabled master nodes (#4582).
+     *
+     * It names only the nodes that the user may see.
+     *
+     * @return string '' for a group with one master or none.
+     */
+    private function _twoMastersWarning(): string
+    {
+        $masters = self::$DB->query(
+            'SELECT `ngmID` AS `id`, `ngmMemberName` AS `name` FROM `nfsGroupMembers` '
+            . "WHERE `ngmGroupID` = :group AND `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' "
+            . 'ORDER BY `ngmMemberName` ASC',
+            [],
+            [':group' => (int)$this->obj->get('id')]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (!is_array($masters) || count($masters) < 2) {
+            return '';
+        }
+        $names = [];
+        foreach ($masters as $node) {
+            if (Authorization::objectInScope('storagenode', (int)$node['id'])) {
+                $names[] = (string)$node['name'];
+            }
+        }
+        return '<div class="alert alert-warning storagegroup-two-masters" role="alert">'
+            . \Initiator::e(
+                ($names ? sprintf(_('Master nodes: %s.'), implode(', ', $names)) . ' ' : '')
+                . _('This storage group has more than one master node. FOG does not know which one has the newest files. So it copies an image or a snapin only to a node that has none, and replaces nothing. Keep only one master node. First make sure that it has the newest copy of each image and snapin, because the other nodes get their files from it. The replication log names the items that differ.')
+            )
+            . '</div>';
     }
     /**
      * Actually submit the changes.
@@ -930,8 +964,29 @@ class StorageGroupManagement extends FOGPage
                     $serverFault = true;
                     throw new \Exception(_('Storage Group Update Failed'));
                 }
-            }
+            },
+            _('Storage Group Update Success')
         );
+    }
+    /**
+     * Says which moved nodes are not a master any more (#4582).
+     *
+     * @return string '' when each node kept its role.
+     */
+    private function _madeNormalText(): string
+    {
+        $names = [];
+        foreach ($this->obj->getMadeNormal() as $id => $name) {
+            if (Authorization::objectInScope('storagenode', (int)$id)) {
+                $names[] = $name;
+            }
+        }
+        return $names
+            ? sprintf(
+                _('Storage Group updated! No longer a master node, because this group has a master node already: %s.'),
+                implode(', ', $names)
+            )
+            : '';
     }
     /**
      * Presents the images list table.
