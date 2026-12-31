@@ -53,6 +53,7 @@ require_once dirname(__DIR__, 2) . '/packages/web/src/Base/FOGPageRender.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Base/FOGPagePost.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Base/FOGPage.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Boot/MenuBackground.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/Boot/ClientCapture.php';
 require_once __DIR__ . '/firmware-node-fixture.php';
 
 use FOG\Base\FOGBase;
@@ -110,6 +111,10 @@ if (!class_exists('FOG\\Items\\Host', false)) {
  */
 $base = sys_get_temp_dir() . '/bootmenu-test-' . getmypid() . '/';
 @mkdir($base . 'service/secureboot', 0777, true);
+if (isset($scenario['captureInit'])) {
+    mkdir($base . 'service/ipxe');
+    file_put_contents($base . 'service/ipxe/init.xz', (string)$scenario['captureInit']);
+}
 $sbFiles = [];
 if (!empty($scenario['mok'])) {
     $sbFiles[] = 'MOK.der';
@@ -155,7 +160,8 @@ register_shutdown_function(
             @unlink($file);
         }
         @unlink($base . '.fognetwork');
-        foreach (['service/secureboot', 'service', ''] as $dir) {
+        @unlink($base . 'service/ipxe/init.xz');
+        foreach (['service/secureboot', 'service/ipxe', 'service', ''] as $dir) {
             @rmdir($base . $dir);
         }
     }
@@ -464,6 +470,7 @@ if (PHP_VERSION_ID < 80100) {
 }
 $verifyDbProp->setValue(null, new \FOG\VerifyDb());
 \FOG\VerifyDb::$verified = (array)($scenario['verifiedNodes'] ?? []);
+\FOG\VerifyDb::$captureReceipt = (array)($scenario['captureReceipt'] ?? []);
 // 'verifyReadThrows' makes ContentToken::nodeOffer()'s verified-copy read
 // fail (#3029 U2).
 \FOG\VerifyDb::$offerThrows = !empty($scenario['verifyReadThrows']);

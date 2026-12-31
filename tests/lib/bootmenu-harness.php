@@ -763,6 +763,10 @@ class VerifyDb extends \VerifiedSetDb
      * @var int
      */
     public static $modelImages = 0;
+    /** @var array A menu capture receipt, or no receipt for a web capture. */
+    public static $captureReceipt = [];
+    /** @var bool */
+    private $_captureReceipt = false;
     /**
      * The one value of the last count query, or null.
      *
@@ -782,6 +786,10 @@ class VerifyDb extends \VerifiedSetDb
     public function query($sql, $flags = [], $binds = [])
     {
         $this->_count = null;
+        $this->_captureReceipt = false !== strpos((string)$sql, 'FROM clientCaptureRequests');
+        if ($this->_captureReceipt) {
+            return $this;
+        }
         if (false !== strpos((string)$sql, '`hardwareModelImageAssoc`')) {
             $this->_count = self::$modelImages;
             return $this;
@@ -822,10 +830,13 @@ class VerifyDb extends \VerifiedSetDb
     /**
      * The rows of the last query.
      *
-     * @return array|int
+     * @return array|int|string|null
      */
-    public function get()
+    public function get($key = '')
     {
+        if ($this->_captureReceipt) {
+            return self::$captureReceipt[$key] ?? null;
+        }
         if (null !== $this->_count) {
             return $this->_count;
         }

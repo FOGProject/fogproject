@@ -3623,7 +3623,7 @@ class Host extends FOGController
                 // itself -- UbootTftpSync::materialize() swallows its own
                 // errors, and Service/TaskScheduler.php's reconcile() picks
                 // up anything this misses.
-                if (!$deferArchiveBoot) {
+                if (!$deferArchiveBoot && null === $captureImageID) {
                     UbootTftpSync::materialize($this);
                 }
             }

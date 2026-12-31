@@ -376,6 +376,18 @@ return [
                 'bCreatedTime' => 'timestamp NOT NULL DEFAULT current_timestamp()',
             ],
         ],
+        'clientCaptureRequests' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `clientCaptureRequests` ( `ccToken` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, `ccHost` int(11) NOT NULL, `ccUser` int(11) NOT NULL, `ccSelection` text NOT NULL, `ccStage` tinyint(4) NOT NULL DEFAULT 0, `ccExpires` datetime NOT NULL, `ccTask` int(11) DEFAULT NULL, PRIMARY KEY (`ccToken`), UNIQUE KEY `ccTask` (`ccTask`), KEY `ccExpires` (`ccExpires`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'ccToken' => 'char(64) NOT NULL',
+                'ccHost' => 'int(11) NOT NULL',
+                'ccUser' => 'int(11) NOT NULL',
+                'ccSelection' => 'text NOT NULL',
+                'ccStage' => 'tinyint(4) NOT NULL DEFAULT 0',
+                'ccExpires' => 'datetime NOT NULL',
+                'ccTask' => 'int(11) DEFAULT NULL',
+            ],
+        ],
         'contentTransfers' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `contentTransfers` ( `ctID` int(11) NOT NULL AUTO_INCREMENT, `ctTokenHash` char(64) NOT NULL, `ctImageID` int(11) NOT NULL, `ctGeneration` int(11) NOT NULL, `ctNodeID` int(11) NOT NULL, `ctAPITokenID` int(11) NOT NULL, `ctExpires` datetime NOT NULL, `ctCreated` datetime NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`ctID`), UNIQUE KEY `ctTokenHash` (`ctTokenHash`), KEY `ctImageID` (`ctImageID`), KEY `ctNodeID` (`ctNodeID`), KEY `ctAPITokenID` (`ctAPITokenID`), KEY `ctExpires` (`ctExpires`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [

@@ -1,0 +1,205 @@
+<?php
+/** Capture confirmation, native image/task persistence, and scope. */
+
+use FOG\Boot\ClientCapture;
+use FOG\Items\Host;
+use FOG\Items\Image;
+use FOG\Items\TaskState;
+use FOG\Items\TaskType;
+use FOG\Items\User;
+
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+require __DIR__ . '/lib/named-schema-db.php';
+require __DIR__ . '/lib/portable-create.php';
+
+FogTestHarness::boot('client-capture-db');
+$online = new class {
+    public function isAvailable($ip, $timeout = 1, $port = -1)
+    {
+        return [true];
+    }
+};
+FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', $online);
+if (($argv[1] ?? '') === 'confirm') {
+    $database = (string)($argv[2] ?? '');
+    if (!preg_match('/\Afog_named_[0-9]+\z/', $database)) {
+        FogTestHarness::verdict(2);
+    }
+    // The parent owns and drops this database. Every worker has its own
+    // PDO session so the receipt lock actually arbitrates the requests.
+    $server = preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN'));
+    $pdo = new \PDO(
+        $server . ';dbname=' . $database,
+        getenv('FOG_TEST_USER') ?: 'root',
+        (string)getenv('FOG_TEST_PASS'),
+        [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
+    );
+    $pdo->exec("SET SESSION sql_mode = ''");
+    define('DATABASE_NAME', $database);
+    $link = new \ReflectionProperty(\FOG\Db\PDODB::class, '_link');
+    if (PHP_VERSION_ID < 80100) {
+        $link->setAccessible(true);
+    }
+    $link->setValue(null, $pdo);
+    $db = new \FOG\Db\PDODB();
+    FogTestHarness::setStatic('FOGBase', 'DB', $db);
+    FogTestHarness::setStatic('DatabaseManager', 'DB', $db);
+    namedUseDatabase($pdo, $database);
+    $user = new User(1);
+    FogTestHarness::setStatic('FOGBase', 'FOGUser', $user);
+    echo json_encode(ClientCapture::confirm(new Host(1), $user, (string)($argv[3] ?? ''), 'confirm'));
+    FogTestHarness::verdict();
+}
+$pdo = namedDbOpen();
+$checks = new FogChecks();
+$manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
+foreach ($manifest['tables'] as $entry) {
+    $pdo->exec(portableCreate($pdo, $entry['create']));
+}
+$pdo->exec("SET SESSION sql_mode = ''");
+foreach ([
+    "INSERT INTO users (uId,uName,uPass) VALUES (1,'technician','x'),(2,'other','x')",
+    "INSERT INTO roles (rID,rName) VALUES (1,'capture administrator'),(2,'capture technician')",
+    "INSERT INTO rolePermissions (rpRoleID,rpName) VALUES (1,'*'),(2,'host.task'),(2,'tasktype.2')",
+    "INSERT INTO roleUserAssoc (ruaRoleID,ruaUserID) VALUES (1,1),(2,2)",
+    "INSERT INTO hosts (hostID,hostName,hostImage) VALUES (1,'capture-seat',1),(2,'second-seat',1)",
+    "INSERT INTO hostMAC (hmHostID,hmMAC,hmPrimary) VALUES (1,'02:00:00:00:44:95',1),(2,'02:00:00:00:44:96',1)",
+    "INSERT INTO nfsGroups (ngID,ngName) VALUES (1,'fixture')",
+    "INSERT INTO nfsGroupMembers (ngmID,ngmMemberName,ngmGroupID,ngmIsMasterNode,ngmIsEnabled,"
+        . " ngmHostname,ngmRootPath,ngmFTPPath,ngmUser,ngmPass,ngmMaxClients)"
+        . " VALUES (1,'fixture',1,1,1,'127.0.0.1','/images','/images','fixture','fixture',10)",
+    "INSERT INTO os (osID,osName) VALUES (50,'Linux')",
+    "INSERT INTO imageTypes (imageTypeID,imageTypeName,imageTypeValue) VALUES (1,'Single Disk','n')",
+    "INSERT INTO imagePartitionTypes (imagePartitionTypeID,imagePartitionTypeName,imagePartitionTypeValue)"
+        . " VALUES (1,'Everything','all')",
+    "INSERT INTO taskTypes (ttID,ttName,ttIcon,ttType,ttIsAccess) VALUES (2,'Capture','capture','up','host')",
+    "INSERT INTO images (imageID,imageName,imageDesc,imagePath,imageTypeID,imagePartitionTypeID,imageOSID)"
+        . " VALUES (1,'Assigned','Original','assigned',1,1,50),(2,'Selected','Keep this','selected',1,1,50)",
+    "INSERT INTO imageGroupAssoc (igaImageID,igaStorageGroupID,igaPrimary) VALUES (1,1,1),(2,1,1)",
+    "INSERT INTO sites (siteID,siteName) VALUES (10,'Site A'),(11,'Site B')",
+    "INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (10,1),(11,2)",
+    "INSERT INTO siteHostMembers (shmSiteID,shmHostID) VALUES (10,1),(11,2)",
+] as $sql) {
+    $pdo->exec($sql);
+}
+$user = new User(1);
+$host = new Host(1);
+$other = new User(2);
+FogTestHarness::setStatic('FOGBase', 'FOGUser', $user);
+
+$refused = static function (callable $call): bool {
+    try {
+        $call();
+        return false;
+    } catch (\Exception $error) {
+        return true;
+    }
+};
+$count = static function (string $table) use ($pdo): int {
+    return (int)$pdo->query("SELECT COUNT(*) FROM " . $table)->fetchColumn();
+};
+$hostID = static function () use ($pdo): int {
+    return (int)$pdo->query('SELECT hostImage FROM hosts WHERE hostID = 1')->fetchColumn();
+};
+
+$selection = ClientCapture::selection(new Image(2));
+$checks->check('capture permission follows the site of the registered host',
+    ClientCapture::mayCapture($host, $user) && !ClientCapture::mayCapture($host, $other)
+    && ClientCapture::mayCapture(new Host(2), $other));
+$checks->check('capture permission alone does not grant image creation',
+    $refused(static fn () => ClientCapture::draftImage('Forbidden image', '', 50, 1, $other)));
+$pdo->exec('UPDATE images SET imageProtect = 1 WHERE imageID = 2');
+$checks->check('a protected image is unavailable to the menu', !ClientCapture::mayUseImage(new Image(2), $user));
+$pdo->exec('UPDATE images SET imageProtect = 0 WHERE imageID = 2');
+$token = ClientCapture::prepare($host, $user, $selection);
+$checks->check('another user cannot consume the confirmation',
+    $refused(static fn () => ClientCapture::confirm($host, $other, $token, 'confirm')));
+$checks->check('another host cannot consume the confirmation',
+    $refused(static fn () => ClientCapture::confirm(new Host(2), $user, $token, 'confirm')));
+$checks->check('a direct overwrite is refused',
+    $refused(static fn () => ClientCapture::confirm($host, $user, $token, 'overwrite')));
+$checks->check('the summary confirmation still makes no task',
+    ClientCapture::confirm($host, $user, $token, 'confirm') === ['overwrite' => 'Selected']
+    && $count('tasks') === 0);
+$checks->check('cancel removes an unconsumed confirmation',
+    ClientCapture::confirm($host, $user, $token, 'cancel') === ['canceled' => true]
+    && $refused(static fn () => ClientCapture::confirm($host, $user, $token, 'overwrite')));
+
+$token = ClientCapture::prepare($host, $user, $selection);
+ClientCapture::confirm($host, $user, $token, 'confirm');
+$pdo->exec('UPDATE images SET imageGeneration = 1 WHERE imageID = 2');
+$checks->check('a changed generation requires confirmation again',
+    $refused(static fn () => ClientCapture::confirm($host, $user, $token, 'overwrite'))
+    && $count('tasks') === 0);
+$token = ClientCapture::prepare($host, $user, ClientCapture::selection(new Image(2)));
+ClientCapture::confirm($host, $user, $token, 'confirm');
+$result = ClientCapture::confirm($host, $user, $token, 'overwrite');
+$taskID = (int)($result['task'] ?? 0);
+$checks->check('recapture makes one native task and preserves the assignment and description',
+    $taskID > 0 && $count('tasks') === 1 && $hostID() === 1
+    && (int)$pdo->query('SELECT taskImageID FROM tasks')->fetchColumn() === 2
+    && $pdo->query('SELECT imageDesc FROM images WHERE imageID = 2')->fetchColumn() === 'Keep this');
+$secondHost = new Host(2);
+$conflicting = ClientCapture::prepare($secondHost, $other, ClientCapture::selection(new Image(2)));
+ClientCapture::confirm($secondHost, $other, $conflicting, 'confirm');
+$checks->check('a different host cannot recapture the image while a capture is active',
+    $refused(static fn () => ClientCapture::confirm($secondHost, $other, $conflicting, 'overwrite'))
+    && $count('tasks') === 1);
+$checks->check('the receipt is retained after completion',
+    $pdo->exec('UPDATE tasks SET taskStateID = ' . (int)TaskState::getCompleteState()) !== false
+    && ClientCapture::confirm(new Host(1), $user, $token, 'overwrite') === $result
+    && $count('tasks') === 1 && ClientCapture::taskReceipt($taskID) === [
+        'user' => 1,
+        'fingerprint' => ClientCapture::fingerprint(new Image(2)),
+    ]);
+
+$newImage = ClientCapture::draftImage('Fresh image', 'R&D + "test"', 50, 1, $user);
+$token = ClientCapture::prepare(new Host(1), $user, ClientCapture::selection($newImage, 1));
+$checks->check('a new-image summary has no side effects', $count('images') === 2);
+$database = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
+$start = static function () use ($database, $token): array {
+    $worker = proc_open([PHP_BINARY, __FILE__, 'confirm', $database, $token], [
+        0 => ['file', '/dev/null', 'r'],
+        1 => ['pipe', 'w'],
+        2 => STDERR,
+    ], $pipes);
+    if (!is_resource($worker)) {
+        throw new \RuntimeException('Could not start a parallel test worker');
+    }
+    return [$worker, $pipes[1]];
+};
+$finish = static function (array $worker): array {
+    [$process, $out] = $worker;
+    $response = (string)stream_get_contents($out);
+    fclose($out);
+    return [proc_close($process), json_decode($response, true)];
+};
+$first = $start();
+$second = $start();
+[$firstStatus, $result] = $finish($first);
+[$secondStatus, $reply] = $finish($second);
+$checks->check('new image, description and capture task commit together exactly once',
+    $firstStatus === 0 && $secondStatus === 0 && $result === $reply
+    && (int)($result['task'] ?? 0) > 0 && $count('images') === 3 && $count('tasks') === 2
+    && ClientCapture::confirm(new Host(1), $user, $token, 'confirm') === $result
+    && $pdo->query("SELECT imageDesc FROM images WHERE imageName = 'Fresh image'")->fetchColumn() === 'R&D + "test"'
+    && $hostID() === 1);
+$pdo->exec('UPDATE tasks SET taskStateID = ' . (int)TaskState::getCompleteState());
+foreach (['Fresh image', 'Fresh + image'] as $name) {
+    $duplicate = ClientCapture::draftImage($name, '', 50, 1, $user);
+    $token = ClientCapture::prepare(new Host(1), $user, ClientCapture::selection($duplicate, 1));
+    $checks->check("name or generated path conflict for $name creates neither image nor task",
+        $refused(static fn () => ClientCapture::confirm(new Host(1), $user, $token, 'confirm'))
+        && $count('images') === 3 && $count('tasks') === 2);
+}
+$blank = ClientCapture::draftImage('Rollback image', '', 50, 1, $user);
+$token = ClientCapture::prepare(new Host(1), $user, ClientCapture::selection($blank, 1));
+$pdo->exec('DELETE FROM taskTypes WHERE ttID = ' . TaskType::CAPTURE);
+$checks->check('a failed task rolls back the newly inserted image',
+    $refused(static fn () => ClientCapture::confirm(new Host(1), $user, $token, 'confirm'))
+    && $count('images') === 3 && $count('tasks') === 2);
+
+$checks->finish();

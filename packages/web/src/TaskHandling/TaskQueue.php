@@ -15,6 +15,7 @@ namespace FOG\TaskHandling;
 
 use FOG\Agent\DirectoryJoin;
 use FOG\Audit\Audit;
+use FOG\Boot\ClientCapture;
 use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
 use FOG\Db\PDODB;
@@ -582,6 +583,7 @@ class TaskQueue extends TaskingElement
         $phase = '';
         $report = '';
         $firmwareRefusal = '';
+        $captureOwner = 0;
         try {
             // FOS or the FOG WinPE script (#3029): a WIM task checks in only
             // for the WinPE runner, a Partclone task only for FOS.
@@ -763,6 +765,25 @@ class TaskQueue extends TaskingElement
             // upload, and before taskCheckIn(), so the task keeps its state while
             // the computer waits for an administrator (#4429).
             if ($this->imagingTask && $this->Task->isCapture()) {
+                $captureID = (int)$this->Task->get('id');
+                $receipt = ClientCapture::taskReceipt($captureID);
+                $captureOwner = $receipt['user'];
+                if ($captureOwner > 0) {
+                    $owner = new \FOG\Items\User($captureOwner);
+                    if ((string)$captureID !== (string)self::requestParam('clientcapture')
+                        || '' !== ReportToken::refusalForHash(
+                            (string)$this->Task->get('reportTokenHash'),
+                            ReportToken::posted()
+                        )
+                        || !$owner->isValid()
+                        || !ClientCapture::mayCapture(self::$Host, $owner)
+                        || !ClientCapture::mayUseImage($this->Image, $owner)
+                        || $receipt['fingerprint'] !== ClientCapture::fingerprint($this->Image)
+                    ) {
+                        echo '##@FAIL ' . _('The capture needs a compatible FOS boot and current capture authorization.');
+                        return;
+                    }
+                }
                 // A capture into a storage pool stays on the node of that pool.
                 if ((int)$this->Task->get('capturePathID') > 0) {
                     $this->StorageNode = $this->Task->pinnedCaptureNode();
@@ -899,6 +920,20 @@ class TaskQueue extends TaskingElement
                 }
                 // Before FOS uploads: the checkout would refuse it at the end.
                 if ($this->Task->isCapture()) {
+                    if ($captureOwner > 0
+                        && (!\FOG\Auth\Authorization::objectInScope(
+                            'storagenode',
+                            (int)$this->StorageNode->get('id'),
+                            $captureOwner
+                        ) || !\FOG\Auth\Authorization::objectInScope(
+                            'storagegroup',
+                            (int)$this->StorageNode->get('storagegroupID'),
+                            $captureOwner
+                        ))
+                    ) {
+                        echo '##@FAIL ' . _('The capture storage target is outside the account site scope.');
+                        return;
+                    }
                     StoragePaths::assertCaptureStore($this->Image, $this->StorageNode, (int)$this->Task->get('capturePathID'));
                     // The sizes of an earlier boot of this task go. The image
                     // keeps its size until the checkout (#4188).
