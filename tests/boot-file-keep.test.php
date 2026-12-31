@@ -17,11 +17,19 @@
  *     reason: a cleared flag with the copy still there leaves a file
  *     protected that the UI says is not.
  *
+ * A record that the database refuses is a failure for the page too (#4502).
+ * The last part drives KernelManagement::bootfilekeepPost() in a php-cgi
+ * child, because it reads the POST body and ends in exit.
+ *
  * Usage: php tests/boot-file-keep.test.php
  * Exit status 0 = pass, 1 = fail.
  */
 
+use FOG\Items\User;
+use FOG\Pages\KernelManagement;
+
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 
 /**
  * BEFORE boot(), not after. commons/init.php defines FOG_BASE_DIR only when
@@ -33,7 +41,10 @@ require __DIR__ . '/lib/fog-test-harness.php';
  * Defining it afterward silently does nothing, which is how this test first
  * reported a bug that was entirely its own.
  */
-$base = sys_get_temp_dir() . '/fog-keep-' . getmypid();
+$isChild = isset($_GET['case']);
+$base = $isChild
+    ? (string)getenv('FOG_KEEP_BASE')
+    : sys_get_temp_dir() . '/fog-keep-' . getmypid();
 define('FOG_BASE_DIR', $base);
 
 FogTestHarness::boot('boot-file-keep');
@@ -43,6 +54,39 @@ $t = new FogChecks();
 
 $ipxe = $base . '/service/ipxe';
 $keep = $base . '/customizations/kernel-backups/keep';
+
+if ($isChild) {
+    // The page, with one file on record that is not kept. In the "refuse"
+    // case the database refuses each write of a boot file record.
+    $db->responder = function ($sql, $params) use ($ipxe, $db) {
+        $db->error = false;
+        if (false !== stripos($sql, 'FROM `globalSettings`')) {
+            return [[
+                'settingKey' => 'FOG_TFTP_PXE_KERNEL_DIR',
+                'settingValue' => $ipxe . '/'
+            ]];
+        }
+        if (1 === preg_match('/^\s*(INSERT INTO|UPDATE) `bootFile`/', $sql)) {
+            if ('refuse' === $_GET['case']) {
+                $db->error = 'the test refuses this write';
+                return false;
+            }
+            return [];
+        }
+        return null;
+    };
+    $admin = (new User())->set('id', 1)->set('name', 'fog');
+    foreach (['FOGBase', 'Authorization'] as $cls) {
+        FogTestHarness::setStatic($cls, 'FOGUser', $admin);
+    }
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+    $_SESSION['_csrf_token'] = 'tok';
+    (new \ReflectionClass(KernelManagement::class))
+        ->newInstanceWithoutConstructor()
+        ->bootfilekeepPost();
+    exit;
+}
+
 mkdir($ipxe, 0755, true);
 register_shutdown_function(
     function () use ($base) {
@@ -171,5 +215,42 @@ $t->check(
         $body
     )
 );
+
+// --- what the page answers (#4502) --------------------------------------
+
+if ('' === problemCgiBinary()) {
+    FogTestHarness::failIfCiLacksCgi('the Keep action cannot be driven');
+} else {
+    $post = function ($case, $keepIt) use ($base) {
+        return problemCgi(
+            __FILE__,
+            $case,
+            [
+                'REQUEST_METHOD' => 'POST',
+                'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
+                'HTTP_X_CSRF_TOKEN' => 'tok',
+                'FOG_KEEP_BASE' => $base
+            ],
+            'name=bzImage.20260701-093344&keep=' . $keepIt
+        );
+    };
+    foreach (['1' => 'will be kept', '0' => 'is no longer kept'] as $keepIt => $done) {
+        $r = $post('works', $keepIt);
+        $t->check(
+            "keep=$keepIt: a record that is written answers 200 and says so (got: {$r['status']} {$r['body']})",
+            200 === $r['status'] && false !== strpos($r['body'], $done)
+        );
+        $r = $post('refuse', $keepIt);
+        $t->check(
+            "keep=$keepIt: a record that the database refuses answers 500 (got: {$r['status']})",
+            500 === $r['status']
+        );
+        $t->check(
+            "keep=$keepIt: and the page does not say that it is done (got: {$r['body']})",
+            false === strpos($r['body'], $done)
+            && false !== strpos($r['body'], 'The record could not be written.')
+        );
+    }
+}
 
 $t->finish();

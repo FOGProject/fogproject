@@ -9683,7 +9683,10 @@ abstract class FOGPage extends FOGBase
             $row = self::_bootFileRow($name) ?: new BootFile();
             $row->set('name', $name)
                 ->set('pinned', $keep ? 1 : 0);
-            $row->save();
+            // A failed write makes save() answer false. Only a refusal throws.
+            if (!$row->save()) {
+                return false;
+            }
             if (null !== self::$_bootFileRows) {
                 self::$_bootFileRows[$name] = $row;
             }
