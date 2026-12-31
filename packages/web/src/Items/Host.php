@@ -155,6 +155,9 @@ class Host extends FOGController
                 'SELECT hostID FROM hosts WHERE hostID IN (' . implode(',', $ids) . ') AND ' . $where
             )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         } catch (\Throwable $e) {
+            // The vote on the MACs decides without this filter, and it refuses
+            // a tie. The request can miss its regular host once, but it never
+            // gets a host that has none of its MACs.
             return $hostIDs;
         }
         return array_diff($hostIDs, is_array($rows) ? array_column($rows, 'hostID') : []) ?: $hostIDs;

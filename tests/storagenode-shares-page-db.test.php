@@ -308,6 +308,27 @@ $denied->exchangeArray([]);
 $store();
 $t->check('with all of them in scope it works again', $works());
 
+// #4504: the machine of the node cannot be read. Refused as before, but not as
+// a missing permission.
+$pdo->exec('RENAME TABLE `nodeIdentities` TO `nodeIdentitiesAway`');
+$t->check('a failed read has its own reason', ['unreadable', []] === NodeShares::refusal(1, static function (): bool {
+    return true;
+}));
+$html = sspRender(1);
+$status = sspPost($on);
+$pdo->exec('RENAME TABLE `nodeIdentitiesAway` TO `nodeIdentities`');
+$t->check("a failed read is a fault of the server, and nothing is asked for [$status]", 500 === $status && null === $wanted());
+$t->check(
+    'it leaves no DENIED row',
+    0 === (int)$pdo->query("SELECT COUNT(*) FROM `auditLog` WHERE `alType` = 'nodeshare.switch'")->fetchColumn()
+);
+$t->check(
+    'the tab has no button, and says that the database could not be read',
+    !$button($html, 'on') && false !== strpos($html, 'The database could not be read') && false === strpos($html, $reason)
+);
+$forget();
+$t->check('it works again after that', $works());
+
 // Record 1 is in the scope and record 3 of the same machine is not. The user
 // moves the address of record 1 away, asks, and moves it back.
 $changed = static function () use ($on, $wanted, $button): bool {
@@ -347,7 +368,7 @@ $denied->exchangeArray([3]);
 $pdo->exec('RENAME TABLE `nodeIdentities` TO `nodeIdentitiesGone`');
 $status = sspPost($on);
 $pdo->exec('RENAME TABLE `nodeIdentitiesGone` TO `nodeIdentities`');
-$t->check("a query that fails refuses: $status", 403 === $status && null === $wanted());
+$t->check("a query that fails refuses: $status", 500 === $status && null === $wanted());
 $forget();
 $denied->exchangeArray([]);
 
