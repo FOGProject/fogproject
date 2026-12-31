@@ -2029,7 +2029,7 @@ return [
         [
             'id' => 'gh4608-image-post-download-scripts',
             'run' => function (): array {
-                return [
+                $statements = [
                     'CREATE TABLE IF NOT EXISTS `imagePostDownloadScripts` ('
                     . '`imageID` INT NOT NULL, `ownerGroupID` INT NOT NULL, '
                     . '`scriptName` VARBINARY(128) NOT NULL, `position` INT UNSIGNED NOT NULL, '
@@ -2049,21 +2049,11 @@ return [
                     . 'REFERENCES `deletedObjects` (`doID`) ON DELETE CASCADE, '
                     . 'CONSTRAINT `dipsOwner` FOREIGN KEY (`ownerGroupID`) REFERENCES `nfsGroups` (`ngID`)'
                     . ') ENGINE=InnoDB',
-                    static function ($db) {
-                        $column = $db->query(
-                            'SELECT COLUMN_NAME FROM information_schema.COLUMNS '
-                            . 'WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = \'tasks\' '
-                            . 'AND COLUMN_NAME = \'taskImageScriptPlan\''
-                        )->fetch()->get('COLUMN_NAME');
-                        if ($column) {
-                            return true;
-                        }
-                        $change = $db->query(
-                            'ALTER TABLE `tasks` ADD COLUMN `taskImageScriptPlan` MEDIUMTEXT NULL'
-                        );
-                        return false === $change->error ? true : 'Could not add taskImageScriptPlan';
-                    },
                 ];
+                if (!DatabaseManager::getColumns('tasks', 'taskImageScriptPlan')) {
+                    $statements[] = 'ALTER TABLE `tasks` ADD COLUMN `taskImageScriptPlan` MEDIUMTEXT NULL';
+                }
+                return $statements;
             },
         ],
     ],
