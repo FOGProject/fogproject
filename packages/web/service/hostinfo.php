@@ -12,6 +12,7 @@
  */
 
 use FOG\Agent\DirectoryJoin;
+use FOG\Agent\MachineIdentity;
 use FOG\Base\FOGCore;
 use FOG\Boot\BootMenuBase;
 use FOG\Items\MulticastSession;
@@ -47,7 +48,8 @@ define('FOG_MACHINE_REQUEST', true);
 require '../commons/base.inc.php';
 header('Content-Type: text/plain');
 try {
-    FOGCore::getHostItem(false);
+    // The same host that status/hostgetkey.php gave the key of (#4645).
+    MachineIdentity::fosHost();
     $Task = FOGCore::$Host->get('task');
     //if (FOGCore::$useragent) {
     //    throw new Exception(_('Cannot view from browser'));

@@ -17273,6 +17273,9 @@ msgstr ""
 msgid "The hardware model does not exist."
 msgstr ""
 
+msgid "The hardware of this computer does not match the host of its network card. Boot it from the network, or register it."
+msgstr ""
+
 msgid "The history could not be deleted."
 msgstr ""
 

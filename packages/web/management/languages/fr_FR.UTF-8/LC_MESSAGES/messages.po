@@ -18509,6 +18509,9 @@ msgstr "Impossible de joindre le fournisseur d'identité"
 msgid "The hardware model does not exist."
 msgstr "Le fichier n'existe pas."
 
+msgid "The hardware of this computer does not match the host of its network card. Boot it from the network, or register it."
+msgstr ""
+
 #, fuzzy
 msgid "The history could not be deleted."
 msgstr "L'archive n'a pas pu être extraite."
