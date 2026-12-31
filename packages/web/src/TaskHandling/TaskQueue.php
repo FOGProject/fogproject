@@ -73,6 +73,9 @@ class TaskQueue extends TaskingElement
      * Canceled state - not Complete - so real cancellations still fall
      * through and error exactly as before.
      *
+     * A client that posts taskid= is answered for that task and no other: it
+     * must be a Complete task of this host. The rules above stay.
+     *
      * Must be static: it is called before TaskQueue is constructed, because
      * the constructor (TaskingElement) echoes the "No Active Task" error and
      * exits before checkout() can ever run.
@@ -125,7 +128,11 @@ class TaskQueue extends TaskingElement
         // present (e.g. a same-day re-image of the host), bail and let the
         // real checkout() run, or it would be skipped and the image never
         // moved out of dev/.
-        if (self::$Host->get('task')->isValid()) {
+        // A client that names its task is answered for that task alone, also
+        // while a newer one waits (#4576).
+        $asked = (string)self::requestParam('taskid', '');
+        $newer = self::$Host->get('task')->isValid();
+        if ($newer && '' === $asked) {
             return;
         }
         $typeIDs = ($type === 'up')
@@ -139,6 +146,9 @@ class TaskQueue extends TaskingElement
                 'stateID' => self::getCompleteState(),
             ]
         );
+        if ('' !== $asked) {
+            $taskIDs = array_intersect(array_map('strval', $taskIDs ?: []), [$asked]);
+        }
         // Latest completed task wins; ids increase over time.
         $taskID = (int)@max($taskIDs ?: [0]);
         if ($taskID < 1) {
@@ -167,7 +177,11 @@ class TaskQueue extends TaskingElement
         if ($elapsed < 0 || $elapsed > 86400) {
             return;
         }
-        self::_sendShutdownHeader($Task);
+        // With a newer task waiting, the end of the old one is not the last word
+        // about this machine: its kernel line decides, as with an older server.
+        if (!$newer) {
+            self::_sendShutdownHeader($Task);
+        }
         echo '##';
         exit;
     }
