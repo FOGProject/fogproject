@@ -689,6 +689,18 @@ foreach ([
     $t->check("list of $type: a full administrator sees them all: " . json_encode($got), $all === $got);
 }
 $status('a copy that cannot be read: a full administrator purges it', 200, $page('purge', 'remitems[]=' . $entry('usergroup', 7902)));
+// The host purge has its own code path (#4511).
+$status('a host copy that cannot be read: host.delete alone cannot purge it', 403,
+    $page('purge', 'remitems[]=' . $entry('host', 7906), ['BIN_GRANTS' => 'host.view,host.delete']));
+$r = $page('restore', 'remitems[]=' . $entry('host', 7906));
+$status('a host copy that cannot be read: a restore is refused', 409, $r);
+$t->check('and says why, and the entry stays', false !== strpos($r['body'], 'The saved copy cannot be read.') && $entry('host', 7906) > 0);
+$status('a host copy that cannot be read: a full administrator purges it', 200, $page('purge', 'remitems[]=' . $entry('host', 7906)));
+$t->check('and the entry is gone, with an audit row', 0 === $entry('host', 7906) && 1 === $audits('host.purged', 7906));
+// A printer has no site, and its purge does not read the copy.
+$insert->execute(['printer', 7909, 'u5b-bad-printer', '{bad']);
+$status('a printer copy that cannot be read: printer.delete purges it', 200,
+    $page('purge', 'remitems[]=' . $entry('printer', 7909), ['BIN_GRANTS' => 'printer.view,printer.delete']));
 $status('an image has no site: image.delete purges it, as it deletes a live one', 200,
     $page('purge', 'remitems[]=' . $entry('image', 7903), ['BIN_GRANTS' => 'image.view,image.delete']));
 

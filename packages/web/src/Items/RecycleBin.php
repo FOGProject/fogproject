@@ -1070,11 +1070,21 @@ class RecycleBin extends FOGBase
             if (!$row) {
                 throw new \RuntimeException(_('That host is no longer in Recently Deleted.'), 404);
             }
-            $snapshot = json_decode((string)$row['doSnapshot'], true, 512, JSON_THROW_ON_ERROR);
-            if (!is_array($snapshot) || !HostSnapshot::inScope($snapshot)) {
+            $hostID = (int)$row['doObjectID'];
+            $snapshot = json_decode((string)$row['doSnapshot'], true);
+            $snapshot = is_array($snapshot) ? $snapshot : null;
+            if ($restore && null === $snapshot) {
+                throw new \RuntimeException(_('The saved copy cannot be read.'), 409);
+            }
+            // The sites of a copy that cannot be read are unknown. A purge
+            // then needs a caller without a site limit, as in
+            // changeGeneric() (#4511).
+            $inScope = null === $snapshot
+                ? Authorization::archivedObjectInScope(self::TYPE_HOST, $hostID, RecyclePolicy::membershipSites(self::TYPE_HOST, null))
+                : HostSnapshot::inScope($snapshot);
+            if (!$inScope) {
                 throw new \RuntimeException(_('The saved host is outside your sites.'), 403);
             }
-            $hostID = (int)$row['doObjectID'];
             $report = PrinterSnapshot::emptyReport();
             if ($restore) {
                 $report = HostSnapshot::restore($hostID, (string)$row['doName'], $snapshot);
