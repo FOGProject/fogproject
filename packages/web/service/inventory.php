@@ -17,6 +17,8 @@ use FOG\Base\FOGCore;
 use FOG\Base\SmbiosIdentity;
 use FOG\Boot\HostReplace;
 use FOG\Boot\SecureBootState;
+use FOG\Db\PDODB;
+use FOG\Exception\MacTie;
 use FOG\Items\Host;
 use FOG\Items\Inventory;
 use FOG\Items\Task;
@@ -58,9 +60,76 @@ try {
     // endpoints do; getHostItem() reads the mac itself (via filter_input on
     // the raw request) and normalizes it, so it handles the base64-encoded
     // mac fog.inventory sends on registration/deploy as well as the plain mac
-    // the standalone inventory task sends. It throws on an unknown/invalid
-    // host.
-    FOGCore::getHostItem(false);
+    // the standalone inventory task sends.
+    //
+    // A registration can use the hardware identity when the MACs name no
+    // host, for example a new computer on shared adapters that got a
+    // generated MAC. The inventory that FOS posts next must find the same
+    // host, so it uses the same rules (#4522).
+    //
+    // The memory serials, one per line (#2329). FOS base64-encodes them. They
+    // are read raw here, as Registration does: stripAndDecode() above
+    // HTML-escapes what it decodes, so a serial with & < or " would hash
+    // differently on the two paths. The fingerprint is computed once.
+    $memSerials = null;
+    if (FOGCore::hasRequestParam('memserials')) {
+        $rawMem = (string)(
+            filter_input(INPUT_POST, 'memserials')
+            ?: filter_input(INPUT_GET, 'memserials')
+            ?: ''
+        );
+        $decodedMem = base64_decode(str_replace(' ', '+', $rawMem), true);
+        $memSerials = SmbiosIdentity::reported(
+            'memserials',
+            $decodedMem === false ? $rawMem : $decodedMem
+        );
+    }
+    $posted = [];
+    foreach (SmbiosIdentity::FIELDS as $field) {
+        $posted[$field] = $field === 'memserials'
+            ? (string)$memSerials
+            : (string)FOGCore::requestParam($field, '');
+    }
+    $failedQueries = PDODB::$failedQueries;
+    $smbiosMode = SmbiosIdentity::mode(FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
+    $byHardware = false;
+    try {
+        // The host is not required here, so "no host" is not an exception
+        // that a database error could look like.
+        FOGCore::getHostItem(false, false, true, false, false, false, true);
+        if (!FOGCore::$requestMacs) {
+            throw new \Exception(_('Invalid MAC Address!'));
+        }
+        if (FOGCore::$Host->get('pending')) {
+            throw new \Exception(_('Invalid Host'));
+        }
+        // No host has a MAC of the computer. Registration then uses the
+        // hardware in enforce and register mode only.
+        if (!FOGCore::$Host->isValid() && SmbiosIdentity::enforces($smbiosMode)) {
+            $hostID = (int)HostManager::resolveHostBySmbios($posted);
+            if ($hostID > 0 && null === MachineIdentity::serialClash($hostID, $posted)) {
+                FOGCore::$Host = new Host($hostID);
+                $byHardware = true;
+                error_log(
+                    sprintf(
+                        'FOG host identity (inventory, %s): MAC %s resolved no '
+                        . 'host; SMBIOS resolved "%s" (id %d); SMBIOS decides',
+                        $smbiosMode,
+                        implode(',', FOGCore::$requestMacs),
+                        FOGCore::$Host->get('name'),
+                        $hostID
+                    )
+                );
+            }
+        }
+    } catch (MacTie $tie) {
+        $hostID = (int)HostManager::settleMacTie($tie, $posted, 'inventory');
+        if ($hostID < 1 && !$tie->additional) {
+            throw $tie;
+        }
+        FOGCore::$Host = new Host($hostID);
+        $byHardware = true;
+    }
     if (!FOGCore::$Host->isValid()) {
         throw new \Exception(_('Invalid Host'));
     }
@@ -71,11 +140,11 @@ try {
     }
     // The report token of the host's task (#2549). Before the register-mode
     // redirect and the audit row, so a refused post writes nothing. The
-    // token is checked against the host the MAC resolves to: the host that
-    // booted with the task. A post with no token is accepted only in the
-    // registration window: the host is no older than HOST_TOKEN_TTL, and no
-    // active task of it is older than the host. A post that carries a token
-    // is decided by the token, inside the window too.
+    // token is checked against the host found above, by its MACs or by its
+    // hardware: the host that booted with the task. A post with no token is
+    // accepted only in the registration window: the host is no older than
+    // HOST_TOKEN_TTL, and no active task of it is older than the host. A post
+    // that carries a token is decided by the token, inside the window too.
     $inWindow = false;
     if ('' === ReportToken::posted()) {
         // Each task's own row, not Route::getList(): a grid row carries its
@@ -119,37 +188,19 @@ try {
             throw new \Exception($reason);
         }
     }
+    // Most failed reads do not throw. They look like no host, no task or no
+    // reservation, so the hardware must not pick a host after one.
+    if ($byHardware && $failedQueries !== PDODB::$failedQueries) {
+        throw new \Exception(_('Invalid Host'));
+    }
     // Register mode (forum 18319). After a registration, FOS posts the
     // inventory with the MAC of the NIC it booted through. The MAC of a
     // shared USB adapter belongs to another host. If the reported serial
     // contradicts the serial of that host, the firmware decides the host.
     // If the firmware names no host, nothing is written. The inventory of
-    // one machine must not replace the inventory of another.
-    // The memory serials, one per line (#2329). FOS base64-encodes them. They
-    // are read raw here, as Registration does: stripAndDecode() above
-    // HTML-escapes what it decodes, so a serial with & < or " would hash
-    // differently on the two paths. The fingerprint is computed once.
-    $memSerials = null;
-    if (FOGCore::hasRequestParam('memserials')) {
-        $rawMem = (string)(
-            filter_input(INPUT_POST, 'memserials')
-            ?: filter_input(INPUT_GET, 'memserials')
-            ?: ''
-        );
-        $decodedMem = base64_decode(str_replace(' ', '+', $rawMem), true);
-        $memSerials = SmbiosIdentity::reported(
-            'memserials',
-            $decodedMem === false ? $rawMem : $decodedMem
-        );
-    }
-    $smbiosMode = SmbiosIdentity::mode(FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
-    if ($smbiosMode === 'register') {
-        $posted = [];
-        foreach (SmbiosIdentity::FIELDS as $field) {
-            $posted[$field] = $field === 'memserials'
-                ? (string)$memSerials
-                : (string)FOGCore::requestParam($field, '');
-        }
+    // one machine must not replace the inventory of another. A host that the
+    // hardware named above passed this check there.
+    if ($smbiosMode === 'register' && !$byHardware) {
         $macID = (int)FOGCore::$Host->get('id');
         $clash = MachineIdentity::serialClash($macID, $posted);
         if (null !== $clash) {

@@ -165,8 +165,8 @@ sure, and only when told to.**
    Each caller passes the values that it already decodes. Every other caller
    gets what it got before: an exception when a tied host has its primary MAC
    among them, and no host when they match by additional MACs only. The three
-   callers above ask for both as a `MacTie` (`$anyTie`). `HostReplace` catches
-   the first one: its MACs are good, and its own check then names the MAC that
+   callers above, and the FOS inventory post (decision 9), ask for both as a
+   `MacTie` (`$anyTie`). `HostReplace` catches the first one: its MACs are good, and its own check then names the MAC that
    another host has. The FOG Client must not get the second one: it goes on
    by its host name, and an exception would stop it from reporting a new
    adapter. A failed read while the MACs are counted is an exception for every
@@ -174,6 +174,14 @@ sure, and only when told to.**
 
    U-Boot needs no answer for a tie. Its `wget` sends one MAC, `${ethaddr}`,
    and `hmMAC` is unique, so one MAC never names two hosts.
+9. **The inventory after a registration finds the host of the registration**
+   (added 2026-12-30, #4522). FOS posts it with the MACs of the computer, not
+   with the MAC of the host. So a new computer with a generated MAC was
+   refused. `service/inventory.php` now settles a tie as registration does.
+   When no host has a MAC, it uses a unique firmware match in `enforce` and
+   `register` only, and never one whose stored serial contradicts the reported
+   one. The maintenance check, the report token and the registration window
+   then run on that host. A failed read refuses the post.
 
 ## Why log mode first
 
