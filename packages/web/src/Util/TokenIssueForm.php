@@ -294,7 +294,7 @@ final class TokenIssueForm
      * @param int|null $issuerID Who creates the client.
      *
      * @return array ['scopes' => array] to go on, or ['error' => string]
-     *               for a 400.
+     *               for a 400, with 'code' for another status.
      */
     public static function clientScopesFor($ownerID, $mode, array $picked, $issuerID = null)
     {
@@ -302,7 +302,10 @@ final class TokenIssueForm
             // The list is stored once. Without the task types it would miss
             // them for good, and the create would answer success (#4504).
             if (null === Authorization::readTaskTypes()) {
-                return ['error' => self::refusal(APIToken::TYPES_UNREAD)];
+                return [
+                    'error' => self::refusal(APIToken::TYPES_UNREAD),
+                    'code' => self::refusalCode(APIToken::TYPES_UNREAD)
+                ];
             }
             $scopes = APIToken::clientFullScopes((int)$ownerID, $issuerID);
             if (count($scopes) < 1) {

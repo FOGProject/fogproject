@@ -155,6 +155,10 @@ $t->check('with the types, the token has its task type: ' . json_encode($stored)
 $t->check('one list with no read: refused', 'types-unread' === $issue('false', -1, 7, null) && [] === $stored);
 $issue('false', -1, 5, null);
 $t->check('tasktype.* needs no list, so it is stored: ' . json_encode($stored), ['["host.view","tasktype.*"]'] === $stored);
+$reset('false');
+FogTestHarness::setStatic('Authorization', '_permCache', [7 => ['host.view', 'tasktype.1']]);
+$got = APIToken::checkClientScopes(7, ['host.view', 'tasktype.1'], 7);
+$t->check("a client with a task type picked is refused for the same reason: $got", 'types-unread' === $got);
 $text = TokenIssueForm::refusal('types-unread');
 $t->check('the refusal says why, and is a fault of the server', is_string($text) && false !== strpos($text, 'could not be read') && 500 === TokenIssueForm::refusalCode('types-unread'));
 

@@ -273,9 +273,6 @@ class APIToken extends FOGController
         if (self::nameTaken($userID, $name)) {
             return self::DUPLICATE_NAME;
         }
-        if (is_array($scopes) && self::_typesUnread($scopes)) {
-            return self::TYPES_UNREAD;
-        }
         $refusal = self::_checkScopes($userID, $scopes, $issuerID);
         if (null !== $refusal) {
             return $refusal;
@@ -606,6 +603,9 @@ class APIToken extends FOGController
                 return self::INVALID_SCOPE;
             }
             $scopes = self::normalizeScopes($scopes);
+            if (self::_typesUnread($scopes)) {
+                return self::TYPES_UNREAD;
+            }
             foreach ($scopes as $scope) {
                 if ('' === $scope || !self::scopeParses($scope)) {
                     return self::INVALID_SCOPE;
