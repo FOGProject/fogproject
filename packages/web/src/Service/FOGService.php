@@ -1116,6 +1116,23 @@ abstract class FOGService extends FOGBase
                 (string)$message
             );
         };
+        // Another master of this group gets nothing (#4582). A capture can have
+        // gone to it while this one was off, and the copy here would replace it.
+        if (!$master) {
+            foreach ($StorageNodes as $i => $target) {
+                if ($target->id == $myStorageNodeID || 1 !== (int)$target->isMaster) {
+                    continue;
+                }
+                $this->stopTransfers($itemType, $procKey, $i);
+                $recordState(
+                    $target->id,
+                    'refused',
+                    _('This node is a master node too, so the other master node sends nothing to it.')
+                );
+                unset($StorageNodes[$i]);
+                $groupOrNodeCount--;
+            }
+        }
         // The same state for every target node of the item: the nodes of
         // the pass but this one, and, for a group to group pass, but the
         // nodes of this group.

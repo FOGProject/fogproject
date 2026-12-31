@@ -761,6 +761,8 @@ class StorageNodeManagement extends FOGPage
                 ->set('sshport', $sshPort)
                 ->set('ftpport', $ftpPort)
                 ->set('graphcolor', $graphcolor);
+            // The other masters of the group lose the flag below.
+            $StorageNode->replacesMaster = true;
             if (!self::savePlainInsert($StorageNode, _('Add storage node failed!'))) {
                 $serverFault = true;
                 throw new \Exception(_('Add storage node failed!'));
@@ -1857,6 +1859,8 @@ class StorageNodeManagement extends FOGPage
             ->set('sshport', $sshPort)
             ->set('ftpport', $ftpPort)
             ->set('graphcolor', $graphcolor);
+        // editPost() takes the flag from the other masters after the save.
+        $this->obj->replacesMaster = true;
         return $warning;
     }
     /**

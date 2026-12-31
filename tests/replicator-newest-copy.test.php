@@ -111,6 +111,11 @@ eval(
     . FogTestHarness::liftMethod($sync, 'descriptors')
     . FogTestHarness::liftMethod($replicator, '_d')
     . FogTestHarness::liftMethod($replicator, '_replicateGroup')
+    . FogTestHarness::liftMethod($replicator, '_pushCycle')
+    . FogTestHarness::liftMethod($replicator, 'sendsForGroup')
+    . '  public static $log = "/nowhere/log";'
+    . '  public function pinOwnMasters(array $n) { }'
+    . '  private function _stampCycle(array $n, $c) { }'
     . FogTestHarness::liftMethod($replicator, '_banner')
     . FogTestHarness::liftMethod($replicator, '_deleteTargetOnlyFiles')
     . '}'
@@ -119,6 +124,7 @@ eval(
 $work = sys_get_temp_dir() . '/fog-rnew-' . getmypid();
 $nodes = [11 => 1, 12 => 1, 51 => 2, 52 => 2, 81 => 3];
 $masters = [11, 51, 81];
+$offline = [];
 foreach ($nodes as $id => $group) {
     if (!mkdir("$work/n$id/img1", 0777, true)) {
         fwrite(STDERR, "cannot create $work\n");
@@ -161,16 +167,17 @@ clearstatcache();
  * @param array $pending The groups a capture is pending into.
  * @param array $queue   pushAllowed() answers, in order, before the real rule.
  * @param array $running procRef entries: node index => true.
+ * @param bool  $cycle   Run the whole push cycle, not one group pass.
  *
  * @return array [the Rep, its FTP stub]
  */
-function runPass($daemon, $flag = 0, array $pending = [], array $queue = [], array $running = [])
+function runPass($daemon, $flag = 0, array $pending = [], array $queue = [], array $running = [], $cycle = false)
 {
-    global $work, $nodes, $masters;
+    global $work, $nodes, $masters, $offline;
     foreach ($nodes as $id => $group) {
         \FOGTest\Route::$nodes[$id] = (object)[
             'id' => $id, 'name' => "node$id", 'ip' => "10.0.0.$id",
-            'online' => true, 'isMaster' => in_array($id, $masters, true),
+            'online' => !in_array($id, $offline, true), 'isMaster' => in_array($id, $masters, true),
             'storagegroupID' => $group, 'ftpport' => 0, 'bandwidth' => 0,
             'user' => 'u', 'pass' => 'p', 'ftppath' => "$work/n$id",
             'snapinpath' => "$work/n$id",
@@ -213,7 +220,14 @@ function runPass($daemon, $flag = 0, array $pending = [], array $queue = [], arr
     // The image pass of SyncReplicator: the third descriptor.
     $rep->_current = $rep->descriptors()[2];
     try {
-        @$rep->_replicateGroup(\FOGTest\Route::$nodes[$daemon]);
+        if ($cycle) {
+            \FOGTest\Svc::$settings = ['SYNCREPLICATORIMAGESENABLED' => '1'];
+            $push = new \ReflectionMethod($rep, '_pushCycle');
+            $push->setAccessible(true);
+            @$push->invoke($rep, [\FOGTest\Route::$nodes[$daemon]]);
+        } else {
+            @$rep->_replicateGroup(\FOGTest\Route::$nodes[$daemon]);
+        }
     } catch (\Throwable $e) {
         \FOGTest\Svc::$out[] = 'EXCEPTION: ' . $e->getMessage();
     }
@@ -698,5 +712,45 @@ $t->check(
     '8k: control: the same equal copy hands back again',
     [[7, 2, 3]] === \FOGTest\ImageSource::$handBacks
 );
+
+// --- two enabled masters in group 1 (#4582) ----------------------------------
+$nodes[13] = 1;
+mkdir("$work/n13/img1", 0777, true);
+foreach ([12, 13, 51] as $id) {
+    file_put_contents("$work/n$id/img1/disk.img", str_repeat('T', 512));
+    touch("$work/n$id/img1/disk.img", $old);
+}
+clearstatcache();
+$masters = [11, 12, 51, 81];
+$cycle = static function ($daemon) {
+    list($rep, $ftp) = runPass($daemon, 0, [], [], [], true);
+    $sent = lftpNodes($rep);
+    sort($sent);
+    return [$sent, implode("\n", $ftp->deleted), $rep->stopped];
+};
+list($sent, $gone, $stopped) = $cycle(11);
+$t->check('the first master sends to the normal node and to the other groups, not to the second master (' . json_encode($sent) . ')', [13, 51, 81] === $sent);
+$t->check("and it deletes nothing on the second master (got $gone)", false === strpos($gone, '/n12/'));
+$t->check('a copy to the second master that runs is stopped', in_array('node', array_column($stopped, 0), true));
+$t->check(
+    'one line names the second master',
+    1 === count(preg_grep('/Storage node node11 sends nothing to storage node node12: both are master nodes/', \FOGTest\Svc::$out))
+);
+list($sent, $gone) = $cycle(12);
+$t->check('the second master sends nothing and deletes nothing (' . json_encode($sent) . " $gone)", [] === $sent && '' === $gone);
+$t->check(
+    'one line names the master that FOG uses',
+    1 === count(preg_grep('/Storage node node12 sends nothing: storage node node11 is a master node/', \FOGTest\Svc::$out))
+);
+$offline = [11];
+list($sent, $gone) = $cycle(12);
+$t->check(
+    'the second master sends when the first does not answer, and not to the first (' . json_encode($sent) . ')',
+    [13, 51, 81] === $sent && false === strpos($gone, '/n11/')
+);
+$offline = [];
+$masters = [11, 51, 81];
+list($sent) = $cycle(11);
+$t->check('one master sends to every node, as before (' . json_encode($sent) . ')', [12, 13, 51, 81] === $sent && !logHas('/sends nothing/'));
 
 $t->finish();

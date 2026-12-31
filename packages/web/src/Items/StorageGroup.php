@@ -716,18 +716,36 @@ class StorageGroup extends FOGController
     /**
      * Adds nodes to this storage group
      *
+     * The group keeps one master (#4582): when it would get a second one, the
+     * nodes that move into it arrive as normal nodes.
+     *
      * @param array $addArray the nodes to add
      *
      * @return object
      */
     public function addNode($addArray)
     {
-        (new StorageNodeManager())
-            ->update(
-                ['id' => $addArray],
-                '',
-                ['storagegroupID' => $this->get('id')]
-            );
+        $id = (int)$this->get('id');
+        $moved = [];
+        $masters = 0;
+        foreach (Route::getIds('storagenode', false, ['id', 'storagegroupID', 'isMaster', 'isEnabled']) as $node) {
+            $isMember = $id === (int)$node['storagegroupID'];
+            if (!$isMember && !in_array((int)$node['id'], array_map('intval', (array)$addArray), true)) {
+                continue;
+            }
+            if (!$isMember) {
+                $moved[] = (int)$node['id'];
+            }
+            $masters += 1 === (int)$node['isMaster'] && 1 === (int)$node['isEnabled'] ? 1 : 0;
+        }
+        if ($moved) {
+            (new StorageNodeManager())
+                ->update(
+                    ['id' => $moved],
+                    '',
+                    ['storagegroupID' => $id] + ($masters > 1 ? ['isMaster' => '0'] : [])
+                );
+        }
         $this->loadAllnodes();
         $this->loadEnabledNodes();
         $this->loadUsedtasks();

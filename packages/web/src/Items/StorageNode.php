@@ -81,6 +81,14 @@ class StorageNode extends FOGController
         'key'
     ];
     /**
+     * Whether the caller takes the master flag from the other nodes of the group
+     * after the save, as the node pages do. The save then does not refuse a
+     * second master (#4582).
+     *
+     * @var bool
+     */
+    public $replacesMaster = false;
+    /**
      * Builds the request object imagingBudgetMbps() fetches with. Null builds
      * a new FOGURLRequests. A test sets a callable that returns a stub.
      *
@@ -369,14 +377,54 @@ class StorageNode extends FOGController
      * Stores the node. The check is here, so the page, the REST routes, the
      * bulk edit and the import all pass it.
      *
-     * @throws \Exception as assertAssignable()
+     * @throws \Exception as assertAssignable() and _assertOnlyMaster()
      *
      * @return bool|object
      */
     public function save()
     {
         $this->assertAssignable();
+        $this->_assertOnlyMaster();
         return parent::save();
+    }
+    /**
+     * Refuses a save that gives a storage group a second enabled master (#4582).
+     *
+     * Two masters replace each other's images. A node that is one of two
+     * enabled masters of this group already can still be saved.
+     *
+     * @throws \Exception code 409
+     *
+     * @return void
+     */
+    private function _assertOnlyMaster(): void
+    {
+        if ($this->replacesMaster
+            || 1 !== (int)$this->get('isMaster')
+            || 1 !== (int)$this->get('isEnabled')
+        ) {
+            return;
+        }
+        $masters = self::$DB->link()->prepare(
+            'SELECT `ngmID`, `ngmMemberName` FROM `nfsGroupMembers` WHERE `ngmGroupID` = ?'
+            . " AND `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' ORDER BY `ngmMemberName`"
+        );
+        $masters->execute([(int)$this->get('storagegroupID')]);
+        $masters = $masters->fetchAll(\PDO::FETCH_KEY_PAIR);
+        if (!$masters || isset($masters[(int)$this->get('id')])) {
+            return;
+        }
+        $id = (int)key($masters);
+        // The caller may not be allowed to see the other node.
+        throw new \Exception(
+            Authorization::objectInScope('storagenode', $id)
+                ? sprintf(
+                    _('Storage node %s is the master node of this storage group, and a storage group can have only one. Turn off "Storage Node Master" for that node first.'),
+                    $masters[$id]
+                )
+                : _('Another storage node is the master node of this storage group, and a storage group can have only one.'),
+            HTTPResponseCodes::HTTP_CONFLICT
+        );
     }
     /**
      * Refuses a node the caller may not store.
