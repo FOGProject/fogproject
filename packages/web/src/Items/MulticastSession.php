@@ -1547,6 +1547,8 @@ class MulticastSession extends FOGController
                     self::sessionNodeAddress($node->get('id'), trim($node->get('ip')), $family);
                     return true;
                 } catch (\Exception $error) {
+                    // No known address in the family of the session, so this
+                    // node cannot send it. The choice goes on without it.
                     return false;
                 }
             },
@@ -1937,6 +1939,9 @@ class MulticastSession extends FOGController
             $mine = $held->fetchColumn();
             $held->closeCursor();
         } catch (\Throwable $e) {
+            // GET_LOCK() below asks on the same connection. When it fails too,
+            // the call is refused and logged. When it works, a second lock of
+            // one connection is safe on every server that FOG supports.
             $mine = null;
         }
         if ('1' === (string)$mine) {

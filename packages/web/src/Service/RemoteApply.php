@@ -1436,6 +1436,8 @@ final class RemoteApply extends FOGBase
         } catch (\PDOException $error) {
             throw $error;
         } catch (\RuntimeException $error) {
+            // The storage pool cannot be used now. The caller assigns nothing
+            // and reports the image as waiting; the next apply asks again.
             return false;
         }
         return true;

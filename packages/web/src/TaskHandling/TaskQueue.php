@@ -220,6 +220,8 @@ class TaskQueue extends TaskingElement
             try {
                 self::getHostItem(false, false, true);
             } catch (\Exception $e) {
+                // The constructor of TaskingElement runs next, looks the
+                // computer up itself and answers the error.
                 return;
             }
             $done = 'down' === $type
@@ -241,6 +243,7 @@ class TaskQueue extends TaskingElement
         try {
             self::getHostItem(false);
         } catch (\Exception $e) {
+            // The constructor of TaskingElement answers the error, as above.
             return;
         }
         if (!self::$Host->isValid()) {
@@ -287,6 +290,8 @@ class TaskQueue extends TaskingElement
             $elapsed = self::niceDate()->getTimestamp()
                 - self::niceDate($checkin)->getTimestamp();
         } catch (\Exception $e) {
+            // The age of the task is not known, so it may be a stale one.
+            // The constructor of TaskingElement answers instead.
             return;
         }
         // Bound to one day so a stale prior task of the same type can't be
