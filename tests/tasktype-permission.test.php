@@ -25,6 +25,7 @@ use FOG\Auth\Authorization;
 use FOG\Items\TaskType;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('tasktype-permission');
 FogTestHarness::fakeDb();
@@ -88,10 +89,11 @@ $mustCheck = [
     'src/Pages/HostManagement.php' => ['deploy', 'deployPost', 'deployMultiPost'],
     'src/Pages/GroupManagement.php' => ['deploy', 'deployPost'],
     'src/Pages/ImageManagement.php' => ['sessionCreate'],
-    'src/Router/Route.php' => ['task', 'create', 'edit'],
+    // create() saves the object of _checkedCreate(): the check below.
+    'src/Router/Route.php' => ['task', '_checkedCreate', 'edit'],
     'src/Boot/IpxeBootMenu.php' => ['verifyCreds'],
     'src/Boot/Registration.php' => ['_deployHost'],
-    'src/Base/FOGPageRender.php' => ['renderQuickTaskActions', 'taskTypeAccordion'],
+    'src/Base/FOGPageRender.php' => ['renderQuickTaskActions', 'taskTypeRows'],
     // Retry incomplete hosts (#2259): Multi-Cast for two or more hosts,
     // Deploy for one, asserted before MulticastSession::retryHosts() runs.
     'src/Pages/TaskManagement.php' => ['retryhostsPost'],
@@ -99,6 +101,10 @@ $mustCheck = [
 foreach ($mustCheck as $file => $methods) {
     $src = (string)file_get_contents($webroot . '/' . $file);
     foreach ($methods as $method) {
+        if ('src/Router/Route.php' === $file) {
+            // ADR 0066: the body may live in a Route<Concern> class.
+            $src = (string)file_get_contents(fogRouteFileOf($method));
+        }
         // The method body: from its signature to the next method signature.
         $re = '/function\s+' . preg_quote($method, '/') . '\s*\((.*?)'
             . '(?=\n\s*(?:public|protected|private)\s+(?:static\s+)?function\s)/s';
@@ -112,6 +118,14 @@ foreach ($mustCheck as $file => $methods) {
         );
     }
 }
+
+$check(
+    1 === preg_match(
+        '/function create\(\$class\)(?:(?!\n    (?:public|protected|private) ).)*\) = self::_checkedCreate\((?:(?!\n    (?:public|protected|private) ).)*->save\(\)/s',
+        (string)file_get_contents(fogRouteFileOf('create'))
+    ),
+    'Route::create() saves an object that _checkedCreate() did not check'
+);
 
 // Every caller of createImagePackage(), outside comments. A caller not
 // listed here is a new way to start a task: give it the check, and add it
@@ -130,6 +144,10 @@ $known = [
     // Runs a task a user scheduled. The check ran when it was scheduled,
     // and the daemon has no user to check.
     'src/Service/TaskScheduler.php',
+    // Queues the Firmware Update that FOG_FIRMWARE_WITH_DEPLOY puts after a
+    // deploy (#3147). The administrator who saved the setting asked for it,
+    // and the FOS request that ends a deploy has no user to check.
+    'src/Util/FirmwareAfterDeploy.php',
 ];
 $it = new \RecursiveIteratorIterator(
     new \RecursiveDirectoryIterator($webroot . '/src', \FilesystemIterator::SKIP_DOTS)
@@ -149,6 +167,10 @@ foreach ($it as $f) {
         continue;
     }
     $rel = substr($f->getPathname(), strlen($webroot) + 1);
+    // ADR 0066: a Route<Concern> class is the router, split by concern.
+    if (preg_match('#^src/Router/Route\w+\.php$#', $rel)) {
+        $rel = 'src/Router/Route.php';
+    }
     $check(
         in_array($rel, $known, true),
         "$rel calls createImagePackage() and is not a known, checked caller"

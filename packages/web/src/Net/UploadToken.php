@@ -15,6 +15,7 @@ namespace FOG\Net;
 
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Util\StoragePaths;
 
 /**
  * Mints the upload token that service/content.php accepts for op=reset,
@@ -151,7 +152,7 @@ class UploadToken extends FOGBase
             return $clear();
         }
         $mac = self::macDir((string)$io['mac']($Task));
-        if ('' === $mac || !$io['prepare']($StorageNode, $mac)) {
+        if ('' === $mac || !$io['prepare']($StorageNode, $mac, $offer['pool'] ?? null)) {
             return $clear();
         }
         $token = bin2hex(random_bytes(32));
@@ -274,6 +275,7 @@ class UploadToken extends FOGBase
                 return FosTlsPin::localPin($url);
             },
             'prepare' => [self::class, 'prepareFolder'],
+            'capturePool' => [StoragePaths::class, 'capturePool'],
         ];
     }
     /**
@@ -310,24 +312,30 @@ class UploadToken extends FOGBase
     /**
      * Make dev-https/ (0755) and dev-https/<mac>/ (0777) on the node, as its
      * storage user, over the SFTP login TaskQueue::_moveUpload() uses, and
-     * empty dev-https/<mac>/.
+     * delete the committed files in dev-https/<mac>/.
      *
      * The SFTP server may apply a umask to mkdir, so the mode is set again
-     * with a chmod, and each folder is read back. Every entry already in
-     * dev-https/<mac>/ is deleted, so a token never meets a file that an
-     * earlier boot left. A link or a directory inside is not deleted: it is a
-     * failure.
+     * with a chmod, and each folder is read back. A committed file that an
+     * earlier boot left is deleted. A link or a directory inside is not
+     * deleted: it is a failure.
+     *
+     * A .part file stays for op=reset of service/content.php, which each client
+     * sends before its first put (#4172). The PHP worker of a cut-off client
+     * can still have it open, so its disk space is free only after it is
+     * emptied. The web user owns it, and the storage user cannot empty it.
      *
      * @param object $StorageNode the node: get(), sshPort()
      * @param string $mac         the folder name from macDir()
+     * @param array|null $pool    pinned store paths and UUID, or NULL for legacy
      *
-     * @return bool whether both folders exist and the second one is empty
+     * @return bool whether both folders exist and the second one has no
+     *              committed file
      */
-    public static function prepareFolder($StorageNode, string $mac): bool
+    public static function prepareFolder($StorageNode, string $mac, ?array $pool = null): bool
     {
         $root = rtrim((string)$StorageNode->get('ftppath'), '/');
         if ('' === $root) {
-            return false;
+            return self::_notPrepared($StorageNode, 'the node has no root path');
         }
         $ssh = self::$FOGSSH;
         try {
@@ -335,7 +343,14 @@ class UploadToken extends FOGBase
             $ssh->password = $StorageNode->get('pass');
             $ssh->host = $StorageNode->get('ip');
             if (!$ssh->connect('', $StorageNode->sshPort())) {
-                return false;
+                return self::_notPrepared($StorageNode, $ssh->failureText(
+                    'login' === $ssh->lastFailure()
+                        ? 'the node refused the SSH login'
+                        : 'no SSH connection (the node did not answer, or PHP has no ssh2 extension)'
+                ));
+            }
+            if (null !== $pool && !$ssh->matchesCapturePool($pool['path'], $pool['ftppath'], $pool['uuid'])) {
+                return self::_notPrepared($StorageNode, 'the storage pool is not mounted as saved');
             }
             $staging = $root . '/' . self::STAGING;
             $dir = $staging . '/' . $mac;
@@ -348,11 +363,11 @@ class UploadToken extends FOGBase
                 $ssh->sftp_chmod($dir, 0777);
             }
             if (!$ssh->exists($staging) || !$ssh->exists($dir)) {
-                return false;
+                return self::_notPrepared($StorageNode, 'the folder could not be made');
             }
             $names = $ssh->listDir($dir);
             if (!is_array($names)) {
-                return false;
+                return self::_notPrepared($StorageNode, 'the folder could not be listed');
             }
             foreach ($names as $entry) {
                 $path = $dir . '/' . $entry;
@@ -360,20 +375,65 @@ class UploadToken extends FOGBase
                 // Only a regular file is deleted (S_IFREG).
                 if (!is_array($stat)
                     || 0100000 !== ((int)($stat['mode'] ?? 0) & 0170000)
-                    || !$ssh->unlinkFile($path)
                 ) {
-                    return false;
+                    return self::_notPrepared($StorageNode, 'the folder holds something that is not a file');
+                }
+                $isPart = self::PART_SUFFIX === substr((string)$entry, -strlen(self::PART_SUFFIX));
+                if (!$isPart && !$ssh->unlinkFile($path)) {
+                    return self::_notPrepared($StorageNode, 'an old file could not be deleted');
                 }
             }
             return true;
         } catch (\Throwable $e) {
-            return false;
+            return self::_notPrepared($StorageNode, $e->getMessage());
         } finally {
             $ssh->disconnect();
         }
     }
     /**
+     * Logs why prepareFolder() gives up, and answers false for it. FOS then
+     * captures over NFS and says nothing, so only this line shows it (#4504).
+     *
+     * @param object $StorageNode the node: get()
+     * @param string $why         the reason, with no credential in it
+     *
+     * @return bool false
+     */
+    private static function _notPrepared($StorageNode, string $why): bool
+    {
+        self::logFault(sprintf(
+            'Capture over HTTPS is off for this task: the staging folder on storage node %d is not ready: %s',
+            (int)$StorageNode->get('id'),
+            $why
+        ));
+        return false;
+    }
+    /**
      * The URL and the pin to send, or null when a condition fails.
+     *
+     * A pure read: it mints nothing, prepares no folder and writes nothing.
+     * The boot guard of a WinPE capture (#3029) asks it at boot, so the boot
+     * refuses on the same tests forTask() makes.
+     *
+     * @param object      $Task        the task
+     * @param object      $TaskType    the task type
+     * @param object|null $StorageNode the node
+     * @param array       $io          seams: isLocal, livePin
+     *
+     * @return array|null url and pin
+     */
+    public static function offer(
+        $Task,
+        $TaskType,
+        $StorageNode,
+        array $io = []
+    ): ?array {
+        $offer = self::_offer($Task, $TaskType, $StorageNode, $io + self::defaultIo());
+        return null === $offer ? null : ['url' => $offer['url'], 'pin' => $offer['pin']];
+    }
+
+    /**
+     * The checks forTask() makes before the staging step, or null.
      *
      * @param object      $Task        the task
      * @param object      $TaskType    the task type
@@ -399,12 +459,11 @@ class UploadToken extends FOGBase
         if ((int)$StorageNode->get('id') !== (int)$Task->get('storagenodeID')) {
             return null;
         }
-        // The endpoint writes under the root path, and the mint and the move
-        // use the FTP path. When they name different folders, the move would
-        // never find what the endpoint wrote.
-        if (rtrim((string)$StorageNode->get('ftppath'), '/')
-            !== rtrim((string)$StorageNode->get('path'), '/')
-        ) {
+        // Legacy tasks have no filesystem identity to prove that distinct
+        // names reach one folder. For a pinned task prepareFolder verifies
+        // the mount and that both names reach the same directory.
+        $pin = (int)$Task->get('capturePathID');
+        if (!$pin && rtrim((string)$StorageNode->get('ftppath'), '/') !== rtrim((string)$StorageNode->get('path'), '/')) {
             return null;
         }
         if (1 !== (int)$StorageNode->get('acceptUpload')
@@ -416,6 +475,20 @@ class UploadToken extends FOGBase
         if ('' === $ip) {
             return null;
         }
-        return ContentToken::nodeConnection($StorageNode, $ip, $io);
+        $connection = ContentToken::nodeConnection($StorageNode, $ip, $io);
+        if (null === $connection || !$pin) {
+            return $connection;
+        }
+        try {
+            $pool = $io['capturePool']((int)$StorageNode->get('id'), $pin);
+        } catch (\RuntimeException $e) {
+            return null;
+        }
+        if ($pool['path'] !== rtrim((string)$StorageNode->get('path'), '/')
+            || $pool['ftppath'] !== rtrim((string)$StorageNode->get('ftppath'), '/')
+        ) {
+            return null;
+        }
+        return $connection + ['pool' => $pool];
     }
 }

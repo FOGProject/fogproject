@@ -140,8 +140,7 @@ class MulticastManager extends FOGService
      */
     public static function droppedTaskIDs(array $taskIDs)
     {
-        // An empty id list can match every row in a filter, so it is never
-        // passed to one.
+        // With no task the query is not needed.
         if (!count($taskIDs)) {
             return [];
         }
@@ -170,8 +169,7 @@ class MulticastManager extends FOGService
      */
     public static function movedTaskIDs(array $taskIDs, int $sessionID)
     {
-        // An empty id list can match every row in a filter, so it is never
-        // passed to one.
+        // With no task the query is not needed.
         if (!count($taskIDs)) {
             return [];
         }
@@ -480,7 +478,9 @@ class MulticastManager extends FOGService
      * The sender reads the image from this node, so this node's copy is the
      * one that must be verified under Require Verified (#2429). Under Warn
      * the session starts and its one line is written, once for the session.
-     * Off returns before the image or the node is loaded.
+     * Off returns before the image or the node is loaded. An archived session
+     * is not asked: the rebuild checked every file of its generation, and
+     * that stands in for the policy, which knows only the current files.
      *
      * @param MulticastTask $curTask     The task about to be started.
      * @param object        $StorageNode This node's row from
@@ -490,7 +490,7 @@ class MulticastManager extends FOGService
      */
     private function _deployPolicyRefusal($curTask, $StorageNode)
     {
-        if (DeployPolicy::isOff()) {
+        if (DeployPolicy::isOff() || null !== $curTask->getSess()->archiveGeneration()) {
             return null;
         }
         $Image = $curTask->getSess()->getImage();

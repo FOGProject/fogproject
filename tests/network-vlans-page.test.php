@@ -17,7 +17,7 @@
  *   C  a removal only of a confirmed row; a confirmation only of an awaiting one
  *   D  network.vlan for the GET, the POST, and the menu entry
  *   E  the handler's own gates, and the audit rows
- *   F  the rows it prints: escaped, with the right button
+ *   F  the rows of the list and what each one allows, the table and the dialogs
  *   G  a message for every code
  *   H  the script
  *
@@ -325,33 +325,75 @@ $t->check(
     && 1 === preg_match('/const VLAN_REQUESTED/', $src('src/Audit/Audit.php'))
 );
 
-// ---- F. The rows it prints --------------------------------------------------
+// ---- F. The rows of the list, the table and the dialogs ---------------------
 $page = (new \ReflectionClass(NetworkManagement::class))->newInstanceWithoutConstructor();
-$printRows = new \ReflectionMethod(NetworkManagement::class, '_vlanRows');
-$printRows->setAccessible(true);
+$listRows = new \ReflectionMethod(NetworkManagement::class, '_vlanRows');
+$listRows->setAccessible(true);
 $evil = $row(7, 70, 'failed');
 $evil['parent'] = '<script>p</script>';
 $evil['address'] = '"><img src=x>';
 $evil['message'] = '<b onclick=1>m</b>';
 $soon = $row(8, 80, 'awaiting');
 $soon['deadline'] = gmdate('Y-m-d H:i:s', time() + 3600);
-$html = $printRows->invoke($page, [$evil, $row(1, 40, 'confirmed'), $soon, $row(3, 43, 'confirmed', 'remove')]);
-$t->check(
-    'F: a value of a row is escaped',
-    false === strpos($html, '<script>') && false === strpos($html, '<img') && false === strpos($html, '<b onclick')
-    && false !== strpos($html, '&lt;script&gt;')
+$sent = ['id' => 9, 'confirm' => true] + $soon;
+$listed = $listRows->invoke(
+    $page,
+    [$evil, $row(1, 40, 'confirmed'), $soon, $row(3, 43, 'confirmed', 'remove'), $sent]
 );
 $t->check(
-    'F: a confirmed row has Remove, an awaiting row has Confirm, a failed row and a removal under way have neither',
-    1 === substr_count($html, 'vlan-remove') && 1 === substr_count($html, 'vlan-confirm')
+    'F: a row holds the plain values, which the script escapes',
+    ['<script>p</script>', '"><img src=x>', '<b onclick=1>m</b>']
+    === [$listed[0]['parent'], $listed[0]['address'], $listed[0]['message']]
 );
 $t->check(
-    'F: an awaiting row shows its seconds left',
-    1 === preg_match('/class="vlan-left" data-left="(\d+)"/', $html, $m) && (int)$m[1] > 0
+    'F: a row has these keys, and the VLAN ID is a number',
+    ['id', 'name', 'parent', 'vid', 'address', 'addressSort', 'state', 'action', 'message', 'left', 'mayConfirm', 'mayRemove']
+    === array_keys($listed[1]) && 40 === $listed[1]['vid'] && 1 === $listed[1]['id']
 );
 $t->check(
-    'F: the interface name is "<parent>.<vid>" in the row, for the Remove button',
-    false !== strpos($html, 'data-name="enp0s8.40"')
+    'F: only an awaiting row with no stored confirmation may be confirmed',
+    [false, false, true, false, false] === array_column($listed, 'mayConfirm')
+);
+$t->check(
+    'F: only a confirmed add may be removed',
+    [false, true, false, false, false] === array_column($listed, 'mayRemove')
+);
+$t->check(
+    'F: an awaiting row has its seconds left, and another row has none',
+    is_int($listed[2]['left']) && $listed[2]['left'] > 0 && null === $listed[1]['left']
+);
+$t->check(
+    'F: an awaiting row with no deadline, or with a bad one, has 0 seconds left',
+    [0, 0] === array_column(
+        $listRows->invoke($page, [$row(2, 41, 'awaiting'), ['deadline' => 'never'] + $row(2, 41, 'awaiting')]),
+        'left'
+    )
+);
+$t->check(
+    'F: the interface name is "<parent>.<vid>" in the row, for the Remove dialog',
+    'enp0s8.40' === $listed[1]['name']
+);
+$t->check(
+    'F: the address sorts by its value without the prefix length, and no address is empty',
+    '4ac280002' === $listed[1]['addressSort']
+    && '' === $listRows->invoke($page, [['address' => ''] + $row(2, 41, 'failed')])[0]['addressSort']
+);
+$table = new \ReflectionMethod(NetworkManagement::class, '_vlansTable');
+$table->setAccessible(true);
+$withAdd = (string)$table->invoke($page, true);
+$noAdd = (string)$table->invoke($page, false);
+$t->check(
+    'F: Add VLAN is there only when FOG can add one, and Remove selected always',
+    1 === substr_count($withAdd, 'id="vlanAdd"') && 0 === substr_count($noAdd, 'id="vlanAdd"')
+    && 1 === substr_count($withAdd, 'id="vlanRemove"') && 1 === substr_count($noAdd, 'id="vlanRemove"')
+);
+$t->check(
+    'F: the yellow line starts hidden, with a whole sentence for each text of the script',
+    1 === preg_match('/<div class="alert alert-warning d-none" id="vlansWaiting"([^>]*)>/', $withAdd, $m)
+    && false !== strpos($m[1], 'data-add="The new VLAN %s waits for confirmation."')
+    && false !== strpos($m[1], 'data-remove="The removal of %s waits for confirmation."')
+    && false !== strpos($m[1], 'data-left="Seconds left to confirm: %d"')
+    && false !== strpos($m[1], 'data-poll-error="The list could not be refreshed. FOG tries again."')
 );
 $parents = NetworkManagement::vlanParents($interfaces, ['enp0s8.40']);
 $t->check(
@@ -407,7 +449,8 @@ $t->check(
     false !== strpos($get, "\$this->_netVlanError('unsupported')")
     && 1 === preg_match("/VLANs are not supported on this system: FOG manages '/", methodBody($pageSrc, '_netVlanError'))
     && 1 === substr_count($pageSrc, 'VLANs are not supported on this system')
-    && 1 === preg_match('/if \(\$supported\) \{\s*\$body \.= self::makeButton\(\s*\'vlanAdd\'/', $get)
+    && false !== strpos($get, '$this->_vlansTable($supported)')
+    && 1 === preg_match('/if \(\$supported\) \{\s*\$modals \.= \$this->_vlanAddModal\(\);/', $get)
     && false !== strpos(methodBody($pageSrc, 'vlanSupported'), "is_dir('/etc/netplan')")
     && false !== strpos(methodBody($pageSrc, 'vlanSupported'), "'/usr/bin/nmcli'")
     && false !== strpos(methodBody($pageSrc, 'vlanSupported'), "'/bin/nmcli'")
@@ -427,7 +470,7 @@ $t->check(
 );
 $t->check(
     'F: Add and Apply are btn-primary float-end, Remove is btn-danger float-end like the other delete modals, the dismiss buttons are btn-outline-secondary float-start',
-    false !== strpos($get, "'btn btn-primary float-end'")
+    false !== strpos(methodBody($pageSrc, '_vlansTable'), "'btn btn-primary float-end'")
     && false !== strpos($addModal, "'btn btn-primary float-end'")
     && false !== strpos(methodBody($pageSrc, '_vlanRemoveModal'), "'btn btn-danger float-end'")
     && 2 === substr_count($addModal . methodBody($pageSrc, '_vlanRemoveModal'), "'btn btn-outline-secondary float-start'")
@@ -502,10 +545,6 @@ $t->check(
     'H: Remove is disabled until the typed name equals the interface name',
     false !== strpos($js, "prop('disabled', \$(this).val() !== removeName)")
     && false !== strpos($js, "typed: \$('#vlan-typed').val()")
-);
-$t->check(
-    'H: the grid body is the server markup, set with html() from the list only',
-    1 === substr_count($js, '.html(') && false !== strpos($js, '.html(data.html)')
 );
 
 $t->finish();

@@ -105,12 +105,12 @@ namespace {
         $userRow['uId'] = 1;
         $userRow['uName'] = 'agentgate';
         $userRow['uAllowAPI'] = 1;
-        $userRow['uAPIToken'] = 'usertoken';
+        $userRow['uAPIToken'] = 'sha256:' . hash('sha256', 'usertoken');
         $db->responder = function ($sql) use ($webroot, $userRow) {
             if (false !== strpos($sql, 'globalSettings')) {
                 return [
                     ['settingKey' => 'FOG_API_ENABLED', 'settingValue' => '1'],
-                    ['settingKey' => 'FOG_API_TOKEN', 'settingValue' => 'servertoken'],
+                    ['settingKey' => 'FOG_API_TOKEN', 'settingValue' => 'sha256:' . hash('sha256', 'servertoken')],
                     ['settingKey' => 'FOG_WEB_ROOT', 'settingValue' => $webroot],
                 ];
             }

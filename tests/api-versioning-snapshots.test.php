@@ -22,7 +22,8 @@
  * ONE golden was edited by hand after the capture: object-not-found.json. Its
  * `type` anchor moved from `#os.not_found` to `#class.not_found`, because the
  * problem-codes docs page has one shared anchor for every entity not-found
- * code. Nothing else in any golden differs from the capture.
+ * code. info-success.json and status-success.json got the new key
+ * `apiVersions` (#4020). list-success.json was captured again (#2850).
  *
  * The OpenAPI document is excluded; it changes by design.
  *

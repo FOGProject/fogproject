@@ -17,6 +17,8 @@
                 responsivePriority: 0,
                 targets: 1
             }
-        ]
+        ],
+        // The node is 'storagegroup' (#4518).
+        noun: 'storage group'
     });
 })(jQuery);

@@ -25,6 +25,8 @@
                 },
                 targets: 3
             }
-        ]
+        ],
+        // The node is 'regprofile' (#4518).
+        noun: 'registration profile'
     });
 })(jQuery);

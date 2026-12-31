@@ -2,6 +2,7 @@
 #
 # A save on an edit page keeps the browser tab title. The save wrote the page
 # heading into document.title, so the tab lost " | FOG Project" until a reload.
+# A page from the menu keeps the server name in front of the title, too.
 #
 # Runs the real fog.common.js in jsdom (tests/lib/fog-page.js).
 #
@@ -51,5 +52,23 @@ page.check('a name with $& is text',
 page.check('a name with two spaces is found in the tab title',
     ['Edit: lab 2 ID: 1 | FOG Project', 'Edit: lab 2 ID: 1'],
     save('Edit: lab  1 ID: 1 | FOG Project', 'Edit: lab  1 ID: 1', 'lab  1', 'lab 2'));
+
+// Opens a page from the menu, on a server with this name.
+function menu(serverName) {
+    const win = page.open('<a class="fog-server-identity" data-label="' + serverName + '"></a>'
+        + '<ul class="sidebar-menu"><li class="nav-item"><a class="nav-link ajax-page-link" id="image"'
+        + ' href="../management/index.php?node=image">Images</a></li></ul><div id="ajaxPageWrapper"></div>');
+    const $ = win.$;
+    $.fx.off = true;
+    $.ajax = () => $.Deferred().resolve('', 'success', {
+        getResponseHeader: name => name === 'X-FOG-PageTitle' ? 'All%20Images%20%7C%20FOG%20Project'
+            : /Stylesheets|JavaScripts/.test(name) ? '[]' : null,
+    }).promise();
+    $('#image')[0].click();
+    return win.document.title;
+}
+
+page.check('a page from the menu keeps the server name', 'Site A \u00b7 All Images | FOG Project', menu('Site A'));
+page.check('a server without a name adds nothing', 'All Images | FOG Project', menu(''));
 page.finish();
 NODEEOF

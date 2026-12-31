@@ -243,12 +243,14 @@ foreach (['off', 'log', 'enforce', 'register'] as $mode) {
 }
 // Register mode: the second computer has a host. Only a serial that differs
 // moves the inventory there. A UUID can be a copied one, so it only refuses.
+// The window is the one of the second computer's own host (#4522).
 foreach ([
-    'only the UUID differs: refused' => [[], ''],
-    'the serial differs: stored on its own host' => [['sysserial' => 'SER-2'], 'Other'],
-] as $label => list($more, $product)) {
+    'only the UUID differs: refused' => [[], '', gmdate('Y-m-d H:i:s')],
+    'the serial differs, its own host is old: refused' => [['sysserial' => 'SER-2'], '', '2026-01-01 00:00:00'],
+    'the serial differs: stored on its own host' => [['sysserial' => 'SER-2'], 'Other', gmdate('Y-m-d H:i:s')],
+] as $label => list($more, $product, $created)) {
     $reset(['sysuuid' => OWN, 'sysserial' => $more ? 'SER-1' : OEM], gmdate('Y-m-d H:i:s'));
-    $pdo->exec("INSERT INTO hosts (hostID, hostName, hostCreateDate) VALUES (2, 'zz-second', '2026-01-01 00:00:00')");
+    $pdo->exec("INSERT INTO hosts (hostID, hostName, hostCreateDate) VALUES (2, 'zz-second', '$created')");
     $pdo->exec("INSERT INTO inventory (iHostID, iSystemUUID) VALUES (2, '" . OTHER . "')");
     $r = $inventory($more);
     $t->check(

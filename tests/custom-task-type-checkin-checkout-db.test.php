@@ -214,8 +214,11 @@ foreach ([
     $t->check("$what checks in ($got)", '##@GO' === $got);
     $stored = $one("SELECT `taskStateID`, `taskNFSMemberID` FROM `tasks` WHERE `taskID` = $id");
     $t->check("$what runs on the master node: " . json_encode($stored), ['3', '2'] === $stored);
-    $size = $one("SELECT `imageSize` FROM `images` WHERE `imageID` = $id");
-    $t->check("check-in of $what clears the old image size: " . json_encode($size), [''] === $size);
+    $size = $one("SELECT `imageSize`, `taskCapturedSize` FROM `images` JOIN `tasks` ON `taskImageID` = `imageID` WHERE `imageID` = $id");
+    $t->check(
+        "check-in of $what keeps the image size, and starts an empty list on the task: " . json_encode($size),
+        ['old size', ''] === $size
+    );
 
     $dev = 'master/dev/' . str_replace(':', '', $mac($id));
     $put("master/image$id", 'the old image');
@@ -330,6 +333,23 @@ $got = $ask('checkout', $id, 'up');
 $t->check("one disk, the boot node is no master at the end: the capture lands ($got)", '##' === $got && "upload $id" === $read("master/image$id"));
 $t->check('no folder of the check is left', [] === glob($root . '/*/dev/.fog-same-disk-*'));
 $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmRootPath` = '$root/small', `ngmFTPPath` = '$root/small' WHERE `ngmID` = 3");
+
+// Its image is on a storage pool of the master, and the task has no pin (#3128).
+$id = $add(2, 2, ['taskForce' => '1']);
+$pdo->exec("INSERT INTO `storageNodePaths` (`snpID`, `snpNodeID`, `snpPath`, `snpFtpPath`) VALUES (1, 2, '/pool', '/pool')");
+$pdo->exec("INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES ($id, 2, 1)");
+$got = $ask('checkin', $id, 'up');
+$t->check(
+    "a capture past the pool of its image does not check in ($got)",
+    0 === strpos($got, 'This capture does not go to the storage pool that its image uses')
+);
+$stored = $one("SELECT `taskStateID`, `imageSize` FROM `tasks` JOIN `images` ON `imageID` = `taskImageID` WHERE `taskID` = $id");
+$t->check(
+    'and it does not start, and the image keeps its size: ' . json_encode($stored),
+    '3' !== $stored[0] && 'old size' === $stored[1]
+);
+$pdo->exec('DELETE FROM `imageOnNode`');
+$pdo->exec('DELETE FROM `storageNodePaths`');
 
 // -------------------------------------------------------- 2 and 3. A deploy
 
