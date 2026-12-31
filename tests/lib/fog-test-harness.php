@@ -251,6 +251,16 @@ class FogFakePdo
     }
 
     /**
+     * PDO::lastInsertId(). This handle stores no row.
+     *
+     * @return string
+     */
+    public function lastInsertId()
+    {
+        return '0';
+    }
+
+    /**
      * The backticked column names a SELECT asks for.
      *
      * @param string $sql the statement

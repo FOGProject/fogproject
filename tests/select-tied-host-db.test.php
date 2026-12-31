@@ -4,8 +4,10 @@
  * on the Pending Agents page and over the API (#4510).
  *
  * THE RISK. The selected host gets the key of the agent. A host outside the
- * tie, or one of another site, must never get it, and the answer must not
- * tell the two apart. A failed read is no permission.
+ * tie, or one that the person may not see, must never get it, and the answer
+ * must not tell the two apart. A failed read is no permission. A request whose
+ * MACs name a host of another site is not there for the person (#4519). A
+ * plugin can hide one host of a request that is there.
  *
  * The world is the one of lib/site-walk.php. Request 3 has no host. Hosts 1
  * and 3 are of the north, host 2 of the south. The signer is a `sudo` of this
@@ -169,10 +171,20 @@ foreach ($ways as $way => $approve) {
 
     $seed($crossSite);
     $before = $stored();
-    $hidden = $approve(2, 2);
-    $refused('a tied host of another site', $hidden, $notOne, 409);
-    $t->check("$way: a hidden host reads as one outside the tie", $hidden === $approve(2, 3) && $hidden === $outside);
-    $refused('a tied host that a plugin refuses', $approve(2, 1, ['refuse' => 1]), $notOne, 409);
+    $missing = $approve(2, 1, [], 4711);
+    foreach (['the host of the own site' => 1, 'the host of the other site' => 2, 'no host' => null] as $what => $select) {
+        $got = $approve(2, $select);
+        $t->check(
+            "$way, a tie with a host of another site, $what: as a missing request, got " . json_encode($got),
+            404 === $got[0] && $got === $missing && $before === $stored()
+        );
+    }
+
+    $seed($tied);
+    $before = $stored();
+    $hidden = $approve(2, 1, ['refuse' => 1]);
+    $refused('a tied host that a plugin refuses', $hidden, $notOne, 409);
+    $t->check("$way: a hidden host reads as one outside the tie", $hidden === $approve(2, 2) && $hidden === $outside);
     // The rule of one host. It answers "no" for a failed read.
     $logged();
     $refused(
@@ -201,8 +213,7 @@ foreach ($ways as $way => $approve) {
     if ('page' === $way) {
         $refused('a second host joined after the dialog', $approve(1, 1, ['compared' => [1]]), $notOne, 409);
         $refused('the page sent no hosts', $approve(1, 1, ['compared' => []]), $notOne, 409);
-        $seed($two, [$joins . 2]);
-        $got = $approve(2, 1, ['compared' => [1]]);
+        $got = $approve(2, 1, ['compared' => [1], 'refuse' => 3]);
         $t->check('page, a hidden host joined: nothing tells it, got ' . json_encode($got), 'issued 1' === $row());
     } else {
         $got = $approve(1, 1);
@@ -354,7 +365,9 @@ $t->check('the dialog writes nothing', $before === $stored());
 
 $seed($crossSite);
 $got = $dialog(2);
-$t->check('a person of one site sees no host of the other, got ' . json_encode($got['names']), [1 => 'north-1'] === $got['names']);
+$gone = $dialog(2, [], 4711);
+unset($got['instance'], $gone['instance']);
+$t->check('a tie with a host of another site: as a missing request, got ' . json_encode($got), 404 === $got['status'] && [] === $got['names'] && $got === $gone);
 $got = $dialog(1, ['fail' => 'FROM `hostMAC`']);
 $t->check("a failed read is an error, got {$got['status']} {$got['error']}", 500 === $got['status'] && false === strpos($got['error'], 'this read fails'));
 
@@ -369,21 +382,21 @@ $got = $dialog(1, [], 4711);
 $t->check("no such request: got {$got['status']} {$got['error']}", 404 === $got['status']);
 
 // A person whose sites limit them must not learn that a hidden host is there.
+// A plugin hides host 3.
 $directory = ['_directoryIdentity' => ['required' => true]];
-$gone = 'DELETE FROM `hostMAC` WHERE `hmHostID` = 2';
+$second = "INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (4, '02:00:00:00:00:a4', 1)";
+$gone = 'DELETE FROM `hostMAC` WHERE `hmHostID` = 3';
 foreach (
     [
-        'a tie, one host shown' => $crossSite,
-        'a tie, two hosts shown' => ['macs' => ['02:00:00:00:00:a1', '02:00:00:00:00:a2', '02:00:00:00:00:a3']],
-        'one host, none shown' => ['macs' => ['02:00:00:00:00:a2']],
-        'a tie, the directory feature' => $crossSite + $directory,
-        'one host, the directory feature' => ['macs' => ['02:00:00:00:00:a2']] + $directory,
+        'a tie, one host shown' => $tied,
+        'a tie, two hosts shown' => ['macs' => ['02:00:00:00:00:a1', '02:00:00:00:00:a3', '02:00:00:00:00:a4']],
+        'a tie, the directory feature' => $tied + $directory,
     ] as $what => $identity
 ) {
-    $seed($identity);
-    $with = $dialog(2);
-    $seed($identity, [$gone]);
-    $without = $dialog(2);
+    $seed($identity, [$second]);
+    $with = $dialog(2, ['refuse' => 3]);
+    $seed($identity, [$second, $gone]);
+    $without = $dialog(2, ['refuse' => 3]);
     $t->check("$what: the same with and without the hidden host, got " . json_encode([$with, $without]), 200 === $with['status'] && $with === $without);
     $t->check("$what: the text says what is shown", false !== strpos($with['text'], 'FOG shows only the hosts that you can reach.'));
     $t->check("$what: can one be selected", $with['selectable'] === (!isset($identity['_directoryIdentity']) && [] !== $with['names']));
@@ -402,13 +415,23 @@ $t->check('no tie and one host: it is offered', [2 => 'south-1'] === $got['names
 $hidden = $dialog(2);
 $seed(['macs' => ['02:00:00:00:00:cc']]);
 $none = $dialog(2);
-$t->check('a hidden host reads as no host: ' . $hidden['text'], $hidden === $none && [] === $none['names'] && false === $none['selectable'] && '' !== $none['text']);
+unset($hidden['instance'], $none['instance']);
+$t->check('a host of another site reads as no host, got ' . json_encode($hidden), $hidden === $none && 404 === $none['status']);
+$seed(['macs' => ['02:00:00:00:00:a3']]);
+$got = $dialog(2, ['refuse' => 3]);
+$t->check('a hidden host alone: none is offered, got ' . $got['text'], [] === $got['names'] && false === $got['selectable'] && '' !== $got['text']);
+$seed(['macs' => ['02:00:00:00:00:cc']]);
 $got = $dialog();
 $t->check('nothing matches: ' . $got['text'], [] === $got['names'] && false !== strpos($got['text'], 'No host matches this computer now.'));
 
-$seed(['macs' => ['02:00:00:00:00:cc']], ["INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (4, '02:00:00:00:00:cc', 1)"]);
-$got = $dialog();
-$t->check('a pending host holds the MAC: ' . $got['text'], [] === $got['names'] && false !== strpos($got['text'], 'belongs to a pending host'));
+foreach (['the directory feature' => $directory, 'no directory feature' => []] as $what => $more) {
+    $seed(['macs' => ['02:00:00:00:00:cc']] + $more, ["INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (4, '02:00:00:00:00:cc', 1)"]);
+    $got = $dialog();
+    $t->check(
+        "a pending host holds the MAC, $what: " . $got['text'],
+        [] === $got['names'] && false === $got['selectable'] && false !== strpos($got['text'], 'belongs to a pending host')
+    );
+}
 
 // A temporary maintenance host gives the MAC back without an admin.
 $pdo->exec('UPDATE `hosts` SET `hostMaintenanceOnly` = 1 WHERE `hostID` = 4');

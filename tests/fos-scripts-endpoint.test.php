@@ -95,6 +95,9 @@ $fifo($g1 . '/postdownload/fifo');
 $put($g1 . '/postdownload/bad' . "\x01" . 'name', 'x');
 mkdir($store . '/2/postinit', 0777, true);
 mkdir($store . '/2/postdownload', 0777, true);
+// The import of the upgrade has run.
+$done = $store . '/' . FosScriptStore::DONE;
+$put($done);
 
 $existing = [1, 2, 3, 4];
 $effective = [3 => 1];
@@ -234,6 +237,26 @@ $t->check(
     '200: a group with no folders lists no file',
     200 === $r['status'] && '{"dir":"postinitscripts","files":[]}' === $r['body']
 );
+// Before the import of the upgrade has ended, that answer would hide the
+// scripts that are still on the share.
+unlink($done);
+foreach (['scripts', 'script'] as $op) {
+    $r = $ask(['op' => $op, 'tree' => 'postinit', 'group' => '4', 'path' => 'fog.postinit']);
+    $t->check(
+        "503: a group with no folders, before the import has run ($op)",
+        503 === $r['status'] && 'unavailable' === $r['body']
+    );
+}
+$r = $ask(['op' => 'scripts', 'tree' => 'postinit', 'group' => '3']);
+$t->check('a group that is imported is served before the marker is there', 200 === $r['status']);
+FosScriptStore::useRoot($base . '/no-store');
+$r = $ask(['op' => 'scripts', 'tree' => 'postinit', 'group' => '4']);
+$t->check(
+    '200: a server whose store was skipped lists no file',
+    200 === $r['status'] && '{"dir":"postinitscripts","files":[]}' === $r['body']
+);
+FosScriptStore::useRoot($store);
+$put($done);
 // Group 3 is associated and not primary: it reads group 1's set.
 $r = $ask(['op' => 'scripts', 'tree' => 'postdownload', 'group' => '3']);
 $t->check(
@@ -324,6 +347,52 @@ $existing[] = 8;
 symlink('1', $store . '/8');
 $r = $ask(['op' => 'script', 'tree' => 'postinit', 'group' => '8', 'path' => 'fog.postinit']);
 $t->check('op=script 404: a group folder that is a symlink', 404 === $r['status']);
+
+// 500: the group or its set could not be read (#4530). Not another set, not
+// "no such group", and not the 503 that FOS prints as "is not imported".
+$unread = [
+    'effective' => function (int $id, string $tree): int {
+        throw new \RuntimeException('not read');
+    },
+    'groupExists' => function (int $id): bool {
+        throw new \RuntimeException('not read');
+    },
+];
+foreach ($unread as $seam => $fails) {
+    foreach (['scripts', 'script'] as $op) {
+        try {
+            $r = FosScriptsEndpoint::handle(
+                ['op' => $op, 'tree' => 'postinit', 'group' => '1', 'path' => 'fog.postinit'],
+                [$seam => $fails] + $io
+            );
+        } catch (\RuntimeException $e) {
+            $r = [];
+        }
+        $t->check(
+            "500: a failed read of $seam ($op)",
+            ['status' => 500, 'type' => 'text/plain', 'body' => 'unavailable'] === $r
+        );
+    }
+}
+
+// 500: a store that the web user may not open. Its marker and its folders look
+// missing, so an imported group would read as not imported.
+if (function_exists('posix_geteuid') && 0 === posix_geteuid()) {
+    echo "SKIP the closed store checks: root may open every folder\n";
+} else {
+    chmod($store, 0600);
+    clearstatcache();
+    foreach (['scripts', 'script'] as $op) {
+        $r = $ask(['op' => $op, 'tree' => 'postinit', 'group' => '1', 'path' => 'fog.postinit']);
+        $t->check(
+            "500: a store that the web user may not open, with one fault line that names it ($op)",
+            500 === $r['status'] && 'unavailable' === $r['body']
+            && 1 === count($r['faults']) && false !== strpos($r['faults'][0], $store)
+        );
+    }
+    chmod($store, 0777);
+    clearstatcache();
+}
 
 // The entry point takes no credential and reads only the four values.
 $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/service/fosscripts.php');

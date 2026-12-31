@@ -82,7 +82,7 @@ if (!preg_match('#self::_pinSessionZone\(\);#', $pdodb)) {
 // SYSTEM.
 if (!preg_match(
     '#function _pinSessionZone\(\).*?'
-    . '\$rows = \$st->fetchAll\(\\\\PDO::FETCH_NUM\);\s*'
+    . '\$rows = \$st->fetchAll\(\\\\PDO::FETCH_ASSOC\);\s*'
     . '\$st->closeCursor\(\);.*?'
     . 'SET SESSION time_zone = \'\+00:00\'#s',
     $pdodb

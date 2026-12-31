@@ -637,9 +637,11 @@ that shows a stored PIN again and `/oauth/token` are not in that decision.
 - **The bodies differ from v1 in three points.** `expires` is `expiresTime`, with a zone in
   both directions. `uses` of a token is null for no limit, and the -1 of v1 is
   refused. A field of a body that is wrong is a 422 with its name.
-- **`GET /agent-enrollments` shows less than v1.** A request whose host is
-  outside the sites of the caller is not shown and not counted. A request with
-  no host is shown. `conflictHosts` leaves out a host the caller may not see.
+- **`GET /agent-enrollments` shows what v1 shows.** A request whose host is
+  outside the sites of the caller is not shown and not counted. One with no
+  host is shown when a host in those sites, and no host outside them, has one of
+  its MAC addresses (#4519). `conflictHosts` leaves out a host the caller may
+  not see.
 - An id in a body that the caller may not see is the 422 of an id that is not
   there. The text is the same.
 
