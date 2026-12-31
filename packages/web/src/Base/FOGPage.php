@@ -3582,10 +3582,16 @@ abstract class FOGPage extends FOGBase
                         // Confirmation, not a password: the confirm button
                         // names how many items go, and that is the check.
                         // A type Recently Deleted keeps can be restored (#3158).
+                        // Menu items have a list of their own (#4518), and
+                        // its node is not a type name of the bin.
                         '<p>' . (
-                            isset(RecycleBin::types()[$node])
-                                ? _('The selected items go to Recently Deleted. You can restore them from there.')
-                                : _('This cannot be undone.')
+                            'ipxe' === $node
+                                ? _('The selected items go to Deleted Menu Items. You can restore them from there.')
+                                : (
+                                    isset(RecycleBin::types()[$node])
+                                        ? _('The selected items go to Recently Deleted. You can restore them from there.')
+                                        : _('This cannot be undone.')
+                                )
                         ) . '</p>'
                         . (
                             in_array($node, ['snapin', 'image', 'group']) ?
