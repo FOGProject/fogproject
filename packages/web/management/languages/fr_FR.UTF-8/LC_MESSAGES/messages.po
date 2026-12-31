@@ -19382,7 +19382,7 @@ msgid "Restore this version"
 msgstr "Version de l'agent souhaitée"
 
 #, php-format
-msgid "Restore this version of %s? The script on the storage node is replaced, and any unsaved changes in the editor are lost."
+msgid "Restore this version of %s? The script on the FOG server is replaced, and any unsaved changes in the editor are lost."
 msgstr ""
 
 #, fuzzy

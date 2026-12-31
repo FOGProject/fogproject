@@ -19961,8 +19961,8 @@ msgid "Restore this version"
 msgstr "Diese Version wiederherstellen"
 
 #, php-format
-msgid "Restore this version of %s? The script on the storage node is replaced, and any unsaved changes in the editor are lost."
-msgstr "Diese Version von %s wiederherstellen? Das Skript auf dem Speicherknoten wird ersetzt. Ungespeicherte Änderungen im Editor gehen verloren."
+msgid "Restore this version of %s? The script on the FOG server is replaced, and any unsaved changes in the editor are lost."
+msgstr "Diese Version von %s wiederherstellen? Das Skript auf dem FOG-Server wird ersetzt. Ungespeicherte Änderungen im Editor gehen verloren."
 
 msgid "Restored"
 msgstr "Wiederhergestellt"
