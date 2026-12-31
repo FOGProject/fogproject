@@ -292,6 +292,18 @@ class Host extends FOGController
         ON `hosts`.`hostID` = `hostMAC`.`hmHostID`
         AND `hostMAC`.`hmPrimary` = '1'";
     /**
+     * Whether a MAC stays with the host that has it. See keepMacOwners().
+     *
+     * @var bool
+     */
+    private $_keepMacOwners = false;
+    /**
+     * The MACs the last write left out. See keptMacs().
+     *
+     * @var array
+     */
+    private $_keptMacs = [];
+    /**
      * Display val storage
      *
      * @var array
@@ -527,10 +539,15 @@ class Host extends FOGController
         // Propagate a failed write rather than reporting success; the
         // association work below has no row to attach to either. See
         // tests/save-propagates-failure.test.php.
+        $isNew = (int)$this->get('id') < 1;
         if (!parent::save()) {
             return false;
         }
-        if (array_key_exists('mac', $this->data)) {
+        if ($this->_keepMacOwners) {
+            if (!$this->_saveUnheldPrimary($isNew)) {
+                return false;
+            }
+        } elseif (array_key_exists('mac', $this->data)) {
             // A failed primary MAC write is a failed save, as the host row's
             // is above: a caller must not report a host with no primary MAC
             // as registered (#2968). The host row itself stays written.
@@ -2570,6 +2587,9 @@ class Host extends FOGController
         }
         $addArray = array_map([self::class, 'macToLower'], $addArray);
         $addArray = self::parseMacList($addArray);
+        if ($this->_keepMacOwners) {
+            return $this->_addUnheldMacs((array)$addArray, false);
+        }
         $insert_fields = ['hostID', 'mac'];
         $insert_values = [];
         foreach ((array)$addArray as &$mac) {
@@ -2613,7 +2633,12 @@ class Host extends FOGController
      * A MAC this host already owns is not returned. The MACs come back
      * lower-cased, as parseMacList() normalizes them.
      *
+     * A failed read throws. An empty list would say that each MAC is free
+     * (#4508).
+     *
      * @param array $macs the MACs to check
+     *
+     * @throws \RuntimeException when the owners cannot be read
      *
      * @return array
      */
@@ -2640,6 +2665,11 @@ class Host extends FOGController
             )
             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
             ->get();
+        if (self::$DB->error) {
+            throw new \RuntimeException(
+                _('FOG could not check which hosts have these MAC addresses. Please try again.')
+            );
+        }
         $owned = [];
         foreach ((array)$rows as $row) {
             if (is_array($row) && isset($row['hmMAC'])) {
@@ -2647,6 +2677,131 @@ class Host extends FOGController
             }
         }
         return array_values(array_unique($owned));
+    }
+    /**
+     * Makes this object leave a MAC with the host that has it (#4508).
+     *
+     * For a registration: the computer that sends a MAC proves nothing about
+     * it. save(), addMAC() and addPendMAC() then write each MAC with a plain
+     * INSERT, so no check before the write is needed to protect a MAC. Without
+     * this mode they upsert, which moves a MAC that another host has.
+     *
+     * save() of a new host throws DuplicateKey when its primary MAC is taken,
+     * and removes the host it just made. addMAC() and addPendMAC() leave a
+     * taken MAC out: see keptMacs().
+     *
+     * @return object
+     */
+    public function keepMacOwners()
+    {
+        $this->_keepMacOwners = true;
+        return $this;
+    }
+    /**
+     * The MACs the last addMAC() or addPendMAC() left out, because a host has
+     * them already. That host can be this one. Only with keepMacOwners().
+     *
+     * @return array
+     */
+    public function keptMacs()
+    {
+        return $this->_keptMacs;
+    }
+    /**
+     * Removes a host that a registration made but could not complete.
+     *
+     * A removal that fails is logged and not thrown. asValue() stops the
+     * router from ending the request with an error status: a FOG client needs
+     * a 200 to read the answer.
+     *
+     * @return void
+     */
+    public function removeHalfMade()
+    {
+        try {
+            Route::asValue(function () {
+                $this->destroy();
+            });
+        } catch (\Exception $e) {
+            self::logFault($e->getMessage());
+        }
+        $this->set('id', 0);
+    }
+    /**
+     * Stores one MAC on this host with a plain INSERT.
+     *
+     * @param mixed $mac    the MAC
+     * @param array $fields more fields of the row
+     *
+     * @throws DuplicateKey when a host has the MAC, this one included
+     *
+     * @return bool false when the write failed
+     */
+    private function _insertMac($mac, array $fields)
+    {
+        $Row = (new MACAddressAssociation())
+            ->set('hostID', $this->get('id'))
+            ->set('mac', (string)$mac)
+            ->plainInsert();
+        foreach ($fields as $field => $value) {
+            $Row->set($field, $value);
+        }
+        return (bool)$Row->save();
+    }
+    /**
+     * save()'s write of the primary MAC with keepMacOwners().
+     *
+     * @param bool $isNew whether this save made the host row
+     *
+     * @throws DuplicateKey when a new host finds its MAC taken
+     *
+     * @return bool false when the write failed
+     */
+    private function _saveUnheldPrimary($isNew)
+    {
+        if (!array_key_exists('mac', $this->data)) {
+            return true;
+        }
+        try {
+            $saved = $this->_insertMac($this->get('mac'), ['primary' => '1']);
+        } catch (DuplicateKey $e) {
+            if (!$isNew) {
+                // The row of this host, or a MAC that an admin just moved.
+                return true;
+            }
+            $this->removeHalfMade();
+            throw $e;
+        }
+        if (!$saved && $isNew) {
+            $this->removeHalfMade();
+        }
+        return $saved;
+    }
+    /**
+     * addMAC() and addPendMAC() with keepMacOwners().
+     *
+     * @param array $macs    the MACs, from parseMacList()
+     * @param bool  $pending whether an admin must approve them
+     *
+     * @throws \Exception when a write fails
+     *
+     * @return object
+     */
+    private function _addUnheldMacs(array $macs, $pending)
+    {
+        $this->_keptMacs = [];
+        foreach ($macs as $mac) {
+            try {
+                $saved = $this->_insertMac($mac, ['pending' => $pending ? '1' : '0']);
+            } catch (DuplicateKey $e) {
+                $this->_keptMacs[] = (string)$mac;
+                continue;
+            }
+            if (!$saved) {
+                throw new \Exception(_('A MAC address could not be stored.'));
+            }
+        }
+        return $this;
     }
     /**
      * Removes additional macs
@@ -2709,6 +2864,9 @@ class Host extends FOGController
         }
         $mac = array_map([self::class, 'macToLower'], $mac);
         $mac = self::parseMacList($mac);
+        if ($this->_keepMacOwners) {
+            return $this->_addUnheldMacs((array)$mac, true);
+        }
         $insert_fields = ['hostID', 'mac', 'pending'];
         $insert_values = [];
         foreach ((array)$mac as &$m) {

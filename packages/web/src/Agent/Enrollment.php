@@ -910,10 +910,10 @@ class Enrollment extends FOGBase
         // One spelling for each MAC, without the ones the pending MAC filter
         // refuses, as addMAC() and addPriMAC() store them.
         $macs = array_values(array_unique(array_map('strval', self::parseMacList($macs))));
-        $kept = (new Host())->macsOwnedElsewhere($macs);
-        if (self::$DB->error) {
-            // query() records a failed read and does not throw, and the
-            // empty answer would read as "every MAC is free".
+        try {
+            $kept = (new Host())->macsOwnedElsewhere($macs);
+        } catch (\RuntimeException $e) {
+            // The owners could not be read (#4508): the agent tries again.
             throw new \RuntimeException('enrollment_host_save_failed', 409);
         }
         $macs = array_values(array_diff($macs, $kept));

@@ -183,17 +183,20 @@ $t->check(
     'AUTOPOP registration inserts one host row (got ' . $world->hostInserts . ')',
     1 === $world->hostInserts
 );
-$wrote = false;
-foreach ($world->sql as $q) {
-    // addMAC() is the only writer of this column list (the primary also
-    // sets hmPrimary); the MAC value is an object, so it is not in the text.
-    if (0 === stripos(ltrim($q), 'INSERT INTO `hostMAC` (`hmHostID`,`hmMAC`)')
-        && false !== strpos($q, '"hostID_0":1')
-    ) {
-        $wrote = true;
-    }
-}
-$t->check('AUTOPOP registration writes the secondary MAC to hostMAC', $wrote);
+// The hostMAC rows for an additional MAC: only the primary sets hmPrimary.
+// Each is a plain INSERT, which cannot move a MAC (#4508).
+$addMacInserts = function () use ($world) {
+    return count(array_filter($world->sql, static function ($q) {
+        return 0 === stripos(ltrim($q), 'INSERT INTO `hostMAC`')
+            && false === strpos($q, 'hmPrimary')
+            && false === strpos($q, 'ON DUPLICATE KEY')
+            && 1 === preg_match('/"[^"]*hmHostID[^"]*":1\b/', $q);
+    }));
+};
+$t->check(
+    'AUTOPOP registration writes the secondary MAC to hostMAC (got ' . $addMacInserts() . ')',
+    1 === $addMacInserts()
+);
 
 // Row 45: an additional MAC another host owns is dropped, not moved. The
 // reply and the one host insert are as before.
@@ -204,15 +207,6 @@ $autopop = [
     'FOG_QUICKREG_PROD_KEY_BIOS' => '0',
 ];
 $mac3 = '52:54:00:24:98:a3';
-$addMacInserts = function () use ($world) {
-    $n = 0;
-    foreach ($world->sql as $q) {
-        if (0 === stripos(ltrim($q), 'INSERT INTO `hostMAC` (`hmHostID`,`hmMAC`)')) {
-            $n += substr_count($q, '"hostID_');
-        }
-    }
-    return $n;
-};
 $world->ownedElsewhere = [$mac2];
 $out = $register([$mac2], $autopop);
 $t->check(
