@@ -544,7 +544,8 @@ class NodeReportOps extends FOGBase
      * unchanged. With `create` the row is made, and the host must have none.
      * Without it the row must exist, and a serial or the asset tag is written
      * only where the stored one is empty. The UUID and the memory fingerprint
-     * replace, as they do on the main server.
+     * replace, as they do on the main server. A pending host gets nothing
+     * (#4509): the machine that booted has no login.
      *
      * @param array $op The operation.
      *
@@ -569,7 +570,7 @@ class NodeReportOps extends FOGBase
             return self::no();
         }
         $Host = new Host($id);
-        if (!$Host->isValid()) {
+        if (!$Host->isValid() || $Host->get('pending')) {
             return self::no();
         }
         $Inventory = $Host->get('inventory');

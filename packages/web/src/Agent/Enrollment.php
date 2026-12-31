@@ -281,6 +281,7 @@ class Enrollment extends FOGBase
                     // may be valid now, or the deploy that vouches for this host
                     // may have finished since the agent first asked.
                     self::_bindFromStoredIdentity($Row);
+                    self::_conflictOnPendingHost($Row);
                     $Row->save();
                     $via = self::_autoApproval($Row, $token);
                     if ($via) {
@@ -587,7 +588,7 @@ class Enrollment extends FOGBase
      */
     private static function _resolve(array $identity, array $macs, $os)
     {
-        if (count((array)($identity['macs'] ?? [])) > MachineIdentity::MAX_MACS) {
+        if (null === MachineIdentity::sentMacs($identity['macs'] ?? [])) {
             return [0, self::REASON_CONFLICT];
         }
         $smbiosID = null;
@@ -657,20 +658,25 @@ class Enrollment extends FOGBase
     /**
      * Revalidate a feature-bound request before issuance.
      *
-     * @param AgentEnrollment $row the request
+     * A MAC alone may name the pending host the row is bound to when an admin
+     * approves it, or when the row made that host (#4509).
+     *
+     * @param AgentEnrollment $row  the request
+     * @param bool            $auto whether no admin decides
      *
      * @throws \RuntimeException 409 when the identity no longer resolves to the row's host
      *
      * @return void
      */
-    public static function guardDirectoryIdentity(AgentEnrollment $row)
+    public static function guardDirectoryIdentity(AgentEnrollment $row, $auto = false)
     {
         $identity = json_decode((string)$row->get('identity'), true) ?: [];
         $meta = $identity['_directoryIdentity'] ?? [];
         if (empty($meta['required'])) {
             return;
         }
-        $resolved = MachineIdentity::resolve($identity, true);
+        $macMayNameBoundHost = !$auto || self::REASON_UNKNOWN === $row->get('reason');
+        $resolved = MachineIdentity::resolve($identity, true, $macMayNameBoundHost ? (int)$row->get('hostID') : 0);
         if ('resolved' !== $resolved['status'] || $resolved['host_id'] !== (int)$row->get('hostID')) {
             throw new \RuntimeException('enrollment_identity_unresolved', 409);
         }
@@ -756,6 +762,40 @@ class Enrollment extends FOGBase
     }
 
     /**
+     * Makes a waiting request an identity conflict when only a MAC ties it to
+     * a pending host that it did not make (#4509).
+     *
+     * First contact binds no request that way. This is for a row an older
+     * version bound, and for a host whose hardware no longer matches. The
+     * host stays on the row, so an admin can still approve it.
+     *
+     * @param AgentEnrollment $Row the pending request
+     *
+     * @return void
+     */
+    private static function _conflictOnPendingHost(AgentEnrollment $Row)
+    {
+        $hostID = (int)$Row->get('hostID');
+        // An unknown-host row made its host. The other two wait for an admin.
+        $skip = [self::REASON_UNKNOWN, self::REASON_CONFLICT, self::REASON_REMOVED];
+        if ($hostID < 1
+            || in_array($Row->get('reason'), $skip, true)
+            || !(new Host($hostID))->get('pending')
+        ) {
+            return;
+        }
+        $identity = json_decode((string)$Row->get('identity'), true) ?: [];
+        if (empty($identity['_directoryIdentity']['required'])
+            || 'conflict' !== MachineIdentity::resolve($identity, true)['status']
+            || $hostID !== MachineIdentity::resolve($identity, true, $hostID)['host_id']
+        ) {
+            return;
+        }
+        $Row->set('reason', self::REASON_CONFLICT);
+        self::_audit($Row, 'waiting: identity-conflict, only a MAC address names the pending host ' . $hostID);
+    }
+
+    /**
      * The two approvals that need no click. Returns the via, or '' when
      * the request has to wait for an admin.
      *
@@ -785,7 +825,7 @@ class Enrollment extends FOGBase
         )) {
             return '';
         }
-        self::guardDirectoryIdentity($Row);
+        self::guardDirectoryIdentity($Row, true);
         if ('' !== $token && self::_consumeToken($token)) {
             return self::VIA_TOKEN;
         }
@@ -1208,6 +1248,9 @@ class Enrollment extends FOGBase
     /**
      * Validated, lower-cased, de-duplicated MACs from the request.
      *
+     * Each keeps its separators: a MAC with dashes finds no approved host in
+     * _resolve(), and must not start to.
+     *
      * @param mixed $macs whatever the agent sent
      *
      * @return array
@@ -1216,8 +1259,8 @@ class Enrollment extends FOGBase
     {
         $out = [];
         foreach ((array)$macs as $mac) {
-            $mac = strtolower(trim((string)$mac));
-            if (filter_var($mac, FILTER_VALIDATE_MAC)) {
+            if (null !== MachineIdentity::normalMac($mac)) {
+                $mac = strtolower(trim($mac));
                 $out[$mac] = $mac;
             }
         }

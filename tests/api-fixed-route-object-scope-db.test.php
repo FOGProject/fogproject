@@ -263,4 +263,44 @@ foreach ($routes as $label => $route) {
         !in_array($r['status'], [401, 403, 404], true)
     );
 }
+// Two sites, and agent requests with no host (#4519). User 1 is of site 10.
+// Request 21 has a MAC of a host there, 22 one of the other site, 23 none.
+foreach ([
+    'DELETE FROM `agentEnrollment`',
+    "INSERT INTO `sites` (`siteID`, `siteName`) VALUES (10, 'north'), (11, 'south')",
+    'INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (10, 1)',
+    "INSERT INTO `hosts` (`hostID`, `hostName`) VALUES (21, 'north-1'), (22, 'south-1')",
+    'INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (10, 21), (11, 22)',
+    "INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (21, '02:45:19:00:00:21', 1), (22, '02:45:19:00:00:22', 1)",
+    'INSERT INTO `agentEnrollment` (`aeID`, `aeFingerprint`, `aeCSR`, `aeIdentity`, `aeState`) VALUES '
+        . "(21, 'f21', 'c', '{\"macs\":[\"02:45:19:00:00:21\"]}', 'pending'), "
+        . "(22, 'f22', 'c', '{\"macs\":[\"02:45:19:00:00:22\"]}', 'pending'), (23, 'f23', 'c', '{}', 'pending')",
+] as $sql) {
+    $pdo->exec($sql);
+}
+// The agent routes have no /api/v1 form.
+foreach ([1 => [21], 2 => [21, 22, 23]] as $who => $want) {
+    $r = $ask(['GET', 'agent/enrollments', '', null], '/fog/', '', $who);
+    $ids = array_column((array)(json_decode($r['body'], true)['data'] ?? []), 'id');
+    $t->check(
+        "user $who lists the agent requests " . json_encode($want) . ", got {$r['status']} " . json_encode($ids),
+        $want === array_map('intval', $ids)
+    );
+}
+foreach (['approve', 'deny'] as $what) {
+    $before = $state();
+    $miss = $ask(['POST', "agent/enrollment/999/$what", '', null], '/fog/', '');
+    foreach ([22, 23] as $id) {
+        $r = $ask(['POST', "agent/enrollment/$id/$what", '', null], '/fog/', '');
+        $t->check(
+            "$what of request $id is answered as a missing one (got {$r['status']} {$r['body']})",
+            404 === $r['status'] && $miss['body'] === $r['body'] && $before === $state()
+        );
+    }
+}
+$r = $ask(['POST', 'agent/enrollment/21/deny', '', null], '/fog/', '');
+$t->check(
+    "deny of the site's own request works (got {$r['status']} {$r['body']})",
+    200 === $r['status'] && 'denied' === $pdo->query('SELECT `aeState` FROM `agentEnrollment` WHERE `aeID` = 21')->fetchColumn()
+);
 $t->finish();

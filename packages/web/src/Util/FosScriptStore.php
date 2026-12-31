@@ -15,6 +15,9 @@ declare(strict_types=1);
 
 namespace FOG\Util;
 
+use FOG\Base\FOGBase;
+use FOG\Db\PDODB;
+
 /**
  * The script store, ${fogprogramdir}/fos-scripts/ (default /opt/fog/fos-scripts/).
  *
@@ -161,10 +164,16 @@ final class FosScriptStore
      * The group whose set a group uses for one tree.
      *
      * Read from the built-in sync item of the tree and its group rows. A
-     * missing item gives the group's own set.
+     * missing item gives the group's own set. So does a missing table: an old
+     * database before its update.
+     *
+     * After a failed read the group's own set would be a guess, and FOS would
+     * run the wrong scripts as root (#4530).
      *
      * @param int    $groupID The group.
      * @param string $tree    postinit or postdownload.
+     *
+     * @throws \RuntimeException When the item could not be read.
      *
      * @return int
      */
@@ -174,15 +183,22 @@ final class FosScriptStore
             return $groupID;
         }
         try {
-            $item = StorageScripts::syncPathFor($tree);
-            return self::effectiveFrom(
-                $groupID,
-                (array)$item->get('storagegroups'),
-                (int)$item->getPrimaryStorageGroup()->get('id')
-            );
+            return PDODB::readOrFail(static function () use ($groupID, $tree): int {
+                $item = StorageScripts::syncPathFor($tree);
+                return self::effectiveFrom(
+                    $groupID,
+                    (array)$item->get('storagegroups'),
+                    (int)$item->getPrimaryStorageGroup()->get('id')
+                );
+            });
+        } catch (\RuntimeException $e) {
+            if (!FOGBase::tableIsMissing()) {
+                throw $e;
+            }
         } catch (\Exception $e) {
-            return $groupID;
+            // No such item.
         }
+        return $groupID;
     }
     /**
      * The groups whose import failed and that stay not imported.
@@ -215,6 +231,53 @@ final class FosScriptStore
     public static function isPending(int $group): bool
     {
         return in_array($group, self::pending(), true);
+    }
+    /**
+     * Do the scripts of the group still wait for the import?
+     *
+     * Its import failed, or the import of the upgrade has not ended and the
+     * group has no folders. An empty set would then hide the scripts that are
+     * still on the share.
+     *
+     * With the marker a group with no folders has no scripts: the database
+     * moved to a new server. With no store the installer skipped it.
+     *
+     * @param int $group The group.
+     *
+     * @return bool
+     */
+    public static function awaitsImport(int $group): bool
+    {
+        if (self::isPending($group)) {
+            return true;
+        }
+        return false === self::importHasRun() && !self::hasGroup($group);
+    }
+    /**
+     * Has the import of the upgrade run?
+     *
+     * @return bool|null Null when there is no store: its folder is missing,
+     *                   or is not a plain folder.
+     */
+    public static function importHasRun(): ?bool
+    {
+        $st = @lstat(self::root());
+        if (false === $st || ScriptTree::S_DIR !== ($st['mode'] & ScriptTree::S_FMT)) {
+            return null;
+        }
+        return false !== @lstat(self::root() . '/' . self::DONE);
+    }
+    /**
+     * Is there a store that this user may not search?
+     *
+     * Every file in it then looks missing, the marker and the folders of an
+     * imported group too.
+     *
+     * @return bool
+     */
+    public static function isClosed(): bool
+    {
+        return null !== self::importHasRun() && !is_executable(self::root());
     }
     /**
      * Writes the list of the groups that stay not imported.
