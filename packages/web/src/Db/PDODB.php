@@ -1096,7 +1096,8 @@ class PDODB extends DatabaseManager
     private static $_commitSent = false;
 
     /**
-     * Whether the last transaction() sent its COMMIT (#4569).
+     * Whether the last transaction() sent its COMMIT (#4569). A call inside
+     * another one does not count: it has no COMMIT of its own.
      *
      * When transaction() throws and this is false, nothing was stored. When it
      * is true, the error came from the COMMIT itself, and the server may have
@@ -1147,6 +1148,8 @@ class PDODB extends DatabaseManager
             if (self::$_txDepth > 0) {
                 return $work();
             }
+            // A START TRANSACTION that fails must not leave the last value.
+            self::$_commitSent = false;
             $this->query('START TRANSACTION');
             self::$_txDepth++;
             self::$_txPriorThrow = $throwing;

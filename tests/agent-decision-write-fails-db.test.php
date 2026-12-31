@@ -311,7 +311,7 @@ $mustReturn = [
     // The audit catches its own errors, so only the COMMIT notices this one.
     'a deadlock in the audit line' => [$sudo, $last, $ended(1213), 503],
     'the read before the transaction is refused' => [$sudo, '/^SELECT aeHostID, aeOS FROM agentEnrollment/', $ended(1213), 503],
-    'the first lock is refused' =>[$sudo, $host, $ended(1213), 503],
+    'the first lock is refused' => [$sudo, $host, $ended(1213), 503],
     'the request names another host' => [$sudo, $host, $other('UPDATE `agentEnrollment` SET `aeHostID` = 2 WHERE `aeID` = 1'), 503],
     'an admin denied it first' => [$sudo, $host, $other("UPDATE `agentEnrollment` SET `aeState` = 'denied' WHERE `aeID` = 1"), 503],
     'an admin approved it first' => [$sudo, $host, $other("UPDATE `agentEnrollment` SET `aeState` = 'issued' WHERE `aeID` = 1"), 503],
@@ -322,7 +322,8 @@ $mustReturn = [
 $ready = static function () use ($seed, $pdo) {
     $seed();
     $pdo->exec("UPDATE `agentEnrollment` SET `aeReason` = 'known-host-no-agent' WHERE `aeID` = 1");
-    // Another one of this request did commit. That says nothing about ours.
+    // An earlier transaction of this request did commit. That says nothing
+    // about ours.
     FogTestHarness::getStatic('FOGBase', 'DB')->transaction(static function () {
     });
 };
