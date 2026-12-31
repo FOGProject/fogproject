@@ -93,9 +93,19 @@ if (!class_exists(\FOG\Audit\Retention::class, true)) {
 
 $core = Retention::coreRegistry();
 check(
-    'coreRegistry() lists the eleven tables ADR 0021, 0022, 0023, 0051, '
-    . 'design 0008, #2322, #2354, #2445 and #2477 name',
-    count($core) === 11,
+    'coreRegistry() lists the twelve tables ADR 0021, 0022, 0023, 0051, '
+    . 'design 0008, #2322, #2354, #2445, #2477 and #4330 name',
+    count($core) === 12,
+    $failures,
+    $checks
+);
+check(
+    'only completed firmware component history ages out with the task log',
+    [
+        'setting' => 'FOG_TASKLOG_RETENTION_DAYS',
+        'date' => 'endedAt',
+        'id' => 'id',
+    ] === ($core['firmwareUpdateResult'] ?? null),
     $failures,
     $checks
 );

@@ -102,13 +102,12 @@ if (count($offered[1]) < 2) {
         . ' unchecked';
 }
 
-// The default must be the reports, not everything: state rows outnumber
-// them several-fold and would bury the thing the tab exists to show.
-if (!preg_match("#value=' \. \\\$value \. '\"'\s*\.\s*' autocomplete=\"off\"'\s*\.\s*\(\\\$value == 'reports' \? ' checked' : ''\)#s", $pane[0] ?? '')
-    && false === strpos($pane[0] ?? '', "\$value == 'reports' ? ' checked'")
+// The general tab favors reports. A link from component history shows every
+// entry in its original task, including state transitions.
+if (false === strpos($pane[0] ?? '', '$selectedType = $firmwareTask ? \'all\' : \'reports\';')
+    || false === strpos($pane[0] ?? '', '($value === $selectedType ? \' checked\' : \'\')')
 ) {
-    $fails[] = 'the logs pane does not default to reports, so FOS reports are'
-        . ' buried under one state row per task transition';
+    $fails[] = 'the logs pane must default to reports except for a scoped firmware task';
 }
 if (!preg_match('#default:\s*\$types = \$reports;#', $endpoint[0] ?? '')) {
     $fails[] = 'getTaskLogs() does not default to reports, so the pane and the'

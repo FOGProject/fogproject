@@ -83,10 +83,14 @@ $full = $tab(['biosvendor' => 'LENOVO', 'biosversion' => '<b>F1</b>', 'biosdate'
 $t->check(
     'the tab shows the line directly after the policy, with markup as text',
     1 === preg_match(
-        '#<p id="host-firmware-policy">[^<]*</p><p id="host-firmware-bios">([^<]*)</p><table>#',
+        '#<p id="host-firmware-policy">[^<]*</p><p id="host-firmware-bios">([^<]*)</p>#',
         $full,
         $found
     ) && 'BIOS in the inventory: LENOVO, &lt;b&gt;F1&lt;/b&gt;, 2022-03-14' === $found[1]
+);
+$t->check(
+    'the catalog label and scoped history link follow the BIOS line before the grid',
+    1 === preg_match('#</p><p>[^<]+<a href="\?node=firmware&amp;historyHost=7\#firmware-tab-history">[^<]+</a></p><table>#', $full)
 );
 $t->check(
     'a host without an inventory shows the second text',

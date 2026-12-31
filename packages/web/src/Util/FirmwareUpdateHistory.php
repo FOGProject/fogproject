@@ -134,12 +134,12 @@ class FirmwareUpdateHistory extends FOGBase
      */
     public static function end(array $tasks, int $stateID): void
     {
-        if (!$tasks || !self::installed()) {
+        if (!$tasks || NodeWrites::active() || !self::installed()) {
             return;
         }
         $reason = $stateID === (int)TaskState::getCancelledState() ? 'task-canceled' : 'task-ended-without-readback';
         self::$DB->query(
-            'UPDATE firmwareUpdateResult SET endedAt = :ended, '
+            'UPDATE `firmwareUpdateResult` SET endedAt = :ended, '
             . "reason = IF(result = 'pending', :reason, reason), "
             . "result = IF(result = 'pending', 'unverified', result) "
             . 'WHERE endedAt IS NULL AND taskID IN (' . implode(',', array_map('intval', $tasks)) . ')',
