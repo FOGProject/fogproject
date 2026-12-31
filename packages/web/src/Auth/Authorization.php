@@ -1232,6 +1232,13 @@ class Authorization extends FOGBase
      */
     private static $_registry = null;
     /**
+     * Whether $_registry was built while the task types could not be read, so
+     * its 'tasktype' entry is empty for the wrong reason (#4504).
+     *
+     * @var bool
+     */
+    private static $_registryLacksTypes = false;
+    /**
      * Memoized task types, ttID => ttName, or null before the first read.
      *
      * @var array|null
@@ -1409,6 +1416,12 @@ class Authorization extends FOGBase
      */
     public static function registry()
     {
+        // Build it again once the task types can be read: a daemon would
+        // otherwise deny every task type until it restarts (#4504).
+        if (self::$_registryLacksTypes && !self::taskTypesUnreadable()) {
+            self::$_registry = null;
+            self::$_registryLacksTypes = false;
+        }
         if (null !== self::$_registry) {
             return self::$_registry;
         }
@@ -1416,10 +1429,8 @@ class Authorization extends FOGBase
         // The task type actions are the ttIDs on this server, so they are
         // read here and not written into coreRegistry()'s literal. See the
         // 'tasktype' entry there.
-        $registry['tasktype'] = array_map(
-            'strval',
-            array_keys(self::taskTypeNames())
-        );
+        $types = self::_readTaskTypes();
+        $registry['tasktype'] = array_map('strval', array_keys($types ?? []));
         // Memoized with the CORE registry BEFORE the event fires, and again
         // with the plugin-augmented one after. can() now consults this on
         // every call, and processEvent() reaches Route::getIds('hookevent'),
@@ -1457,6 +1468,7 @@ class Authorization extends FOGBase
                 unset($registry[$node]);
             }
         }
+        self::$_registryLacksTypes = null === $types;
         return self::$_registry = $registry;
     }
     /**
@@ -6038,37 +6050,64 @@ class Authorization extends FOGBase
         // The allowed-networks union is per-request state of the same kind.
         User::resetNetworkCache();
         self::$_registry = null;
+        self::$_registryLacksTypes = false;
         self::$_taskTypes = null;
     }
     /**
      * The task types on this server, ttID => current ttName.
      *
-     * Read directly rather than through Route: registry() calls this, and
-     * Route reaches code that asks permission questions. An unreadable
-     * table answers [], which denies every task type to every role,
-     * '*' included -- closed, not open.
+     * An unreadable table answers [], which denies every task type to every
+     * role, '*' included -- closed, not open. A caller that decides from the
+     * list what to store asks taskTypesUnreadable() too (#4504).
      *
      * @return array int ttID => string ttName, ordered by ttID
      */
     public static function taskTypeNames()
     {
+        return self::_readTaskTypes() ?? [];
+    }
+    /**
+     * Could the task types not be read? Then taskTypeNames() is empty because
+     * of a fault, and not because there are none.
+     *
+     * @return bool
+     */
+    public static function taskTypesUnreadable()
+    {
+        return null === self::_readTaskTypes();
+    }
+    /**
+     * The task types, or null when they cannot be read.
+     *
+     * Read directly rather than through Route: registry() calls this, and
+     * Route reaches code that asks permission questions. Only a read that
+     * worked is kept, so the next question reads again.
+     *
+     * @return array|null int ttID => string ttName
+     */
+    private static function _readTaskTypes()
+    {
         if (null !== self::$_taskTypes) {
             return self::$_taskTypes;
         }
-        $names = [];
         try {
-            $rows = self::$DB
+            $query = self::$DB
                 ->query(
                     'SELECT `ttID`, `ttName` FROM `taskTypes` ORDER BY `ttID`'
                 )
-                ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
-                ->get();
-            // A failed query reads as no rows; see rolesHolding() (#2658).
-            foreach ($rows ?: [] as $row) {
-                $names[(int)$row['ttID']] = (string)$row['ttName'];
-            }
+                ->fetch(\PDO::FETCH_ASSOC, 'fetch_all');
+            $rows = $query->get();
         } catch (\Throwable $e) {
-            $names = [];
+            // Null is "not read". query() has logged a database fault.
+            return null;
+        }
+        // query() and fetch() record an error and do not throw.
+        if (false !== $query->error || !is_array($rows)) {
+            return null;
+        }
+        $names = [];
+        foreach ($rows as $row) {
+            $names[(int)$row['ttID']] = (string)$row['ttName'];
         }
         return self::$_taskTypes = $names;
     }

@@ -1,0 +1,92 @@
+<?php
+/**
+ * A failed read of the task types is not "no task types" (#4504).
+ *
+ * Every check still denies while they cannot be read. But code that decides
+ * from the list what to store must know that the
+ * read failed:
+ *
+ *  - the failure is not kept: the next question reads again;
+ *  - the Task Types tab of a role shows its grants and has no save button;
+ *  - an OAuth client with "everything" is not created without its task types.
+ *
+ * tests/edit-field-role-db.test.php runs the save itself on a real database.
+ *
+ * DB-free. Usage: php tests/task-types-failed-read.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+use FOG\Auth\Authorization;
+use FOG\Items\Role;
+use FOG\Items\User;
+use FOG\Util\TokenIssueForm;
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+
+FogTestHarness::boot('task-types-failed-read');
+$db = FogTestHarness::fakeDb();
+/** @var string $fails How the read fails: '' (it works), 'false' or 'error'. */
+$fails = '';
+// As PDODB: a failed statement sets ->error and answers false. A failed fetch
+// can also leave rows from before.
+$db->responder = static function ($sql) use ($db, &$fails) {
+    $db->error = false;
+    if (false === strpos($sql, 'FROM `taskTypes`')) {
+        return null;
+    }
+    $rows = [['ttID' => 1, 'ttName' => 'Deploy'], ['ttID' => 2, 'ttName' => 'Capture']];
+    if ('' === $fails) {
+        return $rows;
+    }
+    $db->error = 'the read failed';
+    return 'error' === $fails ? $rows : false;
+};
+foreach (['FOGBase', 'Authorization'] as $class) {
+    FogTestHarness::setStatic($class, 'FOGUser', (new User())->set('id', 3)->set('name', 'viewer'));
+}
+$t = new FogChecks();
+$reset = static function (string $how) use (&$fails) {
+    Authorization::resetCache();
+    FogTestHarness::setStatic('Authorization', '_permCache', [3 => ['*'], 5 => ['host.view', 'tasktype.*'], 6 => ['host.view']]);
+    $fails = $how;
+};
+
+foreach (['false', 'error'] as $how) {
+    $reset($how);
+    $t->check("$how: the list is empty and every type is denied", [] === Authorization::taskTypeNames() && !Authorization::canTaskType(1, 3));
+    $fails = '';
+    $t->check("$how: the next read that works counts, with no restart", [1 => 'Deploy', 2 => 'Capture'] === Authorization::taskTypeNames() && Authorization::canTaskType(1, 3));
+    $t->check("$how: and a type that does not exist stays denied", !Authorization::canTaskType(9, 3));
+}
+
+$draw = static function () {
+    $ref = new \ReflectionClass('FOG\\Pages\\RoleManagement');
+    $page = $ref->newInstanceWithoutConstructor();
+    $obj = $ref->getProperty('obj');
+    if (PHP_VERSION_ID < 80100) {
+        $obj->setAccessible(true);
+    }
+    $obj->setValue($page, (new Role())->set('id', 7)->set('name', 'x')->set('permissions', ['tasktype.1']));
+    ob_start();
+    $page->roleTaskType();
+    return (string)ob_get_clean();
+};
+$GLOBALS['node'] = 'role';
+$GLOBALS['sub'] = 'edit';
+$reset('false');
+$html = $draw();
+$t->check('the tab says that the types could not be read', false !== strpos($html, 'The task types could not be read'));
+$t->check('it has no button that saves', false === strpos($html, 'tasktype-send') && false === strpos($html, 'tasktype-allow'));
+$t->check('it does not call a grant a removed type', false === strpos($html, 'Removed task type'));
+$reset('');
+$html = $draw();
+$t->check(
+    'with the types, the tab has its buttons and no warning',
+    false !== strpos($html, 'tasktype-send') && false !== strpos($html, 'tasktype-allow') && false === strpos($html, 'could not be read')
+);
+
+$reset('false');
+$answer = TokenIssueForm::clientScopesFor(3, TokenIssueForm::MODE_FULL, [], 3);
+$t->check('a client with everything is refused: ' . json_encode($answer), isset($answer['error']) && false !== strpos($answer['error'], 'could not be read'));
+
+$t->finish();

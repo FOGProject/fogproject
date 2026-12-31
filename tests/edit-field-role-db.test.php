@@ -644,4 +644,23 @@ FogTestHarness::setStatic('Authorization', '_registry', $registry);
 $t->check('role-permission: no warning without system.export', false === strpos((string)efdGeneralForm(efoTab('role-permission'))->textContent, $note));
 \FOG\Auth\Authorization::resetCache();
 
+// #4504: the task types cannot be read during the save. The posted types then
+// looked like removed ones, so the save cleared the grants and answered 202.
+efoSeed($pdo, ['host.*', 'tasktype.1', 'tasktype.2']);
+$post = ['tasktype[]' => ['tasktype.1'], 'fog_base' => json_encode(efdBaseline(EfoPage::class, 'role'))];
+\FOG\Auth\Authorization::resetCache();
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+$pdo->exec('RENAME TABLE `taskTypes` TO `taskTypesAway`');
+list($status, $error) = efoPost('role-tasktype', $post);
+$pdo->exec('RENAME TABLE `taskTypesAway` TO `taskTypes`');
+$t->check(
+    "#4504: a save without the task types is refused, and the role keeps its grants [$status $error " . implode(',', efoPerms($pdo)) . ']',
+    500 === $status && '' !== (string)$error && ['host.*', 'tasktype.1', 'tasktype.2'] === efoPerms($pdo)
+);
+list($status) = efoPost('role-tasktype', $post);
+$t->check(
+    '#4504: the same save works when they can be read again [' . $status . ' ' . implode(',', efoPerms($pdo)) . ']',
+    202 === $status && ['host.*', 'tasktype.1'] === efoPerms($pdo)
+);
+
 $t->finish();
