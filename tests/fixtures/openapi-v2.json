@@ -6975,14 +6975,14 @@
 "lastProgressAgeSeconds": {"format":"int64","minimum":0,"type":["integer","null"]},
 "lastProgressAt": {"format":"date-time","type":["string","null"]},
 "lastProgressReportAt": {"format":"date-time","type":["string","null"]},
-"warning": {"$ref":"#/components/schemas/TaskHealthWarning"}
+"warning": {"anyOf":[{"$ref":"#/components/schemas/TaskHealthWarning"},{"type":"null"}]}
 },
 "required": ["lastProgressAt","lastProgressAgeSeconds","warning","lastProgressReportAt"],
 "type": "object"
 },
 "TaskHealthWarning": {
-"enum": ["no_progress",null],
-"type": ["string","null"]
+"enum": ["no_progress"],
+"type": "string"
 },
 "TaskList": {
 "properties": {
@@ -7054,6 +7054,7 @@
 "diskSelect": {"$ref":"#/components/schemas/TaskDiskSelect","default":0},
 "etag": {"type":"string"},
 "firmwareFirst": {"default":false,"type":"boolean"},
+"health": {"readOnly":true,"type":"object"},
 "hostId": {"format":"int64","type":["integer","null"]},
 "id": {"format":"int64","readOnly":true,"type":"integer"},
 "imageId": {"format":"int64","type":["integer","null"]},
@@ -7096,6 +7097,7 @@
 "diskSelect": {"$ref":"#/components/schemas/TaskDiskSelect","default":0},
 "etag": {"type":"string"},
 "firmwareFirst": {"default":false,"type":"boolean"},
+"health": {"readOnly":true,"type":"object"},
 "hostId": {"format":"int64","type":["integer","null"]},
 "id": {"format":"int64","readOnly":true,"type":"integer"},
 "imageId": {"format":"int64","type":["integer","null"]},

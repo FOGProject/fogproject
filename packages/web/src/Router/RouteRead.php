@@ -32,6 +32,7 @@ use FOG\Items\MACAddress;
 use FOG\Items\SnapinJob;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
+use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\UserTracking;
@@ -571,6 +572,10 @@ final class RouteRead extends FOGBase
 
             if (null !== $v2List) {
                 $columns = $v2List['columns'] ?? self::_modelColumns($classVars);
+                if ('task' === $classname && !isset($v2List['columns'])) {
+                    // The computed health response uses the evidence from the same scoped row.
+                    $columns[] = ['db' => Task::HEALTH_EVIDENCE_COLUMN, 'dt' => Task::HEALTH_EVIDENCE_FIELD];
+                }
                 $tableID = $classVars['databaseFields']['id'];
             } else {
                 $columns = self::_listColumns(

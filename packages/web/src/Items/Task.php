@@ -39,6 +39,8 @@ use FOG\Webhook\Outbox;
 class Task extends TaskType
 {
     private const CAPTURE_POOL_FIELD = 'capturePathID';
+    public const HEALTH_EVIDENCE_FIELD = 'healthEvidence';
+    public const HEALTH_EVIDENCE_COLUMN = 'taskHealthEvidence';
     /** The column of the pool of a capture. No field list has it. */
     public const CAPTURE_POOL_COLUMN = 'taskCapturePathID';
     /**
@@ -46,10 +48,11 @@ class Task extends TaskType
      * list has it, so save() and the API never touch it.
      */
     public const CAPTURED_SIZE_COLUMN = 'taskCapturedSize';
-    /** Keep the capture binding in persistence without adding an API field. */
+    /** Keep internal columns out of the reflected API field list. */
     public function __construct($data = '')
     {
         $this->databaseFields[self::CAPTURE_POOL_FIELD] = self::CAPTURE_POOL_COLUMN;
+        $this->databaseFields[self::HEALTH_EVIDENCE_FIELD] = self::HEALTH_EVIDENCE_COLUMN;
         parent::__construct($data);
     }
 
@@ -67,7 +70,7 @@ class Task extends TaskType
     {
         $value = parent::get($key);
         if ('' === $key && is_array($value)) {
-            unset($value['capturePathID']);
+            unset($value[self::CAPTURE_POOL_FIELD], $value[self::HEALTH_EVIDENCE_FIELD]);
         }
         return $value;
     }
@@ -103,7 +106,6 @@ class Task extends TaskType
         'dataCopied' => 'taskDataCopied',
         'percent' => 'taskPercentText',
         'dataTotal' => 'taskDataTotal',
-        'healthEvidence' => 'taskHealthEvidence',
         'storagegroupID' => 'taskNFSGroupID',
         'storagenodeID' => 'taskNFSMemberID',
         'NFSFailures' => 'taskNFSFailures',

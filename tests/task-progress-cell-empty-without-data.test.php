@@ -11,8 +11,8 @@
  * two queued "All Snapins" tasks.
  *
  * THE FIX is a guard at the top of the render: when row.dataTotal is
- * empty/falsy there is no transfer to describe, so the cell returns ''
- * instead of building the string and the bar.
+ * empty/falsy there is no transfer size to describe. The cell may show the
+ * server's health warning, or an empty string when there is no warning.
  *
  * WHAT THIS PINS is that the guard runs BEFORE the " of " string is ever
  * assembled -- so the check has to come first in the render function, not
@@ -80,9 +80,9 @@ check(
     $checks
 );
 check(
-    'the guard returns an empty string, not partial markup',
+    'the guard returns only the health warning, or an empty string when it is absent',
     (bool) preg_match(
-        "/if\s*\(\s*!row\.dataTotal\s*\)\s*\{\s*return\s*'';\s*\}/",
+        "/var warning = row\.healthWarning\s*\?.*?: '';\s*if\s*\(\s*!row\.dataTotal\s*\)\s*\{\s*return warning;\s*\}/s",
         $render
     ),
     $failures,

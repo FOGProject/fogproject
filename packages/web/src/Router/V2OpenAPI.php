@@ -1432,8 +1432,9 @@ final class V2OpenAPI extends FOGBase
             }
             $read[$field] = V2Entity::READ_ONLY === $def['mode'] ? ['readOnly' => true] + $answer : $answer;
             if (V2Entity::READ_ONLY === $def['mode']) {
-                // Health is assessed on read and is never part of a task edit.
                 if ('task' === $class && 'health' === $field) {
+                    // A client may echo the read-only, expandable assessment in a whole-row edit.
+                    $update[$field] = ['type' => 'object', 'readOnly' => true];
                     continue;
                 }
                 // Taken back with the value the object has.

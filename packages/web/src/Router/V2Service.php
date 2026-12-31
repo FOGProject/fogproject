@@ -217,15 +217,15 @@ final class V2Service extends FOGBase
             case 'image':
                 return ['captureFacts' => OpenAPI::captureFacts(true)];
             case 'task':
-                $timestamp = ['type' => ['string', 'null'], 'format' => 'date-time'];
+                $timestamp = ['type' => 'string', 'format' => 'date-time', 'nullable' => true];
                 return [
                     'health' => [
                         'type' => 'object',
                         'description' => 'Server assessment of the current native deployment transfer.',
                         'properties' => [
                             'lastProgressAt' => $timestamp,
-                            'lastProgressAgeSeconds' => ['type' => ['integer', 'null'], 'minimum' => 0],
-                            'warning' => ['type' => ['string', 'null'], 'enum' => ['no_progress', null]],
+                            'lastProgressAgeSeconds' => ['type' => 'integer', 'nullable' => true, 'minimum' => 0],
+                            'warning' => ['type' => 'string', 'enum' => ['no_progress'], 'nullable' => true],
                             'lastProgressReportAt' => $timestamp,
                         ],
                         'required' => ['lastProgressAt', 'lastProgressAgeSeconds', 'warning', 'lastProgressReportAt'],
