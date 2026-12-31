@@ -2405,62 +2405,9 @@ div.dts div.dt-scroll-body:has(tr.child) {
   }
 }
 
-<<<<<<< HEAD
-// The screen of FOS (#4012): a console, so it is dark in both themes.
-.fos-screen {
-  width: max-content;
-  margin: 0 auto;
-  overflow: hidden;
-  color: #aaa;
-  background: #000;
-  font-family: "DejaVu Sans Mono", Consolas, Menlo, monospace;
-  line-height: 1.2;
-  white-space: pre;
-
-  div {
-    position: relative;
-    height: 1.2em;
-  }
-  // The color of a piece is as high as its line in every font.
-  span {
-    display: inline-block;
-    height: 1.2em;
-    vertical-align: top;
-  }
-}
-
-.fos-screen-box,
-.fos-screen-tip {
-  overflow: hidden;
-  background: #000;
-  border: 1px solid var(--bs-border-color);
-  border-radius: 0.25rem;
-}
-
-.fos-screen-box {
-  min-height: 20rem;
-}
-
-.fos-screen-tip {
-  position: fixed;
-  z-index: 1090;
-  width: 30rem;
-  max-width: calc(100vw - 16px);
-  max-height: 20rem;
-  min-height: 4rem;
-  pointer-events: none;
-}
-
-#fos-screen-modal .modal-dialog {
-  max-width: min(75rem, 95vw);
-}
-
-// The Progress column holds the bar and its percentage.
-=======
 // The Progress column holds the bar and its percentage. The next three hold
 // "00:12:34 / 00:05:10", "123.45 GiB of 456.78 GiB" and "12.34 GiB/min". They
 // are empty when the list is measured, before the first deploy starts to copy.
->>>>>>> feat/task-progress-columns
 // !important: fogFastResizeAuto() sets min-width 0 on the cells it measures.
 @media (min-width: 768px) {
   .fog-task-progress-col {
@@ -2573,4 +2520,53 @@ body.fog-col-resizing {
   &.show::after {
     transform: rotate(180deg);
   }
+}
+
+// The screen of FOS (#4012): a console, so it is dark in both themes.
+.fos-screen {
+  width: max-content;
+  margin: 0 auto;
+  overflow: hidden;
+  color: #aaa;
+  background: #000;
+  font-family: "DejaVu Sans Mono", Consolas, Menlo, monospace;
+  line-height: 1.2;
+  white-space: pre;
+
+  div {
+    position: relative;
+    height: 1.2em;
+  }
+  // The color of a piece is as high as its line in every font.
+  span {
+    display: inline-block;
+    height: 1.2em;
+    vertical-align: top;
+  }
+}
+
+.fos-screen-box,
+.fos-screen-tip {
+  overflow: hidden;
+  background: #000;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.25rem;
+}
+
+.fos-screen-box {
+  min-height: 20rem;
+}
+
+.fos-screen-tip {
+  position: fixed;
+  z-index: 1090;
+  width: 30rem;
+  max-width: calc(100vw - 16px);
+  max-height: 20rem;
+  min-height: 4rem;
+  pointer-events: none;
+}
+
+#fos-screen-modal .modal-dialog {
+  max-width: min(75rem, 95vw);
 }
