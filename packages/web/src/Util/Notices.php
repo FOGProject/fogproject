@@ -36,8 +36,9 @@ use FOG\Router\Route;
  * The answers stay in the session for CACHE_TTL, under the ID of the
  * effective user. The session holds facts, never the translated text, and
  * the permission and the preference are read on every request. The fact of
- * pool-copy-wait names an image, so it does not stay: a user who loses the
- * right to that image sees its name on no other page (#4190).
+ * pool-copy-wait names an image, and that of two-masters names storage groups,
+ * so these two do not stay: a user who loses the right to one of them sees its
+ * name on no other page (#4190, #4639).
  *
  * A user hides a notice with the preference PREF_PREFIX and its key. The
  * value is {"stamp": "...", "until": <unix time or null>}. It decides only
@@ -82,6 +83,12 @@ class Notices extends FOGBase
      */
     const STAMP_FIXED = '1';
     /**
+     * How many storage groups the notice two-masters names at most.
+     *
+     * @var int
+     */
+    const GROUPS_NAMED = 5;
+    /**
      * The keys of the core notices, in the order they show.
      *
      * @var array
@@ -91,7 +98,8 @@ class Notices extends FOGBase
         'login-retention',
         'stored-key',
         'https-certificate',
-        'pool-copy-wait'
+        'pool-copy-wait',
+        'two-masters'
     ];
 
     /**
@@ -116,7 +124,7 @@ class Notices extends FOGBase
             if (!self::_permitted($key)) {
                 continue;
             }
-            $stays = 'pool-copy-wait' !== $key;
+            $stays = !in_array($key, ['pool-copy-wait', 'two-masters'], true);
             $kept = $stays ? $session[self::SESSION_KEY][$userID][$key] ?? null : null;
             if ($fresh || !self::_keeps($kept, $now)) {
                 $kept = ['ts' => $now, 'fact' => self::_run($key, $now, $session)];
@@ -197,7 +205,8 @@ class Notices extends FOGBase
             'login-retention' => _('Host login records are kept forever'),
             'stored-key' => _('Stored secret key missing or wrong'),
             'https-certificate' => _('HTTPS certificate'),
-            'pool-copy-wait' => _('An image has no newest copy in a storage pool')
+            'pool-copy-wait' => _('An image has no newest copy in a storage pool'),
+            'two-masters' => _('A storage group has more than one master node')
         ];
     }
     /**
@@ -227,6 +236,11 @@ class Notices extends FOGBase
                 return true;
             case 'pool-copy-wait':
                 return Authorization::can('image.view');
+            case 'two-masters':
+                // The permission that the page of the storage group needs.
+                return Authorization::can(
+                    Authorization::resolvePagePermission('storagegroup', 'edit', false)
+                );
         }
         return false;
     }
@@ -260,6 +274,8 @@ class Notices extends FOGBase
                     return self::_checkHttpsCertificate($session);
                 case 'pool-copy-wait':
                     return self::_checkPoolCopyWait($now);
+                case 'two-masters':
+                    return self::_checkTwoMasters();
             }
             return null;
         } catch (\Throwable $e) {
@@ -398,6 +414,54 @@ class Notices extends FOGBase
         ];
     }
     /**
+     * Whether a storage group has two or more enabled master nodes (#4639).
+     *
+     * The rule is that of StorageGroupManagement::_twoMastersWarning(). It
+     * covers only the groups that the signed-in user may see. When there are
+     * only others, it cannot tell: "nothing is wrong" would delete the choice
+     * to hide the notice.
+     *
+     * objectInScope() is what the page of a storage group asks. It also fires
+     * OBJECT_SCOPE_CHECK, which a WHERE of scopedObjectWhere() does not.
+     *
+     * @return array|false|null
+     */
+    private static function _checkTwoMasters()
+    {
+        $st = self::$DB->link()->prepare(
+            'SELECT `ngID`, `ngName` FROM `nfsGroups`'
+            . ' JOIN `nfsGroupMembers` ON `ngmGroupID` = `ngID`'
+            . " WHERE `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1'"
+            . ' GROUP BY `ngID`, `ngName` HAVING COUNT(*) > 1'
+            . ' ORDER BY `ngName` ASC, `ngID` ASC'
+        );
+        $st->execute();
+        $groups = $st->fetchAll(\PDO::FETCH_ASSOC);
+        if (!$groups) {
+            return false;
+        }
+        $names = [];
+        foreach ($groups as $group) {
+            if (Authorization::objectInScope('storagegroup', (int)$group['ngID'])) {
+                $names[(int)$group['ngID']] = (string)$group['ngName'];
+            }
+        }
+        if (!$names) {
+            return null;
+        }
+        $ids = array_keys($names);
+        $first = $ids[0];
+        // Sorted, so that a new name does not change the stamp.
+        sort($ids);
+        return [
+            'stamp' => hash('sha256', (string)json_encode($ids)),
+            'level' => 'warning',
+            'count' => count($ids),
+            'group' => $first,
+            'names' => array_slice(array_values($names), 0, self::GROUPS_NAMED)
+        ];
+    }
+    /**
      * The notice of a fact, in the language of this request.
      *
      * @param string $key  the notice key
@@ -470,6 +534,49 @@ class Notices extends FOGBase
                 $link = [
                     'url' => '?node=image&sub=edit&id=' . (int)$wait['image'],
                     'text' => _('Open the image')
+                ];
+                break;
+            case 'two-masters':
+                if (1 === $fact['count']) {
+                    $title = sprintf(
+                        _('Storage group %s has more than one master node'),
+                        $fact['names'][0]
+                    );
+                    $text = _('New captures do not replace older copies in this storage group, so a computer can get an old image. With Require Verified, FOG refuses to deploy a new capture. The storage group needs one master node. Its page says what to check first.');
+                    $link = [
+                        'url' => '?node=storagegroup&sub=edit&id=' . (int)$fact['group'],
+                        'text' => _('Open the storage group')
+                    ];
+                    break;
+                }
+                $title = sprintf(
+                    ngettext(
+                        '%d storage group has more than one master node',
+                        '%d storage groups have more than one master node',
+                        $fact['count']
+                    ),
+                    $fact['count']
+                );
+                $names = implode(', ', $fact['names']);
+                $others = $fact['count'] - count($fact['names']);
+                $text = $others > 0
+                    ? sprintf(
+                        ngettext(
+                            /* translators: %1$s is a list of names, %2$d is
+                               how many more storage groups there are. Both
+                               forms are the same in English. */
+                            'Storage groups: %1$s and %2$d more.',
+                            'Storage groups: %1$s and %2$d more.',
+                            $others
+                        ),
+                        $names,
+                        $others
+                    )
+                    : sprintf(_('Storage groups: %s.'), $names);
+                $text .= ' ' . _('New captures do not replace older copies in these storage groups, so a computer can get an old image. With Require Verified, FOG refuses to deploy a new capture. Each storage group needs one master node. The page of each one says what to check first.');
+                $link = [
+                    'url' => '?node=storagegroup&sub=list',
+                    'text' => _('Open Storage Groups')
                 ];
                 break;
         }
