@@ -51,4 +51,41 @@ $t->check(
     false === strpos($footer, 'This cannot be undone.')
 );
 
+// A deleted iPXE menu item goes to Deleted Menu Items, so the shared modal of
+// its list must say so, and its button must not count "ipxes" (#4518).
+// The shared modal is drawn only for a user who may delete.
+$user = (new \FOG\Items\User())->set('id', 3)->set('name', 'admin');
+foreach (['FOGBase', 'Authorization'] as $class) {
+    FogTestHarness::setStatic($class, 'FOGUser', $user);
+}
+FogTestHarness::setStatic('Authorization', '_permCache', [3 => ['*']]);
+$node = 'ipxe';
+$sub = 'list';
+$html = (string)(new \FOG\Pages\IpxeManagement())->process();
+$t->check(
+    'the menu item list renders the shared delete modal',
+    false !== strpos($html, 'id="deleteModal"')
+);
+$t->check(
+    'the menu item delete modal says the items go to Deleted Menu Items',
+    false !== strpos(
+        $html,
+        'The selected items go to Deleted Menu Items. You can restore them from there.'
+    )
+);
+$t->check(
+    'the menu item delete modal does not say "This cannot be undone."',
+    false === strpos($html, 'This cannot be undone.')
+);
+$t->check(
+    'the menu item list names menu items on the confirm button',
+    false !== strpos(
+        (string)file_get_contents(
+            dirname(__DIR__)
+            . '/packages/web/management/js/fog/ipxe/fog.ipxe.list.js'
+        ),
+        "noun: 'menu item'"
+    )
+);
+
 $t->finish();
