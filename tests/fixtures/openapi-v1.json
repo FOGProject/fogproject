@@ -2663,6 +2663,7 @@
 "name": {"maxLength":250,"type":"string","x-fog-column":"rpName"},
 "nextNumber": {"default":0,"type":"integer","x-fog-column":"rpNextNumber"},
 "productKey": {"default":false,"type":"boolean","x-fog-column":"rpProductKey"},
+"shutdown": {"default":false,"type":"boolean","x-fog-column":"rpShutdown"},
 "slug": {"maxLength":64,"type":"string","x-fog-column":"rpSlug"}
 },
 "required": ["name","slug","mask"],
@@ -2699,6 +2700,7 @@
 "name": {"maxLength":250,"type":"string","x-fog-column":"rpName"},
 "nextNumber": {"default":0,"type":"integer","x-fog-column":"rpNextNumber"},
 "productKey": {"default":false,"type":"boolean","x-fog-column":"rpProductKey"},
+"shutdown": {"default":false,"type":"boolean","x-fog-column":"rpShutdown"},
 "slug": {"maxLength":64,"type":"string","x-fog-column":"rpSlug"}
 },
 "type": "object",
