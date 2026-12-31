@@ -36,6 +36,8 @@
  *    back to a new account that has the old user ID, or a second time.
  *  - A provider has so many accounts that its copy does not fit, or needs
  *    more memory than a request has, and its delete is refused.
+ *  - The keys of a plugin table cannot be read during a delete. The copy then
+ *    lacks the links, and nobody is told (#4516).
  *  - A user and their provider are restored at the same time. InnoDB ends
  *    one of the two, and it answers 500, or its audit row, history row or
  *    webhook event is written twice.
@@ -164,6 +166,15 @@ function pluginTypesFixtureHooks()
 
 if ('1' === getenv('SNAP_CHILD')) {
     define('FOG_PLUGIN_DIR', (string)getenv('BIN_PLUGIN_DIR'));
+    if ('api' === getenv('BIN_ACTION')) {
+        // The real router, with the fixture plugin (#4516).
+        function apiRouteRigHook()
+        {
+            pluginTypesFixtureHooks();
+        }
+        apiRouteChild();
+        exit;
+    }
     FogTestHarness::boot('recycle-bin-plugin-types');
     apiRouteBindRealDb((string)getenv('SNAP_REAL_DB'));
     FogTestHarness::setStatic('FOGBase', 'FOGCore', new FOGCore());
@@ -231,6 +242,23 @@ if ('1' === getenv('SNAP_CHILD')) {
         $class = '\\FOG\\Plugins\\LDAP\\Items\\' . getenv('BIN_CLASS');
         $result = (new $class((int)getenv('BIN_ID')))->destroy();
         echo json_encode(['destroyed' => false !== $result]);
+        exit;
+    }
+    if (in_array($action, ['pagedelete', 'pagedeletemulti'], true)) {
+        // The page's own handler; the sign-in and CSRF gate is not under test.
+        $page = new class extends \FOG\Pages\StorageNodeManagement {
+            public function __construct()
+            {
+                $this->node = 'storagenode';
+                $this->childClass = 'StorageNode';
+                $this->obj = new \FOG\Items\StorageNode((int)getenv('BIN_ID'));
+            }
+            public static function checkAuthAndCSRF()
+            {
+            }
+        };
+        $GLOBALS['node'] = 'storagenode';
+        'pagedelete' === $action ? $page->delete() : $page->deletemulti();
         exit;
     }
     if ('deletemass' === $action) {
@@ -822,6 +850,50 @@ $status('#3310: archive a node linked by a plugin row with a composite primary k
 $status('#3310: D10 does not extend to composite primary keys', 200, $restore('storagenode', 871));
 $t->check('#3310: the unsupported row is not pointed back',
     1 === $count('SELECT COUNT(*) FROM location WHERE lID=873 AND lStorageNodeID IS NULL'));
+
+// A delete that cannot read the keys of the plugin table would keep a copy
+// without its links. It must stop, and nothing may change (#4516).
+$pdo->exec('ALTER TABLE location DROP PRIMARY KEY, DROP COLUMN lPart, ADD PRIMARY KEY (lID)');
+$pdo->exec('UPDATE location SET lStorageNodeID=871 WHERE lID IN (873,876)');
+$rowsNow = static function () use ($pdo) {
+    $rows = [];
+    foreach (['nfsGroupMembers', 'location', 'deletedObjects'] as $table) {
+        $rows[$table] = $pdo->query("SELECT * FROM `$table` ORDER BY 1")->fetchAll(\PDO::FETCH_ASSOC);
+    }
+    return $rows;
+};
+$pdo->exec('UPDATE apiTokens SET atScopes=NULL');
+$api = static function ($uri) use ($db, $plugRoot, $metadataFailure) {
+    return wsafeRequest(__FILE__, $db, 'DELETE', $uri, '', [
+        'BIN_ACTION' => 'api',
+        'BIN_PLUGIN_DIR' => $plugRoot,
+        'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER
+    ] + $metadataFailure, false);
+};
+$one = ['BIN_ID' => '871'] + $metadataFailure;
+$before = $rowsNow();
+foreach ([
+    'the page, one node' => [500, 'Failed to remove: plugin-keys-node', static function () use ($call, $one) {
+        return $call('pagedelete', $one);
+    }],
+    'the page, selected nodes' => [406, 'server.database', static function () use ($call, $one) {
+        return $call('pagedeletemulti', $one, 'remitems[]=871&remitems[]=872');
+    }],
+    'the unversioned API' => [406, 'server.database', static function () use ($api) {
+        return $api('/fog/storagenode/871');
+    }],
+    'the v1 API' => [500, 'server.database', static function () use ($api) {
+        return $api('/fog/api/v1/storagenode/871');
+    }],
+    'the v2 API' => [500, 'server.database', static function () use ($api) {
+        return $api('/fog/api/v2/storage-nodes/871');
+    }]
+] as $path => list($code, $text, $run)) {
+    $r = $run();
+    $status("#4516: $path: a failed read of the plugin keys stops the delete", $code, $r);
+    $t->check("#4516: $path: the answer is an error of the server", false !== strpos($r['body'], $text));
+    $t->check("#4516: $path: the node, its links and Recently Deleted are unchanged", $before === $rowsNow());
+}
 
 // MariaDB 11.6+ refuses a locking read of a row that changed after a plain
 // read in the same transaction (error 1020). The scope check of the live LDAP
