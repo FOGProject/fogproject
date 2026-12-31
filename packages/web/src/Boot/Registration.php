@@ -18,6 +18,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Base\SmbiosIdentity;
+use FOG\Db\PDODB;
 use FOG\Exception\DuplicateKey;
 use FOG\Items\Host;
 use FOG\Items\Image;
@@ -108,6 +109,10 @@ class Registration extends FOGBase
         if (!self::getSetting('FOG_REGISTRATION_ENABLED')) {
             return;
         }
+        if (!$check) {
+            // No host until one is made or found below.
+            self::_nameHost('none');
+        }
         try {
             $this->MACs = self::getHostItem(
                 false,
@@ -153,6 +158,56 @@ class Registration extends FOGBase
         }
     }
     /**
+     * Tells FOS by which MAC it asks for the task of this registration (#4550).
+     *
+     * FOS can go on into the task in the same boot. With the MACs of its
+     * network cards it could get the task of another host, the owner of a
+     * shared adapter. 'none' means that FOS restarts, and the boot menu then
+     * selects the host. It is a header, because FOS prints the lines of the
+     * body, and reads only the headers that it knows.
+     *
+     * @param string $mac the MAC, or 'none'
+     *
+     * @return void
+     */
+    private static function _nameHost($mac)
+    {
+        if (!headers_sent()) {
+            header('X-FOG-Host-MAC: ' . $mac);
+        }
+    }
+    /**
+     * Names the host in self::$Host, which had its record before this request.
+     *
+     * Only by an approved MAC that the caller sent: any other would tell a
+     * stranger a MAC of the host. Not when the boot menu would select another
+     * host by its hardware.
+     *
+     * @param string $mode     the FOG_HOST_IDENTIFY_SMBIOS setting
+     * @param int    $smbiosID host the firmware resolved to, 0 for none
+     *
+     * @return void
+     */
+    private function _nameKnownHost($mode, $smbiosID)
+    {
+        $hostID = (int)self::$Host->get('id');
+        if ($hostID < 1
+            || ($smbiosID > 0 && $smbiosID !== $hostID && SmbiosIdentity::enforces($mode))
+        ) {
+            return;
+        }
+        $sent = array_map('strtolower', array_merge([(string)$this->PriMAC], (array)$this->MACs));
+        $own = array_map('strtolower', (array)Route::getIds(
+            'macaddressassociation',
+            ['hostID' => $hostID, 'mac' => $sent, 'pending' => [0, '']],
+            'mac'
+        ));
+        $own = array_values(array_intersect($sent, $own));
+        if ($own) {
+            self::_nameHost($own[0]);
+        }
+    }
+    /**
      * Checks if the host exists or not.
      *
      * @param bool $check whether to really check.
@@ -165,6 +220,7 @@ class Registration extends FOGBase
         // it before the MAC costs one indexed query and lets a disagreement
         // be logged whichever way the MAC goes; SmbiosIdentity::
         // registrationAction() says what the answer is worth.
+        $failedReads = PDODB::$failedQueries;
         $mode = strtolower(
             trim((string)self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))
         );
@@ -212,6 +268,10 @@ class Registration extends FOGBase
                 );
             }
         } catch (\Exception $e) {
+            // A failed read can hide that the hardware is of another host.
+            if (!$check && $failedReads === PDODB::$failedQueries) {
+                $this->_nameKnownHost($mode, $smbiosID);
+            }
             echo $e->getMessage();
             return true;
         }
@@ -417,6 +477,9 @@ class Registration extends FOGBase
             self::$Host->removeHalfMade();
             throw $e;
         }
+        // This request made the host, so its caller may read the MAC, also a
+        // generated one.
+        self::_nameHost($this->PriMAC);
     }
     /**
      * What the person at the computer reads when a registration ends.

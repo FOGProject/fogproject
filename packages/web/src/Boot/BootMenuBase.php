@@ -21,6 +21,7 @@ use FOG\Items\MulticastSession;
 use FOG\Items\MulticastSessionAssociation;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
+use FOG\Items\TaskType;
 use FOG\Net\ContentToken;
 use FOG\Net\NetworkScopes;
 use FOG\Net\TaskBootArm;
@@ -140,6 +141,33 @@ abstract class BootMenuBase extends FOGBase
     abstract protected function _printMemtestTasking();
 
     /**
+     * The MAC by which FOS names this host to the server for a whole task.
+     *
+     * The primary MAC. A host without one is named by its first additional MAC
+     * that service/hostinfo.php and the check-in accept: approved, not ignored
+     * for imaging, and not in the pending MAC filter.
+     *
+     * @param Host $Host the host
+     *
+     * @return string the MAC, or '' when the host has none to use
+     */
+    protected static function taskMac(Host $Host)
+    {
+        $mac = (string)$Host->get('mac');
+        if ('' !== $mac) {
+            return $mac;
+        }
+        $macs = (array)Route::getIds(
+            'macaddressassociation',
+            ['hostID' => (int)$Host->get('id'), 'pending' => [0, '']],
+            'mac'
+        );
+        sort($macs);
+        $macs = $macs ? self::parseMacList($macs, true) : [];
+        return $macs ? (string)$macs[0] : '';
+    }
+
+    /**
      * Get's a current tasking if any
      *
      * @return void
@@ -150,6 +178,17 @@ abstract class BootMenuBase extends FOGBase
         if (!$Task->isValid() || $Task->isSnapinTasking()) {
             $this->printDefault();
         } else {
+            // FOS asks for its task by the MAC of the host. Without one it
+            // would ask by its network cards, and could get the task of
+            // another host (#4550). Memtest asks the server for nothing.
+            if (TaskType::MEMTEST !== (int)$Task->get('typeID')
+                && '' === self::taskMac(self::$Host)
+            ) {
+                $this->_printDeployRefused(
+                    _('The task does not start: this host has no MAC address that FOG can use. Add one to the host in FOG.')
+                );
+                return;
+            }
             if (self::$Host->get('mac')->isImageIgnored()) {
                 $this->_printImageIgnored();
             }
@@ -912,7 +951,7 @@ abstract class BootMenuBase extends FOGBase
                 : 0;
         }
         if (self::$Host->isValid()) {
-            $mac = self::$Host->get('mac');
+            $mac = self::taskMac(self::$Host);
         } else {
             // Same correction as falseTasking(): there is no 'mac'
             // request field to read -- the iPXE menu posts mac0,

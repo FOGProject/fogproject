@@ -286,10 +286,12 @@ class StubTask extends StubModel
 class TaskType extends StubModel
 {
     /**
-     * The ids verifyCreds() names, as the real model declares them.
+     * The ids verifyCreds() and getTasking() name, as the real model declares
+     * them.
      */
     const DEPLOY = 1;
     const DEBUG = 3;
+    const MEMTEST = 4;
     const MULTICAST = 8;
     const FIRMWARE_INVENTORY = 29;
     const FIRMWARE_UPDATE = 30;
