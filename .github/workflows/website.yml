@@ -41,8 +41,9 @@ jobs:
             echo
             echo '---'
             echo
-            echo 'FOG is free and built in my own time. If this release helps you,'
-            echo '[sponsor the work](https://github.com/sponsors/mastacontrola).'
+            echo "FOG is free and built in Tom Elliott's own time. If this release helps you,"
+            echo "[sponsor Tom's work](https://github.com/sponsors/mastacontrola)."
+            echo 'Sponsorships go to Tom personally, not to FOG Project.'
           } >> notes.md
           gh release edit "$TAG" --notes-file notes.md
 
