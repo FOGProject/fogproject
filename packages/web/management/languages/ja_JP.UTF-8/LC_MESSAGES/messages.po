@@ -1548,6 +1548,10 @@ msgid "A storage node always belongs to exactly one storage group. Adding a node
 msgstr "ストレージノードは必ず 1 つのストレージグループに所属します。ここでノードを追加すると、現在所属しているグループからこのグループへ移動します。移動元のグループにノードがなくなっても問題ありません。このグループからノードを外すには、移動先のグループにそのノードを追加してください。"
 
 #, fuzzy
+msgid "A storage node could not be read from the database. The error log of the FOG server names it."
+msgstr "ID プロバイダーに接続できませんでした"
+
+#, fuzzy
 msgid "A storage node is required"
 msgstr "ストレージグループは必須です！"
 
@@ -6345,6 +6349,10 @@ msgstr ""
 msgid "FOG cannot remove a link to a directory yet. Update the LDAP plugin on the plugin page, and try again."
 msgstr ""
 
+#, php-format
+msgid "FOG cannot sign in to storage node %s over SSH. Correct the Node Service Account or its password on the page of that node."
+msgstr ""
+
 msgid "FOG cannot store this subject."
 msgstr ""
 
@@ -6353,6 +6361,13 @@ msgid "FOG cannot tell whether %1$s and %2$s (storage node %3$s) are one machine
 msgstr ""
 
 msgid "FOG cannot tell which upload is the new capture. It keeps the previous image. Cancel this task and create a new one."
+msgstr ""
+
+#, php-format
+msgid "FOG cannot use the folder dev of storage node %s over SSH. Repair that folder."
+msgstr ""
+
+msgid "FOG checks the storage nodes for another capture now. This computer asks again in a few seconds."
 msgstr ""
 
 msgid "FOG could not check which hosts have these MAC addresses. Please try again."
@@ -16337,15 +16352,13 @@ msgstr "ストレージグループ"
 msgid "Storage node %1$s (ID %2$d) cannot be used. These settings are empty or cannot be read: %3$s. Set them on the page of the node."
 msgstr ""
 
-#. translators: %1$s is a storage node name, %2$d its ID, %3$s and
-#. %4$s are the names of two storage nodes
-#, php-format
-msgid "Storage node %1$s (ID %2$d) did not answer over SSH, or its folder dev cannot be used. So FOG cannot tell whether storage nodes %3$s and %4$s have the same disk, and it refuses the capture."
-msgstr ""
-
 #, fuzzy, php-format
 msgid "Storage node %s already uses this address."
 msgstr "この名前のストレージノードは既に存在します！"
+
+#, fuzzy, php-format
+msgid "Storage node %s does not answer over SSH. Repair that node."
+msgstr "ID プロバイダーに接続できませんでした"
 
 #, fuzzy
 msgid "Storage node views"
@@ -18192,6 +18205,10 @@ msgstr "イメージが有効ではありません"
 msgid "The image was not saved, because the storage node that has the upload cannot be used now. Repair that node, then capture this computer again. If the computer started from the FOS USB kit or U-Boot, cancel the task and create it again. The fault log of the FOG server names the node and the reason."
 msgstr ""
 
+#, fuzzy
+msgid "The image was not saved."
+msgstr "イメージが有効ではありません"
+
 #, php-format
 msgid "The image was not saved. The upload is on storage node %1$s, but the capture goes to storage node %2$s, which has another disk. Restart the computer to capture it again. If the computer started from the FOS USB kit or U-Boot, cancel the task and create it again."
 msgstr ""
@@ -19703,6 +19720,15 @@ msgstr "ルール値"
 
 msgid "Theme"
 msgstr "テーマ"
+
+msgid "Then capture this computer again. If the computer started from the FOS USB kit or U-Boot, cancel the task and create it again."
+msgstr ""
+
+msgid "Then the capture starts. A restart of this computer does not help."
+msgstr ""
+
+msgid "Then the capture starts. Or restart the computer. If this message comes back, cancel the task and create it again."
+msgstr ""
 
 msgid "There are"
 msgstr "あります"
@@ -25700,10 +25726,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Storage Node deleted"
 #~ msgstr "ストレージノードを削除しました"
-
-#, fuzzy, php-format
-#~ msgid "Storage node %d could not be read from the database."
-#~ msgstr "ID プロバイダーに接続できませんでした"
 
 #~ msgid "SubnetGroup General"
 #~ msgstr "サブネットグループ全般"
