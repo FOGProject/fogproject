@@ -110,9 +110,11 @@ class RemoteServerManagement extends FOGPage
     {
         $this->title = _('Remote FOG Servers');
         $labelClass = 'col-sm-3 col-form-label';
-        $groups = [];
+        $groups = $unusable = [];
         foreach ((array)Route::getIds('storagegroup') as $groupID) {
-            if (null !== RemotePull::localMaster((int)$groupID)) {
+            if (null === RemotePull::localMaster((int)$groupID, $why)) {
+                $unusable[] = $why;
+            } else {
                 $names = Route::getIds('storagegroup', ['id' => $groupID], 'name');
                 $groups[(int)$groupID] = (string)array_shift($names);
             }
@@ -158,6 +160,12 @@ class RemoteServerManagement extends FOGPage
                         . 'Run the FOG installer again to create it.'
                     )
                 )
+                . '</div>';
+        }
+        // Why a storage group is not in the list (#4571).
+        foreach (array_filter($unusable) as $why) {
+            echo '<div class="alert alert-warning remoteserver-node-unusable" role="alert">'
+                . \Initiator::e($why)
                 . '</div>';
         }
         if (self::mayPost('remoteserver', 'addserver')) {
