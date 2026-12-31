@@ -188,18 +188,29 @@ class ImageSource extends FOGBase
         $rows = self::$DB->query(
             'SELECT `a`.`igaImageID` AS `iid` FROM `imageGroupAssoc` `a` '
             . 'WHERE `a`.`igaStorageGroupID` = :group '
-            . 'AND `a`.`igaStorageGroupID` = ('
-            . 'SELECT `b`.`igaStorageGroupID` FROM `imageGroupAssoc` `b` '
-            . 'WHERE `b`.`igaImageID` = `a`.`igaImageID` '
-            . 'ORDER BY (`b`.`igaNewest` >= 1) DESC, '
-            . '(`b`.`igaNewest` < 1 AND `b`.`igaPrimary` = 1) DESC, '
-            . '`b`.`igaStorageGroupID` ASC LIMIT 1) '
+            . 'AND `a`.`igaStorageGroupID` = ' . self::sourceGroupSubquery('`a`.`igaImageID`') . ' '
             . 'ORDER BY `a`.`igaImageID` ASC',
             [],
             [':group' => $groupID]
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         // PDODB answers no rows with false.
         return is_array($rows) ? array_map('intval', array_column($rows, 'iid')) : [];
+    }
+
+    /**
+     * The configured source group, correlated to a caller's image ID column.
+     *
+     * @param string $imageID SQL column expression supplied by the caller.
+     *
+     * @return string
+     */
+    public static function sourceGroupSubquery(string $imageID): string
+    {
+        return '(SELECT `b`.`igaStorageGroupID` FROM `imageGroupAssoc` `b` '
+            . 'WHERE `b`.`igaImageID` = ' . $imageID . ' '
+            . 'ORDER BY (`b`.`igaNewest` >= 1) DESC, '
+            . '(`b`.`igaNewest` < 1 AND `b`.`igaPrimary` = 1) DESC, '
+            . '`b`.`igaStorageGroupID` ASC LIMIT 1)';
     }
     /**
      * The states in which a capture is pending: queued, checked in and in
@@ -334,6 +345,9 @@ class ImageSource extends FOGBase
      * right before it deletes a file or starts a transfer, because a capture
      * or a promote can land between its first look and the write.
      *
+     * False too when the image waits for data after a change of its imaging
+     * engine (#3690), and when its row cannot be read.
+     *
      * @param int $imageID     The image.
      * @param int $targetGroup The group the files go into.
      * @param int $fromGroupID The group that sends.
@@ -345,6 +359,17 @@ class ImageSource extends FOGBase
         int $targetGroup,
         int $fromGroupID
     ): bool {
+        $state = self::$DB->query(
+            'SELECT `imageDataState` AS `state` FROM `images` WHERE `imageID` = :image',
+            [],
+            [':image' => $imageID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (!is_array($state)
+            || !isset($state[0]['state'])
+            || ImagingEngine::DATA_READY !== (int)$state[0]['state']
+        ) {
+            return false;
+        }
         if (!self::isSource($fromGroupID, $imageID)) {
             return false;
         }

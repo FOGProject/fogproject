@@ -24,7 +24,10 @@
  * - the post-save rename fails: 500, the row saved, the original put back,
  *   the message names tmp;
  * - the move-aside fails before the save: the request fails, nothing saved;
- * - put() throws: the request fails, tmp is unlinked, the session closed.
+ * - put() throws: the request fails, tmp is unlinked, the session closed;
+ * - tmp cannot be removed, in each of the three places that remove it: the
+ *   log names the node and the path, the request answers the first error, and
+ *   the session is closed (#4500). A tmp that is not there writes no line.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it,
  * as every database test does. It makes its own scratch database,
@@ -54,7 +57,8 @@ class SupPage extends \FOG\Pages\SnapinManagement
 /**
  * A FOGSSH stand-in that records every call and keeps a small file set, so a
  * test reads where the node's files end up. $fail names the calls that
- * answer false; $putThrows makes put() throw after it wrote a partial file.
+ * answer false, and $throws the ones that throw; $putThrows makes put() throw
+ * after it wrote a partial file.
  */
 class SupSsh
 {
@@ -66,7 +70,15 @@ class SupSsh
     public $files = [];
     /** @var array<int, string> */
     public $fail = [];
+    /** @var array<int, string> unlinkFile, isGone */
+    public $throws = [];
+    /** @var bool Whether the upload names a folder of the node. */
+    public $folder = false;
     public $putThrows = false;
+    /** @var callable|null What happens on the server while put() runs. */
+    public $onPut;
+    /** @var callable|null What happens just before the first rename. */
+    public $onRename;
 
     public function connect($a = '', $port = 22)
     {
@@ -86,6 +98,20 @@ class SupSsh
         return in_array($path, $this->files, true);
     }
 
+    public function isFolder($path)
+    {
+        return $this->folder;
+    }
+
+    public function isGone($path)
+    {
+        $this->calls[] = ['isGone', $path];
+        if (in_array('isGone', $this->throws, true)) {
+            throw new \RuntimeException('isGone broke');
+        }
+        return !in_array('isGone', $this->fail, true) && !in_array($path, $this->files, true);
+    }
+
     public function sftp_mkdir($dir)
     {
         $this->calls[] = ['sftp_mkdir', $dir];
@@ -99,13 +125,20 @@ class SupSsh
         if ($this->putThrows) {
             throw new \RuntimeException('transfer broke');
         }
+        if ($this->onPut) {
+            ($this->onPut)();
+        }
         return true;
     }
 
     public function unlinkFile($path)
     {
         $this->calls[] = ['unlinkFile', $path];
-        if (in_array('unlinkFile', $this->fail, true)) {
+        if (in_array('unlinkFile', $this->throws, true)) {
+            throw new \RuntimeException('unlinkFile broke');
+        }
+        // As the real one: a file that is not there answers false too.
+        if (in_array('unlinkFile', $this->fail, true) || !in_array($path, $this->files, true)) {
             return false;
         }
         $this->files = array_values(array_diff($this->files, [$path]));
@@ -115,6 +148,10 @@ class SupSsh
     public function sftp_rename($from, $to)
     {
         $this->calls[] = ['sftp_rename', $from, $to];
+        if ($this->onRename) {
+            ($this->onRename)();
+            $this->onRename = null;
+        }
         // 'rename:<from suffix pattern>' fails a rename whose source matches.
         foreach ($this->fail as $f) {
             if (0 === strpos($f, 'rename:') && false !== strpos($from, substr($f, 7))) {
@@ -146,6 +183,7 @@ FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
         foreach (array_keys((array)$prop->getValue($node)) as $key) {
             $node->set($key, 1);
         }
+        $node->set('name', 'sup-node');
         $node->set('snapinpath', SUP_PATH);
         $node->set('ip', '127.0.0.1');
         $node->set('user', 'u');
@@ -526,5 +564,150 @@ $t->check(
 );
 $t->check('h) the edited snapin row is unchanged', $before === efdRow($pdo, 'snapins', 'sID'));
 $t->check('h) no queue row', [] === $queueRows());
+
+// i) The same, but the other snapin takes the name while the file uploads (a
+// remote pick, #3089): the second check refuses, with the same answer. The
+// upload goes, and the other snapin's file never moves.
+$wantError = $error;
+$rival = static function () use ($pdo) {
+    $pdo->exec(
+        "INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`, `sArgs`) VALUES (2, 'othersnapin', 'b.sh', '')"
+    );
+    $pdo->exec('INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`, `sgaPrimary`) VALUES (2, 1, 1)');
+};
+// The check cannot read its rows: refused too.
+$noRead = static function () use ($pdo) {
+    $pdo->exec('RENAME TABLE `nfsGroupMembers` TO `nfsGroupMembersGone`');
+};
+foreach (['i) taken during the upload' => $rival, 'j) a failed second check' => $noRead] as $case => $during) {
+    supSeed($pdo);
+    $post = supGeneralPost();
+    $post['description'] = 'desc-should-not-save';
+    $before = efdRow($pdo, 'snapins', 'sID');
+    $ssh = new SupSsh();
+    $ssh->files = [SUP_PATH . '/a.sh', SUP_PATH . '/b.sh'];
+    $ssh->onPut = $during;
+    list($status, $error) = supPost($post, 'b.sh', $ssh);
+    if ($during === $noRead) {
+        $pdo->exec('RENAME TABLE `nfsGroupMembersGone` TO `nfsGroupMembers`');
+    }
+    $w = supWrites($ssh);
+    $t->check("$case: 409 with the text of the first check [$status $error]", 409 === $status && $wantError === $error);
+    $t->check(
+        "$case: only the upload is removed",
+        2 === count($w) && 'put' === $w[0][0] && $tmpName($w[0]) && ['unlinkFile', $w[0][1]] === $w[1]
+        && [SUP_PATH . '/a.sh', SUP_PATH . '/b.sh'] === $sorted($ssh->files)
+    );
+    $t->check("$case: the edited row is unchanged", $before === efdRow($pdo, 'snapins', 'sID'));
+    $t->check("$case: no queue row", [] === $queueRows());
+    $t->check("$case: the session is disconnected", 'disconnect' === end($ssh->calls)[0]);
+}
+
+// k) The other snapin takes the name after the second check, so its file is
+// the one that moved aside. It goes back, and it is not deleted.
+supSeed($pdo);
+$post = supGeneralPost();
+$ssh = new SupSsh();
+$ssh->files = [SUP_PATH . '/a.sh', SUP_PATH . '/b.sh'];
+$ssh->onRename = $rival;
+list($status, $error) = supPost($post, 'b.sh', $ssh);
+$w = supWrites($ssh);
+$t->check(
+    "k) taken after the second check: 500 that names the uploaded file [$status $error]",
+    500 === $status && isset($w[0][1]) && false !== strpos($error, $w[0][1])
+);
+$t->check(
+    'k) the file moved aside goes back and nothing is deleted',
+    3 === count($w) && ['sftp_rename', $asideOf($w[0][1]), SUP_PATH . '/b.sh'] === $w[2]
+    && in_array(SUP_PATH . '/b.sh', $ssh->files, true)
+);
+$t->check('k) the session is disconnected', 'disconnect' === end($ssh->calls)[0]);
+
+// l) The temporary file cannot be removed (#4500). Each place that removes it
+// answers as it does when the removal works.
+$places = [
+    'put() throws' => static function (SupSsh $ssh) {
+        $ssh->putThrows = true;
+        return supGeneralPost();
+    },
+    'the move-aside fails' => static function (SupSsh $ssh) {
+        $ssh->fail[] = 'rename:/b.sh';
+        return supGeneralPost();
+    },
+    'the save is refused' => static function (SupSsh $ssh) use ($pdo) {
+        $baseline = (new \FOG\Items\Snapin(1))->editBaselineData();
+        $pdo->exec("UPDATE `snapins` SET `sDesc` = 'desc-by-other' WHERE `sID` = 1");
+        $post = supGeneralPost();
+        $post['description'] = 'desc-by-me';
+        $post['fog_base'] = json_encode(['node' => 'snapin', 'id' => 1] + $baseline);
+        return $post;
+    },
+];
+// The calls that answer false, the calls that throw, and whether a line is due.
+$removals = [
+    'unlinkFile() works' => [[], [], false],
+    'unlinkFile() answers false' => [['unlinkFile'], [], true],
+    'unlinkFile() throws' => [[], ['unlinkFile'], true],
+    'unlinkFile() answers false and isGone() throws' => [['unlinkFile'], ['isGone'], true],
+    'unlinkFile() and isGone() throw' => [[], ['unlinkFile', 'isGone'], true],
+];
+/**
+ * Post an upload of b.sh, and read what it logs about a temporary file.
+ *
+ * @param array  $post the POST fields
+ * @param SupSsh $ssh  the stand-in
+ *
+ * @return array [status, error, log lines]
+ */
+$logged = static function (array $post, SupSsh $ssh) {
+    $answer = [];
+    $lines = FogTestHarness::errorLogOf(static function () use ($post, $ssh, &$answer) {
+        $answer = supPost($post, 'b.sh', $ssh);
+    });
+    return [$answer[0], $answer[1], array_values(array_filter($lines, static function ($line) {
+        return false !== strpos($line, 'temporary file');
+    }))];
+};
+foreach ($places as $place => $arm) {
+    $first = null;
+    foreach ($removals as $removal => list($fail, $throws, $isLogged)) {
+        $case = "l) $place, $removal";
+        supSeed($pdo);
+        $ssh = new SupSsh();
+        $ssh->files = [SUP_PATH . '/a.sh', SUP_PATH . '/b.sh'];
+        $ssh->fail = $fail;
+        $ssh->throws = $throws;
+        $post = $arm($ssh);
+        list($status, $error, $lines) = $logged($post, $ssh);
+        $first = $first ?? [$status, $error];
+        $t->check("$case: the first error [$status $error]", $status >= 400 && $first === [$status, $error]);
+        $w = supWrites($ssh);
+        $t->check(
+            "$case: " . ($isLogged ? 'one line names the node and the path' : 'no line') . ' [' . implode(' | ', $lines) . ']',
+            $isLogged
+                ? 1 === count($lines) && false !== strpos($lines[0], 'sup-node') && false !== strpos($lines[0], $w[0][1])
+                : [] === $lines
+        );
+        $t->check("$case: the session is disconnected", 'disconnect' === end($ssh->calls)[0]);
+        $t->check("$case: b.sh is in its place", in_array(SUP_PATH . '/b.sh', $ssh->files, true));
+    }
+}
+
+// l2) The upload stops before put() makes the file: there is nothing to
+// remove, so no line, also when unlinkFile() throws.
+foreach (['answers false' => [], 'throws' => ['unlinkFile']] as $how => $throws) {
+    supSeed($pdo);
+    $post = supGeneralPost();
+    $ssh = new SupSsh();
+    $ssh->folder = true;
+    $ssh->throws = $throws;
+    list($status, $error, $lines) = $logged($post, $ssh);
+    $t->check(
+        "l2) no temporary file, unlinkFile() $how: the folder is refused [$status $error]",
+        400 === $status && false !== strpos($error, 'b.sh')
+    );
+    $t->check("l2) no temporary file, unlinkFile() $how: no line", [] === $lines);
+    $t->check("l2) no temporary file, unlinkFile() $how: the session is disconnected", 'disconnect' === end($ssh->calls)[0]);
+}
 
 $t->finish();

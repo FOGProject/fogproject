@@ -62,11 +62,39 @@
  *  - child -> daemon at the end: {"done": true} after the moves and the
  *    deletes, or {"failed": message}.
  *
+ * A job can have "wim": {"index", "appliedBytes", "file", "capture",
+ * "captureMax", "classes"}. The child then reads the file that will be live
+ * before "ready". It sends {"badwim": {"why"}} instead, and nothing moves,
+ * when the file does not serve the pull: it cannot be read, or has no such
+ * index ("why" is then ''). With appliedBytes above 0 (an imported file), also
+ * when FOG cannot deploy the edition, or when its applied size differs ("why"
+ * is then '' and "bytes" is the size in the file). "ready" carries "capture",
+ * the text of the capture file in base64.
+ *
  * End of input where a file frame is due ends the job with no reply: the
  * daemon paused the pull or stopped it. Input that ends inside a frame
  * removes that frame's temporary file, keeps the others and exits 3; the
  * daemon handles that as a cut or a crash. A move that stops half way is
  * finished by the next job: a moved file is then "have".
+ *
+ * The manual pick of a remote snapin (#3089, FOG\Service\RemoteSnapinPick)
+ * uses the same script for the snapin folder of the node:
+ *
+ *  - {"snapin": {"root", "id", "file", "size", "sha512"}}. The child answers
+ *    {"ready": true}, or {"nospace": {"need", "free"}}. The daemon then sends
+ *    exactly "size" raw bytes. The child checks them and answers {"wrote":
+ *    true}. The daemon answers one line {"publish": true}. The child links the
+ *    file at its name and answers {"published": true}, or {"taken": true} when
+ *    that name exists. End of input at any time keeps <id>.part: "snapindrop"
+ *    removes it;
+ *  - {"snapindrop": {"root", "id", "files": [names]}}. The child removes
+ *    <id>.part, and each named file of the snapin folder that is the same file
+ *    (device and inode). It answers {"done": true};
+ *  - {"snapinleft": {"root"}}. The child answers {"left": [{"id", "files":
+ *    [names]}]}: each <id>.part that is there, with the names in the snapin
+ *    folder that are the same file.
+ *
+ * Each one can answer {"failed": message} instead.
  *
  * PHP version 7.4+
  *
@@ -106,6 +134,14 @@ class ImagePullChild
      * @var string
      */
     const PULL_DIR = '.fog-pull';
+    /**
+     * The folder of the temporary files of a snapin pick, under the node's
+     * snapin path. The same name as
+     * FOG\Util\SyncPathRules::SNAPIN_PICK_STAGE.
+     *
+     * @var string
+     */
+    const SNAPIN_DIR = '.fog-snapin-pick';
     /**
      * The most seconds between two {"hashing"} lines while a file is hashed.
      *
@@ -207,6 +243,14 @@ class ImagePullChild
      * @var callable
      */
     public $chmod = 'chmod';
+    /**
+     * The link of a snapin file at its name: fn(string $from, string $to):
+     * bool. A test replaces it to change the file between the check and the
+     * link.
+     *
+     * @var callable
+     */
+    public $link = 'link';
     /**
      * The device of a path: fn(string $path): int|false. A test replaces it
      * to stand for a second file system.
@@ -404,6 +448,11 @@ class ImagePullChild
         }
         if (is_array($msg) && isset($msg['job']) && is_array($msg['job'])) {
             return $this->_job($msg['job']);
+        }
+        foreach (['snapin' => '_snapin', 'snapindrop' => '_snapinDrop', 'snapinleft' => '_snapinLeft'] as $key => $method) {
+            if (is_array($msg) && isset($msg[$key]) && is_array($msg[$key])) {
+                return $this->$method($msg[$key]);
+            }
         }
         $this->_send(['failed' => 'Image pull helper got no job']);
         return 2;
@@ -628,13 +677,39 @@ class ImagePullChild
                 return $end;
             }
         }
-        // Every file is staged. The daemon decides when the move starts.
-        $this->_send(
-            ['ready' => [
-                'staged' => count($staged),
-                'extra' => $this->_deleteExtra($realFolder, '', $manifest, true)
-            ]]
-        );
+        // Every file is staged. A WIM image must hold the index that the
+        // source named, before anything moves (#3577). The temporary folder
+        // stays: a half-moved image is retried, and the sweep of the daemon
+        // empties it for a failed one.
+        $ready = [
+            'staged' => count($staged),
+            'extra' => $this->_deleteExtra($realFolder, '', $manifest, true)
+        ];
+        $wim = $job['wim'] ?? null;
+        if (is_array($wim)) {
+            // The file that will be live after the move: the staged one, or
+            // the one that is there and right.
+            $at = function (string $path) use ($staged, $tmp, $realFolder): string {
+                return isset($staged[$path]) ? self::_stagePath($tmp, $path, '.ok') : $realFolder . '/' . $path;
+            };
+            $file = (string)($wim['file'] ?? '');
+            $bad = isset($manifest[$file])
+                ? $this->_wimRefusal($wim, $at($file))
+                : ['why' => 'the source sent no ' . $file];
+            if (null !== $bad) {
+                $this->_send(['badwim' => $bad]);
+                return 0;
+            }
+            // '' is no text of a capture: absent, too long or unreadable.
+            $capture = (string)($wim['capture'] ?? '');
+            $max = (int)($wim['captureMax'] ?? 0);
+            $ready['capture'] = base64_encode(
+                isset($manifest[$capture]) && $manifest[$capture]['size'] <= $max
+                    ? (string)@file_get_contents($at($capture), false, null, 0, $max)
+                    : ''
+            );
+        }
+        $this->_send(['ready' => $ready]);
         $line = fgets($this->_in);
         $answer = false === $line ? null : json_decode($line, true);
         if (!is_array($answer) || true !== ($answer['move'] ?? null)) {
@@ -649,6 +724,70 @@ class ImagePullChild
         $this->_remove($tmp);
         $this->_send(['done' => true]);
         return 0;
+    }
+    /**
+     * Why a WIM file does not serve this pull. WimImport reads the editions
+     * of an imported file with the same parser.
+     *
+     * @param array  $wim  index, appliedBytes and classes: the daemon's
+     *                     HTTPResponseCodes.php and WimFile.php, loaded as the
+     *                     chunker is.
+     * @param string $path The file.
+     *
+     * @return array|null the badwim message: why is the reason; '' when the
+     *                    file has no such index, or, with bytes, when the
+     *                    edition has another applied size. Null when the file
+     *                    serves the pull.
+     */
+    private function _wimRefusal(array $wim, string $path): ?array
+    {
+        $classes = [
+            \FOG\Router\HTTPResponseCodes::class => '/src/Router/HTTPResponseCodes.php',
+            \FOG\Util\WimFile::class => '/src/Util/WimFile.php'
+        ];
+        $files = array_values((array)($wim['classes'] ?? []));
+        foreach (array_keys($classes) as $i => $class) {
+            if (!$this->_loadClass($class, (string)($files[$i] ?? ''), $classes[$class])) {
+                return ['why' => 'the WIM reader is not installed'];
+            }
+        }
+        clearstatcache(true, $path);
+        $st = @lstat($path);
+        $fh = false !== $st && 0100000 === ($st['mode'] & 0170000) ? @fopen($path, 'rb') : false;
+        if (false === $fh) {
+            return ['why' => 'it cannot be read'];
+        }
+        try {
+            $editions = \FOG\Util\WimFile::parse(
+                static function (int $offset, int $length) use ($fh): string {
+                    $data = 0 === fseek($fh, $offset) ? stream_get_contents($fh, $length) : false;
+                    if (false === $data || strlen($data) !== $length) {
+                        throw new \RuntimeException('it cannot be read');
+                    }
+                    return $data;
+                },
+                (int)$st['size']
+            );
+        } catch (\Exception $e) {
+            return ['why' => $e->getMessage()];
+        } finally {
+            fclose($fh);
+        }
+        $index = (int)($wim['index'] ?? 0);
+        $edition = array_column($editions, null, 'index')[$index] ?? null;
+        if (null === $edition) {
+            return ['why' => ''];
+        }
+        // An imported file is deployed at this index, with this size. A FOG
+        // capture (0) takes both from its own image.json.
+        $applied = (int)($wim['appliedBytes'] ?? 0);
+        if ($applied < 1) {
+            return null;
+        }
+        if ('' !== $edition['refusal']) {
+            return ['why' => $edition['refusal']];
+        }
+        return $applied === $edition['appliedBytes'] ? null : ['why' => '', 'bytes' => $edition['appliedBytes']];
     }
     /**
      * The path of a staged file or of its sidecar.
@@ -1265,18 +1404,33 @@ class ImagePullChild
      */
     private function _loadChunker(string $classFile): bool
     {
-        if (!class_exists(\FOG\Util\ImageChunker::class, false)) {
-            $suffix = '/src/Util/ImageChunker.php';
-            if ('/' !== substr($classFile, 0, 1)
-                || $suffix !== substr($classFile, -strlen($suffix))
-                || is_link($classFile)
-                || !is_file($classFile)
-            ) {
-                return false;
-            }
-            require $classFile;
+        return $this->_loadClass(\FOG\Util\ImageChunker::class, $classFile, '/src/Util/ImageChunker.php')
+            && \FOG\Util\ImageChunker::isSupported();
+    }
+    /**
+     * Loads one installed class file that the daemon names: the file it is
+     * said to be, by its path, and not a link. Nothing else is loaded.
+     *
+     * @param string $class     The class.
+     * @param string $classFile The absolute path.
+     * @param string $suffix    How the path of this class ends.
+     *
+     * @return bool whether the class is there
+     */
+    private function _loadClass(string $class, string $classFile, string $suffix): bool
+    {
+        if (class_exists($class, false)) {
+            return true;
         }
-        return \FOG\Util\ImageChunker::isSupported();
+        if ('/' !== substr($classFile, 0, 1)
+            || $suffix !== substr($classFile, -strlen($suffix))
+            || is_link($classFile)
+            || !is_file($classFile)
+        ) {
+            return false;
+        }
+        require $classFile;
+        return true;
     }
     /**
      * The folders chunks may come from, in the daemon's order, each checked
@@ -2084,6 +2238,203 @@ class ImagePullChild
             }
         }
         $this->_send(['done' => true]);
+        return 0;
+    }
+    /**
+     * The real snapin folder of a snapin message.
+     *
+     * @param array $job root.
+     *
+     * @return string|null null when it cannot be used
+     */
+    private function _snapinRoot(array $job): ?string
+    {
+        $root = (string)($job['root'] ?? '');
+        $real = '' === $root ? false : realpath($root);
+        return false === $real || '/' === $real || !is_dir($real) ? null : $real;
+    }
+    /**
+     * Whether a name can be the file of a pick: Snapin::sanitizeSnapinFileName()
+     * leaves only these characters.
+     *
+     * @param string $name The name.
+     *
+     * @return bool
+     */
+    private static function _snapinName(string $name): bool
+    {
+        return 1 === preg_match('/^[\w.-]+$/D', $name) && !in_array($name, ['.', '..', self::SNAPIN_DIR], true);
+    }
+    /**
+     * Whether two stats show one regular file.
+     *
+     * @param array|false $a A stat.
+     * @param array|false $b A stat.
+     *
+     * @return bool
+     */
+    private static function _sameFile($a, $b): bool
+    {
+        return is_array($a) && is_array($b) && 0100000 === ($a['mode'] & 0170000)
+            && $a['dev'] === $b['dev'] && $a['ino'] === $b['ino'];
+    }
+    /**
+     * Stages and publishes the file of one snapin pick (#3089).
+     *
+     * @param array $job root, id, file, size, sha512.
+     *
+     * @return int The exit status: 3 when the input ended inside the file.
+     */
+    private function _snapin(array $job): int
+    {
+        $root = $this->_snapinRoot($job);
+        $id = (int)($job['id'] ?? 0);
+        $name = (string)($job['file'] ?? '');
+        $size = $job['size'] ?? null;
+        $sha512 = (string)($job['sha512'] ?? '');
+        if (null === $root || $id < 1 || !self::_snapinName($name) || !is_int($size) || $size < 0) {
+            return $this->_fail('', 'The snapin folder or the file name cannot be used');
+        }
+        // An installer run gives every folder below the snapin path another
+        // mode. A folder that this account owns is made private again.
+        $stage = $root . '/' . self::SNAPIN_DIR;
+        clearstatcache(true, $stage);
+        $st = @lstat($stage);
+        if (false !== $st && 0040000 === ($st['mode'] & 0170000) && (int)$st['uid'] === (int)$this->uid) {
+            ($this->chmod)($stage, 0700);
+        }
+        if (null === $this->_ensureDirs($root, self::SNAPIN_DIR, 0700)) {
+            return $this->_fail('', 'The temporary folder cannot be used: it must be a folder owned by the storage account');
+        }
+        $free = ($this->freeOf)($stage);
+        if (false !== $free && (float)$free < (float)$size + self::FREE_RESERVE) {
+            $this->_send(['nospace' => ['need' => $size, 'free' => (int)$free]]);
+            return 0;
+        }
+        $part = $stage . '/' . $id . '.part';
+        $fh = $this->_freshFile($part);
+        if (false === $fh) {
+            return $this->_fail('', 'The temporary file cannot be created');
+        }
+        $this->_send(['ready' => true]);
+        $ctx = hash_init('sha512');
+        $written = true;
+        // A failed write keeps reading, so the frame is drained.
+        $complete = $this->_readPieces($size, function (string $chunk) use ($ctx, $fh, &$written): bool {
+            hash_update($ctx, $chunk);
+            $written = $written && strlen($chunk) === fwrite($fh, $chunk);
+            return true;
+        });
+        if (!$complete) {
+            return 3;
+        }
+        if (!$written || !fflush($fh)) {
+            return $this->_fail('', 'The temporary file cannot be written');
+        }
+        if (!hash_equals($sha512, hash_final($ctx))) {
+            return $this->_fail('', 'The file does not match its SHA-512');
+        }
+        ($this->chmod)($part, self::FILE_MODE);
+        $this->_send(['wrote' => true]);
+        $line = fgets($this->_in);
+        $answer = false === $line ? null : json_decode($line, true);
+        if (!is_array($answer) || true !== ($answer['publish'] ?? null)) {
+            return 0;
+        }
+        // link() refuses a name that exists, so no file is replaced.
+        $dest = $root . '/' . $name;
+        if (!@($this->link)($part, $dest)) {
+            clearstatcache(true, $dest);
+            if (false !== @lstat($dest)) {
+                $this->_send(['taken' => true]);
+                return 0;
+            }
+            return $this->_fail('', 'The file cannot be put in place');
+        }
+        // The name must be the file whose bytes were checked: the open one.
+        clearstatcache();
+        $there = @lstat($dest);
+        if (!self::_sameFile(fstat($fh), $there)) {
+            // The link made it from a changed temporary file: it goes. A
+            // symlink counts too. Any other file is an upload that took the
+            // name after the link, and it stays.
+            $from = @lstat($part);
+            if ($there && $from && $there['dev'] === $from['dev'] && $there['ino'] === $from['ino']) {
+                @unlink($dest);
+                return $this->_fail('', 'Another file was put in place of the checked file, so it was removed');
+            }
+            return $this->_fail('', 'Another file took the name while the checked file was put in place');
+        }
+        $this->_send(['published' => true]);
+        // The open file stays the proof until the daemon ends the job.
+        fgets($this->_in);
+        return 0;
+    }
+    /**
+     * Removes the temporary file of a pick, and what was published of it.
+     *
+     * @param array $job root, id, files.
+     *
+     * @return int 0
+     */
+    private function _snapinDrop(array $job): int
+    {
+        $root = $this->_snapinRoot($job);
+        $stage = $root . '/' . self::SNAPIN_DIR;
+        if (null === $root || !$this->_isRealDir($stage)) {
+            $this->_send(['done' => true]);
+            return 0;
+        }
+        $part = $stage . '/' . (int)($job['id'] ?? 0) . '.part';
+        clearstatcache();
+        $from = @lstat($part);
+        foreach ((array)($job['files'] ?? []) as $name) {
+            $full = $root . '/' . $name;
+            if (self::_snapinName((string)$name) && self::_sameFile($from, @lstat($full)) && !@unlink($full)) {
+                return $this->_fail('', 'The incomplete snapin file cannot be removed');
+            }
+        }
+        if (false !== $from && !@unlink($part)) {
+            return $this->_fail('', 'The temporary file cannot be removed');
+        }
+        // Only an empty folder goes. The installer then never finds one.
+        @rmdir($stage);
+        $this->_send(['done' => true]);
+        return 0;
+    }
+    /**
+     * Lists the temporary files of picks, and what was published of each.
+     *
+     * @param array $job root.
+     *
+     * @return int 0
+     */
+    private function _snapinLeft(array $job): int
+    {
+        $root = $this->_snapinRoot($job);
+        $stage = $root . '/' . self::SNAPIN_DIR;
+        $left = [];
+        if (null !== $root && $this->_isRealDir($stage)) {
+            clearstatcache();
+            foreach ((array)@scandir($stage) as $part) {
+                if (1 !== preg_match('/^([1-9]\d{0,9})\.part$/D', (string)$part, $m)) {
+                    continue;
+                }
+                $from = @lstat($stage . '/' . $part);
+                $files = [];
+                // One link is the temporary file alone.
+                foreach (is_array($from) && $from['nlink'] > 1 ? (array)@scandir($root) : [] as $name) {
+                    if (self::_snapinName((string)$name) && self::_sameFile($from, @lstat($root . '/' . $name))) {
+                        $files[] = $name;
+                    }
+                }
+                $left[] = ['id' => (int)$m[1], 'files' => $files];
+            }
+            if ([] === $left) {
+                @rmdir($stage);
+            }
+        }
+        $this->_send(['left' => $left]);
         return 0;
     }
 }

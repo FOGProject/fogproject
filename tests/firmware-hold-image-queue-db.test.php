@@ -163,6 +163,20 @@ foreach ($later as $label => $type) {
     $t->check("limit: a later $label starts (got '$out')", '##@GO' === $out && 3 === $state($id));
 }
 
+// A Deploy - No Snapins that the setting flagged (#3147) takes a slot too, and
+// goes on without the firmware step when there is none.
+$clear();
+$hold('', '1');
+$add($NOSNAP, 1, 3);
+$id = $add($NOSNAP, 1);
+$pdo->exec("UPDATE `tasks` SET `taskFirmwareBySetting` = 1 WHERE `taskID` = $id");
+$out = $poll($id);
+$t->check(
+    "limit: a second flagged Deploy - No Snapins starts without firmware (got '$out')",
+    0 === strpos($out, '##@GO') && 3 === $state($id)
+    && '0' === (string)$pdo->query("SELECT `taskFirmwareFirst` FROM `tasks` WHERE `taskID` = $id")->fetchColumn()
+);
+
 // 3. The hold ends.
 $clear();
 $hold($closed, '0');
@@ -177,6 +191,10 @@ $startsOf = static function () use ($pdo, $first, $second) {
 };
 $starts = $startsOf();
 $t->check('hold on: no task is in front of the later deploy', 0 === (new Task($normal))->getInFrontOfHostCount());
+// FOG_FIRMWARE_WITH_DEPLOY flagged it, so it does not wait (#3147).
+$pdo->exec("UPDATE `tasks` SET `taskFirmwareBySetting` = 1 WHERE `taskID` = $first");
+$t->check('hold on: a deploy that only the setting flagged keeps its place', 1 === (new Task($normal))->getInFrontOfHostCount());
+$pdo->exec("UPDATE `tasks` SET `taskFirmwareBySetting` = 0 WHERE `taskID` = $first");
 $hold('', '0');
 $t->check('hold over: both tasks count again', 2 === (new Task($normal))->getInFrontOfHostCount());
 $t->check('hold over: the second held task is behind the first', 1 === (new Task($second))->getInFrontOfHostCount());
@@ -306,5 +324,31 @@ list($out, $now) = $boot($CAPTURE, 2, "`ngmHostname` = '10.9.9.9', `ngmIsMasterN
 $t->check("the boot node is a master now: the capture starts (got '$out')", '##@GO' === $out);
 list($out, $now) = $boot($CAPTURE, 2, "`ngmIsEnabled` = '0'");
 $t->check("the boot node is disabled: refused (got '$out', $now)", false !== strpos($out, 'cannot take the capture now') && 1 === $now);
+
+
+// A capture into a storage pool stays on the node of that pool, also when the
+// computer restarts. So the check-in asks about that node, not about node 1.
+$pdo->exec(
+    'INSERT INTO `storageNodePaths` (`snpID`, `snpNodeID`, `snpPath`, `snpFtpPath`, `snpFilesystemUUID`)'
+    . " VALUES (20, 2, '/pool', '/pool', 'pool-uuid')"
+);
+$pdo->exec('INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (1, 2, 20)');
+$pinned = static function ($isMaster) use ($pdo, $clear, $add, $poll, $state, $CAPTURE) {
+    $clear();
+    $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '1', `ngmIsMasterNode` = '$isMaster' WHERE `ngmID` = 2");
+    $id = $add($CAPTURE);
+    $pdo->exec("UPDATE `tasks` SET `taskNFSMemberID` = 2, `taskCapturePathID` = 20 WHERE `taskID` = $id");
+    $out = $poll($id);
+    return [$out, $state($id)];
+};
+list($out, $now) = $pinned('0');
+$t->check(
+    "the node of the storage pool is no master now: refused before the upload, with no word of a restart (got '$out', $now)",
+    false !== strpos($out, 'has no enabled master node') && 1 === $now
+);
+// Node 1 is no master here: only the node of the pool counts.
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = '0' WHERE `ngmID` = 1");
+list($out, $now) = $pinned('1');
+$t->check("the node of the storage pool is a master: the capture starts (got '$out', $now)", '##@GO' === $out && 3 === $now);
 
 $t->finish();

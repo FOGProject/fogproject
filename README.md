@@ -92,7 +92,7 @@ Installation guide: <https://docs.fogproject.org/en/latest/installation/server/>
 |---|---|---|
 | `stable` | [`stable`](https://github.com/FOGProject/fogproject/tree/stable) | The latest release. `master` holds the same release, without the patches that follow it |
 | `patches` | [`dev-branch`](https://github.com/FOGProject/fogproject/tree/dev-branch) | Bug fixes, security fixes and small features for the current release. They go to `stable` with the next release |
-| `beta` | [`working-1.8`](https://github.com/FOGProject/fogproject/tree/working-1.8) | The next release, in development. The updater picks the newest `working-*` branch |
+| `beta` | [`working-1.9`](https://github.com/FOGProject/fogproject/tree/working-1.9) | The next release, in development. The updater picks the newest `working-*` branch |
 
 The channel is the value of `FOG_update_channel` in `.fogsettings`, or the value of
 `bin/updatefog.sh --channel`. Your server reports the same word in `FOG_CHANNEL`. The

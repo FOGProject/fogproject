@@ -195,8 +195,8 @@ foreach ([
 }
 $body = "#!/bin/bash\n";
 $snapBody = "snapin\n";
-// Above the 10 MiB the partial hash covers: no full hash, so the compare
-// cannot say the file is equal.
+// Above the 10 MiB the partial hash covers. The target node has not stored
+// its full hash yet, so the compare cannot say the file is equal.
 $bigSize = 10485760 + 16;
 file_put_contents($mftp . '/postdownloadscripts/fog.postdownload', $body);
 file_put_contents($mftp . '/bigitem/big.bin', str_repeat('a', $bigSize));
@@ -419,7 +419,7 @@ $t->check(
 );
 
 // ---------------------------------------------------------------------------
-// Pending: the sizes match, and no full hash can say the file is equal.
+// Pending: the sizes match, and the target node has no full hash row yet.
 // ---------------------------------------------------------------------------
 \StateFtpWrap::$files = [];
 $trees = [];

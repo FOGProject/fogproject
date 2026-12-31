@@ -162,7 +162,12 @@ $routePoll = static function () {
     try {
         $payload = json_encode([
             'agent_version' => '1.6.0', 'want_state' => true,
-            'features' => ['directory-join-target-v1', 'directory-task-operations-v1'],
+            // One entry over the limit: the poll is answered all the same.
+            'features' => array_pad(
+                ['directory-join-target-v1', 'directory-task-operations-v1'],
+                \FOG\Router\RouteAgent::MAX_FEATURES + 1,
+                'other'
+            ),
             'identity' => ['macs' => ['02:00:00:00:00:71']],
             // No directory_observation: the missing-observation case.
             'directory_attempt' => ['phase' => 'verified', 'host_id' => 7,

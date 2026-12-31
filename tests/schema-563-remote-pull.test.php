@@ -35,9 +35,11 @@
  * @link     https://fogproject.org
  */
 
+use FOG\Db\DatabaseManager;
 use FOG\Db\SchemaReconciler;
+use FOG\Items\Schema;
 
-require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/edit-field-db.php';
 require_once __DIR__ . '/lib/schema-step-text.php';
 
 if (!getenv('FOG_TEST_DSN')) {
@@ -104,15 +106,16 @@ try {
 }
 $t->check('a re-run of the step succeeds', $rerun);
 
-// The columns equal the manifest's.
+// The positional step cannot create the columns added by the named step.
+$namedColumns = ['rsPeerApprovalPull', 'rsPeerApprovalTokenID', 'rsReceiveBandwidth', 'rsPullAll', 'rsPullAllUser', 'rsPullAllError'];
 foreach (['remoteServers', 'remoteImages'] as $table) {
     $have = $pdo->query(
         "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
         . "AND TABLE_NAME = '$table' ORDER BY ORDINAL_POSITION"
     )->fetchAll(\PDO::FETCH_COLUMN);
     $t->check(
-        "$table: the columns are the manifest's, in order",
-        $have === array_keys($manifest['tables'][$table]['columns'])
+        "$table: the positional columns match the manifest in order",
+        $have === array_values(array_diff(array_keys($manifest['tables'][$table]['columns']), $namedColumns))
     );
 }
 
@@ -203,5 +206,99 @@ $t->check(
     'and leaves it with a NULL group, never 0',
     null === $pdo->query('SELECT rsStorageGroupID FROM remoteServers WHERE rsID = 1')->fetchColumn()
 );
+
+$pdo->exec(portableCreate($pdo, $manifest['tables']['apiTokens']['create']));
+efdBind($pdo, $name);
+$namedSteps = array_column(Schema::namedSteps(), 'run', 'id');
+$upgrade = $namedSteps['gh3089-peer-enrollment-approval'] ?? null;
+if (!$t->check('the named peer approval step exists', is_callable($upgrade))) {
+    $t->finish();
+}
+for ($run = 0; $run < 2; $run++) {
+    DatabaseManager::forgetTableColumns();
+    foreach ($upgrade() as $statement) {
+        if (is_string($statement)) {
+            $pdo->exec($statement);
+        } else {
+            $t->check('the named step applies its foreign key group', true === $statement());
+        }
+    }
+}
+$bandwidthUpgrade = $namedSteps['gh2331-remote-receive-bandwidth'] ?? null;
+if (!$t->check('the named receive bandwidth step exists', is_callable($bandwidthUpgrade))) {
+    $t->finish();
+}
+DatabaseManager::forgetTableColumns();
+foreach ($bandwidthUpgrade() as $statement) {
+    $pdo->exec($statement);
+}
+$t->check(
+    'the existing peer keeps its name and starts unlimited',
+    ['rsName' => 'srv1', 'rsReceiveBandwidth' => 0] == $pdo->query(
+        'SELECT rsName, rsReceiveBandwidth FROM remoteServers WHERE rsID = 1'
+    )->fetch(\PDO::FETCH_ASSOC)
+);
+$pdo->exec('UPDATE remoteServers SET rsReceiveBandwidth = 2048 WHERE rsID = 1');
+DatabaseManager::forgetTableColumns();
+$t->check('the receive bandwidth step is idempotent and preserves the setting', [] === $bandwidthUpgrade()
+    && 2048 === (int)$pdo->query('SELECT rsReceiveBandwidth FROM remoteServers WHERE rsID = 1')->fetchColumn());
+
+// "Pull all images" (#3089): off for the server that exists, and an image that
+// is linked counts as handled. Twice, as an upgrade that stopped runs it again.
+$pdo->exec("INSERT INTO images (imageID, imageName) VALUES (9, 'i9')");
+$pdo->exec('INSERT INTO remoteImages (riRemoteServerID, riRemoteImageID, riLocalImageID) VALUES (1, 13, 9)');
+$pullAllUpgrade = $namedSteps['gh3089-pull-all-images'] ?? null;
+if (!$t->check('the named pull all images step exists', is_callable($pullAllUpgrade))) {
+    $t->finish();
+}
+for ($run = 0; $run < 2; $run++) {
+    DatabaseManager::forgetTableColumns();
+    foreach ($pullAllUpgrade() as $statement) {
+        if (is_string($statement)) {
+            $pdo->exec(portableCreate($pdo, $statement));
+        } else {
+            $t->check('the pull all images step applies its foreign key group', true === $statement());
+        }
+    }
+    if (0 === $run) {
+        $t->check('the option is off and names no user after the upgrade', [
+            'rsPullAll' => 0,
+            'rsPullAllUser' => 0,
+            'rsPullAllError' => ''
+        ] == $pdo->query('SELECT rsPullAll, rsPullAllUser, rsPullAllError FROM remoteServers WHERE rsID = 1')->fetch(\PDO::FETCH_ASSOC));
+        $pdo->exec("INSERT INTO remoteImageOffers VALUES (1, 14, 'why')");
+        $pdo->exec('UPDATE remoteServers SET rsPullAll = 1, rsPullAllUser = 5 WHERE rsID = 1');
+    }
+}
+$t->check('a linked image is handled, and a second run changes no row', [13 => '', 14 => 'why'] === $pdo->query(
+    'SELECT rioRemoteImageID, rioReason FROM remoteImageOffers ORDER BY rioRemoteImageID'
+)->fetchAll(\PDO::FETCH_KEY_PAIR)
+    && 1 === (int)$pdo->query('SELECT rsPullAll FROM remoteServers WHERE rsID = 1')->fetchColumn());
+$pdo->exec("INSERT INTO remoteServers (rsName, rsURL) VALUES ('srv3', 'https://c.example/fog')");
+$t->check('a new server starts with the option off', 0 === (int)$pdo->query(
+    "SELECT rsPullAll + rsPullAllUser FROM remoteServers WHERE rsName = 'srv3'"
+)->fetchColumn());
+$pdo->exec("INSERT INTO remoteImageOffers SELECT rsID, 1, '' FROM remoteServers WHERE rsName = 'srv3'");
+$pdo->exec("DELETE FROM remoteServers WHERE rsName = 'srv3'");
+$t->check('deleting a server removes its handled images only', 2 === $count($pdo, 'remoteImageOffers'));
+
+$have = $pdo->query(
+    "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+    . "AND TABLE_NAME = 'remoteServers' ORDER BY ORDINAL_POSITION"
+)->fetchAll(\PDO::FETCH_COLUMN);
+$t->check('the upgraded server columns match the entire manifest in order', $have === array_keys(
+    $manifest['tables']['remoteServers']['columns']
+));
+$t->check('an existing pairing keeps peer approval disabled and unbound', [
+    'rsPeerApprovalPull' => 0,
+    'rsPeerApprovalTokenID' => null
+] == $pdo->query(
+    'SELECT rsPeerApprovalPull, rsPeerApprovalTokenID FROM remoteServers WHERE rsID = 1'
+)->fetch(\PDO::FETCH_ASSOC));
+$t->check('the named step adds one inbound binding per token', [
+    'PRIMARY' => 'rsID',
+    'rsName' => 'rsName',
+    'rsPeerApprovalTokenID' => 'rsPeerApprovalTokenID'
+] === $unique($pdo, 'remoteServers'));
 
 $t->finish();

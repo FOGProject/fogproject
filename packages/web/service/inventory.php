@@ -15,6 +15,7 @@ use FOG\Agent\MachineIdentity;
 use FOG\Audit\Audit;
 use FOG\Base\FOGCore;
 use FOG\Base\SmbiosIdentity;
+use FOG\Boot\HostReplace;
 use FOG\Boot\SecureBootState;
 use FOG\Items\Host;
 use FOG\Items\Inventory;
@@ -63,6 +64,11 @@ try {
     if (!FOGCore::$Host->isValid()) {
         throw new \Exception(_('Invalid Host'));
     }
+    // A MAC alone writes nothing to a temporary maintenance host (#3146),
+    // inside the registration window too. Its report goes to firmware.php.
+    if (FOGCore::$Host->isMaintenanceOnly()) {
+        throw new \Exception(_('Invalid Host'));
+    }
     // The report token of the host's task (#2549). Before the register-mode
     // redirect and the audit row, so a refused post writes nothing. The
     // token is checked against the host the MAC resolves to: the host that
@@ -88,11 +94,24 @@ try {
         ) as $taskID) {
             $taskTimes[] = (string)(new Task((int)$taskID))->get('createdTime');
         }
+        $now = FOGCore::niceDate()->getTimestamp();
         $inWindow = ReportToken::registrationWindow(
             (string)FOGCore::$Host->get('createdTime'),
             $taskTimes,
-            FOGCore::niceDate()->getTimestamp()
+            $now
         );
+        // A host whose hardware was just replaced from PXE (#3049) is old,
+        // and its new machine has only a MAC to post with. The window opens
+        // again from the time of the replace, on the same terms. The time is
+        // read by HostReplace::replacedAt(): '' for a host never replaced or
+        // on a read error, which refuses.
+        if (!$inWindow) {
+            $inWindow = ReportToken::registrationWindow(
+                HostReplace::replacedAt((int)FOGCore::$Host->get('id')),
+                $taskTimes,
+                $now
+            );
+        }
     }
     if (!$inWindow) {
         $reason = ReportToken::refusalForPost(FOGCore::$Host);
@@ -217,6 +236,10 @@ try {
     // boot time. Canonicalize on write so the stored value compares
     // reliably with what iPXE reports (see SmbiosIdentity::canonicalize).
     $identifierFields = ['sysuuid', 'sysserial', 'mbserial'];
+    // Whether the post reports hardware: any value that is not blank and is
+    // not one of the tags a person gives.
+    $reported = false;
+    $reportedValues = [];
     foreach ($allowedFields as $field) {
         if (!FOGCore::hasRequestParam($field)) {
             continue;
@@ -234,7 +257,11 @@ try {
             }
             $value = $memSerials;
         }
+        $reported = $reported
+            || (!in_array($field, ['primaryUser', 'other1', 'other2'], true)
+            && '' !== trim((string)$value));
         $Inventory->set($field, $value);
+        $reportedValues[$field] = (string)$value;
     }
     // hdinfo is a compound string that is parsed out into separate columns.
     if (FOGCore::hasRequestParam('hdinfo')) {
@@ -279,12 +306,18 @@ try {
             ->set('hdmodel', $hdmodel)
             ->set('hdfirmware', $hdfirmware)
             ->set('hdserial', $hdserial);
+        $reported = $reported || '' !== $hdmodel . $hdfirmware . $hdserial;
+        $reportedValues += ['hdmodel' => $hdmodel, 'hdfirmware' => $hdfirmware, 'hdserial' => $hdserial];
     }
     if (!$Inventory->save()) {
         Audit::markOutcome(Audit::FAILED, 'inventory save failed');
         throw new \Exception(
             _('Failed to create inventory for this host')
         );
+    }
+    // Also when no value changed: the computer reported its hardware now.
+    if ($reported) {
+        Inventory::recordCollected((int)FOGCore::$Host->get('id'), true, $reportedValues);
     }
     // The model of the host, from the strings now stored (#2651). Only here,
     // after the save succeeded: a post the token gate refused threw above.
@@ -298,6 +331,8 @@ try {
             'sysproduct' => (string)$Inventory->get('sysproduct'),
             'sysversion' => (string)$Inventory->get('sysversion'),
             'mbproductname' => (string)$Inventory->get('mbproductname'),
+            'sysserial' => (string)$Inventory->get('sysserial'),
+            'caseasset' => (string)$Inventory->get('caseasset'),
         ],
         Audit::SOURCE_ANONYMOUS
     );

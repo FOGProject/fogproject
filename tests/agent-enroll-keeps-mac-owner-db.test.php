@@ -410,4 +410,78 @@ foreach ([
     $t->check("$what: no lock, no host, no request", !$locked && $hosts === $hostCount() && [] === $whole((string)$fp));
 }
 
+// A temporary maintenance host (#3146) reserves a MAC after the owners were
+// read. The MAC lock of the first write is the next statement that can show it.
+$reserve = static function ($name, $mac) use ($pdo) {
+    $id = enrollMacHost($pdo, $name, 0, [$mac]);
+    $pdo->exec("UPDATE `hosts` SET `hostMaintenanceOnly` = 1 WHERE `hostID` = $id");
+
+    return $id;
+};
+$macLock = '/GET_LOCK\(:name, 5\)/';
+$binned = static function () use ($pdo) {
+    return (int)$pdo->query('SELECT COUNT(*) FROM `deletedObjects`')->fetchColumn();
+};
+foreach (['old' => false, 'dir' => true] as $path => $feature) {
+    foreach (['first' => 0, 'second' => 1] as $which => $at) {
+        $sent = [$mac(), $mac(), $mac()];
+        $temp = 0;
+        list($poll, $fp) = enrollMacAgent("res-$path-$at", $sent, $feature);
+        $kept();
+        EnrollMacPdo::$before = [$macLock, static function () use ($reserve, $sent, $at, $path, &$temp) {
+            $temp = $reserve("tmp-$path-$at", $sent[$at]);
+        }];
+        $answer = $poll();
+        EnrollMacPdo::$before = null;
+        $free = array_values(array_diff($sent, [$sent[$at]]));
+        $lines = $kept();
+        // The directory identity names two hosts while the reservation lasts,
+        // so guardDirectoryIdentity() answers "ask again" for the stored row.
+        $want = $feature ? '409 enrollment_identity_unresolved' : $waiting('unknown-host');
+        $t->check("$path, the $which of three reserved: the answer (got: $answer)", $want === $answer);
+        $t->check("$path, the $which of three reserved: the request waits", ['unknown-host', 'pending'] === array_slice((array)$row($fp), 1));
+        $t->check(
+            "$path, the $which of three reserved: the new host has the others, one as primary",
+            [$free[0] => 'primary', $free[1] => 'additional'] === $macsOf($row($fp)[0] ?? 0)
+        );
+        $t->check("$path, the $which of three reserved: the reservation stays", [$sent[$at] => 'primary'] === $macsOf($temp));
+        $t->check(
+            "$path, the $which of three reserved: one log line names it",
+            1 === count($lines) && false !== strpos($lines[0], 'another host holds them: ' . $sent[$at])
+        );
+    }
+    $only = $mac();
+    $temp = 0;
+    list($poll, $fp) = enrollMacAgent("res-only-$path", [$only], $feature);
+    EnrollMacPdo::$before = [$macLock, static function () use ($reserve, $only, $path, &$temp) {
+        $temp = $reserve("tmp-only-$path", $only);
+    }];
+    $hosts = $hostCount();
+    $bin = $binned();
+    $answer = $poll();
+    EnrollMacPdo::$before = null;
+    $t->check("$path, the only MAC reserved: try again (got: $answer)", '409 enrollment_host_save_failed' === $answer);
+    $t->check("$path, the only MAC reserved: only the temporary host is new", $hosts + 1 === $hostCount() && null === $row($fp));
+    $t->check("$path, the only MAC reserved: the reservation stays", [$only => 'primary'] === $macsOf($temp));
+    $t->check("$path, the only MAC reserved: the dropped host is not in the recycle bin", $bin === $binned());
+    // Reserved before the request: refused at the start, as before.
+    $answer = $poll();
+    $t->check(
+        "$path, reserved before: refused at once (got: $answer)",
+        '409 {"status":"conflict","reason":"firmware-maintenance"}' === $answer && null === $row($fp)
+    );
+}
+// Another error of the MAC write is not taken for a reservation.
+foreach ([503 => '503 not a reservation', 409 => '409 enrollment_host_save_failed'] as $code => $want) {
+    list($poll, $fp) = enrollMacAgent("res-err-$code", [$mac(), $mac()]);
+    EnrollMacPdo::$before = [$macLock, static function () use ($code) {
+        throw new \RuntimeException('not a reservation', $code);
+    }];
+    $hosts = $hostCount();
+    $answer = $poll();
+    EnrollMacPdo::$before = null;
+    $t->check("MAC write fails with $code: not swallowed (got: $answer)", $want === $answer);
+    $t->check("MAC write fails with $code: no host and no request", $hosts === $hostCount() && null === $row($fp));
+}
+
 $t->finish();

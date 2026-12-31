@@ -28,6 +28,8 @@
  *    to its size before the request (deleted at offset 0);
  *  - a failed database read fails closed (500, no write);
  *  - reset removes regular files only;
+ *  - a reset frees the disk space of a cut-off upload at once, and the old
+ *    worker then cannot write to, delete or finish the file of a newer boot;
  *  - confined() refuses a handle outside the staging folder.
  *
  * Needs no database.
@@ -108,6 +110,9 @@ $tables = [
 ];
 $reads = 0;
 $io = [
+    'readPool' => static function () use ($store): string {
+        return $store;
+    },
     'rows' => function (string $sql, array $binds) use (&$tables, &$reads): array {
         FogFakeDb::assertBindable($sql, $binds);
         $reads++;
@@ -142,6 +147,8 @@ $io = [
     },
     'isLocal' => function (string $host): bool {
         return '10.0.0.5' === $host;
+    },
+    'poolWrite' => static function (): void {
     },
     'liveStates' => function (): array {
         return [0, 1, 2, 3];
@@ -199,6 +206,13 @@ $snap = function (string $d): array {
 };
 
 // --- The good path ---------------------------------------------------------
+$blocked = $put($tok['one'], 'mount-probe.img', 0, 'fixture', [
+    'poolWrite' => static function (int $node, string $path) use ($t, $store): void {
+        $t->check('write guard receives the authorized serving node and configured root', 5 === $node && $store === $path);
+        throw new \RuntimeException('simulated mount identity mismatch');
+    },
+]);
+$t->check('mount identity failure refuses the upload before opening staging', 503 === $blocked['status']);
 $old = umask(077);
 $r = $reset($tok['one']);
 $t->check('reset answers 200', 200 === $r['status']);
@@ -500,6 +514,118 @@ unlink($dir . '/lnk');
 unlink($dir . '/sub/inner');
 rmdir($dir . '/sub');
 
+// --- A cut-off client: the old worker still has its file open (#4172) -------
+// The old worker is a real second process. It waits for the rest of its body
+// while a newer boot resets the folder and uploads a file with the same name.
+if (!function_exists('pcntl_fork')) {
+    echo "NOTE no pcntl: the old worker of a cut-off client is not tested\n";
+} else {
+    /** Runs $work in a process of its own. Its answer goes to $file. */
+    $worker = static function (callable $work, string $file): int {
+        $pid = pcntl_fork();
+        if (0 === $pid) {
+            file_put_contents($file . '.new', json_encode($work()));
+            rename($file . '.new', $file);
+            // No shutdown function: that would delete the folders of the test.
+            posix_kill(getmypid(), SIGKILL);
+        }
+        return $pid;
+    };
+    /** Waits up to 20 seconds for something. */
+    $until = static function (callable $isTrue): bool {
+        for ($end = microtime(true) + 20; microtime(true) < $end; usleep(2000)) {
+            clearstatcache();
+            if ($isTrue()) {
+                return true;
+            }
+        }
+        return false;
+    };
+    /** The disk blocks of the deleted files that a process still has open. */
+    $held = static function (int $pid): ?int {
+        clearstatcache();
+        $blocks = null;
+        foreach ((array)@scandir("/proc/$pid/fd") as $fd) {
+            if (false !== strpos((string)@readlink("/proc/$pid/fd/$fd"), 'cut.img.part (deleted)')) {
+                $blocks = (int)$blocks + (int)((@stat("/proc/$pid/fd/$fd") ?: [])['blocks'] ?? -1);
+            }
+        }
+        return $blocks;
+    };
+    $part = $dir . '/cut.img.part';
+    $answer = $root . '/worker.json';
+    foreach ([
+        'its connection ends, first piece' => [0, false],
+        'its connection ends, later piece' => [300000, false],
+        'the rest of its body comes, first piece' => [0, true],
+        'the rest of its body comes, later piece' => [300000, true],
+    ] as $what => list($offset, $isWhole)) {
+        $reset($tok['one']);
+        @unlink($answer);
+        if ($offset > 0) {
+            $put($tok['one'], 'cut.img', 0, str_repeat('a', $offset));
+        }
+        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        $pid = $worker(static function () use ($pair, $ask, $tok, $offset) {
+            fclose($pair[0]);
+            return $ask($tok['one'], ['op' => 'put', 'path' => 'cut.img', 'offset' => (string)$offset], 'PUT', '', '1000000', [
+                'input' => static function () use ($pair) {
+                    return $pair[1];
+                },
+            ]);
+        }, $answer);
+        fclose($pair[1]);
+        fwrite($pair[0], str_repeat('o', 500000));
+        $t->check("$what: the old worker wrote a part of its piece", $until(static function () use ($part, $offset): bool {
+            return is_file($part) && $offset + 500000 === filesize($part);
+        }));
+        $r = $reset($tok['one']);
+        $t->check(
+            "$what: after the reset the old worker holds no disk space, got " . json_encode($held($pid)),
+            200 === $r['status'] && 0 === $held($pid) && !file_exists($part)
+        );
+        $new = $put($tok['one'], 'cut.img', 0, 'NEW BOOT');
+        if ($isWhole) {
+            @fwrite($pair[0], str_repeat('o', 500000));
+        }
+        fclose($pair[0]);
+        pcntl_waitpid($pid, $status);
+        $old = json_decode((string)@file_get_contents($answer), true);
+        $t->check(
+            "$what: the old worker gets no 200, and the new file stays as it is, got " . ($old['status'] ?? 'nothing'),
+            200 === $new['status'] && 409 === ($old['status'] ?? 0) && 'NEW BOOT' === @file_get_contents($part)
+        );
+        $t->check("$what: the new boot can commit", 200 === $commit($tok['one'], 'cut.img', 8, hash('sha256', 'NEW BOOT'))['status']);
+    }
+    // An old commit reads a large file (it has no data on the disk) while the
+    // newer boot makes its own one.
+    $reset($tok['one']);
+    @unlink($answer);
+    $h = fopen($part, 'xb');
+    ftruncate($h, 3 * 1073741824);
+    $pid = $worker(static function () use ($commit, $tok) {
+        return $commit($tok['one'], 'cut.img', 3 * 1073741824, str_repeat('0', 64));
+    }, $answer);
+    $t->check('an old commit reads its file', $until(static function () use ($h): bool {
+        return !flock($h, LOCK_EX | LOCK_NB) || !flock($h, LOCK_UN);
+    }));
+    fclose($h);
+    $reset($tok['one']);
+    $put($tok['one'], 'cut.img', 0, 'NEW BOOT');
+    pcntl_waitpid($pid, $status);
+    $old = json_decode((string)@file_get_contents($answer), true);
+    $t->check(
+        'an old commit that ends late leaves the new file alone, got ' . ($old['status'] ?? 'nothing'),
+        409 === ($old['status'] ?? 0) && 'NEW BOOT' === @file_get_contents($part) && !file_exists($dir . '/cut.img')
+    );
+    $reset($tok['one']);
+}
+// A file with a second name somewhere else keeps its data.
+file_put_contents($outside . '/twin', 'TWIN');
+link($outside . '/twin', $dir . '/twin.img.part');
+$r = $reset($tok['one']);
+$t->check('reset empties no file that has a second name', 200 === $r['status'] && 'TWIN' === file_get_contents($outside . '/twin') && !file_exists($dir . '/twin.img.part'));
+
 // --- confined() ------------------------------------------------------------
 $prefix = $dir . '/';
 file_put_contents($dir . '/in.img', 'x');
@@ -515,5 +641,30 @@ symlink($outside . '/target', $dir . '/in.img');
 $t->check('confined() refuses a path that is now a symlink', false === ContentEndpoint::confined($h, $prefix, $dir . '/in.img'));
 fclose($h);
 unlink($dir . '/in.img');
+
+$poolRoot = $root . '/pool';
+$poolDir = $poolRoot . '/dev-https/001122334455';
+mkdir($poolDir, 0777, true);
+$tables['tasks'][1]['taskCapturePathID'] = 27;
+$checks = [];
+$pinned = [
+    'capturePool' => static function (int $node, int $pool, bool $check) use ($poolRoot, &$checks): array {
+        $checks[] = [$node, $pool, $check];
+        return ['path' => $poolRoot, 'ftppath' => $poolRoot, 'uuid' => 'fake-uuid'];
+    },
+];
+$put($tok['one'], 'pinned.img', 0, 'capture', $pinned);
+$t->check('upload resolves the task pool on its own node with mount verification',
+    [[5, 27, true]] === $checks);
+$t->check('pinned upload writes only to the admitted store',
+    is_file($poolDir . '/pinned.img.part') && !file_exists($dir . '/pinned.img.part'));
+$refused = $put($tok['one'], 'refused.img', 0, 'capture', [
+    'capturePool' => static function (): array {
+        throw new \RuntimeException('pool unavailable');
+    },
+]);
+$t->check('an unavailable pin fails closed without writing to either store',
+    503 === $refused['status']
+    && !file_exists($dir . '/refused.img.part') && !file_exists($poolDir . '/refused.img.part'));
 
 $t->finish();

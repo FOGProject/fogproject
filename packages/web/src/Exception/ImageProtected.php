@@ -18,9 +18,9 @@ namespace FOG\Exception;
 /**
  * The error Image::assertCapturable() throws, code 400: the image is
  * protected, its folder holds the folder of another image, or another image
- * store of the machine needs that folder. Image::folderUsedAt() throws it when
- * it cannot tell the last one. assertCapturable() throws it too when no enabled
- * master node can take the capture (#4429).
+ * store of the machine needs that folder. Image::assertNoOtherStore() throws
+ * it when it cannot tell the last one. assertCapturable() throws it too when no
+ * enabled master node can take the capture (#4429).
  *
  * Route::task() answers it with 400. Any other exception of a group task is
  * a 500 there, whatever its code, so the code alone cannot tell the two.

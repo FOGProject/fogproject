@@ -12,19 +12,21 @@
  */
 
 use FOG\Base\FOGManagerController;
-use FOG\Router\Route;
+use FOG\Router\ReadScope;
+use FOG\Router\RouteRead;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('grid-duration');
 FogTestHarness::fakeDb();
 
-$build = new \ReflectionMethod(Route::class, '_gridColumns');
+$build = new \ReflectionMethod(RouteRead::class, '_gridColumns');
 $build->setAccessible(true);
 $tableID = null;
 $columns = $build->invokeArgs(
     null,
     [
+        new ReadScope(),
         'snapintask',
         ['checkin' => 'stCheckinDate', 'complete' => 'stCompleteDate'],
         &$tableID

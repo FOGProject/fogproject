@@ -120,4 +120,13 @@ foreach ($urls as $i => $url) {
     );
 }
 
+/*
+ * 5. A tile of these reports filters the table through the page's own
+ *    parameters, so each table sends them.
+ */
+foreach (['imaging', 'snapin', 'fleet', 'performance', 'hardware', 'storage', 'audit'] as $report) {
+    preg_match("/case '$report report':(?:(?!\bcase ').)*?\burl:\s*([^,\n]+)/s", $js, $m);
+    $t->check("the $report report sends the page's parameters", 'windowedUrl()' === ($m[1] ?? ''));
+}
+
 $t->finish();
