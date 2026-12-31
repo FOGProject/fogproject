@@ -21,6 +21,7 @@ use FOG\Auth\CSRF;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Db\SchemaReconciler;
+use FOG\Exception\MacTie;
 use FOG\Exception\ServerFault;
 use FOG\Items\History;
 use FOG\Items\Host;
@@ -1176,7 +1177,13 @@ abstract class FOGBase
         // and these addresses are then the only record of who called.
         self::$requestMacs = $macs;
         // Get the host element based on the mac address
-        (new HostManager())->getHostByMacAddresses($macs);
+        try {
+            (new HostManager())->getHostByMacAddresses($macs);
+        } catch (MacTie $tie) {
+            // Most callers print the message, and the computer is not signed
+            // in. The lookup has written the hosts to the error log.
+            throw $tie->hideHosts();
+        }
         // If no macs are returned and the host is not required,
         // throw message that it's an invalid mac.
         if (count($macs ?: []) < 1 && $hostnotrequired === false) {

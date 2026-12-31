@@ -15,6 +15,7 @@ namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
 use FOG\Base\SmbiosIdentity;
+use FOG\Exception\MacTie;
 use FOG\Items\Host;
 use FOG\Router\Route;
 
@@ -108,6 +109,9 @@ class HostManager extends FOGManagerController
      */
     public function getHostByMacAddresses($macs)
     {
+        // The lines of the last conflict. The check-in of the FOG Client asks
+        // two times in one request, and the log needs them once (#4547).
+        static $logged = [];
         self::$Host = new Host();
         if (!is_array($macs)) {
             $macs = [$macs];
@@ -153,7 +157,7 @@ class HostManager extends FOGManagerController
             }
             if (count($MACHost ?? []) > 1 && count($macs ?? []) > 0) {
                 $hostIDCounts = [];
-                error_log(_('Error multiple hosts returned for list of mac addresses').'.');
+                $lines = [_('Error multiple hosts returned for list of mac addresses').'.'];
                 foreach ($macs as $mac) {
 
                     // So we can loop and print the individual host IDs
@@ -164,7 +168,7 @@ class HostManager extends FOGManagerController
                     // can be suspected "true" host and we can
                     // return that one.
                     foreach ($hostIDs as $hostID) {
-                        $err = sprintf(
+                        $lines[] = sprintf(
                             '%s: %s, %s: %s, %s: %s',
                             _('MAC'),
                             $mac,
@@ -173,13 +177,18 @@ class HostManager extends FOGManagerController
                             _('Hostname'),
                             (new Host($hostID))->get('name')
                         );
-                        // Print it in the error log.
-                        error_log($err);
                         if (!isset($hostIDCounts[$hostID])) {
                             $hostIDCounts[$hostID] = 0;
                         }
                         $hostIDCounts[$hostID]++;
                     }
+                }
+                // Print them in the error log.
+                if ($lines !== $logged) {
+                    foreach ($lines as $line) {
+                        error_log($line);
+                    }
+                    $logged = $lines;
                 }
                 // Sort host ID by frequency (descending order) and get the most frequent one
                 arsort($hostIDCounts);
@@ -187,7 +196,7 @@ class HostManager extends FOGManagerController
 
                 // Check if there is a tie for the most frequent host ID
                 if (count($mostFrequentHostIDs) > 1) {
-                    throw new \Exception(
+                    throw new MacTie(
                         _('Unable to determine the suspected true host'). '.'
                         . ' ' . _('Most Frequent Host IDs') . ': '
                         . '[' . _('Host ID') . '] => ' . _('Count'). ': '

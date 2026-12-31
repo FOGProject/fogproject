@@ -106,6 +106,7 @@ return array(
     'FOG\\Exception\\DuplicateKey' => $baseDir . '/src/Exception/DuplicateKey.php',
     'FOG\\Exception\\EditConflict' => $baseDir . '/src/Exception/EditConflict.php',
     'FOG\\Exception\\ImageProtected' => $baseDir . '/src/Exception/ImageProtected.php',
+    'FOG\\Exception\\MacTie' => $baseDir . '/src/Exception/MacTie.php',
     'FOG\\Exception\\MulticastSpeedSplitSuggested' => $baseDir . '/src/Exception/MulticastSpeedSplitSuggested.php',
     'FOG\\Exception\\MulticastSplitRequired' => $baseDir . '/src/Exception/MulticastSplitRequired.php',
     'FOG\\Exception\\ServerFault' => $baseDir . '/src/Exception/ServerFault.php',
