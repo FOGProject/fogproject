@@ -387,12 +387,10 @@ class FOGPageManager extends FOGBase
                     $e->getMessage()
                 ]
             );
-        }
-        // Nothing to dispatch to if the try never got as far as assigning
-        // $class. Calling a method on null here would be a second fatal, in
-        // the path that is supposed to be recovering from the first.
-        if (!isset($class) || !is_object($class)) {
-            return;
+            // The sign-in, CSRF, permission and scope checks are in this try.
+            // A check that did not finish did not pass, so the page method
+            // must not run (#4595).
+            throw $e;
         }
         $class->{$method}();
     }
