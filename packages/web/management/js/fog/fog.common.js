@@ -1361,24 +1361,22 @@ $.apiCall = function(method, action, data, cb, processData, quiet) {
         if (myXHR.upload) {
           $('.filedisp')
             .after('<div class="form-control progressFileUp" id="progressFileUp">'
-              + '<div class="progress progress-md active">'
-              + '<div class="progress-bar progress-bar-success progress-bar-striped" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" style="width: 0%">0.00%</div></div>'
+              + '<div class="fog-progress"><div class="progress progress-md active">'
+              + '<div class="progress-bar progress-bar-success progress-bar-striped" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" style="width: 0%"></div></div>'
+              + '<span>0.00%</span></div>'
             );
           myXHR.upload.addEventListener('progress', function(e) {
             if (e.lengthComputable) {
               var max = e.total,
                 current = e.loaded,
                 percentComplete = (current * 100) / max;
-              $('#progressFileUp').html('<div class="progress progress-md active">'
+              $('#progressFileUp').html('<div class="fog-progress"><div class="progress progress-md active">'
                 + '<div class="progress-bar progress-bar-success progress-bar-striped" role="progressbar" aria-valuenow="'
                 + percentComplete.toFixed(2)
                 + '" aria-valuemin="0" aria-valuemax="100" style="width:'
                 + percentComplete.toFixed(2)
-                + '%">'
-                + percentComplete.toFixed(2)
-                + '%'
-                + '</div>'
-                + '</div>');
+                + '%"></div></div>'
+                + '<span>' + percentComplete.toFixed(2) + '%</span></div>');
               if (percentComplete === 100) {
                 $('#progressFileUp').remove();
               }

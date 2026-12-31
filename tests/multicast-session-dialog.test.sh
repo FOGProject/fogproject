@@ -344,20 +344,33 @@ const taskTable = {
   draw: function() { draws++; return this; },
   on: function() { return this; },
   search: function() { return this; },
-  ajax: {reload: function() {}},
+  ajax: {reload: function() { reloads++; }},
   rows: function() { return {count: function() { return 0; }}; }
 };
+const ticks = [];
+task.w.setTimeout = function(fn, ms) { if (ms === 5000) { ticks.push(fn); } return 0; };
 task.$.fn.registerTable = function(onSel, opts) {
   columns = opts.columns;
   return taskTable;
 };
-task.$.registerReloadToggle = function() {};
+let toggle = null, reloads = 0;
+task.$.registerReloadToggle = function(btn, opts) { toggle = {btn: btn, opts: opts}; };
 task.$.fn.dataTable = {render: {text: function() { return function(d) { return d; }; }}};
 task.run('fog/task/fog.task.list.js');
 check('the tab lists the image, the progress and the site',
   columns && columns.map(function(c) { return c.data; }).join()
     === 'name,imagename,clients,starttime,taskstatename,percent,sitename',
   columns && columns.map(function(c) { return c.data; }).join());
+// One pause button for all the tabs.
+check('the pause button of the page is wired', toggle && toggle.btn === '#task-reload-toggle');
+const poll = function() { reloads = 0; ticks.pop()(); return reloads; };
+check('the list refreshes on its own', poll() === 1);
+toggle.opts.onPause();
+check('a pause stops it', poll() === 0);
+reloads = 0;
+toggle.opts.onResume();
+check('a resume refreshes at once', reloads === 1, reloads);
+check('and goes on after that', poll() === 1);
 draws = 0;
 task.$('#task-session-create').trigger('click');
 check('the tab opens the form with no image chosen',

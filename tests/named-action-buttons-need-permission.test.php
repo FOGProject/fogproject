@@ -277,11 +277,6 @@ foreach (
     ] as $sub => $suffix
 ) {
     $rows[] = ['task', $sub, 'TaskManagement', '_paneButtons', [$sub, $suffix], 'id="cancel-selected-' . $suffix . '"', ['task.task'], ['task.view']];
-    $as('task', $sub, ['task.view']);
-    $t->check(
-        "task $sub: a viewer keeps the reload toggle",
-        $has($render('TaskManagement', '_paneButtons', [$sub, $suffix]), 'reload-toggle-' . $suffix)
-    );
 }
 // The shutdown buttons change deploy and capture tasks, so one of those types
 // is enough to show them.

@@ -17,53 +17,59 @@
     active: {
       id: 'active',
       poll: true,
-      paused: false,
       table: null,
       build: buildActive
     },
     multicast: {
       id: 'multicast',
       poll: true,
-      paused: false,
       table: null,
       build: buildMulticast
     },
     snapins: {
       id: 'snapins',
       poll: true,
-      paused: false,
       table: null,
       build: buildSnapins
     },
     scheduled: {
       id: 'scheduled',
       poll: true,
-      paused: false,
       table: null,
       build: buildScheduled
     },
     deletions: {
       id: 'deletions',
       poll: true,
-      paused: false,
       table: null,
       build: buildDeletions
     },
     recent: {
       id: 'recent',
       poll: false,
-      paused: false,
       table: null,
       build: buildRecent
     },
     logs: {
       id: 'logs',
       poll: false,
-      paused: false,
       table: null,
       build: buildLogs
     }
   };
+
+  // Pause Reload stops the refresh of every tab and of the counts on them.
+  var paused = false;
+  $.registerReloadToggle('#task-reload-toggle', {
+    onPause: function() {
+      paused = true;
+    },
+    onResume: function() {
+      paused = false;
+      updateBadges();
+      activatePane(visiblePaneId());
+    }
+  });
 
   function paneOnSelect(pane) {
     return function(selected) {
@@ -118,6 +124,8 @@
   // fog-task-progress puts the bar inline, ahead of the transfer text.
   // The grid clips each row to one line (.fog-table-clip).
   // A bar on a second line lost its percentage (forum 18357).
+  // The percentage is after the bar, not in it: the filled part of a small
+  // value is too narrow for it, and it has the blue of a selected row.
   function taskProgressBar(percentText, pct) {
     var value = percentText ? parseInt(percentText) : parseInt(pct);
     return '<div class="progress progress-md active fog-task-progress">'
@@ -125,11 +133,9 @@
       + value
       + '" aria-valuemin="0" aria-valuemax="100" style="width:'
       + value
-      + '%">'
-      + value
-      + '%'
+      + '%"></div>'
       + '</div>'
-      + '</div>';
+      + '<span class="fog-task-percent">' + value + '%</span>';
   }
 
   // The Force start selected button exists only for a user who may task
@@ -1000,17 +1006,12 @@
   });
 
   // ---------------------------------------------------------------
-  // PER-PANE ACTION BUTTONS (cancel / reload toggle)
+  // PER-PANE ACTION BUTTONS
   //
-  // Bound once, at the pane's first activation. The reload toggle only stops
-  // the shared tick for this pane; other panes keep their own state.
+  // Bound once, at the pane's first activation.
   function bindPaneButtons(pane) {
     var $pane = $('#' + pane.id),
       cancelSelected = $pane.find('.cancel-selected');
-    // Not Cancel Selected: a user who may not cancel gets the toggle alone.
-    if (!$pane.find('.reload-toggle').length) {
-      return; // Recent has no action footer.
-    }
     cancelSelected.prop('disabled', true);
     // Force start selected and Request PIN follow the selection too, and the
     // 5s poll can change a task's state under a selected row, so they are
@@ -1018,15 +1019,6 @@
     $pane.find('.force-start-selected, .request-pin').prop('disabled', true);
     pane.table.on('draw', function() {
       syncPaneAction(pane, pane.table.rows({selected: true}));
-    });
-    $.registerReloadToggle($pane.find('.reload-toggle'), {
-      onPause: function() {
-        pane.paused = true;
-      },
-      onResume: function() {
-        pane.paused = false;
-        pane.table.ajax.reload(null, false);
-      }
     });
     // Shutdown after deploy for the selected tasks (#2286), on the active
     // pane only. Each button carries the value it sets in data-shutdown.
@@ -1077,7 +1069,7 @@
         pane.table.search(Common.search).draw();
       }
       bindPaneButtons(pane);
-    } else if (!pane.paused) {
+    } else if (!paused) {
       pane.table.ajax.reload(null, false);
     }
   }
@@ -1151,10 +1143,12 @@
     if (!document.body.contains(initialTabEl)) {
       return;
     }
-    updateBadges();
-    var pane = panes[visiblePaneId()];
-    if (pane && pane.table && pane.poll && !pane.paused) {
-      pane.table.ajax.reload(null, false);
+    if (!paused) {
+      updateBadges();
+      var pane = panes[visiblePaneId()];
+      if (pane && pane.table && pane.poll) {
+        pane.table.ajax.reload(null, false);
+      }
     }
     setTimeout(tick, POLL_MS);
   }

@@ -8715,10 +8715,12 @@ abstract class FOGPage extends FOGBase
      *                            baselined error for saying so.
      * @param string     $open    The id of the tab to open. The first tab opens
      *                            when this is '' or names no tab.
+     * @param string     $tools   Markup for the end of the tab row, for a
+     *                            button that is for all the tabs.
      *
      * @return string
      */
-    public static function tabFields($tabData, $obj = -1, $open = '')
+    public static function tabFields($tabData, $obj = -1, $open = '', $tools = '')
     {
         // Allow commonized tab data hooks.
         global $node;
@@ -8832,6 +8834,9 @@ abstract class FOGPage extends FOGBase
             unset($entry);
         }
         echo '</ul>';
+        if ('' !== $tools) {
+            echo '<div class="fog-tab-tools">' . $tools . '</div>';
+        }
         echo '</div>';
         echo '<div class="card-body">';
         echo '<div class="tab-content">';
