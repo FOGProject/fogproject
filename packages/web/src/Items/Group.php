@@ -2213,6 +2213,7 @@ class Group extends FOGController
                     // failures that can be expected leave nothing behind.
                     // The sites too (#3535): a failed read cancels nothing.
                     $hostSites = MulticastSession::hostSites($hostids);
+                    $imageScriptPlan = \FOG\Util\ImagePostDownloadScripts::snapshot($Image);
                     $hostids = $this->_cancelReplaced(
                         $hostids,
                         $TaskType->initIDs,
@@ -2270,7 +2271,8 @@ class Group extends FOGController
                                     $imageBytes
                                 ),
                                 MulticastSession::siteForHosts($bucketHosts, $hostSites),
-                                $archiveGeneration
+                                $archiveGeneration,
+                                $imageScriptPlan
                             );
                             $stat['sessions'][] = [
                                 'sessionID' => $made['sessionID'],
@@ -2373,11 +2375,15 @@ class Group extends FOGController
                 }
                 // insertBatch() skips Task::save(), so each image of the rows
                 // is checked here, before the cancels below (#3973).
+                $rowScriptPlans = [];
                 foreach (array_filter(array_unique(array_column($rowImages, 'imageID'))) as $rowImageID) {
                     $RowImage = new Image($rowImageID);
                     ImagingEngine::assertWimMedia($RowImage);
                     if (!$TaskType->isDeploy) {
                         continue;
+                    }
+                    if (ImagingEngine::WIM !== $RowImage->get('engine')) {
+                        $rowScriptPlans[$rowImageID] = \FOG\Util\ImagePostDownloadScripts::snapshot($RowImage);
                     }
                     if (!self::$HookManager->hasListeners('HOST_NEW_SETTINGS')) {
                         StoragePaths::assertDeployable($RowImage);
@@ -2443,6 +2449,10 @@ class Group extends FOGController
                     'wimGeneration',
                     'wimEditionID'
                 ];
+                $hasImageScriptPlans = (bool)array_filter($rowScriptPlans);
+                if ($hasImageScriptPlans) {
+                    $batchFields[] = 'imageScriptPlan';
+                }
                 // #2457: only a type 1 Deploy keeps the flag. #3147: the
                 // global setting can add it, by image: image id => flags.
                 $fwFirst = [];
@@ -2480,6 +2490,9 @@ class Group extends FOGController
                         $row['wimGeneration'],
                         $row['wimEditionID']
                     ];
+                    if ($hasImageScriptPlans) {
+                        $batchTask[$i][] = $rowScriptPlans[$rowImageID] ?? null;
+                    }
                 }
                 if (null !== $capturePoolID && $batchTask) {
                     // A capture has one host, so one row.

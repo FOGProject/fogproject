@@ -773,6 +773,8 @@ class MulticastSession extends FOGController
      * @param int|null $archiveGeneration The archived generation to send, or
      *                            null for Current. $StorageNode must hold it,
      *                            and the caller holds a transaction.
+     * @param string|null|false $imageScriptPlan The validated task snapshot,
+     *                            or false to resolve it before saving.
      *
      * @throws \Exception When the session cannot be saved, or the sites of the
      *                    hosts cannot be read.
@@ -795,7 +797,8 @@ class MulticastSession extends FOGController
         $port,
         $predictedSecs = null,
         $siteID = false,
-        ?int $archiveGeneration = null
+        ?int $archiveGeneration = null,
+        $imageScriptPlan = false
     ) {
         if (null === $archiveGeneration) {
             ImagingEngine::assertAllowed($Image, true);
@@ -804,6 +807,9 @@ class MulticastSession extends FOGController
         $hostCount = count($hostIDs);
         if ($hostCount < 1) {
             throw new \Exception(_('No hosts to task'));
+        }
+        if (false === $imageScriptPlan) {
+            $imageScriptPlan = \FOG\Util\ImagePostDownloadScripts::snapshot($Image);
         }
         $MulticastSession = (new MulticastSession())
             ->set('name', $taskName)
@@ -883,6 +889,9 @@ class MulticastSession extends FOGController
             'firmwareFirst',
             'firmwareBySetting',
         ];
+        if (null !== $imageScriptPlan) {
+            $batchFields[] = 'imageScriptPlan';
+        }
         // #3147: the global setting can put firmware updates first.
         $flags = FirmwareApproval::flagsFor(
             false,
@@ -909,6 +918,9 @@ class MulticastSession extends FOGController
                 $flags['firmwareFirst'],
                 $flags['firmwareBySetting'],
             ];
+            if (null !== $imageScriptPlan) {
+                $batchTask[$i][] = $imageScriptPlan;
+            }
         }
         $ids = [];
         try {
@@ -2972,6 +2984,7 @@ class MulticastSession extends FOGController
         // refused before anything is canceled.
         DeployPolicy::assertNodeVerified($Image, $StorageNode, true);
         StoragePaths::assertMulticast($Image, (int)$StorageGroup->get('id'));
+        $imageScriptPlan = \FOG\Util\ImagePostDownloadScripts::snapshot($Image);
         // Read before anything is canceled too (#3535).
         $siteID = $this->_retrySite($hostIDs);
         // Past every check: a Deploy starts clean, so cancel the snapins an
@@ -2991,7 +3004,8 @@ class MulticastSession extends FOGController
                 $username,
                 $shutdown,
                 $family,
-                $siteID
+                $siteID,
+                $imageScriptPlan
             ) {
                 self::assertCapacity();
                 $port = self::allocatePort();
@@ -3011,7 +3025,9 @@ class MulticastSession extends FOGController
                     $family,
                     $port,
                     null,
-                    $siteID
+                    $siteID,
+                    null,
+                    $imageScriptPlan
                 );
             }
         );
