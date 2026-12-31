@@ -89,11 +89,7 @@ function identityRefuses(callable $fn)
 $t->check('unique MAC resolves a host', ['status' => 'resolved', 'host_id' => 2] === I::choose(null, false, [2]));
 $t->check('same host across NICs resolves', ['status' => 'resolved', 'host_id' => 2] === I::choose(2, false, [2, 2]));
 $t->check('SMBIOS never overrides another MAC host', 'conflict' === I::choose(1, false, [2])['status']);
-$t->check('MACs of two hosts conflict', 'conflict' === I::choose(1, false, [1, 2])['status']);
-$t->check('MACs of two hosts, and SMBIOS settles the tie on one of them (#4506)',
-    ['status' => 'resolved', 'host_id' => 1] === I::choose(1, false, [1, 2], false, [], true));
-$t->check('SMBIOS never settles a tie on a host outside it', 'conflict' === I::choose(3, false, [1, 2], false, [], true)['status']);
-$t->check('an ambiguous SMBIOS match settles no tie', 'conflict' === I::choose(null, true, [1, 2], false, [], true)['status']);
+$t->check('no majority vote', 'conflict' === I::choose(1, false, [1, 2])['status']);
 $t->check('ambiguous firmware is not no firmware', 'conflict' === I::choose(null, true, [2])['status']);
 $t->check('NIC replacement with unique firmware', 2 === I::choose(2, false, [])['host_id']);
 $t->check('empty identifiers unresolved', 'unresolved' === I::choose(null, false, [])['status']);

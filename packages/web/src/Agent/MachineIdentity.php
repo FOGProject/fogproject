@@ -59,21 +59,43 @@ class MachineIdentity extends FOGBase
      * Resolves the host a live identity names.
      *
      * Unlike the legacy MAC resolver, it never votes between different
-     * hosts: any disagreement is a conflict, with two exceptions (choose()).
+     * hosts by itself: any disagreement is a conflict, with two exceptions.
      * A MAC host whose stored serial proves it is a different machine does
-     * not count. MACs of several hosts are settled by SMBIOS when it names a
+     * not count (choose()). MACs of several hosts are settled by SMBIOS when it names a
      * host that they tie on, or the one that they name (_macsAllow()), and
      * the reported serial does not contradict that host (#4506).
      *
      * @param array $identity     the identity block from the request
      * @param bool  $allowPending whether a pending host may resolve
      *
-     * @throws \RuntimeException 409 when the serial that decides a tie
-     *                           cannot be read
+     * @throws \RuntimeException 409 when a read failed: that is no answer
      *
      * @return array [status => resolved|unresolved|conflict, host_id => int]
      */
     public static function resolve(array $identity, $allowPending = false)
+    {
+        // Most failed reads do not throw. They look like a row that is not there.
+        $failed = PDODB::$failedQueries;
+        try {
+            $answer = self::_resolve($identity, $allowPending);
+        } catch (\Exception $e) {
+            throw new \RuntimeException('identity_unread', 409, $e);
+        }
+        if ($failed !== PDODB::$failedQueries) {
+            throw new \RuntimeException('identity_unread', 409);
+        }
+        return $answer;
+    }
+
+    /**
+     * The answer of resolve(), before it knows whether every read worked.
+     *
+     * @param array $identity     the identity block from the request
+     * @param bool  $allowPending whether a pending host may resolve
+     *
+     * @return array [status => resolved|unresolved|conflict, host_id => int]
+     */
+    private static function _resolve(array $identity, $allowPending)
     {
         foreach (Enrollment::IDENTITY_MAP as $key => $field) {
             if (!isset($identity[$key])) {
@@ -115,6 +137,13 @@ class MachineIdentity extends FOGBase
         if (null === $macHosts) {
             return ['status' => 'conflict', 'host_id' => 0];
         }
+        // SMBIOS settles MACs of several hosts, so choose() sees one MAC host.
+        if (count($macHosts) > 1 && isset($macHosts[(int)$smbios])
+            && null === self::serialClash((int)$smbios, $filter)
+            && self::_macsAllow((int)$smbios, $identity['macs'])
+        ) {
+            $macHosts = [(int)$smbios => (int)$smbios];
+        }
         // A serial that contradicts a MAC host's means a different machine
         // carries that MAC (a shared USB adapter, forum 18319). Firmware
         // that names no host cannot vouch, but it can still refuse. Firmware
@@ -129,23 +158,12 @@ class MachineIdentity extends FOGBase
                 $sharedHosts[] = $id;
             }
         }
-        $tieSettled = false;
-        if (count($macHosts) > 1 && isset($macHosts[(int)$smbios])) {
-            // A failed read does not throw. It looks like no contradiction.
-            $queries = PDODB::$failedQueries;
-            $tieSettled = null === self::serialClash((int)$smbios, $filter)
-                && self::_macsAllow((int)$smbios, $identity['macs']);
-            if ($queries !== PDODB::$failedQueries) {
-                throw new \RuntimeException('identity_unread', 409);
-            }
-        }
         $answer = self::choose(
             $smbios,
             !empty($candidates) && null === $smbios,
             array_values($macHosts),
             $macClash,
-            $sharedHosts,
-            $tieSettled
+            $sharedHosts
         );
         if ('resolved' === $answer['status']) {
             $host = new Host($answer['host_id']);
@@ -391,13 +409,12 @@ class MachineIdentity extends FOGBase
     /**
      * Combines the SMBIOS answer and the MAC answers into one host.
      *
-     * SMBIOS and a MAC that name different hosts are a conflict. One
-     * exception is a tie that SMBIOS settles ($tieSettled): the MACs name
-     * several hosts, and SMBIOS names one of them. The other exception is a
-     * host in $sharedHosts: its stored serial proves that it is a different
-     * machine, so its MAC is on a shared adapter. When SMBIOS names a host,
-     * such a MAC host is ignored and the firmware's host wins (forum 18319).
-     * Boot does the same in enforce and register mode.
+     * SMBIOS and a MAC that name different hosts are a conflict. The one
+     * exception is a host in $sharedHosts: its stored serial proves that it
+     * is a different machine, so its MAC is on a shared adapter. When
+     * SMBIOS names a host, such a MAC host is ignored and the firmware's
+     * host wins (forum 18319). Boot does the same in enforce and register
+     * mode.
      *
      * @param int|null $smbios      the host SMBIOS names, or null
      * @param bool     $ambiguous   whether SMBIOS matched several hosts
@@ -405,19 +422,14 @@ class MachineIdentity extends FOGBase
      * @param bool     $macClash    whether the reported serial contradicts
      *                              the MAC host's stored one (serialClash())
      * @param array    $sharedHosts the MAC host ids sharedAdapter() accepts
-     * @param bool     $tieSettled  whether the MACs and the reported serial
-     *                              both allow the SMBIOS host
      *
      * @return array [status => resolved|unresolved|conflict, host_id => int]
      */
-    public static function choose($smbios, $ambiguous, array $macHosts, $macClash = false, array $sharedHosts = [], $tieSettled = false)
+    public static function choose($smbios, $ambiguous, array $macHosts, $macClash = false, array $sharedHosts = [])
     {
         $macHosts = array_values(array_unique(array_map('intval', $macHosts)));
         if ($smbios) {
             $macHosts = array_values(array_diff($macHosts, array_map('intval', $sharedHosts)));
-        }
-        if ($smbios && $tieSettled && in_array((int)$smbios, $macHosts, true)) {
-            $macHosts = [(int)$smbios];
         }
         if ($ambiguous || count($macHosts) > 1
             || ($smbios && $macHosts && (int)$smbios !== $macHosts[0])
