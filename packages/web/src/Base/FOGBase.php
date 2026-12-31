@@ -3055,6 +3055,7 @@ abstract class FOGBase
                 StorageEpoch::priorZone()
             );
         } catch (\Exception $e) {
+            // Not reached: isPreBoundary() has parsed this value.
             return self::toDisplay($value);
         }
 

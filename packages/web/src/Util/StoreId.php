@@ -450,6 +450,7 @@ final class StoreId extends FOGBase
             try {
                 return self::_isDir($other[0], $other[1]);
             } catch (\Throwable $e) {
+                // Its answer stays null: nobody can tell.
                 return false;
             }
         });

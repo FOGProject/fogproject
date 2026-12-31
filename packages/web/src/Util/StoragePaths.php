@@ -3230,10 +3230,13 @@ class StoragePaths extends FOGBase
                 throw new \RuntimeException(_('An archived generation is using this storage pool'), HTTPResponseCodes::HTTP_CONFLICT);
             }
             $entries = self::statement(
-                "SELECT doName, doSnapshot FROM deletedObjects WHERE doType = 'image' FOR UPDATE"
+                "SELECT doID, doName, doDeletedAt, doSnapshot FROM deletedObjects WHERE doType = 'image' FOR UPDATE"
             );
             while ($entry = $entries->fetch(\PDO::FETCH_ASSOC)) {
-                $failure = sprintf(_('The copy of %s in Recently Deleted cannot be read'), $entry['doName']);
+                $failure = sprintf(
+                    _('The copy of %s in Recently Deleted cannot be read. To end this, open Recently Deleted and delete that entry for good.'),
+                    RecycleBin::entryLabel($entry)
+                );
                 try {
                     $snapshot = json_decode((string)$entry['doSnapshot'], true, 512, JSON_THROW_ON_ERROR);
                 } catch (\JsonException $e) {

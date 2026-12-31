@@ -539,6 +539,20 @@ class RecycleBin extends FOGBase
     }
 
     /**
+     * What a message calls an entry. On a storage node the name is empty: the
+     * database view hides it (NodeReadSchema::MASK).
+     *
+     * @param array $entry its `doID`, `doName` and `doDeletedAt`
+     *
+     * @return string
+     */
+    public static function entryLabel(array $entry): string
+    {
+        $name = (string)$entry['doName'];
+        return '' !== $name ? $name : sprintf(_('ID %1$s, deleted %2$s'), $entry['doID'], $entry['doDeletedAt']);
+    }
+
+    /**
      * Brings $needs up to date with the entries of a type. It reads every
      * entry's key, and the place of the new ones only. The keys are compared,
      * not the highest one: two deletes can commit in the other order than
@@ -602,7 +616,7 @@ class RecycleBin extends FOGBase
         $entries = [];
         foreach (array_chunk(array_diff_key($now, $needs), 500) as $ids) {
             $places = self::$DB->link()->prepare(
-                'SELECT `doID`, `doType`, `doObjectID`, `doName`, `doFilePath`, `doFileGroups`,'
+                'SELECT `doID`, `doType`, `doObjectID`, `doName`, `doDeletedAt`, `doFilePath`, `doFileGroups`,'
                 . ' `doFilePath` IS NOT NULL AND JSON_VALID(`doFileGroups`) AS `placed`'
                 . ' FROM `deletedObjects` WHERE `doID` IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
             );
@@ -634,7 +648,10 @@ class RecycleBin extends FOGBase
             if (null === $place) {
                 if (!$skipLost) {
                     throw new \RuntimeException(
-                        sprintf(_('The copy of %s in Recently Deleted cannot be read'), $entry['doName'])
+                        sprintf(
+                            _('The copy of %s in Recently Deleted cannot be read. To end this, open Recently Deleted and delete that entry for good.'),
+                            self::entryLabel(['doID' => $id] + $entry)
+                        )
                     );
                 }
                 if (!isset($logged[$key])) {
