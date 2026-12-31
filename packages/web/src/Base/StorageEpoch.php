@@ -79,10 +79,9 @@ class StorageEpoch extends FOGBase
      */
     const NONE_PAUSE_SECONDS = 60;
     /**
-     * The row, once read. False while no read has given one. A null, which
-     * only a test sets, is "no boundary" for good.
+     * The row, once read. False while no read has given one.
      *
-     * @var array|null|false
+     * @var array|false
      */
     private static $_row = false;
     /**

@@ -1776,9 +1776,8 @@ class PDODB extends DatabaseManager
      */
     private static function _refuseLink(\PDOException $e)
     {
-        // The statement holds the connection open, and its transaction keeps
-        // its locks. See disconnect().
-        self::$_queryResult = null;
+        // Closed, not only forgotten: an open transaction keeps its locks.
+        self::disconnect();
         self::$_link = false;
         if ($e !== self::$_zoneFault || self::$_zoneFaultLogged) {
             return;
@@ -1818,6 +1817,7 @@ class PDODB extends DatabaseManager
      * @param callable $read The read.
      *
      * @throws \RuntimeException When a statement failed. The code is 503.
+     * @throws \Exception        What $read threw, when no statement failed.
      *
      * @return mixed What $read returned.
      */

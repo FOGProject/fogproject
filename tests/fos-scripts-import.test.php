@@ -478,9 +478,9 @@ $t->check(
 
 // The real reads of the other seams, on a database that fails for one table.
 $db = FogTestHarness::fakeDb();
-$fails = '';
+$fails = 'no table yet';
 $db->responder = function ($sql) use (&$fails) {
-    if ('' !== $fails && false !== strpos($sql, $fails)) {
+    if (false !== strpos($sql, $fails)) {
         FOG\Db\PDODB::$failedQueries++;
         return [];
     }

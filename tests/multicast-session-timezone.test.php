@@ -46,6 +46,8 @@ if (isset($argv[1])) {
     };
     // User initialization can probe for the epoch before the fixture is ready.
     FogTestHarness::setStatic('StorageEpoch', '_row', false);
+    // An earlier read found no row, and that starts a pause.
+    FogTestHarness::setStatic('FOGBase', '_nextRead', []);
     FOGBase::forgetDisplayPreferences();
 
     $queued = (int)MulticastSession::getQueuedState();
