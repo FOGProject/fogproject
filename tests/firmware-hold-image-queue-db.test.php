@@ -303,8 +303,16 @@ $t->check("a deploy from that node starts (got '$out')", '##@GO' === $out && 3 =
 list($out, $now) = $boot($CAPTURE, 2, "`ngmHostname` = '127.0.0.1'");
 $t->check("a second record of the same machine: the capture is not refused for its node (got '$out')", '##@GO' === $out);
 list($out, $now) = $boot($CAPTURE, 2, "`ngmHostname` = '10.9.9.9', `ngmIsMasterNode` = '1'");
-$t->check("the boot node is a master now: the capture starts (got '$out')", '##@GO' === $out);
+$t->check("the boot node is a master too, but the checkout uses node 1: refused (got '$out', $now)", false !== strpos($out, 'cannot take the capture now') && 1 === $now);
 list($out, $now) = $boot($CAPTURE, 2, "`ngmIsEnabled` = '0'");
 $t->check("the boot node is disabled: refused (got '$out', $now)", false !== strpos($out, 'cannot take the capture now') && 1 === $now);
+// A node that does not load (#4571). The computer gets no name of it.
+list($out, $now) = $boot($CAPTURE, 2, "`ngmIsEnabled` = '1', `ngmPass` = ''");
+$t->check(
+    "the boot node does not load: refused, without its name (got '$out', $now)",
+    false !== strpos($out, 'storage node that cannot be used now') && false === strpos($out, 'second') && 1 === $now
+);
+list($out, $now) = $boot($CAPTURE, 77);
+$t->check("the boot node is deleted: no refusal for it (got '$out')", false === strpos($out, 'Restart the computer'));
 
 $t->finish();

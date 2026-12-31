@@ -52,6 +52,18 @@ use FOG\Util\ServiceLog;
 abstract class FOGBase
 {
     /**
+     * The storage nodes that noteUnusableNode() named: id => why.
+     *
+     * @var string[]
+     */
+    private static $_unusableNodes = [];
+    /**
+     * Whether a wake request failed or left out a node. See wakeWarning().
+     *
+     * @var bool
+     */
+    private static $_wakeIncomplete = false;
+    /**
      * Locale
      *
      * @var string
@@ -5678,8 +5690,8 @@ abstract class FOGBase
      *
      * Route::getItem() throws "No such route." for a node with an empty
      * required setting, so one such node ended the work for every other one.
-     * Here that node answers null, and the fault log names it, once until it
-     * loads again or its problem changes. A failed database read still throws.
+     * Here that node answers null, and noteUnusableNode() names it in the
+     * fault log. A failed database read still throws.
      *
      * @param int         $id  The storage node id.
      * @param string|null $why Set to the problem when the node exists but
@@ -5691,11 +5703,10 @@ abstract class FOGBase
      */
     protected static function storageNodeItem($id, &$why = null)
     {
-        static $noted = [];
         $why = null;
         try {
             $item = Route::getItem('storagenode', $id);
-            unset($noted[$id]);
+            unset(self::$_unusableNodes[$id]);
             return $item;
         } catch (\RuntimeException $e) {
             if (HTTPResponseCodes::HTTP_NOT_FOUND !== $e->getCode()) {
@@ -5704,21 +5715,58 @@ abstract class FOGBase
         }
         $why = (new StorageNode($id))->unusableReason();
         if (null === $why) {
-            // The row is there and no setting is empty: the read failed.
-            throw new \RuntimeException(
-                sprintf(
-                    _('Storage node %d could not be read from the database.'),
-                    $id
-                ),
-                0,
-                $e
-            );
+            // getItem() saw the row and then could not load it, and this read
+            // found no empty setting: a read failed, or the node was deleted
+            // or changed between the two.
+            throw StorageNode::readFailed($id, $e);
         }
-        if (($noted[$id] ?? null) !== $why) {
-            $noted[$id] = $why;
-            self::logFault($why);
-        }
+        self::noteUnusableNode($id, $why);
         return null;
+    }
+    /**
+     * Writes why a storage node cannot be used to the fault log (#4571).
+     *
+     * Once in a process, until the node loads again or its problem changes.
+     * So a service writes one line, and each web request writes its own.
+     *
+     * @param int    $id  The storage node id.
+     * @param string $why StorageNode::unusableReason().
+     *
+     * @return void
+     */
+    protected static function noteUnusableNode($id, $why)
+    {
+        if ((self::$_unusableNodes[$id] ?? null) === $why) {
+            return;
+        }
+        self::$_unusableNodes[$id] = $why;
+        self::logFault($why);
+    }
+    /**
+     * Notes a wake request that failed while its task was made (#4571).
+     *
+     * @param string     $what What was made, for the log.
+     * @param \Throwable $e    The failure.
+     *
+     * @return void
+     */
+    protected static function wakeFailed($what, \Throwable $e)
+    {
+        self::$_wakeIncomplete = true;
+        self::logFault($what . ' but the wake request failed: ' . $e->getMessage());
+    }
+    /**
+     * The `warning` of a page answer after a wake request of this web request
+     * that failed or left out a storage node (#4571). notifyFromAPI() shows it
+     * under the `msg`.
+     *
+     * @return string[] Empty when every node could be asked.
+     */
+    protected static function wakeWarning(): array
+    {
+        return self::$_wakeIncomplete
+            ? ['warning' => _('The wake request did not go to every storage node, so a computer can stay off. An administrator finds the reason in the error log of the FOG server.')]
+            : [];
     }
     /**
      * Perform enmass wake on lan.
@@ -5760,7 +5808,10 @@ abstract class FOGBase
         foreach ($StorageNodes as &$StorageNode) {
             // A node that does not load is logged and skipped, so the other
             // nodes still get the request (#4571).
-            $StorageNode = self::storageNodeItem($StorageNode->id);
+            $StorageNode = self::storageNodeItem($StorageNode->id, $why);
+            if (null !== $why) {
+                self::$_wakeIncomplete = true;
+            }
             if (!$StorageNode || !$StorageNode->online) {
                 continue;
             }

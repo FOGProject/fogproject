@@ -105,8 +105,9 @@ class NoLoadRequests
 FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new NoLoadRequests());
 FogTestHarness::setStatic('FOGBase', 'ips', ['10.0.0.1', '10.0.0.2']);
 
-$snapDir = sys_get_temp_dir() . '/fog-noload-' . getmypid();
-if (!mkdir($snapDir)) {
+$snapDir = (string)tempnam(sys_get_temp_dir(), 'fog-noload-');
+if ('' === $snapDir || !unlink($snapDir) || !mkdir($snapDir)) {
+    fwrite(STDERR, "FAIL: no temporary folder could be made\n");
     exit(1);
 }
 file_put_contents($snapDir . '/tool.msi', 'snapin');
@@ -256,8 +257,23 @@ foreach (['getMasterStorageNode', 'getOptimalStorageNode'] as $method) {
     $t->check("$method(): takes a good node that does not answer before a broken one", 2 === $pick($method));
     FogTestHarness::setStatic('StorageNode', '_portAnswers', []);
     noLoadNodes([1 => $bad]);
-    $t->check("$method(): only a broken node stops, and names it", noLoadNamed($pick($method)));
+    $log = FogTestHarness::errorLogOf(static function () use (&$got, $pick, $method) {
+        FogTestHarness::setStatic('FOGBase', '_unusableNodes', []);
+        $got = $pick($method);
+    });
+    $t->check(
+        "$method(): only a broken node stops, with no name and no setting ($got)",
+        0 === strpos((string)$got, 'threw: The storage node of this task cannot be used.')
+    );
+    $t->check("$method(): and the log names it once", 1 === count(array_filter($log, 'noLoadNamed')));
 }
+// No master: the log names the member that was picked in its place.
+noLoadNodes([1 => ['10.0.0.1', false, '']]);
+$log = FogTestHarness::errorLogOf(static function () use ($pick) {
+    FogTestHarness::setStatic('FOGBase', '_unusableNodes', []);
+    $pick('getMasterStorageNode');
+});
+$t->check('getMasterStorageNode(): with only a broken member the log names it', 1 === count(array_filter($log, 'noLoadNamed')));
 $pdo->exec('DELETE FROM `nfsGroupMembers`');
 $t->check('getMasterStorageNode(): a group with no node keeps its message', 'threw: No master nodes available' === $pick('getMasterStorageNode'));
 noLoadNodes([1 => $bad, 2 => $good]);
@@ -274,6 +290,7 @@ function noLoadLog(callable $work)
 {
     $file = tempnam(sys_get_temp_dir(), 'noload');
     if (false === $file) {
+        fwrite(STDERR, "FAIL: no temporary file could be made\n");
         exit(1);
     }
     $log = new \ReflectionProperty(FOGService::class, 'log');
@@ -372,7 +389,11 @@ $load = static function ($id) {
     });
 };
 $got = $load(2);
+$fallback = noLoadTry(static function () {
+    return noLoadCall(StorageGroup::class, '_fallbackNode', [[2], 'test']);
+});
 $pdo->exec('RENAME TABLE `gone` TO `nfsGroups`');
+$t->check('the pick of last resort: a failed read is an error too', 'threw: Storage node 2 could not be read from the database.' === $fallback);
 $t->check('a failed read throws, and says that the read failed', 'threw: Storage node 2 could not be read from the database.' === $got);
 $t->check('a node that is gone is null', null === $load(77));
 
@@ -415,16 +436,32 @@ $taskState = static function ($type) use ($pdo) {
     return (int)$pdo->query("SELECT `taskStateID` FROM `tasks` WHERE `taskTypeID` = $type ORDER BY `taskID` DESC LIMIT 1")->fetchColumn();
 };
 noLoadNodes([1 => $bad, 2 => $good]);
+$warning = static function () {
+    $m = new \ReflectionMethod(FOGBase::class, 'wakeWarning');
+    $m->setAccessible(true);
+    $got = $m->invoke(null);
+    FogTestHarness::setStatic('FOGBase', '_wakeIncomplete', false);
+    return 1 === count($got) && 0 === strpos($got['warning'] ?? '', 'The wake request did not go to every storage node');
+};
+$warning();
 $got = $queue(10);
 $t->check('a task with Wake Up: a broken node is no failure of the task', true === $got && $states[0][0] === $taskState(10));
+$t->check('a task with Wake Up: the page answer warns of the node that was left out', $warning());
+noLoadNodes([2 => $good]);
+$pdo->exec('DELETE FROM `tasks`');
+$queue(10);
+$t->check('a task with Wake Up and good nodes only: no warning', !$warning());
 $t->check('a task with Wake Up: the good node gets the request', $sent('10.0.0.2'));
 $pdo->exec('DELETE FROM `tasks`');
 NoLoadRequests::$fail = true;
 $got = $queue(10);
 $t->check('a wake that fails does not hide that the task was made', true === $got && $states[0][0] === $taskState(10));
+$t->check('a wake that fails: the page answer warns', $warning());
 $pdo->exec('DELETE FROM `tasks`');
 $got = $queue(14);
-$t->check('a Wake-Up task that sends nothing reports it, and leaves no active task', 'threw: the network is gone' === $got && $states[3][0] === $taskState(14));
+$t->check('a Wake-Up task that sends nothing reports it, and is Failed', 'threw: the network is gone' === $got && $states[4][0] === $taskState(14));
+$t->check('and nobody canceled it: no cancel audit row', 0 === (int)$pdo->query("SELECT COUNT(*) FROM `auditLog` WHERE `alType` = 'task.cancel'")->fetchColumn());
+$t->check('and its one event is task.failed', ['task.failed'] === $pdo->query('SELECT `wevWireName` FROM `webhookEvents` WHERE `wevTaskID` = (SELECT MAX(`taskID`) FROM `tasks`)')->fetchAll(\PDO::FETCH_COLUMN));
 
 // A group: the same rule.
 $queueGroup = static function ($type) {
@@ -447,6 +484,7 @@ $queueGroup = static function ($type) {
 $pdo->exec('DELETE FROM `tasks`');
 $got = $queueGroup(10);
 $t->check('a group task whose wake fails is made, and is no failure', true === $got && $states[0][0] === $taskState(10));
+$t->check('a group task whose wake fails: the page answer warns', $warning());
 $pdo->exec('DELETE FROM `tasks`');
 $t->check('a group Wake-Up that sends nothing reports it', 'threw: the network is gone' === $queueGroup(14));
 

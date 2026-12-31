@@ -807,6 +807,8 @@ trait FOGPagePost
                     'title' => $warnTitle
                 ];
             }
+            // Wake now, on the Power Management tab of a group (#4571).
+            $body += self::wakeWarning();
             // What this save wrote, so the page moves its baseline for
             // those fields only. Only when a baseline was applied. After a
             // re-login the field hashes are dropped (they are under a key

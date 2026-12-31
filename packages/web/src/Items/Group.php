@@ -2379,12 +2379,9 @@ class Group extends FOGController
                 if (TaskType::WAKE_UP == $TaskType->id) {
                     throw $e;
                 }
-                // Any other task is made and stays queued (#4571). The
-                // scheduler wakes its hosts again on each pass.
-                self::logFault(
-                    'The tasks were created, but their wake request failed: '
-                    . $e->getMessage()
-                );
+                // Any other task is made and stays queued (#4571). With the
+                // task scheduler on, each pass wakes its hosts again.
+                self::wakeFailed('The tasks were created,', $e);
             }
         }
         // Batched, not one materialize() per host: queuing this group task

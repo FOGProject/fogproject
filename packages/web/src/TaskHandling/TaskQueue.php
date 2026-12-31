@@ -445,6 +445,15 @@ class TaskQueue extends TaskingElement
                     $this->_holdForBudget($MyLineTime);
                 }
                 $fields['storagenodeID'] = $this->StorageNode->get('id');
+                // A capture keeps the node of its boot, also when a plugin's
+                // TASK_NODE names another: FOS uploads to the boot node, and
+                // the checkout asks for it (#4571).
+                if ($this->Task->isCapture()) {
+                    $BootNode = new StorageNode((int)$this->Task->get('storagenodeID'));
+                    if ($BootNode->isValid()) {
+                        $fields['storagenodeID'] = $BootNode->get('id');
+                    }
+                }
                 $this->Task->set('storagenodeID', $fields['storagenodeID']);
                 // The Warn line (#2429). Here, where the task starts, so a
                 // host that waits in the queue does not write one on every
@@ -572,27 +581,47 @@ class TaskQueue extends TaskingElement
         return null;
     }
     /**
-     * Refuses a capture whose upload would go to a node that is not a master.
+     * Refuses a capture whose upload is on another node than the checkout uses.
      *
      * FOS uploads to the node that PXE boot recorded, and the checkout looks
-     * for the upload on the master. When an administrator makes another node
-     * the master after the boot, the upload needs a new boot (#4429). A boot
-     * from the FOS USB kit or a U-Boot file keeps the recorded node, so there
-     * it needs a new task. Two records of one machine share the files.
+     * for the upload on the master that it picks. The two differ when another
+     * node became the master after the boot (#4429), or when the boot node is
+     * offline or does not load and the group has a second master (#4571).
+     * Then the upload needs a new boot. A boot from the FOS USB kit or a
+     * U-Boot file keeps the recorded node, so there it needs a new task. Two
+     * records of one machine share the files.
+     *
+     * @param bool $uploaded Whether FOS has uploaded, so at the checkout.
      *
      * @throws \Exception
      *
      * @return void
      */
-    private function _assertBootNodeTakesCapture(): void
+    private function _assertBootNodeTakesCapture(bool $uploaded = false): void
     {
         $BootNode = new StorageNode((int)$this->Task->get('storagenodeID'));
-        if (!$BootNode->isValid()
-            || (int)$BootNode->get('id') === (int)$this->StorageNode->get('id')
-            || (1 === (int)$BootNode->get('isEnabled') && 1 === (int)$BootNode->get('isMaster'))
+        if ((int)$BootNode->get('id') === (int)$this->StorageNode->get('id')
             || (string)$BootNode->get('ip') === (string)$this->StorageNode->get('ip')
         ) {
             return;
+        }
+        if (!StorageNode::usable((int)$BootNode->get('id'), $why)) {
+            if (null === $why) {
+                // No node was recorded, or it is deleted.
+                return;
+            }
+            self::noteUnusableNode((int)$BootNode->get('id'), $why);
+        }
+        if ($uploaded) {
+            throw new \Exception(
+                _('This computer uploaded the image to a storage node that cannot take the capture now. Leave the computer on, and the capture ends when that node works again. Or restart the computer to capture again.')
+            );
+        }
+        if (null !== $why) {
+            // This computer gets no name of a broken node. The log has it.
+            throw new \Exception(
+                _('This computer started with a storage node that cannot be used now. Restart the computer. If this message comes back, cancel the task and create it again.')
+            );
         }
         throw new \Exception(
             sprintf(
@@ -2143,6 +2172,7 @@ class TaskQueue extends TaskingElement
             $promoted = null;
             if ($isCapture) {
                 ImageSource::assertLandable($this->StorageNode);
+                $this->_assertBootNodeTakesCapture(true);
                 // Held until the end of this method (#3532).
                 $endLanding = $this->_lockLanding();
                 $this->_reloadImage();

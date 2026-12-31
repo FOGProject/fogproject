@@ -98,6 +98,8 @@ final class ReplicateItemsHarness
             . FogTestHarness::liftMethod($service, '_transferLogName')
             . FogTestHarness::liftMethod($service, 'runAsRefusal')
             . FogTestHarness::liftMethod($base, 'storageNodeItem')
+            . FogTestHarness::liftMethod($base, 'noteUnusableNode')
+            . ' private static $_unusableNodes = [];'
             . FogTestHarness::liftMethod($base, 'fastmerge')
             . FogTestHarness::liftMethod($base, 'getFilesize')
             . FogTestHarness::liftMethod($base, 'getHash')

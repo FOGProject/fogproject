@@ -293,14 +293,14 @@ class StorageGroup extends FOGController
         $usable = array_filter(
             $ids,
             function ($id) {
-                return (new StorageNode($id))->isValid();
+                return StorageNode::usable($id);
             }
         );
-        $chosen = min($usable ?: $ids);
         if (count($usable) < 1) {
-            // The caller refuses it and says why.
-            return $chosen;
+            // The caller refuses it. _refusal() logs why.
+            return min($ids);
         }
+        $chosen = min($usable);
         // error_log, not self::error(). The latter writes only when its
         // logging setting is switched on, and returns without printing
         // anything at all on an ajax request -- which is how tasking runs.
@@ -325,15 +325,24 @@ class StorageGroup extends FOGController
     /**
      * The refusal for a node pick that ended without a usable node (#4571).
      *
+     * The text can reach a computer that boots, and a user who may not see the
+     * node. So the name of the node and its problem go to the fault log only.
+     *
      * @param mixed  $node    The node that was picked, if any.
      * @param string $default The text when no node is to blame.
      *
-     * @return string
+     * @return \Exception
      */
-    private static function _unusableText($node, $default)
+    private static function _refusal($node, $default)
     {
         $why = $node instanceof StorageNode ? $node->unusableReason() : null;
-        return $why ?? $default;
+        if (null === $why) {
+            return new \Exception($default);
+        }
+        self::noteUnusableNode((int)$node->get('id'), $why);
+        return new \Exception(
+            _('The storage node of this task cannot be used. An administrator finds the reason in the error log of the FOG server.')
+        );
     }
     /**
      * The node ids a deploy can choose from: the enabled nodes, or every
@@ -412,9 +421,7 @@ class StorageGroup extends FOGController
             ]
         );
         if (empty($StorageNode) || !$StorageNode->isValid()) {
-            throw new \Exception(
-                self::_unusableText($StorageNode, _('No master nodes available'))
-            );
+            throw self::_refusal($StorageNode, _('No master nodes available'));
         }
         return $StorageNode;
     }
@@ -507,9 +514,7 @@ class StorageGroup extends FOGController
             ]
         );
         if (empty($StorageNode) || !$StorageNode->isValid()) {
-            throw new \Exception(
-                self::_unusableText($StorageNode, _('No nodes available'))
-            );
+            throw self::_refusal($StorageNode, _('No nodes available'));
         }
         return $StorageNode;
     }

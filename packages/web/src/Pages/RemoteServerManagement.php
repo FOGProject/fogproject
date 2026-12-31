@@ -1251,8 +1251,13 @@ class RemoteServerManagement extends FOGPage
                     'fail',
                     'here',
                     $why ?? _('The master node of the storage group is not on this machine.'),
-                    _('Pick a storage group whose master node is this server, or make this server its master.'),
-                    '?node=storagegroup&sub=edit&id=' . $groupID
+                    // $why names the settings to set on the node's own page.
+                    null !== $why
+                        ? _('Fill in the settings that this check names on the page of the node, then run the check again.')
+                        : _('Pick a storage group whose master node is this server, or make this server its master.'),
+                    null !== $why
+                        ? '?node=storagenode&sub=list'
+                        : '?node=storagegroup&sub=edit&id=' . $groupID
                 );
             } else {
                 $root = ImagePull::rootOf($master);

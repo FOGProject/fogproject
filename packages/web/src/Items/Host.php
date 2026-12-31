@@ -2499,16 +2499,12 @@ class Host extends FOGController
                 } catch (\Throwable $e) {
                     // A Wake-up is only the wake: end its row and report it.
                     if ($TaskType->id == 14) {
-                        (new TaskManager())->cancelTaskRows($Task->get('id'));
+                        (new TaskManager())->failTaskRows($Task->get('id'));
                         throw $e;
                     }
-                    // Any other task is made and stays queued (#4571). The
-                    // scheduler wakes its host again on each pass.
-                    self::logFault(
-                        'Task ' . (int)$Task->get('id')
-                        . ' was created, but its wake request failed: '
-                        . $e->getMessage()
-                    );
+                    // Any other task is made and stays queued (#4571). With
+                    // the task scheduler on, each pass wakes its host again.
+                    self::wakeFailed('Task ' . (int)$Task->get('id') . ' was created,', $e);
                 }
             }
             if ($TaskType->id == 14) {

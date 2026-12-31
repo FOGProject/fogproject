@@ -276,7 +276,7 @@ class RemotePull extends FOGBase
                 continue;
             }
             $node = self::storageNodeItem($id, $problem);
-            if ($node && 1 === (int)$node->isMaster) {
+            if ($node) {
                 $why = null;
                 return $node;
             }

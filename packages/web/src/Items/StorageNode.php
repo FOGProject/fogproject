@@ -252,6 +252,46 @@ class StorageNode extends FOGController
         }
     }
     /**
+     * Whether a node can be used (#4571). Unlike isValid(), a failed read is
+     * an error here and not "no".
+     *
+     * @param int         $id  The storage node id.
+     * @param string|null $why Set to unusableReason(), null for a node that
+     *                         can be used or is gone.
+     *
+     * @throws \RuntimeException When the node could not be read.
+     *
+     * @return bool
+     */
+    public static function usable($id, &$why = null): bool
+    {
+        $node = new self($id);
+        $why = $node->unusableReason();
+        if ($node->isValid()) {
+            return true;
+        }
+        if (null === $why && count(Route::getIds('storagenode', ['id' => (int)$id])) > 0) {
+            throw self::readFailed($id);
+        }
+        return false;
+    }
+    /**
+     * The error for a node whose row is there and could not be read (#4571).
+     *
+     * @param int             $id       The storage node id.
+     * @param \Throwable|null $previous What the read threw.
+     *
+     * @return \RuntimeException
+     */
+    public static function readFailed($id, ?\Throwable $previous = null): \RuntimeException
+    {
+        return new \RuntimeException(
+            sprintf(_('Storage node %d could not be read from the database.'), $id),
+            0,
+            $previous
+        );
+    }
+    /**
      * Why FOG cannot use this node (#4571): the required settings that are
      * empty, by the names the node page uses. Never a value.
      *
@@ -269,14 +309,14 @@ class StorageNode extends FOGController
             'user' => _('Node Service Account'),
             'pass' => _('Node Service Account Password')
         ];
-        // A storage node never sees the password. See isValid().
-        if (NodeWrites::active()) {
-            unset($labels['pass']);
-        }
         $empty = [];
-        foreach ($labels as $field => $label) {
+        foreach ($this->databaseFieldsRequired as $field) {
+            // A storage node never sees the password. See isValid().
+            if ('pass' === $field && NodeWrites::active()) {
+                continue;
+            }
             if ('' === trim((string)$this->get($field))) {
-                $empty[] = $label;
+                $empty[] = $labels[$field] ?? $field;
             }
         }
         return sprintf(
