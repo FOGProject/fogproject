@@ -1195,6 +1195,25 @@ class Host extends FOGController
         return $this->get('task')->isValid();
     }
     /**
+     * Makes the active task that holds a report token the current task of this
+     * host (#4576). The token is the secret of one task, so it names the task.
+     *
+     * @param string $hash the sha256 of the token that the client posted
+     *
+     * @return bool false when no active task of this host holds it
+     */
+    public function useTaskOfReportHash($hash)
+    {
+        foreach ($this->_activeTaskIDs() as $id) {
+            $stored = (string)(new Task($id))->get('reportTokenHash');
+            // An empty hash means that the task was given no token.
+            if ('' !== $stored && hash_equals($stored, (string)$hash)) {
+                return $this->useTask($id);
+            }
+        }
+        return false;
+    }
+    /**
      * The active tasks of this host. A posted type of up or down leaves only
      * the captures or the deploys.
      *

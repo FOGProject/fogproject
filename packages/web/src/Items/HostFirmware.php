@@ -328,6 +328,8 @@ class HostFirmware extends FOGController
         if ('' !== $credential) {
             return self::CREDENTIAL_REASON . $credential;
         }
+        // The task that holds the token, which can be another one (#4576).
+        $Task = $Host->get('task');
         // A deploy with the firmware first flag reports like a Firmware
         // Update task (#2457, phase 4).
         if (!FirmwareApproval::isFirmwareTask($Task)

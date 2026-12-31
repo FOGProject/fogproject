@@ -124,7 +124,11 @@ try {
         // The partition size goes into the image record, so it needs the
         // report token of the host's task (#2549). The progress fields above
         // do not: a FOS that does not send the token still shows progress.
-        if ('' !== ReportToken::refusalForPost(FOGCore::$Host)) {
+        // The token must be the one of this task, not of another active task
+        // of the host (#4576).
+        if ('' !== ReportToken::refusalForPost(FOGCore::$Host)
+            || (int)FOGCore::$Host->get('task')->get('id') !== (int)$Task->get('id')
+        ) {
             return;
         }
         Image::addCapturedSize((int)$Image->get('id'), $str[6]);
