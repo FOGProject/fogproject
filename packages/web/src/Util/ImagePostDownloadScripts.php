@@ -5,7 +5,6 @@ namespace FOG\Util;
 use FOG\Base\FOGBase;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
-use FOG\Auth\SiteScope;
 use FOG\Items\Image;
 use FOG\Items\RowSnapshot;
 use FOG\Service\NodeWrites;
@@ -341,10 +340,7 @@ final class ImagePostDownloadScripts extends FOGBase
      */
     private static function canChangeSharedAssignments(): bool
     {
-        return in_array('*', Authorization::getPermissions(), true)
-            || !SiteScope::sitesInUse()
-            || (self::$FOGUser && self::$FOGUser->isValid()
-                && SiteScope::isUnscoped((int)self::$FOGUser->get('id')));
+        return null === Authorization::scopedSiteWhere('sites.siteID');
     }
 
     /**
