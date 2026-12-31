@@ -72,9 +72,10 @@
                 render: function (data, type, row) {
                     if (type === 'filter') {
                         // The text of the cell, so a search finds what shows.
-                        return data + ' ' + (row.hostID > 0
+                        // Escaped: DataTables reads a value with & as HTML.
+                        return esc(data + ' ' + (row.hostID > 0
                             ? text('host-in-fog') + ' ' + (row.hostName || row.hostID)
-                            : text('no-host'));
+                            : text('no-host')));
                     }
                     if (type !== 'display') {
                         return data + ' ' + (row.hostName || '');
@@ -105,8 +106,8 @@
                         });
                     if (type === 'filter') {
                         // The stored reason, and the text of the cell.
-                        return data + ' ' + shown
-                            + (names.length ? ' ' + text('mac-also-on') + ' ' + names.join(', ') : '');
+                        return esc(data + ' ' + shown
+                            + (names.length ? ' ' + text('mac-also-on') + ' ' + names.join(', ') : ''));
                     }
                     if (type !== 'display') {
                         return data + ' ' + names.join(' ');

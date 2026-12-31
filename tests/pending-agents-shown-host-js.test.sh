@@ -89,10 +89,15 @@ const words = (html) => {
   ['a host in FOG', render, 'says-pc9', { hostID: 3, hostName: 'north-1' }],
   ['a host with no name', render, 'says-pc9', { hostID: 3, hostName: '' }],
   ['no host', render, 'new-pc', { hostID: 0, hostName: '' }],
+  ['an open tag in a name', render, 'T&<box', { hostID: 0, hostName: '' }],
+  ['markup in both names', render, 'T&<i>box</i>', { hostID: 3, hostName: bad }],
   ['a new seat', reason, 'new-seat', { conflictHosts: [] }],
-  ['a conflict', reason, 'identity-conflict', { conflictHosts: [{ id: 1, name: 'a' }, { id: 2, name: 'b' }] }],
+  ['a conflict', reason, 'identity-conflict', { conflictHosts: [{ id: 1, name: 'a' }, { id: 2, name: 'b&<c' }] }],
 ].forEach(([what, column, value, row]) => {
-  const found = column(value, 'filter', row);
+  // As DataTables 2 reads a value: no tags, and a value with & is HTML.
+  const box = win.document.createElement('div');
+  box.innerHTML = column(value, 'filter', row).replace(/<[^>]*>/g, '');
+  const found = box.textContent;
   check('a search finds the shown text: ' + what, [true, true], [found.includes(words(column(value, 'display', row))), found.includes(value)]);
 });
 check('the order of the rows stays: by the stored value', ['new-pc ', 'new-seat '],
