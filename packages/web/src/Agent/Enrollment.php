@@ -99,6 +99,11 @@ class Enrollment extends FOGBase
     ];
 
     /**
+     * Seconds a first contact waits for another one with the same key.
+     */
+    const KEY_LOCK_SECONDS = 5;
+
+    /**
      * Handles one enroll request.
      *
      * @param array  $body     the decoded JSON body
@@ -107,6 +112,21 @@ class Enrollment extends FOGBase
      * @return array [int HTTP code, array JSON payload]
      */
     public static function handle(array $body, $remoteIP)
+    {
+        return self::_handle($body, $remoteIP, false);
+    }
+
+    /**
+     * handle(), which runs this a second time under the lock of the key when
+     * no row holds the key yet.
+     *
+     * @param array  $body     the decoded JSON body
+     * @param string $remoteIP the caller's address, for the row and the log
+     * @param bool   $locked   whether this request holds the lock of its key
+     *
+     * @return array [int HTTP code, array JSON payload]
+     */
+    private static function _handle(array $body, $remoteIP, $locked)
     {
         if ((int)($body['protocol'] ?? 0) !== self::PROTOCOL) {
             return [426, ['status' => 'unsupported', 'reason' => 'protocol']];
@@ -139,6 +159,23 @@ class Enrollment extends FOGBase
         $Row = count($ids) ? new AgentEnrollment((int)array_shift($ids)) : null;
         if ($Row && !$Row->isValid()) {
             $Row = null;
+        }
+        if (!$Row && !$locked) {
+            // First contact. Two at once with one key would each make a host
+            // and a decision (#4507), so the row is read again under a lock.
+            return self::_withKeyLock($fingerprint, static function () use ($body, $remoteIP) {
+                return self::_handle($body, $remoteIP, true);
+            });
+        }
+        if ($Row
+            && $locked
+            && AgentEnrollment::STATE_ISSUED === $Row->get('state')
+            && '' === (string)$Row->get('cert')
+        ) {
+            // The other request got the certificate a moment ago. That is
+            // not an agent that lost it, so the row must not go back to
+            // pending as a reissue. If the agent did lose it, it asks again.
+            throw new \RuntimeException('enrollment_host_save_failed', 409);
         }
         // A row Seat::remove() made for a seat that had no enrollment row
         // (a schema 466 migration), still holding the marker, not a CSR. The
@@ -266,7 +303,8 @@ class Enrollment extends FOGBase
             // Needs a MAC: a host without a primary MAC is not a host FOG
             // can address.
             if (empty($macs)) {
-                $Row->set('reason', self::REASON_NO_MAC)->save();
+                $Row->set('reason', self::REASON_NO_MAC);
+                self::_saveFirstContact($Row, 0);
                 self::_audit($Row, 'waiting: no MAC address reported');
                 return [202, self::_pendingPayload($Row)];
             }
@@ -281,21 +319,7 @@ class Enrollment extends FOGBase
                 self::_logKeptMacs($Row, $macs, 'another host or the pending MAC filter holds each one back');
             }
         }
-        try {
-            $rowSaved = $Row->save();
-        } catch (DuplicateKey $e) {
-            // Another request with this key was first (#4507). Its row holds
-            // the decision, and this one must not overwrite it.
-            $rowSaved = false;
-        }
-        if (!$rowSaved) {
-            // No request names the host made above, so it goes. The agent
-            // asks again and is answered from the row that is there now.
-            if ($created > 0) {
-                (new Host($created))->destroy();
-            }
-            throw new \RuntimeException('enrollment_host_save_failed', 409);
-        }
+        self::_saveFirstContact($Row, $created);
 
         $via = self::_autoApproval($Row, $token);
         if ($via) {
@@ -303,6 +327,125 @@ class Enrollment extends FOGBase
         }
         self::_audit($Row, 'waiting: ' . $Row->get('reason'));
         return [202, self::_pendingPayload($Row)];
+    }
+
+    /**
+     * Runs the work while this request holds the lock of an agent key.
+     *
+     * GET_LOCK names are server-wide, so the name carries the database. The
+     * lock belongs to the connection: MySQL frees it if the request dies.
+     *
+     * @param string   $fingerprint the key fingerprint
+     * @param callable $fn          the work; its return value is returned
+     *
+     * @throws \RuntimeException 409 when no lock came in time, or the
+     *                           database cannot lock: the agent asks again
+     *
+     * @return mixed
+     */
+    private static function _withKeyLock($fingerprint, callable $fn)
+    {
+        $name = '';
+        $got = null;
+        try {
+            $link = self::$DB->link();
+            $name = self::_keyLockName(
+                (string)$link->query('SELECT DATABASE()')->fetchColumn(),
+                $fingerprint
+            );
+            $lock = $link->prepare('SELECT GET_LOCK(:name, :wait)');
+            $lock->execute([':name' => $name, ':wait' => self::KEY_LOCK_SECONDS]);
+            $got = $lock->fetchColumn();
+            $lock->closeCursor();
+        } catch (\Throwable $e) {
+            self::error('Agent enroll lock: ' . $e->getMessage());
+        }
+        if ('1' !== (string)$got) {
+            throw new \RuntimeException('enrollment_host_save_failed', 409);
+        }
+        try {
+            return $fn();
+        } finally {
+            try {
+                $free = $link->prepare('SELECT RELEASE_LOCK(:name)');
+                $free->execute([':name' => $name]);
+                $free->closeCursor();
+            } catch (\Throwable $e) {
+                // The lock goes with the connection.
+                unset($e);
+            }
+        }
+    }
+
+    /**
+     * The lock name of an agent key. MySQL limits a name to 64 characters.
+     *
+     * @param string $database    the name of the database
+     * @param string $fingerprint the key fingerprint
+     *
+     * @return string
+     */
+    private static function _keyLockName($database, $fingerprint)
+    {
+        return 'fog_enroll_' . md5($database . '.' . $fingerprint);
+    }
+
+    /**
+     * Stores the first row of a key, and never writes over another one.
+     *
+     * The key lock keeps a second request out. A lock that was lost with its
+     * connection does not, so the plain INSERT is the backstop.
+     *
+     * @param AgentEnrollment $Row     the row, set to a plain INSERT
+     * @param int             $created the host this request made, 0 for none
+     *
+     * @throws \RuntimeException 409 when it did not store: the agent asks
+     *                           again and is answered from the stored row
+     *
+     * @return void
+     */
+    private static function _saveFirstContact(AgentEnrollment $Row, $created)
+    {
+        try {
+            $saved = $Row->save();
+        } catch (DuplicateKey $e) {
+            $saved = false;
+        }
+        if ($saved) {
+            return;
+        }
+        if ($created > 0) {
+            self::_dropUnnamedHost($created);
+        }
+        throw new \RuntimeException('enrollment_host_save_failed', 409);
+    }
+
+    /**
+     * Removes a host this request made, unless an enrollment row names it.
+     *
+     * Another request can resolve to the new host at once, and the delete
+     * takes the rows of a host with it (#4507). A read that fails keeps the
+     * host: a spare pending host does less harm than a lost request.
+     *
+     * @param int $hostID the host
+     *
+     * @return void
+     */
+    private static function _dropUnnamedHost($hostID)
+    {
+        try {
+            $q = self::$DB->link()->prepare(
+                'SELECT COUNT(*) FROM `agentEnrollment` WHERE `aeHostID` = :host'
+            );
+            $q->execute([':host' => (int)$hostID]);
+            $named = $q->fetchColumn();
+            $q->closeCursor();
+        } catch (\Throwable $e) {
+            return;
+        }
+        if ('0' === (string)$named) {
+            (new Host((int)$hostID))->destroy();
+        }
     }
 
     /**
@@ -807,7 +950,7 @@ class Enrollment extends FOGBase
             // can find it by MAC, so each retry would otherwise leave one
             // more pending host behind.
             if ($hostID) {
-                $Host->destroy();
+                self::_dropUnnamedHost($hostID);
             }
             throw new \RuntimeException('enrollment_host_save_failed', 409);
         }
