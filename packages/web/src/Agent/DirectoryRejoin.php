@@ -713,18 +713,37 @@ class DirectoryRejoin extends FOGBase
     }
 
     /**
+     * The causes of a failed targetCandidate() that the Active Directory tab
+     * explains.
+     *
+     * @var string[]
+     */
+    const LOOKUP_REASONS = [
+        'rejoin_directory_unconfigured', 'rejoin_directory_unavailable',
+        'rejoin_domain_unverified', 'rejoin_scope_invalid',
+        'rejoin_lookup_failed', 'rejoin_state_invalid'
+    ];
+
+    /**
      * The directory account the host would rebind to, for the operator to
      * confirm on the Active Directory tab.
      *
      * @param Host $host the host
      *
-     * @return array the lookup answer with name and domain, or status unavailable
+     * @return array the lookup answer with name and domain, or status
+     *               unavailable, with a reason of LOOKUP_REASONS when it is one
      */
     public static function targetCandidate(Host $host)
     {
         try {
             return DirectoryOperation::candidate($host) + ['name' => (string)$host->get('name'), 'domain' => (string)$host->get('ADDomain')];
         } catch (\Throwable $e) {
+            // The operator asked, so the page has a sentence for each of
+            // these. Any other cause goes to the log.
+            if (in_array($e->getMessage(), self::LOOKUP_REASONS, true)) {
+                return ['status' => 'unavailable', 'reason' => $e->getMessage()];
+            }
+            self::logFault('directory target lookup failed for host ' . (int)$host->get('id') . ': ' . $e->getMessage());
             return ['status' => 'unavailable'];
         }
     }

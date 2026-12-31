@@ -4638,6 +4638,27 @@ class HostManagement extends FOGPage
         return $html . '</dl>';
     }
     /**
+     * Why the lookup of a computer account gave no answer.
+     *
+     * @param string $reason 'unconfigured', one of
+     *                       DirectoryRejoin::LOOKUP_REASONS, or '' for a cause
+     *                       that is only in the log
+     *
+     * @return string
+     */
+    private static function _rejoinLookupReason(string $reason): string
+    {
+        return [
+            'unconfigured' => _('The directory server is not set in FOG Configuration.'),
+            'rejoin_directory_unconfigured' => _('The directory server address is not valid.'),
+            'rejoin_directory_unavailable' => _('The directory server did not answer, or it refused the sign-in.'),
+            'rejoin_domain_unverified' => _('The directory server does not serve the domain of this host.'),
+            'rejoin_scope_invalid' => _('The search base is not inside the domain of this host.'),
+            'rejoin_lookup_failed' => _('The directory server answered the search with an error.'),
+            'rejoin_state_invalid' => _('The stored directory settings of this host cannot be read.')
+        ][$reason] ?? _('The log of the FOG server has the cause.');
+    }
+    /**
      * The confirm block for one directory candidate.
      *
      * @param array $candidate the answer of DirectoryRejoin::targetCandidate()
@@ -4652,7 +4673,10 @@ class HostManagement extends FOGPage
         if ('found' !== $status) {
             return 'absent' === $status
                 ? '<p>' . \Initiator::e(_('No matching computer account was found.')) . '</p>'
-                : '<p>' . \Initiator::e(_('Target lookup is unavailable.')) . '</p>';
+                : '<p>' . \Initiator::e(
+                    _('Target lookup is unavailable.') . ' '
+                    . self::_rejoinLookupReason('unconfigured' === $status ? $status : (string)($candidate['reason'] ?? ''))
+                ) . '</p>';
         }
         $guid = (string)($record['guid'] ?? '');
         return $this->_rejoinRecordHtml($record)
