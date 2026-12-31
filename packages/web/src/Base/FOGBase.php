@@ -66,6 +66,13 @@ abstract class FOGBase
      */
     private static $_wakeIncomplete = false;
     /**
+     * The classes that startClassFromFiles() tried to start in this process, by
+     * name in lower case, as PHP compares class names.
+     *
+     * @var array<string, bool>
+     */
+    private static $_triedClasses = [];
+    /**
      * Locale
      *
      * @var string
@@ -6141,11 +6148,12 @@ abstract class FOGBase
     {
         foreach ($files as &$file) {
             // Derives the FQCN from the path -- FOG\Hooks\<Class> for core,
-            // FOG\Plugins\<Segment>\<Bucket>\<Class> for a plugin. That is
-            // also the short circuit below: neither answers to a bare
-            // basename now that the global aliases are gone (ADR 0013 sec 2).
+            // FOG\Plugins\<Segment>\<Bucket>\<Class> for a plugin.
             $className = self::classFromDiscoveredFile($file);
-            if (class_exists($className, false)) {
+            // Not class_exists(): a class can be loaded and not started.
+            // EventManager::load() loads each core class to read its $active,
+            // so that test skipped exactly the active ones (#4614).
+            if (isset(self::$_triedClasses[strtolower($className)])) {
                 continue;
             }
             // The file list is a TTL-cached snapshot (Initiator::
@@ -6195,7 +6203,7 @@ abstract class FOGBase
             // throws here -- the whole boot dies -- and the same reasoning
             // applies, so it is reported rather than fatal.
             try {
-                self::getClass($className);
+                $class = new \ReflectionClass($className);
             } catch (\ReflectionException $e) {
                 error_log(
                     sprintf(
@@ -6206,9 +6214,54 @@ abstract class FOGBase
                         $e->getMessage()
                     )
                 );
+                continue;
+            }
+            // Shared code for the listeners beside it: nothing to start.
+            if ($class->isAbstract() || $class->isInterface() || $class->isTrait()) {
+                continue;
+            }
+            self::$_triedClasses[strtolower($className)] = true;
+            $hooks = self::$HookManager->data;
+            $events = self::$EventManager->data;
+            try {
+                self::getClass($className);
+            } catch (\Throwable $e) {
+                // A plugin can hold back what a user may see, so FOG does not
+                // go on without its listener. A core listener is one that the
+                // administrator turned on: a fault in it must not end every
+                // page.
+                if ('' !== \Initiator::pluginFqcnFor($file)) {
+                    throw $e;
+                }
+                // What it registered before the fault would still be called.
+                self::$HookManager->data = $hooks;
+                self::$EventManager->data = $events;
+                self::logSkippedListener($className, $e);
             }
             unset($file);
         }
+    }
+    /**
+     * Logs a core hook or event that FOG goes on without.
+     *
+     * @param string     $className the listener's class
+     * @param \Throwable $e         the fault that stopped it
+     *
+     * @return void
+     */
+    protected static function logSkippedListener(string $className, \Throwable $e): void
+    {
+        error_log(
+            sprintf(
+                'FOG startClassFromFiles: %s did not start'
+                . ' (%s: %s, %s:%d); skipping it.',
+                $className,
+                self::shortName($e),
+                $e->getMessage(),
+                $e->getFile(),
+                $e->getLine()
+            )
+        );
     }
     /**
      * Every core class file in one src/ bucket.
