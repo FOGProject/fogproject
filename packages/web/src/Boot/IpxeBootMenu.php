@@ -1440,8 +1440,11 @@ class IpxeBootMenu extends BootMenuBase
      *    firmware driver again, and would load itself forever. The word
      *    fog-netdriver is the command line of the second iPXE, which has it as
      *    the image <CMDLINE>. imgfree succeeds only when that image exists.
+     *    Else it prints "no such image", and iPXE has no silent test. So the
+     *    line before it says that the message is normal (#4575).
      *  - The image is freed on the good path too: iPXE gives every loaded
-     *    image to the kernel as an initrd.
+     *    image to the kernel as an initrd. With no name, imgfree frees every
+     *    image and prints nothing.
      *  - Never a shim: it loads the file that DHCP named, so it starts
      *    snponly.efi again, forever. ipxe.efi alone loads with Secure Boot on,
      *    because the first shim is still active.
@@ -1459,11 +1462,12 @@ class IpxeBootMenu extends BootMenuBase
             if ('' === $file || !self::_wantsNetworkDriver()) {
                 return false;
             }
-            $lines = ['#!ipxe', 'imgfree <CMDLINE> ||'];
+            $lines = ['#!ipxe', 'imgfree ||'];
             // The firmware driver. Another name is a driver of iPXE.
             if (in_array(self::requestParam('netchip'), ['SNP', 'NII', 'MNP'], true)) {
                 $lines = [
                     '#!ipxe',
+                    'echo A message about a missing image CMDLINE is normal here.',
                     'imgfree <CMDLINE> && goto fognetdriver ||',
                     'isset ${next-server} || goto fognetdriver',
                     'echo Loading ipxe.efi for this hardware model...',
