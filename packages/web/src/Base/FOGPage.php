@@ -19,6 +19,7 @@ use FOG\Auth\Authorization;
 use FOG\Boot\WakeOnLan;
 use FOG\Client\RegisterClient;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\MacTie;
 use FOG\Items\BootFile;
 use FOG\Items\BootPin;
 use FOG\Items\FileDeleteQueue;
@@ -4928,7 +4929,26 @@ abstract class FOGPage extends FOGBase
         }
         // Handles adding additional system macs for us.
         ob_start();
-        (new RegisterClient())->json();
+        try {
+            (new RegisterClient())->json();
+        } catch (\Exception $e) {
+            // The client reads no body with an HTTP error, so the status
+            // stays 200, with a word that it knows (#4547): an invalid host,
+            // an invalid MAC address or a database error.
+            ob_end_clean();
+            $error = 'db';
+            if ($e instanceof MacTie) {
+                $error = 'ih';
+            } elseif ('#!im' === $e->getMessage()) {
+                $error = 'im';
+            } else {
+                self::logFault('FOG: client check-in failed: ' . $e->getMessage());
+            }
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_SUCCESS,
+                json_encode(['error' => $error])
+            );
+        }
         ob_end_clean();
         try {
             // The legacy client has no module for `software`: the agent

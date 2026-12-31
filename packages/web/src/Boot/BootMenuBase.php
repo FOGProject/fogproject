@@ -14,6 +14,7 @@
 namespace FOG\Boot;
 
 use FOG\Base\FOGBase;
+use FOG\Db\PDODB;
 use FOG\Exception\DeployRefused;
 use FOG\Items\Host;
 use FOG\Items\Image;
@@ -21,6 +22,7 @@ use FOG\Items\MulticastSession;
 use FOG\Items\MulticastSessionAssociation;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
+use FOG\Items\TaskType;
 use FOG\Net\ContentToken;
 use FOG\Net\NetworkScopes;
 use FOG\Net\TaskBootArm;
@@ -140,6 +142,67 @@ abstract class BootMenuBase extends FOGBase
     abstract protected function _printMemtestTasking();
 
     /**
+     * The MAC by which FOS names this host to the server for a whole task.
+     *
+     * The primary MAC, or else the first additional one. Only a MAC that
+     * service/hostinfo.php and the check-in accept: approved, not ignored for
+     * imaging, and not in the pending MAC filter.
+     *
+     * @param Host $Host the host
+     *
+     * @return string the MAC, or '' when the host has none to use
+     */
+    protected static function taskMac(Host $Host)
+    {
+        $Mac = $Host->get('mac');
+        $mac = (string)$Mac;
+        if ('' !== $mac
+            && !$Mac->isPending()
+            && !$Mac->isImageIgnored()
+            && self::parseMacList($mac, true)
+        ) {
+            return $mac;
+        }
+        $macs = (array)Route::getIds(
+            'macaddressassociation',
+            ['hostID' => (int)$Host->get('id'), 'pending' => [0, '']],
+            'mac'
+        );
+        sort($macs);
+        $macs = $macs ? self::parseMacList($macs, true) : [];
+        return $macs ? (string)$macs[0] : '';
+    }
+
+    /**
+     * Why no task of this host can start: it has no taskMac() (#4550).
+     *
+     * @param Host $Host the host
+     *
+     * @return string what the person at the computer reads, '' when it can start
+     */
+    private static function _taskMacRefusal(Host $Host)
+    {
+        $failedReads = PDODB::$failedQueries;
+        if ('' !== self::taskMac($Host)) {
+            return '';
+        }
+        $find = ['hostID' => (int)$Host->get('id')];
+        $ignored = Route::getIds('macaddressassociation', $find + ['pending' => [0, ''], 'imageIgnore' => 1], 'mac');
+        $pending = Route::getIds('macaddressassociation', $find + ['pending' => 1], 'mac');
+        // A failed read looks like a host with no MAC.
+        if ($failedReads !== PDODB::$failedQueries) {
+            return _('The task does not start: the FOG server could not read its database. This computer tries again at its next network boot.');
+        }
+        if ($pending) {
+            return _('The task does not start: the MAC address of this host waits for approval. Approve it in FOG.');
+        }
+        if ($ignored) {
+            return _('The task does not start: the MAC address of this host is ignored for imaging. Turn off Ignore Imaging for it in FOG, or add another one.');
+        }
+        return _('The task does not start: this host has no MAC address that FOG can use. Add one to the host in FOG.');
+    }
+
+    /**
      * Get's a current tasking if any
      *
      * @return void
@@ -150,8 +213,21 @@ abstract class BootMenuBase extends FOGBase
         if (!$Task->isValid() || $Task->isSnapinTasking()) {
             $this->printDefault();
         } else {
+            // No task for an ignored primary MAC: return before the node is
+            // recorded and the task is armed.
             if (self::$Host->get('mac')->isImageIgnored()) {
                 $this->_printImageIgnored();
+                return;
+            }
+            // FOS asks for its task by the MAC of the host. Without one it
+            // would ask by its network cards, and could get the task of
+            // another host (#4550). Memtest asks the server for nothing.
+            $refusal = TaskType::MEMTEST === (int)$Task->get('typeID')
+                ? ''
+                : self::_taskMacRefusal(self::$Host);
+            if ('' !== $refusal) {
+                $this->_printDeployRefused($refusal);
+                return;
             }
             $this->_kernel = str_replace(
                 $this->_storage,
@@ -912,7 +988,7 @@ abstract class BootMenuBase extends FOGBase
                 : 0;
         }
         if (self::$Host->isValid()) {
-            $mac = self::$Host->get('mac');
+            $mac = self::taskMac(self::$Host);
         } else {
             // Same correction as falseTasking(): there is no 'mac'
             // request field to read -- the iPXE menu posts mac0,

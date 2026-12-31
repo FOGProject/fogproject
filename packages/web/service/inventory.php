@@ -16,6 +16,7 @@ use FOG\Audit\Audit;
 use FOG\Base\FOGCore;
 use FOG\Base\SmbiosIdentity;
 use FOG\Boot\SecureBootState;
+use FOG\Db\PDODB;
 use FOG\Items\Host;
 use FOG\Items\Inventory;
 use FOG\Items\Task;
@@ -61,6 +62,10 @@ try {
     // mac fog.inventory sends on registration/deploy as well as the plain mac
     // the standalone inventory task sends. It throws on an unknown/invalid
     // host.
+    //
+    // Most failed reads do not throw. They look like no task or no stored
+    // identity. So they are counted from the first read on (#4606).
+    $failedQueries = PDODB::$failedQueries;
     FOGCore::getHostItem(false);
     if (!FOGCore::$Host->isValid()) {
         throw new \Exception(_('Invalid Host'));
@@ -102,6 +107,13 @@ try {
             throw new \Exception($reason);
         }
     }
+    $smbiosMode = strtolower(
+        trim((string)FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))
+    );
+    // Each read up to here decides the host or the refusal, for every post.
+    if ($failedQueries !== PDODB::$failedQueries) {
+        throw new \Exception(_('Invalid Host'));
+    }
     // Register mode (forum 18319). After a registration, FOS posts the
     // inventory with the MAC of the NIC it booted through. The MAC of a
     // shared USB adapter belongs to another host. If the reported serial
@@ -123,32 +135,49 @@ try {
             'memserials',
             $decodedMem === false ? $rawMem : $decodedMem
         );
+        // Without the placeholder list, a fingerprint of placeholders looks
+        // like a real one. The stored fingerprint stays then.
+        if ($failedQueries !== PDODB::$failedQueries) {
+            $memSerials = '';
+        }
     }
-    $smbiosMode = strtolower(
-        trim((string)FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))
-    );
-    if ($smbiosMode === 'register') {
-        $posted = [];
+    // A post with no token shows no task, only a MAC. So in the window it never
+    // replaces the inventory of another machine, whatever the mode (#4585). A
+    // post with the token of the task does: it brings a new mainboard.
+    if ($smbiosMode === 'register' || $inWindow) {
+        $posted = $known = [];
         foreach (SmbiosIdentity::FIELDS as $field) {
             $posted[$field] = $field === 'memserials'
                 ? (string)$memSerials
                 : (string)FOGCore::requestParam($field, '');
+            $known[$field] = FOGCore::$Host->get('inventory')->get($field);
         }
         $macID = (int)FOGCore::$Host->get('id');
         $clash = MachineIdentity::serialClash($macID, $posted);
+        // Only a serial that differs moves the post to another host. A UUID
+        // alone can be a copied one, so it only refuses.
+        $mayMove = $smbiosMode === 'register' && null !== $clash;
+        if (null === $clash && $inWindow
+            && false === SmbiosIdentity::sameMachine($known, $posted)
+        ) {
+            $clash = 'sysuuid';
+        }
         if (null !== $clash) {
-            $otherID = (int)HostManager::resolveHostBySmbios($posted);
+            $otherID = $mayMove
+                ? (int)HostManager::resolveHostBySmbios($posted)
+                : 0;
             $moved = $otherID > 0 && $otherID !== $macID;
             error_log(
                 sprintf(
-                    'FOG host identity (inventory, register): MAC resolved '
-                    . '"%s" (id %d) but its %s contradicts the firmware; %s',
+                    'FOG host identity (inventory, %s): MAC resolved '
+                    . '"%s" (id %d) but its %s does not match the firmware; %s',
+                    $smbiosMode,
                     FOGCore::$Host->get('name'),
                     $macID,
                     $clash,
                     $moved
                         ? sprintf('stored on SMBIOS host id %d', $otherID)
-                        : 'no SMBIOS host, nothing stored'
+                        : 'nothing stored'
                 )
             );
             if (!$moved) {
@@ -157,6 +186,12 @@ try {
                 );
             }
             FOGCore::$Host = new Host($otherID);
+        }
+        // The placeholder list of the site counts too: the memory serials are
+        // the first to read it. A post with a token in another mode is stored
+        // without them.
+        if ($failedQueries !== PDODB::$failedQueries) {
+            throw new \Exception(_('Invalid Host'));
         }
     }
     // Before the fields are set, so the auditChange rows carry what moved.

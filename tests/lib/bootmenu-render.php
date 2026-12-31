@@ -288,6 +288,8 @@ Route::$rows = [
     'inventory' => [],
     'ipxe' => [],
     'multicastsessionassociation' => [],
+    // No additional MAC: only the one of the host itself.
+    'macaddressassociation' => [],
 ];
 
 /*

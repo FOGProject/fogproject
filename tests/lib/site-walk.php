@@ -182,7 +182,9 @@ function siteWalkState(\PDO $pdo)
  *                        Route::ids() has no site rule in a CLI process.
  *                        body: the JSON body of a POST, which needs cgi.
  *                        memory: the memory_limit of the request, which then
- *                        prints its answer as a real one does
+ *                        prints its answer as a real one does. web: answer
+ *                        200 by default and show no errors, as the web server
+ *                        does, so an uncaught error is a 500
  * @param bool   $machine declare FOG_MACHINE_REQUEST, as a daemon does
  *
  * @return array status, body, sql, ids (the row ids of a list), total (its
@@ -262,6 +264,10 @@ function siteWalkChild()
         ini_set('memory_limit', $spec['request']['memory']);
     }
     FogTestHarness::boot('site-walk-child');
+    if (isset($spec['request']['web'])) {
+        ini_set('display_errors', '0');
+        http_response_code(200);
+    }
     if ($spec['machine']) {
         define('FOG_MACHINE_REQUEST', true);
     }
@@ -327,6 +333,8 @@ function siteWalkChild()
         ini_set('log_errors', '1');
         ini_set('error_log', $request['log']);
     }
+    // The caller compares the SQL of the request.
+    FogTestHarness::holdStorageEpochRead();
     SiteWalkStatement::$log = [];
     // With a memory limit, one buffer with a callback, as base.inc.php has.
     // Its text goes to stdout, so no copy of the test counts.

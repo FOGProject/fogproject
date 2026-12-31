@@ -248,13 +248,19 @@ $t->check(
 
 // The agent with the feature matches pending hosts too (#4509). A MAC alone
 // names no pending host for it: the request waits for an admin. This server
-// has no signer, so an approval that gets past the checks ends there: a token
-// is spent then, and approve() answers 503.
+// has no signer, so an approval that gets past the checks ends there: it takes
+// a use of the token and gives it back (#4569), and approve() answers 503.
 $token2 = 'tok-4509-' . bin2hex(random_bytes(8));
 $pdo->prepare('INSERT INTO `agentEnrollToken` (`atName`, `atHash`, `atUses`) VALUES (?, ?, 9)')
     ->execute(['zz-4509', hash('sha256', $token2)]);
+// A trigger counts the uses that were taken.
+$pdo->exec('CREATE TABLE `zzTaken` (`id` INT AUTO_INCREMENT PRIMARY KEY)');
+$pdo->exec(
+    'CREATE TRIGGER `zz_taken` AFTER UPDATE ON `agentEnrollToken` FOR EACH ROW BEGIN '
+    . "IF NEW.`atName` = 'zz-4509' AND NEW.`atUses` < OLD.`atUses` THEN INSERT INTO `zzTaken` VALUES (NULL); END IF; END"
+);
 $spent = static function () use ($pdo) {
-    return 9 - (int)$pdo->query("SELECT `atUses` FROM `agentEnrollToken` WHERE `atName` = 'zz-4509'")->fetchColumn();
+    return (int)$pdo->query('SELECT COUNT(*) FROM `zzTaken`')->fetchColumn();
 };
 $approve = static function ($fingerprint) use ($pdo) {
     $q = $pdo->prepare('SELECT `aeID` FROM `agentEnrollment` WHERE `aeFingerprint` = ?');
@@ -333,8 +339,9 @@ foreach (['no inventory' => [], 'an inventory' => [[$uuids[0], 'SER-owner']]] as
     foreach ($was as $values) {
         $pdo->prepare("INSERT INTO `inventory` (`iHostID`, `iSystemUUID`, `iSysserial`) VALUES ($pending, ?, ?)")->execute($values);
     }
-    // With an inventory, no serial: a different one is refused already.
-    $boot($macs[0], ['sysuuid' => $uuids[1]] + ($was ? [] : ['sysserial' => "SER-$name"]));
+    // With an inventory, its serial: without it a new UUID is refused already.
+    $report = ['sysuuid' => $uuids[1], 'sysserial' => $was ? 'SER-owner' : "SER-$name"];
+    $boot($macs[0], $report);
     $t->check("boot, pending host with $has: nothing written, got " . json_encode($stored($pending)), $was === $stored($pending));
     list($poll, $fp) = enrollMacAgent($name, $macs, true, $token2);
     $identity = ['identity' => ['system_uuid' => $uuids[1], 'system_serial' => $was ? '' : "SER-$name", 'macs' => $macs]];
@@ -342,7 +349,7 @@ foreach (['no inventory' => [], 'an inventory' => [[$uuids[0], 'SER-owner']]] as
     $t->check("boot, pending host with $has: the agent waits for an admin (got: $answer)", $waiting('identity-conflict') === $answer);
     $t->check("boot, pending host with $has: nothing bound or spent", $conflict === $row($fp) && 0 === $spent());
     $pdo->exec("UPDATE `hosts` SET `hostPending` = 0 WHERE `hostID` = $pending");
-    $boot($macs[0], ['sysuuid' => $uuids[1]]);
+    $boot($macs[0], $report);
     $t->check("boot, approved host with $has: the UUID is written", $uuids[1] === ($stored($pending)[0][0] ?? ''));
     $pdo->exec("DELETE FROM `inventory` WHERE `iHostID` = $pending");
 }
@@ -403,6 +410,10 @@ foreach (['known-host-no-agent', 'rebind', 'new-seat'] as $i => $reason) {
     $answer = $approve($fp);
     $t->check("dir, bound before, $reason: an admin can approve it (got: $answer)", $signer === $answer);
 }
+$t->check(
+    'dir: no certificate went out, so each use came back',
+    9 === (int)$pdo->query("SELECT `atUses` FROM `agentEnrollToken` WHERE `atName` = 'zz-4509'")->fetchColumn()
+);
 $kept();
 
 // Two requests at once: a rival stores a MAC after the read of the owners and

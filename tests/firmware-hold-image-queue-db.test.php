@@ -249,6 +249,7 @@ foreach (['window' => [$closed, '0'], 'limit' => ['', '1']] as $label => $settin
 }
 
 // 6. The queries of the queue count.
+FogTestHarness::holdStorageEpochRead();
 $queries = static function ($id) use ($pdo) {
     $Task = new Task($id);
     $read = static function () use ($pdo) {

@@ -308,9 +308,10 @@ class Enrollment extends FOGBase
                     self::_bindFromStoredIdentity($Row);
                     self::_conflictOnPendingHost($Row);
                     $Row->save();
-                    $via = self::_autoApproval($Row, $token);
+                    $tokenID = 0;
+                    $via = self::_autoApproval($Row, $token, $tokenID);
                     if ($via) {
-                        return self::_issueNow($Row, $via, $remoteIP, $token);
+                        return self::_issueNow($Row, $via, $remoteIP, $tokenID);
                     }
                     return [202, self::_pendingPayload($Row)];
             }
@@ -381,9 +382,10 @@ class Enrollment extends FOGBase
         }
         self::_saveFirstContact($Row, $Created);
 
-        $via = self::_autoApproval($Row, $token);
+        $tokenID = 0;
+        $via = self::_autoApproval($Row, $token, $tokenID);
         if ($via) {
-            return self::_issueNow($Row, $via, $remoteIP, $token);
+            return self::_issueNow($Row, $via, $remoteIP, $tokenID);
         }
         self::_audit($Row, 'waiting: ' . $Row->get('reason'));
         return [202, self::_pendingPayload($Row)];
@@ -933,12 +935,13 @@ class Enrollment extends FOGBase
      * The two approvals that need no click. Returns the via, or '' when
      * the request has to wait for an admin.
      *
-     * @param AgentEnrollment $Row   the request
-     * @param string          $token the token presented, if any
+     * @param AgentEnrollment $Row     the request
+     * @param string          $token   the token presented, if any
+     * @param int             $tokenID set to the ID of the token, for _issueNow()
      *
      * @return string
      */
-    private static function _autoApproval(AgentEnrollment $Row, $token)
+    private static function _autoApproval(AgentEnrollment $Row, $token, &$tokenID = 0)
     {
         // A request bound to no host has nothing to approve. It waits as
         // pending, so the agent gets a 202 and the admin sees the row
@@ -960,7 +963,7 @@ class Enrollment extends FOGBase
             return '';
         }
         self::guardDirectoryIdentity($Row, true);
-        if ('' !== $token && self::_consumeToken($token)) {
+        if ('' !== $token && self::_consumeToken($token, $tokenID)) {
             return self::VIA_TOKEN;
         }
         // A deploy vouches only for the host it imaged, and only for a
@@ -1007,11 +1010,12 @@ class Enrollment extends FOGBase
     /**
      * Validates a token and consumes one use. Only the hash is stored.
      *
-     * @param string $token the token as presented
+     * @param string $token   the token as presented
+     * @param int    $tokenID set to the ID of the token, for _returnToken()
      *
      * @return bool
      */
-    private static function _consumeToken($token)
+    private static function _consumeToken($token, &$tokenID = 0)
     {
         $hash = hash('sha256', $token);
         $ids = Route::getIds('agentenrolltoken', ['hash' => $hash], 'id');
@@ -1022,6 +1026,7 @@ class Enrollment extends FOGBase
         if (!$Token->isValid()) {
             return false;
         }
+        $tokenID = (int)$Token->get('id');
         $expires = (string)$Token->get('expires');
         if (self::validDate($expires) && self::niceDate($expires) < self::niceDate()) {
             return false;
@@ -1045,19 +1050,39 @@ class Enrollment extends FOGBase
 
     /**
      * Gives back the use _consumeToken() took for a request that was not
-     * issued after all. An unlimited token has none to give back.
+     * issued after all. An unlimited token has none to give back, and a revoked
+     * one has no row.
      *
-     * @param string $token the token as presented
+     * Call it after the transaction: in it, a rollback takes the use again. It
+     * never throws, and it takes the ID because the text of a refused
+     * statement holds the bound values, which must not be the hash.
+     *
+     * @param int             $tokenID the token
+     * @param AgentEnrollment $Row     the request
      *
      * @return void
      */
-    private static function _returnToken($token)
+    private static function _returnToken($tokenID, AgentEnrollment $Row)
     {
-        self::$DB->query(
-            'UPDATE `agentEnrollToken` SET `atUses` = `atUses` + 1 WHERE `atHash` = :hash AND `atUses` >= 0',
-            [],
-            ['hash' => hash('sha256', $token)]
-        );
+        try {
+            self::$DB->query(
+                'UPDATE `agentEnrollToken` SET `atUses` = `atUses` + 1 WHERE `atID` = :id AND `atUses` >= 0',
+                [],
+                ['id' => (int)$tokenID]
+            );
+            $failed = self::$DB->error ? 'database error ' . (int)self::$DB->errorCode : '';
+        } catch (\Throwable $e) {
+            $failed = self::shortName($e);
+        }
+        if ('' !== $failed) {
+            error_log(
+                sprintf(
+                    'FOG agent enroll: enrollment %d got no certificate, and the use of its token could not be given back: %s',
+                    (int)$Row->get('id'),
+                    $failed
+                )
+            );
+        }
     }
 
     /**
@@ -1269,21 +1294,21 @@ class Enrollment extends FOGBase
      * @param AgentEnrollment $Row      the request
      * @param string          $via      token or deploy
      * @param string          $remoteIP the caller
-     * @param string          $token    the token presented, if any
+     * @param int             $tokenID  the token that _autoApproval() used
      *
      * @return array [int, array]
      */
-    private static function _issueNow(AgentEnrollment $Row, $via, $remoteIP, $token)
+    private static function _issueNow(AgentEnrollment $Row, $via, $remoteIP, $tokenID)
     {
         // What _autoApproval() decided on. It read it without the lock.
         $reason = $Row->get('reason');
-        $work = static function (AgentEnrollment $row) use ($via, $reason, $token) {
+        $began = $changed = false;
+        $work = static function (AgentEnrollment $row) use ($via, $reason, &$began, &$changed) {
+            $began = true;
             // Changed since, for example to a removed seat: it waits for an
             // admin, and the token keeps its use.
-            if ($row->get('reason') !== $reason) {
-                if (self::VIA_TOKEN === $via) {
-                    self::_returnToken($token);
-                }
+            $changed = $row->get('reason') !== $reason;
+            if ($changed) {
                 return [202, self::_pendingPayload($row)];
             }
             $cert = self::_issue($row, $via, '');
@@ -1292,8 +1317,25 @@ class Enrollment extends FOGBase
             return [200, self::_issuedPayload($row, $cert)];
         };
         try {
-            return self::_decidePending((int)$Row->get('id'), $work, true);
-        } catch (\RuntimeException $e) {
+            $answer = self::_decidePending((int)$Row->get('id'), $work, true);
+            if ($changed && self::VIA_TOKEN === $via) {
+                self::_returnToken($tokenID, $Row);
+            }
+            return $answer;
+        } catch (\Throwable $e) {
+            // No certificate went out, and the seat was rolled back, so the
+            // token keeps its use (#4569). Not when the COMMIT itself failed:
+            // the server may have stored the seat, and then the use is spent.
+            // It stored none when it answered that it rolled back, nor for a
+            // request whose reason changed. An \Error is a fault in the code,
+            // and it too left no certificate.
+            $noSeat = $changed || !$began || !PDODB::commitSent() || PDODB::askedToRestart($e);
+            if (self::VIA_TOKEN === $via && $noSeat) {
+                self::_returnToken($tokenID, $Row);
+            }
+            if (!$e instanceof \RuntimeException) {
+                throw $e;
+            }
             error_log(
                 sprintf(
                     'FOG agent enroll: signing for host %d from %s failed: %s',

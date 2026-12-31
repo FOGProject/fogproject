@@ -611,6 +611,9 @@ const TABLE = [
     // The 409 a create answers when it hits a unique key (#2756). It extends
     // \Exception, which RULES does not place.
     'DuplicateKey' => 'Exception',
+    // A tie of MAC addresses between hosts (#4547). It extends \Exception,
+    // which RULES does not place.
+    'MacTie' => 'Exception',
     // The 500 a page post answers when a write fails below its build
     // closure (#2791). It extends \Exception, which RULES does not place.
     'ServerFault' => 'Exception',
