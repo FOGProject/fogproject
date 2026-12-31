@@ -667,6 +667,33 @@ $r = RecycleBin::restore(77);
 $t->check('restore: an id that is not in the bin is refused', false === $r['ok']);
 binSet('refuse', null);
 
+// The saved copy has data of a plugin that is off or gone. The answer says so
+// and does not blame the database (#4501).
+binReset();
+RecycleBin::captureMenus([11]);
+$copies = binGet('bin');
+$copies[1]['doSnapshot'] = json_encode(['extra' => ['gone' => ['x' => 1]]] + json_decode($copies[1]['doSnapshot'], true));
+binSet('bin', $copies);
+binDrop('menu', 11);
+$r = RecycleBin::restore(1);
+$t->check(
+    'restore: data that no plugin takes is refused with that reason (got: ' . $r['message'] . ')',
+    false === $r['ok'] && 'A plugin is unavailable to restore saved data.' === $r['message']
+        && !isset(binGet('menu')[11]) && isset(binGet('bin')[1])
+);
+// Any other error keeps its details out of the answer and puts them in the log.
+binSet('refuse', 'INSERT INTO `pxeMenu` (');
+$lines = FogTestHarness::errorLogOf(static function () use (&$r) {
+    $r = RecycleBin::restore(1);
+});
+$db->error = false;
+binSet('refuse', null);
+$t->check(
+    'restore: an error of the database gives the general text, and the log names the copy',
+    'The database refused the write. Nothing was restored.' === $r['message']
+        && 1 === count(preg_grep('/Deleted menu item 1 could not be restored: ./', $lines))
+);
+
 // A snapshot that is not readable.
 binReset();
 RecycleBin::captureMenus([11]);
