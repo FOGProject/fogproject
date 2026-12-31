@@ -55,8 +55,9 @@ $check(
     "and leaves room for the other columns at 1500 pixels, got {$width} pixels"
 );
 // The columns that a person looks for keep their text (#3987): the host, the
-// status and the two times.
-foreach (['fog-task-host-col' => 1, 'fog-task-status-col' => 1, 'fog-task-time-col' => 2] as $name => $columns) {
+// status, the two times, and the time, size and speed of the copy.
+foreach (['fog-task-host-col' => 1, 'fog-task-status-col' => 1, 'fog-task-time-col' => 2,
+    'fog-task-left-col' => 1, 'fog-task-copied-col' => 1, 'fog-task-speed-col' => 1] as $name => $columns) {
     $check(
         $columns === substr_count($active, "className: '$name'")
         && 1 === preg_match('/\.' . $name . '\{min-width:[\d.]+rem ?!important\}/', $min),
