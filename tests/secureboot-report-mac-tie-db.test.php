@@ -15,7 +15,9 @@
  *     cards. After ##unknownhost, FOS does not try to complete a task;
  *   - a failed read is never ##unknownhost or ##notasking. FOS would leave a
  *     scheduled task open and run it again at the next boot;
- *   - status/hostgetkey.php gives no key for a tie.
+ *   - status/hostgetkey.php gives no key for a tie;
+ *   - a page for a caller with no sign-in does not name the tied hosts. The
+ *     error log does. The lookup of the host import keeps its text.
  *
  * Each case is a real request in a php-cgi child on a scratch database.
  *
@@ -52,6 +54,15 @@ if ('' !== $file) {
                 return parent::prepare($statement, $options);
             }
         });
+    }
+    if ('lookup' === $file) {
+        // As the host import calls it, for a person who is signed in.
+        try {
+            (new \FOG\Managers\HostManager())->getHostByMacAddresses(explode('|', (string)filter_input(INPUT_POST, 'mac')));
+        } catch (\Exception $e) {
+            echo $e->getMessage();
+        }
+        exit;
     }
     $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/' . $file);
     eval('?>' . preg_replace("#^\h*require '(\.\./)+commons/base\.inc\.php';#m", '', $src));
@@ -179,5 +190,27 @@ $t->check(
     200 === $r['status'] && '' !== trim($r['body']) && 0 === preg_match('/[0-9a-f]{128}/', $r['body'])
     && 0 === (int)$pdo->query('SELECT SUM(hostInfoLock) FROM hosts')->fetchColumn()
 );
+
+// --- no page names the tied hosts --------------------------------------------
+$pdo->exec("INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_REGISTRATION_ENABLED', '', '1', 'test') ON DUPLICATE KEY UPDATE settingValue = '1'");
+$text = 'FOG cannot tell which host this computer is. Its MAC addresses belong to more than one host.'
+    . ' An administrator must correct the MAC addresses. The error log of the FOG server names the hosts.';
+foreach (
+    [
+        'status/hostgetkey.php', 'service/hostinfo.php', 'service/progress.php', 'service/snapcheck.php',
+        'service/inventory.php', 'service/Pre_Stage1.php', 'service/mc_checkin.php', 'service/Post_Wipe.php',
+        'service/Post_Stage2.php', 'service/Post_Stage3.php', 'service/blame.php', 'service/auto.register.php',
+        'service/man.hostexists.php', 'service/servicemodule-active.php',
+    ] as $page
+) {
+    $r = $send($page, ['mac' => base64_encode($tie)]);
+    $t->check("$page: a tie gives the public text" . $show($r), $text === trim($r['body']));
+    $t->check(
+        "$page: the error log names each host once" . $show($r),
+        1 === substr_count($r['log'], 'Host ID: 1, Hostname: zz-first') && 1 === substr_count($r['log'], 'Host ID: 2, Hostname: zz-second')
+    );
+}
+$r = $send('lookup', ['mac' => $tie]);
+$t->check('the lookup of the host import still names the hosts' . $show($r), 1 === preg_match('/\[1\] => 1\s+\[2\] => 1/', $r['body']));
 
 $t->finish();
