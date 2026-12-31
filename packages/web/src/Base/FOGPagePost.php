@@ -440,9 +440,38 @@ trait FOGPagePost
      */
     protected static function jsonSend($code, $body)
     {
+        if ($code >= 400) {
+            $body = self::_withReference($body);
+        }
         http_response_code($code);
         echo $body;
         exit;
+    }
+
+    /**
+     * Adds the reference that the generic error text asks the user to quote
+     * (#4543). Every other body is returned as it is.
+     *
+     * @param string $body The response body (already JSON-encoded).
+     *
+     * @return string
+     */
+    private static function _withReference($body)
+    {
+        $payload = json_decode((string)$body, true);
+        if (!is_array($payload)
+            || ($payload['error'] ?? null) !== Problem::genericText()
+            || isset($payload['instance'])
+        ) {
+            return $body;
+        }
+
+        return json_encode(
+            $payload + [
+                'code' => 'server.internal',
+                'instance' => Problem::instance()
+            ]
+        );
     }
 
     /**

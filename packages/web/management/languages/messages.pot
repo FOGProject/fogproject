@@ -21291,6 +21291,9 @@ msgstr ""
 msgid "agent"
 msgstr ""
 
+msgid "agent certificate issuance is not configured"
+msgstr ""
+
 msgid "ago"
 msgstr ""
 

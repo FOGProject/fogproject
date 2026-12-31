@@ -30,6 +30,7 @@ use FOG\Boot\SecureBootState;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
+use FOG\Exception\ServerFault;
 use FOG\Items\Architecture;
 use FOG\Items\Group;
 use FOG\Items\Host;
@@ -58,6 +59,7 @@ use FOG\Managers\MACAddressAssociationManager;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\PowerManagementManager;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Util\FOGCron;
 use FOG\Util\FirmwareApproval;
@@ -1394,6 +1396,7 @@ class HostManagement extends FOGPage
         $approve = isset($_POST['approvepending']);
         $errt = $approve ? _('Approve Agent Fail') : _('Deny Agent Fail');
         $failed = [];
+        $faults = 0;
         $done = 0;
         foreach ($pending as $id) {
             try {
@@ -1404,24 +1407,29 @@ class HostManagement extends FOGPage
                 }
                 $done++;
             } catch (\RuntimeException $e) {
-                $failed[] = sprintf('%d: %s', $id, $e->getMessage());
+                $failed[] = sprintf('%d: %s', $id, self::_agentFailText($e, $faults));
             }
         }
         if (count($failed)) {
+            $error = sprintf(
+                _('%d decided, %d not: %s'),
+                $done,
+                count($failed),
+                implode('; ', $failed)
+            );
             $msg = json_encode(
                 [
-                    'error' => sprintf(
-                        _('%d decided, %d not: %s'),
-                        $done,
-                        count($failed),
-                        implode('; ', $failed)
-                    ),
+                    'error' => $error,
                     'title' => $errt
-                ]
+                ] + ($faults ? ['code' => 'server.internal', 'instance' => Problem::instance()] : [])
             );
             $code = $done > 0
                 ? HTTPResponseCodes::HTTP_ACCEPTED
-                : HTTPResponseCodes::HTTP_BAD_REQUEST;
+                : (
+                    count($failed) === $faults
+                    ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                    : HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
         } else {
             $msg = json_encode(
                 [
@@ -1436,6 +1444,30 @@ class HostManagement extends FOGPage
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
         }
         $this->jsonSend($code, $msg);
+    }
+    /**
+     * The text that an agent action shows for a failure. A refusal (4xx)
+     * keeps its own. Any other failure can carry database or helper text, so
+     * it goes to the log and the user gets the generic text (#4543).
+     *
+     * @param \RuntimeException $e      what stopped the action
+     * @param int               $faults counts the failures that were logged
+     *
+     * @return string
+     */
+    private static function _agentFailText(\RuntimeException $e, &$faults)
+    {
+        $code = (int)$e->getCode();
+        if (!$e instanceof \PDOException && $code >= 400 && $code < 500) {
+            return $e->getMessage();
+        }
+        $faults++;
+        Problem::logInternal($e, 'agent page');
+
+        // The one server fault whose text the admin needs and may see.
+        return \FOG\Agent\Enrollment::NOT_CONFIGURED === $e->getMessage()
+            ? _('agent certificate issuance is not configured')
+            : Problem::genericText();
     }
     /**
      * The bare half of removeAgentSeatAjax(). FOGPageManager appends the
@@ -1720,12 +1752,16 @@ class HostManagement extends FOGPage
                 ]
             );
         } catch (\RuntimeException $e) {
-            $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            $faults = 0;
+            $error = self::_agentFailText($e, $faults);
+            $code = $faults
+                ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                : HTTPResponseCodes::HTTP_BAD_REQUEST;
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $error,
                     'title' => _('Token Create Fail')
-                ]
+                ] + ($faults ? ['code' => 'server.internal', 'instance' => Problem::instance()] : [])
             );
         }
         $this->jsonSend($code, $msg);
@@ -1743,16 +1779,26 @@ class HostManagement extends FOGPage
         $items = filter_input_array(INPUT_POST, ['tokens' => $flags]);
         $by = (string)self::$FOGUser->get('name');
         $failed = [];
+        $faults = 0;
+        $done = 0;
         foreach (array_map('intval', (array)($items['tokens'] ?? [])) as $id) {
             try {
                 \FOG\Agent\Token::revoke($id, $by);
+                $done++;
             } catch (\RuntimeException $e) {
-                $failed[] = sprintf('%d: %s', $id, $e->getMessage());
+                $failed[] = sprintf('%d: %s', $id, self::_agentFailText($e, $faults));
             }
         }
         if (count($failed)) {
-            $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
-            $msg = json_encode(['error' => implode('; ', $failed), 'title' => _('Token Revoke Fail')]);
+            $code = 0 === $done && count($failed) === $faults
+                ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                : HTTPResponseCodes::HTTP_BAD_REQUEST;
+            $msg = json_encode(
+                [
+                    'error' => implode('; ', $failed),
+                    'title' => _('Token Revoke Fail')
+                ] + ($faults ? ['code' => 'server.internal', 'instance' => Problem::instance()] : [])
+            );
         } else {
             $code = HTTPResponseCodes::HTTP_SUCCESS;
             $msg = json_encode(['msg' => _('Revoked selected tokens.'), 'title' => _('Token Revoke Success')]);
@@ -9284,7 +9330,8 @@ class HostManagement extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
-            $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            // A failed write of a new group or of its site is a 500 (#4543).
+            $code = self::failureCode($e, $e instanceof ServerFault);
             $msg = json_encode(
                 [
                     'error' => $e->getMessage(),

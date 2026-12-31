@@ -24498,6 +24498,10 @@ msgid "agent"
 msgstr ""
 
 #, fuzzy
+msgid "agent certificate issuance is not configured"
+msgstr "No hay grupos en este servidor."
+
+#, fuzzy
 msgid "ago"
 msgstr " hace"
 

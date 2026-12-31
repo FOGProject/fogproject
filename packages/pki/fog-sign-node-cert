@@ -81,6 +81,14 @@ reqid="$2"
 [[ $type =~ ^(web|signing|agent)$ ]] || die "unknown certificate type"
 [[ $reqid =~ ^[a-f0-9]{32}$ ]] || die "malformed request id"
 
+# The caller of the agent type holds database locks while this runs, so it ends
+# after 20 seconds (exit 124). The limit is here, as root: a timeout around
+# sudo ends nothing, because sudo does not relay a signal from its own process
+# group, and the web user cannot signal what runs as root.
+if [[ $type == agent && -z ${FOG_SIGN_LIMITED:-} ]]; then
+    FOG_SIGN_LIMITED=1 exec timeout -k 2 20 "$BASH" "$0" "$@"
+fi
+
 [[ -r $CONF ]] || die "missing $CONF -- re-run the FOG installer"
 # shellcheck disable=SC1090
 . "$CONF"
