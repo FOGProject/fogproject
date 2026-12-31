@@ -1396,6 +1396,9 @@ class IpxeBootMenu extends BootMenuBase
             'fog.local'
         );
         unset($defaultMenu);
+        if ($menuname === WaitingRoom::MENU && self::hasRequestParam('waitingRoomReturn')) {
+            $menuname = 'fog.local';
+        }
         self::_getDefaultMenu(
             $this->_timeout,
             $menuname,
@@ -1949,6 +1952,9 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _chainBoot($debug = false, $shortCircuit = false)
     {
+        // A refusal must not automatically select the Waiting Room again.
+        $returnParams = self::hasRequestParam('waitingRoom') || self::hasRequestParam('waitingRoomReturn')
+            ? ['param waitingRoomReturn 1'] : [];
         if (!$this->_hiddenmenu || $shortCircuit) {
             $Send['chainnohide'] = array_merge(
                 self::_archDetect(),
@@ -1963,6 +1969,7 @@ class IpxeBootMenu extends BootMenuBase
                     [
                         'param menuAccess 1',
                         "param debug $debug",
+                        ...$returnParams,
                     ]
                 )
             );
@@ -1996,6 +2003,7 @@ class IpxeBootMenu extends BootMenuBase
                         'param password ${password}',
                         'param menuaccess 1',
                         "param debug $debug",
+                        ...$returnParams,
                     ],
                     true,
                     true

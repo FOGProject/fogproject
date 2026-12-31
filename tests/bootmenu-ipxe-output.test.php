@@ -735,8 +735,26 @@ $checks = [
             'request' => ['arch' => 'x86_64', 'platform' => 'bios', 'waitingRoom' => '1'],
             'settings' => ['FOG_WAITING_ROOM_ENABLED' => '1'],
         ],
-        'expectLine' => ['Use the native FOG registration menu'],
+        'expectLine' => ['Use the native FOG registration menu', 'param waitingRoomReturn 1'],
         'refuteLine' => ['waitingtoken=', 'Fatal error'],
+    ],
+    'the enabled Waiting Room can be the configured automatic menu choice' => [
+        'scenario' => [
+            'request' => ['arch' => 'x86_64', 'platform' => 'bios'],
+            'settings' => ['FOG_WAITING_ROOM_ENABLED' => '1'],
+            'menuRows' => [['id' => 900, 'name' => 'fog.waitingroom', 'default' => '1']],
+        ],
+        'expectLine' => ['choose --default fog.waitingroom', 'param waitingRoom 1'],
+        'refuteLine' => ['Fatal error'],
+    ],
+    'a rejected automatic Waiting Room boot returns to the native menu' => [
+        'scenario' => [
+            'request' => ['arch' => 'x86_64', 'platform' => 'bios', 'waitingRoomReturn' => '1'],
+            'settings' => ['FOG_WAITING_ROOM_ENABLED' => '1'],
+            'menuRows' => [['id' => 900, 'name' => 'fog.waitingroom', 'default' => '1']],
+        ],
+        'expectLine' => ['choose --default fog.local', 'param waitingRoom 1'],
+        'refuteLine' => ['choose --default fog.waitingroom', 'Fatal error'],
     ],
     'a stored WIM task refuses the FOS chain' => [
         'scenario' => $wimDeploy,
