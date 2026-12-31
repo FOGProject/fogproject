@@ -4918,7 +4918,7 @@ class IpxeBootMenu extends BootMenuBase
     private function _debugAccess()
     {
         $Send['debugaccess'] = array_merge(
-            $this->_kernelLines("$this->_kernel isdebug=yes"),
+            $this->_kernelLines("$this->_kernel isdebug=yes irqpoll"),
             [$this->_initrdLine(), "boot"]
         );
         $this->_parseMe($Send);
@@ -6100,8 +6100,9 @@ class IpxeBootMenu extends BootMenuBase
                     $Send = self::fastmerge(
                         $Send,
                         array_merge(
+                            // irqpoll as every task has it (#4588).
                             $this->_kernelLines(
-                                "$this->_kernel $this->_loglevel $type"
+                                "$this->_kernel $this->_loglevel $type irqpoll"
                             ),
                             [$this->_initrdLine(), 'boot || goto MENU']
                         )
@@ -8176,14 +8177,16 @@ class IpxeBootMenu extends BootMenuBase
      * has not filled, and the reason a CSV-imported host becomes
      * SMBIOS-findable after its first boot rather than its first image.
      *
-     * The UUID keeps its long-standing rule: a well-formed value that
-     * differs from the stored one replaces it (a motherboard swap). Aisle
+     * A different UUID replaces a usable stored one (a motherboard swap)
+     * only when a serial that both sides know is equal (#4585). Without such
+     * a serial the next FOS inventory brings the new UUID. Aisle
      * 019: it is validated on EVERY write, because an unauthenticated
      * boot.php POST used to be able to store arbitrary HTML that the
      * Inventory report rendered raw, and a bare `mac=` POST blanked a good
-     * value. A malformed or missing UUID leaves the stored one alone.
+     * value. A malformed, missing or placeholder UUID leaves the stored one
+     * alone.
      *
-     * A changed memory fingerprint replaces the stored one, like the UUID,
+     * A changed memory fingerprint replaces the stored one by the same rule,
      * because memory is replaced and upgraded (#2329). It must be a SHA-1 in
      * lowercase hex, and an empty one never clears a stored one.
      *
@@ -8198,7 +8201,9 @@ class IpxeBootMenu extends BootMenuBase
      * (SmbiosIdentity::contradicts(), system serial first), the machine
      * is not this host -- a USB adapter moved between laptops resolves by
      * its MAC to the host it was last on (forum 18319). Nothing is written,
-     * neither the UUID nor a gap, and one line goes to the error log.
+     * neither the UUID nor a gap, and one line goes to the error log. The
+     * same holds when the row has a usable UUID or serial and neither the
+     * UUID nor a serial agrees (SmbiosIdentity::sameMachine(), #4585).
      *
      * A pending host gets nothing. No login stands behind this request, and
      * an agent that matches the stored identity of a pending host can be
@@ -8266,11 +8271,11 @@ class IpxeBootMenu extends BootMenuBase
         // it is written. A board swap that kept the service tag still
         // updates the UUID; one that changed the system serial too waits for
         // the next FOS inventory, which is the authority for the serials.
-        $storedSerials = [];
-        foreach (SmbiosIdentity::SERIALS as $field) {
-            $storedSerials[$field] = $Inventory->get($field);
+        $known = [];
+        foreach (SmbiosIdentity::FIELDS as $field) {
+            $known[$field] = $Inventory->get($field);
         }
-        $clash = SmbiosIdentity::contradicts($storedSerials, $reported);
+        $clash = SmbiosIdentity::contradicts($known, $reported);
         if ($clash !== null) {
             error_log(
                 sprintf(
@@ -8290,15 +8295,42 @@ class IpxeBootMenu extends BootMenuBase
             );
             return;
         }
-        if ($uuidOk
-            && $Inventory->get('sysuuid') != $reported['sysuuid']
+        // Neither the UUID nor a serial agrees: it can be another machine on a
+        // shared adapter whose serials are placeholders (#4585).
+        $same = SmbiosIdentity::sameMachine($known, $reported);
+        if (false === $same) {
+            error_log(
+                sprintf(
+                    'FOG host identity: host "%s" (id %d) sysuuid is "%s" in '
+                    . 'inventory and iPXE reports "%s"; no usable UUID or '
+                    . 'serial shows the same machine, nothing recorded',
+                    self::$Host->get('name'),
+                    $hostID,
+                    SmbiosIdentity::canonicalize($known['sysuuid']),
+                    $reported['sysuuid'] === '' || $textOk($reported['sysuuid'])
+                        ? $reported['sysuuid']
+                        : '(not printable)'
+                )
+            );
+            return;
+        }
+        $usable = SmbiosIdentity::storable($reported);
+        // The usable stored values that only an equal serial lets us replace.
+        $keep = SmbiosIdentity::storable($known);
+        if (isset($usable['sysuuid'])
+            && strcasecmp(
+                SmbiosIdentity::canonicalize($known['sysuuid']),
+                $reported['sysuuid']
+            ) !== 0
+            && (!isset($keep['sysuuid']) || $same)
         ) {
             $write['sysuuid'] = $reported['sysuuid'];
         }
         // The memory fingerprint is a changed set of modules, and memory is
         // replaced and upgraded, so a different fingerprint replaces the
         // stored one, as the UUID does. An empty one never clears it (#2329).
-        if (isset(SmbiosIdentity::storable(['memserials' => $reported['memserials']])['memserials'])
+        if (isset($usable['memserials'])
+            && (!isset($keep['memserials']) || $same)
             && strcasecmp(
                 SmbiosIdentity::canonicalize($Inventory->get('memserials')),
                 $reported['memserials']
@@ -8324,7 +8356,11 @@ class IpxeBootMenu extends BootMenuBase
             }
             $stored = SmbiosIdentity::canonicalize($Inventory->get($field));
             if ($stored === '') {
-                $write[$field] = $value;
+                // No placeholder: the main server refuses the whole report of
+                // a storage node that holds one.
+                if (isset($usable[$field])) {
+                    $write[$field] = $value;
+                }
             } elseif (!SmbiosIdentity::same($stored, $value)) {
                 error_log(
                     sprintf(
@@ -8339,9 +8375,17 @@ class IpxeBootMenu extends BootMenuBase
                 );
             }
         }
-        // A storage node writes nothing (#2988, ADR 0062).
+        // A storage node writes nothing (#2988, ADR 0062). It sends the UUID and
+        // the serials that agree too: the main server checks the same rule
+        // (#4585). Here a UUID that $write does not hold is the stored one.
+        $proof = $same ? [] : array_intersect_key($usable, ['sysuuid' => true]);
+        foreach (SmbiosIdentity::SERIALS as $field) {
+            if (isset($usable[$field]) && SmbiosIdentity::same($known[$field], $usable[$field])) {
+                $proof[$field] = $usable[$field];
+            }
+        }
         if (!empty($write) && NodeWrites::route(
-            ['op' => 'hostIdentity', 'host' => $hostID, 'create' => false, 'values' => $write]
+            ['op' => 'hostIdentity', 'host' => $hostID, 'create' => false, 'values' => $write + $proof]
         )) {
             $Inventory->getManager()->update(
                 ['hostID' => $hostID],

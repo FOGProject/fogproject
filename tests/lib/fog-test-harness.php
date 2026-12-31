@@ -982,6 +982,24 @@ class FogTestHarness
     }
 
     /**
+     * Keeps FOG from reading the storage epoch again. Call it before a check
+     * that counts queries.
+     *
+     * A test database has no storageEpoch row. FOG then reads it again after
+     * StorageEpoch::NONE_PAUSE_SECONDS, as soon as a log line or a date needs
+     * the time zone (#4529). On a slow machine that read can fall in the
+     * count, which is then one query too high.
+     *
+     * @return void
+     */
+    public static function holdStorageEpochRead()
+    {
+        $next = self::getStatic('FOGBase', '_nextRead');
+        $next['storageEpoch'] = PHP_INT_MAX;
+        self::setStatic('FOGBase', '_nextRead', $next);
+    }
+
+    /**
      * Call a private/protected static method.
      *
      * @param string $class  the declaring class

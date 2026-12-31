@@ -261,6 +261,7 @@ $age = static function ($path, $seconds) {
 // storage zone is read once per request. Neither is a cost of the metrics.
 \FOG\Items\MulticastSession::activeStates();
 \FOG\Base\FOGBase::storageNow();
+FogTestHarness::holdStorageEpochRead();
 MetricsStatement::take();
 $before = $questions();
 $samples = Metrics::collect();
