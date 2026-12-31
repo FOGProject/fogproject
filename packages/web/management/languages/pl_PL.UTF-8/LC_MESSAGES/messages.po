@@ -22768,6 +22768,10 @@ msgstr "po"
 msgid "agent"
 msgstr "agent"
 
+#, fuzzy
+msgid "agent certificate issuance is not configured"
+msgstr "miejsce zajmowane przez ten obraz na serwerze."
+
 msgid "ago"
 msgstr "temu"
 

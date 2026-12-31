@@ -22347,6 +22347,10 @@ msgstr "後"
 msgid "agent"
 msgstr "エージェント"
 
+#, fuzzy
+msgid "agent certificate issuance is not configured"
+msgstr "取得元のピンは確認されていません。"
+
 msgid "ago"
 msgstr "前"
 

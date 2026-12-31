@@ -24378,6 +24378,10 @@ msgid "agent"
 msgstr ""
 
 #, fuzzy
+msgid "agent certificate issuance is not configured"
+msgstr "有此服务器上没有snapins。"
+
+#, fuzzy
 msgid "ago"
 msgstr "前"
 
