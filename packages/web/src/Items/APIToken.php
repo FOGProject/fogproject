@@ -128,6 +128,14 @@ class APIToken extends FOGController
     const LIMIT_UNREAD = 'limit-unread';
 
     /**
+     * generate()'s answer when the token would name a task type and the task
+     * types could not be read. The stored list would miss it for good (#4504).
+     *
+     * @var string
+     */
+    const TYPES_UNREAD = 'types-unread';
+
+    /**
      * checkClientScopes()'s answer for a scope a machine client may never
      * hold: '*', or a scope that equals or lies under one of
      * Authorization::CLIENT_EXCLUDED_NODES (ADR 0054 D3).
@@ -233,8 +241,8 @@ class APIToken extends FOGController
      * @return string|false The plaintext token, false if it did not store,
      *                      or self::DUPLICATE_NAME if the owner already has
      *                      one by that name, or INVALID_SCOPE,
-     *                      SCOPE_NOT_HELD, SUBSET_NOT_HELD, INVALID_EXPIRY or
-     *                      LIMIT_UNREAD.
+     *                      SCOPE_NOT_HELD, SUBSET_NOT_HELD, INVALID_EXPIRY,
+     *                      LIMIT_UNREAD or TYPES_UNREAD.
      */
     public static function generate(
         $userID,
@@ -265,6 +273,9 @@ class APIToken extends FOGController
         if (self::nameTaken($userID, $name)) {
             return self::DUPLICATE_NAME;
         }
+        if (is_array($scopes) && self::_typesUnread($scopes)) {
+            return self::TYPES_UNREAD;
+        }
         $refusal = self::_checkScopes($userID, $scopes, $issuerID);
         if (null !== $refusal) {
             return $refusal;
@@ -292,6 +303,9 @@ class APIToken extends FOGController
         if (null === $scopes && $forAnother) {
             $held = Authorization::getPermissions((int)$issuerID);
             if (!in_array('*', $held, true)) {
+                if (self::_typesUnread($held)) {
+                    return self::TYPES_UNREAD;
+                }
                 // A permission that is not a valid scope is left out.
                 $scopes = array_filter(
                     self::normalizeScopes($held),
@@ -523,6 +537,22 @@ class APIToken extends FOGController
     private static function _boundPermissions()
     {
         return Authorization::boundTokenPermissions();
+    }
+
+    /**
+     * Does the list name a task type while the task types cannot be read?
+     *
+     * Then scopeParses() refuses 'tasktype.<id>' as a type that does not
+     * exist. 'tasktype.*' needs no list, so it is not affected.
+     *
+     * @param array $scopes The scopes or permissions.
+     *
+     * @return bool
+     */
+    private static function _typesUnread(array $scopes)
+    {
+        return [] !== preg_grep('/^tasktype\.(?!\*$)/', self::normalizeScopes($scopes))
+            && null === Authorization::readTaskTypes();
     }
 
     /**

@@ -10,6 +10,7 @@
  *    wait for the table, and a long-running process gets the types back;
  *  - the Task Types tab of a role shows its grants and has no save button;
  *  - an OAuth client with "everything" is not created without its task types;
+ *  - a token does not lose the task types that it should carry;
  *  - 'tasktype.*' does not vanish from the subset tests of the impersonation
  *    and of a token for another user.
  *
@@ -35,10 +36,15 @@ $fails = '';
 /** @var int $failsLeft After this many failed reads, a read works. -1 is never. */
 $failsLeft = -1;
 $reads = 0;
+/** @var string[] $stored The scope lists of the tokens that were stored. */
+$stored = [];
 // As PDODB: a failed statement sets ->error and answers false. A failed fetch
 // can also leave rows from before.
-$db->responder = static function ($sql) use ($db, &$fails, &$failsLeft, &$reads) {
+$db->responder = static function ($sql, $params = []) use ($db, &$fails, &$failsLeft, &$reads, &$stored) {
     $db->error = false;
+    if (0 === strpos(ltrim($sql), 'INSERT INTO `apiTokens`')) {
+        $stored[] = implode(' ', preg_grep('/^\[/', array_map('strval', $params)));
+    }
     if (false === strpos($sql, 'FROM `taskTypes`')) {
         return null;
     }
@@ -107,6 +113,39 @@ $t->check(
 $reset('false');
 $answer = TokenIssueForm::clientScopesFor(3, TokenIssueForm::MODE_FULL, [], 3);
 $t->check('a client with everything is refused: ' . json_encode($answer), isset($answer['error']) && false !== strpos($answer['error'], 'could not be read'));
+
+// A token for another user stores the permissions of the issuer. Issuer 7 holds
+// one task type, issuer 5 all of them, and user 6 is inside both.
+$issue = static function (string $how, int $times, int $issuerID, $scopes) use ($reset, &$stored) {
+    $reset($how, $times);
+    FogTestHarness::setStatic('Authorization', '_permCache', [
+        5 => ['host.view', 'tasktype.*'], 6 => ['host.view'], 7 => ['host.view', 'tasktype.1']
+    ]);
+    $stored = [];
+    return APIToken::generate(7 === $issuerID && null !== $scopes ? 7 : 6, 'backup', $scopes, null, $issuerID);
+};
+foreach ([3600, 0] as $retry) {
+    FogTestHarness::setStatic('Authorization', '_taskTypesRetry', $retry);
+    foreach ([1, 2, 3, 4, -1] as $times) {
+        $n = "wait $retry, " . (-1 === $times ? 'all' : $times) . ' failed reads';
+        foreach ([null, ['host.view', 'tasktype.1']] as $scopes) {
+            $what = null === $scopes ? 'of another user' : 'with a task type picked';
+            $token = $issue('false', $times, 7, $scopes);
+            $t->check(
+                "$n: a token $what is refused, or it has its task type: " . json_encode($stored),
+                'types-unread' === $token ? [] === $stored : ['["host.view","tasktype.1"]'] === $stored
+            );
+        }
+    }
+}
+FogTestHarness::setStatic('Authorization', '_taskTypesRetry', 3600);
+$issue('', -1, 7, null);
+$t->check('with the types, the token has its task type: ' . json_encode($stored), ['["host.view","tasktype.1"]'] === $stored);
+$t->check('one list with no read: refused', 'types-unread' === $issue('false', -1, 7, null) && [] === $stored);
+$issue('false', -1, 5, null);
+$t->check('tasktype.* needs no list, so it is stored: ' . json_encode($stored), ['["host.view","tasktype.*"]'] === $stored);
+$text = TokenIssueForm::refusal('types-unread');
+$t->check('the refusal says why, and is a fault of the server', is_string($text) && false !== strpos($text, 'could not be read') && 500 === TokenIssueForm::refusalCode('types-unread'));
 
 // The holder of tasktype.* is larger than one without it, read or no read.
 foreach (['', 'false'] as $how) {
