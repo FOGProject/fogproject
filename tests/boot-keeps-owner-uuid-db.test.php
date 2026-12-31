@@ -21,7 +21,12 @@
  *     computer;
  *   - an inventory post stores nothing after a failed read that decides the
  *     host or the refusal (#4606). A post with a token is not refused for a
- *     read that it does not need.
+ *     read that it does not need;
+ *   - register mode: with no serial to compare, another UUID is another
+ *     machine (#4642). The boot menu, the registration check and the
+ *     inventory post give that one answer, so the computer registers as its
+ *     own host and never writes the owner's inventory. off, log and enforce
+ *     keep their answers.
  *
  * Each case is a real request in a php-cgi child on a scratch database.
  *
@@ -340,9 +345,113 @@ foreach (['off', 'log', 'enforce', 'register'] as $mode) {
             }
             // A token with no memory serials in another mode reads no list.
             $t->check("$label: read or not needed", $n < 40 && ($n > 1 || (!$needed && !$mem)));
-            $t->check("$label, no failed read [" . $r['body'] . ']', ($withToken ? [1] : []) === $hostsOfPost());
+            $t->check("$label, no failed read [" . $r['body'] . ']', ($withToken && 'register' !== $mode ? [1] : []) === $hostsOfPost());
         }
     }
 }
+
+// 4. Register mode (#4642): the laptop reports placeholder serials and its
+// own UUID. [label, stored, reported, another machine]
+$setting->execute(['FOG_REGISTRATION_ENABLED', '1']);
+$owner = ['sysuuid' => OWN, 'sysserial' => 'SER-1', 'mbserial' => 'MB-1'];
+$laptop = ['sysuuid' => OTHER] + $oem;
+$asked = [
+    ['placeholder serials and another UUID', $owner, $laptop, true],
+    ['no serial reported and another UUID', $owner, ['sysuuid' => OTHER], true],
+    ['only a stored UUID, another one', ['sysuuid' => OWN], ['sysuuid' => OTHER, 'sysserial' => 'SER-2'], true],
+    ['only a stored serial, placeholders and a UUID', ['sysserial' => 'SER-1'], $laptop, true],
+    ['an empty stored row', [], $laptop, false],
+    ['the same UUID', $owner, ['sysuuid' => OWN] + $oem, false],
+    ['the same UUID in the other byte order', $owner, ['sysuuid' => OWN_SWAPPED] + $oem, false],
+    ['an equal serial and another UUID', $owner, ['sysuuid' => OTHER, 'sysserial' => 'SER-1'], false],
+    ['a UUID of zeros', $owner, ['sysuuid' => ZERO] + $oem, false],
+    ['a malformed UUID', $owner, ['sysuuid' => 'not-a-uuid'] + $oem, false],
+    ['no UUID', $owner, $oem, false],
+    ['nothing usable', $owner, ['sysuuid' => ZERO, 'caseasset' => 'None'] + $oem, false],
+];
+foreach (['off', 'log', 'enforce', 'register'] as $mode) {
+    $setting->execute(['FOG_HOST_IDENTIFY_SMBIOS', $mode]);
+    foreach ($asked as list($label, $row, $reported, $foreign)) {
+        $refused = $foreign && 'register' === $mode;
+        $reset($row);
+        $r = $send('service/ipxe/boot.php', ['arch' => 'x86_64', 'platform' => 'efi', 'mac0' => ADAPTER] + $reported);
+        $t->check(
+            "$mode, boot menu, $label [" . substr($r['log'], -300) . ']',
+            0 === strpos($r['body'], '#!ipxe') && $refused === (false !== strpos($r['log'], 'booting as an unregistered machine'))
+        );
+        $reset($row);
+        $r = $send('service/man.hostexists.php', array_map('base64_encode', ['mac' => ADAPTER] + $reported));
+        $t->check(
+            "$mode, registration check, $label [" . $r['body'] . ']',
+            $refused ? '#!ok' === trim($r['body']) : false !== strpos($r['body'], 'zz-owner')
+        );
+    }
+}
+
+// The whole way of the laptop, with a task queued for the owner.
+$setting->execute(['FOG_HOST_IDENTIFY_SMBIOS', 'register']);
+foreach (['FOG_QUICKREG_AUTOPOP' => '0', 'FOG_QUICKREG_SYS_NAME' => 'MAC', 'FOG_QUICKREG_IMG_WHEN_REG' => '0'] as $key => $value) {
+    $setting->execute([$key, $value]);
+}
+$queue = static function () use ($pdo, $token): void {
+    $pdo->exec("INSERT INTO tasks (taskID, taskName, taskHostID, taskStateID, taskTypeID, taskReportTokenHash) VALUES (81, 'zz-task', 1, 1, 10, '" . hash('sha256', $token) . "')");
+};
+$reset($owner);
+$queue();
+$r = $send('service/auto.register.php', array_map('base64_encode', ['mac' => ADAPTER] + $laptop));
+$new = (int)$pdo->query('SELECT MAX(hostID) FROM hosts')->fetchColumn();
+$t->check('the laptop registers as its own host [' . $r['body'] . ']', $new > 1 && $owner + $empty == $stored());
+$mac = (string)$pdo->query("SELECT hmMAC FROM hostMAC WHERE hmHostID = $new")->fetchColumn();
+$t->check("its MAC is generated, not the adapter's ($mac)", 0 === strpos($mac, '02:') && ADAPTER !== $mac);
+// FOS of today posts that inventory with the MAC of the adapter. The owner's
+// report token stands for the post the server accepts for the adapter.
+$r = $send('service/inventory.php', array_map('base64_encode', ['mac' => ADAPTER, 'sysproduct' => 'Laptop'] + $laptop) + ['fogreporttoken' => $token]);
+$t->check(
+    'its inventory lands on its own host [' . $r['body'] . ']',
+    'Done' === trim($r['body']) && $owner + $empty == $stored()
+    && 'Laptop' === $pdo->query("SELECT iSysproduct FROM inventory WHERE iHostID = $new")->fetchColumn()
+);
+$r = $send('service/man.hostexists.php', array_map('base64_encode', ['mac' => ADAPTER] + $laptop));
+$t->check('and it is registered one step later [' . $r['body'] . ']', false === strpos($r['body'], 'zz-owner') && false !== strpos($r['body'], 'registered'));
+
+// The inventory post of another computer, even with the owner's token.
+$posted = static function (array $more) use ($send, $token): array {
+    return $send('service/inventory.php', array_map('base64_encode', $more + ['mac' => ADAPTER, 'sysproduct' => 'New']) + ['fogreporttoken' => $token]);
+};
+$product = static function () use ($pdo): string {
+    return (string)$pdo->query('SELECT iSysproduct FROM inventory WHERE iHostID = 1')->fetchColumn();
+};
+$reset($owner);
+$queue();
+$r = $posted($laptop);
+$t->check('register: another computer does not replace the owner [' . $r['body'] . ']', 'Done' !== trim($r['body']) && $owner + $empty == $stored() && '' === $product());
+$reset($owner);
+$queue();
+$r = $posted(['sysuuid' => ZERO] + $oem);
+$t->check(
+    'register: a computer with nothing usable keeps the stored identity [' . $r['body'] . ']',
+    'Done' === trim($r['body']) && $owner + $empty == $stored() && 'New' === $product()
+);
+// The repaired computer: `enforce` for one inventory task brings the new UUID.
+$reset($owner);
+$queue();
+$setting->execute(['FOG_HOST_IDENTIFY_SMBIOS', 'enforce']);
+$r = $posted($laptop);
+$t->check('enforce: the inventory task brings the new mainboard [' . $r['body'] . ']', 'Done' === trim($r['body']) && OTHER === $stored()['sysuuid']);
+$setting->execute(['FOG_HOST_IDENTIFY_SMBIOS', 'register']);
+$r = $send('service/man.hostexists.php', array_map('base64_encode', ['mac' => ADAPTER] + $laptop));
+$t->check('and register mode knows it again [' . $r['body'] . ']', false !== strpos($r['body'], 'zz-owner'));
+
+// A failed read of the inventory keeps the answer: the known host stays.
+$reset($owner);
+$r = $send(
+    'service/ipxe/boot.php',
+    ['arch' => 'x86_64', 'platform' => 'efi', 'mac0' => ADAPTER] + $laptop,
+    ['BOOT_UUID_FAIL' => '/FROM `inventory`[\s\S]*`iHostID`/', 'BOOT_UUID_FAIL_NTH' => '1']
+);
+$t->check(
+    'a failed inventory read does not unregister a host [' . substr($r['log'], -300) . ']',
+    false !== strpos($r['log'], 'zz_failed_read') && false === strpos($r['log'], 'booting as an unregistered machine')
+);
 
 $t->finish();

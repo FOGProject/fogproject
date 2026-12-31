@@ -209,4 +209,23 @@ $t->check(
     5 === $tokenUses()
 );
 
+// 8. Register mode (#4642): only the MAC names the host, the agent has no
+//    usable serial, and its UUID is not the stored one. Both paths make it a
+//    conflict, so the token never approves it. Without register mode, or with
+//    the stored UUID, it is a first binding as before.
+$host(41, 'zz-owner', '02:18:31:9a:00:41', 'O-SERIAL-1', '18319000-0000-4000-8000-000000000041');
+$foreign = '18319000-0000-4000-8000-000000000049';
+foreach (['register' => 'identity-conflict', 'enforce' => 'known-host-no-agent'] as $mode => $reason) {
+    $pdo->exec("UPDATE globalSettings SET settingValue = '$mode' WHERE settingKey = 'FOG_HOST_IDENTIFY_SMBIOS'");
+    FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+    foreach (['directory identity' => true, 'legacy' => false] as $path => $feature) {
+        list($poll, $fp) = enrollClient("foreign-$mode-$path", $identity('To Be Set By OEM', ['02:18:31:9a:00:41'], $foreign), $feature);
+        $poll();
+        $t->check("$mode, $path: another UUID and no serial: $reason", [41, $reason] === enrollRow($pdo, $fp));
+        list($poll, $fp) = enrollClient("own-$mode-$path", $identity('To Be Set By OEM', ['02:18:31:9a:00:41'], '18319000-0000-4000-8000-000000000041'), $feature);
+        $poll();
+        $t->check("$mode, $path: the stored UUID is a first binding", [41, 'known-host-no-agent'] === enrollRow($pdo, $fp));
+    }
+}
+
 $t->finish();

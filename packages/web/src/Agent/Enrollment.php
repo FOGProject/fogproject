@@ -327,6 +327,8 @@ class Enrollment extends FOGBase
                 $reason = self::REASON_CONFLICT;
             } elseif ($hostID < 1) {
                 $reason = self::REASON_UNKNOWN;
+            } elseif (self::_registerModeRefuses($identity, $hostID)) {
+                $reason = self::REASON_CONFLICT;
             } else {
                 $reason = self::_seatReason($hostID, $body['os']);
             }
@@ -729,10 +731,9 @@ class Enrollment extends FOGBase
         }
         $smbiosID = null;
         $ids = [];
-        if ('off' !== FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS')) {
-            foreach (self::IDENTITY_MAP as $key => $field) {
-                $ids[$field] = MachineIdentity::reportedValue($identity, $key, $field);
-            }
+        $mode = (string)FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS');
+        if ('off' !== $mode) {
+            $ids = self::_reportedIds($identity);
             $smbiosID = HostManager::resolveHostBySmbios($ids);
         }
         $macID = 0;
@@ -760,14 +761,52 @@ class Enrollment extends FOGBase
         }
         // Only the MAC found the host, and the firmware says this is a
         // different machine: a shared USB adapter moved to an unregistered
-        // laptop (forum 18319). Bound as a conflict, which the deploy
-        // window never approves; an admin still can, for a real board swap.
+        // laptop (forum 18319, and #4642 in register mode). Bound as a
+        // conflict, which the deploy window never approves; an admin still
+        // can, for a real board swap.
         if (!$smbiosID
-            && null !== MachineIdentity::serialClash($hostID, SmbiosIdentity::usable($ids))
+            && null !== MachineIdentity::hardwareClash($hostID, SmbiosIdentity::usable($ids), $mode)
         ) {
             return [$hostID, self::REASON_CONFLICT];
         }
         return [$hostID, self::_seatReason($hostID, $os)];
+    }
+
+    /**
+     * The identity block as inventory field => value.
+     *
+     * @param array $identity the identity block from the request
+     *
+     * @return array
+     */
+    private static function _reportedIds(array $identity)
+    {
+        $ids = [];
+        foreach (self::IDENTITY_MAP as $key => $field) {
+            $ids[$field] = MachineIdentity::reportedValue($identity, $key, $field);
+        }
+        return $ids;
+    }
+
+    /**
+     * Whether register mode refuses a first contact that only its MAC ties to
+     * a host (#4642): the answer the boot menu gives the same machine. The
+     * live resolver asks only for serials, which covers no UUID.
+     *
+     * @param array $identity the identity block from the request
+     * @param int   $hostID   the host resolve() named
+     *
+     * @return bool
+     */
+    private static function _registerModeRefuses(array $identity, $hostID)
+    {
+        $mode = strtolower(trim((string)FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS')));
+        if ('register' !== $mode) {
+            return false;
+        }
+        $ids = self::_reportedIds($identity);
+        return !HostManager::resolveHostBySmbios($ids)
+            && null !== MachineIdentity::hardwareClash($hostID, SmbiosIdentity::usable($ids), $mode);
     }
 
     /**

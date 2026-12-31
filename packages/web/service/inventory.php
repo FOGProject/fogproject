@@ -119,7 +119,10 @@ try {
     // shared USB adapter belongs to another host. If the reported serial
     // contradicts the serial of that host, the firmware decides the host.
     // If the firmware names no host, nothing is written. The inventory of
-    // one machine must not replace the inventory of another.
+    // one machine must not replace the inventory of another. With no serial
+    // to compare, a UUID of another machine refuses the post too (#4642). It
+    // moves the post only to the host that register mode made for this
+    // firmware.
     // The memory serials, one per line (#2329). FOS base64-encodes them. They
     // are read raw here, as Registration does: the fingerprint needs the true
     // bytes, and decodeItem() can change them. It is computed once.
@@ -153,9 +156,10 @@ try {
             $known[$field] = FOGCore::$Host->get('inventory')->get($field);
         }
         $macID = (int)FOGCore::$Host->get('id');
-        $clash = MachineIdentity::serialClash($macID, $posted);
+        $clash = MachineIdentity::hardwareClash($macID, $posted, $smbiosMode);
         // Only a serial that differs moves the post to another host. A UUID
-        // alone can be a copied one, so it only refuses.
+        // alone can be a copied one, so it only refuses, unless the host it
+        // names has the MAC that register mode generated for this firmware.
         $mayMove = $smbiosMode === 'register' && null !== $clash;
         if (null === $clash && $inWindow
             && false === SmbiosIdentity::sameMachine($known, $posted)
@@ -166,7 +170,9 @@ try {
             $otherID = $mayMove
                 ? (int)HostManager::resolveHostBySmbios($posted)
                 : 0;
-            $moved = $otherID > 0 && $otherID !== $macID;
+            $moved = $otherID > 0 && $otherID !== $macID
+                && ('sysuuid' !== $clash
+                    || MachineIdentity::madeForFirmware($otherID, $posted));
             error_log(
                 sprintf(
                     'FOG host identity (inventory, %s): MAC resolved '
@@ -219,6 +225,19 @@ try {
         // from nothing, and gets an audit row (#4546).
         $Inventory->load()->reported();
     }
+    // Register mode: a machine with nothing usable to say cannot be told
+    // from the host (#4642), so it must not replace a usable identity either.
+    $keepStored = [];
+    if ('register' === $smbiosMode) {
+        $stored = [];
+        foreach (SmbiosIdentity::FIELDS as $field) {
+            $stored[$field] = $Inventory->get($field);
+        }
+        $keepStored = array_diff_key(
+            array_intersect_key(SmbiosIdentity::storable($stored), SmbiosIdentity::PRIMARY),
+            SmbiosIdentity::storable($posted)
+        );
+    }
     // Explicit allowlist of fields a client is permitted to write. Server
     // managed fields (id, hostID, createdTime, deleteDate) are intentionally
     // excluded so a request cannot overwrite a different inventory row or
@@ -259,7 +278,7 @@ try {
     // reliably with what iPXE reports (see SmbiosIdentity::canonicalize).
     $identifierFields = ['sysuuid', 'sysserial', 'mbserial'];
     foreach ($allowedFields as $field) {
-        if (!FOGCore::hasRequestParam($field)) {
+        if (!FOGCore::hasRequestParam($field) || isset($keepStored[$field])) {
             continue;
         }
         $value = FOGCore::requestParam($field);

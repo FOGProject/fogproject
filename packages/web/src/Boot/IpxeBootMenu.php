@@ -6095,8 +6095,9 @@ class IpxeBootMenu extends BootMenuBase
      *  - `register` -- `enforce`, plus one rule for a MAC that the machine
      *                 does not own. Example: a USB adapter shared between
      *                 laptops (forum 18319). The firmware finds no host. The
-     *                 MAC finds a host. The reported serial contradicts the
-     *                 stored serial of that host. Then the machine is not
+     *                 MAC finds a host. A reported serial differs from the
+     *                 stored one, or no serial can be compared and the UUID
+     *                 shows another machine (#4642). Then the machine is not
      *                 that host. It boots as unregistered and can register.
      *
      * A missing or unknown setting is `off`: an install whose schema has
@@ -6133,11 +6134,11 @@ class IpxeBootMenu extends BootMenuBase
         $macID = $macHost->isValid() ? (int)$macHost->get('id') : 0;
         $smbiosID = (int)HostManager::resolveHostBySmbios($smbios);
         if ($mode === 'register' && $smbiosID < 1 && $macID > 0) {
-            // The firmware names no host. If the serial contradicts the
-            // serial of the MAC host, another machine uses that host's MAC.
-            // So the MAC's answer is dropped. The machine gets the
-            // unregistered menu and never runs the task of that host.
-            $clash = MachineIdentity::serialClash($macID, $smbios);
+            // The firmware names no host. If the hardware contradicts the
+            // MAC host, another machine uses that host's MAC. So the MAC's
+            // answer is dropped. The machine gets the unregistered menu and
+            // never runs the task of that host.
+            $clash = MachineIdentity::hardwareClash($macID, $smbios, $mode);
             if ($clash !== null) {
                 error_log(
                     sprintf(
