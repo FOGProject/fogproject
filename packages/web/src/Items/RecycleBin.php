@@ -861,24 +861,16 @@ class RecycleBin extends FOGBase
             try {
                 $snapshot = json_decode((string)$row['doSnapshot'], true, 512, JSON_THROW_ON_ERROR);
             } catch (\JsonException $e) {
-                // A restore stops below. A purge goes on, and the scope check
-                // there does not need the copy.
+                // A restore stops below. A purge goes on: membershipSites()
+                // answers for a copy that cannot be read.
                 $snapshot = null;
             }
-            if (!is_array($snapshot)) {
-                if ($restore) {
-                    throw new \RuntimeException(_('The saved copy cannot be read.'), 409);
-                }
-                $snapshot = [];
-                // The copy names the sites of a user or a group. Unknown sites
-                // are not "no site": 0 is a site that nobody is in, so only a
-                // user without a site limit passes (#4504). An image or another
-                // type without sites follows its usual rule, which is the
-                // delete permission.
-                $sites = [0];
+            $snapshot = is_array($snapshot) ? $snapshot : null;
+            if ($restore && null === $snapshot) {
+                throw new \RuntimeException(_('The saved copy cannot be read.'), 409);
             }
             $objectID = (int)$row['doObjectID'];
-            $sites = $sites ?? RecyclePolicy::membershipSites($entry['node'], $snapshot);
+            $sites = RecyclePolicy::membershipSites($entry['node'], $snapshot);
             if (!RecyclePolicy::archivedInScope($entry, $objectID, $sites)) {
                 throw new \RuntimeException(_('The saved item is outside your scope.'), 403);
             }
@@ -1294,8 +1286,9 @@ class RecycleBin extends FOGBase
             if ($type !== $row['doType']) {
                 continue;
             }
-            $snapshot = $sited || $plugin ? (array)json_decode((string)$row['doSnapshot'], true) : [];
-            $sites = $sited ? RecyclePolicy::membershipSites($entry['node'], $snapshot) : [];
+            $snapshot = $sited || $plugin ? json_decode((string)$row['doSnapshot'], true) : [];
+            $snapshot = is_array($snapshot) ? $snapshot : null;
+            $sites = RecyclePolicy::membershipSites($entry['node'], $snapshot);
             if (!RecyclePolicy::archivedInScope($entry, (int)$row['doObjectID'], $sites)) {
                 continue;
             }

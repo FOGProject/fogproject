@@ -792,16 +792,24 @@ class RecyclePolicy extends FOGBase
      * The site ids saved with an object of a site-scoped node, from the
      * membership rows in its snapshot.
      *
-     * @param string $node     the permission node
-     * @param array  $snapshot the decoded snapshot
+     * A copy that cannot be read is not a copy with no site: the sites are
+     * unknown. The answer is then 0, a site that nobody is in, so only a
+     * caller without a site limit passes the scope check (#4504).
      *
-     * @return int[]
+     * @param string     $node     the permission node
+     * @param array|null $snapshot the decoded snapshot, null when it cannot
+     *                             be read
+     *
+     * @return int[] empty for a node that has no sites
      */
-    public static function membershipSites($node, array $snapshot)
+    public static function membershipSites($node, ?array $snapshot)
     {
         $membership = SiteScope::membership($node);
         if (null === $membership) {
             return [];
+        }
+        if (null === $snapshot) {
+            return [0];
         }
         list($table, $siteColumn) = $membership;
         return array_map(

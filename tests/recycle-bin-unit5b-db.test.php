@@ -662,6 +662,32 @@ foreach ([7901 => 'a copy with a site', 7902 => 'a copy that cannot be read'] as
     $status("$what: usergroup.delete alone cannot purge it", 403, $page('purge', 'remitems[]=' . $entry('usergroup', $id), $groupGrants));
     $t->check("$what: the entry stays", $entry('usergroup', $id) > 0);
 }
+// The list hides what the purge refuses, for each type that has sites.
+$insert->execute(['user', 7904, 'u5b-bad-user', '{bad']);
+$insert->execute(['group', 7905, 'u5b-bad-group', '{bad']);
+$insert->execute(['host', 7906, 'u5b-bad-host', '{bad']);
+$insert->execute(['usergroup', 7907, 'u5b-not-a-copy', '"text"']);
+$insert->execute(['usergroup', 7908, 'u5b-no-site', json_encode(['version' => 1, 'tables' => ['siteUserGroupMembers' => []]])]);
+$names = static function (string $type, string $grants) use ($page) {
+    $r = json_decode($page('list', 'type=' . $type, ['BIN_GRANTS' => $grants])['body'], true);
+    return array_values(array_intersect(array_column((array)($r['data'] ?? []), 'name'), [
+        'u5b-readable', 'u5b-no-copy', 'u5b-image', 'u5b-bad-user', 'u5b-bad-group', 'u5b-bad-host', 'u5b-not-a-copy', 'u5b-no-site'
+    ]));
+};
+foreach ([
+    'user' => [[], ['u5b-bad-user']],
+    'group' => [[], ['u5b-bad-group']],
+    'host' => [[], ['u5b-bad-host']],
+    'usergroup' => [['u5b-no-site'], ['u5b-no-copy', 'u5b-no-site', 'u5b-not-a-copy', 'u5b-readable']],
+    'image' => [['u5b-image'], ['u5b-image']]
+] as $type => list($limited, $all)) {
+    $got = $names($type, "$type.view,$type.delete");
+    sort($got);
+    $t->check("list of $type: a caller with a site limit sees no copy with unknown sites: " . json_encode($got), $limited === $got);
+    $got = $names($type, '*');
+    sort($got);
+    $t->check("list of $type: a full administrator sees them all: " . json_encode($got), $all === $got);
+}
 $status('a copy that cannot be read: a full administrator purges it', 200, $page('purge', 'remitems[]=' . $entry('usergroup', 7902)));
 $status('an image has no site: image.delete purges it, as it deletes a live one', 200,
     $page('purge', 'remitems[]=' . $entry('image', 7903), ['BIN_GRANTS' => 'image.view,image.delete']));
