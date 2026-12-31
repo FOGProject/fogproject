@@ -503,6 +503,30 @@ final class SmbiosIdentity
             : false;
     }
     /**
+     * Whether register mode takes a machine that only its MAC ties to a host
+     * for another machine (#4642).
+     *
+     * sameMachine() says false, and the machine reported a usable UUID. So
+     * the two UUIDs differ, or a serial differs, or the row names a machine
+     * by a serial that this one does not have. A machine with no usable UUID
+     * gives no such proof: only a serial that differs speaks against it.
+     *
+     * Limit: sameMachine() takes a UUID in the other byte order for the same
+     * one, but the resolver (same()) does not. So a machine whose boot loader
+     * and FOS report two byte orders is not found by its UUID. No such machine
+     * is known.
+     *
+     * @param array $stored   field => value from the host's inventory
+     * @param array $reported field => value the machine sent
+     *
+     * @return bool
+     */
+    public static function otherUuidMachine(array $stored, array $reported)
+    {
+        return false === self::sameMachine($stored, $reported)
+            && isset(self::storable($reported)['sysuuid']);
+    }
+    /**
      * Whether a stored host is provably another machine than the reporting
      * one, for the memory fingerprint (#2329): its system serial or its board
      * serial differs from the reported one, both usable.
@@ -594,8 +618,10 @@ final class SmbiosIdentity
      *
      * Register mode adds two outcomes for a MAC that the machine does not
      * own. Example: a USB adapter shared between laptops (forum 18319).
-     * They apply only when the MAC found a host and the reported serial
-     * contradicts the stored serial of that host (contradicts()):
+     * They apply only when the MAC found a host and the reported hardware
+     * contradicts that host (MachineIdentity::hardwareClash()): a serial
+     * differs, or no serial can be compared and the UUID shows another
+     * machine (#4642).
      *
      *   'other'  the firmware found a different host. The machine is that
      *            host. The answer is "already registered" as that host.
@@ -608,8 +634,8 @@ final class SmbiosIdentity
      *                             lowercased
      * @param int    $macID        host the MACs resolved to, 0 for none
      * @param int    $smbiosID     host the firmware resolved to, 0 for none
-     * @param bool   $contradicted the reported serial contradicts the MAC
-     *                             host's stored serial
+     * @param bool   $contradicted the reported hardware contradicts the
+     *                             MAC host
      *
      * @return string 'none', 'log', 'attach', 'other' or 'new'
      */

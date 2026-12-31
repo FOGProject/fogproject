@@ -361,4 +361,35 @@ $pdo->exec('UPDATE tasks SET taskTypeID = 4 WHERE taskID = 83');
 $r = $boot();
 $t->check('5. a memory test needs no MAC and still starts' . $show($r), !$says($r) && false !== stripos($r['body'], 'memtest'));
 
+
+// 6. The whole way of a computer with no usable serial on the adapter, with the
+// owner's deploy queued all the time (#4642).
+$laptop = ['45500000-0000-4000-8000-0000000000e7', 'To be filled by O.E.M.'];
+$menu = static function (string $card, array $hw) use ($send, $join): array {
+    return $send('service/ipxe/boot.php', $join(['arch' => 'x86_64', 'platform' => 'efi', 'mac0' => $card, 'sysuuid' => $hw[0], 'sysserial' => $hw[1]]));
+};
+$ownerRow = static function () use ($pdo): array {
+    return [
+        $pdo->query('SELECT * FROM tasks WHERE taskID = 81')->fetch(\PDO::FETCH_ASSOC),
+        $pdo->query('SELECT * FROM inventory WHERE iHostID = 1')->fetch(\PDO::FETCH_ASSOC),
+    ];
+};
+$reset('register');
+$before = $ownerRow();
+$r = $menu(NIC, $laptop);
+$t->check('6. first boot: the menu runs no task of the owner' . $show($r), null === $line($r) && false === strpos($r['body'], 'zz-nic'));
+$r = $register([NIC], $laptop);
+$mac = $named($r);
+$t->check('6. registration with a deploy in the same boot names the new host' . $show($r), 'Done, with imaging' === trim($r['body']) && NIC !== $mac && 'none' !== $mac);
+$t->check('6. FOS gets the task of the new host', $newest() . ' rightimage' === $ask($mac));
+$id = (int)$pdo->query('SELECT MAX(hostID) FROM hosts')->fetchColumn();
+$r = $send('service/inventory.php', $join(['mac' => $b64($mac), 'sysuuid' => $b64($laptop[0]), 'sysserial' => $b64($laptop[1]), 'sysproduct' => $b64('Laptop')]));
+$t->check(
+    '6. the inventory lands on the new host' . $show($r),
+    'Done' === trim($r['body']) && 'Laptop' === $pdo->query("SELECT iSysproduct FROM inventory WHERE iHostID = $id")->fetchColumn()
+);
+$r = $menu(NIC, $laptop);
+$t->check('6. second boot: the menu finds the new host and starts its task' . $show($r), $mac === $line($r) && false === strpos($r['body'], 'zz-nic'));
+$t->check('6. the task of the owner is still queued, and its row and inventory are unchanged', $before === $ownerRow() && 1 === (int)$before[0]['taskStateID']);
+
 $t->finish();

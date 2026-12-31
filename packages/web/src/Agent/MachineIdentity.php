@@ -434,6 +434,75 @@ class MachineIdentity extends FOGBase
      */
     public static function serialClash($hostID, array $ids)
     {
+        $stored = self::_storedIdentity($hostID, $ids);
+        return null === $stored
+            ? null
+            : SmbiosIdentity::contradicts($stored, $ids);
+    }
+
+    /**
+     * The field that shows a machine is not the host its MAC names, or null.
+     *
+     * This is the one question of a machine that the firmware match names no
+     * host for. The boot menu, registration, the inventory post and agent
+     * enrollment all ask it. In every mode a serial that differs answers it
+     * (serialClash()). Register mode also answers 'sysuuid' when no serial
+     * can be compared and the UUID shows another machine
+     * (SmbiosIdentity::otherUuidMachine(), #4642). The agent's live identity
+     * check (resolve()) asks serialClash() only: the certificate of an
+     * enrolled agent already binds it to its host.
+     *
+     * A failed read of the inventory answers null, as for serialClash().
+     *
+     * @param int    $hostID the host a MAC named
+     * @param array  $ids    field => value the machine reported
+     * @param string $mode   the FOG_HOST_IDENTIFY_SMBIOS value
+     *
+     * @return string|null 'sysserial', 'mbserial', 'sysuuid' or null
+     */
+    public static function hardwareClash($hostID, array $ids, $mode)
+    {
+        $stored = self::_storedIdentity($hostID, $ids);
+        if (null === $stored) {
+            return null;
+        }
+        $clash = SmbiosIdentity::contradicts($stored, $ids);
+        if (null === $clash
+            && 'register' === strtolower(trim((string)$mode))
+            && SmbiosIdentity::otherUuidMachine($stored, $ids)
+        ) {
+            return 'sysuuid';
+        }
+        return $clash;
+    }
+
+    /**
+     * Whether register mode made this host for this very firmware: its
+     * primary MAC is the generated one (SmbiosIdentity::syntheticMac()).
+     *
+     * @param int   $hostID the host
+     * @param array $ids    field => value the machine reported
+     *
+     * @return bool
+     */
+    public static function madeForFirmware($hostID, array $ids)
+    {
+        $mac = SmbiosIdentity::syntheticMac($ids);
+        return null !== $mac
+            && 0 === strcasecmp($mac, (string)(new Host($hostID))->get('mac'));
+    }
+
+    /**
+     * The identity fields a host's inventory holds, or null when there is
+     * nothing to compare: no host, no report, or no row that can be read.
+     *
+     * @param int   $hostID the host
+     * @param array $ids    field => value the machine reported
+     *
+     * @return array|null
+     */
+    private static function _storedIdentity($hostID, array $ids)
+    {
         if ($hostID < 1 || empty($ids)) {
             return null;
         }
@@ -442,10 +511,10 @@ class MachineIdentity extends FOGBase
             return null;
         }
         $stored = [];
-        foreach (SmbiosIdentity::SERIALS as $field) {
+        foreach (SmbiosIdentity::FIELDS as $field) {
             $stored[$field] = $Inventory->get($field);
         }
-        return SmbiosIdentity::contradicts($stored, $ids);
+        return $stored;
     }
 
     /**

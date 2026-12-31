@@ -307,6 +307,7 @@ class Enrollment extends FOGBase
                     // may have finished since the agent first asked.
                     self::_bindFromStoredIdentity($Row);
                     self::_conflictOnPendingHost($Row);
+                    self::_conflictInRegisterMode($Row);
                     $Row->save();
                     $tokenID = 0;
                     $via = self::_autoApproval($Row, $token, $tokenID);
@@ -327,6 +328,8 @@ class Enrollment extends FOGBase
                 $reason = self::REASON_CONFLICT;
             } elseif ($hostID < 1) {
                 $reason = self::REASON_UNKNOWN;
+            } elseif (self::_registerModeRefuses($identity, $hostID)) {
+                $reason = self::REASON_CONFLICT;
             } else {
                 $reason = self::_seatReason($hostID, $body['os']);
             }
@@ -729,11 +732,10 @@ class Enrollment extends FOGBase
         }
         $smbiosID = null;
         $ids = [];
-        if ('off' !== FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS')) {
-            foreach (self::IDENTITY_MAP as $key => $field) {
-                $ids[$field] = MachineIdentity::reportedValue($identity, $key, $field);
-            }
-            $smbiosID = HostManager::resolveHostBySmbios($ids);
+        $mode = (string)FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS');
+        if ('off' !== $mode) {
+            $ids = self::_reportedIds($identity);
+            $smbiosID = HostManager::resolveHostBySmbios($ids, $macs);
         }
         $macID = 0;
         if (!empty($macs)) {
@@ -760,14 +762,55 @@ class Enrollment extends FOGBase
         }
         // Only the MAC found the host, and the firmware says this is a
         // different machine: a shared USB adapter moved to an unregistered
-        // laptop (forum 18319). Bound as a conflict, which the deploy
-        // window never approves; an admin still can, for a real board swap.
+        // laptop (forum 18319, and #4642 in register mode). Bound as a
+        // conflict, which the deploy window never approves; an admin still
+        // can, for a real board swap.
         if (!$smbiosID
-            && null !== MachineIdentity::serialClash($hostID, SmbiosIdentity::usable($ids))
+            && null !== MachineIdentity::hardwareClash($hostID, SmbiosIdentity::usable($ids), $mode)
         ) {
             return [$hostID, self::REASON_CONFLICT];
         }
         return [$hostID, self::_seatReason($hostID, $os)];
+    }
+
+    /**
+     * The identity block as inventory field => value.
+     *
+     * @param array $identity the identity block from the request
+     *
+     * @return array
+     */
+    private static function _reportedIds(array $identity)
+    {
+        $ids = [];
+        foreach (self::IDENTITY_MAP as $key => $field) {
+            $ids[$field] = MachineIdentity::reportedValue($identity, $key, $field);
+        }
+        return $ids;
+    }
+
+    /**
+     * Whether register mode refuses to take a request for its host (#4642):
+     * the answer the boot menu gives the same machine. The firmware names
+     * another host, or it names none and the hardware contradicts the host.
+     * The live resolver asks only for serials, which covers no UUID.
+     *
+     * @param array $identity the identity block from the request
+     * @param int   $hostID   the host of the request
+     *
+     * @return bool
+     */
+    private static function _registerModeRefuses(array $identity, $hostID)
+    {
+        $mode = strtolower(trim((string)FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS')));
+        if ('register' !== $mode) {
+            return false;
+        }
+        $ids = self::_reportedIds($identity);
+        $smbiosID = (int)HostManager::resolveHostBySmbios($ids, self::_macs($identity['macs'] ?? []));
+        return $smbiosID
+            ? $smbiosID !== (int)$hostID
+            : null !== MachineIdentity::hardwareClash($hostID, SmbiosIdentity::usable($ids), $mode);
     }
 
     /**
@@ -929,6 +972,32 @@ class Enrollment extends FOGBase
         }
         $Row->set('reason', self::REASON_CONFLICT);
         self::_audit($Row, 'waiting: identity-conflict, only a MAC address names the pending host ' . $hostID);
+    }
+
+    /**
+     * Makes a waiting request an identity conflict when register mode now
+     * refuses its host (#4642). The request can be older than the mode, and a
+     * token or a recent deploy must not approve it then. The host stays on the
+     * row, so an admin can still approve it.
+     *
+     * @param AgentEnrollment $Row the pending request
+     *
+     * @return void
+     */
+    private static function _conflictInRegisterMode(AgentEnrollment $Row)
+    {
+        $hostID = (int)$Row->get('hostID');
+        // An unknown-host row made its host. The other two wait for an admin.
+        $skip = [self::REASON_UNKNOWN, self::REASON_CONFLICT, self::REASON_REMOVED];
+        if ($hostID < 1 || in_array($Row->get('reason'), $skip, true)) {
+            return;
+        }
+        $identity = json_decode((string)$Row->get('identity'), true) ?: [];
+        if (!self::_registerModeRefuses($identity, $hostID)) {
+            return;
+        }
+        $Row->set('reason', self::REASON_CONFLICT);
+        self::_audit($Row, 'waiting: identity-conflict, register mode does not take this machine for host ' . $hostID);
     }
 
     /**
