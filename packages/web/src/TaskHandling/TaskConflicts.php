@@ -168,6 +168,7 @@ final class TaskConflicts extends FOGBase
             'SELECT taskID AS id, taskHostID AS hostId, taskTypeID AS typeId, '
             . 'taskStateID AS stateId, taskCreateTime AS createdAt, '
             . 'taskStateChangedTime AS stateChanged, taskCheckIn AS checkedIn, '
+            . 'taskForce AS forced, taskBootTime AS bootTime, '
             . 'taskFirmwareStage AS firmwareStage, taskFirmwareFirst AS firmwareFirst, '
             . 'taskFirmwareBySetting AS firmwareBySetting, '
             . 'taskName AS name, taskImageID AS imageId, taskArchiveGeneration AS generation, '
@@ -240,7 +241,10 @@ final class TaskConflicts extends FOGBase
     private static function warning(TaskType $type, array $row): string
     {
         $firmwareStarted = (int)$row['firmwareStage'] > 0;
-        if ((int)$row['stateId'] === (int)self::getQueuedState() && !$row['checkedIn'] && !$firmwareStarted) {
+        // The native boot path can register a handoff before FOS checks in.
+        if ((int)$row['stateId'] === (int)self::getQueuedState()
+            && !$row['checkedIn'] && (int)$row['bootTime'] === 0 && !$firmwareStarted
+        ) {
             return $type->isMulticast()
                 ? _('Remove this queued computer from its multicast session? The session can end if this is its last participant.')
                 : _('Cancel this queued task before it starts?');

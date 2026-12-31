@@ -229,4 +229,24 @@ FogTestHarness::setStatic('Authorization', '_permCache', [2 => ['host.task', 'ho
 $t->check('confirmation grants no authority outside the caller’s site',
     404 === $status && 1 === $state($foreignId));
 
+FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(1));
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+$db->exec('UPDATE tasks SET taskForce = 1 WHERE taskID = ' . (int)$foreignId);
+[$status, $forced] = $post('/tasks/' . $foreignId . '/actions/cancel', [], $foreignConfirmation);
+$t->check('forcing a queued task invalidates its cancellation confirmation',
+    409 === $status && 'task.confirmation_changed' === ($forced['code'] ?? '') && 1 === $state($foreignId));
+
+// Restore the queued fixture so the boot case can fail independently.
+$db->exec('UPDATE tasks SET taskStateID = 1 WHERE taskID = ' . (int)$foreignId);
+[, $queued] = $post('/hosts/3/tasks', $optIn);
+$beforeBoot = $queued['conflicts'][0]['actions']['cancelConfirmation'] ?? '';
+$db->exec('UPDATE tasks SET taskBootTime = UNIX_TIMESTAMP() WHERE taskID = ' . (int)$foreignId);
+[, $booted] = $post('/hosts/3/tasks', $optIn);
+$t->check('a recorded boot before check-in gets the imaging warning',
+    1 === ($booted['conflicts'][0]['existingTask']['stateId'] ?? null)
+    && false !== strpos($booted['conflicts'][0]['actions']['cancelWarning'] ?? '', 'disk'));
+[$status, $staleBoot] = $post('/tasks/' . $foreignId . '/actions/cancel', [], $beforeBoot);
+$t->check('boot handoff invalidates the queued confirmation before check-in',
+    409 === $status && 'task.confirmation_changed' === ($staleBoot['code'] ?? '') && 1 === $state($foreignId));
+
 $t->finish();
