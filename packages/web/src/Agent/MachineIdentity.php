@@ -255,6 +255,31 @@ class MachineIdentity extends FOGBase
     }
 
     /**
+     * The MACs of an identity block, each as normalMac() gives it.
+     *
+     * @param mixed $macs the MAC list from the identity block
+     *
+     * @return array|null null when it is not a list of at most MAX_MACS valid
+     *                    MACs
+     */
+    public static function validMacs($macs)
+    {
+        if (!is_array($macs) || count($macs) > self::MAX_MACS) {
+            return null;
+        }
+        $valid = [];
+        foreach ($macs as $sent) {
+            $mac = self::normalMac($sent);
+            // Only colons or dashes, and no space around it.
+            if (null === $mac || $mac !== strtolower(str_replace('-', ':', $sent))) {
+                return null;
+            }
+            $valid[] = $mac;
+        }
+        return $valid;
+    }
+
+    /**
      * The hosts the reported MACs belong to, by approved MAC rows.
      *
      * @param mixed $macs the MAC list from the identity block
@@ -264,16 +289,12 @@ class MachineIdentity extends FOGBase
      */
     public static function macHostIDs($macs)
     {
-        if (!is_array($macs) || count($macs) > self::MAX_MACS) {
+        $macs = self::validMacs($macs);
+        if (null === $macs) {
             return null;
         }
         $hosts = [];
-        foreach ($macs as $sent) {
-            $mac = self::normalMac($sent);
-            // Only colons or dashes, and no space around it.
-            if (null === $mac || $mac !== strtolower(str_replace('-', ':', $sent))) {
-                return null;
-            }
+        foreach ($macs as $mac) {
             foreach ((array)Route::getList('macaddressassociation', ['mac' => $mac, 'pending' => 0]) as $row) {
                 $id = self::candidateHostID($row);
                 if ($id > 0) {

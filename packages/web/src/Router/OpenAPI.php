@@ -7024,9 +7024,10 @@ class OpenAPI extends FOGBase
                         . 'still wait for a decision, without the CSR. One with '
                         . 'no host is listed when a host in those sites, and no '
                         . 'host outside them, has one of its MAC addresses. A '
-                        . 'caller with no site limit gets all of them. A very '
-                        . 'long identity is cut. What the Pending Agents page '
-                        . 'reads.'),
+                        . 'caller with no site limit gets all of them. An '
+                        . 'identity that is much larger than an agent sends '
+                        . 'is cut to the fields that name the machine. What the '
+                        . 'Pending Agents page reads.'),
                     $json(
                         [
                             'type' => 'object',

@@ -492,6 +492,113 @@ $seed();
 $big(1, 65);
 $got = siteWalkRun(__FILE__, $pdo, 2, $agentRoute);
 $t->check('no host: one with 65 is not, got ' . json_encode($got['ids']), array_merge([1], $ofNorth) === $got['ids']);
+// The hosts of many conflicts cost one query for each block of rows. MAC 1
+// waits for approval on host 1, so it names no host. Host 6 is in no site.
+$add = $pdo->prepare(
+    'INSERT INTO `agentEnrollment` (`aeID`, `aeHostID`, `aeFingerprint`, `aeCSR`, `aeIdentity`, `aeState`, `aeReason`) '
+    . "VALUES (?, ?, ?, 'csr', ?, 'pending', ?)"
+);
+$seed();
+$hosts = $pdo->query("SELECT `hmMAC`, `hmHostID` FROM `hostMAC` WHERE `hmPending` = 0 AND `hmHostID` > 0")->fetchAll(\PDO::FETCH_KEY_PAIR);
+$name = $pdo->query('SELECT `hostID`, `hostName` FROM `hosts`')->fetchAll(\PDO::FETCH_KEY_PAIR);
+$shown = static function (array $ids) use ($name) {
+    return array_map(static function ($id) use ($name) {
+        return ['id' => $id, 'name' => $name[$id]];
+    }, $ids);
+};
+$other = (int)$hosts['02:00:00:00:00:06'];
+$north = (int)$hosts['02:00:00:00:00:04'];
+$conflicts = [
+    // id => [bound host, MACs, reason, the admin sees, the member sees]
+    2001 => [1, ['02-00-00-00-00-05', '02:00:00:00:00:06', '02:00:00:00:00:01'], 'identity-conflict', [4, $other], [4]],
+    2002 => [1, ['02:00:00:00:00:06', '02:00:00:00:00:05'], 'identity-conflict', [$other, 4], [4]],
+    2003 => [4, ['02:00:00:00:00:05', '02:00:00:00:00:06'], 'identity-conflict', [$other], []],
+    2004 => [1, ['02:00:00:00:00:05'], 'rebind', [], []],
+    2005 => [1, ['02:00:00:00:00:05', 'not a MAC'], 'identity-conflict', [], []],
+];
+foreach ($conflicts as $id => list($bound, $macs, $reason)) {
+    $add->execute([$id, $bound, "c$id", json_encode(['macs' => $macs]), $reason]);
+}
+foreach ([1 => 3, 2 => 4] as $userID => $column) {
+    $got = array_column(json_decode(siteWalkRun(__FILE__, $pdo, $userID, $agentRoute)['body'], true)['data'], 'conflictHosts', 'id');
+    foreach ($conflicts as $id => $row) {
+        $t->check(
+            "user $userID: request $id names its other hosts, got " . json_encode($got[$id] ?? null),
+            $shown($row[$column]) === ($got[$id] ?? null)
+        );
+    }
+}
+$seed();
+$few = [];
+foreach ([1, 2] as $userID) {
+    $few[$userID] = count(siteWalkRun(__FILE__, $pdo, $userID, $agentPage)['sql']);
+}
+$big(1000, 64);
+foreach ([1, 2] as $userID) {
+    $got = siteWalkRun(__FILE__, $pdo, $userID, $agentPage + $limit);
+    $rows = array_column((array)(json_decode($got['body'], true)['data'] ?? []), 'conflictHosts', 'id');
+    $t->check(
+        "user $userID: 1000 conflicts with 64 MACs name their host, got " . json_encode($rows[1999] ?? null) . ' with ' . count($got['sql']) . ' queries',
+        $shown([$north]) === ($rows[1999] ?? null) && count($got['sql']) <= $few[$userID] + 80
+    );
+}
+
+// An identity costs little memory, whatever it holds.
+$own = '"macs":["02:00:00:00:00:04"]';
+$fill = static function ($item) use ($own) {
+    return '{"system_serial":"S",' . $own . ',"x":[' . implode(',', array_fill(0, intdiv(16000, strlen($item) + 1), $item)) . ']}';
+};
+$long = str_repeat('k', 15000);
+$shapes = [
+    'small objects' => [500, $fill('{"a":0}')],
+    'small lists' => [500, $fill('[0]')],
+    'deep lists' => [5, '{"system_serial":"S",' . $own . ',"x":' . str_repeat('[', 500) . str_repeat(']', 500) . '}'],
+    'objects up to the limit' => [1000, '{"system_serial":"S",' . $own . ',"x":[' . implode(',', array_fill(0, 250, '{"a":0}')) . ']}'],
+];
+foreach ($shapes as $what => list($count, $text)) {
+    $seed();
+    $pdo->beginTransaction();
+    for ($i = 3000; $i < 3000 + $count; $i++) {
+        $add->execute([$i, null, "s$i", $text, 'identity-conflict']);
+    }
+    $pdo->commit();
+    foreach ([1, 2] as $userID) {
+        foreach (['the page' => $agentPage, 'the REST route' => $agentRoute] as $where => $request) {
+            $got = siteWalkRun(__FILE__, $pdo, $userID, $request + $limit);
+            $rows = array_column((array)(json_decode($got['body'], true)['data'] ?? []), 'identity', 'id');
+            $end = $rows[2999 + $count] ?? null;
+            $t->check(
+                "user $userID: $count identities of $what are listed on $where, got " . count($rows) . ' ' . substr($got['body'], -120),
+                'S' === ($end['system_serial'] ?? '') && ['02:00:00:00:00:04'] === ($end['macs'] ?? []) && !isset($end['x'])
+            );
+        }
+    }
+}
+// Keys of any length in a list go too.
+$seed();
+$add->execute([3000, 1, 'k', json_encode(['macs' => [$long => '02:00:00:00:00:04', 'b' => str_repeat('m', 5000)]]), 'rebind']);
+$add->execute([3001, 1, 'l', json_encode(['system_uuid' => [$long => 'u'], 'macs' => [], 'x' => $long]), 'rebind']);
+// What an agent sends stays as it is, also a field this server does not know.
+$agent = json_encode([
+    'system_uuid' => '4c4c4544-0031-4a10-8052-b4c04f4a3101', 'system_serial' => 'SER é', 'board_serial' => '', 'chassis_asset' => 'a, "b"',
+    'memory_serials' => ['80AD', ''], 'smbios_version' => '3.2.0', 'macs' => array_map(static function ($i) {
+        return sprintf('06:00:00:00:%02x:%02x', $i >> 8, $i & 255);
+    }, range(1, 300)),
+    'warnings' => ['DMI: no such file'], 'disks' => [['name' => 'sda', 'size' => 1.5, 'parts' => [1, null, true]], ['name' => 'sdb']],
+    '_directoryIdentity' => ['required' => true],
+]);
+$add->execute([3002, 1, 'a', $agent, 'rebind']);
+$got = siteWalkRun(__FILE__, $pdo, 1, $agentRoute);
+$rows = array_column((array)(json_decode($got['body'], true)['data'] ?? []), 'identity', 'id');
+$t->check(
+    'a list with long keys is cut, got ' . strlen((string)json_encode($rows[3000] ?? null)) . ' bytes',
+    ['macs' => ['02:00:00:00:00:04', str_repeat('m', 128)]] === ($rows[3000] ?? null)
+);
+$t->check('so is a text field sent as a list', ['system_uuid' => ['u'], 'macs' => []] === ($rows[3001] ?? null));
+$t->check(
+    'the identity of an agent is as it was, byte for byte',
+    false !== strpos($got['body'], '"identity":' . json_encode(json_decode($agent, true), JSON_UNESCAPED_UNICODE) . ',')
+);
 
 if ('--capture' === ($argv[1] ?? '')) {
     file_put_contents($fixture, json_encode($captured, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
