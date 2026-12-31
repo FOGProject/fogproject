@@ -119,6 +119,8 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $before = $row($id);
     $r = $req('GET', $prefix . '/storagenode/' . $id, '');
     $t->check("$label: a node with empty settings is read, got {$r['status']}", 200 === $r['status']);
+    $r = $req('GET', $prefix . '/storagenode/424242', '');
+    $t->check("$label: a node that is gone is not, got {$r['status']}", 404 === $r['status']);
     foreach (['ftppath,pass' => ['maxClients' => 3], 'ftppath' => ['pass' => 'again']] as $fields => $change) {
         $r = $req('PUT', $prefix . '/storagenode/' . $id, json_encode($change));
         $out = json_decode($r['body'], true) ?: [];
