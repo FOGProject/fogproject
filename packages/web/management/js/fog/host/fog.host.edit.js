@@ -1220,7 +1220,7 @@
                     } else {
                         // With no answer, the server is not asked again.
                         lines.slice(at, err.status === 0 ? undefined : at + 1).forEach(function(line) {
-                            showHint(line, data && data.error || confirmBtn.attr('data-no-answer'), true);
+                            showHint(line, data && data.error && $.apiErrorText(data) || confirmBtn.attr('data-no-answer'), true);
                         });
                     }
                     askFrom(err && err.status === 0 ? lines.length : at + 1);

@@ -695,7 +695,7 @@
             function(err, answer) {
                 if (mySeq === wimSeq || always) {
                     if (err && answer) {
-                        wimError(answer.error || '');
+                        wimError(answer.error && $.apiErrorText(answer) || '');
                     }
                     done(err || !answer ? null : answer);
                 }

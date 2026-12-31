@@ -516,6 +516,13 @@ function open(html, hash, holdLayout) {
   same('then for the next one', {pool: '4'}, p.last().data);
   p.last().reply(200, {msg: 'ok'});
   same('and with no refusal the page loads again', ['#storagenode-pools'], p.reloads);
+  p = open(pages.all);
+  p.tick(3);
+  p.click('#storagenode-pools-remove');
+  await settle();
+  p.click('#storagenode-pool-remove');
+  p.last().reply(500, {error: 'Internal <b>.', code: 'server.internal', instance: 'urn:fog:request:0123abcd'});
+  same('an internal error shows its reference (#4617)', ['/data/four: Internal <b>.\nReference: 0123abcd'], listed());
   // Each command wraps in its box. The text has no line break, so a copy is one line.
   const commands = p.$('#storagenode-pools pre').toArray();
   check('each command wraps, and is one line', commands.length > 0 && commands.every(function(pre) {

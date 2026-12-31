@@ -1396,9 +1396,10 @@ $.apiCall = function(method, action, data, cb, processData, quiet) {
 // rows  - the rows, in order. The list itself does not change.
 // body  - body(row) returns the fields of the post for one row.
 // each  - each(row, reason, answer, status) runs after each answer. reason is ''
-//         for success, else the reason the server gave, or null when it gave
-//         none. answer is the body. status is the HTTP status: 200 for each
-//         success, 0 for no answer.
+//         for success, else the reason the server gave, with its reference
+//         when it has one (#4617), or null when it gave none. answer is the
+//         body. status is the HTTP status: 200 for each success, 0 for no
+//         answer.
 // done  - done(refused) runs once at the end, also after stop(). refused is a
 //         list of {row, reason}.
 // quiet - optional: true shows no message for each answer.
@@ -1417,7 +1418,7 @@ $.postInTurn = function(url, rows, body, each, done, quiet) {
     }
     var row = waiting.shift();
     $.apiCall('post', typeof url === 'function' ? url(row) : url, body(row), function(err, answer) {
-      var reason = err ? answer && answer.error || null : '';
+      var reason = err ? answer && answer.error && $.apiErrorText(answer) || null : '';
       if (err) {
         refused.push({row: row, reason: reason});
       }
