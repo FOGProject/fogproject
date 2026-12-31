@@ -1672,7 +1672,7 @@ class Route extends FOGBase
                                 'title' => 'Internal error',
                                 'status' => HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
                                 'detail' => $generic,
-                                'instance' => 'urn:fog:request:' . Problem::requestId(),
+                                'instance' => Problem::instance(),
                                 'code' => 'server.internal',
                                 'error' => $generic
                             ]

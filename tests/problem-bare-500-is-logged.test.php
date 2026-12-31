@@ -1,6 +1,6 @@
 <?php
 /**
- * A 5xx with no cause from its caller still has a log line (#4543).
+ * A 500 with no cause from its caller still has a log line (#4543).
  *
  * The answer asks the user to quote the request id. Problem::build() logged
  * only a cause that it received, so a bare 500 gave an id that the log did not
@@ -10,7 +10,7 @@
  * - a request that already logged its cause gets no second line;
  * - a 4xx, a 501 and a 503 write nothing.
  *
- * Usage: php tests/problem-bare-5xx-is-logged.test.php
+ * Usage: php tests/problem-bare-500-is-logged.test.php
  * Exit status 0 = pass, 1 = fail.
  */
 
@@ -18,7 +18,7 @@ use FOG\Router\Problem;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 
-FogTestHarness::boot('problem-bare-5xx-is-logged');
+FogTestHarness::boot('problem-bare-500-is-logged');
 
 $t = new FogChecks();
 

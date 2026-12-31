@@ -344,7 +344,9 @@ function stpPostWithTrigger(\PDO $pdo, $node, array $case, $site, $event, array 
         ? null
         : json_decode(trim(substr($out, $pos + strlen(STP_MARKER))), true);
     $missed = !is_array($answer);
-    // On a miss the child's own output is the evidence: print it.
+    // On a miss the child's own output is the evidence: print it. A child
+    // with $more runs the real jsonSend(), which exits before the marker, so
+    // for it no marker is not a miss.
     if ($missed && !$more) {
         fwrite(
             STDERR,
