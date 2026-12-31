@@ -16,6 +16,7 @@ namespace FOG\Items;
 use FOG\Base\FOGController;
 use FOG\Db\PDODB;
 use FOG\Exception\DeployRefused;
+use FOG\Exception\ServerFault;
 use FOG\Managers\StorageNodeManager;
 use FOG\Net\NetworkScopes;
 use FOG\Router\HTTPResponseCodes;
@@ -790,35 +791,32 @@ class StorageGroup extends FOGController
      *
      * @throws \PDOException
      *
-     * @return array node ID => whether it is in this group
+     * @return array node ID => a row of StorageNode::ROLE_COLUMNS
      */
     private function _lockNodes(array $nodeIDs): array
     {
         $id = (int)$this->get('id');
         RowSnapshot::rows('SELECT `ngID` FROM `nfsGroups` WHERE `ngID` = :id FOR UPDATE', [':id' => $id]);
-        $nodes = [];
-        foreach (RowSnapshot::rows(
-            'SELECT `ngmID`, `ngmGroupID` FROM `nfsGroupMembers` WHERE `ngmGroupID` = :id'
+        return array_column(RowSnapshot::rows(
+            'SELECT `ngmID`, ' . StorageNode::ROLE_COLUMNS . ' FROM `nfsGroupMembers` WHERE `ngmGroupID` = :id'
             . ' OR `ngmID` IN (' . implode(',', self::positiveIntIds($nodeIDs) ?: [0]) . ')'
             . ' ORDER BY `ngmID` FOR UPDATE',
             [':id' => $id]
-        ) as $row) {
-            $nodes[(int)$row['ngmID']] = (int)$row['ngmGroupID'] === $id;
-        }
-        return $nodes;
+        ), null, 'ngmID');
     }
     /**
      * Adds nodes to this storage group, which moves them out of their own.
      *
      * A moved node arrives as a normal member, so the group never gets a second
      * master, or a first one that nobody chose. One node alone that moves into an
-     * empty group keeps its flag: there is nothing that it can replace.
+     * empty group keeps its flag: there is nothing that it can replace. A node
+     * that the user may not see does not move.
      *
      * getMadeNormal() then names the masters that are normal nodes now (#4582).
      *
      * @param array $addArray the nodes to add
      *
-     * @throws \PDOException
+     * @throws \PDOException|ServerFault nothing is changed
      * @throws \RuntimeException code 409 when a node uses the image store of a
      *                           node of another storage group (#4177). A caller
      *                           that opens a transaction asks
@@ -836,17 +834,22 @@ class StorageGroup extends FOGController
             // A second run after a deadlock starts again.
             $this->_madeNormal = [];
             $nodes = $this->_lockNodes((array)$addArray);
-            $moved = array_keys($nodes, false, true);
+            $arriving = array_filter($nodes, function (array $node): bool {
+                return (int)$node['group'] !== (int)$this->get('id');
+            });
+            $moved = $arriving ? StorageNode::visibleNodes(array_keys($arriving)) : [];
             if (!$moved) {
                 return;
             }
             $write = ['storagegroupID' => $this->get('id')];
-            if (count($nodes) > 1) {
+            if (count($nodes) > count($arriving) || count($moved) > 1) {
                 $write['isMaster'] = '0';
-                $this->_madeNormal = array_column(RowSnapshot::rows(
-                    'SELECT `ngmID`, `ngmMemberName` FROM `nfsGroupMembers` WHERE `ngmID` IN (' . implode(',', $moved) . ')'
-                    . " AND `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' ORDER BY `ngmMemberName`"
-                ), 'ngmMemberName', 'ngmID');
+                foreach (array_intersect_key($arriving, array_flip($moved)) as $nodeID => $node) {
+                    if (1 === (int)$node['master'] && 1 === (int)$node['enabled']) {
+                        $this->_madeNormal[$nodeID] = (string)$node['name'];
+                    }
+                }
+                natcasesort($this->_madeNormal);
             }
             (new StorageNodeManager())->update(['id' => $moved], '', $write);
         });
@@ -862,37 +865,65 @@ class StorageGroup extends FOGController
         return $this;
     }
     /**
-     * Makes one node the only master of this group.
+     * Makes one node the only master of this group (#4582).
      *
      * @param string $nodeID the node as posted; '' leaves the group with no master
      *
      * @throws \InvalidArgumentException code 400 for a node that is not in this
-     *                                   group; nothing is changed then
-     * @throws \PDOException
+     *                                   group, is hidden from the user, or is
+     *                                   disabled; nothing is changed
+     * @throws \Exception                code 409 when the user may not see a
+     *                                   master that would lose the flag; nothing
+     *                                   is changed
+     * @throws \PDOException|ServerFault nothing is changed
      *
-     * @return void
+     * @return string[] the nodes that are not a master any more, node ID => name
      */
-    public function setMasterNode(string $nodeID): void
+    public function setMasterNode(string $nodeID): array
     {
-        self::$DB->retryTransaction(function () use ($nodeID): void {
-            $members = array_keys($this->_lockNodes([(int)$nodeID]), true, true);
-            if ('' !== $nodeID && !in_array($nodeID, array_map('strval', $members), true)) {
-                throw new \InvalidArgumentException(
-                    _('This storage node is not in this storage group. Nothing was changed.'),
-                    HTTPResponseCodes::HTTP_BAD_REQUEST
-                );
+        return self::$DB->retryTransaction(function () use ($nodeID): array {
+            $members = array_filter($this->_lockNodes([(int)$nodeID]), function (array $node): bool {
+                return (int)$node['group'] === (int)$this->get('id');
+            });
+            $others = [];
+            foreach ($members as $id => $node) {
+                if ((string)$id !== $nodeID && 1 === (int)$node['master']) {
+                    $others[$id] = $node;
+                }
             }
             $manager = new StorageNodeManager();
-            $manager->update(
-                ['storagegroupID' => $this->get('id'), 'isMaster' => '1'],
-                '',
-                ['isMaster' => '0']
-            );
             if ('' !== $nodeID) {
-                $manager->update(['id' => $nodeID], '', ['isMaster' => '1']);
-                // The same post can move the node and make it the master.
-                unset($this->_madeNormal[(int)$nodeID]);
+                if (!in_array($nodeID, array_map('strval', array_keys($members)), true)
+                    || !StorageNode::visibleNodes([(int)$nodeID])
+                ) {
+                    throw new \InvalidArgumentException(
+                        _('This storage node is not in this storage group. Nothing was changed.'),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    );
+                }
+                $isMaster = 1 === (int)$members[$nodeID]['master'];
+                if ($isMaster && !$others) {
+                    return [];
+                }
+                // The group would have no working master. Its older copies would
+                // replace newer ones when someone enables the node later.
+                if (1 !== (int)$members[$nodeID]['enabled']) {
+                    throw new \InvalidArgumentException(
+                        _('This storage node is disabled, so it cannot become the master node. Enable it first. Nothing was changed.'),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    );
+                }
+                if (!$isMaster) {
+                    $manager->update(['id' => $nodeID], '', ['isMaster' => '1']);
+                    // The same post can move the node and make it the master.
+                    unset($this->_madeNormal[(int)$nodeID]);
+                }
             }
+            $replaced = StorageNode::replaceableMasters($others);
+            if ($replaced) {
+                $manager->update(['id' => array_keys($replaced)], '', ['isMaster' => '0']);
+            }
+            return $replaced;
         });
     }
     /**

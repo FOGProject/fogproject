@@ -110,6 +110,7 @@ $finish = static function (array $child): array {
 };
 
 const REFUSED = 'This storage node is not in this storage group. Nothing was changed.';
+const NO_CHOICE = 'Choose a storage node. Nothing was changed.';
 $say = static function ($got): string {
     return ', got ' . substr((string)json_encode($got), 0, 400);
 };
@@ -135,8 +136,8 @@ $make = static function (string $id): array {
 $add = static function (string ...$ids): array {
     return ['confirmadd' => '1', 'additems' => $ids];
 };
-$isRefused = static function (array $got): bool {
-    return 400 === $got[0] && REFUSED === (json_decode($got[1], true)['error'] ?? '');
+$isRefused = static function (array $got, string $why = REFUSED): bool {
+    return 400 === $got[0] && $why === (json_decode($got[1], true)['error'] ?? '');
 };
 
 // ---- The list. Node 9 is always the master of group 2.
@@ -167,10 +168,10 @@ foreach (['one master' => [1, 0], 'no master' => [0, 0], 'two masters' => [1, 1]
         && [1 => [1, 0], 2 => [1, 1], 3 => [1, 0], 9 => [2, 1]] === $nodes());
 }
 $before = [1 => [1, 1], 2 => [1, 0], 9 => [2, 1], 10 => [2, 0]];
-foreach (['the master of another group' => '9', 'a member of another group' => '10', 'a node that does not exist' => '99', 'a text' => '2x', 'zero' => '0'] as $name => $id) {
+foreach (['the master of another group' => '9', 'a member of another group' => '10', 'a node that does not exist' => '99', 'a text' => '2x', 'zero' => '0'] as $name => $choice) {
     $reset($before);
-    $got = $post($make($id));
-    $t->check("$name is refused, and nothing changes" . $say([$got, $nodes()]), $isRefused($got) && $before === $nodes());
+    $got = $post($make($choice));
+    $t->check("$name is refused, and nothing changes" . $say([$got, $nodes()]), $isRefused($got, preg_match('/^[1-9][0-9]*$/', $choice) ? REFUSED : NO_CHOICE) && $before === $nodes());
 }
 $reset($before);
 $got = $post($add('10') + $make('9'));
@@ -197,12 +198,12 @@ foreach ([
     $t->check("move: $name" . $say([$got, $nodes()]), 202 === $got[0] && $want === $nodes());
 }
 // The answer names a master that is a normal node now (#4582).
-foreach (['' => 'No longer a master node, because a moved node arrives as a normal node: n9.', '9' => ''] as $master => $want) {
+foreach (['' => 'because a moved node arrives as a normal node: n9.', '9' => 'because a storage group can have only one: n1.'] as $master => $want) {
     $reset([1 => [1, 1], 9 => [2, 1]]);
     $got = $post($add('9') + ('' === $master ? [] : $make((string)$master)));
     $warning = (string)(json_decode($got[1], true)['warning'] ?? '');
     $t->check("the answer for a moved master, made the master again: '$master'" . $say($got), 202 === $got[0]
-        && ('' === $want ? '' === $warning : false !== strpos($warning, $want)));
+        && 1 === substr_count($warning, 'No longer a master') && false !== strpos($warning, $want));
 }
 // addNode() alone, as another caller uses it.
 $reset([1 => [1, 1], 9 => [2, 1]]);

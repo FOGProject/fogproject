@@ -6523,9 +6523,9 @@ class IpxeBootMenu extends BootMenuBase
      *  - the request resolved to a host;
      *  - the firmware is read and names a host, in `log` mode too;
      *  - a posted address belongs to a host, whatever the flags of the
-     *    address are. One exception: the firmware is read and its serial is
-     *    not the serial of that host. Another machine then uses the address,
-     *    such as a shared USB adapter.
+     *    address are. One exception: the firmware is read and it
+     *    contradicts that host (MachineIdentity::hardwareClash()). Another
+     *    machine then uses the address, such as a shared USB adapter.
      *
      * @return bool
      */
@@ -6535,7 +6535,8 @@ class IpxeBootMenu extends BootMenuBase
             return true;
         }
         $ids = self::_requestedIdentity();
-        $firmware = 'off' !== SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
+        $mode = SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
+        $firmware = 'off' !== $mode;
         // resolveHostBySmbios() never answers a pending host.
         if ($firmware
             && strlen(implode('', $ids))
@@ -6557,7 +6558,7 @@ class IpxeBootMenu extends BootMenuBase
                 continue;
             }
             if ($firmware
-                && null !== MachineIdentity::serialClash($hostID, $ids)
+                && null !== MachineIdentity::hardwareClash($hostID, $ids, $mode)
             ) {
                 continue;
             }
@@ -8076,8 +8077,9 @@ class IpxeBootMenu extends BootMenuBase
      *  - `register` -- `enforce`, plus one rule for a MAC that the machine
      *                 does not own. Example: a USB adapter shared between
      *                 laptops (forum 18319). The firmware finds no host. The
-     *                 MAC finds a host. The reported serial contradicts the
-     *                 stored serial of that host. Then the machine is not
+     *                 MAC finds a host. A reported serial differs from the
+     *                 stored one, or no serial can be compared and the UUID
+     *                 shows another machine (#4642). Then the machine is not
      *                 that host. It boots as unregistered and can register.
      *
      * A missing or unknown setting is `off`: an install whose schema has
@@ -8114,27 +8116,24 @@ class IpxeBootMenu extends BootMenuBase
         }
         $macHost = self::$Host;
         $macID = $macHost->isValid() ? (int)$macHost->get('id') : 0;
-        $smbiosID = (int)HostManager::resolveHostBySmbios($smbios);
-        // A temporary firmware host stores no serial, so none can contradict it.
-        if ($mode === 'register' && $smbiosID < 1 && $macID > 0 && !$macHost->isMaintenanceOnly()) {
-            // The firmware names no host. If the serial contradicts the
-            // serial of the MAC host, another machine uses that host's MAC.
-            // So the MAC's answer is dropped. The machine gets the
+        // The rule is in MachineIdentity::bootHost(), which a boot from USB
+        // asks too. Here only the log lines and the host of the menu.
+        list($hostID, $smbiosID, $clash) = MachineIdentity::bootHost($macID, $smbios, $mode);
+        if (null !== $clash) {
+            // The firmware names no host and the hardware contradicts the MAC
+            // host: another machine uses that host's MAC. It gets the
             // unregistered menu and never runs the task of that host.
-            $clash = MachineIdentity::serialClash($macID, $smbios);
-            if ($clash !== null) {
-                error_log(
-                    sprintf(
-                        'FOG host identity (register): MAC resolved "%s" '
-                        . '(id %d) but its %s contradicts the firmware; '
-                        . 'booting as an unregistered machine',
-                        $macHost->get('name'),
-                        $macID,
-                        $clash
-                    )
-                );
-                self::$Host = new Host();
-            }
+            error_log(
+                sprintf(
+                    'FOG host identity (register): MAC resolved "%s" '
+                    . '(id %d) but its %s contradicts the firmware; '
+                    . 'booting as an unregistered machine',
+                    $macHost->get('name'),
+                    $macID,
+                    $clash
+                )
+            );
+            self::$Host = new Host();
             return;
         }
         if ($smbiosID < 1 || $smbiosID === $macID) {
@@ -8164,7 +8163,7 @@ class IpxeBootMenu extends BootMenuBase
                     : 'MAC kept (log mode)'
             )
         );
-        if (SmbiosIdentity::enforces($mode)) {
+        if ($hostID === $smbiosID) {
             self::$Host = $SmbiosHost;
         }
     }

@@ -802,33 +802,16 @@ class StorageNodeManagement extends FOGPage
                 ->set('sshport', $sshPort)
                 ->set('ftpport', $ftpPort)
                 ->set('graphcolor', $graphcolor);
-            // The other masters of the group lose the flag below.
+            // An enabled master takes the flag from the others of the group.
             $StorageNode->replaceMaster();
             if (!self::savePlainInsert($StorageNode, _('Add storage node failed!'))) {
                 $serverFault = true;
                 throw new \Exception(_('Add storage node failed!'));
             }
-            if ($StorageNode->get('isMaster')) {
-                $find = [
-                    'isMaster' => 1,
-                    'storagegroupID' => $StorageNode->get('storagegroupID')
-                ];
-                $masternodes = Route::getIds(
-                    'storagenode',
-                    $find
-                );
-                (new StorageNodeManager())
-                    ->update(
-                        [
-                            'id' => array_diff(
-                                (array)$masternodes,
-                                (array)$StorageNode->get('id')
-                            )
-                        ],
-                        '',
-                        ['isMaster' => 0]
-                    );
-            }
+            $warning = implode("\n\n", array_filter([
+                (string)$warning,
+                StorageNode::replacedMastersText($StorageNode->getReplacedMasters())
+            ]));
             $code = HTTPResponseCodes::HTTP_CREATED;
             $hook = 'STORAGENODE_ADD_SUCCESS';
             $msg = json_encode(
@@ -1941,41 +1924,9 @@ class StorageNodeManagement extends FOGPage
             ->set('sshport', $sshPort)
             ->set('ftpport', $ftpPort)
             ->set('graphcolor', $graphcolor);
-        // editPost() takes the flag from the other masters after the save.
+        // A node that becomes an enabled master takes the flag from the others.
         $this->obj->replaceMaster();
         return $warning;
-    }
-    /**
-     * Make this node the only master of its group.
-     *
-     * Runs after a successful save, as Ipxe's _makeSoleDefault() does
-     * (GH-1830). Demoting the other masters before the save left the group
-     * with no master when the save was then refused (an edit conflict) or
-     * failed.
-     *
-     * @return void
-     */
-    private function _makeSoleMaster()
-    {
-        $find = [
-            'isMaster' => 1,
-            'storagegroupID' => $this->obj->get('storagegroupID')
-        ];
-        $masternodes = Route::getIds(
-            'storagenode',
-            $find
-        );
-        (new StorageNodeManager())
-            ->update(
-                [
-                    'id' => array_diff(
-                        (array)$masternodes,
-                        (array)$this->obj->get('id')
-                    )
-                ],
-                '',
-                ['isMaster' => 0]
-            );
     }
     /**
      * Viewing the Storage Node's Version information.
@@ -3555,16 +3506,11 @@ class StorageNodeManagement extends FOGPage
             _('Storage Node Update Fail'),
             function (&$serverFault) {
                 global $tab;
+                $warning = '';
                 switch ($tab) {
                     case 'storagenode-general':
                         // Only the General tab returns a warning.
-                        $warning = $this->storagenodeGeneralPost();
-                        if ($warning) {
-                            // Text, not HTML: see addPost() (#2870).
-                            $warning .= "\n\n";
-                            $warning .= _('Storage Node updated successfully');
-                            $this->editPostWarning = $warning;
-                        }
+                        $warning = (string)$this->storagenodeGeneralPost();
                         break;
                     case 'storagenode-addresses':
                         $this->storagenodeAddressesPost();
@@ -3579,12 +3525,14 @@ class StorageNodeManagement extends FOGPage
                 if ('storagenode-general' === $tab) {
                     $this->_recordNodeKeyChange();
                 }
-                // After the save, so a refused or failed save leaves the
-                // group's master alone (the GH-1830 pattern).
-                if ('storagenode-general' === $tab
-                    && $this->obj->get('isMaster')
-                ) {
-                    $this->_makeSoleMaster();
+                $warnings = array_filter([
+                    $warning,
+                    StorageNode::replacedMastersText($this->obj->getReplacedMasters())
+                ]);
+                if ($warnings) {
+                    // Text, not HTML: see addPost() (#2870).
+                    $warnings[] = _('Storage Node updated successfully');
+                    $this->editPostWarning = implode("\n\n", $warnings);
                 }
             },
             _('Storage Node Update Warning')
