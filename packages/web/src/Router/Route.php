@@ -2861,11 +2861,7 @@ class Route extends FOGBase
             foreach ($rows as $row) {
                 $last = (int)$row['id'];
                 $identity = json_decode((string)$row['identity'], true);
-                $sent = (array)($identity['macs'] ?? []);
-                if (count($sent) > \FOG\Agent\MachineIdentity::MAX_MACS) {
-                    continue;
-                }
-                foreach ($sent as $mac) {
+                foreach (\FOG\Agent\MachineIdentity::sentMacs($identity['macs'] ?? []) ?? [] as $mac) {
                     $mac = \FOG\Agent\MachineIdentity::normalMac($mac);
                     if (null !== $mac) {
                         $requests[$last][$mac] = $macs[$mac] = null;
@@ -7481,8 +7477,8 @@ class Route extends FOGBase
         sort($ids);
         $rows = [];
         $room = self::ENROLLMENT_LIST;
-        // At most 10000 rows, the limit of one getList().
-        foreach (array_chunk(array_slice($ids, 0, 10000), 100) as $some) {
+        // The oldest rows. HostManagement::pendingAgents() says when more wait.
+        foreach (array_chunk(array_slice($ids, 0, FOGManagerController::MAX_ROWS), 100) as $some) {
             $pending = self::getList('agentenrollment', ['id' => $some, 'state' => 'pending'], 'AND', 'id');
             // Position in $rows => the MACs of an identity conflict.
             $conflicts = [];
@@ -7559,7 +7555,9 @@ class Route extends FOGBase
     }
     /**
      * The part of a very large identity that the admin's list shows: the
-     * fields that enrollment reads, each cut.
+     * fields that enrollment reads, each cut. The limits are in bytes, because
+     * one character can use four. A MAC is 17 bytes. Control characters go,
+     * because each one uses six bytes in the answer.
      *
      * @param array $identity the decoded identity the agent sent
      *
@@ -7567,13 +7565,16 @@ class Route extends FOGBase
      */
     private static function _cutIdentity(array $identity)
     {
-        $cut = static function ($value) {
-            return is_string($value) ? mb_substr($value, 0, 128) : '';
-        };
         $short = [];
         foreach (array_merge(array_keys(\FOG\Agent\Enrollment::IDENTITY_MAP), ['macs']) as $key) {
             if (isset($identity[$key])) {
-                $most = 'macs' === $key ? \FOG\Agent\MachineIdentity::MAX_MACS : \FOG\Base\SmbiosIdentity::MEMORY_INSTANCES;
+                $isMac = 'macs' === $key;
+                $most = $isMac ? \FOG\Agent\MachineIdentity::MAX_MACS : \FOG\Base\SmbiosIdentity::MEMORY_INSTANCES;
+                $cut = static function ($value) use ($isMac) {
+                    return is_string($value)
+                        ? (string)preg_replace('/[\x00-\x1f]/', '', mb_strcut($value, 0, $isMac ? 17 : 128))
+                        : '';
+                };
                 // A list the agent sent as an object has keys of any length.
                 $short[$key] = is_array($identity[$key])
                     ? array_map($cut, array_values(array_slice($identity[$key], 0, $most)))
@@ -7606,40 +7607,18 @@ class Route extends FOGBase
         if (count($macs) < 1) {
             return [];
         }
-        $owner = self::_classVars('macaddressassociation');
-        $host = self::_classVars('host');
-        $rows = self::_rowsOrNull(
-            sprintf(
-                'SELECT `%1$s` AS `mac`, `%2$s` AS `id`, `%3$s` AS `name` FROM `%4$s`'
-                . ' LEFT JOIN `%5$s` ON `%6$s` = `%2$s`'
-                . " WHERE `%7\$s` = 0 AND `%2\$s` > 0 AND `%1\$s` IN ('%8\$s')",
-                $owner['databaseFields']['mac'],
-                $owner['databaseFields']['hostID'],
-                $host['databaseFields']['name'],
-                $owner['databaseTable'],
-                $host['databaseTable'],
-                $host['databaseFields']['id'],
-                $owner['databaseFields']['pending'],
-                implode("','", array_keys($macs))
-            )
-        );
-        if (null === $rows) {
+        $held = \FOG\Agent\MachineIdentity::macOwners(array_keys($macs));
+        if (null === $held) {
             throw new \RuntimeException(
                 'the hosts of the MAC addresses could not be read',
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
             );
         }
-        $seen = array_flip(self::_visibleMembers('host', array_map('intval', array_column($rows, 'id'))));
-        $held = [];
-        foreach ($rows as $row) {
-            if (isset($seen[(int)$row['id']])) {
-                $held[strtolower($row['mac'])] = ['id' => (int)$row['id'], 'name' => (string)$row['name']];
-            }
-        }
+        $seen = array_flip(self::_visibleMembers('host', array_column($held, 'id')));
         $named = [];
         foreach ($requests as $key => $sent) {
             foreach ($sent as $mac) {
-                if (isset($held[$mac])) {
+                if (isset($held[$mac], $seen[$held[$mac]['id']])) {
                     $named[$key][$held[$mac]['id']] = $held[$mac];
                 }
             }

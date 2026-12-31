@@ -615,7 +615,7 @@ class Enrollment extends FOGBase
      */
     private static function _resolve(array $identity, array $macs, $os)
     {
-        if (count((array)($identity['macs'] ?? [])) > MachineIdentity::MAX_MACS) {
+        if (null === MachineIdentity::sentMacs($identity['macs'] ?? [])) {
             return [0, self::REASON_CONFLICT];
         }
         $smbiosID = null;
@@ -702,8 +702,8 @@ class Enrollment extends FOGBase
         if (empty($meta['required'])) {
             return;
         }
-        $mayBeMac = !$auto || self::REASON_UNKNOWN === $row->get('reason');
-        $resolved = MachineIdentity::resolve($identity, true, $mayBeMac ? (int)$row->get('hostID') : 0);
+        $macMayNameBoundHost = !$auto || self::REASON_UNKNOWN === $row->get('reason');
+        $resolved = MachineIdentity::resolve($identity, true, $macMayNameBoundHost ? (int)$row->get('hostID') : 0);
         if ('resolved' !== $resolved['status'] || $resolved['host_id'] !== (int)$row->get('hostID')) {
             throw new \RuntimeException('enrollment_identity_unresolved', 409);
         }

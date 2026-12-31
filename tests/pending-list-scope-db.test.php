@@ -592,13 +592,68 @@ $got = siteWalkRun(__FILE__, $pdo, 1, $agentRoute);
 $rows = array_column((array)(json_decode($got['body'], true)['data'] ?? []), 'identity', 'id');
 $t->check(
     'a list with long keys is cut, got ' . strlen((string)json_encode($rows[3000] ?? null)) . ' bytes',
-    ['macs' => ['02:00:00:00:00:04', str_repeat('m', 128)]] === ($rows[3000] ?? null)
+    ['macs' => ['02:00:00:00:00:04', str_repeat('m', 17)]] === ($rows[3000] ?? null)
 );
 $t->check('so is a text field sent as a list', ['system_uuid' => ['u'], 'macs' => []] === ($rows[3001] ?? null));
 $t->check(
     'the identity of an agent is as it was, byte for byte',
     false !== strpos($got['body'], '"identity":' . json_encode(json_decode($agent, true), JSON_UNESCAPED_UNICODE) . ',')
 );
+// Adds requests with one identity, from id 4000 on.
+$copies = static function ($count, array $identity, $reason) use ($pdo, $add) {
+    $add->execute([4000, null, 'e4000', json_encode($identity), $reason]);
+    for ($have = 1; $have < $count; $have *= 2) {
+        $pdo->exec(
+            'INSERT INTO `agentEnrollment` (`aeID`, `aeFingerprint`, `aeCSR`, `aeIdentity`, `aeState`, `aeReason`) '
+            . "SELECT `aeID` + $have, CONCAT('e', `aeID` + $have), 'csr', `aeIdentity`, 'pending', `aeReason` "
+            . 'FROM `agentEnrollment` WHERE `aeID` BETWEEN 4000 AND ' . (3999 + min($have, $count - $have))
+        );
+    }
+};
+// One character can use four bytes, and twelve in the answer.
+$seed();
+$copies(6000, ['system_serial' => str_repeat('😀', 40), 'macs' => array_fill(0, 42, str_repeat('😀', 128))], 'unknown-host');
+foreach (['the page' => $agentPage, 'the REST route' => $agentRoute] as $where => $request) {
+    $got = siteWalkRun(__FILE__, $pdo, 1, $request + $limit);
+    $rows = array_column((array)(json_decode($got['body'], true)['data'] ?? []), 'identity', 'id');
+    $t->check(
+        "6000 requests with 42 long texts as MACs are listed on $where, got " . count($rows) . ' ' . substr($got['body'], -120),
+        ['system_serial' => str_repeat('😀', 32), 'macs' => array_fill(0, 42, '😀😀😀😀')] === ($rows[9999] ?? null)
+    );
+}
+// A control character uses six bytes in the answer.
+$long = str_repeat("\x01", 128);
+$seed();
+$copies(9900, ['system_serial' => "S$long", 'memory_serials' => array_fill(0, 8, $long), 'macs' => array_fill(0, 64, substr($long, 0, 17)), 'x' => str_repeat('k', 3000)], 'unknown-host');
+$got = siteWalkRun(__FILE__, $pdo, 1, $agentPage + $limit);
+$rows = array_column((array)(json_decode($got['body'], true)['data'] ?? []), 'identity', 'id');
+$t->check(
+    '9900 requests of control characters are listed, got ' . count($rows) . ' ' . substr($got['body'], -120),
+    ['system_serial' => 'S', 'memory_serials' => array_fill(0, 8, ''), 'macs' => array_fill(0, 64, '')] === ($rows[13899] ?? null)
+);
+// The page says when more requests wait than the list shows (#4534). A
+// limited person learns nothing about the requests of other sites.
+$waiting = $page(HostManagement::class, 'pendingAgents');
+$line = 'Only the oldest 10,000 requests are shown. Deny the ones that you do not know to see the rest.';
+$most = \FOG\Base\FOGManagerController::MAX_ROWS;
+$seed();
+$base = (int)$pdo->query("SELECT COUNT(*) FROM `agentEnrollment` WHERE `aeState` = 'pending'")->fetchColumn();
+foreach ([
+    'at the limit' => [$most - $base, '02:00:00:00:00:02', 1, 0],
+    'over it' => [$most - $base + 1, '02:00:00:00:00:02', 1, 1],
+    'over it, all of another site' => [$most + 1, '02:00:00:00:00:02', 2, 0],
+    'over it, of the own site' => [$most + 1, '02:00:00:00:00:04', 2, 1],
+] as $what => list($count, $mac, $userID, $times)) {
+    $seed();
+    $copies($count, ['macs' => [$mac]], 'unknown-host');
+    $got = siteWalkRun(__FILE__, $pdo, $userID, $waiting + $limit);
+    $t->check(
+        "user $userID, $what: the page prints the line $times times, got " . substr_count($got['body'], $line) . ' in ' . substr($got['body'], 0, 200),
+        $times === substr_count($got['body'], $line) && false !== strpos($got['body'], 'id="dataTable"')
+    );
+}
+$got = siteWalkRun(__FILE__, $pdo, 2, $agentRoute + $limit);
+$t->check('the list stops at the limit, got ' . count((array)$got['ids']), $most === count((array)$got['ids']));
 
 if ('--capture' === ($argv[1] ?? '')) {
     file_put_contents($fixture, json_encode($captured, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");

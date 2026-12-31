@@ -1341,6 +1341,18 @@ class HostManagement extends FOGPage
         echo '</h4>';
         echo '</div>';
         echo '<div class="card-body">';
+        // The list stops at MAX_ROWS (#4534). The count follows the site rule
+        // of the list, so it says nothing about the requests of other sites.
+        if (Route::getVisibleCount('agentenrollment', ['state' => 'pending']) > FOGManagerController::MAX_ROWS) {
+            echo '<div class="alert alert-warning">';
+            echo \Initiator::e(
+                sprintf(
+                    _('Only the oldest %s requests are shown. Deny the ones that you do not know to see the rest.'),
+                    number_format(FOGManagerController::MAX_ROWS)
+                )
+            );
+            echo '</div>';
+        }
         $this->render(12, 'dataTable', $buttons);
         echo '</div>';
         echo '<div class="card-footer">';
