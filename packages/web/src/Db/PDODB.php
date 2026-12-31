@@ -554,7 +554,7 @@ class PDODB extends DatabaseManager
             // Outside the transaction it belongs to, this statement would
             // commit by itself. Not logged: the statement that lost the
             // transaction was.
-            $lost = self::_lostTransaction();
+            $lost = self::lostTransaction();
             if (null !== $lost) {
                 $this->lastErrorInfo = (array)$lost->errorInfo;
                 $this->errorCode = $lost->errorInfo[1] ?? false;
@@ -799,12 +799,13 @@ class PDODB extends DatabaseManager
     private static $_txLinkUsed = false;
 
     /**
-     * What ended the open transaction early.
+     * What ended the open transaction early. Public for a caller that catches
+     * the errors of its parts and would go on (#4508).
      *
      * @return \PDOException|null null when the transaction is alive, or when
      *                            none is open
      */
-    private static function _lostTransaction()
+    public static function lostTransaction()
     {
         if (self::$_txOpen
             && (self::$_txLinkUsed || self::$_link !== self::$_txLink)
@@ -812,6 +813,18 @@ class PDODB extends DatabaseManager
             self::_probeTransaction();
         }
         return self::$_txOpen ? self::$_txLost : null;
+    }
+
+    /**
+     * Why the current connection cannot hold the open transaction.
+     *
+     * @return string '' when it is the connection the transaction began on
+     */
+    private static function _linkReplaced()
+    {
+        return self::$_link && self::$_link === self::$_txLink
+            ? ''
+            : 'the database connection was replaced';
     }
 
     /**
@@ -847,9 +860,8 @@ class PDODB extends DatabaseManager
             return;
         }
         $savepoint = 'SAVEPOINT ' . self::TX_SAVEPOINT;
-        if (!self::$_link || self::$_link !== self::$_txLink) {
-            $why = 'the database connection was replaced';
-        } else {
+        $why = self::_linkReplaced();
+        if ('' === $why) {
             list($code, $why) = self::_ask($release ? "RELEASE $savepoint" : 'SET TRANSACTION READ WRITE');
             $alive = $code === ($release ? 0 : 1568);
             // 2014: a result is still being read, so nothing was asked.
@@ -1189,10 +1201,8 @@ class PDODB extends DatabaseManager
                         $after(false);
                     };
                 }
-                list($code, $why) = self::$_link && self::$_link === self::$_txLink
-                    ? self::_ask("ROLLBACK TO SAVEPOINT $name")
-                    : [-1, 'the database connection was replaced'];
-                if (0 !== $code) {
+                $why = self::_linkReplaced() ?: self::_ask("ROLLBACK TO SAVEPOINT $name")[1];
+                if ('' !== $why) {
                     $this->loseTransaction($why);
                 }
                 throw $e;
@@ -1228,18 +1238,6 @@ class PDODB extends DatabaseManager
             self::$_txLost = $lost;
         }
         return $lost;
-    }
-
-    /**
-     * What ended the open transaction early, for a caller that catches the
-     * errors of its parts and would go on (#4508).
-     *
-     * @return \PDOException|null null when the transaction is alive, or when
-     *                            none is open
-     */
-    public function lostTransaction()
-    {
-        return self::_lostTransaction();
     }
 
     /**
@@ -1812,7 +1810,7 @@ class PDODB extends DatabaseManager
     public function link()
     {
         $this->_connect(true);
-        $lost = self::_lostTransaction();
+        $lost = self::lostTransaction();
         if (null !== $lost) {
             throw $lost;
         }

@@ -6785,6 +6785,20 @@ abstract class FOGPage extends FOGBase
         return (string)(new StorageGroup($sgid))->get('name');
     }
     /**
+     * Throws what ended the transaction of the caller, if it is lost.
+     *
+     * @throws \PDOException when it cannot commit any more
+     *
+     * @return void
+     */
+    private static function _throwIfTransactionLost()
+    {
+        $lost = self::$DB->lostTransaction();
+        if (null !== $lost) {
+            throw $lost;
+        }
+    }
+    /**
      * Imports a CSV or JSON text into this page's class.
      *
      * The one import both the Import page (importPost()) and the REST API
@@ -7486,10 +7500,7 @@ abstract class FOGPage extends FOGBase
                 if (null !== $rowError) {
                     // In the transaction of a caller that can only roll back
                     // now, no later row can be stored (#4508).
-                    $lost = self::$DB->lostTransaction();
-                    if (null !== $lost) {
-                        throw $lost;
-                    }
+                    self::_throwIfTransactionLost();
                     if ($Item instanceof Host && $Item->isKeptHalfMade()) {
                         // The new host is in the database all the same.
                         $rowSaved = true;
@@ -7575,10 +7586,7 @@ abstract class FOGPage extends FOGBase
             }
         } catch (\Exception $e) {
             // Not a refusal: the transaction of the caller is gone (#4508).
-            $lost = self::$DB->lostTransaction();
-            if (null !== $lost) {
-                throw $lost;
-            }
+            self::_throwIfTransactionLost();
             // Every refusal in this import is the caller's: 400.
             list($code, $body) = self::importFailure($e, false);
             $hook = 'IMPORT_FAILED';
