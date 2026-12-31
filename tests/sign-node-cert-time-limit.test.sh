@@ -61,6 +61,39 @@ fi
 compgen -G "$WORK/top/.fog-sign-*" >/dev/null \
     && bad "the work directory is removed" || ok "the work directory is removed"
 
+# timeout signals the helper, then its process group. The second signal can
+# arrive during the cleanup (#4566): this rm sends it to the helper and itself.
+real_rm="$(command -v rm)"
+cat > "$WORK/bin/rm" <<EOF
+#!/bin/bash
+if [[ \$1 == -rf ]]; then
+    echo again >> "$WORK/again"
+    kill -TERM "\$PPID" \$\$
+fi
+exec "$real_rm" "\$@"
+EOF
+chmod +x "$WORK/bin/rm"
+out="$(PATH="$WORK/bin:$PATH" "$WORK/helper.sh" agent "$id" 2>&1)"
+status=$?
+"$real_rm" -f "$WORK/bin/rm"
+[[ $status == 124 && -s $WORK/again ]] && ok "a second signal arrives in the cleanup" \
+    || bad "a second signal arrives in the cleanup (got $status: $out)"
+compgen -G "$WORK/top/.fog-sign-*" >/dev/null \
+    && bad "the work directory is removed after a second signal" \
+    || ok "the work directory is removed after a second signal"
+
+# A name that exists is not the helper's to use or to remove.
+mkdir "$WORK/top/.fog-sign-taken"
+echo keep > "$WORK/top/.fog-sign-taken/file"
+printf '#!/bin/bash\necho %q\n' "$WORK/top/.fog-sign-taken" > "$WORK/bin/mktemp"
+chmod +x "$WORK/bin/mktemp"
+out="$(PATH="$WORK/bin:$PATH" "$WORK/helper.sh" agent "$id" 2>&1)"
+status=$?
+[[ $status == 1 && $out == *"could not create a working directory"* \
+    && $(ls -A "$WORK/top/.fog-sign-taken") == file ]] \
+    && ok "a directory that exists is refused and kept" \
+    || bad "a directory that exists is refused and kept (got $status: $out)"
+
 echo
 echo "  $PASS passed, $FAIL failed"
 ((FAIL == 0))
