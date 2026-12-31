@@ -1679,21 +1679,23 @@ class SnapinManagement extends FOGPage
                 // move aside.
                 $assertFileFree();
                 Snapin::takeBackDeletes([$snapinfile], $group, $StorageNode);
+                // Read before the file moves: nothing may throw between the
+                // move and the pending record that puts it back.
+                $oldfile = $this->obj->get('file');
+                $storagegroups = $this->obj->get('storagegroups');
+                if (self::$FOGSSH->exists($dest)) {
+                    $aside = $dest . '.fogold-' . $rand;
+                    if (!Snapin::moveAside($StorageNode, $dest, $aside)) {
+                        throw new \Exception(
+                            _('Failed to move the existing snapin file aside')
+                            . ': ' . $dest
+                        );
+                    }
+                }
             } catch (\Throwable $e) {
                 Snapin::removeUploadTemp($StorageNode, $tmp);
                 self::$FOGSSH->disconnect();
                 throw $e;
-            }
-            if (self::$FOGSSH->exists($dest)) {
-                $aside = $dest . '.fogold-' . $rand;
-                if (!self::$FOGSSH->sftp_rename($dest, $aside)) {
-                    Snapin::removeUploadTemp($StorageNode, $tmp);
-                    self::$FOGSSH->disconnect();
-                    throw new \Exception(
-                        _('Failed to move the existing snapin file aside')
-                        . ': ' . $dest
-                    );
-                }
             }
             $this->_pendingSnapinFile = [
                 'tmp' => $tmp,
@@ -1702,9 +1704,9 @@ class SnapinManagement extends FOGPage
                 'file' => $snapinfile,
                 'group' => $group,
                 'node' => $StorageNode,
-                'oldfile' => $this->obj->get('file'),
-                'nameChanged' => $snapinfile != $this->obj->get('file'),
-                'storagegroups' => $this->obj->get('storagegroups')
+                'oldfile' => $oldfile,
+                'nameChanged' => $snapinfile != $oldfile,
+                'storagegroups' => $storagegroups
             ];
         }
         $this->obj
@@ -1916,7 +1918,14 @@ class SnapinManagement extends FOGPage
                 global $tab;
                 switch ($tab) {
                     case 'snapin-general':
-                        $this->snapinGeneralPost();
+                        try {
+                            $this->snapinGeneralPost();
+                        } catch (\Throwable $e) {
+                            // A throw after the move-aside: the old file
+                            // goes back, as after a refused save.
+                            $this->_abandonSnapinUpload();
+                            throw $e;
+                        }
                         break;
                     case 'snapin-storagegroup':
                         $loaded = $this->obj;
@@ -1988,14 +1997,34 @@ class SnapinManagement extends FOGPage
                 $pending['node'],
                 (int)$this->obj->get('id')
             );
-            if ($taken || !self::$FOGSSH->sftp_rename($tmp, $dest)) {
+            try {
+                $moved = !$taken && self::$FOGSSH->sftp_rename($tmp, $dest);
+            } catch (\Throwable $e) {
+                Snapin::logKeptUpload($pending['node'], $tmp, $e->getMessage());
+                if (null !== $pending['old']) {
+                    Snapin::restoreAfterThrow(
+                        $pending['node'],
+                        $pending['old'],
+                        $dest,
+                        $e->getMessage()
+                    );
+                }
+                throw $e;
+            }
+            if (!$moved) {
+                Snapin::logKeptUpload(
+                    $pending['node'],
+                    $tmp,
+                    // fileNamedAtLocation() answers true when its read fails.
+                    $taken ? 'another snapin names the file, or FOG could not check' : 'the rename answered false'
+                );
                 // Put the original back; the row is saved, so the failure
                 // is still reported, naming the uploaded file -- and the
                 // original too, if putting it back failed as well.
                 // One whole-sentence msgid per case, with numbered
                 // placeholders, so a translator can place each path (#2827).
                 if (null !== $pending['old']
-                    && !self::$FOGSSH->sftp_rename($pending['old'], $dest)
+                    && !Snapin::restoreReplacedFile($pending['node'], $pending['old'], $dest)
                 ) {
                     throw new \Exception(
                         sprintf(
@@ -2017,8 +2046,8 @@ class SnapinManagement extends FOGPage
             }
             if (null !== $pending['old']) {
                 // The moved-aside original; a failure leaves a stray file
-                // only.
-                self::$FOGSSH->unlinkFile($pending['old']);
+                // only, so it is logged and the save stays a success.
+                Snapin::removeReplacedFile($pending['node'], $pending['old']);
             }
         } finally {
             self::$FOGSSH->disconnect();
@@ -2085,32 +2114,10 @@ class SnapinManagement extends FOGPage
         Snapin::removeUploadTemp($pending['node'], $pending['tmp']);
         // The caller reports the save's own outcome (a 409 or a failure),
         // so a failure to put the original back cannot ride that response.
-        // It is logged instead, naming where the original file now sits,
-        // because the row still names $dest.
-        $restored = true;
-        try {
-            if (null !== $pending['old']) {
-                $restored = (bool)self::$FOGSSH->sftp_rename(
-                    $pending['old'],
-                    $pending['dest']
-                );
-            }
-        } catch (\Throwable $e) {
-            $restored = false;
-        }
-        // error_log(), not self::error(): that is gated on FOG_LOG_ERROR,
-        // which is off by default, so the line would be dropped on a stock
-        // install -- the case it exists to report. Same reason as the
-        // listener-skip log in FOGBase.
-        if (!$restored) {
-            error_log(
-                sprintf(
-                    'FOG: snapin edit refused, and the original file could not'
-                    . ' be put back: it remains at %s, expected at %s',
-                    $pending['old'],
-                    $pending['dest']
-                )
-            );
+        // restoreReplacedFile() logs it instead, naming where the original
+        // file now sits, because the row still names $dest.
+        if (null !== $pending['old']) {
+            Snapin::restoreReplacedFile($pending['node'], $pending['old'], $pending['dest']);
         }
         self::$FOGSSH->disconnect();
     }
