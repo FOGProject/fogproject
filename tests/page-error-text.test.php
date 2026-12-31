@@ -19,6 +19,42 @@ require_once __DIR__ . '/lib/problem-cgi.php';
 
 const FOR_API = 'An internal error occurred. Quote the reference in instance to the administrator.';
 const FOR_PAGE = 'An internal error occurred. Give the reference to your administrator.';
+const DRIVER = "SQLSTATE[42S02]: Table 'x.snapinAssoc' doesn't exist";
+
+/**
+ * Runs a statement that the database refuses. The fake keeps the error, as
+ * PDODB does outside a transaction.
+ *
+ * @param string $what which writer or reader
+ *
+ * @return void
+ */
+function refusedStatement($what)
+{
+    $db = FogTestHarness::getStatic('FOGBase', 'DB');
+    $db->responder = static function ($sql) use ($db) {
+        $db->error = false;
+        if (preg_match('/^(INSERT INTO `taskLog`|SELECT `x`|SELECT `gpmID`|DROP TABLE)/', $sql)) {
+            $db->error = 'Failed to query: Error: ' . DRIVER . "\nSQL: $sql\nParams: bound-value";
+            $db->lastErrorInfo = ['40001', 1213, DRIVER];
+        }
+        return null;
+    };
+    switch ($what) {
+        case 'batch':
+            (new \FOG\Managers\TaskLogManager())->insertBatch(['taskID'], [[1]]);
+            break;
+        case 'resolver':
+            FogTestHarness::callStatic('Resolver', '_rows', ['SELECT `x`']);
+            break;
+        case 'wake':
+            (new \FOG\Managers\GroupPowerManagementManager())->wakeGrants();
+            break;
+        case 'mac list':
+            FogTestHarness::callStatic('FOGConfigurationPage', '_queryMacList', ['DROP TABLE `x`']);
+            break;
+    }
+}
 
 if (isset($_GET['case'])) {
     FogTestHarness::boot('page-error-text-child');
@@ -72,6 +108,38 @@ if (isset($_GET['case'])) {
                         case 'plain text':
                             Route::sendResponse(503, 'ssh 192.0.2.9: refused');
                             break;
+                        case 'batch':
+                        case 'resolver':
+                        case 'wake':
+                        case 'mac list':
+                            refusedStatement((string)getenv('PROBE_FAIL'));
+                            break;
+                        case 'transaction':
+                            // The real transaction() on a double that refuses
+                            // the statement, as query() does inside one.
+                            FogTestHarness::setStatic('PDODB', '_link', new class () {
+                                public function exec($sql)
+                                {
+                                    return 0;
+                                }
+                            });
+                            $db = new class () extends \FOG\Db\PDODB {
+                                public $error = false;
+                                public function __construct()
+                                {
+                                }
+                                public function query($sql, $data = [], $paramvals = [])
+                                {
+                                    if (0 === strpos($sql, 'INSERT')) {
+                                        throw new \PDOException(DRIVER);
+                                    }
+                                    return $this;
+                                }
+                            };
+                            $db->transaction(static function () use ($db) {
+                                $db->query('INSERT INTO `x`');
+                            });
+                            break;
                         default:
                             FogTestHarness::callStatic('Route', '_sendCaught', [new \PDOException('SQLSTATE[42S22]')]);
                     }
@@ -120,6 +188,47 @@ if (isset($_GET['case'])) {
                 }
                 FogTestHarness::callStatic('FOGPage', 'jsonSend', [400, json_encode(['error' => $e->getMessage(), 'title' => 'Fail'])]);
             }
+            break;
+        case 'a legacy client':
+            FogTestHarness::getStatic('FOGBase', 'DB')->responder = static function ($sql) {
+                // Each of the nine modules is on.
+                return false !== strpos($sql, 'globalSettings')
+                    ? array_fill(0, 9, ['settingValue' => '1'])
+                    : null;
+            };
+            new class (false, false, true) extends \FOG\Client\FOGClient {
+                public $shortName = 'printermanager';
+
+                /**
+                 * The answer of a module.
+                 *
+                 * @return void
+                 */
+                public function json()
+                {
+                    throw new \PDOException(DRIVER);
+                }
+            };
+            break;
+        case 'refused statements':
+            // What each one throws, and what a computer at the end of a
+            // registration and the legacy client show for it.
+            $answer = [];
+            foreach (['batch', 'resolver', 'wake', 'mac list'] as $what) {
+                try {
+                    refusedStatement($what);
+                } catch (\Exception $e) {
+                    $answer[$what] = [
+                        get_class($e),
+                        \FOG\Db\PDODB::askedToRestart($e),
+                        $e->getMessage()
+                    ];
+                }
+            }
+            FogTestHarness::setStatic('FOGBase', 'Host', new \FOG\Items\Host());
+            $answer['registration'] = FogTestHarness::callStatic('Registration', '_failureText', [new \PDOException(DRIVER)]);
+            $answer['a refusal'] = FogTestHarness::callStatic('Registration', '_failureText', [new \Exception('No.')]);
+            echo json_encode($answer);
             break;
         case 'an import':
             // Row 1 names a host, and the read of the list of hosts fails.
@@ -305,9 +414,47 @@ foreach (['no code', 'another code', 'plain text'] as $fail) {
     );
 }
 
+// The text of the database driver, outside a transaction and inside one.
+foreach (['batch', 'resolver', 'wake', 'mac list', 'transaction'] as $fail) {
+    $got = problemCgi(__FILE__, 'a page catch', ['PROBE_FAIL' => $fail]);
+    $t->check(
+        "a page catch of a refused statement, $fail: the generic text and the reference, got {$got['body']}",
+        '{"error":"' . FOR_PAGE . '","title":"Fail","code":"server.internal","instance":"urn:fog:request:ID"}' === $json($got)
+    );
+    $t->check(
+        "a page catch of a refused statement, $fail: the log has the reference and the full text",
+        $inLog($got) && false !== strpos($got['log'], DRIVER)
+    );
+    $got = problemCgi(__FILE__, 'no page catch', ['PROBE_FAIL' => $fail, 'PROBE_NODE' => 'host']);
+    $t->check(
+        "no page catch of a refused statement, $fail: a 500 without its text, got {$got['status']} {$got['body']}",
+        500 === $got['status'] && false === strpos($got['body'], 'SQLSTATE') && false !== strpos($got['log'], DRIVER)
+    );
+}
+$got = problemCgi(__FILE__, 'a legacy client');
+$t->check(
+    "the legacy client: the sentence and the reference, got {$got['body']}",
+    FOR_PAGE . ' Reference: ID' === $json($got) && $inLog($got)
+);
+$got = problemCgi(__FILE__, 'refused statements');
+$answer = (array)json_decode($got['body'], true);
+foreach (['batch', 'resolver', 'wake', 'mac list'] as $what) {
+    list($class, $again, $text) = ($answer[$what] ?? []) + ['', false, ''];
+    $t->check(
+        "a refused statement, $what: a PDOException with the code of the server and no bound value, got $class $text",
+        'PDOException' === $class && true === $again
+        && false !== strpos($text, DRIVER) && false === strpos($text, 'bound-value')
+    );
+}
+$t->check(
+    'the end of a registration: the sentence and the reference, got ' . ($answer['registration'] ?? $got['body']),
+    FOR_PAGE . ' Reference: ID' === preg_replace('/[0-9a-f]{32}/', 'ID', (string)($answer['registration'] ?? ''))
+    && 'No.' === ($answer['a refusal'] ?? '')
+);
+
 // ---- A page that puts the text in a text of its own.
 $joined = FOR_PAGE . ' Reference: ID';
-foreach (['' => $joined, 'no code' => $joined, 'plain text' => $joined, 'refused' => 'No <b>such</b> image.'] as $fail => $want) {
+foreach (['' => $joined, 'batch' => $joined, 'transaction' => $joined,'no code' => $joined, 'plain text' => $joined, 'refused' => 'No <b>such</b> image.'] as $fail => $want) {
     $got = problemCgi(__FILE__, 'a page catch', ['PROBE_FAIL' => $fail, 'PROBE_JOIN' => '1']);
     $t->check(
         "a joined text, $fail: the sentence, got {$got['body']}",

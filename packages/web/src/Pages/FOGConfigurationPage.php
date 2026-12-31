@@ -2437,14 +2437,14 @@ class FOGConfigurationPage extends FOGPage
     /**
      * Throws when the database refused the last statement. query() does not.
      *
-     * @throws \Exception
+     * @throws \PDOException
      *
      * @return void
      */
     private static function _throwMacListError()
     {
         if (self::$DB->error) {
-            throw new \Exception((string)self::$DB->error);
+            throw self::statementRefused();
         }
     }
     /**

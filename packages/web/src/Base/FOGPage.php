@@ -5036,7 +5036,7 @@ abstract class FOGPage extends FOGBase
                 $array
             );
         } catch (\Exception $e) {
-            echo $e->getMessage();
+            echo $e instanceof \PDOException ? self::errorSentence($e) : $e->getMessage();
         }
         exit;
     }

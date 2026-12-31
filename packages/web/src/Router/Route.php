@@ -20669,12 +20669,13 @@ class Route extends FOGBase
             if (!ConstraintViolation::isRefusal($error)) {
                 throw new \PDOException(self::stripQueryDebug($error));
             }
-            // The raw fallback goes into the response body, so without
-            // PDODB's debug tail and the bound values it prints.
-            throw new \Exception(
-                $explained ?? self::stripQueryDebug($error),
-                HTTPResponseCodes::HTTP_CONFLICT
-            );
+            if (null === $explained) {
+                // A constraint of a plugin, or one made by hand. The text of
+                // the driver names the tables, so it goes to the log.
+                Problem::logInternal(self::stripQueryDebug($error), 'delete refused');
+                $explained = _('Cannot delete this record because another record still refers to it. Reassign or remove it first.');
+            }
+            throw new \Exception($explained, HTTPResponseCodes::HTTP_CONFLICT);
         }
 
         // The query result, not self::$DB -- they are the same object,

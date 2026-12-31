@@ -15,6 +15,9 @@
 
 namespace FOG\Db;
 
+use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Problem;
+
 /**
  * PDODB, the database connector.
  *
@@ -1151,6 +1154,10 @@ class PDODB extends DatabaseManager
             } catch (\Throwable $e) {
                 self::_closeTransaction();
                 $this->_rollBackOrDrop();
+                if ($e instanceof \PDOException) {
+                    // A page often has only the message (#4556).
+                    Problem::noteThrown(HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, $e->getMessage());
+                }
                 throw $e;
             } finally {
                 // Not --: rollBackOpen() may have set it to 0 already.
