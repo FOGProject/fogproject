@@ -13,6 +13,7 @@
 
 namespace FOG\Managers;
 
+use FOG\Agent\MachineIdentity;
 use FOG\Base\FOGManagerController;
 use FOG\Base\SmbiosIdentity;
 use FOG\Exception\MacTie;
@@ -107,9 +108,13 @@ class HostManager extends FOGManagerController
      *
      * Every mode but `off` asks the hardware identity. A unique match on a
      * tied host is the answer. A match on another host counts only when
-     * $outside says so. No answer means that a person must decide: the caller
-     * then refuses, and never picks one of the tied hosts. One line in the
-     * error log names the tied hosts and what decided.
+     * $outside says so. No match counts when the serial that the computer
+     * reports contradicts the one of that host: a copied UUID names a host
+     * that this computer is not (MachineIdentity::serialClash()).
+     *
+     * No answer means that a person must decide: the caller then refuses, and
+     * never picks one of the tied hosts. One line in the error log names the
+     * tied hosts and what decided.
      *
      * @param MacTie    $tie     the tie that getHostByMacAddresses() threw
      * @param array     $ids     field => decoded value, keyed by
@@ -123,12 +128,12 @@ class HostManager extends FOGManagerController
      */
     public static function settleMacTie(MacTie $tie, array $ids, $source, $outside = null)
     {
-        $mode = strtolower(
-            trim((string)self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))
-        );
-        $reads = in_array($mode, SmbiosIdentity::MODES, true);
+        $mode = SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
+        $reads = 'off' !== $mode;
         $smbiosID = $reads ? (int)self::resolveHostBySmbios($ids) : 0;
+        $clash = MachineIdentity::serialClash($smbiosID, SmbiosIdentity::usable($ids));
         $counts = $smbiosID > 0
+            && null === $clash
             && (in_array($smbiosID, $tie->hostIDs, true)
             || ($outside ?? SmbiosIdentity::enforces($mode)));
         $name = function ($hostID) {
@@ -143,13 +148,14 @@ class HostManager extends FOGManagerController
         } elseif ($smbiosID < 1) {
             $found = 'SMBIOS resolved no host';
         } else {
-            $found = 'SMBIOS resolved ' . $name($smbiosID);
+            $found = 'SMBIOS resolved ' . $name($smbiosID)
+                . (null === $clash ? '' : ", but its $clash contradicts the firmware");
         }
         error_log(
             sprintf(
                 'FOG host identity (%s, %s): MAC %s tied between %s; %s; %s',
                 $source,
-                $reads ? $mode : 'off',
+                $mode,
                 implode(',', $tie->macs),
                 implode(', ', array_map($name, $tie->hostIDs)),
                 $found,
@@ -165,12 +171,17 @@ class HostManager extends FOGManagerController
      *
      * @param array|string $macs the macs to search for the host; a bare
      *                            string or a stringable is wrapped
+     * @param bool         $anyTie also throw when several hosts match and
+     *                            none of them by its primary MAC. Without it
+     *                            that finds no host, as an unknown MAC does:
+     *                            the FOG Client then goes by its host name
      *
-     * @throws MacTie when several hosts hold the same highest number of them
+     * @throws MacTie when more than one host has its primary MAC among them,
+     *                and several hosts hold the same highest number of them
      *
      * @return void
      */
-    public function getHostByMacAddresses($macs)
+    public function getHostByMacAddresses($macs, $anyTie = false)
     {
         self::$Host = new Host();
         if (!is_array($macs)) {
@@ -221,6 +232,14 @@ class HostManager extends FOGManagerController
             $macs = (array)$macs;
 
             if (count($MACHost ?? []) < 1) {
+                if ($anyTie) {
+                    throw new MacTie(
+                        _('Unable to determine the suspected true host') . ': '
+                        . implode(', ', $matched),
+                        $matched,
+                        $macs
+                    );
+                }
                 return;
             }
             if (count($MACHost ?? []) > 1 && count($macs ?? []) > 0) {

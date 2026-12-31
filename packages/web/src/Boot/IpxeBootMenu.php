@@ -6522,11 +6522,7 @@ class IpxeBootMenu extends BootMenuBase
             return true;
         }
         $ids = self::_requestedIdentity();
-        $firmware = in_array(
-            strtolower(trim((string)self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))),
-            SmbiosIdentity::MODES,
-            true
-        );
+        $firmware = 'off' !== SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
         // resolveHostBySmbios() never answers a pending host.
         if ($firmware
             && strlen(implode('', $ids))
@@ -8096,10 +8092,8 @@ class IpxeBootMenu extends BootMenuBase
     private static function _applySmbiosIdentity()
     {
         $smbios = self::_requestedIdentity();
-        $mode = strtolower(
-            trim((string)self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))
-        );
-        if (!in_array($mode, SmbiosIdentity::MODES, true)) {
+        $mode = SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
+        if ('off' === $mode) {
             return;
         }
         if (!strlen(implode('', $smbios))) {

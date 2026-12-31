@@ -57,15 +57,17 @@ class MacTie extends \Exception
 
     /**
      * The text for the computer that asked. It is not signed in, so the text
-     * names no host.
+     * names no host. Each sentence fits on one line of a boot screen.
      *
      * @return string[] one sentence each
      */
     public static function publicText(): array
     {
         return [
-            _('FOG cannot tell which host this computer is: its MAC addresses belong to more than one host.'),
-            _('An administrator must correct the MAC addresses of these hosts.')
+            _('FOG cannot tell which host this computer is.'),
+            _('Its MAC addresses belong to more than one host.'),
+            _('An administrator must correct the MAC addresses.'),
+            _('The error log of the FOG server names the hosts.')
         ];
     }
 }

@@ -127,6 +127,9 @@ class Registration extends FOGBase
                     false,
                     true,
                     true,
+                    true,
+                    false,
+                    false,
                     true
                 );
             } catch (MacTie $tie) {
@@ -384,12 +387,10 @@ class Registration extends FOGBase
         // it before the MAC costs one indexed query and lets a disagreement
         // be logged whichever way the MAC goes; SmbiosIdentity::
         // registrationAction() says what the answer is worth.
-        $mode = strtolower(
-            trim((string)self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))
-        );
+        $mode = SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
         $smbios = self::smbiosFromRequest();
         $smbiosID = 0;
-        if (in_array($mode, SmbiosIdentity::MODES, true)
+        if ('off' !== $mode
             && strlen(implode('', $smbios))
         ) {
             $smbiosID = (int)HostManager::resolveHostBySmbios($smbios);

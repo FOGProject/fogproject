@@ -12,6 +12,9 @@
  *   - service/ipxe/boot.php;
  *   - service/auto.register.php and service/man.hostexists.php;
  *   - Enrollment::handle(), as an agent without the directory feature.
+ * Each runs twice: the two hosts have the MACs as primary MACs, and as
+ * additional MACs. The FOG Client and the host import, which do not settle a
+ * tie, run once for the additional MACs: their answers must not change.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS) and php-cgi; skips
  * without them. The database is fog_wsafe_<pid>.
@@ -38,6 +41,31 @@ if ('' !== $file) {
             echo json_encode(\FOG\Agent\Enrollment::handle(json_decode((string)getenv('MAC_TIE_BODY'), true), '192.0.2.10'));
         } catch (\RuntimeException $e) {
             echo $e->getCode() . ' ' . $e->getMessage();
+        }
+        FogTestHarness::verdict(0);
+    }
+    if ('import' === $file) {
+        FogTestHarness::markVerdict();
+        foreach (['FOGBase', 'Authorization', 'Route'] as $class) {
+            FogTestHarness::setStatic($class, 'FOGUser', new \FOG\Items\User(12));
+        }
+        FogTestHarness::setStatic('Authorization', '_permCache', [12 => ['*']]);
+        echo json_encode(\FOG\Router\Route::importExportPage('host', 'import')->importText((string)getenv('MAC_TIE_BODY'), false));
+        FogTestHarness::verdict(0);
+    }
+    if ('client' === $file) {
+        FogTestHarness::markVerdict();
+        $client = (new \ReflectionClass(\FOG\Client\RegisterClient::class))->newInstanceWithoutConstructor();
+        echo json_encode($client->json());
+        FogTestHarness::verdict(0);
+    }
+    if ('module' === $file) {
+        // The lookup of each FOG Client module request.
+        FogTestHarness::markVerdict();
+        try {
+            \FOG\Base\FOGBase::getHostItem();
+        } catch (\Exception $e) {
+            echo $e->getMessage();
         }
         FogTestHarness::verdict(0);
     }
@@ -73,10 +101,15 @@ foreach (
         'FOG_KERNEL_LOGLEVEL' => '4',
         'FOG_REGISTRATION_ENABLED' => '1',
         'FOG_AGENT_ENROLL_DEPLOY_WINDOW' => '24',
+        'FOG_QUICKREG_MAX_PENDING_MACS' => '4',
     ] as $key => $value
 ) {
     $setting->execute([$key, $value]);
 }
+$pdo->exec("INSERT INTO users (uId, uName, uPass) VALUES (12, 'administrator', 'x')");
+$pdo->exec("INSERT INTO roles (rID, rName) VALUES (12, 'admin')");
+$pdo->exec("INSERT INTO rolePermissions (rpRoleID, rpName) VALUES (12, '*')");
+$pdo->exec('INSERT INTO roleUserAssoc (ruaRoleID, ruaUserID) VALUES (12, 12)');
 $pdo->exec("INSERT IGNORE INTO taskStates (tsID, tsName, tsDescription, tsOrder, tsIcon) VALUES (1, 'Queued', '', 1, 'x')");
 $pdo->exec("INSERT INTO taskTypes (ttID, ttName, ttIcon, ttType, ttKernelArgs) VALUES (4, 'Memory Test', 'x', 'fog', 'mode=fixture')");
 $pdo->exec("INSERT INTO pxeMenu (pxeName, pxeDesc, pxeParams, pxeRegOnly, pxeArgs, pxeDefault) VALUES ('fog.local', 'Boot from hard disk', '', 2, '', 1)");
@@ -90,16 +123,25 @@ const OTHER = '02:45:06:00:00:03';
 $hardware = [
     'a tied host' => ['uuid' => '45060000-0000-4000-8000-0000000000a1', 'serial' => 'NIC-SERIAL-1'],
     'a host outside the tie' => ['uuid' => '45060000-0000-4000-8000-0000000000c3', 'serial' => 'OTHER-SERIAL-3'],
+    // A copied UUID: the serial says that the computer is not that host.
+    'a tied host, with another serial' => ['uuid' => '45060000-0000-4000-8000-0000000000a1', 'serial' => 'COPY-SERIAL-7'],
+    'a host outside the tie, with another serial' => ['uuid' => '45060000-0000-4000-8000-0000000000c3', 'serial' => 'COPY-SERIAL-7'],
     'no host' => ['uuid' => '45060000-0000-4000-8000-0000000000f9', 'serial' => 'NEW-SERIAL-9'],
     'nothing: no values sent' => ['uuid' => '', 'serial' => ''],
 ];
-$reset = static function (string $mode) use ($pdo, $setting, $hardware, $token): void {
+// Whether NIC and DOCK are the primary MACs of their hosts (1) or additional
+// MACs, beside another primary MAC (0).
+$primary = 1;
+$reset = static function (string $mode) use ($pdo, $setting, $hardware, $token, &$primary): void {
     $setting->execute(['FOG_HOST_IDENTIFY_SMBIOS', $mode]);
     foreach (['agentEnrollment', 'agentEnrollToken', 'tasks', 'inventory', 'hostMAC', 'hosts'] as $table) {
         $pdo->exec("DELETE FROM $table");
     }
     $pdo->exec("INSERT INTO hosts (hostID, hostName) VALUES (1, 'zz-nic'), (2, 'zz-dock'), (3, 'zz-other')");
-    $pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary, hmPending) VALUES (1, '" . NIC . "', 1, 0), (2, '" . DOCK . "', 1, 0), (3, '" . OTHER . "', 1, 0)");
+    $pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary, hmPending) VALUES (1, '" . NIC . "', $primary, 0), (2, '" . DOCK . "', $primary, 0), (3, '" . OTHER . "', 1, 0)");
+    if (!$primary) {
+        $pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary, hmPending) VALUES (1, '02:45:06:00:01:01', 1, 0), (2, '02:45:06:00:01:02', 1, 0)");
+    }
     $row = $pdo->prepare('INSERT INTO inventory (iHostID, iSystemUUID, iSysserial) VALUES (?, ?, ?)');
     $row->execute([1, $hardware['a tied host']['uuid'], $hardware['a tied host']['serial']]);
     $row->execute([3, $hardware['a host outside the tie']['uuid'], $hardware['a host outside the tie']['serial']]);
@@ -142,51 +184,54 @@ $register = static function (array $macs, array $hw, string $file = 'service/aut
 $sorry = 'FOG cannot tell which host this computer is';
 // The host that answers, or '' for a refusal. [mode][what the hardware names].
 $answers = [
-    'log' => ['a tied host' => 'zz-nic', 'a host outside the tie' => '', 'no host' => '', 'nothing: no values sent' => ''],
-    'enforce' => ['a tied host' => 'zz-nic', 'a host outside the tie' => 'zz-other', 'no host' => '', 'nothing: no values sent' => ''],
-    'register' => ['a tied host' => 'zz-nic', 'a host outside the tie' => 'zz-other', 'no host' => '', 'nothing: no values sent' => ''],
+    'log' => ['a tied host' => 'zz-nic', 'a host outside the tie' => '', 'a tied host, with another serial' => '', 'a host outside the tie, with another serial' => '', 'no host' => '', 'nothing: no values sent' => ''],
+    'enforce' => ['a tied host' => 'zz-nic', 'a host outside the tie' => 'zz-other', 'a tied host, with another serial' => '', 'a host outside the tie, with another serial' => '', 'no host' => '', 'nothing: no values sent' => ''],
+    'register' => ['a tied host' => 'zz-nic', 'a host outside the tie' => 'zz-other', 'a tied host, with another serial' => '', 'a host outside the tie, with another serial' => '', 'no host' => '', 'nothing: no values sent' => ''],
     'off' => ['a tied host' => '', 'a host outside the tie' => '', 'no host' => ''],
 ];
-foreach ($answers as $mode => $cases) {
-    foreach ($cases as $match => $host) {
-        $label = "$mode, the hardware names $match";
-        // 1. The network boot.
-        $reset($mode);
-        $before = $dump();
-        if ('' === $host) {
-            // A refusal must not start the task of one of them.
-            $pdo->exec("INSERT INTO tasks (taskName, taskHostID, taskStateID, taskTypeID) VALUES ('zz-task', 1, 1, 4), ('zz-task', 2, 1, 4)");
-        }
-        $r = $boot([NIC, DOCK], $hardware[$match]);
-        $body = trim($r['body']);
-        if ('' !== $host) {
-            $t->check("boot, $label: it boots as $host" . $show($r), 200 === $r['status']
-                && 0 === strpos($body, '#!ipxe') && false !== strpos($body, "set hostname $host")
-                && false === strpos($body, $sorry));
-        } else {
-            $t->check("boot, $label: a script says so and then boots the disk" . $show($r), 200 === $r['status']
-                && 0 === strpos($body, '#!ipxe') && false !== strpos($body, "echo $sorry")
-                && 1 === preg_match('/sleep \d+\n.*sanboot[^\n]*$/', $body));
-            $t->check("boot, $label: no menu, no task and no host name" . $show($r), 200 === $r['status']
-                && false === strpos($body, 'zz-') && 0 === preg_match('/^(menu|item|kernel|choose|chain|imgfetch|params)\b/m', $body));
-        }
-        $lines = $tieLines($r);
-        $t->check("boot, $label: one log line names the tied hosts" . $show($r), 1 === count($lines)
-            && false !== strpos($lines[0], 'zz-nic') && false !== strpos($lines[0], 'zz-dock'));
-        $t->check("boot, $label: no host and no MAC changes", $before === $dump());
+foreach ([1, 0] as $primary) {
+    foreach ($answers as $mode => $cases) {
+        foreach ($cases as $match => $host) {
+            $label = ($primary ? '' : 'additional MACs, ') . "$mode, the hardware names $match";
+            // 1. The network boot.
+            $reset($mode);
+            $before = $dump();
+            if ('' === $host) {
+                // A refusal must not start the task of one of them.
+                $pdo->exec("INSERT INTO tasks (taskName, taskHostID, taskStateID, taskTypeID) VALUES ('zz-task', 1, 1, 4), ('zz-task', 2, 1, 4)");
+            }
+            $r = $boot([NIC, DOCK], $hardware[$match]);
+            $body = trim($r['body']);
+            if ('' !== $host) {
+                $t->check("boot, $label: it boots as $host" . $show($r), 200 === $r['status']
+                    && 0 === strpos($body, '#!ipxe') && false !== strpos($body, "set hostname $host")
+                    && false === strpos($body, $sorry));
+            } else {
+                $t->check("boot, $label: a script says so and then boots the disk" . $show($r), 200 === $r['status']
+                    && 0 === strpos($body, '#!ipxe') && false !== strpos($body, "echo $sorry")
+                    && 1 === preg_match('/sleep \d+\n.*sanboot[^\n]*$/', $body));
+                $t->check("boot, $label: no menu, no task and no host name" . $show($r), 200 === $r['status']
+                    && false === strpos($body, 'zz-') && 0 === preg_match('/^(menu|item|kernel|choose|chain|imgfetch|params)\b/m', $body));
+            }
+            $lines = $tieLines($r);
+            $t->check("boot, $label: one log line names the tied hosts" . $show($r), 1 === count($lines)
+                && false !== strpos($lines[0], 'zz-nic') && false !== strpos($lines[0], 'zz-dock'));
+            $t->check("boot, $label: no host and no MAC changes", $before === $dump());
 
-        // 2. The registration, and the question that FOS asks before it.
-        $reset($mode);
-        $want = '' !== $host ? "This machine already registered as $host" : $sorry;
-        foreach (['service/auto.register.php', 'service/man.hostexists.php'] as $file) {
-            $r = $register([NIC, DOCK], $hardware[$match], $file);
-            $t->check("$file, $label: \"$want\"" . $show($r), 0 === strpos($r['body'], $want)
-                && ('' !== $host || false === strpos($r['body'], 'zz-')));
-            $t->check("$file, $label: one log line names the tied hosts", 1 === count($tieLines($r)));
+            // 2. The registration, and the question that FOS asks before it.
+            $reset($mode);
+            $want = '' !== $host ? "This machine already registered as $host" : $sorry;
+            foreach (['service/auto.register.php', 'service/man.hostexists.php'] as $file) {
+                $r = $register([NIC, DOCK], $hardware[$match], $file);
+                $t->check("$file, $label: \"$want\"" . $show($r), 0 === strpos($r['body'], $want)
+                    && ('' !== $host || false === strpos($r['body'], 'zz-')));
+                $t->check("$file, $label: one log line names the tied hosts", 1 === count($tieLines($r)));
+            }
+            $t->check("registration, $label: no new host, and no MAC moves", $before === $dump());
         }
-        $t->check("registration, $label: no new host, and no MAC moves", $before === $dump());
     }
 }
+$primary = 1;
 $reset('log');
 $r = $register([NIC, DOCK], $hardware['a tied host'], 'service/auto.register.php', ['regcomplete' => 'sb-v1']);
 $t->check('registration: a Secure Boot completion on a tie stays refused' . $show($r), 0 === strpos($r['body'], '##refused'));
@@ -214,31 +259,34 @@ $uses = static function () use ($pdo): int {
     return (int)$pdo->query('SELECT atUses FROM agentEnrollToken')->fetchColumn();
 };
 $pending = '[202,{"status":"pending","reason":"%s"';
-foreach (array_keys($answers) as $mode) {
-    foreach (array_keys($answers[$mode]) as $match) {
-        $label = "agent, $mode, the hardware names $match";
-        $reset($mode);
-        $before = $dump();
-        if ('a tied host' === $match && 'off' !== $mode) {
-            $poll = $client([NIC, DOCK], $hardware[$match]);
-            $r = $poll();
-            $t->check("$label: an ordinary request of that host" . $show($r), $is($row(), 1, 'known-host-no-agent'));
-            $t->check("$label: one log line names the tied hosts" . $show($r), 1 === count($tieLines($r)));
-            continue;
+foreach ([1, 0] as $primary) {
+    foreach (array_keys($answers) as $mode) {
+        foreach (array_keys($answers[$mode]) as $match) {
+            $label = ($primary ? '' : 'additional MACs, ') . "agent, $mode, the hardware names $match";
+            $reset($mode);
+            $before = $dump();
+            if ('a tied host' === $match && 'off' !== $mode) {
+                $poll = $client([NIC, DOCK], $hardware[$match]);
+                $r = $poll();
+                $t->check("$label: an ordinary request of that host" . $show($r), $is($row(), 1, 'known-host-no-agent'));
+                $t->check("$label: one log line names the tied hosts" . $show($r), 1 === count($tieLines($r)));
+                continue;
+            }
+            // Every host had a deploy a moment ago, and the token is good.
+            $pdo->exec('UPDATE hosts SET hostLastDeploy = NOW()');
+            $poll = $client([NIC, DOCK], $hardware[$match], $token);
+            // As for one MAC host: the row names the host of the hardware.
+            $bound = 'a host outside the tie' === $match && 'off' !== $mode ? 3 : null;
+            foreach (['first request', 'next poll'] as $when) {
+                $r = $poll();
+                $t->check("$label, $when: a pending conflict" . $show($r), $is($row(), $bound, 'identity-conflict')
+                    && 0 === strpos($r['body'], sprintf($pending, 'identity-conflict')));
+            }
+            $t->check("$label: the token is not spent, and no host is made", 5 === $uses() && $before === $dump());
         }
-        // Every host had a deploy a moment ago, and the token is good.
-        $pdo->exec('UPDATE hosts SET hostLastDeploy = NOW()');
-        $poll = $client([NIC, DOCK], $hardware[$match], $token);
-        // As for one MAC host: the row names the host of the hardware.
-        $bound = 'a host outside the tie' === $match && 'off' !== $mode ? 3 : null;
-        foreach (['first request', 'next poll'] as $when) {
-            $r = $poll();
-            $t->check("$label, $when: a pending conflict" . $show($r), $is($row(), $bound, 'identity-conflict')
-                && 0 === strpos($r['body'], sprintf($pending, 'identity-conflict')));
-        }
-        $t->check("$label: the token is not spent, and no host is made", 5 === $uses() && $before === $dump());
     }
 }
+$primary = 1;
 
 // 4. The administrator corrects the MACs. The next poll binds the request, and
 //    it still waits for a click.
@@ -293,5 +341,21 @@ foreach (['log' => 'zz-nic', 'enforce' => 'zz-other'] as $mode => $host) {
     $r = $poll();
     $t->check("agent, $mode, one host whose serial differs: a conflict on it" . $show($r), $is($row(), 1, 'identity-conflict'));
 }
+
+// 8. Who does not settle a tie: two hosts match by an additional MAC only, and
+//    the answer stays the one of an unknown MAC.
+$primary = 0;
+$reset('log');
+$before = $dump();
+$r = $send('module', ['mac' => NIC . '|' . DOCK]);
+$t->check('FOG Client, a module request: invalid host' . $show($r), '#!ih' === substr($r['body'], 0, 4));
+$new = '02:45:06:00:00:09';
+$r = $send('client', ['hostname' => 'zz-nic', 'mac' => NIC . '|' . DOCK . '|' . $new]);
+$rows = $pdo->query("SELECT hmHostID, hmPending FROM hostMAC WHERE hmMAC = '$new'")->fetchAll(\PDO::FETCH_NUM);
+$t->check('FOG Client, registration: the new MAC waits on the host of that name' . $show($r), 1 === count($rows) && 1 === (int)$rows[0][0] && 1 === (int)$rows[0][1]);
+$pdo->exec("DELETE FROM hostMAC WHERE hmMAC = '$new'");
+$r = $send('import', [], ['MAC_TIE_BODY' => "primac,name\n$new|" . NIC . '|' . DOCK . ",zz-new\n"]);
+$t->check('host import: the row fails, with no new host and no MAC moved' . $show($r), $before === $dump()
+    && false !== strpos($r['body'], 'Import Failed'));
 
 $t->finish();

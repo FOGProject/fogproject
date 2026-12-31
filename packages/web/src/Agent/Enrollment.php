@@ -419,9 +419,13 @@ class Enrollment extends FOGBase
      * not a conflict: its MAC is on a shared adapter.
      *
      * MACs that tie between hosts name none of them. A firmware match on a
-     * tied host is the answer (HostManager::settleMacTie(), #4506). Without
-     * one it is a conflict with no host, the answer that
-     * MachineIdentity::resolve() gives.
+     * tied host is the answer, in every mode but off
+     * (HostManager::settleMacTie(), #4506). Everything else is a conflict:
+     * bound to the firmware's host when that is outside the tie, as for one
+     * MAC host, and to no host when nothing matches or the serial
+     * contradicts the match. The one exception, also in log mode: when the
+     * serials prove that every tied host is another machine, the firmware's
+     * host outside the tie is the answer (sharedAdapter()).
      *
      * @param array  $identity the identity block from the request
      * @param array  $macs     validated MACs
@@ -465,7 +469,7 @@ class Enrollment extends FOGBase
         $macID = 0;
         if (!empty($macs)) {
             try {
-                (new HostManager())->getHostByMacAddresses($macs);
+                (new HostManager())->getHostByMacAddresses($macs, true);
                 if (self::$Host->isValid() && !self::$Host->get('pending')) {
                     $macID = (int)self::$Host->get('id');
                 }
@@ -479,9 +483,13 @@ class Enrollment extends FOGBase
                     }
                 );
                 $hostID = HostManager::settleMacTie($tie, $ids, 'agent', count($shared) === count($tie->hostIDs));
-                return $hostID > 0
-                    ? [$hostID, self::_seatReason($hostID, $os)]
-                    : [(int)$smbiosID, self::REASON_CONFLICT];
+                if ($hostID > 0) {
+                    return [$hostID, self::_seatReason($hostID, $os)];
+                }
+                // A copied UUID names a host that this machine is not. The
+                // request must not wait one click away from that host.
+                $clash = MachineIdentity::serialClash((int)$smbiosID, SmbiosIdentity::usable($ids));
+                return [null === $clash ? (int)$smbiosID : 0, self::REASON_CONFLICT];
             }
         }
         $hostID = (int)($smbiosID ?: $macID);
@@ -650,8 +658,8 @@ class Enrollment extends FOGBase
         }
         // Only an admin's click approves an identity conflict. A token or a
         // recent deploy never does. The legacy resolver binds a conflict at
-        // first contact, except for MACs that tie. _bindFromStoredIdentity()
-        // binds one with no host on a later poll.
+        // first contact when the firmware or the MAC names a host. One with
+        // no host is bound on a later poll, by _bindFromStoredIdentity().
         // The same holds for a removed seat: the agent still holds its key
         // and maybe a valid token, so only an admin's click binds it again.
         if (in_array(

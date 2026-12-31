@@ -86,7 +86,8 @@ try {
         true,
         false,
         false,
-        $mac
+        $mac,
+        true
     );
 } catch (MacTie $e) {
     $tie = $e;
