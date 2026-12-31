@@ -142,9 +142,7 @@ try {
             $decodedMem === false ? $rawMem : $decodedMem
         );
     }
-    $smbiosMode = strtolower(
-        trim((string)FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))
-    );
+    $smbiosMode = SmbiosIdentity::mode(FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
     if ($smbiosMode === 'register') {
         $posted = [];
         foreach (SmbiosIdentity::FIELDS as $field) {

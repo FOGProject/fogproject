@@ -463,6 +463,18 @@ final class SmbiosIdentity
         return false;
     }
     /**
+     * A FOG_HOST_IDENTIFY_SMBIOS value as one of MODES, or `off`.
+     *
+     * @param mixed $setting the stored value
+     *
+     * @return string
+     */
+    public static function mode($setting)
+    {
+        $mode = strtolower(trim((string)$setting));
+        return in_array($mode, self::MODES, true) ? $mode : 'off';
+    }
+    /**
      * Whether a FOG_HOST_IDENTIFY_SMBIOS value lets a unique firmware match
      * win over the MAC. `register` is `enforce` plus the shared-adapter
      * rule in registrationAction(), so both answer yes.
