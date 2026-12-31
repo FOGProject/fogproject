@@ -5051,6 +5051,12 @@ $.notifyFromAPI = function(res, isError) {
   if (res.error) {
     type = 'error';
     msg = res.error;
+    // The text of an internal failure asks for this reference (#4543). The
+    // server log has it without the URN prefix.
+    if ((res.code === 'server.internal' || res.code === 'server.database')
+      && typeof res.instance === 'string' && res.instance) {
+      msg += '\nReference: ' + res.instance.replace(/^urn:fog:request:/, '');
+    }
   }
   if (res.info) {
     type = 'info';
