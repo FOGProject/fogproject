@@ -23,6 +23,7 @@ if (!getenv('FOG_TEST_DSN')) {
 }
 
 require_once __DIR__ . '/lib/edit-field-db.php';
+require_once __DIR__ . '/lib/pages-filter-input-array-fixture.php';
 $pdo = efdBoot('onemaster');
 $t = new FogChecks();
 $pdo->exec("SET SESSION sql_mode = ''");
@@ -151,9 +152,13 @@ $expect('a new normal node takes nothing', $add(['isEnabled' => 'on']), ['1/1', 
 
 // The group page: its General tab picks no master, and its master choice can
 // pick each of the two.
-$group = static function (string $tab, array $post, ?array $seeded = null) use ($seed, $nodes, $answer) {
+$group = static function (string $tab, array $post, ?array $seeded = null, ?callable $before = null) use ($seed, $nodes, $answer) {
     $seed($seeded ?? [1 => [1, 1, 1], 2 => [1, 1, 1], 3 => [2, 1, 1]]);
+    if ($before) {
+        $before();
+    }
     $GLOBALS['efd_last_body'] = '';
+    $GLOBALS['filter_input_array_fixture'] = $post;
     list($status) = efdPost(OneMasterGroupPage::class, 'storagegroup', $tab, $post);
     return [$status, $nodes(), $answer()];
 };
@@ -208,6 +213,25 @@ foreach (['1' => 'the new master', '0' => 'the old master'] as $flag => $which) 
     }
     $pdo->exec('DROP TRIGGER `refuse_flag`');
 }
+$refused('a post with no choice', $group('storagegroup-storagenode', ['confirmmaster' => 1], [1 => [1, 1, 1], 2 => [1, 0, 1]]), 400, [1 => '1/1', 2 => '1/0'], 'Choose a storage node');
+
+// Two nodes move into group 1. Node 3 goes there as a normal node, and node 2
+// stays the master. The write of node 2 fails, or another request holds node 1.
+$pdo->exec("CREATE TRIGGER `refuse_move` BEFORE UPDATE ON `nfsGroupMembers` FOR EACH ROW"
+    . " IF OLD.`ngmID` = 2 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused by the test'; END IF");
+$move = ['confirmadd' => 1, 'additems' => [2, 3]];
+$seeded = [1 => [1, 0, 1], 2 => [2, 1, 1], 3 => [2, 1, 1]];
+$refused('a move that fails after its first write', $group('storagegroup-storagenode', $move, $seeded), 500, [1 => '1/0', 2 => '2/1', 3 => '2/1'], 'Storage Group Update Failed');
+$pdo->exec('DROP TRIGGER `refuse_move`');
+$seeded = [1 => [1, 1, 1], 2 => [2, 1, 1], 3 => [2, 0, 1]];
+$got = $group('storagegroup-storagenode', $move, $seeded, static function () use ($other) {
+    $other->beginTransaction();
+    $other->exec("UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = '0' WHERE `ngmID` = 1");
+});
+$other->rollBack();
+$refused('a move while another request clears the master', $got, 500, [1 => '1/1', 2 => '2/1', 3 => '2/0'], 'Storage Group Update Failed');
+$expect('a move of two nodes', $group('storagegroup-storagenode', $move, $seeded), [1 => '1/1', 2 => '1/0', 3 => '1/0'], 'node2');
+
 // The list of the choice marks a disabled node.
 $seed([1 => [1, 1, 1], 2 => [1, 0, 0]]);
 efdRequest('storagegroup', '', []);

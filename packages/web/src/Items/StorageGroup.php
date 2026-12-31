@@ -736,43 +736,48 @@ class StorageGroup extends FOGController
      *
      * The group keeps one master (#4582). When it has one, the nodes that move
      * into it arrive as normal nodes. When it has none, the first master by
-     * name that moves stays the master.
+     * name that moves stays the master. The roles are read under a lock, and all
+     * writes are one transaction.
      *
      * @param array $addArray the nodes to add
+     *
+     * @throws \PDOException nothing is changed
      *
      * @return object
      */
     public function addNode($addArray)
     {
-        $id = (int)$this->get('id');
-        $moved = [];
-        $hasMaster = false;
-        $arriving = [];
-        foreach (Route::getIds('storagenode', false, ['id', 'name', 'storagegroupID', 'isMaster', 'isEnabled']) as $node) {
-            $isMaster = 1 === (int)$node['isMaster'] && 1 === (int)$node['isEnabled'];
-            if ($id === (int)$node['storagegroupID']) {
-                $hasMaster = $hasMaster || $isMaster;
-                continue;
+        $this->_madeNormal = self::$DB->retryTransaction(function () use ($addArray): array {
+            $id = (int)$this->get('id');
+            $add = array_map('intval', (array)$addArray);
+            $moved = [];
+            $hasMaster = false;
+            $arriving = [];
+            foreach (StorageNode::lockRoles() as $nodeID => $node) {
+                $isMaster = 1 === (int)$node['master'] && 1 === (int)$node['enabled'];
+                if ($id === (int)$node['group']) {
+                    $hasMaster = $hasMaster || $isMaster;
+                    continue;
+                }
+                if (!in_array($nodeID, $add, true)) {
+                    continue;
+                }
+                $moved[] = $nodeID;
+                if ($isMaster) {
+                    $arriving[$nodeID] = (string)$node['name'];
+                }
             }
-            if (!in_array((int)$node['id'], array_map('intval', (array)$addArray), true)) {
-                continue;
+            natcasesort($arriving);
+            $normal = $hasMaster ? $moved : array_slice(array_keys($arriving), 1);
+            $manager = new StorageNodeManager();
+            if ($normal) {
+                $manager->update(['id' => $normal], '', ['storagegroupID' => $id, 'isMaster' => '0']);
             }
-            $moved[] = (int)$node['id'];
-            if ($isMaster) {
-                $arriving[(int)$node['id']] = (string)$node['name'];
+            if (array_diff($moved, $normal)) {
+                $manager->update(['id' => array_values(array_diff($moved, $normal))], '', ['storagegroupID' => $id]);
             }
-        }
-        natcasesort($arriving);
-        $normal = $hasMaster ? $moved : array_slice(array_keys($arriving), 1);
-        $this->_madeNormal = array_intersect_key($arriving, array_flip($normal));
-        if ($normal) {
-            (new StorageNodeManager())
-                ->update(['id' => $normal], '', ['storagegroupID' => $id, 'isMaster' => '0']);
-        }
-        if (array_diff($moved, $normal)) {
-            (new StorageNodeManager())
-                ->update(['id' => array_values(array_diff($moved, $normal))], '', ['storagegroupID' => $id]);
-        }
+            return array_intersect_key($arriving, array_flip($normal));
+        });
         $this->loadAllnodes();
         $this->loadEnabledNodes();
         $this->loadUsedtasks();

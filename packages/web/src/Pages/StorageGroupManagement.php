@@ -770,7 +770,11 @@ class StorageGroupManagement extends FOGPage
             );
             $storagenodes = $storagenodes['additems'];
             if (count($storagenodes ?: []) > 0) {
-                $this->obj->addNode($storagenodes);
+                try {
+                    $this->obj->addNode($storagenodes);
+                } catch (\PDOException $e) {
+                    throw self::_nodesFailed($e);
+                }
                 $this->editPostWarning = $this->_replacedText($this->obj->getMadeNormal());
             }
         }
@@ -793,17 +797,33 @@ class StorageGroupManagement extends FOGPage
                 INPUT_POST,
                 'master'
             );
+            // A blank choice clears the master. A post with no choice at all
+            // is a mistake of its sender.
+            if (null === $master) {
+                throw new \Exception(_('Choose a storage node. Nothing was changed.'));
+            }
             try {
                 $replaced = $this->obj->setMasterNode($master ? (string)$master : '');
             } catch (\PDOException $e) {
-                // The text of the driver names the SQL, so it goes to the log.
-                self::logFault($e->getMessage());
-                throw new ServerFault(_('Storage Group Update Failed'), 0, $e);
+                throw self::_nodesFailed($e);
             }
             if ($master) {
                 $this->editPostWarning = $this->_replacedText($replaced);
             }
         }
+    }
+    /**
+     * A failed write of the nodes. The text of the driver names the SQL, so it
+     * goes to the log.
+     *
+     * @param \PDOException $e what the database answered
+     *
+     * @return ServerFault
+     */
+    private static function _nodesFailed(\PDOException $e): ServerFault
+    {
+        self::logFault($e->getMessage());
+        return new ServerFault(_('Storage Group Update Failed'), 0, $e);
     }
     /**
      * Edit a storage group.
