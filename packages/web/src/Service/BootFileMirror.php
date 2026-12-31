@@ -524,18 +524,30 @@ class BootFileMirror extends FOGBase
                     throw $fail;
                 }
             }
-            if (!$ssh->sftp_rename($tmp, $dest)) {
+            try {
+                $moved = $ssh->sftp_rename($tmp, $dest);
+            } catch (\Throwable $e) {
                 if (null !== $aside) {
-                    $ssh->sftp_rename($aside, $dest);
+                    self::_restoreAfterThrow($ssh, $aside, $dest, $e->getMessage());
+                }
+                throw $e;
+            }
+            if (!$moved) {
+                if (null !== $aside) {
+                    self::_restoreAside($ssh, $aside, $dest);
                 }
                 throw $fail;
             }
         }
         if (!$verify()) {
             // Put the previous file back, or remove the wrong one.
-            $ssh->unlinkFile($dest);
+            try {
+                $ssh->unlinkFile($dest);
+            } catch (\Throwable $e) {
+                // The put-back is still tried; it logs what is left.
+            }
             if (null !== $aside) {
-                $ssh->sftp_rename($aside, $dest);
+                self::_restoreAside($ssh, $aside, $dest);
             }
             throw new \RuntimeException(
                 sprintf(
@@ -546,8 +558,118 @@ class BootFileMirror extends FOGBase
             );
         }
         if (null !== $aside) {
-            $ssh->unlinkFile($aside);
+            self::_removeAside($ssh, $aside);
         }
+    }
+
+    /**
+     * Removes the old file after the new one passed its check. It never
+     * throws: the file is installed. A file that stays is logged.
+     *
+     * @param object $ssh   the open session
+     * @param string $aside the path the old file moved to
+     *
+     * @return void
+     */
+    private static function _removeAside(object $ssh, string $aside): void
+    {
+        $why = 'the removal answered false';
+        try {
+            if ($ssh->unlinkFile($aside)) {
+                return;
+            }
+        } catch (\Throwable $e) {
+            $why = $e->getMessage();
+        }
+        try {
+            if ($ssh->isGone($aside)) {
+                return;
+            }
+        } catch (\Throwable $e) {
+            // Not known to be gone, so it is logged.
+        }
+        error_log(sprintf(
+            'FOG: a replaced boot file could not be removed from the storage'
+            . ' node %s: it remains at %s: %s',
+            $ssh->host,
+            $aside,
+            $why
+        ));
+    }
+
+    /**
+     * Renames the old file back to its name. It never throws, so the caller
+     * reports its own error; a failure is logged, because the node can then
+     * have no file, or a wrong one, at that name.
+     *
+     * @param object $ssh   the open session
+     * @param string $aside the path the old file moved to
+     * @param string $dest  the boot file's name
+     *
+     * @return void
+     */
+    private static function _restoreAside(object $ssh, string $aside, string $dest): void
+    {
+        $why = 'the rename answered false';
+        try {
+            if ($ssh->sftp_rename($aside, $dest)) {
+                return;
+            }
+        } catch (\Throwable $e) {
+            $why = $e->getMessage();
+        }
+        self::_logStranded($ssh, $aside, $dest, $why);
+    }
+
+    /**
+     * After the move in threw: puts the old file back when nothing is at
+     * $dest. When a file is there, or FOG cannot tell, both stay where they
+     * are and the log names them.
+     *
+     * @param object $ssh   the open session
+     * @param string $aside the path the old file moved to
+     * @param string $dest  the boot file's name
+     * @param string $why   the first error
+     *
+     * @return void
+     */
+    private static function _restoreAfterThrow(object $ssh, string $aside, string $dest, string $why): void
+    {
+        $there = 'FOG cannot tell whether a file is there';
+        try {
+            if ($ssh->isGone($dest)) {
+                self::_restoreAside($ssh, $aside, $dest);
+                return;
+            }
+            if ($ssh->exists($dest)) {
+                $there = 'a file is there';
+            }
+        } catch (\Throwable $e) {
+            // Not known, so both files stay.
+        }
+        self::_logStranded($ssh, $aside, $dest, $why . ' (not renamed back: ' . $there . ')');
+    }
+
+    /**
+     * Logs an old boot file that stays under its moved-aside name.
+     *
+     * @param object $ssh   the open session, for the node's address
+     * @param string $aside the path the old file moved to
+     * @param string $dest  the boot file's name
+     * @param string $why   the cause
+     *
+     * @return void
+     */
+    private static function _logStranded(object $ssh, string $aside, string $dest, string $why): void
+    {
+        error_log(sprintf(
+            'FOG: the previous boot file could not be put back on the storage'
+            . ' node %s: it remains at %s, expected at %s: %s',
+            $ssh->host,
+            $aside,
+            $dest,
+            $why
+        ));
     }
 
     /**
