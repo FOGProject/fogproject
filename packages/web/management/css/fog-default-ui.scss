@@ -2366,8 +2366,7 @@ div.dts div.dt-scroll-body:has(tr.child) {
 }
 
 // The Active Tasks Progress cell (fog.task.list.js taskProgressBar()).
-// The bar sits inline, ahead of the transfer text.
-// So the one-line clip above cuts the text, not the bar (forum 18357).
+// The bar sits inline, ahead of its percentage, on the one line of the row.
 // The percentage is after the bar. AdminLTE sets margin 0 on every bar in a
 // table cell, so the gap is on the text and not on the bar.
 .fog-task-progress {
@@ -2406,15 +2405,11 @@ div.dts div.dt-scroll-body:has(tr.child) {
   }
 }
 
-// The Progress column holds the bar and all of
-// "00:12:34 / 00:05:10 12.34 GiB of 45.67 GiB (7.89 GiB/min)" (#3973).
+// The Progress column holds the bar and its percentage.
 // !important: fogFastResizeAuto() sets min-width 0 on the cells it measures.
-// The width stops the column from taking more than that when there is room.
-// A saved width still wins. A phone has no room for it.
 @media (min-width: 768px) {
   .fog-task-progress-col {
-    width: 30rem;
-    min-width: 30rem !important;
+    min-width: 9.5rem !important;
   }
 }
 
