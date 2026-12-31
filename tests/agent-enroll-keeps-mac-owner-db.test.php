@@ -372,6 +372,7 @@ foreach ([
     'os' => ['os', $long, 'aeOS', str_repeat('a', 20)],
     'arch' => ['arch', $long, 'aeArch', str_repeat('a', 20)],
     'agent version' => ['agent_version', 'v' . $long, 'aeAgentVersion', str_repeat('a', 50)],
+    'agent version with two v' => ['agent_version', 'vv1.2', 'aeAgentVersion', 'v1.2'],
 ] as $what => list($field, $value, $column, $want)) {
     list($poll, $fp) = enrollMacAgent('wide-' . strlen($what), [$mac()]);
     $hosts = $hostCount();
@@ -383,17 +384,20 @@ foreach ([
     $t->check("wide $what: the next request is a poll (got: $answer)", $waiting('unknown-host') === $answer);
     $t->check("wide $what: one host", $hosts + 1 === $hostCount());
 }
-// A CSR or an identity that does not fit has no useful cut: a plain refusal,
+// A CSR or an identity that its column cannot hold has no useful cut: a plain refusal,
 // before the lock and before a host is made.
 list(, , $body) = enrollMacAgent('big', []);
 foreach ([
     'CSR' => [['csr_pem' => str_repeat("x\n", 40000) . $body['csr_pem']], '400 {"status":"error","reason":"csr"}'],
+    'CSR, emoji before' => [['csr_pem' => "\u{1f600}\n" . $body['csr_pem']], '400 {"status":"error","reason":"csr"}'],
+    'CSR, emoji after' => [['csr_pem' => $body['csr_pem'] . "\u{1f600}\n"], '400 {"status":"error","reason":"csr"}'],
     'identity' => [['identity' => ['system_serial' => str_repeat('a', 70000), 'macs' => [$mac()]]], '400 identity_request_invalid'],
     'identity that does not encode' => [['identity' => ['system_serial' => INF, 'macs' => [$mac()]]], '400 identity_request_invalid'],
 ] as $what => list($more, $want)) {
     list($poll, $fp) = enrollMacAgent('big-' . strlen($what), []);
-    if ('CSR' === $what) {
+    if (isset($more['csr_pem'])) {
         $fp = \FOG\Agent\Enrollment::fingerprint($more['csr_pem']);
+        $t->check("$what: OpenSSL reads the CSR", null !== $fp);
     }
     $locked = false;
     EnrollMacPdo::$before = ['/GET_LOCK/', static function () use (&$locked) {
@@ -402,8 +406,8 @@ foreach ([
     $hosts = $hostCount();
     $answer = $poll($more);
     EnrollMacPdo::$before = null;
-    $t->check("$what too big: refused (got: $answer)", $want === $answer);
-    $t->check("$what too big: no lock, no host, no request", !$locked && $hosts === $hostCount() && [] === $whole((string)$fp));
+    $t->check("$what: does not fit, refused (got: $answer)", $want === $answer);
+    $t->check("$what: no lock, no host, no request", !$locked && $hosts === $hostCount() && [] === $whole((string)$fp));
 }
 
 $t->finish();

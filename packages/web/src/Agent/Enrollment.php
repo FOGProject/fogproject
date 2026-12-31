@@ -171,7 +171,7 @@ class Enrollment extends FOGBase
                 $identity['memory_serials'] = [];
             }
         }
-        $body['agent_version'] = Update::normalize($body['agent_version'] ?? '');
+        $body['agent_version'] = $locked ? $body['agent_version'] : Update::normalize($body['agent_version'] ?? '');
         foreach (self::WIDTHS as $field => $width) {
             $body[$field] = HostDiskHealth::cleanText($body[$field] ?? '', $width);
         }
@@ -186,7 +186,9 @@ class Enrollment extends FOGBase
         if (!$Row && !$locked) {
             // A cut CSR or identity is of no use, so one that cannot be
             // stored is refused before the lock and before a host is made.
-            if (strlen($csr) > self::MAX_TEXT) {
+            // PEM is ASCII. OpenSSL skips text around the block, and the
+            // column refuses a four-byte character there.
+            if (strlen($csr) > self::MAX_TEXT || preg_match('/[^\x00-\x7F]/', $csr)) {
                 return [400, ['status' => 'error', 'reason' => 'csr']];
             }
             $stored = self::_storedIdentity($identity, $directoryIdentityRequired);
