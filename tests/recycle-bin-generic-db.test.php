@@ -38,6 +38,7 @@
 use FOG\Base\FOGCore;
 use FOG\Items\User;
 use FOG\Pages\RecycleBinManagement;
+use FOG\Router\Problem;
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
 
@@ -500,6 +501,28 @@ $status('removed plugin: purge needs *', 403, $page('purge', 'remitems[]=' . $wi
 $status('removed plugin: an administrator purges it', 200, $page('purge', 'remitems[]=' . $widget));
 $t->check('removed plugin: the entry is gone and the purge audited',
     0 === $count('SELECT COUNT(*) FROM deletedObjects WHERE doID=' . $widget) && 1 === $audits('synthwidget.purged', 5));
+
+// --- A list that cannot be read (#4622) --------------------------------------
+$pdo->exec('RENAME TABLE `deletedObjects` TO `deletedObjectsAway`');
+$r = $page('list', '');
+$pdo->exec('RENAME TABLE `deletedObjectsAway` TO `deletedObjects`');
+$status('unreadable list: the answer is a 500', 500, $r);
+$t->check('unreadable list: the answer has the generic text, its code and a reference, and nothing else', [
+    'error' => Problem::genericText(),
+    'code' => 'server.internal',
+    'instance' => 'urn:fog:request:ID'
+] === json_decode($r['body'], true));
+// The body has a fixed text in place of the ID. The raw answer has the ID.
+$id = preg_match('/urn:fog:request:([0-9a-f]{32})/', $r['raw'], $match) ? $match[1] : 'no reference';
+$t->check(
+    "unreadable list: the reference $id finds the one log entry: " . $r['log'],
+    1 === substr_count($r['log'], ' recently deleted list: ')
+    && 1 === preg_match(
+        "/FOG API $id\\b.* recently deleted list: RuntimeException: Unable to read Recently Deleted\\./",
+        $r['log']
+    )
+);
+$status('unreadable list: it is back with its table', 200, $page('list', ''));
 
 // --- The script folder of a storage group (#4185) ---------------------------
 $work = sys_get_temp_dir() . '/recycle-bin-scripts-' . getmypid() . '-' . bin2hex(random_bytes(4));
