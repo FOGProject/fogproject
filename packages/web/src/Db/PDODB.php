@@ -156,6 +156,13 @@ class PDODB extends DatabaseManager
     private static $_connectError = '';
 
     /**
+     * The storageEpoch row _pinSessionZone() read, or null.
+     *
+     * @var array|null
+     */
+    private static $_epochRow = null;
+
+    /**
      * Has the fall back from `<db>_node` to `<db>` been logged? It is logged
      * once for the process.
      *
@@ -449,6 +456,9 @@ class PDODB extends DatabaseManager
                 self::$_link = false;
                 $this->_connect(false);
             } else {
+                // Also when only _pinSessionZone() failed: that connection
+                // must not be used.
+                self::$_link = false;
                 self::$_connectError = $e->getMessage();
                 $msg = sprintf(
                     '%s %s: %s: %s %s: %s',
@@ -1658,10 +1668,14 @@ class PDODB extends DatabaseManager
      * boundary" every time. A numeric offset rather than a name, so it works
      * on a server whose time zone tables were never loaded.
      *
-     * Every failure is silent and leaves the session alone, which is the
-     * pre-boundary behavior: the table does not exist on an install that has
-     * not upgraded, and the query runs before the schema updater on one that
-     * is upgrading right now.
+     * No table leaves the session alone, which is the pre-boundary behavior:
+     * the table does not exist on an install that has not upgraded, and the
+     * query runs before the schema updater on one that is upgrading right
+     * now. Any other failure throws, so that _connect() gives no connection.
+     * Without the answer, every NOW() and every date that PHP writes is a
+     * guess for as long as the connection lives (#4529).
+     *
+     * @throws \PDOException when the server did not answer
      *
      * @return void
      */
@@ -1672,7 +1686,8 @@ class PDODB extends DatabaseManager
         }
         try {
             $st = self::$_link->query(
-                'SELECT `seID` FROM `storageEpoch` LIMIT 1'
+                'SELECT `seBoundary`, `seZone`, `seDbZone`, `seSchema` '
+                . 'FROM `storageEpoch` ORDER BY `seID` LIMIT 1'
             );
             if (!$st) {
                 return;
@@ -1680,20 +1695,38 @@ class PDODB extends DatabaseManager
             // DRAINED AND CLOSED BEFORE THE SET, and that is not tidiness.
             // This link runs UNBUFFERED, so a statement left open makes the
             // very next call fail with "Cannot execute queries while other
-            // unbuffered queries are active" -- which this method's own
-            // catch would then swallow, leaving the session on SYSTEM with
-            // nothing logged and every clock still disagreeing. Found in the
-            // lab by asserting @@session.time_zone rather than by trusting
-            // that the SET had run.
+            // unbuffered queries are active" -- and no connection is handed
+            // out then. Found in the lab by asserting @@session.time_zone
+            // rather than by trusting that the SET had run.
             $rows = $st->fetchAll(\PDO::FETCH_NUM);
             $st->closeCursor();
             if (!$rows) {
                 return;
             }
             self::$_link->exec("SET SESSION time_zone = '+00:00'");
-        } catch (\Throwable $e) {
-            return;
+            self::$_epochRow = array_combine(
+                ['seBoundary', 'seZone', 'seDbZone', 'seSchema'],
+                $rows[0]
+            );
+        } catch (\PDOException $e) {
+            // 1146: no such table. 1046: no database is selected, because the
+            // installer has not made it yet.
+            if (!in_array((int)($e->errorInfo[1] ?? 0), [1146, 1046], true)) {
+                throw $e;
+            }
         }
+    }
+    /**
+     * The storageEpoch row, as read when a connection was made.
+     *
+     * StorageEpoch asks this when its own read fails. The row is written
+     * once and never changes, so it also holds after a disconnect.
+     *
+     * @return array|null null when no connection has read one
+     */
+    public static function epochRow()
+    {
+        return self::$_epochRow;
     }
     public function connectError()
     {
