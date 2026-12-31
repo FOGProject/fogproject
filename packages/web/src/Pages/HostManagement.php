@@ -9520,6 +9520,8 @@ class HostManagement extends FOGPage
      */
     public function getPendingAgentList()
     {
+        header('Content-type: application/json');
+
         Route::agentEnrollments();
         $listed = Route::$data;
         Route::$data = '';
