@@ -401,4 +401,47 @@ $answer = $poll();
 $t->check("filtered MAC: pending as an unknown host (got: $answer)", $waiting('unknown-host') === $answer);
 $t->check('filtered MAC: the new host does not have it', [$own => 'primary'] === $macsOf($row($fp)[0] ?? 0));
 
+
+// Two first contacts with one key at the same time. The other one stores its
+// host and its row first, before this one reads the owners or just before it
+// writes its own row.
+$firstRow = static function ($state, $macs, $fp, $name) use ($pdo) {
+    $id = enrollMacHost($pdo, $name, 'pending' === $state ? 1 : 0, $macs);
+    $pdo->prepare(
+        'INSERT INTO `agentEnrollment` (`aeHostID`, `aeFingerprint`, `aeCSR`, `aeIdentity`, `aeHostname`, '
+        . "`aeOS`, `aeReason`, `aeState`, `aeDecidedVia`) VALUES (?, ?, 'first', '{}', ?, 'linux', 'unknown-host', ?, ?)"
+    )->execute([$id, $fp, $name, $state, 'issued' === $state ? 'token' : '']);
+
+    return $id;
+};
+$whole = static function ($fp) use ($pdo) {
+    $q = $pdo->prepare('SELECT * FROM `agentEnrollment` WHERE `aeFingerprint` = ?');
+    $q->execute([$fp]);
+
+    return $q->fetchAll(\PDO::FETCH_ASSOC);
+};
+foreach (['pending', 'issued'] as $state) {
+    foreach (['owners' => '/SELECT `hmMAC` FROM `hostMAC`/', 'row' => '/INSERT INTO `agentEnrollment`/'] as $where => $match) {
+        $only = $mac();
+        // Before the row write, this request has made a host of its own.
+        $other = 'row' === $where ? $mac() : $only;
+        list($poll, $fp) = enrollMacAgent("two-$state-$where", [$only], false, $token);
+        $first = 0;
+        $stored = [];
+        EnrollMacPdo::$before = [$match, static function () use ($firstRow, $whole, $state, $other, $fp, &$first, &$stored) {
+            $first = $firstRow($state, [$other], $fp, 'first-' . substr($fp, 0, 6));
+            $stored = $whole($fp);
+        }];
+        $hosts = $hostCount();
+        $uses = $tokenUses();
+        $answer = $poll();
+        EnrollMacPdo::$before = null;
+        $t->check("one key twice, $state, $where: try again (got: $answer)", '409 enrollment_host_save_failed' === $answer);
+        $t->check("one key twice, $state, $where: the first row is unchanged", 1 === count($stored) && $stored === $whole($fp));
+        $t->check("one key twice, $state, $where: only the host of the first is there", $hosts + 1 === $hostCount());
+        $t->check("one key twice, $state, $where: the first host keeps its MAC", [$other => 'primary'] === $macsOf($first));
+        $t->check("one key twice, $state, $where: the token is not spent", $uses === $tokenUses());
+    }
+}
+
 $t->finish();

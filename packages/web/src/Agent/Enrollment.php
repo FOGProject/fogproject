@@ -255,8 +255,10 @@ class Enrollment extends FOGBase
             ->set('state', AgentEnrollment::STATE_PENDING)
             ->set('cert', '')
             ->set('created', $now)
-            ->set('updated', $now);
+            ->set('updated', $now)
+            ->plainInsert();
 
+        $created = 0;
         if (0 === $hostID && self::REASON_UNKNOWN === $reason) {
             // Nobody has seen this machine. It becomes a pending host, the
             // same thing the current client's auto-registration produces,
@@ -268,7 +270,7 @@ class Enrollment extends FOGBase
                 self::_audit($Row, 'waiting: no MAC address reported');
                 return [202, self::_pendingPayload($Row)];
             }
-            $hostID = self::_createPendingHost($Row, $identity, $macs);
+            $hostID = $created = self::_createPendingHost($Row, $identity, $macs);
             $Row->set('hostID', $hostID);
             if ($hostID < 1) {
                 // No MAC is free: another host holds it, or the pending MAC
@@ -279,7 +281,21 @@ class Enrollment extends FOGBase
                 self::_logKeptMacs($Row, $macs);
             }
         }
-        $Row->save();
+        try {
+            $rowSaved = $Row->save();
+        } catch (DuplicateKey $e) {
+            // Another request with this key was first (#4507). Its row holds
+            // the decision, and this one must not overwrite it.
+            $rowSaved = false;
+        }
+        if (!$rowSaved) {
+            // No request names the host made above, so it goes. The agent
+            // asks again and is answered from the row that is there now.
+            if ($created > 0) {
+                (new Host($created))->destroy();
+            }
+            throw new \RuntimeException('enrollment_host_save_failed', 409);
+        }
 
         $via = self::_autoApproval($Row, $token);
         if ($via) {
