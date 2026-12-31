@@ -696,6 +696,20 @@ $t->check('purge: audits ipxemenu.purged with ipxe.delete', ['ipxemenu.purged'] 
 $t->check('purge: the item itself is not touched', isset(binGet('menu')[11]));
 binSet('audits', []);
 $t->check('purge: an id that is not there is false and not audited', false === RecycleBin::purge(1) && [] === binAuditTypes());
+// A delete that fails is not "not there": the page tells the two apart (#4501).
+binSet('refuse', 'DELETE FROM `deletedObjects`');
+$answer = false;
+$lines = FogTestHarness::errorLogOf(static function () use (&$answer) {
+    $answer = RecycleBin::purge(2);
+});
+$db->error = false;
+binSet('refuse', null);
+$t->check('purge: a delete that the database refuses is null, and the copy stays', null === $answer && isset(binGet('bin')[2]));
+$t->check('purge: a delete that fails is not audited', [] === binAuditTypes());
+$t->check(
+    'purge: the log names the copy that was not deleted',
+    1 === count(preg_grep('/Deleted menu item 2 could not be deleted for good: ./', $lines))
+);
 RecycleBin::discard([2]);
 $t->check('discard: removes the copy with no audit row', [] === binGet('bin') && [] === binAuditTypes());
 
