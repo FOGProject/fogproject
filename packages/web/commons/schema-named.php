@@ -14,7 +14,7 @@
 use FOG\Db\DatabaseManager;
 
 /*
- * Every schema step after the positional cutoff (FOG_SCHEMA, 570) lives here.
+ * The first schema steps after the positional cutoff (FOG_SCHEMA, 570).
  * Nothing is added to commons/schema.php after step 570, on any branch.
  *
  * WHY. A positional step has only its place in the array for an identity, and
@@ -22,24 +22,27 @@ use FOG\Db\DatabaseManager;
  * the same place to different steps: a database that ran one skips the other
  * after the merge, with no error (#2894). A named step has an ID. The table
  * schemaNamedSteps records the IDs a database has run, and the updater runs
- * every ID in this file that the table does not hold.
+ * every ID in the code that the table does not hold.
  *
- * HOW TO ADD A STEP. Append one element to `steps`, at the end of the list.
+ * FROZEN (#3193): never add a step to this file. A new step is its own file,
+ * commons/schema-named/<id>.php, so two branches that each add a step do not
+ * conflict. The updater runs the steps below first, then that directory.
  *
- *   [
- *       'id' => 'gh2651-hardware-model',
- *       'requires' => ['gh2892-site-column'],
+ *   <?php
+ *   return [
+ *       'id' => 'gh1234-short-slug',
+ *       'requires' => ['gh1200-earlier-step'],
  *       'run' => function (): array {
- *           return ["ALTER TABLE ..."];
+ *           return ["CREATE TABLE IF NOT EXISTS ..."];
  *       },
- *   ],
+ *   ];
  *
  *   - id: lowercase letters, digits and single hyphens. It starts with a
- *     letter and has 64 characters or fewer. Use gh<issue>-<slug>.
- *   - requires: optional. The IDs this step needs. Each one must appear
- *     EARLIER in this list, and the step runs after it. Steps from two
- *     branches must not require each other unless the required step has
- *     already merged.
+ *     letter and has 64 characters or fewer. Use gh<issue>-<slug>. The file
+ *     name must be the ID.
+ *   - requires: optional. The IDs this step needs. It is the only order that
+ *     a step can rely on. Never require a step of another branch that has not
+ *     merged.
  *   - run: a Closure that returns a list of statements, like one positional
  *     step. A statement is a SQL string or a callable. A callable returns
  *     true, or an error string. The Closure is called when the step runs, so
@@ -52,8 +55,8 @@ use FOG\Db\DatabaseManager;
  * never relies on an error such as a duplicate column to mean "already done".
  * tests/schema-named-self-guard-db.test.php enforces this.
  *
- * The list is in run order. Add a step at the end. Never reorder, rename or
- * remove one: a database records the ID.
+ * The list is in run order. Never reorder, rename or remove a step: a database
+ * records the ID.
  */
 return [
     'steps' => [
