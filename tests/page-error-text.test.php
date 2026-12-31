@@ -302,9 +302,14 @@ foreach ($files as $file) {
         if (false !== strpos($source, 'urn:fog:request') || preg_match('/(Quote|Give) the reference/', $source)) {
             $inScripts[] = $path;
         }
-        // Read for more than a condition: shown with no reference.
+        // Read for more than a condition: shown with no reference. The one
+        // exact line is in $.apiErrorText() itself.
         foreach (explode("\n", $source) as $line) {
-            if (preg_match('/response(JSON)?\.error\b/', $line) && !preg_match('/^\s*(\} else )?if \(.*\{$/', $line)) {
+            if (preg_match('/\b(response(JSON)?|answer|data|res)\.error\b/', $line)
+                && false === strpos($line, '$.apiErrorText(')
+                && !preg_match('/^\s*((\} else )?if \(.*\{$|\/\/)/', $line)
+                && !('management/js/fog/fog.common.js' === $path && 'var text = res.error,' === trim($line))
+            ) {
                 $noReference[] = $path . ': ' . trim($line);
             }
         }
@@ -350,11 +355,9 @@ $t->check(
     'only the API entry point makes a Route, got ' . implode(', ', $routes),
     ['api/index.php'] === $routes
 );
-// The log viewer reads the file through a script that is not the API, and
-// shows whatever that one says.
 $t->check(
-    'every other script shows an error with $.apiErrorText(), got ' . implode(' | ', $noReference),
-    1 === count($noReference) && 0 === strpos($noReference[0], 'management/js/fog/logviewer/fog.logviewer.list.js: ')
+    'each script shows an error with $.apiErrorText() (#4617), got ' . implode(' | ', $noReference),
+    [] === $noReference
 );
 // $.apiErrorText() has its sentence from the page shell.
 $t->check(
