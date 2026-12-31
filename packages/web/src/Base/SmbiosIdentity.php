@@ -468,6 +468,39 @@ final class SmbiosIdentity
         return null;
     }
     /**
+     * Whether a machine that only its MAC ties to a host is that host (#4585).
+     *
+     * A shared adapter brings the UUID of another machine, and so does a new
+     * mainboard. Only a serial that both sides know tells the two apart, by
+     * the rules of contradicts(). Without one, a different UUID means another
+     * machine. Case and byte order (_uuidByteSwap()) are no difference.
+     *
+     * @param array $stored   field => value from the host's inventory
+     * @param array $reported field => value the machine sent
+     *
+     * @return bool|null true: a serial agrees. false: another machine. null:
+     *                   nothing proves either, so only a gap may be filled
+     */
+    public static function sameMachine(array $stored, array $reported)
+    {
+        if (null !== self::contradicts($stored, $reported)) {
+            return false;
+        }
+        $known = array_intersect_key(self::usable($stored), self::usable($reported));
+        if (array_intersect_key($known, array_flip(self::SERIALS))) {
+            return true;
+        }
+        $old = self::storable($stored)['sysuuid'] ?? '';
+        $new = self::storable($reported)['sysuuid'] ?? '';
+        if ($old === '' || $new === ''
+            || strcasecmp($old, $new) === 0
+            || strcasecmp(self::_uuidByteSwap($old), $new) === 0
+        ) {
+            return null;
+        }
+        return false;
+    }
+    /**
      * Whether a stored host is provably another machine than the reporting
      * one, for the memory fingerprint (#2329): its system serial or its board
      * serial differs from the reported one, both usable.

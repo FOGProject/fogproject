@@ -101,7 +101,8 @@ use FOG\Util\ImageIntegrity;
  *    (sysuuid, sysserial, mbserial, caseasset, memserials). The values must
  *    pass SmbiosIdentity::storable() unchanged. create makes the inventory
  *    row of a host that has none; otherwise the row must exist, and a serial
- *    or the asset tag only fills a gap.
+ *    or the asset tag only fills a gap. A serial equal to the stored one is
+ *    no write: it shows that the UUID and memserials may be replaced (#4585).
  *  - bootToken(type, image, node, mac, who, mc, ip): BootToken::issue() for
  *    a hostless deploy (type 1) or multicast join (type 8, with the session
  *    mc). The node is enabled and in a group that holds a node of N, and the
@@ -544,7 +545,8 @@ class NodeReportOps extends FOGBase
      * unchanged. With `create` the row is made, and the host must have none.
      * Without it the row must exist, and a serial or the asset tag is written
      * only where the stored one is empty. The UUID and the memory fingerprint
-     * replace, as they do on the main server. A pending host gets nothing
+     * replace a usable stored one only when the values hold a serial equal to
+     * the stored one, as on the main server (#4585). A pending host gets nothing
      * (#4509): the machine that booted has no login.
      *
      * @param array $op The operation.
@@ -587,14 +589,30 @@ class NodeReportOps extends FOGBase
         if (!$Inventory->isValid()) {
             return self::no();
         }
+        $known = [];
+        foreach (SmbiosIdentity::FIELDS as $field) {
+            $known[$field] = $Inventory->get($field);
+        }
+        $same = SmbiosIdentity::sameMachine($known, $values);
+        $usable = SmbiosIdentity::storable($known);
         $write = [];
         foreach ($values as $field => $value) {
+            if (in_array($field, SmbiosIdentity::SERIALS, true)
+                && SmbiosIdentity::same($known[$field], $value)
+            ) {
+                // The proof for $same, not a write.
+                continue;
+            }
             if (in_array($field, ['sysserial', 'mbserial', 'caseasset'], true)
-                && '' !== SmbiosIdentity::canonicalize($Inventory->get($field))
+                ? '' !== SmbiosIdentity::canonicalize($known[$field])
+                : isset($usable[$field]) && true !== $same
             ) {
                 return self::no();
             }
             $write[$field] = $value;
+        }
+        if (false === $same || [] === $write) {
+            return self::no();
         }
         return $Inventory->getManager()->update(['hostID' => $id], '', $write)
             ? self::yes(true)
