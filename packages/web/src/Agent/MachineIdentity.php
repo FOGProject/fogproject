@@ -65,12 +65,17 @@ class MachineIdentity extends FOGBase
      * hosts: any disagreement is a conflict. A MAC host whose stored serial
      * proves it is a different machine is not a disagreement (choose()).
      *
+     * Nobody has checked the MACs of a pending host. So where a pending host
+     * may resolve, one that only a MAC names is a conflict for an admin
+     * (#4509), unless it is the host the request is bound to already.
+     *
      * @param array $identity     the identity block from the request
      * @param bool  $allowPending whether a pending host may resolve
+     * @param int   $boundID      the host the request is bound to, 0 for none
      *
      * @return array [status => resolved|unresolved|conflict, host_id => int]
      */
-    public static function resolve(array $identity, $allowPending = false)
+    public static function resolve(array $identity, $allowPending = false, $boundID = 0)
     {
         foreach (Enrollment::IDENTITY_MAP as $key => $field) {
             if (!isset($identity[$key])) {
@@ -137,6 +142,9 @@ class MachineIdentity extends FOGBase
             $host = new Host($answer['host_id']);
             if (!$host->isValid() || (!$allowPending && $host->get('pending'))) {
                 return ['status' => 'unresolved', 'host_id' => 0];
+            }
+            if (!$smbios && $host->get('pending') && $answer['host_id'] !== (int)$boundID) {
+                return ['status' => 'conflict', 'host_id' => 0];
             }
         }
         return $answer;
