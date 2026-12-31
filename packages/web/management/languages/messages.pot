@@ -555,6 +555,12 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, php-format
+msgid "%d storage group has more than one master node"
+msgid_plural "%d storage groups have more than one master node"
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%d to %d"
 msgstr ""
 
@@ -10429,6 +10435,12 @@ msgstr ""
 msgid "New Address"
 msgstr ""
 
+msgid "New captures do not replace older copies in these storage groups, so a computer can get an old image. With Require Verified, FOG refuses to deploy a new capture. Each storage group needs one master node. The page of each one says what to check first."
+msgstr ""
+
+msgid "New captures do not replace older copies in this storage group, so a computer can get an old image. With Require Verified, FOG refuses to deploy a new capture. The storage group needs one master node. Its page says what to check first."
+msgstr ""
+
 msgid "New image"
 msgstr ""
 
@@ -11879,6 +11891,9 @@ msgstr ""
 msgid "Only when no Authorization header is sent."
 msgstr ""
 
+msgid "Open Storage Groups"
+msgstr ""
+
 msgid "Open VNC Connection To"
 msgstr ""
 
@@ -11892,6 +11907,9 @@ msgid "Open the page on the source"
 msgstr ""
 
 msgid "Open the setting"
+msgstr ""
+
+msgid "Open the storage group"
 msgstr ""
 
 msgid "OpenID Connect"
@@ -15698,10 +15716,24 @@ msgid "Storage group %s (its enabled nodes at boot)"
 msgstr ""
 
 #, php-format
+msgid "Storage group %s has more than one master node"
+msgstr ""
+
+#, php-format
 msgid "Storage group %s:"
 msgstr ""
 
 msgid "Storage group:"
+msgstr ""
+
+#, php-format
+msgid "Storage groups: %1$s and %2$d more."
+msgid_plural "Storage groups: %1$s and %2$d more."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "Storage groups: %s."
 msgstr ""
 
 #. translators: %1$s is a storage node name, %2$d its ID, %3$s a
