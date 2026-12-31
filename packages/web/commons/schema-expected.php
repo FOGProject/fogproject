@@ -390,7 +390,7 @@ return [
             ],
         ],
         'deletedImagePostDownloadScriptRefs' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `deletedImagePostDownloadScriptRefs` ( `deletedObjectID` int(10) unsigned NOT NULL, `ownerGroupID` int(11) NOT NULL, `scriptName` varbinary(128) NOT NULL, PRIMARY KEY (`deletedObjectID`,`ownerGroupID`,`scriptName`), KEY `dipsScript` (`ownerGroupID`,`scriptName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci',
+            'create' => 'CREATE TABLE IF NOT EXISTS `deletedImagePostDownloadScriptRefs` ( `deletedObjectID` int(10) unsigned NOT NULL, `ownerGroupID` int(11) NOT NULL, `scriptName` varbinary(128) NOT NULL, PRIMARY KEY (`deletedObjectID`,`ownerGroupID`,`scriptName`), KEY `dipsScript` (`ownerGroupID`,`scriptName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci',
             'columns' => [
                 'deletedObjectID' => 'int(10) unsigned NOT NULL',
                 'ownerGroupID' => 'int(11) NOT NULL',
@@ -1149,7 +1149,7 @@ return [
             ],
         ],
         'imagePostDownloadScripts' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `imagePostDownloadScripts` ( `imageID` int(11) NOT NULL, `ownerGroupID` int(11) NOT NULL, `scriptName` varbinary(128) NOT NULL, `position` int(10) unsigned NOT NULL, `enabled` tinyint(1) NOT NULL, PRIMARY KEY (`imageID`,`ownerGroupID`,`scriptName`), UNIQUE KEY `ipsOrder` (`imageID`,`ownerGroupID`,`position`), KEY `ipsScript` (`ownerGroupID`,`scriptName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci',
+            'create' => 'CREATE TABLE IF NOT EXISTS `imagePostDownloadScripts` ( `imageID` int(11) NOT NULL, `ownerGroupID` int(11) NOT NULL, `scriptName` varbinary(128) NOT NULL, `position` int(10) unsigned NOT NULL, `enabled` tinyint(1) NOT NULL, PRIMARY KEY (`imageID`,`ownerGroupID`,`scriptName`), UNIQUE KEY `ipsOrder` (`imageID`,`ownerGroupID`,`position`), KEY `ipsScript` (`ownerGroupID`,`scriptName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci',
             'columns' => [
                 'imageID' => 'int(11) NOT NULL',
                 'ownerGroupID' => 'int(11) NOT NULL',

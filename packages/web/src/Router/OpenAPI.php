@@ -2789,6 +2789,9 @@ class OpenAPI extends FOGBase
             return null;
         }
         $fields = (array)$vars['databaseFields'];
+        if ('task' === strtolower($class)) {
+            unset($fields['imageScriptPlan']);
+        }
         if (count($fields) < 1) {
             return null;
         }

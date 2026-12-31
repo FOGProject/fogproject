@@ -64,6 +64,8 @@ class ConstraintViolation extends FOGBase
     private static $_labels = [
         // Tables that block a delete.
         'nfsGroupMembers' => 'storage node',
+        'imagePostDownloadScripts' => 'image post-download script assignment',
+        'deletedImagePostDownloadScriptRefs' => 'deleted image post-download script assignment',
         'fileDeleteQueue' => 'queued file deletion',
         'fileDeleteTargets' => 'queued file deletion target',
         'images' => 'image',

@@ -7,6 +7,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Items\Image;
 use FOG\Items\RowSnapshot;
+use FOG\Service\NodeWrites;
 use FOG\Items\Task;
 
 /**
@@ -140,6 +141,7 @@ final class ImagePostDownloadScripts extends FOGBase
      */
     public static function replace(Image $image, array $rows, string $revision): array
     {
+        self::assertMainServer();
         Authorization::assertPermission('postdownload.edit');
         $imageID = (int)$image->get('id');
         return self::$DB->transaction(static function () use ($imageID, $rows, $revision): array {
@@ -278,6 +280,7 @@ final class ImagePostDownloadScripts extends FOGBase
      */
     public static function archiveReferences(int $entryID, array $rows): void
     {
+        self::assertMainServer();
         foreach ($rows as $row) {
             self::$DB->query(
                 'INSERT INTO `deletedImagePostDownloadScriptRefs` '
@@ -297,6 +300,7 @@ final class ImagePostDownloadScripts extends FOGBase
      */
     public static function restore(int $imageID, array $rows): void
     {
+        self::assertMainServer();
         Authorization::assertPermission('image.edit');
         Authorization::assertPermission('postdownload.edit');
         $owners = array_map('intval', array_column($rows, 'ownerGroupID'));
@@ -309,6 +313,18 @@ final class ImagePostDownloadScripts extends FOGBase
             self::insert($imageID, $owner, $name, (int)$row['position'], (bool)$row['enabled']);
         }
         self::snapshot(new Image($imageID));
+    }
+
+    /**
+     * Restrict assignment and recycle writes to the main database.
+     *
+     * @return void
+     */
+    private static function assertMainServer(): void
+    {
+        if (NodeWrites::active()) {
+            throw new \RuntimeException(_('Image script assignments can only be changed on the main FOG server.'), 403);
+        }
     }
 
     /**

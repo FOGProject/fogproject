@@ -183,6 +183,9 @@ $intentRequiredColumns = [
 ];
 $storageRequired = [
     'directoryplacementintent' => array_fill_keys($intentRequiredColumns, true),
+    // These records are written as a unit by ImagePostDownloadScripts.
+    'imagepostdownloadscripts' => ['scriptname' => true, 'position' => true, 'enabled' => true],
+    'deletedimagepostdownloadscriptrefs' => ['scriptname' => true],
     // Another raw-SQL store, not a model: BootPin::recordFailure() writes it
     // with one INSERT ... ON DUPLICATE KEY UPDATE that always names the key.
     // The key is the lockout identity ("ip:...", "mac:...", "all"); a row

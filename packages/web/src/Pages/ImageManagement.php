@@ -2400,8 +2400,9 @@ class ImageManagement extends FOGPage
             $saved[$entry['ownerGroupId']][$entry['scriptName']] = $entry;
         }
         echo self::makeFormTag('', 'image-scripts-form', self::makeTabUpdateURL('image-scripts', $this->obj->get('id')));
-        echo '<input type="hidden" name="_csrf" value="' . \Initiator::e(\FOG\Auth\CSRF::token()) . '">';
-        echo '<input type="hidden" name="revision" value="'
+        echo '<input type="hidden" name="_csrf"' . self::fogNoField()
+            . ' value="' . \Initiator::e(\FOG\Auth\CSRF::token()) . '">';
+        echo '<input type="hidden" name="revision"' . self::fogNoField() . ' value="'
             . \Initiator::e(\FOG\Util\ImagePostDownloadScripts::revision($view)) . '">';
         echo '<div class="card"><div class="card-body">';
         echo '<p>' . _('Image scripts run after the storage group dispatcher. Remove any existing calls to these scripts from that dispatcher before enabling the assignments.') . '</p>';
@@ -2419,9 +2420,9 @@ class ImageManagement extends FOGPage
                     . '" data-owner="' . (int)$owner . '">';
                 echo '<span class="col">' . \Initiator::e($name) . '</span>';
                 if ($view['editable']) {
-                    echo '<label class="col">' . _('Order') . ' <input class="form-control" type="number" min="0" max="1000" '
-                        . 'value="' . (int)$entry['position'] . '"></label>';
-                    echo '<label class="col"><input type="checkbox" class="form-check-input" '
+                    echo '<label class="col">' . _('Order') . ' <input class="form-control" type="number" min="0" max="1000"'
+                        . self::fogNoField() . ' value="' . (int)$entry['position'] . '"></label>';
+                    echo '<label class="col"><input type="checkbox" class="form-check-input"' . self::fogNoField() . ' '
                         . ($entry['enabled'] ? 'checked' : '') . '> ' . _('Enabled') . '</label>';
                 } else {
                     echo '<span class="col">' . (int)$entry['position'] . '</span><span class="col">'

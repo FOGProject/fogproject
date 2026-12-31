@@ -139,7 +139,9 @@ const RATCHET_OPTOUTS = [
         'site' => ['the site tab writes the site association (another model)', 'tables: siteUserMembers']
     ],
     'Image' => [
-        'andFile' => ['the delete confirm box, posted to sub=delete', 'none']
+        'andFile' => ['the delete confirm box, posted to sub=delete', 'none'],
+        '_csrf' => ['the image script form’s CSRF token', 'none'],
+        'revision' => ['the image script form’s concurrency token', 'none']
     ],
     'Printer' => [
         'printercopy' => ['fills the other inputs in the browser, writes no column', 'none']
