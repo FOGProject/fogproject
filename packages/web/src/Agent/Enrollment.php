@@ -367,7 +367,7 @@ class Enrollment extends FOGBase
             return $fn();
         } finally {
             try {
-                $free = $link->prepare('SELECT RELEASE_LOCK(:name)');
+                $free = self::$DB->link()->prepare('SELECT RELEASE_LOCK(:name)');
                 $free->execute([':name' => $name]);
                 $free->closeCursor();
             } catch (\Throwable $e) {
