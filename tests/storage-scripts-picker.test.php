@@ -230,6 +230,68 @@ $t->check(
     2 === FOG\Util\FosScriptStore::effectiveGroup(3, 'postinit')
         && 'refused:403' === $outcome('postinit', '3')
 );
+// A read that failed is not a missing item (#4530). PDODB answers no rows for
+// it, and counts it.
+$works = $db->responder;
+$whileFails = function ($failTable, $code, $call) use ($db, $works) {
+    $db->responder = function ($sql, $params) use ($db, $works, $failTable, $code) {
+        if (false === strpos($sql, $failTable)) {
+            return $works($sql, $params);
+        }
+        FOG\Db\PDODB::$failedQueries++;
+        $db->error = 'failed';
+        $db->errorCode = $code;
+        return [];
+    };
+    try {
+        return $call();
+    } catch (\RuntimeException $e) {
+        return 'not read';
+    } catch (\Exception $e) {
+        return 'missing';
+    } finally {
+        $db->responder = $works;
+        $db->error = false;
+        $db->errorCode = false;
+    }
+};
+$effective = function ($failTable, $code) use ($whileFails) {
+    return $whileFails($failTable, $code, function () {
+        return FOG\Util\FosScriptStore::effectiveGroup(3, 'postinit');
+    });
+};
+// The editor must not take a failed read for "every group is allowed". Group
+// 3 uses the set of group 2, so a save to it would be lost.
+foreach (['`syncPaths`', '`syncPathGroupAssoc`', '`nfsGroups`'] as $table) {
+    $t->check(
+        "requireGroup() refuses with 503 when $table could not be read",
+        'refused:503' === $whileFails($table, 2006, function () use ($outcome) {
+            return $outcome('postinit', '3');
+        })
+    );
+    $t->check(
+        "picker() offers no group when $table could not be read",
+        'not read' === $whileFails($table, 2006, function () {
+            return StorageScripts::picker('postinit');
+        })
+    );
+}
+$t->check(
+    'effectiveGroup() gives no group when the sync item could not be read',
+    'not read' === $effective('`syncPaths`', 2006)
+);
+$t->check(
+    'effectiveGroup() gives no group when the groups of the item could not be read',
+    'not read' === $effective('`syncPathGroupAssoc`', 1205)
+);
+$t->check(
+    'effectiveGroup() gives the own set on a database without the table',
+    3 === $effective('`syncPaths`', 1146)
+);
+$t->check(
+    'effectiveGroup() gives the primary again after the failure',
+    2 === FOG\Util\FosScriptStore::effectiveGroup(3, 'postinit')
+);
 // Every group associated and none primary: every group uses its own set, so
 // every group is allowed.
 $assoc = [

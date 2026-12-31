@@ -113,8 +113,10 @@ $t->check(
 );
 
 foreach ([1 => 'at its first row', 2 => 'after its first row', 3 => 'at its last row'] as $n => $when) {
+    $failed = PDODB::$failedQueries;
     $rows = $all($failsAt($n));
     $t->check("a read that fails $when gives no rows", !$rows);
+    $t->check('and is counted once', 1 === PDODB::$failedQueries - $failed);
     $t->check('and sets error', is_string($db->error) && '' !== $db->error);
     $t->check('and errorCode', 1242 === (int)$db->errorCode);
     $t->check('and lastErrorInfo', 1242 === (int)($db->lastErrorInfo[1] ?? 0));

@@ -17,9 +17,9 @@ function hrtime(bool $asNumber = false)
     return $asNumber ? PeerApprovalTestClock::$now : \hrtime(false);
 }
 
-function shell_exec(string $command)
+function exec(string $command, &$output = null, &$status = null)
 {
-    $result = \shell_exec($command);
+    $result = \exec($command, $output, $status);
     if (false !== strpos($command, '/bin/fog-sign-node-cert')) {
         PeerApprovalTestClock::$now += PeerApprovalTestClock::$signingTime;
     }

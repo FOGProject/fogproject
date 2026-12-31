@@ -545,4 +545,57 @@ $t->check(
     )
 );
 
+// #4546: an earlier version stored the HTML-escaped form. It is the same
+// value as the plain one that a machine reports, in that direction only.
+foreach ([
+    ['A&B', 'A&B', true, 'plain'],
+    ['A&amp;B', 'A&B', true, 'escaped by an earlier version'],
+    ['a&amp;b', 'A&B', true, 'escaped, in another case'],
+    ['&quot;1&#039; &lt;2&gt;', '"1\' <2>', true, 'every escaped character'],
+    ['A&B', 'A&amp;B', false, 'the machine reports the escaped text'],
+    ['A&amp;C', 'A&B', false, 'escaped, another serial'],
+    ['A&amp;amp;B', 'A&B', false, 'escaped twice'],
+    ['A&amp;B&amp;C', 'A&amp;B&C', true, 'an earlier version did not escape an entity again'],
+    ["A&amp;\u{FFFD}", "A&\xFF", false, 'a byte that is not UTF-8'],
+] as list($stored, $reported, $want, $label)) {
+    $t->check("same: $label", $want === SmbiosIdentity::same($stored, $reported));
+    $t->check(
+        "contradicts: $label",
+        $want === (null === SmbiosIdentity::contradicts(['sysserial' => $stored], ['sysserial' => $reported]))
+    );
+}
+$t->check(
+    'pick: an asset tag that two hosts hold, in two forms, breaks no tie',
+    null === SmbiosIdentity::pick(
+        SmbiosIdentity::usable(['sysuuid' => $uuidA, 'caseasset' => 'T&G']),
+        [
+            ['hostID' => 1, 'sysuuid' => $uuidA, 'caseasset' => 'T&G'],
+            ['hostID' => 2, 'caseasset' => 'T&amp;G'],
+            ['hostID' => 3, 'sysuuid' => $uuidA]
+        ]
+    )
+);
+$t->check(
+    'pick: one serial on two hosts, plain and escaped, is a tie',
+    null === SmbiosIdentity::pick(
+        ['sysserial' => 'A&B'],
+        [['hostID' => 1, 'sysserial' => 'A&B'], ['hostID' => 2, 'sysserial' => 'A&amp;B']]
+    )
+);
+$t->check(
+    'primaryMatch: an escaped serial is a match',
+    SmbiosIdentity::primaryMatch(['sysserial' => 'A&B'], ['sysserial' => 'A&amp;B'])
+    && !SmbiosIdentity::primaryMatch(['sysserial' => 'A&B'], ['sysserial' => 'A&amp;C'])
+);
+$t->check(
+    'movedModules: an escaped serial is the same machine',
+    !SmbiosIdentity::movedModules(['mbserial' => 'A&amp;B'], ['mbserial' => 'A&B'])
+    && SmbiosIdentity::movedModules(['mbserial' => 'A&amp;C'], ['mbserial' => 'A&B'])
+);
+$t->check(
+    'storedForms: both forms only where they differ',
+    ['sysserial' => ['A&B', 'A&amp;B'], 'mbserial' => 'M1']
+        === SmbiosIdentity::storedForms(['sysserial' => 'A&B', 'mbserial' => 'M1'])
+);
+
 $t->finish();

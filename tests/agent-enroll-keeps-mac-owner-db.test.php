@@ -24,6 +24,7 @@ if (!getenv('FOG_TEST_DSN')) {
 }
 
 require_once __DIR__ . '/lib/agent-enroll-db.php';
+require_once __DIR__ . '/lib/boot-filter-input-fixture.php';
 
 $t = new FogChecks();
 $db = wsafeSetup();
@@ -309,6 +310,165 @@ $t->check(
     5 === $tokenUses() && 'pending' === ($row($fp)[2] ?? '')
 );
 
+// The agent with the feature matches pending hosts too (#4509). A MAC alone
+// names no pending host for it: the request waits for an admin. This server
+// has no signer, so an approval that gets past the checks ends there: a token
+// is spent then, and approve() answers 503.
+$token2 = 'tok-4509-' . bin2hex(random_bytes(8));
+$pdo->prepare('INSERT INTO `agentEnrollToken` (`atName`, `atHash`, `atUses`) VALUES (?, ?, 9)')
+    ->execute(['zz-4509', hash('sha256', $token2)]);
+$spent = static function () use ($pdo) {
+    return 9 - (int)$pdo->query("SELECT `atUses` FROM `agentEnrollToken` WHERE `atName` = 'zz-4509'")->fetchColumn();
+};
+$approve = static function ($fingerprint) use ($pdo) {
+    $q = $pdo->prepare('SELECT `aeID` FROM `agentEnrollment` WHERE `aeFingerprint` = ?');
+    $q->execute([$fingerprint]);
+    try {
+        \FOG\Agent\Enrollment::approve((int)$q->fetchColumn(), 'admin');
+    } catch (\RuntimeException $e) {
+        return $e->getCode() . ' ' . $e->getMessage();
+    }
+
+    return 'approved';
+};
+$signer = '503 agent certificate issuance is not configured';
+$noSigner = '503 ' . json_encode(['status' => 'error', 'reason' => 'signing']);
+$blank = static function (array $macs) {
+    return ['identity' => ['system_uuid' => '', 'system_serial' => '', 'macs' => $macs]];
+};
+
+foreach (['approved' => 'the token', 'deleted' => 'the deploy window'] as $end => $path) {
+    $own = $mac();
+    $dock = $mac();
+    $pending = enrollMacHost($pdo, "dir-$end", 1, [$mac(), $dock]);
+    $before = $macsOf($pending);
+    $hosts = $hostCount();
+    list($poll, $fp) = enrollMacAgent("dir-pend-$end", [$own, $dock], true, 'approved' === $end ? $token2 : '');
+    foreach (['first contact', 'a later poll'] as $when) {
+        $answer = $poll();
+        $t->check("dir, pending host by MAC, $path, $when: a pending conflict (got: $answer)", $waiting('identity-conflict') === $answer);
+        $t->check("dir, pending host by MAC, $path, $when: stored with no host", $conflict === $row($fp));
+    }
+    $t->check(
+        "dir, pending host by MAC, $path: nothing spent, moved or made",
+        0 === $spent() && $before === $macsOf($pending) && $hosts === $hostCount()
+    );
+    $answer = $approve($fp);
+    $t->check("dir, pending host by MAC, $path: Approve has no host yet (got: $answer)", '409 enrollment is not bound to a host' === $answer);
+    // The admin decides about the host. Then the owner of the agent gets on.
+    $pdo->exec(
+        'approved' === $end
+        ? "UPDATE `hosts` SET `hostPending` = 0 WHERE `hostID` = $pending"
+        : "DELETE FROM `hosts` WHERE `hostID` = $pending"
+    );
+    $answer = $poll();
+    $t->check("dir, the host is $end: still a pending conflict (got: $answer)", $waiting('identity-conflict') === $answer);
+    $stored = $row($fp);
+    $t->check(
+        "dir, the host is $end: the request has a host, got " . json_encode($stored),
+        'approved' === $end
+            ? [$pending, 'identity-conflict', 'pending'] === $stored
+            : $stored[0] > $pending && [$own => 'primary', $dock => 'additional'] === $macsOf($stored[0])
+    );
+    $answer = $poll();
+    $t->check("dir, the host is $end: nothing approves it alone (got: $answer)", $waiting('identity-conflict') === $answer && 0 === $spent());
+    $answer = $approve($fp);
+    $t->check("dir, the host is $end: an admin can approve it (got: $answer)", $signer === $answer);
+}
+
+// A boot request has no login. It writes no identity to a pending host, so it
+// cannot make a match there.
+$boot = static function ($mac, array $post) {
+    $GLOBALS['filter_input_fixture'] = [INPUT_GET => [], INPUT_POST => $post];
+    \FOG\Base\FOGCore::getHostItem(false, false, true, false, false, $mac);
+    $record = new \ReflectionMethod(\FOG\Boot\IpxeBootMenu::class, '_recordBootIdentifiers');
+    $record->setAccessible(true);
+    $record->invoke(null);
+    $GLOBALS['filter_input_fixture'] = [INPUT_GET => [], INPUT_POST => []];
+};
+$stored = static function ($hostID) use ($pdo) {
+    return $pdo->query("SELECT `iSystemUUID`, `iSysserial` FROM `inventory` WHERE `iHostID` = $hostID")->fetchAll(\PDO::FETCH_NUM);
+};
+$uuids = ['4c4c4544-0031-4a10-8052-b4c04f4a3101', '4c4c4544-0031-4a10-8052-b4c04f4a3102'];
+foreach (['no inventory' => [], 'an inventory' => [[$uuids[0], 'SER-owner']]] as $has => $was) {
+    $name = 'dir-boot-' . count($was);
+    $macs = [$mac()];
+    $pending = enrollMacHost($pdo, "$name-host", 1, $macs);
+    foreach ($was as $values) {
+        $pdo->prepare("INSERT INTO `inventory` (`iHostID`, `iSystemUUID`, `iSysserial`) VALUES ($pending, ?, ?)")->execute($values);
+    }
+    // With an inventory, no serial: a different one is refused already.
+    $boot($macs[0], ['sysuuid' => $uuids[1]] + ($was ? [] : ['sysserial' => "SER-$name"]));
+    $t->check("boot, pending host with $has: nothing written, got " . json_encode($stored($pending)), $was === $stored($pending));
+    list($poll, $fp) = enrollMacAgent($name, $macs, true, $token2);
+    $identity = ['identity' => ['system_uuid' => $uuids[1], 'system_serial' => $was ? '' : "SER-$name", 'macs' => $macs]];
+    $answer = $poll($identity);
+    $t->check("boot, pending host with $has: the agent waits for an admin (got: $answer)", $waiting('identity-conflict') === $answer);
+    $t->check("boot, pending host with $has: nothing bound or spent", $conflict === $row($fp) && 0 === $spent());
+    $pdo->exec("UPDATE `hosts` SET `hostPending` = 0 WHERE `hostID` = $pending");
+    $boot($macs[0], ['sysuuid' => $uuids[1]]);
+    $t->check("boot, approved host with $has: the UUID is written", $uuids[1] === ($stored($pending)[0][0] ?? ''));
+    $pdo->exec("DELETE FROM `inventory` WHERE `iHostID` = $pending");
+}
+
+// A pending host that has the hardware identity, which an enroll request gave
+// it when it made the host: the match stays, and so do the automatic approvals.
+$macs = [$mac()];
+$pending = enrollMacHost($pdo, 'dir-hw', 1, $macs);
+$pdo->exec("INSERT INTO `inventory` (`iHostID`, `iSysserial`) VALUES ($pending, 'SER-dir-hw-t'), (" . enrollMacHost($pdo, 'dir-hw-2', 1, []) . ", 'SER-dir-hw-d')");
+list($poll, $fp) = enrollMacAgent('dir-hw-t', $macs, true, $token2);
+$answer = $poll();
+$t->check("dir, pending host by hardware: the token approves (got: $answer)", $noSigner === $answer && 1 === $spent());
+$t->check('dir, pending host by hardware: bound to it', [$pending, 'known-host-no-agent', 'pending'] === $row($fp));
+list($poll) = enrollMacAgent('dir-hw-d', [$mac()], true);
+$answer = $poll();
+$t->check("dir, pending host by hardware: the deploy window approves (got: $answer)", $noSigner === $answer);
+
+// The agent's own pending host. A machine with no usable hardware identity
+// finds it by the MAC only, on each later poll.
+$macs = [$mac()];
+list($poll, $fp) = enrollMacAgent('dir-own', $macs, true);
+$answer = $poll($blank($macs));
+$t->check("dir, own host: pending as an unknown host (got: $answer)", $waiting('unknown-host') === $answer);
+$bound = $row($fp);
+$t->check('dir, own host: it has the MAC', $macs === array_keys($macsOf($bound[0] ?? 0)));
+$answer = $poll($blank($macs));
+$t->check("dir, own host: the later poll is the same (got: $answer)", $waiting('unknown-host') === $answer && $bound === $row($fp));
+$answer = $approve($fp);
+$t->check("dir, own host: an admin can approve it (got: $answer)", $signer === $answer);
+$answer = $poll($blank($macs) + ['token' => $token2]);
+$t->check("dir, own host: a token approves it later (got: $answer)", $noSigner === $answer && 2 === $spent());
+$macs2 = [$mac()];
+list($poll2) = enrollMacAgent('dir-own-token', $macs2, true, $token2);
+$answer = $poll2($blank($macs2));
+$t->check("dir, own host: a token approves it at first contact (got: $answer)", $noSigner === $answer && 3 === $spent());
+
+// The same machine with a new key, before anyone approved the host.
+list($poll, $fp) = enrollMacAgent('dir-new-key', $macs, true, $token2);
+$answer = $poll($blank($macs));
+$t->check("dir, new key: a pending conflict (got: $answer)", $waiting('identity-conflict') === $answer && $conflict === $row($fp));
+$pdo->exec("UPDATE `hosts` SET `hostPending` = 0 WHERE `hostID` = {$bound[0]}");
+$poll($blank($macs));
+$t->check('dir, new key: bound when the admin approved the host', [$bound[0], 'identity-conflict', 'pending'] === $row($fp));
+$answer = $approve($fp);
+$t->check("dir, new key: an admin can approve it (got: $answer)", $signer === $answer && 3 === $spent());
+
+// A request that an older version bound to a pending host by the MAC alone.
+foreach (['known-host-no-agent', 'rebind', 'new-seat'] as $i => $reason) {
+    $macs = [$mac()];
+    $pending = enrollMacHost($pdo, "dir-old-$i", 1, $macs);
+    list($poll, $fp) = enrollMacAgent("dir-old-agent-$i", $macs, true, $token2);
+    $poll();
+    $pdo->prepare('UPDATE `agentEnrollment` SET `aeHostID` = ?, `aeReason` = ? WHERE `aeFingerprint` = ?')
+        ->execute([$pending, $reason, $fp]);
+    $answer = $poll();
+    $t->check("dir, bound before, $reason: now a pending conflict (got: $answer)", $waiting('identity-conflict') === $answer);
+    $t->check("dir, bound before, $reason: nothing spent, the host stays", 3 === $spent() && [$pending, 'identity-conflict', 'pending'] === $row($fp));
+    $answer = $approve($fp);
+    $t->check("dir, bound before, $reason: an admin can approve it (got: $answer)", $signer === $answer);
+}
+$kept();
+
 // Two requests at once: a rival stores a MAC after the read of the owners and
 // before this request writes it.
 $rival = enrollMacHost($pdo, 'rival', 1, [$mac()]);
@@ -335,6 +495,40 @@ EnrollMacPdo::$before = null;
 $t->check("race, only MAC: try again (got: $answer)", '409 enrollment_host_save_failed' === $answer);
 $t->check('race, only MAC: the rival keeps it', isset($macsOf($rival)[$only]));
 $t->check('race, only MAC: no host and no request are left behind', $hosts === $hostCount() && null === $row($fp));
+
+// The FOG client of the same computer checks in at the same time: it finds the
+// new host by its name, stores the MAC there as pending, and is told that it
+// is registered (#4508).
+$only = $mac();
+$hosts = $hostCount();
+$newest = static function () use ($pdo) {
+    return (int)$pdo->query('SELECT MAX(`hostID`) FROM `hosts`')->fetchColumn();
+};
+list($poll, $fp) = enrollMacAgent('race-client', [$only]);
+EnrollMacPdo::$before = ['/INSERT INTO `hostMAC`/', static function () use ($pdo, $newest, $only) {
+    $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPending`) VALUES ({$newest()}, '$only', 1)");
+}];
+$answer = $poll();
+EnrollMacPdo::$before = null;
+$t->check("race with the client: pending as an unknown host (got: $answer)", $waiting('unknown-host') === $answer);
+$t->check('race with the client: the host stays', $hosts + 1 === $hostCount() && $newest() === ($row($fp)[0] ?? 0));
+$t->check('race with the client: it has the MAC as primary', [$only => 'primary'] === $macsOf($newest()));
+$t->check(
+    'race with the client: the MAC is approved',
+    0 === (int)$pdo->query("SELECT `hmPending` FROM `hostMAC` WHERE `hmMAC` = '$only'")->fetchColumn()
+);
+// The same, but this request loses its MAC to another host.
+list($only, $other) = [$mac(), $mac()];
+$hosts = $hostCount();
+list($poll, $fp) = enrollMacAgent('race-used', [$only]);
+EnrollMacPdo::$before = ['/INSERT INTO `hostMAC`/', static function () use ($pdo, $newest, $rival, $only, $other) {
+    $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`) VALUES ($rival, '$only')");
+    $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPending`) VALUES ({$newest()}, '$other', 1)");
+}];
+$answer = $poll();
+EnrollMacPdo::$before = null;
+$t->check("host in use: try again (got: $answer)", '409 enrollment_host_save_failed' === $answer);
+$t->check('host in use: it stays with the MAC of the client', $hosts + 1 === $hostCount() && [$other] === array_keys($macsOf($newest())));
 
 // The pending MAC filter still applies, and does not end the request.
 $kept();

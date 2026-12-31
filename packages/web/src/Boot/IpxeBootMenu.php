@@ -8196,10 +8196,18 @@ class IpxeBootMenu extends BootMenuBase
      * its MAC to the host it was last on (forum 18319). Nothing is written,
      * neither the UUID nor a gap, and one line goes to the error log.
      *
+     * A pending host gets nothing. No login stands behind this request, and
+     * an agent that matches the stored identity of a pending host can be
+     * approved with no admin (#4509). The first boot after an admin approves
+     * the host fills the row.
+     *
      * @return void
      */
     private static function _recordBootIdentifiers()
     {
+        if (self::$Host->get('pending')) {
+            return;
+        }
         $reported = array_map(
             [SmbiosIdentity::class, 'canonicalize'],
             self::_requestedIdentity()
@@ -8313,7 +8321,7 @@ class IpxeBootMenu extends BootMenuBase
             $stored = SmbiosIdentity::canonicalize($Inventory->get($field));
             if ($stored === '') {
                 $write[$field] = $value;
-            } elseif (strcasecmp($stored, $value) !== 0) {
+            } elseif (!SmbiosIdentity::same($stored, $value)) {
                 error_log(
                     sprintf(
                         'FOG host identity: host "%s" (id %d) %s is "%s" in '

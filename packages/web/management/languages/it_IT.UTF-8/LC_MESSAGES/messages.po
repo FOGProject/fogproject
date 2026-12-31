@@ -33904,6 +33904,10 @@ msgstr ""
 msgid "agent"
 msgstr ""
 
+#, fuzzy
+msgid "agent certificate issuance is not configured"
+msgstr "Non ci sono snapins su questo server"
+
 msgid "ago"
 msgstr "fa"
 
