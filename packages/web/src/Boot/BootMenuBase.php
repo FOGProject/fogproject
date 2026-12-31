@@ -1721,6 +1721,7 @@ abstract class BootMenuBase extends FOGBase
             [
                 'value' => 'imagepostdownload=1',
                 'active' => isset($fosscripts) && $fosscripts > 0
+                    && $Task->get('imageScriptPlan')
                     && (bool)\FOG\Util\ImagePostDownloadScripts::names($Task, (int)$fosscripts),
             ],
             $managedArgs ? '' : "storageip=" . (isset($storageip) ? $storageip : ''),
