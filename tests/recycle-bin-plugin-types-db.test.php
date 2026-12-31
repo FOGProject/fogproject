@@ -707,21 +707,24 @@ $delete = static function ($class, $id) use ($call) {
 $restore = static function ($class, $id, array $env = []) use ($call, $entry) {
     return $call('restore', $env, 'remitems[]=' . $entry($class, $id));
 };
-// A restore that meets a rival write. The rival stops when it waits two
-// seconds for a lock, and then it wrote nothing: the restore is right to
-// succeed, but the race did not happen. $rival counts the row of the rival.
-// Without it, delete the restored object and race again.
-$raceRestore = static function ($class, $id, array $env, $rival) use ($restore, $delete, $count) {
-    $tries = 0;
-    do {
+// A restore that meets a rival write in $table. InnoDB keeps the key of a
+// deleted row until its purge, which is late on a busy server. The restore
+// locks that old key, and the rival waits for the lock until it gives up. The
+// copy of the table takes only live rows, so the rival has nothing to wait for
+// (#4598). When the rival still wrote nothing, the answer says nothing about
+// FOG: delete the restored object and race again, and never return that answer.
+$raceRestore = static function ($class, $id, array $env, $table) use ($restore, $delete, $pdo) {
+    for ($try = 1; $try <= 5; $try++) {
+        $pdo->exec("ALTER TABLE `$table` FORCE, ALGORITHM=COPY");
         $r = $restore($class, $id, $env);
-        $lost = 200 === $r['status'] && 0 === $count($rival);
-        if ($lost) {
-            echo "the rival of $class $id wrote nothing, try " . ++$tries . "\n";
-            $delete($class, $id);
+        if (isset($r['headers']['x-snap-raced']) && !isset($r['headers']['x-snap-rival-lost'])) {
+            return $r;
         }
-    } while ($lost && $tries < 5);
-    return $r;
+        echo "the rival of $class $id wrote nothing, try $try\n";
+        $delete($class, $id);
+    }
+    throw new \RuntimeException("The race of $class $id did not happen, so it was not tested. Last answer: "
+        . $r['status'] . ' ' . $r['body']);
 };
 $genericConflict = 'A live record conflicts with this snapshot.';
 $pdo->exec("INSERT INTO sites (siteID,siteName) VALUES (10,'Caller site'),(20,'Other site')");
@@ -788,7 +791,7 @@ $r = $raceRestore('ldap', 850, [
     'SNAP_RACE_MATCH' => '/^INSERT INTO `LDAPServers` /',
     'SNAP_RACE_SQL' => "INSERT INTO LDAPServers (lsID,lsName) VALUES (852,'race-holder')",
     'SNAP_RACE_OWN_CONN' => '1'
-], 'SELECT COUNT(*) FROM LDAPServers WHERE lsID=852');
+], 'LDAPServers');
 $status('#3310: a racing 1062 at the INSERT returns HTTP 409', 409, $r);
 $t->check('#3310: the race preserves the competing row and the unchanged archive',
     ['error' => $genericConflict] === json_decode($r['body'], true) && $beforeRace === $snapshot('ldap', 850)
@@ -942,7 +945,7 @@ $r = $raceRestore('ldapgroup', 890, $createOnly + [
     'SNAP_RACE_MATCH' => '/^SELECT \\* FROM `LDAPGroups` WHERE .* LIMIT 1 FOR UPDATE$/',
     'SNAP_RACE_SQL' => "INSERT INTO LDAPGroups (lgID,lgServerID,lgName,lgGlobal) VALUES (891,895,'race-rival','race-global')",
     'SNAP_RACE_OWN_CONN' => '1'
-], 'SELECT COUNT(*) FROM LDAPGroups WHERE lgID=891');
+], 'LDAPGroups');
 $status('#3310: a key taken after a plain read in the restore answers 409', 409, $r);
 $t->check('#3310: the read-then-lock race keeps the entry and the rival row',
     $entry('ldapgroup', 890) > 0 && 0 === $count('SELECT COUNT(*) FROM LDAPGroups WHERE lgID=890')
