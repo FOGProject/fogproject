@@ -3627,7 +3627,7 @@ class IpxeBootMenu extends BootMenuBase
     private function _debugAccess()
     {
         $Send['debugaccess'] = array_merge(
-            $this->_kernelLines("$this->_kernel isdebug=yes"),
+            $this->_kernelLines("$this->_kernel isdebug=yes irqpoll"),
             [$this->_initrdLine(), "boot"]
         );
         $this->_parseMe($Send);
@@ -4340,8 +4340,9 @@ class IpxeBootMenu extends BootMenuBase
                     $Send = self::fastmerge(
                         $Send,
                         array_merge(
+                            // irqpoll as every task has it (#4588).
                             $this->_kernelLines(
-                                "$this->_kernel $this->_loglevel $type"
+                                "$this->_kernel $this->_loglevel $type irqpoll"
                             ),
                             [$this->_initrdLine(), 'boot || goto MENU']
                         )
