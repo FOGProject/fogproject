@@ -1109,6 +1109,20 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
                 ]),
                 ['CONTENT_TYPE' => 'application/json']
             );
+            // The screen of FOS (#4012), with the same host, task and token.
+            yield from $walk(
+                'POST',
+                '/fos/v1/task/screen',
+                '/fos/v1/task/screen',
+                json_encode([
+                    'mac' => '00:00:5e:00:53:02',
+                    'fogreporttoken' => $progToken,
+                    'rows' => 25,
+                    'cols' => 80,
+                    'screen' => base64_encode((string)gzencode(str_repeat("A\x07", 2000))),
+                ]),
+                ['CONTENT_TYPE' => 'application/json']
+            );
             $pdo->prepare('UPDATE `tasks` SET `taskStateID` = 4 WHERE `taskID` = ?')->execute([$progTask]);
         }
     }

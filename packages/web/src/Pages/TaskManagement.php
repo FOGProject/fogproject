@@ -611,7 +611,7 @@ class TaskManagement extends FOGPage
             . ' <span class="fos-screen-host"></span></h4>',
             '<div class="fos-screen-box"></div>'
             . '<p class="fos-screen-age small text-body-secondary mt-2 mb-0" data-text="'
-            . \Initiator::e(_('Sent %s seconds ago')) . '" data-none="'
+            . \Initiator::e(_('Seconds since the last screen: %s')) . '" data-none="'
             . \Initiator::e(_('There is no screen for this task.')) . '"></p>',
             self::makeButton(
                 'fos-screen-close',

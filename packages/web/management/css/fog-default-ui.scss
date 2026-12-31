@@ -2378,7 +2378,8 @@ div.dts div.dt-scroll-body:has(tr.child) {
 
 // The screen of FOS (#4012): a console, so it is dark in both themes.
 .fos-screen {
-  margin: 0;
+  width: max-content;
+  margin: 0 auto;
   overflow: hidden;
   color: #aaa;
   background: #000;

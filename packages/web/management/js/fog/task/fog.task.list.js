@@ -215,8 +215,12 @@
       pre.appendChild(document.createTextNode('\n'));
     });
     box.replaceChildren(pre);
-    // One character is 0.6 of the font size wide, so the whole line fits.
-    pre.style.fontSize = Math.min(18, box.clientWidth / (data.cols * 0.605)) + 'px';
+    // One character is 0.6 of the font size wide, and a line is 1.2 of it high.
+    // So the whole screen fits in the box and in the window.
+    pre.style.fontSize = Math.min(
+      box.clientWidth / (data.cols * 0.605),
+      (window.innerHeight - 260) / (data.rows * 1.2)
+    ) + 'px';
   }
 
   // Asks for the screen that is open now, and again after 3 seconds.
