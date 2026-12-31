@@ -1277,7 +1277,9 @@ class Enrollment extends FOGBase
     {
         // What _autoApproval() decided on. It read it without the lock.
         $reason = $Row->get('reason');
-        $work = static function (AgentEnrollment $row) use ($via, $reason, $token) {
+        $began = false;
+        $work = static function (AgentEnrollment $row) use ($via, $reason, $token, &$began) {
+            $began = true;
             // Changed since, for example to a removed seat: it waits for an
             // admin, and the token keeps its use.
             if ($row->get('reason') !== $reason) {
@@ -1293,7 +1295,16 @@ class Enrollment extends FOGBase
         };
         try {
             return self::_decidePending((int)$Row->get('id'), $work, true);
-        } catch (\RuntimeException $e) {
+        } catch (\Throwable $e) {
+            // No certificate went out, and the seat was rolled back, so the
+            // token keeps its use (#4569). Not when the COMMIT itself failed:
+            // the server may have stored the seat, and then the use is spent.
+            if (self::VIA_TOKEN === $via && (!$began || !PDODB::commitSent())) {
+                self::_returnToken($token);
+            }
+            if (!$e instanceof \RuntimeException) {
+                throw $e;
+            }
             error_log(
                 sprintf(
                     'FOG agent enroll: signing for host %d from %s failed: %s',
