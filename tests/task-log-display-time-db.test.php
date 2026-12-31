@@ -30,6 +30,8 @@ require_once __DIR__ . '/lib/problem-cgi.php';
 // Storage is UTC once the boundary is recorded. The viewer is in Chicago.
 $zone = static function (): void {
     FogTestHarness::setStatic('StorageEpoch', '_row', false);
+    // An earlier read found no row, and that starts a pause.
+    FogTestHarness::setStatic('FOGBase', '_nextRead', []);
     FogTestHarness::setStatic('FOGBase', 'TimeZone', 'America/Chicago');
 };
 

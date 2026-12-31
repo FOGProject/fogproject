@@ -115,6 +115,11 @@ sure, and only when told to.**
      feature, a MAC host whose stored serial proves that it is another machine
      does not count (`MachineIdentity::sharedAdapter()`). When no other MAC
      host is left, a pending host that the firmware names is the answer.
+   - A tie that nothing settles needs a person. For an agent enrollment, the
+     admin selects one of the tied hosts when they approve the request (#4510).
+     The server works out the tie again from the stored identity, under locks,
+     and stores no list of hosts. An agent with the directory feature cannot
+     be approved this way: its MACs must name one host first.
    - A failed read is no answer, and the log line says so. That includes a
      failed read of the MACs: it is never a majority for one host.
 

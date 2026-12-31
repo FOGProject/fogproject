@@ -32790,6 +32790,10 @@ msgstr "après"
 msgid "agent"
 msgstr "agent"
 
+#, fuzzy
+msgid "agent certificate issuance is not configured"
+msgstr "qu’occupe cette image sur le serveur."
+
 msgid "ago"
 msgstr "il y a"
 

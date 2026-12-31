@@ -6129,6 +6129,12 @@ $.notifyFromAPI = function(res, isError) {
   if (res.error) {
     type = 'error';
     msg = res.error;
+    // The text of an internal failure asks for this reference (#4543). The
+    // server log has it without the URN prefix.
+    if ((res.code === 'server.internal' || res.code === 'server.database')
+      && typeof res.instance === 'string' && res.instance) {
+      msg += '\nReference: ' + res.instance.replace(/^urn:fog:request:/, '');
+    }
   }
   if (res.info) {
     type = 'info';
@@ -6860,6 +6866,94 @@ $.fn.registerModal = function(onOpen, onClose, opts) {
       // A list decides again for its ticked rows (fogWatchActionBox()).
       .closest('.btn-actionbox').trigger('fogreenabled');
     $.removeData(this, 'fogReenableOnHide');
+  });
+}());
+/**
+ * The focus after a dialog that came from a menu (#4552).
+ *
+ * The menu item that opened the dialog is hidden by the time the dialog closes,
+ * so Bootstrap leaves the focus on the page body. Put it on the button that
+ * opens the menu. This is on document, so it covers every dialog and also runs
+ * after the dialog's own handlers.
+ */
+(function() {
+  var remembered = null, // the toggle of the menu whose item was clicked last
+    dialogs = [], // the ones on screen, from show until hidden, oldest first
+    showCount = 0;
+
+  function isOff(el) {
+    return $(el).is(':disabled') || $(el).parents().addBack().is(function() {
+      return this.hidden || this.style.display === 'none' || $(this).hasClass('d-none');
+    });
+  }
+
+  // A dialog that was removed while it was open never fires hidden.bs.modal.
+  function isInPage(dialog) {
+    return document.contains(dialog.modal);
+  }
+
+  // Capture phase: before the item's own handler opens the dialog. A DataTables
+  // menu has no such toggle, so a click in it forgets the last one too.
+  document.addEventListener('click', function(e) {
+    remembered = $(e.target).closest('.dropdown-item').closest('.btn-group')
+      .children('[data-bs-toggle="dropdown"]')[0] || null;
+  }, true);
+
+  $(document).on('show.bs.modal', function(e) {
+    var below;
+    if (e.isDefaultPrevented()) {
+      return;
+    }
+    // One that is closing counts until its hidden.bs.modal is here: bootbox
+    // removes its dialog a moment before that.
+    dialogs = dialogs.filter(function(dialog) {
+      return dialog.isClosing || isInPage(dialog);
+    });
+    below = dialogs[dialogs.length - 1];
+    // Not in $.data(): the data goes with a dialog that is removed.
+    dialogs.push({modal: e.target, toggle: remembered || (below ? below.toggle : null)});
+    remembered = null;
+    showCount++;
+  }).on('hide.bs.modal', function(e) {
+    dialogs.forEach(function(dialog) {
+      if (dialog.modal === e.target && !e.isDefaultPrevented()) {
+        dialog.isClosing = true;
+      }
+    });
+  }).on('hidden.bs.modal', function(e) {
+    // The first one: a dialog can open again in its own hidden.bs.modal handler.
+    var closed = dialogs.filter(function(dialog) {
+        return dialog.modal === e.target;
+      })[0],
+      showsAtClose = showCount;
+    dialogs = dialogs.filter(function(dialog) {
+      return dialog !== closed;
+    });
+    if (!closed || !closed.toggle) {
+      return;
+    }
+    // By then the list has decided which buttons are on (fogWatchActionBox()),
+    // and Bootstrap has done its own focus work.
+    setTimeout(function() {
+      var active = document.activeElement,
+        toggle = closed.toggle,
+        target;
+      // Not .modal.show: the class comes after the fade of the backdrop.
+      if (showCount !== showsAtClose || dialogs.some(isInPage)) {
+        return;
+      }
+      if ((active && active !== document.body && !closed.modal.contains(active))
+        || !document.contains(toggle)) {
+        return;
+      }
+      target = [toggle].concat($(toggle).parent().find('button').not('.dropdown-item').get())
+        .filter(function(el) {
+          return !isOff(el);
+        })[0];
+      if (target) {
+        target.focus();
+      }
+    }, 150);
   });
 }());
 /**

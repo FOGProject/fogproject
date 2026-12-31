@@ -172,6 +172,21 @@ namespace {
     $db->pdo->countValue = 0;
 
     /**
+     * Whether a statement stores an extra MAC. Only the primary MAC sets
+     * hmPrimary. It is a plain INSERT, which cannot move a MAC (#4508).
+     *
+     * @param string $sql the statement
+     *
+     * @return bool
+     */
+    function extraMacInsert($sql)
+    {
+        return 0 === stripos(ltrim($sql), 'INSERT INTO `hostMAC`')
+            && false === strpos($sql, 'hmPrimary')
+            && false === strpos($sql, 'ON DUPLICATE KEY');
+    }
+
+    /**
      * Registers a host reporting the given MAC addresses and returns the
      * json() payload.
      *
@@ -193,26 +208,18 @@ namespace {
         FogTestRequestInput::$post = [];
 
         $db->log = [];
-        $db->responder = function ($sql, $params = []) use ($owned) {
-            // Host::macsOwnedElsewhere(): the bound MACs another host owns.
-            if (0 === stripos(ltrim($sql), 'SELECT `hmMAC` FROM `hostMAC`')
-                && false !== strpos($sql, '`hmHostID` <> :id')
-            ) {
-                $rows = [];
-                foreach ($params as $value) {
-                    if (in_array($value, $owned, true)) {
-                        $rows[] = ['hmMAC' => $value];
-                    }
-                }
-                return $rows;
+        $db->responder = function ($sql, $params = []) use ($owned, $db) {
+            $db->error = false;
+            // The unique key refuses a MAC that another host owns.
+            if (extraMacInsert($sql) && count(array_intersect(array_map('strval', $params), $owned)) > 0) {
+                $db->error = 'Duplicate key (1062)';
+                $db->errorCode = 1062;
+                $db->lastErrorInfo = ['23000', 1062, "Duplicate entry 'x' for key 'hmMAC'"];
+                return [];
             }
-            // Counts the extra MAC rows addMAC() writes (one hostID_N each).
-            if (0 === stripos(ltrim($sql), 'INSERT INTO `hostMAC`')) {
-                foreach (array_keys($params) as $key) {
-                    if (1 === preg_match('/^hostID_\d+$/', $key)) {
-                        ++FogTestRequestInput::$rowsWritten;
-                    }
-                }
+            // Counts the extra MAC rows addMAC() writes.
+            if (extraMacInsert($sql)) {
+                ++FogTestRequestInput::$rowsWritten;
             }
             // globalSettings: FOG_ENFORCE_HOST_CHANGES,
             // FOG_QUICKREG_MAX_PENDING_MACS and (from parseMacList())
@@ -257,48 +264,25 @@ namespace {
         ['complete' => true] === $payload
     );
 
-    // insertBatch()'s multi-row VALUES clause is what addMAC() -- and only
-    // addMAC() -- produces; addPriMAC() saves a single row through
-    // FOGController::save() instead, whose template has no comma-joined
-    // tuple list. So the batch statement is picked out by shape (more than
-    // one parenthesized VALUES tuple), not merely by naming the table, to
-    // be sure this is the INSERT the bug actually broke.
-    $hostMacBatchInsert = '';
-    foreach ($db->log as $sql) {
-        $sql = (string)$sql;
-        if (false !== strpos($sql, '`hostMAC`')
-            && 0 === stripos(ltrim($sql), 'INSERT')
-            && false !== strpos($sql, '),(')
-        ) {
-            $hostMacBatchInsert = $sql;
-        }
-    }
     $t->check(
         // Before the fix this INSERT never ran at all --
         // _assertBatchForeignKeys() threw first, and the whole
         // registration died with it. Finding the statement is therefore
         // itself part of what this pins, not just its shape.
-        'a batch INSERT against hostMAC was issued for the extra MACs',
-        '' !== $hostMacBatchInsert
+        'an INSERT against hostMAC was issued for each extra MAC',
+        2 === count(array_filter(array_map('strval', $db->log), 'extraMacInsert'))
     );
 
     // The bound hostID has to come from the params, not the SQL text.
-    // insertBatch() binds it under the caller's FRIENDLY field name plus a
-    // per-row index (`:hostID_0`, `:hostID_1`, ...), not the database
-    // column name -- see the comment above insertBatch()'s value-building
-    // loop for why the two differ here.
     $capturedHostIds = [];
     $db->log = [];
     $db->responder = function ($sql, $params = []) use (&$capturedHostIds) {
         if (false !== strpos($sql, '`globalSettings`')) {
             return [];
         }
-        if (false !== strpos($sql, '`hostMAC`')
-            && 0 === stripos(ltrim($sql), 'INSERT')
-            && false !== strpos($sql, '),(')
-        ) {
+        if (extraMacInsert($sql)) {
             foreach ($params as $key => $val) {
-                if (1 === preg_match('/^hostID_\d+$/', $key)) {
+                if (false !== strpos($key, 'hmHostID')) {
                     $capturedHostIds[] = $val;
                 }
             }
@@ -318,11 +302,11 @@ namespace {
     $db->responder = null;
 
     $t->check(
-        'the batch insert bound one hostID per extra MAC',
+        'the inserts bound one hostID per extra MAC',
         2 === count($capturedHostIds)
     );
     $t->check(
-        'every hostMAC row in that batch carries a positive integer hostID',
+        'every hostMAC row of an extra MAC carries a positive integer hostID',
         count($capturedHostIds) > 0 && count($capturedHostIds) === count(
             array_filter(
                 $capturedHostIds,

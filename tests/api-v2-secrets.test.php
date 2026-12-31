@@ -42,6 +42,9 @@ require_once __DIR__ . '/lib/api-v2-fixture.php';
 if ('1' === (string)getenv('SNAP_CHILD')) {
     define('FOG_PKI_DIR', (string)getenv('CFW_PKI'));
     define('FOG_BASE_DIR', (string)getenv('CFW_BASE'));
+    if (getenv('CFW_MEMORY')) {
+        ini_set('memory_limit', (string)getenv('CFW_MEMORY'));
+    }
     apiRouteChild();
     exit(0);
 }
@@ -140,8 +143,10 @@ $reset = static function () use ($pdo) {
     foreach (
         [
             [701, 1, '{"serial":"s1"}', 'own', 'approval_required', 'pending'], [702, 2, '{}', 'theirs', 'approval_required', 'pending'],
-            [703, null, '{}', 'nobody', 'unknown_host', 'pending'], [704, 1, '{}', 'done', 'approval_required', 'denied'],
+            // 703 has no host, and a MAC of host 912. 707 has one of host 2 too.
+            [703, null, '{"macs":["00:11:22:33:55:12"]}', 'nobody', 'unknown_host', 'pending'], [704, 1, '{}', 'done', 'approval_required', 'denied'],
             [705, 1, $macs, 'clash', \FOG\Agent\Enrollment::REASON_CONFLICT, 'pending'],
+            [707, null, $macs, 'both', \FOG\Agent\Enrollment::REASON_CONFLICT, 'pending'],
         ] as list($id, $host, $identity, $name, $reason, $state)
     ) {
         $insert->execute([$id, $host, 'fp-' . $id, $identity, $name, $reason, $state]);
@@ -218,6 +223,7 @@ $pairs = [
         ['POST', '/agent/enrollment/703/approve', null], ['POST', '/agent-enrollments/703/actions/approve', null], ['host.edit'], 'agent.approve', 'agentEnrollment',
         [
             'on another site' => [[], ['POST', '/agent/enrollment/702/approve', null], ['POST', '/agent-enrollments/702/actions/approve', null]],
+            'with no host and a MAC of another site' => [[], ['POST', '/agent/enrollment/707/approve', null], ['POST', '/agent-enrollments/707/actions/approve', null]],
             'on a host a plugin hides' => [['SNAP_HIDE' => 'host:1'], ['POST', '/agent/enrollment/701/approve', null], ['POST', '/agent-enrollments/701/actions/approve', null]],
         ],
     ],
@@ -225,6 +231,7 @@ $pairs = [
         ['POST', '/agent/enrollment/701/deny', null], ['POST', '/agent-enrollments/701/actions/deny', null], ['host.edit'], 'agent.approve', 'agentEnrollment',
         [
             'on another site' => [[], ['POST', '/agent/enrollment/702/deny', null], ['POST', '/agent-enrollments/702/actions/deny', null]],
+            'with no host and a MAC of another site' => [[], ['POST', '/agent/enrollment/707/deny', null], ['POST', '/agent-enrollments/707/actions/deny', null]],
             'on a host a plugin hides' => [['SNAP_HIDE' => 'host:1'], ['POST', '/agent/enrollment/701/deny', null], ['POST', '/agent-enrollments/701/actions/deny', null]],
             'that is decided' => [[], ['POST', '/agent/enrollment/704/deny', null], ['POST', '/agent-enrollments/704/actions/deny', null]],
             'that does not exist' => [[], ['POST', '/agent/enrollment/999/deny', null], ['POST', '/agent-enrollments/999/actions/deny', null]],
@@ -700,7 +707,7 @@ $refused('an unknown parameter', $v2('GET', '/agent-enrollments?start=1'), 422, 
 
 // ---- the pending enrollments.
 $r = $v2('GET', '/agent-enrollments');
-$t->check('an administrator sees every pending one: ' . json_encode($ids($r)), [701, 702, 703, 705] === $ids($r) && 4 === ($r['json']['page']['total'] ?? 0));
+$t->check('an administrator sees every pending one: ' . json_encode($ids($r)), [701, 702, 703, 705, 707] === $ids($r) && 5 === ($r['json']['page']['total'] ?? 0));
 $t->check('no request bytes and no certificate', false === strpos($r['body'], 'canary') && false === strpos($r['body'], '"csr"') && false === strpos($r['body'], '"cert"'));
 $rows = $byId($r);
 $t->check('the fields are the ones of v1', ['agentVersion', 'arch', 'conflictHosts', 'created', 'fingerprint', 'hostId', 'hostname', 'id', 'identity', 'os', 'reason', 'remoteIp', 'updated'] === (static function (array $keys) {
@@ -715,6 +722,20 @@ $bound = $perms('host.view');
 $r = $v2('GET', '/agent-enrollments', null, $bound);
 $t->check('a site caller does not see or count another site\'s: ' . json_encode($ids($r)), [701, 703, 705] === $ids($r) && 3 === ($r['json']['page']['total'] ?? 0));
 $rows = $byId($r);
+$v1 = $ids($call('v1', 'GET', '/agent/enrollments', null, $bound));
+sort($v1);
+$t->check('v1 shows the same ones: ' . json_encode($v1), [701, 703, 705] === $v1);
+// Large rows, as many as one page may hold.
+$pdo->exec("INSERT INTO `agentEnrollment` (`aeID`, `aeHostID`, `aeFingerprint`, `aeCSR`, `aeIdentity`, `aeReason`, `aeState`) "
+    . "WITH RECURSIVE `n` AS (SELECT 1 AS `i` UNION ALL SELECT `i` + 1 FROM `n` WHERE `i` < 995) "
+    . "SELECT 100000 + `i`, 1, CONCAT('big-', `i`), REPEAT('c', 60000), JSON_OBJECT('macs', JSON_ARRAY('00:11:22:33:55:12'), 'x', REPEAT('y', 60000)), "
+    . $pdo->quote(\FOG\Agent\Enrollment::REASON_CONFLICT) . ", 'pending' FROM `n`");
+// The limit of the same check of v1, in tests/pending-list-scope-db.test.php.
+$big = $v2('GET', '/agent-enrollments?limit=1000', null, ['CFW_MEMORY' => '256M'] + $bound);
+$found = $byId($big);
+$t->check('a page of large rows: ' . $big['status'] . ', ' . strlen($big['body']) . ' bytes ' . substr($big['log'], -300), 200 === $big['status'] && 998 === count($found) && strlen($big['body']) < 40000000);
+$t->check('the last large identity is cut, and the small one is whole', ['macs' => ['00:11:22:33:55:12']] === ($found[100995]['identity'] ?? null) && ['serial' => 's1'] === ($found[701]['identity'] ?? null));
+$pdo->exec('DELETE FROM `agentEnrollment` WHERE `aeID` > 100000');
 $t->check('nor the hosts of a conflict', [912] === array_column($rows[705]['conflictHosts'] ?? [], 'id'));
 $t->check('a filter does not find it', [] === $ids($v2('GET', '/agent-enrollments?filter[hostId]=2', null, $bound)));
 $r = $v2('GET', '/agent-enrollments?limit=2', null, $bound);
@@ -760,6 +781,31 @@ $t->check('an approval answers the row: ' . $r['status'] . ' ' . $r['body'], 200
 $t->check('it signed', 'canary-leaf' === (string)$one('SELECT TRIM(`aeCert`) FROM `agentEnrollment` WHERE `aeID` = 705'));
 $t->check('and the agent has its seat', 'fp-705' === (string)$one("SELECT `haFingerprint` FROM `hostAgents` WHERE `haHostID` = 1 AND `haOS` = 'linux'"));
 $t->check('no store of a retry has the certificate', 0 === (int)$one("SELECT COUNT(*) FROM `apiIdempotencyKeys` WHERE `ikBody` LIKE '%canary-leaf%'"));
+// The host of a request whose MACs tie (#4510). Host 2 is on another site.
+$pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (1, '00:11:22:33:66:01', '0'), (2, '00:11:22:33:66:02', '0'), (912, '00:11:22:33:66:12', '0')");
+$pdo->prepare('INSERT INTO `agentEnrollment` (`aeID`, `aeFingerprint`, `aeCSR`, `aeIdentity`, `aeHostname`, `aeOS`, `aeReason`, `aeState`) '
+    . "VALUES (706, 'fp-706', 'canary-csr', ?, 'tied', 'linux', ?, 'pending')")
+    ->execute([json_encode(['macs' => ['00:11:22:33:66:01', '00:11:22:33:66:02', '00:11:22:33:66:12']]), \FOG\Agent\Enrollment::REASON_CONFLICT]);
+$signer = ['PATH' => $work . '/bin:' . getenv('PATH')];
+$select = static function ($body, array $env = []) use ($v2, $perms, $signer) {
+    return $v2('POST', '/agent-enrollments/706/actions/approve', $body, $env + $signer + $perms('host.edit'));
+};
+$refused('a tie with a host of another site', $select(['hostId' => 912]), 404, 'agent_enrollment.not_found');
+$pdo->exec("DELETE FROM `hostMAC` WHERE `hmMAC` = '00:11:22:33:66:02'");
+$refused('an approval with the v1 name of the field', $select(['hostID' => 912]), 422, 'validation.unknown_field', 'hostID');
+$refused('a host that is a text', $select(['hostId' => '912']), 422, 'validation.invalid', 'hostId');
+$refused('a list as the body', $select([912]), 400, 'request.body_not_object');
+$refused('an empty object selects no host', $select(new \stdClass()), 409, 'request.conflict');
+$refused('no body selects no host', $select(null), 409, 'request.conflict');
+$hidden = $select(['hostId' => 1], ['SNAP_HIDE_OBJECT' => 'host:1']);
+$outside = $select(['hostId' => 4711]);
+$refused('a tied host that a plugin hides', $hidden, 409, 'request.conflict');
+unset($hidden['json']['instance'], $outside['json']['instance']);
+$t->check('reads as one outside the tie', $hidden['json'] === $outside['json']);
+$t->check('no refusal bound it', 'pending' === $one('SELECT `aeState` FROM `agentEnrollment` WHERE `aeID` = 706 AND `aeHostID` IS NULL'));
+$r = $select(['hostId' => 912]);
+$t->check('a tied host is approved: ' . $r['status'] . ' ' . $r['body'], 200 === $r['status'] && ['id' => 706, 'hostId' => 912, 'state' => 'issued'] === $r['json']);
+$t->check('and the agent has the seat of it', 1 === $pdo->exec("DELETE FROM `hostAgents` WHERE `haHostID` = 912 AND `haFingerprint` = 'fp-706'"));
 $hidden = $v2('POST', '/agent-enrollments/702/actions/deny', null, $perms('host.edit'));
 $gone = $v2('POST', '/agent-enrollments/999/actions/deny', null, $perms('host.edit'));
 $refused('a hidden enrollment', $hidden, 404, 'agent_enrollment.not_found');

@@ -17,6 +17,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\FileDeleteQueue;
+use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\MulticastSession;
 use FOG\Items\SnapinJob;
@@ -5102,6 +5103,20 @@ class Route extends FOGBase
         return self::_handle(static function () use ($class, $whereItems, $operator, $orderby, $archiveTopLevel) {
             return RouteEntityDelete::deletemass($class, $whereItems, $operator, $orderby, $archiveTopLevel);
         });
+    }
+
+    /**
+     * Forwards to RouteEntityDelete::hostRemoved().
+     *
+     * @param Host  $Host     The host, with its id.
+     * @param array $audience EntityEvents::audienceBefore() of the host.
+     * @return void
+     *
+     * @route-split-forwarder
+     */
+    public static function hostRemoved(Host $Host, array $audience = [])
+    {
+        RouteEntityDelete::hostRemoved($Host, $audience);
     }
 
     /**
