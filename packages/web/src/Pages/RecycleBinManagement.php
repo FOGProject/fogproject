@@ -263,6 +263,11 @@ class RecycleBinManagement extends FOGPage
             if (in_array($status, [403, 404, 409], true) && !$e instanceof \PDOException) {
                 $this->_jsonExit($status, ['error' => $e->getMessage()]);
             }
+            // The reference of the answer finds this entry (#4630).
+            Problem::logInternal(
+                self::isDatabaseError($e) ? self::faultText($e->getMessage()) : $e,
+                'recycle bin'
+            );
             self::error('Recycle bin: ' . self::stripQueryDebug($e->getMessage()));
             $this->_jsonExit(500, ['error' => _('The recycle bin operation failed.')]);
         }

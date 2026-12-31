@@ -628,6 +628,23 @@ trait FOGPagePost
     }
 
     /**
+     * Whether an exception is an error of the database, so that its text can
+     * hold a statement.
+     *
+     * A plugin can throw the text of the driver as a plain exception, so the
+     * text is a mark too, as in taskFailureText().
+     *
+     * @param \Throwable $e The exception.
+     *
+     * @return bool
+     */
+    protected static function isDatabaseError(\Throwable $e): bool
+    {
+        return $e instanceof \PDOException
+            || false !== strpos($e->getMessage(), 'SQLSTATE');
+    }
+
+    /**
      * Sends the answer of a refused or failed write, as JSON, and exits.
      *
      * The body is {error: <message>, title: <title>}. With no $code the
@@ -658,8 +675,10 @@ trait FOGPagePost
         // The text of a database error holds the statement. It goes to the
         // fault log and the audit row; the page gets a plain phrase (#3490).
         $error = $e->getMessage();
-        if ($e instanceof \PDOException) {
+        if (self::isDatabaseError($e)) {
             self::logFault($title . ': ' . $error);
+            // The reference of the answer finds this entry (#4630).
+            Problem::logInternal(self::faultText($error), 'sendFail');
             $error = _('The database reported an error. The fault log has the details.');
         }
         static::jsonSend(
