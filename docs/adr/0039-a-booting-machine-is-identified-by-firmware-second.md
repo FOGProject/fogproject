@@ -80,6 +80,37 @@ sure, and only when told to.**
    registered", the same answer a known MAC gets: the machine is that
    host with a new NIC. `SmbiosIdentity::registrationAction()` holds the
    gating so it is provable with three integers.
+8. **MACs that tie between hosts are settled by the firmware, or by a
+   person** (added 2026-12-30, #4506). The network card of a laptop is the
+   primary MAC of one host, and the card of its dock is the primary MAC of
+   another. Each host then has one MAC, so the MACs name no host. Boot and
+   registration used to stop there, in every mode, and the agent enrollment
+   read it as an unknown computer.
+
+   `HostManager::getHostByMacAddresses()` throws `MacTie` for this, and
+   `HostManager::settleMacTie()` decides. The boot menu, registration and the
+   enrollment of an agent without the directory feature call it.
+
+   - `log`: a unique match on one of the tied hosts is the answer. The MACs
+     give no answer here that the firmware could overrule. A match on another
+     host is no answer.
+   - `enforce` and `register`: a unique match wins, as in decision 3.
+   - `off`: the firmware is not read, so there is no answer.
+
+   With no answer, a person corrects the MACs. Boot shows a message for 15
+   seconds, with no menu, no task and no host name, and then leaves by the
+   exit type of the server: a computer that boots from the network first must
+   still reach its own disk. Registration refuses. The agent gets a pending
+   request with the reason `identity-conflict`, which no token, deploy window
+   or peer approves. One log line names the tied hosts and what decided.
+
+   The agent keeps its own rules in every mode: a firmware match outside the
+   tie is a conflict, unless the serials prove that every tied host is
+   another machine (a shared adapter, forum 18319).
+
+   The decision is still not in `getHostItem()`, for the reason in decision 4.
+   Each caller passes the values that it already decodes. Every other caller
+   of the MAC lookup gets the exception, as before.
 
 ## Why log mode first
 
@@ -129,7 +160,7 @@ toggle and a revert.
 - A machine whose NIC was replaced keeps its host record on re-registration
   under `enforce`, instead of becoming a duplicate.
 - The error log gains two new line shapes, both prefixed `FOG host
-  identity`. Documentation for the setting should point administrators at
+  identity`. Decision 8 adds a third. Documentation for the setting should point administrators at
   them.
 - `HostManager::getHostByUuidAndSerial()` keeps its signature (gaining an
   optional asset tag) and now works. Its only historical caller was a
