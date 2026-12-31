@@ -149,8 +149,11 @@ $svc = "https://$web/fog/service";
 $tls = $svc;
 $block = function (int $media, string $token = '') use ($svc, $tls) {
     $fail = ' || goto winpetaskfailed';
-    $params = '' === $token ? '' : "params$fail\nparam fogtoken $token$fail\n";
-    $post = '' === $token ? '' : '##params';
+    // The host and the task that the boot is for (#4563), or the boot token.
+    $params = "params$fail\n" . ('' === $token
+        ? "param fogmac 00:11:22:33:44:55$fail\nparam fogtaskid 1$fail\n"
+        : "param fogtoken $token$fail\n");
+    $post = '##params';
     return "kernel $svc/ipxe/wimboot$fail\n"
         . "initrd $svc/ipxe/winpe/$media/bcd BCD$fail\n"
         . "initrd $svc/ipxe/winpe/$media/boot.sdi boot.sdi$fail\n"
@@ -272,6 +275,16 @@ $mcast = $deploy;
 $mcast['host']['task']['typeID'] = 8;
 $mcast['host']['task']['tasktype'] = ['id' => 8, 'imaging' => true, 'initneeded' => true, 'multicast' => true, 'kernelArgs' => 'type=down'];
 $check('a multicast WIM task refuses', $refused($render($mcast, $ipxe), 'WIM images do not support multicast.'));
+$noMac = $deploy;
+$noMac['host']['mac'] = '';
+// Refused before a node is picked, so `storage=` is the one of the default menu.
+$out = $render($noMac, $ipxe);
+$check(
+    'a host with no MAC refuses: WinPE could not name it (#4563)',
+    false !== strpos($out, 'The task does not start: this host has no MAC address that FOG can use.')
+        && false === strpos($out, '/ipxe/wimboot') && false === strpos($out, 'type=down') && false === strpos($out, 'img=wimimage')
+        && false !== strpos($out, "#harness-task-saves 0\n") && false !== strpos($out, "#harness-arms 0\n")
+);
 $ignored = $deploy;
 $ignored['host']['imageignored'] = true;
 $out = $render($ignored, $ipxe);
