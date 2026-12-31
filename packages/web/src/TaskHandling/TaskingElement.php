@@ -76,11 +76,10 @@ abstract class TaskingElement extends FOGBase
      * reason to wait.
      * Gone means that the host is unknown or has no active task, that the
      * posted boot token finds no active task (#3576), or that the task is not
-     * the taskid the caller posts. A locally staged WinPE and a WinPE with a
-     * boot token post one: they must not check in a task they have no tokens
-     * for. FOS posts one before it wipes a disk (#4443). A lookup with a failed
-     * database read sends no header: the task can still be there, and FOS stops
-     * on the header.
+     * the taskid the caller posts. Every WinPE posts one (#4563): it must not
+     * check in or check out a task it has no tokens for. FOS posts one before
+     * it wipes a disk (#4443). A lookup with a failed database read sends no
+     * header: the task can still be there, and FOS stops on the header.
      *
      * @var bool
      */

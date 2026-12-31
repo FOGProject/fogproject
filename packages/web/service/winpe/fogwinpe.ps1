@@ -27,8 +27,9 @@
 # The second way it starts: the FOG agent stages the same media and files on
 # the local disk and boots WinPE with no PXE (#3388). Its fog.ini holds the
 # keys web, pin, protocol and ip, and boot=local. It names no host yet, so the
-# script then asks with the MACs of its network cards. No boot menu ran, so the script does not send
-# taskinfo=1 to hostinfo.php, which then chooses the storage node itself.
+# script then asks with the MACs of its network cards. No boot menu ran, so
+# the script does not send taskinfo=1 to hostinfo.php, which then chooses the
+# storage node itself.
 # A failure before the check-in restarts the machine (the task can be gone);
 # every other failure leaves a command prompt open.
 #
@@ -1377,6 +1378,9 @@ $script:FogPinSeen = ''
 $script:FogRewrite = $null
 # fog.ini's fogmac, or the MACs of the network cards when it has none.
 $script:FogMacs = ''
+# fog.ini's fogtaskid, then the one of the server's answer. '' until one of
+# them names the task.
+$script:FogTaskID = ''
 $script:FogDiskChanged = $false
 $script:FogStarted = [DateTime]::UtcNow
 $script:FogLastProgress = [DateTime]::MinValue
@@ -1536,6 +1540,21 @@ function Add-FogBootToken {
 
 <#
 .SYNOPSIS
+Posts a report to taskerror.php. It names the task that this script started
+with, so the server does not take it for a newer task of the host (#4563).
+#>
+function Send-FogReport {
+    param([string]$Type, [string]$Text)
+    $f = [ordered]@{ mac = $script:FogMacs; type = $Type; script = 'fogwinpe'; text = $Text }
+    Add-FogBootToken $f
+    if ('' -ne $script:FogTaskID) {
+        $f['taskid'] = $script:FogTaskID
+    }
+    return Invoke-FogForm 'service/taskerror.php' $f 30 2
+}
+
+<#
+.SYNOPSIS
 Reports a failure to the server (taskerror.php), shows it, and opens
 cmd.exe for the technician. A locally staged WinPE that has not checked in
 reboots after 30 seconds instead (Get-FogFailAction). Never returns.
@@ -1552,13 +1571,11 @@ function Stop-FogTask {
     $action = Get-FogFailAction $script:FogBoot $script:FogCheckedIn
     if (-not $NoReport -and '' -ne $script:FogMacs -and $null -ne $script:FogWeb) {
         try {
-            # An error ends the host's active task. Before a reboot the task
-            # must stay, for the PXE attempt, so it is only a warning.
+            # An error ends the task. Before a reboot the task must stay, for
+            # the PXE attempt, so it is only a warning.
             $type = 'error'
             if ('reboot' -eq $action) { $type = 'warning' }
-            $f = [ordered]@{ mac = $script:FogMacs; type = $type; script = 'fogwinpe'; text = $text }
-            Add-FogBootToken $f
-            [void](Invoke-FogForm 'service/taskerror.php' $f 30 2)
+            [void](Send-FogReport $type $text)
         } catch {
             Write-FogLog "  Could not report the failure to the server: $($_.Exception.Message)"
         }
@@ -1586,9 +1603,7 @@ function Send-FogWarning {
     param([string]$Text)
     Write-FogLog "Warning: $Text"
     try {
-        $f = [ordered]@{ mac = $script:FogMacs; type = 'warning'; script = 'fogwinpe'; text = $Text }
-        Add-FogBootToken $f
-        $a = Invoke-FogForm 'service/taskerror.php' $f 30 2
+        $a = Send-FogReport 'warning' $Text
         if (200 -ne $a.Status) {
             Write-FogLog "  The server refused the warning: HTTP $($a.Status)"
         }
@@ -1738,14 +1753,15 @@ function Invoke-FogCheckIn {
             }
             # A locally staged WinPE whose task is gone restarts to
             # Windows. Two answers in a row, because one failed query on the
-            # server also looks like no task. A PXE boot stops, and the person
-            # starts again at the boot menu. It sends no report: the host can
-            # have a newer task, and an error would end that one.
-            if ('none' -ceq $a.Task) { $gone++ } else { $gone = 0 }
-            if ('local' -ceq $script:FogBoot -and $gone -ge 2) {
-                Stop-FogTask 'The task this WinPE started with is no longer active; nothing was written to a disk.'
-            }
+            # server also looks like no task. An answer with an error status
+            # says nothing about the task (#4563). A PXE boot stops, and the
+            # person starts again at the boot menu. It sends no report: there
+            # is no task that it could be about.
+            if ('none' -ceq $a.Task -and 200 -eq $a.Status) { $gone++ } else { $gone = 0 }
             if ($gone -ge 2) {
+                if ('local' -ceq $script:FogBoot) {
+                    Stop-FogTask 'The task this WinPE started with is no longer active; nothing was written to a disk.'
+                }
                 Stop-FogTask 'This task is no longer active; nothing was written to a disk.' -NoReport
             }
         } catch {
@@ -1780,8 +1796,8 @@ function Invoke-FogCheckOut {
             # A canceled task never answers ##. Six answers in a row, because
             # a failed query on the server also looks like no task. This is
             # for each boot type: after the transfer there is no newer task
-            # to wait for.
-            if ('none' -ceq $a.Task) { $gone++ } else { $gone = 0 }
+            # to wait for. An error status counts as at the check-in.
+            if ('none' -ceq $a.Task -and 200 -eq $a.Status) { $gone++ } else { $gone = 0 }
             if ($gone -ge 6) {
                 Stop-FogTask 'This task is no longer active. FOG may not have recorded its result.' -NoReport
             }
@@ -3010,10 +3026,9 @@ function Invoke-FogMain {
     Disable-FogRootUpdate
     Wait-FogNetwork
     $script:FogMacs = Get-FogMacList
-    $taskID = ''
     if ('' -eq $token -and '' -ne [string]$ini['fogmac']) {
         $script:FogMacs = [string]$ini['fogmac']
-        $taskID = [string]$ini['fogtaskid']
+        $script:FogTaskID = [string]$ini['fogtaskid']
     }
     $resolve = {
         param([string]$name)
@@ -3038,9 +3053,10 @@ function Invoke-FogMain {
     $script:FogInfo = Get-FogTaskInfo
     # The task of the reply decides the image and the disk. One task has one
     # host, and hostinfo.php refuses WinPE a task of another engine.
-    if ('' -ne $taskID -and $taskID -cne [string]$script:FogInfo['fogtaskid']) {
+    if ('' -ne $script:FogTaskID -and $script:FogTaskID -cne [string]$script:FogInfo['fogtaskid']) {
         Stop-FogTask 'The server did not confirm the task that this computer started with; the disk was not changed. Restart this computer from the network.' -NoReport
     }
+    $script:FogTaskID = [string]$script:FogInfo['fogtaskid']
     $type = [string]$script:FogInfo['type']
     if (@('down', 'up') -notcontains $type) {
         Stop-FogTask "This script runs WIM deploy and capture tasks only (type '$type')."
