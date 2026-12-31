@@ -130,19 +130,28 @@ for ($i = 1; $i <= 100; $i++) {
     $clientMac = sprintf('02:46:35:00:01:%02x', $i);
     $clients[$clientMac] = WaitingRoom::join(new Host($host), $ids, $clientMac, $address, 1)['token'];
 }
-$start = hrtime(true);
-$successes = 0;
-foreach ([1, 2, 3] as $sequence) {
-    foreach ($clients as $clientMac => $token) {
-        $successes += strpos(WaitingRoom::poll($token, $clientMac, $sequence), 'wait 15 ') === 0 ? 1 : 0;
+foreach ([15, 30] as $round => $interval) {
+    $pdo->exec("UPDATE globalSettings SET settingValue='$interval' WHERE settingKey='FOG_WAITING_ROOM_INTERVAL'");
+    FOGBase::clearSettingsCache('FOG_WAITING_ROOM_INTERVAL');
+    $start = hrtime(true);
+    $successes = 0;
+    for ($sequence = 3 * $round + 1; $sequence <= 3 * $round + 3; $sequence++) {
+        foreach ($clients as $clientMac => $token) {
+            $successes += strpos(WaitingRoom::poll($token, $clientMac, $sequence), "wait $interval ") === 0 ? 1 : 0;
+        }
     }
+    $milliseconds = (hrtime(true) - $start) / 1000000;
+    $t->check("100 synthetic clients sustain three polling rounds at {$interval}s", $successes === 300);
+    printf("Synthetic load at %ds: %d heartbeat calls in %.1f ms within one local PHP process\n",
+        $interval, $successes, $milliseconds);
 }
-$milliseconds = (hrtime(true) - $start) / 1000000;
-$t->check('100 synthetic clients sustain three complete polling rounds', $successes === 300);
-printf("Synthetic load: %d heartbeat calls in %.1f ms within one local PHP process\n", $successes, $milliseconds);
 $pdo->exec("UPDATE waitingRoomJoinRate SET attempts=120 WHERE roomID=$loadRoom AND sourceAddress='$address'");
 $t->check('source limit refuses further admission', $refused(static function () use ($ids, $mac, $address) {
     WaitingRoom::join(new Host(11), $ids, $mac, $address, 1);
+}));
+$pdo->exec("UPDATE waitingRoomJoinRate SET attempts=300 WHERE roomID=$loadRoom AND sourceAddress=''");
+$t->check('room limit refuses admission from another address', $refused(static function () use ($ids, $mac) {
+    WaitingRoom::join(new Host(11), $ids, $mac, '192.0.2.11', 1);
 }));
 WaitingRoom::close($loadRoom, 2);
 

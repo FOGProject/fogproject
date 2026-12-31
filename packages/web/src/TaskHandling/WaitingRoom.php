@@ -123,8 +123,11 @@ final class WaitingRoom extends FOGBase
         if (!$row || !self::canDeploy($userID) || !self::siteAllowed((int)$row['siteID'], $userID)) {
             throw new \RuntimeException(_('You cannot close this Waiting Room.'), 403);
         }
-        self::$DB->query('UPDATE waitingRooms SET activeSite=NULL,closedAt=:now WHERE id=:room AND activeSite IS NOT NULL',
+        $result = self::$DB->query('UPDATE waitingRooms SET activeSite=NULL,closedAt=:now WHERE id=:room AND activeSite IS NOT NULL',
             [], [':now' => time(), ':room' => $room]);
+        if (false !== $result->error) {
+            throw new \RuntimeException(_('Could not close the Waiting Room.'), 503);
+        }
     }
 
     /** Retain closed sessions briefly so a last poll can see the room end. */
