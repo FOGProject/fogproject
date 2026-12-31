@@ -16,6 +16,7 @@ use FOG\Audit\Audit;
 use FOG\Base\FOGCore;
 use FOG\Base\SmbiosIdentity;
 use FOG\Boot\SecureBootState;
+use FOG\Db\PDODB;
 use FOG\Items\Host;
 use FOG\Items\Inventory;
 use FOG\Items\Task;
@@ -61,6 +62,10 @@ try {
     // mac fog.inventory sends on registration/deploy as well as the plain mac
     // the standalone inventory task sends. It throws on an unknown/invalid
     // host.
+    //
+    // Most failed reads do not throw. They look like no task or no stored
+    // identity. So they are counted from the first read on (#4606).
+    $failedQueries = PDODB::$failedQueries;
     FOGCore::getHostItem(false);
     if (!FOGCore::$Host->isValid()) {
         throw new \Exception(_('Invalid Host'));
@@ -102,6 +107,13 @@ try {
             throw new \Exception($reason);
         }
     }
+    $smbiosMode = strtolower(
+        trim((string)FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))
+    );
+    // Each read up to here decides the host or the refusal, for every post.
+    if ($failedQueries !== PDODB::$failedQueries) {
+        throw new \Exception(_('Invalid Host'));
+    }
     // Register mode (forum 18319). After a registration, FOS posts the
     // inventory with the MAC of the NIC it booted through. The MAC of a
     // shared USB adapter belongs to another host. If the reported serial
@@ -124,9 +136,6 @@ try {
             $decodedMem === false ? $rawMem : $decodedMem
         );
     }
-    $smbiosMode = strtolower(
-        trim((string)FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))
-    );
     // A post with no token shows no task, only a MAC. So in the window it never
     // replaces the inventory of another machine, whatever the mode (#4585). A
     // post with the token of the task does: it brings a new mainboard.
@@ -172,6 +181,12 @@ try {
                 );
             }
             FOGCore::$Host = new Host($otherID);
+        }
+        // The placeholder list of the site counts too: the memory serials are
+        // the first to read it. A post with a token in another mode does not
+        // need the list or the stored identity, so it is not refused for them.
+        if ($failedQueries !== PDODB::$failedQueries) {
+            throw new \Exception(_('Invalid Host'));
         }
     }
     // Before the fields are set, so the auditChange rows carry what moved.
