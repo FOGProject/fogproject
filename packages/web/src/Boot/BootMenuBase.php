@@ -316,6 +316,22 @@ abstract class BootMenuBase extends FOGBase
         if (!$Task->isValid() || $Task->isSnapinTasking()) {
             $this->printDefault();
         } else {
+            // No task for an ignored primary MAC: return before the node is
+            // recorded and the task is armed.
+            if (self::$Host->get('mac')->isImageIgnored()) {
+                $this->_printImageIgnored();
+                return;
+            }
+            // FOS asks for its task by the MAC of the host. Without one it
+            // would ask by its network cards, and could get the task of
+            // another host (#4550). Memtest asks the server for nothing.
+            $refusal = TaskType::MEMTEST === (int)$Task->get('typeID')
+                ? ''
+                : self::_taskMacRefusal(self::$Host);
+            if ('' !== $refusal) {
+                $this->_printDeployRefused($refusal);
+                return;
+            }
             $TaskType = $Task->getTaskType();
             $archived = ArchiveUnicast::selected($Task);
             $imagingTasks = $TaskType->isImagingTask();
@@ -331,14 +347,6 @@ abstract class BootMenuBase extends FOGBase
             // generation, so the image's Current engine never decides it.
             $archiveMulticast = $MulticastSession
                 && null !== $MulticastSession->archiveGeneration();
-            if (self::$Host->get('mac')->isImageIgnored()) {
-                $this->_printImageIgnored();
-                if ($archived || $archiveMulticast
-                    || ($imagingTasks && ImagingEngine::WIM === $Task->getImage()->get('engine'))
-                ) {
-                    return;
-                }
-            }
             $this->_kernel = str_replace(
                 $this->_storage,
                 '',
@@ -1672,7 +1680,7 @@ abstract class BootMenuBase extends FOGBase
                 : 0;
         }
         if (self::$Host->isValid()) {
-            $mac = self::$Host->get('mac');
+            $mac = self::taskMac(self::$Host);
         } else {
             // Same correction as falseTasking(): there is no 'mac'
             // request field to read -- the iPXE menu posts mac0,

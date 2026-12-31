@@ -225,6 +225,66 @@ final class SmbiosIdentity
         return trim(preg_replace('/\s+/', ' ', (string)($value ?? '')));
     }
     /**
+     * The HTML-escaped form of a reported value (#4546).
+     *
+     * The inventory endpoint stored `A&B-9` as `A&amp;B-9` in earlier
+     * versions. The flags are the ones of Initiator::e(), except that a value
+     * with invalid UTF-8 has no such form: the substitute character would make
+     * two different values equal.
+     *
+     * @param string $value the CANONICALIZED reported value
+     *
+     * @return string '' when the value has no such form
+     */
+    private static function _escapedForm($value)
+    {
+        return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8', false);
+    }
+    /**
+     * Whether a stored value is the one that a machine reports (#4546).
+     *
+     * Case is ignored. The stored value is plain, or HTML-escaped by an
+     * earlier version. Only the reported value is escaped, and the stored one
+     * is never decoded. So a machine that reports `A&amp;B` does not match a
+     * stored `A&B`.
+     *
+     * Two hosts that hold one serial, one plain and one escaped, both match.
+     * They are a tie for pick(), as two equal rows are.
+     *
+     * @param mixed $stored   the value from the inventory row
+     * @param mixed $reported the value the machine reported
+     *
+     * @return bool
+     */
+    public static function same($stored, $reported)
+    {
+        $stored = self::canonicalize($stored);
+        $reported = self::canonicalize($reported);
+        if (strcasecmp($stored, $reported) === 0) {
+            return true;
+        }
+        $escaped = self::_escapedForm($reported);
+        return $escaped !== '' && strcasecmp($stored, $escaped) === 0;
+    }
+    /**
+     * A filter that finds the inventory rows of the reported values, plain
+     * or HTML-escaped by an earlier version (#4546). same() decides after it.
+     *
+     * @param array $filter field => canonical value, from usable()
+     *
+     * @return array field => value, or both forms where they differ
+     */
+    public static function storedForms(array $filter)
+    {
+        foreach ($filter as $field => $value) {
+            $escaped = self::_escapedForm($value);
+            if ($escaped !== '' && $escaped !== $value) {
+                $filter[$field] = [$value, $escaped];
+            }
+        }
+        return $filter;
+    }
+    /**
      * Whether one SMBIOS value is worth matching on.
      *
      * Empty, a known placeholder, or a single character repeated (with the
@@ -400,12 +460,47 @@ final class SmbiosIdentity
         // has no usable system serial.
         foreach (self::SERIALS as $field) {
             if (isset($stored[$field], $reported[$field])) {
-                return strcasecmp($stored[$field], $reported[$field]) !== 0
-                    ? $field
-                    : null;
+                return self::same($stored[$field], $reported[$field])
+                    ? null
+                    : $field;
             }
         }
         return null;
+    }
+    /**
+     * Whether a machine that only its MAC ties to a host is that host (#4585).
+     *
+     * A shared adapter brings the UUID of another machine, and so does a new
+     * mainboard. Only a serial that both sides know tells the two apart, by
+     * the rules of contradicts(). Without one, only an equal UUID, or a row
+     * that names no machine yet, lets the caller fill a gap. Case and byte
+     * order (_uuidByteSwap()) are no difference.
+     *
+     * @param array $stored   field => value from the host's inventory
+     * @param array $reported field => value the machine sent
+     *
+     * @return bool|null true: a serial agrees. false: it can be another
+     *                   machine, so store nothing. null: only fill a gap
+     */
+    public static function sameMachine(array $stored, array $reported)
+    {
+        if (null !== self::contradicts($stored, $reported)) {
+            return false;
+        }
+        $serials = array_intersect_key(self::usable($stored), array_flip(self::SERIALS));
+        if (array_intersect_key($serials, self::usable($reported))) {
+            return true;
+        }
+        $old = self::storable($stored)['sysuuid'] ?? '';
+        $new = self::storable($reported)['sysuuid'] ?? '';
+        if ($old === '') {
+            // A serial names the machine of this row, and nothing agrees.
+            return $serials ? false : null;
+        }
+        return strcasecmp($old, $new) === 0
+            || strcasecmp(self::_uuidByteSwap($old), $new) === 0
+            ? null
+            : false;
     }
     /**
      * Whether a stored host is provably another machine than the reporting
@@ -429,7 +524,7 @@ final class SmbiosIdentity
         $reported = self::usable($reported);
         foreach (self::SERIALS as $field) {
             if (isset($stored[$field], $reported[$field])
-                && strcasecmp($stored[$field], $reported[$field]) !== 0
+                && !self::same($stored[$field], $reported[$field])
             ) {
                 return true;
             }
@@ -455,7 +550,7 @@ final class SmbiosIdentity
         $row = (array)$row;
         foreach (array_keys(self::PRIMARY) as $field) {
             if (isset($filter[$field])
-                && strtolower(self::canonicalize($row[$field] ?? '')) === strtolower($filter[$field])
+                && self::same($row[$field] ?? '', $filter[$field])
             ) {
                 return true;
             }
@@ -630,7 +725,7 @@ final class SmbiosIdentity
      * misidentified a machine:
      *
      *  - Every field is scored INDEPENDENTLY, one point per match, compared
-     *    per field (array_intersect_assoc): a vendor that writes the same
+     *    per field (same()): a vendor that writes the same
      *    string into the system and board serials scores once, not twice,
      *    and a system serial can never satisfy a board-serial match.
      *  - The winner must hold the top score ALONE. A tie is two machines
@@ -673,18 +768,16 @@ final class SmbiosIdentity
         if (empty($filter) || empty($rows)) {
             return null;
         }
-        $want = array_map('strtolower', $filter);
-        if (isset($want['caseasset'])) {
+        if (isset($filter['caseasset'])) {
             $tagHosts = [];
             foreach ($rows as $row) {
                 $row = (array)$row;
-                $tag = strtolower(self::canonicalize($row['caseasset'] ?? ''));
-                if ($tag === $want['caseasset']) {
+                if (self::same($row['caseasset'] ?? '', $filter['caseasset'])) {
                     $tagHosts[(int)($row['hostID'] ?? 0)] = true;
                 }
             }
             if (count($tagHosts) > 1) {
-                unset($want['caseasset']);
+                unset($filter['caseasset']);
             }
         }
         $best = 0;
@@ -692,18 +785,18 @@ final class SmbiosIdentity
         $holders = 0;
         foreach ($rows as $row) {
             $row = (array)$row;
-            $have = [];
-            foreach (self::FIELDS as $field) {
-                $have[$field] = strtolower(
-                    self::canonicalize($row[$field] ?? '')
-                );
+            $matched = [];
+            foreach ($filter as $field => $value) {
+                if (self::same($row[$field] ?? '', $value)) {
+                    $matched[$field] = true;
+                }
             }
-            $matched = array_intersect_assoc($have, $want);
+            $tagMatched = isset($matched['caseasset']);
             unset($matched['caseasset']);
             // Moved modules: the fingerprint says nothing about a host that
             // a serial proves is another machine.
             if (isset($matched[self::MEMORY_FIELD])
-                && self::movedModules($have, $want)
+                && self::movedModules($row, $filter)
             ) {
                 unset($matched[self::MEMORY_FIELD]);
             }
@@ -718,9 +811,7 @@ final class SmbiosIdentity
             if (empty($matched)) {
                 continue;
             }
-            $score = count($matched)
-                + (isset($want['caseasset'])
-                    && $have['caseasset'] === $want['caseasset'] ? 1 : 0);
+            $score = count($matched) + ($tagMatched ? 1 : 0);
             if ($score > $best) {
                 $best = $score;
                 $bestHost = (int)($row['hostID'] ?? 0);

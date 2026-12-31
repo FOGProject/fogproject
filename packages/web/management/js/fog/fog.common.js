@@ -6085,6 +6085,17 @@ $(function() {
   }
 });
 
+// The error text of an answer. The text of an internal failure asks for a
+// reference (#4543). The server log has it without the URN prefix. A dialog
+// that shows the text itself uses this too.
+$.apiErrorText = function(res) {
+  if ((res.code === 'server.internal' || res.code === 'server.database')
+    && typeof res.instance === 'string' && res.instance) {
+    return res.error + '\nReference: ' + res.instance.replace(/^urn:fog:request:/, '');
+  }
+  return res.error;
+};
+
 $.notifyFromAPI = function(res, isError) {
   // A body that is not an object cannot carry a message, and the guard used
   // to be `res === undefined` -- which a STRING body walks straight past. A
@@ -6128,7 +6139,7 @@ $.notifyFromAPI = function(res, isError) {
     msg;
   if (res.error) {
     type = 'error';
-    msg = res.error;
+    msg = $.apiErrorText(res);
   }
   if (res.info) {
     type = 'info';

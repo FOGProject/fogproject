@@ -26,12 +26,13 @@ register_shutdown_function(static function () use ($base): void {
     array_map('unlink', (array)glob($base . '/nodecert-staging/*'));
     @unlink($base . '/bin/sudo');
     @unlink($base . '/output');
+    @unlink($base . '/status');
     @rmdir($base . '/nodecert-staging');
     @rmdir($base . '/bin');
     @rmdir($base);
 });
 define('FOG_BASE_DIR', $base);
-file_put_contents($base . '/bin/sudo', "#!/bin/sh\ncat " . escapeshellarg($base . '/output') . " >&2\nexit 1\n");
+file_put_contents($base . '/bin/sudo', "#!/bin/sh\ncat " . escapeshellarg($base . '/output') . " >&2\nexit \"\$(cat " . escapeshellarg($base . '/status') . " 2>/dev/null || echo 1)\"\n");
 chmod($base . '/bin/sudo', 0700);
 putenv('PATH=' . $base . '/bin:' . (getenv('PATH') ?: '/usr/bin:/bin'));
 
@@ -54,6 +55,22 @@ foreach ($cases as $what => list($output, $want)) {
         $got = [$e->getMessage(), $e->getCode()];
     }
     $t->check("$what (got " . json_encode($got) . ')', [$want, 503] === $got);
+}
+
+// The helper ran out of time (#4545): the error names the limit.
+file_put_contents($base . '/output', '');
+foreach ([124, 137] as $status) {
+    file_put_contents($base . '/status', (string)$status);
+    $got = null;
+    try {
+        FogTestHarness::callStatic(Enrollment::class, '_sign', ['a request', 7]);
+    } catch (\RuntimeException $e) {
+        $got = [$e->getMessage(), $e->getCode()];
+    }
+    $t->check(
+        "exit $status: the time limit (got " . json_encode($got) . ')',
+        ['signing passed the time limit of 20 seconds', 503] === $got
+    );
 }
 
 $t->finish();

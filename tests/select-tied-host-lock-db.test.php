@@ -67,13 +67,15 @@ $count = 0;
  *
  * @param string|null $pattern the statement of the approval that the write
  *                             comes before, or null for no write
- * @param string      $sql     the write, with {a} and {b} for the hosts
+ * @param string      $sql     the write, with {a} and {b} for the hosts, and
+ *                             {c} for a host outside the tie
  */
 $approve = static function ($pattern, $sql = '') use ($pdo, &$count) {
     $count++;
     $macs = [sprintf('02:00:00:00:%02x:0a', $count), sprintf('02:00:00:00:%02x:0b', $count)];
     $a = enrollMacHost($pdo, "tie-$count-a", 0, [$macs[0]]);
     $b = enrollMacHost($pdo, "tie-$count-b", 0, [$macs[1]]);
+    $c = enrollMacHost($pdo, "tie-$count-c", 0, []);
     list($poll, $fingerprint) = enrollMacAgent("lock-$count", $macs);
     $poll();
     $find = $pdo->prepare('SELECT `aeID` FROM `agentEnrollment` WHERE `aeFingerprint` = ?');
@@ -81,7 +83,7 @@ $approve = static function ($pattern, $sql = '') use ($pdo, &$count) {
     $id = (int)$find->fetchColumn();
     $rival = 'did not run';
     if (null !== $pattern) {
-        $sql = strtr($sql, ['{a}' => $a, '{b}' => $b, '{id}' => $id, '{mac}' => $macs[0]]);
+        $sql = strtr($sql, ['{a}' => $a, '{b}' => $b, '{c}' => $c, '{id}' => $id, '{mac}' => $macs[0]]);
         EnrollMacPdo::$before = [$pattern, static function () use ($pdo, $sql, &$rival) {
             try {
                 $pdo->exec($sql);
@@ -145,6 +147,11 @@ foreach (
     $got = $approve($bind, $sql);
     $t->check("$what, after the locks: it waits, and the approval stands, got " . json_encode($got), 'waited' === $got['rival'] && 'issued a' === $got['got'] && 1 === $got['seats']);
 }
+
+// The tied hosts have no seat. A locked search for one takes a gap that every
+// other new host inserts into, and two approvals then deadlock.
+$got = $approve($bind, "INSERT INTO `hostAgents` (`haHostID`, `haOS`, `haFingerprint`) VALUES ({c}, 'linux', 'far')");
+$t->check('a seat of a host outside the tie does not wait, got ' . json_encode($got), 'wrote' === $got['rival'] && 'issued a' === $got['got']);
 
 // The hosts of a request are read, never kept.
 $Row = new AgentEnrollment();

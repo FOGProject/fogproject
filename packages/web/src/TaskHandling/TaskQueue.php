@@ -197,6 +197,9 @@ class TaskQueue extends TaskingElement
      * Canceled state - not Complete - so real cancellations still fall
      * through and error exactly as before.
      *
+     * A client that posts taskid= is answered for that task and no other: it
+     * must be a Complete task of this host, however long ago it checked in.
+     *
      * Must be static: it is called before TaskQueue is constructed, because
      * the constructor (TaskingElement) echoes the "No Active Task" error and
      * exits before checkout() can ever run.
@@ -209,7 +212,10 @@ class TaskQueue extends TaskingElement
         if (!$type) {
             $type = trim((string)filter_input(INPUT_GET, 'type'));
         }
-        if ($type !== 'up' && $type !== 'down') {
+        $asked = (string)self::requestParam('taskid', '');
+        // Post_Wipe.php has no type, so there only a named task is looked for.
+        $imaging = $type === 'up' || $type === 'down';
+        if (!$imaging && '' === $asked) {
             return;
         }
         // The token variant, for a hostless deploy: the newest Complete task
@@ -225,7 +231,7 @@ class TaskQueue extends TaskingElement
                 return;
             }
             $done = 'down' === $type
-                ? BootToken::completedTask(self::$postedMacs, $token)
+                ? BootToken::completedTask(self::$postedMacs, $token, $asked)
                 : null;
             // The computer can be registered by now. Its own firmware task
             // must not change how this deploy ends.
@@ -246,7 +252,9 @@ class TaskQueue extends TaskingElement
             // The constructor of TaskingElement answers the error, as above.
             return;
         }
-        if (!self::$Host->isValid()) {
+        // A temporary maintenance host was found by its MAC only here. Its
+        // answers need the boot proof, which Post_Wipe.php checks next.
+        if (!self::$Host->isValid() || self::$Host->isMaintenanceOnly()) {
             return;
         }
         // Only pre-acknowledge when the host has NO live in-progress task.
@@ -255,20 +263,25 @@ class TaskQueue extends TaskingElement
         // present (e.g. a same-day re-image of the host), bail and let the
         // real checkout() run, or it would be skipped and the image never
         // moved out of dev/.
-        if (self::$Host->get('task')->isValid()) {
+        // A client that names its task is answered for that task alone, also
+        // while a newer one waits (#4576).
+        $newer = self::$Host->get('task')->isValid();
+        if ($newer && '' === $asked) {
             return;
         }
-        $typeIDs = ($type === 'up')
-            ? TaskType::captureIDs()
-            : TaskType::deployIDs();
-        $taskIDs = Route::getIds(
-            'task',
-            [
-                'hostID' => self::$Host->get('id'),
-                'typeID' => $typeIDs,
-                'stateID' => self::getCompleteState(),
-            ]
-        );
+        $find = [
+            'hostID' => self::$Host->get('id'),
+            'stateID' => self::getCompleteState(),
+        ];
+        if ($imaging) {
+            $find['typeID'] = ($type === 'up')
+                ? TaskType::captureIDs()
+                : TaskType::deployIDs();
+        }
+        $taskIDs = Route::getIds('task', $find);
+        if ('' !== $asked) {
+            $taskIDs = array_intersect(array_map('strval', $taskIDs ?: []), [$asked]);
+        }
         // Latest completed task wins; ids increase over time.
         $taskID = (int)@max($taskIDs ?: [0]);
         if ($taskID < 1) {
@@ -278,26 +291,35 @@ class TaskQueue extends TaskingElement
         if (!$Task->isValid()) {
             return;
         }
-        // Asked of validDate() rather than compared to a literal. It is
-        // falsy for '', for NULL and for BOTH spellings of the zero date,
-        // which an upgraded server carries until schema step 344 has run --
-        // the reason this was two comparisons and not one.
-        $checkin = trim((string)$Task->get('checkInTime'));
-        if (!self::validDate($checkin)) {
-            return;
+        // A named task cannot be mistaken for another one, so it needs no bound.
+        if ('' === $asked) {
+            // Asked of validDate() rather than compared to a literal. It is
+            // falsy for '', for NULL and for BOTH spellings of the zero date,
+            // which an upgraded server carries until schema step 344 has run --
+            // the reason this was two comparisons and not one.
+            $checkin = trim((string)$Task->get('checkInTime'));
+            if (!self::validDate($checkin)) {
+                return;
+            }
+            try {
+                $elapsed = self::niceDate()->getTimestamp()
+                    - self::niceDate($checkin)->getTimestamp();
+            } catch (\Exception $e) {
+                // The age of the task is not known, so it may be a stale one.
+                // The constructor of TaskingElement answers instead.
+                return;
+            }
+            // Bound to one day so a stale prior task of the same type can't be
+            // mistaken for the one that just completed.
+            if ($elapsed < 0 || $elapsed > 86400) {
+                return;
+            }
         }
-        try {
-            $elapsed = self::niceDate()->getTimestamp()
-                - self::niceDate($checkin)->getTimestamp();
-        } catch (\Exception $e) {
-            // The age of the task is not known, so it may be a stale one.
-            // The constructor of TaskingElement answers instead.
-            return;
-        }
-        // Bound to one day so a stale prior task of the same type can't be
-        // mistaken for the one that just completed.
-        if ($elapsed < 0 || $elapsed > 86400) {
-            return;
+        // With a newer task waiting, the end of the old one is not the last word
+        // about this machine: its kernel line decides, as with an older server.
+        if ($newer) {
+            echo '##';
+            exit;
         }
         self::_sendShutdownHeader($Task);
         echo '##';

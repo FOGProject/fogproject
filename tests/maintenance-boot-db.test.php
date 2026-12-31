@@ -345,6 +345,9 @@ $t->check('Post_Wipe completes the task with its proof' . $show($r), false !== s
     && 4 === $state('inventory'));
 $r = $send('service/Post_Wipe.php', $proof);
 $t->check('Post_Wipe answers a repeated checkout' . $show($r), '##' === trim($r['body']));
+$r = $send('service/Post_Wipe.php', ['mac' => $mac, 'taskid' => (string)$boot['inventory']['task']]);
+$t->check('Post_Wipe tells nothing about a complete task without the proof' . $show($r), false === strpos($r['body'], '##')
+    && false !== strpos($r['body'], 'boot proof is missing or invalid'));
 $proof = ['mac' => $boot['availability']['mac'], 'fogtoken' => $boot['availability']['proof']];
 $r = $send('service/taskerror.php', ['text' => 'no metadata'] + $proof);
 $t->check('taskerror ends the task with its proof' . $show($r), !in_array(

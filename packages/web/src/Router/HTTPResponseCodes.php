@@ -244,7 +244,8 @@ class HTTPResponseCodes
      * Run the header based on code and exit.
      *
      * @param int    $code        The code to pass.
-     * @param string $msg         The message to send.
+     * @param string|resource $msg The message to send, or what spoolRows()
+     *                             answered.
      * @param string $contentType The Content-Type of the body. An error
      *                            body may be application/problem+json.
      *
@@ -269,7 +270,80 @@ class HTTPResponseCodes
             header('Content-Length: 0');
         }
         header('Content-Type: ' . $contentType);
-        echo $msg;
+        self::sendText($msg);
         exit;
+    }
+    /**
+     * Prints a finished answer. The caller ends the request after it.
+     *
+     * The output buffer of base.inc.php holds a large text up to three more
+     * times when it is sent, so one over 4 MB goes out without it (#4519).
+     * That buffer does not change JSON. With zlib.output_compression on, such
+     * a text goes out without compression.
+     *
+     * @param string|resource $text JSON, or a short text, or what spoolRows()
+     *                              answered
+     *
+     * @return void
+     */
+    public static function sendText($text)
+    {
+        $isSpool = is_resource($text);
+        if (($isSpool ? (int)fstat($text)['size'] : strlen((string)$text)) > 4194304) {
+            // Stops at a buffer that cannot be removed.
+            while (ob_get_level() > 0 && ob_end_clean());
+        }
+        if (!$isSpool) {
+            echo $text;
+            return;
+        }
+        rewind($text);
+        while ('' !== ($piece = (string)fread($text, 65536))) {
+            echo $piece;
+        }
+        fclose($text);
+    }
+    /**
+     * Writes a list answer to a temporary stream, some rows at a time.
+     *
+     * Anyone can make some lists large (#4519). The whole answer in memory is
+     * too much for the default limit of 128 MB, so over 2 MB it goes to a
+     * temporary file. Nothing is sent until the last row is there: a read
+     * that fails halfway is still an error, not half a list.
+     *
+     * @param iterable   $blocks lists of rows
+     * @param array|null $rest   the members after `data`, one or more, or null
+     *                           for the `msg` of v1
+     * @param int        $flags  for json_encode()
+     *
+     * @throws \RuntimeException When the answer cannot be written.
+     *
+     * @return resource The bytes of json_encode(['data' => rows] + $rest).
+     */
+    public static function spoolRows($blocks, $rest = null, $flags = JSON_UNESCAPED_UNICODE)
+    {
+        $spool = fopen('php://temp', 'w+b');
+        // $lead, then the JSON of $value without its first $open bytes and its
+        // last $close.
+        $write = static function ($lead, $value, $open, $close) use ($spool, $flags) {
+            $json = json_encode($value, $flags);
+            $text = $lead . substr((string)$json, $open, strlen((string)$json) - $open - $close);
+            if (false === $spool || false === $json || strlen($text) !== fwrite($spool, $text)) {
+                throw new \RuntimeException(
+                    'the list could not be written',
+                    self::HTTP_INTERNAL_SERVER_ERROR
+                );
+            }
+        };
+        $write('', ['data' => []], 0, 2);
+        $lead = '';
+        foreach ($blocks as $rows) {
+            if (count($rows) > 0) {
+                $write($lead, $rows, 1, 1);
+                $lead = ',';
+            }
+        }
+        $write('],', $rest ?? ['msg' => _('success')], 1, 0);
+        return $spool;
     }
 }

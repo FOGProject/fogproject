@@ -70,6 +70,13 @@
                 // an approval binds the agent to. The two can differ, and
                 // only the second one is FOG's own.
                 render: function (data, type, row) {
+                    if (type === 'filter') {
+                        // The text of the cell, so a search finds what shows.
+                        // Escaped: DataTables reads a value with & as HTML.
+                        return esc(data + ' ' + (row.hostID > 0
+                            ? text('host-in-fog') + ' ' + (row.hostName || row.hostID)
+                            : text('no-host')));
+                    }
                     if (type !== 'display') {
                         return data + ' ' + (row.hostName || '');
                     }
@@ -87,18 +94,24 @@
                 // An identity conflict names the other hosts its MACs
                 // belong to, so the admin can see who the conflict is with.
                 render: function (data, type, row) {
-                    var others = row.conflictHosts || [];
-                    if (type !== 'display') {
-                        return data + ' ' + others.map(function (h) {
+                    var others = row.conflictHosts || [],
+                        // A host holds one agent seat per OS. new-seat is the
+                        // second OS of a host that already has an agent.
+                        // seat-removed is a key whose seat an admin removed.
+                        shown = data === 'new-seat' || data === 'seat-removed'
+                            ? text(data)
+                            : data,
+                        names = others.map(function (h) {
                             return h.name;
-                        }).join(' ');
+                        });
+                    if (type === 'filter') {
+                        // The stored reason, and the text of the cell.
+                        return esc(data + ' ' + shown
+                            + (names.length ? ' ' + text('mac-also-on') + ' ' + names.join(', ') : ''));
                     }
-                    // A host holds one agent seat per OS. new-seat is the
-                    // second OS of a host that already has an agent.
-                    // seat-removed is a key whose seat an admin removed.
-                    var shown = data === 'new-seat' || data === 'seat-removed'
-                        ? text(data)
-                        : data;
+                    if (type !== 'display') {
+                        return data + ' ' + names.join(' ');
+                    }
                     if (!others.length) {
                         return esc(shown);
                     }
@@ -239,7 +252,7 @@
                 selectBody.empty();
                 if (err || !answer || !answer.hosts) {
                     selectBody.append(
-                        $('<p class="text-danger mb-0">').text((answer && answer.error) || text('no-answer'))
+                        $('<p class="text-danger mb-0">').text((answer && answer.error && $.apiErrorText(answer)) || text('no-answer'))
                     );
                     return;
                 }

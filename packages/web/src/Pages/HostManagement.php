@@ -32,8 +32,10 @@ use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Boot\SecureBootState;
 use FOG\Db\PDODB;
+use FOG\Exception\DuplicateKey;
 use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
+use FOG\Exception\ServerFault;
 use FOG\Items\AgentEnrollment;
 use FOG\Items\Architecture;
 use FOG\Items\Group;
@@ -69,6 +71,7 @@ use FOG\Managers\PowerManagementManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
 use FOG\Router\Route;
+use FOG\Router\RouteAgent;
 use FOG\Router\RouteQuery;
 use FOG\Util\FOGCron;
 use FOG\Util\FirmwareApproval;
@@ -1616,6 +1619,18 @@ class HostManagement extends FOGPage
         echo '</h4>';
         echo '</div>';
         echo '<div class="card-body">';
+        // The list stops at MAX_ROWS (#4534). The count follows the site rule
+        // of the list, so it says nothing about the requests of other sites.
+        if (Route::getVisibleCount('agentenrollment', ['state' => 'pending']) > FOGManagerController::MAX_ROWS) {
+            echo '<div class="alert alert-warning">';
+            echo \Initiator::e(
+                sprintf(
+                    _('Only the oldest %s requests are shown. Deny the ones that you do not know to see the rest.'),
+                    number_format(FOGManagerController::MAX_ROWS)
+                )
+            );
+            echo '</div>';
+        }
         $this->render(12, 'dataTable', $buttons);
         echo '</div>';
         echo '<div class="card-footer">';
@@ -1662,7 +1677,12 @@ class HostManagement extends FOGPage
         } catch (\RuntimeException $e) {
             $faults = 0;
             $error = self::_agentFailText($e, $faults);
-            $refuse(HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, $error . self::_referenceLine($faults));
+            // The dialog shows the text itself, not through $.notifyFromAPI(),
+            // so the reference is in the text, in the same form.
+            $refuse(
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+                $error . ($faults ? "\nReference: " . Problem::requestId() : '')
+            );
         }
         $offer = $answer['offer'];
         $text = self::_selectHostText($offer, $answer['cause']);
@@ -1879,9 +1899,9 @@ class HostManagement extends FOGPage
             );
             $msg = json_encode(
                 [
-                    'error' => $error . self::_referenceLine($faults),
+                    'error' => $error,
                     'title' => $errt
-                ]
+                ] + ($faults ? ['code' => 'server.internal', 'instance' => Problem::instance()] : [])
             );
             $code = $done > 0
                 ? HTTPResponseCodes::HTTP_ACCEPTED
@@ -1908,7 +1928,9 @@ class HostManagement extends FOGPage
     /**
      * The text that an agent action shows for a failure. A refusal (4xx)
      * keeps its own. Any other failure can carry database or helper text, so
-     * it goes to the log and the user gets the generic text (#4543).
+     * it goes to the log and the user gets a generic text (#4543). Not the one
+     * of the API, which names a field of its answer: the page shows the
+     * reference below this text ($.apiErrorText()).
      *
      * @param \RuntimeException $e      what stopped the action
      * @param int               $faults counts the failures that were logged
@@ -1927,19 +1949,7 @@ class HostManagement extends FOGPage
         // The one server fault whose text the admin needs and may see.
         return \FOG\Agent\Enrollment::NOT_CONFIGURED === $e->getMessage()
             ? _('agent certificate issuance is not configured')
-            : Problem::genericText();
-    }
-    /**
-     * The line that gives the reference of the logged failures, or ''. The
-     * same form as $.notifyFromAPI() shows it.
-     *
-     * @param int $faults how many failures were logged
-     *
-     * @return string
-     */
-    private static function _referenceLine($faults)
-    {
-        return $faults ? "\nReference: " . Problem::requestId() : '';
+            : _('An internal error occurred. Give the reference to your administrator.');
     }
     /**
      * The bare half of removeAgentSeatAjax(). FOGPageManager appends the
@@ -2224,12 +2234,16 @@ class HostManagement extends FOGPage
                 ]
             );
         } catch (\RuntimeException $e) {
-            $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            $faults = 0;
+            $error = self::_agentFailText($e, $faults);
+            $code = $faults
+                ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                : HTTPResponseCodes::HTTP_BAD_REQUEST;
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $error,
                     'title' => _('Token Create Fail')
-                ]
+                ] + ($faults ? ['code' => 'server.internal', 'instance' => Problem::instance()] : [])
             );
         }
         $this->jsonSend($code, $msg);
@@ -2247,16 +2261,26 @@ class HostManagement extends FOGPage
         $items = filter_input_array(INPUT_POST, ['tokens' => $flags]);
         $by = (string)self::$FOGUser->get('name');
         $failed = [];
+        $faults = 0;
+        $done = 0;
         foreach (array_map('intval', (array)($items['tokens'] ?? [])) as $id) {
             try {
                 \FOG\Agent\Token::revoke($id, $by);
+                $done++;
             } catch (\RuntimeException $e) {
-                $failed[] = sprintf('%d: %s', $id, $e->getMessage());
+                $failed[] = sprintf('%d: %s', $id, self::_agentFailText($e, $faults));
             }
         }
         if (count($failed)) {
-            $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
-            $msg = json_encode(['error' => implode('; ', $failed), 'title' => _('Token Revoke Fail')]);
+            $code = 0 === $done && count($failed) === $faults
+                ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                : HTTPResponseCodes::HTTP_BAD_REQUEST;
+            $msg = json_encode(
+                [
+                    'error' => implode('; ', $failed),
+                    'title' => _('Token Revoke Fail')
+                ] + ($faults ? ['code' => 'server.internal', 'instance' => Problem::instance()] : [])
+            );
         } else {
             $code = HTTPResponseCodes::HTTP_SUCCESS;
             $msg = json_encode(['msg' => _('Revoked selected tokens.'), 'title' => _('Token Revoke Success')]);
@@ -2854,6 +2878,14 @@ class HostManagement extends FOGPage
                 }
                 // Before the insert, so a refused post creates nothing.
                 $this->assertPostedSiteAllowed('host');
+                try {
+                    self::$Host->addPriMAC($MAC);
+                } catch (DuplicateKey $e) {
+                    // The lookup above does not see a MAC that waits for
+                    // approval on another host. The text is the one that
+                    // savePlainInsert() gives for a taken value.
+                    throw new \Exception(_('Add host failed!') . ' ' . $e->sentence());
+                }
                 // The hardware model and Other Tags of the form (#3205).
                 // A model chosen here is a manual choice. Nothing is set when
                 // the fields are empty or Automatic.
@@ -2874,7 +2906,9 @@ class HostManagement extends FOGPage
                     ->set('enforce', $enforce)
                     // save() refuses a scope that does not exist.
                     ->set('siteScopeID', trim((string)filter_input(INPUT_POST, 'sitescope')))
-                    ->addPriMAC($MAC)
+                    // A MAC that another request stores first stays with its
+                    // host (#4508).
+                    ->keepMacOwners()
                     ->setAD(
                         $useAD,
                         $domain,
@@ -7571,8 +7605,14 @@ class HostManagement extends FOGPage
             $pu = filter_input(INPUT_POST, 'pu');
             $other1 = filter_input(INPUT_POST, 'other1');
             $other2 = filter_input(INPUT_POST, 'other2');
-            $this->obj
-                ->get('inventory')
+            $Inventory = $this->obj->get('inventory');
+            if ($Inventory->isValid()) {
+                // The host filled this object without a load. The save
+                // compares with the row that load() reads, so the audit rows
+                // hold the true old values (#4546).
+                $Inventory->load();
+            }
+            $Inventory
                 ->set('primaryUser', $pu)
                 ->set('other1', $other1)
                 ->set('other2', $other2)
@@ -10299,7 +10339,8 @@ class HostManagement extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
-            $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            // A failed write of a new group or of its site is a 500 (#4543).
+            $code = self::failureCode($e, $e instanceof ServerFault);
             $msg = json_encode(
                 [
                     'error' => $e->getMessage(),
@@ -10821,18 +10862,30 @@ class HostManagement extends FOGPage
      * The page adds the name of the bound host, which the route does not
      * send: the hostname in a row is only what the caller called itself.
      *
+     * The rows come in blocks: the whole list can use all memory (#4519).
+     *
      * @return void
      */
     public function getPendingAgentList()
     {
-        Route::agentEnrollments();
-        $listed = json_decode((string)Route::getData());
-        $ids = array_values(array_unique(array_filter(array_column($listed->data, 'hostID'))));
-        $names = $ids ? array_column(Route::getNames('host', ['id' => $ids]), 'name', 'id') : [];
-        foreach ($listed->data as $row) {
-            $row->hostName = (string)($names[$row->hostID] ?? '');
-        }
-        echo json_encode($listed, JSON_UNESCAPED_UNICODE);
+        header('Content-type: application/json');
+
+        $namedBlocks = static function () {
+            $names = [];
+            foreach (RouteAgent::pendingEnrollments() as $rows) {
+                $ids = array_diff(array_unique(array_filter(array_column($rows, 'hostID'))), array_keys($names));
+                if ($ids) {
+                    // '' for an ID with no name, so it is not asked for again.
+                    $names += array_column(Route::getNames('host', ['id' => array_values($ids)]), 'name', 'id')
+                        + array_fill_keys($ids, '');
+                }
+                foreach ($rows as $at => $row) {
+                    $rows[$at]['hostName'] = (string)($names[$row['hostID']] ?? '');
+                }
+                yield $rows;
+            }
+        };
+        HTTPResponseCodes::sendText(HTTPResponseCodes::spoolRows($namedBlocks()));
         exit;
     }
     /**

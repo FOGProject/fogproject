@@ -84,7 +84,14 @@ function enrollBoot($db)
  */
 function enrollForeignKeys(\PDO $pdo)
 {
-    foreach (['agentEnrollment' => 'aeHostID', 'hostMAC' => 'hmHostID', 'inventory' => 'iHostID'] as $table => $column) {
+    foreach (
+        [
+            'agentEnrollment' => 'aeHostID',
+            'hostMAC' => 'hmHostID',
+            'inventory' => 'iHostID',
+            'hostAgents' => 'haHostID'
+        ] as $table => $column
+    ) {
         $pdo->exec(
             "ALTER TABLE `$table` ADD CONSTRAINT `fk_{$table}_$column` "
             . "FOREIGN KEY (`$column`) REFERENCES `hosts` (`hostID`) ON DELETE CASCADE"
