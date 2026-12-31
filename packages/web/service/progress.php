@@ -17,6 +17,7 @@ use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\Net\ReportToken;
 use FOG\TaskHandling\BootToken;
+use FOG\TaskHandling\TaskingElement;
 
 /**
  * Updates the progress information
@@ -46,7 +47,6 @@ try {
         FOGCore::getHostItem(false);
         $Task = FOGCore::$Host->get('task');
     }
-    $TaskType = new TaskType($Task->get('typeID'));
     if (!$Task->isValid()) {
         throw new \Exception(
             sprintf(
@@ -57,6 +57,13 @@ try {
             )
         );
     }
+    // The progress of an old task is not that of the task that replaced it
+    // (#4576). A caller that names no task is as before.
+    $Task = TaskingElement::namedTask($Task);
+    if (null === $Task) {
+        throw new \Exception(_('The task this machine started is no longer active.'));
+    }
+    $TaskType = new TaskType($Task->get('typeID'));
     $Image = $Task->getImage();
     if (!$Image->isValid()) {
         throw new \Exception(_('Invalid image'));
@@ -117,7 +124,11 @@ try {
         // The partition size goes into the image record, so it needs the
         // report token of the host's task (#2549). The progress fields above
         // do not: a FOS that does not send the token still shows progress.
-        if ('' !== ReportToken::refusalForPost(FOGCore::$Host)) {
+        // The token must be the one of this task, not of another active task
+        // of the host (#4576).
+        if ('' !== ReportToken::refusalForPost(FOGCore::$Host)
+            || (int)FOGCore::$Host->get('task')->get('id') !== (int)$Task->get('id')
+        ) {
             return;
         }
         Image::addCapturedSize((int)$Image->get('id'), $str[6]);

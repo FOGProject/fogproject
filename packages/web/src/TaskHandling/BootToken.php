@@ -344,10 +344,12 @@ class BootToken extends FOGBase
      *
      * @param array  $macs the MACs the request names.
      * @param string $raw  the raw token FOS sent.
+     * @param string $id   the task ID FOS sent, if any. The task that it names
+     *                     cannot be mistaken, so it has no one-day bound.
      *
      * @return Task|null the completed task, null when there is none.
      */
-    public static function completedTask(array $macs, $raw)
+    public static function completedTask(array $macs, $raw, $id = '')
     {
         $taskID = self::_findTaskID(
             $macs,
@@ -365,6 +367,9 @@ class BootToken extends FOGBase
             || !in_array((int)$Task->get('typeID'), TaskType::deployIDs(), true)
         ) {
             return null;
+        }
+        if ($id === (string)$taskID) {
+            return $Task;
         }
         $checkin = trim((string)$Task->get('checkInTime'));
         if (!self::validDate($checkin)) {
