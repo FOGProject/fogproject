@@ -18052,6 +18052,16 @@ msgstr "Speichergruppe"
 msgid "Storage group:"
 msgstr "Speichergruppe"
 
+#. translators: %1$s is a storage node name, %2$d its ID, %3$s a
+#. list of setting names
+#, php-format
+msgid "Storage node %1$s (ID %2$d) cannot be used. These settings are empty or cannot be read: %3$s. Set them on the page of the node."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Storage node %d could not be read from the database."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
+
 #, fuzzy, php-format
 msgid "Storage node %s already uses this address."
 msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
@@ -21472,6 +21482,10 @@ msgstr ""
 #, php-format
 msgid "The waiting copy of generation %1$d of image ID %2$d on %3$s is there again: its history entry is pending again"
 msgstr ""
+
+#, fuzzy
+msgid "The wake on lan requests could not be sent"
+msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 msgid "The web address is the source server's FOG web root. FOG reads the key of its web certificate and shows its pin. You compare that pin with \"TLS pin for remote FOG servers\" on the Certificates page of the source, then confirm it. Only then can you save a token. The storage group must have its master node on this machine."
 msgstr ""
