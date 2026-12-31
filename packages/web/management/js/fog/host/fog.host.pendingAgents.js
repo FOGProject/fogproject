@@ -7,7 +7,15 @@
         denySelected = $('#deny'),
         denyModal = $('#denyModal'),
         confirmDeny = $('#confirmDenyModal'),
-        // Form to work with.
+        // Select a host for a request that has none (#4510)
+        selectHost = $('#selectHost'),
+        selectModal = $('#selectHostModal'),
+        selectBody = $('#selectHostBody'),
+        confirmSelect = $('#confirmSelectHost'),
+        // The request the dialog is about, and the number of its question: an
+        // answer for a dialog that was closed and opened again is dropped.
+        asked = {id: 0, number: 0},
+        // Form to work with. It has the texts, in the language of the user.
         pendingForm = $('#agent-pending-form'),
         method = pendingForm.attr('method'),
         action = pendingForm.attr('action');
@@ -17,8 +25,18 @@
         denySelected.prop('disabled', disable);
     }
     function onSelect (selected) {
-        var disabled = selected.count() == 0;
-        disableButtons(disabled);
+        var rows = selected.data().toArray(),
+            // Why the button is off. With no ticked row the hint of the whole
+            // button row shows.
+            why = rows.length > 1 ? 'one'
+                : (rows.length && rows[0].hostID > 0 ? 'bound'
+                    : (rows.length && rows[0].reason !== 'identity-conflict' ? 'reason' : ''));
+        disableButtons(!rows.length);
+        selectHost.prop('disabled', !rows.length || why !== '')
+            .attr('data-hint', why ? selectHost.attr('data-hint-' + why) : null);
+    }
+    function text (name) {
+        return pendingForm.attr('data-' + name) || '';
     }
     function esc (s) {
         return $('<div>').text(s == null ? '' : String(s)).html();
@@ -52,12 +70,12 @@
                         return data + ' ' + (row.hostName || '');
                     }
                     if (row.hostID > 0) {
-                        return esc(data) + '<br><small class="text-muted">Host in FOG: '
-                            + '<a href="../management/index.php?node=host&sub=edit&id='
+                        return esc(data) + '<br><small class="text-muted">' + esc(text('host-in-fog'))
+                            + ' <a href="../management/index.php?node=host&sub=edit&id='
                             + parseInt(row.hostID, 10) + '">' + esc(row.hostName || row.hostID)
                             + '</a></small>';
                     }
-                    return esc(data);
+                    return esc(data) + '<br><small class="text-muted">' + esc(text('no-host')) + '</small>';
                 },
                 targets: 0
             },
@@ -74,16 +92,14 @@
                     // A host holds one agent seat per OS. new-seat is the
                     // second OS of a host that already has an agent.
                     // seat-removed is a key whose seat an admin removed.
-                    var shown = data === 'new-seat'
-                        ? 'New OS on a host that already has an agent'
-                        : (data === 'seat-removed'
-                            ? 'Agent seat removed by an admin'
-                            : data);
+                    var shown = data === 'new-seat' || data === 'seat-removed'
+                        ? text(data)
+                        : data;
                     if (!others.length) {
                         return esc(shown);
                     }
                     return esc(shown) + '<br><small class="text-muted">'
-                        + 'MAC also on: '
+                        + esc(text('mac-also-on')) + ' '
                         + others.map(function (h) {
                             return '<a href="../management/index.php?node=host&sub=edit&id='
                                 + parseInt(h.id, 10) + '">' + esc(h.name) + '</a>';
@@ -152,6 +168,103 @@
         });
         button.prop('disabled', false);
     }
+
+    // One value in the dialog. An empty one is not known.
+    function valueCell (value) {
+        return $('<td class="text-break">').text(value || text('not-known'));
+    }
+    // A host of the dialog: its name, with a radio button when it can be
+    // selected, and each value of the computer beside the one of the host.
+    function hostBlock (host, selectable) {
+        var name = 'selectHost' + parseInt(host.id, 10),
+            block = $('<div class="mb-3 select-host">'),
+            body = $('<tbody>');
+        if (selectable) {
+            block.append($('<div class="form-check mb-1">').append(
+                $('<input type="radio" class="form-check-input" name="selectedHost">')
+                    .attr('id', name).val(host.id),
+                $('<label class="form-check-label fw-bold">').attr('for', name).text(host.name)
+            ));
+        } else {
+            block.append($('<div class="fw-bold mb-1">').text(host.name));
+        }
+        $.each(host.values, function(i, value) {
+            body.append($('<tr>').append(
+                $('<th scope="row">').text(value.label),
+                valueCell(value.computer),
+                valueCell(value.host),
+                $('<td>').text(text(value.result === 'unknown' ? 'not-known' : value.result))
+                    .toggleClass('text-danger', value.result === 'differs')
+            ));
+        });
+        return block.append($('<div class="table-responsive">').append(
+            $('<table class="table table-sm mb-0">').append(
+                $('<thead>').append($('<tr>').append(
+                    $.map(['field', 'computer', 'host', 'result'], function(heading) {
+                        return $('<th scope="col">').text(text(heading));
+                    })
+                )),
+                body
+            )
+        ));
+    }
+    // Asks for the hosts at this moment: the MAC addresses can have changed
+    // since the list was loaded. No host is selected in advance.
+    selectHost.on('click', function() {
+        var row = table.rows({selected: true}).data().toArray()[0],
+            number = ++asked.number;
+        if (!row) {
+            return;
+        }
+        asked.id = row.id;
+        confirmSelect.prop('disabled', true);
+        selectBody.empty().text(text('loading'));
+        selectModal.modal('show');
+        $.apiCall(
+            'get',
+            '../management/index.php?node=' + Common.node
+                + '&sub=getPendingAgentHosts&enrollment=' + parseInt(row.id, 10),
+            {},
+            function(err, answer) {
+                if (number !== asked.number) {
+                    return;
+                }
+                selectBody.empty();
+                if (err || !answer || !answer.hosts) {
+                    selectBody.append(
+                        $('<p class="text-danger mb-0">').text((answer && answer.error) || text('no-answer'))
+                    );
+                    return;
+                }
+                selectBody.append(
+                    $('<p class="fw-bold mb-1">').text(answer.computer),
+                    $('<p>').text(answer.text)
+                );
+                $.each(answer.hosts, function(i, host) {
+                    selectBody.append(hostBlock(host, answer.selectable));
+                });
+            },
+            true,
+            true
+        );
+    });
+    selectBody.on('change', 'input[name="selectedHost"]', function() {
+        confirmSelect.prop('disabled', false);
+    });
+    confirmSelect.on('click', function() {
+        var host = selectBody.find('input[name="selectedHost"]:checked').val(),
+            opts = {pending: [asked.id], select: {}, approvepending: 1};
+        if (!host) {
+            return;
+        }
+        opts.select[asked.id] = host;
+        confirmSelect.prop('disabled', true);
+        $.apiCall(method, action, opts, function() {
+            $.hideModal(selectModal);
+            // Also after a refusal: the request can have another state now.
+            table.ajax.reload(null, false);
+        });
+    });
 
     approveSelected.on('click', function() {
         approveModal.modal('show');

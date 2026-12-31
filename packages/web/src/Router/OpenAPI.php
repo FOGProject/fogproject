@@ -9298,14 +9298,15 @@ class OpenAPI extends FOGBase
                     _('approve signs the CSR, binds the certificate to the '
                         . 'host and takes the host out of pending; deny '
                         . 'records the refusal. Either way the agent learns '
-                        . 'the outcome on its next poll. Audited as '
+                        . 'the outcome on its next poll. An enrollment with no '
+                        . 'host needs hostID to be approved. Audited as '
                         . 'agent.enroll.'),
                     [
                         '200' => ['description' => _('Decided.')],
                         '404' => ['description' => _('No such enrollment, or no such action.')],
                         '503' => ['description' => _('The signer is unavailable; nothing changed.')]
                     ] + self::_conflictResponse(
-                        _('The enrollment is no longer pending.')
+                        _('The enrollment is no longer pending, it has no host, or hostID cannot be selected for it.')
                     ),
                     [
                         self::_idParameter(),
@@ -9315,6 +9316,20 @@ class OpenAPI extends FOGBase
                             'required' => true,
                             'schema' => ['type' => 'string', 'enum' => ['approve', 'deny']]
                         ]
+                    ],
+                    [
+                        'required' => false,
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'properties' => [
+                                'hostID' => [
+                                    'type' => 'integer',
+                                    'description' => _('For approve: the host of an enrollment that has none because '
+                                        . 'its MAC addresses belong to several hosts. It must be one of these hosts, '
+                                        . 'or the one host that matches now. deny ignores it.')
+                                ]
+                            ]
+                        ]]]
                     ]
                 )
             ],

@@ -417,6 +417,56 @@ class MachineIdentity extends FOGBase
     }
 
     /**
+     * What a computer reported beside what FOG has stored of a host, for the
+     * person who selects the host (#4510).
+     *
+     * It decides nothing. Only two known values can differ: an empty value or
+     * a placeholder of the firmware is not known.
+     *
+     * @param array $identity the identity block of the request
+     * @param int   $hostID   the host
+     *
+     * @return array [field => string, computer => string, host => string,
+     *               result => match|differs|unknown] for each MAC of the two,
+     *               with the field `mac`, and for each IDENTITY_MAP key
+     */
+    public static function compare(array $identity, $hostID)
+    {
+        $rows = [];
+        $lower = static function ($mac) {
+            return strtolower(str_replace('-', ':', (string)$mac));
+        };
+        $sent = array_map($lower, array_filter((array)($identity['macs'] ?? []), 'is_string'));
+        $held = array_map(
+            $lower,
+            (array)Route::getIds('macaddressassociation', ['hostID' => (int)$hostID, 'pending' => [0, '']], 'mac')
+        );
+        foreach (array_unique(array_merge($sent, $held)) as $mac) {
+            $computer = in_array($mac, $sent, true) ? $mac : '';
+            $host = in_array($mac, $held, true) ? $mac : '';
+            $rows[] = [
+                'field' => 'mac',
+                'computer' => $computer,
+                'host' => $host,
+                'result' => '' !== $computer && '' !== $host ? 'match' : 'unknown'
+            ];
+        }
+        $Inventory = (new Host((int)$hostID))->get('inventory');
+        foreach (Enrollment::IDENTITY_MAP as $key => $field) {
+            $computer = self::reportedValue($identity, $key, $field);
+            $host = $Inventory && $Inventory->isValid()
+                ? SmbiosIdentity::canonicalize($Inventory->get($field))
+                : '';
+            $result = 'unknown';
+            if (SmbiosIdentity::isUsable($computer) && SmbiosIdentity::isUsable($host)) {
+                $result = 0 === strcasecmp($computer, $host) ? 'match' : 'differs';
+            }
+            $rows[] = ['field' => $key, 'computer' => $computer, 'host' => $host, 'result' => $result];
+        }
+        return $rows;
+    }
+
+    /**
      * Combines the SMBIOS answer and the MAC answers into one host.
      *
      * SMBIOS and a MAC that name different hosts are a conflict. The one
