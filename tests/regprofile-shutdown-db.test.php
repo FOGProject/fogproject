@@ -9,7 +9,7 @@
  *   - only the task that a profile with the box makes has the shutdown. A
  *     profile without the box, a profile that does not deploy, a registration
  *     with no profile, a full registration and a later task of the same host
- *     stay as they were;
+ *     stay as they were (host-replace-db.test.php has Replace Existing Host);
  *   - the field is there on each version of the API, and a v2 PUT from before
  *     the field keeps the stored value.
  *
@@ -143,6 +143,18 @@ $r = $register('03', ['regprofile' => 'nodeploy']);
 $t->check('2. a profile that does not deploy: no task' . $show($r), 'Done, without imaging!' === $r[0] && [] === $r[2]);
 $r = $register('04', []);
 $t->check('2. no profile: one task, no shutdown' . $show($r), 'Done, with imaging' === $r[0] && [0] === $r[2]);
+// Full registration deploys as the account that signs in. It reads no profile.
+$login = bin2hex(random_bytes(8));
+$pdo->prepare('UPDATE users SET uPass = ? WHERE uId = 2')->execute([password_hash($login, PASSWORD_DEFAULT)]);
+$pdo->exec("INSERT INTO roles (rID, rName) VALUES (90, 'deploys')");
+$pdo->exec("INSERT INTO rolePermissions (rpRoleID, rpName) VALUES (90, 'tasktype.1')");
+$pdo->exec('INSERT INTO roleUserAssoc (ruaRoleID, ruaUserID) VALUES (90, 2)');
+$r = $register('05', ['regprofile' => 'on'] + array_map('base64_encode', [
+    'advanced' => '1', 'host' => 'full-reg', 'imageid' => '3', 'doimage' => '1',
+    'username' => 'second', 'password' => $login,
+]));
+$name = $pdo->query("SELECT hostName FROM hosts WHERE hostID = $r[1]")->fetchColumn();
+$t->check('2. a full registration: one task, no shutdown' . $show($r), 'Done, with imaging' === $r[0] && 'full-reg' === $name && [0] === $r[2]);
 
 // 3. The API. ----------------------------------------------------------------
 $pdo->prepare('INSERT INTO `apiTokens` (`atUserID`, `atName`, `atHash`, `atEnabled`) VALUES (1, ?, ?, 1)')

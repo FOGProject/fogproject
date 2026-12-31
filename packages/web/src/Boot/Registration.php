@@ -1577,7 +1577,7 @@ class Registration extends FOGBase
                 // Only this task: the host and its later tasks do not change.
                 self::_deployHost(
                     true,
-                    null !== $profile && (bool) (int) $profile->get('shutdown')
+                    null !== $profile && (bool)$profile->get('shutdown')
                 );
             } catch (\Exception $e) {
                 echo $e->getMessage();

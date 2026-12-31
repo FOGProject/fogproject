@@ -305,7 +305,7 @@ $fragments['regprofileedit'] = $capture(function () use ($page) {
         ->set('deploy', 1)->set('shutdown', 1);
     $page(\FOG\Pages\RegProfileManagement::class, 'regprofile', $profile)->regprofileGeneral();
 });
-$fragments['useraddmodal'] =$capture(function () use ($page) {
+$fragments['useraddmodal'] = $capture(function () use ($page) {
     $page(\FOG\Pages\UserManagement::class, 'user')->addModal();
 });
 
