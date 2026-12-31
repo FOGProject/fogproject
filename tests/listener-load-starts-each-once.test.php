@@ -177,6 +177,61 @@ try {
 }
 $t->check('a plugin hook whose constructor throws still stops the request', 'broken constructor' === $fault);
 
+// ReflectionException is also what a file without its class gives. From a
+// constructor it is a fault of the plugin like each other one.
+$mirror = $write($plug, $demo, 'MirrorHook', 'class',
+    'public function __construct() { new \ReflectionClass("NoSuchClassAnywhere"); }');
+$fault = '';
+$log = [];
+try {
+    $log = $load([], [$mirror], $hooks);
+} catch (\Throwable $e) {
+    $fault = $e->getMessage();
+}
+$t->check('also with a ReflectionException ' . json_encode($log), false !== strpos($fault, 'NoSuchClassAnywhere'));
+
+// --- A core listener that registers, and then throws -------------------------
+FogTestHarness::setStatic('FOGBase', 'HookManager', $hooks);
+FogTestHarness::setStatic('FOGBase', 'EventManager', $events);
+$registers = static function ($then) {
+    return "public \$active = true;\npublic function fire(\$a) {}\npublic function __construct() { parent::__construct();"
+        . ' self::$HookManager->register("HALF", [$this, "fire"]);' . " $then }";
+};
+$whole = $write($tmp, $core, 'AWhole', 'class', $registers(''));
+$half = $write($tmp, $core, 'BHalf', 'class', $registers('throw new \LogicException("half way");'));
+$last = $write($tmp, $core, 'CLast', 'class', $registers(''));
+$log = $load(['awhole' => $whole, 'bhalf' => $half, 'clast' => $last], [], $hooks);
+$t->check('the fault is logged ' . json_encode($log), 1 === count($log) && false !== strpos($log[0], 'half way'));
+$left = implode(' ', array_map(static function ($listener) {
+    return FOGBase::shortName($listener[0]);
+}, $hooks->data['HALF'] ?? []));
+$t->check("it leaves no registration, and the hooks beside it keep theirs: $left", 'AWhole CLast' === $left);
+
+// --- A core file that PHP cannot load ----------------------------------------
+$parse = $write($tmp, $core, 'CoreParse', 'class', 'public $active = true; public function {');
+$orphan = $write($tmp, $core, 'CoreOrphan', 'class', '');
+file_put_contents($orphan, "<?php\nnamespace $core;\nclass CoreOrphan extends NoParentHere { public \$active = true; }\n");
+$well = $write($tmp, $core, 'CoreWell', 'class', "public \$active = true;\n$counts");
+$fault = '';
+$log = [];
+try {
+    $log = $load(['coreorphan' => $orphan, 'coreparse' => $parse, 'corewell' => $well], [], $hooks);
+} catch (\Throwable $e) {
+    $fault = get_class($e) . ': ' . $e->getMessage();
+}
+$t->check("a parse error and a missing parent end no page $fault", '' === $fault);
+$t->check('both are logged ' . json_encode($log),
+    2 === count($log) && false !== strpos($log[0], 'CoreOrphan') && false !== strpos($log[1], 'CoreParse'));
+$t->check('the core hook after them starts', 1 === $runs("$core\\CoreWell"));
+
+// --- One class, two spellings ------------------------------------------------
+$upper = $write($plug, $demo, 'CaseHook', 'class', $counts);
+$lower = $write($plug, $demo, 'casehook', 'class', '');
+file_put_contents($lower, "<?php\n");
+class_exists("$demo\\CaseHook");
+$load([], [$upper, $lower], $hooks);
+$t->check('two spellings of one class start it one time', 1 === $runs("$demo\\CaseHook"));
+
 // --- The two guards of the file list -----------------------------------------
 $gone = $plug . '/Hooks/GoneHook.php';
 $other = $write($plug, $demo, 'OtherName', 'class', $counts);
