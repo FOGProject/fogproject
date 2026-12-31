@@ -106,6 +106,10 @@ foreach ([
     'before and after a subshell' => ["exit 1\n(\n  exit 2\n)\nexit 3\n", [1, 5]],
     'a brace group is no subshell' => ["{\n  exit 1\n}\n", [2]],
     'an array is no subshell' => ["a=(\n  x\n)\nexit 1\n", [4]],
+    'the parenthesis closes after a command' => ["out=$(\n    blkid x)\nif [ -z \"\$out\" ]; then\n    exit 1\nfi\nlist=(\n    a\n)\n", [4]],
+    'the parenthesis closes at another indentation' => ["(\n    cd /ntfs\n  )\nexit 1\n(\n  true\n)\n", [4]],
+    'a tab opens and spaces close' => ["f() {\n\t(\n\t\ttrue\n        )\n\texit 1\n\ta=(\n\t\tx\n\t)\n}\n", [5]],
+    'a parenthesis in a here-document, then an array' => ["cat <<E\n(\nE\nexit 1\na=(\n  x\n)\n", [4]],
     'a parenthesis in a here-document, never closed' => ["cat <<E\n(\nE\nexit 1\n", [4]],
 ] as $name => [$script, $want]) {
     $got = $exits($script);

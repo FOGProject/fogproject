@@ -104,9 +104,9 @@ final class ShellScriptCheck
      * The last line of the subshell that a line opens.
      *
      * This reads the layout, it does not parse shell. It knows a line that
-     * holds only `(` or `name=$(`, with its `)` at the same indentation. Any
-     * other form keeps the warning: a warning too many is safe, a missing one
-     * is not.
+     * holds only `(` or `name=$(`, with a deeper body and its `)` at the same
+     * indentation. Any other form keeps the warning: a warning too many is
+     * safe, a missing one is not.
      *
      * @param string[] $lines The lines of the script.
      * @param int      $start The index of the line to look at.
@@ -122,6 +122,11 @@ final class ShellScriptCheck
         for ($i = $start + 1, $n = count($lines); $i < $n; $i++) {
             if (0 === strpos($lines[$i], $m[1] . ')')) {
                 return $i;
+            }
+            // The body is deeper than its parenthesis. Without this, a `)` in
+            // another place is missed, and a later one hides a true exit.
+            if ('' !== trim($lines[$i]) && strspn($lines[$i], " \t") <= strlen($m[1])) {
+                return -1;
             }
         }
         return -1;
