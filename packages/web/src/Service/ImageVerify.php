@@ -3039,7 +3039,16 @@ class ImageVerify extends FOGService
                         // With two masters FOG does not know which one has
                         // the newest copy, so none records a manifest
                         // (#4582).
-                        $isShared = ImageSource::hasManyMasters($imageID);
+                        try {
+                            $isShared = ImageSource::hasManyMasters($imageID);
+                        } catch (\RuntimeException $e) {
+                            // Only a node that records needs the answer. A
+                            // group with no master is still compared.
+                            if ($canBuild) {
+                                throw $e;
+                            }
+                            $isShared = false;
+                        }
                         return self::serveImage(
                             new ImageVerificationManager(),
                             $manifests,

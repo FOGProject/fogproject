@@ -92,6 +92,10 @@ overwrites a new capture with old files.
   snapins and sync paths. While the source group has two, Image Verify records
   no new manifest, because an old copy could then read as Verified. When one
   master is left, it records the manifest, and replication continues as above.
+  With `IMAGEVERIFYREPAIR` on, a master sends only a verified copy, so a node
+  that lacks a new capture waits too. The log line names the cause. A copy that
+  stopped goes on only in the process that started it: after a restart the part
+  stays until one master is left.
 - **D7. One capture per image.** `Host::createImagePackage()` and the group
   capture arm refuse a second capture task for an image, with the host that
   holds the first. A capture of one image by two hosts would write two uploads

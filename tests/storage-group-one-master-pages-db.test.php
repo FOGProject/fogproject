@@ -79,6 +79,24 @@ $t->check('two masters of before keep their flags: ' . json_encode($got), [1 => 
 $got = $move([1 => [1, 0, 1], 2 => [2, 1, 1], 3 => [2, 1, 1]], [3, 2]);
 $t->check('two masters into a group that has none: the first by name stays the master: ' . json_encode($got), [1 => '1/0', 2 => '1/1', 3 => '1/0'] === $got);
 
+// The page tells the user which moved master is a normal node now.
+$told = static function (array $seeded, array $ids) use ($seed) {
+    $seed($seeded);
+    $group = new StorageGroup(1);
+    (new \ReflectionMethod(StorageGroup::class, 'addNode'))->invoke($group, $ids);
+    $page = new \FOG\Pages\StorageGroupManagement();
+    $obj = new \ReflectionProperty($page, 'obj');
+    $obj->setAccessible(true);
+    $obj->setValue($page, $group);
+    $method = new \ReflectionMethod($page, '_madeNormalText');
+    $method->setAccessible(true);
+    return $method->invoke($page);
+};
+$text = $told($both, [2, 3]);
+$t->check("the page names the moved master only: $text", 1 === preg_match('/No longer a master node, .*: node2\.$/', $text));
+$text = $told([1 => [1, 0, 1], 2 => [2, 1, 1]], [2]);
+$t->check("a master that stays one: no text ($text)", '' === $text);
+
 // The page of the group.
 $warning = static function (array $seeded) use ($seed) {
     $seed($seeded);

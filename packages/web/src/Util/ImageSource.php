@@ -152,22 +152,26 @@ class ImageSource extends FOGBase
      *
      * @param int $imageID The image.
      *
-     * @throws \RuntimeException When the storage nodes cannot be read.
+     * @throws \RuntimeException When the group or its masters cannot be read,
+     *                           or the group has no enabled master.
      *
      * @return bool
      */
     public static function hasManyMasters(int $imageID): bool
     {
+        $group = self::sourceGroupID($imageID);
         $rows = self::$DB->query(
             'SELECT COUNT(*) AS `n` FROM `nfsGroupMembers` WHERE `ngmGroupID` = :group '
             . "AND `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1'",
             [],
-            [':group' => self::sourceGroupID($imageID)]
+            [':group' => $group]
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-        if (!is_array($rows) || !isset($rows[0]['n'])) {
+        $masters = (int)($rows[0]['n'] ?? 0);
+        // Not known is not "one master".
+        if ($group < 1 || $masters < 1) {
             throw new \RuntimeException(_('The master nodes of the storage group could not be read.'));
         }
-        return (int)$rows[0]['n'] > 1;
+        return $masters > 1;
     }
     /**
      * Is the newest copy of an image still being put in place?
@@ -382,6 +386,33 @@ class ImageSource extends FOGBase
             self::pendingCaptureGroupIDs($imageID),
             true
         );
+    }
+    /**
+     * May a master still write an image into a group, when the source group has
+     * two masters (#4582)?
+     *
+     * False when a capture is pending into the target group, or when one landed
+     * since the compare began. pushAllowed() does not see the second case: the
+     * source group stays the same.
+     *
+     * @param int $imageID     The image.
+     * @param int $targetGroup The group the files go into.
+     * @param int $generation  The generation at the start of the compare.
+     *
+     * @return bool
+     */
+    public static function fillAllowed(int $imageID, int $targetGroup, int $generation): bool
+    {
+        if (in_array($targetGroup, self::pendingCaptureGroupIDs($imageID), true)) {
+            return false;
+        }
+        // Read second: a capture that landed in between has raised it.
+        $rows = self::$DB->query(
+            'SELECT `imageGeneration` AS `generation` FROM `images` WHERE `imageID` = :image',
+            [],
+            [':image' => $imageID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        return isset($rows[0]['generation']) && $generation === (int)$rows[0]['generation'];
     }
     /**
      * Refuse a capture upload that cannot land.

@@ -87,7 +87,6 @@ final class ReplicateItemsHarness
             // How the last copy of a sync item or a snapin ended (#4453).
             . FogTestHarness::liftMethod($service, '_takeSyncCopy')
             . FogTestHarness::liftMethod($service, '_recordSyncState')
-            . FogTestHarness::liftMethod($service, '_storedSyncState')
             . FogTestHarness::liftMethod($service, '_verifyPassSeconds')
             // The audit rows of the replicator (#2429, ADR 0021).
             . FogTestHarness::liftMethod($service, 'auditRepairStarted')
@@ -214,7 +213,6 @@ final class ReplicateItemsHarness
             // runs in tests/sync-state-manager.test.php. A test sets $fail to
             // make the write throw.
             . "class SyncStateManager {\n"
-            . "    public function stored(\$k, \$i, \$n) { return self::\$rows[\$k . '|' . \$i . '|' . \$n][0] ?? null; }\n"
             . "    public static \$calls = [];\n"
             . "    public static \$rows = [];\n"
             . "    public static \$fail = false;\n"
@@ -297,6 +295,14 @@ final class ReplicateItemsHarness
             . "        if (\$from !== (self::\$source[\$imageID] ?? \$from)) { return false; }\n"
             . "        if (self::sendsToHubOnly(\$imageID, \$from, \$target)) { return false; }\n"
             . "        return !in_array(\$target, self::\$pending[\$imageID] ?? [], true);\n"
+            . "    }\n"
+            // \$onFill runs in front of the answer: a test queues or lands a
+            // capture there (#4582). \$generation is the one in the database.
+            . "    public static \$onFill = null;\n"
+            . "    public static \$generation = 3;\n"
+            . "    public static function fillAllowed(int \$i, int \$target, int \$gen) {\n"
+            . "        if (self::\$onFill) { (self::\$onFill)(); }\n"
+            . "        return \$gen === self::\$generation && !in_array(\$target, self::\$pending[\$i] ?? [], true);\n"
             . "    }\n"
             . "}\n"
             // A node with no cached login reads the node row.

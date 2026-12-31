@@ -771,6 +771,7 @@ class StorageGroupManagement extends FOGPage
             $storagenodes = $storagenodes['additems'];
             if (count($storagenodes ?: []) > 0) {
                 $this->obj->addNode($storagenodes);
+                $this->editPostWarning = $this->_madeNormalText();
             }
         }
         if (isset($_POST['confirmdel'])) {
@@ -963,8 +964,29 @@ class StorageGroupManagement extends FOGPage
                     $serverFault = true;
                     throw new \Exception(_('Storage Group Update Failed'));
                 }
-            }
+            },
+            _('Storage Group Update Success')
         );
+    }
+    /**
+     * Says which moved nodes are not a master any more (#4582).
+     *
+     * @return string '' when each node kept its role.
+     */
+    private function _madeNormalText(): string
+    {
+        $names = [];
+        foreach ($this->obj->madeNormal as $id => $name) {
+            if (Authorization::objectInScope('storagenode', (int)$id)) {
+                $names[] = $name;
+            }
+        }
+        return $names
+            ? sprintf(
+                _('Storage Group updated! No longer a master node, because this group has a master node already: %s.'),
+                implode(', ', $names)
+            )
+            : '';
     }
     /**
      * Presents the images list table.

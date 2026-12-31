@@ -320,6 +320,27 @@ $t->check(
     !ImageSource::isBranchSender(1, 2) && !ImageSource::sendsToHubOnly(1, 1, 3) && ImageSource::pushAllowed(1, 3, 1)
 );
 
+// --- two masters in the source group (#4582) -------------------------------
+$pdo->exec('UPDATE `images` SET `imageGeneration` = 5 WHERE `imageID` = 1');
+$t->check('15: no capture since the compare began: the copy goes on', ImageSource::fillAllowed(1, 1, 5));
+$t->check('15b: a capture landed since then, or the image is gone', !ImageSource::fillAllowed(1, 1, 4) && !ImageSource::fillAllowed(99, 1, 0));
+$newTask(1, 11, TaskType::CAPTURE, $queued);
+$t->check('15c: a capture is pending into group 1: only that group waits', !ImageSource::fillAllowed(1, 1, 5) && ImageSource::fillAllowed(1, 2, 5));
+$pdo->exec('DELETE FROM `tasks`');
+$many = static function (int $image) {
+    try {
+        return ImageSource::hasManyMasters($image);
+    } catch (\RuntimeException $e) {
+        return 'not known';
+    }
+};
+$t->check('15d: one enabled master', false === $many(1));
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = '1' WHERE `ngmID` = 12");
+$t->check('15e: two enabled masters', true === $many(1));
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = '0' WHERE `ngmID` IN (11, 12)");
+$t->check('15f: no enabled master, or no group: not known, so not "one"', 'not known' === $many(1) && 'not known' === $many(99));
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = '1' WHERE `ngmID` = 11");
+
 // --- assertLandable --------------------------------------------------------
 // A node as StorageNode answers get(), read from the table. A real
 // StorageNode load joins tables this test does not build.

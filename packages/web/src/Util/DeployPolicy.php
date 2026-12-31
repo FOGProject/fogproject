@@ -20,6 +20,7 @@ use FOG\Exception\DeployRefused;
 use FOG\Items\Image;
 use FOG\Items\StorageGroup;
 use FOG\Items\TaskLog;
+use FOG\Managers\ImageManifestFileManager;
 
 /**
  * Decides what a deploy does when the copy of the image on its node is not
@@ -480,24 +481,20 @@ class DeployPolicy extends FOGBase
      */
     private static function _whyUnchecked(int $imageID): string
     {
-        // A read that fails is in the log of the database class.
-        $rows = self::$DB->query(
-            'SELECT COUNT(*) AS `masters` FROM `nfsGroupMembers` '
-            . 'JOIN `images` ON `images`.`imageID` = :image '
-            // The source group, as ImageSource::sourceGroupID() has it.
-            . 'WHERE `ngmGroupID` = (SELECT `igaStorageGroupID` FROM `imageGroupAssoc` '
-            . 'WHERE `igaImageID` = `images`.`imageID` '
-            . 'ORDER BY `igaNewest` > 0 DESC, `igaPrimary` = 1 DESC, `igaStorageGroupID` LIMIT 1) '
-            . "AND `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' "
-            . 'AND NOT EXISTS (SELECT 1 FROM `imageManifestFiles` '
-            . 'WHERE `imfImageID` = `images`.`imageID` '
-            . 'AND `imfGeneration` = `images`.`imageGeneration`)',
-            [],
-            [':image' => $imageID]
-        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-        if ((int)($rows[0]['masters'] ?? 0) < 2) {
+        try {
+            // An image with a manifest of its generation is checked.
+            if (!ImageSource::hasManyMasters($imageID)
+                || (new ImageManifestFileManager())->hasGeneration(
+                    $imageID,
+                    (int)(new Image($imageID))->get('generation')
+                )
+            ) {
+                return '';
+            }
+        } catch (\Throwable $e) {
+            // The refusal stands without its reason.
             return '';
         }
-        return ' ' . _('FOG does not check this image, because the storage group has more than one master node. Keep only one master node.');
+        return '. ' . _('FOG does not check this image, because the storage group has more than one master node. Keep only one master node.');
     }
 }

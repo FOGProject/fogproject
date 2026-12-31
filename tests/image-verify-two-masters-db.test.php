@@ -108,7 +108,7 @@ $t->check(
         && false !== strpos($got[71][1], $why) && false !== strpos($got[72][1], $why)
 );
 foreach ([$refusal(72), DeployPolicy::noVerifiedCopyMessage(71, 'shared')] as $text) {
-    $t->check("two masters: the refusal of the policy names the cause: $text", false !== strpos($text, $why));
+    $t->check("two masters: the refusal of the policy names the cause: $text", false !== strpos($text, '(policy Require Verified). FOG') && false !== strpos($text, $why));
 }
 
 // One master is left. The other node checks first, which is the worse order.
@@ -137,5 +137,12 @@ $t->check(
 );
 $text = $refusal(72);
 $t->check("two masters and a manifest: the refusal does not name them: $text", '' !== $text && false === strpos($text, $why));
+
+// No master at all: nothing is recorded, and the copies are still compared.
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = '0'");
+$got = $pass([72, 71]);
+$t->check('no master: the copies are compared: ' . json_encode($got), 'verified' === $got[71][0] && 'failed' === $got[72][0]);
+$text = $refusal(72);
+$t->check("no master: the refusal is as before: $text", '' !== $text && false === strpos($text, $why));
 
 $t->finish();
