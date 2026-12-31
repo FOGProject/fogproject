@@ -88,6 +88,13 @@ class Problem
      */
     private static $_thrown = [];
     /**
+     * The cause of the last failed save, '' for none. It is not in the log
+     * yet: see logCause() (#4627).
+     *
+     * @var string
+     */
+    private static $_saveNote = '';
+    /**
      * The class of the object the last scope refusal named.
      *
      * @var string
@@ -243,6 +250,7 @@ class Problem
         self::$_traceSource = '';
         self::$_logged = [];
         self::$_thrown = [];
+        self::$_saveNote = '';
         self::$_scopeClass = '';
         self::$strict = false;
         self::$agentRoute = false;
@@ -287,6 +295,35 @@ class Problem
         if (!isset(self::$_logged[$text])) {
             self::logInternal($text);
         }
+    }
+    /**
+     * Keeps the cause of a failed save, for logCause() (#4627).
+     *
+     * @param string $text The cause, without values. '' clears it.
+     *
+     * @return void
+     */
+    public static function noteFailedSave(string $text): void
+    {
+        self::$_saveNote = $text;
+    }
+    /**
+     * Writes the cause of a failed save that is not in the log yet, and says
+     * whether the log has a cause under the ID of this request.
+     *
+     * The cause of a failed save goes to the log here, and not when the save
+     * fails: a page or a daemon can handle that failure. It is written also
+     * when the log has an older entry, which is not the cause.
+     *
+     * @return bool
+     */
+    public static function logCause(): bool
+    {
+        if ('' !== self::$_saveNote) {
+            self::logInternal(self::$_saveNote, 'save');
+        }
+
+        return [] !== self::$_logged;
     }
     /**
      * Reads a request header from the server table.
@@ -446,6 +483,8 @@ class Problem
         if ('cli' === PHP_SAPI) {
             self::$_requestId = null;
         }
+        // This entry is newer than a failed save, so it is the cause.
+        self::$_saveNote = '';
         self::$_logged[$what instanceof \Throwable ? $what->getMessage() : (string)$what] = true;
         $method = self::_server('REQUEST_METHOD');
         $path = (string)strtok(self::_server('REQUEST_URI'), '?');

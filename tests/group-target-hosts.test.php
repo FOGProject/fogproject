@@ -967,6 +967,9 @@ foreach ($cases as list($mode, $andHosts, $fail, $hosts, $note)) {
             'type' => \FOG\Router\Problem::TYPE_BASE . 'server.database', 'status' => 406,
             'detail' => $wanted['error'], 'instance' => $answer['instance'] ?? 'none'
         ];
+    } else {
+        // The cause is in the log, so the text has its reference (#4627).
+        $wanted += ['code' => 'server.internal', 'instance' => $answer['instance'] ?? 'none'];
     }
     ksort($answer);
     ksort($wanted);

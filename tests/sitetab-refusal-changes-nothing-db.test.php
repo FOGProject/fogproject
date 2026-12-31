@@ -26,6 +26,10 @@
  * - the answer of a failed insert, on the Site tab and on a create form, is
  *   sent by the real jsonSend() and carries code server.internal and the
  *   `instance` of the request id that its log line has (#4543);
+ * - a group save that the database refuses, on the General tab and on the
+ *   create form, keeps the text of the page and has the `instance` of its one
+ *   log entry, which has no value of the statement; a refused rename has
+ *   neither (#4627). Then the rules of the note that carries the cause;
  * - a group that the host list cannot write answers 500, not 400 (#4543);
  * - a create post naming a deleted site (user, group, usergroup) creates
  *   nothing and leaves no membership row, and a retry with a real site works.
@@ -40,10 +44,15 @@
 
 use FOG\Audit\Audit;
 use FOG\Auth\SiteScope;
+use FOG\Items\Group;
+use FOG\Items\History;
+use FOG\Items\HookEvent;
+use FOG\Items\NotifyEvent;
 use FOG\Pages\GroupManagement;
 use FOG\Pages\HostManagement;
 use FOG\Pages\UserGroupManagement;
 use FOG\Pages\UserManagement;
+use FOG\Router\Problem;
 
 if (!getenv('FOG_TEST_DSN')) {
     echo "SKIP site tab refusal DB: FOG_TEST_DSN not set\n";
@@ -239,8 +248,18 @@ if (false !== getenv('STP_CHILD_DB')) {
     if ('' !== $real) {
         ini_set('log_errors', '1');
         ini_set('error_log', (string)getenv('STP_CHILD_LOG'));
+        // The body is all of stdout, so the status goes to the log.
+        register_shutdown_function(static function () {
+            error_log('STP status ' . http_response_code());
+        });
         if ('create' === $real) {
-            efdRequest($node, '', ['group' => 'stpnewgroup', 'description' => 'd', 'site' => '2']);
+            efdRequest($node, '', ['group' => 'stpnewgroup', 'description' => 'stp-posted-text', 'site' => '2']);
+        } elseif ('general' === $real) {
+            efdRequest(
+                $node,
+                $node . '-general',
+                ['group' => (string)getenv('STP_CHILD_NAME'), 'description' => 'stp-posted-text']
+            );
         } else {
             efdRequest($node, $node . '-site', ['site' => '2']);
             $GLOBALS['id'] = 1;
@@ -514,6 +533,232 @@ foreach (['edit' => 'Site tab', 'create' => 'create form'] as $mode => $what) {
         $logged && 'urn:fog:request:' . $m[1] === ($body['instance'] ?? null)
     );
 }
+
+// --- A failed save keeps the text of the page and gets the reference (#4627). ---
+$pdo->exec("INSERT INTO `groups` (`groupID`, `groupName`) VALUES (2, 'stptaken')");
+$saves = [
+    // what => [mode, event the trigger refuses, posted name, status, error, the event name FOG stores]
+    'General tab' => ['general', 'UPDATE', 'stprenamed', 500, 'Group update failed!', 'GROUP_EDIT_FAIL'],
+    'group create' => ['create', 'INSERT', '', 500, 'Add group failed!', 'GROUP_ADD_FAIL'],
+    'refused rename' => ['general', 'UPDATE', 'stptaken', 400, 'Please use another group name', 'GROUP_EDIT_FAIL'],
+];
+foreach ($saves as $what => list($mode, $event, $name, $status, $error, $hook)) {
+    // The first failure of a page also stores the name of its event, after the
+    // failed save and before the answer. Older cases here stored it already.
+    $pdo->exec('DELETE FROM `hookEvents`');
+    $log = tempnam(sys_get_temp_dir(), 'stp-log-');
+    $r = stpPostWithTrigger(
+        $pdo,
+        'group',
+        ['', '', 'groups'],
+        '',
+        $event,
+        ['STP_CHILD_REAL' => $mode, 'STP_CHILD_LOG' => $log, 'STP_CHILD_NAME' => $name]
+    );
+    $logText = (string)file_get_contents($log);
+    unlink($log);
+    $body = json_decode(trim($r['out']), true) ?: [];
+    preg_match_all('/FOG API ([0-9a-f]{32}) .*$/m', $logText, $entries, PREG_SET_ORDER);
+    $t->check("$what: answers the text of the page [{$r['out']}]", $error === ($body['error'] ?? null));
+    $t->check("$what: the status is $status", 1 === preg_match("/STP status $status\$/m", $logText));
+    $t->check(
+        "$what: the event name $hook was stored after the save",
+        1 === (int)$pdo->query("SELECT COUNT(*) FROM `hookEvents` WHERE `heName` = '$hook'")->fetchColumn()
+    );
+    $t->check(
+        "$what: the answer has no text of the database [{$r['out']}]",
+        0 === preg_match('/SQLSTATE|stp: |refused|UPDATE|INSERT|groups|Database/', $r['out'])
+    );
+    if (400 === $status) {
+        $t->check(
+            "$what: no code, no instance and no entry [{$r['out']}]",
+            [] !== $body && !isset($body['code']) && !isset($body['instance']) && [] === $entries
+        );
+        continue;
+    }
+    $t->check("$what: with the code server.internal", 'server.internal' === ($body['code'] ?? null));
+    $t->check("$what: the log has exactly one entry [" . count($entries) . ']', 1 === count($entries));
+    $entry = $entries[0][0] ?? '';
+    $t->check(
+        "$what: the entry names the save, the table and the cause [$entry]",
+        false !== strpos($entry, ': save: Database save failed: ')
+        && false !== strpos($entry, 'Table: groups')
+        && false !== strpos($entry, 'SQLSTATE')
+        && false !== strpos($entry, 'stp: ' . strtolower($event) . ' refused')
+    );
+    $t->check(
+        "$what: the entry has no value of the statement [$entry]",
+        '' !== $entry && false === strpos($entry, 'stp-posted-text')
+        && false === strpos($entry, 'stprenamed') && false === strpos($entry, 'stpnewgroup')
+    );
+    $t->check(
+        "$what: instance names the request ID of the entry",
+        isset($entries[0]) && 'urn:fog:request:' . $entries[0][1] === ($body['instance'] ?? null)
+    );
+}
+$pdo->exec('DELETE FROM `groups` WHERE `groupID` = 2');
+
+// --- The note: the cause of the last failed save of the request (#4627). ---
+/**
+ * The FOG API entries that some work writes, from no note and an empty log.
+ *
+ * @param callable $work the work
+ *
+ * @return string[]
+ */
+function stpEntries(callable $work)
+{
+    Problem::reset();
+    return array_values(preg_grep('/^FOG API /', FogTestHarness::errorLogOf($work)));
+}
+
+/**
+ * Saves group 1 while the database refuses each UPDATE of a group. The text of
+ * the refusal quotes a value of two lines.
+ *
+ * @param \PDO $pdo the connection
+ *
+ * @return bool whether the save failed
+ */
+function stpFailedSave(\PDO $pdo)
+{
+    $pdo->exec(
+        'CREATE TRIGGER `stp_refuse_note` BEFORE UPDATE ON `groups` FOR EACH ROW '
+        . "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Duplicate entry ''se\ncret'' for key ''k'''"
+    );
+    try {
+        return !(new Group(1))->set('description', 'stp-bound-value')->save();
+    } finally {
+        $pdo->exec('DROP TRIGGER `stp_refuse_note`');
+    }
+}
+
+/**
+ * The note that Problem holds.
+ *
+ * @return string
+ */
+function stpNote()
+{
+    return FogTestHarness::getStatic('Problem', '_saveNote');
+}
+
+/**
+ * What jsonSend() sends for a body with status 500.
+ *
+ * @param array $body the body
+ *
+ * @return array the decoded answer
+ */
+function stpAnswer500(array $body)
+{
+    return json_decode(
+        FogTestHarness::callStatic('FOGPagePost', '_withReference', [json_encode($body), 500]),
+        true
+    );
+}
+
+$page = ['error' => 'Group update failed!', 'title' => 'Group Update Fail'];
+
+$entries = stpEntries(function () use ($pdo, $t) {
+    $t->check('note: a refused save fails', stpFailedSave($pdo));
+    $t->check('note: a failed save sets it', '' !== stpNote());
+    foreach (['HookEvent' => HookEvent::class, 'NotifyEvent' => NotifyEvent::class, 'History' => History::class] as $what => $class) {
+        $held = stpNote();
+        $field = 'History' === $what ? 'info' : 'name';
+        $t->check("note: a $what row is saved", (bool)(new $class())->set($field, 'STP_NOTE')->save());
+        $t->check("note: a saved $what does not clear it", '' !== $held && $held === stpNote());
+        if ('name' === $field) {
+            $t->check("note: a $what with no name is not saved", !(new $class())->set($field, '')->save());
+            $t->check("note: a failed $what does not replace it", '' !== $held && $held === stpNote());
+        }
+    }
+});
+$t->check('note: a failed save that no page answers writes no entry', [] === $entries);
+
+$answer = [];
+$entries = stpEntries(function () use ($pdo, $page, &$answer) {
+    stpFailedSave($pdo);
+    $answer = stpAnswer500($page);
+});
+$t->check(
+    'entry: a quoted value of two lines and the bound values are hidden [' . implode(' | ', $entries) . ']',
+    1 === count($entries)
+    && false !== strpos($entries[0], "Duplicate entry '...' for key 'k'")
+    && 0 === preg_match('/cret|stp-bound-value/', $entries[0])
+);
+$t->check(
+    'entry: the answer keeps its members and has the ID of the entry ' . json_encode($answer),
+    $page + ['code' => 'server.internal', 'instance' => Problem::instance()] === $answer
+    && false !== strpos($entries[0] ?? '', Problem::requestId())
+);
+
+$pdo->exec("INSERT INTO `groups` (`groupID`, `groupName`) VALUES (5, 'stpgone')");
+$entries = stpEntries(function () use ($pdo, $t, $page) {
+    $gone = new Group(5);
+    stpFailedSave($pdo);
+    $held = stpNote();
+    $pdo->exec('DELETE FROM `groups` WHERE `groupID` = 5');
+    $t->check('no row: the save fails', !$gone->set('description', 'changed')->save());
+    $t->check('no row: the note of the older failure is gone', '' !== $held && '' === stpNote());
+    $t->check('no row: no reference', $page === stpAnswer500($page));
+});
+$t->check('no row: no entry', [] === $entries);
+
+$entries = stpEntries(function () use ($pdo, $t, $page) {
+    stpFailedSave($pdo);
+    $held = stpNote();
+    $t->check('a save that works: it is saved', (bool)(new Group(1))->set('description', 'works')->save());
+    $t->check('a save that works: the note is gone', '' !== $held && '' === stpNote());
+    $t->check('a save that works: no reference', $page === stpAnswer500($page));
+});
+$t->check('a save that works: no entry', [] === $entries);
+
+$entries = stpEntries(function () use ($pdo, $t) {
+    Problem::logInternal('other');
+    stpFailedSave($pdo);
+    $t->check('older entry: the log has a cause', Problem::logCause());
+    $t->check('older entry: it still has one', Problem::logCause());
+});
+$t->check(
+    'older entry: the note is written once, after it [' . implode(' | ', $entries) . ']',
+    2 === count($entries) && ': other' === substr($entries[0], -7) && false !== strpos($entries[1], ': save: ')
+);
+
+$entries = stpEntries(function () use ($pdo, $t) {
+    stpFailedSave($pdo);
+    $held = stpNote();
+    Problem::logInternal('newer');
+    $t->check('newer entry: the note is gone', '' !== $held && '' === stpNote());
+    $t->check('newer entry: the log has a cause', Problem::logCause());
+});
+$t->check('newer entry: it is the only one', 1 === count($entries) && ': newer' === substr($entries[0], -7));
+
+$entries = stpEntries(function () use ($pdo, $t, $page) {
+    stpFailedSave($pdo);
+    $given = $page + ['instance' => 'urn:fog:request:given'];
+    $t->check('a body with instance is not changed', $given === stpAnswer500($given));
+    $given = ['error' => 'Reference: ' . Problem::requestId()] + $page;
+    $t->check('a text with the reference is not changed', $given === stpAnswer500($given));
+});
+$t->check('a body that is not changed writes no entry', [] === $entries);
+
+$entries = stpEntries(function () use ($t, $page, &$answer) {
+    $t->check('empty name: the save fails', !(new Group())->set('name', '')->save());
+    $answer = stpAnswer500($page);
+});
+$t->check(
+    'empty name: the entry names the field [' . implode(' | ', $entries) . ']',
+    1 === count($entries) && false !== strpos($entries[0], 'Required database field is empty: name')
+);
+$t->check('empty name: the answer has the reference', Problem::instance() === ($answer['instance'] ?? null));
+
+$t->check(
+    'the text of an entry: one line comes before the mask',
+    "Error: Duplicate entry '...' for key 'k'"
+    === \FOG\Base\FOGBase::faultText("Error: Duplicate entry 'se\ncret' for key 'k'\nSQL: x\nParams: hush")
+);
+Problem::reset();
 
 // --- A group the host list cannot write is the server's fault (#4543). ---
 $r = stpPostWithTrigger($pdo, 'hostgroup', ['', '', 'groups'], '', 'INSERT');
