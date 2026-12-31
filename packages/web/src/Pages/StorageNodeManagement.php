@@ -19,6 +19,7 @@ use FOG\Base\FOGPage;
 use FOG\Boot\FosTlsPin;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\EditConflict;
+use FOG\Exception\ServerFault;
 use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
 use FOG\Items\StorageGroup;
@@ -2313,8 +2314,9 @@ class StorageNodeManagement extends FOGPage
             // refuse it rather than overwrite that row's interface.
             throw new \Exception(_('This storage node already has that address'));
         }
+        // A failed write, not a refusal: handleEditPost() answers 500 (#4640).
         if (!$addressSaved) {
-            throw new \Exception(_('Failed to add the address'));
+            throw new ServerFault(_('Failed to add the address'));
         }
     }
     /**
