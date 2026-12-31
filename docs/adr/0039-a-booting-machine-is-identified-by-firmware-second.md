@@ -94,10 +94,10 @@ sure, and only when told to.**
    `HostManager::getHostByMacAddresses()` throws `MacTie` for this, and
    `HostManager::settleMacTie()` decides. The boot menu, registration and the
    agent enrollment call it. An agent with the directory feature has its own
-   resolver, `MachineIdentity::resolve()`, which gives the same answer. It
-   does not count votes between hosts. So it also takes the firmware's host
-   when the MACs of several hosts name that same host by majority. A host that
-   the MACs outvote stays a conflict there.
+   resolver, `MachineIdentity::resolve()`. It takes the firmware's host when
+   the MACs tie on that host, or name it by majority. A firmware host that
+   the MACs outvote is a conflict. The MACs of several hosts never decide
+   there without the firmware.
 
    - `log`: a unique match on one of the tied hosts is the answer. The MACs
      give no answer here that the firmware could overrule. A match on another
@@ -107,18 +107,26 @@ sure, and only when told to.**
    - In every mode, a match whose stored serial contradicts the reported one
      is no answer. A copied UUID names a host that the computer is not. This
      rule is for a tie only: decision 3 does not change.
-   - A failed read is no answer, and the log line says so.
+   - A failed read is no answer, and the log line says so. That includes a
+     failed read of the MACs: it is never a majority for one host.
 
-   Boot and registration treat the computer as unregistered in two cases.
-   Both are for a tie of additional MACs only, with no answer that counts:
+   A computer can also be a new one that uses shared adapters. This is for a
+   tie of additional MACs only, with no answer that counts. A pending MAC of a
+   host is not free.
 
-   - In every mode, it also sends a MAC that no host has. A pending MAC of a
-     host is not free. The computer registers as a new host with the free MACs.
-   - In `register`, no host matches and the reported serial contradicts every
-     tied host, as for one shared adapter (forum 18319).
+   - Registration makes a new host, in every mode, only when no host has the
+     first MAC of the list. FOS sends its interfaces in the order of the
+     kernel. The new host gets the free MACs, and the others stay with their
+     hosts. When a tied host has the first MAC, registration refuses: the
+     computer can be that host with a new network card, and it would then have
+     two records. This also ends the generated MAC for a tie in `register`
+     mode. One shared adapter still gets it (forum 18319).
+   - Boot changes nothing, so it only needs one free MAC, at any place in the
+     list, to show the menu of an unregistered computer. In `register` it also
+     shows it when no host matches and the reported serial contradicts every
+     tied host.
 
-   The MACs of the tied hosts stay with them. The agent does not have this
-   rule: it waits for a person.
+   The agent does not have this rule: it waits for a person.
 
    With no answer, a person corrects the MACs. Boot shows a message for 15
    seconds, with no menu, no task and no host name, and then leaves by the
@@ -141,9 +149,10 @@ sure, and only when told to.**
    among them, and no host when they match by additional MACs only. The three
    callers above ask for both as a `MacTie` (`$anyTie`). `HostReplace` catches
    the first one: its MACs are good, and its own check then names the MAC that
-   another host has. The FOG Client must
-   not get the second one: it goes on by its host name, and an exception
-   would stop it from reporting a new adapter.
+   another host has. The FOG Client must not get the second one: it goes on
+   by its host name, and an exception would stop it from reporting a new
+   adapter. A failed read while the MACs are counted is an exception for every
+   caller.
 
    U-Boot needs no answer for a tie. Its `wget` sends one MAC, `${ethaddr}`,
    and `hmMAC` is unique, so one MAC never names two hosts.

@@ -11,7 +11,7 @@
  * Each case is one request in a php-cgi child on a real scratch database:
  *   - service/ipxe/boot.php;
  *   - service/auto.register.php and service/man.hostexists.php;
- *   - Enrollment::handle(), as an agent without the directory feature.
+ *   - Enrollment::handle(), as an agent with and without the directory feature.
  * Each runs twice: the two hosts have the MACs as primary MACs, and as
  * additional MACs. The FOG Client and the host import, which do not settle a
  * tie, run once for the additional MACs: their answers must not change.
@@ -35,6 +35,28 @@ if ('' !== $file) {
     apiRouteBindRealDb((string)getenv('SNAP_REAL_DB'));
     FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
+    if ('' !== (string)getenv('MAC_TIE_FAIL')) {
+        // Only the n-th statement that matches fails, as a real query error.
+        // Without the cache, each setting is a read of its own.
+        FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+        FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
+        $args = new \ReflectionProperty(ApiRouteSlowPdo::class, '_connArgs');
+        $args->setAccessible(true);
+        $link = new \ReflectionProperty(\FOG\Db\PDODB::class, '_link');
+        $link->setAccessible(true);
+        $link->setValue(null, new class(...$args->getValue($link->getValue())) extends ApiRouteSlowPdo {
+            private $_seen = 0;
+
+            #[\ReturnTypeWillChange]
+            public function prepare($statement, $options = [])
+            {
+                if (preg_match((string)getenv('MAC_TIE_FAIL'), (string)$statement) && ++$this->_seen === (int)getenv('MAC_TIE_FAIL_NTH')) {
+                    $statement = 'SELECT 1 FROM `zz_failed_read`';
+                }
+                return parent::prepare($statement, $options);
+            }
+        });
+    }
     if ('enroll' === $file) {
         FogTestHarness::markVerdict();
         try {
@@ -194,18 +216,18 @@ $show = static function (array $r): string {
 $tieLines = static function (array $r): array {
     return array_values(preg_grep('/FOG host identity .* tied between /', explode("\n", $r['log'])) ?: []);
 };
-$boot = static function (array $macs, array $hw) use ($send): array {
+$boot = static function (array $macs, array $hw, array $env = []) use ($send): array {
     $fields = ['arch' => 'x86_64', 'platform' => 'efi', 'sysuuid' => $hw['uuid'], 'sysserial' => $hw['serial']];
     foreach ($macs as $i => $mac) {
         $fields["mac$i"] = $mac;
     }
-    return $send('service/ipxe/boot.php', $fields);
+    return $send('service/ipxe/boot.php', $fields, $env);
 };
 // FOS sends every registration field in base64.
-$register = static function (array $macs, array $hw, string $file = 'service/auto.register.php', array $more = []) use ($send): array {
+$register = static function (array $macs, array $hw, string $file = 'service/auto.register.php', array $more = [], array $env = []) use ($send): array {
     return $send($file, $more + array_map('base64_encode', [
         'mac' => implode('|', $macs), 'sysuuid' => $hw['uuid'], 'sysserial' => $hw['serial'],
-    ]));
+    ]), $env);
 };
 $sorry = 'FOG cannot tell which host this computer is';
 // The host that answers, or '' for a refusal. [mode][what the hardware names].
@@ -269,8 +291,8 @@ $client = static function (array $macs, array $hw, string $token = '', array $fe
         'protocol' => 1, 'csr_pem' => $csr, 'hostname' => 'zz-laptop', 'os' => 'linux', 'token' => $token, 'features' => $features,
         'identity' => ['system_uuid' => $hw['uuid'], 'system_serial' => $hw['serial'], 'macs' => $macs],
     ]);
-    return static function () use ($send, $body): array {
-        return $send('enroll', [], ['MAC_TIE_BODY' => $body]);
+    return static function (array $env = []) use ($send, $body): array {
+        return $send('enroll', [], $env + ['MAC_TIE_BODY' => $body]);
     };
 };
 $row = static function () use ($pdo): array {
@@ -337,8 +359,8 @@ foreach (['log', 'register'] as $mode) {
     $t->check("agent, $mode, two shared adapters: the host of the hardware" . $show($r), $is($row(), 3, 'known-host-no-agent'));
 }
 
-//    With no match, the computer is new. Register mode registers it, as for
-//    one shared adapter, and takes no MAC from another host. Log mode does not.
+//    With no match, the computer is new, and boot shows the menu in register
+//    mode. Its first MAC belongs to a tied host, so registration refuses.
 foreach (['register' => true, 'log' => false] as $mode => $new) {
     $reset($mode, 0);
     $pdo->exec("INSERT INTO inventory (iHostID, iSysserial) VALUES (2, 'DOCK-SERIAL-2')");
@@ -347,8 +369,8 @@ foreach (['register' => true, 'log' => false] as $mode => $new) {
     $t->check("boot, $mode, two shared adapters on a new computer: " . ($new ? 'the menu' : 'the message') . $show($r), 200 === $r['status']
         && $new === (false === strpos($r['body'], $sorry)) && false === strpos($r['body'], 'zz-') && 1 === count($tieLines($r)));
     $r = $register([NIC, DOCK], $hardware['no host']);
-    $t->check("registration, $mode, two shared adapters on a new computer: " . ($new ? 'a new host' : 'refused') . $show($r),
-        ($new ? 4 : 3) === (int)$pdo->query('SELECT COUNT(*) FROM hosts')->fetchColumn() && $new === (false === strpos($r['body'], $sorry)));
+    $t->check("registration, $mode, two shared adapters on a new computer: refused" . $show($r),
+        3 === (int)$pdo->query('SELECT COUNT(*) FROM hosts')->fetchColumn() && 0 === strpos($r['body'], $sorry));
     $t->check("registration, $mode, two shared adapters on a new computer: no MAC moves",
         $owners === $pdo->query('SELECT hmMAC, hmHostID FROM hostMAC WHERE hmHostID < 4 ORDER BY 1')->fetchAll(\PDO::FETCH_NUM));
 }
@@ -458,9 +480,10 @@ $setting->execute(['FOG_HOST_IDENTIFY_SMBIOS', 'log']);
 $r = $poll();
 $t->check('directory agent: a later poll binds a stored conflict, for an administrator to approve' . $show($r), $is($row(), 1, 'identity-conflict'));
 
-// 10. A computer with a MAC of its own, on the adapters of two hosts. Where
-//     no hardware answer counts, it is a new computer, as before #4506. The
-//     agent still waits for a person.
+// 10. A computer with a MAC of its own, on the adapters of two hosts, where no
+//     hardware answer counts. Boot shows the unregistered menu. Registration
+//     makes a new host only when that MAC is the first one: else it can be a
+//     tied host with a new network card. The agent waits for a person.
 const FREE = '02:45:06:00:00:0a';
 $owners = static function () use ($pdo): array {
     return $pdo->query('SELECT hmMAC, hmHostID, hmPrimary, hmPending FROM hostMAC WHERE hmHostID < 4 ORDER BY 1')->fetchAll(\PDO::FETCH_NUM);
@@ -480,14 +503,19 @@ foreach ($answers as $mode => $cases) {
             && ('' === $host ? false === strpos($r['body'], 'zz-') : false !== strpos($r['body'], "set hostname $host")));
         $t->check("boot, $label: one log line" . $show($r), 1 === count($lines)
             && ('a host outside the tie' !== $match || 'off' === $mode || false !== strpos($lines[0], 'zz-other')));
-        $r = $register([NIC, FREE, DOCK], $hardware[$match], 'service/man.hostexists.php');
-        $t->check("service/man.hostexists.php, $label" . $show($r), 0 === strpos($r['body'], '' === $host ? '#!ok' : "This machine already registered as $host"));
-        $r = $register([NIC, FREE, DOCK], $hardware[$match]);
-        $t->check("service/auto.register.php, $label: " . ('' === $host ? 'a new host with that MAC only' : $host) . $show($r),
-            ('' === $host ? [[1, 1, 4]] : []) === array_map(static function ($one) {
-                return array_map('intval', $one);
-            }, $owner()));
-        $t->check("service/auto.register.php, $label: no MAC moves", $had === $owners());
+        foreach (['first' => [FREE, NIC, DOCK], 'second' => [NIC, FREE, DOCK]] as $place => $macs) {
+            $new = '' === $host && 'first' === $place;
+            $text = '' !== $host ? "This machine already registered as $host" : $sorry;
+            $r = $register($macs, $hardware[$match], 'service/man.hostexists.php');
+            $t->check("service/man.hostexists.php, $label, the free MAC is $place" . $show($r), 0 === strpos($r['body'], $new ? '#!ok' : $text));
+            $r = $register($macs, $hardware[$match]);
+            $t->check("service/auto.register.php, $label, the free MAC is $place: " . ($new ? 'a new host with that MAC only' : $text) . $show($r),
+                ($new ? [[1, 1, 4]] : []) === array_map(static function ($one) {
+                    return array_map('intval', $one);
+                }, $owner()) && ($new || 0 === strpos($r['body'], $text)));
+            $t->check("service/auto.register.php, $label, the free MAC is $place: no MAC moves", $had === $owners());
+            $reset($mode, 0);
+        }
         if ('' !== $host) {
             continue;
         }
@@ -506,7 +534,7 @@ foreach ($answers as $mode => $cases) {
         $before = $dump();
         $r = $boot([NIC, FREE, DOCK], $hardware['no host']);
         $t->check("boot, $mode, $what: the message" . $show($r), false !== strpos($r['body'], "echo $sorry"));
-        $r = $register([NIC, FREE, DOCK], $hardware['no host']);
+        $r = $register([FREE, NIC, DOCK], $hardware['no host']);
         $t->check("registration, $mode, $what: refused" . $show($r), 0 === strpos($r['body'], $sorry) && $before === $dump());
     }
 }
@@ -521,7 +549,7 @@ foreach (['log', 'enforce', 'register'] as $mode) {
             $pdo->exec("INSERT INTO inventory (iHostID, iSysserial) VALUES (2, 'DOCK-SERIAL-2')");
             $before = $dump();
             $pdo->exec("ALTER TABLE $table $break");
-            $r = $ask([NIC, FREE, DOCK], $hardware['no host']);
+            $r = $ask([FREE, NIC, DOCK], $hardware['no host']);
             $pdo->exec("ALTER TABLE $table $repair");
             $lines = $tieLines($r);
             $t->check("$what, $label: the message, and no new host" . $show($r), false !== strpos($r['body'], $sorry) && $before === $dump());
@@ -545,6 +573,51 @@ foreach (['', 'junk'] as $mode) {
         $t->check("$what, the setting is '$mode': the hardware alone names no host" . $show($r), 1 === count($rows)
             && 3 < (int)$rows[0][0] && 'unknown-host' === $rows[0][1]);
     }
+}
+
+// 13. One failed read in the resolver of a directory agent is no answer: a
+//     409, nothing stored and no pending host. Each read fails in turn. The
+//     number is how many reads of that kind the resolver makes.
+$reads = [
+    'the setting' => ['/`settingKey` IN \\(\'FOG_HOST_IDENTIFY_SMBIOS/', 1, 1],
+    'the serials' => ['/^\s*SELECT.*FROM\s+`inventory`/s', 3, 3],
+    'a host' => ['/^\s*SELECT.*FROM\s+`hosts`/s', 2, 7],
+];
+foreach (['one unknown MAC' => [FREE], 'a tie' => [NIC, DOCK]] as $what => $macs) {
+    foreach ($reads as $read => list($pattern, $one, $tie)) {
+        for ($n = 1; $n <= ('a tie' === $what ? $tie : $one); $n++) {
+            $reset('log');
+            $before = $dump();
+            $poll = $client($macs, $hardware['a tied host'], '', $feature);
+            $r = $poll(['MAC_TIE_FAIL' => $pattern, 'MAC_TIE_FAIL_NTH' => $n]);
+            $t->check("directory agent, $what, failed read $n of $read: a 409, and nothing is stored" . $show($r),
+                false !== strpos($r['log'], 'zz_failed_read')
+                && 0 === strpos($r['body'], '409 identity_unread') && [] === $row() && $before === $dump());
+        }
+    }
+}
+
+// 14. A failed read while the MACs are counted makes no winner. Else the task
+//     of one of the tied hosts runs.
+foreach (['boot' => $boot, 'registration' => $register] as $what => $ask) {
+    $failed = 0;
+    for ($n = 1; $n < 12; $n++) {
+        $reset('log');
+        $before = $dump();
+        $env = ['MAC_TIE_FAIL' => '/^SELECT `hmHostID`.*FROM `hostMAC`/s', 'MAC_TIE_FAIL_NTH' => $n];
+        $r = 'boot' === $what ? $boot([NIC, DOCK], $hardware['a tied host'], $env)
+            : $register([NIC, DOCK], $hardware['a tied host'], 'service/auto.register.php', [], $env);
+        if (false === strpos($r['log'], 'zz_failed_read')) {
+            break;
+        }
+        // The first read finds the hosts. Without it no host is known at all.
+        if ($n > 1) {
+            $failed++;
+            $t->check("$what, failed read $n of the MACs: the message, and no host" . $show($r),
+                false !== strpos($r['body'], $sorry) && false === strpos($r['body'], 'zz-') && $before === $dump());
+        }
+    }
+    $t->check("$what: a read of the MACs failed", $failed > 0);
 }
 
 $t->finish();

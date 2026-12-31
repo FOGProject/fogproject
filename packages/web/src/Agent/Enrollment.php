@@ -228,8 +228,7 @@ class Enrollment extends FOGBase
 
         // First contact for this key. Resolve the host the way boot does.
         if ($directoryIdentityRequired) {
-            // The live identity resolver never votes between hosts, so the
-            // legacy resolver is not consulted at all.
+            // This resolver never lets the votes of the MACs decide alone.
             $resolved = MachineIdentity::resolve($identity, true);
             $hostID = $resolved['host_id'];
             if ('conflict' === $resolved['status']) {
@@ -471,7 +470,7 @@ class Enrollment extends FOGBase
                     $macID = (int)self::$Host->get('id');
                 }
             } catch (MacTie $tie) {
-                $hostID = (int)HostManager::settleMacTie($tie, $ids, 'agent', true);
+                $hostID = (int)HostManager::settleMacTie($tie, $ids, 'agent');
                 return $hostID > 0
                     ? [$hostID, self::_seatReason($hostID, $os)]
                     : [0, self::REASON_CONFLICT];

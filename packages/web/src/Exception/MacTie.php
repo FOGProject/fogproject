@@ -19,9 +19,10 @@ namespace FOG\Exception;
  * HostManager::getHostByMacAddresses() throws it when the MAC addresses of a
  * computer belong to several hosts and name none of them: the hosts hold the
  * same highest number of the addresses, or no host has its primary MAC among
- * them ($additional).
+ * them ($additional). It also throws it when a failed read hides which of
+ * several hosts has the most of them ($unread).
  *
- * A class of its own, so a caller can tell a tie from a failed read.
+ * A class of its own, so a caller can tell it from every other error.
  * HostManager::settleMacTie() takes it and asks the hardware identity.
  *
  * @category MacTie
@@ -50,19 +51,40 @@ class MacTie extends \Exception
      * @var bool
      */
     public $additional;
+    /**
+     * Whether a read of the MACs failed, so another host may have more of
+     * them. The hardware identity then does not decide either.
+     *
+     * @var bool
+     */
+    public $unread;
+    /**
+     * The MAC addresses that no host has, in the order of $macs. Set by
+     * HostManager::settleMacTie() for a new computer.
+     *
+     * @var string[]
+     */
+    public $free = [];
 
     /**
      * @param string $message    the text for an administrator, with the host IDs
      * @param array  $hostIDs    the tied hosts
      * @param array  $macs       the MAC addresses that were looked up
      * @param bool   $additional whether no host matches by its primary MAC
+     * @param bool   $unread     whether a read of the MACs failed
      */
-    public function __construct(string $message, array $hostIDs, array $macs, bool $additional = false)
-    {
+    public function __construct(
+        string $message,
+        array $hostIDs,
+        array $macs,
+        bool $additional = false,
+        bool $unread = false
+    ) {
         parent::__construct($message);
         $this->hostIDs = array_values(array_map('intval', $hostIDs));
         $this->macs = array_values(array_map('strval', $macs));
         $this->additional = $additional;
+        $this->unread = $unread;
     }
 
     /**
