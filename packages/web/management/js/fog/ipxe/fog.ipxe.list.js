@@ -45,7 +45,9 @@
         // The rows come from this page's own sub, not from sub=list.
         url: '../management/index.php?node='
             + Common.node
-            + '&sub=getMenuList'
+            + '&sub=getMenuList',
+        // The node is 'ipxe', and the button counted "ipxes" (#4518).
+        noun: 'menu item'
     });
 
     // The script editor in the create modal (#2260). The modal show resets
