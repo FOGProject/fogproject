@@ -7,7 +7,8 @@
 # here because named releases are published by hand and build releases by
 # stable-releases, and this is the one place that sees both.
 #
-# A release event runs the copy of this file on the default branch (stable).
+# A release event runs on the tagged commit (GITHUB_SHA), so the tag must
+# carry this file.
 #
 # The site: FOGProject/fogproject.org. Its build reads the latest release,
 # and its tools/release-posts.sh writes the post from the release notes.
@@ -22,6 +23,8 @@ permissions: {}
 jobs:
   footer:
     runs-on: ubuntu-latest
+    # The rebuild waits for this job, so a hang must not last.
+    timeout-minutes: 5
     permissions:
       contents: write
     steps:
