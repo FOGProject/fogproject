@@ -995,6 +995,7 @@ for ($i = 1; $i <= 600; $i++) {
 }
 $world->setField('pins', $rows);
 $world->setField('allSql', []);
+FogTestHarness::holdStorageEpochRead();
 // The constructor reads the table's columns off the database; revokeMany()
 // needs none of that.
 $mgr = (new \ReflectionClass(PinWorldManager::class))
