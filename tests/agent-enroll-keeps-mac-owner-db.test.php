@@ -24,6 +24,7 @@ if (!getenv('FOG_TEST_DSN')) {
 }
 
 require_once __DIR__ . '/lib/agent-enroll-db.php';
+require_once __DIR__ . '/lib/boot-filter-input-fixture.php';
 
 $t = new FogChecks();
 $db = wsafeSetup();
@@ -311,8 +312,43 @@ foreach (['approved' => 'the token', 'deleted' => 'the deploy window'] as $end =
     $t->check("dir, the host is $end: an admin can approve it (got: $answer)", $signer === $answer);
 }
 
-// A pending host that has the hardware identity, as FOS registers one: the
-// match stays, and so do the automatic approvals.
+// A boot request has no login. It writes no identity to a pending host, so it
+// cannot make a match there.
+$boot = static function ($mac, array $post) {
+    $GLOBALS['filter_input_fixture'] = [INPUT_GET => [], INPUT_POST => $post];
+    \FOG\Base\FOGCore::getHostItem(false, false, true, false, false, $mac);
+    $record = new \ReflectionMethod(\FOG\Boot\IpxeBootMenu::class, '_recordBootIdentifiers');
+    $record->setAccessible(true);
+    $record->invoke(null);
+    $GLOBALS['filter_input_fixture'] = [INPUT_GET => [], INPUT_POST => []];
+};
+$stored = static function ($hostID) use ($pdo) {
+    return $pdo->query("SELECT `iSystemUUID`, `iSysserial` FROM `inventory` WHERE `iHostID` = $hostID")->fetchAll(\PDO::FETCH_NUM);
+};
+$uuids = ['4c4c4544-0031-4a10-8052-b4c04f4a3101', '4c4c4544-0031-4a10-8052-b4c04f4a3102'];
+foreach (['no inventory' => [], 'an inventory' => [[$uuids[0], 'SER-owner']]] as $has => $was) {
+    $name = 'dir-boot-' . count($was);
+    $macs = [$mac()];
+    $pending = enrollMacHost($pdo, "$name-host", 1, $macs);
+    foreach ($was as $values) {
+        $pdo->prepare("INSERT INTO `inventory` (`iHostID`, `iSystemUUID`, `iSysserial`) VALUES ($pending, ?, ?)")->execute($values);
+    }
+    // With an inventory, no serial: a different one is refused already.
+    $boot($macs[0], ['sysuuid' => $uuids[1]] + ($was ? [] : ['sysserial' => "SER-$name"]));
+    $t->check("boot, pending host with $has: nothing written, got " . json_encode($stored($pending)), $was === $stored($pending));
+    list($poll, $fp) = enrollMacAgent($name, $macs, true, $token2);
+    $identity = ['identity' => ['system_uuid' => $uuids[1], 'system_serial' => $was ? '' : "SER-$name", 'macs' => $macs]];
+    $answer = $poll($identity);
+    $t->check("boot, pending host with $has: the agent waits for an admin (got: $answer)", $waiting('identity-conflict') === $answer);
+    $t->check("boot, pending host with $has: nothing bound or spent", $conflict === $row($fp) && 0 === $spent());
+    $pdo->exec("UPDATE `hosts` SET `hostPending` = 0 WHERE `hostID` = $pending");
+    $boot($macs[0], ['sysuuid' => $uuids[1]]);
+    $t->check("boot, approved host with $has: the UUID is written", $uuids[1] === ($stored($pending)[0][0] ?? ''));
+    $pdo->exec("DELETE FROM `inventory` WHERE `iHostID` = $pending");
+}
+
+// A pending host that has the hardware identity, which an enroll request gave
+// it when it made the host: the match stays, and so do the automatic approvals.
 $macs = [$mac()];
 $pending = enrollMacHost($pdo, 'dir-hw', 1, $macs);
 $pdo->exec("INSERT INTO `inventory` (`iHostID`, `iSysserial`) VALUES ($pending, 'SER-dir-hw-t'), (" . enrollMacHost($pdo, 'dir-hw-2', 1, []) . ", 'SER-dir-hw-d')");
