@@ -27,7 +27,13 @@
  * - put() throws: the request fails, tmp is unlinked, the session closed;
  * - tmp cannot be removed, in each of the three places that remove it: the
  *   log names the node and the path, the request answers the first error, and
- *   the session is closed (#4500). A tmp that is not there writes no line.
+ *   the session is closed (#4500). A tmp that is not there writes no line;
+ * - the old file moved aside cannot be removed: the save is still a success,
+ *   and one line names the node, the path and the cause (#4503);
+ * - the old file cannot be renamed back, or the move into place throws: the
+ *   request still fails, and one line names where the old file is (#4503);
+ * - the lookup or the move-aside throws before the save: tmp is removed and
+ *   the session is closed (#4503).
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it,
  * as every database test does. It makes its own scratch database,
@@ -70,8 +76,10 @@ class SupSsh
     public $files = [];
     /** @var array<int, string> */
     public $fail = [];
-    /** @var array<int, string> unlinkFile, isGone */
+    /** @var array<int, string> unlinkFile, isGone, exists, rename:<from> */
     public $throws = [];
+    /** @var bool Whether unlinkFile() removes the file and answers false. */
+    public $lies = false;
     /** @var bool Whether the upload names a folder of the node. */
     public $folder = false;
     public $putThrows = false;
@@ -95,6 +103,10 @@ class SupSsh
     public function exists($path)
     {
         $this->calls[] = ['exists', $path];
+        // Only the lookup of a file, not of the snapin folder.
+        if (in_array('exists', $this->throws, true) && SUP_PATH !== $path) {
+            throw new \RuntimeException('exists broke');
+        }
         return in_array($path, $this->files, true);
     }
 
@@ -142,7 +154,7 @@ class SupSsh
             return false;
         }
         $this->files = array_values(array_diff($this->files, [$path]));
-        return true;
+        return !$this->lies;
     }
 
     public function sftp_rename($from, $to)
@@ -151,6 +163,11 @@ class SupSsh
         if ($this->onRename) {
             ($this->onRename)();
             $this->onRename = null;
+        }
+        foreach ($this->throws as $f) {
+            if (0 === strpos($f, 'rename:') && false !== strpos($from, substr($f, 7))) {
+                throw new \RuntimeException('sftp_rename broke');
+            }
         }
         // 'rename:<from suffix pattern>' fails a rename whose source matches.
         foreach ($this->fail as $f) {
@@ -187,7 +204,7 @@ FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
         $node->set('snapinpath', SUP_PATH);
         $node->set('ip', '127.0.0.1');
         $node->set('user', 'u');
-        $node->set('pass', 'p');
+        $node->set('pass', 'sup-secret-pass');
         $node->set('sshport', 22);
         // The edit page lists the node's snapin files.
         $node->set('snapinfiles', ['a.sh', 'b.sh']);
@@ -708,6 +725,162 @@ foreach (['answers false' => [], 'throws' => ['unlinkFile']] as $how => $throws)
     );
     $t->check("l2) no temporary file, unlinkFile() $how: no line", [] === $lines);
     $t->check("l2) no temporary file, unlinkFile() $how: the session is disconnected", 'disconnect' === end($ssh->calls)[0]);
+}
+
+// The lines about the old file that was moved aside (#4503).
+$replaced = static function (callable $work) {
+    return array_values(array_filter(FogTestHarness::errorLogOf($work), static function ($line) {
+        return false !== strpos($line, 'replaced snapin file');
+    }));
+};
+// One line with the node, each path and the cause, and no credential.
+$oneLine = static function (array $lines, array $paths, $cause) {
+    if (1 !== count($lines)) {
+        return false;
+    }
+    foreach (array_merge(['sup-node', $cause], $paths) as $part) {
+        if (false === strpos($lines[0], $part)) {
+            return false;
+        }
+    }
+    return false === strpos($lines[0], 'sup-secret-pass') && false === strpos($lines[0], '://');
+};
+// The calls that answer false, the calls that throw, whether unlinkFile()
+// lies, and the cause in the line, null when no line is due.
+$asideRemovals = [
+    'unlinkFile() works' => [[], [], false, null],
+    'unlinkFile() answers false' => [['unlinkFile'], [], false, 'the removal answered false'],
+    'unlinkFile() throws' => [[], ['unlinkFile'], false, 'unlinkFile broke'],
+    'unlinkFile() answers false and isGone() throws' => [['unlinkFile'], ['isGone'], false, 'the removal answered false'],
+    'unlinkFile() answers false for a file it removed' => [[], [], true, null],
+];
+$dest = SUP_PATH . '/b.sh';
+
+// n) The old file cannot be removed after the save (#4503): still a success.
+foreach ($asideRemovals as $removal => list($fail, $throws, $lies, $cause)) {
+    $case = "n) edit page, $removal";
+    supSeed($pdo);
+    $post = supGeneralPost();
+    $ssh = new SupSsh();
+    $ssh->files = [SUP_PATH . '/a.sh', $dest];
+    $ssh->fail = $fail;
+    $ssh->throws = $throws;
+    $ssh->lies = $lies;
+    $answer = [];
+    $lines = $replaced(static function () use ($post, $ssh, &$answer) {
+        $answer = supPost($post, 'b.sh', $ssh);
+    });
+    $w = supWrites($ssh);
+    $t->check("$case: 202 [{$answer[0]} {$answer[1]}]", 202 === $answer[0]);
+    $t->check(
+        "$case: " . (null === $cause ? 'no line' : 'one line names the node, the path and the cause') . ' [' . implode(' | ', $lines) . ']',
+        null === $cause ? [] === $lines : $oneLine($lines, [$asideOf($w[0][1])], $cause)
+    );
+    $t->check("$case: b.sh is in its place", in_array($dest, $ssh->files, true));
+    $t->check(
+        "$case: the old name is still queued",
+        [['fdqPathName' => 'a.sh', 'fdqPathType' => 'Snapin']] === $queueRows()
+    );
+    $t->check("$case: the session is disconnected", 'disconnect' === end($ssh->calls)[0]);
+}
+
+// o) The move into place fails after the save, and the old file cannot go
+// back (#4503): still an error, and one line says where the old file is.
+// The calls that answer false, the calls that throw, the cause.
+$restores = [
+    'the rename back answers false' => [['rename:.fogupload-', 'rename:.fogold-'], [], 'the rename answered false'],
+    'the rename back throws' => [['rename:.fogupload-'], ['rename:.fogold-'], 'sftp_rename broke'],
+    'the move into place throws' => [[], ['rename:.fogupload-'], 'sftp_rename broke'],
+];
+foreach ($restores as $how => list($fail, $throws, $cause)) {
+    $case = "o) edit page, $how";
+    supSeed($pdo);
+    $post = supGeneralPost();
+    $ssh = new SupSsh();
+    $ssh->files = [$dest];
+    $ssh->fail = $fail;
+    $ssh->throws = $throws;
+    $answer = [];
+    $lines = $replaced(static function () use ($post, $ssh, &$answer) {
+        $answer = supPost($post, 'b.sh', $ssh);
+    });
+    $w = supWrites($ssh);
+    $t->check("$case: 500 [{$answer[0]} {$answer[1]}]", 500 === $answer[0]);
+    $t->check(
+        "$case: one line names the node, both paths and the cause [" . implode(' | ', $lines) . ']',
+        $oneLine($lines, [$asideOf($w[0][1]), $dest], $cause)
+    );
+    $t->check("$case: the old file is kept", in_array($asideOf($w[0][1]), $ssh->files, true));
+    $t->check("$case: the session is disconnected", 'disconnect' === end($ssh->calls)[0]);
+}
+
+// p) The same two for the create and the upload route (_replaceFile()).
+$move = new \ReflectionMethod(\FOG\Items\Snapin::class, '_moveIntoPlace');
+$move->setAccessible(true);
+$node = null;
+FogTestHarness::getStatic('FOGBase', 'HookManager')->processEvent('MASTER_STORAGE_NODE', ['StorageNode' => &$node]);
+$tmp = $dest . '.fogupload-0123456789ab';
+$moveIt = static function (SupSsh $ssh) use ($move, $node, $tmp, $dest, $replaced) {
+    FogTestHarness::setStatic('FOGBase', 'FOGSSH', $ssh);
+    $ssh->files = [$dest, $tmp];
+    $error = null;
+    $lines = $replaced(static function () use ($move, $node, $tmp, $dest, &$error) {
+        try {
+            $move->invoke(null, $node, $tmp, $dest);
+        } catch (\Throwable $e) {
+            $error = $e->getMessage();
+        }
+    });
+    return [$error, $lines];
+};
+foreach ($asideRemovals as $removal => list($fail, $throws, $lies, $cause)) {
+    $case = "p) create and upload, $removal";
+    $ssh = new SupSsh();
+    $ssh->fail = $fail;
+    $ssh->throws = $throws;
+    $ssh->lies = $lies;
+    list($error, $lines) = $moveIt($ssh);
+    $w = supWrites($ssh);
+    $t->check("$case: no error [$error]", null === $error);
+    $t->check(
+        "$case: " . (null === $cause ? 'no line' : 'one line names the node, the path and the cause') . ' [' . implode(' | ', $lines) . ']',
+        null === $cause ? [] === $lines : $oneLine($lines, [$w[0][2]], $cause)
+    );
+    $t->check("$case: the new file is in its place", in_array($dest, $ssh->files, true));
+    $t->check("$case: the session is disconnected", 'disconnect' === end($ssh->calls)[0]);
+}
+foreach ($restores as $how => list($fail, $throws, $cause)) {
+    $case = "p) create and upload, $how";
+    $ssh = new SupSsh();
+    $ssh->fail = $fail;
+    $ssh->throws = $throws;
+    list($error, $lines) = $moveIt($ssh);
+    $w = supWrites($ssh);
+    $t->check("$case: still an error [$error]", null !== $error);
+    $t->check(
+        "$case: one line names the node, both paths and the cause [" . implode(' | ', $lines) . ']',
+        $oneLine($lines, [$w[0][2], $dest], $cause)
+    );
+    $t->check("$case: the old file is kept", in_array($w[0][2], $ssh->files, true));
+    $t->check("$case: the session is disconnected", 'disconnect' === end($ssh->calls)[0]);
+}
+
+// q) The lookup of the current file, or its move aside, throws before the save
+// (#4503): the upload goes, the session is closed and nothing is saved.
+foreach (['the lookup throws' => 'exists', 'the move-aside throws' => 'rename:/b.sh'] as $how => $throw) {
+    $case = "q) $how";
+    supSeed($pdo);
+    $post = supGeneralPost();
+    $post['description'] = 'desc-should-not-save';
+    $before = efdRow($pdo, 'snapins', 'sID');
+    $ssh = new SupSsh();
+    $ssh->files = [$dest];
+    $ssh->throws = [$throw];
+    list($status, $error) = supPost($post, 'b.sh', $ssh);
+    $t->check("$case: the request fails [$status $error]", $status >= 400);
+    $t->check("$case: the upload is removed [" . implode(' ', $ssh->files) . ']', [$dest] === $sorted($ssh->files));
+    $t->check("$case: the session is disconnected", 'disconnect' === end($ssh->calls)[0]);
+    $t->check("$case: the snapin row is unchanged", $before === efdRow($pdo, 'snapins', 'sID'));
 }
 
 $t->finish();

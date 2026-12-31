@@ -1679,21 +1679,19 @@ class SnapinManagement extends FOGPage
                 // move aside.
                 $assertFileFree();
                 Snapin::takeBackDeletes([$snapinfile], $group, $StorageNode);
+                if (self::$FOGSSH->exists($dest)) {
+                    $aside = $dest . '.fogold-' . $rand;
+                    if (!self::$FOGSSH->sftp_rename($dest, $aside)) {
+                        throw new \Exception(
+                            _('Failed to move the existing snapin file aside')
+                            . ': ' . $dest
+                        );
+                    }
+                }
             } catch (\Throwable $e) {
                 Snapin::removeUploadTemp($StorageNode, $tmp);
                 self::$FOGSSH->disconnect();
                 throw $e;
-            }
-            if (self::$FOGSSH->exists($dest)) {
-                $aside = $dest . '.fogold-' . $rand;
-                if (!self::$FOGSSH->sftp_rename($dest, $aside)) {
-                    Snapin::removeUploadTemp($StorageNode, $tmp);
-                    self::$FOGSSH->disconnect();
-                    throw new \Exception(
-                        _('Failed to move the existing snapin file aside')
-                        . ': ' . $dest
-                    );
-                }
             }
             $this->_pendingSnapinFile = [
                 'tmp' => $tmp,
@@ -1988,14 +1986,27 @@ class SnapinManagement extends FOGPage
                 $pending['node'],
                 (int)$this->obj->get('id')
             );
-            if ($taken || !self::$FOGSSH->sftp_rename($tmp, $dest)) {
+            try {
+                $moved = !$taken && self::$FOGSSH->sftp_rename($tmp, $dest);
+            } catch (\Throwable $e) {
+                if (null !== $pending['old']) {
+                    Snapin::logStrandedFile(
+                        $pending['node'],
+                        $pending['old'],
+                        $dest,
+                        $e->getMessage()
+                    );
+                }
+                throw $e;
+            }
+            if (!$moved) {
                 // Put the original back; the row is saved, so the failure
                 // is still reported, naming the uploaded file -- and the
                 // original too, if putting it back failed as well.
                 // One whole-sentence msgid per case, with numbered
                 // placeholders, so a translator can place each path (#2827).
                 if (null !== $pending['old']
-                    && !self::$FOGSSH->sftp_rename($pending['old'], $dest)
+                    && !Snapin::restoreReplacedFile($pending['node'], $pending['old'], $dest)
                 ) {
                     throw new \Exception(
                         sprintf(
@@ -2017,8 +2028,8 @@ class SnapinManagement extends FOGPage
             }
             if (null !== $pending['old']) {
                 // The moved-aside original; a failure leaves a stray file
-                // only.
-                self::$FOGSSH->unlinkFile($pending['old']);
+                // only, so it is logged and the save stays a success.
+                Snapin::removeReplacedFile($pending['node'], $pending['old']);
             }
         } finally {
             self::$FOGSSH->disconnect();

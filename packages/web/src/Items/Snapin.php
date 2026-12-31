@@ -1160,6 +1160,95 @@ class Snapin extends FOGController
         );
     }
     /**
+     * Removes the old file that was moved aside, after the new one took its
+     * name, on the open connection.
+     *
+     * It never throws: the row is saved and the new file is in place, so the
+     * save is a success. A file that stays on the node is logged; a file that
+     * is not there is no failure.
+     *
+     * @param object $StorageNode the node the file is on
+     * @param string $aside       the path the old file moved to
+     *
+     * @return void
+     */
+    public static function removeReplacedFile($StorageNode, string $aside): void
+    {
+        $why = 'the removal answered false';
+        try {
+            if (self::$FOGSSH->unlinkFile($aside)) {
+                return;
+            }
+        } catch (\Throwable $e) {
+            $why = $e->getMessage();
+        }
+        try {
+            if (self::$FOGSSH->isGone($aside)) {
+                return;
+            }
+        } catch (\Throwable $e) {
+            // Not known to be gone, so it is logged.
+        }
+        error_log(
+            sprintf(
+                'FOG: a replaced snapin file could not be removed from the'
+                . ' storage node %s: it remains at %s: %s',
+                $StorageNode->get('name'),
+                $aside,
+                $why
+            )
+        );
+    }
+    /**
+     * Renames the old file that was moved aside back to its name, on the open
+     * connection, and logs a failure. The caller still reports its own error.
+     *
+     * @param object $StorageNode the node the file is on
+     * @param string $aside       the path the old file moved to
+     * @param string $dest        the path the row names
+     *
+     * @throws \Throwable what the rename throws, after the log line
+     *
+     * @return bool whether the file went back
+     */
+    public static function restoreReplacedFile($StorageNode, string $aside, string $dest): bool
+    {
+        try {
+            if (self::$FOGSSH->sftp_rename($aside, $dest)) {
+                return true;
+            }
+        } catch (\Throwable $e) {
+            self::logStrandedFile($StorageNode, $aside, $dest, $e->getMessage());
+            throw $e;
+        }
+        self::logStrandedFile($StorageNode, $aside, $dest, 'the rename answered false');
+        return false;
+    }
+    /**
+     * Logs an old file that stays under its moved-aside name, while the row
+     * names $dest.
+     *
+     * @param object $StorageNode the node the file is on
+     * @param string $aside       the path the old file moved to
+     * @param string $dest        the path the row names
+     * @param string $why         the cause
+     *
+     * @return void
+     */
+    public static function logStrandedFile($StorageNode, string $aside, string $dest, string $why): void
+    {
+        error_log(
+            sprintf(
+                'FOG: the replaced snapin file could not be put back on the'
+                . ' storage node %s: it remains at %s, expected at %s: %s',
+                $StorageNode->get('name'),
+                $aside,
+                $dest,
+                $why
+            )
+        );
+    }
+    /**
      * Renames the temporary upload to its final name, after the row was saved.
      * A file already at the final name (no snapin row on this group names
      * it) moves aside first and goes only once the rename succeeded; on a
@@ -1179,7 +1268,7 @@ class Snapin extends FOGController
             throw self::_notInPlace($dest, self::$FOGSSH->failureText(''));
         }
         try {
-            self::_replaceFile($tmp, $dest);
+            self::_replaceFile($StorageNode, $tmp, $dest);
         } finally {
             self::$FOGSSH->disconnect();
         }
@@ -1187,14 +1276,15 @@ class Snapin extends FOGController
     /**
      * The renames of _moveIntoPlace(), on the open connection.
      *
-     * @param string $tmp  the remote temporary path
-     * @param string $dest the remote final path
+     * @param object $StorageNode the node, for the log
+     * @param string $tmp         the remote temporary path
+     * @param string $dest        the remote final path
      *
      * @throws \RuntimeException when the file cannot be put in place
      *
      * @return void
      */
-    private static function _replaceFile(string $tmp, string $dest): void
+    private static function _replaceFile($StorageNode, string $tmp, string $dest): void
     {
         $aside = null;
         if (self::$FOGSSH->exists($dest)) {
@@ -1203,14 +1293,22 @@ class Snapin extends FOGController
                 throw self::_notInPlace($dest);
             }
         }
-        if (!self::$FOGSSH->sftp_rename($tmp, $dest)) {
+        try {
+            $moved = self::$FOGSSH->sftp_rename($tmp, $dest);
+        } catch (\Throwable $e) {
             if (null !== $aside) {
-                self::$FOGSSH->sftp_rename($aside, $dest);
+                self::logStrandedFile($StorageNode, $aside, $dest, $e->getMessage());
+            }
+            throw $e;
+        }
+        if (!$moved) {
+            if (null !== $aside) {
+                self::restoreReplacedFile($StorageNode, $aside, $dest);
             }
             throw self::_notInPlace($dest);
         }
         if (null !== $aside) {
-            self::$FOGSSH->unlinkFile($aside);
+            self::removeReplacedFile($StorageNode, $aside);
         }
     }
     /** The error for an upload that cannot take its final name. */
@@ -1481,7 +1579,7 @@ class Snapin extends FOGController
             // replaces nothing.
             self::takeBackDeletes(array_column($transfers, 'basename'), $storagegroup, $StorageNode);
             foreach ($staged as $tmp => $dest) {
-                self::_replaceFile($tmp, $dest);
+                self::_replaceFile($StorageNode, $tmp, $dest);
                 unset($staged[$tmp]);
             }
         } finally {
