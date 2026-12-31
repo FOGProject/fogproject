@@ -312,13 +312,19 @@ $t->check(
 
 // The agent with the feature matches pending hosts too (#4509). A MAC alone
 // names no pending host for it: the request waits for an admin. This server
-// has no signer, so an approval that gets past the checks ends there: a token
-// is spent then, and approve() answers 503.
+// has no signer, so an approval that gets past the checks ends there: it takes
+// a use of the token and gives it back (#4569), and approve() answers 503.
 $token2 = 'tok-4509-' . bin2hex(random_bytes(8));
 $pdo->prepare('INSERT INTO `agentEnrollToken` (`atName`, `atHash`, `atUses`) VALUES (?, ?, 9)')
     ->execute(['zz-4509', hash('sha256', $token2)]);
+// A trigger counts the uses that were taken.
+$pdo->exec('CREATE TABLE `zzTaken` (`id` INT AUTO_INCREMENT PRIMARY KEY)');
+$pdo->exec(
+    'CREATE TRIGGER `zz_taken` AFTER UPDATE ON `agentEnrollToken` FOR EACH ROW BEGIN '
+    . "IF NEW.`atName` = 'zz-4509' AND NEW.`atUses` < OLD.`atUses` THEN INSERT INTO `zzTaken` VALUES (NULL); END IF; END"
+);
 $spent = static function () use ($pdo) {
-    return 9 - (int)$pdo->query("SELECT `atUses` FROM `agentEnrollToken` WHERE `atName` = 'zz-4509'")->fetchColumn();
+    return (int)$pdo->query('SELECT COUNT(*) FROM `zzTaken`')->fetchColumn();
 };
 $approve = static function ($fingerprint) use ($pdo) {
     $q = $pdo->prepare('SELECT `aeID` FROM `agentEnrollment` WHERE `aeFingerprint` = ?');
@@ -467,6 +473,10 @@ foreach (['known-host-no-agent', 'rebind', 'new-seat'] as $i => $reason) {
     $answer = $approve($fp);
     $t->check("dir, bound before, $reason: an admin can approve it (got: $answer)", $signer === $answer);
 }
+$t->check(
+    'dir: no certificate went out, so each use came back',
+    9 === (int)$pdo->query("SELECT `atUses` FROM `agentEnrollToken` WHERE `atName` = 'zz-4509'")->fetchColumn()
+);
 $kept();
 
 // Two requests at once: a rival stores a MAC after the read of the owners and
