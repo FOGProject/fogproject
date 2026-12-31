@@ -17676,7 +17676,7 @@ msgid "The enrollment is no longer pending."
 msgstr "この登録要求は既に保留中ではありません。"
 
 #, fuzzy
-msgid "The enrollments of the hosts in the caller's sites that still wait for a decision, without the CSR. One with no host is listed when a host in those sites, and no host outside them, has one of its MAC addresses. A caller with no site limit gets all of them. A very long identity is cut. What the Pending Agents page reads."
+msgid "The enrollments of the hosts in the caller's sites that still wait for a decision, without the CSR. One with no host is listed when a host in those sites, and no host outside them, has one of its MAC addresses. A caller with no site limit gets all of them. An identity that is much larger than an agent sends is cut to the fields that name the machine. What the Pending Agents page reads."
 msgstr "承認・拒否の判断待ちとなっているすべての登録要求を、CSR を除いて返します。「保留中のエージェント」ページで使用される情報です。"
 
 msgid "The event id, as in `X-FOG-Delivery`."
