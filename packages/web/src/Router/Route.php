@@ -722,6 +722,8 @@ class Route extends FOGBase
             'uploadTokenHash',
             // Internal binding until the archive delivery history surface lands.
             'archiveGeneration',
+            // Only the authorized FOS plan endpoint returns these references.
+            'imageScriptPlan',
             // Internal: who set firmwareFirst, and the firmware step of a
             // multicast deploy (#3147).
             'firmwareBySetting',

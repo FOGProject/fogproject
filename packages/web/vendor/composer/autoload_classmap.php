@@ -667,6 +667,7 @@ return array(
     'FOG\\Util\\ImageIntegrity' => $baseDir . '/src/Util/ImageIntegrity.php',
     'FOG\\Util\\ImageMoveFiles' => $baseDir . '/src/Util/ImageMoveFiles.php',
     'FOG\\Util\\ImageMoveJob' => $baseDir . '/src/Util/ImageMoveJob.php',
+    'FOG\\Util\\ImagePostDownloadScripts' => $baseDir . '/src/Util/ImagePostDownloadScripts.php',
     'FOG\\Util\\ImageReplicationOverview' => $baseDir . '/src/Util/ImageReplicationOverview.php',
     'FOG\\Util\\ImageRestoreOverview' => $baseDir . '/src/Util/ImageRestoreOverview.php',
     'FOG\\Util\\ImageSource' => $baseDir . '/src/Util/ImageSource.php',

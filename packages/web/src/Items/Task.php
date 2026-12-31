@@ -1135,19 +1135,21 @@ class Task extends TaskType
             $this->set('imageScriptPlan', null);
             $type = new TaskType($this->get('typeID'));
             if ($type->isDeploy() || $type->isMulticast()) {
-                $image = $this->getImage();
-                if (!$image->isValid() && (int)$this->get('hostID') > 0) {
-                    $image = $this->getHost()->getImage();
+                $imageID = (int)$this->get('imageID');
+                $hostID = (int)$this->get('hostID');
+                if ($imageID < 1 && $hostID > 0) {
+                    $imageID = (int)(new Host($hostID))->get('imageID');
                 }
                 $sessionID = (int)$this->get('multicastSessionID');
-                if ($type->isMulticast() && $sessionID > 0) {
-                    $image = (new MulticastSession($sessionID))->getImage();
+                $session = $type->isMulticast() && $sessionID > 0 ? new MulticastSession($sessionID) : null;
+                if (null !== $session) {
+                    $imageID = (int)$session->get('image');
                 }
+                $image = new Image($imageID);
                 if ($image->isValid()
                     && (\FOG\Util\ImagingEngine::WIM !== $image->get('engine')
                         || ArchiveUnicast::selected($this)
-                        || ($type->isMulticast() && $sessionID > 0
-                            && null !== (new MulticastSession($sessionID))->archiveGeneration()))
+                        || (null !== $session && null !== $session->archiveGeneration()))
                 ) {
                     $plan = \FOG\Util\ImagePostDownloadScripts::snapshot($image);
                     if (null !== $plan) {

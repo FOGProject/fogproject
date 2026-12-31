@@ -38,6 +38,8 @@ require_once __DIR__ . '/lib/route-source.php';
 
 /** Core classes with no v2 route yet. Empty before v2 is frozen. */
 const V2R_PENDING = [];
+/** The image assignment resource introduced in #4608 is v2 only. */
+const V2R_ONLY = ['imagepostdownloadread', 'imagepostdownloadreplace'];
 /**
  * Every v1 route by name: `v2` when a v2 operation has its permission, `rule`
  * when another v2 path answers the same question, `v1` when it stays on v1.
@@ -124,8 +126,10 @@ $t->check('no v1 route is undecided: ' . implode(',', $open), !$open);
 $gone = array_diff($decided, $served);
 $t->check('every decision names a v1 route: ' . implode(',', $gone), !$gone);
 $t->check('no route has two decisions', count($decided) === count(array_unique($decided)));
+$t->check('v2-only routes have no v1 registration', !array_intersect($served, V2R_ONLY));
 $used = array_values(array_unique(array_column(V2Routes::all(), 'route')));
-$wrong = array_merge(array_diff($used, V2R_DECISIONS['v2']), array_diff(V2R_DECISIONS['v2'], $used));
+$expected = array_merge(V2R_DECISIONS['v2'], V2R_ONLY);
+$wrong = array_merge(array_diff($used, $expected), array_diff($expected, $used));
 $t->check('v2 has the routes the decisions say: ' . implode(',', $wrong), !$wrong);
 
 // ---- the service classes. Read by reflection, so the checks stay checks for
@@ -291,6 +295,7 @@ $t->check(
     $lines === $pinned
 );
 $t->check('the archived task binding is internal', !isset(V2Entity::fields('task')['archiveGeneration']));
+$t->check('the image script plan is internal', !isset(V2Entity::fields('task')['imageScriptPlan']));
 $t->check('the archived session binding is internal', !isset(V2Entity::fields('multicastsession')['archiveGeneration']));
 
 // ---- the readers of the v1 flag.
