@@ -3699,6 +3699,10 @@ msgstr "Impossible de supprimer %1$s car %2$s y fait toujours référence. Veuil
 msgid "Cannot delete the primary mac address, please reselect"
 msgstr "Impossible de supprimer l'adresse MAC principale, veuillez resélectionner"
 
+#, fuzzy
+msgid "Cannot delete this record because another record still refers to it. Reassign or remove it first."
+msgstr "Impossible de supprimer %1$s car %2$s y fait toujours référence. Veuillez d'abord le réassigner ou le supprimer."
+
 #, php-format
 msgid "Cannot filter %s on: %s"
 msgstr "Impossible de filtrer %s sur : %s"

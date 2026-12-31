@@ -3696,6 +3696,10 @@ msgstr "Nie można usunąć %1$s, ponieważ %2$s nadal się do niego odwołuje. 
 msgid "Cannot delete the primary mac address, please reselect"
 msgstr "Nie można usunąć głównego adresu MAC; wybierz ponownie"
 
+#, fuzzy
+msgid "Cannot delete this record because another record still refers to it. Reassign or remove it first."
+msgstr "Nie można usunąć %1$s, ponieważ %2$s nadal się do niego odwołuje. Najpierw zmień przypisanie lub usuń zależność."
+
 #, php-format
 msgid "Cannot filter %s on: %s"
 msgstr "Nie można filtrować %s według: %s"
