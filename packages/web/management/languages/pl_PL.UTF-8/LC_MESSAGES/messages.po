@@ -17912,6 +17912,10 @@ msgid "The database could not be read"
 msgstr "Nie udało się odczytać archiwum."
 
 #, fuzzy
+msgid "The database could not be read."
+msgstr "Nie udało się odczytać archiwum."
+
+#, fuzzy
 msgid "The database could not delete the list. The PHP error log has the cause."
 msgstr "Baza danych odmówiła aktualizacji; niczego nie zmieniono"
 

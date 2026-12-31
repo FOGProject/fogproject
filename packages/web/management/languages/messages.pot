@@ -16791,6 +16791,9 @@ msgstr ""
 msgid "The database could not be read"
 msgstr ""
 
+msgid "The database could not be read."
+msgstr ""
+
 msgid "The database could not delete the list. The PHP error log has the cause."
 msgstr ""
 

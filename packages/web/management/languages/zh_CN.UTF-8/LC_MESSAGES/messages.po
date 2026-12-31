@@ -19370,6 +19370,10 @@ msgid "The database could not be read"
 msgstr "无法读取临时文件"
 
 #, fuzzy
+msgid "The database could not be read."
+msgstr "无法读取临时文件"
+
+#, fuzzy
 msgid "The database could not delete the list. The PHP error log has the cause."
 msgstr "无法读取临时文件"
 
