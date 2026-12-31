@@ -260,6 +260,26 @@ foreach (['a tie' => 1, 'most of the MACs' => 2] as $what => $count) {
     }
 }
 
+// Not a tie: the stored serial of the registered host proves that it is another
+// machine, so its MAC is on a shared adapter (forum 18319). The pending host
+// that the hardware names is the answer, never the registered one.
+$sent = [$mac(), $mac()];
+list($poll, $fp) = enrollMacAgent('shared-dir', [$sent[0]], true);
+$poll();
+$made = (int)($row($fp)[0] ?? 0);
+$other = enrollMacHost($pdo, 'shared-owner', 0, [$sent[1]]);
+$pdo->exec("INSERT INTO `inventory` (`iHostID`, `iSysserial`) VALUES ($other, 'SER-another')");
+list($poll, $fp) = enrollMacAgent('shared-dir', $sent, true);
+foreach (['first contact', 'later poll'] as $when) {
+    $answer = $poll();
+    $t->check("dir, shared adapter, $when: pending for a known host (got: $answer)", $waiting('known-host-no-agent') === $answer);
+    $t->check("dir, shared adapter, $when: bound to the pending host", $made > 0 && [$made, 'known-host-no-agent', 'pending'] === $row($fp));
+    $t->check(
+        "dir, shared adapter, $when: no MAC moves",
+        [$sent[0] => 'primary'] === $macsOf($made) && [$sent[1] => 'primary'] === $macsOf($other)
+    );
+}
+
 // A MAC of a pending host, later in the list and first in the list.
 $dock = $mac();
 $pending = enrollMacHost($pdo, 'pend-owner', 1, [$mac(), $dock]);

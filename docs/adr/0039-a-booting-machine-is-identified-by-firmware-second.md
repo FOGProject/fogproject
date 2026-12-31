@@ -110,7 +110,11 @@ sure, and only when told to.**
      is no answer. A copied UUID names a host that the computer is not. This
      rule is for a tie only: decision 3 does not change.
    - A pending host never settles a tie, in both resolvers: anybody can make
-     one through the public enrollment, with a serial of their choice.
+     one through the public enrollment, with a serial of their choice. One
+     case is not a tie, as before #4506: for an agent with the directory
+     feature, a MAC host whose stored serial proves that it is another machine
+     does not count (`MachineIdentity::sharedAdapter()`). When no other MAC
+     host is left, a pending host that the firmware names is the answer.
    - A failed read is no answer, and the log line says so. That includes a
      failed read of the MACs: it is never a majority for one host.
 
