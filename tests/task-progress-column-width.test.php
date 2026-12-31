@@ -4,7 +4,7 @@
  * percentage (#3973). fog.task.list.js puts a class on the column, and the
  * compiled fog-default-ui.min.css gives that class a minimum width.
  *
- * This reads the source. In Chromium the cell needs 148 pixels for the bar and
+ * This reads the source. In Chromium the cell needs 160 pixels for the bar and
  * "100%".
  *
  * Usage: php tests/task-progress-column-width.test.php
@@ -47,7 +47,7 @@ $width = preg_match('/(?:^|;)min-width:([\d.]+)rem ?!important(?:;|$)/', $body, 
     ? (float)$m[1] * 16
     : 0;
 $check(
-    $width >= 148,
+    $width >= 160,
     "its minimum width holds the bar and the percentage, got {$width} pixels"
 );
 $check(

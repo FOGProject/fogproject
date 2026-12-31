@@ -2409,7 +2409,7 @@ div.dts div.dt-scroll-body:has(tr.child) {
 // !important: fogFastResizeAuto() sets min-width 0 on the cells it measures.
 @media (min-width: 768px) {
   .fog-task-progress-col {
-    min-width: 9.5rem !important;
+    min-width: 10.5rem !important;
   }
 }
 
@@ -2435,7 +2435,7 @@ div.dts div.dt-scroll-body:has(tr.child) {
     min-width: 8.5rem !important;
   }
   .fog-task-time-col {
-    min-width: 12rem !important;
+    min-width: 13.75rem !important;
   }
 }
 
