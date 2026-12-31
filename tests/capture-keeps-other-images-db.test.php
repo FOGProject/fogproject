@@ -854,7 +854,7 @@ try {
 } catch (\RuntimeException $e) {
     $got = $e->getMessage();
 }
-$t->check("a delete for Mine stops at an entry whose folder nobody knows ($got)", 'The copy of Binned there in Recently Deleted cannot be read' === $got);
+$t->check("a delete for Mine stops at an entry whose folder nobody knows ($got)", 'The copy of Binned there in Recently Deleted cannot be read. To end this, open Recently Deleted and delete that entry for good.' === $got);
 // A sync item of the other store stops a capture. A delete never asked for it.
 $capture(['mine' => 'branch/drivers', 'item' => ['drivers', 4]]);
 $user = StoragePaths::folderNeededBy($record, $root . '/m', 'branch/drivers', 60, $binNeeds);
@@ -1194,7 +1194,7 @@ try {
 } catch (\RuntimeException $e) {
     $got = $e->getMessage();
 }
-$t->check("a delete does not go on without its folder ($got)", 'The copy of Lost in Recently Deleted cannot be read' === $got);
+$t->check("a delete does not go on without its folder ($got)", 'The copy of Lost in Recently Deleted cannot be read. To end this, open Recently Deleted and delete that entry for good.' === $got);
 $pdo->exec('DELETE FROM `deletedObjects` WHERE `doObjectID` IN (130, 131)');
 
 // An entry damaged before the upgrade whose image was deleted with its files:
