@@ -271,6 +271,45 @@ foreach (['seat-removed' => 202, 'identity-conflict' => 202, 'rebind' => 202, 'k
     }
 }
 
+// --- A seat removed between a poll's read and its reissue write. ---
+$seed();
+$pair = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
+openssl_csr_export(openssl_csr_new(['commonName' => 'adw'], $pair, ['digest_alg' => 'sha256']), $pem);
+$pdo->prepare(
+    "UPDATE `agentEnrollment` SET `aeFingerprint` = ?, `aeCSR` = ?, `aeState` = 'issued', "
+    . "`aeReason` = 'known-host-no-agent' WHERE `aeID` = 1"
+)->execute([Enrollment::fingerprint($pem), $pem]);
+$token = $mint(1);
+$poll = static function () use ($pem, $token) {
+    return Enrollment::handle(['protocol' => 1, 'csr_pem' => $pem, 'os' => 'linux', 'token' => $token], '127.0.0.1');
+};
+$reason = static function () use ($value) {
+    return $value('SELECT `aeReason` FROM `agentEnrollment` WHERE `aeID` = 1');
+};
+AdwStatement::$before = '/^\s*UPDATE `agentEnrollment` .*`aeState`/s';
+AdwStatement::$second = static function () use ($database) {
+    efdConnect($database)->exec(
+        "UPDATE `agentEnrollment` SET `aeState` = 'pending', `aeReason` = 'seat-removed' WHERE `aeID` = 1"
+    );
+};
+$got = $poll();
+$t->check('the removal ran between the read and the write', null === AdwStatement::$second);
+$t->check(
+    'a poll answers from what is stored, got ' . json_encode($got),
+    202 === $got[0] && 'seat-removed' === $got[1]['reason']
+);
+$t->check('the reason stays seat-removed, got ' . $reason(), 'seat-removed' === $reason());
+$got = $poll();
+$t->check('the next poll with a token still waits, got ' . $got[0], 202 === $got[0] && 1 === $uses());
+
+// Without a removal, the same poll is a reissue as before.
+$pdo->exec("UPDATE `agentEnrollment` SET `aeState` = 'issued', `aeReason` = 'known-host-no-agent' WHERE `aeID` = 1");
+$got = $poll();
+$t->check(
+    'an issued row with no certificate left: reissue, got ' . json_encode($got),
+    202 === $got[0] && 'reissue' === $got[1]['reason'] && 'reissue' === $reason()
+);
+
 // --- The request names another host by the time it is locked. ---
 $pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`) VALUES (2, 'adw-other')");
 $seed();

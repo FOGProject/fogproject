@@ -51,6 +51,29 @@ $t->check('the reported name stays in the row', false !== strpos($got['body'], '
 $route = siteWalkRun(__FILE__, $pdo, 1, ['kind' => 'route', 'method' => 'agentEnrollments', 'args' => []]);
 $t->check('the REST answer has no new field', false === strpos($route['body'], 'hostName') && 3 === count((array)$route['ids']));
 
+// The REST approve shows no host, and a poll can bind one after its site
+// check (#4545). approve() checks the host of the locked row itself.
+$decide = static function ($userID, $id) use ($pdo) {
+    $got = siteWalkRun(__FILE__, $pdo, $userID, [
+        'kind' => 'call', 'class' => \FOG\Agent\Enrollment::class,
+        'method' => 'approve', 'args' => [$id, 'someone'],
+    ]);
+
+    return json_decode($got['body'], true);
+};
+$got = $decide(2, 2);
+$t->check(
+    'a host out of reach: the answer of the site check, got ' . json_encode($got),
+    ['code' => 404, 'error' => 'no such enrollment'] === $got
+);
+foreach (['a host of the site' => [2, 1], 'the administrator' => [1, 2]] as $who => list($userID, $id)) {
+    $got = $decide($userID, $id);
+    $t->check(
+        "$who: past the check, to the signer, got " . json_encode($got),
+        'agent certificate issuance is not configured' === ($got['error'] ?? '')
+    );
+}
+
 $approve = static function (array $lists) use ($run) {
     return $run(1, 'pendingAgentsAjax', ['post' => ['approvepending' => 1], 'lists' => $lists]);
 };

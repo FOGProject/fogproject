@@ -14,9 +14,11 @@
 namespace FOG\Agent;
 
 use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGCore;
 use FOG\Base\SmbiosIdentity;
+use FOG\Db\PDODB;
 use FOG\Exception\DuplicateKey;
 use FOG\Items\AgentEnrollment;
 use FOG\Items\AgentEnrollToken;
@@ -278,9 +280,25 @@ class Enrollment extends FOGBase
                     // Same key, certificate already collected: the agent lost
                     // its certificate but kept its key. Not automatic -- an
                     // admin looks at it, the same as a rebind.
-                    $Row->set('state', AgentEnrollment::STATE_PENDING)
-                        ->set('reason', self::REASON_REISSUE)
-                        ->save();
+                    $Row->save();
+                    // Only while the row is still issued. An admin may have
+                    // removed the seat since it was read, and a reissue on
+                    // top of that would let a token approve it.
+                    self::$DB->query(
+                        'UPDATE `agentEnrollment` SET `aeState` = :pending, `aeReason` = :reason'
+                        . ' WHERE `aeID` = :id AND `aeState` = :issued',
+                        [],
+                        [
+                            'pending' => AgentEnrollment::STATE_PENDING,
+                            'reason' => self::REASON_REISSUE,
+                            'id' => (int)$Row->get('id'),
+                            'issued' => AgentEnrollment::STATE_ISSUED
+                        ]
+                    );
+                    if (self::$DB->error || 1 !== self::$DB->affectedRows()) {
+                        return [202, self::_pendingPayload(new AgentEnrollment((int)$Row->get('id')))];
+                    }
+                    $Row->set('reason', self::REASON_REISSUE);
                     self::_audit($Row, 'waiting: ' . self::REASON_REISSUE);
                     return [202, self::_pendingPayload($Row)];
                 default:
@@ -484,6 +502,11 @@ class Enrollment extends FOGBase
             if ((int)$Row->get('hostID') < 1) {
                 throw new \RuntimeException('enrollment is not bound to a host', 409);
             }
+            // The host of the locked row. A poll can bind a host after the
+            // caller's site check. The same answer as that check gives.
+            if (!self::_mayReach((int)$Row->get('hostID'))) {
+                throw new \RuntimeException('no such enrollment', 404);
+            }
             // On the locked row: a poll cannot bind it to another host now.
             if (null !== $shown && (int)$Row->get('hostID') !== (int)$shown) {
                 throw new \RuntimeException(
@@ -497,6 +520,44 @@ class Enrollment extends FOGBase
             }
             return $Row;
         }, true);
+    }
+
+    /**
+     * Whether the signed-in admin may reach a host: the site rule and the
+     * object checks of plugins, as Route::agentEnrollmentDecide() asks
+     * them.
+     *
+     * @param int $hostID the host
+     *
+     * @throws \RuntimeException 500 when a read failed. The check itself
+     *                           answers "no" for that.
+     *
+     * @return bool
+     */
+    private static function _mayReach($hostID)
+    {
+        $failed = PDODB::$failedQueries;
+        $may = $hostID > 0 && Authorization::objectInScope('host', $hostID);
+        if ($failed !== PDODB::$failedQueries) {
+            throw self::_unread();
+        }
+        return $may;
+    }
+
+    /**
+     * The failure of a read that a decision needs.
+     *
+     * @param \Throwable|null $e what failed, if it threw
+     *
+     * @return \RuntimeException
+     */
+    private static function _unread(?\Throwable $e = null)
+    {
+        return new \RuntimeException(
+            'an enrollment or its hosts could not be read' . ($e ? ': ' . $e->getMessage() : ''),
+            500,
+            $e
+        );
     }
 
     /**
@@ -1258,7 +1319,8 @@ class Enrollment extends FOGBase
      */
     private static function _issue(AgentEnrollment $Row, $via, $by)
     {
-        self::guardDirectoryIdentity($Row);
+        // The automatic paths keep their strict rule on the locked row too.
+        self::guardDirectoryIdentity($Row, self::VIA_ADMIN !== $via);
         $hostID = (int)$Row->get('hostID');
         $Host = new Host($hostID);
         if (!$Host->isValid()) {
@@ -1340,7 +1402,8 @@ class Enrollment extends FOGBase
         $cmd = 'sudo -n '
             . escapeshellarg(rtrim(FOG_BASE_DIR, DS) . '/bin/fog-sign-node-cert')
             . ' agent ' . escapeshellarg($reqid) . ' 2>&1';
-        $output = shell_exec($cmd);
+        exec($cmd, $lines, $status);
+        $output = implode("\n", $lines);
         $leaf = file_exists($outfile) ? file_get_contents($outfile) : '';
         $chain = file_exists($chainfile) ? file_get_contents($chainfile) : '';
         foreach ([$csrfile, $hostfile, $outfile, $chainfile] as $tmp) {
@@ -1349,6 +1412,10 @@ class Enrollment extends FOGBase
             }
         }
         if (!$leaf) {
+            // The helper's own time limit: 124, or 137 when it had to kill.
+            if (124 === $status || 137 === $status) {
+                throw new \RuntimeException('signing passed the time limit of 20 seconds', 503);
+            }
             throw new \RuntimeException(NodeCertIssuer::reason($output) ?: 'signing failed', 503);
         }
         return [$leaf, $chain];
