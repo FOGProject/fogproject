@@ -24895,6 +24895,10 @@ msgstr "Ningún archivo fue subido"
 msgid "The HTTPS pairing is unavailable."
 msgstr "Nombre del grupo de almacenamiento"
 
+#, fuzzy
+msgid "The ID of the task that WinPE runs."
+msgstr "No hay grupos en este servidor."
+
 msgid "The ID token carries no subject"
 msgstr ""
 
@@ -24950,6 +24954,9 @@ msgid "The LDAP server or the link was removed."
 msgstr "tipo de tarea no es válida"
 
 msgid "The Location plugin was not installed and active, so no location was converted."
+msgstr ""
+
+msgid "The MAC address by which WinPE asks for the task of this host."
 msgstr ""
 
 msgid "The MAC addresses, the serial numbers and the UUID of this computer do not name this host alone. Correct them on the hosts, and approve the request again."

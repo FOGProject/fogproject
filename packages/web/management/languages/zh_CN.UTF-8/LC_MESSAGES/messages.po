@@ -24811,6 +24811,10 @@ msgstr "没有文件被上传"
 msgid "The HTTPS pairing is unavailable."
 msgstr "存储组更新"
 
+#, fuzzy
+msgid "The ID of the task that WinPE runs."
+msgstr "有此服务器上没有组。"
+
 msgid "The ID token carries no subject"
 msgstr ""
 
@@ -24866,6 +24870,9 @@ msgid "The LDAP server or the link was removed."
 msgstr "任务类型无效"
 
 msgid "The Location plugin was not installed and active, so no location was converted."
+msgstr ""
+
+msgid "The MAC address by which WinPE asks for the task of this host."
 msgstr ""
 
 msgid "The MAC addresses, the serial numbers and the UUID of this computer do not name this host alone. Correct them on the hosts, and approve the request again."

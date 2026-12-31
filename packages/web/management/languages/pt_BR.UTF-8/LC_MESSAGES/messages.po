@@ -24811,6 +24811,10 @@ msgstr "Nenhum arquivo foi transferido"
 msgid "The HTTPS pairing is unavailable."
 msgstr "Grupo de armazenamento Atualizado"
 
+#, fuzzy
+msgid "The ID of the task that WinPE runs."
+msgstr "Não existem grupos neste servidor."
+
 msgid "The ID token carries no subject"
 msgstr ""
 
@@ -24866,6 +24870,9 @@ msgid "The LDAP server or the link was removed."
 msgstr "tipo de tarefa não é válido"
 
 msgid "The Location plugin was not installed and active, so no location was converted."
+msgstr ""
+
+msgid "The MAC address by which WinPE asks for the task of this host."
 msgstr ""
 
 msgid "The MAC addresses, the serial numbers and the UUID of this computer do not name this host alone. Correct them on the hosts, and approve the request again."

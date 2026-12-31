@@ -23500,6 +23500,10 @@ msgstr "Certyfikat został odrzucony"
 msgid "The HTTPS pairing is unavailable."
 msgstr "grupa nie ma włączonego węzła głównego"
 
+#, fuzzy
+msgid "The ID of the task that WinPE runs."
+msgstr "Na tym serwerze nie ma żadnych %s"
+
 msgid "The ID token carries no subject"
 msgstr "Token ID nie zawiera identyfikatora podmiotu"
 
@@ -23557,6 +23561,9 @@ msgstr "który jest pusty"
 #, fuzzy
 msgid "The Location plugin was not installed and active, so no location was converted."
 msgstr "Wtyczka jest zainstalowana, a jej schemat jest aktualny."
+
+msgid "The MAC address by which WinPE asks for the task of this host."
+msgstr ""
 
 msgid "The MAC addresses, the serial numbers and the UUID of this computer do not name this host alone. Correct them on the hosts, and approve the request again."
 msgstr ""

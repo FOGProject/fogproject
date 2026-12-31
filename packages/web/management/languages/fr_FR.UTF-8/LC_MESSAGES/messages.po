@@ -23527,6 +23527,10 @@ msgstr "Le certificat a été refusé."
 msgid "The HTTPS pairing is unavailable."
 msgstr "Le groupe ne possède aucun nœud maître activé."
 
+#, fuzzy
+msgid "The ID of the task that WinPE runs."
+msgstr "Il n'y a pas de %s sur ce serveur"
+
 msgid "The ID token carries no subject"
 msgstr "Le jeton d'identification ne comporte aucun sujet"
 
@@ -23584,6 +23588,9 @@ msgstr "qui est vide"
 #, fuzzy
 msgid "The Location plugin was not installed and active, so no location was converted."
 msgstr "Le plugin est installé et son schéma est à jour."
+
+msgid "The MAC address by which WinPE asks for the task of this host."
+msgstr ""
 
 msgid "The MAC addresses, the serial numbers and the UUID of this computer do not name this host alone. Correct them on the hosts, and approve the request again."
 msgstr ""

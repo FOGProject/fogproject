@@ -24246,6 +24246,10 @@ msgstr "Keine Datei wurde hochgeladen"
 msgid "The HTTPS pairing is unavailable."
 msgstr "Der Cache oder die Datei ist nicht verfügbar."
 
+#, fuzzy
+msgid "The ID of the task that WinPE runs."
+msgstr "Es gibt keine Gruppen auf diesem Server."
+
 msgid "The ID token carries no subject"
 msgstr ""
 
@@ -24301,6 +24305,9 @@ msgid "The LDAP server or the link was removed."
 msgstr "der ja leer ist,"
 
 msgid "The Location plugin was not installed and active, so no location was converted."
+msgstr ""
+
+msgid "The MAC address by which WinPE asks for the task of this host."
 msgstr ""
 
 msgid "The MAC addresses, the serial numbers and the UUID of this computer do not name this host alone. Correct them on the hosts, and approve the request again."
