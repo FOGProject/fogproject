@@ -2386,7 +2386,15 @@ class ImageManagement extends FOGPage
      */
     public function imageScripts(): void
     {
-        $view = \FOG\Util\ImagePostDownloadScripts::view($this->obj);
+        try {
+            $view = \FOG\Util\ImagePostDownloadScripts::view($this->obj);
+        } catch (\Exception $error) {
+            error_log('Image post-download script assignments: ' . $error->getMessage());
+            echo '<div class="alert alert-warning" role="alert">'
+                . _('Image script assignments are currently unavailable.')
+                . '</div>';
+            return;
+        }
         $saved = [];
         foreach ($view['assignments'] as $entry) {
             $saved[$entry['ownerGroupId']][$entry['scriptName']] = $entry;
