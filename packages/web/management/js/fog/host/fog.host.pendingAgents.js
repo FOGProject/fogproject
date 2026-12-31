@@ -44,15 +44,18 @@
         ],
         columnDefs: [
             {
-                // A request bound to an existing host links to it; an
-                // unknown machine shows only the name it reported.
+                // The name the machine reported, and under it the host that
+                // an approval binds the agent to. The two can differ, and
+                // only the second one is FOG's own.
                 render: function (data, type, row) {
                     if (type !== 'display') {
-                        return data;
+                        return data + ' ' + (row.hostName || '');
                     }
                     if (row.hostID > 0) {
-                        return '<a href="../management/index.php?node=host&sub=edit&id='
-                            + parseInt(row.hostID, 10) + '">' + esc(data) + '</a>';
+                        return esc(data) + '<br><small class="text-muted">Host in FOG: '
+                            + '<a href="../management/index.php?node=host&sub=edit&id='
+                            + parseInt(row.hostID, 10) + '">' + esc(row.hostName || row.hostID)
+                            + '</a></small>';
                     }
                     return esc(data);
                 },
@@ -133,7 +136,12 @@
 
     function decide (which, modal, button) {
         disableButtons(true);
-        var opts = {pending: $.getSelectedIds(table)};
+        var opts = {pending: $.getSelectedIds(table), hosts: {}};
+        // The host each row shows. The server refuses to approve a request
+        // that names another host by now.
+        table.rows({selected: true}).data().toArray().forEach(function (row) {
+            opts.hosts[row.id] = row.hostID;
+        });
         opts[which] = 1;
         $.apiCall(method, action, opts, function(err) {
             $.hideModal(modal);

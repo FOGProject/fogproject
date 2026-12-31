@@ -1589,9 +1589,12 @@ class HostManagement extends FOGPage
         $flags = ['flags' => FILTER_REQUIRE_ARRAY];
         $items = filter_input_array(
             INPUT_POST,
-            ['pending' => $flags]
+            ['pending' => $flags, 'hosts' => $flags]
         );
         $pending = array_map('intval', (array)($items['pending'] ?? []));
+        // The host each row showed, by enrollment id. One that is missing
+        // counts as "no host", so its approval is refused, not guessed.
+        $shown = (array)($items['hosts'] ?? []);
         // An enrollment is bound to a host. Every row first: one host out of
         // scope refuses the request, before any approve or deny.
         Route::assertRowsVisible('agentenrollment', $pending);
@@ -1603,7 +1606,7 @@ class HostManagement extends FOGPage
         foreach ($pending as $id) {
             try {
                 if ($approve) {
-                    \FOG\Agent\Enrollment::approve($id, $by);
+                    \FOG\Agent\Enrollment::approve($id, $by, (int)($shown[$id] ?? 0));
                 } else {
                     \FOG\Agent\Enrollment::deny($id, $by);
                 }
@@ -10519,12 +10522,21 @@ class HostManagement extends FOGPage
      * serves and the table pages it client-side. The list is bounded by
      * what an admin has not yet looked at, never by the fleet.
      *
+     * The page adds the name of the bound host, which the route does not
+     * send: the hostname in a row is only what the caller called itself.
+     *
      * @return void
      */
     public function getPendingAgentList()
     {
         Route::agentEnrollments();
-        echo Route::getData();
+        $listed = json_decode((string)Route::getData());
+        $ids = array_values(array_unique(array_filter(array_column($listed->data, 'hostID'))));
+        $names = $ids ? array_column(Route::getNames('host', ['id' => $ids]), 'name', 'id') : [];
+        foreach ($listed->data as $row) {
+            $row->hostName = (string)($names[$row->hostID] ?? '');
+        }
+        echo json_encode($listed, JSON_UNESCAPED_UNICODE);
         exit;
     }
     /**
