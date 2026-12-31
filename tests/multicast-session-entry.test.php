@@ -120,7 +120,7 @@ $t->check(
 // The Tasks tab: Create session is the one primary button, rightmost.
 foreach (
     [
-        'may create' => [['task.view', 'image.task', 'tasktype.8'], true],
+        'may create' => [['task.view', 'task.task', 'image.task', 'tasktype.8'], true],
         'no image.task' => [['task.view', 'task.task', 'tasktype.8'], false],
         'no task type 8' => [['task.view', 'image.task', 'tasktype.1'], false]
     ] as $who => list($perms, $want)
