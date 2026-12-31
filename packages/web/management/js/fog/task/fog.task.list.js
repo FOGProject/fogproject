@@ -321,6 +321,7 @@
         {
           // These three fold before Task Type and after Storage Node.
           responsivePriority: 3.1,
+          className: 'fog-task-left-col',
           render: function(data, type, row) {
             if (type !== 'display') {
               return data || '';
@@ -334,6 +335,7 @@
         {
           // A size is stored as text such as "1.57 GiB", which does not sort.
           responsivePriority: 3.3,
+          className: 'fog-task-copied-col',
           orderable: false,
           render: function(data, type, row) {
             return row.dataTotal
@@ -344,6 +346,7 @@
         },
         {
           responsivePriority: 3.2,
+          className: 'fog-task-speed-col',
           orderable: false,
           render: function(data, type, row) {
             return row.dataTotal ? $.escapeHtml(row.bpm) + '/min' : '';
