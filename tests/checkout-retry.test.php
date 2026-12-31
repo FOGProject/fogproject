@@ -971,18 +971,18 @@ resetWorld(TaskType::CAPTURE);
 $tasks[7]['imageGeneration'] = 2;
 $fs->reset([$dev, $dest, $dest . '.movetmp']);
 $link = $db->rawConnection;
-$db->rawConnection = new class($link) extends \PDO {
-    /** @var \PDO */
-    private $_link;
+$db->rawConnection = new class($db->pdo) extends \PDO {
+    /** @var FogFakePdo */
+    private $_fake;
 
-    public function __construct(\PDO $link)
+    public function __construct(FogFakePdo $fake)
     {
-        $this->_link = $link;
+        $this->_fake = $fake;
     }
 
     public function query($query, ?int $fetchMode = null, ...$args): HostlessImageLockStatement
     {
-        return $this->_link->query($query);
+        return new HostlessImageLockStatement($this->_fake->query($query));
     }
 
     public function prepare($query, $options = []): HostlessImageLockStatement
@@ -990,7 +990,7 @@ $db->rawConnection = new class($link) extends \PDO {
         if (0 === strpos($query, 'SELECT COUNT(*) FROM `imageArchive`')) {
             throw new \PDOException('server has gone away');
         }
-        return $this->_link->prepare($query);
+        return new HostlessImageLockStatement($this->_fake->prepare($query));
     }
 };
 $logAt = count($db->log);
