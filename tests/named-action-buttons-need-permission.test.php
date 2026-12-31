@@ -278,11 +278,16 @@ foreach (
 ) {
     $rows[] = ['task', $sub, 'TaskManagement', '_paneButtons', [$sub, $suffix], 'id="cancel-selected-' . $suffix . '"', ['task.task'], ['task.view']];
 }
-// Pause Reload is one button beside the tabs, and it needs no right.
+// Pause is in the toolbar of each list, and it needs no right. The page holds
+// its words. The tabs are a list, and the first one is open.
 $as('task', 'active', ['task.view']);
+$html = $render('TaskManagement', '_tabbed', ['active']);
+$t->check('a viewer can pause', 1 === substr_count($html, 'data-pause="Pause" data-continue="Continue"'));
 $t->check(
-    'a viewer has one Pause Reload for all the tabs',
-    1 === substr_count($render('TaskManagement', '_tabbed', ['active']), 'id="task-reload-toggle"')
+    'the tasks are a list with Active Tasks open',
+    false === strpos($html, 'nav-tabs')
+    && 1 === preg_match('/<a class="list-group-item[^"]* active" href="#active"[^>]*aria-selected="true"/', $html)
+    && 1 === substr_count($html, 'aria-selected="true"')
 );
 // The shutdown buttons change deploy and capture tasks, so one of those types
 // is enough to show them.

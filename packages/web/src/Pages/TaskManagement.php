@@ -304,13 +304,7 @@ class TaskManagement extends FOGPage
             'TASK_TABS',
             ['tabData' => &$tabData]
         );
-        // One pause button for all the tabs, beside them.
-        echo self::tabFields(
-            $tabData,
-            false,
-            '',
-            self::makeReloadToggle('task-reload-toggle', 'btn btn-secondary btn-sm')
-        );
+        echo self::tabFields($tabData, false, '', _('Tasks'));
         // Create is this modal's commit action, so it is the primary and sits
         // right; the dismiss sits left. Matches the multicast session modal on
         // imagemanagement, which is the reference for this pane shape.
@@ -368,6 +362,11 @@ class TaskManagement extends FOGPage
             . \Initiator::e(_('Unregistered hosts'))
             . '" data-no-report-link="'
             . \Initiator::e(_('What can cause this?'))
+            . '" data-pause="' . \Initiator::e(_('Pause'))
+            . '" data-continue="' . \Initiator::e(_('Continue'))
+            . '" data-pause-hint="' . \Initiator::e(
+                _('Pause or continue the automatic refresh of all the task lists')
+            )
             . '"/>';
     }
     /**
