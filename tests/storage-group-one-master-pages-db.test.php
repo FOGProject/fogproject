@@ -2,8 +2,9 @@
 /**
  * The pages keep one master for each storage group (#4582).
  *
- * The node page moves the master flag to the node that is saved with it. A node
- * that a storage group page moves into a group with a master arrives as a
+ * A save on the node page takes the master flag from the other nodes only when
+ * it makes the node an enabled master of the group. The master choice of the
+ * group page takes an enabled node of the group, or changes nothing. A node that a storage group page moves into a group with a master arrives as a
  * normal node. A second master that a group has already does not go away.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
@@ -150,8 +151,8 @@ $expect('a new normal node takes nothing', $add(['isEnabled' => 'on']), ['1/1', 
 
 // The group page: its General tab picks no master, and its master choice can
 // pick each of the two.
-$group = static function (string $tab, array $post) use ($seed, $nodes, $answer) {
-    $seed([1 => [1, 1, 1], 2 => [1, 1, 1], 3 => [2, 1, 1]]);
+$group = static function (string $tab, array $post, ?array $seeded = null) use ($seed, $nodes, $answer) {
+    $seed($seeded ?? [1 => [1, 1, 1], 2 => [1, 1, 1], 3 => [2, 1, 1]]);
     $GLOBALS['efd_last_body'] = '';
     list($status) = efdPost(OneMasterGroupPage::class, 'storagegroup', $tab, $post);
     return [$status, $nodes(), $answer()];
@@ -182,6 +183,41 @@ $t->check('two masters of before keep their flags: ' . json_encode($got), [1 => 
 $got = $move([1 => [1, 0, 1], 2 => [2, 1, 1], 3 => [2, 1, 1]], [3, 2]);
 $t->check('two masters into a group that has none: the first by name stays the master: ' . json_encode($got), [1 => '1/0', 2 => '1/1', 3 => '1/0'] === $got);
 
+$pick = static function ($master, array $seeded) use ($group) {
+    return $group('storagegroup-storagenode', ['confirmmaster' => 1, 'master' => $master], $seeded);
+};
+$expect('the node that is the master already', $pick(1, [1 => [1, 1, 1], 2 => [1, 0, 1]]), [1 => '1/1', 2 => '1/0'], '');
+$expect('a disabled node that is the only master already', $pick(1, [1 => [1, 1, 0], 2 => [1, 0, 1]]), [1 => '1/1', 2 => '1/0'], '');
+$expect('the present master is disabled', $pick(2, [1 => [1, 1, 0], 2 => [1, 0, 1]]), [1 => '1/0', 2 => '1/1'], 'node1');
+$expect('a blank choice', $pick('', [1 => [1, 1, 1], 2 => [1, 0, 1]]), [1 => '1/0', 2 => '1/0'], '');
+$refused = static function ($what, array $got, int $status, array $want, string $says) use ($t) {
+    $t->check("$what changes nothing: " . json_encode($got), $status === $got[0] && $want === $got[1] && false !== strpos($got[2], $says));
+};
+$refused('a disabled pick', $pick(2, [1 => [1, 1, 1], 2 => [1, 0, 0]]), 400, [1 => '1/1', 2 => '1/0'], 'Enable it first');
+$refused('a disabled pick of two masters', $pick(2, [1 => [1, 1, 1], 2 => [1, 1, 0]]), 400, [1 => '1/1', 2 => '1/1'], 'Enable it first');
+$refused('a node that moved to another group', $pick(2, [1 => [1, 1, 1], 2 => [2, 0, 1]]), 400, [1 => '1/1', 2 => '2/0'], 'is not in this storage group');
+// The server refuses one write of the two, each in turn.
+foreach (['1' => 'the new master', '0' => 'the old master'] as $flag => $which) {
+    $pdo->exec("CREATE TRIGGER `refuse_flag` BEFORE UPDATE ON `nfsGroupMembers` FOR EACH ROW"
+        . " IF NEW.`ngmIsMasterNode` = '$flag' AND OLD.`ngmIsMasterNode` <> '$flag' THEN"
+        . " SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused by the test'; END IF");
+    $refused("a failed write of $which", $pick(2, [1 => [1, 1, 1], 2 => [1, 0, 1]]), 500, [1 => '1/1', 2 => '1/0'], 'Storage Group Update Failed');
+    if ('0' === (string)$flag) {
+        // On the node page the node itself is written first.
+        $refused('a node save that cannot change the other master', $edit([1 => [1, 0, 1], 2 => [1, 1, 1]], ['isMaster' => 'on']), 500, [1 => '1/0', 2 => '1/1'], 'Storage Node Update Failed');
+    }
+    $pdo->exec('DROP TRIGGER `refuse_flag`');
+}
+// The list of the choice marks a disabled node.
+$seed([1 => [1, 1, 1], 2 => [1, 0, 0]]);
+efdRequest('storagegroup', '', []);
+try {
+    (new OneMasterGroupPage())->getStoragegroupMasterStoragenodes();
+} catch (EfdSent $sent) {
+    $list = (string)($sent->body['content'] ?? '');
+    $t->check("the list marks a disabled node: $list", false !== strpos($list, 'node2 (disabled)') && false === strpos($list, 'node1 (disabled)'));
+}
+
 // The page tells the user which moved master is a normal node now.
 $told = static function (array $seeded, array $ids) use ($seed) {
     $seed($seeded);
@@ -191,9 +227,9 @@ $told = static function (array $seeded, array $ids) use ($seed) {
     $obj = new \ReflectionProperty($page, 'obj');
     $obj->setAccessible(true);
     $obj->setValue($page, $group);
-    $method = new \ReflectionMethod($page, '_madeNormalText');
+    $method = new \ReflectionMethod($page, '_replacedText');
     $method->setAccessible(true);
-    return $method->invoke($page);
+    return $method->invoke($page, (new \ReflectionMethod(StorageGroup::class, 'getMadeNormal'))->invoke($group));
 };
 $text = $told($both, [2, 3]);
 $t->check("the page names the moved master only: $text", 1 === preg_match('/No longer a master node, .*: node2\.$/', $text));

@@ -18,6 +18,7 @@ use FOG\Db\PDODB;
 use FOG\Exception\DeployRefused;
 use FOG\Managers\StorageNodeManager;
 use FOG\Net\NetworkScopes;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FosScriptStore;
@@ -776,6 +777,59 @@ class StorageGroup extends FOGController
         $this->loadEnabledNodes();
         $this->loadUsedtasks();
         return $this;
+    }
+    /**
+     * Makes one node the only master of this group (#4582).
+     *
+     * @param string $nodeID the node as posted; '' leaves the group with no master
+     *
+     * @throws \InvalidArgumentException code 400 for a node that is not in this
+     *                                   group, or is disabled; nothing is changed
+     * @throws \PDOException             nothing is changed
+     *
+     * @return string[] the nodes that are not a master any more, node ID => name
+     */
+    public function setMasterNode(string $nodeID): array
+    {
+        return self::$DB->retryTransaction(function () use ($nodeID): array {
+            $members = array_filter(StorageNode::lockRoles(), function (array $node): bool {
+                return (int)$node['group'] === (int)$this->get('id');
+            });
+            $others = [];
+            foreach ($members as $id => $node) {
+                if ((string)$id !== $nodeID && 1 === (int)$node['master']) {
+                    $others[$id] = (string)$node['name'];
+                }
+            }
+            $manager = new StorageNodeManager();
+            if ('' !== $nodeID) {
+                if (!in_array($nodeID, array_map('strval', array_keys($members)), true)) {
+                    throw new \InvalidArgumentException(
+                        _('This storage node is not in this storage group. Nothing was changed.'),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    );
+                }
+                $isMaster = 1 === (int)$members[$nodeID]['master'];
+                if ($isMaster && !$others) {
+                    return [];
+                }
+                // The group would have no working master. Its older copies would
+                // replace newer ones when someone enables the node later.
+                if (1 !== (int)$members[$nodeID]['enabled']) {
+                    throw new \InvalidArgumentException(
+                        _('This storage node is disabled, so it cannot become the master node. Enable it first. Nothing was changed.'),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    );
+                }
+                if (!$isMaster) {
+                    $manager->update(['id' => $nodeID], '', ['isMaster' => '1']);
+                }
+            }
+            if ($others) {
+                $manager->update(['id' => array_keys($others)], '', ['isMaster' => '0']);
+            }
+            return $others;
+        });
     }
     /**
      * Removes nodes from this storage group.

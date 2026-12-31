@@ -98,7 +98,7 @@ class StorageNode extends FOGController
      */
     private $_replacedMasters = [];
     /**
-     * Says that the next save can take the master flag from the other nodes.
+     * Says that a save can take the master flag from the other nodes.
      *
      * @return void
      */
@@ -455,6 +455,21 @@ class StorageNode extends FOGController
         }
     }
     /**
+     * Locks each node until the COMMIT, in ID order, and reads its role. All of
+     * them, because a node can move to another group. Call it in a transaction.
+     *
+     * @throws \PDOException
+     *
+     * @return array node ID => name, group, master, enabled
+     */
+    public static function lockRoles(): array
+    {
+        return self::$DB->link()->query(
+            'SELECT `ngmID`, `ngmMemberName` AS `name`, `ngmGroupID` AS `group`, `ngmIsMasterNode` AS `master`,'
+            . ' `ngmIsEnabled` AS `enabled` FROM `nfsGroupMembers` ORDER BY `ngmID` FOR UPDATE'
+        )->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
+    }
+    /**
      * Stores the node. When the save makes it an enabled master of its group,
      * takes the flag from the other nodes of that group (#4582).
      *
@@ -471,23 +486,17 @@ class StorageNode extends FOGController
      */
     private function _saveAndReplaceMaster()
     {
-        $read = static function (): array {
-            return self::$DB->link()->query(
-                'SELECT `ngmID`, `ngmMemberName` AS `name`, `ngmGroupID` AS `group`, `ngmIsMasterNode` AS `master`,'
-                . ' `ngmIsEnabled` AS `enabled` FROM `nfsGroupMembers` ORDER BY `ngmID` FOR UPDATE'
-            )->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
-        };
         // The group that a node is an enabled master of, or 0.
         $masterOf = static function (array $node): int {
             return $node && 1 === (int)$node['master'] && 1 === (int)$node['enabled'] ? (int)$node['group'] : 0;
         };
-        $before = $read()[(int)$this->get('id')] ?? [];
+        $before = self::lockRoles()[(int)$this->get('id')] ?? [];
         $saved = parent::save();
         if (!$saved) {
             return $saved;
         }
         $id = (int)$this->get('id');
-        $nodes = $read();
+        $nodes = self::lockRoles();
         $group = $masterOf($nodes[$id] ?? []);
         if (!$group || $group === $masterOf($before)) {
             return $saved;
