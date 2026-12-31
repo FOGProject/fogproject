@@ -7942,8 +7942,9 @@ class HostManagement extends FOGPage
             $code = (int)$e->getCode();
             $body = ['error' => $e->getMessage()];
         } catch (\Exception $e) {
+            Problem::logInternal($e, 'software removal picker');
             $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
-            $body = ['error' => _('The software package picker could not be loaded.')];
+            $body = ['error' => Problem::genericText()];
         }
         $this->jsonSend($code, json_encode($body, JSON_INVALID_UTF8_SUBSTITUTE));
     }
@@ -7991,8 +7992,9 @@ class HostManagement extends FOGPage
             $code = (int)$e->getCode();
             $body = ['error' => $e->getMessage()];
         } catch (\Exception $e) {
+            Problem::logInternal($e, 'software removal');
             $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
-            $body = ['error' => _('The software removal could not be scheduled.')];
+            $body = ['error' => Problem::genericText()];
         }
         $this->jsonSend($code, json_encode($body));
     }
