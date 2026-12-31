@@ -77,13 +77,14 @@ console.log('PASS: hidden host asset columns stay filterable');
 const at = source.indexOf('function fogAddColumnsToState(state, added) {');
 assert.notEqual(at, -1);
 const addColumns = vm.runInNewContext('(' + source.slice(at, source.indexOf('\n}', at) + 2) + ')');
-const added = {at: 9, count: 3};
+const added = {at: 9, count: 3, width: 'percent'};
 // Nine columns, and three hidden asset columns. The person moved the last
 // asset column to the front, hid column 2 and sorted by the first asset column.
 const old = () => ({
   columns: [11, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i => ({visible: i < 9 && i !== 2, was: i})),
   colReorder: [11, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-  order: [[9, 'asc'], [0, 'desc']]
+  order: [[9, 'asc'], [0, 'desc']],
+  fogColWidths: {percent: 0.4, host: 0.1}
 });
 const state = addColumns(old(), added);
 assert.equal(state.columns.length, 15);
@@ -94,6 +95,7 @@ state.colReorder.forEach((index, i) => {
   assert.equal(state.columns[i].visible, index < 12 && index !== 2);
 });
 assert.equal(JSON.stringify(state.order), '[[12,"asc"],[0,"desc"]]');
+assert.equal(JSON.stringify(state.fogColWidths), '{"host":0.1}');
 // A layout of this release, a list with no new columns, and no layout.
 const now = Object.assign(old(), {fogAddedColumns: 3});
 assert.equal(addColumns(now, added).columns.length, 12);

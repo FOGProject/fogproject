@@ -231,7 +231,7 @@
         {data: 'bpm'}
       ],
       // The last three are new in 1.9.
-      addedColumns: {at: 9, count: 3},
+      addedColumns: {at: 9, count: 3, width: 'percent'},
       rowId: 'id',
       // Responsive hides the column with the highest responsivePriority first.
       // A column with no value gets 10000. So every column sets one here.
@@ -334,9 +334,11 @@
           targets: 8
         },
         {
-          // These three fold before Task Type and after Storage Node.
+          // These three fold before Task Type and after Storage Node. The search
+          // box leaves them out: "12" is in almost every time and size.
           responsivePriority: 3.1,
           className: 'fog-task-left-col',
+          searchable: false,
           render: function(data, type, row) {
             if (type !== 'display') {
               return data || '';
@@ -351,6 +353,7 @@
           // A size is stored as text such as "1.57 GiB", which does not sort.
           responsivePriority: 3.3,
           className: 'fog-task-copied-col',
+          searchable: false,
           orderable: false,
           render: function(data, type, row) {
             return row.dataTotal
@@ -362,6 +365,7 @@
         {
           responsivePriority: 3.2,
           className: 'fog-task-speed-col',
+          searchable: false,
           orderable: false,
           render: function(data, type, row) {
             return row.dataTotal ? $.escapeHtml(row.bpm) + '/min' : '';
