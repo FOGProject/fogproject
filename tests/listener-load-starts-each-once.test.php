@@ -207,6 +207,22 @@ $left = implode(' ', array_map(static function ($listener) {
 }, $hooks->data['HALF'] ?? []));
 $t->check("it leaves no registration, and the hooks beside it keep theirs: $left", 'AWhole CLast' === $left);
 
+// The same for an event, which registers with the other manager.
+$listens = static function ($then) {
+    return "public \$active = true;\npublic function __construct() { parent::__construct();"
+        . ' self::$EventManager->register("HALF", $this);' . " $then }";
+};
+$whole = $write($tmp, 'FOG\Events', 'AWholeEvent', 'class', $listens(''));
+$half = $write($tmp, 'FOG\Events', 'BHalfEvent', 'class', $listens('throw new \LogicException("half way");'));
+$last = $write($tmp, 'FOG\Events', 'CLastEvent', 'class', $listens(''));
+$log = $load(['awholeevent' => $whole, 'bhalfevent' => $half, 'clastevent' => $last], [], $events);
+$t->check('the fault of an event is logged ' . json_encode($log),
+    1 === count($log) && false !== strpos($log[0], 'half way'));
+$left = implode(' ', array_map(static function ($listener) {
+    return FOGBase::shortName($listener);
+}, $events->data['HALF'] ?? []));
+$t->check("an event leaves no registration either: $left", 'AWholeEvent CLastEvent' === $left);
+
 // --- A core file that PHP cannot load ----------------------------------------
 $parse = $write($tmp, $core, 'CoreParse', 'class', 'public $active = true; public function {');
 $orphan = $write($tmp, $core, 'CoreOrphan', 'class', '');
