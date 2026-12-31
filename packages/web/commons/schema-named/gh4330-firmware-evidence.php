@@ -15,7 +15,7 @@ return [
                 `catalogHash` char(64) DEFAULT NULL,
                 `coverage` longtext DEFAULT NULL,
                 PRIMARY KEY (`hostID`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
             "CREATE TABLE IF NOT EXISTS `firmwareUpdateResult` (
                 `id` bigint NOT NULL AUTO_INCREMENT,
                 `taskID` int NOT NULL,
@@ -33,7 +33,7 @@ return [
                 UNIQUE KEY `taskDevice` (`taskID`, `deviceID`),
                 KEY `hostDevice` (`hostID`, `deviceID`, `id`),
                 KEY `retention` (`endedAt`, `id`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC",
         ];
     },
 ];
