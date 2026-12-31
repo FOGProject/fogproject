@@ -316,6 +316,25 @@ class StorageNode extends FOGController
         );
     }
     /**
+     * The required settings that are empty.
+     *
+     * @return string[] The field names.
+     */
+    public function emptySettings(): array
+    {
+        $empty = [];
+        foreach ($this->databaseFieldsRequired as $field) {
+            // A storage node never sees the password. See isValid().
+            if ('pass' === $field && NodeWrites::active()) {
+                continue;
+            }
+            if ('' === trim((string)$this->get($field))) {
+                $empty[] = $field;
+            }
+        }
+        return $empty;
+    }
+    /**
      * Why FOG cannot use this node (#4571): the required settings that are
      * empty, by the names the node page uses. Never a value.
      *
@@ -334,14 +353,8 @@ class StorageNode extends FOGController
             'pass' => _('Node Service Account Password')
         ];
         $empty = [];
-        foreach ($this->databaseFieldsRequired as $field) {
-            // A storage node never sees the password. See isValid().
-            if ('pass' === $field && NodeWrites::active()) {
-                continue;
-            }
-            if ('' === trim((string)$this->get($field))) {
-                $empty[] = $labels[$field] ?? $field;
-            }
+        foreach ($this->emptySettings() as $field) {
+            $empty[] = $labels[$field] ?? $field;
         }
         return sprintf(
             /* translators: %1$s is a storage node name, %2$d its ID, %3$s a

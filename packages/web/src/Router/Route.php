@@ -14663,6 +14663,19 @@ class Route extends FOGBase
                         self::_sendFieldProblems($formatErrors);
                     }
                     self::_assertPrinterType($class);
+                    // A node with an empty setting opens for an edit (#4571).
+                    // The edit must fill in every one, as on create.
+                    if ($class instanceof StorageNode) {
+                        $emptyErrors = [];
+                        foreach ($class->emptySettings() as $field) {
+                            $emptyErrors[] = self::_fieldProblem(
+                                $field,
+                                'validation.required',
+                                _('Required database field is empty') . ': ' . $field
+                            )['errors'][0];
+                        }
+                        self::_sendFieldProblems($emptyErrors);
+                    }
                     // Store the data and recreate.
                     // If failed present so.
                     if (self::_saveEdited($class, $endedTasks, $stateBefore)) {

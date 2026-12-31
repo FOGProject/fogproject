@@ -113,6 +113,24 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
         ['198.51.100.9', 'newpass'] === $pdo->query('SELECT `ngmHostname`, `ngmPass` FROM `nfsGroupMembers` WHERE `ngmID` = ' . $id)->fetch(\PDO::FETCH_NUM)
     );
 
+    // A node with empty settings (#4571): it can be read, an edit that leaves
+    // one empty names it, and an edit that fills them in repairs the node.
+    $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmPass` = '', `ngmFTPPath` = '' WHERE `ngmID` = $id");
+    $before = $row($id);
+    $r = $req('GET', $prefix . '/storagenode/' . $id, '');
+    $t->check("$label: a node with empty settings is read, got {$r['status']}", 200 === $r['status']);
+    foreach (['ftppath,pass' => ['maxClients' => 3], 'ftppath' => ['pass' => 'again']] as $fields => $change) {
+        $r = $req('PUT', $prefix . '/storagenode/' . $id, json_encode($change));
+        $out = json_decode($r['body'], true) ?: [];
+        $t->check("$label: an edit that leaves $fields empty is refused, got {$r['status']}", $refused === $r['status']);
+        $t->check("$label: ... and names $fields", explode(',', $fields) === array_column((array)($out['errors'] ?? []), 'field'));
+        $t->check("$label: ... and changes nothing", $before === $row($id));
+    }
+    $r = $req('PUT', $prefix . '/storagenode/' . $id, json_encode(['pass' => 'again', 'ftppath' => '/images']));
+    $t->check("$label: an edit that fills them in answers 200, got {$r['status']}", 200 === $r['status']);
+    $r = $req('PUT', $prefix . '/storagenode/' . $id, json_encode(['ftppath' => '']));
+    $t->check("$label: a good node keeps its settings, got {$r['status']}", $refused === $r['status']);
+
     // The bulk edit: the same rule per node, and a refusal changes no node.
     $pdo->exec('DELETE FROM `nfsGroupMembers`');
     $ids = [$addNode(), $addNode()];

@@ -589,7 +589,13 @@ $open = static function ($id) {
 };
 $got = $open(1);
 $t->check('a broken node: its page opens, got ' . json_encode($got), 1 === $got);
-$t->check('a node that is gone does not open', !(new StorageNode(4242))->canOpen());
+$t->check(
+    'a node that is gone does not open',
+    // Typed: a stand-in of another test hides StorageNode from PHPStan.
+    !(static function (\FOG\Base\FOGController $gone) {
+        return $gone->canOpen();
+    })(new StorageNode(4242))
+);
 // Set when the request itself is GET /storagenode/{id}.
 FogTestHarness::setStatic('Route', '_ownerScopeClass', 'storagenode');
 $got = noLoadTry(static function () {
