@@ -3105,14 +3105,19 @@ class Route extends FOGBase
         self::_sendAgent(RouteAgent::agentRenew());
     }
     /**
-     * Forwards to RouteAgent::agentEnrollments().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteAgent::pendingEnrollments() (ADR 0066). The answer
+     * is made in blocks, as the rows are read, and it ends the request.
      *
      * @return void
      */
     public static function agentEnrollments()
     {
-        self::$data = RouteAgent::agentEnrollments();
+        // Not printer(): it needs the whole list in memory, and none of its
+        // steps apply here (no secret fields, ?fields=, v1 shape, Link).
+        HTTPResponseCodes::breakHead(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            HTTPResponseCodes::spoolRows(RouteAgent::pendingEnrollments())
+        );
     }
     /**
      * Forwards to RouteAgent::agentEnrollmentDecide().
