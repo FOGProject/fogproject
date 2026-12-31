@@ -9598,6 +9598,10 @@ msgstr ""
 msgid "FOG sends all email through this command. It is sendmail_path in php.ini. Change it there."
 msgstr ""
 
+#, php-format
+msgid "FOG sent the boot files at %s. FOS has not reported back."
+msgstr ""
+
 msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
 msgstr ""
 
@@ -18725,6 +18729,10 @@ msgstr ""
 #, php-format
 msgid "Relay: %1$d. Direct: %2$d. Site only: %3$d."
 msgstr ""
+
+#, fuzzy
+msgid "Release Candidate"
+msgstr "Version FOS"
 
 #, fuzzy
 msgid "Release Reservation"
@@ -30153,7 +30161,7 @@ msgid "To the top"
 msgstr "Le jeton."
 
 #, php-format
-msgid "To turn on automatic updates, run %s as root on the FOG server. The channel is stable, patches or beta."
+msgid "To turn on automatic updates, run %s as root on the FOG server. The channel is stable, patches, beta or rc."
 msgstr ""
 
 msgid "Toggle Dropdown"
@@ -31929,6 +31937,9 @@ msgid "What Setup Mode is, and which keys FOG enrolls"
 msgstr ""
 
 msgid "What a person reads when the folder overlaps another folder of the same machine. It names the folders only when the user can see both storage nodes. Otherwise null."
+msgstr ""
+
+msgid "What can cause this?"
 msgstr ""
 
 msgid "What is left of the limit, as `\"<name>\";r=<remaining>;t=<seconds until the window resets>`."
