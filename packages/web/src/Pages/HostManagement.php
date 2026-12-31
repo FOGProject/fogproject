@@ -9577,8 +9577,7 @@ class HostManagement extends FOGPage
      * The page adds the name of the bound host, which the route does not
      * send: the hostname in a row is only what the caller called itself.
      *
-     * The rows come from Route::$data, not from the JSON text: a second copy
-     * of a large list can use all memory (#4519).
+     * The rows come in blocks: the whole list can use all memory (#4519).
      *
      * @return void
      */
@@ -9586,18 +9585,22 @@ class HostManagement extends FOGPage
     {
         header('Content-type: application/json');
 
-        Route::agentEnrollments();
-        $listed = Route::$data;
-        Route::$data = '';
-        $ids = array_values(array_unique(array_filter(array_column($listed['data'], 'hostID'))));
-        $names = $ids ? array_column(Route::getNames('host', ['id' => $ids]), 'name', 'id') : [];
-        foreach ($listed['data'] as $at => $row) {
-            $listed['data'][$at]['hostName'] = (string)($names[$row['hostID']] ?? '');
-        }
-        Route::$data = $listed;
-        // getData() frees the list before the text goes out.
-        unset($listed, $row);
-        HTTPResponseCodes::sendText(Route::getData());
+        $namedBlocks = static function () {
+            $names = [];
+            foreach (Route::pendingEnrollments() as $rows) {
+                $ids = array_diff(array_unique(array_filter(array_column($rows, 'hostID'))), array_keys($names));
+                if ($ids) {
+                    // '' for an ID with no name, so it is not asked for again.
+                    $names += array_column(Route::getNames('host', ['id' => array_values($ids)]), 'name', 'id')
+                        + array_fill_keys($ids, '');
+                }
+                foreach ($rows as $at => $row) {
+                    $rows[$at]['hostName'] = (string)($names[$row['hostID']] ?? '');
+                }
+                yield $rows;
+            }
+        };
+        HTTPResponseCodes::sendText(HTTPResponseCodes::spoolRows($namedBlocks()));
         exit;
     }
     /**
