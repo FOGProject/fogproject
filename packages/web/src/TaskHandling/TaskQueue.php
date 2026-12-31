@@ -1567,6 +1567,16 @@ class TaskQueue extends TaskingElement
             }
         } catch (\Throwable $e) {
             $taken = true;
+            // The number is a guess here, and the history can take the copy
+            // under it. The line is the only record of that (#4501).
+            self::logFault(
+                sprintf(
+                    'The generation of a kept copy of image %d could not be looked up. The copy gets generation %d, which can be one too high: %s',
+                    (int)$this->Image->get('id'),
+                    $own,
+                    $e->getMessage()
+                )
+            );
         }
         return $taken ? $own : $own - 1;
     }
