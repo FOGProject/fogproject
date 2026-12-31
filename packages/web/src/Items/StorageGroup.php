@@ -765,6 +765,23 @@ class StorageGroup extends FOGController
         return $best;
     }
     /**
+     * The masters that the last addNode() made normal nodes: node ID => name
+     * (#4582). Private, because the older API answers print each public field.
+     *
+     * @var string[]
+     */
+    private $_madeNormal = [];
+    /**
+     * The masters that the last addNode() made normal nodes. The page tells the
+     * user.
+     *
+     * @return string[] node ID => name
+     */
+    public function getMadeNormal(): array
+    {
+        return $this->_madeNormal;
+    }
+    /**
      * Locks this group, its nodes and the given nodes until the COMMIT. A write
      * that decides from these rows runs after the write of another request, and
      * sees what that one wrote.
@@ -797,6 +814,8 @@ class StorageGroup extends FOGController
      * master, or a first one that nobody chose. One node alone that moves into an
      * empty group keeps its flag: there is nothing that it can replace.
      *
+     * getMadeNormal() then names the masters that are normal nodes now (#4582).
+     *
      * @param array $addArray the nodes to add
      *
      * @throws \PDOException
@@ -814,6 +833,8 @@ class StorageGroup extends FOGController
             throw new \RuntimeException($refusal, HTTPResponseCodes::HTTP_CONFLICT);
         }
         self::$DB->retryTransaction(function () use ($addArray): void {
+            // A second run after a deadlock starts again.
+            $this->_madeNormal = [];
             $nodes = $this->_lockNodes((array)$addArray);
             $moved = array_keys($nodes, false, true);
             if (!$moved) {
@@ -822,6 +843,10 @@ class StorageGroup extends FOGController
             $write = ['storagegroupID' => $this->get('id')];
             if (count($nodes) > 1) {
                 $write['isMaster'] = '0';
+                $this->_madeNormal = array_column(RowSnapshot::rows(
+                    'SELECT `ngmID`, `ngmMemberName` FROM `nfsGroupMembers` WHERE `ngmID` IN (' . implode(',', $moved) . ')'
+                    . " AND `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' ORDER BY `ngmMemberName`"
+                ), 'ngmMemberName', 'ngmID');
             }
             (new StorageNodeManager())->update(['id' => $moved], '', $write);
         });
@@ -865,6 +890,8 @@ class StorageGroup extends FOGController
             );
             if ('' !== $nodeID) {
                 $manager->update(['id' => $nodeID], '', ['isMaster' => '1']);
+                // The same post can move the node and make it the master.
+                unset($this->_madeNormal[(int)$nodeID]);
             }
         });
     }

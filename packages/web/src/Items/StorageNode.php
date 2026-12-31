@@ -96,6 +96,24 @@ class StorageNode extends FOGController
         'key'
     ];
     /**
+     * Whether the caller takes the master flag from the other nodes of the group
+     * after the save, as the node pages do. The save then does not refuse a
+     * second master (#4582). Private, because the older API answers print each
+     * public field.
+     *
+     * @var bool
+     */
+    private $_replacesMaster = false;
+    /**
+     * Says that the caller takes the master flag from the other nodes itself.
+     *
+     * @return void
+     */
+    public function replaceMaster(): void
+    {
+        $this->_replacesMaster = true;
+    }
+    /**
      * The fields that say which folders the node has, and on which machine.
      *
      * @var string[]
@@ -419,14 +437,16 @@ class StorageNode extends FOGController
      * Two storage groups may not use one image store either (#4177). That check
      * asks the nodes, so it runs before any row is locked.
      *
-     * @throws \Exception as assertAssignable(); code 409 for such a folder or
-     *                    such a store
+     * @throws \Exception as assertAssignable() and _assertOnlyMaster(); code
+     *                    409 for such a folder or such a store
      *
      * @return bool|object
      */
     public function save()
     {
         $this->assertAssignable();
+        // Before the checks that ask the nodes, and for each way to save.
+        $this->_assertOnlyMaster();
         $nodeID = (int)$this->get('id');
         $this->_assertNoStoreClash($nodeID);
         $isPlaced = $nodeID < 1 || [] !== array_filter(self::PLACE_FIELDS, [$this, 'isDirty']);
@@ -513,6 +533,45 @@ class StorageNode extends FOGController
         if (null !== $refusal) {
             throw new \RuntimeException($refusal, HTTPResponseCodes::HTTP_CONFLICT);
         }
+    }
+    /**
+     * Refuses a save that gives a storage group a second enabled master (#4582).
+     *
+     * Two masters replace each other's images. A node that is one of two
+     * enabled masters of this group already can still be saved.
+     *
+     * @throws \Exception code 409
+     *
+     * @return void
+     */
+    private function _assertOnlyMaster(): void
+    {
+        if ($this->_replacesMaster
+            || 1 !== (int)$this->get('isMaster')
+            || 1 !== (int)$this->get('isEnabled')
+        ) {
+            return;
+        }
+        $masters = self::$DB->link()->prepare(
+            'SELECT `ngmID`, `ngmMemberName` FROM `nfsGroupMembers` WHERE `ngmGroupID` = ?'
+            . " AND `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' ORDER BY `ngmMemberName`"
+        );
+        $masters->execute([(int)$this->get('storagegroupID')]);
+        $masters = $masters->fetchAll(\PDO::FETCH_KEY_PAIR);
+        if (!$masters || isset($masters[(int)$this->get('id')])) {
+            return;
+        }
+        $id = (int)key($masters);
+        // The caller may not be allowed to see the other node.
+        throw new \Exception(
+            Authorization::objectInScope('storagenode', $id)
+                ? sprintf(
+                    _('Storage node %s is the master node of this storage group, and a storage group can have only one. Turn off "Storage Node Master" for that node first.'),
+                    $masters[$id]
+                )
+                : _('Another storage node is the master node of this storage group, and a storage group can have only one.'),
+            HTTPResponseCodes::HTTP_CONFLICT
+        );
     }
     /**
      * Refuses a node the caller may not store.

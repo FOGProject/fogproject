@@ -196,6 +196,14 @@ foreach ([
     $got = $post($add(...$ids));
     $t->check("move: $name" . $say([$got, $nodes()]), 202 === $got[0] && $want === $nodes());
 }
+// The answer names a master that is a normal node now (#4582).
+foreach (['' => 'No longer a master node, because a moved node arrives as a normal node: n9.', '9' => ''] as $master => $want) {
+    $reset([1 => [1, 1], 9 => [2, 1]]);
+    $got = $post($add('9') + ('' === $master ? [] : $make((string)$master)));
+    $warning = (string)(json_decode($got[1], true)['warning'] ?? '');
+    $t->check("the answer for a moved master, made the master again: '$master'" . $say($got), 202 === $got[0]
+        && ('' === $want ? '' === $warning : false !== strpos($warning, $want)));
+}
 // addNode() alone, as another caller uses it.
 $reset([1 => [1, 1], 9 => [2, 1]]);
 $group = new StorageGroup(1);

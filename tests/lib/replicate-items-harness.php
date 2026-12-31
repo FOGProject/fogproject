@@ -352,13 +352,26 @@ final class ReplicateItemsHarness
             . "    public static \$stuck = [];\n"
             . "    public static function stuckLanding(int \$i) { return self::\$stuck[\$i] ?? null; }\n"
             . "    public static function handBack(int \$i, int \$g, int \$gen) { self::\$handBacks[] = [\$i, \$g, \$gen]; return self::\$handBackResult && empty(self::\$landing[\$i]); }\n"
-            . "    public static function pendingCaptureGroupIDs(\$imageID) { return self::\$pending[\$imageID] ?? []; }\n"
+            // \$broken: the pending captures cannot be read. A closure turns it
+            // on in front of pushAllowed() (#4582).
+            . "    public static \$broken = false;\n"
+            . "    public static function pendingCaptureGroupIDs(\$imageID) { if (self::\$broken) { throw new \\RuntimeException('tasks table is gone'); } return self::\$pending[\$imageID] ?? []; }\n"
             . "    public static function pushAllowed(int \$imageID, int \$target, int \$from) {\n"
             . "        self::\$asked[] = [\$imageID, \$target, \$from];\n"
+            . "        if (self::\$onFill) { (self::\$onFill)(); }\n"
+            . "        self::pendingCaptureGroupIDs(\$imageID);\n"
             . "        if (self::\$queue) { return array_shift(self::\$queue); }\n"
             . "        if (\$from !== (self::\$source[\$imageID] ?? \$from)) { return false; }\n"
             . "        if (self::sendsToHubOnly(\$imageID, \$from, \$target)) { return false; }\n"
             . "        return !in_array(\$target, self::\$pending[\$imageID] ?? [], true);\n"
+            . "    }\n"
+            // \$onFill runs in front of the answer: a test queues or lands a
+            // capture there (#4582). \$generation is the one in the database.
+            . "    public static \$onFill = null;\n"
+            . "    public static \$generation = 3;\n"
+            . "    public static function fillAllowed(int \$i, \$node, string \$path, int \$gen) {\n"
+            . "        if (self::\$onFill) { (self::\$onFill)(); }\n"
+            . "        return !in_array((int)\$node->storagegroupID, self::pendingCaptureGroupIDs(\$i), true) && \$gen === self::\$generation;\n"
             . "    }\n"
             . "}\n"
             // A node with no cached login reads the node row.
@@ -484,6 +497,7 @@ final class ReplicateItemsHarness
             // that the guard kept (FOGService, #4453).
             . "    private static \$_syncCopies = [];\n"
             . "    private \$_endStatuses = [];\n"
+            . "    private \$_masterCopies = [];\n"
             // A "process" is a string tag. It runs until a test gives it an
             // exit code here: tag => code (-1 for one that is not known), or
             // tag => ['signaled' => true, 'exitcode' => code].

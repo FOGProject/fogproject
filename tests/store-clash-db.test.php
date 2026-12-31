@@ -95,6 +95,9 @@ $request = static function () use ($signIn, $inside, $watch): void {
 /** Node 2 has its store on record. Node 3 has the settings of $third. */
 $start = static function (array $third = []) use ($reset, $request, $mark, $record, $setNode, $pdo): void {
     $reset();
+    // Normal nodes: a group takes no second master (#4582), and that refusal
+    // comes first.
+    $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = '0'");
     $pdo->exec('DELETE FROM `nodeIdentities`');
     $mark('nas/images', OLD . "\n");
     $record(2, 'mount/images', OLD);
@@ -442,6 +445,12 @@ $is('REST: the repair of a broken node is refused too, and nothing is asked in t
 $start($broken);
 $body(['pass' => 'p', 'path' => "$disk/nas/images", 'ftppath' => "$disk/nas/images", 'storagegroupID' => 2]);
 $is('control: with the group of the other node it is repaired', ['saved', true], [$edit(), '' !== $row(3)['ngmPass']]);
+$start($broken + ['ngmIsMasterNode' => '1']);
+$setNode(2, 'ngmIsMasterNode', '1');
+$body(['pass' => 'p', 'path' => "$disk/nas/images", 'ftppath' => "$disk/nas/images", 'storagegroupID' => 2]);
+$got = $edit();
+$t->check('a repair that makes a second master is refused, and no node is asked (#4582): ' . json_encode($got), is_array($got) && 409 === $got[0]
+    && false !== strpos($got[1], 'node2 is the master node') && [] === StoreIdSsh::$signIns && '' === $row(3)['ngmPass']);
 $start($broken + $onStore + ['ngmGroupID' => 2]);
 $body(['ids' => [3], 'storagegroupID' => 3, 'pass' => 'p']);
 $is('REST bulk edit: the same', [$refused, [], '2'], [$join(), $inside->getArrayCopy(), (string)$row(3)['ngmGroupID']]);
