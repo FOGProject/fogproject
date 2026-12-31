@@ -730,11 +730,40 @@ $pdo->exec("INSERT INTO `agentEnrollment` (`aeID`, `aeHostID`, `aeFingerprint`, 
     . "WITH RECURSIVE `n` AS (SELECT 1 AS `i` UNION ALL SELECT `i` + 1 FROM `n` WHERE `i` < 995) "
     . "SELECT 100000 + `i`, 1, CONCAT('big-', `i`), REPEAT('c', 60000), JSON_OBJECT('macs', JSON_ARRAY('00:11:22:33:55:12'), 'x', REPEAT('y', 60000)), "
     . $pdo->quote(\FOG\Agent\Enrollment::REASON_CONFLICT) . ", 'pending' FROM `n`");
-// The limit of the same check of v1, in tests/pending-list-scope-db.test.php.
-$big = $v2('GET', '/agent-enrollments?limit=1000', null, ['CFW_MEMORY' => '256M'] + $bound);
+// The default limit of PHP and of FOG_MEMORY_LIMIT (#4560).
+$limit = ['CFW_MEMORY' => '128M'];
+$json = static function ($body) {
+    return json_encode(json_decode($body), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+};
+$big = $v2('GET', '/agent-enrollments?limit=1000', null, $limit + $bound);
 $found = $byId($big);
+// The answer is made in blocks, and is the text that one json_encode() writes.
+$t->check('the page is the JSON of the whole list', ['data', 'page', 'links'] === array_keys((array)$big['json']) && $big['body'] === $json($big['body']));
+$t->check('its counts', ['limit' => 1000, 'returned' => 998, 'total' => 998, 'nextCursor' => null, 'prevCursor' => null] === ($big['json']['page'] ?? null));
+// The second block fails: an error, and not half a list.
+$late = $v2('GET', '/agent-enrollments?limit=1000', null, [
+    'SNAP_RACE_MATCH' => '/`aeIdentity` FROM `agentEnrollment` WHERE `aeID` IN/', 'SNAP_RACE_SKIP' => '1',
+    'SNAP_RACE_SQL' => "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'this read fails'",
+] + $limit + $bound);
+$t->check(
+    'a read that fails late: ' . $late['status'] . ' ' . substr($late['body'], 0, 200),
+    500 === $late['status'] && 'server.database' === $late['code'] && false === strpos($late['body'], '"data"')
+    && false === strpos($late['body'], 'this read fails')
+);
+$names = $v2('GET', '/agent-enrollments?limit=1000&fields=hostname', null, $limit + $bound);
+$t->check('a page of names only: ' . $names['status'], 200 === $names['status'] && 998 === count($ids($names)) && ['id', 'hostname'] === array_keys($names['json']['data'][500] ?? []) && $names['body'] === $json($names['body']));
 $t->check('a page of large rows: ' . $big['status'] . ', ' . strlen($big['body']) . ' bytes ' . substr($big['log'], -300), 200 === $big['status'] && 998 === count($found) && strlen($big['body']) < 40000000);
 $t->check('the last large identity is cut, and the small one is whole', ['macs' => ['00:11:22:33:55:12']] === ($found[100995]['identity'] ?? null) && ['serial' => 's1'] === ($found[701]['identity'] ?? null));
+// Many small arrays: the room for full identities ends in a later block, and
+// the first block does not get it again for the next one.
+$many = ['macs' => ['00:11:22:33:55:12'], 'x' => array_fill(0, 240, [1])];
+$pdo->prepare('UPDATE `agentEnrollment` SET `aeIdentity` = ? WHERE `aeID` > 100000')->execute([json_encode($many)]);
+$found = $byId($v2('GET', '/agent-enrollments?limit=1000', null, $limit + $bound));
+$full = array_keys(array_column($found, 'identity', 'id'), $many, true);
+$t->check(
+    'the limit of full identities is one for the whole page, got ' . count($full) . ' of ' . count($found),
+    998 === count($found) && count($full) > 200 && count($full) < 400 && range(100001, 100000 + count($full)) === $full
+);
 $pdo->exec('DELETE FROM `agentEnrollment` WHERE `aeID` > 100000');
 $t->check('nor the hosts of a conflict', [912] === array_column($rows[705]['conflictHosts'] ?? [], 'id'));
 $t->check('a filter does not find it', [] === $ids($v2('GET', '/agent-enrollments?filter[hostId]=2', null, $bound)));

@@ -788,14 +788,15 @@ final class V2Entity extends FOGBase
      * @param array|null $only  The v2 names to answer, or null for all.
      * @param array      $tags  What tags() answered. A row that is not in it
      *                          has no tag field.
+     * @param array|null $room  See V2Service::shape().
      *
      * @return array A list of objects, in the order of the rows.
      */
-    public static function rows($class, array $rows, $only = null, array $tags = [])
+    public static function rows($class, array $rows, $only = null, array $tags = [], &$room = null)
     {
         $ctx = RoutePrefixShim::_v1Context();
         $lists = self::_relatedValues($class, array_column($rows, 'id'), $only);
-        $rows = V2Service::shape($class, $rows, $only);
+        $rows = V2Service::shape($class, $rows, $only, $room);
         $out = [];
         foreach ($rows as $row) {
             // The one strip for every secret, a masked setting included. A
