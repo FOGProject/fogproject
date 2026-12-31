@@ -735,7 +735,7 @@ class Enrollment extends FOGBase
         $mode = (string)FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS');
         if ('off' !== $mode) {
             $ids = self::_reportedIds($identity);
-            $smbiosID = HostManager::resolveHostBySmbios($ids);
+            $smbiosID = HostManager::resolveHostBySmbios($ids, $macs);
         }
         $macID = 0;
         if (!empty($macs)) {
@@ -807,7 +807,7 @@ class Enrollment extends FOGBase
             return false;
         }
         $ids = self::_reportedIds($identity);
-        $smbiosID = (int)HostManager::resolveHostBySmbios($ids);
+        $smbiosID = (int)HostManager::resolveHostBySmbios($ids, self::_macs($identity['macs'] ?? []));
         return $smbiosID
             ? $smbiosID !== (int)$hostID
             : null !== MachineIdentity::hardwareClash($hostID, SmbiosIdentity::usable($ids), $mode);

@@ -253,4 +253,27 @@ foreach ($waiting as $path => list($poll, $fp)) {
 }
 $t->check('register: no use of the token is spent', 5 === $tokenUses());
 
+// 10. A copied UUID and no serial. M is a pending host on its own MAC. S is
+//     the host that register mode made for that UUID. M's agent, with a new
+//     key and a token, is never approved as S.
+$shared = '18319000-0000-4000-8000-000000000055';
+$madeFor = '02:' . implode(':', str_split(substr(md5($shared), 0, 10), 2));
+$host(51, 'zz-s', $madeFor, 'To Be Set By OEM', $shared);
+$host(52, 'zz-m', '02:18:31:9a:00:52', 'To Be Set By OEM', $shared);
+$pdo->exec('UPDATE hosts SET hostPending = 1 WHERE hostID = 52');
+foreach (['register', 'enforce'] as $mode) {
+    $pdo->exec("UPDATE globalSettings SET settingValue = '$mode' WHERE settingKey = 'FOG_HOST_IDENTIFY_SMBIOS'");
+    FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+    foreach (['directory identity' => true, 'legacy' => false] as $path => $feature) {
+        list($poll, $fp) = enrollClient("copied-$mode-$path", $identity('To Be Set By OEM', ['02:18:31:9a:00:52'], $shared), $feature, $token);
+        $first = $poll();
+        $again = $poll();
+        $t->check(
+            "$mode, $path: the pending computer is not approved as the other [$first / $again]",
+            0 === strpos($again, '202 ') && 51 !== enrollRow($pdo, $fp)[0]
+        );
+    }
+}
+$t->check('10: no use of the token is spent', 5 === $tokenUses());
+
 $t->finish();

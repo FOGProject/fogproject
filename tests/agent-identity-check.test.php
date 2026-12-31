@@ -385,10 +385,6 @@ $t->check('moved modules name no host and are no conflict',
 $fake->pdo->rowFactory = $storedInventory($memFingerprint, 'SN-HOST9');
 // The legacy resolver reads the map too.
 $fake->responder = function ($sql, $params) {
-    // The resolver asks which of the candidate hosts are pending: none.
-    if (0 === strpos(ltrim($sql), 'SELECT `hostID` FROM `hosts`')) {
-        return [];
-    }
     if (false !== strpos($sql, 'SELECT `hmHostID` FROM `hostMAC`')) {
         return [['hmHostID' => 9]];
     }
