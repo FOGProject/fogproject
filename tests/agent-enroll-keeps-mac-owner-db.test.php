@@ -339,8 +339,9 @@ foreach (['no inventory' => [], 'an inventory' => [[$uuids[0], 'SER-owner']]] as
     foreach ($was as $values) {
         $pdo->prepare("INSERT INTO `inventory` (`iHostID`, `iSystemUUID`, `iSysserial`) VALUES ($pending, ?, ?)")->execute($values);
     }
-    // With an inventory, no serial: a different one is refused already.
-    $boot($macs[0], ['sysuuid' => $uuids[1]] + ($was ? [] : ['sysserial' => "SER-$name"]));
+    // With an inventory, its serial: without it a new UUID is refused already.
+    $report = ['sysuuid' => $uuids[1], 'sysserial' => $was ? 'SER-owner' : "SER-$name"];
+    $boot($macs[0], $report);
     $t->check("boot, pending host with $has: nothing written, got " . json_encode($stored($pending)), $was === $stored($pending));
     list($poll, $fp) = enrollMacAgent($name, $macs, true, $token2);
     $identity = ['identity' => ['system_uuid' => $uuids[1], 'system_serial' => $was ? '' : "SER-$name", 'macs' => $macs]];
@@ -348,7 +349,7 @@ foreach (['no inventory' => [], 'an inventory' => [[$uuids[0], 'SER-owner']]] as
     $t->check("boot, pending host with $has: the agent waits for an admin (got: $answer)", $waiting('identity-conflict') === $answer);
     $t->check("boot, pending host with $has: nothing bound or spent", $conflict === $row($fp) && 0 === $spent());
     $pdo->exec("UPDATE `hosts` SET `hostPending` = 0 WHERE `hostID` = $pending");
-    $boot($macs[0], ['sysuuid' => $uuids[1]]);
+    $boot($macs[0], $report);
     $t->check("boot, approved host with $has: the UUID is written", $uuids[1] === ($stored($pending)[0][0] ?? ''));
     $pdo->exec("DELETE FROM `inventory` WHERE `iHostID` = $pending");
 }

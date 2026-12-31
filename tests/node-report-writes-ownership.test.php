@@ -730,13 +730,22 @@ $t->check('hostIdentity create makes the row with the values', true === $r['ok']
 $t->check('hostIdentity create of a host that has a row is refused', false === wrOne('A', $mk(['sysserial' => 'SN2'], true))['ok'] && 'SN1' === $inv(100, 'iSysserial'));
 $t->check('hostIdentity create of a host that does not exist is refused', false === wrOne('A', ['host' => 999] + $mk(['sysserial' => 'SN2'], true))['ok']);
 $t->check('hostIdentity refuses a serial over a stored one', false === wrOne('A', $mk(['sysserial' => 'SN2'], false))['ok'] && 'SN1' === $inv(100, 'iSysserial'));
-$r = wrOne('A', $mk(['sysuuid' => '87654321-1234-1234-1234-123456789ABC', 'mbserial' => 'MB1'], false));
-$t->check('hostIdentity replaces the UUID and fills an empty serial', true === $r['ok'] && '87654321-1234-1234-1234-123456789ABC' === $inv(100, 'iSystemUUID') && 'MB1' === $inv(100, 'iMBSerial'));
+// The main server checks the rule of the boot menu again (#4585).
+$new = ['sysuuid' => '87654321-1234-1234-1234-123456789ABC', 'mbserial' => 'MB1'];
+$t->check('hostIdentity with another UUID and no serial that agrees writes nothing', false === wrOne('A', $mk($new, false))['ok'] && $uuid === $inv(100, 'iSystemUUID') && 'MB1' !== $inv(100, 'iMBSerial'));
+$r = wrOne('A', $mk($new + ['sysserial' => 'SN1'], false));
+$t->check('hostIdentity with an equal serial replaces the UUID and fills an empty serial', true === $r['ok'] && '87654321-1234-1234-1234-123456789ABC' === $inv(100, 'iSystemUUID') && 'MB1' === $inv(100, 'iMBSerial'));
 $fp = str_repeat('a1', 20);
-$t->check('hostIdentity writes a memory fingerprint', true === wrOne('A', $mk(['memserials' => $fp], false))['ok'] && $fp === $inv(100, 'iMemSerials'));
+$t->check('hostIdentity with no equal UUID or serial fills no gap', false === wrOne('A', $mk(['memserials' => $fp], false))['ok'] && $fp !== $inv(100, 'iMemSerials'));
+$t->check('hostIdentity with an equal UUID in the other byte order fills a gap and keeps the UUID', true === wrOne('A', $mk(['memserials' => $fp, 'sysuuid' => '21436587-3412-3412-1234-123456789ABC'], false))['ok']
+    && $fp === $inv(100, 'iMemSerials') && '87654321-1234-1234-1234-123456789ABC' === $inv(100, 'iSystemUUID'));
+$fpNew = str_repeat('b2', 20);
+$t->check('hostIdentity with no equal serial keeps the stored fingerprint', false === wrOne('A', $mk(['memserials' => $fpNew], false))['ok'] && $fp === $inv(100, 'iMemSerials'));
+$t->check('hostIdentity with an equal serial replaces the fingerprint', true === wrOne('A', $mk(['memserials' => $fpNew, 'sysserial' => 'SN1'], false))['ok'] && $fpNew === $inv(100, 'iMemSerials'));
+$t->check('hostIdentity with only an equal serial has nothing to write', false === wrOne('A', $mk(['sysserial' => 'SN1'], false))['ok']);
 // A pending host gets no identity from a boot (#4509).
 $pdo->exec('UPDATE `hosts` SET `hostPending` = 1 WHERE `hostID` = 100');
-$t->check('hostIdentity of a pending host replaces no UUID', false === wrOne('A', $mk(['sysuuid' => $uuid], false))['ok'] && '87654321-1234-1234-1234-123456789ABC' === $inv(100, 'iSystemUUID'));
+$t->check('hostIdentity of a pending host replaces no UUID', false === wrOne('A', $mk(['sysuuid' => $uuid, 'sysserial' => 'SN1'], false))['ok'] && '87654321-1234-1234-1234-123456789ABC' === $inv(100, 'iSystemUUID'));
 $pdo->exec('DELETE FROM `inventory` WHERE `iHostID` = 100');
 $t->check('hostIdentity of a pending host makes no row', false === wrOne('A', $mk(['sysserial' => 'SN9'], true))['ok'] && 'SN9' !== $inv(100, 'iSysserial'));
 $pdo->exec('UPDATE `hosts` SET `hostPending` = 0 WHERE `hostID` = 100');
