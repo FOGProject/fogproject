@@ -1680,17 +1680,14 @@ class SnapinManagement extends FOGPage
                 $assertFileFree();
                 Snapin::takeBackDeletes([$snapinfile], $group, $StorageNode);
             } catch (\Throwable $e) {
-                try {
-                    self::$FOGSSH->unlinkFile($tmp);
-                } catch (\Throwable $ignored) {
-                }
+                self::_removeUploadTemp($StorageNode, $tmp);
                 self::$FOGSSH->disconnect();
                 throw $e;
             }
             if (self::$FOGSSH->exists($dest)) {
                 $aside = $dest . '.fogold-' . $rand;
                 if (!self::$FOGSSH->sftp_rename($dest, $aside)) {
-                    self::$FOGSSH->unlinkFile($tmp);
+                    self::_removeUploadTemp($StorageNode, $tmp);
                     self::$FOGSSH->disconnect();
                     throw new \Exception(
                         _('Failed to move the existing snapin file aside')
@@ -2071,6 +2068,46 @@ class SnapinManagement extends FOGPage
         );
     }
     /**
+     * Removes the temporary file of an upload from the storage node.
+     *
+     * It never throws, so the caller can report its own error and close the
+     * session. A file that stays on the node is logged; a file that is not
+     * there is no failure. The log is error_log() for the reason that
+     * _abandonSnapinUpload() gives.
+     *
+     * @param object $StorageNode the node the file went to
+     * @param string $tmp         the path of the temporary file
+     *
+     * @return void
+     */
+    private static function _removeUploadTemp($StorageNode, string $tmp): void
+    {
+        $why = '';
+        try {
+            if (self::$FOGSSH->unlinkFile($tmp)) {
+                return;
+            }
+        } catch (\Throwable $e) {
+            $why = ': ' . $e->getMessage();
+        }
+        try {
+            if (self::$FOGSSH->isGone($tmp)) {
+                return;
+            }
+        } catch (\Throwable $e) {
+            // Not known to be gone, so it is logged.
+        }
+        error_log(
+            sprintf(
+                'FOG: the temporary file of a snapin upload could not be removed'
+                . ' from the storage node %s: it remains at %s%s',
+                $StorageNode->get('name'),
+                $tmp,
+                $why
+            )
+        );
+    }
+    /**
      * Remove a pending upload's temporary file and put the moved-aside
      * original back after a refused or failed save (#2774). The save's own
      * outcome is what the caller reports; a failure to put the original
@@ -2085,10 +2122,7 @@ class SnapinManagement extends FOGPage
         }
         $pending = $this->_pendingSnapinFile;
         $this->_pendingSnapinFile = null;
-        try {
-            self::$FOGSSH->unlinkFile($pending['tmp']);
-        } catch (\Throwable $e) {
-        }
+        self::_removeUploadTemp($pending['node'], $pending['tmp']);
         // The caller reports the save's own outcome (a 409 or a failure),
         // so a failure to put the original back cannot ride that response.
         // It is logged instead, naming where the original file now sits,
