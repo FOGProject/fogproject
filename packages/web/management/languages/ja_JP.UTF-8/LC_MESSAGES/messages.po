@@ -947,6 +947,10 @@ msgstr ""
 msgid "A LDAP setup already exists with this name!"
 msgstr "この名前の LDAP 設定は既に存在します！"
 
+#, fuzzy
+msgid "A MAC address could not be stored."
+msgstr "アーカイブを読み取れませんでした。"
+
 msgid "A MAC address for IPv4, a DUID for IPv6, as hex bytes joined by \":\" or \"-\"."
 msgstr ""
 
@@ -6345,6 +6349,9 @@ msgid "FOG cannot tell whether %1$s and %2$s (storage node %3$s) are one machine
 msgstr ""
 
 msgid "FOG cannot tell which upload is the new capture. It keeps the previous image. Cancel this task and create a new one."
+msgstr ""
+
+msgid "FOG could not check which hosts have these MAC addresses. Please try again."
 msgstr ""
 
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
@@ -13781,6 +13788,9 @@ msgstr "登録プロファイルの更新に失敗しました！"
 
 msgid "Registration profile updated!"
 msgstr "登録プロファイルを更新しました！"
+
+msgid "Registration stopped: another host has the MAC address of this computer."
+msgstr ""
 
 #, fuzzy
 msgid "Registry value"
