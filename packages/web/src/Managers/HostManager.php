@@ -15,6 +15,7 @@ namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
 use FOG\Base\SmbiosIdentity;
+use FOG\Exception\MacTie;
 use FOG\Items\Host;
 use FOG\Router\Route;
 
@@ -97,12 +98,75 @@ class HostManager extends FOGManagerController
         self::$Host = new Host((int)$hostID);
     }
     /**
+     * Which host a computer is when its MAC addresses tie (#4506).
+     *
+     * The one place that decides a tie. The boot menu, registration and the
+     * fog-agent enrollment call it, each with the values it already decodes:
+     * getHostItem() cannot, because its callers send the same field names in
+     * different encodings (ADR 0039).
+     *
+     * Every mode but `off` asks the hardware identity. A unique match on a
+     * tied host is the answer. A match on another host counts only when
+     * $outside says so. No answer means that a person must decide: the caller
+     * then refuses, and never picks one of the tied hosts. One line in the
+     * error log names the tied hosts and what decided.
+     *
+     * @param MacTie    $tie     the tie that getHostByMacAddresses() threw
+     * @param array     $ids     field => decoded value, keyed by
+     *                           SmbiosIdentity::FIELDS
+     * @param string    $source  who asks, for the log
+     * @param bool|null $outside whether a match on a host outside the tie
+     *                           counts. Null: only where the hardware
+     *                           overrules a MAC (enforce and register)
+     *
+     * @return int the host ID, 0 when a person must decide
+     */
+    public static function settleMacTie(MacTie $tie, array $ids, $source, $outside = null)
+    {
+        $mode = strtolower(
+            trim((string)self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))
+        );
+        $reads = in_array($mode, SmbiosIdentity::MODES, true);
+        $smbiosID = $reads ? (int)self::resolveHostBySmbios($ids) : 0;
+        $counts = $smbiosID > 0
+            && (in_array($smbiosID, $tie->hostIDs, true)
+            || ($outside ?? SmbiosIdentity::enforces($mode)));
+        $name = function ($hostID) {
+            return sprintf(
+                '"%s" (id %d)',
+                (new Host($hostID))->get('name'),
+                $hostID
+            );
+        };
+        if (!$reads) {
+            $found = 'SMBIOS not read';
+        } elseif ($smbiosID < 1) {
+            $found = 'SMBIOS resolved no host';
+        } else {
+            $found = 'SMBIOS resolved ' . $name($smbiosID);
+        }
+        error_log(
+            sprintf(
+                'FOG host identity (%s, %s): MAC %s tied between %s; %s; %s',
+                $source,
+                $reads ? $mode : 'off',
+                implode(',', $tie->macs),
+                implode(', ', array_map($name, $tie->hostIDs)),
+                $found,
+                $counts
+                    ? 'SMBIOS decides'
+                    : 'no decision, an administrator must correct the MACs'
+            )
+        );
+        return $counts ? $smbiosID : 0;
+    }
+    /**
      * Returns a single host object based on the passed MACs.
      *
      * @param array|string $macs the macs to search for the host; a bare
      *                            string or a stringable is wrapped
      *
-     * @throws Exception
+     * @throws MacTie when several hosts hold the same highest number of them
      *
      * @return void
      */
@@ -198,11 +262,13 @@ class HostManager extends FOGManagerController
 
                 // Check if there is a tie for the most frequent host ID
                 if (count($mostFrequentHostIDs) > 1) {
-                    throw new \Exception(
+                    throw new MacTie(
                         _('Unable to determine the suspected true host'). '.'
                         . ' ' . _('Most Frequent Host IDs') . ': '
                         . '[' . _('Host ID') . '] => ' . _('Count'). ': '
-                        . print_r($hostIDCounts, 1)
+                        . print_r($hostIDCounts, 1),
+                        $mostFrequentHostIDs,
+                        $macs
                     );
                 }
 

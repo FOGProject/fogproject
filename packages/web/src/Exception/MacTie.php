@@ -1,0 +1,71 @@
+<?php
+/**
+ * The error a MAC lookup throws when several hosts match equally well (#4506).
+ *
+ * PHP version 7.4+
+ *
+ * @category MacTie
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+declare(strict_types=1);
+
+namespace FOG\Exception;
+
+/**
+ * HostManager::getHostByMacAddresses() throws it when two or more hosts hold
+ * the same highest number of the MAC addresses.
+ *
+ * A class of its own, so a caller can tell a tie from a failed read.
+ * HostManager::settleMacTie() takes it and asks the hardware identity.
+ *
+ * @category MacTie
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class MacTie extends \Exception
+{
+    /**
+     * The IDs of the tied hosts.
+     *
+     * @var int[]
+     */
+    public $hostIDs;
+    /**
+     * The MAC addresses that were looked up.
+     *
+     * @var string[]
+     */
+    public $macs;
+
+    /**
+     * @param string $message the text for an administrator, with the host IDs
+     * @param array  $hostIDs the tied hosts
+     * @param array  $macs    the MAC addresses that were looked up
+     */
+    public function __construct(string $message, array $hostIDs, array $macs)
+    {
+        parent::__construct($message);
+        $this->hostIDs = array_values(array_map('intval', $hostIDs));
+        $this->macs = array_values(array_map('strval', $macs));
+    }
+
+    /**
+     * The text for the computer that asked. It is not signed in, so the text
+     * names no host.
+     *
+     * @return string[] one sentence each
+     */
+    public static function publicText(): array
+    {
+        return [
+            _('FOG cannot tell which host this computer is: its MAC addresses belong to more than one host.'),
+            _('An administrator must correct the MAC addresses of these hosts.')
+        ];
+    }
+}
