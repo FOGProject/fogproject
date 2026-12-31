@@ -94,8 +94,12 @@ overwrites a new capture with old files.
   master is left, it records the manifest, and replication continues as above.
   With `IMAGEVERIFYREPAIR` on, a master sends only a verified copy, so a node
   that lacks a new capture waits too. The log line names the cause. A copy that
-  stopped goes on only in the process that started it: after a restart the part
-  stays until one master is left.
+  stopped never goes on: the part stays until one master is left. A part and a
+  capture that just landed look the same. Before a copy starts, the replicator
+  asks for a pending capture, then takes the landing locks of the image for a
+  moment, then reads the generation again. A checkout holds these locks from
+  before its task is complete until the new generation is saved, so one of the
+  three stops the copy.
 - **D7. One capture per image.** `Host::createImagePackage()` and the group
   capture arm refuse a second capture task for an image, with the host that
   holds the first. A capture of one image by two hosts would write two uploads
@@ -120,7 +124,9 @@ overwrites a new capture with old files.
 - **A push already running.** A push into group X can start before a capture
   into X boots. If the capture lands within one replicator sleep, that push can
   write old files into the new folder. D5 kills it from the next cycle on, and
-  the next pass repairs the folder from the source. The window is one cycle.
+  the next pass repairs the folder from the source. The window is one cycle. In
+  a group with two masters (D6b) no pass repairs the folder until one master is
+  left.
 - **A capture into a group the image lacks** is not replicated. The run is
   marked PARTIAL so the admin sees it.
 - **A landing that never confirms is a stuck landing.** A crash between the

@@ -322,11 +322,35 @@ $t->check(
 
 // --- two masters in the source group (#4582) -------------------------------
 $pdo->exec('UPDATE `images` SET `imageGeneration` = 5 WHERE `imageID` = 1');
-$t->check('15: no capture since the compare began: the copy goes on', ImageSource::fillAllowed(1, 1, 5));
-$t->check('15b: a capture landed since then, or the image is gone', !ImageSource::fillAllowed(1, 1, 4) && !ImageSource::fillAllowed(99, 1, 0));
+$to = static function (int $group) {
+    return (object)['storagegroupID' => $group, 'ip' => "10.0.0.$group", 'ftppath' => '/images'];
+};
+$t->check('15: no capture since the compare began: the copy starts', ImageSource::fillAllowed(1, $to(1), 'img1', 5));
+$t->check('15b: a capture landed since then, or the image is gone', !ImageSource::fillAllowed(1, $to(1), 'img1', 4) && !ImageSource::fillAllowed(99, $to(1), 'img99', 0));
 $newTask(1, 11, TaskType::CAPTURE, $queued);
-$t->check('15c: a capture is pending into group 1: only that group waits', !ImageSource::fillAllowed(1, 1, 5) && ImageSource::fillAllowed(1, 2, 5));
+$t->check('15c: a capture is pending into group 1: only that group waits', !ImageSource::fillAllowed(1, $to(1), 'img1', 5) && ImageSource::fillAllowed(1, $to(2), 'img1', 5));
 $pdo->exec('DELETE FROM `tasks`');
+// The checkout holds the lock from before the task is Complete until the new
+// generation is saved. In between nothing is pending and the generation is old.
+$checkout = new \PDO(getenv('FOG_TEST_DSN') . ';dbname=' . $pdo->query('SELECT DATABASE()')->fetchColumn(), (string)getenv('FOG_TEST_USER'), (string)getenv('FOG_TEST_PASS'));
+$name = $checkout->quote('fog_landing_' . md5($pdo->query('SELECT DATABASE()')->fetchColumn() . '|image|1'));
+$held = $checkout->query("SELECT GET_LOCK($name, 0)")->fetchColumn();
+$t->check('15g: a capture lands now: the copy does not start', '1' === (string)$held && !ImageSource::fillAllowed(1, $to(1), 'img1', 5));
+$checkout->query("SELECT RELEASE_LOCK($name)")->fetchColumn();
+$t->check('15h: the lock is free again, also for the next checkout', ImageSource::fillAllowed(1, $to(1), 'img1', 5) && '1' === (string)$checkout->query("SELECT GET_LOCK($name, 0)")->fetchColumn());
+unset($checkout);
+// A read that fails is not "none pending".
+$pdo->exec('RENAME TABLE `tasks` TO `tasks_gone`');
+foreach (['pendingCaptureGroupIDs' => [1], 'pushAllowed' => [1, 2, 1], 'fillAllowed' => [1, $to(1), 'img1', 5]] as $method => $args) {
+    $got = 'answered';
+    try {
+        call_user_func_array([ImageSource::class, $method], $args);
+    } catch (\Throwable $e) {
+        $got = 'threw';
+    }
+    $t->check("15i: $method() throws when the tasks cannot be read", 'threw' === $got);
+}
+$pdo->exec('RENAME TABLE `tasks_gone` TO `tasks`');
 $many = static function (int $image) {
     try {
         return ImageSource::hasManyMasters($image);

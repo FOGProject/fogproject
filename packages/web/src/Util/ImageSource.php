@@ -16,6 +16,7 @@ declare(strict_types=1);
 namespace FOG\Util;
 
 use FOG\Base\FOGBase;
+use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 
@@ -274,29 +275,23 @@ class ImageSource extends FOGBase
      *
      * @param int $imageID The image.
      *
+     * @throws \Throwable When the read fails: that is not "none pending".
+     *
      * @return int[] Group ids, lowest first.
      */
     public static function pendingCaptureGroupIDs(int $imageID): array
     {
-        $rows = self::$DB->query(
+        // Not query(): it answers a failed read as no rows.
+        $query = self::$DB->link()->prepare(
             'SELECT DISTINCT `nfsGroupMembers`.`ngmGroupID` AS `gid` '
             . 'FROM `tasks` JOIN `nfsGroupMembers` ON '
             . '`nfsGroupMembers`.`ngmID` = `tasks`.`taskNFSMemberID` '
             . 'WHERE `tasks`.`taskImageID` = :image AND '
             . self::_pendingCaptureCondition() . ' '
-            . 'ORDER BY `nfsGroupMembers`.`ngmGroupID` ASC',
-            [],
-            [':image' => $imageID]
-        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-        if (!is_array($rows)) {
-            return [];
-        }
-        return array_map(
-            static function ($row) {
-                return (int)$row['gid'];
-            },
-            $rows
+            . 'ORDER BY `nfsGroupMembers`.`ngmGroupID` ASC'
         );
+        $query->execute([':image' => $imageID]);
+        return array_map('intval', $query->fetchAll(\PDO::FETCH_COLUMN));
     }
     /**
      * The primary group, when a group is a temporary sender of an image.
@@ -367,6 +362,8 @@ class ImageSource extends FOGBase
      * @param int $targetGroup The group the files go into.
      * @param int $fromGroupID The group that sends.
      *
+     * @throws \Throwable When the pending captures cannot be read.
+     *
      * @return bool
      */
     public static function pushAllowed(
@@ -388,25 +385,36 @@ class ImageSource extends FOGBase
         );
     }
     /**
-     * May a master still write an image into a group, when the source group has
-     * two masters (#4582)?
+     * May a master start a copy of an image to a node that has none, when the
+     * source group has two masters (#4582)?
      *
-     * False when a capture is pending into the target group, or when one landed
-     * since the compare began. pushAllowed() does not see the second case: the
-     * source group stays the same.
+     * False when a capture is pending into the group of the node, when one lands
+     * now, or when one landed since the compare began. pushAllowed() does not
+     * see the last two: the source group stays the same.
      *
-     * @param int $imageID     The image.
-     * @param int $targetGroup The group the files go into.
-     * @param int $generation  The generation at the start of the compare.
+     * The order closes each gap. A checkout takes the locks before it completes
+     * its task, and keeps them until the new generation is saved. So a capture
+     * that is not pending any more holds the locks, or has raised the generation.
+     *
+     * @param int    $imageID    The image.
+     * @param object $node       The storage node the files go to.
+     * @param string $path       The folder of the image in the image store.
+     * @param int    $generation The generation at the start of the compare.
+     *
+     * @throws \Throwable When the pending captures cannot be read.
      *
      * @return bool
      */
-    public static function fillAllowed(int $imageID, int $targetGroup, int $generation): bool
+    public static function fillAllowed(int $imageID, $node, string $path, int $generation): bool
     {
-        if (in_array($targetGroup, self::pendingCaptureGroupIDs($imageID), true)) {
+        if (in_array((int)$node->storagegroupID, self::pendingCaptureGroupIDs($imageID), true)) {
             return false;
         }
-        // Read second: a capture that landed in between has raised it.
+        $release = StorageNode::lockImageFiles($imageID, (string)$node->ip, $node->ftppath . '/' . $path, 0);
+        if (null === $release) {
+            return false;
+        }
+        $release();
         $rows = self::$DB->query(
             'SELECT `imageGeneration` AS `generation` FROM `images` WHERE `imageID` = :image',
             [],

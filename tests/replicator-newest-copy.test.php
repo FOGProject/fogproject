@@ -876,20 +876,20 @@ copies([13 => $oldImg]);
 list($sent) = cycle(11);
 $t->check('two masters, equal copies: a different copy on a normal node stays ' . json_encode($sent), [] === $sent && $oldImg === held()[13]);
 
-// A copy that stopped part way goes on in the same process, also when a
-// deploy ran in the meantime (it changes no generation). An image has no
-// stored state, so after a restart the part stays, and the log names it.
+// A copy of an image that stopped part way does not go on: the folder can be the
+// one of a capture that just landed. The part stays, and the log names it.
 copies([11 => $newImg, 12 => null, 13 => null, 51 => $newImg]);
 list(, $rep) = cycle(11);
-copies([12 => $part, 13 => $part]);
-list($sent) = cycle(11, $rep);
-$t->check('two masters: the copies that stopped go on ' . json_encode($sent), [12, 13] === $sent && $newImg === held()[12] && $newImg === held()[13]);
-list($sent) = cycle(11, $rep);
-copies([12 => $part]);
-list($sent) = cycle(11, $rep);
-$t->check('two masters: a copy that was complete is not replaced later ' . json_encode($sent), [] === $sent && $part === held()[12]);
-list($sent) = cycle(11);
-$t->check('two masters: a partial image after a restart stays, and the log names it ' . json_encode($sent), [] === $sent && $part === held()[12] && 1 === $line('/img1: not copied to node12,/'));
+foreach (['a part' => $part, 'a capture that lands now, with the old generation' => 'NEW-CAP'] as $what => $has) {
+    copies([12 => $has, 13 => $has]);
+    foreach (['the same process' => $rep, 'a restart' => null] as $when => $daemon) {
+        list($sent) = cycle(11, $daemon);
+        $t->check(
+            "two masters: $what stays ($when), and the log names it " . json_encode($sent),
+            [] === $sent && $has === held()[12] && $has === held()[13] && 1 === $line('/img1: not copied to node12, node13\./')
+        );
+    }
+}
 
 // It began with one master in the group, and then there are two that differ.
 $masters = [11, 51, 81];
@@ -898,44 +898,54 @@ list(, $rep) = cycle(11);
 $masters = [11, 12, 51, 81];
 copies([12 => $oldImg, 13 => $part]);
 list($sent) = cycle(11, $rep);
-$t->check('two masters: a copy from before goes on, and the other master keeps its copy ' . json_encode($sent), [13] === $sent && $newImg === held()[13] && $oldImg === held()[12]);
+$t->check('two masters: a part from before stays, and the other master keeps its copy ' . json_encode($sent), [] === $sent && $part === held()[13] && $oldImg === held()[12]);
 
-// A capture that is queued, or that lands, while the files are compared:
-// nothing is deleted on the other master, and no copy into it starts.
+// A capture that is queued, or that lands, while the pass runs: no copy into the
+// folder that was not there starts.
 $queue = static function () {
     \FOGTest\ImageSource::$pending = [7 => [1]];
 };
-$land = static function () use ($part) {
+$land = static function () {
     \FOGTest\ImageSource::$generation = 4;
-    copies([12 => $part]);
 };
-foreach (['is queued' => $queue, 'lands' => $land] as $what => $capture) {
-    foreach (['new' => null, 'resumed' => $part] as $which => $has) {
-        foreach (['node' => 12, 'group' => 51] as $target => $id) {
-            if ('group' === $target && 'is queued' === $what) {
-                continue;
-            }
-            copies([11 => $newImg, 12 => $newImg, 13 => $newImg, 51 => $newImg, 52 => $newImg, 81 => $newImg]);
-            copies([$id => null]);
-            // The node pass, and the group pass that follows it.
-            list(, $rep) = cycle(11);
-            if ('group' === $target) {
-                list(, $rep) = cycle(11, $rep);
-            }
-            copies([$id => $has]);
-            \FOGTest\ImageSource::$onFill = $capture;
-            $before = held()[$id];
-            list($sent) = cycle(11, 'new' === $which && 'node' === $target ? null : $rep);
-            \FOGTest\ImageSource::$onFill = null;
-            \FOGTest\ImageSource::$generation = 3;
-            $t->check(
-                "two masters: a capture $what during the compare of a $which copy ($target pass): nothing is deleted or sent " . json_encode([$sent, held()[$id]]),
-                [] === $sent && logHas('/the source or a pending capture changed; not copying to node' . $id . ' now/')
-                    && ($before === held()[$id] || ('lands' === $what && $part === held()[$id]))
-            );
-        }
+foreach ([['is queued', $queue, 12], ['lands', $land, 12], ['lands', $land, 51]] as list($what, $capture, $id)) {
+    copies([11 => $newImg, 12 => $newImg, 13 => $newImg, 51 => $newImg, 52 => $newImg, 81 => $newImg]);
+    list(, $rep) = cycle(11);
+    copies([$id => null]);
+    \FOGTest\ImageSource::$onFill = $capture;
+    list($sent) = cycle(11, $rep);
+    \FOGTest\ImageSource::$onFill = null;
+    \FOGTest\ImageSource::$generation = 3;
+    $t->check(
+        "two masters: a capture $what while the pass runs: nothing is sent to node $id " . json_encode($sent),
+        [] === $sent && logHas('/the source or a pending capture changed; not copying to node' . $id . ' now/')
+    );
+}
+
+// The pending captures cannot be read: that is not "none pending". Nothing is
+// deleted or sent, with one master too. At the start, and before the write.
+$break = static function () {
+    \FOGTest\ImageSource::$broken = true;
+};
+foreach ([[11, 12, 51, 81], [11, 51, 81]] as $masters) {
+    foreach (['at the start' => null, 'before the write' => $break] as $when => $later) {
+        $start = [11 => $newImg, 12 => $newImg, 13 => $newImg, 51 => $oldImg, 52 => $newImg, 81 => null];
+        copies($start);
+        list(, $rep) = cycle(11, null, [1 => true, 2 => true, 3 => true]);
+        copies($start);
+        \FOGTest\ImageSource::$broken = null === $later;
+        \FOGTest\ImageSource::$onFill = $later;
+        list($sent) = cycle(11, $rep);
+        \FOGTest\ImageSource::$onFill = null;
+        \FOGTest\ImageSource::$broken = false;
+        $t->check(
+            "the pending captures cannot be read $when, masters " . json_encode($masters) . ' ' . json_encode($sent),
+            [] === $sent && $start === held() && logHas('/img1: (nothing is deleted or copied in this pass|not copying to node\d+ now): could not check whether a capture is pending: tasks table is gone/')
+                && !logHas('/EXCEPTION/')
+        );
     }
 }
+$masters = [11, 12, 51, 81];
 
 // A copy that runs is not stopped.
 copies([11 => $oldImg, 12 => $newImg, 13 => $oldImg, 51 => $newImg]);
@@ -1037,15 +1047,13 @@ foreach (['the parts' => [12 => 'com', 13 => 'comp'], 'a smaller new file' => [1
             && 'refused' === $state(12) && 'refused' === $state(13)
     );
 }
-// In the same process a copy that stopped goes on, but only for the same file.
-foreach ([['h', 'h', [12, 13]], ['', 'h', []], ['', '', []], ['h', 'new', []]] as list($first, $then, $want)) {
-    $snapin(11, [11 => 'complete'], [], $first);
-    $sent = $snapin(11, [11 => 'complete', 12 => 'new', 13 => 'new'], $cut, $then, $snapinRep);
-    $t->check(
-        "a snapin copy that stopped, hash '$first' and then '$then' " . json_encode($sent),
-        $want === $sent && ([] !== $want || 'new' === @file_get_contents("$work/n12/app.msi"))
-    );
-}
+// The same in one process, also when the snapin file did not change.
+$snapin(11, [11 => 'complete'], [], 'h');
+$sent = $snapin(11, [11 => 'complete', 12 => 'com', 13 => 'com'], $cut, 'h', $snapinRep);
+$t->check(
+    'a snapin copy that stopped does not go on ' . json_encode($sent),
+    [] === $sent && 'com' === @file_get_contents("$work/n12/app.msi")
+);
 
 // One master in each group is as before: it replaces.
 $masters = [11, 51, 81];

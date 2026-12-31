@@ -172,15 +172,6 @@ abstract class FOGService extends FOGBase
      */
     private $_masterCopies = [];
     /**
-     * The copies that this process started and did not yet find complete
-     * (#4582): 'procKey|nodeID' => stamp. A copy that stopped goes on, also in
-     * a storage group with two masters. After a restart it does not: nothing
-     * tells then whether the part is from this node.
-     *
-     * @var array
-     */
-    private $_fills = [];
-    /**
      * The newest copy of each sync item and snapin to each target (#4453).
      *
      * 'stateKind|stateItemID|nodeID' => [itemType, procKey, index], the place
@@ -1498,9 +1489,20 @@ abstract class FOGService extends FOGBase
         $imageIDForPush = (int)$Obj->get('id');
         // With two masters a capture can land on a target of the own group too
         // (#4582).
-        $pendingGroups = $guardPush || ($isShared && 'Image' === $objType)
-            ? ImageSource::pendingCaptureGroupIDs($imageIDForPush)
-            : [];
+        try {
+            $pendingGroups = $guardPush || ($isShared && 'Image' === $objType)
+                ? ImageSource::pendingCaptureGroupIDs($imageIDForPush)
+                : [];
+        } catch (\Throwable $e) {
+            self::outall(
+                ' | ' . sprintf(
+                    _('%1$s: nothing is deleted or copied in this pass: could not check whether a capture is pending: %2$s'),
+                    $shownName,
+                    addcslashes($e->getMessage(), "\0..\37\177")
+                )
+            );
+            return;
+        }
         // A non-primary group that holds the newest copy is a temporary
         // sender: it pushes to the primary group's master only, and gives
         // the source back (handBack()) once that copy is confirmed equal.
@@ -1537,12 +1539,23 @@ abstract class FOGService extends FOGBase
         // With two masters a capture can land on the other one, which changes
         // no source: then the generation tells, in the own group too (#4582).
         $guardFill = 'Image' === $objType && $isShared;
-        $pushBlocked = function ($StorageNode, $nodename) use ($guardPush, $guardFill, $generationAtCompare, $imageIDForPush, $myStorageGroupID, $shownName) {
-            $target = (int)$StorageNode->storagegroupID;
-            if ((!$guardPush || ImageSource::pushAllowed($imageIDForPush, $target, (int)$myStorageGroupID))
-                && (!$guardFill || ImageSource::fillAllowed($imageIDForPush, $target, $generationAtCompare))
-            ) {
-                return false;
+        $pushBlocked = function ($StorageNode, $nodename) use ($guardPush, $guardFill, $generationAtCompare, $imageIDForPush, $myFile, $myStorageGroupID, $shownName) {
+            try {
+                if ((!$guardPush || ImageSource::pushAllowed($imageIDForPush, (int)$StorageNode->storagegroupID, (int)$myStorageGroupID))
+                    && (!$guardFill || ImageSource::fillAllowed($imageIDForPush, $StorageNode, (string)$myFile, $generationAtCompare))
+                ) {
+                    return false;
+                }
+            } catch (\Throwable $e) {
+                self::outall(
+                    ' | ' . sprintf(
+                        _('%1$s: not copying to %2$s now: could not check whether a capture is pending: %3$s'),
+                        $shownName,
+                        $nodename,
+                        addcslashes($e->getMessage(), "\0..\37\177")
+                    )
+                );
+                return true;
             }
             self::outall(
                 ' | ' . sprintf(
@@ -1797,18 +1810,14 @@ abstract class FOGService extends FOGBase
                 continue;
             }
             // Two masters (#4582): this target gets the item only when it has
-            // none. A copy that this process started goes on, while the item is
-            // the same. A snapin with no hash can have a new file.
+            // none. A copy that stopped does not go on: its part can be the
+            // folder of a capture that just landed.
             $hold = $isShared || isset($mastersOf[(int)$StorageNode->storagegroupID]);
-            $fillKey = $procKey . '|' . (int)$StorageNode->id;
-            $isOurs = false;
             $mayFill = true;
             if ($hold) {
                 $may = $maySend($StorageNode->id);
                 $mayFill = true === $may;
-                $isOurs = $copyStamp === ($this->_fills[$fillKey] ?? null)
-                    && (!$isSnapin || '' !== (string)$Obj->get('hash'));
-                if (!$mayFill && !$isOurs && !$isOwnMaster) {
+                if (!$mayFill && !$isOwnMaster) {
                     if (false === $may) {
                         $holdTarget($StorageNode);
                     }
@@ -2370,13 +2379,12 @@ abstract class FOGService extends FOGBase
                     $myAddItem = $isSyncItem ? $realAdd : $myAdd;
                 }
             }
-            if ([] === $remotefilescheck && !$mayFill && !$isOurs) {
+            if ([] === $remotefilescheck && !$mayFill) {
                 // Another master can have it too: the next pass knows.
                 $copies[(int)$StorageNode->id] = 'lacks';
                 continue;
             }
-            // Files that are there and are not from a copy of this node that
-            // stopped: they are not replaced, and none is added.
+            // Files that are there are not replaced, and none is added.
             $isKept = $hold && [] !== $remotefilescheck;
             $differs = false;
             // Only the folder in front goes: a folder below the item can have
@@ -2558,7 +2566,7 @@ abstract class FOGService extends FOGBase
                     ) {
                         continue;
                     }
-                    if ($isKept && !$isOurs) {
+                    if ($isKept) {
                         $differs = true;
                         break;
                     }
@@ -2888,8 +2896,7 @@ abstract class FOGService extends FOGBase
                 if ($keepUnsent($filename)) {
                     continue;
                 }
-                // A file that a stopped copy left is shorter than the source.
-                if ($isKept && !($isOurs && $remotesize < $localsize)) {
+                if ($isKept) {
                     $differs = true;
                     break;
                 }
@@ -2989,7 +2996,6 @@ abstract class FOGService extends FOGBase
                 $copies[(int)$StorageNode->id] = $transfer ? 'lacks' : 'same';
             }
             if (!$transfer) {
-                unset($this->_fills[$fillKey]);
                 // Nothing to copy. "All files synced" is true only when no
                 // file was left unconfirmed.
                 if ($allsynced) {
@@ -3229,9 +3235,6 @@ abstract class FOGService extends FOGBase
                 $stdin
             );
             unset($stdin);
-            if (false !== $started) {
-                $this->_fills[$fillKey] = $copyStamp;
-            }
             if (false === $started) {
                 // One line per cause of the refusal (see startTasking()).
                 if (self::START_FAILED_LAUNCH === $this->startFailure) {
