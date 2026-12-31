@@ -688,12 +688,13 @@ $bodyless = static function ($method, $template) use ($send, $note) {
 };
 $bodylessCount = 0;
 $readJobs = [];
-$imageScripts = (static function () use ($send, $note) {
+$imageScripts = (static function () use ($send, $note, $pdo) {
     $path = '/images/{id}/post-download-scripts';
+    $pdo->exec("INSERT INTO `syncPaths` (`spName`, `spPath`) VALUES ('Post-download scripts', 'postdownloadscripts')");
     $read = yield from $send('GET', $path, 1);
     $tag = $read['array']['etag'] ?? '';
     if (200 !== $read['status'] || '' === $tag || $tag !== ($read['headers']['etag'] ?? null)) {
-        $note('image post-download scripts did not provide the assignment ETag');
+        $note('image post-download scripts did not provide the assignment ETag: ' . $read['status'] . ' ' . $read['body']);
         return;
     }
     $body = ['assignments' => []];
@@ -703,7 +704,8 @@ $imageScripts = (static function () use ($send, $note) {
     if (428 !== $missing['status'] || 412 !== $stale['status'] || 200 !== $saved['status']
         || [] !== ($saved['array']['assignments'] ?? null)
     ) {
-        $note('image post-download script replacement did not enforce the assignment ETag');
+        $note('image post-download script replacement did not enforce the assignment ETag: '
+            . $missing['status'] . ', ' . $stale['status'] . ', ' . $saved['status'] . ' ' . $saved['body']);
     }
 })();
 $firmwareMinimums = (static function () use ($send, $note) {
