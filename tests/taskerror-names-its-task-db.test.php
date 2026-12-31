@@ -118,8 +118,8 @@ foreach (['a host' => false, 'a boot token' => true] as $who => $hostless) {
                 200 === $reply['status'] && '##' === $reply['body']
             );
             $t->check(
-                "$who, $type, $label: the log of FOG says why [" . substr($reply['log'], -200) . ']',
-                false !== strpos($reply['log'], 'no longer active')
+                "$who, $type, $label: the log of FOG has the reason, the task and the text [" . substr($reply['log'], -200) . ']',
+                1 === preg_match('/no longer active\. \(task ' . (int)$id . '\): It broke\. \(x\)$/m', $reply['log'])
             );
         }
     }

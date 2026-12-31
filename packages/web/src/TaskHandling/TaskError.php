@@ -171,7 +171,15 @@ class TaskError extends FOGBase
             // replaced it (#4563). A caller that names no task is as before.
             $about = self::_reported('taskid');
             if ('' !== $about && $about !== (string)$Task->get('id')) {
-                throw new \Exception(_('The task this machine started is no longer active.'));
+                // The text can name a real fault, so the log line keeps it.
+                throw new \Exception(
+                    sprintf(
+                        '%s (task %d): %s',
+                        _('The task this machine started is no longer active.'),
+                        (int)$about,
+                        self::_flatten($text)
+                    )
+                );
             }
             // "<MAC> (unregistered)" for a hostless task, the host name
             // otherwise.
