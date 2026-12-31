@@ -1353,7 +1353,13 @@ class RowSnapshot extends FOGBase
                     continue;
                 }
                 self::_lockPluginTable($child);
-                $pluginKey = RecyclePolicy::pluginPointBackKey(RecyclePolicy::pluginKeys($child) ?? []);
+                $pluginKeys = RecyclePolicy::pluginKeys($child);
+                if (null === $pluginKeys) {
+                    // Not "no usable key": the copy would lack these links,
+                    // and nobody would know (#4516).
+                    throw new \PDOException('Unable to read installed plugin constraints');
+                }
+                $pluginKey = RecyclePolicy::pluginPointBackKey($pluginKeys);
                 $key = null === $pluginKey ? [] : [$pluginKey['column']];
             }
             if (1 !== count($key)) {

@@ -1681,7 +1681,7 @@ class UserManagement extends FOGPage
         );
         if (isset($resolved['error'])) {
             self::_oauthRefuse(
-                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                $resolved['code'] ?? HTTPResponseCodes::HTTP_BAD_REQUEST,
                 $resolved['error']
             );
         }
@@ -1707,7 +1707,7 @@ class UserManagement extends FOGPage
         }
         $refusal = TokenIssueForm::refusal($made);
         if (null !== $refusal) {
-            self::_oauthRefuse(HTTPResponseCodes::HTTP_BAD_REQUEST, $refusal);
+            self::_oauthRefuse(TokenIssueForm::refusalCode($made), $refusal);
         }
         if (!is_array($made)) {
             self::_oauthRefuse(

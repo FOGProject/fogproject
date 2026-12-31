@@ -44,6 +44,12 @@ class MachineIdentity extends FOGBase
     const FEATURE = 'directory-join-target-v1';
 
     /**
+     * The most MACs an identity may name, on both enrollment paths. A
+     * longer list is a conflict with no host.
+     */
+    const MAX_MACS = 64;
+
+    /**
      * Did the request declare the directory identity feature?
      *
      * @param array $body the decoded JSON body
@@ -61,7 +67,7 @@ class MachineIdentity extends FOGBase
      * Unlike the legacy MAC resolver, it never votes between different
      * hosts by itself: any disagreement is a conflict, with two exceptions.
      * A MAC host whose stored serial proves it is a different machine does
-     * not count (choose()). MACs of several hosts are settled by SMBIOS when it names a
+     * not count (choose()). SMBIOS settles MACs of several hosts when it names a
      * host that they tie on, or the one that they name (_macsAllow()), and
      * the reported serial does not contradict that host (#4506).
      *
@@ -296,11 +302,11 @@ class MachineIdentity extends FOGBase
      * @param mixed $macs the MAC list from the identity block
      *
      * @return array|null host id => host id, or null when the list is not
-     *                    a list of at most 64 valid MACs
+     *                    a list of at most MAX_MACS valid MACs
      */
     public static function macHostIDs($macs)
     {
-        if (!is_array($macs) || count($macs) > 64) {
+        if (!is_array($macs) || count($macs) > self::MAX_MACS) {
             return null;
         }
         $hosts = [];

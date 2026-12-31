@@ -4050,6 +4050,7 @@ final class RouteRead extends FOGBase
         try {
             $vars = self::_classVars((string)$class);
         } catch (\Throwable $e) {
+            // The fields stay sealed, so no plain secret goes out.
             return $row;
         }
         foreach ((array)($vars['sealedFields'] ?? []) as $field) {

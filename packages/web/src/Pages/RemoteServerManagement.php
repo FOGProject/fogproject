@@ -772,6 +772,9 @@ class RemoteServerManagement extends FOGPage
         }
         try {
             $row = self::_serverRow($id);
+        } catch (\PDOException $e) {
+            // A fault is not an absent row.
+            $this->_jsonExit(500, ['status' => self::databaseFault('remote server versions', $e)]);
         } catch (\Exception $e) {
             $this->_jsonExit(404, ['status' => _('No such server.')]);
         }

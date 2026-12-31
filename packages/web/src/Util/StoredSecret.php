@@ -279,14 +279,15 @@ class StoredSecret
     /**
      * The stored form of a value that is about to be written.
      *
-     * @param mixed $value The plain value, or a value already sealed.
+     * @param mixed  $value The plain value, or a value already sealed.
+     * @param string $where The setting or the column it is for, for the log.
      *
      * @throws \InvalidArgumentException A sealed value this key does not open,
      *                                   while the key is usable.
      *
      * @return string
      */
-    public static function seal($value): string
+    public static function seal($value, string $where = ''): string
     {
         $value = (string)$value;
         if ('' === $value) {
@@ -313,7 +314,11 @@ class StoredSecret
             return $value;
         }
         $sealed = self::_sealText($value);
-        return null === $sealed ? $value : $sealed;
+        if (null === $sealed) {
+            self::_logNotSealed($where);
+            return $value;
+        }
+        return $sealed;
     }
 
     /**
@@ -336,13 +341,15 @@ class StoredSecret
      */
     public static function sealFor(string $table, string $column, $value): string
     {
-        $stored = self::seal($value);
+        $stored = self::seal($value, "$table.$column");
         if ($stored === (string)$value || !self::isSealed($stored)) {
             return $stored;
         }
         try {
             $width = self::_width(DatabaseManager::getLink(), $table, $column);
         } catch (\Throwable $e) {
+            // Keep the sealed text when the width is unknown. Plain text would
+            // expose the secret.
             return $stored;
         }
         if (null !== $width && strlen($stored) > $width) {
@@ -617,6 +624,8 @@ class StoredSecret
         try {
             return (string)FOGBase::getSetting(self::CANARY_SETTING);
         } catch (\Throwable $e) {
+            // An unreadable canary counts as none, so the key file alone
+            // decides. "Not usable" would make seal() store plain text.
             return '';
         }
     }
@@ -651,6 +660,12 @@ class StoredSecret
     {
         $sealed = self::_sealText(self::CANARY_PLAIN);
         if (null === $sealed) {
+            self::_logOnce(
+                'encrypt-canary',
+                self::CANARY_SETTING . ', the value that tests ' . self::KEY_FILE
+                . ', was not stored: the key could not be read, or openssl failed.'
+                . ' The next schema update tries again.'
+            );
             return;
         }
         try {
@@ -725,6 +740,7 @@ class StoredSecret
                 }
                 $sealed = self::_sealText($plain);
                 if (null === $sealed) {
+                    self::_logNotSealed("$table.$column");
                     continue;
                 }
                 if (strlen($sealed) > $width) {
@@ -783,6 +799,24 @@ class StoredSecret
             "width-$table-$column",
             "The column $table.$column is too narrow for a sealed value;"
             . ' its values stay plain.'
+        );
+    }
+
+    /**
+     * One log line for a value that the key was there for, and that still did
+     * not encrypt: it is stored as plain text. The line never has the value.
+     *
+     * @param string $where The setting or the column, or '' when not known.
+     *
+     * @return void
+     */
+    protected static function _logNotSealed(string $where): void
+    {
+        self::_logOnce(
+            "encrypt-$where",
+            'A secret' . ('' === $where ? '' : " of $where")
+            . ' was not sealed and stays plain: ' . self::KEY_FILE
+            . ' could not be read, or openssl failed. The next schema update tries again.'
         );
     }
 
@@ -850,6 +884,11 @@ class StoredSecret
             );
             $locations = $stmt->fetchAll(\PDO::FETCH_COLUMN);
         } catch (\Throwable $e) {
+            self::_logOnce(
+                'sweep-plugins',
+                'The stored secrets of plugins were not sealed: the plugin list was not read: '
+                . $e->getMessage()
+            );
             return $targets;
         }
         foreach ($locations as $location) {

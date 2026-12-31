@@ -4965,7 +4965,7 @@ abstract class FOGBase
         // seal() throws InvalidArgumentException for a sealed value that
         // this server's key does not open.
         if (StoredSecret::isSecretSetting($key)) {
-            $value = StoredSecret::seal($value);
+            $value = StoredSecret::seal($value, $key);
         }
         $result = (new SettingManager())->update(
             ['name' => $key],
@@ -6666,7 +6666,7 @@ abstract class FOGBase
                 // opens whichever value won the race.
                 self::$DB->escape(
                     StoredSecret::isSecretSetting($key)
-                        ? StoredSecret::seal($candidate)
+                        ? StoredSecret::seal($candidate, $key)
                         : $candidate
                 ),
                 self::$DB->escape($category)

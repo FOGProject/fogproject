@@ -78,10 +78,12 @@ final class NodeShares extends FOGBase
     const STALE_SECONDS = 600;
     /**
      * Why a user cannot switch the shares of a machine, see refusal(): a
-     * record of it is outside the scope, or its records changed.
+     * record of it is outside the scope, its records changed, or the database
+     * could not say.
      */
     const OUT_OF_SCOPE = 'scope';
     const CHANGED = 'changed';
+    const UNREADABLE = 'unreadable';
     /**
      * What an administrator can ask for. Each is also the state that ends
      * the wish.
@@ -541,11 +543,12 @@ final class NodeShares extends FOGBase
      * report, so that a record that was moved away for a moment does not hide
      * the others.
      *
-     * A failed query refuses.
+     * A failed query refuses too. It has its own reason, so that nobody reads
+     * a fault as a missing permission (#4504).
      *
      * @param int $node The node record.
      *
-     * @return array [OUT_OF_SCOPE, CHANGED or '', the records for wish()]
+     * @return array [OUT_OF_SCOPE, CHANGED, UNREADABLE or '', the records for wish()]
      */
     public static function refusal(int $node): array
     {
@@ -560,7 +563,8 @@ final class NodeShares extends FOGBase
             $changed = count(array_diff(array_column($rows, 'nshMachine'), [implode(',', $machine)])) > 0;
             return [$changed ? self::CHANGED : '', $machine];
         } catch (\Throwable $error) {
-            return [self::OUT_OF_SCOPE, []];
+            self::logFault("The machine of storage node $node could not be read: " . $error->getMessage());
+            return [self::UNREADABLE, []];
         }
     }
 

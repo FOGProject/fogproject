@@ -1999,6 +1999,7 @@ eval(
     . \FogTestHarness::liftMethod($queueSrc, '_connectNode') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_moveUpload') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_asideGeneration') . "\n"
+    . \FogTestHarness::liftMethod($queueSrc, '_isKept') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_keptCopies') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_isImageFolder') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_byAge') . "\n"
