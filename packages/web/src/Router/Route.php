@@ -15408,6 +15408,9 @@ class Route extends FOGBase
                         );
                     }
                 }
+                // A MAC that another request stores after this check stays
+                // with its host too (#4508).
+                $class->keepMacOwners();
                 if (isset($vars->mac)) {
                     $vars->macs = array_merge(
                         (array)$vars->mac,
@@ -16091,12 +16094,26 @@ class Route extends FOGBase
                     $site = self::_newObjectSite($classname, $vars);
                     // Store the data and recreate.
                     // If failed present so.
-                    if ($class->save()) {
+                    try {
+                        $saved = $class->save();
+                    } catch (DuplicateKey $e) {
+                        // The primary MAC, taken after the check.
+                        if ('host' === $classname && $e->isHostMac()) {
+                            throw DuplicateKey::hostMac(self::_macField($vars, $class->get('mac')));
+                        }
+                        throw $e;
+                    }
+                    if ($saved) {
                         $id = $class->get('id');
                         Site::addNewMember($classname, $id, $site);
                         $class = new $class($id);
                         if ('host' === $classname && !empty($vars->macs)) {
-                            $class->addMAC($vars->macs);
+                            $class->addMacsOrRefuse(
+                                (array)$vars->macs,
+                                function ($mac) use ($vars) {
+                                    return self::_macField($vars, $mac);
+                                }
+                            );
                         }
                         // A group's grants need its id; see the group arm of
                         // _applyCreateAssociations() (#2395).
@@ -16143,6 +16160,28 @@ class Route extends FOGBase
             self::_refuseBadReference($classname, $classVars, $vars, $e);
             self::_sendWriteCaught($e);
         }
+    }
+    /**
+     * The field of a create that carried a MAC.
+     *
+     * For the refusal of a MAC that another request stored between the check
+     * and the write (#4508): it names the field, as the check does.
+     *
+     * @param object $vars The body, after _applyCreateAssociations().
+     * @param mixed  $mac  The taken MAC.
+     *
+     * @return string
+     */
+    private static function _macField($vars, $mac)
+    {
+        // `macs` holds the MACs of the other two by now, so it is not asked.
+        foreach (['primac', 'mac'] as $name) {
+            $sent = array_map('strval', Host::parseMacList((array)($vars->$name ?? [])));
+            if (in_array(Host::macToLower((string)$mac), $sent, true)) {
+                return $name;
+            }
+        }
+        return 'macs';
     }
     /**
      * Answers a create that hit a unique key: 409 resource.duplicate (#2756).
@@ -20193,6 +20232,81 @@ class Route extends FOGBase
         return $removeItems;
     }
     /**
+     * Deletes the rows that belong to these ids, with DELETEMASS_API.
+     *
+     * Inside a delete: the caller raises $_deleteDepth.
+     *
+     * @param string $classname The lowercased class name; a listener can change it.
+     * @param array  $itemIDs   The ids about to be deleted; a listener can change them.
+     *
+     * @return void
+     */
+    private static function _deleteDependents(&$classname, &$itemIDs)
+    {
+        $removeItems = self::_withSiteCleanup(
+            self::_removeItemsFor($classname, $itemIDs),
+            $classname,
+            $itemIDs
+        );
+
+        self::$HookManager->processEvent(
+            'DELETEMASS_API',
+            [
+                'classname' => &$classname,
+                'itemIDs' => &$itemIDs,
+                'removeItems' => &$removeItems
+            ]
+        );
+        foreach ((array)$removeItems as $item => &$vals) {
+            Route::deletemass(
+                $item,
+                $vals
+            );
+            unset($vals);
+        }
+    }
+    /**
+     * The rest of deletemass() for a host whose row is gone already (#4508).
+     *
+     * Host::removeHalfMade() deletes the row under a lock. Then this fires the
+     * events of a host delete, and deletes what a server without the foreign
+     * keys still has of the host. The DESTROY_HOST listener gets the object
+     * with the fields it holds; its rows are gone.
+     *
+     * A host whose row is still there, or cannot be read, keeps everything.
+     *
+     * @param Host $Host The host, with its id.
+     *
+     * @throws \Exception when a delete fails or a listener throws
+     *
+     * @return void
+     */
+    public static function hostRemoved(Host $Host)
+    {
+        $classname = 'host';
+        $itemIDs = [(int)$Host->get('id')];
+        $rows = self::$DB->query(
+            'SELECT COUNT(*) AS `n` FROM `hosts` WHERE `hostID` = :id',
+            [],
+            [':id' => $itemIDs[0]]
+        )->fetch()->get('n');
+        if (!is_numeric($rows) || (int)$rows > 0) {
+            self::logFault(
+                sprintf('Host %d is not deleted, so its rows stay', $itemIDs[0])
+            );
+            return;
+        }
+        self::asValue(static function () use (&$classname, &$itemIDs, &$Host) {
+            self::$_deleteDepth++;
+            try {
+                self::$HookManager->processEvent('DESTROY_HOST', ['Host' => &$Host]);
+                self::_deleteDependents($classname, $itemIDs);
+            } finally {
+                self::$_deleteDepth--;
+            }
+        });
+    }
+    /**
      * Issues the DELETE itself, and turns a refusal into a 409.
      *
      * @param array  $classVars  The class's reflected variables.
@@ -20654,33 +20768,10 @@ class Route extends FOGBase
                     ? HardwareModel::pinnedHostIDs((array)$itemIDs)
                     : [];
                 self::_fireDestroyEvents($classname, $itemIDs);
-                $removeItems = self::_removeItemsFor($classname, $itemIDs);
-
                 if (count($whereItems ?: []) < 1) {
                     $whereItems = self::getsearchbody($classname);
                 }
-
-                $removeItems = self::_withSiteCleanup(
-                    $removeItems,
-                    $classname,
-                    $itemIDs
-                );
-
-                self::$HookManager->processEvent(
-                    'DELETEMASS_API',
-                    [
-                        'classname' => &$classname,
-                        'itemIDs' => &$itemIDs,
-                        'removeItems' => &$removeItems
-                    ]
-                );
-                foreach ((array)$removeItems as $item => &$vals) {
-                    Route::deletemass(
-                        $item,
-                        $vals
-                    );
-                    unset($vals);
-                }
+                self::_deleteDependents($classname, $itemIDs);
 
                 return self::_deleteRows(
                     $classVars,
@@ -21489,7 +21580,7 @@ class Route extends FOGBase
             && count(Host::parseMacList((array)$vars->macs)) > 0
             && count($classes->data) > 1
         ) {
-            throw new DuplicateKey('hostMAC', 'hmMAC', ['hmMAC'], ['macs']);
+            throw DuplicateKey::hostMac('macs');
         }
         // A rename or a description change of sites the caller may not
         // manage is refused once, for every site the loop below will save,

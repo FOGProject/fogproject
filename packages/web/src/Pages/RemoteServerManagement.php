@@ -22,6 +22,7 @@ use FOG\Items\Image;
 use FOG\Items\RemoteImage;
 use FOG\Items\RemoteServer;
 use FOG\Items\Site;
+use FOG\Managers\GroupManager;
 use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
 use FOG\Router\HTTPResponseCodes;
@@ -1405,7 +1406,9 @@ class RemoteServerManagement extends FOGPage
             // that the host import then refuses as a duplicate.
             $groups[0] = $relink($groups[0], ['hosts' => []] + $siteSet);
             // Both imports or neither: a refused host import (a site rule)
-            // must not leave the group behind.
+            // must not leave the group behind, and a group that was not
+            // stored must not leave its hosts. A host row that fails alone
+            // does not stop the others.
             $messages = self::$DB->transaction(
                 function () use ($groups, $hosts) {
                     $messages = [];
@@ -1438,8 +1441,14 @@ class RemoteServerManagement extends FOGPage
                         }
                         // Each import's answer starts with its counts
                         // (#3165), so say which import they belong to.
-                        $messages[] = ('group' === $class ? _('Groups') : _('Hosts'))
+                        $message = ('group' === $class ? _('Groups') : _('Hosts'))
                             . ': ' . (string)($answer['msg'] ?? $answer['warning'] ?? '');
+                        // The group row failed, and no group with its name was
+                        // here before: the hosts have nothing to join (#4508).
+                        if ('group' === $class && !(new GroupManager())->exists($rows[0]['name'])) {
+                            throw new \Exception($message, HTTPResponseCodes::HTTP_BAD_REQUEST);
+                        }
+                        $messages[] = $message;
                     }
                     return $messages;
                 }

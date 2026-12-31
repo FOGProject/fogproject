@@ -318,6 +318,9 @@ class FogFakeDb
      */
     public $errorCode = false;
 
+    /** @var array|null The errorInfo of the last failure, as in PDODB. */
+    public $lastErrorInfo = null;
+
     /**
      * An error fetch() records, the way PDODB::fetch() does when the read
      * fails after query() succeeded. False: fetch() never fails.
@@ -446,6 +449,28 @@ class FogFakeDb
     public function retryTransaction(callable $work)
     {
         return $this->transaction($work);
+    }
+
+    /**
+     * PDODB::savepointTransaction(), without the savepoint.
+     *
+     * @param callable $work does the writes; its return value is returned
+     *
+     * @return mixed
+     */
+    public function savepointTransaction(callable $work)
+    {
+        return $this->transaction($work);
+    }
+
+    /**
+     * PDODB::lostTransaction(): no server here can end a transaction.
+     *
+     * @return null
+     */
+    public function lostTransaction()
+    {
+        return null;
     }
 
     /**

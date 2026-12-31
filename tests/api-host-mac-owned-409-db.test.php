@@ -13,6 +13,7 @@
  *
  *  - create with `macs`, `mac` or `primac` that another host owns: 409, the
  *    field is named, no host row is written, the owner keeps the MAC;
+ *  - create, and another request stores the MAC after the check: the same;
  *  - edit that adds an owned MAC, or sets an owned `primac`: 409, the owner
  *    and the edited host are unchanged (no partial write);
  *  - join (PUT /host/join) that adds an owned MAC: 409;
@@ -104,6 +105,38 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $r = $req('POST', $prefix . '/host', json_encode(['name' => 'new-mixed', 'primac' => $mac(), 'macs' => [$mac(), $ownerMac]]));
     $t->check("$label create: one owned MAC among free ones answers 409 naming macs", $is409($r, 'macs'));
     $t->check("$label create: and writes no host row", $hostsBefore === $count('hosts'));
+
+    // Another request stores the MAC after the check, on its own connection,
+    // just before the create writes it (#4508): the same answer.
+    $rows = $dump('hosts') . $dump('hostMAC');
+    foreach (['primac' => 0, 'mac' => 0, 'macs' => 0, 'macs beside primac' => 1, 'mac beside primac' => 1] as $case => $skip) {
+        $field = explode(' ', $case)[0];
+        $raced = $mac();
+        $sent = [$field => 'macs' === $field ? [$raced, $mac()] : $raced];
+        if ($skip > 0) {
+            $sent['primac'] = $mac();
+        }
+        $r = $req('POST', $prefix . '/host', json_encode(['name' => 'race'] + $sent), [
+            'SNAP_RACE_MATCH' => '/INSERT INTO `hostMAC`/',
+            'SNAP_RACE_SKIP' => (string)$skip,
+            'SNAP_RACE_SQL' => "INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`) VALUES ($owner, '$raced')",
+            'SNAP_RACE_OWN_CONN' => '1',
+        ]);
+        $t->check("$label create, race for $case: answers 409 naming $field (got {$r['status']})", $is409($r, $field));
+        $t->check("$label create, race for $case: the other host keeps it", in_array($raced, $macsOf($owner), true));
+        $pdo->exec("DELETE FROM `hostMAC` WHERE `hmMAC` = '$raced'");
+        $t->check("$label create, race for $case: no host is left behind", $rows === $dump('hosts') . $dump('hostMAC'));
+        $pdo->exec("DELETE FROM `hosts` WHERE `hostName` = 'race'");
+        $pdo->exec('DELETE FROM `hostMAC` WHERE `hmHostID` NOT IN (SELECT `hostID` FROM `hosts`)');
+    }
+    // One MAC sent in two fields, in two spellings, is not taken.
+    $twice = $mac();
+    $r = $req('POST', $prefix . '/host', json_encode(['name' => 'twice', 'primac' => $twice, 'macs' => [strtoupper($twice)]]));
+    $t->check("$label create: the same MAC twice answers 2xx (got {$r['status']})", $r['status'] >= 200 && $r['status'] < 300);
+    $id = (int)$pdo->query("SELECT `hostID` FROM `hosts` WHERE `hostName` = 'twice'")->fetchColumn();
+    $t->check("$label create: the same MAC twice is stored once", [$twice] === $macsOf($id));
+    $pdo->exec("DELETE FROM `hostMAC` WHERE `hmHostID` = $id");
+    $pdo->exec("DELETE FROM `hosts` WHERE `hostID` = $id");
 
     // edit ------------------------------------------------------------------
     $editMac = $mac();

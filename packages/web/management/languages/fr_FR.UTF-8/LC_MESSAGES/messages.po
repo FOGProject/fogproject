@@ -976,6 +976,10 @@ msgstr ""
 msgid "A LDAP setup already exists with this name!"
 msgstr "Une configuration LDAP existe déjà sous ce nom !"
 
+#, fuzzy
+msgid "A MAC address could not be stored."
+msgstr "Impossible de lire l’archive."
+
 msgid "A MAC address for IPv4, a DUID for IPv6, as hex bytes joined by \":\" or \"-\"."
 msgstr ""
 
@@ -1344,6 +1348,10 @@ msgstr "%s nécessite plus d'un hôte"
 #, fuzzy
 msgid "A part of the folder on this node could not be read"
 msgstr "Impossible de joindre le fournisseur d'identité"
+
+#, fuzzy
+msgid "A part of the work could not be undone, so nothing was saved. The fault log has the details."
+msgstr "La base de données a refusé la mise à jour ; rien n'a été modifié."
 
 msgid "A partial update: only the fields sent change. A new URL is checked again by the URL guard. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
 msgstr ""
@@ -6520,6 +6528,9 @@ msgid "FOG cannot tell whether %1$s and %2$s (storage node %3$s) are one machine
 msgstr ""
 
 msgid "FOG cannot tell which upload is the new capture. It keeps the previous image. Cancel this task and create a new one."
+msgstr ""
+
+msgid "FOG could not check which hosts have these MAC addresses. Please try again."
 msgstr ""
 
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
@@ -14084,6 +14095,9 @@ msgstr "La mise à jour du rôle a échoué !"
 msgid "Registration profile updated!"
 msgstr "Tous les contrôles d'accès"
 
+msgid "Registration stopped: another host has the MAC address of this computer."
+msgstr ""
+
 #, fuzzy
 msgid "Registry value"
 msgstr "Échec de la destruction"
@@ -14237,6 +14251,10 @@ msgstr "%1$d hôte(s) retiré(s) de %2$d groupe(s)."
 #, fuzzy
 msgid "Removed On"
 msgstr "Supprimé"
+
+#, fuzzy
+msgid "Removed a new host that could not be completed"
+msgstr "n'a pas pu être terminé"
 
 #. translators: %1$d row count, %2$s group name,
 #. %3$s per-table breakdown
@@ -18957,6 +18975,9 @@ msgid "The networks of registration profile %s decide where this entry shows."
 msgstr ""
 
 msgid "The new groups are in no site. You cannot see them until an administrator puts them in a site that you are in."
+msgstr ""
+
+msgid "The new host stays, because FOG could not remove it safely. Check it in the host list."
 msgstr ""
 
 #, fuzzy

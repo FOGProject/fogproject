@@ -27,6 +27,7 @@ use FOG\Auth\SiteScope;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Boot\SecureBootState;
+use FOG\Exception\DuplicateKey;
 use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\Architecture;
@@ -2321,6 +2322,14 @@ class HostManagement extends FOGPage
                 }
                 // Before the insert, so a refused post creates nothing.
                 $this->assertPostedSiteAllowed('host');
+                try {
+                    self::$Host->addPriMAC($MAC);
+                } catch (DuplicateKey $e) {
+                    // The lookup above does not see a MAC that waits for
+                    // approval on another host. The text is the one that
+                    // savePlainInsert() gives for a taken value.
+                    throw new \Exception(_('Add host failed!') . ' ' . $e->sentence());
+                }
                 self::$Host
                     ->set('name', $host)
                     ->set('description', $description)
@@ -2333,7 +2342,9 @@ class HostManagement extends FOGPage
                     ->set('efiexit', $efiBootTypeExit)
                     ->set('productKey', $productKey)
                     ->set('enforce', $enforce)
-                    ->addPriMAC($MAC)
+                    // A MAC that another request stores first stays with its
+                    // host (#4508).
+                    ->keepMacOwners()
                     ->setAD(
                         $useAD,
                         $domain,
