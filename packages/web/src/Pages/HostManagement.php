@@ -5018,9 +5018,11 @@ class HostManagement extends FOGPage
         }
         // save(), not a manager update, so the approval is in the audit trail.
         if (!$this->obj->set('sec_vouched', 1)->save()) {
-            HTTPResponseCodes::breakHead(
+            // jsonSend() adds the reference to this 500 (#4640).
+            header('Content-type: application/json');
+            self::jsonSend(
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
-                json_encode([
+                (string)json_encode([
                     'error' => _('The approval could not be saved.'),
                     'title' => _('Approve FOG Client Fail')
                 ])
@@ -8049,8 +8051,9 @@ class HostManagement extends FOGPage
             $code = (int)$e->getCode();
             $body = ['error' => $e->getMessage()];
         } catch (\Exception $e) {
+            Problem::logInternal($e, 'software removal picker');
             $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
-            $body = ['error' => _('The software package picker could not be loaded.')];
+            $body = ['error' => Problem::genericText()];
         }
         $this->jsonSend($code, json_encode($body, JSON_INVALID_UTF8_SUBSTITUTE));
     }
@@ -8098,8 +8101,9 @@ class HostManagement extends FOGPage
             $code = (int)$e->getCode();
             $body = ['error' => $e->getMessage()];
         } catch (\Exception $e) {
+            Problem::logInternal($e, 'software removal');
             $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
-            $body = ['error' => _('The software removal could not be scheduled.')];
+            $body = ['error' => Problem::genericText()];
         }
         $this->jsonSend($code, json_encode($body));
     }
@@ -10382,13 +10386,17 @@ class HostManagement extends FOGPage
                 } else {
                     $Group->addHost($hosts);
                 }
-                if (!$Group->save()) {
-                    throw new \Exception(
-                        sprintf(
-                            _('Could not update the group "%s"'),
-                            $Group->get('name')
-                        )
-                    );
+                // save() throws on a refused write of the hosts (#4640).
+                $failText = sprintf(
+                    _('Could not update the group "%s"'),
+                    $Group->get('name')
+                );
+                try {
+                    if (!$Group->save()) {
+                        throw new ServerFault($failText);
+                    }
+                } catch (\Exception $e) {
+                    throw self::pageWriteFault($e, $failText, 'group hosts');
                 }
                 $touched[] = $Group->get('name');
             }

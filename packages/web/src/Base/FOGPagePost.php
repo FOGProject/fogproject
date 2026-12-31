@@ -86,6 +86,34 @@ trait FOGPagePost
     }
 
     /**
+     * Turns a database error from a page write into a server fault (#4640).
+     *
+     * The three marks are the ones of FOGBase::taskFailureText(). The cause
+     * goes to the log, and the answer is the page's own text. Any other
+     * exception is a refusal and comes back as it is.
+     *
+     * @param \Exception $e     What stopped the write.
+     * @param string     $text  The text for the page.
+     * @param string     $label Where it happened, for the log.
+     *
+     * @return \Exception
+     */
+    protected static function pageWriteFault(\Exception $e, string $text, string $label): \Exception
+    {
+        $message = $e->getMessage();
+        $database = !$e instanceof DuplicateKey
+            && ($e instanceof \PDOException
+            || false !== strpos($message, 'SQLSTATE')
+            || false !== strpos($message, '"code":"server.'));
+        if (!$database) {
+            return $e;
+        }
+        Problem::logInternal(self::faultText($message), $label);
+
+        return new ServerFault($text, 0, $e);
+    }
+
+    /**
      * A warning an edit handler wants shown with its success (see
      * handleEditPost()). Empty means none.
      *
@@ -628,6 +656,23 @@ trait FOGPagePost
     }
 
     /**
+     * Whether an exception is an error of the database, so that its text can
+     * hold a statement.
+     *
+     * A plugin can throw the text of the driver as a plain exception, so the
+     * text is a mark too, as in taskFailureText().
+     *
+     * @param \Throwable $e The exception.
+     *
+     * @return bool
+     */
+    protected static function isDatabaseError(\Throwable $e): bool
+    {
+        return $e instanceof \PDOException
+            || false !== strpos($e->getMessage(), 'SQLSTATE');
+    }
+
+    /**
      * Sends the answer of a refused or failed write, as JSON, and exits.
      *
      * The body is {error: <message>, title: <title>}. With no $code the
@@ -658,8 +703,10 @@ trait FOGPagePost
         // The text of a database error holds the statement. It goes to the
         // fault log and the audit row; the page gets a plain phrase (#3490).
         $error = $e->getMessage();
-        if ($e instanceof \PDOException) {
+        if (self::isDatabaseError($e)) {
             self::logFault($title . ': ' . $error);
+            // The reference of the answer finds this entry (#4630).
+            Problem::logInternal(self::faultText($error), 'sendFail');
             $error = _('The database reported an error. The fault log has the details.');
         }
         static::jsonSend(
@@ -821,6 +868,7 @@ trait FOGPagePost
                 ]
             );
         } catch (\Exception $e) {
+            $e = self::pageWriteFault($e, Problem::genericText(), $hookBase);
             // A ServerFault from below the build closure (siteAddPost's
             // failed write) is the server's fault, as on the edit path.
             if ($e instanceof ServerFault) {
@@ -992,6 +1040,7 @@ trait FOGPagePost
             }
             $msg = json_encode($body);
         } catch (\Exception $e) {
+            $e = self::pageWriteFault($e, Problem::genericText(), $hookBase);
             // A ServerFault comes from below the build closure, which cannot
             // reach the flag, so the flag is set here.
             if ($e instanceof ServerFault) {
@@ -1113,13 +1162,26 @@ trait FOGPagePost
         if ('Site' === $ownerClass) {
             Site::assertCanManage($ownerIDs, 'site.edit');
         }
+        // A failed read or write of one owner must not answer a success
+        // (#4640). The owners stored before it stay stored.
+        $failText = _('The change was not saved for every selected item.');
         foreach ($ownerIDs as $ownerID) {
-            $owner = self::getClass($ownerClass, $ownerID);
-            if (!$owner->isValid()) {
-                continue;
+            try {
+                $owner = self::getClass($ownerClass, $ownerID);
+                if (!$owner->isValid()) {
+                    // An owner that is gone is skipped. A failed read is not.
+                    if (self::$DB->error) {
+                        throw self::statementRefused();
+                    }
+                    continue;
+                }
+                $owner->{$method}([$subjectID]);
+                if (!$owner->save()) {
+                    throw new ServerFault($failText);
+                }
+            } catch (\Exception $e) {
+                throw self::pageWriteFault($e, $failText, 'association');
             }
-            $owner->{$method}([$subjectID]);
-            $owner->save();
         }
     }
 

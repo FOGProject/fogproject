@@ -21,6 +21,7 @@ use FOG\Base\FOGBase;
 use FOG\Base\FOGPage;
 use FOG\Boot\FosTlsPin;
 use FOG\Db\Mysqldump;
+use FOG\Exception\ServerFault;
 use FOG\Exception\UploadException;
 use FOG\Items\Image;
 use FOG\Items\OAuthClient;
@@ -4461,9 +4462,13 @@ class FOGConfigurationPage extends FOGPage
                     'description',
                     'category'
                 ];
-                if (!$SettingMan->insertBatch($insert_fields, $items)) {
-                    $serverFault = true;
-                    throw new \Exception(_('Settings update failed!'));
+                // insertBatch() throws on a database error (#4640).
+                try {
+                    $SettingMan->insertBatch($insert_fields, $items);
+                } catch (\Exception $e) {
+                    $fault = self::pageWriteFault($e, _('Settings update failed!'), 'settings');
+                    $serverFault = $fault instanceof ServerFault;
+                    throw $fault;
                 }
                 // This saver writes globalSettings directly (insertBatch /
                 // Setting->save()) rather than through setSetting(), so
