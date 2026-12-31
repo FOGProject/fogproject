@@ -63,8 +63,21 @@ class DupFakeSsh
     public function connect($a = '', $port = 22)
     {
         $this->note('connect');
+        // SNAP_SSH_CONNECTS: how many connections the node takes in one
+        // request. The next one is refused.
+        $most = (int)getenv('SNAP_SSH_CONNECTS');
 
-        return true;
+        return $most < 1 || $most >= count(preg_grep('/^connect$/', file($this->log, FILE_IGNORE_NEW_LINES)));
+    }
+
+    public function failureText(string $text): string
+    {
+        return $text;
+    }
+
+    public function isGone($path)
+    {
+        return !$this->exists($path);
     }
 
     public function sftp()
@@ -147,7 +160,13 @@ class DupFakeSsh
     public function unlinkFile($path)
     {
         $this->note('unlink ' . $path);
-        if ($this->isFolder($path)) {
+        // SNAP_SSH_FAIL_UNLINK: the node refuses the delete, by an answer of
+        // false (false) or by an exception (throw).
+        $fail = (string)getenv('SNAP_SSH_FAIL_UNLINK');
+        if ('throw' === $fail) {
+            throw new \RuntimeException('unlink broke');
+        }
+        if ('false' === $fail || $this->isFolder($path)) {
             return false;
         }
         $files = $this->files();
@@ -609,6 +628,36 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     );
     $setFiles([]);
 
+    // The temporary file of a refused create stays on the node: the answer is
+    // the same 409, and one log line names the node and the path (#4501).
+    // Each case: the environment, and the reason in the line.
+    foreach (
+        [
+            'it is removed' => [[], null],
+            'the node refuses the delete' => [['SNAP_SSH_FAIL_UNLINK' => 'false'], ''],
+            'the delete throws' => [['SNAP_SSH_FAIL_UNLINK' => 'throw'], 'unlink broke'],
+            'the node takes no second connection' => [['SNAP_SSH_CONNECTS' => '1'], 'the SSH connection failed'],
+        ] as $what => list($env, $why)
+    ) {
+        $pdo->exec('DELETE FROM `snapins`');
+        $setFiles([]);
+        $rival = $random('stays-');
+        $file = $random('stays-') . '.bin';
+        $r = $upload($prefix, $rival, $file, ['name' => $rival, 'file' => 'rival.bin'], [], $env);
+        $left = array_keys($getFiles());
+        $lines = array_values(preg_grep('/temporary file of a snapin upload/', explode("\n", $r['log'])));
+        $t->check("$label createwithfile, temporary file, $what: 409 [" . $r['status'] . ']', 409 === $r['status']);
+        $t->check(
+            "$label createwithfile, temporary file, $what: " . (null === $why ? 'no file and no line' : 'one line names the node, the path and the reason')
+            . ' [' . implode(' | ', $lines) . ']',
+            null === $why
+                ? [] === $left && [] === $lines
+                : 1 === count($left) && 1 === count($lines) && false !== strpos($lines[0], 'node1')
+                    && false !== strpos($lines[0], $left[0]) && ('' === $why || false !== strpos($lines[0], $why))
+        );
+    }
+    $setFiles([]);
+
     // No rival: the create still works, and the upload takes the place of a
     // file no snapin row names, through a temporary name.
     $pdo->exec('DELETE FROM `snapins`');
@@ -745,6 +794,25 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
         "$label uploadsnapinfiles: the file before it keeps its bytes too, and no upload is left over " . json_encode($files),
         $start + ['/opt/fog/snapin/' . $picked => 'PICKED-BYTES'] == $files
     );
+    $t->check("$label uploadsnapinfiles: no log line about a temporary file", false === strpos($r['log'], 'temporary file of a snapin upload'));
+
+    // The same, and the node does not delete the two temporary files: one log
+    // line for each one (#4501).
+    foreach (['false' => '', 'throw' => 'unlink broke'] as $how => $why) {
+        $pdo->exec('DELETE FROM `snapins` WHERE `sID` <> 77');
+        $setFiles($start);
+        $race = ['SNAP_DUP_RACE' => json_encode(['name' => $random('pick-'), 'file' => $picked])];
+        $r = $uploadFiles($prefix, 1, [$free => 'NEW-FREE', $picked => 'NEW-BYTES'], $race + ['SNAP_SSH_FAIL_UNLINK' => $how]);
+        $left = array_keys(array_diff_key($getFiles(), $start));
+        $lines = array_values(preg_grep('/temporary file of a snapin upload/', explode("\n", $r['log'])));
+        $named = array_filter($left, static function ($path) use ($lines, $why) {
+            return 1 === count(preg_grep('~node1: it remains at ' . preg_quote($path, '~') . ('' === $why ? '$' : ': ' . $why) . '~', $lines));
+        });
+        $t->check(
+            "$label uploadsnapinfiles: the delete of the temporary files fails ($how): 409, and one line for each [" . $r['status'] . ' ' . implode(' | ', $lines) . ']',
+            409 === $r['status'] && 2 === count($left) && 2 === count($lines) && 2 === count($named)
+        );
+    }
     $pdo->exec('DELETE FROM `snapins` WHERE `sID` <> 77');
 
     // Another group at the same place (same node address and snapin path):
