@@ -278,6 +278,12 @@ foreach (
 ) {
     $rows[] = ['task', $sub, 'TaskManagement', '_paneButtons', [$sub, $suffix], 'id="cancel-selected-' . $suffix . '"', ['task.task'], ['task.view']];
 }
+// Pause Reload is one button beside the tabs, and it needs no right.
+$as('task', 'active', ['task.view']);
+$t->check(
+    'a viewer has one Pause Reload for all the tabs',
+    1 === substr_count($render('TaskManagement', '_tabbed', ['active']), 'id="task-reload-toggle"')
+);
 // The shutdown buttons change deploy and capture tasks, so one of those types
 // is enough to show them.
 foreach (['no', 'yes'] as $answer) {
@@ -315,7 +321,9 @@ foreach ($rows as list($node, $sub, $class, $method, $args, $mark, $shown, $hidd
         $html = $render($class, $method, $args, $props);
         $t->check(
             "$node $sub, " . implode(' ', $perms) . ": $mark",
-            '' !== $html && $want === (false !== strpos($html, $mark))
+            // A viewer has no button at all below a task list.
+            ('' !== $html || '_paneButtons' === $method)
+            && $want === (false !== strpos($html, $mark))
         );
     }
 }
