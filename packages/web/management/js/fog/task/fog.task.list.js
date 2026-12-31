@@ -208,7 +208,10 @@
   function drawScreen(box, data) {
     var pre = document.createElement('pre');
     pre.className = 'fos-screen';
-    data.lines.forEach(function(line) {
+    data.lines.forEach(function(line, i) {
+      var row = document.createElement('div');
+      // Each line is above the next one, whose color would cut off a "g".
+      row.style.zIndex = data.rows - i;
       line.forEach(function(run) {
         var span = document.createElement('span');
         span.style.color = screenColors[run[1] & 15];
@@ -216,9 +219,11 @@
           span.style.backgroundColor = screenColors[(run[1] >> 4) & 7];
         }
         span.textContent = run[0];
-        pre.appendChild(span);
+        row.appendChild(span);
       });
-      pre.appendChild(document.createTextNode('\n'));
+      // A line break is not drawn, and it keeps the lines apart in a copy.
+      row.appendChild(document.createTextNode('\n'));
+      pre.appendChild(row);
     });
     box.replaceChildren(pre);
     // One character is 0.6 of the font size wide, and a line is 1.2 of it high.
