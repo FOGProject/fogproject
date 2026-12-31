@@ -113,7 +113,9 @@ sure, and only when told to.**
    or peer approves. One log line names the tied hosts and what decided.
 
    For the agent, a firmware match outside the tie is a conflict in every
-   mode. There is one exception, and it is also the only case where `log`
+   mode, and the request is stored with no host. Where one MAC host and one
+   firmware host differ, with no tie, the request still names the firmware's
+   host. There is one exception, and it is also the only case where `log`
    accepts a host outside the tie: when the serials prove that every tied
    host is another machine, the firmware's host is the answer (shared
    adapters, forum 18319).

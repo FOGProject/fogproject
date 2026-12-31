@@ -44,6 +44,16 @@ if ('' !== $file) {
         }
         FogTestHarness::verdict(0);
     }
+    if ('peer' === $file) {
+        // Whether a paired server may approve the one stored request.
+        FogTestHarness::markVerdict();
+        $id = \FOG\Router\Route::getIds('agentenrollment', [], 'id');
+        $request = new \FOG\Items\AgentEnrollment((int)reset($id));
+        $eligible = new \ReflectionMethod(\FOG\Agent\Enrollment::class, '_peerEligible');
+        $eligible->setAccessible(true);
+        echo json_encode($eligible->invoke(null, $request, (string)$request->get('fingerprint')));
+        FogTestHarness::verdict(0);
+    }
     if ('import' === $file) {
         FogTestHarness::markVerdict();
         foreach (['FOGBase', 'Authorization', 'Route'] as $class) {
@@ -129,10 +139,9 @@ $hardware = [
     'no host' => ['uuid' => '45060000-0000-4000-8000-0000000000f9', 'serial' => 'NEW-SERIAL-9'],
     'nothing: no values sent' => ['uuid' => '', 'serial' => ''],
 ];
-// Whether NIC and DOCK are the primary MACs of their hosts (1) or additional
-// MACs, beside another primary MAC (0).
-$primary = 1;
-$reset = static function (string $mode) use ($pdo, $setting, $hardware, $token, &$primary): void {
+// $primary: whether NIC and DOCK are the primary MACs of their hosts (1) or
+// additional MACs, beside another primary MAC (0).
+$reset = static function (string $mode, int $primary = 1) use ($pdo, $setting, $hardware, $token): void {
     $setting->execute(['FOG_HOST_IDENTIFY_SMBIOS', $mode]);
     foreach (['agentEnrollment', 'agentEnrollToken', 'tasks', 'inventory', 'hostMAC', 'hosts'] as $table) {
         $pdo->exec("DELETE FROM $table");
@@ -194,7 +203,7 @@ foreach ([1, 0] as $primary) {
         foreach ($cases as $match => $host) {
             $label = ($primary ? '' : 'additional MACs, ') . "$mode, the hardware names $match";
             // 1. The network boot.
-            $reset($mode);
+            $reset($mode, $primary);
             $before = $dump();
             if ('' === $host) {
                 // A refusal must not start the task of one of them.
@@ -219,7 +228,7 @@ foreach ([1, 0] as $primary) {
             $t->check("boot, $label: no host and no MAC changes", $before === $dump());
 
             // 2. The registration, and the question that FOS asks before it.
-            $reset($mode);
+            $reset($mode, $primary);
             $want = '' !== $host ? "This machine already registered as $host" : $sorry;
             foreach (['service/auto.register.php', 'service/man.hostexists.php'] as $file) {
                 $r = $register([NIC, DOCK], $hardware[$match], $file);
@@ -231,7 +240,6 @@ foreach ([1, 0] as $primary) {
         }
     }
 }
-$primary = 1;
 $reset('log');
 $r = $register([NIC, DOCK], $hardware['a tied host'], 'service/auto.register.php', ['regcomplete' => 'sb-v1']);
 $t->check('registration: a Secure Boot completion on a tie stays refused' . $show($r), 0 === strpos($r['body'], '##refused'));
@@ -263,30 +271,31 @@ foreach ([1, 0] as $primary) {
     foreach (array_keys($answers) as $mode) {
         foreach (array_keys($answers[$mode]) as $match) {
             $label = ($primary ? '' : 'additional MACs, ') . "agent, $mode, the hardware names $match";
-            $reset($mode);
+            $reset($mode, $primary);
             $before = $dump();
             if ('a tied host' === $match && 'off' !== $mode) {
                 $poll = $client([NIC, DOCK], $hardware[$match]);
                 $r = $poll();
                 $t->check("$label: an ordinary request of that host" . $show($r), $is($row(), 1, 'known-host-no-agent'));
                 $t->check("$label: one log line names the tied hosts" . $show($r), 1 === count($tieLines($r)));
+                $r = $send('peer', []);
+                $t->check("$label: a peer may approve it" . $show($r), 'true' === substr($r['body'], 0, 4));
                 continue;
             }
             // Every host had a deploy a moment ago, and the token is good.
             $pdo->exec('UPDATE hosts SET hostLastDeploy = NOW()');
             $poll = $client([NIC, DOCK], $hardware[$match], $token);
-            // As for one MAC host: the row names the host of the hardware.
-            $bound = 'a host outside the tie' === $match && 'off' !== $mode ? 3 : null;
             foreach (['first request', 'next poll'] as $when) {
                 $r = $poll();
-                $t->check("$label, $when: a pending conflict" . $show($r), $is($row(), $bound, 'identity-conflict')
+                $t->check("$label, $when: a pending conflict" . $show($r), $is($row(), null, 'identity-conflict')
                     && 0 === strpos($r['body'], sprintf($pending, 'identity-conflict')));
             }
             $t->check("$label: the token is not spent, and no host is made", 5 === $uses() && $before === $dump());
+            $r = $send('peer', []);
+            $t->check("$label: no peer may approve it" . $show($r), 'false' === substr($r['body'], 0, 5));
         }
     }
 }
-$primary = 1;
 
 // 4. The administrator corrects the MACs. The next poll binds the request, and
 //    it still waits for a click.
@@ -314,8 +323,7 @@ foreach (['log', 'register'] as $mode) {
 //    With no match, the computer is new. Register mode registers it, as for
 //    one shared adapter, and takes no MAC from another host. Log mode does not.
 foreach (['register' => true, 'log' => false] as $mode => $new) {
-    $primary = 0;
-    $reset($mode);
+    $reset($mode, 0);
     $pdo->exec("INSERT INTO inventory (iHostID, iSysserial) VALUES (2, 'DOCK-SERIAL-2')");
     $owners = $pdo->query('SELECT hmMAC, hmHostID FROM hostMAC WHERE hmHostID < 4 ORDER BY 1')->fetchAll(\PDO::FETCH_NUM);
     $r = $boot([NIC, DOCK], $hardware['no host']);
@@ -327,17 +335,25 @@ foreach (['register' => true, 'log' => false] as $mode => $new) {
     $t->check("registration, $mode, two shared adapters on a new computer: no MAC moves",
         $owners === $pdo->query('SELECT hmMAC, hmHostID FROM hostMAC WHERE hmHostID < 4 ORDER BY 1')->fetchAll(\PDO::FETCH_NUM));
 }
-$primary = 1;
 
 // 6. A failed read is no answer: nothing is stored, and the agent asks again.
-$reset('log');
-$before = $dump();
-$pdo->exec('ALTER TABLE hostMAC CHANGE hmPrimary gone tinyint(1) NOT NULL DEFAULT 0');
-$poll = $client([NIC, DOCK], $hardware['no host'], $token);
-$r = $poll();
-$pdo->exec('ALTER TABLE hostMAC CHANGE gone hmPrimary tinyint(1) NOT NULL DEFAULT 0');
-$t->check('agent: a failed read of the MACs is refused, with no row' . $show($r), [] === $row() && $before === $dump()
-    && 0 === strpos($r['body'], '409 enrollment_identity_unread'));
+//    Route answers the failed list read of the inventory itself, with a 406.
+$breaks = [
+    'hostMAC' => ['CHANGE hmPrimary gone tinyint(1) NOT NULL DEFAULT 0', 'CHANGE gone hmPrimary tinyint(1) NOT NULL DEFAULT 0'],
+    'inventory' => ['CHANGE iSysserial gone varchar(255) NULL', 'CHANGE gone iSysserial varchar(255) NULL'],
+];
+foreach ($breaks as $table => list($break, $repair)) {
+    $reset('log');
+    $before = $dump();
+    $pdo->exec("ALTER TABLE $table $break");
+    $poll = $client([NIC, DOCK], $hardware['a tied host']);
+    $r = $poll();
+    $pdo->exec("ALTER TABLE $table $repair");
+    $t->check("agent: a failed read of $table is refused, with no row" . $show($r), [] === $row() && $before === $dump()
+        && 1 === preg_match('/^(409 enrollment_identity_unread|406 .*server\.database)/', $r['body']));
+    $r = $poll();
+    $t->check("agent: after a failed read of $table, the next request gets the answer" . $show($r), $is($row(), 1, 'known-host-no-agent'));
+}
 
 // 7. MACs that name one host decide as before, whatever the hardware says.
 foreach (['log' => 'zz-nic', 'enforce' => 'zz-other'] as $mode => $host) {
@@ -362,8 +378,7 @@ foreach (['log' => 'zz-nic', 'enforce' => 'zz-other'] as $mode => $host) {
 
 // 8. Who does not settle a tie: two hosts match by an additional MAC only, and
 //    the answer stays the one of an unknown MAC.
-$primary = 0;
-$reset('log');
+$reset('log', 0);
 $before = $dump();
 $r = $send('module', ['mac' => NIC . '|' . DOCK]);
 $t->check('FOG Client, a module request: invalid host' . $show($r), '#!ih' === substr($r['body'], 0, 4));

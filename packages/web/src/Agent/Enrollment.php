@@ -420,12 +420,11 @@ class Enrollment extends FOGBase
      *
      * MACs that tie between hosts name none of them. A firmware match on a
      * tied host is the answer, in every mode but off
-     * (HostManager::settleMacTie(), #4506). Everything else is a conflict:
-     * bound to the firmware's host when that is outside the tie, as for one
-     * MAC host, and to no host when nothing matches or the serial
-     * contradicts the match. The one exception, also in log mode: when the
-     * serials prove that every tied host is another machine, the firmware's
-     * host outside the tie is the answer (sharedAdapter()).
+     * (HostManager::settleMacTie(), #4506). Everything else is a conflict
+     * with no host, also a match on a host outside the tie. The one
+     * exception, also in log mode: when the serials prove that every tied
+     * host is another machine, the firmware's host outside the tie is the
+     * answer (sharedAdapter()).
      *
      * @param array  $identity the identity block from the request
      * @param array  $macs     validated MACs
@@ -483,13 +482,9 @@ class Enrollment extends FOGBase
                     }
                 );
                 $hostID = HostManager::settleMacTie($tie, $ids, 'agent', count($shared) === count($tie->hostIDs));
-                if ($hostID > 0) {
-                    return [$hostID, self::_seatReason($hostID, $os)];
-                }
-                // A copied UUID names a host that this machine is not. The
-                // request must not wait one click away from that host.
-                $clash = MachineIdentity::serialClash((int)$smbiosID, SmbiosIdentity::usable($ids));
-                return [null === $clash ? (int)$smbiosID : 0, self::REASON_CONFLICT];
+                return $hostID > 0
+                    ? [$hostID, self::_seatReason($hostID, $os)]
+                    : [0, self::REASON_CONFLICT];
             }
         }
         $hostID = (int)($smbiosID ?: $macID);
