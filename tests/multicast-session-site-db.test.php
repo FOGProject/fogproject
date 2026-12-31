@@ -16,6 +16,11 @@
  * read of the sites refuses and cancels nothing, and a session of another
  * site in another storage group does not take a name from the boot menu.
  *
+ * Under the deploy policy Require Verified (#4643), the form, an API create, an
+ * API edit and a bulk edit refuse a session whose image is not verified on the
+ * node that sends it. A user who may not see that node or that image gets no
+ * names.
+ *
  * Every case is a child process: the real router, the real boot menu, the real
  * create form, on a real database.
  *
@@ -26,6 +31,34 @@
  */
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
+
+/**
+ * Hides one object from a limited user, as a plugin can. SITE_HIDE is
+ * <node>:<id>, such as storagenode:961.
+ *
+ * @return void
+ */
+function siteHide()
+{
+    $hide = (string)getenv('SITE_HIDE');
+    if ('' === $hide) {
+        return;
+    }
+    FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+        'OBJECT_SCOPE_CHECK',
+        static function ($arguments) use ($hide) {
+            if ($hide === $arguments['node'] . ':' . $arguments['id']) {
+                $arguments['allowed'] = false;
+            }
+        }
+    );
+}
+
+/** The API child calls this before the request runs. */
+function apiRouteRigHook()
+{
+    siteHide();
+}
 
 if ('1' === (string)getenv('SNAP_CHILD')) {
     apiRouteChild();
@@ -68,6 +101,7 @@ function siteChildBoot($database, $perms)
     FogTestHarness::setStatic('FOGBase', 'FOGCore', new FOG\Base\FOGCore());
     FogTestHarness::setStatic('FOGBase', 'FOGUser', new FOG\Items\User(1));
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => explode(',', $perms)]);
+    siteHide();
 }
 
 // The boot menu for host 911. argv: --menu, database, method, argument.
@@ -292,8 +326,8 @@ function siteRows(\PDO $pdo)
 }
 
 $other = 'That session belongs to another site';
-$rest = static function ($method, $uri, array $body, $perms = '*') use ($db) {
-    return wsafeRequest(__FILE__, $db, $method, $uri, (string)json_encode($body), ['SNAP_PERMS' => $perms]);
+$rest = static function ($method, $uri, array $body, $perms = '*', array $more = []) use ($db) {
+    return wsafeRequest(__FILE__, $db, $method, $uri, (string)json_encode($body), ['SNAP_PERMS' => $perms] + $more);
 };
 $child = static function (array $args) {
     $errFile = (string)tempnam(sys_get_temp_dir(), 'fog-session-site-err-');
@@ -702,12 +736,12 @@ $t->check(
 );
 
 // -------------------------------------------------------------- the page form
-$form = static function ($posted, $perms) use ($db) {
+$form = static function ($posted, $perms, array $more = []) use ($db) {
     $body = http_build_query(
         ['sessionname' => 'paged', 'image' => 950, 'sessioncount' => 2, 'sessiontimeout' => 5]
         + (null === $posted ? [] : ['sessionsite' => $posted])
     );
-    $env = wsafeEnv($db, [
+    $env = wsafeEnv($db, $more + [
         'SITE_PAGE' => '1', 'SITE_DB' => $db, 'SITE_PERMS' => $perms,
         'REDIRECT_STATUS' => '200', 'SCRIPT_FILENAME' => __FILE__, 'REQUEST_METHOD' => 'POST',
         'CONTENT_TYPE' => 'application/x-www-form-urlencoded', 'CONTENT_LENGTH' => (string)strlen($body),
@@ -731,7 +765,8 @@ $form = static function ($posted, $perms) use ($db) {
     preg_match('/SITE-RESULT:(.*)$/m', $out, $found);
     return (json_decode($found[1] ?? '', true) ?: []) + ['field' => '', 'saved' => false, 'error' => substr($out, 0, 400)];
 };
-if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
+$haveCgi = '' !== trim((string)@shell_exec('command -v php-cgi 2>/dev/null'));
+if (!$haveCgi) {
     FogTestHarness::failIfCiLacksCgi('the create form cases did not run');
     echo "note: no php-cgi binary, the create form cases did not run\n";
 } else {
@@ -782,6 +817,239 @@ if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
         false === $answer['saved'] && 'Image is not enabled' === $answer['error'] && 'none' === $newSite()
     );
 }
+
+// ----------------------------------------- the policy Require Verified (#4643)
+// Groups 960 and 963 have one master each, 961 and 964. Group 965 has no node.
+foreach ([
+    "INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (963, 'g2'), (965, 'empty')",
+    'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmIsMasterNode`, `ngmGroupID`, `ngmHostname`, `ngmIsEnabled`, `ngmMaxClients`, `ngmRootPath`, `ngmFTPPath`, `ngmUser`, `ngmPass`, `ngmInterface`) '
+        . "VALUES (964, 'node2', '1', 963, '127.0.0.2', '1', 10, '/images', '/images', 'fog', 'x', 'lo')",
+    "UPDATE `nfsGroupMembers` SET `ngmMemberName` = 'node1' WHERE `ngmID` = 961",
+    "UPDATE `images` SET `imageName` = 'win11', `imageGeneration` = 1 WHERE `imageID` = 950",
+    "INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageOSID`, `imageTypeID`, `imagePartitionTypeID`, `imageEnabled`, `imageGeneration`) VALUES (951, 'win10', 'win10', 1, 1, 1, '1', 1)",
+    "INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (950, 963, '0'), (951, 960, '1'), (951, 963, '0')",
+] as $sql) {
+    $pdo->exec($sql);
+}
+// The scratch tables carry no foreign keys: add the declared one.
+foreach (require dirname(__DIR__) . '/packages/web/commons/schema-constraints.php' as $fk) {
+    if ('multicastSessions' === $fk['child'] && 'msNFSGroupID' === $fk['column']) {
+        $pdo->exec(
+            'ALTER TABLE `multicastSessions` ADD CONSTRAINT `fk_test_group` FOREIGN KEY (`msNFSGroupID`) '
+            . "REFERENCES `{$fk['parent']}` (`{$fk['pcolumn']}`) ON DELETE {$fk['action']}"
+        );
+    }
+}
+$policy = static function ($mode) use ($pdo) {
+    $pdo->exec("DELETE FROM `globalSettings` WHERE `settingKey` = 'IMAGEVERIFYDEPLOYPOLICY'");
+    $pdo->exec(
+        'INSERT INTO `globalSettings` (`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) '
+        . "VALUES ('IMAGEVERIFYDEPLOYPOLICY', '', '$mode', 'x')"
+    );
+};
+/** The only copies: [image, node, state] each. */
+$copies = static function (array $rows) use ($pdo) {
+    $pdo->exec('DELETE FROM `imageVerifications`');
+    foreach ($rows as list($image, $node, $state)) {
+        $pdo->exec(
+            'INSERT INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivGeneration`, `ivState`) '
+            . "VALUES ($image, $node, 1, '$state')"
+        );
+    }
+};
+/** Moves the master of group 963. */
+$moveMaster = static function ($group) use ($pdo) {
+    $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmGroupID` = $group WHERE `ngmID` = 964");
+};
+$rowOf = static function ($id) use ($pdo) {
+    return $pdo->query("SELECT * FROM `multicastSessions` WHERE `msID` = $id")->fetch(\PDO::FETCH_ASSOC);
+};
+$refused = static function ($label, $image = 'win11', $node = 'node1') {
+    return "Image $image on master node $node is not verified ($label); the multicast session is refused (policy Require Verified)";
+};
+$noNames = 'The image is not verified on the master node of the storage group; the multicast session is refused (policy Require Verified)';
+$twoMasters = '. FOG does not check this image, because the storage group has more than one master node. Keep only one master node.';
+/** The refusal text of an API answer, when the answer has the given shape. */
+$textOf = static function (array $r, $v1) {
+    $body = json_decode($r['body'], true) ?: [];
+    if ($v1) {
+        return 422 === $r['status'] && 'request.refused' === ($body['code'] ?? '') ? ($body['detail'] ?? '') : null;
+    }
+    return 406 === $r['status'] ? ($body['error'] ?? '') : null;
+};
+$createUris = ['/fog/multicastsession/create', '/fog/api/v1/multicastsession'];
+$new = ['name' => 'made', 'stateID' => 1, 'storagegroupID' => 960, 'image' => 950];
+
+// what => [policy, copies, the group of node 964, the refusal or null]
+foreach ([
+    'no copy is verified' => ['require', [], 963, $refused('Not Verified')],
+    'the copy on the master is Failed' => ['require', [[950, 961, 'failed']], 963, $refused('Failed')],
+    'verified only in another storage group' => ['require', [[950, 964, 'verified']], 963, $refused('Not Verified')],
+    'two masters and a new capture' => ['require', [], 960, $refused('Not Verified') . $twoMasters],
+    'verified on the master' => ['require', [[950, 961, 'verified']], 963, null],
+    'not verified, with Off' => ['off', [], 963, null],
+    'not verified, with Warn' => ['warn', [], 963, null],
+] as $what => list($mode, $rows, $group, $want)) {
+    $policy($mode);
+    $copies($rows);
+    $moveMaster($group);
+    foreach ($createUris as $v1 => $uri) {
+        siteWorld($pdo, []);
+        $r = $rest('POST', $uri, $new);
+        $t->check(
+            'policy, API create' . ($v1 ? ' v1' : '') . ", $what: {$r['status']} {$newSite()} " . substr($r['body'], 0, 400),
+            null === $want
+                ? $r['status'] < 300 && 'all' === $newSite()
+                : $want === $textOf($r, $v1) && 'none' === $newSite()
+        );
+    }
+    if ($haveCgi) {
+        siteWorld($pdo, []);
+        $answer = $form('', '*');
+        $t->check(
+            "policy, create form, $what: {$newSite()} " . $answer['error'],
+            null === $want
+                ? $answer['saved'] && 'all' === $newSite()
+                : !$answer['saved'] && $want === $answer['error'] && 'none' === $newSite()
+        );
+    }
+}
+$policy('require');
+$moveMaster(963);
+
+// The master of the group that the session names sends, not the image's.
+$copies([[950, 964, 'verified']]);
+siteWorld($pdo, []);
+$r = $rest('POST', $createUris[0], ['storagegroupID' => 963] + $new);
+$t->check(
+    "policy, API create in a second group with a verified copy: {$r['status']} " . substr($r['body'], 0, 200),
+    $r['status'] < 300 && 'all' === $newSite()
+);
+$copies([]);
+foreach (['no image' => array_diff_key($new, ['image' => 1]), 'an image that does not exist' => ['image' => 999] + $new] as $what => $body) {
+    siteWorld($pdo, []);
+    $r = $rest('POST', $createUris[0], $body);
+    $t->check("policy, API create, $what: {$r['status']} " . substr($r['body'], 0, 200), $r['status'] < 300 && 'all' === $newSite());
+}
+
+// A storage group with no node, and one that does not exist.
+foreach ($createUris as $v1 => $uri) {
+    $what = 'API create' . ($v1 ? ' v1' : '');
+    siteWorld($pdo, []);
+    $r = $rest('POST', $uri, ['storagegroupID' => 965] + $new);
+    $t->check(
+        "policy, $what, a storage group with no node: {$r['status']} " . substr($r['body'], 0, 300),
+        'No master nodes available' === $textOf($r, $v1) && 'none' === $newSite()
+    );
+    $answers = [];
+    foreach (['off', 'require'] as $mode) {
+        $policy($mode);
+        siteWorld($pdo, [920 => ['lab', null]]);
+        $r = $rest('POST', $uri, ['storagegroupID' => 999] + $new);
+        $edit = $rest('PUT', $v1 ? '/fog/api/v1/multicastsession/920' : '/fog/multicastsession/920/edit', ['storagegroupID' => 999]);
+        $answers[$mode] = [$r['status'], $r['body'], $edit['status'], $edit['body'], $newSite(), $rowOf(920)['msNFSGroupID']];
+    }
+    $t->check(
+        "policy, $what and edit, a storage group that does not exist, as with Off: " . json_encode($answers),
+        $answers['off'] === $answers['require']
+            && $answers['off'][0] >= 400 && false !== strpos($answers['off'][1], 'storagegroupID')
+            && $answers['off'][2] >= 400 && false !== strpos($answers['off'][3], 'storagegroupID')
+            && 'none' === $answers['off'][4] && 960 === (int)$answers['off'][5]
+    );
+}
+$policy('off');
+siteWorld($pdo, []);
+$r = $rest('POST', $createUris[0], ['storagegroupID' => 965] + $new);
+$t->check("policy Off, API create, a storage group with no node: {$r['status']}", $r['status'] < 300 && 'all' === $newSite());
+$policy('require');
+
+// An edit: another image, or another storage group.
+foreach ([
+    'an image that is not verified' => [[[950, 961, 'verified']], ['image' => 951], $refused('Not Verified', 'win10')],
+    'a storage group with no verified copy' => [[[950, 961, 'verified']], ['storagegroupID' => 963], $refused('Not Verified', 'win11', 'node2')],
+    'an image that is verified' => [[[951, 961, 'verified']], ['image' => 951], null],
+    'the same image and group, another client count' => [[], ['image' => 950, 'storagegroupID' => 960, 'sessclients' => 7], null],
+    'the canceled state' => [[], ['stateID' => 5], null],
+] as $what => list($rows, $body, $want)) {
+    $copies($rows);
+    foreach (['/fog/multicastsession/920/edit', '/fog/api/v1/multicastsession/920'] as $v1 => $uri) {
+        siteWorld($pdo, [920 => ['lab', null]]);
+        $before = $rowOf(920);
+        $r = $rest('PUT', $uri, $body);
+        $t->check(
+            'policy, API edit' . ($v1 ? ' v1' : '') . ", $what: {$r['status']} " . substr($r['body'], 0, 400),
+            null === $want
+                ? $r['status'] < 300 && $before !== $rowOf(920)
+                : $want === $textOf($r, $v1) && $before === $rowOf(920)
+        );
+    }
+}
+// The site node of a session sends it, not the master of its group.
+foreach ([964 => null, 961 => $refused('Not Verified', 'win10', 'node2')] as $node => $want) {
+    $copies([[951, $node, 'verified']]);
+    siteWorld($pdo, [920 => ['lab', null]]);
+    $pdo->exec('UPDATE `multicastSessions` SET `msNodeID` = 964 WHERE `msID` = 920');
+    $r = $rest('PUT', '/fog/multicastsession/920/edit', ['image' => 951]);
+    $t->check(
+        "policy, API edit of a session of a site node, verified on $node: {$r['status']} " . substr($r['body'], 0, 300),
+        null === $want
+            ? $r['status'] < 300 && 951 === (int)$rowOf(920)['msImage']
+            : $want === $textOf($r, false) && 950 === (int)$rowOf(920)['msImage']
+    );
+}
+
+// A bulk edit: 920 in group 960, 921 in group 963.
+foreach (['/fog/multicastsession/join', '/fog/api/v1/multicastsession/join'] as $v1 => $uri) {
+    foreach ([
+        'another image, verified for the first session only' => [[[951, 961, 'verified']], ['image' => 951], $refused('Not Verified', 'win10', 'node2')],
+        'another image, verified for both' => [[[951, 961, 'verified'], [951, 964, 'verified']], ['image' => 951], null],
+        'an image that is not verified, another client count' => [[], ['sessclients' => 7], null],
+    ] as $what => list($rows, $body, $want)) {
+        $copies($rows);
+        siteWorld($pdo, [920 => ['one', null], 921 => ['two', null]]);
+        $pdo->exec('UPDATE `multicastSessions` SET `msNFSGroupID` = 963 WHERE `msID` = 921');
+        $before = [$rowOf(920), $rowOf(921)];
+        $r = $rest('PUT', $uri, ['ids' => [920, 921]] + $body);
+        $after = [$rowOf(920), $rowOf(921)];
+        $t->check(
+            'policy, bulk edit' . ($v1 ? ' v1' : '') . ", $what: {$r['status']} " . substr($r['body'], 0, 400),
+            null === $want
+                ? $r['status'] < 300 && $before[0] !== $after[0] && $before[1] !== $after[1]
+                : $want === $textOf($r, $v1) && $before === $after
+        );
+    }
+}
+
+// A user who may not see the node or the image gets no names, and with two
+// masters no reason.
+$copies([]);
+$moveMaster(960);
+$hidden = ['SITE_HIDE' => 'storagenode:961'];
+foreach ($createUris as $v1 => $uri) {
+    siteWorld($pdo, [], [], [901]);
+    $r = $rest('POST', $uri, $new, SITE_LIMITED, $hidden);
+    $t->check(
+        'policy, API create' . ($v1 ? ' v1' : '') . ", the node is hidden: {$r['status']} " . substr($r['body'], 0, 400),
+        $noNames === $textOf($r, $v1) && 'none' === $newSite()
+            && false === strpos($r['body'], 'node1') && false === strpos($r['body'], 'win11')
+    );
+}
+if ($haveCgi) {
+    siteWorld($pdo, [], [], [901]);
+    $answer = $form(null, SITE_LIMITED, $hidden);
+    $t->check('policy, create form, the node is hidden: ' . $answer['error'], $noNames === $answer['error'] && 'none' === $newSite());
+}
+$moveMaster(963);
+siteWorld($pdo, [920 => ['lab', 901]], [], [901]);
+foreach (['image:950' => $noNames, 'image:951' => $refused('Not Verified', 'win11', 'node2')] as $hide => $want) {
+    $before = $rowOf(920);
+    $r = $rest('PUT', '/fog/multicastsession/920/edit', ['storagegroupID' => 963], SITE_LIMITED, ['SITE_HIDE' => $hide]);
+    $t->check(
+        "policy, API edit of the storage group, $hide is hidden: {$r['status']} " . substr($r['body'], 0, 400),
+        $want === $textOf($r, false) && $before === $rowOf(920)
+    );
+}
+$policy('off');
 
 // ----------------------------------------------------------- no sites in use
 $pdo->exec('DELETE FROM `siteHostMembers`');

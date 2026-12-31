@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 namespace FOG\Util;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Exception\DeployRefused;
 use FOG\Items\Image;
@@ -420,6 +421,35 @@ class DeployPolicy extends FOGBase
         $label = self::_unverifiedLabel($Image, $StorageNode);
         if (null !== $label) {
             throw self::_refusal($Image, $StorageNode, $label, $isMulticast);
+        }
+    }
+    /**
+     * The check when a named multicast session is made or changed (#4643).
+     *
+     * The refusal names the image and the node. A user who may not see one of
+     * them gets a sentence without names, and without the reason of
+     * _whyUnchecked().
+     *
+     * @param object $Image       The image the session sends.
+     * @param object $StorageNode The node that sends it.
+     *
+     * @throws DeployRefused Under Require Verified, for an unverified copy.
+     *
+     * @return void
+     */
+    public static function assertSessionVerified($Image, $StorageNode)
+    {
+        try {
+            self::assertNodeVerified($Image, $StorageNode, true);
+        } catch (DeployRefused $e) {
+            if (Authorization::objectInScope('storagenode', $StorageNode->get('id'))
+                && Authorization::objectInScope('image', $Image->get('id'))
+            ) {
+                throw $e;
+            }
+            throw new DeployRefused(
+                _('The image is not verified on the master node of the storage group; the multicast session is refused (policy Require Verified)')
+            );
         }
     }
     /**
