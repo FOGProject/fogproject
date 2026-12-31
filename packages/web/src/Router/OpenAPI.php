@@ -7028,7 +7028,9 @@ class OpenAPI extends FOGBase
                         . 'identity that is much larger than an agent sends '
                         . 'is cut to the fields that name the machine. A usual '
                         . 'one is cut too when the identities before it fill '
-                        . 'the size limit of the list. Nothing in a row says '
+                        . 'the size limit of the list. When many large ones are '
+                        . 'cut, the last of them have no MAC addresses. '
+                        . 'Nothing in a row says '
                         . 'that its identity is cut. What the Pending Agents '
                         . 'page reads.'),
                     $json(

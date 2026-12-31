@@ -2775,7 +2775,8 @@ class Route extends FOGBase
     const ENROLLMENT_DEPTH = 8;
     /**
      * About how many bytes of memory all identities in one list may use
-     * before the rest are cut. 10000 usual ones fit.
+     * before the rest are cut. 10000 usual ones fit. The cut ones may use as
+     * much again before the rest of them lose their MACs.
      */
     const ENROLLMENT_LIST = 33554432;
     /**
@@ -7476,7 +7477,7 @@ class Route extends FOGBase
         $ids = array_map('intval', $ids);
         sort($ids);
         $rows = [];
-        $room = self::ENROLLMENT_LIST;
+        $room = $cutRoom = self::ENROLLMENT_LIST;
         // The oldest rows. HostManagement::pendingAgents() says when more wait.
         foreach (array_chunk(array_slice($ids, 0, FOGManagerController::MAX_ROWS), 100) as $some) {
             $pending = self::getList('agentenrollment', ['id' => $some, 'state' => 'pending'], 'AND', 'id');
@@ -7493,6 +7494,13 @@ class Route extends FOGBase
                 $size = self::_identitySize($text, $identity);
                 if ($size > $room) {
                     $identity = self::_cutIdentity($identity);
+                    $size = self::_identitySize((string)json_encode($identity), $identity);
+                    if ($size > $cutRoom) {
+                        // The MACs are the largest part of a cut identity.
+                        unset($identity['macs']);
+                    } else {
+                        $cutRoom -= $size;
+                    }
                 } else {
                     $room -= $size;
                 }
@@ -7557,7 +7565,7 @@ class Route extends FOGBase
      * The part of a very large identity that the admin's list shows: the
      * fields that enrollment reads, each cut. The limits are in bytes, because
      * one character can use four. A MAC is 17 bytes. Control characters go,
-     * because each one uses six bytes in the answer.
+     * because one can use six bytes in the answer.
      *
      * @param array $identity the decoded identity the agent sent
      *
@@ -7572,7 +7580,7 @@ class Route extends FOGBase
                 $most = $isMac ? \FOG\Agent\MachineIdentity::MAX_MACS : \FOG\Base\SmbiosIdentity::MEMORY_INSTANCES;
                 $cut = static function ($value) use ($isMac) {
                     return is_string($value)
-                        ? (string)preg_replace('/[\x00-\x1f]/', '', mb_strcut($value, 0, $isMac ? 17 : 128))
+                        ? (string)preg_replace('/[\x00-\x1f]/', '', mb_strcut($value, 0, $isMac ? 17 : 64))
                         : '';
                 };
                 // A list the agent sent as an object has keys of any length.

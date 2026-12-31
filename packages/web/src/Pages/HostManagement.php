@@ -9513,18 +9513,25 @@ class HostManagement extends FOGPage
      * The page adds the name of the bound host, which the route does not
      * send: the hostname in a row is only what the caller called itself.
      *
+     * The rows come from Route::$data, not from the JSON text: a second copy
+     * of a large list can use all memory (#4519).
+     *
      * @return void
      */
     public function getPendingAgentList()
     {
         Route::agentEnrollments();
-        $listed = json_decode((string)Route::getData());
-        $ids = array_values(array_unique(array_filter(array_column($listed->data, 'hostID'))));
+        $listed = Route::$data;
+        Route::$data = '';
+        $ids = array_values(array_unique(array_filter(array_column($listed['data'], 'hostID'))));
         $names = $ids ? array_column(Route::getNames('host', ['id' => $ids]), 'name', 'id') : [];
-        foreach ($listed->data as $row) {
-            $row->hostName = (string)($names[$row->hostID] ?? '');
+        foreach ($listed['data'] as $at => $row) {
+            $listed['data'][$at]['hostName'] = (string)($names[$row['hostID']] ?? '');
         }
-        echo json_encode($listed, JSON_UNESCAPED_UNICODE);
+        Route::$data = $listed;
+        // getData() frees the list before the text is copied to the output.
+        unset($listed, $row);
+        echo Route::getData();
         exit;
     }
     /**

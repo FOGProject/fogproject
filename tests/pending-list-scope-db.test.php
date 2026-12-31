@@ -52,6 +52,8 @@ if (!getenv('FOG_TEST_DSN')) {
 
 require_once __DIR__ . '/lib/site-walk.php';
 siteWalkChild();
+// The parent decodes the large answers of section 5.
+ini_set('memory_limit', '1G');
 
 $pdo = efdBoot('sitewalk');
 $t = new FogChecks();
@@ -618,10 +620,11 @@ foreach (['the page' => $agentPage, 'the REST route' => $agentRoute] as $where =
     $rows = array_column((array)(json_decode($got['body'], true)['data'] ?? []), 'identity', 'id');
     $t->check(
         "6000 requests with 42 long texts as MACs are listed on $where, got " . count($rows) . ' ' . substr($got['body'], -120),
-        ['system_serial' => str_repeat('😀', 32), 'macs' => array_fill(0, 42, '😀😀😀😀')] === ($rows[9999] ?? null)
+        ['system_serial' => str_repeat('😀', 16), 'macs' => array_fill(0, 42, '😀😀😀😀')] === ($rows[9999] ?? null)
     );
 }
-// A control character uses six bytes in the answer.
+// A control character can use six bytes in the answer. The last of many cut
+// identities have no MACs.
 $long = str_repeat("\x01", 128);
 $seed();
 $copies(9900, ['system_serial' => "S$long", 'memory_serials' => array_fill(0, 8, $long), 'macs' => array_fill(0, 64, substr($long, 0, 17)), 'x' => str_repeat('k', 3000)], 'unknown-host');
@@ -629,8 +632,37 @@ $got = siteWalkRun(__FILE__, $pdo, 1, $agentPage + $limit);
 $rows = array_column((array)(json_decode($got['body'], true)['data'] ?? []), 'identity', 'id');
 $t->check(
     '9900 requests of control characters are listed, got ' . count($rows) . ' ' . substr($got['body'], -120),
-    ['system_serial' => 'S', 'memory_serials' => array_fill(0, 8, ''), 'macs' => array_fill(0, 64, '')] === ($rows[13899] ?? null)
+    ['system_serial' => 'S', 'memory_serials' => array_fill(0, 8, '')] === ($rows[13899] ?? null)
 );
+// Large identities in full, and then the largest cut ones: a quote uses two
+// bytes in the answer.
+$long = str_repeat('"', 128);
+$text = json_encode(['x' => str_repeat('k', 16300)]);
+$seed();
+$pdo->beginTransaction();
+for ($i = 1000; $i < 3000; $i++) {
+    $add->execute([$i, null, "f$i", $text, 'unknown-host']);
+}
+$pdo->commit();
+$copies(7900, array_fill_keys(['system_uuid', 'system_serial', 'board_serial', 'chassis_asset'], $long)
+    + ['memory_serials' => array_fill(0, 8, $long), 'macs' => array_fill(0, 64, substr($long, 0, 17)), 'x' => str_repeat('k', 13000)], 'unknown-host');
+$short = substr($long, 0, 64);
+$short = array_fill_keys(['system_uuid', 'system_serial', 'board_serial', 'chassis_asset'], $short) + ['memory_serials' => array_fill(0, 8, $short)];
+foreach (['the page' => $agentPage, 'the REST route' => $agentRoute] as $where => $request) {
+    $got = siteWalkRun(__FILE__, $pdo, 1, $request + ['memory' => '226M']);
+    $rows = array_column((array)(json_decode($got['body'], true)['data'] ?? []), 'identity', 'id');
+    $t->check(
+        "2000 large identities and 7900 cut ones leave 30 MB on $where, got " . count($rows) . ' ' . substr($got['body'], -120),
+        json_decode($text, true) === ($rows[2999] ?? null)
+        && $short + ['macs' => array_fill(0, 64, substr($long, 0, 17))] === ($rows[4100] ?? null)
+        && $short === ($rows[11899] ?? null)
+    );
+}
+// An object cannot have a key that starts with a null byte.
+$seed();
+$add->execute([3000, 1, 'n', '{"system_serial":"S","\u0000x":1}', 'rebind']);
+$got = siteWalkRun(__FILE__, $pdo, 1, $agentPage);
+$t->check('a null byte in a key hides no request on the page, got ' . substr($got['body'], 0, 120), in_array(3000, (array)$got['ids'], true));
 // The page says when more requests wait than the list shows (#4534). A
 // limited person learns nothing about the requests of other sites.
 $waiting = $page(HostManagement::class, 'pendingAgents');
