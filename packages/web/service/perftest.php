@@ -73,7 +73,13 @@ foreach (
     $in[$key] = (string)filter_input(INPUT_POST, $key);
 }
 
-FOGCore::getHostItem(false, false, true, false, false, $in['mac']);
+try {
+    FOGCore::getHostItem(false, false, true, false, false, $in['mac']);
+} catch (\Exception $e) {
+    // The MACs fit several hosts equally well (#4547). No host is set then,
+    // and refusal() gives the reason.
+    FOGBase::logFault('FOG: performance test report failed: ' . $e->getMessage());
+}
 $Host = FOGBase::$Host;
 
 $row = [];
