@@ -819,6 +819,9 @@ const TABLE = [
     // The refusal of a capture of a protected image. No class it extends is
     // placed by RULES.
     'ImageProtected' => 'Exception',
+    // MAC addresses that name several hosts equally. It extends \Exception, as
+    // no class that RULES places does.
+    'MacTie' => 'Exception',
     'SnapinSaveException' => 'Exception',
     'SnapinFileProtected' => 'Exception',
     'UploadException' => 'Exception',
