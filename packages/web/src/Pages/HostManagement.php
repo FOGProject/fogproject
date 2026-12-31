@@ -67,6 +67,7 @@ use FOG\Managers\MACAddressAssociationManager;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\PowerManagementManager;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Router\RouteQuery;
 use FOG\Util\FOGCron;
@@ -1504,22 +1505,22 @@ class HostManagement extends FOGPage
                 _('Deny selected'),
                 'btn btn-danger float-start'
             );
-            $buttons .= self::makeButton(
-                'approve',
-                _('Approve selected'),
-                'btn btn-secondary float-start'
-            );
-            // For the one request whose MAC addresses name no host (#4510).
-            // The script picks the hint for the ticked rows.
-            $buttons .= self::makeButton(
-                'selectHost',
-                _('Select host'),
-                'btn btn-secondary float-start',
-                'type="button" disabled="disabled"' . self::dataAttributes([
-                    'hint-one' => _('Select one request only'),
-                    'hint-bound' => _('This request has a host already'),
-                    'hint-reason' => _('Only a request with the reason identity-conflict can get a host here')
-                ])
+            $buttons .= self::makeActionGroup(
+                [
+                    ['id' => 'approve', 'text' => _('Approve selected')],
+                    // For the one request whose MAC addresses name no host
+                    // (#4510). The script picks the hint for the ticked rows.
+                    [
+                        'id' => 'selectHost',
+                        'text' => _('Select host'),
+                        'props' => 'disabled="disabled"' . self::dataAttributes([
+                            'hint-one' => _('Select one request only'),
+                            'hint-bound' => _('This request has a host already'),
+                            'hint-reason' => _('Only a request with the reason identity-conflict can get a host here')
+                        ])
+                    ]
+                ],
+                'left'
             );
         }
 
@@ -1530,7 +1531,7 @@ class HostManagement extends FOGPage
             self::makeButton(
                 'confirmSelectHost',
                 _('Approve for this host'),
-                'btn btn-outline-secondary float-end',
+                'btn btn-primary float-end',
                 'type="button" disabled="disabled"'
             ) . self::makeButton(
                 'cancelSelectHost',
@@ -1602,6 +1603,7 @@ class HostManagement extends FOGPage
                 'computer' => _('This computer'),
                 'host' => _('Host in FOG'),
                 'result' => _('Result'),
+                'pending-host' => _('This host is pending. An approval for this host accepts the host too.'),
                 'not-known' => _('Not known'),
                 'match' => _('Matches'),
                 'differs' => _('Differs')
@@ -1639,44 +1641,48 @@ class HostManagement extends FOGPage
         // Not `id`: the page takes that one for a host.
         $id = (int)filter_input(INPUT_GET, 'enrollment');
         Route::assertRowsVisible('agentenrollment', [$id]);
-        $Row = new AgentEnrollment($id);
         $refuse = function ($code, $text) {
             $this->jsonSend($code, json_encode(['error' => $text, 'title' => _('Select host')]));
         };
-        if (!$Row->isValid() || AgentEnrollment::STATE_PENDING !== $Row->get('state')) {
-            $refuse(HTTPResponseCodes::HTTP_NOT_FOUND, _('This request no longer waits. Load the page again.'));
-        }
-        if ((int)$Row->get('hostID') > 0) {
-            $refuse(HTTPResponseCodes::HTTP_CONFLICT, _('This request has a host now. Load the page again and check it.'));
-        }
         $failed = PDODB::$failedQueries;
         try {
+            $Row = Enrollment::read($id);
+            if (!$Row->isValid() || AgentEnrollment::STATE_PENDING !== $Row->get('state')) {
+                $refuse(HTTPResponseCodes::HTTP_NOT_FOUND, _('This request no longer waits. Load the page again.'));
+            }
+            if ((int)$Row->get('hostID') > 0) {
+                $refuse(HTTPResponseCodes::HTTP_CONFLICT, _('This request has a host now. Load the page again and check it.'));
+            }
             $answer = Enrollment::selectable($Row);
             $reachable = Enrollment::reachable($answer['hosts']);
             $hosts = $this->_comparedHosts($Row, $reachable);
+            if ($failed !== PDODB::$failedQueries) {
+                throw new \RuntimeException('the hosts of an enrollment could not be read', 500);
+            }
         } catch (\RuntimeException $e) {
-            $refuse(
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
-                $e instanceof \PDOException ? _('The database could not be read.') : $e->getMessage()
-            );
+            $faults = 0;
+            $error = self::_agentFailText($e, $faults);
+            $refuse(HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, $error . self::_referenceLine($faults));
         }
-        if ($failed !== PDODB::$failedQueries) {
-            $refuse(HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, _('The database could not be read.'));
-        }
-        // With no host that this person may see, the answer is the one for no
-        // host at all: anything else tells that a hidden host exists.
-        $offer = count($hosts) ? $answer['offer'] : Enrollment::OFFER_NONE;
-        $cause = $answer['cause'];
-        if (Enrollment::CAUSE_MACS !== $cause && Authorization::mayRefuseObject('host')) {
-            $cause = '';
+        $offer = $answer['offer'];
+        $text = self::_selectHostText($offer, $answer['cause']);
+        $selectable = in_array($offer, [Enrollment::OFFER_TIE, Enrollment::OFFER_ONE], true);
+        if (Authorization::mayRefuseObject('host')) {
+            // The offer and the cause come from the hosts of every site, so
+            // they tell a person of some sites that a hidden host is in the
+            // tie. This person gets only what the request and the shown hosts
+            // say.
+            $directory = Enrollment::needsDirectory($Row);
+            $text = self::_limitedHostText($directory);
+            $selectable = !$directory && count($hosts) > 0;
         }
         $this->jsonSend(
             HTTPResponseCodes::HTTP_SUCCESS,
             json_encode(
                 [
                     'computer' => (string)$Row->get('hostname'),
-                    'text' => self::_selectHostText($offer, $cause),
-                    'selectable' => in_array($offer, [Enrollment::OFFER_TIE, Enrollment::OFFER_ONE], true),
+                    'text' => $text,
+                    'selectable' => $selectable,
                     'hosts' => $hosts
                 ],
                 JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE
@@ -1709,9 +1715,31 @@ class HostManagement extends FOGPage
             foreach (MachineIdentity::compare($identity, $id) as $value) {
                 $values[] = ['label' => $labels[$value['field']]] + $value;
             }
-            $hosts[] = ['id' => $id, 'name' => (string)(new Host($id))->get('name'), 'values' => $values];
+            $Host = new Host($id);
+            $hosts[] = [
+                'id' => $id,
+                'name' => (string)$Host->get('name'),
+                // An agent can make a pending host with no login, and the
+                // approval accepts it.
+                'pending' => (int)$Host->get('pending') > 0,
+                'values' => $values
+            ];
         }
         return $hosts;
+    }
+    /**
+     * What the Select host dialog says to a person whose sites or plugins
+     * limit the hosts they reach. The same with and without a hidden host.
+     *
+     * @param bool $directory whether the agent has the directory feature
+     *
+     * @return string
+     */
+    private static function _limitedHostText($directory)
+    {
+        return $directory
+            ? Enrollment::directoryText() . ' ' . _('FOG shows only the hosts that you can reach.')
+            : _('Compare the values, and select the host only if it is the right one. FOG shows only the hosts that you can reach. If the right host is not here, ask a person who can reach all hosts.');
     }
     /**
      * What the Select host dialog says above the hosts.
@@ -1762,13 +1790,18 @@ class HostManagement extends FOGPage
      * The refusal of an approval or a denial, for a person: what is wrong,
      * and what to do. The API sends the short codes.
      *
-     * @param int               $id the enrollment row
-     * @param \RuntimeException $e  the refusal
+     * @param int               $id     the enrollment row
+     * @param \RuntimeException $e      the refusal
+     * @param int               $faults counts the failures that were logged
      *
      * @return string
      */
-    private static function _agentRefusal($id, \RuntimeException $e)
+    private static function _agentRefusal($id, \RuntimeException $e, &$faults)
     {
+        if ('identity_unread' === $e->getMessage()) {
+            // A failed read with the code of a refusal, for the agent.
+            $e = new \RuntimeException('identity_unread', HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, $e);
+        }
         $noHost = [
             Enrollment::REASON_CONFLICT => _('No host is chosen yet. Use "Select host" to choose one.'),
             Enrollment::REASON_NO_MAC => _('The computer reported no MAC address, so FOG has no host for it. Check its network adapter, and enroll the agent again with a new key.')
@@ -1782,7 +1815,7 @@ class HostManagement extends FOGPage
             'enrollment is not pending' => _('This request no longer waits. Load the page again.'),
             'no such enrollment' => _('This request no longer waits. Load the page again.')
         ];
-        return $texts[$e->getMessage()] ?? $e->getMessage();
+        return $texts[$e->getMessage()] ?? self::_agentFailText($e, $faults);
     }
     /**
      * Approves or denies the selected pending agents.
@@ -1802,7 +1835,7 @@ class HostManagement extends FOGPage
         $flags = ['flags' => FILTER_REQUIRE_ARRAY];
         $items = filter_input_array(
             INPUT_POST,
-            ['pending' => $flags, 'hosts' => $flags, 'select' => $flags]
+            ['pending' => $flags, 'hosts' => $flags, 'select' => $flags, 'compared' => $flags]
         );
         $pending = array_map('intval', (array)($items['pending'] ?? []));
         // The host each row showed, by enrollment id. One that is missing
@@ -1811,6 +1844,9 @@ class HostManagement extends FOGPage
         // The host the admin selected for a request that has none, by
         // enrollment ID. They saw that host in the dialog, not in the row.
         $selected = (array)($items['select'] ?? []);
+        // The hosts that the dialog showed, by enrollment ID. A list that is
+        // missing counts as "none", so the approval is refused.
+        $compared = (array)($items['compared'] ?? []);
         // An enrollment is bound to a host. Every row first: one host out of
         // scope refuses the request, before any approve or deny.
         Route::assertRowsVisible('agentenrollment', $pending);
@@ -1818,11 +1854,12 @@ class HostManagement extends FOGPage
         $approve = isset($_POST['approvepending']);
         $errt = $approve ? _('Approve Agent Fail') : _('Deny Agent Fail');
         $failed = [];
+        $faults = 0;
         $done = 0;
         foreach ($pending as $id) {
             try {
                 if ($approve && isset($selected[$id])) {
-                    \FOG\Agent\Enrollment::approve($id, $by, null, (int)$selected[$id]);
+                    \FOG\Agent\Enrollment::approve($id, $by, null, (int)$selected[$id], (array)($compared[$id] ?? []));
                 } elseif ($approve) {
                     \FOG\Agent\Enrollment::approve($id, $by, (int)($shown[$id] ?? 0));
                 } else {
@@ -1830,24 +1867,29 @@ class HostManagement extends FOGPage
                 }
                 $done++;
             } catch (\RuntimeException $e) {
-                $failed[] = sprintf('%s: %s', self::_agentName($id), self::_agentRefusal($id, $e));
+                $failed[] = sprintf('%s: %s', self::_agentName($id), self::_agentRefusal($id, $e, $faults));
             }
         }
         if (count($failed)) {
+            $error = sprintf(
+                _('%d decided, %d not: %s'),
+                $done,
+                count($failed),
+                implode('; ', $failed)
+            );
             $msg = json_encode(
                 [
-                    'error' => sprintf(
-                        _('%d decided, %d not: %s'),
-                        $done,
-                        count($failed),
-                        implode('; ', $failed)
-                    ),
+                    'error' => $error . self::_referenceLine($faults),
                     'title' => $errt
                 ]
             );
             $code = $done > 0
                 ? HTTPResponseCodes::HTTP_ACCEPTED
-                : HTTPResponseCodes::HTTP_BAD_REQUEST;
+                : (
+                    count($failed) === $faults
+                    ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                    : HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
         } else {
             $msg = json_encode(
                 [
@@ -1862,6 +1904,42 @@ class HostManagement extends FOGPage
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
         }
         $this->jsonSend($code, $msg);
+    }
+    /**
+     * The text that an agent action shows for a failure. A refusal (4xx)
+     * keeps its own. Any other failure can carry database or helper text, so
+     * it goes to the log and the user gets the generic text (#4543).
+     *
+     * @param \RuntimeException $e      what stopped the action
+     * @param int               $faults counts the failures that were logged
+     *
+     * @return string
+     */
+    private static function _agentFailText(\RuntimeException $e, &$faults)
+    {
+        $code = (int)$e->getCode();
+        if (!$e instanceof \PDOException && $code >= 400 && $code < 500) {
+            return $e->getMessage();
+        }
+        $faults++;
+        Problem::logInternal($e, 'agent page');
+
+        // The one server fault whose text the admin needs and may see.
+        return \FOG\Agent\Enrollment::NOT_CONFIGURED === $e->getMessage()
+            ? _('agent certificate issuance is not configured')
+            : Problem::genericText();
+    }
+    /**
+     * The line that gives the reference of the logged failures, or ''. The
+     * same form as $.notifyFromAPI() shows it.
+     *
+     * @param int $faults how many failures were logged
+     *
+     * @return string
+     */
+    private static function _referenceLine($faults)
+    {
+        return $faults ? "\nReference: " . Problem::requestId() : '';
     }
     /**
      * The bare half of removeAgentSeatAjax(). FOGPageManager appends the

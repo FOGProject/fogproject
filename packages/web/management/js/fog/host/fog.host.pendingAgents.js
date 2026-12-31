@@ -14,7 +14,8 @@
         confirmSelect = $('#confirmSelectHost'),
         // The request the dialog is about, and the number of its question: an
         // answer for a dialog that was closed and opened again is dropped.
-        asked = {id: 0, number: 0},
+        // hosts: the IDs that it showed, which the approval sends back.
+        asked = {id: 0, number: 0, hosts: []},
         // Form to work with. It has the texts, in the language of the user.
         pendingForm = $('#agent-pending-form'),
         method = pendingForm.attr('method'),
@@ -33,6 +34,9 @@
                     : (rows.length && rows[0].reason !== 'identity-conflict' ? 'reason' : ''));
         disableButtons(!rows.length);
         selectHost.prop('disabled', !rows.length || why !== '')
+            // Also on the arrow: with this one action off, the menu does not
+            // open, and nobody sees the hint in it.
+            .add(selectHost.closest('.btn-group').children('.dropdown-toggle-split'))
             .attr('data-hint', why ? selectHost.attr('data-hint-' + why) : null);
     }
     function text (name) {
@@ -188,6 +192,9 @@
         } else {
             block.append($('<div class="fw-bold mb-1">').text(host.name));
         }
+        if (host.pending) {
+            block.append($('<p class="text-warning-emphasis pending-host mb-1">').text(text('pending-host')));
+        }
         $.each(host.values, function(i, value) {
             body.append($('<tr>').append(
                 $('<th scope="row">').text(value.label),
@@ -240,6 +247,9 @@
                     $('<p class="fw-bold mb-1">').text(answer.computer),
                     $('<p>').text(answer.text)
                 );
+                asked.hosts = $.map(answer.hosts, function(host) {
+                    return host.id;
+                });
                 $.each(answer.hosts, function(i, host) {
                     selectBody.append(hostBlock(host, answer.selectable));
                 });
@@ -253,11 +263,13 @@
     });
     confirmSelect.on('click', function() {
         var host = selectBody.find('input[name="selectedHost"]:checked').val(),
-            opts = {pending: [asked.id], select: {}, approvepending: 1};
+            opts = {pending: [asked.id], select: {}, compared: {}, approvepending: 1};
         if (!host) {
             return;
         }
         opts.select[asked.id] = host;
+        // The server refuses when the hosts are others by now.
+        opts.compared[asked.id] = asked.hosts;
         confirmSelect.prop('disabled', true);
         $.apiCall(method, action, opts, function() {
             $.hideModal(selectModal);

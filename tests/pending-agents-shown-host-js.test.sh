@@ -26,9 +26,12 @@ const { open, check, finish } = require('./tests/lib/fog-page.js');
 const win = open('<form id="agent-pending-form" method="post" action="?node=host&sub=pendingAgents"'
   + ' data-host-in-fog="Host in FOG:" data-no-host="No host is chosen yet" data-mac-also-on="MAC &lt;b&gt; also on:"'
   + ' data-new-seat="New OS text" data-not-known="Not known" data-match="Matches" data-differs="Differs"'
-  + ' data-no-answer="No answer" data-field="Value" data-computer="This computer" data-host="Host" data-result="Result">'
-  + '<table id="dataTable"></table><button type="button" id="approve"></button>'
-  + '<button type="button" id="selectHost" disabled data-hint-one="one only" data-hint-bound="has a host" data-hint-reason="other reason"></button>'
+  + ' data-pending-host="A pending host" data-no-answer="No answer" data-field="Value" data-computer="This computer" data-host="Host" data-result="Result">'
+  + '<div class="dt-container"><table id="dataTable"></table></div>'
+  + '<div class="btn-actionbox" data-select-hint="tick first"><div class="btn-group"><button type="button" id="approve"></button>'
+  + '<button type="button" id="arrow" class="dropdown-toggle dropdown-toggle-split"></button><ul class="dropdown-menu"><li>'
+  + '<button type="button" class="dropdown-item" id="selectHost" disabled data-hint-one="one only" data-hint-bound="has a host" data-hint-reason="other reason"></button>'
+  + '</li></ul></div></div>'
   + '<div class="modal" id="selectHostModal"><div id="selectHostBody"></div>'
   + '<button type="button" id="confirmSelectHost" disabled></button></div>'
   + '<button type="button" id="confirmApproveModal"></button></form>');
@@ -84,13 +87,24 @@ const conflict = { id: 8, hostID: 0, reason: 'identity-conflict' };
 const button = (list) => {
   ticked = list;
   onSelect(rows());
-  return [$('#selectHost').prop('disabled'), $('#selectHost').attr('data-hint') || ''];
+  // The table calls this after onSelect(). It sets the arrow of the menu.
+  win.fogSyncActionBox({
+    rows,
+    table: () => ({ container: () => $('.dt-container')[0] }),
+    page: { info: () => ({ recordsDisplay: 2 }) },
+  });
+  return ['#approve', '#selectHost', '#arrow'].map(id => ($(id).prop('disabled') ? 'off ' : 'on ') + ($(id).attr('title') || ''));
 };
-check('no ticked row: off', [true, ''], button([]));
-check('two rows: off, and why', [true, 'one only'], button([conflict, { id: 9, hostID: 0, reason: 'identity-conflict' }]));
-check('a row with a host: off, and why', [true, 'has a host'], button([{ id: 7, hostID: 3, reason: 'identity-conflict' }]));
-check('another reason: off, and why', [true, 'other reason'], button([{ id: 7, hostID: 0, reason: 'no-mac' }]));
-check('one conflict with no host: on', [false, ''], button([conflict]));
+// "Approve selected" keeps its own rule: one or more ticked rows. The arrow
+// says why, because the menu does not open when its one action is off.
+check('no ticked row: off', ['off tick first', 'off tick first', 'off tick first'], button([]));
+check('two rows: off, and why', ['on ', 'off one only', 'off one only'], button([conflict, { id: 9, hostID: 0, reason: 'identity-conflict' }]));
+check('a row with a host: off, and why', ['on ', 'off has a host', 'off has a host'], button([{ id: 7, hostID: 3, reason: 'identity-conflict' }]));
+check('another reason: off, and why', ['on ', 'off other reason', 'off other reason'], button([{ id: 7, hostID: 0, reason: 'no-mac' }]));
+check('one conflict with no host: on, and the menu opens', ['on ', 'on ', 'on '], button([conflict]));
+$('#approve').prop('disabled', true);
+win.fogSyncActionBox({ rows, table: () => ({ container: () => $('.dt-container')[0] }), page: { info: () => ({ recordsDisplay: 2 }) } });
+check('the menu opens when only Select host is possible', [true, false], [$('#approve').prop('disabled'), $('#arrow').prop('disabled')]);
 
 // ---- the dialog.
 const body = $('#selectHostBody');
@@ -101,7 +115,7 @@ const hosts = [
     { label: 'System Serial', computer: bad, host: 'S1', result: 'differs' },
     { label: 'System UUID', computer: '', host: 'U1', result: 'unknown' },
   ] },
-  { id: 3, name: 'north-2', values: [] },
+  { id: 3, name: 'north-2', pending: true, values: [] },
 ];
 $('#selectHost').trigger('click');
 check('it asks the server for this request', ['get', true], [sent.method, sent.action.endsWith('&sub=getPendingAgentHosts&enrollment=8')]);
@@ -111,13 +125,15 @@ check('no text becomes markup', [0, bad], [body.find('img').length, body.find('.
 check('each value of the two, and the result', ['MAC Address', 'aa', 'aa', 'Matches', 'System Serial', bad, 'S1', 'Differs', 'System UUID', 'Not known', 'U1', 'Not known'],
   body.find('.select-host').first().find('tbody th, tbody td').toArray().map(el => el.textContent));
 check('no host is selected in advance', [2, 0, true], [body.find('input').length, body.find('input:checked').length, confirm.prop('disabled')]);
+check('only the pending host is marked', ['', 'A pending host'], body.find('.select-host').toArray().map(el => $(el).find('.pending-host').text()));
 let before = calls;
 confirm.prop('disabled', false).trigger('click');
 check('with no host nothing is sent', before, calls);
 body.find('input[value="3"]').prop('checked', true).trigger('change');
 check('a selected host turns the approval on', false, confirm.prop('disabled'));
 confirm.trigger('click');
-check('the approval sends the selected host', { pending: [8], select: { 8: '3' }, approvepending: 1 }, sent.data);
+check('the approval sends the selected host, and the hosts that were shown',
+  { pending: [8], select: { 8: '3' }, compared: { 8: [1, 3] }, approvepending: 1 }, sent.data);
 answer({}, { error: 'no' });
 check('the list loads again after a refusal', 1, reloads);
 

@@ -28,6 +28,10 @@ if (getenv('SELECT_TIED_BASE')) {
     define('FOG_BASE_DIR', (string)getenv('SELECT_TIED_BASE'));
 }
 
+if (getenv('SELECT_TIED_LOG')) {
+    ini_set('error_log', (string)getenv('SELECT_TIED_LOG'));
+}
+
 require_once __DIR__ . '/lib/site-walk.php';
 siteWalkChild();
 
@@ -55,6 +59,15 @@ file_put_contents($work . '/bin/sudo', "#!/bin/sh\nprintf test-leaf > '$work/bas
 chmod($work . '/bin/sudo', 0700);
 putenv('SELECT_TIED_BASE=' . $work . '/base');
 putenv('PATH=' . $work . '/bin:' . getenv('PATH'));
+$log = $work . '/error.log';
+putenv('SELECT_TIED_LOG=' . $log);
+/** The log lines since the last call. */
+$logged = static function () use ($log) {
+    $text = is_file($log) ? (string)file_get_contents($log) : '';
+    file_put_contents($log, '');
+
+    return $text;
+};
 
 $tied = ['macs' => ['02:00:00:00:00:a1', '02:00:00:00:00:a3']];
 $crossSite = ['macs' => ['02:00:00:00:00:a1', '02:00:00:00:00:a2']];
@@ -85,10 +98,26 @@ $stored = static function () use ($pdo) {
 $row = static function () use ($pdo) {
     return implode(' ', (array)$pdo->query('SELECT `aeState`, IFNULL(`aeHostID`, 0) FROM `agentEnrollment` WHERE `aeID` = 3')->fetch(\PDO::FETCH_NUM));
 };
-/** Each way answers [status, the text of a refusal]. */
+$dialog = static function ($user = 1, array $more = [], $id = 3) use ($pdo) {
+    $got = siteWalkRun(__FILE__, $pdo, $user, $more + [
+        'kind' => 'page', 'class' => HostManagement::class, 'method' => 'getPendingAgentHosts', 'get' => ['enrollment' => (string)$id],
+    ]);
+    $answer = (array)json_decode($got['body'], true);
+
+    return ['status' => $got['status'], 'names' => array_column($answer['hosts'] ?? [], 'name', 'id')] + $answer + ['text' => '', 'selectable' => null, 'error' => ''];
+};
+/**
+ * Each way answers [status, the text of a refusal]. The page sends the hosts
+ * that the dialog shows now, or `compared`. The API sends no list.
+ */
 $ways = [
-    'page' => static function ($user, $select, array $more = [], $id = 3) use ($pdo) {
-        $lists = ['pending' => [$id], 'hosts' => [$id => 0]] + (null === $select ? [] : ['select' => [$id => $select]]);
+    'page' => static function ($user, $select, array $more = [], $id = 3) use ($pdo, $dialog) {
+        $lists = ['pending' => [$id], 'hosts' => [$id => 0]];
+        if (null !== $select) {
+            $lists['select'] = [$id => $select];
+            $lists['compared'] = [$id => $more['compared']
+                ?? array_keys($dialog($user, array_intersect_key($more, ['refuse' => 1]))['names'])];
+        }
         $got = siteWalkRun(__FILE__, $pdo, $user, $more + [
             'kind' => 'page', 'class' => HostManagement::class, 'method' => 'pendingAgentsAjax',
             'post' => ['approvepending' => 1], 'lists' => $lists,
@@ -105,14 +134,6 @@ $ways = [
         return [$got['status'], (string)(json_decode($got['body'], true)['error'] ?? $got['body'])];
     },
 ];
-$dialog = static function ($user = 1, array $more = []) use ($pdo) {
-    $got = siteWalkRun(__FILE__, $pdo, $user, $more + [
-        'kind' => 'page', 'class' => HostManagement::class, 'method' => 'getPendingAgentHosts', 'get' => ['enrollment' => '3'],
-    ]);
-    $answer = (array)json_decode($got['body'], true);
-
-    return ['status' => $got['status'], 'names' => array_column($answer['hosts'] ?? [], 'name', 'id')] + $answer + ['text' => '', 'selectable' => null, 'error' => ''];
-};
 
 $notOne = 'This host cannot be selected for the request.';
 // What is stored before a refusal.
@@ -123,7 +144,8 @@ foreach ($ways as $way => $approve) {
         return false !== strpos($got[1], $text) && ('page' !== $way || false !== strpos($got[1], 'desk-7: '));
     };
     $refused = static function ($what, array $got, $text, $status) use ($t, $way, $has, $stored, &$before) {
-        $t->check("$way, $what: refused, got " . json_encode($got), $has($got, $text) && ('page' === $way ? 400 : $status) === $got[0]);
+        // The page knows two codes: a refusal, and a fault of the server.
+        $t->check("$way, $what: refused, got " . json_encode($got), $has($got, $text) && ('page' === $way && $status < 500 ? 400 : $status) === $got[0]);
         $t->check("$way, $what: nothing written", $before === $stored());
     };
 
@@ -152,13 +174,15 @@ foreach ($ways as $way => $approve) {
     $t->check("$way: a hidden host reads as one outside the tie", $hidden === $approve(2, 3) && $hidden === $outside);
     $refused('a tied host that a plugin refuses', $approve(2, 1, ['refuse' => 1]), $notOne, 409);
     // The rule of one host. It answers "no" for a failed read.
-    // The API answers its own text for a 500.
+    $logged();
     $refused(
         'a failed read of the sites',
         $approve(2, 1, ['fail' => 'COUNT(*) AS `cnt` FROM `siteHostMembers`']),
-        'page' === $way ? 'FOG could not read the hosts of this request.' : 'An internal error occurred.',
+        'An internal error occurred.',
         500
     );
+    $text = $logged();
+    $t->check("$way, a failed read of the sites: it is in the log, got " . substr($text, 0, 200), false !== strpos($text, 'an enrollment or its hosts could not be read'));
     $got = $approve(2, 1);
     $t->check("$way, a tied host of the person's site: approved, got " . json_encode($got), 'issued 1' === $row());
 
@@ -168,6 +192,43 @@ foreach ($ways as $way => $approve) {
     $refused('the tie is gone and the host no longer matches', $approve(1, 3), 'Open "Select host" again.', 409);
     $got = $approve(1, 1);
     $t->check("$way, the tie is gone and the host matches: approved, got " . json_encode($got), 'issued 1' === $row());
+
+    // The dialog showed host 1 alone, and host 3 joins before the click.
+    $joins = "UPDATE `hostMAC` SET `hmMAC` = '02:00:00:00:00:b9' WHERE `hmHostID` = ";
+    $two = ['macs' => ['02:00:00:00:00:a1', '02:00:00:00:00:b9']];
+    $seed($two, [$joins . 3]);
+    $before = $stored();
+    if ('page' === $way) {
+        $refused('a second host joined after the dialog', $approve(1, 1, ['compared' => [1]]), $notOne, 409);
+        $refused('the page sent no hosts', $approve(1, 1, ['compared' => []]), $notOne, 409);
+        $seed($two, [$joins . 2]);
+        $got = $approve(2, 1, ['compared' => [1]]);
+        $t->check('page, a hidden host joined: nothing tells it, got ' . json_encode($got), 'issued 1' === $row());
+    } else {
+        $got = $approve(1, 1);
+        $t->check('API: it checks no list, got ' . json_encode($got), 'issued 1' === $row());
+    }
+
+    // The request row itself, for a selection and for an approval.
+    $seed($tied);
+    $before = $stored();
+    foreach (['a selection' => [1, 3], 'an approval' => [null, 1]] as $what => list($select, $id)) {
+        $logged();
+        $got = $approve(1, $select, ['fail' => 'FROM `agentEnrollment`', 'compared' => [1, 3]], $id);
+        $text = $logged();
+        $t->check(
+            "$way, $what, a failed read of the request: 500, in the log, nothing written, got " . json_encode($got),
+            500 === $got[0] && false !== strpos($got[1], 'An internal error occurred.')
+            && false === strpos($got[1], 'this read fails') && false !== strpos($text, 'FOG API ') && $before === $stored()
+        );
+        $got = $approve(1, $select, ['compared' => []], 4711);
+        $t->check(
+            "$way, $what, no such request: " . json_encode($got),
+            'page' === $way
+                ? 400 === $got[0] && false !== strpos($got[1], 'Request 4711: This request no longer waits.')
+                : 404 === $got[0]
+        );
+    }
 
     $seed($tied, ["UPDATE `hostAgents` SET `haFingerprint` = 'f3' WHERE `haHostID` = 2"]);
     $before = $stored();
@@ -188,6 +249,20 @@ foreach ($ways as $way => $approve) {
     $got = $approve(1, 1, [], 1);
     $t->check("$way, the host that the request has: approved, got " . json_encode($got), $got[0] < 300 && 'issued' === $pdo->query('SELECT `aeState` FROM `agentEnrollment` WHERE `aeID` = 1')->fetchColumn());
 }
+
+// ---- the page alone: the check of the directory identity could not read.
+$seed(['macs' => ['02:00:00:00:00:a1'], '_directoryIdentity' => ['required' => true]], ['UPDATE `agentEnrollment` SET `aeHostID` = 1 WHERE `aeID` = 3']);
+$logged();
+$got = siteWalkRun(__FILE__, $pdo, 1, [
+    'kind' => 'page', 'class' => HostManagement::class, 'method' => 'pendingAgentsAjax', 'fail' => 'FROM `hosts`',
+    'post' => ['approvepending' => 1], 'lists' => ['pending' => [3], 'hosts' => [3 => 1]],
+]);
+$text = $logged();
+$t->check(
+    "page, a failed read of the identity: 500 and in the log, got {$got['status']} {$got['body']}",
+    500 === $got['status'] && false !== strpos($got['body'], 'An internal error occurred.')
+    && false === strpos($got['body'], 'identity_unread') && false !== strpos($text, 'identity_unread') && 'pending 1' === $row()
+);
 
 // ---- the API alone.
 $seed($tied);
@@ -241,6 +316,44 @@ $t->check('a person of one site sees no host of the other, got ' . json_encode($
 $got = $dialog(1, ['fail' => 'FROM `hostMAC`']);
 $t->check("a failed read is an error, got {$got['status']} {$got['error']}", 500 === $got['status'] && false === strpos($got['error'], 'this read fails'));
 
+$logged();
+$got = $dialog(1, ['fail' => 'FROM `agentEnrollment`']);
+$text = $logged();
+$t->check(
+    "a failed read of the request: 500 and in the log, got {$got['status']} {$got['error']}",
+    500 === $got['status'] && false !== strpos($got['error'], 'An internal error occurred.') && false !== strpos($text, 'FOG API ')
+);
+$got = $dialog(1, [], 4711);
+$t->check("no such request: got {$got['status']} {$got['error']}", 404 === $got['status']);
+
+// A person whose sites limit them must not learn that a hidden host is there.
+$directory = ['_directoryIdentity' => ['required' => true]];
+$gone = 'DELETE FROM `hostMAC` WHERE `hmHostID` = 2';
+foreach (
+    [
+        'a tie, one host shown' => $crossSite,
+        'a tie, two hosts shown' => ['macs' => ['02:00:00:00:00:a1', '02:00:00:00:00:a2', '02:00:00:00:00:a3']],
+        'one host, none shown' => ['macs' => ['02:00:00:00:00:a2']],
+        'a tie, the directory feature' => $crossSite + $directory,
+        'one host, the directory feature' => ['macs' => ['02:00:00:00:00:a2']] + $directory,
+    ] as $what => $identity
+) {
+    $seed($identity);
+    $with = $dialog(2);
+    $seed($identity, [$gone]);
+    $without = $dialog(2);
+    $t->check("$what: the same with and without the hidden host, got " . json_encode([$with, $without]), 200 === $with['status'] && $with === $without);
+    $t->check("$what: the text says what is shown", false !== strpos($with['text'], 'FOG shows only the hosts that you can reach.'));
+    $t->check("$what: can one be selected", $with['selectable'] === (!isset($identity['_directoryIdentity']) && [] !== $with['names']));
+}
+
+// An agent makes a pending host with no login.
+$seed(['macs' => ['02:00:00:00:00:a1', '02:00:00:00:00:a4']], ["INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (4, '02:00:00:00:00:a4', 1)"]);
+$got = $dialog();
+$t->check('a pending host is marked, got ' . json_encode($got['hosts'] ?? null), [1 => false, 4 => true] === array_column($got['hosts'] ?? [], 'pending', 'id'));
+$ways['page'](1, 4);
+$t->check('and the approval accepts it', 'issued 4' === $row() && '0' === (string)$pdo->query('SELECT `hostPending` FROM `hosts` WHERE `hostID` = 4')->fetchColumn());
+
 $seed(['macs' => ['02:00:00:00:00:a2']]);
 $got = $dialog();
 $t->check('no tie and one host: it is offered', [2 => 'south-1'] === $got['names'] && true === $got['selectable']);
@@ -254,6 +367,11 @@ $t->check('nothing matches: ' . $got['text'], [] === $got['names'] && false !== 
 $seed(['macs' => ['02:00:00:00:00:cc']], ["INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (4, '02:00:00:00:00:cc', 1)"]);
 $got = $dialog();
 $t->check('a pending host holds the MAC: ' . $got['text'], [] === $got['names'] && false !== strpos($got['text'], 'belongs to a pending host'));
+
+// A temporary maintenance host gives the MAC back without an admin.
+$pdo->exec('UPDATE `hosts` SET `hostMaintenanceOnly` = 1 WHERE `hostID` = 4');
+$got = $dialog();
+$t->check('a maintenance host holds the MAC: ' . $got['text'], [] === $got['names'] && false !== strpos($got['text'], 'No host matches this computer now.'));
 
 $many = [];
 for ($i = 0; $i < 65; $i++) {
@@ -274,7 +392,16 @@ $seed(
     ["UPDATE `inventory` SET `iSysSerial` = 'BBB-2' WHERE `iHostID` = 2", "UPDATE `inventory` SET `iSysSerial` = 'BBB-1' WHERE `iHostID` = 1"]
 );
 $got = $dialog();
-$t->check('the firmware names another host than the MAC: ' . json_encode($got['names']) . $got['text'], false === $got['selectable'] || [2 => 'south-1'] === $got['names']);
+$t->check(
+    'the firmware names host 2, and the serial of host 1 shows that its MAC is on a shared adapter: ' . json_encode($got['names']) . $got['text'],
+    true === $got['selectable'] && [2 => 'south-1'] === $got['names'] && false !== strpos($got['text'], 'One host matches this computer now.')
+);
+$pdo->exec("UPDATE `inventory` SET `iSysSerial` = '' WHERE `iHostID` = 1");
+$got = $dialog();
+$t->check(
+    'the firmware names another host than the MAC: ' . json_encode($got['names']) . $got['text'],
+    false === $got['selectable'] && [] === $got['names'] && false !== strpos($got['text'], 'or another host than its MAC address')
+);
 
 $seed($tied, ["UPDATE `agentEnrollment` SET `aeHostID` = 1 WHERE `aeID` = 3"]);
 $got = $dialog();

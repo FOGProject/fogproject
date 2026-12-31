@@ -64,6 +64,11 @@ use FOG\Service\RemotePull;
 class Enrollment extends FOGBase
 {
     const PROTOCOL = 1;
+    /**
+     * The failure of a server that cannot sign. It names nothing private, so
+     * a page may show it (#4543).
+     */
+    const NOT_CONFIGURED = 'agent certificate issuance is not configured';
 
     const REASON_UNKNOWN = 'unknown-host';
     const REASON_KNOWN = 'known-host-no-agent';
@@ -524,19 +529,21 @@ class Enrollment extends FOGBase
      *                        (#4507). Null checks nothing: the caller showed none.
      * @param int|null $select the host the admin selected for a request that
      *                        has none (#4510). Null when they selected none.
+     * @param array|null $compared the hosts the admin selected from. Null
+     *                        checks nothing: the caller showed none.
      *
      * @throws \RuntimeException with an HTTP code when it cannot be done
      *
      * @return AgentEnrollment
      */
-    public static function approve($id, $by, $shown = null, $select = null)
+    public static function approve($id, $by, $shown = null, $select = null, ?array $compared = null)
     {
         if (null !== $select) {
             $select = (int)$select;
-            $Row = new AgentEnrollment((int)$id);
+            $Row = self::read($id);
             $bound = $Row->isValid() ? (int)$Row->get('hostID') : 0;
             if ($bound < 1) {
-                return self::_approveSelected($Row, (int)$id, (string)$by, $select);
+                return self::_approveSelected($Row, (int)$id, (string)$by, $select, $compared);
             }
             // A selection never moves a request to another host. A host out of
             // reach gets the same answer as a wrong one.
@@ -557,6 +564,26 @@ class Enrollment extends FOGBase
             $Row->set('cert', $cert)->save();
             return $Row;
         });
+    }
+
+    /**
+     * One request. A failed read is no missing row: most failed reads do not
+     * throw, and leave an empty object.
+     *
+     * @param int $id the enrollment row
+     *
+     * @throws \RuntimeException 500 when the read failed
+     *
+     * @return AgentEnrollment not valid when there is no such row
+     */
+    public static function read($id)
+    {
+        $failed = PDODB::$failedQueries;
+        $Row = new AgentEnrollment((int)$id);
+        if ($failed !== PDODB::$failedQueries) {
+            throw self::_unread();
+        }
+        return $Row;
     }
 
     /**
@@ -593,9 +620,9 @@ class Enrollment extends FOGBase
         $current = self::$Host;
         $failed = PDODB::$failedQueries;
         try {
-            $answer = empty($identity['_directoryIdentity']['required'])
-                ? self::_selectablePlain($identity, (string)$Row->get('os'))
-                : self::_selectableDirectory($identity);
+            $answer = self::needsDirectory($Row)
+                ? self::_selectableDirectory($identity)
+                : self::_selectablePlain($identity, (string)$Row->get('os'));
         } catch (\Exception $e) {
             throw self::_unread($e);
         } finally {
@@ -606,6 +633,19 @@ class Enrollment extends FOGBase
             throw self::_unread();
         }
         return $answer;
+    }
+
+    /**
+     * Whether the agent of a request has the directory feature.
+     *
+     * @param AgentEnrollment $Row the request
+     *
+     * @return bool
+     */
+    public static function needsDirectory(AgentEnrollment $Row)
+    {
+        $identity = json_decode((string)$Row->get('identity'), true) ?: [];
+        return !empty($identity['_directoryIdentity']['required']);
     }
 
     /**
@@ -670,15 +710,42 @@ class Enrollment extends FOGBase
      * @param array $macs validated MACs
      *
      * @return string CAUSE_HELD when no MAC is free, so the next request of
-     *                the agent makes no host either, else CAUSE_NEW
+     *                the agent makes no host either, else CAUSE_NEW. A
+     *                reservation ends without an admin, so it is CAUSE_NEW.
      */
     private static function _noHostCause(array $macs)
     {
-        // As _createPendingHost() reads them.
-        $macs = array_unique(array_map('strval', self::parseMacList($macs)));
-        return array_diff($macs, (new Host())->macsOwnedElsewhere($macs))
-            ? self::CAUSE_NEW
-            : self::CAUSE_HELD;
+        $found = self::_freeMacs($macs);
+        return $found['reserved'] || $found['free'] ? self::CAUSE_NEW : self::CAUSE_HELD;
+    }
+
+    /**
+     * The MACs of a request that a new host can get, in one spelling and
+     * without the ones the pending MAC filter refuses, as addMAC() and
+     * addPriMAC() store them.
+     *
+     * @param array $macs validated MACs
+     *
+     * @throws \RuntimeException 409 when the agent has to try again: a read
+     *                           failed
+     *
+     * @return array [free => string[], held => the MACs another host holds,
+     *               reserved => whether a temporary maintenance host holds one]
+     */
+    private static function _freeMacs(array $macs)
+    {
+        $macs = array_values(array_unique(array_map('strval', self::parseMacList($macs))));
+        $held = (new Host())->macsOwnedElsewhere($macs);
+        if (self::$DB->error) {
+            // query() records a failed read and does not throw, and the
+            // empty answer would read as "every MAC is free".
+            throw new \RuntimeException('enrollment_host_save_failed', 409);
+        }
+        return [
+            'free' => array_values(array_diff($macs, $held)),
+            'held' => $held,
+            'reserved' => Host::hasReservedMacs($macs)
+        ];
     }
 
     /**
@@ -711,30 +778,39 @@ class Enrollment extends FOGBase
      * @param int             $id     its ID
      * @param string          $by     the approving user's name
      * @param int             $hostID the selected host
+     * @param array|null      $compared the hosts the admin selected from
      *
      * @throws \RuntimeException 409 when the host cannot be selected, 500
      *                           when a read failed
      *
      * @return AgentEnrollment
      */
-    private static function _approveSelected(AgentEnrollment $Row, $id, $by, $hostID)
+    private static function _approveSelected(AgentEnrollment $Row, $id, $by, $hostID, ?array $compared)
     {
         $seen = self::selectable($Row);
         $identity = json_decode((string)$Row->get('identity'), true) ?: [];
+        if (null !== $compared) {
+            $compared = array_values(array_unique(array_map('intval', $compared)));
+            sort($compared);
+        }
         try {
-            return self::$DB->transaction(static function () use ($seen, $identity, $id, $by, $hostID) {
+            return self::$DB->transaction(static function () use ($seen, $identity, $id, $by, $hostID, $compared) {
                 // No consistent read before these: InnoDB would answer the
                 // reads below from a view older than the locks.
                 self::_lockHosts($seen['hosts'], self::_macs($identity['macs'] ?? []));
-                return self::_decidePending($id, static function (AgentEnrollment $Row) use ($seen, $identity, $by, $hostID) {
-                    // A poll can store other MACs, which are not locked.
+                return self::_decidePending($id, static function (AgentEnrollment $Row) use ($seen, $identity, $by, $hostID, $compared) {
+                    // A poll can store other MACs, which are not locked. A
+                    // host that joined the tie was not compared: the admin
+                    // looks again. Only the hosts they can reach count, so a
+                    // hidden one does not show here either.
                     if ($identity !== (json_decode((string)$Row->get('identity'), true) ?: [])
                         || $seen !== self::selectable($Row)
                         || !in_array($hostID, $seen['hosts'], true)
                         || !self::_mayReach($hostID)
+                        || (null !== $compared && $compared !== self::reachable($seen['hosts']))
                     ) {
-                        // One text for the three, so that it does not tell
-                        // that a host exists in another site.
+                        // One text for all, so that it does not tell that a
+                        // host exists in another site.
                         throw new \RuntimeException(self::_notSelectableText(), 409);
                     }
                     $Row->set('hostID', $hostID);
@@ -842,8 +918,8 @@ class Enrollment extends FOGBase
     }
 
     /**
-     * The error for a read that failed while an admin selects a host. It is
-     * logged here, and the text holds nothing of the database.
+     * The error for a read that failed while an admin decides. The page and
+     * the API log it and show the generic text.
      *
      * @param \Throwable|null $e the cause, when one was thrown
      *
@@ -851,9 +927,8 @@ class Enrollment extends FOGBase
      */
     private static function _unread(?\Throwable $e = null)
     {
-        self::logFault('FOG agent enroll: the hosts of a request could not be read' . ($e ? ': ' . $e->getMessage() : ''));
         return new \RuntimeException(
-            _('FOG could not read the hosts of this request. Nothing was changed. Try again.'),
+            'an enrollment or its hosts could not be read' . ($e ? ': ' . $e->getMessage() : ''),
             500,
             $e
         );
@@ -923,7 +998,7 @@ class Enrollment extends FOGBase
     {
         return self::$DB->transaction(static function () use ($id, $work) {
             RemotePull::rows('SELECT aeID FROM agentEnrollment WHERE aeID = :id FOR UPDATE', ['id' => $id]);
-            $row = new AgentEnrollment($id);
+            $row = self::read($id);
             if (!$row->isValid()) {
                 throw new \RuntimeException('no such enrollment', 404);
             }
@@ -1321,22 +1396,15 @@ class Enrollment extends FOGBase
      */
     private static function _createPendingHost(AgentEnrollment $Row, array $identity, array $macs)
     {
-        // One spelling for each MAC, without the ones the pending MAC filter
-        // refuses, as addMAC() and addPriMAC() store them.
-        $macs = array_values(array_unique(array_map('strval', self::parseMacList($macs))));
-        $kept = (new Host())->macsOwnedElsewhere($macs);
-        if (self::$DB->error) {
-            // query() records a failed read and does not throw, and the
-            // empty answer would read as "every MAC is free".
-            throw new \RuntimeException('enrollment_host_save_failed', 409);
-        }
-        if (Host::hasReservedMacs($macs)) {
+        $found = self::_freeMacs($macs);
+        if ($found['reserved']) {
             // A temporary maintenance host reserved one after the check in
             // handle() (#3146). It is not a taken MAC: the reservation ends,
             // so nothing is stored and the agent asks again.
             throw new \RuntimeException('enrollment_host_save_failed', 409);
         }
-        $macs = array_values(array_diff($macs, $kept));
+        $kept = $found['held'];
+        $macs = $found['free'];
         if (empty($macs)) {
             return 0;
         }
@@ -1776,7 +1844,7 @@ class Enrollment extends FOGBase
     {
         $staging = FOG_BASE_DIR . DS . 'nodecert-staging';
         if (!is_dir($staging) || !is_writable($staging)) {
-            throw new \RuntimeException('agent certificate issuance is not configured', 503);
+            throw new \RuntimeException(self::NOT_CONFIGURED, 503);
         }
         $reqid = bin2hex(openssl_random_pseudo_bytes(16));
         $csrfile = $staging . DS . $reqid . '.csr';
