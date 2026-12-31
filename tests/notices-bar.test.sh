@@ -63,6 +63,18 @@ const container = ((shell.match(/<div id="fog-notices"[\s\S]*?><\/div>/) || ['']
 // The line of the Dashboard's own script that asks for the notices.
 const dashboard = (src('fog/dashboard/fog.dashboard.js').match(/^\s*\$\.fogLoadNotices\(.*\);$/m) || [''])[0];
 
+// jQuery runs the ready functions in order, so this one is after those of the
+// page. A fixed time is too short on a machine that is busy.
+const ready = async function(win) {
+  await new Promise(function(done) { win.jQuery(done); });
+  await pause(30);
+};
+// Waits until there is a result, 5 seconds at most.
+const until = async function(found) {
+  for (let i = 0; i < 100 && !found(); i++) {
+    await pause(50);
+  }
+};
 const NETWORK = `
   window.sent = [];
   jQuery.ajaxTransport('+*', function(options) {
@@ -102,7 +114,7 @@ async function open(opts) {
   if (opts.dashboard) {
     win.eval(dashboard);
   }
-  await pause(30);
+  await ready(win);
   const $ = win.jQuery;
   return {
     win: win,
@@ -263,11 +275,12 @@ const answer = function(request, notices) {
   page.win.eval('jQuery.fn.slider = function() { return this; };');
   page.win.eval(src('fog/fog.conditional.fields.js'));
   page.win.eval(src('fog/about/fog.about.settings.js'));
+  await ready(page.win);
   const saves = function() {
     return page.win.sent.filter(function(r) { return /node=about&sub=settings$/.test(r.url); });
   };
   page.$('#DAYS').val('3650').trigger('change');
-  await pause(30);
+  await until(function() { return 1 === saves().length; });
   check('a changed setting is sent, and the notices wait for its answer',
     1 === saves().length && 1 === page.asked().length, JSON.stringify(page.win.sent.map(function(r) { return r.url; })));
   if (saves().length) {
@@ -281,7 +294,7 @@ const answer = function(request, notices) {
   }
   check('and the notice goes', '' === page.titles(), page.titles());
   page.$('#DAYS').val('0').trigger('change');
-  await pause(30);
+  await until(function() { return 2 === saves().length; });
   if (saves()[1]) {
     saves()[1].answer(500, '{"error":"No","title":"No"}', 'Content-Type: application/json');
   }
