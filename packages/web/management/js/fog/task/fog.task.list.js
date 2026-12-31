@@ -1196,6 +1196,7 @@
     // Show Modal loading
     $('.task-name').text('Loading...');
     $('#task-form-holder').html("Loading, please wait...");
+    $.setTaskingSend();
     $('#task-modal .modal-dialog').setLoading(true);
     taskModal.modal('show'); // NOTE: If you remove modal loading UI, you will need to put this after the HTML is added.
     // END: Show modal loading
@@ -1227,7 +1228,7 @@
           Common.iCheck('#task-form-holder input');
           $.wireTaskSchedule($(hostDeployForm));
 
-          $('#tasking-send').on('click', function(e) {
+          $.setTaskingSend(function(e) {
             e.stopImmediatePropagation();
             $(hostDeployForm).processForm(function(err) {
               if (err) {

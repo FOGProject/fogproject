@@ -16,6 +16,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Items\RecycleBin;
 use FOG\Items\RecyclePolicy;
+use FOG\Router\Problem;
 
 /**
  * Lists and manages authorized recycle bin entries.
@@ -188,7 +189,8 @@ class RecycleBinManagement extends FOGPage
                 }
             }
         } catch (\Exception $e) {
-            $this->_jsonExit(500, ['error' => _('Unable to read Recently Deleted.')]);
+            Problem::logInternal($e, 'recently deleted list');
+            $this->_jsonExit(500, ['error' => Problem::genericText()]);
         }
         $this->_jsonExit(200, ['data' => $rows]);
     }
