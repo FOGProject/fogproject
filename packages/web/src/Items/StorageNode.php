@@ -19,10 +19,12 @@ use FOG\Boot\FosTlsPin;
 use FOG\Db\DatabaseManager;
 use FOG\Db\NodeReadSchema;
 use FOG\Db\PDODB;
+use FOG\Exception\ServerFault;
 use FOG\Net\ContentToken;
 use FOG\Net\FOGURLRequests;
 use FOG\Net\NetworkScopes;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Service\FOGService;
 use FOG\Service\NodeWrites;
@@ -289,6 +291,118 @@ class StorageNode extends FOGController
         } finally {
             $this->databaseFieldsRequired = $required;
         }
+    }
+    /**
+     * A node with an empty required setting opens too. Its page is the place
+     * to fill that setting in (#4571).
+     *
+     * @return bool
+     */
+    public function canOpen(): bool
+    {
+        return $this->wasFound();
+    }
+    /**
+     * Whether a node can be used (#4571). Unlike isValid(), a failed read is
+     * an error here and not "no".
+     *
+     * @param int         $id  The storage node id.
+     * @param string|null $why Set to unusableReason(), null for a node that
+     *                         can be used or is gone.
+     *
+     * @throws ServerFault When the node could not be read.
+     *
+     * @return bool
+     */
+    public static function usable($id, &$why = null): bool
+    {
+        $node = new self($id);
+        $why = $node->unusableReason();
+        if ($node->isValid()) {
+            return true;
+        }
+        if (null === $why && count(Route::getIds('storagenode', ['id' => (int)$id])) > 0) {
+            throw self::readFailed($id);
+        }
+        return false;
+    }
+    /**
+     * The error for a node whose row is there and could not be read (#4571).
+     *
+     * A fault of the server. The error log has the node and the cause, with the
+     * reference that a page and the API show. A computer that boots, and a
+     * service, show no reference, so they get a plain sentence.
+     *
+     * @param int             $id       The storage node id.
+     * @param \Throwable|null $previous What the read threw.
+     *
+     * @return ServerFault
+     */
+    public static function readFailed($id, ?\Throwable $previous = null): ServerFault
+    {
+        Problem::logInternal(
+            $previous ?? 'the read gave no cause',
+            sprintf('Storage node %d could not be read from the database', $id)
+        );
+        $hasReference = Route::$apiRequest
+            || 1 === preg_match('#/management/index\.php$#D', (string)self::$scriptname);
+        return new ServerFault(
+            $hasReference
+                ? Problem::genericText()
+                : _('A storage node could not be read from the database. The error log of the FOG server names it.'),
+            HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+            $previous
+        );
+    }
+    /**
+     * The required settings that are empty.
+     *
+     * @return string[] The field names.
+     */
+    public function emptySettings(): array
+    {
+        $empty = [];
+        foreach ($this->databaseFieldsRequired as $field) {
+            // A storage node never sees the password. See isValid().
+            if ('pass' === $field && NodeWrites::active()) {
+                continue;
+            }
+            if ('' === trim((string)$this->get($field))) {
+                $empty[] = $field;
+            }
+        }
+        return $empty;
+    }
+    /**
+     * Why FOG cannot use this node (#4571): the required settings that are
+     * empty, by the names the node page uses. Never a value.
+     *
+     * @return string|null Null when the node is valid or its row was not read.
+     */
+    public function unusableReason()
+    {
+        if (!$this->wasFound() || $this->isValid()) {
+            return null;
+        }
+        $labels = [
+            'ip' => _('Storage Node IP'),
+            'path' => _('Storage Node Image Path'),
+            'ftppath' => _('Storage Node FTP Path'),
+            'user' => _('Node Service Account'),
+            'pass' => _('Node Service Account Password')
+        ];
+        $empty = [];
+        foreach ($this->emptySettings() as $field) {
+            $empty[] = $labels[$field] ?? $field;
+        }
+        return sprintf(
+            /* translators: %1$s is a storage node name, %2$d its ID, %3$s a
+               list of setting names */
+            _('Storage node %1$s (ID %2$d) cannot be used. These settings are empty or cannot be read: %3$s. Set them on the page of the node.'),
+            addcslashes((string)$this->get('name'), "\0..\37\177"),
+            (int)$this->get('id'),
+            implode(', ', $empty)
+        );
     }
     /**
      * Stores the node. The check is here, so the page, the REST routes, the
@@ -1959,6 +2073,19 @@ class StorageNode extends FOGController
             $files();
             $image();
         };
+    }
+    /**
+     * Takes the lock for the check whether two nodes are one disk (#4571).
+     *
+     * @param int $one  The ID of one node.
+     * @param int $two  The ID of the other node.
+     * @param int $wait Seconds to wait for it.
+     *
+     * @return callable|null as _lock()
+     */
+    public static function lockDiskCheck(int $one, int $two, int $wait): ?callable
+    {
+        return self::_lock('samedisk|' . min($one, $two) . '|' . max($one, $two), $wait, true);
     }
     /**
      * Would lockImageFiles() find one of its locks busy now? It takes no lock.

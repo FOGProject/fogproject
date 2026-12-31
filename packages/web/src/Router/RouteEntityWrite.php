@@ -1349,6 +1349,33 @@ final class RouteEntityWrite extends FOGBase
         );
     }
     /**
+     * Refuses an edit that leaves a required setting of a storage node empty.
+     *
+     * Such a node opens for an edit, so that it can be repaired (#4571). The
+     * edit must fill in every empty setting, as on create. The full access rule
+     * of the model goes first: a user who cannot repair the node is told so.
+     *
+     * @param object $class The object, with the body applied.
+     *
+     * @return void
+     */
+    public static function _assertNodeComplete($class)
+    {
+        if (!$class instanceof StorageNode) {
+            return;
+        }
+        $class->assertAssignable();
+        $errors = [];
+        foreach ($class->emptySettings() as $field) {
+            $errors[] = self::_fieldProblem(
+                $field,
+                'validation.required',
+                _('Required database field is empty') . ': ' . $field
+            )['errors'][0];
+        }
+        self::_sendFieldProblems($errors);
+    }
+    /**
      * Whether a row of the class has this name. A class with no name field
      * has none: exists() would build a query on an empty column, which the
      * database refuses, and in a transaction that fails the request (#3392).
@@ -3027,7 +3054,7 @@ final class RouteEntityWrite extends FOGBase
                 ) {
                     $endedTasks = [];
                     $class = RouteRead::_newEntity($class, $id);
-                    RouteTasking::_requireFound($class);
+                    RouteTasking::_requireFound($class, true);
                     if ('' !== $ifMatch) {
                         self::_requirePrecondition($class, $classname, $ifMatch);
                     }
@@ -3088,6 +3115,7 @@ final class RouteEntityWrite extends FOGBase
                         self::_sendFieldProblems($formatErrors);
                     }
                     self::_assertPrinterType($class);
+                    self::_assertNodeComplete($class);
                     $placesBefore = self::_places(
                         $classname,
                         array_merge($placed, self::_placedItems($class, $classname))
@@ -3408,8 +3436,9 @@ final class RouteEntityWrite extends FOGBase
             };
             $node = new StorageNode($id);
             // The stored password never goes to a new target. The edit itself
-            // refuses this body too (_assertStorageNodePassword()).
-            if (!$node->isValid() || null !== $node->targetChangeRefusal(
+            // refuses this body too (_assertStorageNodePassword()). canOpen(),
+            // because an edit can repair a node that is not valid (#4571).
+            if (!$node->canOpen() || null !== $node->targetChangeRefusal(
                 '' === $text('pass'),
                 isset($settings['ip']) ? $text('ip') : $node->get('ip'),
                 isset($settings['user']) ? $text('user') : $node->get('user'),

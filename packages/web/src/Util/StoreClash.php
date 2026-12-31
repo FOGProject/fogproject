@@ -101,7 +101,8 @@ final class StoreClash extends FOGBase
         }
         $Node = new StorageNode($nodeID);
         $before = [];
-        if ($nodeID > 0 && $Node->isValid()) {
+        // canOpen(): the repair of a node that is not valid is checked too (#4571).
+        if ($nodeID > 0 && $Node->canOpen()) {
             foreach (self::FIELDS as $field) {
                 $before[$field] = $Node->get($field);
             }

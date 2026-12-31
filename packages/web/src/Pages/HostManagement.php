@@ -1949,7 +1949,7 @@ class HostManagement extends FOGPage
         // The one server fault whose text the admin needs and may see.
         return \FOG\Agent\Enrollment::NOT_CONFIGURED === $e->getMessage()
             ? _('agent certificate issuance is not configured')
-            : _('An internal error occurred. Give the reference to your administrator.');
+            : Problem::genericText();
     }
     /**
      * The bare half of removeAgentSeatAjax(). FOGPageManager appends the
@@ -11223,7 +11223,7 @@ class HostManagement extends FOGPage
                             _('Power action sent to %d host(s)'),
                             count($hosts)
                         )
-                    ]
+                    ] + self::wakeWarning()
                 )
             );
         } catch (\Exception $e) {
@@ -11730,7 +11730,7 @@ class HostManagement extends FOGPage
                         count($hosts)
                     ),
                     'title' => _('Create Task Success')
-                ] + WimReadiness::taskWarning($imageIDs, $TaskType->isCapture())
+                ] + self::wakeWarning(WimReadiness::taskWarning($imageIDs, $TaskType->isCapture()))
             );
         } catch (MulticastSplitRequired $e) {
             // The selection spans storage groups and nothing was created.
@@ -12242,12 +12242,14 @@ class HostManagement extends FOGPage
                 [
                     'msg' => _('Create tasking succeeded'),
                     'title' => _('Create Task Success')
-                ] + WimReadiness::taskWarning(
-                    // An archived generation is Partclone and runs in FOS.
-                    $TaskType->isImagingTask && null === $archiveGeneration
-                        ? [(int)$this->obj->get('imageID')]
-                        : [],
-                    (bool)$TaskType->isCapture
+                ] + self::wakeWarning(
+                    WimReadiness::taskWarning(
+                        // An archived generation is Partclone and runs in FOS.
+                        $TaskType->isImagingTask && null === $archiveGeneration
+                            ? [(int)$this->obj->get('imageID')]
+                            : [],
+                        (bool)$TaskType->isCapture
+                    )
                 )
             );
         } catch (\Exception $e) {

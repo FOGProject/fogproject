@@ -27,6 +27,7 @@ use FOG\Util\FirmwareApproval;
 use FOG\Util\FirmwareCompliance;
 use FOG\Util\FirmwareObservation;
 use FOG\Router\Route;
+use FOG\TaskHandling\TaskingElement;
 use FOG\Util\DebugSshKeys;
 use FOG\Util\ArchiveUnicast;
 use FOG\Util\DeployPolicy;
@@ -55,6 +56,12 @@ require '../commons/base.inc.php';
 header('Content-Type: text/plain');
 try {
     FOGCore::getHostItem(false);
+    // This request already holds the report token of its boot. Without a taskid
+    // the token names the task, or the first task by name would be refused for
+    // it. It proves nothing here: withAdmission() below checks it.
+    if ('1' === (string)FOGCore::requestParam('firmwarecontent', '')) {
+        ReportToken::selectTaskForPost(FOGCore::$Host);
+    }
     $Task = FOGCore::$Host->get('task');
     //if (FOGCore::$useragent) {
     //    throw new Exception(_('Cannot view from browser'));
@@ -114,6 +121,13 @@ try {
         ->set('token', $consumedToken)
         ->set('tokenlock', false)
         ->set('tokenlocktime', 0);
+    // FOS names its task when it asks again during the task: the host can have
+    // two active tasks (#4587). After the token, so that only the host itself
+    // gets an answer, and a refusal leaves no locked token behind.
+    $Task = TaskingElement::namedTask($Task);
+    if (null === $Task) {
+        throw new \Exception(_('The task this machine started is no longer active.'));
+    }
     // $Task was loaded above with its own Host built from the old row. A hook
     // reaches that copy through $Host->get('task')->getHost() and through a
     // clone of the task, so the task takes this host object too.

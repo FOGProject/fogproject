@@ -293,7 +293,18 @@ class StorageGroup extends FOGController
         if (count($ids) < 1) {
             return null;
         }
-        $chosen = min($ids);
+        // A node that does not load is chosen only when no other does (#4571).
+        $usable = array_filter(
+            $ids,
+            function ($id) {
+                return StorageNode::usable($id);
+            }
+        );
+        if (count($usable) < 1) {
+            // The caller refuses it. _refusal() logs why.
+            return min($ids);
+        }
+        $chosen = min($usable);
         // error_log, not self::error(). The latter writes only when its
         // logging setting is switched on, and returns without printing
         // anything at all on an ajax request -- which is how tasking runs.
@@ -314,6 +325,28 @@ class StorageGroup extends FOGController
         );
 
         return $chosen;
+    }
+    /**
+     * The refusal for a node pick that ended without a usable node (#4571).
+     *
+     * The text can reach a computer that boots, and a user who may not see the
+     * node. So the name of the node and its problem go to the fault log only.
+     *
+     * @param mixed  $node    The node that was picked, if any.
+     * @param string $default The text when no node is to blame.
+     *
+     * @return \Exception
+     */
+    private static function _refusal($node, $default)
+    {
+        $why = $node instanceof StorageNode ? $node->unusableReason() : null;
+        if (null === $why) {
+            return new \Exception($default);
+        }
+        self::noteUnusableNode((int)$node->get('id'), $why);
+        return new \Exception(
+            _('The storage node of this task cannot be used. An administrator finds the reason in the error log of the FOG server.')
+        );
     }
     /**
      * The node ids a deploy can choose from: the enabled nodes, or every
@@ -354,12 +387,12 @@ class StorageGroup extends FOGController
         // $StorageNodes stays the paginated envelope on purpose: it is handed
         // to MASTER_STORAGE_NODE below by reference, so its shape is surface a
         // third-party plugin may already read. Only the per-row fetch moves --
-        // getItem() answers null for a node deleted between the list and the
-        // fetch, where indiv() ended the response outright. Refs ADR 0011.
+        // storageNodeItem() answers null for a node that is gone or does not
+        // load, so the next one gets its turn. Refs ADR 0011, #4571.
         $masterIds = [];
         foreach ($StorageNodes->data as $StorageNode) {
             $masterIds[] = (int)$StorageNode->id;
-            $StorageNode = Route::getItem('storagenode', $StorageNode->id);
+            $StorageNode = self::storageNodeItem($StorageNode->id);
             if (!$StorageNode || !$StorageNode->online) {
                 continue;
             }
@@ -392,7 +425,7 @@ class StorageGroup extends FOGController
             ]
         );
         if (empty($StorageNode) || !$StorageNode->isValid()) {
-            throw new \Exception(_('No master nodes available'));
+            throw self::_refusal($StorageNode, _('No master nodes available'));
         }
         return $StorageNode;
     }
@@ -456,7 +489,7 @@ class StorageGroup extends FOGController
         // Envelope kept, per the note in getMasterStorageNode(): this one is
         // handed to OPTIMAL_STORAGE_NODE by reference.
         foreach ($StorageNodes->data as &$StorageNode) {
-            $StorageNode = Route::getItem('storagenode', $StorageNode->id);
+            $StorageNode = self::storageNodeItem($StorageNode->id);
             if (!$StorageNode || !$StorageNode->online) {
                 continue;
             }
@@ -499,7 +532,7 @@ class StorageGroup extends FOGController
             ]
         );
         if (empty($StorageNode) || !$StorageNode->isValid()) {
-            throw new \Exception(_('No nodes available'));
+            throw self::_refusal($StorageNode, _('No nodes available'));
         }
         if (null === $imageID && null === $sourceNodes) {
             $StorageNode->isGroupPick = true;
@@ -542,7 +575,7 @@ class StorageGroup extends FOGController
         if ($nodeID < 1) {
             return null;
         }
-        $item = Route::getItem('storagenode', $nodeID);
+        $item = self::storageNodeItem($nodeID);
         $online = $item && !empty($item->online);
         // nodeEligible() is the whole rule (id, membership, online); this
         // method only reads its inputs.

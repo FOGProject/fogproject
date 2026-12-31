@@ -19,6 +19,7 @@ use FOG\Auth\Authorization;
 use FOG\Boot\WakeOnLan;
 use FOG\Client\RegisterClient;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\MacTie;
 use FOG\Items\BootFile;
 use FOG\Items\BootPin;
 use FOG\Items\Group;
@@ -651,7 +652,7 @@ abstract class FOGPage extends FOGBase
             $childClass = self::qualify($this->childClass);
             $this->obj = new $childClass($id);
             if (isset($id)) {
-                if ($id === 0 || !is_numeric($id) || !$this->obj->isValid()) {
+                if ($id === 0 || !is_numeric($id) || !$this->obj->canOpen()) {
                     unset($this->obj);
                     self::objectNotFound($this->node, $id);
                 }
@@ -3707,7 +3708,7 @@ abstract class FOGPage extends FOGBase
             }
             echo '</table>';
         } catch (\Exception $e) {
-            return $e->getMessage();
+            return \Initiator::e(self::errorSentence($e));
         }
         return ob_get_clean()
             . $actionbox
@@ -4014,7 +4015,7 @@ abstract class FOGPage extends FOGBase
         } catch (\Exception $e) {
             $msg = json_encode(
                 [
-                    'error' => $note . $e->getMessage(),
+                    'error' => '' === $note ? $e->getMessage() : $note . self::errorSentence($e),
                     'title' => _('Remove Fail')
                 ]
             );
@@ -5464,7 +5465,26 @@ abstract class FOGPage extends FOGBase
         }
         // Handles adding additional system macs for us.
         ob_start();
-        (new RegisterClient())->json();
+        try {
+            (new RegisterClient())->json();
+        } catch (\Exception $e) {
+            // The client reads no body with an HTTP error, so the status
+            // stays 200, with a word that it knows (#4547): an invalid host,
+            // an invalid MAC address or a database error.
+            ob_end_clean();
+            $error = 'db';
+            if ($e instanceof MacTie) {
+                $error = 'ih';
+            } elseif ('#!im' === $e->getMessage()) {
+                $error = 'im';
+            } else {
+                self::logFault('FOG: client check-in failed: ' . $e->getMessage());
+            }
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_SUCCESS,
+                json_encode(['error' => $error])
+            );
+        }
         ob_end_clean();
         try {
             // The legacy client has no module for `software`: the agent
@@ -5572,7 +5592,7 @@ abstract class FOGPage extends FOGBase
                 $array
             );
         } catch (\Exception $e) {
-            echo $e->getMessage();
+            echo $e instanceof \PDOException ? self::errorSentence($e) : $e->getMessage();
         }
         exit;
     }
@@ -5761,7 +5781,7 @@ abstract class FOGPage extends FOGBase
             $code = self::failureCode($e, $serverFault);
             $msg = json_encode(
                 [
-                    'error' => $note . $e->getMessage(),
+                    'error' => '' === $note ? $e->getMessage() : $note . self::errorSentence($e),
                     'title' => _('Delete Fail')
                 ]
             );
@@ -6561,7 +6581,7 @@ abstract class FOGPage extends FOGBase
                 $warnings[] = sprintf(
                     _('Could not apply %s: %s'),
                     $label,
-                    $e->getMessage()
+                    self::errorSentence($e)
                 );
             }
         }
@@ -8155,7 +8175,7 @@ abstract class FOGPage extends FOGBase
                     // Names the clashing fields, never the value (#2756).
                     $rowError = $e->sentence();
                 } catch (\Exception $e) {
-                    $rowError = $e->getMessage();
+                    $rowError = self::errorSentence($e);
                 }
                 if (null !== $rowError) {
                     // In the transaction of a caller that can only roll back

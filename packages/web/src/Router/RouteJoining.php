@@ -231,7 +231,7 @@ final class RouteJoining extends FOGBase
             $copy = self::getClass($classname, $row->id);
             // A row deleted since _joinRows() answers 404 before anything is
             // written (#2929).
-            RouteTasking::_requireFound($copy);
+            RouteTasking::_requireFound($copy, true);
             RouteEntityWrite::_assertEditReferences(
                 $copy,
                 $classname,
@@ -276,7 +276,7 @@ final class RouteJoining extends FOGBase
         ) {
             foreach ($classes->data as $row) {
                 $copy = self::getClass($classname, $row->id);
-                RouteTasking::_requireFound($copy);
+                RouteTasking::_requireFound($copy, true);
                 if ('group' === $classname) {
                     // The body's hosts in memory, so the members are the
                     // ones the group will hold.
@@ -353,7 +353,7 @@ final class RouteJoining extends FOGBase
                         // that holds the body's unique value. Answer 404
                         // instead; transaction() rolls back every row, as
                         // for the refusals below (#2929).
-                        RouteTasking::_requireFound($c);
+                        RouteTasking::_requireFound($c, true);
                         // Mirrors edit(), so one object behaves the same
                         // through PUT /{class}/join as through
                         // PUT /{class}/{id}. GH-1950.
@@ -370,6 +370,7 @@ final class RouteJoining extends FOGBase
                         );
                         RouteEntityWrite::_assertTaskTypeOf($c, $classname);
                         RouteEntityWrite::_assertFirmwarePolicyOf($c, $classname, $policyBefore);
+                        RouteEntityWrite::_assertNodeComplete($c);
                         self::_applyJoiningAssociations(
                             $c,
                             $classname,

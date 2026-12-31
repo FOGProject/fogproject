@@ -228,7 +228,7 @@ class PostDownloadManagement extends FOGPage
                     $panes[$root]['imported'] = $list['imported'];
                     $panes[$root]['node'] = $list['node'];
                 } catch (\Exception $e) {
-                    $panes[$root]['error'] = $e->getMessage();
+                    $panes[$root]['error'] = self::errorSentence($e);
                 }
             }
         } catch (\Exception $e) {
@@ -237,7 +237,7 @@ class PostDownloadManagement extends FOGPage
             echo \Initiator::e(
                 sprintf(
                     _('The script store is not available: %s'),
-                    $e->getMessage()
+                    self::errorSentence($e)
                 )
             );
             echo '</div></div>';

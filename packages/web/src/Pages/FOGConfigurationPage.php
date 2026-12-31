@@ -149,10 +149,25 @@ class FOGConfigurationPage extends FOGPage
         $StorageNodes = Route::getList('storagenode');
         ob_start();
         foreach ($StorageNodes as &$StorageNode) {
-            // getItem(), not indiv(): a node deleted between the list and the
-            // fetch answers null rather than ending the page mid-render.
-            $StorageNode = Route::getItem('storagenode', $StorageNode->id);
+            // A node deleted between the list and the fetch answers null. One
+            // that does not load gets a card that says why (#4571).
+            $name = $StorageNode->name;
+            $StorageNode = self::storageNodeItem($StorageNode->id, $why);
             if (!$StorageNode) {
+                if (null !== $why) {
+                    echo '<div class="card card-primary card-outline">';
+                    echo '<div class="card-header">';
+                    echo '<h4 class="card-title">';
+                    echo \Initiator::e($name);
+                    echo '</h4>';
+                    echo '</div>';
+                    echo '<div class="card-body">';
+                    echo '<div class="alert alert-warning">';
+                    echo \Initiator::e($why);
+                    echo '</div>';
+                    echo '</div>';
+                    echo '</div>';
+                }
                 continue;
             }
             $id = 'nodekernvers-' . (int)$StorageNode->id;
@@ -2613,14 +2628,14 @@ class FOGConfigurationPage extends FOGPage
     /**
      * Throws when the database refused the last statement. query() does not.
      *
-     * @throws \Exception
+     * @throws \PDOException
      *
      * @return void
      */
     private static function _throwMacListError()
     {
         if (self::$DB->error) {
-            throw new \Exception((string)self::$DB->error);
+            throw self::statementRefused();
         }
     }
     /**

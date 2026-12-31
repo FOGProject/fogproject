@@ -2365,9 +2365,10 @@ class StorageNodeManagement extends FOGPage
             }
         ];
 
-        // Storage pools (#3995). StoragePools::listing() refuses the others.
+        // Storage pools (#3995). StoragePools::listing() refuses the others. It
+        // refuses a node that is opened to repair an empty setting too (#4571).
         $id = (int)$this->obj->get('id');
-        if ($id > 0 && Authorization::can('storagenode.view') && Authorization::objectInScope('storagenode', $id)) {
+        if ($id > 0 && $this->obj->isValid() && Authorization::can('storagenode.view') && Authorization::objectInScope('storagenode', $id)) {
             $tabData[] = [
                 'name' => _('Storage Pools'),
                 'id' => 'storagenode-pools',

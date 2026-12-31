@@ -18,7 +18,10 @@
  *   - the same through a storage node, where the main server checks again;
  *   - the inventory of a task brings a new mainboard with no usable serial.
  *     One with no token, right after a registration, replaces no other
- *     computer.
+ *     computer;
+ *   - an inventory post stores nothing after a failed read that decides the
+ *     host or the refusal (#4606), or that the memory fingerprint needs. A post
+ *     with a token is not refused for a read that it does not need.
  *
  * Each case is a real request in a php-cgi child on a scratch database.
  *
@@ -40,6 +43,32 @@ if ('' !== $file) {
     apiRouteBindRealDb((string)getenv('SNAP_REAL_DB'));
     FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
+    // As LoadGlobals does it.
+    \FOG\Base\SmbiosIdentity::ignoreFrom(static function () {
+        return (string)\FOG\Base\FOGBase::getSetting('FOG_HOST_IDENTIFY_SMBIOS_IGNORE');
+    });
+    if ('' !== (string)getenv('BOOT_UUID_FAIL')) {
+        // Only the n-th statement that matches fails, as a real query error.
+        // Without the cache, each setting is a read of its own.
+        FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+        FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
+        $args = new \ReflectionProperty(ApiRouteSlowPdo::class, '_connArgs');
+        $args->setAccessible(true);
+        $link = new \ReflectionProperty(\FOG\Db\PDODB::class, '_link');
+        $link->setAccessible(true);
+        $link->setValue(null, new class(...$args->getValue($link->getValue())) extends ApiRouteSlowPdo {
+            private $_seen = 0;
+
+            #[\ReturnTypeWillChange]
+            public function prepare($statement, $options = [])
+            {
+                if (preg_match((string)getenv('BOOT_UUID_FAIL'), (string)$statement) && ++$this->_seen === (int)getenv('BOOT_UUID_FAIL_NTH')) {
+                    $statement = 'SELECT 1 FROM `zz_failed_read`';
+                }
+                return parent::prepare($statement, $options);
+            }
+        });
+    }
     if ('1' === (string)getenv('BOOT_UUID_NODE')) {
         // A storage node, with the operations of the main server behind it.
         \FOG\Service\NodeWrites::useForTest(new class([1]) extends \FOG\Service\NodeReportClient {
@@ -229,6 +258,97 @@ foreach ([
         ('' !== $product) === ('Done' === trim($r['body'])) && OWN === $stored()['sysuuid']
         && $product === (string)$pdo->query('SELECT iSysproduct FROM inventory WHERE iHostID = 2')->fetchColumn()
     );
+}
+
+// 3. A failed read decides nothing (#4606). Most of them do not throw. They
+// look like no stored identity or no placeholder list. The new computer sends
+// its inventory with the adapter of host 1, and the product shows where it went.
+$add = ['sysserial' => 'SER-2', 'sysproduct' => 'New'];
+// In register mode the serial names host 2, so that host takes the post: its own
+// window without a token, its own task with one (#4522).
+$arrange = static function (string $mode, bool $withToken, array $row, int $taskHost = 1) use ($pdo, $setting, $reset, $token): void {
+    $setting->execute(['FOG_HOST_IDENTIFY_SMBIOS', $mode]);
+    $reset($row, $withToken ? '2026-01-01 00:00:00' : gmdate('Y-m-d H:i:s'));
+    $created = $withToken ? '2026-01-01 00:00:00' : gmdate('Y-m-d H:i:s');
+    $pdo->exec("INSERT INTO hosts (hostID, hostName, hostCreateDate) VALUES (2, 'zz-second', '$created')");
+    $pdo->exec("INSERT INTO inventory (iHostID, iSystemUUID) VALUES (2, '" . OTHER . "')");
+    if ($withToken) {
+        $pdo->exec("INSERT INTO tasks (taskID, taskName, taskHostID, taskStateID, taskTypeID, taskReportTokenHash) VALUES (81, 'zz-task', $taskHost, 1, 10, '" . hash('sha256', $token) . "')");
+    }
+};
+$failing = static function (array $more, bool $withToken, string $pattern, int $n) use ($send, $post, $token): array {
+    return $send(
+        'service/inventory.php',
+        array_map('base64_encode', $more + $post) + ($withToken ? ['fogreporttoken' => $token] : []),
+        ['BOOT_UUID_FAIL' => $pattern, 'BOOT_UUID_FAIL_NTH' => (string)$n]
+    );
+};
+$hostsOfPost = static function () use ($pdo): array {
+    return array_map('intval', $pdo->query("SELECT iHostID FROM inventory WHERE iSysproduct = 'New'")->fetchAll(\PDO::FETCH_COLUMN));
+};
+$audits = static function () use ($pdo): int {
+    return (int)$pdo->query("SELECT COUNT(*) FROM auditLog WHERE alType = 'host.inventory'")->fetchColumn();
+};
+// [label, mode, with a token, the posted values, the host it belongs to].
+foreach ([
+    ['no token, another serial', 'off', false, $add, 0],
+    ['no token, only another UUID', 'off', false, ['sysserial' => OEM] + $add, 0],
+    ['no token, register, another serial', 'register', false, $add, 2],
+    ['token, a new mainboard', 'off', true, $add, 1],
+    ['token, register, another serial', 'register', true, $add, 2],
+] as list($label, $mode, $withToken, $more, $owner)) {
+    $refused = 0;
+    for ($n = 1; $n < 80; $n++) {
+        $arrange($mode, $withToken, ['sysuuid' => OWN, 'sysserial' => 'SER-1'], max(1, $owner));
+        $r = $failing($more, $withToken, '/^\s*SELECT/i', $n);
+        if (false === strpos($r['log'], 'zz_failed_read')) {
+            break;
+        }
+        $done = 'Done' === trim($r['body']);
+        $refused += $done ? 0 : 1;
+        $t->check(
+            "$label, failed read $n: the right host or no host, got " . json_encode($hostsOfPost()) . ' [' . $r['body'] . ']',
+            $done ? $owner > 0 && [$owner] === $hostsOfPost() : [] === $hostsOfPost() && 0 === $audits()
+        );
+    }
+    $t->check("$label: reads failed and were refused, $refused of " . ($n - 1), $refused > 3 && $n < 80);
+    $t->check("$label, no failed read: host $owner [" . $r['body'] . ']', ($owner ? [$owner] : []) === $hostsOfPost());
+}
+// The placeholder list of the site is a read too. Without it, two computers
+// with the same placeholder serial look like one.
+$setting->execute(['FOG_HOST_IDENTIFY_SMBIOS_IGNORE', 'SITE-PLACEHOLDER']);
+$same = ['sysserial' => 'SITE-PLACEHOLDER'] + $add;
+foreach (['off', 'log', 'enforce', 'register'] as $mode) {
+    foreach (['with memory serials' => ['memserials' => 'NEWRAM02'], 'no memory serials' => []] as $what => $mem) {
+        // With a token, only register mode uses the list to choose the host. A
+        // fingerprint of memory serials needs it too, whatever the mode.
+        foreach (['no token' => false, 'token' => true] as $who => $withToken) {
+            $needed = !$withToken || 'register' === $mode || [] !== $mem;
+            $label = "$mode, $who, $what, the placeholder list";
+            for ($n = 1; $n < 40; $n++) {
+                $arrange($mode, $withToken, ['sysuuid' => OWN, 'sysserial' => 'SITE-PLACEHOLDER']);
+                $pdo->exec("UPDATE inventory SET iMemSerials = 'STORED-PRINT' WHERE iHostID = 1");
+                $r = $failing($mem + $same, $withToken, '/FOG_HOST_IDENTIFY_SMBIOS_IGNORE/', $n);
+                if (false === strpos($r['log'], 'zz_failed_read')) {
+                    break;
+                }
+                $t->check(
+                    "$label cannot be read ($n): " . ($needed ? 'refused' : 'stored') . ' [' . $r['body'] . ']',
+                    $needed
+                        ? 'Invalid Host' === trim($r['body']) && [] === $hostsOfPost() && 0 === $audits()
+                        : 'Done' === trim($r['body']) && [1] === $hostsOfPost()
+                );
+                // Without the list, a placeholder looks like a real serial.
+                $t->check(
+                    "$label cannot be read ($n): the stored memory fingerprint stays",
+                    'STORED-PRINT' === $pdo->query('SELECT iMemSerials FROM inventory WHERE iHostID = 1')->fetchColumn()
+                );
+            }
+            // A token with no memory serials in another mode reads no list.
+            $t->check("$label: read or not needed", $n < 40 && ($n > 1 || !$needed));
+            $t->check("$label, no failed read [" . $r['body'] . ']', ($withToken ? [1] : []) === $hostsOfPost());
+        }
+    }
 }
 
 $t->finish();

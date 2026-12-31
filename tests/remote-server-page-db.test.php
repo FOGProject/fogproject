@@ -2210,4 +2210,56 @@ list($status, $body) = $call('settokenPost', ['id' => 23, 'token' => 'third-toke
 $t->check('schedule: the answer does not speak of one that is off: ' . json_encode($body),
     202 === $status && false === strpos((string)($body['msg'] ?? ''), 'scheduled Apply'));
 
+// A master node here that cannot be used: the page says why its group is not
+// in the list (#4571).
+$page = function () {
+    efdRequest('remoteserver', '', []);
+    ob_start();
+    (new RspPage())->index();
+
+    return (string)ob_get_clean();
+};
+$setPerms(['remoteserver.*', 'image.create', 'storagenode.edit']);
+$t->check('page: no warning when the master node can be used', false === strpos($page(), 'remoteserver-node-unusable'));
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '' WHERE `ngmMemberName` = 'master1'");
+$html = $page();
+$t->check(
+    'page: it names the master node that cannot be used',
+    1 === substr_count($html, 'remoteserver-node-unusable') && false !== strpos($html, 'Storage node master1')
+);
+// The reason names the node, so only a user who can see each master node of
+// the group gets it.
+$pdo->exec('UPDATE remoteServers SET rsStorageGroupID = 1 WHERE rsID = 23');
+$hideID = 0;
+$manager->register('OBJECT_SCOPE_CHECK', static function ($arguments) use (&$hideID) {
+    /** @var int $hideID */
+    if ('storagenode' === $arguments['node'] && $hideID === (int)$arguments['id']) {
+        $arguments['allowed'] = false;
+    }
+});
+$reasons = static function () use ($call, $page): array {
+    $pick = ['id' => 23, 'remoteid' => 41, 'name' => 'reason', 'path' => 'reason'];
+
+    return [
+        false !== strpos($page(), 'Storage node master'),
+        false !== strpos((string)json_encode($call('pickPost', $pick)), 'Storage node master'),
+        false !== strpos((string)json_encode($call('fixservehttpsPost', ['id' => 23])), 'Storage node master'),
+        false !== strpos((string)json_encode($call('addserverPost', ['name' => 'reason', 'url' => RSP_URL, 'groupid' => 1])), 'Storage node master')
+    ];
+};
+$got = $reasons();
+$t->check('the page, Pick, the HTTPS fix and Add name the broken node: ' . json_encode($got), [true, true, true, true] === $got);
+$hideID = (int)$pdo->query("SELECT ngmID FROM nfsGroupMembers WHERE ngmMemberName = 'master1'")->fetchColumn();
+$got = $reasons();
+$t->check('none of them names a hidden one: ' . json_encode($got), [false, false, false, false] === $got);
+// The first master is elsewhere and can be seen. The broken one here is hidden.
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmHostname` = '10.254.254.98' WHERE `ngmMemberName` = 'master1'");
+$member->execute(['master9', 1, $root, '', '10.254.254.1']);
+$hideID = (int)$pdo->lastInsertId();
+$got = $reasons();
+$t->check('nor a hidden second master node: ' . json_encode($got), [false, false, false, false] === $got);
+$hideID = 0;
+$got = $reasons();
+$t->check('a second master node that can be seen is named: ' . json_encode($got), [true, true, true, true] === $got);
+
 $t->finish();

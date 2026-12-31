@@ -3239,6 +3239,18 @@ abstract class FOGController extends FOGBase
         return $this->found;
     }
     /**
+     * Whether the edit page and the API may open the object.
+     *
+     * A model overrides this when a row that is not valid must open, so that
+     * its settings can be filled in again.
+     *
+     * @return bool
+     */
+    public function canOpen(): bool
+    {
+        return (bool)$this->isValid();
+    }
+    /**
      * Tests if an object is valid.
      *
      * @throws Exception
