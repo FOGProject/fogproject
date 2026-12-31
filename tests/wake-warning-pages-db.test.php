@@ -67,11 +67,21 @@ if ('cli' !== PHP_SAPI) {
     efdBind($link, (string)getenv('WW_DB'));
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new WakeWarnRequests());
     FogTestHarness::setStatic('FOGBase', 'ajax', true);
+    \FOG\Base\FOGBase::$scriptname = '/fog/management/index.php';
+    if ('read' === getenv('WW_FAIL')) {
+        // Where the group picks a node for the task.
+        FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+            'OPTIMAL_STORAGE_NODE',
+            static function () {
+                throw FogTestHarness::callStatic('StorageNode', 'readFailed', [1]);
+            }
+        );
+    }
     // The rig replaces filter_input() of the pages.
     $GLOBALS['filter_input_fixture'][INPUT_POST] = $_POST;
     $_SESSION[CSRF::SESSION_KEY] = 'ww-token';
     $GLOBALS['id'] = 1;
-    $GLOBALS['type'] = 10;
+    $GLOBALS['type'] = 'read' === getenv('WW_FAIL') ? 1 : 10;
     list($node, $handler, $GLOBALS['tab']) = explode(':', $_GET['case']) + [2 => ''];
     $GLOBALS['node'] = $node;
     $GLOBALS['sub'] = $handler;
@@ -124,7 +134,7 @@ $ask = static function ($case, array $post, $fail) use ($pdo, $database) {
         'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
         'HTTP_X_CSRF_TOKEN' => 'ww-token',
         'WW_DB' => $database,
-        'WW_FAIL' => $fail ? '1' : '',
+        'WW_FAIL' => true === $fail ? '1' : (string)$fail,
     ];
     foreach (['FOG_TEST_DSN', 'FOG_TEST_USER', 'FOG_TEST_PASS', 'TMPDIR'] as $name) {
         if (false !== getenv($name)) {
@@ -171,5 +181,21 @@ foreach ($cases as $what => list($case, $post, $isTask)) {
             : $status >= 400 && !empty($body['error'])
     );
 }
+
+// A storage node that cannot be read from the database. The page shows a
+// reference, and the error log has it with the node.
+$pdo->exec("INSERT INTO `taskTypes` (`ttID`, `ttName`, `ttIcon`, `ttType`, `ttIsAccess`, `ttKernelArgs`) VALUES (1, 'Deploy', 'i', 'fog', 'both', 'type=down')");
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`, `imageOSID`, `imageEnabled`) VALUES (1, 'i1', 'i1', 1, 9, '1')");
+$pdo->exec("INSERT INTO `imageTypes` (`imageTypeID`, `imageTypeName`) VALUES (1, 'Single Disk')");
+$pdo->exec("INSERT INTO `os` (`osID`, `osName`) VALUES (9, 'Windows')");
+$pdo->exec("INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (1, 1, 1)");
+$pdo->exec('UPDATE `hosts` SET `hostImage` = 1');
+list($status, $body, $raw) = $ask('host:deployPost', $task, 'read');
+$id = str_replace('urn:fog:request:', '', (string)($body['instance'] ?? ''));
+$t->check(
+    'a node that cannot be read: 500, and its reference is in the log with the node (' . $status . ' ' . substr($raw, 0, 400) . ')',
+    500 === $status && 32 === strlen($id) && false === strpos((string)json_encode($body), 'node 1')
+    && 1 === preg_match("/FOG API $id .*Storage node 1 could not be read from the database/", $raw)
+);
 
 $t->finish();

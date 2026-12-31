@@ -396,14 +396,35 @@ $fallback = noLoadTry(static function () {
     return noLoadCall(StorageGroup::class, '_fallbackNode', [[2], 'test']);
 });
 $pdo->exec('RENAME TABLE `gone` TO `nfsGroups`');
-$generic = 'threw: ' . Problem::genericText();
-$t->check('the pick of last resort: a failed read is an error too, with no node ID', $generic === $fallback);
-$t->check('a failed read throws, with no node ID', $generic === $got);
-$fault = noLoadCall(StorageNode::class, 'readFailed', [2, new \Exception('the cause')]);
-$t->check('it is a fault of the server: a page answers 500', $fault instanceof ServerFault && 500 === $fault->getCode());
+$plain = 'A storage node could not be read from the database. The error log of the FOG server names it.';
+$t->check('the pick of last resort: a failed read is an error too, with no node ID', "threw: $plain" === $fallback);
+$t->check('a failed read throws, with no node ID', "threw: $plain" === $got);
+// Who asks decides the text. Only a page and the API show a reference.
+$script = FOGBase::$scriptname;
+$texts = [];
+$log = FogTestHarness::errorLogOf(static function () use (&$texts) {
+    foreach (['/fog/management/index.php', '/fog/service/Pre_Stage1.php', '/fog/service/ipxe/boot.php', '/fog/api/index.php'] as $name) {
+        FOGBase::$scriptname = $name;
+        Route::$apiRequest = '/fog/api/index.php' === $name;
+        $fault = noLoadCall(StorageNode::class, 'readFailed', [2, new \Exception('the cause')]);
+        $texts[] = [$fault->getMessage(), $fault->getCode(), Problem::genericText()];
+    }
+});
+$t->check('a page answers 500 with the generic text', [$texts[0][2], 500] === array_slice($texts[0], 0, 2));
+$t->check('a computer that boots gets a plain sentence', [$plain, $plain] === [$texts[1][0], $texts[2][0]]);
+$t->check('the API has the generic text too', $texts[3][2] === $texts[3][0]);
+Route::$apiRequest = false;
+FOGBase::$scriptname = $script;
+$t->check(
+    'each has a line with a reference, the node and the cause: ' . $log[0],
+    1 === preg_match('/^FOG API [0-9a-f]{32} .*Storage node 2 could not be read from the database: Exception: the cause /', $log[0])
+);
+$fault = noLoadCall(StorageNode::class, 'readFailed', [2]);
 $isFault = false;
-$text = FOGBase::taskFailureText($fault, $isFault);
-$t->check('a task that is not made for it is a server fault too', $isFault && Problem::genericText() === $text);
+$t->check(
+    'a task that is not made for it is a server fault too',
+    $fault instanceof ServerFault && $plain === FOGBase::taskFailureText($fault, $isFault) && $isFault
+);
 $t->check('a node that is gone is null', null === $load(77));
 
 // ---- 7. tasks and the scheduler -------------------------------------------

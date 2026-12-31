@@ -280,8 +280,9 @@ class StorageNode extends FOGController
     /**
      * The error for a node whose row is there and could not be read (#4571).
      *
-     * A fault of the server, so a page answers 500 with the generic text. The
-     * node and the cause go to the fault log.
+     * A fault of the server. The error log has the node and the cause, with the
+     * reference that a page and the API show. A computer that boots, and a
+     * service, show no reference, so they get a plain sentence.
      *
      * @param int             $id       The storage node id.
      * @param \Throwable|null $previous What the read threw.
@@ -290,12 +291,16 @@ class StorageNode extends FOGController
      */
     public static function readFailed($id, ?\Throwable $previous = null): ServerFault
     {
-        self::logFault(
-            sprintf('Storage node %d could not be read from the database.', $id)
-            . ($previous ? ' ' . $previous->getMessage() : '')
+        Problem::logInternal(
+            $previous ?? 'the read gave no cause',
+            sprintf('Storage node %d could not be read from the database', $id)
         );
+        $hasReference = Route::$apiRequest
+            || 1 === preg_match('#/management/index\.php$#D', (string)self::$scriptname);
         return new ServerFault(
-            Problem::genericText(),
+            $hasReference
+                ? Problem::genericText()
+                : _('A storage node could not be read from the database. The error log of the FOG server names it.'),
             HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
             $previous
         );
@@ -1572,6 +1577,19 @@ class StorageNode extends FOGController
             $files();
             $image();
         };
+    }
+    /**
+     * Takes the lock for the check whether two nodes are one disk (#4571).
+     *
+     * @param int $one  The ID of one node.
+     * @param int $two  The ID of the other node.
+     * @param int $wait Seconds to wait for it.
+     *
+     * @return callable|null as _lock()
+     */
+    public static function lockDiskCheck(int $one, int $two, int $wait): ?callable
+    {
+        return self::_lock('samedisk|' . min($one, $two) . '|' . max($one, $two), $wait, true);
     }
     /**
      * Takes one lock, server-wide: the key names the database when it needs to.

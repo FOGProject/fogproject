@@ -10878,14 +10878,7 @@ class HostManagement extends FOGPage
             );
         } catch (\Exception $e) {
             // 403 for a task type the role may not start.
-            $code = (
-                HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode() ?
-                HTTPResponseCodes::HTTP_FORBIDDEN : (
-                    $serverFault ?
-                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                    HTTPResponseCodes::HTTP_BAD_REQUEST
-                )
-            );
+            $code = self::failureCode($e, $serverFault || $e instanceof ServerFault);
             $hook = 'HOST_DEPLOY_FAIL';
             $msg = json_encode(
                 [

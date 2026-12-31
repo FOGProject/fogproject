@@ -32,6 +32,7 @@ use FOG\Managers\SnapinTaskManager;
 use FOG\Managers\SoftwareAssociationManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
 use FOG\Util\ImageSource;
@@ -2564,11 +2565,15 @@ class Host extends FOGController
                 header('Retry-After: 1');
             }
             http_response_code($errcode);
+            // The generic text asks for a reference, and jsonSend() is not used
+            // here.
             echo json_encode(
                 [
                     'error' => $message,
                     'title' => $title
-                ]
+                ] + (Problem::genericText() === $message
+                    ? ['code' => 'server.internal', 'instance' => Problem::instance()]
+                    : [])
             );
             exit;
         }

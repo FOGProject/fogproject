@@ -258,7 +258,7 @@ foreach ([
     $stored = $one("SELECT `taskStateID`, `taskNFSMemberID` FROM `tasks` WHERE `taskID` = $id");
     $t->check(
         "the boot node $what: the check-in refuses, and the task keeps its state and node ($got)",
-        false !== strpos($got, 'Restart the computer') && ['1', '2'] === $stored
+        1 === preg_match('/restart the computer/i', $got) && ['1', '2'] === $stored
     );
     $pdo->exec("UPDATE `nfsGroupMembers` SET $repair WHERE `ngmID` = 2");
     $got = $ask('checkin', $id, 'up');

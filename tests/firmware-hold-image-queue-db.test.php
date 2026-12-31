@@ -39,6 +39,7 @@ use FOG\Items\Image;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Items\TaskType;
+use FOG\Service\NodeWrites;
 use FOG\TaskHandling\TaskQueue;
 use FOG\Util\FirmwareHold;
 
@@ -332,10 +333,113 @@ symlink($store . '/one', $store . '/link');
 list($out, $now) = $boot($CAPTURE, 2, $link);
 $t->check("two masters that are one disk with two addresses: the capture starts (got '$out')", '##@GO' === $out);
 $t->check('and the check leaves nothing in the capture folder', [] === glob($store . '/*/dev/.fog-same-disk-*'));
+$first = $pdo->query('SELECT `ngmMemberName` FROM `nfsGroupMembers` WHERE `ngmID` = 1')->fetchColumn();
 rmdir($store . '/one/dev');
 list($out, $now) = $boot($CAPTURE, 2);
-$t->check("FOG cannot tell whether it is one disk: refused (got '$out', $now)", false !== strpos($out, 'cannot be used now') && 1 === $now);
+$t->check("FOG cannot tell whether it is one disk: refused (got '$out', $now)", false !== strpos($out, 'Repair that folder') && 1 === $now);
+$t->check('and the text names the node whose folder is bad', false !== strpos($out, 'dev of storage node ' . $first . ' over SSH'));
 mkdir($store . '/one/dev');
+
+// The logins of the check. It signs in to two nodes, and each waiting computer
+// asks every 5 seconds.
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmUser` = 'user1', `ngmPass` = 'pass1' WHERE `ngmID` = 1");
+$logins = static function () {
+    $seen = array_map(static function ($one) {
+        return implode(' ', array_slice($one, 0, 3));
+    }, LocalDiskSsh::$logins);
+    sort($seen);
+    LocalDiskSsh::$logins = [];
+    return $seen;
+};
+$logins();
+list($out) = $boot($CAPTURE, 2, "`ngmUser` = 'user2', `ngmPass` = 'pass2'");
+$t->check('the calls of the check have a time limit', [10, 10] === array_column(LocalDiskSsh::$logins, 3));
+$got = $logins();
+$t->check(
+    "each node gets its own login (got '$out', " . json_encode($got) . ')',
+    '##@GO' === $out && ['127.0.0.1 user1 pass1', '127.0.0.2 user2 pass2'] === $got
+);
+$clear();
+$pdo->exec("UPDATE `images` SET `imageSize` = 'old size'");
+$busy = [$add($DEPLOY, 0, 3), $add($DEPLOY, 0, 3)];
+$pdo->exec('UPDATE `tasks` SET `taskNFSMemberID` = 2');
+$id = $add($CAPTURE);
+$pdo->exec("UPDATE `tasks` SET `taskNFSMemberID` = 2 WHERE `taskID` = $id");
+$out = $poll($id);
+$t->check("a capture that waits for a slot signs in nowhere (got '$out')", 0 === strpos($out, 'No open slots') && [] === $logins());
+$t->check('and the image keeps its size', 'old size' === $pdo->query('SELECT `imageSize` FROM `images` WHERE `imageID` = 1')->fetchColumn());
+// Another computer runs the check of this pair now.
+$pdo->exec("UPDATE `tasks` SET `taskStateID` = 4 WHERE `taskID` = {$busy[0]}");
+$user = getenv('FOG_TEST_USER');
+$other = new \PDO((string)getenv('FOG_TEST_DSN'), false === $user ? 'root' : $user, (string)getenv('FOG_TEST_PASS'));
+$name = $pdo->query("SELECT CONCAT('fog_landing_', MD5(CONCAT(DATABASE(), '|samedisk|1|2')))")->fetchColumn();
+$other->query("SELECT GET_LOCK('$name', 0)")->fetchColumn();
+$out = $poll($id);
+$t->check(
+    "one computer at a time runs the check, and the other keeps its place in the line (got '$out')",
+    false !== strpos($out, 'another capture now') && [] === $logins() && 2 === $state($id)
+);
+$other = null;
+$out = $poll($id);
+$t->check("then it starts (got '$out')", '##@GO' === $out);
+
+// Only the login of one record is wrong.
+foreach ([[1, '127.0.0.1', $first], [2, '127.0.0.2', 'second']] as list($nodeID, $host, $nodeName)) {
+    LocalDiskSsh::$broken = 'login';
+    LocalDiskSsh::$badHost = $host;
+    $log = FogTestHarness::errorLogOf(static function () use ($boot, $CAPTURE, &$out, &$now) {
+        list($out, $now) = $boot($CAPTURE, 2);
+    });
+    LocalDiskSsh::$broken = '';
+    $t->check(
+        "a wrong login of node $nodeID: the text names it and does not say to restart (got '$out', $now)",
+        0 === strpos($out, "FOG cannot sign in to storage node $nodeName over SSH.")
+        && false === strpos($out, 'Restart') && false === strpos($out, 'Or restart') && 1 === $now
+    );
+    $log = implode("\n", $log);
+    $t->check(
+        "and the log names the node and the login, with no user name and no password (got $log)",
+        false !== strpos($log, "Storage node $nodeName (ID $nodeID): the SSH login") && !preg_match('/user[12]|pass[12]/', $log)
+    );
+}
+// A login that got no answer in time.
+LocalDiskSsh::$broken = 'sftp';
+LocalDiskSsh::$badHost = '127.0.0.1';
+list($out, $now) = $boot($CAPTURE, 2);
+LocalDiskSsh::$broken = '';
+$t->check(
+    "a node that hangs: the text says that it does not answer (got '$out', $now)",
+    0 === strpos($out, "Storage node $first does not answer over SSH.") && 1 === $now
+);
+// The folder of the check cannot be removed.
+LocalDiskSsh::$broken = 'rmdir';
+$log = implode("\n", FogTestHarness::errorLogOf(static function () use ($boot, $CAPTURE, &$out) {
+    list($out) = $boot($CAPTURE, 2);
+}));
+LocalDiskSsh::$broken = '';
+$left = glob($store . '/one/dev/.fog-same-disk-*');
+$t->check(
+    "a folder that stays is in the log, and the capture starts (got '$out', $log)",
+    '##@GO' === $out && 1 === count($left) && false !== strpos($log, "Storage node $first (ID 1): the empty folder {$left[0]} could not be removed")
+);
+array_map('rmdir', $left);
+// A storage node install has a storage account of its own. No other node gets it.
+define('TFTP_FTP_USERNAME', 'own-user');
+define('TFTP_FTP_PASSWORD', 'own-pass');
+NodeWrites::useForTest(null, true);
+$logins();
+$ref = new \ReflectionMethod(TaskQueue::class, '_sharesUploads');
+$ref->setAccessible(true);
+$failed = [];
+$args = [new StorageNode(1), new StorageNode(2), &$failed];
+$shared = $ref->invokeArgs((new \ReflectionClass(TaskQueue::class))->newInstanceWithoutConstructor(), $args);
+NodeWrites::useForTest();
+$got = $logins();
+$t->check(
+    'on a storage node: its own account goes to its own record only (got ' . json_encode($got) . ')',
+    true === $shared && ['127.0.0.1 own-user own-pass', '127.0.0.2 user2 pass2'] === $got
+);
+
 list($out, $now) = $boot($CAPTURE, 2, "`ngmIsEnabled` = '0', $two");
 $t->check(
     "the boot node is disabled, with a disk of its own: refused (got '$out', $now)",
