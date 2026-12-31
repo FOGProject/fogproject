@@ -379,6 +379,38 @@ $imageOS = $storedOS($id);
 $t->check('the new generation has the native ID and the detailed Linux name',
     50 === $imageOS[0] && 'Debian GNU/Linux 12' === ($imageOS[1]['name'] ?? null) && 5 === $imageOS[2]);
 
+$pdo->exec("INSERT INTO os (osID,osName,osFamily) VALUES (9,'Windows 10','windows')");
+$id = $add();
+$pdo->prepare('UPDATE images SET imageOSID = 50, imageDetectedOS = ? WHERE imageID = ?')
+    ->execute([json_encode($imageOS[1]), $id]);
+$manualCapture = ['capturetask' => $id] + $capture;
+$windows = [
+    'family' => 'windows', 'kind' => 'client', 'generation' => '10',
+    'name' => 'Windows 10 Enterprise LTSC 21H2', 'product_name' => 'Windows 10 Enterprise LTSC Evaluation',
+    'edition_id' => 'EnterpriseSEval', 'build' => 19044, 'version' => '21H2',
+];
+$preflight = $request('checkin', $id, [
+    'captureos' => 'prepare',
+    'capturereport' => json_encode(['candidates' => [$windows]] + $detected)
+] + $manualCapture);
+$t->check('a Windows report keeps the explicitly selected Linux ID', '##@OS 50' === trim($preflight['body']));
+$admitted = $request('checkin', $id, ['captureos' => 'admit'] + $manualCapture);
+$t->check('the explicit choice admits the capture', '##@GO' === trim($admitted['body']));
+$log = $pdo->query("SELECT logText FROM taskLog WHERE taskID = $id ORDER BY id DESC LIMIT 1")->fetchColumn();
+$t->check('the task log names the configured and observed OS',
+    'Image operating system: Linux. Detected on the source: Windows 10 Enterprise LTSC 21H2.' === $log);
+$moved = $checkout($id, ['captureos' => 'checkout', 'capturediskseq' => '82'] + $manualCapture);
+$t->check('a failed manual recapture retains the OS, existing metadata, and generation',
+    '##' !== trim($moved['body']) && [50, $imageOS[1], 4] === $storedOS($id));
+$accepted = $checkout($id, ['captureos' => 'checkout'] + $manualCapture);
+$manualOS = $storedOS($id);
+$t->check('a successful manual recapture stores Windows metadata separately',
+    '##' === trim($accepted['body']) && 50 === $manualOS[0] && 5 === $manualOS[2]
+    && 9 === ($manualOS[1]['osID'] ?? null)
+    && $windows['product_name'] === ($manualOS[1]['productName'] ?? null)
+    && $windows['edition_id'] === ($manualOS[1]['editionID'] ?? null)
+    && 19044 === ($manualOS[1]['build'] ?? null));
+
 $id = $sized('1500:');
 $pdo->exec('ALTER TABLE `tasks` DROP COLUMN `taskCapturedSize`');
 $got = $checkout($id);
