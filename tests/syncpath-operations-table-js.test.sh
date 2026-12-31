@@ -76,6 +76,7 @@ while (ob_get_level()) {
     ob_end_clean();
 }
 echo json_encode($out);
+FogTestHarness::markVerdict();
 PHPEOF
 
 grep -q 'syncpath-operations-pane' "$WORK/page.json" || {
@@ -172,6 +173,7 @@ function open(opts) {
   };
   ['jquery.min.js', 'bootstrap5.bundle.min.js', 'moment.min.js', 'datatables.min.js', 'dataTables.dateTime.min.js',
     'fog/fog.conditional.fields.js', 'fog/fog.common.js', 'fog/fog.overview.js'].forEach(run);
+  win.document.dispatchEvent(new win.Event('DOMContentLoaded'));
   const $ = win.$;
   const page = {win: win, $: $, lists: [], toasts: [], errors: [], polls: []};
   win.addEventListener('error', function(e) { page.errors.push(e.message); });
@@ -205,8 +207,14 @@ function open(opts) {
   page.poll = function() {
     page.polls.filter(function(p) { return p.ms === 60000; }).forEach(function(p) { p.fn(); });
   };
-  page.answer = function(rows, truncated) {
-    page.lists[page.lists.length - 1].reply(200, {rows: rows, truncated: !!truncated});
+  page.answer = function(rows, truncated, summary) {
+    if (!summary) {
+      summary = {};
+      Object.keys($('#syncpath-operations-pane').data('i18n').operations).forEach(function(operation) {
+        summary[operation] = {counts: {queued: null, running: null, completed: null, failed: null}, nextPlannedCheck: null};
+      });
+    }
+    page.lists[page.lists.length - 1].reply(200, {rows: rows, truncated: !!truncated, summary: summary});
     return settle();
   };
   page.fail = function(status, body) {
@@ -456,6 +464,38 @@ async function loaded(rows, truncated) {
   await p.answer(ROWS.concat(row('gone-operation', {image: 'x'})));
   same('a row of an operation that the page does not know is left out', ALL, p.images());
   same('no error on the page', [], p.errors);
+
+  // An authorized empty bucket is zero. Unknown capability and a missing
+  // plan read as Not available. State and search filters affect rows only.
+  p.poll();
+  await p.answer(ROWS, false, {
+    [SYNC]: {counts: {queued: 0, running: 2, completed: 1, failed: 0}, nextPlannedCheck: null},
+    [CHECK]: {counts: {queued: 1, running: null, completed: 0, failed: 0}, nextPlannedCheck: '2026-12-30 10:00 CST'}
+  });
+  const summaries = function() {
+    return p.$('#syncpath-operations-summary tbody tr').toArray().map(function(tr) {
+      return p.$(tr).children('td').toArray().map(function(cell) { return cell.textContent; });
+    });
+  };
+  same('P1-07 counts and time distinguish zero from unavailable',
+    [['0', '2', '1', '0', 'Not available'], ['1', 'Not available', '0', '0', '2026-12-30 10:00 CST']], summaries());
+  await p.choose('type', CHECK);
+  await p.search('missing');
+  same('P1-06 only the operation filter changes the summary',
+    [['1', 'Not available', '0', '0', '2026-12-30 10:00 CST']], summaries());
+  p.poll();
+  const revoked = p.lists[p.lists.length - 1];
+  await p.fail(403, {});
+  revoked.reply(200, {rows: ROWS, summary: {}});
+  await settle();
+  same('P1-07 denied refresh clears the summary and options, including after a late success',
+    [[], true, [''], 0], [summaries(), p.$('#syncpath-operations-summary').prop('hidden'), p.options(), p.table().rows().count()]);
+  p.poll();
+  await p.answer([ROWS[0]], false, {
+    [CHECK]: {counts: {queued: 0, running: null, completed: 1, failed: 0}, nextPlannedCheck: null}
+  });
+  same('P1-05 a partial permission change restores only authorized operation options',
+    ['', CHECK], p.$('#syncpath-operations-type option').toArray().map(function(option) { return option.value; }));
 
   console.log(failures ? failures + ' failed' : 'all passed');
   process.exit(failures ? 1 : 0);

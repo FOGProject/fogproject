@@ -7,7 +7,6 @@
 
 namespace FOG\Util;
 
-use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 
 final class ArchiveOperationSnapshot extends FOGBase
@@ -33,7 +32,9 @@ final class ArchiveOperationSnapshot extends FOGBase
             'FROM `imageArchive` a JOIN `images` i ON i.`imageID` = a.`iaImageID`',
             'a.`iaID`',
             [],
-            ImageArchiveOverview::states()
+            ImageArchiveOverview::states(),
+            "CASE CAST(a.`iaState` AS BINARY) WHEN 'pending' THEN 'queued' WHEN 'archived' THEN 'completed' END",
+            ['queued', 'completed']
         );
     }
 
@@ -53,7 +54,10 @@ final class ArchiveOperationSnapshot extends FOGBase
             . 'AND a.`iaGeneration` = r.`irGeneration`',
             'r.`irID`',
             [['image', 't.`imageID`']],
-            ImageRestoreOverview::states()
+            ImageRestoreOverview::states(),
+            "CASE CAST(r.`irState` AS BINARY) WHEN 'queued' THEN 'queued' WHEN 'running' THEN 'running' "
+                . "WHEN 'placing' THEN 'running' WHEN 'done' THEN 'completed' WHEN 'failed' THEN 'failed' END",
+            ['queued', 'running', 'completed', 'failed']
         );
     }
 
@@ -66,6 +70,8 @@ final class ArchiveOperationSnapshot extends FOGBase
      * @param string $order  Provider primary key.
      * @param array  $scopes Additional object and qualified ID pairs.
      * @param array  $states Known recorded state labels.
+     * @param string $bucket Bucket expression for the stored state.
+     * @param array  $supported Buckets this provider supports.
      *
      * @return array|null
      */
@@ -74,7 +80,9 @@ final class ArchiveOperationSnapshot extends FOGBase
         string $from,
         string $order,
         array $scopes,
-        array $states
+        array $states,
+        string $bucket,
+        array $supported
     ): ?array {
         if (!self::allowed()) {
             return ['rows' => [], 'truncated' => false];
@@ -84,19 +92,21 @@ final class ArchiveOperationSnapshot extends FOGBase
             ['storagenode', 'n.`ngmID`'],
             ['storagegroup', 'g.`ngID`'],
         ]);
-        $where = [];
-        foreach ($scopes as [$object, $column]) {
-            $scope = Authorization::scopedObjectWhere($object, $column);
-            if (null !== $scope) {
-                $where[] = $column . ' IS NOT NULL AND (' . $scope . ')';
-            }
+        $from .= ' LEFT JOIN `nfsGroupMembers` n ON n.`ngmID` = a.`iaNodeID` '
+            . 'LEFT JOIN `nfsGroups` g ON g.`ngID` = n.`ngmGroupID`';
+        $where = BackgroundOperationOverview::scope($scopes, $from);
+        if (null === $where) {
+            return null;
+        }
+        $from .= $where ? ' WHERE ' . implode(' AND ', $where) : '';
+        $counts = BackgroundOperationOverview::counts($from, $order, $bucket, $supported);
+        if (null === $counts) {
+            return null;
         }
         $limit = BackgroundOperationOverview::ROW_LIMIT;
         $rows = self::$DB->query(
             $select . ', i.`imageName` AS `image`, n.`ngmMemberName` AS `source`, g.`ngName` AS `sourceGroup` '
-            . $from . ' LEFT JOIN `nfsGroupMembers` n ON n.`ngmID` = a.`iaNodeID` '
-            . 'LEFT JOIN `nfsGroups` g ON g.`ngID` = n.`ngmGroupID`'
-            . ($where ? ' WHERE ' . implode(' AND ', $where) : '')
+            . $from
             . ' ORDER BY ' . $order . ' DESC LIMIT ' . ($limit + 1)
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         if (self::$DB->error) {
@@ -112,6 +122,6 @@ final class ArchiveOperationSnapshot extends FOGBase
             }
         }
         unset($row);
-        return ['rows' => $visible, 'truncated' => count($rows) > $limit];
+        return ['rows' => $visible, 'truncated' => count($rows) > $limit, 'counts' => $counts];
     }
 }

@@ -218,6 +218,11 @@ foreach ($verificationPermissions as $missing) {
 
 $setPermissions($bothPermissions);
 $hooks = new class {
+    public function hasListeners($event)
+    {
+        return false;
+    }
+
     public function processEvent($event, $args = [])
     {
         // The rows are bounded by the query, so scope arrives as SQL only.
@@ -230,6 +235,7 @@ $hooks = new class {
         }
     }
 };
+$db->exec('UPDATE nfsGroupMembers SET ngmIsMasterNode = ngmID IN (1, 3), ngmIsEnabled = 1');
 FogTestHarness::setStatic('FOGBase', 'HookManager', $hooks);
 [$code, $data] = $get();
 $byOperation = [];
@@ -237,7 +243,7 @@ foreach ($data['rows'] as $row) {
     $byOperation[$row['operation']][] = $row;
 }
 $t->check('The endpoint excludes out-of-scope groups, sources and images', 200 === $code && [
-    'Image deleted', 'Interrupted workstation', 'Queued workstation', 'Staged move',
+    'Interrupted workstation', 'Queued workstation', 'Staged move',
     'Translated pause workstation', 'Unconfirmed workstation'
 ] === array_column($byOperation['remote-image-sync'], 'image'));
 $t->check('The endpoint excludes verification outside node, group and image scopes', 200 === $code
@@ -245,6 +251,9 @@ $t->check('The endpoint excludes verification outside node, group and image scop
     && ['Verify Node A'] === array_column($byOperation['image-verification'], 'destination'));
 $t->check('Both operations use the same normalized keys',
     array_keys($byOperation['remote-image-sync'][0]) === array_keys($byOperation['image-verification'][0]));
+$t->check('P1-01: Remote links count explicit eligible requests and recorded activity only once',
+    ['queued' => 1, 'running' => 2, 'completed' => 0, 'failed' => 0]
+        === $data['summary']['remote-image-sync']['counts']);
 
 // A plugin that answers OBJECT_SCOPE_CHECK alone gives no list (#4174).
 $manager = new \FOG\Base\HookManager();
@@ -270,6 +279,9 @@ $manager->register('OBJECT_SCOPE_CHECK', static function ($arguments) {
 });
 $t->check('A hidden master node leaves out the messages of its group, and changes no status', $all !== RemoteSyncOverview::rows()
     && array_map(static fn (array $row): array => 'Default' === $row['group'] ? ['message' => ''] + $row : $row, $all) == RemoteSyncOverview::rows());
+$t->check('P1-05: Per-object-only scope hides the master and all its links before aggregation',
+    ['queued' => 0, 'running' => 0, 'completed' => 1, 'failed' => 1]
+        === $get()[1]['summary']['remote-image-sync']['counts']);
 
 FogTestHarness::setStatic('FOGBase', 'HookManager', new \FOG\Base\HookManager());
 $capped = ImageIntegrity::overviewRows(1);

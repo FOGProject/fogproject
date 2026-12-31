@@ -1549,6 +1549,15 @@ class SyncPathManagement extends FOGPage
             'loadFail' => _('Unable to load background operations.'),
             'empty' => _('No background operations are visible.'),
             'noMatches' => _('No background operations match.'),
+            'notAvailable' => _('Not available'),
+            'countUnits' => [
+                'remote-image-sync' => _('Remote image links'),
+                'image-verification' => _('Image and storage node pairs'),
+                'image-archive' => _('Retained archive generations'),
+                'image-restore' => _('Restore requests'),
+                'chunk-index' => _('Index availability per copy'),
+                'storage-node-image-replication' => _('Replica observations per image and target node'),
+            ],
             'truncated' => sprintf(
                 _('Showing up to %d rows per operation. Metadata limits may leave some states unknown. Filters apply to the displayed snapshot.'),
                 BackgroundOperationOverview::ROW_LIMIT
@@ -1573,6 +1582,17 @@ class SyncPathManagement extends FOGPage
             . '<select class="form-select" id="syncpath-operations-status"><option value="">'
             . \Initiator::e(_('All statuses')) . '</option></select></div></div>'
             . '<p class="small text-muted" role="status"></p>'
+            . '<div id="syncpath-operations-summary" class="table-responsive mb-3" hidden>'
+            . '<table class="table table-sm table-bordered mb-0">'
+            . '<caption class="caption-top">' . \Initiator::e(_('Authorized recorded states and retained results')) . '</caption>'
+            . '<thead><tr>';
+        foreach ([
+            _('Operation'), _('Queued'), _('Running (last reported)'), _('Completed'),
+            _('Failed'), _('Next planned check'),
+        ] as $label) {
+            echo '<th scope="col">' . \Initiator::e($label) . '</th>';
+        }
+        echo '</tr></thead><tbody></tbody></table></div>'
             // Not table-responsive: DataTables puts the table in its own scroll box.
             . '<table id="syncpath-operations-table" class="display table table-bordered table-striped">'
             . '<thead><tr>';

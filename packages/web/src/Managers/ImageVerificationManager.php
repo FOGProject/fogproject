@@ -39,7 +39,7 @@ class ImageVerificationManager extends FOGManagerController
      */
     public $tablename = 'imageVerifications';
     /**
-     * Days a SCHEDULED flag stays work (see _openFlagSql()).
+     * Days a SCHEDULED flag stays work (see openFlagSql()).
      *
      * @var int
      */
@@ -403,7 +403,7 @@ class ImageVerificationManager extends FOGManagerController
      *
      * @return string
      */
-    private static function _openFlagSql($dueSeconds)
+    public static function openFlagSql($dueSeconds)
     {
         // A SCHEDULED is work for SCHEDULED_DAYS after the schedule set it,
         // so a flag on an image no pass reaches cannot keep the look busy.
@@ -452,7 +452,7 @@ class ImageVerificationManager extends FOGManagerController
         return [] !== $rows(
             'SELECT `ivID` FROM `imageVerifications` JOIN `images` ON `imageID` = `ivImageID`'
             . ' WHERE `ivImageID` = :image AND `ivNodeID` = :node AND `imageGeneration` = :gen'
-            . ' AND ' . self::_openFlagSql($dueSeconds)
+            . ' AND ' . self::openFlagSql($dueSeconds)
             . ' AND ((`ivGeneration` = `imageGeneration` AND `ivState` IN (:pending, :notVerified))'
             . ' OR `ivGeneration` < `imageGeneration`)',
             [
@@ -467,7 +467,7 @@ class ImageVerificationManager extends FOGManagerController
     /**
      * Is any verify request open, on any node?
      *
-     * @param int $dueSeconds How long a DUE stays work (_openFlagSql()).
+     * @param int $dueSeconds How long a DUE stays work (openFlagSql()).
      *
      * @return bool
      */
@@ -475,14 +475,14 @@ class ImageVerificationManager extends FOGManagerController
     {
         return false !== self::$DB->link()->query(
             'SELECT 1 FROM `imageVerifications` WHERE '
-            . self::_openFlagSql($dueSeconds) . ' LIMIT 1'
+            . self::openFlagSql($dueSeconds) . ' LIMIT 1'
         )->fetchColumn();
     }
     /**
      * The images with a verify request on one node.
      *
      * @param int $nodeID     The storage node.
-     * @param int $dueSeconds How long a DUE stays work (_openFlagSql()).
+     * @param int $dueSeconds How long a DUE stays work (openFlagSql()).
      *
      * @return array The image ids, an administrator's request first, then the
      *               scheduled ones, then the due ones.
@@ -491,7 +491,7 @@ class ImageVerificationManager extends FOGManagerController
     {
         $st = self::$DB->link()->prepare(
             'SELECT `ivImageID` FROM `imageVerifications`'
-            . ' WHERE `ivNodeID` = ? AND ' . self::_openFlagSql($dueSeconds)
+            . ' WHERE `ivNodeID` = ? AND ' . self::openFlagSql($dueSeconds)
             . ' ORDER BY FIELD(`ivRequested`, ' . ImageIntegrity::REQUESTED
             . ', ' . ImageIntegrity::SCHEDULED . ', ' . ImageIntegrity::DUE
             . '), `ivImageID`'
@@ -1061,7 +1061,7 @@ class ImageVerificationManager extends FOGManagerController
      *
      * The WHERE keeps it to a SCHEDULED row, so an administrator's request
      * that arrived meanwhile (REQUESTED) is never lowered. The time is now,
-     * so the DUE stays work for a full pass interval (_openFlagSql()).
+     * so the DUE stays work for a full pass interval (openFlagSql()).
      *
      * @param int $imageID The image.
      * @param int $nodeID  The storage node.
