@@ -180,7 +180,48 @@ const answer = function(request, notices) {
   check('the level colors the notice', page.$('#fog-notices .callout').eq(0).is('.callout-danger')
     && page.$('#fog-notices .callout').eq(1).is('.callout-warning'));
 
+  // --------------------------------------------------------------- the names
+  const shape = function() {
+    return page.$('#fog-notices .flex-grow-1').children().map(function() { return this.tagName; }).get().join(' ');
+  };
+  const show = async function(extra) {
+    page = await open({});
+    answer(page.asked()[0], [notice('two-masters', 'warning', extra)]);
+  };
+  const list = {url: '?node=storagegroup&sub=list', text: 'Open Storage Groups'};
+  const group = function(text, id) { return {text: text, url: '?node=storagegroup&sub=edit&id=' + id}; };
+  const nameLinks = function() { return page.$('#fog-notices .flex-grow-1 > div > a'); };
+  const hrefs = function() { return nameLinks().map(function() { return page.$(this).attr('href'); }).get().join(' '); };
+  const line = function() { return page.$('#fog-notices .flex-grow-1 > div').text(); };
+
+  await show({link: list});
+  check('a notice with no field for names has the title, the text and the link', 'H4 SPAN A' === shape(), shape());
+  await show({link: list, names: [], more: ''});
+  check('so has one with an empty list', 'H4 SPAN A' === shape(), shape());
+
+  await show({names: [group('lab', 4)], more: ''});
+  check('one name is a line between the title and the text', 'H4 DIV SPAN' === shape() && 'lab' === line(), shape() + ': ' + line());
+  check('it is a bold link to its page', 1 === nameLinks().length && nameLinks().is('.callout-link.fw-bold')
+    && '?node=storagegroup&sub=edit&id=4' === hrefs(), hrefs());
+
+  await show({link: list, names: [group('lab', 4), group('office', 5)], more: ''});
+  check('two names have a comma between them, and the link stays at the end',
+    'H4 DIV SPAN A' === shape() && 'lab, office' === line(), shape() + ': ' + line());
+  check('each goes to its own page', '?node=storagegroup&sub=edit&id=4 ?node=storagegroup&sub=edit&id=5' === hrefs(), hrefs());
+  check('and each is bold', 2 === nameLinks().filter('.callout-link.fw-bold').length);
+
+  await show({link: list, names: ['a', 'b', 'c', 'd', 'e'].map(group), more: 'and 2 more'});
+  check('the text after the names comes last, with a space', 'a, b, c, d, e and 2 more' === line() && 5 === nameLinks().length, line());
+
+  const markup = '<b>x</b><script>window.bad = 1</script>';
+  await show({names: [group(markup, 1)], more: '<i>y</i>'});
+  check('a name with markup shows as it was typed', markup === nameLinks().text() && markup + ' <i>y</i>' === line(), line());
+  check('and makes no element', 0 === page.$('#fog-notices').find('b, i, script').length && !page.win.bad);
+
   // -------------------------------------------------------------- hiding
+  page = await open({});
+  now = answer(page.asked()[0], three);
+  page.more().trigger('click');
   const close = page.$('#fog-notices .btn-close').eq(0);
   close[0].click();
   check('the close button opens a menu, and hides nothing',
