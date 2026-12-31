@@ -92,29 +92,30 @@ class RegisterClient extends FOGClient
                     'subjectType' => 'host',
                     'renderable' => 1
                 ]);
-                self::$Host = (new Host())
-                    ->set('name', $hostname)
-                    ->set(
-                        'description',
-                        _('Pending Registration created by FOG_CLIENT')
-                    )
-                    // A pending registration names no image. NULL rather
-                    // than 0 since schema step 386 -- see that step.
-                    ->set('imageID', null)
-                    ->set('pending', "1")
-                    ->set('enforce', (string)$enforce)
-                    ->addPriMAC($PriMAC)
-                    // A MAC that another request stores first stays with
-                    // its host (#4508).
-                    ->keepMacOwners()
-                    ->plainInsert();
                 try {
+                    self::$Host = (new Host())
+                        ->set('name', $hostname)
+                        ->set(
+                            'description',
+                            _('Pending Registration created by FOG_CLIENT')
+                        )
+                        // A pending registration names no image. NULL rather
+                        // than 0 since schema step 386 -- see that step.
+                        ->set('imageID', null)
+                        ->set('pending', "1")
+                        ->set('enforce', (string)$enforce)
+                        ->addPriMAC($PriMAC)
+                        // A MAC that another request stores first stays with
+                        // its host (#4508).
+                        ->keepMacOwners()
+                        ->plainInsert();
                     $hostSaved = self::$Host->save();
                 } catch (DuplicateKey $e) {
                     // A host took the name between the lookup and the
                     // insert: the answer the client already gets for a
-                    // failed save. Host::save() also throws this for the
-                    // primary MAC's row, so the reason names both.
+                    // failed save. addPriMAC() throws this for a primary MAC
+                    // that waits for approval on another host, and
+                    // Host::save() for its row, so the reason names both.
                     Audit::markOutcome(Audit::FAILED, 'host name or MAC taken');
                     return ['error' => 'db'];
                 }

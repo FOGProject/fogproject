@@ -15408,6 +15408,9 @@ class Route extends FOGBase
                         );
                     }
                 }
+                // A MAC that another request stores after this check stays
+                // with its host too (#4508).
+                $class->keepMacOwners();
                 if (isset($vars->mac)) {
                     $vars->macs = array_merge(
                         (array)$vars->mac,
@@ -16091,12 +16094,27 @@ class Route extends FOGBase
                     $site = self::_newObjectSite($classname, $vars);
                     // Store the data and recreate.
                     // If failed present so.
-                    if ($class->save()) {
+                    try {
+                        $saved = $class->save();
+                    } catch (DuplicateKey $e) {
+                        // The primary MAC, taken after the check.
+                        if ('host' === $classname && 'hostMAC' === $e->table()) {
+                            throw self::_takenMac($vars, $class->get('mac'));
+                        }
+                        throw $e;
+                    }
+                    if ($saved) {
                         $id = $class->get('id');
                         Site::addNewMember($classname, $id, $site);
                         $class = new $class($id);
                         if ('host' === $classname && !empty($vars->macs)) {
-                            $class->addMAC($vars->macs);
+                            $taken = $class
+                                ->keepMacOwners()
+                                ->addMAC($vars->macs)
+                                ->takenMacs();
+                            if (count($taken) > 0) {
+                                throw self::_takenMac($vars, $taken[0]);
+                            }
                         }
                         // A group's grants need its id; see the group arm of
                         // _applyCreateAssociations() (#2395).
@@ -16143,6 +16161,29 @@ class Route extends FOGBase
             self::_refuseBadReference($classname, $classVars, $vars, $e);
             self::_sendWriteCaught($e);
         }
+    }
+    /**
+     * The refusal of a new host whose MAC another request stored between the
+     * check and the write (#4508). It names the field that carried the MAC, as
+     * the check does.
+     *
+     * @param object $vars The body, after _applyCreateAssociations().
+     * @param mixed  $mac  The taken MAC.
+     *
+     * @return DuplicateKey
+     */
+    private static function _takenMac($vars, $mac)
+    {
+        $field = 'macs';
+        // `macs` holds the MACs of the other two by now, so it is not asked.
+        foreach (['primac', 'mac'] as $name) {
+            $sent = array_map('strval', Host::parseMacList((array)($vars->$name ?? [])));
+            if (in_array(Host::macToLower((string)$mac), $sent, true)) {
+                $field = $name;
+                break;
+            }
+        }
+        return new DuplicateKey('hostMAC', 'hmMAC', ['hmMAC'], [$field]);
     }
     /**
      * Answers a create that hit a unique key: 409 resource.duplicate (#2756).

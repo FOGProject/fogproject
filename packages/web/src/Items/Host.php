@@ -2681,10 +2681,10 @@ class Host extends FOGController
     /**
      * Makes this object leave a MAC with the host that has it (#4508).
      *
-     * For a registration: the computer that sends a MAC proves nothing about
-     * it. save(), addMAC() and addPendMAC() then write each MAC with a plain
-     * INSERT, so no check before the write is needed to protect a MAC. Without
-     * this mode they upsert, which moves a MAC that another host has.
+     * For a new host, from a registration or from an admin. save(), addMAC()
+     * and addPendMAC() then write each MAC with a plain INSERT, so no check
+     * before the write is needed to protect a MAC. Without this mode they
+     * upsert, which moves a MAC that another host has.
      *
      * save() of a new host throws DuplicateKey when its primary MAC is taken,
      * and removes the host it just made. addMAC() and addPendMAC() leave a
@@ -2708,7 +2708,36 @@ class Host extends FOGController
         return $this->_keptMacs;
     }
     /**
-     * Removes a host that a registration made but could not complete.
+     * keptMacs() without the ones this host has: another host has these.
+     *
+     * Not a new read of the owners: a transaction does not see the row that
+     * another request stored after it began, but the INSERT meets it.
+     *
+     * @return array
+     */
+    public function takenMacs()
+    {
+        if (count($this->_keptMacs) < 1) {
+            return [];
+        }
+        // Plain SQL: getMyMacs() is limited to the sites of the caller.
+        $mine = (array)self::$DB
+            ->query(
+                'SELECT `hmMAC` FROM `hostMAC` WHERE `hmHostID` = :id',
+                [],
+                [':id' => (int)$this->get('id')]
+            )
+            ->fetch(\PDO::FETCH_COLUMN, 'fetch_all')
+            ->get();
+        return array_values(
+            array_diff(
+                $this->_keptMacs,
+                array_map([self::class, 'macToLower'], $mine)
+            )
+        );
+    }
+    /**
+     * Removes a new host that could not be completed.
      *
      * A removal that fails is logged and not thrown. asValue() stops the
      * router from ending the request with an error status: a FOG client needs

@@ -7340,6 +7340,9 @@ abstract class FOGPage extends FOGBase
                         // An extra MAC another host owns fails the row, as an
                         // owned primary does; addMAC() would move it.
                         $Item->assertMacsFree((array)$macs, 'macs');
+                        // A MAC that another request stores after these
+                        // checks stays with its host too (#4508).
+                        $Item->keepMacOwners();
                     }
                     // The site the row names, else the importer's only one.
                     $namedSite = isset($assocConfig['site']) ?
@@ -7347,7 +7350,6 @@ abstract class FOGPage extends FOGBase
                         0;
                     $rowSite = $namedSite ?: $importDefaultSite;
                     if ($rowSite > 0 ? self::saveInSite($Item, $siteNode, $rowSite) : $Item->save()) {
-                        $rowSaved = true;
                         $Item->load();
                         // Only after the save, for the same reason as every
                         // other addMAC() caller: it writes the hostMAC rows
@@ -7356,8 +7358,19 @@ abstract class FOGPage extends FOGBase
                         // carrying more than one mac failed the insertBatch
                         // foreign-key guard and aborted the import.
                         if ($isHost && count($macs ?: [])) {
-                            $Item->addMAC($macs);
+                            try {
+                                $Item->addMAC($macs);
+                                if (count($Item->takenMacs()) > 0) {
+                                    throw new DuplicateKey('hostMAC', 'hmMAC', ['hmMAC'], ['macs']);
+                                }
+                            } catch (\Exception $e) {
+                                // The row fails as a whole, as it does for
+                                // an owned MAC before the save (#4508).
+                                $Item->removeHalfMade();
+                                throw $e;
+                            }
                         }
+                        $rowSaved = true;
                         // Apply any associations (lenient: warn and skip
                         // unresolved references rather than failing the row).
                         // The item already has an id at this point.
@@ -7433,9 +7446,9 @@ abstract class FOGPage extends FOGBase
                         $numSuccess++;
                     } elseif ((int)$Item->get('id') > 0) {
                         // The item's row is written, but a later part of the
-                        // save failed: Host::save() writes the host, then
-                        // returns false when its primary MAC write fails. The
-                        // item is here, so it counts as imported (#3165).
+                        // save failed. The item is here, so it counts as
+                        // imported (#3165). Not a host: one whose primary MAC
+                        // does not store is removed, with id 0 (#4508).
                         // The steps after a full save (associations, the
                         // default site) did not run, so say what to do.
                         $numSuccess++;

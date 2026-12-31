@@ -314,6 +314,17 @@ namespace {
     $t->check('new host, next check-in: has its own MAC only', [$macs[0] => 0] === $macsOf($hostID('new-read')));
     $t->check('new host, next check-in: B keeps its MACs', $bRows === $rows($B));
 
+    // The primary MAC of a new host waits for approval on B. No lookup by MAC
+    // finds it, so the check-in is a new registration.
+    $wait = $mac();
+    $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPending`) VALUES ($B, '$wait', 1)");
+    $bRows = $rows($B);
+    $payload = $checkin([$wait, $mac()], 'new-wait');
+    $t->check('new host, primary pending on B: replies db (got ' . json_encode($payload) . ')', $failed === $payload);
+    $t->check('new host, primary pending on B: no host is left behind', 0 === $hostID('new-wait'));
+    $t->check('new host, primary pending on B: B keeps its MACs', $bRows === $rows($B));
+    $t->check('new host, primary pending on B: the audit row is failed', ['host.register', 'failed', 0] === $lastAudit());
+
     // The callers that refuse a taken MAC (the API, an import) do not read a
     // failed query as "free" either.
     $readFails();
