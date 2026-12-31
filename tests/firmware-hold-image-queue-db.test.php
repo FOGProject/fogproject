@@ -43,6 +43,7 @@ use FOG\TaskHandling\TaskQueue;
 use FOG\Util\FirmwareHold;
 
 require __DIR__ . '/lib/overview-list-db.php';
+require_once __DIR__ . '/lib/local-disk-ssh.php';
 
 FogTestHarness::boot('firmware-hold-image-queue');
 $t = new FogChecks();
@@ -275,13 +276,26 @@ $one = $cost(1, 1, '', '1');
 $t->check('flagged tasks, a limit: the running count is read once for the list', $one > $base && $one === $cost(1, 5, '', '1'));
 
 // A capture whose computer started with a node that is not the master now
-// (#4429). FOS uploads to that node, so only a restart helps. $poll gives the
-// master, node 1, as the node of the checkout.
+// (#4429). FOS uploads to that node, so the capture can start only when both
+// nodes are one disk (#4571). $poll gives the master, node 1, as the node of
+// the checkout.
+$store = tempnam(sys_get_temp_dir(), 'fhq');
+if (false === $store) {
+    exit(1);
+}
+unlink($store);
+mkdir($store . '/one/dev', 0777, true);
+mkdir($store . '/two/dev', 0777, true);
+register_shutdown_function([LocalDiskSsh::class, 'remove'], $store);
 $pdo->exec(
     'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmGroupID`, `ngmMemberName`, `ngmIsMasterNode`, `ngmIsEnabled`, `ngmMaxClients`, '
     . '`ngmHostname`, `ngmRootPath`, `ngmFTPPath`, `ngmUser`, `ngmPass`) VALUES '
-    . "(2, 1, 'second', '0', '1', 2, '10.9.9.9', '/images', '/images', 'node', 'node')"
+    . "(2, 1, 'second', '0', '1', 2, '127.0.0.2', '$store/two', '$store/two', 'node', 'node')"
 );
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmRootPath` = '$store/one', `ngmFTPPath` = '$store/one' WHERE `ngmID` = 1");
+FogTestHarness::setStatic('FOGBase', 'FOGSSH', new LocalDiskSsh());
+// Both addresses are this machine: online, unasked.
+FogTestHarness::setStatic('FOGBase', 'ips', ['127.0.0.1', '127.0.0.2']);
 $hold('', '0');
 $boot = static function ($type, $node, $set = '') use ($pdo, $clear, $add, $poll, $state) {
     $clear();
@@ -296,16 +310,37 @@ $boot = static function ($type, $node, $set = '') use ($pdo, $clear, $add, $poll
 list($out, $now) = $boot($CAPTURE, 2);
 $t->check(
     "a capture on a boot node that is no master: refused before the upload, and the task stays queued (got '$out', $now)",
-    false !== strpos($out, 'storage node second, which cannot take the capture now') && 1 === $now
+    false !== strpos($out, 'started with storage node second, but the capture goes to storage node') && 1 === $now
 );
 list($out, $now) = $boot($DEPLOY, 2);
 $t->check("a deploy from that node starts (got '$out')", '##@GO' === $out && 3 === $now);
+$two = "`ngmRootPath` = '$store/two', `ngmFTPPath` = '$store/two'";
+$link = "`ngmRootPath` = '$store/link', `ngmFTPPath` = '$store/link'";
 list($out, $now) = $boot($CAPTURE, 2, "`ngmHostname` = '127.0.0.1'");
+$t->check(
+    "two records of one machine with two folders: refused, as two disks (got '$out', $now)",
+    false !== strpos($out, 'Restart the computer') && 1 === $now
+);
+list($out, $now) = $boot($CAPTURE, 2, "`ngmRootPath` = '$store/one', `ngmFTPPath` = '$store/one'");
 $t->check("a second record of the same machine: the capture is not refused for its node (got '$out')", '##@GO' === $out);
-list($out, $now) = $boot($CAPTURE, 2, "`ngmHostname` = '10.9.9.9', `ngmIsMasterNode` = '1'");
-$t->check("the boot node is a master too, but the checkout uses node 1: refused (got '$out', $now)", false !== strpos($out, 'cannot take the capture now') && 1 === $now);
-list($out, $now) = $boot($CAPTURE, 2, "`ngmIsEnabled` = '0'");
-$t->check("the boot node is disabled: refused (got '$out', $now)", false !== strpos($out, 'cannot take the capture now') && 1 === $now);
+list($out, $now) = $boot($CAPTURE, 2, "`ngmHostname` = '127.0.0.2', `ngmIsMasterNode` = '1', $two");
+$t->check(
+    "two masters with two disks: refused, and the text ends the circle of restarts (got '$out', $now)",
+    false !== strpos($out, 'has another disk') && false !== strpos($out, 'keep only one master node') && 1 === $now
+);
+symlink($store . '/one', $store . '/link');
+list($out, $now) = $boot($CAPTURE, 2, $link);
+$t->check("two masters that are one disk with two addresses: the capture starts (got '$out')", '##@GO' === $out);
+$t->check('and the check leaves nothing in the capture folder', [] === glob($store . '/*/dev/.fog-same-disk-*'));
+rmdir($store . '/one/dev');
+list($out, $now) = $boot($CAPTURE, 2);
+$t->check("FOG cannot tell whether it is one disk: refused (got '$out', $now)", false !== strpos($out, 'cannot be used now') && 1 === $now);
+mkdir($store . '/one/dev');
+list($out, $now) = $boot($CAPTURE, 2, "`ngmIsEnabled` = '0', $two");
+$t->check(
+    "the boot node is disabled, with a disk of its own: refused (got '$out', $now)",
+    false !== strpos($out, 'cancel the task and create it again') && 1 === $now
+);
 // A node that does not load (#4571). The computer gets no name of it.
 list($out, $now) = $boot($CAPTURE, 2, "`ngmIsEnabled` = '1', `ngmPass` = ''");
 $t->check(

@@ -5697,7 +5697,7 @@ abstract class FOGBase
      * @param string|null $why Set to the problem when the node exists but
      *                         cannot be used, else null.
      *
-     * @throws \RuntimeException When the node could not be read.
+     * @throws \RuntimeException|ServerFault When the node could not be read.
      *
      * @return object|null The node, or null when it is gone or unusable.
      */

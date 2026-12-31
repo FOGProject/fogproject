@@ -38,11 +38,14 @@ if (!getenv('FOG_TEST_DSN')) {
 require __DIR__ . '/lib/node-report-rig.php';
 
 use FOG\Base\FOGBase;
+use FOG\Exception\ServerFault;
 use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\Snapin;
 use FOG\Items\StorageGroup;
+use FOG\Items\StorageNode;
 use FOG\Pages\FOGConfigurationPage;
+use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Service\FOGService;
 use FOG\Service\ImagePull;
@@ -393,8 +396,14 @@ $fallback = noLoadTry(static function () {
     return noLoadCall(StorageGroup::class, '_fallbackNode', [[2], 'test']);
 });
 $pdo->exec('RENAME TABLE `gone` TO `nfsGroups`');
-$t->check('the pick of last resort: a failed read is an error too', 'threw: Storage node 2 could not be read from the database.' === $fallback);
-$t->check('a failed read throws, and says that the read failed', 'threw: Storage node 2 could not be read from the database.' === $got);
+$generic = 'threw: ' . Problem::genericText();
+$t->check('the pick of last resort: a failed read is an error too, with no node ID', $generic === $fallback);
+$t->check('a failed read throws, with no node ID', $generic === $got);
+$fault = noLoadCall(StorageNode::class, 'readFailed', [2, new \Exception('the cause')]);
+$t->check('it is a fault of the server: a page answers 500', $fault instanceof ServerFault && 500 === $fault->getCode());
+$isFault = false;
+$text = FOGBase::taskFailureText($fault, $isFault);
+$t->check('a task that is not made for it is a server fault too', $isFault && Problem::genericText() === $text);
 $t->check('a node that is gone is null', null === $load(77));
 
 // ---- 7. tasks and the scheduler -------------------------------------------

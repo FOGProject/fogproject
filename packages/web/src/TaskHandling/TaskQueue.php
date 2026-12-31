@@ -581,15 +581,19 @@ class TaskQueue extends TaskingElement
         return null;
     }
     /**
-     * Refuses a capture whose upload is on another node than the checkout uses.
+     * Refuses a capture whose upload is not where the checkout looks for it.
      *
-     * FOS uploads to the node that PXE boot recorded, and the checkout looks
-     * for the upload on the master that it picks. The two differ when another
-     * node became the master after the boot (#4429), or when the boot node is
-     * offline or does not load and the group has a second master (#4571).
-     * Then the upload needs a new boot. A boot from the FOS USB kit or a
-     * U-Boot file keeps the recorded node, so there it needs a new task. Two
-     * records of one machine share the files.
+     * FOS uploads to the node that PXE boot recorded. The checkout takes the
+     * first master of the group that is online. The two can differ when another
+     * node became the master after the boot (#4429), or when the group has a
+     * second master (#4571).
+     *
+     * Two records can be one disk, for example one server with two addresses.
+     * Then the checkout finds the upload. With two disks the capture is refused:
+     * the folder of the checkout's node can hold an older upload of this
+     * computer. To land it on the boot node is no answer: replication copies
+     * from each master to every other node of the group, so the other master
+     * would put its old image over the new one.
      *
      * @param bool $uploaded Whether FOS has uploaded, so at the checkout.
      *
@@ -600,35 +604,108 @@ class TaskQueue extends TaskingElement
     private function _assertBootNodeTakesCapture(bool $uploaded = false): void
     {
         $BootNode = new StorageNode((int)$this->Task->get('storagenodeID'));
+        $path = static function ($node): string {
+            return rtrim((string)$node->get('path'), '/');
+        };
         if ((int)$BootNode->get('id') === (int)$this->StorageNode->get('id')
-            || (string)$BootNode->get('ip') === (string)$this->StorageNode->get('ip')
+            || ((string)$BootNode->get('ip') === (string)$this->StorageNode->get('ip')
+            && $path($BootNode) === $path($this->StorageNode))
         ) {
             return;
         }
-        if (!StorageNode::usable((int)$BootNode->get('id'), $why)) {
-            if (null === $why) {
-                // No node was recorded, or it is deleted.
-                return;
-            }
+        $shared = null;
+        if (StorageNode::usable((int)$BootNode->get('id'), $why)) {
+            $shared = $this->_sharesUploads($BootNode, $why);
+        } elseif (null === $why) {
+            // No node was recorded, or it is deleted.
+            return;
+        }
+        if ($shared) {
+            return;
+        }
+        if (null === $shared) {
+            // This computer gets no name of a broken node. The log has it.
             self::noteUnusableNode((int)$BootNode->get('id'), $why);
+            throw new \Exception(
+                $uploaded
+                    ? _('The image was not saved, because the storage node that has the upload cannot be used now. Repair that node, then capture this computer again. If the computer started from the FOS USB kit or U-Boot, cancel the task and create it again. The fault log of the FOG server names the node and the reason.')
+                    : _('This computer started with a storage node that cannot be used now. Restart the computer. If this message comes back, cancel the task and create it again. The fault log of the FOG server names the node and the reason.')
+            );
         }
         if ($uploaded) {
-            throw new \Exception(
-                _('This computer uploaded the image to a storage node that cannot take the capture now. Leave the computer on, and the capture ends when that node works again. Or restart the computer to capture again.')
-            );
-        }
-        if (null !== $why) {
-            // This computer gets no name of a broken node. The log has it.
-            throw new \Exception(
-                _('This computer started with a storage node that cannot be used now. Restart the computer. If this message comes back, cancel the task and create it again.')
-            );
+            $text = _('The image was not saved. The upload is on storage node %1$s, but the capture goes to storage node %2$s, which has another disk. Restart the computer to capture it again. If the computer started from the FOS USB kit or U-Boot, cancel the task and create it again.');
+        } elseif (1 === (int)$BootNode->get('isEnabled') && 1 === (int)$BootNode->get('isMaster')) {
+            // A site of a network scope can give this node at each boot, so a
+            // restart alone does not always help.
+            $text = _('This computer started with storage node %1$s, but the capture goes to storage node %2$s, which has another disk. Both are master nodes of the storage group. Restart the computer. If this message comes back, keep only one master node in the storage group.');
+        } else {
+            $text = _('This computer started with storage node %1$s, but the capture goes to storage node %2$s. Restart the computer. If this message comes back, cancel the task and create it again.');
         }
         throw new \Exception(
-            sprintf(
-                _('This computer started with storage node %s, which cannot take the capture now. Restart the computer. If this message comes back, cancel the task and create it again.'),
-                $BootNode->get('name')
-            )
+            sprintf($text, $BootNode->get('name'), $this->StorageNode->get('name'))
         );
+    }
+    /**
+     * Whether another node has the capture folder of the checkout's node, so
+     * both are one disk (#4571).
+     *
+     * An empty folder with a random name is made through one node and looked
+     * for through the other. The settings of the two records cannot tell: one
+     * disk can have two addresses and two paths.
+     *
+     * @param StorageNode $BootNode The other node.
+     * @param string|null $why      Set to the reason when it is not known.
+     *
+     * @return bool|null Null when it is not known.
+     */
+    private function _sharesUploads(StorageNode $BootNode, &$why): ?bool
+    {
+        $why = null;
+        $mark = sprintf('/dev/.fog-same-disk-%s', bin2hex(random_bytes(16)));
+        $made = rtrim((string)$this->StorageNode->get('ftppath'), '/') . $mark;
+        $seen = rtrim((string)$BootNode->get('ftppath'), '/') . $mark;
+        $here = self::$FOGSSH;
+        $there = clone self::$FOGSSH;
+        $isMade = false;
+        // The node of the step that can fail.
+        $node = $BootNode;
+        try {
+            // The probe is short. A connection to a dead address waits longer.
+            if (!$BootNode->get('online')) {
+                throw new \Exception('offline');
+            }
+            $this->_connectNode($BootNode, $there);
+            $node = $this->StorageNode;
+            $this->_connectNode();
+            $isMade = (bool)@$here->sftp_mkdir($made, 0755);
+            if ($isMade) {
+                $node = $BootNode;
+                if (false !== @$there->sftp_lstat($seen)) {
+                    return true;
+                }
+                if ($there->isGone($seen)) {
+                    return false;
+                }
+            }
+        } catch (\Throwable $e) {
+            // Not known. The reason is below.
+        } finally {
+            if ($isMade) {
+                @$here->sftp_rmdir($made);
+            }
+            $there->disconnect();
+            $here->disconnect();
+        }
+        $why = sprintf(
+            /* translators: %1$s is a storage node name, %2$d its ID, %3$s and
+               %4$s are the names of two storage nodes */
+            _('Storage node %1$s (ID %2$d) did not answer over SSH, or its folder dev cannot be used. So FOG cannot tell whether storage nodes %3$s and %4$s have the same disk, and it refuses the capture.'),
+            addcslashes((string)$node->get('name'), "\0..\37\177"),
+            (int)$node->get('id'),
+            addcslashes((string)$BootNode->get('name'), "\0..\37\177"),
+            addcslashes((string)$this->StorageNode->get('name'), "\0..\37\177")
+        );
+        return null;
     }
     /**
      * Under Require Verified, refuses a node with no verified copy (#2429).
@@ -1620,19 +1697,26 @@ class TaskQueue extends TaskingElement
         $this->Image = $image;
     }
     /**
-     * Opens the SSH session to the node of the capture.
+     * Opens the SSH session to the node of the capture, or to another node.
+     *
+     * @param StorageNode|null $node The other node.
+     * @param object|null      $ssh  The session for it, FOGBase::$FOGSSH when null.
      *
      * @throws \Exception when there is no session
      *
      * @return void
      */
-    private function _connectNode()
+    private function _connectNode($node = null, $ssh = null)
     {
-        $sshUser = $this->StorageNode->get('user');
-        $sshPass = $this->StorageNode->get('pass');
+        $node = $node ?? $this->StorageNode;
+        $ssh = $ssh ?? self::$FOGSSH;
+        $sshUser = $node->get('user');
+        $sshPass = $node->get('pass');
         // A storage node reads no password from the database (#2998, ADR
-        // 0063): its own storage account is in its config (TFTP_FTP_*).
-        if (NodeWrites::active()
+        // 0063): its own storage account is in its config (TFTP_FTP_*). That
+        // one never goes to another node.
+        if ($node === $this->StorageNode
+            && NodeWrites::active()
             && defined('TFTP_FTP_USERNAME')
             && defined('TFTP_FTP_PASSWORD')
             && '' !== (string)TFTP_FTP_PASSWORD
@@ -1640,11 +1724,11 @@ class TaskQueue extends TaskingElement
             $sshUser = (string)TFTP_FTP_USERNAME;
             $sshPass = (string)TFTP_FTP_PASSWORD;
         }
-        self::$FOGSSH->username = $sshUser;
-        self::$FOGSSH->password = $sshPass;
-        self::$FOGSSH->host = $this->StorageNode->get('ip');
+        $ssh->username = $sshUser;
+        $ssh->password = $sshPass;
+        $ssh->host = $node->get('ip');
         // The node's own ssh port, not only FOG_SSH_PORT (forum 18303).
-        if (!self::$FOGSSH->connect('', $this->StorageNode->sshPort())) {
+        if (!$ssh->connect('', $node->sshPort())) {
             throw new \Exception(_('Unable to connect to ssh during move upload'));
         }
     }

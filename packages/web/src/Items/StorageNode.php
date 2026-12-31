@@ -16,10 +16,12 @@ namespace FOG\Items;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Boot\FosTlsPin;
+use FOG\Exception\ServerFault;
 use FOG\Net\ContentToken;
 use FOG\Net\FOGURLRequests;
 use FOG\Net\NetworkScopes;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
 use FOG\Util\FOGLogPaths;
@@ -259,7 +261,7 @@ class StorageNode extends FOGController
      * @param string|null $why Set to unusableReason(), null for a node that
      *                         can be used or is gone.
      *
-     * @throws \RuntimeException When the node could not be read.
+     * @throws ServerFault When the node could not be read.
      *
      * @return bool
      */
@@ -278,16 +280,23 @@ class StorageNode extends FOGController
     /**
      * The error for a node whose row is there and could not be read (#4571).
      *
+     * A fault of the server, so a page answers 500 with the generic text. The
+     * node and the cause go to the fault log.
+     *
      * @param int             $id       The storage node id.
      * @param \Throwable|null $previous What the read threw.
      *
-     * @return \RuntimeException
+     * @return ServerFault
      */
-    public static function readFailed($id, ?\Throwable $previous = null): \RuntimeException
+    public static function readFailed($id, ?\Throwable $previous = null): ServerFault
     {
-        return new \RuntimeException(
-            sprintf(_('Storage node %d could not be read from the database.'), $id),
-            0,
+        self::logFault(
+            sprintf('Storage node %d could not be read from the database.', $id)
+            . ($previous ? ' ' . $previous->getMessage() : '')
+        );
+        return new ServerFault(
+            Problem::genericText(),
+            HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
             $previous
         );
     }
