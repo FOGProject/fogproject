@@ -361,4 +361,49 @@ $answer = $poll();
 $t->check("64 MACs: pending as an unknown host (got: $answer)", $waiting('unknown-host') === $answer);
 $t->check('64 MACs: the new host has each', 64 === count($macsOf($row($fp)[0] ?? 0)));
 
+// A value that does not fit its column is cut and stored once, so the next
+// request is a poll. A row that did not store made each repeat a first
+// contact, which waits for the lock of the key.
+$long = str_repeat('a', 300);
+foreach ([
+    'hostname' => ['hostname', $long, 'aeHostname', str_repeat('a', 191)],
+    'multibyte hostname' => ['hostname', str_repeat("\u{e9}", 300), 'aeHostname', str_repeat("\u{e9}", 191)],
+    'hostname with an emoji' => ['hostname', "pc\u{1f600}-7", 'aeHostname', 'pc-7'],
+    'os' => ['os', $long, 'aeOS', str_repeat('a', 20)],
+    'arch' => ['arch', $long, 'aeArch', str_repeat('a', 20)],
+    'agent version' => ['agent_version', 'v' . $long, 'aeAgentVersion', str_repeat('a', 50)],
+] as $what => list($field, $value, $column, $want)) {
+    list($poll, $fp) = enrollMacAgent('wide-' . strlen($what), [$mac()]);
+    $hosts = $hostCount();
+    $answer = $poll([$field => $value]);
+    $t->check("wide $what: pending (got: $answer)", $waiting('unknown-host') === $answer);
+    $stored = $whole($fp);
+    $t->check("wide $what: stored once, cut to the column", [$want] === array_column($stored, $column));
+    $answer = $poll([$field => $value]);
+    $t->check("wide $what: the next request is a poll (got: $answer)", $waiting('unknown-host') === $answer);
+    $t->check("wide $what: one host", $hosts + 1 === $hostCount());
+}
+// A CSR or an identity that does not fit has no useful cut: a plain refusal,
+// before the lock and before a host is made.
+list(, , $body) = enrollMacAgent('big', []);
+foreach ([
+    'CSR' => [['csr_pem' => str_repeat("x\n", 40000) . $body['csr_pem']], '400 {"status":"error","reason":"csr"}'],
+    'identity' => [['identity' => ['system_serial' => str_repeat('a', 70000), 'macs' => [$mac()]]], '400 identity_request_invalid'],
+    'identity that does not encode' => [['identity' => ['system_serial' => INF, 'macs' => [$mac()]]], '400 identity_request_invalid'],
+] as $what => list($more, $want)) {
+    list($poll, $fp) = enrollMacAgent('big-' . strlen($what), []);
+    if ('CSR' === $what) {
+        $fp = \FOG\Agent\Enrollment::fingerprint($more['csr_pem']);
+    }
+    $locked = false;
+    EnrollMacPdo::$before = ['/GET_LOCK/', static function () use (&$locked) {
+        $locked = true;
+    }];
+    $hosts = $hostCount();
+    $answer = $poll($more);
+    EnrollMacPdo::$before = null;
+    $t->check("$what too big: refused (got: $answer)", $want === $answer);
+    $t->check("$what too big: no lock, no host, no request", !$locked && $hosts === $hostCount() && [] === $whole((string)$fp));
+}
+
 $t->finish();

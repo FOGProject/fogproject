@@ -21,6 +21,7 @@ use FOG\Exception\DuplicateKey;
 use FOG\Items\AgentEnrollment;
 use FOG\Items\AgentEnrollToken;
 use FOG\Items\Host;
+use FOG\Items\HostDiskHealth;
 use FOG\Items\Inventory;
 use FOG\Items\MACAddressAssociation;
 use FOG\Managers\HostManager;
@@ -101,7 +102,25 @@ class Enrollment extends FOGBase
     /**
      * Seconds a first contact waits for another one with the same key.
      */
-    const KEY_LOCK_SECONDS = 5;
+    const KEY_LOCK_SECONDS = 1;
+
+    /**
+     * Body field => width of its agentEnrollment column. A longer value is
+     * cut: a row that does not store makes each repeat a first contact.
+     *
+     * @var array
+     */
+    const WIDTHS = [
+        'hostname' => 191,
+        'os' => 20,
+        'arch' => 20,
+        'agent_version' => 50
+    ];
+
+    /**
+     * Bytes in a TEXT column, which holds the CSR and the identity.
+     */
+    const MAX_TEXT = 65535;
 
     /**
      * Handles one enroll request.
@@ -152,6 +171,10 @@ class Enrollment extends FOGBase
                 $identity['memory_serials'] = [];
             }
         }
+        $body['agent_version'] = Update::normalize($body['agent_version'] ?? '');
+        foreach (self::WIDTHS as $field => $width) {
+            $body[$field] = HostDiskHealth::cleanText($body[$field] ?? '', $width);
+        }
         $macs = self::_macs($identity['macs'] ?? []);
         $token = trim((string)($body['token'] ?? ''));
 
@@ -161,6 +184,15 @@ class Enrollment extends FOGBase
             $Row = null;
         }
         if (!$Row && !$locked) {
+            // A cut CSR or identity is of no use, so one that cannot be
+            // stored is refused before the lock and before a host is made.
+            if (strlen($csr) > self::MAX_TEXT) {
+                return [400, ['status' => 'error', 'reason' => 'csr']];
+            }
+            $stored = self::_storedIdentity($identity, $directoryIdentityRequired);
+            if (!is_string($stored) || strlen($stored) > self::MAX_TEXT) {
+                throw new \RuntimeException('identity_request_invalid', 400);
+            }
             // First contact. Two at once with one key would each make a host
             // and a decision (#4507), so the row is read again under a lock.
             return self::_withKeyLock($fingerprint, static function () use ($body, $remoteIP) {
@@ -208,7 +240,7 @@ class Enrollment extends FOGBase
         if ($Row) {
             $Row->set('updated', $now)
                 ->set('remoteIP', (string)$remoteIP)
-                ->set('agentVersion', Update::normalize($body['agent_version'] ?? ''));
+                ->set('agentVersion', $body['agent_version']);
             if ($adopt) {
                 // The row was found by this CSR's key fingerprint, so the
                 // two match by construction. Checked anyway before the
@@ -268,13 +300,13 @@ class Enrollment extends FOGBase
             } elseif ($hostID < 1) {
                 $reason = self::REASON_UNKNOWN;
             } else {
-                $reason = self::_seatReason($hostID, (string)($body['os'] ?? ''));
+                $reason = self::_seatReason($hostID, $body['os']);
             }
         } else {
             list($hostID, $reason) = self::_resolve(
                 $identity,
                 $macs,
-                (string)($body['os'] ?? '')
+                $body['os']
             );
         }
 
@@ -282,10 +314,10 @@ class Enrollment extends FOGBase
             ->set('fingerprint', $fingerprint)
             ->set('csr', $csr)
             ->set('identity', self::_storedIdentity($identity, $directoryIdentityRequired))
-            ->set('hostname', (string)($body['hostname'] ?? ''))
-            ->set('os', (string)($body['os'] ?? ''))
-            ->set('arch', (string)($body['arch'] ?? ''))
-            ->set('agentVersion', Update::normalize($body['agent_version'] ?? ''))
+            ->set('hostname', $body['hostname'])
+            ->set('os', $body['os'])
+            ->set('arch', $body['arch'])
+            ->set('agentVersion', $body['agent_version'])
             ->set('remoteIP', (string)$remoteIP)
             ->set('hostID', $hostID)
             ->set('reason', $reason)
@@ -678,7 +710,7 @@ class Enrollment extends FOGBase
      * @param array $identity the identity the agent sent
      * @param bool  $required whether the agent asked for directory identity
      *
-     * @return string
+     * @return string|false false when it does not encode
      */
     private static function _storedIdentity(array $identity, $required)
     {

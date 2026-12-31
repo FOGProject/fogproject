@@ -122,7 +122,7 @@ function enrollMacHost(\PDO $pdo, $name, $pending, array $macs)
  * @param bool   $feature whether it declares directory-join-target-v1
  * @param string $token   the token it sends
  *
- * @return array [closure that polls and answers "<code> <JSON body>", fingerprint, body]
+ * @return array [closure that polls, with fields to replace, and answers "<code> <JSON body>", fingerprint, body]
  */
 function enrollMacAgent($name, array $macs, $feature = false, $token = '')
 {
@@ -141,9 +141,9 @@ function enrollMacAgent($name, array $macs, $feature = false, $token = '')
     }
 
     return [
-        static function () use ($body) {
+        static function (array $more = []) use ($body) {
             try {
-                list($code, $payload) = Enrollment::handle($body, '203.0.113.9');
+                list($code, $payload) = Enrollment::handle($more + $body, '203.0.113.9');
 
                 return $code . ' ' . json_encode($payload);
             } catch (\RuntimeException $e) {

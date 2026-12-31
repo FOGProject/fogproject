@@ -182,11 +182,10 @@ $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$lockName($fp, $db)]);
 $answer = $poll();
 $t->check("lock free again: pending (got: $answer)", $waiting('unknown-host') === $answer);
 
-// A poll of a stored row takes no lock.
+// A poll of a stored row takes no lock: with one, it would answer 409 here.
 $hold->execute([$lockName($fp, $db)]);
-$from = microtime(true);
 $answer = $poll();
-$t->check("a poll of a stored row does not wait (got: $answer)", $waiting('unknown-host') === $answer && microtime(true) - $from < 4);
+$t->check("a poll of a stored row takes no lock (got: $answer)", $waiting('unknown-host') === $answer);
 $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$lockName($fp, $db)]);
 
 // The row does not store, with and without a MAC: 409, and the lock is free.
