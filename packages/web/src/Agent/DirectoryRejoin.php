@@ -292,7 +292,8 @@ class DirectoryRejoin extends FOGBase
      * newer than the attempt reimaged the disk, so it stays eligible and the
      * next poll may plan a join from it, as for any fresh Deploy.
      *
-     * Works on an unreadable row, which no other writer can touch.
+     * Works on an unreadable row, which no other writer can touch. Settings that
+     * cannot be read are replaced: creating a computer account is then off.
      *
      * @param Host   $host            the host
      * @param string $expectedAttempt the attempt the operator was shown
@@ -325,6 +326,7 @@ class DirectoryRejoin extends FOGBase
             }
             $state = [];
             $readable = true;
+            $configLost = false;
             try {
                 $state = self::decode($row['hdRejoinState']);
             } catch (\Throwable $e) {
@@ -341,7 +343,11 @@ class DirectoryRejoin extends FOGBase
             try {
                 $config = self::decode($row['hdRejoinConfig']);
             } catch (\Throwable $e) {
-                $config = null;
+                // Nobody can tell whether the operator forbade new computer
+                // accounts, and no setting means allowed. So keep them
+                // forbidden until the operator allows them again (#4504).
+                $config = ['allow_create' => false];
+                $configLost = true;
             }
             if ($config) {
                 $config['retry_authorized'] = false;
@@ -398,7 +404,12 @@ class DirectoryRejoin extends FOGBase
             'permission' => 'host.edit',
             'affectedCount' => 1,
             'renderable' => 1,
-            'text' => mb_substr('cleared the directory review of attempt ' . $cleared['cleared_attempt'], 0, \FOG\Audit\Audit::MAX_DETAIL)
+            'text' => mb_substr(
+                'cleared the directory review of attempt ' . $cleared['cleared_attempt']
+                . ($configLost ? '; the stored settings were unreadable, so creating a computer account is now off' : ''),
+                0,
+                \FOG\Audit\Audit::MAX_DETAIL
+            )
         ]);
     }
 
