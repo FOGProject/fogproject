@@ -5,6 +5,7 @@ namespace FOG\Util;
 use FOG\Base\FOGBase;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
 use FOG\Items\Image;
 use FOG\Items\RowSnapshot;
 use FOG\Service\NodeWrites;
@@ -99,7 +100,9 @@ final class ImagePostDownloadScripts extends FOGBase
                 return Authorization::objectInScope('storagegroup', $owner);
             }
         );
-        $canEdit = Authorization::can('postdownload.edit') && count($visible) === count($owners);
+        $canEdit = Authorization::can('postdownload.edit')
+            && self::canChangeSharedAssignments()
+            && count($visible) === count($owners);
         foreach (array_keys($placement) as $group) {
             $canEdit = $canEdit && Authorization::objectInScope('storagegroup', (int)$group);
         }
@@ -143,6 +146,7 @@ final class ImagePostDownloadScripts extends FOGBase
     {
         self::assertMainServer();
         Authorization::assertPermission('postdownload.edit');
+        self::assertSharedAssignmentScope();
         $imageID = (int)$image->get('id');
         return self::$DB->transaction(static function () use ($imageID, $rows, $revision): array {
             if (!RowSnapshot::rows('SELECT `imageID` FROM `images` WHERE `imageID` = :id FOR UPDATE', [':id' => $imageID])) {
@@ -303,6 +307,7 @@ final class ImagePostDownloadScripts extends FOGBase
         self::assertMainServer();
         Authorization::assertPermission('image.edit');
         Authorization::assertPermission('postdownload.edit');
+        self::assertSharedAssignmentScope();
         $owners = array_map('intval', array_column($rows, 'ownerGroupID'));
         self::lockOwners($owners);
         foreach ($rows as $row) {
@@ -324,6 +329,33 @@ final class ImagePostDownloadScripts extends FOGBase
     {
         if (NodeWrites::active()) {
             throw new \RuntimeException(_('Image script assignments can only be changed on the main FOG server.'), 403);
+        }
+    }
+
+    /**
+     * Images and storage groups are shared across Core's Sites. Any Site
+     * can deploy an image, so editing its root-run scripts requires global
+     * Site access when the installation uses Sites.
+     *
+     * @return bool
+     */
+    private static function canChangeSharedAssignments(): bool
+    {
+        return in_array('*', Authorization::getPermissions(), true)
+            || !SiteScope::sitesInUse()
+            || (self::$FOGUser && self::$FOGUser->isValid()
+                && SiteScope::isUnscoped((int)self::$FOGUser->get('id')));
+    }
+
+    /**
+     * Prevent a site-bound user from making shared assignments executable.
+     *
+     * @return void
+     */
+    private static function assertSharedAssignmentScope(): void
+    {
+        if (!self::canChangeSharedAssignments()) {
+            throw new \RuntimeException(_('Editing scripts for a shared image requires access to all sites.'), 403);
         }
     }
 
