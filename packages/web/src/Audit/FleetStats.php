@@ -64,13 +64,35 @@ class FleetStats extends WindowedStats
     const AGE_BUCKETS = [30, 90, 365];
 
     /**
+     * The host states that a tile counts and that filter the rows.
+     *
+     * :through is a second name for :end, which _hostsSql() already uses.
+     *
+     * @return array key of totals() => SQL condition
+     */
+    private static function _conditions()
+    {
+        $never = self::noDateSql('`hosts`.`hostLastDeploy`');
+
+        return [
+            'never' => $never,
+            'current' => "NOT $never
+                           AND `hosts`.`hostLastDeploy`
+                               BETWEEN :start AND :through",
+            'noInventory' => '`inventory`.`iID` IS NULL'
+        ];
+    }
+
+    /**
      * Deploy age counted in whole days back from the as-of date.
+     *
+     * @param string $asOf the placeholder of the as-of date
      *
      * @return string
      */
-    private static function _ageExpr()
+    private static function _ageExpr($asOf = ':end')
     {
-        return "DATEDIFF(:end, `hosts`.`hostLastDeploy`)";
+        return "DATEDIFF($asOf, `hosts`.`hostLastDeploy`)";
     }
 
     /**
@@ -137,22 +159,20 @@ class FleetStats extends WindowedStats
     /**
      * The headline counts, in one pass over `hosts`.
      *
-     * @return string SQL taking :start and :end.
+     * @return string SQL taking :start and :through.
      */
     private static function _totalsSql()
     {
-        $never = self::noDateSql('`hosts`.`hostLastDeploy`');
+        $is = self::_conditions();
         // Never checked in means neither client has: the legacy client
         // writes hostLastCheckin, the fog-agent writes hostAgentCheckin.
         $noCheckin = self::noDateSql('`hosts`.`hostLastCheckin`')
             . ' AND ' . self::noDateSql('`hosts`.`hostAgentCheckin`');
 
         return "SELECT COUNT(*) AS `hosts`,
-                       SUM($never) AS `never`,
-                       SUM(NOT $never
-                           AND `hosts`.`hostLastDeploy`
-                               BETWEEN :start AND :end) AS `current`,
-                       SUM(`inventory`.`iID` IS NULL) AS `noInventory`,
+                       SUM({$is['never']}) AS `never`,
+                       SUM({$is['current']}) AS `current`,
+                       SUM({$is['noInventory']}) AS `noInventory`,
                        SUM($noCheckin) AS `noCheckin`,
                        SUM(`hosts`.`hostPending` = 1) AS `pending`
                   FROM `hosts`
@@ -170,10 +190,17 @@ class FleetStats extends WindowedStats
      * fine. A descending order puts NULL last, so never needs its own sort
      * key, or the row limit drops those hosts first.
      *
-     * @return string SQL taking :end.
+     * @param string $filter a key of _conditions(), or '' for every host
+     * @param string $where  the condition of _graphWhere(), which wins, or ''
+     *
+     * @return string SQL taking :end, and the binds of its condition.
      */
-    private static function _hostsSql()
+    private static function _hostsSql($filter = '', $where = '')
     {
+        $is = '' === $where ? (self::_conditions()[$filter] ?? '') : $where;
+        $where = '' === $is
+            ? Route::visibleSql('host', 'WHERE')
+            : " WHERE ($is)" . Route::visibleSql('host');
         $age = self::_ageExpr();
         // The newer of the two clients' check-ins. GREATEST() answers NULL
         // when any argument is NULL, so a no-date column becomes '' first
@@ -197,9 +224,136 @@ class FleetStats extends WindowedStats
                   LEFT OUTER JOIN `images`
                          ON `images`.`imageID` = `hosts`.`hostImage`
                   LEFT OUTER JOIN `inventory`
-                         ON `inventory`.`iHostID` = `hosts`.`hostID`" . Route::visibleSql('host', 'WHERE') . "
+                         ON `inventory`.`iHostID` = `hosts`.`hostID`" . $where . "
                  ORDER BY `ageDays` IS NULL DESC, `ageDays` DESC, `hosts`.`hostName` ASC
                  LIMIT " . (self::MAX_ROWS + 1);
+    }
+
+    /**
+     * The condition for the hosts of one age bucket.
+     *
+     * The same split as _ageBucketSql(), with the age written once.
+     *
+     * @param string $bucket the number of the bucket, as the URL gave it
+     *
+     * @return array [SQL condition, binds]
+     */
+    private static function _bucketWhere($bucket)
+    {
+        if (!array_key_exists($bucket, self::bucketLabels())) {
+            return self::NO_ROWS;
+        }
+        $never = self::noDateSql('`hosts`.`hostLastDeploy`');
+        $bucket = (int)$bucket;
+        if (0 === $bucket) {
+            return [$never, []];
+        }
+        $age = self::_ageExpr(':through');
+        $after = self::AGE_BUCKETS[$bucket - 2] ?? null;
+        $until = self::AGE_BUCKETS[$bucket - 1] ?? null;
+        if (null === $after) {
+            $is = "$age <= $until";
+        } elseif (null === $until) {
+            $is = "$age > $after";
+        } else {
+            $is = "$age BETWEEN " . ($after + 1) . " AND $until";
+        }
+
+        return ["NOT $never AND $is", []];
+    }
+
+    /**
+     * The condition for the hosts behind a part of a graph.
+     *
+     * @param array              $graph the graph filter, see partWhere()
+     * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end   The as-of date, FOG's clock.
+     *
+     * @return array [SQL condition, binds]
+     */
+    private static function _graphWhere(
+        array $graph,
+        \DateTimeInterface $start,
+        \DateTimeInterface $end
+    ) {
+        if ('fleet-age' === $graph['graph'] && !$graph['other']) {
+            return self::_bucketWhere($graph['part']);
+        }
+        if ('fleet-added' === $graph['graph']) {
+            list($day, $binds) = self::dayWhere(
+                '`hosts`.`hostCreateDate`',
+                $graph,
+                self::readWindow(self::_addedPerDaySql(), $start, $end),
+                $start,
+                $end,
+                // A TIMESTAMP, as in addedPerDay().
+                false
+            );
+            return [
+                "`hosts`.`hostCreateDate` BETWEEN :start AND :through AND $day",
+                $binds
+            ];
+        }
+
+        return self::NO_ROWS;
+    }
+
+    /**
+     * The hosts of a request, and one more when the limit cuts them.
+     *
+     * @param \DateTimeInterface $start  Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end    The as-of date, FOG's clock.
+     * @param string             $filter a key of _conditions(), or ''
+     * @param array              $graph  the graph filter, or []
+     *
+     * @return array
+     */
+    private static function _rows(
+        \DateTimeInterface $start,
+        \DateTimeInterface $end,
+        $filter,
+        array $graph
+    ) {
+        list($where, $binds) = [] === $graph
+            ? ['', []]
+            : self::_graphWhere($graph, $start, $end);
+
+        return self::_read(
+            self::_hostsSql($filter, $where),
+            $start,
+            $end,
+            $binds
+        );
+    }
+
+    /**
+     * Runs a statement that can hold a condition of _conditions() or of
+     * _graphWhere().
+     *
+     * :through is the end that readWindow() binds, so it is clamped here in
+     * the same way.
+     *
+     * @param string             $sql   the statement
+     * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end   The as-of date, FOG's clock.
+     * @param array              $binds more binds of the statement
+     *
+     * @return array
+     */
+    private static function _read(
+        $sql,
+        \DateTimeInterface $start,
+        \DateTimeInterface $end,
+        array $binds = []
+    ) {
+        list($lo, $hi) = self::clamp($start, $end);
+
+        return self::readWindow(
+            $sql,
+            $lo,
+            $hi,
+            $binds + [':through' => self::storageBound($hi)]
+        );
     }
 
     /**
@@ -233,7 +387,8 @@ class FleetStats extends WindowedStats
      * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
      * @param \DateTimeInterface $end   The as-of date, FOG's clock.
      *
-     * @return array Ordered list of ['label' => string, 'count' => int].
+     * @return array Ordered list of ['label' => string, 'count' => int,
+     *               'part' => the number of the bucket].
      */
     public static function ageBuckets(
         \DateTimeInterface $start,
@@ -250,7 +405,8 @@ class FleetStats extends WindowedStats
         foreach (self::bucketLabels() as $b => $label) {
             $out[] = [
                 'label' => $label,
-                'count' => isset($counts[$b]) ? $counts[$b] : 0
+                'count' => isset($counts[$b]) ? $counts[$b] : 0,
+                'part' => (string)$b
             ];
         }
 
@@ -283,17 +439,23 @@ class FleetStats extends WindowedStats
     /**
      * The hosts themselves, stalest first.
      *
-     * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
-     * @param \DateTimeInterface $end   The as-of date, FOG's clock.
+     * @param \DateTimeInterface $start  Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end    The as-of date, FOG's clock.
+     * @param string             $filter 'never', 'current' or 'noInventory' for
+     *                                   the hosts that totals() counts under
+     *                                   that key
+     * @param array              $graph  the graph filter, or []
      *
      * @return array Rows, capped at MAX_ROWS.
      */
     public static function hosts(
         \DateTimeInterface $start,
-        \DateTimeInterface $end
+        \DateTimeInterface $end,
+        $filter = '',
+        array $graph = []
     ) {
         return array_slice(
-            self::readWindow(self::_hostsSql(), $start, $end),
+            self::_rows($start, $end, $filter, $graph),
             0,
             self::MAX_ROWS
         );
@@ -312,15 +474,18 @@ class FleetStats extends WindowedStats
      *
      * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
      * @param \DateTimeInterface $end   The as-of date, FOG's clock.
+     * @param array              $graph the graph filter of the table, or [].
+     *                                  Only `truncated` depends on it.
      *
      * @return array hosts, never, current, noInventory, noCheckin,
      *               pending, truncated
      */
     public static function totals(
         \DateTimeInterface $start,
-        \DateTimeInterface $end
+        \DateTimeInterface $end,
+        array $graph = []
     ) {
-        $rows = self::readWindow(self::_totalsSql(), $start, $end);
+        $rows = self::_read(self::_totalsSql(), $start, $end);
         $row = (array)($rows[0] ?? []);
 
         $out = [];
@@ -332,7 +497,10 @@ class FleetStats extends WindowedStats
         // Saying so here is what lets the page warn, and what keeps a CSV
         // export from looking complete when it is not. `hosts` is a true
         // count off the database, so the comparison is exact.
-        $out['truncated'] = $out['hosts'] > self::MAX_ROWS;
+        $shown = [] === $graph
+            ? $out['hosts']
+            : count(self::_rows($start, $end, '', $graph));
+        $out['truncated'] = $shown > self::MAX_ROWS;
 
         return $out;
     }

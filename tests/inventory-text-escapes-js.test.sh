@@ -28,7 +28,8 @@ const { open, check, finish } = require('./tests/lib/fog-page.js');
 
 const bad = '"><img src=x onerror=alert(1)>';
 // Runs one page script and checks each column that shows text of a computer.
-const page = (body, script, row, fields) => {
+// The table is the last one of the page, or the one with the given number.
+const page = (body, script, row, fields, which) => {
   const win = open(body);
   const { $ } = win;
   const tables = [];
@@ -43,7 +44,7 @@ const page = (body, script, row, fields) => {
   ] });
   win.Common = { node: 'x' };
   win.eval(fs.readFileSync('packages/web/management/js/fog/' + script, 'utf8'));
-  const columns = tables[tables.length - 1];
+  const columns = tables[which === undefined ? tables.length - 1 : which];
   const div = win.document.createElement('div');
   fields.forEach(field => {
     div.innerHTML = columns.find(c => c.data === field).render(bad, 'display', row);
@@ -55,8 +56,13 @@ const page = (body, script, row, fields) => {
 
 page('<div id="hardwaremodel-unassigned"></div>', 'hardwaremodel/fog.hardwaremodel.unassigned.js',
   { id: 1 }, ['name', 'sysman', 'sysproduct', 'sysversion', 'mbproductname']);
-page('<form id="firmware-form"></form><table id="dataTable"></table><table id="firmware-hosts"></table>',
-  'firmware/fog.firmware.list.js', { hostID: 1 }, ['host', 'manufacturer', 'model', 'hardwareModel', 'device']);
+const firmware = '<form id="firmware-form"></form><table id="dataTable"></table><table id="firmware-hosts"></table>'
+  + '<table id="firmware-by-host"></table>';
+// The releases are table 0, the devices table 1, and By host is the last.
+page(firmware, 'firmware/fog.firmware.list.js', { hostID: 1 },
+  ['host', 'manufacturer', 'model', 'hardwareModel', 'device'], 1);
+page(firmware, 'firmware/fog.firmware.list.js', { hostID: 1, devices: 2 },
+  ['host', 'manufacturer', 'model', 'hardwareModel', 'biosVendor', 'biosVersion']);
 
 const row = { id: 1, affectedCount: 1 };
 ['createdTime', 'createdBy', 'ip', 'authSource', 'type', 'outcome', 'subjectLabel',

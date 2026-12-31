@@ -15,7 +15,10 @@ namespace FOG\Agent;
 
 use FOG\Base\FOGBase;
 use FOG\Base\SmbiosIdentity;
+use FOG\Db\PDODB;
+use FOG\Exception\MacTie;
 use FOG\Items\Host;
+use FOG\Managers\HostManager;
 use FOG\Router\Route;
 
 /**
@@ -62,8 +65,38 @@ class MachineIdentity extends FOGBase
      * Resolves the host a live identity names.
      *
      * Unlike the legacy MAC resolver, it never votes between different
-     * hosts: any disagreement is a conflict. A MAC host whose stored serial
-     * proves it is a different machine is not a disagreement (choose()).
+     * hosts by itself: any disagreement is a conflict, with two exceptions.
+     * A MAC host whose stored serial proves it is a different machine does
+     * not count (choose()). SMBIOS settles MACs of several hosts when it
+     * names a host that they tie on, or the one that they name
+     * (_macsAllow()), and the reported serial does not contradict that host
+     * (#4506). A pending host never settles them.
+     *
+     * @param array $identity     the identity block from the request
+     * @param bool  $allowPending whether a pending host may resolve
+     * @param int   $boundID      the host the request is bound to, 0 for none
+     *
+     * @throws \RuntimeException 409 when a read failed: that is no answer
+     *
+     * @return array [status => resolved|unresolved|conflict, host_id => int]
+     */
+    public static function resolve(array $identity, $allowPending = false, $boundID = 0)
+    {
+        // Most failed reads do not throw. They look like a row that is not there.
+        $failed = PDODB::$failedQueries;
+        try {
+            $answer = self::_resolve($identity, $allowPending, $boundID);
+        } catch (\Exception $e) {
+            throw new \RuntimeException('identity_unread', 409, $e);
+        }
+        if ($failed !== PDODB::$failedQueries) {
+            throw new \RuntimeException('identity_unread', 409);
+        }
+        return $answer;
+    }
+
+    /**
+     * The answer of resolve(), before it knows whether every read worked.
      *
      * Nobody has checked the MACs of a pending host. So where a pending host
      * may resolve, one that only a MAC names is a conflict for an admin
@@ -75,7 +108,7 @@ class MachineIdentity extends FOGBase
      *
      * @return array [status => resolved|unresolved|conflict, host_id => int]
      */
-    public static function resolve(array $identity, $allowPending = false, $boundID = 0)
+    private static function _resolve(array $identity, $allowPending, $boundID)
     {
         foreach (Enrollment::IDENTITY_MAP as $key => $field) {
             if (!isset($identity[$key])) {
@@ -96,7 +129,7 @@ class MachineIdentity extends FOGBase
             }
         }
         $ids = [];
-        if ('off' !== self::getSetting('FOG_HOST_IDENTIFY_SMBIOS')) {
+        if ('off' !== SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))) {
             foreach (Enrollment::IDENTITY_MAP as $key => $field) {
                 $ids[$field] = self::reportedValue($identity, $key, $field);
             }
@@ -118,6 +151,16 @@ class MachineIdentity extends FOGBase
         $macHosts = self::macHostIDs($identity['macs'] ?? []);
         if (null === $macHosts) {
             return ['status' => 'conflict', 'host_id' => 0];
+        }
+        // SMBIOS settles MACs of several hosts, so choose() sees one MAC host.
+        // Not for a pending host, as in HostManager::resolveHostBySmbios():
+        // anybody can make one with a serial of their choice.
+        if (count($macHosts) > 1 && isset($macHosts[(int)$smbios])
+            && !(new Host((int)$smbios))->get('pending')
+            && null === self::serialClash((int)$smbios, $filter)
+            && self::_macsAllow((int)$smbios, $identity['macs'])
+        ) {
+            $macHosts = [(int)$smbios => (int)$smbios];
         }
         // A serial that contradicts a MAC host's means a different machine
         // carries that MAC (a shared USB adapter, forum 18319). Firmware
@@ -150,6 +193,34 @@ class MachineIdentity extends FOGBase
             }
         }
         return $answer;
+    }
+
+    /**
+     * Do the MACs of several hosts leave this host as an answer?
+     *
+     * The rule of boot and of the ordinary enrollment: the MACs name this
+     * host, or tie between it and others. A host that the MACs outvote is
+     * not an answer.
+     *
+     * @param int   $hostID the host the firmware names
+     * @param array $macs   the MACs the machine reported
+     *
+     * @return bool
+     */
+    private static function _macsAllow($hostID, array $macs)
+    {
+        // The lookup sets the host of the request, which is not ours to change.
+        $current = self::$Host;
+        // One form, and each MAC once: a MAC sent twice is not two votes.
+        $macs = array_unique(array_map('strtolower', str_replace('-', ':', $macs)));
+        try {
+            (new HostManager())->getHostByMacAddresses($macs, true);
+            return $hostID === (int)self::$Host->get('id');
+        } catch (MacTie $tie) {
+            return in_array($hostID, $tie->hostIDs, true);
+        } finally {
+            self::$Host = $current;
+        }
     }
 
     /**
@@ -446,6 +517,56 @@ class MachineIdentity extends FOGBase
             $stored[$field] = $Inventory->get($field);
         }
         return SmbiosIdentity::contradicts($stored, $ids);
+    }
+
+    /**
+     * What a computer reported beside what FOG has stored of a host, for the
+     * person who selects the host (#4510).
+     *
+     * It decides nothing. Only two known values can differ: an empty value or
+     * a placeholder of the firmware is not known.
+     *
+     * @param array $identity the identity block of the request
+     * @param int   $hostID   the host
+     *
+     * @return array [field => string, computer => string, host => string,
+     *               result => match|differs|unknown] for each MAC of the two,
+     *               with the field `mac`, and for each IDENTITY_MAP key
+     */
+    public static function compare(array $identity, $hostID)
+    {
+        $rows = [];
+        $lower = static function ($mac) {
+            return strtolower(str_replace('-', ':', (string)$mac));
+        };
+        $sent = array_map($lower, array_filter((array)($identity['macs'] ?? []), 'is_string'));
+        $held = array_map(
+            $lower,
+            (array)Route::getIds('macaddressassociation', ['hostID' => (int)$hostID, 'pending' => [0, '']], 'mac')
+        );
+        foreach (array_unique(array_merge($sent, $held)) as $mac) {
+            $computer = in_array($mac, $sent, true) ? $mac : '';
+            $host = in_array($mac, $held, true) ? $mac : '';
+            $rows[] = [
+                'field' => 'mac',
+                'computer' => $computer,
+                'host' => $host,
+                'result' => '' !== $computer && '' !== $host ? 'match' : 'unknown'
+            ];
+        }
+        $Inventory = (new Host((int)$hostID))->get('inventory');
+        foreach (Enrollment::IDENTITY_MAP as $key => $field) {
+            $computer = self::reportedValue($identity, $key, $field);
+            $host = $Inventory && $Inventory->isValid()
+                ? SmbiosIdentity::canonicalize($Inventory->get($field))
+                : '';
+            $result = 'unknown';
+            if (SmbiosIdentity::isUsable($computer) && SmbiosIdentity::isUsable($host)) {
+                $result = 0 === strcasecmp($computer, $host) ? 'match' : 'differs';
+            }
+            $rows[] = ['field' => $key, 'computer' => $computer, 'host' => $host, 'result' => $result];
+        }
+        return $rows;
     }
 
     /**

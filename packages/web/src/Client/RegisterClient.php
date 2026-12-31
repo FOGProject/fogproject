@@ -117,6 +117,14 @@ class RegisterClient extends FOGClient
                     // that waits for approval on another host, and
                     // Host::save() for its row, so the reason names both.
                     return self::_notRegistered('host name or MAC taken');
+                } catch (\RuntimeException $e) {
+                    // A temporary maintenance host reserved the primary MAC
+                    // after the lookup (#3146). No host row is written, and
+                    // the client gets the answer of a taken MAC.
+                    if (409 !== $e->getCode()) {
+                        throw $e;
+                    }
+                    return self::_notRegistered('primary MAC in use');
                 }
                 // The result, not isValid(): a host whose primary MAC did not
                 // store has an id but cannot be found by its MAC (#2968).
@@ -134,7 +142,7 @@ class RegisterClient extends FOGClient
                 // stages it, and save() writes it once the id exists.
                 // A MAC that another host has stays there (keepMacOwners()).
                 try {
-                    self::$Host->addMAC((array)$MACs);
+                    self::$Host->addUnreservedMacs((array)$MACs);
                 } catch (\Exception $e) {
                     // The insert failed. The header must not stay "allowed"
                     // (#2954), and the host goes, so the next check-in
@@ -207,9 +215,11 @@ class RegisterClient extends FOGClient
                 'subjectLabel' => self::$Host->get('name'),
                 'renderable' => 1
             ];
+            $tried = count($MACs);
             try {
-                // The rows are written here, not at save().
-                self::$Host->keepMacOwners()->addPendMAC($MACs);
+                // The rows are written here, not at save(). A MAC that
+                // another request stored first is left out too (#4508).
+                $MACs = self::$Host->keepMacOwners()->addUnreservedMacs($MACs, true);
             } catch (\Exception $e) {
                 // A failed row counts the MACs that were tried.
                 Audit::record($audit + [
@@ -219,10 +229,16 @@ class RegisterClient extends FOGClient
                 ]);
                 throw $e;
             }
-            $MACs = array_diff($MACs, self::$Host->keptMacs());
-            if (count($MACs) < 1) {
-                // Another request stored each one first (#4508): nothing is
-                // new, as when another host owned them before.
+            if (!$MACs) {
+                // Nothing is new: the answer for owned MACs. A MAC that is
+                // reserved now is recorded. One that another request stored
+                // first is not, as when a host owned it before (#4508).
+                if (count(self::$Host->keptMacs()) < $tried) {
+                    Audit::record($audit + [
+                        'outcome' => Audit::FAILED,
+                        'text' => 'every new MAC is in use'
+                    ]);
+                }
                 return ['error' => 'ig'];
             }
             Audit::record($audit + ['affectedCount' => count($MACs)]);

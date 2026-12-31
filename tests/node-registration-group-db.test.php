@@ -314,6 +314,39 @@ $t->check(
     1 === (int) $pdo->query("SELECT COUNT(*) FROM `nfsGroupMembers` WHERE `ngmHostname`='192.0.2.20'")->fetchColumn()
 );
 
+// #3995: two records at one address move together or not at all. The folder of
+// the second one is in a pool of a node that has the new address too.
+$insert = $pdo->prepare(
+    'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmHostname`, `ngmRootPath`, `ngmFTPPath`, `ngmUser`, `ngmPass`)'
+    . ' SELECT ?, ?, MIN(`ngID`), ?, ?, ?, \'fogproject\', \'not-a-secret\' FROM `nfsGroups`'
+);
+foreach ([[901, 'a-first', '192.0.2.60', '/first'], [902, 'b-second', '192.0.2.60', '/disk/pool/in'], [903, 'c-third', '192.0.2.61', '/third']] as $row) {
+    $insert->execute([$row[0], $row[1], $row[2], $row[3], $row[3]]);
+}
+$pdo->exec("INSERT INTO `storageNodePaths` (`snpID`, `snpNodeID`, `snpPath`, `snpFtpPath`) VALUES (901, 903, '/disk/pool', '/disk/pool')");
+$pdo->exec("INSERT INTO `nodeAddresses` (`naStorageNodeID`, `naAddress`, `naFamily`) VALUES (903, '192.0.2.62', 4)");
+$addresses = static function () use ($pdo) {
+    return $pdo->query('SELECT `ngmHostname` FROM `nfsGroupMembers` WHERE `ngmID` IN (901, 902) ORDER BY `ngmID`')->fetchAll(\PDO::FETCH_COLUMN);
+};
+[$status, $reason] = $moveNodeAddress('192.0.2.60', '192.0.2.62', '', true);
+$t->check(
+    "a move that refuses the second record moves neither: $status $reason",
+    409 === $status && ['192.0.2.60', '192.0.2.60'] === $addresses()
+);
+[$again] = $moveNodeAddress('192.0.2.60', '192.0.2.62', '', true);
+$t->check('...so a second try gets the same reason', 409 === $again);
+$pdo->exec('DELETE FROM `nodeAddresses`');
+// The pool is now on the first record, so the two overlap before the move.
+// After the first save alone they look like two machines.
+$pdo->exec('UPDATE `storageNodePaths` SET `snpNodeID` = 901');
+[$status, $reason] = $moveNodeAddress('192.0.2.60', '192.0.2.62', '', true);
+$t->check(
+    "two records that overlapped before the move both move: $status $reason",
+    200 === $status && ['192.0.2.62', '192.0.2.62'] === $addresses()
+);
+$pdo->exec('DELETE FROM `storageNodePaths`');
+$pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` > 900');
+
 // H. #2928: a node whose NAME is the IP the installer falls back to. The old
 // node moved to another address and kept the name; a new node at that IP, with
 // no usable name of its own, would register under the same name. The upsert

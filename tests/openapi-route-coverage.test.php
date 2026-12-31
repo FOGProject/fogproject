@@ -41,6 +41,9 @@
  * since been documented, has to be removed rather than left to rot.
  */
 const ALLOWED = [
+    'openapiForUi' =>
+        'The v1 display document for Swagger UI. Client generators use the '
+        . 'canonical 3.1 document at /system/openapi under the v1 prefix.',
     'openapiSwaggerAlias' =>
         'The /swagger.json alias of /system/openapi. Same handler, same '
         . 'document, and the canonical path says so in its own description. '
@@ -48,6 +51,8 @@ const ALLOWED = [
         . 'anything new -- the same reason /list and /all, /create and /new '
         . 'are collapsed to one documented spelling each.',
 ];
+
+require_once __DIR__ . '/lib/route-source.php';
 
 $root = dirname(__DIR__);
 $routeFile = $root . '/packages/web/src/Router/Route.php';
@@ -60,7 +65,7 @@ foreach ([$routeFile, $specFile] as $file) {
     }
 }
 
-$routeSrc = (string)file_get_contents($routeFile);
+$routeSrc = fogRouteSource();
 $specSrc = (string)file_get_contents($specFile);
 
 // Only defineRoutes(), so a handler array written anywhere else in the

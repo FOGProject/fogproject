@@ -81,6 +81,16 @@ class FogFakeStatement
         return $this->_rows;
     }
 
+    /**
+     * The next row, or false, as PDOStatement::fetch().
+     *
+     * @return mixed
+     */
+    public function fetch($mode = null)
+    {
+        return array_shift($this->_rows) ?? false;
+    }
+
     public function closeCursor()
     {
         return true;
@@ -164,9 +174,38 @@ class FogFakePdo
         return $this->prepare($sql);
     }
 
+    /** The tasking fixtures put every image on a legacy storage node, and none moves. */
+    public function legacyPlacementStatement($sql): ?FogFakeStatement
+    {
+        // Image::assertNoneMoving() and the path check of Image::save() (#3128).
+        if (false !== strpos($sql, 'FROM `imageOnNode` WHERE `ionMoving` = 1') || false !== strpos($sql, 'FROM imageMoveJobs WHERE')) {
+            return new FogFakeStatement([], $this->bindLog, $sql);
+        }
+        if (false === strpos($sql, 'LEFT JOIN imageOnNode i ON i.ionNodeID = n.ngmID AND i.ionImageID = ?')) {
+            return null;
+        }
+        return new FogFakeStatement([[
+            'nodeID' => 1,
+            'groupID' => 1,
+            'nodeEnabled' => 1,
+            'isMaster' => 1,
+            'maxClients' => 10,
+            'legacyPath' => '/images',
+            'legacyFtpPath' => '/images',
+            'isExternal' => 0,
+            'imageID' => null,
+            'moving' => null,
+            'defaultPath' => null,
+        ]], $this->bindLog, $sql);
+    }
+
     public function prepare($sql)
     {
         $this->log[] = $sql;
+        $legacy = $this->legacyPlacementStatement($sql);
+        if (null !== $legacy) {
+            return $legacy;
+        }
         $lock = $this->lockStatement($sql);
         if (null !== $lock) {
             return $lock;
@@ -199,6 +238,19 @@ class FogFakePdo
     }
 
     /**
+     * Writes a column that a SELECT computes as the plain column that it
+     * answers: IF(...) AS `a` becomes `a` (the image of a task, #3571).
+     *
+     * @param string $sql the statement
+     *
+     * @return string
+     */
+    public static function plainColumns($sql)
+    {
+        return (string)preg_replace('/\bIF\([^()]*\) AS (`\w+`)/', '$1', (string)$sql);
+    }
+
+    /**
      * PDO::lastInsertId(). This handle stores no row.
      *
      * @return string
@@ -217,6 +269,7 @@ class FogFakePdo
      */
     public static function selectedColumns($sql)
     {
+        $sql = self::plainColumns($sql);
         if (!preg_match('/SELECT (.+?) FROM/is', $sql, $m)) {
             return [];
         }
@@ -252,12 +305,17 @@ class FogFakePdo
                 ? $n
                 : $col . '-' . $n;
         }
+        // A marker is a state that FOG does not know, so every image would
+        // refuse a new path (#3643). 0 is what a stored row has.
+        if (isset($row['imageDataState'])) {
+            $row['imageDataState'] = 0;
+        }
         return $row;
     }
 }
 
 /**
- * The ids a bulk update asks its rows for (Route::_joinRows()), or null when
+ * The ids a bulk update asks its rows for (RouteJoining::_joinRows()), or null when
  * the statement is not that query. A responder answers one [column => id] row
  * for each id its fixture holds. It must test this before any other branch:
  * the query's site clause names the site tables too.
@@ -345,6 +403,9 @@ class FogFakeDb
     /** @var FogFakePdo */
     public $pdo;
 
+    /** @var \PDO|null Raw connection for code whose contract requires PDO. */
+    public $rawConnection = null;
+
     /**
      * @var callable|null fn(string $sql, array $params): array|null
      *                    Return null to fall through to the defaults.
@@ -360,7 +421,7 @@ class FogFakeDb
 
     public function link()
     {
-        return $this->pdo;
+        return $this->rawConnection ?? $this->pdo;
     }
 
     public function query($sql, $a = [], $params = [])

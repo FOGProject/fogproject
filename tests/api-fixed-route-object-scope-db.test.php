@@ -17,7 +17,8 @@
  *    this case, because one delete removes the row for the next.
  *
  * The lists of webhooks and deliveries leave out what a plugin hides
- * (OS_LIST), and the total agrees. The Log Viewer page leaves out a hidden
+ * (OS_LIST), and the total agrees. On v2 the attempts and the events of a
+ * hidden delivery are hidden too. The Log Viewer page leaves out a hidden
  * node, and a snapin create refuses a hidden storage group (OS_CALL).
  *
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
@@ -40,13 +41,15 @@ function apiRouteRigHook($db)
 {
     $hooks = FogTestHarness::getStatic('FOGBase', 'HookManager');
     // OS_LIST=<class>: a plugin that bounds the list of that class to no row.
+    // OS_LIST=<class>:<id> bounds it to one row.
     $list = (string)getenv('OS_LIST');
     if ('' !== $list) {
+        list($listed, $only) = explode(':', $list . ':');
         $hooks->register(
             'API_SCOPE_IDS',
-            function ($arguments) use ($list) {
-                if ($list === $arguments['classname']) {
-                    $arguments['ids'] = [];
+            function ($arguments) use ($listed, $only) {
+                if ($listed === $arguments['classname']) {
+                    $arguments['ids'] = '' === $only ? [] : [(int)$only];
                 }
             }
         );
@@ -167,9 +170,13 @@ $ask = static function (array $route, $prefix, $hide, $who = 1, $list = '', $cal
             'OS_CALL' => $call,
             'OS_GROUP' => $group,
             'SNAP_PERMS' => $perms,
+        ] + ('/fog/api/v2/' === $prefix ? [
+            // v2 takes a personal token only.
+            'HTTP_AUTHORIZATION' => 'Bearer ' . (1 === $who ? WSAFE_BEARER : 'token of user 2'),
+        ] : [
             'HTTP_FOG_API_TOKEN' => base64_encode('servertoken'),
             'HTTP_FOG_USER_TOKEN' => base64_encode(1 === $who ? 'usertoken' : 'usertoken2'),
-        ],
+        ]),
         false
     );
 };
@@ -218,6 +225,48 @@ foreach (['webhookendpoint' => 'webhook', 'webhookdelivery' => 'webhook/7/delive
         );
     }
 }
+// v2: what a webhook sent has the boundary of the webhook, and an attempt or an
+// event has the one of its delivery. Webhook 7 of the caller has the deliveries
+// 7 and 8. Both sent event 9, and each sent one more. Webhook 9 is of user 2.
+$pdo->exec("INSERT INTO `webhookEndpoints` (`wepID`, `wepOwnerID`, `wepName`, `wepURL`, `wepEvents`, `wepSecretHash`, `wepSecretEnc`) VALUES "
+    . "(8, 1, 'hook8', 'https://192.0.2.50/8', '[\"task.failed\"]', 'h', 'e'), (9, 2, 'hook9', 'https://192.0.2.50/9', '[\"task.failed\"]', 'h', 'e')");
+$pdo->exec("INSERT INTO `webhookEvents` (`wevID`, `wevUuid`, `wevTaskID`, `wevWireName`) VALUES (8, 'u8', 8, 'task.failed'), (9, 'u9', 9, 'task.failed')");
+$pdo->exec("INSERT INTO `webhookDeliveries` (`wdlID`, `wdlEventID`, `wdlEndpointID`, `wdlState`) VALUES (8, 8, 7, 'dead'), (9, 9, 9, 'dead'), (10, 9, 7, 'dead'), (11, 9, 8, 'dead')");
+$pdo->exec('INSERT INTO `webhookAttempts` (`watID`, `watDeliveryID`) VALUES (7, 7), (8, 8), (9, 9), (10, 10), (11, 11)');
+$pdo->prepare("INSERT INTO `apiTokens` (`atUserID`, `atName`, `atHash`, `atEnabled`) VALUES (2, 'second', ?, 1)")
+    ->execute([hash('sha256', 'token of user 2')]);
+$sent = ['webhook-deliveries', 'webhook-attempts', 'webhook-events'];
+foreach ([
+    // who, what the plugin lists => the ids of deliveries, attempts and events
+    'the owner, no plugin' => [1, '', [[7, 8, 10, 11], [7, 8, 10, 11], [7, 8, 9]]],
+    'the owner, every webhook hidden' => [1, 'webhookendpoint', [[], [], []]],
+    'the owner, webhook 7 hidden' => [1, 'webhookendpoint:8', [[11], [11], [9]]],
+    'the owner, webhook 8 hidden' => [1, 'webhookendpoint:7', [[7, 8, 10], [7, 8, 10], [7, 8, 9]]],
+    'the owner, only delivery 7 shown' => [1, 'webhookdelivery:7', [[7], [7], [7]]],
+    // The plugin cannot give a row of another owner.
+    'the owner, the plugin lists webhook 9' => [1, 'webhookendpoint:9', [[], [], []]],
+    'full access, no plugin' => [2, '', [[7, 8, 9, 10, 11], [7, 8, 9, 10, 11], [7, 8, 9]]],
+    'full access, every webhook hidden' => [2, 'webhookendpoint', [[7, 8, 9, 10, 11], [7, 8, 9, 10, 11], [7, 8, 9]]],
+] as $label => list($who, $list, $expected)) {
+    foreach ($sent as $i => $path) {
+        $r = $ask(['GET', $path, '', null], '/fog/api/v2/', '', $who, $list);
+        $ids = array_map('intval', array_column((array)(json_decode($r['body'], true)['data'] ?? []), 'id'));
+        sort($ids);
+        $t->check(
+            "v2 $path, $label: " . json_encode($expected[$i]) . " (got {$r['status']} " . json_encode($ids) . ')',
+            200 === $r['status'] && $expected[$i] === $ids
+        );
+        foreach ([7, 8, 9] as $id) {
+            $r = $ask(['GET', "$path/$id", '', null], '/fog/api/v2/', '', $who, $list);
+            $status = in_array($id, $expected[$i], true) ? 200 : 404;
+            $t->check("v2 $path/$id, $label: $status (got {$r['status']})", $status === $r['status']);
+        }
+    }
+}
+$pdo->exec('DELETE FROM `webhookAttempts`');
+$pdo->exec('DELETE FROM `webhookDeliveries` WHERE `wdlID` > 7');
+$pdo->exec('DELETE FROM `webhookEvents` WHERE `wevID` > 7');
+$pdo->exec('DELETE FROM `webhookEndpoints` WHERE `wepID` > 7');
 // The Log Viewer page reads the log files of each master node. It leaves out a
 // hidden node and still ends.
 foreach (['' => 'nothing hidden', 'storagenode:7' => 'a hidden node'] as $hide => $label) {

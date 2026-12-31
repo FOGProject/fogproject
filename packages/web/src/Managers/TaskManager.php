@@ -17,7 +17,10 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGManagerController;
 use FOG\Boot\UbootTftpSync;
+use FOG\Db\DatabaseManager;
+use FOG\Db\PDODB;
 use FOG\Items\MulticastSession;
+use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
@@ -37,6 +40,21 @@ use FOG\Webhook\Outbox;
 class TaskManager extends FOGManagerController
 {
     /**
+     * Inserts task rows. The pool of a capture is no field of the model that
+     * a caller can read (Task::__construct()), so its column is named here.
+     *
+     * @param array       $fields the field names
+     * @param array       $values the rows
+     * @param string|null $table  another table, null for tasks
+     *
+     * @return array as FOGManagerController::insertBatch()
+     */
+    public function insertBatch($fields, $values, $table = null)
+    {
+        $this->databaseFields['capturePathID'] = Task::CAPTURE_POOL_COLUMN;
+        return parent::insertBatch($fields, $values, $table);
+    }
+    /**
      * Sets Shutdown after deploy for the selected tasks (#2286).
      *
      * Only live tasks of the imaging types change: Queued, Checked In and
@@ -55,8 +73,7 @@ class TaskManager extends FOGManagerController
      */
     public function setShutdown($taskids, $shutdown)
     {
-        // An empty id list can match every row in a filter, so it is never
-        // passed to one.
+        // With no id there is no task to change, so nothing is read.
         $ids = array_values(array_filter(array_map('intval', (array)$taskids)));
         if (count($ids) < 1) {
             return 0;
@@ -140,8 +157,8 @@ class TaskManager extends FOGManagerController
             ];
         }
         // Reset token and lock on hosts from task cancel. Only when there is
-        // a host: with none (every canceled task hostless) the update would
-        // be `UPDATE hosts SET  WHERE hostID=''`, a statement with no SET.
+        // a host: with none (every canceled task hostless) $updateFields is
+        // empty, and update() refuses that and logs a fault.
         if (count($hostIDs) > 0) {
             // The tasks are canceled by now, so a refused reset does not fail
             // the cancel. The log names the hosts (#3436).
@@ -257,8 +274,25 @@ class TaskManager extends FOGManagerController
         if (count($emptied)) {
             $done = (new MulticastSessionManager())->cancel($emptied) && $done;
         }
-        UbootTftpSync::removeMany($hostIDs);
+        self::_removeFiles($hostIDs);
         return $done;
+    }
+    /**
+     * Refreshes the U-Boot files of hosts. An image delete cancels inside its
+     * transaction, so the files wait for the COMMIT (#3402).
+     *
+     * @param array $hostIDs The hosts.
+     *
+     * @return void
+     */
+    private static function _removeFiles(array $hostIDs): void
+    {
+        $removeFiles = static function () use ($hostIDs): void {
+            UbootTftpSync::removeMany($hostIDs);
+        };
+        if (!PDODB::afterCommit($removeFiles)) {
+            $removeFiles();
+        }
     }
     /**
      * Cancels the task rows themselves, with what a canceled task owes.
@@ -550,10 +584,8 @@ class TaskManager extends FOGManagerController
             $fileHosts = self::fastmerge($fileHosts, $hostIDs);
             return true;
         }
-        // Batched for the same reason as Group::createImagePackage()'s
-        // materializeMany() call: one call can span many hosts, and this
-        // should open one SSH session, not one per host.
-        UbootTftpSync::removeMany($hostIDs);
+        // One SSH session for the batch, not one per host.
+        self::_removeFiles($hostIDs);
         return true;
     }
     /**
@@ -810,6 +842,11 @@ class TaskManager extends FOGManagerController
      * token and never reports, so the task would stay Queued for ever.
      * reapUnrunnable() leaves such a task alone on purpose.
      *
+     * The read-only firmware task of a temporary host (#3146) ends the same
+     * way, for the same reason: it is found by a boot token only. Its host
+     * goes with Host::reapEndedMaintenance(), which also ends one that
+     * checked in and then went silent.
+     *
      * The state is No Report, not Failed: nothing is known to have broken,
      * the server only never heard back. Only a task still Queued is taken.
      * One that left Queued has been reported on, and the 24 hours are not a
@@ -829,17 +866,22 @@ class TaskManager extends FOGManagerController
         if (!(new TaskState($noReport))->isValid()) {
             return [];
         }
-        $cutoff = self::niceDate('-24 hours')->format('Y-m-d H:i:s');
+        $cutoff = self::niceDate(BootToken::NO_REPORT_AGE)->format('Y-m-d H:i:s');
+        // The mode column comes with a later schema step than this code.
+        $temporary = in_array('taskmaintenancemode', DatabaseManager::tableColumns('tasks'), true)
+            ? ' OR (`tasks`.`taskMaintenanceMode` IS NOT NULL AND `tasks`.`taskCheckIn` IS NULL)'
+            : '';
         $rows = self::$DB->query(
             "SELECT `tasks`.`taskID` AS `taskID`, "
             . "`tasks`.`taskCreateBy` AS `createdBy`, "
+            . "`tasks`.`taskHostID` AS `hostID`, "
             . "`tasks`.`taskMAC` AS `mac`, "
             . "`tasks`.`taskTypeID` AS `typeID`, "
             . "COALESCE(`taskTypes`.`ttName`, '') AS `taskTypeName` "
             . "FROM `tasks` "
             . "LEFT OUTER JOIN `taskTypes` "
             . "ON `taskTypes`.`ttID` = `tasks`.`taskTypeID` "
-            . "WHERE `tasks`.`taskHostID` IS NULL "
+            . "WHERE (`tasks`.`taskHostID` IS NULL" . $temporary . ") "
             . "AND `tasks`.`taskTokenHash` <> '' "
             . "AND `tasks`.`taskStateID` = :state "
             . "AND `tasks`.`taskCreateTime` < :cutoff",
@@ -868,7 +910,7 @@ class TaskManager extends FOGManagerController
                 mb_substr((string)$row['createdBy'], 0, 30),
                 TaskLog::TYPE_ERROR,
                 $text,
-                0,
+                (int)($row['hostID'] ?? 0),
                 '',
                 (string)$row['taskTypeName'],
                 (int)$row['typeID'],

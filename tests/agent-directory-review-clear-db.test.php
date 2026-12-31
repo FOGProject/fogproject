@@ -33,7 +33,7 @@ $pdo = $GLOBALS['pdo']; // left by directory-db.php
 directoryTestBindPdodb($pdo);
 $t = new FogChecks();
 
-$guard = new \ReflectionMethod(FOG\Router\Route::class, '_assertNoDirectoryReview');
+$guard = new \ReflectionMethod('FOG\Router\RouteEntityDelete', '_assertNoDirectoryReview');
 $guard->setAccessible(true);
 /** The code the delete guard refuses with, or 0 when it allows the delete. */
 $refusal = static function ($class, array $ids) use ($guard) {
@@ -213,6 +213,48 @@ $t->check(
 $t->check(
     'an unreadable state clear consumes the latest Deploy on the host',
     901 === ($after['state']['last_deploy_task_id'] ?? null)
+);
+
+// #4504: settings that cannot be read. No settings means that FOG may create a
+// computer account, so a clear must not turn that back on.
+$pdo->exec(portableCreate($pdo, $GLOBALS['manifest']['tables']['auditLog']['create']));
+$auditText = static function ($hostID) use ($pdo) {
+    $q = $pdo->prepare("SELECT alText FROM auditLog WHERE alType = 'host.directory.review_cleared' AND alSubjectID = ? ORDER BY alID DESC LIMIT 1");
+    $q->execute([$hostID]);
+    return (string)$q->fetchColumn();
+};
+foreach ([81 => $state('failed'), 82 => '{bad'] as $lostID => $raw) {
+    $put($lostID, $raw);
+    $pdo->prepare('UPDATE hostDirectory SET hdRejoinConfig=? WHERE hdHostID=?')
+        ->execute(['{"version":1,"allow_create":false,"from_a_newer_fog":1}', $lostID]);
+    $lost = (new FOG\Items\Host())->set('id', $lostID)->set('name', 'RV' . $lostID)->set('useAD', 1)
+        ->set('ADDomain', 'corp.example')->set('agentFingerprint', '');
+    FOG\Agent\DirectoryRejoin::clearReview($lost, 81 === $lostID ? $attempt : '', 'operator');
+    $config = FOG\Agent\DirectoryRejoin::settings($lost)['config'];
+    $t->check(
+        "#4504 host $lostID: after a clear of unreadable settings, FOG creates no computer account",
+        false === FOG\Agent\DirectoryRejoin::allowsCreate($config)
+    );
+    $t->check(
+        "#4504 host $lostID: the audit text says so [" . $auditText($lostID) . ']',
+        false !== strpos($auditText($lostID), 'creating a computer account is now off')
+    );
+    // The next poll fills in the other settings.
+    FOG\Agent\DirectoryOperation::observe($lost, []);
+    $config = FOG\Agent\DirectoryRejoin::settings($lost)['config'];
+    $t->check(
+        "#4504 host $lostID: it stays off after the next poll, which sets the rest as for a new host",
+        false === FOG\Agent\DirectoryRejoin::allowsCreate($config)
+            && 2 === ($config['protocol'] ?? null) && 'RV' . $lostID === ($config['name'] ?? null)
+    );
+}
+$put(83, $state('failed'));
+$fine = (new FOG\Items\Host())->set('id', 83)->set('name', 'RV83');
+FOG\Agent\DirectoryRejoin::clearReview($fine, $attempt, 'operator');
+$t->check(
+    'a clear of settings that can be read leaves account creation as it was, and says nothing about it',
+    true === FOG\Agent\DirectoryRejoin::allowsCreate(FOG\Agent\DirectoryRejoin::settings($fine)['config'])
+        && 'cleared the directory review of attempt ' . $attempt === $auditText(83)
 );
 
 $t->finish();
