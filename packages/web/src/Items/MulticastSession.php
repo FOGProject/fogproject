@@ -1950,6 +1950,9 @@ class MulticastSession extends FOGController
             $lock->closeCursor();
         } catch (\Throwable $e) {
             $got = null;
+            // The exception below says that the lock is busy, so the real
+            // cause is only here.
+            self::logFault('Multicast port lock: ' . $e->getMessage());
         }
         if ('1' !== (string)$got) {
             throw new \Exception(

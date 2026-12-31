@@ -588,6 +588,12 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
         $body = json_decode($r['body'], true) ?: [];
         $t->check("$label createwithfile: $what answers 409 resource.duplicate [" . $r['status'] . ']', 409 === $r['status'] && 'resource.duplicate' === ($body['code'] ?? ''));
         $t->check("$label createwithfile: that 409 names the field file ($what)", ['file'] === $fieldsOf($body));
+        // The 409 of a failed lookup says "taken", so the log must have the
+        // real cause (#4501).
+        $t->check(
+            "$label createwithfile: " . ($failing ? 'the log has the cause' : 'no log line about the lookup') . " ($what)",
+            $failing === (1 === preg_match('/Check of the snapin file .*snapinGroupAssoc/', $r['log']))
+        );
         $t->check("$label createwithfile: the other snapin's bytes are unchanged ($what)", ['/opt/fog/snapin/' . $file => 'OWNER-BYTES'] === $getFiles());
         $t->check("$label createwithfile: the other snapin's row is unchanged and no row was added ($what)", $before === $dump('snapins'));
         $pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmGroupID` = 2');

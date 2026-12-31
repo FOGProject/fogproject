@@ -744,6 +744,9 @@ class Snapin extends FOGController
             $count = (int)$statement->fetchColumn();
             $statement->closeCursor();
         } catch (\Throwable $e) {
+            // The caller says that the file name is taken, so the real cause
+            // is only here.
+            self::logFault(sprintf('Check of the snapin file %s: %s', $snapinfile, $e->getMessage()));
             return true;
         }
         return $count > 0;
