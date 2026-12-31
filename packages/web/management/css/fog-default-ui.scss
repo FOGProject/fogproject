@@ -2381,10 +2381,29 @@ div.dts div.dt-scroll-body:has(tr.child) {
   margin: 0 0.5rem;
 }
 
-// Tabs as a list on the left. The list is as wide as its text, and the pane
-// may be narrower than its table, which then folds or scrolls.
+// Tabs as a list on the left. The list has a fixed width: the counts come
+// later, and a list that grows then would cut off the table beside it. The
+// buttons of the table are closer together, so that they stay in one row.
 .fog-tab-list > .col-lg {
   min-width: 0;
+}
+@media (min-width: 992px) {
+  .fog-tab-list > .col-lg-auto {
+    width: 16.5rem;
+  }
+  .fog-tab-list .dt-buttons > .btn {
+    flex: 0 0 auto;
+    padding-right: 0.5rem;
+    padding-left: 0.5rem;
+  }
+}
+@media (max-width: 767.98px) {
+  .fog-task-progress {
+    width: 4rem;
+  }
+  .fog-task-percent {
+    margin-right: 0;
+  }
 }
 
 // A bar that fills its cell, with its percentage at the end of the line.
