@@ -23,6 +23,9 @@
  *   request's audit row reads failed. Those cases run in a child process, as
  *   tests/agent-gate-path.test.php runs its requests, because the unfixed
  *   code ends the process with exit;
+ * - the answer of a failed insert, on the Site tab and on a create form, is
+ *   sent by the real jsonSend() and carries code server.internal and the
+ *   `instance` of the request id that its log line has (#4543);
  * - a create post naming a deleted site (user, group, usergroup) creates
  *   nothing and leaves no membership row, and a retry with a real site works.
  *   The host create form has no Site field, so it has no such path.
@@ -77,6 +80,14 @@ class StpGroupPage extends GroupManagement
 class StpUserGroupPage extends UserGroupManagement
 {
     use EfdPageStub;
+}
+
+/** Only the auth gate is stubbed: the real jsonSend() answers and exits. */
+class StpRealGroupPage extends GroupManagement
+{
+    public static function checkAuthAndCSRF()
+    {
+    }
 }
 
 define('STP_DELETED_SITE', 99);
@@ -199,6 +210,21 @@ if (false !== getenv('STP_CHILD_DB')) {
     efdBind($pdo, (string)getenv('STP_CHILD_DB'));
     Audit::record(['type' => 'test.sitetab']);
     $node = (string)getenv('STP_CHILD_NODE');
+    // The real jsonSend(): the body is stdout, and the log goes to a file.
+    $real = (string)getenv('STP_CHILD_REAL');
+    if ('' !== $real) {
+        ini_set('log_errors', '1');
+        ini_set('error_log', (string)getenv('STP_CHILD_LOG'));
+        if ('create' === $real) {
+            efdRequest($node, '', ['group' => 'stpnewgroup', 'description' => 'd', 'site' => '2']);
+        } else {
+            efdRequest($node, $node . '-site', ['site' => '2']);
+            $GLOBALS['id'] = 1;
+        }
+        $page = new StpRealGroupPage();
+        'create' === $real ? $page->addPost() : $page->editPost();
+        exit(1);
+    }
     // Through editPost(), so the answer is the one the browser gets.
     $answer = stpEditPost($node, $cases[$node], (string)getenv('STP_CHILD_SITE'));
     echo STP_MARKER . json_encode($answer) . "\n";
@@ -221,12 +247,14 @@ if (!$pdo instanceof \PDO) {
  * @param array  $case  the row of $cases
  * @param string $site  the posted `site` value
  * @param string $event DELETE or INSERT: the statement the trigger refuses
+ * @param array  $more  more environment for the child
  *
  * @return array exited (bool, the child printed no answer and the router's
  *               JSON body is on its stdout), crashed (bool, no answer and no
  *               body), status (int, the HTTP status the page sent), msg
  *               (string, the toast text or ''), audit (string, the
- *               alOutcome of the child's request row)
+ *               alOutcome of the child's request row), out (string, the
+ *               child's stdout)
  */
 /**
  * Whether a child's stdout holds the router's answer: a JSON object with an
@@ -247,7 +275,7 @@ function stpRouterBody($out)
     return false;
 }
 
-function stpPostWithTrigger(\PDO $pdo, $node, array $case, $site, $event)
+function stpPostWithTrigger(\PDO $pdo, $node, array $case, $site, $event, array $more = [])
 {
     list(, , $table) = $case;
     $name = 'stp_refuse_' . strtolower($event);
@@ -258,7 +286,7 @@ function stpPostWithTrigger(\PDO $pdo, $node, array $case, $site, $event)
         . "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'stp: " . strtolower($event) . " refused'"
     );
     try {
-        $env = getenv();
+        $env = $more + getenv();
         $env['STP_CHILD_DB'] = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
         $env['STP_CHILD_NODE'] = $node;
         $env['STP_CHILD_SITE'] = (string)$site;
@@ -291,7 +319,7 @@ function stpPostWithTrigger(\PDO $pdo, $node, array $case, $site, $event)
         : json_decode(trim(substr($out, $pos + strlen(STP_MARKER))), true);
     $missed = !is_array($answer);
     // On a miss the child's own output is the evidence: print it.
-    if ($missed) {
+    if ($missed && !$more) {
         fwrite(
             STDERR,
             "  child $node/$event printed no answer.\n  stdout: " . substr($out, 0, 500)
@@ -308,6 +336,7 @@ function stpPostWithTrigger(\PDO $pdo, $node, array $case, $site, $event)
         'audit' => (string)$pdo->query(
             "SELECT `alOutcome` FROM `auditLog` WHERE `alType` = 'test.sitetab' ORDER BY `alID` DESC LIMIT 1"
         )->fetchColumn(),
+        'out' => $out,
     ];
 }
 
@@ -429,6 +458,33 @@ foreach ($cases as $node => $case) {
         );
         $t->check("$node: a failed $event leaves the audit row failed [{$r['audit']}]", 'failed' === $r['audit']);
     }
+}
+
+// --- The generic text comes with the reference of its log line (#4543). ---
+foreach (['edit' => 'Site tab', 'create' => 'create form'] as $mode => $what) {
+    stpSeed($pdo, $cases['group'], [1]);
+    $log = tempnam(sys_get_temp_dir(), 'stp-log-');
+    $r = stpPostWithTrigger(
+        $pdo,
+        'group',
+        $cases['group'],
+        '2',
+        'INSERT',
+        ['STP_CHILD_REAL' => $mode, 'STP_CHILD_LOG' => $log]
+    );
+    $body = json_decode(trim($r['out']), true) ?: [];
+    $logged = preg_match('/FOG API ([0-9a-f]{32}) .*siteTabPost: /', (string)file_get_contents($log), $m);
+    unlink($log);
+    $t->check(
+        "$what: a failed insert answers the generic text [{$r['out']}]",
+        \FOG\Router\Problem::genericText() === ($body['error'] ?? null)
+    );
+    $t->check("$what: with the code server.internal", 'server.internal' === ($body['code'] ?? null));
+    $t->check("$what: the log has the line of the failure", 1 === $logged);
+    $t->check(
+        "$what: instance names the request id of that line",
+        $logged && 'urn:fog:request:' . $m[1] === ($body['instance'] ?? null)
+    );
 }
 
 // --- A create post naming a deleted site creates nothing. ---
