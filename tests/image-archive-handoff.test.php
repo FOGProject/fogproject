@@ -55,6 +55,8 @@
  *     refuses count with the waiting ones, and only the oldest beyond the keep
  *     number go, after the capture landed. History off leaves them alone. The
  *     folder of another image is never one of them.
+ * 16. The generation of a copy at <path>.movetmp cannot be looked up (#4516):
+ *     the checkout stops before anything moves, and the next try lands it.
  *
  * Usage: php tests/image-archive-handoff.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -790,18 +792,34 @@ foreach ([
         0 === strpos($error, $text) && $start === \FOGTest\Ssh::$paths && [] === preg_grep('/^delete /', \FOGTest\Ssh::$log)
     );
 }
-// The lookup that tells the generation of the kept copy fails. The copy gets
-// the number of the image, which can be wrong, so the log must say it (#4501).
-\FOGTest\Q::$faults = [];
-\FOGTest\ImageArchiveManager::$throwHas = true;
-$error = runArchive(2, [], [], null, 'test-uuid', null, 'img7', $start);
-\FOGTest\ImageArchiveManager::$throwHas = false;
-$guess = array_values(preg_grep('/kept copy/', \FOGTest\Q::$faults));
-$t->check(
-    'the generation of the kept copy cannot be looked up: one log line names the image, the number it got and the error',
-    '' === $error && 1 === count($guess) && false !== strpos($guess[0], 'image 7')
-        && false !== strpos($guess[0], 'generation 2') && false !== strpos($guess[0], 'generation read failed')
-);
+// A lookup that tells the generation of the kept copy fails. The checkout
+// stops before anything moves, so FOS can report the end again (#4516).
+foreach (['generation read failed', 'could not be listed'] as $why) {
+    \FOGTest\Q::$faults = [];
+    \FOGTest\ImageArchiveManager::$throwHas = 'generation read failed' === $why;
+    \FOGTest\Ssh::$noList = 'could not be listed' === $why;
+    $error = runArchive(2, [], [], null, 'test-uuid', null, 'img7', $start);
+    \FOGTest\ImageArchiveManager::$throwHas = \FOGTest\Ssh::$noList = false;
+    ksort(\FOGTest\Ssh::$paths);
+    $t->check(
+        "the generation of the kept copy cannot be looked up ($why): the checkout says so, and nothing was moved, deleted or stored",
+        0 === strpos($error, 'Unable to look up the generation of an older kept copy of the image') && $start === \FOGTest\Ssh::$paths
+            && [] === preg_grep('/^(rename|delete|mkdir) /', \FOGTest\Ssh::$log) && [] === \FOGTest\ImageArchive::$rows
+    );
+    $t->check(
+        "...one log line names the image and the cause ($why)",
+        1 === count(\FOGTest\Q::$faults) && false !== strpos(\FOGTest\Q::$faults[0], 'kept copy of image 7')
+            && false !== strpos(\FOGTest\Q::$faults[0], $why)
+    );
+    $error = runArchive(2, [], [], null, 'test-uuid', null, 'img7', \FOGTest\Ssh::$paths);
+    $t->check(
+        "...and the next try lands the capture and archives both copies under their own numbers ($why)",
+        '' === $error && 'the new capture' === (\FOGTest\Ssh::$paths[$dest] ?? '')
+            && 'the kept copy' === (\FOGTest\Ssh::$paths[$pending1] ?? '')
+            && 'the previous copy' === (\FOGTest\Ssh::$paths[$pending] ?? '')
+            && [1, 2] === array_column(\FOGTest\ImageArchive::$rows, 'generation')
+    );
+}
 \FOGTest\Q::$faults = [];
 // The put-back fails too. The retry finds the image only at the .movetmp
 // path: it is the previous copy, and it is archived as one.

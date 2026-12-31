@@ -1557,6 +1557,9 @@ class TaskQueue extends TaskingElement
      * another path. Image::ASIDE names no image, so that copy becomes one of
      * this image.
      *
+     * @throws \Exception when a lookup fails: a guess could store the copy in
+     *                    the history under the number of another one (#4516)
+     *
      * @return int
      */
     private function _asideGeneration()
@@ -1567,20 +1570,27 @@ class TaskQueue extends TaskingElement
         }
         try {
             $taken = (new ImageArchiveManager())->hasGeneration((int)$this->Image->get('id'), $own - 1);
-            foreach ($taken ? [] : $this->_keptCopies() ?? [] as $copy) {
+            $kept = $taken ? [] : $this->_keptCopies();
+            if (null === $kept) {
+                throw new \RuntimeException('the folder that holds the image could not be listed');
+            }
+            foreach ($kept as $copy) {
                 $taken = $taken || $own - 1 === $copy['generation'];
             }
         } catch (\Throwable $e) {
-            $taken = true;
-            // The number is a guess here, and the history can take the copy
-            // under it. The line is the only record of that (#4501).
+            // The answer goes to the computer that images, so the cause goes
+            // to the log only.
             self::logFault(
                 sprintf(
-                    'The generation of a kept copy of image %d could not be looked up. The copy gets generation %d, which can be one too high: %s',
+                    'The generation of a kept copy of image %d could not be looked up. The capture stopped, and no folder was moved: %s',
                     (int)$this->Image->get('id'),
-                    $own,
                     $e->getMessage()
                 )
+            );
+            throw new \Exception(
+                _('Unable to look up the generation of an older kept copy of the image. Nothing was moved.'),
+                0,
+                $e
             );
         }
         return $taken ? $own : $own - 1;
@@ -2858,7 +2868,12 @@ class TaskQueue extends TaskingElement
         $moved = $hasDestination || $hasBackup;
         $keep = $moved ? \FOG\Util\ImageGenerations::keepFor($this->Image) : 0;
         if ($hasDestination) {
-            $generation = $hasBackup ? $this->_asideGeneration() : 0;
+            try {
+                $generation = $hasBackup ? $this->_asideGeneration() : 0;
+            } catch (\Throwable $e) {
+                self::$FOGSSH->disconnect();
+                throw $e;
+            }
             if ($hasBackup && !self::_nameFits($this->_asideName($dest, $generation))) {
                 // An old image path with a very long name: there is no room
                 // for a second copy. With the history on, the copy must stay
