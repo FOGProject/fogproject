@@ -253,14 +253,16 @@ final class RouteJoining extends FOGBase
         // object first, in edit()'s order: a refusal on the second object
         // must not leave the first saved (#2313). The save loop repeats the
         // task-type gate; it can no longer refuse there.
-        // The #2384 refusals (a scheduled task, a grant) run here too, for
-        // the classes they apply to, so they are not met after the first
-        // object is saved.
+        // The #2384 refusals (a scheduled task, a grant) and the deploy
+        // policy of a multicast session (#4643) run here too, for the
+        // classes they apply to, so they are not met after the first object
+        // is saved.
         if (in_array(
             $classname,
             [
                 'task',
                 'scheduledtask',
+                'multicastsession',
                 'group',
                 'bundleitem',
                 'groupbundleassociation',
@@ -298,9 +300,11 @@ final class RouteJoining extends FOGBase
                 RouteEntityWrite::_assertTaskTypeOf($copy, $classname);
                 $policyBefore = RouteEntityWrite::_firmwarePolicyBefore($copy, $classname);
                 $captureBefore = RouteEntityWrite::_captureKey($copy, $classname);
+                $sessionBefore = RouteEntityWrite::_sessionKey($copy, $classname);
                 RouteEntityWrite::_applyEditFields($copy, $classname, $classVars, $vars);
                 RouteEntityWrite::_assertTaskTypeOf($copy, $classname);
                 RouteEntityWrite::_assertCaptureAllowed($copy, $classname, $captureBefore);
+                RouteEntityWrite::_assertSessionVerified($copy, $classname, $sessionBefore);
                 RouteEntityWrite::_assertFirmwarePolicyOf($copy, $classname, $policyBefore);
                 RouteEntityWrite::_assertScheduledMulticastOneGroup($copy, $classname);
                 RouteEntityWrite::_assertScheduledEditInScope(

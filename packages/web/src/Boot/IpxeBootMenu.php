@@ -8116,27 +8116,24 @@ class IpxeBootMenu extends BootMenuBase
         }
         $macHost = self::$Host;
         $macID = $macHost->isValid() ? (int)$macHost->get('id') : 0;
-        $smbiosID = (int)HostManager::resolveHostBySmbios($smbios);
-        // A temporary firmware host stores no hardware that could contradict it.
-        if ($mode === 'register' && $smbiosID < 1 && $macID > 0 && !$macHost->isMaintenanceOnly()) {
-            // The firmware names no host. If the hardware contradicts the
-            // MAC host, another machine uses that host's MAC. So the MAC's
-            // answer is dropped. The machine gets the unregistered menu and
-            // never runs the task of that host.
-            $clash = MachineIdentity::hardwareClash($macID, $smbios, $mode);
-            if ($clash !== null) {
-                error_log(
-                    sprintf(
-                        'FOG host identity (register): MAC resolved "%s" '
-                        . '(id %d) but its %s contradicts the firmware; '
-                        . 'booting as an unregistered machine',
-                        $macHost->get('name'),
-                        $macID,
-                        $clash
-                    )
-                );
-                self::$Host = new Host();
-            }
+        // The rule is in MachineIdentity::bootHost(), which a boot from USB
+        // asks too. Here only the log lines and the host of the menu.
+        list($hostID, $smbiosID, $clash) = MachineIdentity::bootHost($macID, $smbios, $mode);
+        if (null !== $clash) {
+            // The firmware names no host and the hardware contradicts the MAC
+            // host: another machine uses that host's MAC. It gets the
+            // unregistered menu and never runs the task of that host.
+            error_log(
+                sprintf(
+                    'FOG host identity (register): MAC resolved "%s" '
+                    . '(id %d) but its %s contradicts the firmware; '
+                    . 'booting as an unregistered machine',
+                    $macHost->get('name'),
+                    $macID,
+                    $clash
+                )
+            );
+            self::$Host = new Host();
             return;
         }
         if ($smbiosID < 1 || $smbiosID === $macID) {
@@ -8166,7 +8163,7 @@ class IpxeBootMenu extends BootMenuBase
                     : 'MAC kept (log mode)'
             )
         );
-        if (SmbiosIdentity::enforces($mode)) {
+        if ($hostID === $smbiosID) {
             self::$Host = $SmbiosHost;
         }
     }

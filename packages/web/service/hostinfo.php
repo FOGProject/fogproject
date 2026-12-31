@@ -12,6 +12,7 @@
  */
 
 use FOG\Agent\DirectoryJoin;
+use FOG\Agent\MachineIdentity;
 use FOG\Base\FOGCore;
 use FOG\Boot\BootMenuBase;
 use FOG\Boot\WinpeConfig;
@@ -55,7 +56,8 @@ define('FOG_MACHINE_REQUEST', true);
 require '../commons/base.inc.php';
 header('Content-Type: text/plain');
 try {
-    FOGCore::getHostItem(false);
+    // The same host that status/hostgetkey.php gave the key of (#4645).
+    MachineIdentity::fosHost();
     // This request already holds the report token of its boot. Without a taskid
     // the token names the task, or the first task by name would be refused for
     // it. It proves nothing here: withAdmission() below checks it.
