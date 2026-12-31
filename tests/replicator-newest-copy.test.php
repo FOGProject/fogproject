@@ -835,6 +835,28 @@ foreach ([12 => [11, $newImg], 11 => [12, $oldImg]] as $kept => list($normal, $w
             && 0 === $line('/more than one master/')
     );
 }
+
+// The same with Image Verify on. With two masters no copy is verified
+// (tests/image-verify-two-masters-db.test.php). When one is left it records
+// the manifest: its copy is Verified and each different copy is Failed.
+$ivm = '\FOGTest\ImageVerificationManager';
+foreach ([12 => [11, $newImg], 11 => [12, $oldImg]] as $kept => list($normal, $wins)) {
+    foreach (['before' => 'notverified', 'after' => 'failed'] as $when => $other) {
+        $masters = [$kept, 51, 81];
+        copies([13 => $part, 81 => $part] + $start);
+        foreach (held() as $id => $copy) {
+            $ivm::$rows["7|$id"] = 'after' === $when && $wins === $copy ? 'verified' : $other;
+            $ivm::$lastSuccess["7|$id"] = 'after' === $when && $wins === $copy ? 3 : 0;
+        }
+        cycle($kept);
+        $after = held();
+        $ivm::$rows = $ivm::$lastSuccess = [];
+        $t->check(
+            "the way out with Image Verify, $when its pass: node $kept replaces what differs " . json_encode($after),
+            $wins === $after[$normal] && $wins === $after[13] && $wins === $after[51] && $wins === $after[81]
+        );
+    }
+}
 $masters = [11, 12, 51, 81];
 
 // The second master has no copy, so it gets one.

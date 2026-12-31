@@ -318,6 +318,11 @@ $pdo->exec('INSERT INTO `tasks` (`taskID`, `taskStateID`, `taskTypeID`, `taskIma
 $r = $bl('A', 10, 6, $base);
 $t->check('a baseline while a capture runs is refused', false === $r['ok'] && 0 === $nfiles(10, 6));
 $pdo->exec('DELETE FROM `tasks`');
+// Two enabled masters in the source group: none records a manifest (#4582).
+$pdo->exec("INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmIsMasterNode`, `ngmIsEnabled`, `ngmRootPath`, `ngmFTPPath`, `ngmHostname`, `ngmUser`, `ngmPass`) SELECT 900, 'node900', `ngmGroupID`, '1', '1', '/x', '/x', 'x', 'x', 'x' FROM `nfsGroupMembers` WHERE `ngmID` = 1");
+$r = $bl('A', 10, 6, $base);
+$t->check('a baseline while the source group has two masters is refused', false === $r['ok'] && 0 === $nfiles(10, 6));
+$pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 900');
 $r = $bl('A', 10, 6, $base);
 $t->check('a first baseline of the current generation works', true === $r['ok'] && true === $r['changed'] && 2 === $nfiles(10, 6));
 $r = $bl('A', 10, 6, $base);

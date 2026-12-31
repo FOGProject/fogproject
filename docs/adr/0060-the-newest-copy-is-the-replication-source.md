@@ -89,8 +89,9 @@ overwrites a new capture with old files.
   the newest copy, so it does not guess. When the source group or the target
   group has two, a node that lacks the item gets it, a different copy is never
   replaced, and D6 and D6a do not hand the source back. This holds for images,
-  snapins and sync paths. When one master is left, replication continues as
-  above.
+  snapins and sync paths. While the source group has two, Image Verify records
+  no new manifest, because an old copy could then read as Verified. When one
+  master is left, it records the manifest, and replication continues as above.
 - **D7. One capture per image.** `Host::createImagePackage()` and the group
   capture arm refuse a second capture task for an image, with the host that
   holds the first. A capture of one image by two hosts would write two uploads

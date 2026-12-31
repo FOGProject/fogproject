@@ -145,6 +145,31 @@ class ImageSource extends FOGBase
         return $flagged > 0 ? $flagged : self::_primary($rows);
     }
     /**
+     * Has the source group of an image more than one enabled master (#4582)?
+     *
+     * Then FOG does not know which one has the newest copy, and none of them
+     * records a manifest.
+     *
+     * @param int $imageID The image.
+     *
+     * @throws \RuntimeException When the storage nodes cannot be read.
+     *
+     * @return bool
+     */
+    public static function hasManyMasters(int $imageID): bool
+    {
+        $rows = self::$DB->query(
+            'SELECT COUNT(*) AS `n` FROM `nfsGroupMembers` WHERE `ngmGroupID` = :group '
+            . "AND `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1'",
+            [],
+            [':group' => self::sourceGroupID($imageID)]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (!is_array($rows) || !isset($rows[0]['n'])) {
+            throw new \RuntimeException(_('The master nodes of the storage group could not be read.'));
+        }
+        return (int)$rows[0]['n'] > 1;
+    }
+    /**
      * Is the newest copy of an image still being put in place?
      *
      * @param int $imageID The image.

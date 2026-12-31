@@ -308,7 +308,7 @@ class DeployPolicy extends FOGBase
             _('Image %s has no verified copy on any node in storage group %s (policy Require Verified)'),
             (new Image((int)$imageID))->get('name'),
             $groupName
-        );
+        ) . self::_whyUnchecked((int)$imageID);
     }
     /**
      * Refuses a deploy of an image that has no verified copy in any of its
@@ -345,7 +345,7 @@ class DeployPolicy extends FOGBase
                 sprintf(
                     _('Image %s has no verified copy on any storage node (policy Require Verified)'),
                     $Image->get('name')
-                )
+                ) . self::_whyUnchecked($imageID)
             );
         }
     }
@@ -453,7 +453,7 @@ class DeployPolicy extends FOGBase
     private static function _refusal($Image, $StorageNode, $label, $isMulticast)
     {
         return new DeployRefused(
-            $isMulticast
+            ($isMulticast
                 ? sprintf(
                     _('Image %s on master node %s is not verified (%s); the multicast session is refused (policy Require Verified)'),
                     $Image->get('name'),
@@ -465,7 +465,39 @@ class DeployPolicy extends FOGBase
                     $Image->get('name'),
                     $StorageNode->get('name'),
                     $label
-                )
+                )) . self::_whyUnchecked((int)$Image->get('id'))
         );
+    }
+    /**
+     * Why FOG checks no copy of an image, for the end of a refusal (#4582).
+     *
+     * With two enabled masters in the source group no master records the
+     * manifest of a new capture, so no copy can be verified.
+     *
+     * @param int $imageID The image.
+     *
+     * @return string '' when that is not the cause, or it cannot be read.
+     */
+    private static function _whyUnchecked(int $imageID): string
+    {
+        // A read that fails is in the log of the database class.
+        $rows = self::$DB->query(
+            'SELECT COUNT(*) AS `masters` FROM `nfsGroupMembers` '
+            . 'JOIN `images` ON `images`.`imageID` = :image '
+            // The source group, as ImageSource::sourceGroupID() has it.
+            . 'WHERE `ngmGroupID` = (SELECT `igaStorageGroupID` FROM `imageGroupAssoc` '
+            . 'WHERE `igaImageID` = `images`.`imageID` '
+            . 'ORDER BY `igaNewest` > 0 DESC, `igaPrimary` = 1 DESC, `igaStorageGroupID` LIMIT 1) '
+            . "AND `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' "
+            . 'AND NOT EXISTS (SELECT 1 FROM `imageManifestFiles` '
+            . 'WHERE `imfImageID` = `images`.`imageID` '
+            . 'AND `imfGeneration` = `images`.`imageGeneration`)',
+            [],
+            [':image' => $imageID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if ((int)($rows[0]['masters'] ?? 0) < 2) {
+            return '';
+        }
+        return ' ' . _('FOG does not check this image, because the storage group has more than one master node. Keep only one master node.');
     }
 }
