@@ -199,13 +199,43 @@ if (PHP_VERSION_ID < 80100) {
     $hooks->setAccessible(true);
     $conn->setAccessible(true);
 }
-$events = new \ArrayObject();
+
+/** The events of a host delete, in the order they fired. */
+class HostDeleteEvents
+{
+    /** @var array */
+    private $_fired = [];
+
+    /**
+     * @param array $event the event
+     *
+     * @return void
+     */
+    public function add(array $event)
+    {
+        $this->_fired[] = $event;
+    }
+
+    /**
+     * Returns the events so far, and starts again.
+     *
+     * @return array
+     */
+    public function take()
+    {
+        $fired = $this->_fired;
+        $this->_fired = [];
+
+        return $fired;
+    }
+}
+$events = new HostDeleteEvents();
 $hooks->getValue()->register('DESTROY_HOST', static function ($arguments) use ($events) {
-    $events[] = ['DESTROY_HOST', (int)$arguments['Host']->get('id'), (string)$arguments['Host']->get('name')];
+    $events->add(['DESTROY_HOST', (int)$arguments['Host']->get('id'), (string)$arguments['Host']->get('name')]);
 });
 $hooks->getValue()->register('DELETEMASS_API', static function ($arguments) use ($events) {
     if ('host' === $arguments['classname']) {
-        $events[] = ['DELETEMASS_API', (int)$arguments['itemIDs'][0], isset($arguments['removeItems']['inventory'])];
+        $events->add(['DELETEMASS_API', (int)$arguments['itemIDs'][0], isset($arguments['removeItems']['inventory'])]);
     }
 });
 foreach (['no site' => '', 'a site' => 'site:north'] as $case => $assoc) {
@@ -214,7 +244,7 @@ foreach (['no site' => '', 'a site' => 'site:north'] as $case => $assoc) {
             $name = 't' . substr($end, 0, 1) . $nth . ('' === $assoc ? 'n' : 's');
             $macs = [$mac(), $mac()];
             $rivalStores($macs[$nth - 1], $nth);
-            $events->exchangeArray([]);
+            $events->take();
             $inside = null;
             $got = [];
             $sites = (int)$pdo->query('SELECT COUNT(*) FROM `siteHostMembers`')->fetchColumn();
@@ -222,7 +252,7 @@ foreach (['no site' => '', 'a site' => 'site:north'] as $case => $assoc) {
                 $conn->getValue()->transaction(
                     static function () use ($import, $name, $macs, $assoc, $commit, &$got, &$inside, $events) {
                         $got = $import($name, $macs, $assoc);
-                        $inside = count($events);
+                        $inside = count($events->take());
                         if (!$commit) {
                             throw new \RuntimeException('the caller stops');
                         }
@@ -237,7 +267,7 @@ foreach (['no site' => '', 'a site' => 'site:north'] as $case => $assoc) {
             $t->check("$what: no host stays", 0 === $hostID($name));
             $t->check("$what: no site membership stays", $sites === (int)$pdo->query('SELECT COUNT(*) FROM `siteHostMembers`')->fetchColumn());
             $t->check("$what: no event before the end", 0 === $inside);
-            $fired = $events->getArrayCopy();
+            $fired = $events->take();
             $id = (int)($fired[0][1] ?? 0);
             $t->check(
                 "$what: the events (got " . json_encode($fired) . ')',
@@ -287,9 +317,9 @@ $left = static function () use ($pdo, $tables, $id) {
     return $found;
 };
 $t->check('no foreign keys: the host has its rows first (got ' . implode(',', $left()) . ')', array_keys($tables) === $left());
-$events->exchangeArray([]);
+$events->take();
 $gone = $Half->removeHalfMade();
-$fired = $events->getArrayCopy();
+$fired = $events->take();
 $t->check('no foreign keys: the host is removed', $gone && 0 === (int)$Half->get('id'));
 $t->check('no foreign keys: no row stays (got ' . implode(',', $left()) . ')', [] === $left());
 $t->check(
