@@ -173,6 +173,9 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
 $pdo->exec('DELETE FROM `nfsGroupMembers`');
 $id = $addNode();
 $uri = '/fog/api/v2/storage-nodes/';
+$req = static function ($method, $uri, $body) use ($db) {
+    return wsafeRequest(__FILE__, $db, $method, $uri, $body, ['HTTPS' => 'on', 'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER], false);
+};
 $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmPass` = '', `ngmFTPPath` = '' WHERE `ngmID` = $id");
 $before = $row($id);
 $r = $req('GET', $uri . $id, '');

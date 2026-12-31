@@ -497,7 +497,6 @@ $t->check(
 list($out, $now) = $boot($CAPTURE, 77);
 $t->check("the boot node is deleted: no refusal for it (got '$out')", false === strpos($out, 'Restart the computer'));
 
-
 // A capture into a storage pool stays on the node of that pool, also when the
 // computer restarts. So the check-in asks about that node, not about node 1.
 $pdo->exec(
@@ -507,7 +506,7 @@ $pdo->exec(
 $pdo->exec('INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (1, 2, 20)');
 $pinned = static function ($isMaster) use ($pdo, $clear, $add, $poll, $state, $CAPTURE) {
     $clear();
-    $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '1', `ngmIsMasterNode` = '$isMaster' WHERE `ngmID` = 2");
+    $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '1', `ngmPass` = 'pass2', `ngmHostname` = '10.9.9.9', `ngmIsMasterNode` = '$isMaster' WHERE `ngmID` = 2");
     $id = $add($CAPTURE);
     $pdo->exec("UPDATE `tasks` SET `taskNFSMemberID` = 2, `taskCapturePathID` = 20 WHERE `taskID` = $id");
     $out = $poll($id);

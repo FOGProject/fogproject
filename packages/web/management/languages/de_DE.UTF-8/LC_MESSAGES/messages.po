@@ -5566,6 +5566,10 @@ msgstr "%1$s kann nicht gelöscht werden, weil noch eine vorgemerkte Dateilösch
 msgid "Cannot delete the primary mac address, please reselect"
 msgstr ""
 
+#, fuzzy
+msgid "Cannot delete this record because another record still refers to it. Reassign or remove it first."
+msgstr "%1$s kann nicht gelöscht werden, weil noch eine vorgemerkte Dateilöschung darauf verweist. Warten Sie auf ihren Abschluss oder brechen Sie sie unter „Aufträge“, „%2$s“ ab."
+
 #, php-format
 msgid "Cannot filter %s on: %s"
 msgstr ""
@@ -19315,6 +19319,10 @@ msgstr ""
 
 msgid "Redirect URI"
 msgstr ""
+
+#, fuzzy
+msgid "Reference"
+msgstr "Einstellungen"
 
 msgid "Refresh"
 msgstr "Aktualisieren"

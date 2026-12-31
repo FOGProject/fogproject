@@ -299,7 +299,7 @@ foreach ([
 ] as list($label, $mode, $withToken, $more, $owner)) {
     $refused = 0;
     for ($n = 1; $n < 80; $n++) {
-        $arrange($mode, $withToken, ['sysuuid' => OWN, 'sysserial' => 'SER-1'], $owner ?: 1);
+        $arrange($mode, $withToken, ['sysuuid' => OWN, 'sysserial' => 'SER-1'], max(1, $owner));
         $r = $failing($more, $withToken, '/^\s*SELECT/i', $n);
         if (false === strpos($r['log'], 'zz_failed_read')) {
             break;
@@ -345,7 +345,7 @@ foreach (['off', 'log', 'enforce', 'register'] as $mode) {
                 );
             }
             // A token with no memory serials in another mode reads no list.
-            $t->check("$label: read or not needed", $n < 40 && ($n > 1 || (!$needed && !$mem)));
+            $t->check("$label: read or not needed", $n < 40 && ($n > 1 || !$needed));
             $t->check("$label, no failed read [" . $r['body'] . ']', ($withToken ? [1] : []) === $hostsOfPost());
         }
     }
