@@ -1,7 +1,7 @@
 <?php
 /**
- * A write of a task type through the API needs the right to start every
- * task type (#4216).
+ * A write of a task type needs the right to start every task type (#4216):
+ * through the API, and on the page of the Task Type Edit plugin.
  *
  * The API class tasktype asks for the permissions of `task`. A role with
  * task.edit that may start only Deploy could so give Deploy the kernel
@@ -84,6 +84,46 @@ foreach (['list', 'indiv', 'search', 'count', 'names', 'ids', 'classexport'] as 
 }
 $t->check('the class name is matched in any case', !gate($task, 'update', 'TaskType'));
 $t->check('an edit of a task asks for nothing new', gate($task, 'update', 'task'));
+
+// The page of the Task Type Edit plugin: the same rule for each way it writes.
+$registry['tasktypeedit'] = ['view', 'create', 'edit', 'delete'];
+FogTestHarness::setStatic('Authorization', '_registry', $registry);
+/**
+ * May user 7 use this sub of the plugin's page?
+ *
+ * @param array  $perms  the permissions the user holds
+ * @param string $sub    the sub asked for
+ * @param bool   $isPost is it a POST?
+ *
+ * @return bool
+ */
+function page(array $perms, $sub, $isPost)
+{
+    FogTestHarness::setStatic('Authorization', '_permCache', [7 => $perms]);
+    return Authorization::can(Authorization::resolvePagePermission('tasktypeedit', $sub, $isPost));
+}
+$edit = ['tasktypeedit.view', 'tasktypeedit.create', 'tasktypeedit.edit', 'tasktypeedit.delete'];
+$writes = [
+    'add', 'addPost', 'addModal', 'edit', 'editPost', 'EDITPOST', 'import', 'importPost',
+    'delete', 'deletemulti', 'some-new-sub'
+];
+foreach ($writes as $sub) {
+    $t->check("page $sub: refused with Deploy only", !page(array_merge($edit, ['tasktype.1']), $sub, true));
+    $t->check("page $sub: refused with each type listed", !page(array_merge($edit, ['tasktype.1', 'tasktype.2']), $sub, true));
+    $t->check("page $sub: allowed with tasktype.*", page(array_merge($edit, ['tasktype.*']), $sub, true));
+    $t->check("page $sub: allowed with *", page(['*'], $sub, true));
+    $t->check("page $sub: tasktype.* alone is not enough", !page(['tasktype.*'], $sub, true));
+}
+foreach (['add', 'import'] as $sub) {
+    $t->check("page $sub: the menu entry is hidden with Deploy only", !page(array_merge($edit, ['tasktype.1']), $sub, false));
+}
+foreach (['', 'list', 'edit', 'export'] as $sub) {
+    $t->check("page '$sub': a read needs tasktypeedit.view only", page(['tasktypeedit.view'], $sub, false));
+}
+$t->check(
+    'the refusal names the right that is missing',
+    !page($edit, 'edit', true) && 'tasktype.*' === Authorization::resolvePagePermission('tasktypeedit', 'edit', true)
+);
 
 TokenScope::bind(7, ['task.edit', 'tasktype.1'], false);
 $t->check('a token without the tasktype.* scope is refused', !gate(['*'], 'update'));

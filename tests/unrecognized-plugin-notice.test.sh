@@ -391,6 +391,63 @@ fi
     || bad "the strip returned $rc"
 retiredpluginsstripped=""
 
+# --- 17. a retired plugin that this release still bundles ------------------
+#
+# While a release still bundles a retired plugin (capone up to v1.6.49), every
+# tree holds it, so a notice would show on every install.
+reset_old_tree
+capone_old="${DB_backup_path}/fog_web_${version}.BACKUP/lib/plugins/capone"
+mkdir -p "$capone_old" "${webdirsrc}/lib/plugins/capone"
+_stripRetiredPlugins
+if [[ -d $capone_old && $retiredpluginsstripped != *capone* ]]; then
+    ok "a retired plugin that is still bundled is left alone"
+else
+    bad "a bundled retired plugin was stripped: '$retiredpluginsstripped'"
+fi
+rmdir "${webdirsrc}/lib/plugins/capone"
+_stripRetiredPlugins
+out="$(_warnUnrecognizedPlugins)"
+if [[ ! -d $capone_old && $out == *"Deploy by Hardware Model"* ]]; then
+    ok "once it is not bundled, capone is stripped and gets its own advice"
+else
+    bad "capone was not handled as retired, got: $out"
+fi
+# The notice prints before the database update, so it promises nothing done.
+if [[ $out == *"If the plugin is active, the database update converts"* && $out == *"Audit Log"* ]]; then
+    ok "the capone notice says when the rules are converted, and where the report is"
+else
+    bad "the capone notice does not say what happens to the rules, got: $out"
+fi
+retiredpluginsstripped=""
+
+# --- 18. location and ou, retired in 1.9 (#3688) ----------------------------
+reset_old_tree
+old_plugins="${DB_backup_path}/fog_web_${version}.BACKUP/lib/plugins"
+mkdir -p "$old_plugins/location" "$old_plugins/ou" \
+    "${webdirsrc}/lib/plugins/location" "${webdirsrc}/lib/plugins/ou"
+_stripRetiredPlugins
+if [[ -d $old_plugins/location && -d $old_plugins/ou && -z $retiredpluginsstripped ]]; then
+    ok "location and ou are left alone while this release bundles them"
+else
+    bad "a bundled location or ou was stripped: '$retiredpluginsstripped'"
+fi
+rmdir "${webdirsrc}/lib/plugins/location" "${webdirsrc}/lib/plugins/ou"
+_stripRetiredPlugins
+out="$(_warnUnrecognizedPlugins)"
+if [[ ! -d $old_plugins/location && ! -d $old_plugins/ou
+    && $out == *"DHCP Scopes page"* && $out == *"Organizational Unit"* ]]; then
+    ok "once they are not bundled, each is stripped and gets its own advice"
+else
+    bad "location or ou was not handled as retired, got: $out"
+fi
+if [[ $out == *"the database update converts its locations"* \
+    && $out == *"the database update writes its OUs"* ]]; then
+    ok "both notices say when the data is converted"
+else
+    bad "a notice does not say what happens to the data, got: $out"
+fi
+retiredpluginsstripped=""
+
 echo
 echo "  $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]] || exit 1

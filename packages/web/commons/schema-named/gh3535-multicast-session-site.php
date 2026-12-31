@@ -11,14 +11,20 @@ return [
     'run' => function (): array {
         return [
             static function () {
-                $columns = \FOG\Db\DatabaseManager::getColumns(
-                    'multicastSessions',
-                    'msSiteID'
+                $db = self::$DB; // @phpstan-ignore outOfClass.self
+                $res = $db->query(
+                    'SELECT COUNT(*) AS `n` FROM information_schema.COLUMNS '
+                    . "WHERE TABLE_SCHEMA = DATABASE() "
+                    . "AND TABLE_NAME = 'multicastSessions' "
+                    . "AND COLUMN_NAME = 'msSiteID'"
                 );
-                if ($columns > 0) {
+                // A failed read does not say whether the column is there.
+                if (false !== $res->error) {
+                    return (string)$db->error;
+                }
+                if ((int)$res->fetch()->get('n') > 0) {
                     return true;
                 }
-                $db = self::$DB; // @phpstan-ignore outOfClass.self
                 $db->query(
                     'ALTER TABLE `multicastSessions` '
                     . 'ADD COLUMN `msSiteID` INT(11) NULL DEFAULT NULL'
@@ -27,13 +33,16 @@ return [
             },
             static function () {
                 $db = self::$DB; // @phpstan-ignore outOfClass.self
-                $found = $db->query(
+                $res = $db->query(
                     'SELECT COUNT(*) AS `n` FROM information_schema.TABLE_CONSTRAINTS '
                     . "WHERE TABLE_SCHEMA = DATABASE() "
                     . "AND TABLE_NAME = 'multicastSessions' "
                     . "AND CONSTRAINT_NAME = 'fk_multicastSessions_msSiteID'"
-                )->fetch()->get('n');
-                if ((int)$found > 0) {
+                );
+                if (false !== $res->error) {
+                    return (string)$db->error;
+                }
+                if ((int)$res->fetch()->get('n') > 0) {
                     return true;
                 }
                 $db->query(

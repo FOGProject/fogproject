@@ -51,6 +51,8 @@ if [[ -z $helper ]]; then
     exit 1
 fi
 eval "$helper"
+# tests/nfs-exports-dropin-install.test.sh runs the real one.
+_markNfsRefresh() { :; }
 
 work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT

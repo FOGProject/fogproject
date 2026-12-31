@@ -16,10 +16,10 @@
 
 namespace FOG\Pages;
 
-use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Items\RegProfile;
 use FOG\Managers\ImageManager;
+use FOG\Util\WimEdition;
 
 /**
  * Quick Registration Profile management page.
@@ -64,6 +64,7 @@ class RegProfileManagement extends FOGPage
     const FLAG_FIELDS = [
         'productKey' => 'productKey',
         'deploy' => 'deploy',
+        'shutdown' => 'shutdown',
         'enabled' => 'enabled',
         'manageMenu' => 'manageMenu'
     ];
@@ -155,7 +156,7 @@ class RegProfileManagement extends FOGPage
             '',
             self::fogFieldIf(!$isNew, 'imageID')
         );
-        $checkbox = function ($id, $on) use ($isNew) {
+        $checkbox = function ($id, $on, $when = '') use ($isNew) {
             return self::makeInput(
                 'regprofile' . strtolower($id) . '-input',
                 $id,
@@ -167,7 +168,7 @@ class RegProfileManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                ($on ? ' checked' : '') . self::fogFieldIf(!$isNew, $id)
+                ($on ? ' checked' : '') . self::fogFieldIf(!$isNew, $id) . $when
             );
         };
         $fields = [
@@ -302,6 +303,21 @@ class RegProfileManagement extends FOGPage
             ) => $checkbox('deploy', $v['deploy']),
             self::makeLabel(
                 $labelClass,
+                'shutdown',
+                _('Shutdown after deployment')
+            ) => $checkbox(
+                'shutdown',
+                $v['shutdown'],
+                self::fieldWhen(['deploy' => ['checked']])
+            )
+            . '<p class="form-text">'
+            . _(
+                'The computer powers off when this deployment is complete. '
+                . 'Later tasks of the host do not change.'
+            )
+            . '</p>',
+            self::makeLabel(
+                $labelClass,
                 'enabled',
                 _('Enabled')
             ) => $checkbox('enabled', $v['enabled']),
@@ -384,7 +400,7 @@ class RegProfileManagement extends FOGPage
         // allowed.
         $imageID = (int) filter_input(INPUT_POST, self::TEXT_FIELDS['imageID']);
         if ($imageID !== (int) $profile->get('imageID')) {
-            Authorization::requirePageObjectScope('image', $imageID);
+            WimEdition::requirePageMayGive($imageID);
         }
         foreach (self::TEXT_FIELDS as $key => $field) {
             if ('nextNumber' === $key && !$isNew) {

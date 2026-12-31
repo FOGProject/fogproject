@@ -311,20 +311,22 @@ class HTTPResponseCodes
      * temporary file. Nothing is sent until the last row is there: a read
      * that fails halfway is still an error, not half a list.
      *
-     * @param iterable $blocks lists of rows
+     * @param iterable   $blocks lists of rows
+     * @param array|null $rest   the members after `data`, one or more, or null
+     *                           for the `msg` of v1
+     * @param int        $flags  for json_encode()
      *
      * @throws \RuntimeException When the answer cannot be written.
      *
-     * @return resource The bytes of
-     *                  json_encode(['data' => rows, 'msg' => _('success')]).
+     * @return resource The bytes of json_encode(['data' => rows] + $rest).
      */
-    public static function spoolRows($blocks)
+    public static function spoolRows($blocks, $rest = null, $flags = JSON_UNESCAPED_UNICODE)
     {
         $spool = fopen('php://temp', 'w+b');
         // $lead, then the JSON of $value without its first $open bytes and its
         // last $close.
-        $write = static function ($lead, $value, $open, $close) use ($spool) {
-            $json = json_encode($value, JSON_UNESCAPED_UNICODE);
+        $write = static function ($lead, $value, $open, $close) use ($spool, $flags) {
+            $json = json_encode($value, $flags);
             $text = $lead . substr((string)$json, $open, strlen((string)$json) - $open - $close);
             if (false === $spool || false === $json || strlen($text) !== fwrite($spool, $text)) {
                 throw new \RuntimeException(
@@ -341,7 +343,7 @@ class HTTPResponseCodes
                 $lead = ',';
             }
         }
-        $write('],', ['msg' => _('success')], 1, 0);
+        $write('],', $rest ?? ['msg' => _('success')], 1, 0);
         return $spool;
     }
 }

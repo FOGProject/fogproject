@@ -294,7 +294,11 @@ $t->check(
     1 === count(preg_grep('/1 file not yet confirmed by a full hash on node2/', $out))
         && [] === $conn->deleted
 );
-$stored = ImageVerify::hashSyncItem(2, $ftp, 'data/ca');
+$after = 0;
+$stored = ImageVerify::hashSyncItem(2, $ftp, 'data/ca', function () use (&$after) {
+    $after++;
+});
+$t->check('hashSyncItem() calls back after each file (#4367)', $after > 0 && $after >= $stored);
 $t->check(
     'ImageVerify::hashSyncItem() stores the row under the key the replicator looks up',
     1 === $stored

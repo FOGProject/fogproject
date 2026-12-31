@@ -15,7 +15,9 @@ namespace FOG\Audit;
 
 use FOG\Base\FOGBase;
 use FOG\Base\HookManager;
+use FOG\Items\RowSnapshot;
 use FOG\Items\Setting;
+use FOG\Util\FosScriptStore;
 
 /**
  * Ages rows out of the tables that record what happened.
@@ -155,8 +157,8 @@ class Retention extends FOGBase
                 'id' => 'hdhID',
             ],
             // Recently Deleted (schema 520, #2445). A snapshot of a deleted
-            // iPXE menu item. The default window is 30 days, and 0 keeps a
-            // snapshot until someone deletes it permanently.
+            // managed printer or iPXE menu item. The default window is 30
+            // days, and 0 keeps a snapshot until someone deletes it permanently.
             'deletedObjects' => [
                 'setting' => 'FOG_RECYCLEBIN_RETENTION_DAYS',
                 'date' => 'doDeletedAt',
@@ -496,6 +498,9 @@ class Retention extends FOGBase
      * Both statements are cut to the same id boundary, so a header and its
      * change rows can never be split across two passes.
      *
+     * The script folder of a storage group in Recently Deleted goes with its
+     * row (#4185). The ids are read first: after the delete nothing has them.
+     *
      * @param string $table  the table name
      * @param array  $entry  its registry entry
      * @param string $cutoff 'Y-m-d H:i:s'
@@ -525,6 +530,15 @@ class Retention extends FOGBase
                 [':cutoff' => $cutoff, ':maxid' => $maxId]
             );
         }
+        $groupRows = 'deletedObjects' !== $parent ? [] : RowSnapshot::rows(
+            sprintf(
+                "SELECT `doObjectID` FROM `%s` WHERE `doType` = 'storagegroup' AND `%s` < :cutoff AND `%s` <= :maxid",
+                $parent,
+                $date,
+                $id
+            ),
+            [':cutoff' => $cutoff, ':maxid' => $maxId]
+        );
         $sql = sprintf(
             'DELETE FROM `%s` WHERE `%s` < :cutoff AND `%s` <= :maxid',
             $parent,
@@ -536,8 +550,10 @@ class Retention extends FOGBase
             [],
             [':cutoff' => $cutoff, ':maxid' => $maxId]
         );
+        $removed = (int)self::$DB->affectedRows();
+        FosScriptStore::forgetGroups(array_column($groupRows, 'doObjectID'));
 
-        return (int)self::$DB->affectedRows();
+        return $removed;
     }
     /**
      * Rejects anything that is not a plain identifier.

@@ -20,8 +20,8 @@
  *     One with no token, right after a registration, replaces no other
  *     computer;
  *   - an inventory post stores nothing after a failed read that decides the
- *     host or the refusal (#4606). A post with a token is not refused for a
- *     read that it does not need.
+ *     host or the refusal (#4606), or that the memory fingerprint needs. A post
+ *     with a token is not refused for a read that it does not need.
  *
  * Each case is a real request in a php-cgi child on a scratch database.
  *
@@ -243,12 +243,14 @@ foreach (['off', 'log', 'enforce', 'register'] as $mode) {
 }
 // Register mode: the second computer has a host. Only a serial that differs
 // moves the inventory there. A UUID can be a copied one, so it only refuses.
+// The window is the one of the second computer's own host (#4522).
 foreach ([
-    'only the UUID differs: refused' => [[], ''],
-    'the serial differs: stored on its own host' => [['sysserial' => 'SER-2'], 'Other'],
-] as $label => list($more, $product)) {
+    'only the UUID differs: refused' => [[], '', gmdate('Y-m-d H:i:s')],
+    'the serial differs, its own host is old: refused' => [['sysserial' => 'SER-2'], '', '2026-01-01 00:00:00'],
+    'the serial differs: stored on its own host' => [['sysserial' => 'SER-2'], 'Other', gmdate('Y-m-d H:i:s')],
+] as $label => list($more, $product, $created)) {
     $reset(['sysuuid' => OWN, 'sysserial' => $more ? 'SER-1' : OEM], gmdate('Y-m-d H:i:s'));
-    $pdo->exec("INSERT INTO hosts (hostID, hostName, hostCreateDate) VALUES (2, 'zz-second', '2026-01-01 00:00:00')");
+    $pdo->exec("INSERT INTO hosts (hostID, hostName, hostCreateDate) VALUES (2, 'zz-second', '$created')");
     $pdo->exec("INSERT INTO inventory (iHostID, iSystemUUID) VALUES (2, '" . OTHER . "')");
     $r = $inventory($more);
     $t->check(
@@ -262,13 +264,16 @@ foreach ([
 // look like no stored identity or no placeholder list. The new computer sends
 // its inventory with the adapter of host 1, and the product shows where it went.
 $add = ['sysserial' => 'SER-2', 'sysproduct' => 'New'];
-$arrange = static function (string $mode, bool $withToken, array $row) use ($pdo, $setting, $reset, $token): void {
+// In register mode the serial names host 2, so that host takes the post: its own
+// window without a token, its own task with one (#4522).
+$arrange = static function (string $mode, bool $withToken, array $row, int $taskHost = 1) use ($pdo, $setting, $reset, $token): void {
     $setting->execute(['FOG_HOST_IDENTIFY_SMBIOS', $mode]);
     $reset($row, $withToken ? '2026-01-01 00:00:00' : gmdate('Y-m-d H:i:s'));
-    $pdo->exec("INSERT INTO hosts (hostID, hostName, hostCreateDate) VALUES (2, 'zz-second', '2026-01-01 00:00:00')");
+    $created = $withToken ? '2026-01-01 00:00:00' : gmdate('Y-m-d H:i:s');
+    $pdo->exec("INSERT INTO hosts (hostID, hostName, hostCreateDate) VALUES (2, 'zz-second', '$created')");
     $pdo->exec("INSERT INTO inventory (iHostID, iSystemUUID) VALUES (2, '" . OTHER . "')");
     if ($withToken) {
-        $pdo->exec("INSERT INTO tasks (taskID, taskName, taskHostID, taskStateID, taskTypeID, taskReportTokenHash) VALUES (81, 'zz-task', 1, 1, 10, '" . hash('sha256', $token) . "')");
+        $pdo->exec("INSERT INTO tasks (taskID, taskName, taskHostID, taskStateID, taskTypeID, taskReportTokenHash) VALUES (81, 'zz-task', $taskHost, 1, 10, '" . hash('sha256', $token) . "')");
     }
 };
 $failing = static function (array $more, bool $withToken, string $pattern, int $n) use ($send, $post, $token): array {
@@ -294,7 +299,7 @@ foreach ([
 ] as list($label, $mode, $withToken, $more, $owner)) {
     $refused = 0;
     for ($n = 1; $n < 80; $n++) {
-        $arrange($mode, $withToken, ['sysuuid' => OWN, 'sysserial' => 'SER-1']);
+        $arrange($mode, $withToken, ['sysuuid' => OWN, 'sysserial' => 'SER-1'], max(1, $owner));
         $r = $failing($more, $withToken, '/^\s*SELECT/i', $n);
         if (false === strpos($r['log'], 'zz_failed_read')) {
             break;
@@ -315,9 +320,10 @@ $setting->execute(['FOG_HOST_IDENTIFY_SMBIOS_IGNORE', 'SITE-PLACEHOLDER']);
 $same = ['sysserial' => 'SITE-PLACEHOLDER'] + $add;
 foreach (['off', 'log', 'enforce', 'register'] as $mode) {
     foreach (['with memory serials' => ['memserials' => 'NEWRAM02'], 'no memory serials' => []] as $what => $mem) {
-        // With a token, only register mode uses the list to choose the host.
+        // With a token, only register mode uses the list to choose the host. A
+        // fingerprint of memory serials needs it too, whatever the mode.
         foreach (['no token' => false, 'token' => true] as $who => $withToken) {
-            $needed = !$withToken || 'register' === $mode;
+            $needed = !$withToken || 'register' === $mode || [] !== $mem;
             $label = "$mode, $who, $what, the placeholder list";
             for ($n = 1; $n < 40; $n++) {
                 $arrange($mode, $withToken, ['sysuuid' => OWN, 'sysserial' => 'SITE-PLACEHOLDER']);
@@ -339,7 +345,7 @@ foreach (['off', 'log', 'enforce', 'register'] as $mode) {
                 );
             }
             // A token with no memory serials in another mode reads no list.
-            $t->check("$label: read or not needed", $n < 40 && ($n > 1 || (!$needed && !$mem)));
+            $t->check("$label: read or not needed", $n < 40 && ($n > 1 || !$needed));
             $t->check("$label, no failed read [" . $r['body'] . ']', ($withToken ? [1] : []) === $hostsOfPost());
         }
     }

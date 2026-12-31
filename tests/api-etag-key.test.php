@@ -121,6 +121,23 @@ $t->check('the same row has the same tag', $tag === ETag::forEntity($entity('hun
 // A field outside the declared fields is not part of the row.
 $t->check('a field that is not declared is not hashed', $tag === ETag::forEntity(new EtagKeyStubEntity(['id' => '3', 'name' => 'node1', 'pass' => 'hunter2', 'extra' => 'x']), $fields));
 
+// A cursor key lasts. It is the tag key, and stays one key when that one is
+// sealed and does not open.
+$t->check('the lasting key is the tag key', $key === ETag::lastingKey());
+$next = static function () {
+    FogTestHarness::setStatic('FOG\Router\ETag', '_key', null);
+    FogTestHarness::setStatic('FOG\Router\ETag', '_sealed', null);
+    \FOG\Base\FOGBase::clearSettingsCache();
+};
+$pdo->prepare("UPDATE `globalSettings` SET `settingValue` = ? WHERE `settingKey` = 'FOG_API_ETAG_KEY'")->execute([\FOG\Util\StoredSecret::PREFIX . str_repeat('0', 32) . '|' . str_repeat('ab', 32)]);
+$next();
+$one = [ETag::key(), ETag::lastingKey()];
+$next();
+$two = [ETag::key(), ETag::lastingKey()];
+$t->check('a sealed key that does not open gives a new tag key in each request', $one[0] !== $two[0]);
+$t->check('and one lasting key', $one[1] === $two[1] && 64 === strlen($one[1]));
+$next();
+
 // A key that changes invalidates tags and nothing else.
 $pdo->exec("UPDATE `globalSettings` SET `settingValue` = '" . str_repeat('a', 64) . "' WHERE `settingKey` = 'FOG_API_ETAG_KEY'");
 FogTestHarness::setStatic('FOG\Router\ETag', '_key', null);
@@ -135,8 +152,12 @@ $t->check('the settings disk cache never holds it', true === FogTestHarness::cal
 $page = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/FOGConfigurationPage.php');
 $t->check(
     'the settings page renders the key as a mask and keeps it when the mask comes back',
-    2 === substr_count($page, "case 'FOG_API_ETAG_KEY':")
-    && 2 === substr_count($page, "case 'FOG_AD_DEFAULT_PASSWORD':")
+    // Every key of StoredSecret::SETTINGS renders as the mask (#3156), and a
+    // posted mask keeps the stored value.
+    in_array('FOG_API_ETAG_KEY', (array)(new \ReflectionClassConstant(\FOG\Util\StoredSecret::class, 'SETTINGS'))->getValue(), true)
+    && in_array('FOG_AD_DEFAULT_PASSWORD', (array)(new \ReflectionClassConstant(\FOG\Util\StoredSecret::class, 'SETTINGS'))->getValue(), true)
+    && 1 === substr_count($page, "if (StoredSecret::isSecretSetting(\$row['settingKey'])) {")
+    && 1 === substr_count($page, "preg_match('/^\\*{32}\$/', (string)(\$set ?? ''))")
 );
 
 $t->finish();

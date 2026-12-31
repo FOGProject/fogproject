@@ -255,6 +255,11 @@ $need = [
     'bundleItems',
     'groupBundleAssoc',
     'bundleAssoc',
+    // A hardware model grants bundles (#3178): the grants read the host's
+    // model and the OS of its image, so every case needs these three.
+    'hardwareModelBundleAssoc',
+    'hosts',
+    'images',
     // Resolver::exists('printer') (#4457).
     'printers',
 ];

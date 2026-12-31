@@ -26,6 +26,8 @@ final class FileHashFakes
     public static $now = '2026-01-01 00:00:00';
     /** @var int How many times store() ran. */
     public static $stores = 0;
+    /** @var \PDOException|null What the next store() throws, once. */
+    public static $fault = null;
     /** @var int How many times forget() ran. */
     public static $forgets = 0;
     /** @var string[] The item each forget() named, as "kind|id". */
@@ -56,6 +58,8 @@ final class FileHashFakes
         eval(
             'namespace FOG\\Managers;'
             . 'class FileHashManager {'
+            // The end of a push cycle; this fake holds no row back.
+            . '  public function flushStores() { return true; }'
             . '  public static function storablePath($path): bool {'
             . '    return 1 === preg_match("//u", (string)$path);'
             . '  }'
@@ -69,6 +73,10 @@ final class FileHashFakes
             . '    unset(\\FileHashFakes::$rows[(int)$nodeID . "|" . $pathHash]);'
             . '  }'
             . '  public function store($nodeID, $path, $pathHash, $size, $mtime, $ctime, $sha256, $now = null) {'
+            . '    if ($fault = \\FileHashFakes::$fault) {'
+            . '      \\FileHashFakes::$fault = null;'
+            . '      throw $fault;'
+            . '    }'
             . '    \\FileHashFakes::$stores++;'
             . '    \\FileHashFakes::$rows[(int)$nodeID . "|" . $pathHash] = ['
             . '      "size" => (int)$size, "mtime" => (int)$mtime, "ctime" => (int)$ctime,'

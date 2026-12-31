@@ -86,6 +86,17 @@ $t->check(
     })
 );
 
+// The storage of the image is resolved with the kernel arguments (#3986).
+$refused = parityScenario(PARITY_DEPLOY, [], [], ['remoteaddr' => '10.0.0.5', 'storagePoolRoots' => [1 => null]]);
+[, , $out] = renderParity($refused);
+$t->check(
+    'a deploy with no storage pool is refused and arms nothing from getTasking()',
+    false !== strpos($out, 'Assigned storage path is unavailable')
+    && [] === array_filter((array)armCalls($refused), function ($c) {
+        return true === $c['newBoot'];
+    })
+);
+
 $calls = armCalls(parityScenario(PARITY_DEPLOY));
 $t->check(
     'no request IP: getTasking() passes an empty IP, which arms nothing',

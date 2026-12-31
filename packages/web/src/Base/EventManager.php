@@ -14,6 +14,7 @@
 
 namespace FOG\Base;
 
+use FOG\Db\PDODB;
 use FOG\Items\NotifyEvent;
 use FOG\Router\Route;
 
@@ -146,9 +147,12 @@ class EventManager extends FOGBase
         // inside save() could never recurse into saving the same name again.
         // Matches HookManager::processEvent().
         self::$knownNotifyEvents[$event] = true;
-        (new NotifyEvent())
-            ->set('name', $event)
-            ->save();
+        // Not a change that the request asked for (#4158).
+        PDODB::unwatched('notifyEvents', static function () use ($event) {
+            (new NotifyEvent())
+                ->set('name', $event)
+                ->save();
+        });
     }
     /**
      * Refuses a listener this manager cannot dispatch.

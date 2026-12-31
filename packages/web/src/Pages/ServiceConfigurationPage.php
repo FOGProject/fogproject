@@ -14,7 +14,9 @@
 
 namespace FOG\Pages;
 
+use FOG\Base\ClientModulesPage;
 use FOG\Base\FOGPage;
+use FOG\Exception\ServerFault;
 use FOG\Items\Module;
 use FOG\Items\Setting;
 use FOG\Router\HTTPResponseCodes;
@@ -32,6 +34,8 @@ use FOG\Router\Route;
  */
 class ServiceConfigurationPage extends FOGPage
 {
+    use ClientModulesPage;
+
     /**
      * The global module status storage
      *
@@ -65,7 +69,7 @@ class ServiceConfigurationPage extends FOGPage
      */
     public function __construct($name = '')
     {
-        $this->name = _('Service Configuration');
+        $this->name = _('Agent/Client Settings');
         parent::__construct($this->name);
         self::$_moduleName = self::getGlobalModuleStatus();
         self::$_modNames = self::getGlobalModuleStatus(true);
@@ -76,45 +80,59 @@ class ServiceConfigurationPage extends FOGPage
         );
     }
     /**
-     * Presents the home for this page.
+     * Draws the settings of one module.
+     *
+     * Static, so it is not a sub. ModuleManagement calls it too, and the
+     * caller has checked service.view.
+     *
+     * @param Module $Module the module
      *
      * @return void
      */
-    public function serviceHome()
+    public static function moduleSettings(Module $Module)
     {
-        echo '<div class="card">';
-        echo '<div class="card-body">';
-        echo _('This will allow you to configure how services');
-        echo ' ';
-        echo _('function on client computers.');
-        echo _('The settings tend to be global which affects all hosts.');
-        echo _('If you are looking to configure settings for a specific host');
-        echo ', ';
-        echo _('please see the hosts service settings section.');
-        echo _('To get started please select an item from the menu.');
-        echo '<hr/>';
-        echo _('Use the following link to go to the client page.');
-        echo ' ';
-        echo _('There you can download utilities such as FOG Prep');
-        echo ' ';
-        echo _('and the FOG client.');
-        echo '<br/>';
-        echo '<a href="../management/index.php?node=client">';
-        echo _('Click Here');
-        echo '</a>';
-        echo '</div>';
-        echo '</div>';
+        $short = strtolower((string)$Module->get('shortName'));
+        $func = 'service' . ucfirst($short);
+        // A plugin can add a module that this page does not know. Only the
+        // modules of FOG are looked up: the short name is data, and it must
+        // not name another service* method, such as a save.
+        if (!in_array($short, self::getGlobalModuleStatus(false, true), true)
+            || !method_exists(__CLASS__, $func)
+        ) {
+            echo '<div class="card-body">'
+                . _('This module has no settings to configure.') . '</div>';
+            return;
+        }
+        (new self())->{$func}();
+    }
+    /**
+     * The module row with this short name. The display name can change, so it
+     * never finds a module.
+     *
+     * @param string $key the short name
+     *
+     * @throws \Exception when there is no such row
+     *
+     * @return object
+     */
+    private static function _moduleRow($key)
+    {
+        foreach (self::$_modules as $module) {
+            if (0 === strcasecmp($key, (string)$module->shortName)) {
+                return $module;
+            }
+        }
+        throw new \Exception(_('This module does not exist.'));
     }
     /**
      * Renders a global module/service settings tab.
      *
      * Every service tab is a CSRF form with the same two checkboxes
-     * (Module Enabled / Enabled by Default) wrapped in a box-solid; only
-     * the module it targets, the field id prefix, the FIELDS hook and any
-     * extra per-module fields differ.
+     * (Module Enabled / Enabled by Default), drawn inside the card of
+     * overviewPane(); only the module it targets, the field id prefix, the
+     * FIELDS hook and any extra per-module fields differ.
      *
      * @param string $key         The module shortName (and tab/form slug).
-     * @param string $match       The lowercased module name to match.
      * @param string $idPrefix    The checkbox id prefix (e.g. 'sc').
      * @param string $hook        The MODULE_*_FIELDS event to fire.
      * @param array  $extraFields Extra label=>input fields appended after
@@ -124,33 +142,24 @@ class ServiceConfigurationPage extends FOGPage
      */
     private function _renderModuleTab(
         $key,
-        $match,
         $idPrefix,
         $hook,
         array $extraFields = []
     ) {
-        $props = ' method="post" action="'
-            . self::makeTabUpdateURL(
-                'service-' . $key
-            )
-            . '" ';
+        // Explicit: this form is also drawn on node=module.
+        $action = '../management/index.php?node=service&sub=edit&tab=service-' . $key;
+        $props = ' method="post" action="' . $action . '" ';
 
         $buttons = '';
         if (self::mayPost('service', 'edit')) {
             $buttons .= self::makeButton(
                 $key . '-update',
                 _('Update'),
-                'btn btn-primary float-end',
+                'btn btn-primary float-end module-settings-update',
                 $props
             );
         }
-        foreach (self::$_modules as &$module) {
-            if ($match === strtolower($module->name)) {
-                $Module = $module;
-                break;
-            }
-            unset($module);
-        }
+        $Module = self::_moduleRow($key);
 
         $labelClass = 'col-sm-3 col-form-label';
 
@@ -206,14 +215,11 @@ class ServiceConfigurationPage extends FOGPage
         echo self::makeFormTag(
             '',
             $key . 'update-form',
-            self::makeTabUpdateURL(
-                'service-' . $key
-            ),
+            $action,
             'post',
             'application/x-www-form-urlencoded',
             true
         );
-        echo '<div class="card">';
         echo '<div class="card-body">';
         echo self::makeInput(
             '',
@@ -228,7 +234,6 @@ class ServiceConfigurationPage extends FOGPage
         echo '<div class="card-footer">';
         echo $buttons;
         echo '</div>';
-        echo '</div>';
         echo '</form>';
     }
     /**
@@ -239,24 +244,16 @@ class ServiceConfigurationPage extends FOGPage
      * before either is saved, for modules with additional settings.
      *
      * @param string        $key   The module shortName (Setting name key).
-     * @param string        $match The lowercased module name to match.
      * @param string        $hook  The MODULE_*_POST event to fire.
      * @param callable|null $extra Extra persistence run before the saves.
      *
      * @return void
      */
-    private function _saveModuleTab($key, $match, $hook, $extra = null)
+    private function _saveModuleTab($key, $hook, $extra = null)
     {
         self::checkAuthAndCSRF();
         self::$HookManager->processEvent($hook);
-        foreach (self::$_modules as &$module) {
-            if ($match === strtolower($module->name)) {
-                $Module = $module;
-                break;
-            }
-            unset($module);
-        }
-        $Module = new Module($Module->id);
+        $Module = new Module(self::_moduleRow($key)->id);
         $Service = (new Setting())
             ->set('name', self::$_modNames[$key])
             ->load('name');
@@ -266,11 +263,13 @@ class ServiceConfigurationPage extends FOGPage
             if (is_callable($extra)) {
                 $extra();
             }
+            // A failed save is the server's fault, not the user's: 500 (#4640).
             if (!$Service->save()) {
-                throw new \Exception(_('Unable to update global setting'));
+                throw new ServerFault(_('Unable to update global setting'));
             }
+            // The same for the module's row (#4640).
             if (!$Module->save()) {
-                throw new \Exception(_('Unable to update module default setting'));
+                throw new ServerFault(_('Unable to update module default setting'));
             }
         }
     }
@@ -295,7 +294,6 @@ class ServiceConfigurationPage extends FOGPage
 
         $this->_renderModuleTab(
             'autologout',
-            'auto log out',
             'alo',
             'MODULE_AUTOLOGOUT_FIELDS',
             [
@@ -331,7 +329,14 @@ class ServiceConfigurationPage extends FOGPage
                     '60',
                     'number',
                     'updatewarn',
-                    $warn
+                    $warn,
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    // Below 5 minutes no one is logged out, so no one is
+                    // warned.
+                    self::fieldWhen(['updatetme' => ['min' => 5]])
                 )
             ]
         );
@@ -345,7 +350,6 @@ class ServiceConfigurationPage extends FOGPage
     {
         $this->_saveModuleTab(
             'autologout',
-            'auto log out',
             'MODULE_AUTOLOGOUT_POST',
             function () {
                 $tme = (int)filter_input(INPUT_POST, 'tme');
@@ -388,7 +392,6 @@ class ServiceConfigurationPage extends FOGPage
         );
 
         $this->_renderModuleTab(
-            'software',
             'software',
             'sw',
             'MODULE_SOFTWARE_FIELDS',
@@ -452,7 +455,6 @@ class ServiceConfigurationPage extends FOGPage
     {
         $this->_saveModuleTab(
             'software',
-            'software',
             'MODULE_SOFTWARE_POST',
             function () {
                 // Clamped, not refused, and never negative: the agent reads
@@ -488,7 +490,6 @@ class ServiceConfigurationPage extends FOGPage
     {
         $this->_renderModuleTab(
             'snapinclient',
-            'snapins',
             'sc',
             'MODULE_SNAPINCLIENT_FIELDS'
         );
@@ -502,7 +503,6 @@ class ServiceConfigurationPage extends FOGPage
     {
         $this->_saveModuleTab(
             'snapinclient',
-            'snapins',
             'MODULE_SNAPINCLIENT_POST'
         );
     }
@@ -515,7 +515,6 @@ class ServiceConfigurationPage extends FOGPage
     {
         $this->_renderModuleTab(
             'hostregister',
-            'host registration',
             'hr',
             'MODULE_HOSTREGISTER_FIELDS'
         );
@@ -529,7 +528,6 @@ class ServiceConfigurationPage extends FOGPage
     {
         $this->_saveModuleTab(
             'hostregister',
-            'host registration',
             'MODULE_HOSTREGISTER_POST'
         );
     }
@@ -542,7 +540,6 @@ class ServiceConfigurationPage extends FOGPage
     {
         $this->_renderModuleTab(
             'hostnamechanger',
-            'hostname changer',
             'hc',
             'MODULE_HOSTNAMECHANGER_FIELDS'
         );
@@ -556,7 +553,6 @@ class ServiceConfigurationPage extends FOGPage
     {
         $this->_saveModuleTab(
             'hostnamechanger',
-            'hostname changer',
             'MODULE_HOSTNAMECHANGER_POST'
         );
     }
@@ -569,7 +565,6 @@ class ServiceConfigurationPage extends FOGPage
     {
         $this->_renderModuleTab(
             'printermanager',
-            'printer manager',
             'pm',
             'MODULE_PRINTERMANAGER_FIELDS'
         );
@@ -583,7 +578,6 @@ class ServiceConfigurationPage extends FOGPage
     {
         $this->_saveModuleTab(
             'printermanager',
-            'printer manager',
             'MODULE_PRINTERMANAGER_POST'
         );
     }
@@ -596,7 +590,6 @@ class ServiceConfigurationPage extends FOGPage
     {
         $this->_renderModuleTab(
             'taskreboot',
-            'task reboot',
             'tr',
             'MODULE_TASKREBOOT_FIELDS'
         );
@@ -610,7 +603,6 @@ class ServiceConfigurationPage extends FOGPage
     {
         $this->_saveModuleTab(
             'taskreboot',
-            'task reboot',
             'MODULE_TASKREBOOT_POST'
         );
     }
@@ -623,7 +615,6 @@ class ServiceConfigurationPage extends FOGPage
     {
         $this->_renderModuleTab(
             'usertracker',
-            'user tracker',
             'ut',
             'MODULE_USERTRACKER_FIELDS'
         );
@@ -637,7 +628,6 @@ class ServiceConfigurationPage extends FOGPage
     {
         $this->_saveModuleTab(
             'usertracker',
-            'user tracker',
             'MODULE_USERTRACKER_POST'
         );
     }
@@ -650,12 +640,8 @@ class ServiceConfigurationPage extends FOGPage
     {
         $this->_renderModuleTab(
             'powermanagement',
-            'power management',
-            // Not 'pm': printer manager already has it, and every tab is
-            // rendered into one document, so both were emitting an element
-            // with id="ispmEnabled". A <label for> binds to the first match
-            // in the document, which made Power Management's "Module
-            // Enabled" label toggle Printer Manager's checkbox.
+            // Not 'pm': printer manager already has it, and an ID names a
+            // field of one module only.
             'pwm',
             'MODULE_POWERMANAGEMENT_FIELDS'
         );
@@ -669,18 +655,8 @@ class ServiceConfigurationPage extends FOGPage
     {
         $this->_saveModuleTab(
             'powermanagement',
-            'power management',
             'MODULE_POWERMANAGEMENT_POST'
         );
-    }
-    /**
-     * Redirects index page to edit
-     *
-     * @return void
-     */
-    public function index(...$args)
-    {
-        $this->edit();
     }
     /**
      * Redirect index page updates.
@@ -701,51 +677,6 @@ class ServiceConfigurationPage extends FOGPage
     {
         self::checkAuthAndCSRF();
         $this->editPost();
-    }
-    /**
-     * The home elements.
-     *
-     * @return void
-     */
-    public function edit()
-    {
-        $this->title = _('Global Module Settings');
-
-        $tabData = [];
-
-        // Home
-        $tabData[] = [
-            'name' => _('Home'),
-            'id' => 'service-home',
-            'generator' => function () {
-                $this->serviceHome();
-            }
-        ];
-
-        foreach (self::$_modules as $Module) {
-            $tabData[] = [
-                'name' => $Module->name,
-                'id' => 'service-' . $Module->shortName,
-                'generator' => function () use ($Module) {
-                    $func = 'service' . ucfirst($Module->shortName);
-                    // A module row whose tab is missing must not take the
-                    // whole page down with it. Schema 419 seeded `software`
-                    // before this page had a serviceSoftware(), and the
-                    // result was a 500 on the page that configures every
-                    // other module. A plugin seeding a row can do the same.
-                    if (!method_exists($this, $func)) {
-                        printf(
-                            '<p>%s</p>',
-                            _('This module has no settings to configure.')
-                        );
-                        return;
-                    }
-                    $this->{$func}();
-                }
-            ];
-        }
-
-        echo self::tabFields($tabData, false);
     }
     /**
      * Updates the contents as needed.
@@ -799,7 +730,10 @@ class ServiceConfigurationPage extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
-            $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            // A failed save is a 500; a refusal stays a 400 (#4640).
+            $code = $e instanceof ServerFault
+                ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                : HTTPResponseCodes::HTTP_BAD_REQUEST;
             $hook = 'SERVICE_EDIT_FAIL';
             $msg = json_encode(
                 [
