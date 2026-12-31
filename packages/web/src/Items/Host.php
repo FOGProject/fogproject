@@ -1171,7 +1171,7 @@ class Host extends FOGController
      */
     protected function loadTask()
     {
-        $taskIDs = $this->_activeTaskIDs();
+        $taskIDs = $this->activeTaskIDs();
         $this->set('task', array_shift($taskIDs));
     }
     /**
@@ -1188,7 +1188,7 @@ class Host extends FOGController
      */
     public function useTask($id)
     {
-        if (!in_array((string)$id, array_map('strval', $this->_activeTaskIDs()), true)) {
+        if (!in_array((string)$id, array_map('strval', $this->activeTaskIDs()), true)) {
             return false;
         }
         $this->set('task', (int)$id);
@@ -1204,7 +1204,7 @@ class Host extends FOGController
      */
     public function useTaskOfReportHash($hash)
     {
-        foreach ($this->_activeTaskIDs() as $id) {
+        foreach ($this->activeTaskIDs() as $id) {
             $stored = (string)(new Task($id))->get('reportTokenHash');
             // An empty hash means that the task was given no token.
             if ('' !== $stored && hash_equals($stored, (string)$hash)) {
@@ -1219,7 +1219,7 @@ class Host extends FOGController
      *
      * @return array
      */
-    private function _activeTaskIDs()
+    public function activeTaskIDs()
     {
         $find['hostID'] = $this->get('id');
         $find['stateID'] = self::fastmerge(
