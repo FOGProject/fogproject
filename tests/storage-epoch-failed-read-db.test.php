@@ -66,6 +66,7 @@ $create = static function () use ($admin, $database) {
     $admin->exec('CREATE TABLE `two` (`n` int NOT NULL)');
     $admin->exec('INSERT INTO `two` VALUES (1), (2)');
     $admin->exec('CREATE TABLE `written` (`at` datetime NOT NULL, `utc` datetime NOT NULL, `dflt` datetime NOT NULL)');
+    $admin->exec('CREATE TABLE `counted` (`id` int NOT NULL AUTO_INCREMENT PRIMARY KEY, `n` int NOT NULL)');
 };
 $create();
 
@@ -164,6 +165,19 @@ $isUtc = static function ($off) {
 $sessionZone = static function ($db) {
     return $db->query('SELECT @@session.time_zone AS `z`')->fetch()->get('z');
 };
+/**
+ * Whether insertId() still gives the new ID after a date was asked for.
+ *
+ * @param PDODB    $db   the connection
+ * @param callable $date asks for the date
+ *
+ * @return bool
+ */
+$keepsId = static function ($db, callable $date) use ($admin) {
+    $db->query('INSERT INTO `counted` (`n`) VALUES (1)');
+    $date();
+    return (int)$admin->query('SELECT MAX(`id`) FROM `counted`')->fetchColumn() === $db->insertId();
+};
 $isLinked = static function () {
     return (bool)FogTestHarness::getStatic(PDODB::class, '_link');
 };
@@ -210,7 +224,7 @@ $db = $start();
 $t->check('a later refusal is logged again', 2 === count($zoneFaults()));
 // The client's name or address is not for a log that every local user reads.
 $denied = new \PDOException("SELECT command denied to user 'fog'@'client.example.org' for table 'storageEpoch'");
-FogTestHarness::setStatic(PDODB::class, '_zoneFault', $denied);
+FogTestHarness::setStatic(PDODB::class, '_zoneFailed', true);
 FogTestHarness::setStatic(PDODB::class, '_zoneFaultLogged', false);
 FogTestHarness::callStatic(PDODB::class, '_refuseLink', [$denied]);
 $faults = $zoneFaults();
@@ -254,11 +268,18 @@ FOGBase::storageTimeZone();
 FOGBase::storageTimeZone();
 $t->check('the next try is one query', 1 === $selects() - $before);
 $t->check('which does not fail, so nothing is logged', $failed === PDODB::$failedQueries);
+$now = [FOGBase::class, 'storageNow'];
+$pauseEnds();
+$t->check('insertId() holds after a date, with no table', $keepsId($db, $now));
 $admin->exec('CREATE TABLE `storageEpoch` (`seID` int, `seBoundary` datetime, `seZone` varchar(64), `seDbZone` varchar(64), `seSchema` int)');
 $pauseEnds();
+$t->check('insertId() holds after a date, with an empty table', $keepsId($db, $now));
+$db->query('SELECT 1');
 $t->check('an empty table has no boundary', 'Pacific/Kiritimati' === FOGBase::storageTimeZone()->getName());
 $admin->exec("INSERT INTO `storageEpoch` VALUES (1, '2025-01-01 00:00:00', 'Pacific/Kiritimati', 'UTC', 396)");
 $pauseEnds();
+$t->check('insertId() holds after a date, when the row is new', $keepsId($db, $now));
+$db->query('SELECT 1');
 $t->check('once the row is there, the same process stores UTC', $isUtc($store($db)));
 $t->check('and its connection runs at +00:00', '+00:00' === $sessionZone($db));
 
@@ -320,6 +341,8 @@ FogTestHarness::setStatic('FOGBase', 'TimeZone', $GLOBALS['TimeZone']);
 $t->check('a failed read of FOG_TZ_INFO gives the zone of PHP', 'Pacific/Kiritimati' !== FOGBase::defaultDisplayTimeZone()->getName());
 $setting(true);
 $pauseEnds();
+$t->check('the next read of it does not change insertId()', $keepsId($db, [FOGBase::class, 'defaultDisplayTimeZone']));
+$db->query('SELECT 1');
 $t->check('which is not kept', 'Pacific/Kiritimati' === FOGBase::defaultDisplayTimeZone()->getName());
 
 // The zone that a person chose.
@@ -339,7 +362,13 @@ $pauseLasts();
 FOGBase::displayTimeZone();
 $t->check('and asks once', 1 === PDODB::$failedQueries - $failed);
 $pref(true);
-$pauseEnds();
+// The pause is over: the read is due again, and it is not the first one.
+FogTestHarness::setStatic('FOGBase', '_nextRead', ['displayTimeZone' => 0]);
+$t->check('the next read of it does not change insertId()', $keepsId($db, [FOGBase::class, 'displayTimeZone']));
+$db->query('SELECT 1');
 $t->check('which is not kept', 'America/New_York' === FOGBase::displayTimeZone()->getName());
+FOGBase::forgetDisplayPreferences();
+$db->query('INSERT INTO `counted` (`n`) VALUES (1)');
+$t->check('the first read of it does not wait', 'America/New_York' === FOGBase::displayTimeZone()->getName());
 
 $t->finish();

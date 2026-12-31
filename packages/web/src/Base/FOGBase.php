@@ -2507,15 +2507,23 @@ abstract class FOGBase
      * The pause starts before the read: a failed query is logged, and the log
      * line holds a date, which asks here again.
      *
-     * @param string $what The name of the value.
+     * A date is also asked for between an INSERT and its insertId(). The read
+     * then waits for a later date, because it would set insertId() to 0.
+     *
+     * @param string $what    The name of the value.
+     * @param bool   $isFirst Whether there was no try yet, and the value has
+     *                        no stand-in. Such a read never waits.
      *
      * @return bool
      */
-    protected static function readIsDue($what): bool
+    protected static function readIsDue($what, $isFirst = false): bool
     {
         // Not time(): that clock can be set back.
         $now = hrtime(true);
         if ($now < (self::$_nextRead[$what] ?? $now)) {
+            return false;
+        }
+        if (!$isFirst && PDODB::insertIdIsPending()) {
             return false;
         }
         self::pauseRead($what, self::READ_PAUSE_SECONDS);
@@ -2682,7 +2690,8 @@ abstract class FOGBase
             return $storage;
         }
         // Nor is an answer kept that a failed read gave (#4529).
-        if (self::$timeZoneUnread || !self::readIsDue('displayTimeZone')) {
+        $isFirst = !isset(self::$_nextRead['displayTimeZone']);
+        if (self::$timeZoneUnread || !self::readIsDue('displayTimeZone', $isFirst)) {
             return $storage;
         }
         $pref = '';

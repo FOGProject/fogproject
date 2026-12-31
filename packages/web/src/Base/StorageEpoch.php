@@ -156,10 +156,7 @@ class StorageEpoch extends FOGBase
             }
             if (!self::$_noTable) {
                 $row = self::$DB
-                    ->query(
-                        'SELECT `seBoundary`, `seZone`, `seDbZone`, `seSchema` '
-                        . 'FROM `storageEpoch` ORDER BY `seID` LIMIT 1'
-                    )
+                    ->query(PDODB::EPOCH_ROW_SQL)
                     ->fetch()
                     ->get();
             }

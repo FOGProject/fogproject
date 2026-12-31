@@ -156,7 +156,15 @@ class PDODB extends DatabaseManager
     private static $_connectError = '';
 
     /**
-     * The storageEpoch row _pinSessionZone() read, or null.
+     * The read of the storageEpoch row, here and in StorageEpoch.
+     *
+     * @var string
+     */
+    const EPOCH_ROW_SQL = 'SELECT `seBoundary`, `seZone`, `seDbZone`, `seSchema` '
+        . 'FROM `storageEpoch` ORDER BY `seID` LIMIT 1';
+
+    /**
+     * The storageEpoch row, or null. See epochRow().
      *
      * @var array|null
      */
@@ -170,11 +178,12 @@ class PDODB extends DatabaseManager
     private static $_zonePinned = false;
 
     /**
-     * What stopped the pin of the session zone, or null.
+     * Whether the zone is why this connection cannot be used: true from the
+     * start of a pin until it worked.
      *
-     * @var \PDOException|null
+     * @var bool
      */
-    private static $_zoneFault = null;
+    private static $_zoneFailed = false;
 
     /**
      * Whether a connection refused for its zone is in the fault log. One line
@@ -360,6 +369,7 @@ class PDODB extends DatabaseManager
             if (self::$_link) {
                 return $this;
             }
+            self::$_zoneFailed = false;
             self::_boundReadTimeout();
             $type = DATABASE_TYPE;
             $host = preg_replace('#p:#i', '', DATABASE_HOST);
@@ -1721,47 +1731,43 @@ class PDODB extends DatabaseManager
         if (!self::$_link) {
             return;
         }
+        self::$_zoneFailed = true;
         try {
-            $st = self::$_link->query(
-                'SELECT `seBoundary`, `seZone`, `seDbZone`, `seSchema` '
-                . 'FROM `storageEpoch` ORDER BY `seID` LIMIT 1'
-            );
-            if (!$st) {
-                return;
-            }
+            $st = self::$_link->query(self::EPOCH_ROW_SQL);
             // DRAINED AND CLOSED BEFORE THE SET, and that is not tidiness.
             // This link runs UNBUFFERED, so a statement left open makes the
             // very next call fail with "Cannot execute queries while other
             // unbuffered queries are active" -- and no connection is handed
             // out then. Found in the lab by asserting @@session.time_zone
             // rather than by trusting that the SET had run.
-            $rows = $st->fetchAll(\PDO::FETCH_NUM);
+            $rows = $st->fetchAll(\PDO::FETCH_ASSOC);
             $st->closeCursor();
-            if ($rows) {
-                self::$_epochRow = array_combine(
-                    ['seBoundary', 'seZone', 'seDbZone', 'seSchema'],
-                    $rows[0]
-                );
-            }
+            self::$_epochRow = $rows[0] ?? self::$_epochRow;
         } catch (\PDOException $e) {
             // 1146: no such table. 1046: no database is selected, because the
             // installer has not made it yet.
             if (!in_array((int)($e->errorInfo[1] ?? 0), [1146, 1046], true)) {
-                self::$_zoneFault = $e;
                 throw $e;
             }
         }
-        if (null === self::$_epochRow || self::$_zonePinned) {
-            return;
-        }
-        try {
+        self::_setSessionZone();
+    }
+    /**
+     * Sets the zone of the session to +00:00 when the row is known.
+     *
+     * @throws \PDOException when the server refused it
+     *
+     * @return void
+     */
+    private static function _setSessionZone()
+    {
+        self::$_zoneFailed = true;
+        if (null !== self::$_epochRow && !self::$_zonePinned) {
             self::$_link->exec("SET SESSION time_zone = '+00:00'");
-        } catch (\PDOException $e) {
-            self::$_zoneFault = $e;
-            throw $e;
+            self::$_zonePinned = true;
+            self::$_zoneFaultLogged = false;
         }
-        self::$_zonePinned = true;
-        self::$_zoneFaultLogged = false;
+        self::$_zoneFailed = false;
     }
     /**
      * Drops a connection that must not be used, and writes one line to the
@@ -1777,9 +1783,10 @@ class PDODB extends DatabaseManager
     private static function _refuseLink(\PDOException $e)
     {
         // Closed, not only forgotten: an open transaction keeps its locks.
+        // And before the log, which reads settings.
         self::disconnect();
         self::$_link = false;
-        if ($e !== self::$_zoneFault || self::$_zoneFaultLogged) {
+        if (!self::$_zoneFailed || self::$_zoneFaultLogged) {
             return;
         }
         self::$_zoneFaultLogged = true;
@@ -1804,10 +1811,22 @@ class PDODB extends DatabaseManager
             return;
         }
         try {
-            self::_pinSessionZone();
+            self::_setSessionZone();
         } catch (\PDOException $e) {
             self::_refuseLink($e);
         }
+    }
+    /**
+     * Whether insertId() holds the ID of an INSERT now.
+     *
+     * Every next statement sets it to 0, a SELECT too. So a read that can fall
+     * between an INSERT and its insertId() asks here first, and waits.
+     *
+     * @return bool
+     */
+    public static function insertIdIsPending(): bool
+    {
+        return self::$_link && (int)self::$_link->lastInsertId() > 0;
     }
     /**
      * Runs a read, and throws when a statement in it failed.
@@ -1837,12 +1856,14 @@ class PDODB extends DatabaseManager
         return $answer ?? null;
     }
     /**
-     * The storageEpoch row, as read when a connection was made.
+     * The storageEpoch row that this process knows.
      *
-     * StorageEpoch asks this when its own read fails. The row is written
-     * once and never changes, so it also holds after a disconnect.
+     * From the read at a connect, or from useEpochRow(). StorageEpoch asks
+     * this when it does not read the row itself: its read failed, or its pause
+     * lasts. The row is written once and never changes, so it also holds after
+     * a disconnect.
      *
-     * @return array|null null when no connection has read one
+     * @return array|null null when no read has found one
      */
     public static function epochRow()
     {
