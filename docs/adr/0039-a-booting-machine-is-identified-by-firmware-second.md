@@ -100,6 +100,10 @@ sure, and only when told to.**
    - In every mode, a match whose stored serial contradicts the reported one
      is no answer. A copied UUID names a host that the computer is not. This
      rule is for a tie only: decision 3 does not change.
+   - `register`, for a tie of additional MACs only: when the reported serial
+     contradicts every tied host and no host matches, the computer is new.
+     Boot and registration treat it as unregistered, as they do for one
+     shared adapter (forum 18319). The MACs stay with their hosts.
 
    With no answer, a person corrects the MACs. Boot shows a message for 15
    seconds, with no menu, no task and no host name, and then leaves by the

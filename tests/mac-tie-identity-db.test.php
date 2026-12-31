@@ -311,6 +311,24 @@ foreach (['log', 'register'] as $mode) {
     $t->check("agent, $mode, two shared adapters: the host of the hardware" . $show($r), $is($row(), 3, 'known-host-no-agent'));
 }
 
+//    With no match, the computer is new. Register mode registers it, as for
+//    one shared adapter, and takes no MAC from another host. Log mode does not.
+foreach (['register' => true, 'log' => false] as $mode => $new) {
+    $primary = 0;
+    $reset($mode);
+    $pdo->exec("INSERT INTO inventory (iHostID, iSysserial) VALUES (2, 'DOCK-SERIAL-2')");
+    $owners = $pdo->query('SELECT hmMAC, hmHostID FROM hostMAC WHERE hmHostID < 4 ORDER BY 1')->fetchAll(\PDO::FETCH_NUM);
+    $r = $boot([NIC, DOCK], $hardware['no host']);
+    $t->check("boot, $mode, two shared adapters on a new computer: " . ($new ? 'the menu' : 'the message') . $show($r), 200 === $r['status']
+        && $new === (false === strpos($r['body'], $sorry)) && false === strpos($r['body'], 'zz-') && 1 === count($tieLines($r)));
+    $r = $register([NIC, DOCK], $hardware['no host']);
+    $t->check("registration, $mode, two shared adapters on a new computer: " . ($new ? 'a new host' : 'refused') . $show($r),
+        ($new ? 4 : 3) === (int)$pdo->query('SELECT COUNT(*) FROM hosts')->fetchColumn() && $new === (false === strpos($r['body'], $sorry)));
+    $t->check("registration, $mode, two shared adapters on a new computer: no MAC moves",
+        $owners === $pdo->query('SELECT hmMAC, hmHostID FROM hostMAC WHERE hmHostID < 4 ORDER BY 1')->fetchAll(\PDO::FETCH_NUM));
+}
+$primary = 1;
+
 // 6. A failed read is no answer: nothing is stored, and the agent asks again.
 $reset('log');
 $before = $dump();

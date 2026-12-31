@@ -133,7 +133,11 @@ class Registration extends FOGBase
                     true
                 );
             } catch (MacTie $tie) {
-                throw new \Exception(self::_macTieAnswer($tie));
+                $answer = self::_macTieAnswer($tie);
+                if ('' !== $answer) {
+                    throw new \Exception($answer);
+                }
+                $this->MACs = self::$requestMacs;
             }
             $this->PriMAC = array_shift($this->MACs);
             /** @var Host|null $host */
@@ -204,9 +208,11 @@ class Registration extends FOGBase
     /**
      * The answer to a computer whose MAC addresses tie between hosts (#4506).
      *
-     * Always a refusal: every one of those MACs has a host. So no host is
-     * made, and no MAC moves. When the hardware identity settles the tie, the
-     * answer is the one that a known MAC gets.
+     * A refusal, so no host is made and no MAC moves. When the hardware
+     * identity settles the tie, it is the answer that a known MAC gets.
+     *
+     * Empty when register mode proves that the computer is new. It then goes
+     * on, and regExists() keeps the MACs with their hosts.
      *
      * @param MacTie $tie the tie
      *
@@ -215,6 +221,9 @@ class Registration extends FOGBase
     private static function _macTieAnswer(MacTie $tie): string
     {
         $hostID = HostManager::settleMacTie($tie, self::smbiosFromRequest(), 'registration');
+        if (null === $hostID) {
+            return '';
+        }
         if ($hostID > 0) {
             return sprintf(
                 _('This machine already registered as %s'),

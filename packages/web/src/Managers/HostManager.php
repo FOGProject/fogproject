@@ -116,22 +116,35 @@ class HostManager extends FOGManagerController
      * never picks one of the tied hosts. One line in the error log names the
      * tied hosts and what decided.
      *
+     * One case is neither: the computer is provably new. In register mode the
+     * reported serial contradicts every tied host, no host matches, and no
+     * tied host has its primary MAC here. It then stays an unregistered
+     * computer, as with one shared adapter (SmbiosIdentity::
+     * registrationAction(), forum 18319).
+     *
      * @param MacTie    $tie     the tie that getHostByMacAddresses() threw
      * @param array     $ids     field => decoded value, keyed by
      *                           SmbiosIdentity::FIELDS
      * @param string    $source  who asks, for the log
      * @param bool|null $outside whether a match on a host outside the tie
      *                           counts. Null: only where the hardware
-     *                           overrules a MAC (enforce and register)
+     *                           overrules a MAC (enforce and register), and
+     *                           the computer can be a new one
      *
-     * @return int the host ID, 0 when a person must decide
+     * @return int|null the host ID, 0 when a person must decide, null when
+     *                  the computer is new
      */
     public static function settleMacTie(MacTie $tie, array $ids, $source, $outside = null)
     {
         $mode = SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
         $reads = 'off' !== $mode;
         $smbiosID = $reads ? (int)self::resolveHostBySmbios($ids) : 0;
-        $clash = MachineIdentity::serialClash($smbiosID, SmbiosIdentity::usable($ids));
+        $usable = SmbiosIdentity::usable($ids);
+        $clash = MachineIdentity::serialClash($smbiosID, $usable);
+        $new = 'register' === $mode && $tie->additional && null === $outside && $smbiosID < 1;
+        foreach ($new ? $tie->hostIDs : [] as $hostID) {
+            $new = $new && null !== MachineIdentity::serialClash($hostID, $usable);
+        }
         $counts = $smbiosID > 0
             && null === $clash
             && (in_array($smbiosID, $tie->hostIDs, true)
@@ -159,11 +172,16 @@ class HostManager extends FOGManagerController
                 implode(',', $tie->macs),
                 implode(', ', array_map($name, $tie->hostIDs)),
                 $found,
-                $counts
-                    ? 'SMBIOS decides'
+                $counts ? 'SMBIOS decides' : (
+                    $new
+                    ? 'its serial contradicts every one, handled as an unregistered machine'
                     : 'no decision, an administrator must correct the MACs'
+                )
             )
         );
+        if ($new) {
+            return null;
+        }
         return $counts ? $smbiosID : 0;
     }
     /**
@@ -237,7 +255,8 @@ class HostManager extends FOGManagerController
                         _('Unable to determine the suspected true host') . ': '
                         . implode(', ', $matched),
                         $matched,
-                        $macs
+                        $macs,
+                        true
                     );
                 }
                 return;

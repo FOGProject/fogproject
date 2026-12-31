@@ -42,17 +42,25 @@ class MacTie extends \Exception
      * @var string[]
      */
     public $macs;
+    /**
+     * Whether the hosts match by an additional MAC only, none by its primary.
+     *
+     * @var bool
+     */
+    public $additional;
 
     /**
-     * @param string $message the text for an administrator, with the host IDs
-     * @param array  $hostIDs the tied hosts
-     * @param array  $macs    the MAC addresses that were looked up
+     * @param string $message    the text for an administrator, with the host IDs
+     * @param array  $hostIDs    the tied hosts
+     * @param array  $macs       the MAC addresses that were looked up
+     * @param bool   $additional whether no host matches by its primary MAC
      */
-    public function __construct(string $message, array $hostIDs, array $macs)
+    public function __construct(string $message, array $hostIDs, array $macs, bool $additional = false)
     {
         parent::__construct($message);
         $this->hostIDs = array_values(array_map('intval', $hostIDs));
         $this->macs = array_values(array_map('strval', $macs));
+        $this->additional = $additional;
     }
 
     /**
