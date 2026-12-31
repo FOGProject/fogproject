@@ -365,6 +365,8 @@
         {data: 'dataCopied'},
         {data: 'bpm'}
       ],
+      // The last three are new in 1.9.
+      addedColumns: {at: 9, count: 3},
       rowId: 'id',
       // Responsive hides the column with the highest responsivePriority first.
       // A column with no value gets 10000. So every column sets one here.

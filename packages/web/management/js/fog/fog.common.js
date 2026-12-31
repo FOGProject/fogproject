@@ -8382,6 +8382,41 @@ function fogHoldEarlyDraw(table) {
   return table;
 }
 
+/**
+ * Puts new columns into a layout that was saved before a list had them.
+ *
+ * A saved layout holds its columns by position. Without this, a new column
+ * takes the place of the column that was there, and is hidden when that one was
+ * hidden. The rest of the layout stays.
+ *
+ * @param {object} state the saved layout
+ * @param {object} added {at, count}: the opts.addedColumns of registerTable()
+ *
+ * @return {object} the same layout
+ */
+function fogAddColumnsToState(state, added) {
+  if (!added || !state || !state.columns || state.fogAddedColumns === added.count) {
+    return state;
+  }
+  var shift = function(index) {
+      return index < added.at ? index : index + added.count;
+    },
+    i;
+  if (state.colReorder) {
+    state.colReorder = state.colReorder.map(shift);
+  }
+  (state.order || []).forEach(function(order) {
+    order[0] = shift(order[0]);
+  });
+  for (i = 0; i < added.count; i++) {
+    state.columns.splice(added.at + i, 0, {visible: true});
+    if (state.colReorder) {
+      state.colReorder.splice(added.at + i, 0, added.at + i);
+    }
+  }
+  return state;
+}
+
 // Build optional host asset columns from server-rendered headers. The server
 // also uses these keys to allowlist the fields it can fetch for the grid.
 function fogHostAssetColumns(table, opts) {
@@ -9252,6 +9287,10 @@ $.fn.registerTable = function(onSelect, opts) {
       // Separate the configured default from DataTables' current length,
       // which can come from the length menu or Scroller's viewport size.
       data.fogPaging = {mode: pagingMode, pageLength: opts.pageLength};
+      // A layout with this number has the new columns (fogAddColumnsToState()).
+      if (opts.addedColumns) {
+        data.fogAddedColumns = opts.addedColumns.count;
+      }
       value = JSON.stringify(fogStripVolatileState(data));
       if (!key || window.fogLayoutsReset) {
         return;
@@ -9299,7 +9338,7 @@ $.fn.registerTable = function(onSelect, opts) {
           // -- or by localStorage before this shipped -- can carry a saved
           // search, and restoring one invisibly is the failure this whole
           // arrangement is written to avoid.
-          var state = fogStripVolatileState(JSON.parse(raw));
+          var state = fogAddColumnsToState(fogStripVolatileState(JSON.parse(raw)), opts.addedColumns);
           // Both preference sources can contain a length and position from
           // before an admin changed the default or scroll mode. Old layouts
           // without paging metadata also need to use the current defaults.
