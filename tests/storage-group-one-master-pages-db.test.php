@@ -76,4 +76,36 @@ $t->check('a node that is in the group already keeps its flag: ' . json_encode($
 $got = $move([1 => [1, 1, 1], 2 => [1, 1, 1], 3 => [2, 0, 1]], [1, 3]);
 $t->check('two masters of before keep their flags: ' . json_encode($got), [1 => '1/1', 2 => '1/1', 3 => '1/0'] === $got);
 
+$got = $move([1 => [1, 0, 1], 2 => [2, 1, 1], 3 => [2, 1, 1]], [3, 2]);
+$t->check('two masters into a group that has none: the first by name stays the master: ' . json_encode($got), [1 => '1/0', 2 => '1/1', 3 => '1/0'] === $got);
+
+// The page of the group.
+$warning = static function (array $seeded) use ($seed) {
+    $seed($seeded);
+    $page = new \FOG\Pages\StorageGroupManagement();
+    $obj = new \ReflectionProperty($page, 'obj');
+    $obj->setAccessible(true);
+    $obj->setValue($page, new StorageGroup(1));
+    $method = new \ReflectionMethod($page, '_twoMastersWarning');
+    $method->setAccessible(true);
+    return $method->invoke($page);
+};
+$html = $warning([1 => [1, 1, 1], 2 => [1, 1, 1], 3 => [1, 0, 1]]);
+$t->check('the page names the two masters: ' . $html, false !== strpos($html, 'alert-warning') && false !== strpos($html, 'node1, node2.') && false === strpos($html, 'node3'));
+$t->check('one enabled master: no warning', '' === $warning([1 => [1, 1, 1], 2 => [1, 1, 0], 3 => [2, 1, 1]]));
+
+// A user who may not see node 2 gets the warning without its name.
+FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+    'OBJECT_SCOPE_CHECK',
+    static function ($arguments) {
+        if ('storagenode' === $arguments['node'] && 2 === $arguments['id']) {
+            $arguments['allowed'] = false;
+        }
+    }
+);
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['storagegroup.read']]);
+FogTestHarness::setStatic('FOGBase', 'FOGUser', new \FOG\Items\User(1));
+$html = $warning([1 => [1, 1, 1], 2 => [1, 1, 1]]);
+$t->check('a node that the user may not see is not named: ' . $html, false !== strpos($html, 'node1.') && false === strpos($html, 'node2'));
+
 $t->finish();

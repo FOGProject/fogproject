@@ -266,6 +266,10 @@ final class ReplicateItemsHarness
             . "class ImageSource {\n"
             . "    public static \$pending = [];\n"
             . "    public static \$source = [];\n"
+            // The masters that have the current copy (#4582): image ID => node
+            // IDs, absent for not known. The SQL runs in image-source-db.
+            . "    public static \$holders = [];\n"
+            . "    public static function currentHolders(int \$i, array \$ids) { return isset(self::\$holders[\$i]) ? (array_values(array_intersect(\$ids, self::\$holders[\$i])) ?: null) : null; }\n"
             . "    public static \$queue = [];\n"
             . "    public static \$asked = [];\n"
             // The branch sender rules (D6): \$primary is the primary group;
@@ -370,6 +374,8 @@ final class ReplicateItemsHarness
             // that the guard kept (FOGService, #4453).
             . "    private static \$_syncCopies = [];\n"
             . "    private \$_endStatuses = [];\n"
+            . "    private \$_masterCopies = [];\n"
+            . "    private \$_fills = [];\n"
             // A "process" is a string tag. It runs until a test gives it an
             // exit code here: tag => code (-1 for one that is not known), or
             // tag => ['signaled' => true, 'exitcode' => code].

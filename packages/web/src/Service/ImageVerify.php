@@ -674,6 +674,33 @@ class ImageVerify extends FOGService
         return $nodes;
     }
     /**
+     * Whether the last capture is on another enabled master of the group.
+     *
+     * The files of this node are then an older copy, and a manifest made from
+     * them would call the new capture Failed (#4582).
+     *
+     * @param object $StorageNode The node of this machine.
+     * @param int    $imageID     The image.
+     *
+     * @return bool
+     */
+    private static function _otherMasterHasCapture($StorageNode, $imageID)
+    {
+        $masters = array_map(
+            'intval',
+            (array)Route::getIds(
+                'storagenode',
+                ['storagegroupID' => $StorageNode->storagegroupID, 'isEnabled' => 1, 'isMaster' => 1]
+            )
+        );
+        return count($masters) > 1
+            && in_array(
+                ImageSource::landingNodeID((int)$imageID),
+                array_diff($masters, [(int)$StorageNode->id]),
+                true
+            );
+    }
+    /**
      * The folder of an image on a node, as the replicator names it.
      *
      * The image path is one relative name, as the capture and the replicator
@@ -3011,7 +3038,8 @@ class ImageVerify extends FOGService
                     (int)$StorageNode->storagegroupID,
                     $imageID
                 )
-                && !ImageSource::isLanding($imageID);
+                && !ImageSource::isLanding($imageID)
+                && !self::_otherMasterHasCapture($StorageNode, $imageID);
         }
         // The manifest of a first baseline is a write to image rows. A node
         // reports it to the main server (#2974); reads stay the database's.

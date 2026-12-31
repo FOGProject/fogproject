@@ -66,7 +66,7 @@ $web = dirname(__DIR__) . '/packages/web';
 // The tables of the manifest, as they ship.
 $manifest = require $web . '/commons/schema-expected.php';
 // hookEvents: the state getters register their hook events there.
-foreach (['hookEvents', 'os', 'imagePartitionTypes', 'imageTypes', 'architectures', 'nfsGroups', 'nfsGroupMembers', 'images', 'hosts', 'tasks', 'imageGroupAssoc', 'imageVerifications'] as $table) {
+foreach (['hookEvents', 'os', 'imagePartitionTypes', 'imageTypes', 'architectures', 'nfsGroups', 'nfsGroupMembers', 'images', 'hosts', 'tasks', 'imageGroupAssoc', 'imageVerifications', 'imageManifestFiles', 'remoteImages'] as $table) {
     $pdo->exec(portableCreate($pdo, $manifest['tables'][$table]['create']));
 }
 // The two keys that make a row leave with its image or its group.
@@ -576,5 +576,61 @@ $pdo->exec('UPDATE `imageGroupAssoc` SET `igaPrimary` = IF(`igaStorageGroupID` =
 $t->check('19i: the primary group changed to one that is not verified: kept', $kept());
 $pdo->exec('UPDATE `imageGroupAssoc` SET `igaPrimary` = 0 WHERE `igaImageID` = 10');
 $t->check('19j: no row is marked primary: kept', $kept());
+
+// --- which master has the current copy (#4582) ------------------------------
+// Group 1 has the masters 11 and 12. 11 has Max Clients 0, so FOG sends no
+// capture to it, and it is the first by name.
+$pdo->exec('UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = 1 WHERE `ngmID` = 12');
+$pdo->exec('UPDATE `nfsGroupMembers` SET `ngmMaxClients` = 0 WHERE `ngmID` = 11');
+$capture = TaskType::captureIDs()[0];
+/**
+ * An image with captures: [node, minutes ago, host] each, oldest first.
+ *
+ * @param int|null $written Minutes ago that the deploy time of the image was
+ *                          written, null for the last capture.
+ */
+$captured = static function (int $id, array $captures, int $generation = 3, ?int $written = null) use ($pdo, $newImage, $newTask, $capture): void {
+    $newImage($id, [1, 2], 1);
+    $ago = 0;
+    foreach ($captures as list($node, $ago, $host)) {
+        $task = $newTask($id, $node, $capture, TaskState::getCompleteState(), $host);
+        $pdo->exec("UPDATE `tasks` SET `taskStateChangedTime` = NOW() - INTERVAL $ago MINUTE WHERE `taskID` = $task");
+    }
+    $written = $written ?? $ago;
+    $pdo->exec("UPDATE `images` SET `imageGeneration` = $generation, `imageLastDeploy` = NOW() - INTERVAL $written MINUTE WHERE `imageID` = $id");
+};
+$verify = static function (int $image, int $node, string $state, int $generation = 3) use ($pdo): void {
+    $pdo->exec(
+        'REPLACE INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivState`, `ivGeneration`, `ivLastSuccessGeneration`, `ivRequested`)'
+        . " VALUES ($image, $node, '$state', $generation, $generation, 0)"
+    );
+    $pdo->exec("REPLACE INTO `imageManifestFiles` (`imfImageID`, `imfGeneration`, `imfPath`) VALUES ($image, $generation, 'd1p1.img')");
+};
+$holders = static function (int $id): string {
+    return json_encode(ImageSource::currentHolders($id, [11, 12]));
+};
+$captured(400, [[11, 90, 1], [12, 30, 2]]);
+$t->check('two masters: the last capture is on 12, and Max Clients 0 on 11 does not matter ' . $holders(400), '[12]' === $holders(400));
+$captured(401, [[12, 30, 1]], 3, 5);
+$t->check('two masters: a later write of the image time: not certain ' . $holders(401), 'null' === $holders(401));
+$verify(401, 12, 'verified');
+$t->check('two masters: and with the copy of 12 verified it is ' . $holders(401), '[12]' === $holders(401));
+$verify(401, 11, 'verified');
+$t->check('two masters: both verified: both ' . $holders(401), '[11,12]' === $holders(401));
+// The last capture was from host 2, which is deleted with its task.
+$captured(402, [[11, 90, 1]], 3, 30);
+$t->check('two masters: the task of the last capture is gone: the older one does not count ' . $holders(402), 'null' === $holders(402));
+$captured(403, [[12, 30, 1]]);
+$verify(403, 11, 'verified');
+$t->check('two masters: another master recorded the manifest: not certain ' . $holders(403), 'null' === $holders(403));
+$pdo->exec("INSERT INTO `remoteImages` (`riRemoteServerID`, `riRemoteImageID`, `riLocalImageID`, `riLocalGeneration`) VALUES (1, 1, 403, 3)");
+$t->check('two masters: a pull from a remote server put this generation on 11 ' . $holders(403), '[11]' === $holders(403));
+$captured(404, [[12, 30, 1]], 0);
+$t->check('two masters: no generation: not known ' . $holders(404), 'null' === $holders(404));
+$captured(405, [[21, 30, 1]]);
+$t->check('two masters: the capture is in another group: not known ' . $holders(405), 'null' === $holders(405));
+$verify(405, 21, 'verified');
+$verify(405, 12, 'verified');
+$t->check('two masters: and 12 has a verified copy of it ' . $holders(405), '[12]' === $holders(405));
 
 $t->finish();

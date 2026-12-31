@@ -716,8 +716,9 @@ class StorageGroup extends FOGController
     /**
      * Adds nodes to this storage group
      *
-     * The group keeps one master (#4582): when it would get a second one, the
-     * nodes that move into it arrive as normal nodes.
+     * The group keeps one master (#4582). When it has one, the nodes that move
+     * into it arrive as normal nodes. When it has none, the first master by
+     * name that moves stays the master.
      *
      * @param array $addArray the nodes to add
      *
@@ -727,24 +728,31 @@ class StorageGroup extends FOGController
     {
         $id = (int)$this->get('id');
         $moved = [];
-        $masters = 0;
-        foreach (Route::getIds('storagenode', false, ['id', 'storagegroupID', 'isMaster', 'isEnabled']) as $node) {
-            $isMember = $id === (int)$node['storagegroupID'];
-            if (!$isMember && !in_array((int)$node['id'], array_map('intval', (array)$addArray), true)) {
+        $hasMaster = false;
+        $arriving = [];
+        foreach (Route::getIds('storagenode', false, ['id', 'name', 'storagegroupID', 'isMaster', 'isEnabled']) as $node) {
+            $isMaster = 1 === (int)$node['isMaster'] && 1 === (int)$node['isEnabled'];
+            if ($id === (int)$node['storagegroupID']) {
+                $hasMaster = $hasMaster || $isMaster;
                 continue;
             }
-            if (!$isMember) {
-                $moved[] = (int)$node['id'];
+            if (!in_array((int)$node['id'], array_map('intval', (array)$addArray), true)) {
+                continue;
             }
-            $masters += 1 === (int)$node['isMaster'] && 1 === (int)$node['isEnabled'] ? 1 : 0;
+            $moved[] = (int)$node['id'];
+            if ($isMaster) {
+                $arriving[(int)$node['id']] = (string)$node['name'];
+            }
         }
-        if ($moved) {
+        natcasesort($arriving);
+        $normal = $hasMaster ? $moved : array_slice(array_keys($arriving), 1);
+        if ($normal) {
             (new StorageNodeManager())
-                ->update(
-                    ['id' => $moved],
-                    '',
-                    ['storagegroupID' => $id] + ($masters > 1 ? ['isMaster' => '0'] : [])
-                );
+                ->update(['id' => $normal], '', ['storagegroupID' => $id, 'isMaster' => '0']);
+        }
+        if (array_diff($moved, $normal)) {
+            (new StorageNodeManager())
+                ->update(['id' => array_values(array_diff($moved, $normal))], '', ['storagegroupID' => $id]);
         }
         $this->loadAllnodes();
         $this->loadEnabledNodes();

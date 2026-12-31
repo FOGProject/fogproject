@@ -49,6 +49,9 @@ ReplicateItemsHarness::load(
     <<<'PHP'
     public $deleted = [];
     public $_link;
+    private $_cwd = '';
+    public function chdirStub($p) { $this->_cwd = $p; return is_dir($p); }
+    public function pwdStub() { return $this->_cwd; }
     public function connect() { $this->_link = $this; return true; }
     public function lastFailure() { return ''; }
     public function size($p) { return is_file($p) ? filesize($p) : 0; }
@@ -61,9 +64,12 @@ ReplicateItemsHarness::load(
     public static $unlink = false;
     public function delete($p) { $this->deleted[] = $p; if (self::$unlink && is_file($p)) { unlink($p); } }
     public function rawlist($arg) {
+        // As vsftpd: -a shows . and .., and a folder that is not there has no line.
+        $all = 0 === strpos($arg, '-a ');
+        $arg = $all ? substr($arg, 3) : $arg;
         $lines = [];
-        foreach ((array)scandir($arg) as $name) {
-            if ('.' === $name || '..' === $name) { continue; }
+        foreach (is_dir($arg) ? scandir($arg) : [] as $name) {
+            if (!$all && ('.' === $name || '..' === $name)) { continue; }
             $full = $arg . '/' . $name;
             $lines[] = sprintf(
                 '%s    1 0        0        %8d Dec 02 12:00 %s',
@@ -112,7 +118,6 @@ eval(
     . FogTestHarness::liftMethod($replicator, '_d')
     . FogTestHarness::liftMethod($replicator, '_replicateGroup')
     . FogTestHarness::liftMethod($replicator, '_pushCycle')
-    . FogTestHarness::liftMethod($replicator, 'sendsForGroup')
     . '  public static $log = "/nowhere/log";'
     . '  public function pinOwnMasters(array $n) { }'
     . '  private function _stampCycle(array $n, $c) { }'
@@ -125,6 +130,7 @@ $work = sys_get_temp_dir() . '/fog-rnew-' . getmypid();
 $nodes = [11 => 1, 12 => 1, 51 => 2, 52 => 2, 81 => 3];
 $masters = [11, 51, 81];
 $offline = [];
+$keep = null;
 foreach ($nodes as $id => $group) {
     if (!mkdir("$work/n$id/img1", 0777, true)) {
         fwrite(STDERR, "cannot create $work\n");
@@ -173,7 +179,7 @@ clearstatcache();
  */
 function runPass($daemon, $flag = 0, array $pending = [], array $queue = [], array $running = [], $cycle = false)
 {
-    global $work, $nodes, $masters, $offline;
+    global $work, $nodes, $masters, $offline, $keep;
     foreach ($nodes as $id => $group) {
         \FOGTest\Route::$nodes[$id] = (object)[
             'id' => $id, 'name' => "node$id", 'ip' => "10.0.0.$id",
@@ -213,7 +219,8 @@ function runPass($daemon, $flag = 0, array $pending = [], array $queue = [], arr
     \FOGTest\Svc::$out = [];
     \FOGTest\Svc::$settings = [];
     \FOGTest\Svc::$syncCalls = 0;
-    $rep = new \FOGTest\Rep();
+    $rep = $keep ?? new \FOGTest\Rep();
+    $rep->started = $rep->stopped = [];
     foreach ($running as $index => $on) {
         $rep->procRef['group']['Image:img1'][$index] = 'stub';
     }
@@ -713,44 +720,212 @@ $t->check(
     [[7, 2, 3]] === \FOGTest\ImageSource::$handBacks
 );
 
-// --- two enabled masters in group 1 (#4582) ----------------------------------
+// --- two enabled masters in one group (#4582) -------------------------------
+// Group 1 has the masters 11 and 12 and the plain node 13.
 $nodes[13] = 1;
-mkdir("$work/n13/img1", 0777, true);
-foreach ([12, 13, 51] as $id) {
-    file_put_contents("$work/n$id/img1/disk.img", str_repeat('T', 512));
-    touch("$work/n$id/img1/disk.img", $old);
-}
-clearstatcache();
 $masters = [11, 12, 51, 81];
-$cycle = static function ($daemon) {
-    list($rep, $ftp) = runPass($daemon, 0, [], [], [], true);
+\FOGTest\Ftp::$unlink = true;
+/**
+ * Give the nodes a copy each: node id => content, null for no folder.
+ *
+ * @param array $copies The copies.
+ *
+ * @return void
+ */
+function copies(array $copies)
+{
+    global $work;
+    foreach ($copies as $id => $content) {
+        $dir = "$work/n$id/img1";
+        if (is_dir($dir)) {
+            array_map('unlink', glob("$dir/*"));
+            rmdir($dir);
+        }
+        if (null !== $content) {
+            mkdir($dir, 0777, true);
+            file_put_contents("$dir/disk.img", $content);
+            touch("$dir/disk.img", time() - 7200);
+        }
+    }
+    clearstatcache();
+}
+/**
+ * What each node holds.
+ *
+ * @return array node id => content
+ */
+function held()
+{
+    global $work, $nodes;
+    $out = [];
+    clearstatcache();
+    foreach (array_keys($nodes) as $id) {
+        $out[$id] = is_file("$work/n$id/img1/disk.img") ? file_get_contents("$work/n$id/img1/disk.img") : null;
+    }
+    ksort($out);
+    return $out;
+}
+/**
+ * One whole push cycle, and then what lftp does: the copy lands.
+ *
+ * @param int         $daemon  The master whose daemon runs.
+ * @param array|null  $holders The masters with the current copy, null for not known.
+ * @param object|null $rep     The daemon of an earlier cycle.
+ * @param array       $running See runPass().
+ * @param int         $flag    See runPass().
+ *
+ * @return array [node ids that lftp opened, the Rep]
+ */
+function cycle($daemon, ?array $holders, $rep = null, array $running = [], $flag = 0)
+{
+    global $work, $keep;
+    $keep = $rep;
+    \FOGTest\ImageSource::$holders = null === $holders ? [] : [7 => $holders];
+    list($rep) = runPass($daemon, $flag, [], [], $running, true);
+    $keep = null;
     $sent = lftpNodes($rep);
     sort($sent);
-    return [$sent, implode("\n", $ftp->deleted), $rep->stopped];
+    foreach ($sent as $id) {
+        copies([$id => file_get_contents("$work/n$daemon/img1/disk.img")]);
+    }
+    // Each copy ends.
+    foreach ($rep->procRef as $type => $items) {
+        unset($rep->procRef[$type]);
+    }
+    return [$sent, $rep];
+}
+$line = static function ($pattern) {
+    return count(preg_grep($pattern, \FOGTest\Svc::$out));
 };
-list($sent, $gone, $stopped) = $cycle(11);
-$t->check('the first master sends to the normal node and to the other groups, not to the second master (' . json_encode($sent) . ')', [13, 51, 81] === $sent);
-$t->check("and it deletes nothing on the second master (got $gone)", false === strpos($gone, '/n12/'));
-$t->check('a copy to the second master that runs is stopped', in_array('node', array_column($stopped, 0), true));
-$t->check(
-    'one line names the second master',
-    1 === count(preg_grep('/Storage node node11 sends nothing to storage node node12: both are master nodes/', \FOGTest\Svc::$out))
-);
-list($sent, $gone) = $cycle(12);
-$t->check('the second master sends nothing and deletes nothing (' . json_encode($sent) . " $gone)", [] === $sent && '' === $gone);
-$t->check(
-    'one line names the master that FOG uses',
-    1 === count(preg_grep('/Storage node node12 sends nothing: storage node node11 is a master node/', \FOGTest\Svc::$out))
-);
-$offline = [11];
-list($sent, $gone) = $cycle(12);
-$t->check(
-    'the second master sends when the first does not answer, and not to the first (' . json_encode($sent) . ')',
-    [13, 51, 81] === $sent && false === strpos($gone, '/n11/')
-);
+$oldImg = 'OLD-OLD';
+$newImg = 'NEW-NEW-NEW';
+
+// Finding 1: the capture went to 12 while 11 was off. 11 is back.
+$start = [11 => $oldImg, 12 => $newImg, 13 => $newImg, 51 => $oldImg, 52 => $oldImg, 81 => $newImg];
+copies($start);
+list($sent) = cycle(11, [12]);
+$t->check('two masters, 1: the one with the old copy sends nothing and deletes nothing ' . json_encode($sent), [] === $sent && $start === held());
+$t->check('two masters, 1: one line for each pass names the master that has it', 2 === $line('/img1: master node node12 has the current copy, so master node node11 sends nothing/'));
+list($sent) = cycle(12, [12]);
+$t->check('two masters, 1: the one with the capture sends it, also to the other master ' . json_encode($sent), [11, 51] === $sent && $newImg === held()[11]);
+
+// Not known: nothing is replaced, on either side.
+$start = [11 => $oldImg, 12 => $newImg, 13 => $newImg, 51 => $oldImg, 52 => $oldImg, 81 => null];
+foreach ([11, 12] as $daemon) {
+    copies($start);
+    list($sent, $rep) = cycle($daemon, null);
+    list($again) = cycle($daemon, null, $rep);
+    $t->check("two masters, not known: node $daemon replaces nothing in two cycles " . json_encode([$sent, $again]), [] === $sent && [] === $again && $start === held());
+    $t->check(
+        "two masters, not known: one line for each pass names the nodes and says what to do ($daemon)",
+        1 === $line('/img1: not copied to node(11|12), node13\. A storage group has more than one master node \(node11, node12\).*Keep only the master node/')
+    );
+}
+
+// Finding 6: the second master has no copy, so it gets one.
+$start = [11 => $newImg, 12 => null, 13 => null, 51 => null, 52 => null, 81 => $newImg];
+copies($start);
+list($sent, $rep) = cycle(11, null);
+$t->check('two masters, 6: a new image goes to the other master and to the normal node ' . json_encode($sent), [12, 13] === $sent && $newImg === held()[12]);
+list($sent) = cycle(11, null, $rep);
+$t->check('two masters, 6: the next cycle sends it to the other groups ' . json_encode($sent), [51] === $sent);
+copies([51 => null, 13 => null]);
+list($sent) = cycle(12, null);
+$t->check('two masters, equal copies: the second by name sends nothing ' . json_encode($sent), [] === $sent);
+list($sent) = cycle(11, null);
+$t->check('two masters, equal copies: the first by name sends ' . json_encode($sent), [13] === $sent);
+copies([13 => $oldImg]);
+list($sent) = cycle(11, null);
+$t->check('two masters, equal copies: and replaces another copy on a normal node ' . json_encode($sent), [13] === $sent && $newImg === held()[13]);
+
+// A copy that stopped part way goes on, and only from the daemon that made it.
+copies([11 => $newImg, 12 => null, 13 => null]);
+list(, $rep) = cycle(11, null);
+copies([12 => 'NEW']);
+list($sent) = cycle(11, null, $rep);
+$t->check('two masters: a copy to the other master that stopped goes on ' . json_encode($sent), in_array(12, $sent, true) && $newImg === held()[12]);
+copies([12 => 'NEW']);
+list($sent) = cycle(11, null);
+$t->check('two masters: a short file that this daemon did not send stays ' . json_encode($sent), !in_array(12, $sent, true) && 'NEW' === held()[12]);
+
+// The other master does not answer: it is not known what it has.
+copies([11 => $oldImg, 12 => $newImg, 13 => null]);
+$offline = [12];
+list($sent) = cycle(11, null);
+$t->check('two masters: the other one does not answer: nothing is sent ' . json_encode($sent), [] === $sent);
 $offline = [];
+
+// Finding 5: a master that is not the sender now stops its running copies.
+copies([11 => $oldImg, 12 => $newImg, 13 => $oldImg]);
+list(, $rep) = cycle(11, [12], null, [3 => true]);
+$t->check('two masters, 5: the running copies of the item are stopped ' . json_encode($rep->stopped), in_array(['group', 'Image:img1', null], $rep->stopped, true) && in_array(['node', 'Image:img1', null], $rep->stopped, true));
+
+// A capture into this group is pending.
+\FOGTest\ImageSource::$holders = [7 => [11]];
+list($rep) = runPass(11, 0, [1], [], [], true);
+$t->check('two masters: a capture into the group is pending: nothing is sent', [] === lftpNodes($rep) && logHas('/a capture into this storage group is pending/'));
+
+// Finding 2: the group pass into a group with two masters.
+$masters = [11, 51, 52, 81];
+$start = [11 => $newImg, 12 => $newImg, 13 => $newImg, 51 => $oldImg, 52 => null, 81 => $oldImg];
+copies($start);
+list($sent) = cycle(11, null);
+$t->check('two masters, 2: not known: the group pass fills the one with no copy, keeps the other, and a group with one master is as before ' . json_encode($sent), [52, 81] === $sent && $oldImg === held()[51]);
+$t->check('two masters, 2: the line names the masters of that group', 1 === $line('/img1: not copied to node51\. .*\(node51, node52\)/'));
+list($sent) = cycle(11, [11]);
+$t->check('two masters, 2: known: the group pass replaces ' . json_encode($sent), [51] === $sent && $newImg === held()[51]);
+
+// Finding 2: the source goes back only when both masters have the copy.
+$masters = [11, 12, 51, 81];
+foreach ([[$oldImg, null, 0], [$newImg, null, 1], [$newImg, [51], 1], [$oldImg, [51], 0]] as list($other, $holders, $back)) {
+    copies([11 => $newImg, 12 => $other, 13 => $newImg, 51 => $newImg, 52 => $newImg, 81 => $newImg]);
+    cycle(51, $holders, null, [], 2);
+    $t->check('two masters, 2: hand back ' . json_encode([$other, $holders]), $back === count(\FOGTest\ImageSource::$handBacks));
+}
+$masters = [11, 51, 52, 81];
+copies([11 => $oldImg, 51 => $oldImg, 52 => $newImg]);
+cycle(51, null, null, [], 2);
+$t->check('two masters, 2: a branch master that may be old does not hand back', [] === \FOGTest\ImageSource::$handBacks);
+
+// Snapins: missing is sent, different is sent to nobody.
+$masters = [11, 12, 51, 81];
+$snapin = static function ($daemon, array $files) use ($work, $nodes) {
+    foreach (array_keys($nodes) as $id) {
+        @unlink("$work/n$id/app.msi");
+        if (isset($files[$id])) {
+            file_put_contents("$work/n$id/app.msi", $files[$id]);
+        }
+    }
+    clearstatcache();
+    runPass($daemon);
+    \FOGTest\Svc::$out = [];
+    \FOGTest\SyncStateManager::$rows = [];
+    $rep = new \FOGTest\Rep();
+    $send = new \ReflectionMethod($rep, 'replicateItems');
+    $send->setAccessible(true);
+    $item = new \FOGTest\Item('Snapin', ['id' => 4, 'name' => 'app', 'file' => 'app.msi', 'hash' => 'h', 'storagegroups' => [1, 2, 3]]);
+    @$send->invoke($rep, 1, $daemon, $item, false);
+    return lftpNodes($rep);
+};
+$sent = $snapin(11, [11 => 'one', 13 => null]);
+$t->check('two masters, a snapin that the others lack is sent ' . json_encode($sent), [12, 13] === $sent);
+foreach ([11, 12] as $daemon) {
+    $sent = $snapin($daemon, [11 => 'one', 12 => 'two!', 13 => 'two!']);
+    $other = 23 - $daemon;
+    $t->check(
+        "two masters, a snapin that differs is sent to nobody ($daemon) " . json_encode($sent),
+        [] === $sent && is_file("$work/n$other/app.msi")
+            && 'refused' === (\FOGTest\SyncStateManager::$rows["snapin|4|$other"][0] ?? '')
+            && 'refused' === (\FOGTest\SyncStateManager::$rows['snapin|4|13'][0] ?? '')
+    );
+}
+$sent = $snapin(11, [11 => 'one', 12 => 'one', 13 => 'two!']);
+$t->check('two masters, equal: a snapin that differs on a normal node stays ' . json_encode($sent), [] === $sent);
+
+// One master in each group is as before: it replaces, whatever is known.
 $masters = [11, 51, 81];
-list($sent) = $cycle(11);
-$t->check('one master sends to every node, as before (' . json_encode($sent) . ')', [12, 13, 51, 81] === $sent && !logHas('/sends nothing/'));
+copies([11 => $newImg, 12 => $oldImg, 13 => $newImg, 51 => $oldImg, 81 => null]);
+list($sent) = cycle(11, null);
+$t->check('one master in each group: every node gets the copy, as before ' . json_encode($sent), [12, 51, 81] === $sent && !logHas('/more than one master/'));
 
 $t->finish();

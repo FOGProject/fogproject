@@ -18,6 +18,7 @@ namespace FOG\Util;
 use FOG\Base\FOGBase;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
+use FOG\Service\FOGService;
 
 /**
  * Where replication copies an image from, and what may write into a group.
@@ -357,6 +358,104 @@ class ImageSource extends FOGBase
             self::pendingCaptureGroupIDs($imageID),
             true
         );
+    }
+    /**
+     * The node that the last capture of an image landed on, 0 when it is not
+     * certain (#4582).
+     *
+     * The task of a completed capture keeps its node. It is deleted with its
+     * host, and then an older task is the last one. So the task counts only
+     * while images.imageLastDeploy, which the capture writes after its move and
+     * each deploy writes later, is still the time of that capture. A manifest of
+     * the generation that the copy of the node does not match says no too: the
+     * files came another way, such as a pull from a remote server.
+     *
+     * @param int   $imageID   The image.
+     * @param int[] $verified  Set to the nodes whose copy is Verified at the
+     *                         generation of the image now.
+     *
+     * @return int
+     */
+    public static function landingNodeID(int $imageID, ?array &$verified = null): int
+    {
+        $rows = self::$DB->query(
+            'SELECT `ivNodeID` AS `node` FROM `imageVerifications` '
+            . 'JOIN `images` ON `imageID` = `ivImageID` '
+            . 'WHERE `ivImageID` = :image AND `imageGeneration` > 0 '
+            . "AND `ivState` = '" . ImageIntegrity::VERIFIED . "' "
+            . 'AND `ivGeneration` = `imageGeneration` '
+            . 'AND `ivLastSuccessGeneration` = `imageGeneration` '
+            . 'AND `ivRequested` <> ' . ImageIntegrity::DUE,
+            [],
+            [':image' => $imageID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $verified = array_map('intval', array_column(is_array($rows) ? $rows : [], 'node'));
+        $rows = self::$DB->query(
+            'SELECT `taskNFSMemberID` AS `node`, '
+            . 'TIMESTAMPDIFF(SECOND, `taskStateChangedTime`, `imageLastDeploy`) AS `age`, '
+            . 'EXISTS (SELECT 1 FROM `imageManifestFiles` WHERE `imfImageID` = `imageID` '
+            . 'AND `imfGeneration` = `imageGeneration`) AS `manifest` '
+            . 'FROM `tasks` JOIN `images` ON `imageID` = `taskImageID` '
+            . 'WHERE `taskImageID` = :image AND `imageGeneration` > 0 '
+            . 'AND `taskTypeID` IN (' . implode(',', TaskType::captureIDs()) . ') '
+            . 'AND `taskStateID` = ' . (int)self::getCompleteState() . ' '
+            . 'ORDER BY `taskStateChangedTime` DESC, `taskID` DESC LIMIT 1',
+            [],
+            [':image' => $imageID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $row = is_array($rows) ? ($rows[0] ?? null) : null;
+        if (null === $row || (int)$row['node'] < 1) {
+            return 0;
+        }
+        $node = (int)$row['node'];
+        if (in_array($node, $verified, true)) {
+            return $node;
+        }
+        return !(int)$row['manifest'] && null !== $row['age'] && (int)$row['age'] >= 0
+            && (int)$row['age'] <= self::STUCK_AFTER_MINUTES * 60
+            ? $node
+            : 0;
+    }
+    /**
+     * The master nodes of one group that have the current copy of an image
+     * (#4582).
+     *
+     * For a storage group with two enabled masters. A Verified copy alone does
+     * not say it: each master can have recorded the manifest from its own files.
+     *
+     * @param int   $imageID   The image.
+     * @param int[] $masterIDs The enabled masters of the group.
+     *
+     * @return int[]|null Null when it is not known.
+     */
+    public static function currentHolders(int $imageID, array $masterIDs): ?array
+    {
+        $landed = self::landingNodeID($imageID, $verified);
+        $holders = array_values(array_intersect($masterIDs, $verified));
+        // The same manifest, so the same files.
+        if ([] !== $masterIDs && count($holders) === count($masterIDs)) {
+            return $holders;
+        }
+        // A pull records its own manifest. Only the main server pulls, and a
+        // storage node cannot read this table.
+        if (!FOGService::onStorageNodeInstall() && [] !== $holders) {
+            $rows = self::$DB->query(
+                'SELECT `riID` FROM `remoteImages` JOIN `images` ON `imageID` = `riLocalImageID` '
+                . 'WHERE `riLocalImageID` = :image AND `riLocalGeneration` = `imageGeneration`',
+                [],
+                [':image' => $imageID]
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            if (is_array($rows) && [] !== $rows) {
+                return $holders;
+            }
+        }
+        if ($landed < 1) {
+            return null;
+        }
+        if (!in_array($landed, $verified, true)) {
+            $holders = array_values(array_intersect($masterIDs, [$landed]));
+        }
+        return $holders ?: null;
     }
     /**
      * Refuse a capture upload that cannot land.

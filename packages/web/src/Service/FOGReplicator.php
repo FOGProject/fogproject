@@ -362,7 +362,6 @@ abstract class FOGReplicator extends FOGService
         // in a finally, so a pass that throws still records it.
         $this->_stampCycle($StorageNodes, 'ngmSyncCycleStart');
         try {
-            $senders = array_filter($StorageNodes, [$this, 'sendsForGroup']);
             // One pass per descriptor, in order. The finally resets the
             // current descriptor so the next read is service-level again.
             // The first pass's exception is logged here so it does not
@@ -390,7 +389,7 @@ abstract class FOGReplicator extends FOGService
                     '' :
                     dirname(static::$log) . DS . $desc['transferLog'];
                 try {
-                    foreach ($senders as $StorageNode) {
+                    foreach ($StorageNodes as $StorageNode) {
                         $this->_replicateGroup($StorageNode);
                     }
                 } catch (\Throwable $e) {
@@ -418,66 +417,6 @@ abstract class FOGReplicator extends FOGService
             }
             $this->_stampCycle($StorageNodes, 'ngmSyncCycleEnd');
         }
-    }
-    /**
-     * Whether this master sends the files of its storage group (#4582).
-     *
-     * FOG refuses a second enabled master, but an older one can be there. Two
-     * that send would replace each other's files on the other nodes and in the
-     * other groups. The one that sends is the one that gets the captures: the
-     * first by name that answers (StorageGroup::getMasterStorageNode()). The
-     * log names each other master.
-     *
-     * @param object $StorageNode A master record of this machine.
-     *
-     * @return bool
-     */
-    protected function sendsForGroup($StorageNode): bool
-    {
-        // replicateItems() reports a record that is no master.
-        if (1 !== (int)$StorageNode->isMaster) {
-            return true;
-        }
-        $masters = Route::getList(
-            'storagenode',
-            [
-                'isEnabled' => [1],
-                'isMaster' => [1],
-                'storagegroupID' => $StorageNode->storagegroupID
-            ]
-        );
-        $name = static function ($node): string {
-            return addcslashes((string)$node->name, "\0..\37\177");
-        };
-        $isFirst = false;
-        foreach ($masters as $other) {
-            if ($other->id == $StorageNode->id) {
-                $isFirst = true;
-                continue;
-            }
-            if ($isFirst) {
-                self::outall(
-                    ' * ' . sprintf(
-                        _('Storage node %1$s sends nothing to storage node %2$s: both are master nodes of one storage group. Keep only one master node.'),
-                        $name($StorageNode),
-                        $name($other)
-                    )
-                );
-                continue;
-            }
-            $node = self::storageNodeItem($other->id);
-            if ($node && $node->online) {
-                self::outall(
-                    ' * ' . sprintf(
-                        _('Storage node %1$s sends nothing: storage node %2$s is a master node of the same storage group, and FOG uses that one. Keep only one master node.'),
-                        $name($StorageNode),
-                        $name($other)
-                    )
-                );
-                return false;
-            }
-        }
-        return true;
     }
     /**
      * Writes the start or the end of a cycle on the nodes this daemon masters.
