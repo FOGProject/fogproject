@@ -2797,6 +2797,17 @@ class Host extends FOGController
         $firmwareFirst = false,
         ?int $archiveGeneration = null
     ) {
+        $biosProfile = (int)$TaskType->id === TaskType::BIOS_PROFILE_COMPARE
+            && ($TaskType->kernelArgs ?? '') === 'mode=biosprofile';
+        if ($biosProfile && !self::$DB->hasActiveTransaction()) {
+            $args = func_get_args();
+            return self::$DB->retryTransaction(function () use ($args) {
+                return $this->createImagePackage(...$args);
+            });
+        }
+        if ($biosProfile) {
+            \FOG\Util\BiosProfileTask::lockModel($this);
+        }
         if ($this->isMaintenanceOnly()) {
             throw new DeployRefused(_('A temporary maintenance host cannot receive a regular task.'));
         }
@@ -3605,6 +3616,9 @@ class Host extends FOGController
                 }
                 $newTask = $Task;
                 $this->set('task', $Task);
+                if ($biosProfile) {
+                    \FOG\Util\BiosProfileTask::bindDefault($this, $Task);
+                }
                 // Best-effort: a wget-less U-Boot board can only find its
                 // task over TFTP (see UbootTftpSync), and this is what
                 // closes the gap between queuing and the board being

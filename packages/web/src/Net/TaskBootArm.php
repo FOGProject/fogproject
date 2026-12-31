@@ -164,10 +164,14 @@ class TaskBootArm extends FOGBase
         if (!$newBoot) {
             return 'same';
         }
+        $typeID = (int)($row['taskTypeID'] ?? 0);
+        $resetReport = $typeID === \FOG\Items\TaskType::BIOS_PROFILE_COMPARE
+            && (new \FOG\Items\TaskType($typeID))->get('kernelArgs') === 'mode=biosprofile';
         $io['exec'](
             'UPDATE `tasks` SET `taskBootTime` = :now, '
-            . '`taskSecretsServed` = 0 '
-            . 'WHERE `taskID` = :id AND `taskBootIP` = :ip',
+            . '`taskSecretsServed` = 0'
+            . ($resetReport ? ", `taskReportTokenHash` = ''" : '')
+            . ' WHERE `taskID` = :id AND `taskBootIP` = :ip',
             [':now' => $now, ':id' => $taskId, ':ip' => $ip]
         );
         self::_say($io, $taskId, $who, $ip, 'arm: re-armed');
@@ -286,7 +290,7 @@ class TaskBootArm extends FOGBase
             'exec' => [ContentToken::class, 'changed'],
             'row' => function (int $taskId): array {
                 $rows = self::$DB->query(
-                    'SELECT `taskBootIP`, `taskSecretsServed` FROM `tasks` '
+                    'SELECT `taskBootIP`, `taskSecretsServed`, `taskTypeID` FROM `tasks` '
                     . 'WHERE `taskID` = :id',
                     [],
                     [':id' => $taskId]

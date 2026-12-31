@@ -520,6 +520,12 @@ final class V2Routes extends FOGBase
                 if ('host' === $class || 'group' === $class) {
                     $routes[] = self::_entry('POST', $one . '/tasks', 'task', $class, 'startTask', $group);
                 }
+                if ('host' === $class) {
+                    $routes[] = self::_entry('POST', $one . '/bios-profile-tasks', 'task', $class, 'queueBiosProfileTask', $group);
+                }
+                if ('task' === $class) {
+                    $routes[] = self::_entry('GET', $one . '/bios-profile-result', 'indiv', $class, 'getBiosProfileResult', $group);
+                }
                 if ('storagegroup' === $class) {
                     $routes[] = self::_entry('POST', $one . '/snapin-files', 'uploadSnapinFiles', $class, 'uploadSnapinFiles', $group);
                 }
@@ -530,6 +536,10 @@ final class V2Routes extends FOGBase
                     $minimums = $one . '/firmware-minimums';
                     $routes[] = self::_entry('GET', $minimums, 'indiv', $class, 'getFirmwareMinimums', $group);
                     $routes[] = self::_entry('POST', $minimums, 'update', $class, 'setFirmwareMinimum', $group);
+                    $profiles = $one . '/bios-profiles';
+                    $routes[] = self::_entry('GET', $profiles, 'indiv', $class, 'getBiosProfiles', $group);
+                    $routes[] = self::_entry('POST', $profiles, 'update', $class, 'saveBiosProfile', $group);
+                    $routes[] = self::_entry('GET', $profiles . '/revision', 'indiv', $class, 'getBiosProfileRevision', $group);
                 }
                 $routes = array_merge($routes, self::_actions($class, $group));
             }
@@ -808,7 +818,7 @@ final class V2Routes extends FOGBase
         foreach (array_keys(self::FILTER_KINDS) as $kind) {
             self::$_schemaNames[$kind . 'Filter'] = self::$_schemaNames[$kind . 'FilterOperators'] = true;
         }
-        foreach (self::EVENT_SCHEMAS as $name) {
+        foreach (array_merge(self::EVENT_SCHEMAS, V2OpenAPI::BIOS_PROFILE_SCHEMAS) as $name) {
             self::$_schemaNames[$name] = true;
         }
         // The live lists have no class, so their names are taken here.

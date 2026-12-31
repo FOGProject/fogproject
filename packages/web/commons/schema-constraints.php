@@ -729,6 +729,12 @@ return [
     // Require explicit removal before deleting a model with minimums so the
     // policy removal can be authorized and audited.
     ['child' => 'hardwareModelFirmwareMinimums', 'column' => 'hfmModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 32],
+    ['child' => 'hardwareModelBiosProfiles', 'column' => 'hbpModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 46],
+    ['child' => 'hardwareModelBiosProfileRevisions', 'column' => 'hbrProfileID', 'parent' => 'hardwareModelBiosProfiles', 'pcolumn' => 'hbpID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 46],
+    ['child' => 'biosProfileTasks', 'column' => 'bptTaskID', 'parent' => 'tasks', 'pcolumn' => 'taskID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 46],
+    ['child' => 'biosProfileTasks', 'column' => 'bptRevisionID', 'parent' => 'hardwareModelBiosProfileRevisions', 'pcolumn' => 'hbrID', 'class' => 'work', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 46],
+    ['child' => 'biosProfileObservations', 'column' => 'bpoHostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 46],
+    ['child' => 'biosProfileObservations', 'column' => 'bpoModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 46],
     // Keep an active capture's store until the capture has finished.
     ['child' => 'tasks', 'column' => 'taskCapturePathID', 'parent' => 'storageNodePaths', 'pcolumn' => 'snpID', 'class' => 'work', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 36],
     // The marked shares of a node, and the wish for each one

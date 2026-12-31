@@ -1971,6 +1971,13 @@ class HardwareModelManagement extends FOGPage
                 'generator' => function () {
                     $this->hardwaremodelRules();
                 }
+            ],
+            [
+                'name' => _('BIOS Profiles'),
+                'id' => 'hardwaremodel-bios-profiles-tab',
+                'generator' => function () {
+                    $this->_biosProfiles();
+                }
             ]
         ];
         // The Bundles tab (#3178) lists bundles, so it needs bundle.view.
@@ -2005,6 +2012,53 @@ class HardwareModelManagement extends FOGPage
         }
         $this->renderEditTabs($tabData, $this->obj);
     }
+
+    /** Render the model-local editor. Device-supplied values are data only. */
+    private function _biosProfiles(): void
+    {
+        $id = (int)$this->obj->get('id');
+        $data = \FOG\Util\BiosProfileCatalog::editor($id);
+        $labels = [
+            'new' => _('New profile'), 'snapshot' => _('Choose an observation'),
+            'unmanaged' => _('Not managed'), 'required' => _('Required'), 'optional' => _('Optional'),
+            'unknown' => _('Unknown'), 'read-only' => _('Read-only'),
+            'reported-writable' => _('Driver reports write access'), 'unsupported' => _('Unsupported'),
+            'incompatible' => _('Choose an observation for this profile’s exact firmware target.'),
+        ];
+        $mayEdit = self::mayPost('hardwaremodel', 'edit');
+        echo '<div id="hardwaremodel-bios-profiles" class="card" data-editor="'
+            . base64_encode(json_encode($data + ['labels' => $labels], JSON_THROW_ON_ERROR)) . '">';
+        echo self::makeFormTag(
+            '',
+            'hardwaremodel-bios-form',
+            self::makeTabUpdateURL('hardwaremodel-bios-profiles', $id),
+            'post',
+            'application/x-www-form-urlencoded',
+            true
+        );
+        echo '<div class="card-body"><div class="row g-3">';
+        echo '<div class="col-md-6"><label class="form-label" for="bios-profile-choice">'
+            . \Initiator::e(_('Profile')) . '</label><select class="form-select" id="bios-profile-choice"></select></div>';
+        echo '<div class="col-md-6"><label class="form-label" for="bios-profile-observation">'
+            . \Initiator::e(_('Capability observation')) . '</label><select class="form-select" id="bios-profile-observation"></select></div>';
+        echo '<div class="col-md-6"><label class="form-label" for="bios-profile-name">'
+            . \Initiator::e(_('Profile name')) . '</label><input class="form-control" id="bios-profile-name" maxlength="128" required'
+            . ($mayEdit ? '' : ' readonly') . '></div>';
+        echo '<div class="col-md-6"><div class="form-check pt-4"><input class="form-check-input" '
+            . 'type="checkbox" id="bios-profile-default"' . ($mayEdit ? '' : ' disabled') . '>'
+            . '<label class="form-check-label" for="bios-profile-default">' . \Initiator::e(_('Model default'))
+            . '</label></div></div></div>';
+        if (!$data['observations']) {
+            echo '<p class="mt-3">' . \Initiator::e(_('Run a BIOS Profile Read and Compare task on a host of this model to collect capabilities.')) . '</p>';
+        }
+        echo '<p class="mt-3" id="bios-profile-status" role="status"></p><div id="bios-profile-settings"></div>'
+            . '<input type="hidden" name="biosProfile" id="bios-profile-body"></div>';
+        if ($mayEdit) {
+            echo '<div class="card-footer clearfix"><button type="submit" class="btn btn-primary float-end" '
+                . 'id="bios-profile-save" disabled>' . \Initiator::e(_('Save revision')) . '</button></div>';
+        }
+        echo '</form></div>';
+    }
     /**
      * Submit the edit function.
      *
@@ -2032,6 +2086,21 @@ class HardwareModelManagement extends FOGPage
                                 ? null : (string)filter_input(INPUT_POST, 'firmwareMinimumVersion'),
                             (string)filter_input(INPUT_POST, 'firmwareMinimumFormat')
                         );
+                        return;
+                    case 'hardwaremodel-bios-profiles':
+                        $payload = (string)filter_input(INPUT_POST, 'biosProfile');
+                        $body = strlen($payload) <= 262144 ? json_decode($payload, false, 16) : null;
+                        if (!$body instanceof \stdClass) {
+                            throw new \InvalidArgumentException(_('Enter a valid BIOS profile revision.'), 400);
+                        }
+                        try {
+                            \FOG\Router\RouteBiosProfiles::saveBody((int)$this->obj->get('id'), $body);
+                        } catch (\RuntimeException $e) {
+                            if ($e->getCode() === 409) {
+                                throw new \FOG\Exception\EditConflict($e->getMessage());
+                            }
+                            throw $e;
+                        }
                         return;
                     case 'hardwaremodel-general':
                         $this->hardwaremodelGeneralPost();

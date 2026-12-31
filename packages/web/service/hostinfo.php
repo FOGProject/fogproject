@@ -657,6 +657,13 @@ try {
         // this one is not taken for it (#4443).
         $repFields['fogtaskid'] = (int)$Task->get('id');
     }
+    if ($TaskType->get('kernelArgs') === 'mode=biosprofile'
+        && $Task instanceof Task && \FOG\Util\BiosProfileTask::isBiosTask($Task)
+    ) {
+        $repFields['mode'] = 'biosprofile';
+        $repFields['type'] = '';
+        $repFields['isdebug'] = '';
+    }
     // The task a locally staged WinPE got this reply for. It posts the id at
     // the check-in, so it never checks in a task that replaced this one.
     if (!empty($localWinpe)) {

@@ -42,6 +42,7 @@ final class V2Handler extends FOGBase
         'list' => ['limit', 'cursor', 'filter', 'sort', 'fields'],
         'peerExport' => ['limit', 'cursor', 'observations', 'imageAssignments', 'snapinAssignments', 'hostSettings', 'printerAssignments'],
         'get' => ['fields'],
+        'getBiosProfileRevision' => ['revision'],
         'liveList' => ['limit', 'cursor', 'filter', 'sort', 'fields'],
     ];
     /**
@@ -55,6 +56,8 @@ final class V2Handler extends FOGBase
         'startTask',
         'removeAgentSeat',
         'setFirmwareMinimum',
+        'saveBiosProfile',
+        'queueBiosProfileTask',
         'uploadSnapinFiles',
         'importWim',
         'createWimEdition',

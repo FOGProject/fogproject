@@ -52,6 +52,7 @@ class TaskType extends FOGController
     const FIRMWARE_UPDATE = 30;
     const NETWORK_DISCOVERY = 31;
     const DBX_UPDATE = 32;
+    const BIOS_PROFILE_COMPARE = 33;
     const DEBUGTASKS = [
         self::DEBUG,
         self::MULTICAST,
