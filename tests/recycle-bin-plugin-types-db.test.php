@@ -854,7 +854,6 @@ $t->check('#3310: the unsupported row is not pointed back',
 // A delete that cannot read the keys of the plugin table would keep a copy
 // without its links. It must stop, and nothing may change (#4516).
 $pdo->exec('ALTER TABLE location DROP PRIMARY KEY, DROP COLUMN lPart, ADD PRIMARY KEY (lID)');
-$pdo->exec('UPDATE location SET lStorageNodeID=871 WHERE lID IN (873,876)');
 $rowsNow = static function () use ($pdo) {
     $rows = [];
     foreach (['nfsGroupMembers', 'location', 'deletedObjects'] as $table) {
@@ -870,26 +869,31 @@ $api = static function ($uri) use ($db, $plugRoot, $metadataFailure) {
         'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER
     ] + $metadataFailure, false);
 };
-$one = ['BIN_ID' => '871'] + $metadataFailure;
-$before = $rowsNow();
+// Each path has a node and a link of its own: a delete that goes on fails there
+// only, and does not make the next path answer 404.
+$nodeID = 880;
 foreach ([
-    'the page, one node' => [500, 'Failed to remove: plugin-keys-node', static function () use ($call, $one) {
-        return $call('pagedelete', $one);
+    'the page, one node' => [500, 'Failed to remove: plugin-keys-own', static function ($id) use ($call, $metadataFailure) {
+        return $call('pagedelete', ['BIN_ID' => (string)$id] + $metadataFailure);
     }],
-    'the page, selected nodes' => [406, 'server.database', static function () use ($call, $one) {
-        return $call('pagedeletemulti', $one, 'remitems[]=871&remitems[]=872');
+    'the page, selected nodes' => [406, 'server.database', static function ($id) use ($call, $metadataFailure) {
+        return $call('pagedeletemulti', ['BIN_ID' => (string)$id] + $metadataFailure, "remitems[]=$id&remitems[]=872");
     }],
-    'the unversioned API' => [406, 'server.database', static function () use ($api) {
-        return $api('/fog/storagenode/871');
+    'the unversioned API' => [406, 'server.database', static function ($id) use ($api) {
+        return $api('/fog/storagenode/' . $id);
     }],
-    'the v1 API' => [500, 'server.database', static function () use ($api) {
-        return $api('/fog/api/v1/storagenode/871');
+    'the v1 API' => [500, 'server.database', static function ($id) use ($api) {
+        return $api('/fog/api/v1/storagenode/' . $id);
     }],
-    'the v2 API' => [500, 'server.database', static function () use ($api) {
-        return $api('/fog/api/v2/storage-nodes/871');
+    'the v2 API' => [500, 'server.database', static function ($id) use ($api) {
+        return $api('/fog/api/v2/storage-nodes/' . $id);
     }]
 ] as $path => list($code, $text, $run)) {
-    $r = $run();
+    $pdo->exec('INSERT INTO nfsGroupMembers (ngmID,ngmMemberName,ngmGroupID,ngmRootPath,ngmFTPPath,ngmHostname,ngmUser) VALUES'
+        . " (" . ++$nodeID . ",'plugin-keys-own$nodeID',870,'/images','/images','node-$nodeID.example.test','fixture')");
+    $pdo->exec("INSERT INTO location (lID,lStorageNodeID) VALUES ($nodeID,$nodeID)");
+    $before = $rowsNow();
+    $r = $run($nodeID);
     $status("#4516: $path: a failed read of the plugin keys stops the delete", $code, $r);
     $t->check("#4516: $path: the answer is an error of the server", false !== strpos($r['body'], $text));
     $t->check("#4516: $path: the node, its links and Recently Deleted are unchanged", $before === $rowsNow());
