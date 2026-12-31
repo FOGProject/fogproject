@@ -54,6 +54,7 @@ final class V2Handler extends FOGBase
         'patch',
         'startTask',
         'removeAgentSeat',
+        'approve',
         'setFirmwareMinimum',
         'uploadSnapinFiles',
         'importWim',
@@ -166,7 +167,8 @@ final class V2Handler extends FOGBase
      * @param array     $route An entry of V2Routes::all().
      * @param int       $id    The id the path names, or 0.
      *
-     * @return array [status, body or null, header lines]
+     * @return array [status, body or null, header lines]. A body is an array,
+     *               or a stream that holds the JSON.
      */
     public static function handle(ReadScope $scope, array $route, $id)
     {
@@ -254,8 +256,10 @@ final class V2Handler extends FOGBase
 
                 return V2LiveList::answer($route, $id, $query, $node);
             case 'approve':
+                // The body is optional: an approval needs no host as a rule.
+                return V2Service::decide($id, 'approve', self::_noBody() ? null : RouteRequest::_requestObject());
             case 'deny':
-                return V2Service::decide($id, $route['op']);
+                return V2Service::decide($id, 'deny');
             case 'create':
                 if ($route['secret']) {
                     return V2Service::issue($class, RouteRequest::_requestObject());
@@ -317,6 +321,18 @@ final class V2Handler extends FOGBase
         }
     }
     /**
+     * Whether the request has no body.
+     *
+     * PHP gives php://input no bytes of a multipart form. That form is a body
+     * that is no object, and _requestObject() refuses the empty text.
+     *
+     * @return bool
+     */
+    private static function _noBody()
+    {
+        return '' === trim(RouteRequest::_rawRequestBody()) && empty($_POST) && empty($_FILES);
+    }
+    /**
      * Refuses the body of an operation that takes none: 400 when it is not an
      * object, 422 for each field. No body and an empty object are the same.
      *
@@ -326,9 +342,7 @@ final class V2Handler extends FOGBase
      */
     private static function _refuseBody()
     {
-        // PHP gives php://input no bytes of a multipart form. That form is no
-        // object, and _requestObject() refuses the empty text.
-        if ('' === trim(RouteRequest::_rawRequestBody()) && empty($_POST) && empty($_FILES)) {
+        if (self::_noBody()) {
             return;
         }
         $errors = [];
@@ -561,29 +575,32 @@ final class V2Handler extends FOGBase
         // One snapshot, so each tag is the one of the row beside it. It can
         // run again (#3799): the first use of a hook event writes its name,
         // and the database can refuse that write.
-        list($page, $rows) = self::$DB->retryTransaction(static function () use ($scope, $class, $only, $tagged) {
+        list($page, $body) = self::$DB->retryTransaction(static function () use ($scope, $class, $only, $tagged, $limit) {
             // listem() takes the route's own read from the scope once, so
             // each run reads with a copy.
             $page = RouteRead::listem(clone $scope, $class);
             $stored = (array)$page['data'];
+            $rest = [
+                'page' => [
+                    'limit' => (int)$limit,
+                    'returned' => count($stored),
+                    'total' => (int)$page['recordsFiltered'],
+                    'nextCursor' => $page['nextCursor'],
+                    'prevCursor' => $page['prevCursor'],
+                ],
+                'links' => [
+                    'next' => $page['nextUrl'],
+                    'prev' => $page['prevUrl'],
+                ],
+            ];
+            if ('agentenrollment' === $class) {
+                // Anyone can make these rows large (#4560).
+                return [$page, HTTPResponseCodes::spoolRows(V2Service::enrollments($stored, $only), $rest, V2Router::JSON)];
+            }
             $tags = $tagged ? V2Entity::tags($class, array_column($stored, 'id')) : [];
 
-            return [$page, V2Entity::rows($class, $stored, $only, $tags)];
+            return [$page, ['data' => V2Entity::rows($class, $stored, $only, $tags)] + $rest];
         });
-        $body = [
-            'data' => $rows,
-            'page' => [
-                'limit' => (int)$limit,
-                'returned' => count((array)$page['data']),
-                'total' => (int)$page['recordsFiltered'],
-                'nextCursor' => $page['nextCursor'],
-                'prevCursor' => $page['prevCursor'],
-            ],
-            'links' => [
-                'next' => $page['nextUrl'],
-                'prev' => $page['prevUrl'],
-            ],
-        ];
         RouteResponse::emitLinkHeader($page);
 
         return [HTTPResponseCodes::HTTP_SUCCESS, $body, []];

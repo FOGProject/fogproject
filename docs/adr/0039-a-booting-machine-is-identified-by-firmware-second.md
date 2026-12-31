@@ -115,6 +115,11 @@ sure, and only when told to.**
      feature, a MAC host whose stored serial proves that it is another machine
      does not count (`MachineIdentity::sharedAdapter()`). When no other MAC
      host is left, a pending host that the firmware names is the answer.
+   - A tie that nothing settles needs a person. For an agent enrollment, the
+     admin selects one of the tied hosts when they approve the request (#4510).
+     The server works out the tie again from the stored identity, under locks,
+     and stores no list of hosts. An agent with the directory feature cannot
+     be approved this way: its MACs must name one host first.
    - A failed read is no answer, and the log line says so. That includes a
      failed read of the MACs: it is never a majority for one host.
 
@@ -165,8 +170,8 @@ sure, and only when told to.**
    Each caller passes the values that it already decodes. Every other caller
    gets what it got before: an exception when a tied host has its primary MAC
    among them, and no host when they match by additional MACs only. The three
-   callers above ask for both as a `MacTie` (`$anyTie`). `HostReplace` catches
-   the first one: its MACs are good, and its own check then names the MAC that
+   callers above, and the FOS inventory post (decision 9), ask for both as a
+   `MacTie` (`$anyTie`). `HostReplace` catches the first one: its MACs are good, and its own check then names the MAC that
    another host has. The FOG Client must not get the second one: it goes on
    by its host name, and an exception would stop it from reporting a new
    adapter. A failed read while the MACs are counted is an exception for every
@@ -174,6 +179,27 @@ sure, and only when told to.**
 
    U-Boot needs no answer for a tie. Its `wget` sends one MAC, `${ethaddr}`,
    and `hmMAC` is unique, so one MAC never names two hosts.
+9. **The inventory after a registration finds the host of the registration**
+   (added 2026-12-30, #4522). FOS posts it with the MACs of the computer, not
+   with the MAC of the host. So a new computer with a generated MAC was
+   refused. `service/inventory.php` now decides the host first, in one place:
+
+   - The MACs name one host: that host. In `register`, when the reported serial
+     contradicts that host, the firmware decides (forum 18319).
+   - The MACs tie: `settleMacTie()`, as at registration.
+   - No host has a MAC: the firmware decides, in `enforce` and `register` only.
+
+   The firmware decides only with a unique match on a host that is not pending
+   and whose stored serial does not contradict the reported one. Else nothing
+   is written.
+
+   The maintenance check, the report token and the registration window then run
+   on that host only. Before, on a serial clash, those checks ran on the owner
+   of the MAC, and the inventory was then written to the other host. So a new
+   computer on the adapter of an old host was refused, and the adapter of a
+   fresh host opened an old one. A token of the owner of the adapter is no
+   proof for the other host. A failed read of the data that decides the host,
+   the task or the window refuses the post.
 
 ## Why log mode first
 

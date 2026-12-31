@@ -1440,8 +1440,11 @@ class IpxeBootMenu extends BootMenuBase
      *    firmware driver again, and would load itself forever. The word
      *    fog-netdriver is the command line of the second iPXE, which has it as
      *    the image <CMDLINE>. imgfree succeeds only when that image exists.
+     *    Else it prints "no such image", and iPXE has no silent test. So the
+     *    line before it says that the message is normal (#4575).
      *  - The image is freed on the good path too: iPXE gives every loaded
-     *    image to the kernel as an initrd.
+     *    image to the kernel as an initrd. With no name, imgfree frees every
+     *    image and prints nothing.
      *  - Never a shim: it loads the file that DHCP named, so it starts
      *    snponly.efi again, forever. ipxe.efi alone loads with Secure Boot on,
      *    because the first shim is still active.
@@ -1459,11 +1462,12 @@ class IpxeBootMenu extends BootMenuBase
             if ('' === $file || !self::_wantsNetworkDriver()) {
                 return false;
             }
-            $lines = ['#!ipxe', 'imgfree <CMDLINE> ||'];
+            $lines = ['#!ipxe', 'imgfree ||'];
             // The firmware driver. Another name is a driver of iPXE.
             if (in_array(self::requestParam('netchip'), ['SNP', 'NII', 'MNP'], true)) {
                 $lines = [
                     '#!ipxe',
+                    'echo A message about a missing image CMDLINE is normal here.',
                     'imgfree <CMDLINE> && goto fognetdriver ||',
                     'isset ${next-server} || goto fognetdriver',
                     'echo Loading ipxe.efi for this hardware model...',
@@ -8196,10 +8200,18 @@ class IpxeBootMenu extends BootMenuBase
      * its MAC to the host it was last on (forum 18319). Nothing is written,
      * neither the UUID nor a gap, and one line goes to the error log.
      *
+     * A pending host gets nothing. No login stands behind this request, and
+     * an agent that matches the stored identity of a pending host can be
+     * approved with no admin (#4509). The first boot after an admin approves
+     * the host fills the row.
+     *
      * @return void
      */
     private static function _recordBootIdentifiers()
     {
+        if (self::$Host->get('pending')) {
+            return;
+        }
         $reported = array_map(
             [SmbiosIdentity::class, 'canonicalize'],
             self::_requestedIdentity()
@@ -8313,7 +8325,7 @@ class IpxeBootMenu extends BootMenuBase
             $stored = SmbiosIdentity::canonicalize($Inventory->get($field));
             if ($stored === '') {
                 $write[$field] = $value;
-            } elseif (strcasecmp($stored, $value) !== 0) {
+            } elseif (!SmbiosIdentity::same($stored, $value)) {
                 error_log(
                     sprintf(
                         'FOG host identity: host "%s" (id %d) %s is "%s" in '

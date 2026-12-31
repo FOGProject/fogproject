@@ -141,7 +141,7 @@ final class V2Service extends FOGBase
             'createdBy' => V2Entity::READ_ONLY,
             'created' => V2Entity::READ_ONLY,
         ],
-        // The rows of RouteAgent::agentEnrollments(): never the request (csr)
+        // The rows of RouteAgent::pendingEnrollments(): never the request (csr)
         // or the certificate.
         'agentenrollment' => [
             'id' => V2Entity::READ_ONLY,
@@ -167,6 +167,12 @@ final class V2Service extends FOGBase
         'imagerestore' => ['generation'],
         'agentenrolltoken' => ['name', 'expires'],
     ];
+    /**
+     * The model fields that a list does not read. Anyone can send a request
+     * with 64 KB in the csr and in the identity (#4519). No answer shows the
+     * csr or the cert. enrollments() reads the identities in blocks.
+     */
+    const UNREAD = ['agentenrollment' => ['csr', 'cert', 'identity']];
     /**
      * The member of each create or action that answers a secret.
      */
@@ -304,10 +310,13 @@ final class V2Service extends FOGBase
      * @param string     $class The lowercased class.
      * @param array      $rows  The rows, keyed by the model's names.
      * @param array|null $only  The v2 names to answer, or null for all.
+     * @param array|null $room  The bytes left for the identities of a list of
+     *                          agent enrollments, full and cut. A list in
+     *                          blocks gives each block the same variable.
      *
      * @return array
      */
-    public static function shape($class, array $rows, $only = null)
+    public static function shape($class, array $rows, $only = null, &$room = null)
     {
         switch ($class) {
             case 'image':
@@ -361,21 +370,28 @@ final class V2Service extends FOGBase
                 }
                 break;
             case 'agentenrollment':
-                $ids = [];
+                // The size limits and the one query of the v1 list (#4519).
+                $conflicts = [];
+                $room = $room ?? [RouteAgent::ENROLLMENT_LIST, RouteAgent::ENROLLMENT_LIST];
                 foreach ($rows as $i => $one) {
-                    $identity = json_decode((string)$one['identity'], true);
-                    $rows[$i]['identity'] = (object)(is_array($identity) ? $identity : []);
-                    $rows[$i]['conflictHosts'] = RouteAgent::_enrollmentConflictHosts($one, $identity);
-                    $ids = array_merge($ids, array_column($rows[$i]['conflictHosts'], 'id'));
+                    $text = (string)$one['identity'];
+                    $identity = json_decode($text, true);
+                    $identity = is_array($identity) ? $identity : [];
+                    $conflicts[$i] = RouteAgent::_conflictMacs((string)$one['reason'], $identity);
+                    $rows[$i]['identity'] = (object)RouteAgent::_listedIdentity($text, $identity, $room[0], $room[1]);
                 }
-                $seen = V2Scope::visibleIds('host', $ids);
-                foreach ($rows as &$row) {
-                    $row['conflictHosts'] = array_values(
-                        array_filter(
-                            $row['conflictHosts'],
-                            static function (array $host) use ($seen) {
-                                return in_array((int)$host['id'], $seen, true);
-                            }
+                $named = RouteAgent::_enrollmentConflictHosts($conflicts);
+                $ids = [];
+                foreach ($named as $hosts) {
+                    $ids += $hosts;
+                }
+                $seen = array_flip(V2Scope::visibleIds('host', array_keys($ids)));
+                foreach ($rows as $i => $one) {
+                    // hostId is the bound host.
+                    $rows[$i]['conflictHosts'] = array_values(
+                        array_diff_key(
+                            array_intersect_key($named[$i] ?? [], $seen),
+                            [(int)$one['hostID'] => 0]
                         )
                     );
                 }
@@ -402,6 +418,37 @@ final class V2Service extends FOGBase
         }
 
         return $rows;
+    }
+    /**
+     * The objects of a list of agent enrollments, up to 100 at a time, with
+     * the identities that the list did not read (UNREAD, #4560).
+     *
+     * @param array      $rows The rows of the list, which are the ones that
+     *                         the caller may see.
+     * @param array|null $only The v2 names to answer, or null for all.
+     *
+     * @throws \PDOException When the identities cannot be read.
+     *
+     * @return \Generator
+     */
+    public static function enrollments(array $rows, $only)
+    {
+        $room = null;
+        foreach (array_chunk($rows, 100) as $some) {
+            $read = self::$DB->link()->prepare(
+                sprintf(
+                    'SELECT `aeID`, `aeIdentity` FROM `agentEnrollment` WHERE `aeID` IN (%s)',
+                    implode(', ', array_map('intval', array_column($some, 'id')))
+                )
+            );
+            $read->execute();
+            $texts = $read->fetchAll(\PDO::FETCH_KEY_PAIR);
+            foreach ($some as $i => $row) {
+                $some[$i]['identity'] = $texts[(int)$row['id']] ?? '';
+            }
+            unset($texts);
+            yield V2Entity::rows('agentenrollment', $some, $only, [], $room);
+        }
     }
     /**
      * The current generation of some images: id => generation.
@@ -607,13 +654,22 @@ final class V2Service extends FOGBase
      * The v1 service checks the host of the row, so it is asked first and a
      * row the caller may not see is not read here.
      *
-     * @param int    $id The id.
-     * @param string $op `approve` or `deny`.
+     * @param int         $id    The id.
+     * @param string      $op    `approve` or `deny`.
+     * @param object|null $given The decoded body of an approval, or null for
+     *                           none. V2Handler refuses the body of a denial.
      *
      * @return array [status, body, header lines]
      */
-    public static function decide($id, $op)
+    public static function decide($id, $op, $given = null)
     {
+        if (null !== $given) {
+            $errors = self::_closedBody($given, ['hostId' => ['integer']]);
+            if (count($errors)) {
+                throw V2Entity::refuse($errors);
+            }
+            RouteRequest::useBody((object)(isset($given->hostId) ? ['hostID' => $given->hostId] : []));
+        }
         try {
             $row = RouteAgent::agentEnrollmentDecide($id, $op);
         } catch (RouteProblem $e) {

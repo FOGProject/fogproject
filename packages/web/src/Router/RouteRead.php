@@ -189,13 +189,17 @@ final class RouteRead extends FOGBase
      * V2Entity::rows() strips them.
      *
      * @param array $classVars The class's reflected variables.
+     * @param array $unread    The fields that the list does not read.
      *
      * @return array
      */
-    private static function _modelColumns(array $classVars)
+    private static function _modelColumns(array $classVars, array $unread = [])
     {
         $columns = [];
         foreach ($classVars['databaseFields'] as $key => $column) {
+            if (in_array($key, $unread, true)) {
+                continue;
+            }
             $columns[] = ['db' => $column, 'dt' => $key];
         }
 
@@ -574,7 +578,8 @@ final class RouteRead extends FOGBase
             }
 
             if (null !== $v2List) {
-                $columns = $v2List['columns'] ?? self::_modelColumns($classVars);
+                $columns = $v2List['columns']
+                    ?? self::_modelColumns($classVars, V2Service::UNREAD[$classname] ?? []);
                 $tableID = $classVars['databaseFields']['id'];
             } else {
                 $columns = self::_listColumns(
@@ -3746,14 +3751,25 @@ final class RouteRead extends FOGBase
      */
     private static function _rawRows($sql)
     {
+        return self::_rowsOrNull($sql) ?? [];
+    }
+    /**
+     * Runs one read for a caller that must tell a failure from no rows.
+     *
+     * @param string $sql The query. Built here, never from a request.
+     *
+     * @return array|null The rows, or null when the read failed.
+     */
+    public static function _rowsOrNull($sql)
+    {
         $res = self::$DB->query($sql);
         if (false !== $res->error) {
-            return [];
+            return null;
         }
 
-        // A failed fetch makes get() answer false; (array)false is [false],
-        // a phantom row. `?: []` reads it as no rows.
-        return $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() ?: [];
+        // A failed fetch makes get() answer false.
+        $rows = $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        return is_array($rows) ? $rows : null;
     }
     /**
      * Builds a grid column whose formatter resolves a related object.
