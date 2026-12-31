@@ -80,6 +80,126 @@ sure, and only when told to.**
    registered", the same answer a known MAC gets: the machine is that
    host with a new NIC. `SmbiosIdentity::registrationAction()` holds the
    gating so it is provable with three integers.
+8. **MACs that tie between hosts are settled by the firmware, or by a
+   person** (added 2026-12-30, #4506). The network card of a laptop is the
+   primary MAC of one host, and the card of its dock is the primary MAC of
+   another. Each host then has one MAC, so the MACs name no host. Boot and
+   registration used to stop there, in every mode. The agent enrollment read
+   it as an unknown computer, or took the host of the firmware.
+
+   Two hosts can also have only an additional MAC each, for example two
+   shared adapters. That used to read as no host at boot, and registration
+   answered with the host of the first MAC. It is a tie too.
+
+   `HostManager::getHostByMacAddresses()` throws `MacTie` for this, and
+   `HostManager::settleMacTie()` decides. The boot menu, registration and the
+   agent enrollment call it. An agent with the directory feature has its own
+   resolver, `MachineIdentity::resolve()`. It takes the firmware's host when
+   the MACs tie on that host, or name it by majority. A firmware host that
+   the MACs outvote is a conflict. The MACs of several hosts never decide
+   there without the firmware.
+
+   - `log`: a unique match on one of the tied hosts is the answer. The MACs
+     give no answer here that the firmware could overrule. A match on another
+     host is no answer.
+   - `enforce` and `register`: a unique match wins, as in decision 3. At
+     registration that host also gets the free MACs, as in decision 7, when no
+     host has the first MAC of the list and the tie is of additional MACs only.
+   - `off`: the firmware is not read, so there is no answer.
+   - In every mode, a match whose stored serial contradicts the reported one
+     is no answer. A copied UUID names a host that the computer is not. This
+     rule is for a tie only: decision 3 does not change.
+   - A pending host never settles a tie, in both resolvers: anybody can make
+     one through the public enrollment, with a serial of their choice. One
+     case is not a tie, as before #4506: for an agent with the directory
+     feature, a MAC host whose stored serial proves that it is another machine
+     does not count (`MachineIdentity::sharedAdapter()`). When no other MAC
+     host is left, a pending host that the firmware names is the answer.
+   - A tie that nothing settles needs a person. For an agent enrollment, the
+     admin selects one of the tied hosts when they approve the request (#4510).
+     The server works out the tie again from the stored identity, under locks,
+     and stores no list of hosts. An agent with the directory feature cannot
+     be approved this way: its MACs must name one host first.
+   - A failed read is no answer, and the log line says so. That includes a
+     failed read of the MACs: it is never a majority for one host.
+
+   A computer can also be a new one that uses shared adapters. This is for a
+   tie of additional MACs only, with no answer that counts. A pending MAC of a
+   host is not free.
+
+   - In `register`, the computer is proven new when no host matches the
+     firmware and the reported serial contradicts every tied host. A tied host
+     with no usable serial proves nothing. Boot shows the menu of an
+     unregistered computer. Registration makes a new host, as for one shared
+     adapter (forum 18319), and stores the firmware with it.
+
+     Before #4506, a serial that contradicted only the host of the first MAC
+     was enough. So a computer that `register` took as new is now refused when
+     another tied host has no stored serial. An administrator then runs an
+     inventory on that host, which stores its serial, or removes the MAC of the
+     shared adapter from it. The computer can then register.
+   - Without that proof, registration makes a new host only when no host has
+     the first MAC of the list. FOS sends its interfaces in the order of the
+     kernel. When a tied host has the first MAC, registration refuses: the
+     computer can be that host with a new network card, and it would then have
+     two records.
+   - Without that proof, boot shows the menu when any MAC of the list is free.
+     Boot makes no host, so the order does not matter.
+
+   The new host gets the free MACs, or a generated MAC when there is none. The
+   other MACs stay with their hosts.
+
+   The agent does not have this rule: it waits for a person.
+
+   With no answer, a person corrects the MACs. Boot shows a message for 15
+   seconds, with no menu, no task and no host name, and then leaves by the
+   exit type of the server: a computer that boots from the network first must
+   still reach its own disk. Registration refuses. The agent gets a pending
+   request with the reason `identity-conflict`, which no token, deploy window
+   or peer approves. One log line names the tied hosts and what decided.
+
+   For the agent, a firmware match outside the tie is a conflict in every
+   mode, and the request is stored with no host. Where one MAC host and one
+   firmware host differ, with no tie, the request still names the firmware's
+   host. There is one exception, and it is also the only case where `log`
+   accepts a host outside the tie: when the serials prove that every tied
+   host is another machine, the firmware's host is the answer (shared
+   adapters, forum 18319).
+
+   The decision is still not in `getHostItem()`, for the reason in decision 4.
+   Each caller passes the values that it already decodes. Every other caller
+   gets what it got before: an exception when a tied host has its primary MAC
+   among them, and no host when they match by additional MACs only. The three
+   callers above, and the FOS inventory post (decision 9), ask for both as a
+   `MacTie` (`$anyTie`). `HostReplace` catches the first one: its MACs are good, and its own check then names the MAC that
+   another host has. The FOG Client must not get the second one: it goes on
+   by its host name, and an exception would stop it from reporting a new
+   adapter. A failed read while the MACs are counted is an exception for every
+   caller.
+
+   U-Boot needs no answer for a tie. Its `wget` sends one MAC, `${ethaddr}`,
+   and `hmMAC` is unique, so one MAC never names two hosts.
+9. **The inventory after a registration finds the host of the registration**
+   (added 2026-12-30, #4522). FOS posts it with the MACs of the computer, not
+   with the MAC of the host. So a new computer with a generated MAC was
+   refused. `service/inventory.php` now decides the host first, in one place:
+
+   - The MACs name one host: that host. In `register`, when the reported serial
+     contradicts that host, the firmware decides (forum 18319).
+   - The MACs tie: `settleMacTie()`, as at registration.
+   - No host has a MAC: the firmware decides, in `enforce` and `register` only.
+
+   The firmware decides only with a unique match on a host that is not pending
+   and whose stored serial does not contradict the reported one. Else nothing
+   is written.
+
+   The maintenance check, the report token and the registration window then run
+   on that host only. Before, on a serial clash, those checks ran on the owner
+   of the MAC, and the inventory was then written to the other host. So a new
+   computer on the adapter of an old host was refused, and the adapter of a
+   fresh host opened an old one. A token of the owner of the adapter is no
+   proof for the other host. A failed read of the data that decides the host,
+   the task or the window refuses the post.
 
 ## Why log mode first
 
@@ -129,8 +249,8 @@ toggle and a revert.
 - A machine whose NIC was replaced keeps its host record on re-registration
   under `enforce`, instead of becoming a duplicate.
 - The error log gains two new line shapes, both prefixed `FOG host
-  identity`. Documentation for the setting should point administrators at
-  them.
+  identity`. Decision 8 adds a third. Documentation for the setting should
+  point administrators at them.
 - `HostManager::getHostByUuidAndSerial()` keeps its signature (gaining an
   optional asset tag) and now works. Its only historical caller was a
   comment.

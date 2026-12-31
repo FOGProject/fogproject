@@ -255,7 +255,7 @@ $rows = [
         [['host.view'], 'no row']
     ]],
     ['host', 'pendingAgents', 'HostManagement', 'pendingAgents', [
-        [['*'], 'danger deny=Deny selected, secondary approve=Approve selected | '],
+        [['*'], 'danger deny=Deny selected, secondary approve=Approve selected [selectHost=Select host] | '],
         [['host.view'], 'no row']
     ]],
     ['host', 'agentTokens', 'HostManagement', 'agentTokens', [

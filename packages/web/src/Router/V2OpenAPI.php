@@ -574,6 +574,7 @@ final class V2OpenAPI extends FOGBase
             'patch' => $name . 'Patch',
             'startTask' => $name . 'TaskStart',
             'removeAgentSeat' => 'AgentSeatRemoval',
+            'approve' => 'AgentEnrollmentApproval',
             'setFirmwareMinimum' => 'FirmwareMinimumChange',
             'importWim' => 'ImageWimImport',
             'createWimEdition' => 'ImageWimEditionCreate',
@@ -582,7 +583,8 @@ final class V2OpenAPI extends FOGBase
         ];
         if (isset($bodies[$op])) {
             $operation['requestBody'] = [
-                'required' => true,
+                // Only a request with no host needs one.
+                'required' => 'approve' !== $op,
                 'content' => self::_json(['$ref' => '#/components/schemas/' . $bodies[$op]]),
             ];
         }
@@ -1983,6 +1985,18 @@ final class V2OpenAPI extends FOGBase
                     ],
                 ],
                 ['os']
+            ),
+            'AgentEnrollmentApproval' => self::_object(
+                [
+                    'hostId' => [
+                        'type' => 'integer',
+                        'description' => 'The host of the computer, for a request that has no host because its MAC '
+                            . 'addresses belong to several hosts. It must be one of these hosts, or the one host '
+                            . 'that matches now. Leave it out for a request that has a host.',
+                        'example' => 42,
+                    ],
+                ],
+                []
             ),
             'AgentEnrollmentDecision' => self::_object(
                 [

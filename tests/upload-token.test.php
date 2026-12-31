@@ -336,6 +336,16 @@ class UploadTokenFakeSsh
     {
     }
 
+    public function lastFailure()
+    {
+        return '';
+    }
+
+    public function failureText(string $text): string
+    {
+        return $text;
+    }
+
     public function exists($p)
     {
         return isset($this->fs[$p]);
@@ -434,6 +444,70 @@ list($ok, $ssh) = $runPrep(['/images/dev-https' => 040755, $dir => 040777, $dir 
 $t->check('a symlink in the folder gives no token, and is not followed', !$ok && [] === $ssh->unlinked);
 list($ok, $ssh) = $runPrep(['/images/dev-https' => 040755, $dir => 040777, $dir . '/sub' => 040755]);
 $t->check('a directory in the folder gives no token', !$ok && [] === $ssh->unlinked);
+
+// #4504: FOS then captures over NFS and says nothing, so the log says why.
+$whole = ['/images/dev-https' => 040755, $dir => 040777];
+foreach ([
+    'the folder could not be listed' => [$whole, ['listFails' => true]],
+    'the folder holds something that is not a file' => [$whole + [$dir . '/link' => 0120777], []],
+    'an old file could not be deleted' => [$whole + [$dir . '/b.img' => 0100664], ['failUnlink' => 'b.img']],
+] as $why => $run) {
+    $log = FogTestHarness::errorLogOf(static function () use ($runPrep, $run) {
+        $runPrep($run[0], $run[1]);
+    });
+    $t->check(
+        "a folder that is not ready is logged once, with the node and the reason ($why): " . json_encode($log),
+        ["Capture over HTTPS is off for this task: the staging folder on storage node 7 is not ready: $why"] === $log
+    );
+}
+foreach ([
+    'login' => 'the node refused the SSH login',
+    'connect' => 'no SSH connection (the node did not answer, or PHP has no ssh2 extension)',
+    'hostkey' => 'the host key is not the approved one',
+    'throws' => 'no route to the node'
+] as $how => $why) {
+    UploadTokenProbe::useSsh(new class($how) extends UploadTokenFakeSsh {
+        /** @var string */
+        private $_how;
+
+        public function __construct($how)
+        {
+            $this->_how = $how;
+        }
+
+        public function connect($a, $port)
+        {
+            if ('throws' === $this->_how) {
+                throw new \RuntimeException('no route to the node');
+            }
+            return false;
+        }
+
+        public function lastFailure()
+        {
+            return $this->_how;
+        }
+
+        // As FOGSSH: its own text for a host key only.
+        public function failureText(string $text): string
+        {
+            return 'hostkey' === $this->_how ? 'the host key is not the approved one' : $text;
+        }
+    });
+    $log = FogTestHarness::errorLogOf(static function () use ($prepNode) {
+        UploadToken::prepareFolder($prepNode, '001122334455');
+    });
+    $t->check(
+        "a connection that fails ($how) is logged with its own cause: " . json_encode($log),
+        1 === count($log) && $why === substr($log[0], -strlen($why)) && false !== strpos($log[0], 'storage node 7 is not ready: ')
+    );
+}
+$real = new \ReflectionClass(\FOG\Net\FOGSSH::class);
+$t->check('FOGSSH has the methods that this fake has', $real->hasMethod('lastFailure') && $real->hasMethod('failureText'));
+$log = FogTestHarness::errorLogOf(static function () use ($runPrep, $whole) {
+    $runPrep($whole);
+});
+$t->check('a folder that is ready writes no line', [] === $log);
 
 // hostinfo.php: the order and the ask.
 $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/service/hostinfo.php');

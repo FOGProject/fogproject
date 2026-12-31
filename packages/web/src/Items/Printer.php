@@ -14,7 +14,6 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
-use FOG\Managers\PrinterAssociationManager;
 use FOG\Router\Route;
 
 /**
@@ -196,39 +195,6 @@ class Printer extends FOGController
             ['printerID' => $this->get('id')],
             'hostID'
         );
-    }
-    /**
-     * Update the default printer for the host.
-     *
-     * @param int  $hostid the host id to update for.
-     * @param bool $onoff  if the printer is on or off.
-     *
-     * @return object
-     */
-    public function updateDefault($hostid, $onoff)
-    {
-        $find = ['printerID' => $this->get('id')];
-        $AllHostsPrinter = Route::getIds(
-            'printerassociation',
-            $find
-        );
-        (new PrinterAssociationManager())
-            ->update(
-                [
-                    'id' => $AllHostsPrinter,
-                    'isDefault' => 0
-                ]
-            );
-        (new PrinterAssociationManager())
-            ->update(
-                [
-                    'hostID' => $onoff,
-                    'printerID' => $this->get('id')
-                ],
-                '',
-                ['isDefault' => 1]
-            );
-        return $this;
     }
     /**
      * Whether the type is one of TYPES.

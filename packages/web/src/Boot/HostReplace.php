@@ -20,6 +20,7 @@ use FOG\Auth\LoginRateLimit;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
 use FOG\Base\SmbiosIdentity;
+use FOG\Exception\MacTie;
 use FOG\Items\Host;
 use FOG\Items\Inventory;
 use FOG\Items\TaskType;
@@ -438,6 +439,10 @@ class HostReplace extends FOGBase
     {
         try {
             $macs = self::getHostItem(false, true, true, true);
+        } catch (MacTie $e) {
+            // The MACs are good. _assertMacsFree() names the one that
+            // another host owns.
+            $macs = self::$requestMacs;
         } catch (\Throwable $e) {
             $macs = [];
         }
@@ -520,13 +525,16 @@ class HostReplace extends FOGBase
         $params = [':id' => (int)$hostID];
         $or = [];
         $i = 0;
-        foreach ($filter as $field => $value) {
+        // Both forms: an earlier version stored the HTML-escaped one (#4546).
+        foreach (SmbiosIdentity::storedForms($filter) as $field => $forms) {
             if (!isset(self::IDENTITY_COLUMNS[$field])) {
                 continue;
             }
-            $or[] = '`' . self::IDENTITY_COLUMNS[$field] . '` = :f' . $i;
-            $params[':f' . $i] = (string)$value;
-            $i++;
+            foreach ((array)$forms as $value) {
+                $or[] = '`' . self::IDENTITY_COLUMNS[$field] . '` = :f' . $i;
+                $params[':f' . $i] = (string)$value;
+                $i++;
+            }
         }
         if (!count($or)) {
             return false;

@@ -294,11 +294,19 @@ final class TokenIssueForm
      * @param int|null $issuerID Who creates the client.
      *
      * @return array ['scopes' => array] to go on, or ['error' => string]
-     *               for a 400.
+     *               for a 400, with 'code' for another status.
      */
     public static function clientScopesFor($ownerID, $mode, array $picked, $issuerID = null)
     {
         if (self::MODE_FULL === $mode) {
+            // The list is stored once. Without the task types it would miss
+            // them for good, and the create would answer success (#4504).
+            if (null === Authorization::readTaskTypes()) {
+                return [
+                    'error' => self::refusal(APIToken::TYPES_UNREAD),
+                    'code' => self::refusalCode(APIToken::TYPES_UNREAD)
+                ];
+            }
             $scopes = APIToken::clientFullScopes((int)$ownerID, $issuerID);
             if (count($scopes) < 1) {
                 return [
@@ -613,6 +621,9 @@ final class TokenIssueForm
             return _('FOG_API_TOKEN_MAX_DAYS could not be read from the '
                 . 'database, so no token was issued. Try again.');
         }
+        if (APIToken::TYPES_UNREAD === $token) {
+            return _('The task types could not be read, so nothing was saved. Try again.');
+        }
         return null;
     }
 
@@ -622,11 +633,11 @@ final class TokenIssueForm
      * @param mixed $token The return value of generate().
      *
      * @return int 403 for the subset backstop, 500 for a maximum lifetime
-     *             that could not be read, else 400.
+     *             or task types that could not be read, else 400.
      */
     public static function refusalCode($token)
     {
-        if (APIToken::LIMIT_UNREAD === $token) {
+        if (in_array($token, [APIToken::LIMIT_UNREAD, APIToken::TYPES_UNREAD], true)) {
             return 500;
         }
         return APIToken::SUBSET_NOT_HELD === $token ? 403 : 400;

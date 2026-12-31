@@ -209,7 +209,7 @@ final class RouteJoining extends FOGBase
             && count(Host::parseMacList((array)$vars->macs)) > 0
             && count($classes->data) > 1
         ) {
-            throw new DuplicateKey('hostMAC', 'hmMAC', ['hmMAC'], ['macs']);
+            throw DuplicateKey::hostMac('macs');
         }
         // A rename or a description change of sites the caller may not
         // manage is refused once, for every site the loop below will save,

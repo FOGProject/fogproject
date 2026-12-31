@@ -829,11 +829,8 @@ abstract class FOGReplicator extends FOGService
         $this->_banner(_('Group'));
         $itemIDs = $this->_enabledItemIDs();
         if (count($itemIDs ?: []) < 1) {
-            // Short-circuit before the association count. Asking for
-            // `IN ()` is not a thing: an empty array filter falls through
-            // to `field = ''` in the manager, which happens to answer zero
-            // for an integer column and so gave the right result for the
-            // wrong reason.
+            // Short-circuit before the association count, which is zero for
+            // an empty list and so is not needed.
             self::outall(
                 sprintf(
                     ' | %s.',

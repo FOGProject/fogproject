@@ -34,7 +34,8 @@
     serverSide: false,
     reloadAfterCreate: true,
     reloadAfterDelete: true,
-    noun: 'boot media'
+    // A row is a set of files, and "boot medias" is not a word (#4518).
+    noun: 'boot media set'
   });
 
   // Bound after registerListPage(), which clears the handlers of the dialog.

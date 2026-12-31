@@ -1537,8 +1537,7 @@ class TaskManagement extends FOGPage
                     )
                 )
             );
-            // An empty id list must never reach a filter: it could match
-            // all rows. Nothing selected has nothing to retry.
+            // Nothing selected has nothing to retry.
             if (count($hostIDs) < 1) {
                 throw new \Exception(
                     _('None of the selected hosts can be retried.'),
@@ -2950,7 +2949,7 @@ class TaskManagement extends FOGPage
         $taskIDs = array_values(
             array_unique(array_merge($assocTaskIDs, $linkedTaskIDs))
         );
-        // An empty id list must never reach a filter: it could match all rows.
+        // With no task id the query is not needed.
         $tasks = count($taskIDs) > 0
             ? (array)Route::getList('task', ['id' => $taskIDs])
             : [];

@@ -19030,7 +19030,7 @@ msgid "Restore this version"
 msgstr "このバージョンを復元"
 
 #, php-format
-msgid "Restore this version of %s? The script on the storage node is replaced, and any unsaved changes in the editor are lost."
+msgid "Restore this version of %s? The script on the FOG server is replaced, and any unsaved changes in the editor are lost."
 msgstr ""
 
 #, fuzzy
@@ -29148,6 +29148,9 @@ msgstr "このリリースには対応するカーネルがありません。"
 msgid "This releases the account. After that, the next person who signs in with this username can get this account, with its roles. The API tokens of the account stay valid."
 msgstr ""
 
+msgid "This request names another host now. Load the page again and check it."
+msgstr ""
+
 #, fuzzy
 msgid "This reservation does not exist."
 msgstr "ファイルが存在しません"
@@ -32242,6 +32245,10 @@ msgstr "後"
 
 msgid "agent"
 msgstr "エージェント"
+
+#, fuzzy
+msgid "agent certificate issuance is not configured"
+msgstr "取得元のピンは確認されていません。"
 
 msgid "ago"
 msgstr "前"

@@ -389,7 +389,7 @@ class NodeRegisterEndpoint extends FOGBase
                 continue;
             }
             try {
-                $sealedPass = StoredSecret::seal($pass);
+                $sealedPass = StoredSecret::seal($pass, 'nfsGroupMembers.ngmPass');
             } catch (\InvalidArgumentException $e) {
                 return [400, 'the password is sealed text this server cannot open'];
             }

@@ -444,6 +444,19 @@ namespace {
             '#!no MAC ' . $mac . ' belongs to another host.' === $body && $s === $state()
         );
     }
+    // Two MACs, each the primary MAC of another host: a tie (#4506).
+    $reset();
+    $tieMac = '02:00:00:00:49:b2';
+    $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (4, '$tieMac', 1)");
+    $f = $base();
+    $f['mac'] = $otherMac . '|' . $tieMac;
+    $s = $state();
+    $body = $preview($f);
+    $t->check(
+        "(f) MACs that tie between two other hosts are refused, naming one of them: $body",
+        1 === preg_match("/^#!no MAC ($otherMac|$tieMac) belongs to another host\.$/", $body) && $s === $state()
+    );
+    $pdo->exec("DELETE FROM `hostMAC` WHERE `hmMAC` = '$tieMac'");
     $reset();
     $f = $base();
     $f['mac'] = $oldMacs[0] . '|' . $newMacs[0];
@@ -481,6 +494,22 @@ namespace {
         '(g) the same memory with the same system serial is refused: ' . $body,
         "#!no This computer's firmware matches another host." === $body
     );
+    // A serial that an earlier version stored HTML-escaped (#4546).
+    foreach (['A&amp;B-9' => true, 'A&B-9' => true, 'A&amp;amp;B-9' => false] as $stored => $refused) {
+        $pdo->exec('UPDATE `inventory` SET `iSysserial` = ' . $pdo->quote($stored) . " WHERE `iSysserial` = 'OTHER-SER'");
+        $f = $base();
+        $f['sysserial'] = 'A&B-9';
+        // The shared tag would find the row without the serial.
+        $f['caseasset'] = '';
+        $body = $preview($f);
+        $t->check(
+            "(g) the serial A&B-9, stored as $stored on another host: " . $body,
+            $refused
+                ? "#!no This computer's firmware matches another host." === $body
+                : 0 === strpos($body, '#!ok')
+        );
+        $pdo->exec("UPDATE `inventory` SET `iSysserial` = 'OTHER-SER' WHERE `iSysserial` = " . $pdo->quote($stored));
+    }
     $f = $base();
     $f['sysuuid'] = '';
     $f['sysserial'] = '';

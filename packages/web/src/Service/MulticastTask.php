@@ -1728,6 +1728,15 @@ class MulticastTask extends FOGService
                 $archive = $this->_MultiSess->archivedSource($this->_intNodeID, 0, true);
                 $this->_strImage = self::_archiveDirectory($archive);
             } catch (DeployRefused $error) {
+                // The manager only says that the session failed to start.
+                self::outall(
+                    ' | ' . sprintf(
+                        _('Session %1$d (%2$s) cannot start: %3$s'),
+                        $this->getID(),
+                        $this->getName(),
+                        self::stripQueryDebug(($error->getPrevious() ?? $error)->getMessage())
+                    )
+                );
                 return false;
             }
             $this->_applyArchive($archive['settings']);

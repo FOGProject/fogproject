@@ -306,6 +306,8 @@ $t->check(
 // UTC storage. Only the agents have a stored time.
 $pdo->exec("INSERT INTO `storageEpoch` (`seBoundary`, `seZone`, `seDbZone`, `seSchema`) VALUES ('2020-01-01 00:00:00', 'Pacific/Kiritimati', '', 396)");
 FogTestHarness::setStatic('FOG\\Base\\StorageEpoch', '_row', false);
+// The read before found no row, and the next one waits (#4535).
+FogTestHarness::setStatic('FOGBase', '_nextRead', []);
 $count = static function ($family) {
     return metricsFlat(Metrics::count(8)[$family] ?? null);
 };

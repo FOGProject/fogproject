@@ -4389,7 +4389,7 @@ class FOGConfigurationPage extends FOGPage
                 // save error, not a 500.
                 if (StoredSecret::isSecretSetting($name)) {
                     try {
-                        $set = StoredSecret::seal((string)$set);
+                        $set = StoredSecret::seal((string)$set, (string)$name);
                     } catch (\InvalidArgumentException $e) {
                         throw new \Exception($name . ' ' . $e->getMessage());
                     }
