@@ -422,8 +422,8 @@ class Registration extends FOGBase
      * What the person at the computer reads when a registration ends.
      *
      * A primary MAC that another host has is a refusal of its own (#4508). A
-     * host that stays, because another request uses it, is named in the audit
-     * row, and the person reads that it is there.
+     * host that Host::removeHalfMade() left is named in the audit row, and the
+     * person reads that it is there.
      *
      * @param \Exception $e what ended it
      *
@@ -442,7 +442,7 @@ class Registration extends FOGBase
                 (int)self::$Host->get('id'),
                 (string)self::$Host->get('name')
             );
-            $text .= ' ' . _('The new host stays, because another request uses it. Check it in the host list.');
+            $text .= ' ' . self::$Host->keptHalfMadeText();
         }
         return $text;
     }

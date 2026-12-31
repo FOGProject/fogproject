@@ -22,6 +22,8 @@
  *
  * Needs FOG_TEST_DSN. Skips without it. The database name carries the pid.
  *
+ * FOG_TEST_SERIAL: races two connections for the lock of a host; CPU load from tests running beside it makes the timing flaky.
+ *
  * Usage: FOG_TEST_DSN=... php tests/registration-keeps-mac-owner-db.test.php
  * Exit status 0 = pass, 1 = fail.
  */
@@ -131,7 +133,7 @@ $readFails = static function ($match) {
 $insert = '/INSERT INTO `hostMAC`/';
 $done = 'Done, without imaging!';
 $taken = 'Registration stopped: another host has the MAC address of this computer.';
-$stays = ' The new host stays, because another request uses it. Check it in the host list.';
+$stays = ' The new host stays, because FOG could not remove it safely. Check it in the host list.';
 $rival = enrollMacHost($pdo, 'rival', 0, [$mac()]);
 
 foreach (['_quickReg', '_quickRegAuto', '_fullReg'] as $method) {

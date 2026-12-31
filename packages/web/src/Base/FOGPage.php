@@ -7483,7 +7483,7 @@ abstract class FOGPage extends FOGBase
                     if ($Item instanceof Host && $Item->isKeptHalfMade()) {
                         // The new host is in the database all the same.
                         $rowSaved = true;
-                        $rowError .= ' ' . _('The new host stays, because another request uses it. Check it in the host list.');
+                        $rowError .= ' ' . $Item->keptHalfMadeText();
                     }
                     $line = sprintf(
                         "%s #%s: %s\n",

@@ -128,15 +128,10 @@ class RegisterClient extends FOGClient
                     (int)self::$Host->get('id'),
                     (string)self::$Host->get('name')
                 );
-                // Only after the save: addMAC() writes the hostMAC rows at
-                // once with the id the object holds, and before save() a new
-                // host holds none, so insertBatch()'s foreign-key guard threw
-                // and the whole registration died -- silently, because the
-                // client protocol answers an uncaught error with an empty
-                // 200. That made a multi-NIC machine unable to register at
-                // all while a single-NIC one worked. The primary is
-                // unaffected -- addPriMAC() stages it and save() writes it
-                // once the id exists.
+                // Only after the save: addMAC() writes each hostMAC row at
+                // once with the id of the host, and a new host has none
+                // before its save. The primary is unaffected: addPriMAC()
+                // stages it, and save() writes it once the id exists.
                 // A MAC that another host has stays there (keepMacOwners()).
                 try {
                     self::$Host->addMAC((array)$MACs);
@@ -242,9 +237,9 @@ class RegisterClient extends FOGClient
     /**
      * The answer for a new host that did not store as a whole.
      *
-     * The client asks again at its next check-in. A host that stays, because
-     * another request uses it (Host::removeHalfMade()), is found then by its
-     * name or its MAC. The audit row names it.
+     * The client asks again at its next check-in. A host that
+     * Host::removeHalfMade() left is found then by its name or its MAC. The
+     * audit row names it.
      *
      * @param string $why the reason, for the audit row
      *
@@ -253,7 +248,7 @@ class RegisterClient extends FOGClient
     private static function _notRegistered($why)
     {
         if (self::$Host->isKeptHalfMade()) {
-            $why .= '; the host stays, another request uses it';
+            $why .= '; the host stays, it could not be removed safely';
             Audit::identify(
                 'host',
                 (int)self::$Host->get('id'),

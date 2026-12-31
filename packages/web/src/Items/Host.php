@@ -19,6 +19,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
+use FOG\Db\PDODB;
 use FOG\Exception\DeployRefused;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\ServerFault;
@@ -2794,46 +2795,55 @@ class Host extends FOGController
      * No deadlock: this holds nothing while it waits for the host, and then
      * it touches only rows of its own. For the same reason it does not call
      * destroy(), whose deletes can read the uncommitted row of a request that
-     * waits for this lock. The foreign keys take the other rows. The MACs go
-     * by hand, for a server without the keys: a MAC left behind would refuse
-     * the next registration.
+     * waits for this lock. The MACs go with the host: a MAC left behind would
+     * refuse the next registration. Once that is committed, _announceRemoved()
+     * does the rest of destroy(): the events, and the other rows of a server
+     * without the foreign keys.
      *
      * It does not name the host in the audit row of the request, which stays
      * about what it was about.
      *
-     * In a transaction it writes nothing: no other request sees the host, and
-     * the caller has to roll back.
+     * In a transaction, no other request sees the host, so there is nothing to
+     * check. It deletes the host all the same: the caller can go on and commit
+     * (an import in the transaction of a remote pull). The rest runs after the
+     * COMMIT, and not after a rollback: that host never was.
      *
      * A failure is logged and not thrown, and keeps the host: a spare host
-     * does less harm than a lost one.
+     * does less harm than a lost one. In a transaction it is thrown, because
+     * the transaction is not good any more.
+     *
+     * @throws \Exception when the delete fails in a transaction
      *
      * @return bool whether the host is gone; its id is 0 then
      */
     public function removeHalfMade()
     {
         $id = (int)$this->get('id');
+        if ($id < 1) {
+            return true;
+        }
+        $inTransaction = self::$DB->hasActiveTransaction();
         $used = '';
-        $remove = false;
         try {
-            $remove = $id > 0 && !self::$DB->hasActiveTransaction();
-            if ($remove) {
-                self::$DB->retryTransaction(function () use ($id, &$used) {
-                    $used = $this->_usedBy($id);
-                    if ('' !== $used) {
-                        return;
-                    }
-                    foreach ($this->_ownRows['hostMAC'] ?? [] as $mac) {
-                        // Not when an admin moved it to another host by now.
-                        self::$DB->query(
-                            'DELETE FROM `hostMAC` WHERE `hmMAC` = :mac AND `hmHostID` = :id',
-                            [],
-                            [':mac' => $mac, ':id' => $id]
-                        );
-                    }
-                    self::$DB->query('DELETE FROM `hosts` WHERE `hostID` = :id', [], [':id' => $id]);
-                });
-            }
+            self::$DB->retryTransaction(function () use ($id, $inTransaction, &$used) {
+                $used = $inTransaction ? '' : $this->_usedBy($id);
+                if ('' !== $used) {
+                    return;
+                }
+                foreach ($this->_ownRows['hostMAC'] ?? [] as $mac) {
+                    // Not when an admin moved it to another host by now.
+                    self::$DB->query(
+                        'DELETE FROM `hostMAC` WHERE `hmMAC` = :mac AND `hmHostID` = :id',
+                        [],
+                        [':mac' => $mac, ':id' => $id]
+                    );
+                }
+                self::$DB->query('DELETE FROM `hosts` WHERE `hostID` = :id', [], [':id' => $id]);
+            });
         } catch (\Exception $e) {
+            if ($inTransaction) {
+                throw $e;
+            }
             $used = $e->getMessage();
         }
         if ('' !== $used) {
@@ -2843,19 +2853,56 @@ class Host extends FOGController
             );
             return false;
         }
+        $Gone = clone $this;
         $this->set('id', 0);
-        if ($remove) {
+        $rest = static function ($committed) use ($Gone) {
+            if ($committed) {
+                $Gone->_announceRemoved();
+            }
+        };
+        if (!PDODB::afterTransaction($rest)) {
+            $rest(true);
+        }
+        return true;
+    }
+    /**
+     * What destroy() does besides the delete of the row, for a host that
+     * removeHalfMade() deleted: the history line, the events, and the rows
+     * that a server without the foreign keys still has.
+     *
+     * A failure is logged: the host is gone, and that stands.
+     *
+     * @return void
+     */
+    private function _announceRemoved()
+    {
+        try {
             self::logHistory(
                 sprintf('%s: %s', _('Removed a new host that could not be completed'), $this->get('name')),
                 [
                     'type' => History::TYPE_DELETE,
                     'subjectType' => 'host',
-                    'subjectID' => $id,
+                    'subjectID' => (int)$this->get('id'),
                     'subjectLabel' => (string)$this->get('name')
                 ]
             );
+            Route::hostRemoved($this);
+        } catch (\Exception $e) {
+            self::logFault($e->getMessage());
         }
-        return true;
+    }
+    /**
+     * What a person reads about a host that removeHalfMade() left.
+     *
+     * True for both reasons: another request uses it, or the delete failed.
+     *
+     * @return string '' when it left none
+     */
+    public function keptHalfMadeText()
+    {
+        return $this->_keptHalfMade
+            ? _('The new host stays, because FOG could not remove it safely. Check it in the host list.')
+            : '';
     }
     /**
      * Whether removeHalfMade() left the host.

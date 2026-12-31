@@ -20232,6 +20232,68 @@ class Route extends FOGBase
         return $removeItems;
     }
     /**
+     * Deletes the rows that belong to these ids, with DELETEMASS_API.
+     *
+     * Inside a delete: the caller raises $_deleteDepth.
+     *
+     * @param string $classname The lowercased class name; a listener can change it.
+     * @param array  $itemIDs   The ids about to be deleted; a listener can change them.
+     *
+     * @return void
+     */
+    private static function _deleteDependents(&$classname, &$itemIDs)
+    {
+        $removeItems = self::_withSiteCleanup(
+            self::_removeItemsFor($classname, $itemIDs),
+            $classname,
+            $itemIDs
+        );
+
+        self::$HookManager->processEvent(
+            'DELETEMASS_API',
+            [
+                'classname' => &$classname,
+                'itemIDs' => &$itemIDs,
+                'removeItems' => &$removeItems
+            ]
+        );
+        foreach ((array)$removeItems as $item => &$vals) {
+            Route::deletemass(
+                $item,
+                $vals
+            );
+            unset($vals);
+        }
+    }
+    /**
+     * The rest of deletemass() for a host whose row is gone already (#4508).
+     *
+     * Host::removeHalfMade() deletes the row under a lock. Then this fires the
+     * events of a host delete, and deletes what a server without the foreign
+     * keys still has of the host. The row is gone, so the DESTROY_HOST
+     * listener gets the object as it was.
+     *
+     * @param Host $Host The host, with its id.
+     *
+     * @throws \Exception when a delete fails or a listener throws
+     *
+     * @return void
+     */
+    public static function hostRemoved(Host $Host)
+    {
+        $classname = 'host';
+        $itemIDs = [(int)$Host->get('id')];
+        self::asValue(static function () use (&$classname, &$itemIDs, &$Host) {
+            self::$_deleteDepth++;
+            try {
+                self::$HookManager->processEvent('DESTROY_HOST', ['Host' => &$Host]);
+                self::_deleteDependents($classname, $itemIDs);
+            } finally {
+                self::$_deleteDepth--;
+            }
+        });
+    }
+    /**
      * Issues the DELETE itself, and turns a refusal into a 409.
      *
      * @param array  $classVars  The class's reflected variables.
@@ -20693,33 +20755,10 @@ class Route extends FOGBase
                     ? HardwareModel::pinnedHostIDs((array)$itemIDs)
                     : [];
                 self::_fireDestroyEvents($classname, $itemIDs);
-                $removeItems = self::_removeItemsFor($classname, $itemIDs);
-
                 if (count($whereItems ?: []) < 1) {
                     $whereItems = self::getsearchbody($classname);
                 }
-
-                $removeItems = self::_withSiteCleanup(
-                    $removeItems,
-                    $classname,
-                    $itemIDs
-                );
-
-                self::$HookManager->processEvent(
-                    'DELETEMASS_API',
-                    [
-                        'classname' => &$classname,
-                        'itemIDs' => &$itemIDs,
-                        'removeItems' => &$removeItems
-                    ]
-                );
-                foreach ((array)$removeItems as $item => &$vals) {
-                    Route::deletemass(
-                        $item,
-                        $vals
-                    );
-                    unset($vals);
-                }
+                self::_deleteDependents($classname, $itemIDs);
 
                 return self::_deleteRows(
                     $classVars,

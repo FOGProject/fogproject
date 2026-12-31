@@ -190,6 +190,113 @@ foreach (['no site' => '', 'a site' => 'site:north'] as $case => $assoc) {
     }
 }
 
+// The import runs in the transaction of its caller, which commits after a
+// failed row (a remote pull). No part of the failed host stays, and its events
+// come only after the COMMIT, each once.
+$hooks = new \ReflectionProperty(\FOG\Base\FOGBase::class, 'HookManager');
+$conn = new \ReflectionProperty(\FOG\Base\FOGBase::class, 'DB');
+if (PHP_VERSION_ID < 80100) {
+    $hooks->setAccessible(true);
+    $conn->setAccessible(true);
+}
+$events = new \ArrayObject();
+$hooks->getValue()->register('DESTROY_HOST', static function ($arguments) use ($events) {
+    $events[] = ['DESTROY_HOST', (int)$arguments['Host']->get('id'), (string)$arguments['Host']->get('name')];
+});
+$hooks->getValue()->register('DELETEMASS_API', static function ($arguments) use ($events) {
+    if ('host' === $arguments['classname']) {
+        $events[] = ['DELETEMASS_API', (int)$arguments['itemIDs'][0], isset($arguments['removeItems']['inventory'])];
+    }
+});
+foreach (['no site' => '', 'a site' => 'site:north'] as $case => $assoc) {
+    foreach (['primary' => 1, 'extra' => 2] as $which => $nth) {
+        foreach (['commit' => true, 'rollback' => false] as $end => $commit) {
+            $name = 't' . substr($end, 0, 1) . $nth . ('' === $assoc ? 'n' : 's');
+            $macs = [$mac(), $mac()];
+            $rivalStores($macs[$nth - 1], $nth);
+            $events->exchangeArray([]);
+            $inside = null;
+            $got = [];
+            $sites = (int)$pdo->query('SELECT COUNT(*) FROM `siteHostMembers`')->fetchColumn();
+            try {
+                $conn->getValue()->transaction(
+                    static function () use ($import, $name, $macs, $assoc, $commit, &$got, &$inside, $events) {
+                        $got = $import($name, $macs, $assoc);
+                        $inside = count($events);
+                        if (!$commit) {
+                            throw new \RuntimeException('the caller stops');
+                        }
+                    }
+                );
+            } catch (\RuntimeException $e) {
+                $t->check("outer transaction, $case, $which MAC, $end: the caller stopped", !$commit && 'the caller stops' === $e->getMessage());
+            }
+            EnrollMacPdo::$before = null;
+            $what = "outer transaction, $case, race for the $which MAC, $end";
+            $t->check("$what: the row fails (got " . json_encode($got) . ')', 0 === strpos($got[1] ?? '', 'Imported: 0. Already exist: 0. Failed: 1.'));
+            $t->check("$what: no host stays", 0 === $hostID($name));
+            $t->check("$what: no site membership stays", $sites === (int)$pdo->query('SELECT COUNT(*) FROM `siteHostMembers`')->fetchColumn());
+            $t->check("$what: no event before the end", 0 === $inside);
+            $fired = $events->getArrayCopy();
+            $id = (int)($fired[0][1] ?? 0);
+            $t->check(
+                "$what: the events (got " . json_encode($fired) . ')',
+                $commit
+                    ? $id > 0 && [['DESTROY_HOST', $id, $name], ['DELETEMASS_API', $id, true]] === $fired
+                    : [] === $fired
+            );
+        }
+    }
+}
+
+// A removal outside a transaction, on a server without the foreign keys: each
+// row of the host goes, and so do its events, once and after the delete.
+foreach (['hostMAC' => 'hmHostID', 'inventory' => 'iHostID'] as $table => $column) {
+    $pdo->exec("ALTER TABLE `$table` DROP FOREIGN KEY `fk_{$table}_$column`");
+}
+$Half = (new \FOG\Items\Host())
+    ->set('name', 'half')
+    ->addPriMAC($mac())
+    ->addGroup([7])
+    ->keepMacOwners()
+    ->plainInsert();
+$Half->save();
+$id = (int)$Half->get('id');
+$pdo->exec("INSERT INTO `inventory` (`iHostID`) VALUES ($id)");
+$Half->noteOwnRow('inventory', $pdo->lastInsertId());
+$pdo->exec("INSERT INTO `snapinAssoc` (`saHostID`, `saSnapinID`) VALUES ($id, 5)");
+$pdo->exec("INSERT INTO `moduleStatusByHost` (`msHostID`, `msModuleID`) VALUES ($id, 5)");
+$pdo->exec("INSERT INTO `siteHostMembers` (`shmHostID`, `shmSiteID`) VALUES ($id, 10)");
+$tables = [
+    'hosts' => 'hostID',
+    'hostMAC' => 'hmHostID',
+    'groupMembers' => 'gmHostID',
+    'inventory' => 'iHostID',
+    'snapinAssoc' => 'saHostID',
+    'moduleStatusByHost' => 'msHostID',
+    'siteHostMembers' => 'shmHostID',
+];
+$left = static function () use ($pdo, $tables, $id) {
+    $found = [];
+    foreach ($tables as $table => $column) {
+        if ((int)$pdo->query("SELECT COUNT(*) FROM `$table` WHERE `$column` = $id")->fetchColumn() > 0) {
+            $found[] = $table;
+        }
+    }
+
+    return $found;
+};
+$t->check('no foreign keys: the host has its rows first (got ' . implode(',', $left()) . ')', array_keys($tables) === $left());
+$events->exchangeArray([]);
+$gone = $Half->removeHalfMade();
+$fired = $events->getArrayCopy();
+$t->check('no foreign keys: the host is removed', $gone && 0 === (int)$Half->get('id'));
+$t->check('no foreign keys: no row stays (got ' . implode(',', $left()) . ')', [] === $left());
+$t->check(
+    'removal: DESTROY_HOST and DELETEMASS_API, once (got ' . json_encode($fired) . ')',
+    [['DESTROY_HOST', $id, 'half'], ['DELETEMASS_API', $id, true]] === $fired
+);
+
 // The import loses a MAC to another host, and a request that found the new
 // host by its name uses it: the host stays, and the result counts it.
 foreach (['primary' => 1, 'extra' => 2] as $which => $nth) {
@@ -204,7 +311,7 @@ foreach (['primary' => 1, 'extra' => 2] as $which => $nth) {
         "import, $which MAC taken, host in use: counted as imported, with the reason (got " . json_encode($got) . ')',
         false !== strpos($got[1], 'Imported: 1.') && false !== strpos($got[1], 'Failed: 0.')
             && false !== strpos($got[1], 'is already in use')
-            && false !== strpos($got[1], 'The new host stays, because another request uses it.')
+            && false !== strpos($got[1], 'The new host stays, because FOG could not remove it safely.')
     );
     $t->check("import, $which MAC taken, host in use: it stays", in_array($other, $macsOf($hostID("used-$which")), true));
 }

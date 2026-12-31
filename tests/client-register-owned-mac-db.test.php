@@ -342,7 +342,7 @@ namespace {
     $t->check(
         'host in use: the audit row says so (got ' . json_encode($audit) . ')',
         'failed' === $audit[0] && $hostID('new-used') === (int)$audit[2]
-            && 'host name or MAC taken; the host stays, another request uses it' === $audit[1]
+            && 'host name or MAC taken; the host stays, it could not be removed safely' === $audit[1]
     );
 
     // The primary MAC of a new host waits for approval on B. No lookup by MAC
