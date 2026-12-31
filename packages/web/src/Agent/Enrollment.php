@@ -944,6 +944,12 @@ class Enrollment extends FOGBase
             // empty answer would read as "every MAC is free".
             throw new \RuntimeException('enrollment_host_save_failed', 409);
         }
+        if (Host::hasReservedMacs($macs)) {
+            // A temporary maintenance host reserved one after the check in
+            // handle() (#3146). It is not a taken MAC: the reservation ends,
+            // so nothing is stored and the agent asks again.
+            throw new \RuntimeException('enrollment_host_save_failed', 409);
+        }
         $macs = array_values(array_diff($macs, $kept));
         if (empty($macs)) {
             return 0;
@@ -1050,13 +1056,15 @@ class Enrollment extends FOGBase
      * A plain INSERT, never addMAC(): its upsert moves a MAC that another
      * request stored after the read of the owners (#4507). A MAC that a
      * temporary maintenance host reserved after that read (#3146) counts as
-     * held too.
+     * held too, but not as the primary: the request is then refused, and the
+     * agent asks again when the reservation has ended.
      *
      * @param int    $hostID  the new host
      * @param string $mac     the MAC
      * @param bool   $primary whether it is the primary MAC
      *
-     * @throws \RuntimeException when the MAC lock or a read fails
+     * @throws \RuntimeException when the MAC lock or a read fails, or the
+     *                           primary MAC is reserved (409)
      *
      * @return bool|null true when stored, null when another host holds it,
      *                   false when the write failed
@@ -1074,7 +1082,7 @@ class Enrollment extends FOGBase
             return null;
         } catch (\RuntimeException $e) {
             // 409 is also the answer of a MAC lock that did not come free.
-            if (409 !== $e->getCode() || !Host::hasReservedMacs([$mac])) {
+            if ($primary || 409 !== $e->getCode() || !Host::hasReservedMacs([$mac])) {
                 throw $e;
             }
             return null;

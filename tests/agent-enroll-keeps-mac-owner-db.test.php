@@ -423,47 +423,71 @@ $binned = static function () use ($pdo) {
     return (int)$pdo->query('SELECT COUNT(*) FROM `deletedObjects`')->fetchColumn();
 };
 foreach (['old' => false, 'dir' => true] as $path => $feature) {
-    foreach (['first' => 0, 'second' => 1] as $which => $at) {
-        $sent = [$mac(), $mac(), $mac()];
-        $temp = 0;
-        list($poll, $fp) = enrollMacAgent("res-$path-$at", $sent, $feature);
-        $kept();
-        EnrollMacPdo::$before = [$macLock, static function () use ($reserve, $sent, $at, $path, &$temp) {
-            $temp = $reserve("tmp-$path-$at", $sent[$at]);
-        }];
-        $answer = $poll();
-        EnrollMacPdo::$before = null;
-        $free = array_values(array_diff($sent, [$sent[$at]]));
-        $lines = $kept();
-        // The directory identity names two hosts while the reservation lasts,
-        // so guardDirectoryIdentity() answers "ask again" for the stored row.
-        $want = $feature ? '409 enrollment_identity_unresolved' : $waiting('unknown-host');
-        $t->check("$path, the $which of three reserved: the answer (got: $answer)", $want === $answer);
-        $t->check("$path, the $which of three reserved: the request waits", ['unknown-host', 'pending'] === array_slice((array)$row($fp), 1));
-        $t->check(
-            "$path, the $which of three reserved: the new host has the others, one as primary",
-            [$free[0] => 'primary', $free[1] => 'additional'] === $macsOf($row($fp)[0] ?? 0)
-        );
-        $t->check("$path, the $which of three reserved: the reservation stays", [$sent[$at] => 'primary'] === $macsOf($temp));
-        $t->check(
-            "$path, the $which of three reserved: one log line names it",
-            1 === count($lines) && false !== strpos($lines[0], 'another host holds them: ' . $sent[$at])
-        );
-    }
-    $only = $mac();
+    // An additional MAC, after the first one was free: it is left out.
+    $sent = [$mac(), $mac(), $mac()];
     $temp = 0;
-    list($poll, $fp) = enrollMacAgent("res-only-$path", [$only], $feature);
-    EnrollMacPdo::$before = [$macLock, static function () use ($reserve, $only, $path, &$temp) {
-        $temp = $reserve("tmp-only-$path", $only);
+    list($poll, $fp) = enrollMacAgent("res-$path", $sent, $feature);
+    $kept();
+    EnrollMacPdo::$before = [$macLock, static function () use ($reserve, $sent, $path, &$temp) {
+        $temp = $reserve("tmp-$path", $sent[1]);
     }];
-    $hosts = $hostCount();
-    $bin = $binned();
     $answer = $poll();
     EnrollMacPdo::$before = null;
-    $t->check("$path, the only MAC reserved: try again (got: $answer)", '409 enrollment_host_save_failed' === $answer);
-    $t->check("$path, the only MAC reserved: only the temporary host is new", $hosts + 1 === $hostCount() && null === $row($fp));
-    $t->check("$path, the only MAC reserved: the reservation stays", [$only => 'primary'] === $macsOf($temp));
-    $t->check("$path, the only MAC reserved: the dropped host is not in the recycle bin", $bin === $binned());
+    $lines = $kept();
+    // The directory identity names two hosts while the reservation lasts, so
+    // guardDirectoryIdentity() answers "ask again" for the stored row.
+    $want = $feature ? '409 enrollment_identity_unresolved' : $waiting('unknown-host');
+    $t->check("$path, an additional MAC reserved: the answer (got: $answer)", $want === $answer);
+    $t->check("$path, an additional MAC reserved: the request waits", ['unknown-host', 'pending'] === array_slice((array)$row($fp), 1));
+    $t->check(
+        "$path, an additional MAC reserved: the new host has the others",
+        [$sent[0] => 'primary', $sent[2] => 'additional'] === $macsOf($row($fp)[0] ?? 0)
+    );
+    $t->check("$path, an additional MAC reserved: the reservation stays", [$sent[1] => 'primary'] === $macsOf($temp));
+    $t->check(
+        "$path, an additional MAC reserved: one log line names it",
+        1 === count($lines) && false !== strpos($lines[0], 'another host holds them: ' . $sent[1])
+    );
+    // The first MAC, or any MAC before the owners are read: refused, and
+    // nothing is stored, so the next request gets the complete host.
+    foreach ([
+        'one MAC, owner read' => [1, 0, '/SELECT `hmMAC` FROM `hostMAC`/'],
+        'one MAC, first MAC lock' => [1, 0, $macLock],
+        'first of three, owner read' => [3, 0, '/SELECT `hmMAC` FROM `hostMAC`/'],
+        'second of three, owner read' => [3, 1, '/SELECT `hmMAC` FROM `hostMAC`/'],
+        'first of three, first MAC lock' => [3, 0, $macLock],
+    ] as $what => list($count, $at, $match)) {
+        $sent = [];
+        while (count($sent) < $count) {
+            $sent[] = $mac();
+        }
+        $temp = 0;
+        list($poll, $fp) = enrollMacAgent("rf-$path-" . $n, $sent, $feature, $token);
+        EnrollMacPdo::$before = [$match, static function () use ($reserve, $sent, $at, $n, &$temp) {
+            $temp = $reserve("tmp-rf-$n", $sent[$at]);
+        }];
+        $hosts = $hostCount();
+        $bin = $binned();
+        $uses = $tokenUses();
+        $answer = $poll();
+        EnrollMacPdo::$before = null;
+        $t->check("$path, reserved, $what: try again (got: $answer)", '409 enrollment_host_save_failed' === $answer);
+        $t->check("$path, reserved, $what: no request, and only the temporary host is new", $hosts + 1 === $hostCount() && null === $row($fp));
+        $t->check("$path, reserved, $what: the token is not spent", $uses === $tokenUses());
+        $t->check("$path, reserved, $what: the reservation stays", [$sent[$at] => 'primary'] === $macsOf($temp));
+        $t->check("$path, reserved, $what: nothing goes to the recycle bin", $bin === $binned());
+        $pdo->exec("DELETE FROM `hosts` WHERE `hostID` = $temp");
+        // The token approves it now. This server has no signer, so it ends there.
+        $answer = $poll();
+        $t->check("$path, reserved, $what, ended: the token reaches the signer (got: $answer)", '503 {"status":"error","reason":"signing"}' === $answer);
+        $all = array_fill_keys($sent, 'additional');
+        $all[$sent[0]] = 'primary';
+        $t->check("$path, reserved, $what, ended: the host has each MAC", $all === $macsOf($row($fp)[0] ?? 0));
+        $pdo->exec("UPDATE `agentEnrollToken` SET `atUses` = 5 WHERE `atName` = 'zz-4507'");
+    }
+    $only = $mac();
+    $reserve("tmp-only-$path", $only);
+    list($poll, $fp) = enrollMacAgent("res-only-$path", [$only], $feature);
     // Reserved before the request: refused at the start, as before.
     $answer = $poll();
     $t->check(

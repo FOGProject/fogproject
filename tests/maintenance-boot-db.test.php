@@ -558,8 +558,7 @@ $t->check('REST: a create that meets a new reservation answers 409 and makes no 
 /*
  * 8. The other callers, each with three MACs. First the second MAC is reserved
  * in between: the host keeps the others. Then the primary MAC is, before the
- * check of its write: the caller refuses and leaves no host. An enrollment
- * takes the next free MAC as primary, so it is refused for its only MAC.
+ * check of its write: the caller refuses and leaves no host.
  */
 $reserved = static function (string $mac) use ($count): bool {
     return 1 === $count('hostMAC', "hmMAC = '$mac' AND hmHostID = 901");
@@ -567,8 +566,9 @@ $reserved = static function (string $mac) use ($count): bool {
 $callers = [
     'the agent enrollment' => [
         // handle() checks the reservation twice, before and under the lock
-        // of the key (#4507). Then each MAC has one check, the primary too.
-        [2, 3],
+        // of the key (#4507), and once more after the read of the owners.
+        // Then each MAC has one check, the primary too.
+        [3, 4],
         static function (string $name, array $macs, array $env) use ($send): array {
             $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
             openssl_csr_export(openssl_csr_new(['commonName' => $name], $key, ['digest_alg' => 'sha256']), $csr);
@@ -608,8 +608,7 @@ foreach ($callers as $label => [[$first, $second], $call, $done, $refusal]) {
     $t->check("$label: it completes" . $show($r), false !== strpos($r['body'], $done));
     ++$at;
     $macs = ["02:00:00:00:$at:01", "02:00:00:00:$at:02"];
-    $sent = 'the agent enrollment' === $label ? [$macs[0]] : $macs;
-    $r = $call("race-$at", $sent, $race($macs[0], $first));
+    $r = $call("race-$at", $macs, $race($macs[0], $first));
     $t->check("$label: a reserved primary MAC is refused" . $show($r), false !== strpos($r['body'], $refusal)
         && $reserved($macs[0]));
     $t->check("$label: and leaves no host and no MAC", 0 === $count('hosts', "hostName = 'race-$at'")
