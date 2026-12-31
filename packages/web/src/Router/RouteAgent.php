@@ -577,6 +577,10 @@ final class RouteAgent extends FOGBase
      * agent collects the certificate on its next poll. Denying pins the key
      * as refused so its repeats are answered without re-deciding.
      *
+     * An approval can name a host in the body field `hostID`, for a request
+     * that has none (#4510). Enrollment::approve() checks that host. A denial
+     * reads no body.
+     *
      * @param int    $id     the enrollment row
      * @param string $action approve or deny
      *
@@ -593,6 +597,15 @@ final class RouteAgent extends FOGBase
             );
         }
         $by = (string)self::$FOGUser->get('name');
+        $select = 'approve' === (string)$action
+            ? (RouteRequest::_jsonBody()['hostID'] ?? null)
+            : null;
+        if (null !== $select && !RouteJoining::_isWholeId($select)) {
+            throw new RouteProblem(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(['error' => _('hostID must be the ID of a host')])
+            );
+        }
         // An enrollment is bound to a host: one out of the caller's sites is
         // not theirs to decide (site scope). 404, as delete(). A plugin can
         // also hide the enrollment itself (#4153).
@@ -611,7 +624,7 @@ final class RouteAgent extends FOGBase
         }
         try {
             $Row = 'approve' === (string)$action
-                ? \FOG\Agent\Enrollment::approve((int)$id, $by)
+                ? \FOG\Agent\Enrollment::approve((int)$id, $by, null, null === $select ? null : (int)$select)
                 : \FOG\Agent\Enrollment::deny((int)$id, $by);
         } catch (\RuntimeException $e) {
             throw RouteProblem::runtime($e);

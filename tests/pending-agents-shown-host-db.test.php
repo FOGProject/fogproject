@@ -67,7 +67,7 @@ foreach (['no host' => ['hosts' => [1 => 0]], 'another host' => ['hosts' => [1 =
 $got = $approve(['pending' => [1], 'hosts' => [1 => 1]]);
 $t->check(
     'the page showed the host: past the check, to the signer, got ' . substr($got['body'], 0, 160),
-    false === strpos($got['body'], $plain) && false !== strpos($got['body'], 'agent certificate issuance is not configured')
+    500 === $got['status'] && false === strpos($got['body'], $plain) && false !== strpos($got['body'], 'agent certificate issuance is not configured')
 );
 
 $t->finish();
