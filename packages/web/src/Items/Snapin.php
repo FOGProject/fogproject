@@ -1218,11 +1218,44 @@ class Snapin extends FOGController
                 return true;
             }
         } catch (\Throwable $e) {
-            self::logStrandedFile($StorageNode, $aside, $dest, $e->getMessage());
+            self::_logStrandedFile($StorageNode, $aside, $dest, $e->getMessage());
             throw $e;
         }
-        self::logStrandedFile($StorageNode, $aside, $dest, 'the rename answered false');
+        self::_logStrandedFile($StorageNode, $aside, $dest, 'the rename answered false');
         return false;
+    }
+    /**
+     * After the move into place threw: puts the old file back when nothing is
+     * at $dest. When the new file is there, or FOG cannot tell, both stay
+     * where they are and the log names them. It never throws, so the caller
+     * reports the first error.
+     *
+     * @param object $StorageNode the node the file is on
+     * @param string $aside       the path the old file moved to
+     * @param string $dest        the path the row names
+     * @param string $why         the first error
+     *
+     * @return void
+     */
+    public static function restoreAfterThrow($StorageNode, string $aside, string $dest, string $why): void
+    {
+        $there = 'FOG cannot tell whether a file is there';
+        try {
+            if (self::$FOGSSH->isGone($dest)) {
+                try {
+                    self::restoreReplacedFile($StorageNode, $aside, $dest);
+                } catch (\Throwable $e) {
+                    // Logged there; the first error is the answer.
+                }
+                return;
+            }
+            if (self::$FOGSSH->exists($dest)) {
+                $there = 'a file is there';
+            }
+        } catch (\Throwable $e) {
+            // Not known, so both files stay.
+        }
+        self::_logStrandedFile($StorageNode, $aside, $dest, $why . ' (not renamed back: ' . $there . ')');
     }
     /**
      * Logs an old file that stays under its moved-aside name, while the row
@@ -1235,7 +1268,7 @@ class Snapin extends FOGController
      *
      * @return void
      */
-    public static function logStrandedFile($StorageNode, string $aside, string $dest, string $why): void
+    private static function _logStrandedFile($StorageNode, string $aside, string $dest, string $why): void
     {
         error_log(
             sprintf(
@@ -1297,7 +1330,7 @@ class Snapin extends FOGController
             $moved = self::$FOGSSH->sftp_rename($tmp, $dest);
         } catch (\Throwable $e) {
             if (null !== $aside) {
-                self::logStrandedFile($StorageNode, $aside, $dest, $e->getMessage());
+                self::restoreAfterThrow($StorageNode, $aside, $dest, $e->getMessage());
             }
             throw $e;
         }

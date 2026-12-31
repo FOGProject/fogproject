@@ -1679,6 +1679,10 @@ class SnapinManagement extends FOGPage
                 // move aside.
                 $assertFileFree();
                 Snapin::takeBackDeletes([$snapinfile], $group, $StorageNode);
+                // Read before the file moves: nothing may throw between the
+                // move and the pending record that puts it back.
+                $oldfile = $this->obj->get('file');
+                $storagegroups = $this->obj->get('storagegroups');
                 if (self::$FOGSSH->exists($dest)) {
                     $aside = $dest . '.fogold-' . $rand;
                     if (!self::$FOGSSH->sftp_rename($dest, $aside)) {
@@ -1700,9 +1704,9 @@ class SnapinManagement extends FOGPage
                 'file' => $snapinfile,
                 'group' => $group,
                 'node' => $StorageNode,
-                'oldfile' => $this->obj->get('file'),
-                'nameChanged' => $snapinfile != $this->obj->get('file'),
-                'storagegroups' => $this->obj->get('storagegroups')
+                'oldfile' => $oldfile,
+                'nameChanged' => $snapinfile != $oldfile,
+                'storagegroups' => $storagegroups
             ];
         }
         $this->obj
@@ -1914,7 +1918,14 @@ class SnapinManagement extends FOGPage
                 global $tab;
                 switch ($tab) {
                     case 'snapin-general':
-                        $this->snapinGeneralPost();
+                        try {
+                            $this->snapinGeneralPost();
+                        } catch (\Throwable $e) {
+                            // A throw after the move-aside: the old file
+                            // goes back, as after a refused save.
+                            $this->_abandonSnapinUpload();
+                            throw $e;
+                        }
                         break;
                     case 'snapin-storagegroup':
                         $loaded = $this->obj;
@@ -1990,7 +2001,7 @@ class SnapinManagement extends FOGPage
                 $moved = !$taken && self::$FOGSSH->sftp_rename($tmp, $dest);
             } catch (\Throwable $e) {
                 if (null !== $pending['old']) {
-                    Snapin::logStrandedFile(
+                    Snapin::restoreAfterThrow(
                         $pending['node'],
                         $pending['old'],
                         $dest,
@@ -2096,32 +2107,14 @@ class SnapinManagement extends FOGPage
         Snapin::removeUploadTemp($pending['node'], $pending['tmp']);
         // The caller reports the save's own outcome (a 409 or a failure),
         // so a failure to put the original back cannot ride that response.
-        // It is logged instead, naming where the original file now sits,
-        // because the row still names $dest.
-        $restored = true;
-        try {
-            if (null !== $pending['old']) {
-                $restored = (bool)self::$FOGSSH->sftp_rename(
-                    $pending['old'],
-                    $pending['dest']
-                );
+        // restoreReplacedFile() logs it instead, naming where the original
+        // file now sits, because the row still names $dest.
+        if (null !== $pending['old']) {
+            try {
+                Snapin::restoreReplacedFile($pending['node'], $pending['old'], $pending['dest']);
+            } catch (\Throwable $e) {
+                // Logged there; the save's own outcome is the answer.
             }
-        } catch (\Throwable $e) {
-            $restored = false;
-        }
-        // error_log(), not self::error(): that is gated on FOG_LOG_ERROR,
-        // which is off by default, so the line would be dropped on a stock
-        // install -- the case it exists to report. Same reason as the
-        // listener-skip log in FOGBase.
-        if (!$restored) {
-            error_log(
-                sprintf(
-                    'FOG: snapin edit refused, and the original file could not'
-                    . ' be put back: it remains at %s, expected at %s',
-                    $pending['old'],
-                    $pending['dest']
-                )
-            );
         }
         self::$FOGSSH->disconnect();
     }
