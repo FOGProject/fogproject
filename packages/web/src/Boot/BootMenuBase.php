@@ -213,18 +213,18 @@ abstract class BootMenuBase extends FOGBase
         if (!$Task->isValid() || $Task->isSnapinTasking()) {
             $this->printDefault();
         } else {
+            // No task for an ignored primary MAC: return before the node is
+            // recorded and the task is armed.
+            if (self::$Host->get('mac')->isImageIgnored()) {
+                $this->_printImageIgnored();
+                return;
+            }
             // FOS asks for its task by the MAC of the host. Without one it
             // would ask by its network cards, and could get the task of
             // another host (#4550). Memtest asks the server for nothing.
             $refusal = TaskType::MEMTEST === (int)$Task->get('typeID')
                 ? ''
                 : self::_taskMacRefusal(self::$Host);
-            if (self::$Host->get('mac')->isImageIgnored()) {
-                $this->_printImageIgnored();
-                if ('' !== $refusal) {
-                    return;
-                }
-            }
             if ('' !== $refusal) {
                 $this->_printDeployRefused($refusal);
                 return;

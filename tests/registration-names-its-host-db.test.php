@@ -16,6 +16,7 @@
  *     request made. Else the answer is `none`, and FOS restarts;
  *   - the kernel line of a task has the primary MAC, or an additional MAC that
  *     FOS can use. With none, no task starts, and the screen says what to do.
+ *     A primary MAC that is ignored for imaging starts no task in any case.
  *
  * Each case is a real request in a php-cgi child on a scratch database.
  *
@@ -58,6 +59,10 @@ if ('' !== $file) {
         });
     }
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
+    // A boot arms its task only with a client address.
+    if ('' !== (string)getenv('REG_NAME_IP')) {
+        FogTestHarness::setStatic('FOGBase', 'remoteaddr', (string)getenv('REG_NAME_IP'));
+    }
     if ('uboot-file' === $file) {
         // The file that UbootTftpSync writes: no board asks for it by a MAC.
         echo \FOG\Boot\UbootBootMenu::renderForHost(new \FOG\Items\Host(3));
@@ -309,12 +314,41 @@ $r = $boot();
 $t->check('5. an ignored primary MAC: the notice, and no task' . $show($r), null === $line($r) && $says($r, 'set to be ignored for imaging tasks') && !$says($r));
 $r = $ubootFile();
 $t->check('5. U-Boot, an ignored primary MAC: the notice, and no task' . $show($r), null === $line($r) && $says($r, 'set to be ignored for imaging.') && !$says($r));
-foreach (['hmIgnoreImaging', 'hmPending'] as $column) {
-    $reset('register', "UPDATE hostMAC SET $column = '1' WHERE hmHostID = 3");
-    $pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary, hmPending) VALUES (3, '02:45:50:00:00:0e', '0', '0')");
-    $r = $boot();
-    $t->check("5. $column on the primary MAC: the kernel line has the additional one" . $show($r), '02:45:50:00:00:0e' === $line($r) && !$says($r));
-}
+// Also with a usable additional MAC: the ignored primary MAC stops the boot,
+// so the task is not changed.
+$task = static function () use ($pdo): array {
+    return $pdo->query('SELECT * FROM tasks WHERE taskID = 83')->fetch(\PDO::FETCH_ASSOC);
+};
+$additionalMac = "INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary, hmPending) VALUES (3, '02:45:50:00:00:0e', '0', '0')";
+// No node recorded and a client address, so a boot has something to write.
+$noNode = 'UPDATE tasks SET taskNFSGroupID = 0, taskNFSMemberID = 0 WHERE taskID = 83';
+$ip = ['REG_NAME_IP' => '192.0.2.10'];
+$reset('register', $ignored);
+$pdo->exec($additionalMac);
+$pdo->exec($noNode);
+$before = $task();
+$r = $boot(NIC, $ip);
+$t->check('5. an ignored primary MAC and an additional one: the notice, and no task' . $show($r), null === $line($r) && $says($r, 'set to be ignored for imaging tasks') && !$says($r));
+$t->check('5. an ignored primary MAC and an additional one: the task row is not changed', $before === $task());
+$reset('register', "UPDATE hostMAC SET hmPending = '1' WHERE hmHostID = 3");
+$pdo->exec($additionalMac);
+$pdo->exec($noNode);
+$r = $boot(NIC, $ip);
+$t->check('5. hmPending on the primary MAC: the kernel line has the additional one' . $show($r), '02:45:50:00:00:0e' === $line($r) && !$says($r));
+$after = $task();
+$t->check('5. a boot that starts records the node and arms the task', 1 === (int)$after['taskNFSMemberID'] && '192.0.2.10' === $after['taskBootIP']);
+// A primary MAC that matches the pending MAC filter is not one to use.
+$setting->execute(['FOG_QUICKREG_PENDING_MAC_FILTER', OTHER]);
+$reset('register');
+$r = $boot();
+$t->check('5. a filtered primary MAC: no task starts, and the screen says to add one' . $show($r), null === $line($r) && $says($r, $addOne));
+$r = $ubootFile();
+$t->check('5. U-Boot, a filtered primary MAC: the same' . $show($r), null === $line($r) && $says($r, $addOne));
+$reset('register');
+$pdo->exec($additionalMac);
+$r = $boot();
+$t->check('5. a filtered primary MAC and an additional one: the kernel line has the additional one' . $show($r), '02:45:50:00:00:0e' === $line($r) && !$says($r));
+$setting->execute(['FOG_QUICKREG_PENDING_MAC_FILTER', '']);
 // A failed read of the MACs is not a host with no MAC.
 $failMacs = ['REG_NAME_FAIL' => '/^\s*SELECT.*FROM\s+`hostMAC`.*hmHostID/is'];
 $reset('register', 'DELETE FROM hostMAC WHERE hmHostID = 3');
