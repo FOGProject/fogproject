@@ -73,11 +73,11 @@ $t->check(
 $base = $read($web . '/Base/FOGBase.php');
 $t->check(
     'setSetting() seals a key of StoredSecret::SETTINGS',
-    1 === preg_match('/function setSetting\(.*?StoredSecret::isSecretSetting\(\$key\).*?StoredSecret::seal\(\$value\)/s', $base)
+    1 === preg_match('/function setSetting\(.*?StoredSecret::isSecretSetting\(\$key\).*?StoredSecret::seal\(\$value, \$key\)/s', $base)
 );
 $t->check(
     'generatedSecret() seals the candidate before the INSERT',
-    1 === preg_match('/INSERT IGNORE INTO `globalSettings`.*?StoredSecret::seal\(\$candidate\).*?forgetSetting\(\$key\)/s', $base)
+    1 === preg_match('/INSERT IGNORE INTO `globalSettings`.*?StoredSecret::seal\(\$candidate, \$key\).*?forgetSetting\(\$key\)/s', $base)
 );
 
 $setting = $read($web . '/Items/Setting.php');
@@ -104,7 +104,7 @@ $t->check(
 );
 $t->check(
     'the settings page seals before it batches the row',
-    1 === preg_match('/StoredSecret::seal\(\(string\)\$set\).*?\$items\[\] = \[/s', $page)
+    1 === preg_match('/StoredSecret::seal\(\(string\)\$set, \(string\)\$name\).*?\$items\[\] = \[/s', $page)
 );
 $t->check(
     'and a seal() refusal is a normal save error',
@@ -119,7 +119,7 @@ $t->check(
 $creds = $read($web . '/Net/NodeCreds.php');
 $t->check(
     'NodeCreds seals a new node key',
-    false !== strpos($creds, 'StoredSecret::seal($candidate)')
+    false !== strpos($creds, 'StoredSecret::seal($candidate, ')
 );
 $reg = $read($web . '/Net/NodeRegisterEndpoint.php');
 $t->check(
@@ -128,7 +128,7 @@ $t->check(
 );
 $t->check(
     'and writes it sealed, with no SQL compare of the password text',
-    false !== strpos($reg, 'StoredSecret::seal($pass)')
+    false !== strpos($reg, 'StoredSecret::seal($pass, ')
     && false === strpos($reg, '`ngmPass` <> ?')
 );
 $key = $read($root . '/bin/fog-node-key.php');
