@@ -658,6 +658,7 @@ return array(
     'FOG\\Util\\HardwareCatalogJson' => $baseDir . '/src/Util/HardwareCatalogJson.php',
     'FOG\\Util\\HardwareModelAssignment' => $baseDir . '/src/Util/HardwareModelAssignment.php',
     'FOG\\Util\\HardwareModelMatcher' => $baseDir . '/src/Util/HardwareModelMatcher.php',
+    'FOG\\Util\\HostListSelection' => $baseDir . '/src/Util/HostListSelection.php',
     'FOG\\Util\\ImageArchiveOverview' => $baseDir . '/src/Util/ImageArchiveOverview.php',
     'FOG\\Util\\ImageArchiveStore' => $baseDir . '/src/Util/ImageArchiveStore.php',
     'FOG\\Util\\ImageChunker' => $baseDir . '/src/Util/ImageChunker.php',

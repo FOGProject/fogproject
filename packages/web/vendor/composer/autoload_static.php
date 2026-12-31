@@ -695,6 +695,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Util\\HardwareCatalogJson' => __DIR__ . '/../..' . '/src/Util/HardwareCatalogJson.php',
         'FOG\\Util\\HardwareModelAssignment' => __DIR__ . '/../..' . '/src/Util/HardwareModelAssignment.php',
         'FOG\\Util\\HardwareModelMatcher' => __DIR__ . '/../..' . '/src/Util/HardwareModelMatcher.php',
+        'FOG\\Util\\HostListSelection' => __DIR__ . '/../..' . '/src/Util/HostListSelection.php',
         'FOG\\Util\\ImageArchiveOverview' => __DIR__ . '/../..' . '/src/Util/ImageArchiveOverview.php',
         'FOG\\Util\\ImageArchiveStore' => __DIR__ . '/../..' . '/src/Util/ImageArchiveStore.php',
         'FOG\\Util\\ImageChunker' => __DIR__ . '/../..' . '/src/Util/ImageChunker.php',

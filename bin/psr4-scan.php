@@ -255,6 +255,8 @@ const TABLE = [
     'HardwareCatalogJson' => 'Util',
     'HardwareModelMatcher' => 'Util',
     'HardwareModelAssignment' => 'Util',
+    // The host list resolver extends FOGBase for scoped database reads.
+    'HostListSelection' => 'Util',
     // WinPE boot media (#2914). The store is static and extends nothing; the
     // transport is its SFTP boundary (an interface and its one adapter). No
     // RULES ancestry rule places any of them. Util: no entity, no page.

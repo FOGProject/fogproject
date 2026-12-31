@@ -15,7 +15,7 @@ if (!getenv('FOG_TEST_DSN')) {
 if (PHP_SAPI === 'cgi-fcgi') {
     require_once __DIR__ . '/lib/directory-db-connect.php';
     if (!preg_match('/^fog_nodereport_host_list_selection_[0-9]+$/D', directoryTestDatabase())) {
-        throw new RuntimeException('Expected the scratch host selection database');
+        throw new \RuntimeException('Expected the scratch host selection database');
     }
     FogTestHarness::boot('host-list-selection-child');
     directoryTestBindPdodb(directoryTestPdo());
