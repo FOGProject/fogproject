@@ -277,7 +277,8 @@ class HTTPResponseCodes
      *
      * The output buffer of base.inc.php holds a large text up to three more
      * times when it is sent, so one over 4 MB goes out without it (#4519).
-     * That buffer does not change JSON.
+     * That buffer does not change JSON. With zlib.output_compression on, such
+     * a text goes out without compression.
      *
      * @param string $text JSON, or a short text
      *
@@ -286,9 +287,8 @@ class HTTPResponseCodes
     public static function sendText($text)
     {
         if (strlen((string)$text) > 4194304) {
-            while (ob_get_level() > 0) {
-                ob_end_clean();
-            }
+            // Stops at a buffer that cannot be removed.
+            while (ob_get_level() > 0 && ob_end_clean());
         }
         echo $text;
     }
