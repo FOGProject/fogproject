@@ -112,7 +112,7 @@ $dialog = static function ($user = 1, array $more = [], $id = 3) use ($pdo) {
  */
 $ways = [
     'page' => static function ($user, $select, array $more = [], $id = 3) use ($pdo, $dialog) {
-        $lists = ['pending' => [$id], 'hosts' => [$id => 0]];
+        $lists = ['pending' => [$id], 'hosts' => [$id => $more['shown'] ?? 0]];
         if (null !== $select) {
             $lists['select'] = [$id => $select];
             $lists['compared'] = [$id => $more['compared']
@@ -207,6 +207,48 @@ foreach ($ways as $way => $approve) {
     } else {
         $got = $approve(1, 1);
         $t->check('API: it checks no list, got ' . json_encode($got), 'issued 1' === $row());
+    }
+
+    // The load of the host just before the signature. Request 1 has host 1.
+    foreach (
+        [
+            'the host' => 'WHERE `hostID`=:id',
+            'the maintenance mark' => 'SELECT hostMaintenanceOnly FROM hosts WHERE hostID',
+        ] as $what => $sql
+    ) {
+        $seed($tied);
+        $before = $stored();
+        $logged();
+        $got = $approve(1, null, ['fail' => $sql, 'shown' => 1], 1);
+        $text = $logged();
+        $t->check(
+            "$way, a failed read of $what: 500, in the log, nothing written, got " . json_encode($got),
+            500 === $got[0] && false !== strpos($got[1], 'An internal error occurred.')
+            && false !== strpos($text, 'FOG API ') && $before === $stored()
+        );
+    }
+    $pdo->exec('UPDATE `agentEnrollment` SET `aeHostID` = 99 WHERE `aeID` = 1');
+    $got = $approve(1, null, ['shown' => 99], 1);
+    $t->check(
+        "$way, a host that is gone: a refusal, got " . json_encode($got),
+        ('page' === $way ? 400 : 409) === $got[0] && false !== strpos($got[1], 'no longer exists')
+    );
+
+    // A write that the database refuses.
+    foreach (['the row' => "NEW.`aeState` = 'issued' AND NEW.`aeCert` = ''", 'the certificate' => "NEW.`aeCert` <> ''"] as $what => $when) {
+        $seed($tied);
+        $before = $stored();
+        $pdo->exec(
+            "CREATE TRIGGER `tied_refuse` BEFORE UPDATE ON `agentEnrollment` FOR EACH ROW BEGIN IF $when THEN "
+            . "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'tied'; END IF; END"
+        );
+        $got = $approve(1, 1);
+        $pdo->exec('DROP TRIGGER `tied_refuse`');
+        $audit = (int)$pdo->query("SELECT COUNT(*) FROM `auditLog` WHERE `alType` = 'agent.enroll'")->fetchColumn();
+        $t->check(
+            "$way, a selection, $what is not stored: 500, nothing written, $audit audit lines, got " . json_encode($got),
+            500 === $got[0] && $before === $stored() && 0 === $audit
+        );
     }
 
     // The request row itself, for a selection and for an approval.

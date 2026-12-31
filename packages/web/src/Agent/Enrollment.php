@@ -592,7 +592,9 @@ class Enrollment extends FOGBase
      * Worked out from the stored identity at each call, and stored nowhere.
      * The resolvers that a poll uses find the hosts, so there is no second
      * rule for what a tie is. The hosts are of every site: the caller applies
-     * the site rule.
+     * the site rule. The hosts that a limited admin sees can differ when a
+     * hidden host wins. This is accepted: an offer that the approval then
+     * refuses would tell the same.
      *
      * offer:
      * - OFFER_TIE: the MACs tie between these hosts.
@@ -825,7 +827,9 @@ class Enrollment extends FOGBase
                             : $e;
                     }
                     $cert = self::_issue($Row, self::VIA_ADMIN, $by);
-                    $Row->set('cert', $cert)->save();
+                    if (!$Row->set('cert', $cert)->save()) {
+                        throw new \RuntimeException('could not store the certificate', 500);
+                    }
                     self::_audit(
                         $Row,
                         sprintf(
@@ -1770,8 +1774,14 @@ class Enrollment extends FOGBase
     {
         self::guardDirectoryIdentity($Row);
         $hostID = (int)$Row->get('hostID');
+        $failed = PDODB::$failedQueries;
         $Host = new Host($hostID);
-        if (!$Host->isValid() || $Host->isMaintenanceOnly()) {
+        $usable = $Host->isValid() && !$Host->isMaintenanceOnly();
+        // A failed read looks like a host that is gone, or a regular one.
+        if ($failed !== PDODB::$failedQueries) {
+            throw self::_unread();
+        }
+        if (!$usable) {
             throw new \RuntimeException('host no longer exists', 409);
         }
         // Before signing, so no signing call is wasted: a key that is
@@ -1819,6 +1829,9 @@ class Enrollment extends FOGBase
                 throw new \RuntimeException('peer approval could not be recorded', 503);
             }
             return $leaf . $chain;
+        }
+        if (!$saved) {
+            throw new \RuntimeException('could not store the enrollment', 500);
         }
         self::_audit(
             $Row,
