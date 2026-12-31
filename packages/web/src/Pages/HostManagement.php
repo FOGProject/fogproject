@@ -9532,11 +9532,12 @@ class HostManagement extends FOGPage
     {
         header('Content-type: application/json');
 
-        $named = static function () {
+        $namedBlocks = static function () {
             $names = [];
             foreach (Route::pendingEnrollments() as $rows) {
                 $ids = array_diff(array_unique(array_filter(array_column($rows, 'hostID'))), array_keys($names));
                 if ($ids) {
+                    // '' for an ID with no name, so it is not asked for again.
                     $names += array_column(Route::getNames('host', ['id' => array_values($ids)]), 'name', 'id')
                         + array_fill_keys($ids, '');
                 }
@@ -9546,7 +9547,7 @@ class HostManagement extends FOGPage
                 yield $rows;
             }
         };
-        HTTPResponseCodes::sendText(HTTPResponseCodes::spoolRows($named(), ['msg' => _('success')]));
+        HTTPResponseCodes::sendText(HTTPResponseCodes::spoolRows($namedBlocks()));
         exit;
     }
     /**

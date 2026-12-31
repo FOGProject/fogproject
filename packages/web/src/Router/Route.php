@@ -7458,9 +7458,11 @@ class Route extends FOGBase
      */
     public static function agentEnrollments()
     {
+        // Not printer(): it needs the whole list in memory, and none of its
+        // steps apply here (no secret fields, ?fields=, v1 shape, Link).
         HTTPResponseCodes::breakHead(
             HTTPResponseCodes::HTTP_SUCCESS,
-            HTTPResponseCodes::spoolRows(self::pendingEnrollments(), ['msg' => _('success')])
+            HTTPResponseCodes::spoolRows(self::pendingEnrollments())
         );
     }
     /**

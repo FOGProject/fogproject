@@ -312,13 +312,13 @@ class HTTPResponseCodes
      * that fails halfway is still an error, not half a list.
      *
      * @param iterable $blocks lists of rows
-     * @param array    $after  the keys that follow `data`, at least one
      *
      * @throws \RuntimeException When the answer cannot be written.
      *
-     * @return resource The bytes of json_encode(['data' => rows] + $after).
+     * @return resource The bytes of
+     *                  json_encode(['data' => rows, 'msg' => _('success')]).
      */
-    public static function spoolRows($blocks, array $after)
+    public static function spoolRows($blocks)
     {
         $spool = fopen('php://temp', 'w+b');
         // $lead, then the JSON of $value without its first $open bytes and its
@@ -341,7 +341,7 @@ class HTTPResponseCodes
                 $lead = ',';
             }
         }
-        $write('],', $after, 1, 0);
+        $write('],', ['msg' => _('success')], 1, 0);
         return $spool;
     }
 }

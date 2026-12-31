@@ -427,6 +427,35 @@ foreach (['the requests' => 'AS `identity` FROM', 'the owners' => 'AS `mac`, (']
         );
     }
 }
+// A read that fails after the first blocks is a 500, not half a list. Only the
+// last request has a conflict, so only the last block reads the MAC owners.
+$late = [];
+for ($i = 100; $i < 300; $i++) {
+    $late[] = "($i, 'l$i', 'csr', '{}', 'pending', '')";
+}
+$late[] = "(999, 'l999', 'csr', '{\"macs\":[\"02:00:00:00:00:04\"]}', 'pending', 'identity-conflict')";
+$late = ['INSERT INTO `agentEnrollment` (`aeID`, `aeFingerprint`, `aeCSR`, `aeIdentity`, `aeState`, `aeReason`) VALUES '
+    . implode(', ', $late)];
+$text = '`hmHostID` AS `id`, `hostName`';
+foreach (['the page' => $agentPage, 'the REST route' => $agentRoute] as $where => $request) {
+    $seed(true, $late);
+    $got = siteWalkRun(__FILE__, $pdo, 1, $request);
+    $t->check(
+        "a late block of $where: the whole list is three blocks, got " . count((array)$got['ids']),
+        216 === count((array)$got['ids']) && 1 === substr_count(implode("\n", $got['sql']), $text)
+    );
+    $got = siteWalkRun(__FILE__, $pdo, 1, $request + ['fail' => $text, 'web' => true]);
+    $sql = implode("\n", $got['sql']);
+    $t->check(
+        "a late block of $where: its read ran after the first blocks and failed",
+        1 === substr_count($sql, $text) && false !== strpos($got['body'], 'the hosts of the MAC addresses could not be read')
+    );
+    $t->check("a late block of $where: the answer is a 500, got {$got['status']}", 500 === $got['status']);
+    $t->check(
+        "a late block of $where: no byte of the list is sent, got " . substr($got['body'], 0, 90),
+        false === strpos($got['body'], '"data"') && false === strpos($got['body'], '"fingerprint"')
+    );
+}
 // Hundreds of requests cost a few block reads, not a query each.
 $seed();
 $few = count(siteWalkRun(__FILE__, $pdo, 2, $agentRoute)['sql']);
