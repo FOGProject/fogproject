@@ -57,8 +57,13 @@ if ('' !== $file) {
             }
         });
     }
-    $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/' . $file);
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
+    if ('uboot-file' === $file) {
+        // The file that UbootTftpSync writes: no board asks for it by a MAC.
+        echo \FOG\Boot\UbootBootMenu::renderForHost(new \FOG\Items\Host(3));
+        exit;
+    }
+    $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/' . $file);
     eval('?>' . preg_replace("#^\h*require '(\.\./)+commons/base\.inc\.php';#m", '', $src));
     exit;
 }
@@ -203,6 +208,13 @@ foreach (['register', 'enforce'] as $mode) {
 $reset('enforce');
 $r = $register([FREE], $other);
 $t->check('2. enforce: a free MAC goes to the host of the hardware and names it' . $show($r), FREE === $named($r) && 'zz-other rightimage' === $ask(FREE));
+// log mode writes what the hardware says and changes nothing: the MAC decides.
+$reset('log');
+$r = $register([FREE], $new);
+$t->check('2. log: a new host is named by its MAC' . $show($r), FREE === $named($r) && $newest() . ' rightimage' === $ask(FREE));
+$reset('log');
+$r = $register([NIC], $other);
+$t->check('2. log: the adapter names its own host, also with other hardware' . $show($r), NIC === $named($r) && false === stripos($r['raw'], OTHER));
 $reset('off', "UPDATE hostMAC SET hmPending = '1' WHERE hmHostID = 1");
 $r = $register([NIC], $nic);
 $t->check('2. a MAC that waits for approval names no host' . $show($r), 'none' === $named($r));
@@ -237,19 +249,26 @@ $t->check('3. registration off: no header' . $show($r), 'absent' === $named($r))
 $setting->execute(['FOG_REGISTRATION_ENABLED', '1']);
 
 // 4. The boot of a task. The hardware finds host 3; the adapter is of host 1.
-$boot = static function (string $card = NIC) use ($send, $join, $other): array {
-    return $send('service/ipxe/boot.php', $join(['arch' => 'x86_64', 'platform' => 'efi', 'mac0' => $card, 'sysuuid' => $other[0], 'sysserial' => $other[1]]));
+$boot = static function (string $card = NIC, array $env = []) use ($send, $join, $other): array {
+    return $send('service/ipxe/boot.php', $join(['arch' => 'x86_64', 'platform' => 'efi', 'mac0' => $card, 'sysuuid' => $other[0], 'sysserial' => $other[1]]), $env);
 };
 $uboot = static function (string $card) use ($send): array {
     return $send('service/uboot/boot.php', '', ['REQUEST_METHOD' => 'GET', 'QUERY_STRING' => 'mac=' . $card]);
+};
+$ubootFile = static function (array $env = []) use ($send): array {
+    return $send('uboot-file', '', $env);
 };
 // The mac= of the first kernel line of a task, or null when no task starts.
 $line = static function (array $r): ?string {
     return preg_match('/^\s*(?:kernel \S+|append) .*?\smac=(\S*) .*taskinfo=1/m', $r['body'], $m) ? $m[1] : null;
 };
-$says = static function (array $r): bool {
-    return false !== strpos($r['body'], 'this host has no MAC address that FOG can use. Add one to the host in FOG.');
+$says = static function (array $r, string $text = 'The task does not start'): bool {
+    return false !== strpos($r['body'], $text);
 };
+$addOne = 'this host has no MAC address that FOG can use. Add one to the host in FOG.';
+$approve = 'waits for approval. Approve it in FOG.';
+$unignore = 'is ignored for imaging. Turn off Ignore Imaging for it in FOG, or add another one.';
+$noRead = 'the FOG server could not read its database. This computer tries again at its next network boot.';
 $additional = "UPDATE hostMAC SET hmPrimary = '0' WHERE hmHostID = 3";
 $reset('register');
 $r = $boot();
@@ -261,18 +280,48 @@ $t->check('4. only an additional MAC: FOS gets the task of the host', 'zz-other 
 $reset('off', $additional);
 $r = $uboot(OTHER);
 $t->check('4. U-Boot: only an additional MAC: the kernel line has it' . $show($r), OTHER === $line($r));
+$reset('log');
+$r = $boot(OTHER);
+$t->check('4. log mode: the kernel line has the MAC of the host' . $show($r), OTHER === $line($r) && !$says($r));
+$reset('log');
+$r = $boot();
+$t->check('4. log mode: the adapter selects its own host, and the line names that one' . $show($r), NIC === $line($r) && false !== strpos($r['body'], 'hostname=zz-nic'));
+
 foreach (
     [
-        'no MAC' => 'DELETE FROM hostMAC WHERE hmHostID = 3',
-        'only a MAC that waits for approval' => "UPDATE hostMAC SET hmPrimary = '0', hmPending = '1' WHERE hmHostID = 3",
-        'only a MAC that is ignored for imaging' => "UPDATE hostMAC SET hmPrimary = '0', hmIgnoreImaging = '1' WHERE hmHostID = 3",
-    ] as $label => $sql
+        'no MAC' => ['DELETE FROM hostMAC WHERE hmHostID = 3', $addOne],
+        'only a MAC that waits for approval' => ["UPDATE hostMAC SET hmPrimary = '0', hmPending = '1' WHERE hmHostID = 3", $approve],
+        'only a MAC that is ignored for imaging' => ["UPDATE hostMAC SET hmPrimary = '0', hmIgnoreImaging = '1' WHERE hmHostID = 3", $unignore],
+        'a primary MAC that waits for approval' => ["UPDATE hostMAC SET hmPending = '1' WHERE hmHostID = 3", $approve],
+    ] as $label => list($sql, $text)
 ) {
     $reset('register', $sql);
     $r = $boot();
-    $t->check("5. $label: no task starts, and the screen says why" . $show($r), null === $line($r) && $says($r));
+    $t->check("5. $label: no task starts, and the screen names the step" . $show($r), null === $line($r) && $says($r, $text));
     $t->check("5. $label: the task still waits", 1 === (int)$pdo->query('SELECT taskStateID FROM tasks WHERE taskID = 83')->fetchColumn());
+    $r = $ubootFile();
+    $t->check("5. U-Boot, $label: the same, and the board boots its disk" . $show($r), null === $line($r) && $says($r, $text) && false !== strpos($r['body'], 'localboot 0'));
 }
+// A primary MAC that is ignored for imaging keeps the notice that it had.
+$ignored = "UPDATE hostMAC SET hmIgnoreImaging = '1' WHERE hmHostID = 3";
+$reset('register', $ignored);
+$r = $boot();
+$t->check('5. an ignored primary MAC: the notice, and no task' . $show($r), null === $line($r) && $says($r, 'set to be ignored for imaging tasks') && !$says($r));
+$r = $ubootFile();
+$t->check('5. U-Boot, an ignored primary MAC: the notice, and no task' . $show($r), null === $line($r) && $says($r, 'set to be ignored for imaging.') && !$says($r));
+foreach (['hmIgnoreImaging', 'hmPending'] as $column) {
+    $reset('register', "UPDATE hostMAC SET $column = '1' WHERE hmHostID = 3");
+    $pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary, hmPending) VALUES (3, '02:45:50:00:00:0e', '0', '0')");
+    $r = $boot();
+    $t->check("5. $column on the primary MAC: the kernel line has the additional one" . $show($r), '02:45:50:00:00:0e' === $line($r) && !$says($r));
+}
+// A failed read of the MACs is not a host with no MAC.
+$failMacs = ['REG_NAME_FAIL' => '/^\s*SELECT.*FROM\s+`hostMAC`.*hmHostID/is'];
+$reset('register', 'DELETE FROM hostMAC WHERE hmHostID = 3');
+$r = $boot(NIC, $failMacs);
+$t->check('5. a failed read: no task starts, and the screen says to boot again' . $show($r), null === $line($r) && $says($r, $noRead) && !$says($r, $addOne));
+$r = $ubootFile($failMacs);
+$t->check('5. U-Boot, a failed read: the same' . $show($r), null === $line($r) && $says($r, $noRead));
 $reset('register', 'DELETE FROM hostMAC WHERE hmHostID = 3');
 $pdo->exec('UPDATE tasks SET taskTypeID = 4 WHERE taskID = 83');
 $r = $boot();
