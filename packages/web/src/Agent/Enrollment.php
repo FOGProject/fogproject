@@ -278,7 +278,7 @@ class Enrollment extends FOGBase
                 // this machine is, so it waits as a conflict with no host,
                 // which no automatic path approves.
                 $Row->set('reason', self::REASON_CONFLICT);
-                self::_logKeptMacs($Row, $macs);
+                self::_logKeptMacs($Row, $macs, 'another host or the pending MAC filter holds each one back');
             }
         }
         try {
@@ -543,8 +543,8 @@ class Enrollment extends FOGBase
      * Each request is resolved the way its first contact was: by the live
      * directory identity when the agent asked for it, else by _resolve().
      *
-     * An identity conflict leaves the request with no host, and approve()
-     * refuses a request with no host. The admin removes the cause, for
+     * A conflict with no host cannot be approved: approve() refuses it. A
+     * conflict that has a host is left alone here. The admin removes the cause, for
      * example a stray MAC on another host. Then the next poll binds the
      * request here, and the admin can approve it. Only the stored identity
      * is resolved, the same one guardDirectoryIdentity() checks at
@@ -802,7 +802,7 @@ class Enrollment extends FOGBase
             throw new \RuntimeException('enrollment_host_save_failed', 409);
         }
         if (!empty($kept)) {
-            self::_logKeptMacs($Row, $kept);
+            self::_logKeptMacs($Row, $kept, 'another host holds them');
         }
 
         $ids = [];
@@ -827,18 +827,19 @@ class Enrollment extends FOGBase
      * reported belongs to a host.
      *
      * @param AgentEnrollment $Row  the request
-     * @param array           $macs the MACs that stayed where they were
+     * @param array           $macs the MACs it did not get
+     * @param string          $why  the reason, without a host name
      *
      * @return void
      */
-    private static function _logKeptMacs(AgentEnrollment $Row, array $macs)
+    private static function _logKeptMacs(AgentEnrollment $Row, array $macs, $why)
     {
         error_log(
             sprintf(
-                'FOG agent enroll: key %s from %s did not get these MACs, '
-                . 'another host holds them or the pending MAC filter refuses them: %s',
+                'FOG agent enroll: key %s from %s did not get these MACs, %s: %s',
                 substr((string)$Row->get('fingerprint'), 0, 16),
                 (string)$Row->get('remoteIP'),
+                $why,
                 implode(', ', $macs)
             )
         );

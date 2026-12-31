@@ -395,12 +395,26 @@ $t->check('race, only MAC: the rival keeps it', isset($macsOf($rival)[$only]));
 $t->check('race, only MAC: no host and no request are left behind', $hosts === $hostCount() && null === $row($fp));
 
 // The pending MAC filter still applies, and does not end the request.
+$kept();
 $own = $mac();
 list($poll, $fp) = enrollMacAgent('filtered', ['02:45:07:ff:00:01', $own]);
 $answer = $poll();
 $t->check("filtered MAC: pending as an unknown host (got: $answer)", $waiting('unknown-host') === $answer);
 $t->check('filtered MAC: the new host does not have it', [$own => 'primary'] === $macsOf($row($fp)[0] ?? 0));
 
+$t->check('filtered MAC: no log line, another host holds nothing here', [] === $kept());
+
+// A log line says only what is true: here another host holds the one named.
+$wait = $mac();
+$owner = enrollMacHost($pdo, 'o-log', 1, [$mac(), $wait]);
+list($poll) = enrollMacAgent('log-both', ['02:45:07:ff:00:02', $wait, $mac()]);
+$poll();
+$lines = $kept();
+$t->check(
+    'log: the MAC another host holds, and no word on the filter',
+    1 === count($lines) && false !== strpos($lines[0], 'another host holds them: ' . $wait)
+    && false === strpos($lines[0], 'filter') && false === strpos($lines[0], '02:45:07:ff')
+);
 
 // Two first contacts with one key at the same time. The other one stores its
 // host and its row first, before this one reads the owners or just before it
