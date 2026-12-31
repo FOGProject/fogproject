@@ -1462,6 +1462,28 @@ class PDODB extends DatabaseManager
     }
 
     /**
+     * What commitSent() answers.
+     *
+     * @var bool
+     */
+    private static $_commitSent = false;
+
+    /**
+     * Whether the last transaction() sent its COMMIT (#4569). A call inside
+     * another one does not count: it has no COMMIT of its own.
+     *
+     * When transaction() throws and this is false, nothing was stored. When it
+     * is true, the error came from the COMMIT itself, and the server may have
+     * stored the work before the connection broke.
+     *
+     * @return bool
+     */
+    public static function commitSent(): bool
+    {
+        return self::$_commitSent;
+    }
+
+    /**
      * Runs $work in one transaction, and throws if any statement in it fails.
      *
      * query() reports a refused statement on ->error and carries on. That is
@@ -1499,10 +1521,12 @@ class PDODB extends DatabaseManager
             if (self::$_txDepth > 0) {
                 return $work();
             }
+            // A START TRANSACTION that fails must not leave the last value.
+            self::$_commitSent = false;
             $this->query('START TRANSACTION');
             self::$_txDepth++;
             self::$_txPriorThrow = $throwing;
-            $committed = false;
+            $committed = $sent = false;
             try {
                 self::$_link->exec('SAVEPOINT ' . self::TX_SAVEPOINT);
                 self::$_txLink = self::$_link;
@@ -1518,6 +1542,7 @@ class PDODB extends DatabaseManager
                     throw self::$_txLost;
                 }
                 self::_closeTransaction();
+                $sent = true;
                 $this->query('COMMIT');
                 $committed = true;
                 self::$_afterRollback = [];
@@ -1534,6 +1559,8 @@ class PDODB extends DatabaseManager
                 self::$throwOnQueryError = $throwing;
                 self::_runAfterRollback();
                 self::_runAfterTransaction($committed);
+                // Last: the held work can run a transaction of its own.
+                self::$_commitSent = $sent;
             }
             // Committed, and the depth is back to 0.
             self::$throwOnQueryError = $throwing;
@@ -1941,6 +1968,13 @@ class PDODB extends DatabaseManager
                     $e->getMessage(),
                     $this->sqlerror()
                 );
+                // query() has written the line for a refused statement. Its
+                // time stamp can read the storage epoch with this object, so
+                // write it before the error is put back (#4586).
+                if (!$queryError && $failedCode) {
+                    self::$failedQueries++;
+                    self::_faultLine($failedInfo, $e->getMessage(), $failedSql);
+                }
             } finally {
                 self::$throwOnQueryError = $throwing;
                 self::$_txOpen = $txOpen;
@@ -1960,11 +1994,6 @@ class PDODB extends DatabaseManager
             $this->errorCode = $failedCode;
             $this->lastErrorInfo = $failedInfo;
             $this->lastSql = $failedSql;
-            // query() has written the line for a refused statement.
-            if (!$queryError && $failedCode) {
-                self::$failedQueries++;
-                self::_faultLine($failedInfo, $e->getMessage(), $failedSql);
-            }
             // A locking read can meet its deadlock here, not in query().
             self::_probeTransaction($e);
 

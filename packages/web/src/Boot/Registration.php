@@ -19,6 +19,7 @@ use FOG\Auth\Authorization;
 use FOG\Auth\LoginRateLimit;
 use FOG\Base\FOGBase;
 use FOG\Base\SmbiosIdentity;
+use FOG\Db\PDODB;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\MacTie;
 use FOG\Items\BootPin;
@@ -117,6 +118,10 @@ class Registration extends FOGBase
         if (!self::getSetting('FOG_REGISTRATION_ENABLED')) {
             return;
         }
+        if (!$check) {
+            // No host until one is made or found below.
+            self::_nameHost('none');
+        }
         $completion = filter_input(INPUT_POST, 'regcomplete');
         if (!$check && '1' === filter_input(INPUT_POST, 'regsbnonce')) {
             header('Cache-Control: no-store');
@@ -140,7 +145,7 @@ class Registration extends FOGBase
                     // new one with a generated MAC on shared adapters.
                     $this->MACs = $tie->macs;
                 } else {
-                    $answer = $this->_macTieAnswer($tie);
+                    $answer = $this->_macTieAnswer($tie, (bool)$check);
                     if ('' !== $answer) {
                         throw new \Exception($answer);
                     }
@@ -228,22 +233,75 @@ class Registration extends FOGBase
         }
     }
     /**
+     * Tells FOS by which MAC it asks for the task of this registration (#4550).
+     *
+     * FOS can go on into the task in the same boot. With the MACs of its
+     * network cards it could get the task of another host, the owner of a
+     * shared adapter. 'none' means that FOS restarts, and the boot menu then
+     * selects the host. It is a header, because FOS prints the lines of the
+     * body, and reads only the headers that it knows.
+     *
+     * @param string $mac the MAC, or 'none'
+     *
+     * @return void
+     */
+    private static function _nameHost($mac)
+    {
+        if (!headers_sent()) {
+            header('X-FOG-Host-MAC: ' . $mac);
+        }
+    }
+    /**
+     * Names a host which had its record before this request.
+     *
+     * Only by an approved MAC that the caller sent: any other would tell a
+     * stranger a MAC of the host. Not when the boot menu would select another
+     * host by its hardware.
+     *
+     * @param int    $hostID   the host, 0 for none
+     * @param array  $sent     the MACs that the caller sent
+     * @param string $mode     the FOG_HOST_IDENTIFY_SMBIOS setting
+     * @param int    $smbiosID host the firmware resolved to, 0 for none
+     *
+     * @return void
+     */
+    private static function _nameKnownHost($hostID, array $sent, $mode, $smbiosID)
+    {
+        if ($hostID < 1
+            || ($smbiosID > 0 && $smbiosID !== $hostID && SmbiosIdentity::enforces($mode))
+        ) {
+            return;
+        }
+        $sent = array_map('strtolower', $sent);
+        $own = array_map('strtolower', (array)Route::getIds(
+            'macaddressassociation',
+            ['hostID' => $hostID, 'mac' => $sent, 'pending' => [0, '']],
+            'mac'
+        ));
+        $own = array_values(array_intersect($sent, $own));
+        if ($own) {
+            self::_nameHost($own[0]);
+        }
+    }
+    /**
      * The answer to a computer whose MAC addresses tie between hosts (#4506).
      *
      * A refusal, so no host is made and no MAC moves. When the hardware
      * identity settles the tie, it is the answer that a known MAC gets. In
      * enforce and register mode that host then gets the free MACs, when the
-     * first MAC is one of them: the attach of regExists().
+     * first MAC is one of them: the attach of regExists(). FOS is told by
+     * which MAC to ask for that host, as for a known MAC (#4550).
      *
      * Empty when the computer is a new one on shared adapters. It then
      * registers with $tie->free, or with a generated MAC when that is empty.
      * The MACs that hosts have stay with them.
      *
-     * @param MacTie $tie the tie
+     * @param MacTie $tie   the tie
+     * @param bool   $check whether this only checks, and names no host to FOS
      *
      * @return string
      */
-    private function _macTieAnswer(MacTie $tie): string
+    private function _macTieAnswer(MacTie $tie, bool $check): string
     {
         $smbios = self::smbiosFromRequest();
         $hostID = HostManager::settleMacTie($tie, $smbios, 'registration');
@@ -256,6 +314,9 @@ class Registration extends FOGBase
                 $this->MACs = $tie->free;
                 $this->PriMAC = array_shift($this->MACs);
                 $this->_smbiosOutcome($mode, $smbios, $hostID, 0);
+            }
+            if (!$check) {
+                self::_nameKnownHost($hostID, $tie->macs, $mode, $hostID);
             }
             return sprintf(
                 _('This machine already registered as %s'),
@@ -428,6 +489,7 @@ class Registration extends FOGBase
         // it before the MAC costs one indexed query and lets a disagreement
         // be logged whichever way the MAC goes; SmbiosIdentity::
         // registrationAction() says what the answer is worth.
+        $failedReads = PDODB::$failedQueries;
         $mode = SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
         $smbios = self::smbiosFromRequest();
         $smbiosID = 0;
@@ -478,6 +540,17 @@ class Registration extends FOGBase
                 );
             }
         } catch (\Exception $e) {
+            // A failed read can hide that the hardware is of another host.
+            if (!$check && $failedReads === PDODB::$failedQueries) {
+                /** @var Host|null $host */
+                $host = self::$Host;
+                self::_nameKnownHost(
+                    $host ? (int)$host->get('id') : 0,
+                    array_merge([(string)$this->PriMAC], (array)$this->MACs),
+                    $mode,
+                    $smbiosID
+                );
+            }
             echo $e->getMessage();
             return true;
         }
@@ -695,6 +768,9 @@ class Registration extends FOGBase
             self::$Host->removeHalfMade();
             throw $e;
         }
+        // This request made the host, so its caller may read the MAC, also a
+        // generated one.
+        self::_nameHost($this->PriMAC);
     }
     /**
      * What the person at the computer reads when a registration ends.

@@ -415,7 +415,7 @@ $t->check('the count sees a query', 0 < $asked(static function () {
 }));
 // A log line in the count asks for the storage epoch, which this database does
 // not have. FOG reads it again each 60 seconds, so hold that pause (#4529).
-FogTestHarness::setStatic('FOGBase', '_nextRead', ['storageEpoch' => PHP_INT_MAX]);
+FogTestHarness::holdStorageEpochRead();
 $spent = $asked(static function () {
     foreach (['image', 'snapin'] as $class) {
         StoragePools::assertPlacesSeen(StoragePools::places([1], $class));
