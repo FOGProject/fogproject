@@ -9674,22 +9674,52 @@ abstract class FOGPage extends FOGBase
             return false;
         }
         /**
-         * The copy first, then the flag.
-         *
-         * The copy is what actually protects the file, so a flag written
-         * without one would promise something nothing delivers -- and on the
-         * next upgrade the file would be gone with the record still saying
-         * it was kept. Unpinning goes the same way round for the same
-         * reason: remove the copy, then say it is no longer kept.
+         * The copy is what protects the file, so the record says "kept" only
+         * while the copy is there. Keep places the copy and then writes the
+         * record. Stop keeping writes the record and then removes the copy.
+         * When the second step fails, the first one is undone.
          */
-        if (!self::_bootFileKeepCopy($name, $keep)) {
+        if (!$keep) {
+            if (!self::_bootFileRecordPinned($name, false)) {
+                return false;
+            }
+            if (!self::_bootFileKeepCopy($name, false)) {
+                self::_bootFileRecordPinned($name, true);
+                return false;
+            }
+            return true;
+        }
+        $hadCopy = is_file((string)self::_bootFileKeepTarget($name));
+        if (!self::_bootFileKeepCopy($name, true)) {
             return false;
         }
+        if (!self::_bootFileRecordPinned($name, true)) {
+            if (!$hadCopy) {
+                self::_bootFileKeepCopy($name, false);
+            }
+            return false;
+        }
+
+        return true;
+    }
+    /**
+     * Writes whether a boot file is kept to its record.
+     *
+     * @param string $name filename in the boot directory
+     * @param bool   $keep the value to store
+     *
+     * @return bool whether the record was written
+     */
+    private static function _bootFileRecordPinned($name, $keep)
+    {
         try {
             $row = self::_bootFileRow($name) ?: new BootFile();
             $row->set('name', $name)
                 ->set('pinned', $keep ? 1 : 0);
-            $row->save();
+            // A failed write makes save() answer false. Only a refusal throws.
+            if (!$row->save()) {
+                return false;
+            }
             if (null !== self::$_bootFileRows) {
                 self::$_bootFileRows[$name] = $row;
             }
@@ -9738,9 +9768,8 @@ abstract class FOGPage extends FOGBase
             // source checkout has no boot directory to protect either.
             return true;
         }
-        $keepDir = FOG_BASE_DIR . DS . 'customizations' . DS
-            . 'kernel-backups' . DS . 'keep';
-        $target = $keepDir . DS . $name;
+        $target = self::_bootFileKeepTarget($name);
+        $keepDir = dirname($target);
         if (!$keep) {
             if (!is_file($target)) {
                 return true;
@@ -9764,7 +9793,43 @@ abstract class FOGPage extends FOGBase
             return true;
         }
 
-        return @copy($source, $target);
+        /**
+         * Under another name first: a copy that stops half way must not
+         * replace a good one, and an upgrade restores what it finds here.
+         * The upgrade skips a name that starts with a dot.
+         */
+        foreach ((array)glob($keepDir . DS . '.keep-*') as $old) {
+            // Left by a process that was killed. A newer one may be in use.
+            if ((int)@filemtime($old) < time() - 3600) {
+                @unlink($old);
+            }
+        }
+        $part = $keepDir . DS . '.keep-' . bin2hex(random_bytes(8));
+        if (@copy($source, $part)
+            && self::_sameFile($source, $part)
+            && @rename($part, $target)
+        ) {
+            return true;
+        }
+        @unlink($part);
+
+        return false;
+    }
+    /**
+     * The path of the copy of a kept boot file.
+     *
+     * @param string $name filename in the boot directory
+     *
+     * @return string|null null when there is no customizations tree
+     */
+    private static function _bootFileKeepTarget($name)
+    {
+        if (!defined('FOG_BASE_DIR')) {
+            return null;
+        }
+
+        return FOG_BASE_DIR . DS . 'customizations' . DS
+            . 'kernel-backups' . DS . 'keep' . DS . $name;
     }
     /**
      * Whether two paths hold the same bytes.

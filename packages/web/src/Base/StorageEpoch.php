@@ -155,6 +155,7 @@ class StorageEpoch extends FOGBase
                 new \DateTimeZone('UTC')
             );
         } catch (\Exception $e) {
+            // Not reached: what a DATETIME column holds always parses.
             return null;
         }
 
@@ -276,6 +277,7 @@ class StorageEpoch extends FOGBase
             // offset if it is not.
             $when = new \DateTime($value, new \DateTimeZone('UTC'));
         } catch (\Exception $e) {
+            // Not reached: validDate() above has parsed this value.
             return false;
         }
         $cutoff = clone $boundary;
