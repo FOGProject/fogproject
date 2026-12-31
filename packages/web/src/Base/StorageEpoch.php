@@ -72,12 +72,25 @@ class StorageEpoch extends FOGBase
      */
     const MARKER = ' *';
     /**
-     * The row, once read. False while no read of it has worked, null when
-     * there is none.
+     * The pause before the row is asked for again when there is none. An old
+     * database has none for good, so this is longer than READ_PAUSE_SECONDS.
+     *
+     * @var int
+     */
+    const NONE_PAUSE_SECONDS = 60;
+    /**
+     * The row, once read. False while no read has given one. A null, which
+     * only a test sets, is "no boundary" for good.
      *
      * @var array|null|false
      */
     private static $_row = false;
+    /**
+     * Whether the last read found no table.
+     *
+     * @var bool
+     */
+    private static $_noTable = false;
     /**
      * The parsed boundary, memoized.
      *
@@ -85,18 +98,19 @@ class StorageEpoch extends FOGBase
      */
     private static $_boundary = null;
     /**
-     * Reads the row, and keeps the answer for the process.
+     * Reads the row, and keeps it for the process.
      *
-     * Only an answer is kept: a row, no row, or no such table (1146: an
-     * older install, or the installer before the schema exists). A read that
-     * failed is not an answer. Kept as "no boundary", it made a service store
-     * local time in columns that hold UTC until it was restarted (#4529). So
-     * it is asked again, after the pause of readIsDue().
+     * Only a row is kept. A read that failed is asked again after the pause of
+     * readIsDue(). Kept as "no boundary", it made a service store local time in
+     * columns that hold UTC until it was restarted (#4529). No row, or no such
+     * table (an older install, or the installer before the schema exists), is
+     * asked again after NONE_PAUSE_SECONDS: a service that starts while a
+     * backup is restored finds the row later.
      *
-     * After a failed read the row that PDODB read when it connected answers.
-     * PDODB hands out no connection without that read, so a date that can be
-     * written is never a guess. With no connection at all this answers "no
-     * boundary", and nothing can be written then.
+     * Until then the row that PDODB read when it connected answers. PDODB
+     * hands out no connection when that read failed, so a date that can be
+     * written is not a guess after a failed read. With no connection at all
+     * this answers "no boundary", and nothing can be written then.
      *
      * @return array|null
      */
@@ -108,9 +122,40 @@ class StorageEpoch extends FOGBase
         if (!self::$DB) {
             return null;
         }
-        $noTable = false;
-        if (self::readIsDue('storageEpoch')) {
-            try {
+        $row = self::readIsDue('storageEpoch') ? self::_read() : null;
+        $row = $row ?? PDODB::epochRow();
+        if (null === $row || empty($row['seBoundary'])) {
+            return null;
+        }
+        self::readIsDone('storageEpoch');
+        self::$_row = $row;
+        // The clock of the server follows, for NOW() and the column defaults.
+        PDODB::useEpochRow($row);
+
+        return self::$_row;
+    }
+    /**
+     * One read of the row.
+     *
+     * A missing table is a failed statement, which is logged. So after the
+     * first one this asks information_schema for the table instead.
+     *
+     * @return array|null null when there is no row, and when the read failed
+     */
+    private static function _read()
+    {
+        $row = null;
+        try {
+            if (self::$_noTable) {
+                self::$_noTable = !self::$DB
+                    ->query(
+                        'SELECT COUNT(*) AS `c` FROM `information_schema`.`TABLES` '
+                        . "WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'storageEpoch'"
+                    )
+                    ->fetch()
+                    ->get('c');
+            }
+            if (!self::$_noTable) {
                 $row = self::$DB
                     ->query(
                         'SELECT `seBoundary`, `seZone`, `seDbZone`, `seSchema` '
@@ -118,34 +163,17 @@ class StorageEpoch extends FOGBase
                     )
                     ->fetch()
                     ->get();
-                if (empty(self::$DB->error)) {
-                    return self::_keep($row);
-                }
-            } catch (\Throwable $e) {
-                // Inside a transaction a failed read throws. ->error has it.
             }
-            $noTable = self::_tableIsMissing();
+        } catch (\Throwable $e) {
+            // Inside a transaction a failed read throws. ->error has it.
         }
-        $atConnect = PDODB::epochRow();
-        if (null !== $atConnect || $noTable) {
-            return self::_keep($atConnect);
+        $missing = self::tableIsMissing();
+        self::$_noTable = self::$_noTable || $missing;
+        if ($missing || empty(self::$DB->error)) {
+            self::pauseRead('storageEpoch', self::NONE_PAUSE_SECONDS);
         }
 
-        return null;
-    }
-    /**
-     * Keeps the answer of a read that worked.
-     *
-     * @param mixed $row What the read gave.
-     *
-     * @return array|null
-     */
-    private static function _keep($row)
-    {
-        self::readIsDone('storageEpoch');
-        self::$_row = is_array($row) && !empty($row['seBoundary']) ? $row : null;
-
-        return self::$_row;
+        return is_array($row) && empty(self::$DB->error) ? $row : null;
     }
     /**
      * Whether this install has crossed the boundary.

@@ -163,6 +163,28 @@ class PDODB extends DatabaseManager
     private static $_epochRow = null;
 
     /**
+     * Whether this connection runs at +00:00.
+     *
+     * @var bool
+     */
+    private static $_zonePinned = false;
+
+    /**
+     * What stopped the pin of the session zone, or null.
+     *
+     * @var \PDOException|null
+     */
+    private static $_zoneFault = null;
+
+    /**
+     * Whether a connection refused for its zone is in the fault log. One line
+     * until a connection is pinned again.
+     *
+     * @var bool
+     */
+    private static $_zoneFaultLogged = false;
+
+    /**
      * Has the fall back from `<db>_node` to `<db>` been logged? It is logged
      * once for the process.
      *
@@ -370,6 +392,7 @@ class PDODB extends DatabaseManager
                 $pass,
                 self::$_options + [$buffered => false]
             );
+            self::$_zonePinned = false;
             // A node database with no view in it (made, but the main
             // server's view build did not run or could not) is not usable
             // either: every read would fail. Fall back as for 1049 below.
@@ -458,7 +481,7 @@ class PDODB extends DatabaseManager
             } else {
                 // Also when only _pinSessionZone() failed: that connection
                 // must not be used.
-                self::$_link = false;
+                self::_refuseLink($e);
                 self::$_connectError = $e->getMessage();
                 $msg = sprintf(
                     '%s %s: %s: %s %s: %s',
@@ -624,6 +647,7 @@ class PDODB extends DatabaseManager
                 self::$_lastAffectedRows = (int) self::$_queryResult->rowCount();
             }
 
+            $isSelected = !self::$_dbName;
             if (!self::$_dbName) {
                 self::currentDb($this);
             }
@@ -631,6 +655,16 @@ class PDODB extends DatabaseManager
                 throw new \PDOException(
                     _('No database to work off')
                 );
+            }
+            // The connection was made before the database was there, so its
+            // zone is not known yet. The next statement can write.
+            if ($isSelected) {
+                try {
+                    self::_pinSessionZone();
+                } catch (\PDOException $e) {
+                    self::_refuseLink($e);
+                    throw $e;
+                }
             }
 
             // Any statement but these can commit implicitly.
@@ -1672,7 +1706,9 @@ class PDODB extends DatabaseManager
      * No table leaves the session alone, which is the pre-boundary behavior:
      * the table does not exist on an install that has not upgraded, and the
      * query runs before the schema updater on one that is upgrading right
-     * now. Any other failure throws, so that _connect() gives no connection.
+     * now. A row that an earlier connection read still counts: the table can
+     * be gone for a moment while a backup is restored. Any other failure
+     * throws, so that _connect() gives no connection.
      * Without the answer, every NOW() and every date that PHP writes is a
      * guess for as long as the connection lives (#4529).
      *
@@ -1701,20 +1737,77 @@ class PDODB extends DatabaseManager
             // rather than by trusting that the SET had run.
             $rows = $st->fetchAll(\PDO::FETCH_NUM);
             $st->closeCursor();
-            if (!$rows) {
-                return;
+            if ($rows) {
+                self::$_epochRow = array_combine(
+                    ['seBoundary', 'seZone', 'seDbZone', 'seSchema'],
+                    $rows[0]
+                );
             }
-            self::$_link->exec("SET SESSION time_zone = '+00:00'");
-            self::$_epochRow = array_combine(
-                ['seBoundary', 'seZone', 'seDbZone', 'seSchema'],
-                $rows[0]
-            );
         } catch (\PDOException $e) {
             // 1146: no such table. 1046: no database is selected, because the
             // installer has not made it yet.
             if (!in_array((int)($e->errorInfo[1] ?? 0), [1146, 1046], true)) {
+                self::$_zoneFault = $e;
                 throw $e;
             }
+        }
+        if (null === self::$_epochRow || self::$_zonePinned) {
+            return;
+        }
+        try {
+            self::$_link->exec("SET SESSION time_zone = '+00:00'");
+        } catch (\PDOException $e) {
+            self::$_zoneFault = $e;
+            throw $e;
+        }
+        self::$_zonePinned = true;
+        self::$_zoneFaultLogged = false;
+    }
+    /**
+     * Drops a connection that must not be used, and writes one line to the
+     * fault log when its zone is the reason.
+     *
+     * Without the line, "Cannot connect to database" is all that anybody sees
+     * while the server itself answers.
+     *
+     * @param \PDOException $e What failed.
+     *
+     * @return void
+     */
+    private static function _refuseLink(\PDOException $e)
+    {
+        // The statement holds the connection open, and its transaction keeps
+        // its locks. See disconnect().
+        self::$_queryResult = null;
+        self::$_link = false;
+        if ($e !== self::$_zoneFault || self::$_zoneFaultLogged) {
+            return;
+        }
+        self::$_zoneFaultLogged = true;
+        self::logFault(
+            'No database connection: the time zone of the stored dates could not be read or set: '
+            // 'user'@'host' names the machine that connects.
+            . preg_replace("/@(['`])[^'`]*\\1/", "@'...'", $e->getMessage())
+        );
+    }
+    /**
+     * Takes the row that StorageEpoch found after this connection was made,
+     * and pins the session to it.
+     *
+     * @param array $row The storageEpoch row.
+     *
+     * @return void
+     */
+    public static function useEpochRow(array $row)
+    {
+        self::$_epochRow = self::$_epochRow ?? $row;
+        if (!self::$_link || self::$_zonePinned) {
+            return;
+        }
+        try {
+            self::_pinSessionZone();
+        } catch (\PDOException $e) {
+            self::_refuseLink($e);
         }
     }
     /**

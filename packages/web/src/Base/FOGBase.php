@@ -1281,7 +1281,7 @@ abstract class FOGBase
         if (null === $enabled
             && !self::settingHasNoRow('FOG_PLUGINSYS_ENABLED')
         ) {
-            return self::_tableIsMissing() ? [] : null;
+            return self::tableIsMissing() ? [] : null;
         }
         if (!$enabled) {
             return [];
@@ -1304,7 +1304,7 @@ abstract class FOGBase
             'name'
         );
         if (!empty(self::$DB->error)) {
-            return self::_tableIsMissing() ? [] : null;
+            return self::tableIsMissing() ? [] : null;
         }
         $plugins = array_map('strtolower', $plugins);
         if (!\Initiator::isRootProcess()) {
@@ -1332,7 +1332,7 @@ abstract class FOGBase
      *
      * @return bool
      */
-    protected static function _tableIsMissing(): bool
+    public static function tableIsMissing(): bool
     {
         return !empty(self::$DB->error)
             && 1146 === (int)self::$DB->errorCode;
@@ -2497,14 +2497,6 @@ abstract class FOGBase
         return array_combine(array_keys($services), $serviceEn);
     }
     /**
-     * Sets the date.
-     *
-     * @param mixed $date The date stamp, defaults to now if not set
-     * @param bool  $utc  Whether to use utc timezone or not
-     *
-     * @return \DateTime
-     */
-    /**
      * Whether a value that is kept for the process may be read now.
      *
      * A read that failed is not kept, so it is asked again. The zones are
@@ -2526,8 +2518,20 @@ abstract class FOGBase
         if ($now < (self::$_nextRead[$what] ?? $now)) {
             return false;
         }
-        self::$_nextRead[$what] = $now + self::READ_PAUSE_SECONDS * 1000000000;
+        self::pauseRead($what, self::READ_PAUSE_SECONDS);
         return true;
+    }
+    /**
+     * Makes readIsDue() answer false for a time.
+     *
+     * @param string $what    The name of the value.
+     * @param int    $seconds How long.
+     *
+     * @return void
+     */
+    protected static function pauseRead($what, $seconds)
+    {
+        self::$_nextRead[$what] = hrtime(true) + $seconds * 1000000000;
     }
     /**
      * Ends the pause of readIsDue(): the read worked.
@@ -2574,7 +2578,7 @@ abstract class FOGBase
     {
         return null === $zone
             && !self::settingHasNoRow('FOG_TZ_INFO')
-            && !self::_tableIsMissing();
+            && !self::tableIsMissing();
     }
     /**
      * The zone stored datetimes are written in and interpreted as.
@@ -2681,7 +2685,6 @@ abstract class FOGBase
         if (self::$timeZoneUnread || !self::readIsDue('displayTimeZone')) {
             return $storage;
         }
-        self::$_displayTimeZone = $storage;
         $pref = '';
         try {
             $pref = (new UserPrefManager())
@@ -2693,10 +2696,10 @@ abstract class FOGBase
         if (!$isRead) {
             // A preference store that cannot be read is not a reason to stop
             // rendering dates; the install-wide default still applies.
-            self::$_displayTimeZone = null;
             return $storage;
         }
         self::readIsDone('displayTimeZone');
+        self::$_displayTimeZone = $storage;
         if ('' === trim((string)$pref)) {
             return self::$_displayTimeZone;
         }
