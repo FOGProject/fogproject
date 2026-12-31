@@ -5500,7 +5500,10 @@ $(document).on('mouseenter', '.fog-table-clip tbody td', function() {
   }
 });
 $.getSelectedIds = function(table) {
-  var ids = $(table.table().node()).data('fogSelectedIds');
+  // The host list keeps off-page IDs on the table node. Other table
+  // implementations only need to provide the selected rows.
+  var tableApi = typeof table.table === 'function' && table.table(),
+    ids = tableApi && typeof tableApi.node === 'function' && $(tableApi.node()).data('fogSelectedIds');
   if (ids) {
     return Array.from(ids);
   }
@@ -5588,9 +5591,12 @@ function fogMenuToggle(toggles, off) {
 // action in its menu is off, and a button that is off says what to select. A list
 // with no rows has nothing to select, so only a button's own hint shows there.
 function fogSyncActionBox(table) {
-  var box = $(table.table().container()).nextAll('.btn-actionbox[data-select-hint]').first(),
+  var tableApi = table.table(),
+    box = $(tableApi.container()).nextAll('.btn-actionbox[data-select-hint]').first(),
+    ids = box.length && typeof tableApi.node === 'function' && $(tableApi.node()).data('fogSelectedIds'),
     // No box: the table can be missing too, and then page.info() is undefined.
-    none = box.length && !$.getSelectedIds(table).length && table.page.info().recordsDisplay > 0;
+    none = box.length && !(ids ? ids.size : table.rows({selected: true}).count())
+      && table.page.info().recordsDisplay > 0;
   box.find('.dropdown-toggle-split').each(function() {
     var actions = $(this).siblings('.dropdown-menu').find('button.dropdown-item');
     if (actions.length) {

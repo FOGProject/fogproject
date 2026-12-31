@@ -123,7 +123,6 @@ class HostManagement extends FOGPage
         }
         $title = _('Select from a list');
         $texts = self::dataAttributes([
-            'button' => $title,
             'selected' => _('Selected hosts: %d'),
             'found' => _('Found'),
             'not-found' => _('Not found'),
@@ -131,6 +130,12 @@ class HostManagement extends FOGPage
             'duplicate' => _('Duplicate'),
             'failed' => _('Could not resolve the host identifiers.'),
         ]);
+        echo self::makeButton(
+            'openHostListSelection',
+            $title,
+            'btn btn-secondary d-none',
+            'aria-haspopup="dialog"'
+        );
         echo '<span id="host-selection-count" class="d-none text-body-secondary" role="status"></span>';
         echo self::makeModal(
             'hostListSelection',

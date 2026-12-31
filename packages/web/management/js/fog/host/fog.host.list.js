@@ -15,6 +15,7 @@
     var groupList = [];
     var selectedIds = new Set(),
         projectingSelection = false,
+        openListSelection = $('#openHostListSelection'),
         selectionCount = $('#host-selection-count'),
         listModal = $('#hostListSelection'),
         listText = $('#hostListSelectionText'),
@@ -668,13 +669,6 @@
     var table = $('#dataTable').data('fogSelectedIds', selectedIds).registerTable(onSelect, {
         select: {style: 'multi+shift', info: false},
         clearSelection: clearSelection,
-        extraButtons: listModal.length ? [{
-            text: $('<span>').text(listText.attr('data-button')).html(),
-            attr: {id: 'openHostListSelection'},
-            action: function() {
-                listModal.modal('show');
-            }
-        }] : [],
         searchCols: searchCols,
         // Sort on the host name. Named rather than numbered for the same
         // reason columnDefs is: the position moves when a column is added
@@ -709,24 +703,27 @@
         onSelect();
     });
     table.on('draw.dt', projectSelection);
-    function showSelectionCount() {
-        selectionCount.removeClass('d-none').appendTo(
-            $(table.table().container()).find('.fog-dt-toolbar')
-        );
+    function showSelectionControls() {
+        var toolbar = $(table.table().container()).find('.fog-dt-toolbar');
+        openListSelection.removeClass('d-none').appendTo(toolbar.find('.dt-buttons'));
+        selectionCount.removeClass('d-none').appendTo(toolbar);
         onSelect();
     }
     if (table.settings()[0]._bInitComplete) {
-        showSelectionCount();
+        showSelectionControls();
     } else {
-        table.one('init.dt', showSelectionCount);
+        table.one('init.dt', showSelectionControls);
     }
+    openListSelection.on('click', function() {
+        listModal.modal('show');
+    });
     listModal.attr('aria-labelledby', 'hostListSelectionTitle')
         .on('shown.bs.modal', function() {
             identifiers.trigger('focus');
         })
         .on('hide.bs.modal', clearPreview)
         .on('hidden.bs.modal', function() {
-            $('#openHostListSelection').trigger('focus');
+            openListSelection.trigger('focus');
         });
     identifierType.on('change', clearPreview);
     identifiers.on('input', clearPreview);
