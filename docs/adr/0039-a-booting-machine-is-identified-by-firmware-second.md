@@ -189,11 +189,12 @@ sure, and only when told to.**
    is written.
 
    The maintenance check, the report token and the registration window then run
-   on that host only. Before, a serial clash was checked on the owner of the
-   MAC and written to the other host. So a new computer on the adapter of an
-   old host was refused, and the adapter of a fresh host opened an old one.
-   A token of the owner of the adapter is no proof for the other host. A
-   failed read refuses the post in every case.
+   on that host only. Before, on a serial clash, those checks ran on the owner
+   of the MAC, and the inventory was then written to the other host. So a new
+   computer on the adapter of an old host was refused, and the adapter of a
+   fresh host opened an old one. A token of the owner of the adapter is no
+   proof for the other host. A failed read of the data that decides the host,
+   the task or the window refuses the post.
 
 ## Why log mode first
 

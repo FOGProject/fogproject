@@ -255,24 +255,29 @@ $pdo->exec("UPDATE inventory SET iSystemUUID = '{$new[0]}', iSysserial = '{$new[
 $isRefused('register, the hardware names two hosts', $inventory([NIC, DOCK], $new), $dump());
 
 // 3. A tie in each mode: the host that boot and registration name, else none.
+// Each case: the ID of the host that is named (0: none), and whether the
+// registration makes a new host from a tie of additional MACs.
 $ties = [
-    'log' => ['a tied host' => 1, 'a host outside the tie' => 0, 'no host' => 0, 'a host with another serial' => 0],
-    'enforce' => ['a tied host' => 1, 'a host outside the tie' => 3, 'no host' => 0, 'a host with another serial' => 0],
-    'register' => ['a tied host' => 1, 'a host outside the tie' => 3, 'no host' => 0, 'a host with another serial' => 0],
-    'off' => ['a tied host' => 0, 'a host outside the tie' => 0, 'no host' => 0, 'a host with another serial' => 0],
+    'log' => ['a tied host' => [1, false], 'a host outside the tie' => [0, false], 'no host' => [0, false], 'a host with another serial' => [0, false]],
+    'enforce' => ['a tied host' => [1, false], 'a host outside the tie' => [3, false], 'no host' => [0, false], 'a host with another serial' => [0, false]],
+    'register' => ['a tied host' => [1, false], 'a host outside the tie' => [3, false], 'no host' => [0, true], 'a host with another serial' => [0, false]],
+    'off' => ['a tied host' => [0, false], 'a host outside the tie' => [0, false], 'no host' => [0, false], 'a host with another serial' => [0, false]],
 ];
 $hardware = ['a tied host' => $nic, 'a host outside the tie' => $other, 'no host' => $new, 'a host with another serial' => $copied];
 foreach ([0 => 'additional MACs', 1 => 'primary MACs'] as $primary => $kind) {
     foreach ($ties as $mode => $cases) {
-        foreach ($cases as $match => $id) {
+        foreach ($cases as $match => [$id, $isNew]) {
             $label = "a tie of $kind, $mode, the hardware names $match";
             $reset($mode, [1, 2, 3], $primary);
             $r = $register([NIC, DOCK], $hardware[$match]);
             $known = 0 === strpos($r['body'], 'This machine already registered as ' . ([1 => 'zz-nic', 3 => 'zz-other'][$id] ?? 'zz-'));
             $made = (int)$pdo->query('SELECT MAX(hostID) FROM hosts')->fetchColumn();
-            // Register mode makes a new host when every serial differs.
-            $id = $made > 3 ? $made : $id;
-            $t->check("$label: the registration names the same host" . $show($r), $made > 3 || $known === ($id > 0));
+            // Register mode makes a new host when the hardware names no host
+            // and every serial differs. A tie of primary MACs never does.
+            $isNew = $isNew && !$primary;
+            $t->check("$label: a new host is made only when expected" . $show($r), $isNew === ($made > 3));
+            $id = $isNew ? $made : $id;
+            $t->check("$label: the registration names the same host" . $show($r), $isNew || $known === ($id > 0));
             $before = $dump();
             $r = $inventory([NIC, DOCK], $hardware[$match]);
             if ($id < 1) {
@@ -342,7 +347,9 @@ foreach (['a tie' => [NIC, DOCK], 'a MAC of no host' => [FREE]] as $what => $mac
     // The two reads that look like "allowed" when they fail.
     $found($now());
     $task(4, '', 60);
-    $isRefused("$what, the read of the tasks fails", $inventory($macs, $new, '', $fail(1, '/^SELECT `taskID` FROM `tasks`/')), $dump());
+    $r = $inventory($macs, $new, '', $fail(1, '/^SELECT `taskID` FROM `tasks`/'));
+    $isRefused("$what, the read of the tasks fails", $r, $dump());
+    $t->check("$what, the read of the tasks: it did fail" . $show($r), false !== strpos($r['log'], 'zz_failed_read'));
     $found($now());
     $pdo->exec('UPDATE hosts SET hostMaintenanceOnly = 1 WHERE hostID = 4');
     $r = $inventory($macs, $new, '', $fail(1, '/^SELECT hostMaintenanceOnly/'));
@@ -383,6 +390,14 @@ $isRefused('one shared adapter, the token of its owner', $inventory([NIC], $othe
 $task(3, strrev(REPORT_TOKEN));
 $isRefused('one shared adapter, the token of its owner, and both hosts have a task', $inventory([NIC], $other, REPORT_TOKEN), $dump());
 $isStored('one shared adapter, the token of the host of the hardware', $inventory([NIC], $other, strrev(REPORT_TOKEN)), 3);
+// The window of a replaced host is the one of the host of the hardware.
+$replaced = $pdo->prepare('UPDATE hosts SET hostReplacedTime = ? WHERE hostID = ?');
+$reset('register', [], 1);
+$replaced->execute([$now(), 1]);
+$isRefused('one shared adapter, its owner was just replaced, the hardware names an old host', $inventory([NIC], $other), $dump());
+$reset('register', [], 1);
+$replaced->execute([$now(), 3]);
+$isStored('one shared adapter, the host of the hardware was just replaced', $inventory([NIC], $other), 3);
 foreach (['log', 'enforce'] as $mode) {
     $reset($mode, [1], 1);
     $isStored("$mode, one shared adapter: the MAC decides, as before", $inventory([NIC], $other), 1);

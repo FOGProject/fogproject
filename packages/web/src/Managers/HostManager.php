@@ -214,7 +214,10 @@ class HostManager extends FOGManagerController
         if ($counts) {
             $decision = 'SMBIOS decides';
         } elseif ($new) {
-            $decision = 'handled as an unregistered machine on shared adapters';
+            // An inventory makes no host, so a new computer is refused.
+            $decision = 'inventory' === $source
+                ? 'no host, nothing stored'
+                : 'handled as an unregistered machine on shared adapters';
         } else {
             $decision = 'no decision, an administrator must correct the MACs';
         }
