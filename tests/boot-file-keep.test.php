@@ -41,7 +41,8 @@ require_once __DIR__ . '/lib/problem-cgi.php';
  * reported a bug that was entirely its own.
  */
 $isChild = isset($_GET['case']);
-$base = $isChild
+$isSmall = '' !== (string)getenv('FOG_KEEP_SMALL');
+$base = $isChild || $isSmall
     ? (string)getenv('FOG_KEEP_BASE')
     : sys_get_temp_dir() . '/fog-keep-' . getmypid();
 define('FOG_BASE_DIR', $base);
@@ -83,6 +84,21 @@ if ($isChild) {
     (new \ReflectionClass(KernelManagement::class))
         ->newInstanceWithoutConstructor()
         ->bootfilekeepPost();
+    exit;
+}
+
+if ($isSmall) {
+    // A Keep in a process that may write 1 KiB to a file: a full disk.
+    $db->responder = function ($sql) use ($ipxe) {
+        return false !== stripos($sql, 'FROM `globalSettings`')
+            ? [[
+                'settingKey' => 'FOG_TFTP_PXE_KERNEL_DIR',
+                'settingValue' => $ipxe . '/'
+            ]]
+            : null;
+    };
+    FogTestHarness::setStatic('FOGPage', '_bootFileRows', []);
+    echo FOG\Base\FOGPage::bootFileSetPinned('big', true) ? 'KEPT' : 'REFUSED';
     exit;
 }
 
@@ -216,7 +232,7 @@ $db->responder = function ($sql, $params) use ($ipxe, $db, $state) {
     }
     return null;
 };
-$set = function ($keepIt, $refuse) use ($name, $state) {
+$set = function ($keepIt, $refuse) use (&$name, $state) {
     $state['refuse'] = $refuse;
     $state['writes'] = 0;
     FogTestHarness::setStatic('FOGPage', '_bootFileRows', []);
@@ -238,6 +254,47 @@ $t->check(
     'a Stop keeping that works removes the copy',
     true === $set(false, false) && !is_file($keep . '/' . $name)
 );
+// A disk that is full stops the copy half way.
+$small = function () use ($base) {
+    return (string)shell_exec(
+        'trap "" XFSZ; ulimit -f 1; FOG_KEEP_SMALL=1 FOG_KEEP_BASE='
+        . escapeshellarg($base) . ' ' . escapeshellarg(PHP_BINARY) . ' '
+        . escapeshellarg(__FILE__) . ' 2>/dev/null'
+    );
+};
+file_put_contents($ipxe . '/big', str_repeat('new kernel ', 100000));
+$out = $small();
+$t->check(
+    "a copy that stops half way is refused (got: $out)",
+    false !== strpos($out, 'REFUSED')
+);
+$t->check(
+    'and leaves nothing behind',
+    ['.', '..'] === scandir($keep)
+);
+file_put_contents($keep . '/big', 'the good copy');
+$small();
+$t->check(
+    'and a good copy that is there stays as it was',
+    'the good copy' === file_get_contents($keep . '/big')
+    && ['.', '..', 'big'] === scandir($keep)
+);
+$name = 'big';
+$t->check(
+    'a refused record does not remove a copy that was there before',
+    false === $set(true, true) && is_file($keep . '/big')
+);
+touch($keep . '/.keep-old', time() - 7200);
+touch($keep . '/.keep-new');
+@unlink($keep . '/big');
+$set(true, false);
+$t->check(
+    'a Keep removes the leftover of a killed Keep, not one that may be in use',
+    !is_file($keep . '/.keep-old') && is_file($keep . '/.keep-new')
+);
+@unlink($keep . '/.keep-new');
+@unlink($keep . '/big');
+$name = 'bzImage.20260701-093344';
 // A read-only folder makes unlink() fail.
 file_put_contents($keep . '/' . $name, 'known-good-kernel');
 chmod($keep, 0555);
