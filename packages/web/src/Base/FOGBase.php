@@ -1180,6 +1180,9 @@ abstract class FOGBase
      * @param bool        $override        Perform an override of the items?
      * @param bool|string $mac             The MAC list to look up; false
      *                                     reads it from the request
+     * @param bool        $anyTie          Also throw a tie of hosts that match
+     *                                     by an additional MAC only: for a
+     *                                     caller that answers a MacTie
      *
      * @throws Exception
      *
@@ -1191,7 +1194,8 @@ abstract class FOGBase
         $hostnotrequired = false,
         $returnmacs = false,
         $override = false,
-        $mac = false
+        $mac = false,
+        $anyTie = false
     ) {
         self::$Host = new Host(0);
         // Store the mac
@@ -1239,7 +1243,7 @@ abstract class FOGBase
         // and these addresses are then the only record of who called.
         self::$requestMacs = $macs;
         // Get the host element based on the mac address
-        (new HostManager())->getHostByMacAddresses($macs);
+        (new HostManager())->getHostByMacAddresses($macs, $anyTie);
         // If no macs are returned and the host is not required,
         // throw message that it's an invalid mac.
         if (count($macs ?: []) < 1 && $hostnotrequired === false) {
@@ -3051,6 +3055,7 @@ abstract class FOGBase
                 StorageEpoch::priorZone()
             );
         } catch (\Exception $e) {
+            // Not reached: isPreBoundary() has parsed this value.
             return self::toDisplay($value);
         }
 
@@ -4961,7 +4966,7 @@ abstract class FOGBase
         // seal() throws InvalidArgumentException for a sealed value that
         // this server's key does not open.
         if (StoredSecret::isSecretSetting($key)) {
-            $value = StoredSecret::seal($value);
+            $value = StoredSecret::seal($value, $key);
         }
         $result = (new SettingManager())->update(
             ['name' => $key],
@@ -6662,7 +6667,7 @@ abstract class FOGBase
                 // opens whichever value won the race.
                 self::$DB->escape(
                     StoredSecret::isSecretSetting($key)
-                        ? StoredSecret::seal($candidate)
+                        ? StoredSecret::seal($candidate, $key)
                         : $candidate
                 ),
                 self::$DB->escape($category)

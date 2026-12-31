@@ -558,15 +558,17 @@ $t->check('REST: a create that meets a new reservation answers 409 and makes no 
 /*
  * 8. The other callers, each with three MACs. First the second MAC is reserved
  * in between: the host keeps the others. Then the primary MAC is, before the
- * check in Host::save(): the caller refuses and leaves no host.
+ * check of its write: the caller refuses and leaves no host.
  */
 $reserved = static function (string $mac) use ($count): bool {
     return 1 === $count('hostMAC', "hmMAC = '$mac' AND hmHostID = 901");
 };
 $callers = [
     'the agent enrollment' => [
-        // handle() checks the reservation once more, before all others.
-        1,
+        // handle() checks the reservation twice, before and under the lock
+        // of the key (#4507), and once more after the read of the owners.
+        // Then each MAC has one check, the primary too.
+        [3, 4],
         static function (string $name, array $macs, array $env) use ($send): array {
             $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
             openssl_csr_export(openssl_csr_new(['commonName' => $name], $key, ['digest_alg' => 'sha256']), $csr);
@@ -579,7 +581,7 @@ $callers = [
         '409 enrollment_host_save_failed',
     ],
     'the client registration' => [
-        0,
+        [0, 2],
         static function (string $name, array $macs, array $env) use ($send): array {
             return $send('client', [], ['QUERY_STRING' => http_build_query([
                 'mac' => implode('|', $macs), 'hostname' => $name, 'newService' => 1, 'json' => 1,
@@ -589,7 +591,7 @@ $callers = [
         '{"error":"db"}',
     ],
     'the CSV import' => [
-        0,
+        [0, 2],
         static function (string $name, array $macs, array $env) use ($send): array {
             return $send('import', [], ['IMPORT_CSV' => "primac,name\n" . implode('|', $macs) . ",$name\n"] + $env);
         },
@@ -598,15 +600,15 @@ $callers = [
     ],
 ];
 $at = 11;
-foreach ($callers as $label => [$checks, $call, $done, $refusal]) {
+foreach ($callers as $label => [[$first, $second], $call, $done, $refusal]) {
     $macs = ["02:00:00:00:$at:01", "02:00:00:00:$at:02", "02:00:00:00:$at:03"];
-    $r = $call("race-$at", $macs, $race($macs[1], $checks + 2));
+    $r = $call("race-$at", $macs, $race($macs[1], $second));
     $t->check("$label: the host keeps its free MACs: " . json_encode($macsOf("race-$at")),
         [$macs[0], $macs[2]] === $macsOf("race-$at") && $reserved($macs[1]));
     $t->check("$label: it completes" . $show($r), false !== strpos($r['body'], $done));
     ++$at;
     $macs = ["02:00:00:00:$at:01", "02:00:00:00:$at:02"];
-    $r = $call("race-$at", $macs, $race($macs[0], $checks));
+    $r = $call("race-$at", $macs, $race($macs[0], $first));
     $t->check("$label: a reserved primary MAC is refused" . $show($r), false !== strpos($r['body'], $refusal)
         && $reserved($macs[0]));
     $t->check("$label: and leaves no host and no MAC", 0 === $count('hosts', "hostName = 'race-$at'")

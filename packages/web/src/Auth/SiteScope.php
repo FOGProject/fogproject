@@ -339,6 +339,8 @@ class SiteScope extends FOGBase
                 return false;
             }
         } catch (\Exception $e) {
+            // A user in no site reaches less, not more. query() has logged the
+            // failure.
             return false;
         }
         // The membership caches now describe a world one row out of date,

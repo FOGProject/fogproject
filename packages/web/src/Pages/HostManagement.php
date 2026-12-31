@@ -1589,9 +1589,12 @@ class HostManagement extends FOGPage
         $flags = ['flags' => FILTER_REQUIRE_ARRAY];
         $items = filter_input_array(
             INPUT_POST,
-            ['pending' => $flags]
+            ['pending' => $flags, 'hosts' => $flags]
         );
         $pending = array_map('intval', (array)($items['pending'] ?? []));
+        // The host each row showed, by enrollment id. One that is missing
+        // counts as "no host", so its approval is refused, not guessed.
+        $shown = (array)($items['hosts'] ?? []);
         // An enrollment is bound to a host. Every row first: one host out of
         // scope refuses the request, before any approve or deny.
         Route::assertRowsVisible('agentenrollment', $pending);
@@ -1603,7 +1606,7 @@ class HostManagement extends FOGPage
         foreach ($pending as $id) {
             try {
                 if ($approve) {
-                    \FOG\Agent\Enrollment::approve($id, $by);
+                    \FOG\Agent\Enrollment::approve($id, $by, (int)($shown[$id] ?? 0));
                 } else {
                     \FOG\Agent\Enrollment::deny($id, $by);
                 }
@@ -4638,6 +4641,27 @@ class HostManagement extends FOGPage
         return $html . '</dl>';
     }
     /**
+     * Why the lookup of a computer account gave no answer.
+     *
+     * @param string $reason 'unconfigured', one of
+     *                       DirectoryRejoin::LOOKUP_REASONS, or '' for a cause
+     *                       that is only in the log
+     *
+     * @return string
+     */
+    private static function _rejoinLookupReason(string $reason): string
+    {
+        return [
+            'unconfigured' => _('The directory server is not set in FOG Configuration.'),
+            'rejoin_directory_unconfigured' => _('The directory server address is not valid.'),
+            'rejoin_directory_unavailable' => _('The directory server did not answer, or it refused the sign-in.'),
+            'rejoin_domain_unverified' => _('The directory server does not serve the domain of this host.'),
+            'rejoin_scope_invalid' => _('The search base is not inside the domain of this host.'),
+            'rejoin_lookup_failed' => _('The directory server answered the search with an error.'),
+            'rejoin_state_invalid' => _('The stored directory settings of this host cannot be read.')
+        ][$reason] ?? _('The log of the FOG server has the cause.');
+    }
+    /**
      * The confirm block for one directory candidate.
      *
      * @param array $candidate the answer of DirectoryRejoin::targetCandidate()
@@ -4652,7 +4676,10 @@ class HostManagement extends FOGPage
         if ('found' !== $status) {
             return 'absent' === $status
                 ? '<p>' . \Initiator::e(_('No matching computer account was found.')) . '</p>'
-                : '<p>' . \Initiator::e(_('Target lookup is unavailable.')) . '</p>';
+                : '<p>' . \Initiator::e(
+                    _('Target lookup is unavailable.') . ' '
+                    . self::_rejoinLookupReason('unconfigured' === $status ? $status : (string)($candidate['reason'] ?? ''))
+                ) . '</p>';
         }
         $guid = (string)($record['guid'] ?? '');
         return $this->_rejoinRecordHtml($record)
@@ -10495,12 +10522,21 @@ class HostManagement extends FOGPage
      * serves and the table pages it client-side. The list is bounded by
      * what an admin has not yet looked at, never by the fleet.
      *
+     * The page adds the name of the bound host, which the route does not
+     * send: the hostname in a row is only what the caller called itself.
+     *
      * @return void
      */
     public function getPendingAgentList()
     {
         Route::agentEnrollments();
-        echo Route::getData();
+        $listed = json_decode((string)Route::getData());
+        $ids = array_values(array_unique(array_filter(array_column($listed->data, 'hostID'))));
+        $names = $ids ? array_column(Route::getNames('host', ['id' => $ids]), 'name', 'id') : [];
+        foreach ($listed->data as $row) {
+            $row->hostName = (string)($names[$row->hostID] ?? '');
+        }
+        echo json_encode($listed, JSON_UNESCAPED_UNICODE);
         exit;
     }
     /**

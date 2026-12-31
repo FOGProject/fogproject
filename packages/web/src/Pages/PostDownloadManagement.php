@@ -116,7 +116,7 @@ class PostDownloadManagement extends FOGPage
             'tooLarge' => _('Too large to compare.'),
             'same' => _('This version is the same as the text in the editor.'),
             'confirmRestore' => _(
-                'Restore this version of %s? The script on the storage node '
+                'Restore this version of %s? The script on the FOG server '
                 . 'is replaced, and any unsaved changes in the editor are lost.'
             ),
             'confirmPurgeOne' => _(
@@ -520,6 +520,7 @@ class PostDownloadManagement extends FOGPage
         try {
             return self::toDisplay((string)$time)->format(self::displayFormat('datetime'));
         } catch (\Throwable $e) {
+            // One time that does not parse must not hide the whole history.
             return (string)$time;
         }
     }
@@ -842,6 +843,7 @@ class PostDownloadManagement extends FOGPage
             // so the first save after the upgrade can be undone. The row is
             // stored after the write, so a refused save leaves no row.
             $baseline = null;
+            $stored = true;
             if (!(new StorageScriptRevisionManager())->hasAny(
                 $root,
                 $name,
@@ -850,11 +852,12 @@ class PostDownloadManagement extends FOGPage
                 try {
                     $baseline = $scripts->read($root, $name);
                 } catch (\Exception $e) {
-                    $baseline = null;
+                    // write() decides whether the save goes on. If it does,
+                    // the audit row says that this version is in no history.
+                    $stored = false;
                 }
             }
             $new = $scripts->write($root, $name, $content, $old);
-            $stored = true;
             if (null !== $baseline) {
                 $stored = self::_record(
                     $root,

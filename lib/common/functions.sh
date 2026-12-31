@@ -12124,7 +12124,8 @@ _hardenPkiPermissions() {
             runuser -u "${apacheuser}" -- test -r "${PKI_client_encrypt_key}" \
                 >>$error_log 2>&1 && commReadable=yes || commReadable=no
         elif command -v su >/dev/null 2>&1; then
-            su -s /bin/sh -c "test -r '${PKI_client_encrypt_key}'" "${apacheuser}" \
+            # The path is an argument, so a quote in it does not end the command.
+            su -s /bin/sh -c 'test -r "$1"' "${apacheuser}" sh "${PKI_client_encrypt_key}" \
                 >>$error_log 2>&1 && commReadable=yes || commReadable=no
         fi
         if [[ $commReadable == no ]]; then
@@ -25557,7 +25558,8 @@ _keaValidate() {
     elif command -v runuser >/dev/null 2>&1; then
         runuser -u "$runas" -- $daemon -t "$1" >>$error_log 2>&1
     else
-        su -s /bin/sh -c "$daemon -t '$1'" "$runas" >>$error_log 2>&1
+        # The path is an argument, so a quote in it does not end the command.
+        su -s /bin/sh -c "$daemon"' -t "$1"' "$runas" sh "$1" >>$error_log 2>&1
     fi
 }
 # The Kea option-data entries for the DNS servers, the NTP servers and the search

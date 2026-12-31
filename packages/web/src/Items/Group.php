@@ -215,8 +215,10 @@ class Group extends FOGController
      * and other service contexts, which have no user): every member is
      * returned. An array narrows the members to the ids in it, and an empty
      * array means the user reaches no member, so the result is [] and the
-     * action must do nothing. Callers must test for an empty result, because
-     * an empty id filter means "no filter" in several manager calls.
+     * action must do nothing. Callers must test for an empty result: as one
+     * value of a filter it matches no row, but deletemass() answers it with
+     * a 404 for hosts, insertBatch() throws, and passed as the whole filter,
+     * as to buildSelectBox(), it means every row.
      *
      * @return int[]
      */
@@ -1105,8 +1107,8 @@ class Group extends FOGController
      */
     public function setAlo($time)
     {
-        // Only the members the user can reach (#2384). An empty list is
-        // refused here: an empty hostID filter would match every host.
+        // Only the members the user can reach (#2384). An empty list ends
+        // here: insertBatch() below throws when it has no rows.
         $targets = $this->targetHostIDs();
         if (count($targets) < 1) {
             return $this;
@@ -1195,7 +1197,7 @@ class Group extends FOGController
             (array)self::getProgressState()
         );
         // Only the members the user can reach (#2384). Nothing to act on means
-        // nothing to write: an empty id filter would match every host.
+        // nothing to write, so the queries below are not needed.
         $targets = $this->targetHostIDs();
         if (count($targets) < 1) {
             return $this;
@@ -2731,7 +2733,7 @@ class Group extends FOGController
         $hostIDs = null === $hostIDs
             ? $this->targetHostIDs()
             : array_values((array)$hostIDs);
-        // An empty hostID filter would match every MAC.
+        // No host has no MAC to read.
         if (count($hostIDs) < 1) {
             return;
         }
@@ -2938,8 +2940,8 @@ class Group extends FOGController
         if ($pass !== null) {
             $update['ADPass'] = $pass;
         }
-        // Only the members the user can reach (#2384). An empty id filter
-        // would match every host, so no target means no write.
+        // Only the members the user can reach (#2384). No target means no
+        // write.
         $targets = $this->targetHostIDs();
         if (count($update) > 0 && count($targets) > 0) {
             (new HostManager())
@@ -2971,10 +2973,8 @@ class Group extends FOGController
      * Loads hosts in this group.
      *
      * A group with no id has no associations to load, and asking anyway is
-     * two pointless queries whose filters are both the empty-value shape
-     * that means "no filter" somewhere else in this codebase: `gmGroupID =
-     * ''` against groupMembers, then a COUNT of hosts filtered by an empty
-     * id list. Neither is currently wrong, and neither is worth relying on.
+     * two pointless queries: `gmGroupID = ''` against groupMembers, then a
+     * COUNT of hosts filtered by an empty id list, which matches no host.
      *
      * Not a hypothetical. HostManagement::deployMulti() drives a Group that
      * is deliberately never saved -- it is the carrier for an ad-hoc host

@@ -73,8 +73,7 @@ class TaskManager extends FOGManagerController
      */
     public function setShutdown($taskids, $shutdown)
     {
-        // An empty id list can match every row in a filter, so it is never
-        // passed to one.
+        // With no id there is no task to change, so nothing is read.
         $ids = array_values(array_filter(array_map('intval', (array)$taskids)));
         if (count($ids) < 1) {
             return 0;
@@ -158,8 +157,8 @@ class TaskManager extends FOGManagerController
             ];
         }
         // Reset token and lock on hosts from task cancel. Only when there is
-        // a host: with none (every canceled task hostless) the update would
-        // be `UPDATE hosts SET  WHERE hostID=''`, a statement with no SET.
+        // a host: with none (every canceled task hostless) $updateFields is
+        // empty, and update() refuses that and logs a fault.
         if (count($hostIDs) > 0) {
             // The tasks are canceled by now, so a refused reset does not fail
             // the cancel. The log names the hosts (#3436).

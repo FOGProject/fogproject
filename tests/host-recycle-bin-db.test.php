@@ -303,6 +303,32 @@ $t->check('failed restore retains the archive and leaves every write rolled back
     $bin(109) === $pluginArchive && !$count('SELECT COUNT(*) FROM hosts WHERE hostID=109')
     && !$count('SELECT COUNT(*) FROM directoryOUAssoc WHERE doaID=41')
     && !$count('SELECT COUNT(*) FROM syntheticSideEffect WHERE hostID=109'));
+// A failed read of the foreign keys stops the restore, and says why (#4520).
+$keysFailure = [
+    'SNAP_RACE_MATCH' => '/REFERENTIAL_CONSTRAINTS/',
+    'SNAP_RACE_SQL' => 'SELECT * FROM fixture_missing_metadata_table'
+];
+$unread = ['error' => 'The database could not be read. Nothing was restored.'];
+$r = $page('restore', "remitems[]=$pluginArchive", ['BIN_PLUGIN_HOOK' => 'success'] + $keysFailure);
+$status('a failed read of the foreign keys refuses the host restore', 409, $r);
+$t->check('the answer says that the database could not be read', $unread === json_decode($r['body'], true));
+$t->check('that restore keeps the entry and writes nothing',
+    $bin(109) === $pluginArchive && !$count('SELECT COUNT(*) FROM hosts WHERE hostID=109')
+    && !$count('SELECT COUNT(*) FROM directoryOUAssoc WHERE doaID=41')
+    && !$count('SELECT COUNT(*) FROM syntheticSideEffect WHERE hostID=109'));
+// A printer takes the same way. No shipped plugin has rows of a printer, so
+// the copy gets one that the restore never reaches.
+$pdo->exec("INSERT INTO printers (pID,pAlias) VALUES (120,'keys-printer')");
+$status('printer delete', 200, wsafeRequest(__FILE__, $db, 'DELETE', '/fog/printer/120'));
+$printerEntry = $count("SELECT doID FROM deletedObjects WHERE doType='printer' AND doObjectID=120");
+$copy = json_decode((string)$scalar('SELECT doSnapshot FROM deletedObjects WHERE doID=' . $printerEntry), true);
+$copy['pluginRows'] = [['constraint' => 'fk_none', 'row' => [], 'children' => []]];
+$pdo->prepare('UPDATE deletedObjects SET doSnapshot=? WHERE doID=?')->execute([json_encode($copy), $printerEntry]);
+$r = $page('restore', "remitems[]=$printerEntry", $keysFailure);
+$status('a failed read of the foreign keys refuses the printer restore', 409, $r);
+$t->check('the printer answer has the same text, the entry stays and no printer is back',
+    $unread === json_decode($r['body'], true) && !$count('SELECT COUNT(*) FROM printers WHERE pID=120')
+    && 1 === $count('SELECT COUNT(*) FROM deletedObjects WHERE doID=' . $printerEntry));
 $status('restore declared plugin row and shared hook data', 200,
     $page('restore', "remitems[]=$pluginArchive", ['BIN_PLUGIN_HOOK' => 'success']));
 $t->check('restored plugin relation retains its original identity and both parents',

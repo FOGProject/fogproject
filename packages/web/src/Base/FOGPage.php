@@ -42,6 +42,7 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Router\RouteEntityDelete;
+use FOG\Router\RouteResponse;
 use FOG\Service\BootFileProbe;
 use FOG\Service\NodeWrites;
 use FOG\Util\PasswordPolicy;
@@ -3582,10 +3583,16 @@ abstract class FOGPage extends FOGBase
                         // Confirmation, not a password: the confirm button
                         // names how many items go, and that is the check.
                         // A type Recently Deleted keeps can be restored (#3158).
+                        // Menu items have a list of their own (#4518), and
+                        // its node is not a type name of the bin.
                         '<p>' . (
-                            isset(RecycleBin::types()[$node])
-                                ? _('The selected items go to Recently Deleted. You can restore them from there.')
-                                : _('This cannot be undone.')
+                            'ipxe' === $node
+                                ? _('The selected items go to Deleted Menu Items. You can restore them from there.')
+                                : (
+                                    isset(RecycleBin::types()[$node])
+                                        ? _('The selected items go to Recently Deleted. You can restore them from there.')
+                                        : _('This cannot be undone.')
+                                )
                         ) . '</p>'
                         . (
                             in_array($node, ['snapin', 'image', 'group']) ?
@@ -3838,7 +3845,7 @@ abstract class FOGPage extends FOGBase
      * Deletes the given hosts, for a group delete with "and hosts" checked.
      *
      * Shared by deletePost() and deletemulti(). An empty list deletes
-     * nothing, because an empty id filter would match every host.
+     * nothing and is no failure: deletemass() would answer it with a 404.
      *
      * Both callers reach this before they delete anything, so the
      * host.delete check here refuses the whole request (#2550).
@@ -3884,6 +3891,52 @@ abstract class FOGPage extends FOGBase
         }
     }
     /**
+     * The start of the error text when a group delete fails after its hosts
+     * were deleted (#4520).
+     *
+     * @param int $hosts  how many hosts the request deleted
+     * @param int $groups how many groups it was to delete
+     *
+     * @return string the sentence and a space, or '' when no host was deleted
+     */
+    private static function _hostsDeletedNote(int $hosts, int $groups): string
+    {
+        if ($hosts < 1) {
+            return '';
+        }
+        $text = $groups > 1
+            ? ngettext('%d host was deleted, but the groups were not.', '%d hosts were deleted, but the groups were not.', $hosts)
+            : ngettext('%d host was deleted, but the group was not.', '%d hosts were deleted, but the group was not.', $hosts);
+        return sprintf($text, $hosts) . ' ';
+    }
+    /**
+     * Runs a group delete whose hosts are deleted already, and puts the note
+     * before the error text when it fails.
+     *
+     * Route::deletemass() answers a failure itself and ends the request, so
+     * deletemulti() cannot catch it.
+     *
+     * @param callable $delete calls Route::deletemass() for the groups
+     * @param string   $note   what _hostsDeletedNote() gave
+     *
+     * @throws \Exception a failure that has no answer of the router
+     *
+     * @return void
+     */
+    private static function _deleteGroupsNoted(callable $delete, string $note): void
+    {
+        try {
+            Route::asValue($delete);
+        } catch (\Exception $e) {
+            $body = json_decode($e->getMessage(), true);
+            if (!is_array($body) || !isset($body['error'])) {
+                throw $e;
+            }
+            $body['error'] = $note . $body['error'];
+            RouteResponse::sendResponse($e->getCode(), json_encode($body, JSON_INVALID_UTF8_SUBSTITUTE));
+        }
+    }
+    /**
      * Actually performs the deletion of selected items.
      *
      * @return void
@@ -3912,6 +3965,7 @@ abstract class FOGPage extends FOGBase
             ['removing' => &$remitems]
         );
         $serverFault = false;
+        $note = '';
         try {
             $where = ['id' => $remitems];
             // A protected image or snapin is refused before any write.
@@ -3926,15 +3980,18 @@ abstract class FOGPage extends FOGBase
             // Same scope rule as deletePost() (#2384): targetHostIDs().
             if ($andhosts && 'group' === strtolower($this->childClass)) {
                 $targets = [];
+                $groups = [];
                 foreach ((array)$remitems as $gid) {
                     $group = new Group($gid);
                     if (!$group->isValid()) {
                         continue;
                     }
+                    $groups[(int)$group->get('id')] = true;
                     $targets = array_merge($targets, $group->targetHostIDs());
                 }
                 $ids = array_values(array_unique($targets));
                 $this->_deleteHostsByID($ids, $serverFault, (array)$remitems);
+                $note = self::_hostsDeletedNote(count($ids), count($groups));
             }
             $childClass = $this->childClass;
             $delete = static function () use ($childClass, $where) {
@@ -3942,6 +3999,8 @@ abstract class FOGPage extends FOGBase
             };
             if ($andfiles) {
                 RouteEntityDelete::withFileDelete($delete);
+            } elseif ('' !== $note) {
+                self::_deleteGroupsNoted($delete, $note);
             } else {
                 $delete();
             }
@@ -3955,7 +4014,7 @@ abstract class FOGPage extends FOGBase
         } catch (\Exception $e) {
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $note . $e->getMessage(),
                     'title' => _('Remove Fail')
                 ]
             );
@@ -5550,9 +5609,9 @@ abstract class FOGPage extends FOGBase
             $hosts = (new Group($groupid))
                 ->targetHostIDs();
         }
-        // An empty id filter would match every host, so a user who reaches
-        // no member resets nothing. The reply is the same either way, so
-        // the page's modal still gets its JSON.
+        // A user who reaches no member resets nothing, so there is nothing to
+        // send. The reply is the same either way, so the page's modal still
+        // gets its JSON.
         if ($hosts) {
             (new HostManager())
                 ->update(
@@ -5643,6 +5702,7 @@ abstract class FOGPage extends FOGBase
         );
 
         $serverFault = false;
+        $note = '';
         try {
             if ($this->obj->get('protected')) {
                 throw new \Exception(_('Unable to remove protected items'));
@@ -5653,12 +5713,13 @@ abstract class FOGPage extends FOGBase
                 // field either way, so bare isset() read its "no" as yes.
                 if (isset($_POST['andHosts']) && $_POST['andHosts'] == 1) {
                     // Only the members the user can reach are deleted (#2384).
-                    // An empty id filter would match every host.
+                    $targets = $this->obj->targetHostIDs();
                     $this->_deleteHostsByID(
-                        $this->obj->targetHostIDs(),
+                        $targets,
                         $serverFault,
                         [$this->obj->get('id')]
                     );
+                    $note = self::_hostsDeletedNote(count($targets), 1);
                 }
             }
             $andFile = false;
@@ -5700,7 +5761,7 @@ abstract class FOGPage extends FOGBase
             $code = self::failureCode($e, $serverFault);
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $note . $e->getMessage(),
                     'title' => _('Delete Fail')
                 ]
             );
@@ -9669,22 +9730,52 @@ abstract class FOGPage extends FOGBase
             return false;
         }
         /**
-         * The copy first, then the flag.
-         *
-         * The copy is what actually protects the file, so a flag written
-         * without one would promise something nothing delivers -- and on the
-         * next upgrade the file would be gone with the record still saying
-         * it was kept. Unpinning goes the same way round for the same
-         * reason: remove the copy, then say it is no longer kept.
+         * The copy is what protects the file, so the record says "kept" only
+         * while the copy is there. Keep places the copy and then writes the
+         * record. Stop keeping writes the record and then removes the copy.
+         * When the second step fails, the first one is undone.
          */
-        if (!self::_bootFileKeepCopy($name, $keep)) {
+        if (!$keep) {
+            if (!self::_bootFileRecordPinned($name, false)) {
+                return false;
+            }
+            if (!self::_bootFileKeepCopy($name, false)) {
+                self::_bootFileRecordPinned($name, true);
+                return false;
+            }
+            return true;
+        }
+        $hadCopy = is_file((string)self::_bootFileKeepTarget($name));
+        if (!self::_bootFileKeepCopy($name, true)) {
             return false;
         }
+        if (!self::_bootFileRecordPinned($name, true)) {
+            if (!$hadCopy) {
+                self::_bootFileKeepCopy($name, false);
+            }
+            return false;
+        }
+
+        return true;
+    }
+    /**
+     * Writes whether a boot file is kept to its record.
+     *
+     * @param string $name filename in the boot directory
+     * @param bool   $keep the value to store
+     *
+     * @return bool whether the record was written
+     */
+    private static function _bootFileRecordPinned($name, $keep)
+    {
         try {
             $row = self::_bootFileRow($name) ?: new BootFile();
             $row->set('name', $name)
                 ->set('pinned', $keep ? 1 : 0);
-            $row->save();
+            // A failed write makes save() answer false. Only a refusal throws.
+            if (!$row->save()) {
+                return false;
+            }
             if (null !== self::$_bootFileRows) {
                 self::$_bootFileRows[$name] = $row;
             }
@@ -9733,9 +9824,8 @@ abstract class FOGPage extends FOGBase
             // source checkout has no boot directory to protect either.
             return true;
         }
-        $keepDir = FOG_BASE_DIR . DS . 'customizations' . DS
-            . 'kernel-backups' . DS . 'keep';
-        $target = $keepDir . DS . $name;
+        $target = self::_bootFileKeepTarget($name);
+        $keepDir = dirname($target);
         if (!$keep) {
             if (!is_file($target)) {
                 return true;
@@ -9759,7 +9849,43 @@ abstract class FOGPage extends FOGBase
             return true;
         }
 
-        return @copy($source, $target);
+        /**
+         * Under another name first: a copy that stops half way must not
+         * replace a good one, and an upgrade restores what it finds here.
+         * The upgrade skips a name that starts with a dot.
+         */
+        foreach ((array)glob($keepDir . DS . '.keep-*') as $old) {
+            // Left by a process that was killed. A newer one may be in use.
+            if ((int)@filemtime($old) < time() - 3600) {
+                @unlink($old);
+            }
+        }
+        $part = $keepDir . DS . '.keep-' . bin2hex(random_bytes(8));
+        if (@copy($source, $part)
+            && self::_sameFile($source, $part)
+            && @rename($part, $target)
+        ) {
+            return true;
+        }
+        @unlink($part);
+
+        return false;
+    }
+    /**
+     * The path of the copy of a kept boot file.
+     *
+     * @param string $name filename in the boot directory
+     *
+     * @return string|null null when there is no customizations tree
+     */
+    private static function _bootFileKeepTarget($name)
+    {
+        if (!defined('FOG_BASE_DIR')) {
+            return null;
+        }
+
+        return FOG_BASE_DIR . DS . 'customizations' . DS
+            . 'kernel-backups' . DS . 'keep' . DS . $name;
     }
     /**
      * Whether two paths hold the same bytes.
