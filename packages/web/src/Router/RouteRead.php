@@ -289,6 +289,10 @@ final class RouteRead extends FOGBase
                     $tmpcolumns
                 );
                 break;
+            case 'image':
+                // The capture OS metadata belongs to the v2 image contract.
+                self::arrayRemove(['detectOS', 'detectedOS'], $tmpcolumns);
+                break;
         }
         self::$HookManager->processEvent(
             'API_REMOVE_COLUMNS',

@@ -3047,6 +3047,9 @@ final class RouteEntityWrite extends FOGBase
                     $stateBefore = self::_editState($class);
                     $placed = self::_placedItems($class, $classname);
                     self::_applyEditFields($class, $classname, $classVars, $vars);
+                    if ($class instanceof Image && isset($vars->osID) && (int)$class->get('osID') > 0) {
+                        $class->set('detectOS', 0);
+                    }
                     self::_assertTaskTypeOf($class, $classname);
                     self::_assertCaptureAllowed($class, $classname, $captureBefore);
                     self::_assertFirmwarePolicyOf($class, $classname, $policyBefore);
@@ -4180,8 +4183,14 @@ final class RouteEntityWrite extends FOGBase
             RouteFieldPolicy::createReferenceFields($classname, $classVars),
             RouteFieldPolicy::EXPLICIT_NONE[$classname] ?? []
         );
+        if ($class instanceof Image && !$class->detectsOS()) {
+            $needed[] = 'osID';
+        }
         foreach ($needed as $required) {
             $key = (string)$class->key($required);
+            if ($class instanceof Image && $class->detectsOS() && 'osID' === $key) {
+                continue;
+            }
             if (isset($errors[$key])) {
                 continue;
             }
@@ -4562,6 +4571,11 @@ final class RouteEntityWrite extends FOGBase
         // Before any key compare (#2708).
         self::_assertGrantIdsWhole($classname, $vars);
         $problems = self::_applyCreateFields($class, $classname, $classVars, $vars);
+        if ($class instanceof Image && ApiVersion::isV2()
+            && !property_exists($vars, 'osID') && ImagingEngine::WIM !== $class->get('engine')
+        ) {
+            $class->set('detectOS', 1);
+        }
         // A value that cannot be stored is answered now, with every
         // missing or invalid field beside it (#3294). The checks below
         // would judge an object that lacks the refused value.

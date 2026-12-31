@@ -111,7 +111,7 @@ final class V2Entity extends FOGBase
      */
     const FLAGS = [
         'host' => ['useAD'],
-        'image' => ['protected'],
+        'image' => ['protected', 'detectOS'],
         'imageassociation' => ['newest'],
         'ipxe' => ['success', 'failure'],
         'module' => ['isDefault'],

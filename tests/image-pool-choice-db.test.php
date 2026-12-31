@@ -637,6 +637,46 @@ $own->before = ['INSERT INTO imageOnNode', static function (): void {
 $got = $add(['storagePoolID' => (string)POOL_DATA]);
 $t->check('page: a deadlock saves one image on the second try' . $say($got), 201 === $got[0] && 1 === count($images()) && ['1:' . POOL_DATA] === $pools());
 
+// ---- The OS selection shares the native image form and create routes.
+$readOS = static function () use ($pdo): array {
+    $row = $pdo->query('SELECT imageOSID, imageDetectOS, imageDataState FROM images')->fetch(PDO::FETCH_ASSOC);
+    return false === $row ? [] : array_map(static function ($value): ?int {
+        return null === $value ? null : (int)$value;
+    }, $row);
+};
+$automaticOS = ['imageOSID' => null, 'imageDetectOS' => 1, 'imageDataState' => 1];
+$reset();
+$formOptions = new DOMXPath(efdParse($print('add')));
+$t->check('image form defaults to detection and offers an explicit OS',
+    1.0 === $formOptions->evaluate('count(//select[@id="os"]/option[1][@value="detect" and @selected])')
+    && 1.0 === $formOptions->evaluate('count(//select[@id="os"]/option[@value="1"])'));
+$got = $add(['os' => 'detect']);
+$t->check('image form saves an automatic image awaiting capture' . $say($got), 201 === $got[0] && $automaticOS === $readOS());
+$reset();
+$r = $send('POST', 'api/v2/images', array_diff_key($v2, ['osId' => true]));
+$t->check('v2 create omits osId for an automatic image' . $say([$r['status'], $r['body']]),
+    201 === $r['status'] && $automaticOS === $readOS() && true === ($r['json']['detectOs'] ?? null));
+$id = $images()[0] ?? 0;
+$r = $send('PATCH', "api/v2/images/$id", ['description' => 'Edited without changing OS']);
+$t->check('v2 unrelated edits preserve automatic detection' . $say([$r['status'], $r['body']]),
+    200 === $r['status'] && $automaticOS === $readOS());
+$r = $send('PATCH', "api/v2/images/$id", ['osId' => 1]);
+$t->check('v2 explicit OS edit disables automatic detection' . $say([$r['status'], $r['body']]),
+    200 === $r['status'] && 1 === ($readOS()['imageOSID'] ?? null) && 0 === ($readOS()['imageDetectOS'] ?? null));
+foreach ($paths as $version => $path) {
+    $reset();
+    $r = $send('POST', $path, array_diff_key($new, ['osID' => true]));
+    $t->check("$version still requires an OS on create" . $say([$r['status'], $r['body']]),
+        ('v1' === $version ? 422 : 400) === $r['status'] && [] === $readOS());
+    $r = $create($path);
+    $id = $images()[0] ?? 0;
+    foreach ([$path, "$path/$id"] as $read) {
+        $r = $send('GET', $read);
+        $t->check("$version $read keeps the legacy image representation" . $say([$r['status'], $r['body']]),
+            200 === $r['status'] && false === stripos($r['body'], '"detectOS"') && false === stripos($r['body'], '"detectedOS"'));
+    }
+}
+
 // ---- A server with no storage group. This is last: it removes the groups.
 $reset();
 $pdo->exec('DELETE FROM storageNodePaths');

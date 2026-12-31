@@ -179,6 +179,7 @@ class TaskQueue extends TaskingElement
      * @var array|null
      */
     private $_captureFacts = null;
+    private $captureOS = null;
     /**
      * Idempotent completion ack.
      *
@@ -576,6 +577,7 @@ class TaskQueue extends TaskingElement
         $phase = '';
         $report = '';
         $firmwareRefusal = '';
+        $captureOS = null;
         try {
             // FOS or the FOG WinPE script (#3029): a WIM task checks in only
             // for the WinPE runner, a Partclone task only for FOS.
@@ -757,6 +759,30 @@ class TaskQueue extends TaskingElement
             // upload, and before taskCheckIn(), so the task keeps its state while
             // the computer waits for an administrator (#4429).
             if ($this->imagingTask && $this->Task->isCapture()) {
+                $osPhase = (string)self::requestParam('captureos');
+                if ($this->Image->detectsOS() || '' !== $osPhase) {
+                    if (!in_array($osPhase, ['prepare', 'admit'], true)
+                        || $runner !== ImagingEngine::RUNNER_FOS
+                        || (int)self::requestParam('capturetask') !== (int)$this->Task->get('id')
+                    ) {
+                        throw new \RuntimeException('##@FAIL ' . _('Choose an operating system on the image or use a compatible FOS build.'));
+                    }
+                    $captureOS = CaptureOSAdmission::authorize(
+                        $this->Task,
+                        $this->Image,
+                        ReportToken::posted(),
+                        (string)self::requestParam('capturesource'),
+                        (string)self::requestParam('capturediskseq'),
+                        'prepare' === $osPhase ? (string)self::requestParam('capturereport') : null
+                    );
+                    if (null === $captureOS) {
+                        throw new \RuntimeException('##@FAIL ' . _('Could not authorize the operating system for the selected capture disk. Choose it on the image or start a new capture.'));
+                    }
+                    if ('prepare' === $osPhase) {
+                        echo '##@OS ' . $captureOS['osID'];
+                        return;
+                    }
+                }
                 // A capture into a storage pool stays on the node of that pool.
                 if ((int)$this->Task->get('capturePathID') > 0) {
                     $this->StorageNode = $this->Task->pinnedCaptureNode();
@@ -1056,10 +1082,31 @@ class TaskQueue extends TaskingElement
                 );
                 throw $this->_taskEnded();
             }
+            if (null !== $captureOS && null === CaptureOSAdmission::authorize(
+                $this->Task,
+                $this->Image,
+                ReportToken::posted(),
+                $captureOS['disk'],
+                $captureOS['sequence'],
+                null,
+                true
+            )) {
+                throw new \RuntimeException('##@FAIL ' . _('The capture source or its authorization changed.'));
+            }
             if (null === $deployment) {
-                $logged = '' === $firmwareMessage
+                $message = $firmwareMessage;
+                if (null !== $captureOS && !$captureOS['auto'] && null !== $captureOS['detected']
+                    && $captureOS['osID'] !== $captureOS['detected']['osID']
+                ) {
+                    $message = sprintf(
+                        _('Image operating system: %1$s. Detected on the source: %2$s.'),
+                        $this->Image->get('os')->get('name'),
+                        $captureOS['detected']['name']
+                    );
+                }
+                $logged = '' === $message
                     ? $this->taskLog()
-                    : TaskLog::recordState($this->Task, $firmwareMessage);
+                    : TaskLog::recordState($this->Task, $message);
                 if (!$logged) {
                     throw new \Exception(_('Failed to update/create task log'));
                 }
@@ -3128,6 +3175,11 @@ class TaskQueue extends TaskingElement
         // ties a manifest to a capture.
         $generation = (int)$this->Image->get('generation') + 1;
         $this->Image->set('generation', $generation);
+        $observedOS = $this->captureOS['detected'] ?? null;
+        $this->Image->set('detectedOS', null === $observedOS ? null : json_encode($observedOS, JSON_THROW_ON_ERROR));
+        if ($this->captureOS['auto'] ?? false) {
+            $this->Image->set('osID', $this->captureOS['osID']);
+        }
         // NULL: the capture checked in before the upgrade, and its sizes are
         // in the image already (#4188).
         if (null !== $capturedSize) {
@@ -3365,6 +3417,22 @@ class TaskQueue extends TaskingElement
                 // Held until the end of this method (#3532).
                 $endLanding = $this->_lockLanding();
                 $this->_reloadImage();
+                if ($this->Image->detectsOS() || 'checkout' === (string)self::requestParam('captureos')) {
+                    if ((int)self::requestParam('capturetask') !== (int)$this->Task->get('id')) {
+                        throw new \RuntimeException(_('The capture operating system admission belongs to another task.'));
+                    }
+                    $this->captureOS = CaptureOSAdmission::authorize(
+                        $this->Task,
+                        $this->Image,
+                        ReportToken::posted(),
+                        (string)self::requestParam('capturesource'),
+                        (string)self::requestParam('capturediskseq'),
+                        null
+                    );
+                    if (true !== ($this->captureOS['admitted'] ?? false)) {
+                        throw new \RuntimeException(_('The capture operating system admission is missing or belongs to another source.'));
+                    }
+                }
                 $this->_checkCapturePool();
                 try {
                     $this->_assertNoImageInside();

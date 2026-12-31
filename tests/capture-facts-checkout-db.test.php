@@ -334,6 +334,51 @@ $report($id, 2500);
 $checkout($id);
 $t->check('a capture from before the upgrade keeps all its sizes: ' . json_encode($now($id)), ['1500:2500:', '5', '4'] === $now($id));
 
+$pdo->exec("INSERT INTO os (osID,osName,osFamily) VALUES (50,'Linux','linux')");
+$id = $add();
+$pdo->exec("UPDATE images SET imageDetectOS = 1, imageOSID = NULL WHERE imageID = $id");
+$capture = [
+    'capturetask' => $id,
+    'capturesource' => '/dev/vda',
+    'capturediskseq' => '81',
+];
+$detected = [
+    'schema_version' => 1, 'disk' => '/dev/vda', 'status' => 'detected', 'issues' => [],
+    'candidates' => [[
+        'name' => 'Debian GNU/Linux 12', 'family' => 'linux', 'distribution_id' => 'debian',
+        'distribution' => 'Debian GNU/Linux', 'version' => '12'
+    ]]
+];
+$storedOS = static function (int $id) use ($pdo): array {
+    $row = $pdo->query("SELECT imageOSID, imageDetectedOS, imageGeneration FROM images WHERE imageID = $id")
+        ->fetch(\PDO::FETCH_ASSOC);
+    return [
+        null === $row['imageOSID'] ? null : (int)$row['imageOSID'],
+        json_decode((string)$row['imageDetectedOS'], true),
+        (int)$row['imageGeneration'],
+    ];
+};
+$oldFos = $request('checkin', $id);
+$t->check('an old FOS is refused for an automatic image', 0 === strpos(trim($oldFos['body']), '##@FAIL '));
+$preflight = $request('checkin', $id, [
+    'captureos' => 'prepare',
+    'capturereport' => json_encode($detected)
+] + $capture);
+$t->check('an authorized preflight returns the native ID', '##@OS 50' === trim($preflight['body']));
+$t->check('a preflight does not set the image OS', [null, null, 4] === $storedOS($id));
+$unadmitted = $checkout($id, ['captureos' => 'checkout'] + $capture);
+$t->check('a prepared response alone cannot publish an automatic capture', '##' !== trim($unadmitted['body']));
+$admitted = $request('checkin', $id, ['captureos' => 'admit'] + $capture);
+$t->check("the normal capture check-in admits the prepared source ({$admitted['body']})", '##@GO' === trim($admitted['body']));
+$moved = $checkout($id, ['captureos' => 'checkout', 'capturediskseq' => '82'] + $capture);
+$t->check('checkout with a changed source does not publish', '##' !== trim($moved['body']));
+$t->check('checkout with a changed source keeps the prior generation', [null, null, 4] === $storedOS($id));
+$accepted = $checkout($id, ['captureos' => 'checkout'] + $capture);
+$t->check("checkout with the bound source publishes ({$accepted['body']})", '##' === trim($accepted['body']));
+$imageOS = $storedOS($id);
+$t->check('the new generation has the native ID and the detailed Linux name',
+    50 === $imageOS[0] && 'Debian GNU/Linux 12' === ($imageOS[1]['name'] ?? null) && 5 === $imageOS[2]);
+
 $id = $sized('1500:');
 $pdo->exec('ALTER TABLE `tasks` DROP COLUMN `taskCapturedSize`');
 $got = $checkout($id);

@@ -843,6 +843,8 @@ class Route extends FOGBase
             // changed (#3690). A caller that clears it would let FOG deploy
             // an image with no files.
             'dataState',
+            'detectOS',
+            'detectedOS',
         ],
         // The group that holds the newest copy of an image (#2961). Only a
         // capture landing (ImageSource::promote()) sets it. A caller choosing
