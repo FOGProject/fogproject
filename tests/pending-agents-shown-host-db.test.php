@@ -103,11 +103,10 @@ $t->check('no signer: it is logged', 1 === preg_match('/agent page: [^\n]*agent 
 
 // A failed statement, and two rows: one reference for both.
 $approval = [['approvepending' => 1], ['pending' => [1, 2], 'hosts' => [1 => 1, 2 => 2]]];
+// An approval runs in a transaction, so the statement throws its own error.
 $got = $act('pendingAgentsAjax', $approval[0], $approval[1], ['fail' => 'FROM `hostAgents`', 'cgi' => true]);
-$fault('approve, a failed statement', $got, 'agent seat query failed');
+$fault('approve, a failed statement', $got, 'this read fails');
 $t->check('approve, a failed statement: both rows are named', false !== strpos($got['error'], '0 decided, 2 not: 1: '));
-$got = $act('pendingAgentsAjax', $approval[0], $approval[1], ['fail' => 'FROM `hostAgents`', 'throws' => true, 'cgi' => true]);
-$fault('approve, a thrown database error', $got, 'this read fails');
 $t->check('a failed approval leaves the request', 'pending' === $state());
 
 // A refusal keeps its text and its status, and needs no reference.
