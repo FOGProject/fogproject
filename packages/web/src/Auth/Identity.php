@@ -357,6 +357,12 @@ class Identity extends FOGBase
                 foreach ((array)($registry[$node] ?? []) as $declared) {
                     $out[$node . '.' . $declared] = true;
                 }
+                // With no task types to expand to, the wildcard would vanish
+                // and its holder would look smaller. Keep it, so the subset
+                // tests refuse (#4504).
+                if ('tasktype' === $node && Authorization::taskTypesUnreadable()) {
+                    $out[$perm] = true;
+                }
                 continue;
             }
             $out[$perm] = true;

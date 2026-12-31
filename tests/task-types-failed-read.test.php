@@ -3,12 +3,14 @@
  * A failed read of the task types is not "no task types" (#4504).
  *
  * Every check still denies while they cannot be read. But code that decides
- * from the list what to store must know that the
+ * from the list what to store, or who is smaller than whom, must know that the
  * read failed:
  *
  *  - the failure is not kept: the next question reads again;
  *  - the Task Types tab of a role shows its grants and has no save button;
- *  - an OAuth client with "everything" is not created without its task types.
+ *  - an OAuth client with "everything" is not created without its task types;
+ *  - 'tasktype.*' does not vanish from the subset tests of the impersonation
+ *    and of a token for another user.
  *
  * tests/edit-field-role-db.test.php runs the save itself on a real database.
  *
@@ -17,6 +19,8 @@
  */
 
 use FOG\Auth\Authorization;
+use FOG\Auth\Identity;
+use FOG\Items\APIToken;
 use FOG\Items\Role;
 use FOG\Items\User;
 use FOG\Util\TokenIssueForm;
@@ -88,5 +92,14 @@ $t->check(
 $reset('false');
 $answer = TokenIssueForm::clientScopesFor(3, TokenIssueForm::MODE_FULL, [], 3);
 $t->check('a client with everything is refused: ' . json_encode($answer), isset($answer['error']) && false !== strpos($answer['error'], 'could not be read'));
+
+// The holder of tasktype.* is larger than one without it, read or no read.
+foreach (['', 'false'] as $how) {
+    $reset($how);
+    $t->check("types '$how': a user who holds tasktype.* is refused as a target", '' !== Identity::permissionRefusal(6, 5));
+    $t->check("types '$how': and does not nest inside the smaller one", !APIToken::ownerNestsInside(['host.view', 'tasktype.*'], ['host.view']));
+    $t->check("types '$how': the other way round is allowed", '' === Identity::permissionRefusal(5, 6));
+    $t->check("types '$how': equals nest", '' === Identity::permissionRefusal(5, 5) && APIToken::ownerNestsInside(['tasktype.*'], ['tasktype.*']));
+}
 
 $t->finish();
