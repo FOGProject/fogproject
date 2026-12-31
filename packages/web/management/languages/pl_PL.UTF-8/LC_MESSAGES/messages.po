@@ -1364,6 +1364,10 @@ msgstr "Jedna z pozycji menu występuje na liście więcej niż raz."
 msgid "A part of the folder on this node could not be read"
 msgstr "Nie udało się skontaktować z dostawcą tożsamości"
 
+#, fuzzy
+msgid "A part of the work could not be undone, so nothing was saved. The fault log has the details."
+msgstr "Baza danych odmówiła aktualizacji; niczego nie zmieniono"
+
 msgid "A partial update: only the fields sent change. A new URL is checked again by the URL guard. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
 msgstr ""
 
