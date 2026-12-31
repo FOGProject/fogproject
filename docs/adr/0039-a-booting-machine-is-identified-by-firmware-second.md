@@ -85,7 +85,8 @@ sure, and only when told to.**
    primary MAC of one host, and the card of its dock is the primary MAC of
    another. Each host then has one MAC, so the MACs name no host. Boot and
    registration used to stop there, in every mode, and the agent enrollment
-   read it as an unknown computer.
+   read it as an unknown computer. The same holds when each host has only an
+   additional MAC of the computer, for example two shared adapters.
 
    `HostManager::getHostByMacAddresses()` throws `MacTie` for this, and
    `HostManager::settleMacTie()` decides. The boot menu, registration and the
@@ -96,6 +97,9 @@ sure, and only when told to.**
      host is no answer.
    - `enforce` and `register`: a unique match wins, as in decision 3.
    - `off`: the firmware is not read, so there is no answer.
+   - In every mode, a match whose stored serial contradicts the reported one
+     is no answer. A copied UUID names a host that the computer is not. This
+     rule is for a tie only: decision 3 does not change.
 
    With no answer, a person corrects the MACs. Boot shows a message for 15
    seconds, with no menu, no task and no host name, and then leaves by the
@@ -104,13 +108,22 @@ sure, and only when told to.**
    request with the reason `identity-conflict`, which no token, deploy window
    or peer approves. One log line names the tied hosts and what decided.
 
-   The agent keeps its own rules in every mode: a firmware match outside the
-   tie is a conflict, unless the serials prove that every tied host is
-   another machine (a shared adapter, forum 18319).
+   For the agent, a firmware match outside the tie is a conflict in every
+   mode. There is one exception, and it is also the only case where `log`
+   accepts a host outside the tie: when the serials prove that every tied
+   host is another machine, the firmware's host is the answer (shared
+   adapters, forum 18319).
 
    The decision is still not in `getHostItem()`, for the reason in decision 4.
    Each caller passes the values that it already decodes. Every other caller
-   of the MAC lookup gets the exception, as before.
+   gets what it got before: an exception when a tied host has its primary MAC
+   among them, and no host when they match by additional MACs only. The three
+   callers above ask for both as a `MacTie` (`$anyTie`). The FOG Client must
+   not get the second one: it goes on by its host name, and an exception
+   would stop it from reporting a new adapter.
+
+   U-Boot needs no answer for a tie. Its `wget` sends one MAC, `${ethaddr}`,
+   and `hmMAC` is unique, so one MAC never names two hosts.
 
 ## Why log mode first
 
@@ -160,8 +173,8 @@ toggle and a revert.
 - A machine whose NIC was replaced keeps its host record on re-registration
   under `enforce`, instead of becoming a duplicate.
 - The error log gains two new line shapes, both prefixed `FOG host
-  identity`. Decision 8 adds a third. Documentation for the setting should point administrators at
-  them.
+  identity`. Decision 8 adds a third. Documentation for the setting should
+  point administrators at them.
 - `HostManager::getHostByUuidAndSerial()` keeps its signature (gaining an
   optional asset tag) and now works. Its only historical caller was a
   comment.
