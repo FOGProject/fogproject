@@ -60,6 +60,11 @@ use FOG\Router\Route;
 class Enrollment extends FOGBase
 {
     const PROTOCOL = 1;
+    /**
+     * The failure of a server that cannot sign. It names nothing private, so
+     * a page may show it (#4543).
+     */
+    const NOT_CONFIGURED = 'agent certificate issuance is not configured';
 
     const REASON_UNKNOWN = 'unknown-host';
     const REASON_KNOWN = 'known-host-no-agent';
@@ -1212,7 +1217,7 @@ class Enrollment extends FOGBase
     {
         $staging = FOG_BASE_DIR . DS . 'nodecert-staging';
         if (!is_dir($staging) || !is_writable($staging)) {
-            throw new \RuntimeException('agent certificate issuance is not configured', 503);
+            throw new \RuntimeException(self::NOT_CONFIGURED, 503);
         }
         $reqid = bin2hex(openssl_random_pseudo_bytes(16));
         $csrfile = $staging . DS . $reqid . '.csr';

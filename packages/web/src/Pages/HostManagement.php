@@ -1451,7 +1451,10 @@ class HostManagement extends FOGPage
         $faults++;
         Problem::logInternal($e, 'agent page');
 
-        return Problem::genericText();
+        // The one server fault whose text the admin needs and may see.
+        return \FOG\Agent\Enrollment::NOT_CONFIGURED === $e->getMessage()
+            ? _('agent certificate issuance is not configured')
+            : Problem::genericText();
     }
     /**
      * The line that gives the reference of the logged failures, or ''. The

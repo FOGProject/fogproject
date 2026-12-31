@@ -95,8 +95,11 @@ $fault = static function ($what, array $got, $cause) use ($t, $generic) {
 // The host the row names gets past the check. This server has no signer, so
 // the approval ends there.
 $got = $act('pendingAgentsAjax', ['approvepending' => 1], ['pending' => [1], 'hosts' => [1 => 1]]);
-$t->check('the page showed the host: past the check', false === strpos($got['body'], $plain));
-$fault('no signer', $got, 'agent certificate issuance is not configured');
+$t->check(
+    'the page showed the host: past the check, to the signer, got ' . substr($got['body'], 0, 160),
+    false === strpos($got['body'], $plain) && false !== strpos($got['body'], 'agent certificate issuance is not configured')
+);
+$t->check('no signer: it is logged', 1 === preg_match('/agent page: [^\n]*agent certificate issuance is not configured/', $got['log']));
 
 // A failed statement, and two rows: one reference for both.
 $approval = [['approvepending' => 1], ['pending' => [1, 2], 'hosts' => [1 => 1, 2 => 2]]];
