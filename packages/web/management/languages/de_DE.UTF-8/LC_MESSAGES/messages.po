@@ -389,10 +389,6 @@ msgid "%1$s on %2$s: %3$s"
 msgstr "Dieser Host ist bereits vorhanden."
 
 #, php-format
-msgid "%1$s on %2$s: %3$s. Computers can still get the older copy from there."
-msgstr ""
-
-#, php-format
 msgid "%1$s on the storage node %2$s holds a kept copy of another image. Move that copy out first."
 msgstr ""
 
@@ -483,6 +479,10 @@ msgstr ""
 msgid "%1$s: a part of the folder on this node could not be read; no file that exists only on %2$s is deleted in this pass"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$s: a storage group has more than one master node, so the primary group does not become the source again"
+msgstr "Aktualisierung der Speichergruppe fehlgeschlagen"
+
 #, php-format
 msgid "%1$s: cannot read %2$s on this node, so it is skipped; a copy on %3$s stays as it is"
 msgstr ""
@@ -495,9 +495,21 @@ msgstr "Der Synchronisierungsstatus des Knotens %1$d konnte nicht gespeichert we
 msgid "%1$s: not copied now, because FOG could not lock the item: %2$s"
 msgstr ""
 
+#, php-format
+msgid "%1$s: not copied to %2$s. A storage group has more than one master node (%3$s), and FOG does not know which copy is current. Nothing is replaced. Keep only the master node that has the current copy."
+msgstr ""
+
+#, php-format
+msgid "%1$s: not copying to %2$s now: could not check whether a capture is pending: %3$s"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s: not copying to %2$s: %3$s"
 msgstr "Dieser Host ist bereits vorhanden."
+
+#, php-format
+msgid "%1$s: nothing is deleted or copied in this pass: could not check whether a capture is pending: %2$s"
+msgstr ""
 
 #, php-format
 msgid "%1$s: nothing is deleted or copied in this pass: could not check whether the folder of another image is inside its folder: %2$s"
@@ -946,6 +958,12 @@ msgid "%d software"
 msgid_plural "%d software"
 msgstr[0] "%d Softwareeintrag"
 msgstr[1] "%d Softwareeinträge"
+
+#, fuzzy, php-format
+msgid "%d storage group has more than one master node"
+msgid_plural "%d storage groups have more than one master node"
+msgstr[0] "Aktualisierung der Speichergruppe fehlgeschlagen"
+msgstr[1] "Aktualisierung der Speichergruppe fehlgeschlagen"
 
 #, fuzzy, php-format
 msgid "%d storage node does not answer"
@@ -2526,6 +2544,13 @@ msgid "A storage group exists with this name!"
 msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
 
 #, fuzzy
+msgid "A storage group has more than one master node"
+msgstr "Aktualisierung der Speichergruppe fehlgeschlagen"
+
+msgid "A storage group has more than one master node, and FOG does not know which copy is current. Nothing is replaced. Keep only the master node that has the current copy."
+msgstr ""
+
+#, fuzzy
 msgid "A storage node already exists with this name!"
 msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
 
@@ -2729,6 +2754,9 @@ msgid "A worked example of the first one, end to end:"
 msgstr ""
 
 msgid "A write that changes which machines match a model that holds images also needs hardwaremodel.edit and image.edit. For a model that holds bundles it needs hardwaremodel.edit and bundle.edit. The caller must also not be limited to sites. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
+msgid "A write that gives a storage group a second enabled master node answers `request.conflict`."
 msgstr ""
 
 msgid "A zero padded decimal string, or a JSON number on some PHP versions."
@@ -4208,6 +4236,14 @@ msgstr ""
 #, fuzzy
 msgid "Another storage node already uses this address."
 msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
+
+#, fuzzy
+msgid "Another storage node is the master node of this storage group, and a storage group can have only one."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
+
+#, fuzzy
+msgid "Another storage node of this storage group is no longer a master node, because a storage group can have only one."
+msgstr "Aktualisierung der Speichergruppe fehlgeschlagen"
 
 #, fuzzy
 msgid "Another update of the list runs now. Try again when it is done."
@@ -6113,6 +6149,10 @@ msgstr "bildet ab zu einer Speichergruppe"
 #, fuzzy
 msgid "Choose a storage group."
 msgstr "bildet ab zu einer Speichergruppe"
+
+#, fuzzy
+msgid "Choose a storage node. Nothing was changed."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 #, fuzzy
 msgid "Choose a storage pool from the list."
@@ -9654,6 +9694,9 @@ msgstr ""
 
 #, php-format
 msgid "FOG does not accept the SSH host key of storage node %s. Check that key on the page of that node."
+msgstr ""
+
+msgid "FOG does not check this image, because the storage group has more than one master node. Keep only one master node."
 msgstr ""
 
 #, fuzzy
@@ -14813,6 +14856,10 @@ msgstr "Master-Knoten"
 msgid "Master node"
 msgstr "Master-Knoten"
 
+#, fuzzy, php-format
+msgid "Master nodes: %s."
+msgstr "Master-Knoten"
+
 msgid "Matches"
 msgstr ""
 
@@ -15437,6 +15484,12 @@ msgstr "Neu"
 msgid "New OS on a host that already has an agent"
 msgstr "Ungültige Auswahl für Hosts, denen bereits ein Auftrag zugewiesen ist"
 
+msgid "New captures do not replace older copies in these storage groups, so a computer can get an old image. With Require Verified, FOG refuses to deploy a new capture. Each storage group needs one master node. The page of each one says what to check first."
+msgstr ""
+
+msgid "New captures do not replace older copies in this storage group, so a computer can get an old image. With Require Verified, FOG refuses to deploy a new capture. The storage group needs one master node. Its page says what to check first."
+msgstr ""
+
 #, fuzzy
 msgid "New image"
 msgstr "Image"
@@ -15984,6 +16037,14 @@ msgstr "Image wird nicht synchronisiert"
 #, fuzzy
 msgid "No logo file was uploaded."
 msgstr "Keine Datei wurde hochgeladen"
+
+#, php-format
+msgid "No longer a master node, because a moved node arrives as a normal node: %s."
+msgstr ""
+
+#, php-format
+msgid "No longer a master node, because a storage group can have only one: %s."
+msgstr ""
 
 #, fuzzy
 msgid "No longer in the export of this server"
@@ -16650,6 +16711,10 @@ msgstr "(empfohlen)"
 #, php-format
 msgid "Not checked, because they are disabled: %s. Old files can still be there. Delete them before you enable the node again."
 msgstr ""
+
+#, fuzzy
+msgid "Not checked: the storage group has more than one master node. Keep only the one that has the newest copy."
+msgstr "Aktualisierung der Speichergruppe fehlgeschlagen"
 
 msgid "Not confirmed. MokManager was opened for this certificate, and nothing reported the result. Run the Enroll Secure Boot task to verify it, or set Enrolled Via to mok after you confirm it."
 msgstr ""
@@ -17329,6 +17394,10 @@ msgstr ""
 msgid "On reboot we will try to find a new node"
 msgstr "Beim Neustart versuchen wir, automatisch"
 
+#, php-format
+msgid "On storage node %1$s: %2$s. Computers can still get the older copy from there."
+msgstr ""
+
 #, fuzzy
 msgid "On the source server"
 msgstr "Ich bin nicht der FOG-Web-Server"
@@ -17595,6 +17664,10 @@ msgstr ""
 #, fuzzy
 msgid "Open Plugins"
 msgstr "Plugins"
+
+#, fuzzy
+msgid "Open Storage Groups"
+msgstr "Speichergruppe"
 
 msgid "Open VNC Connection To"
 msgstr ""
@@ -22102,6 +22175,10 @@ msgstr[0] "Herunterfahren nach der Bereitstellung für %d Auftrag geändert."
 msgstr[1] "Herunterfahren nach der Bereitstellung für %d Aufträge geändert."
 
 #, fuzzy
+msgid "Shutdown after deployment"
+msgstr "wurde abgeschlossen"
+
+#, fuzzy
 msgid "Shutdown all"
 msgstr "Herunterfahren"
 
@@ -23260,6 +23337,10 @@ msgstr "Der Speicherknoten %s verwendet diese Adresse bereits."
 #, fuzzy, php-format
 msgid "Storage node %s does not answer over SSH. Repair that node."
 msgstr "Diese Methode ist nicht vorhanden"
+
+#, php-format
+msgid "Storage node %s is the master node of this storage group, and a storage group can have only one. Turn off \"Storage Node Master\" for that node first."
+msgstr ""
 
 #, fuzzy
 msgid "Storage node does not exist."
@@ -24973,6 +25054,10 @@ msgid "The change that deletes the data of the image now. null when there is non
 msgstr ""
 
 #, fuzzy
+msgid "The change was not saved for every selected item."
+msgstr "Abbild ist nicht aktiv"
+
+#, fuzzy
 msgid "The changed pool."
 msgstr "Images"
 
@@ -25017,6 +25102,9 @@ msgstr ""
 #, fuzzy
 msgid "The computer is not in Setup Mode"
 msgstr "Diese Methode ist nicht vorhanden"
+
+msgid "The computer powers off when this deployment is complete. Later tasks of the host do not change."
+msgstr ""
 
 msgid "The computer reported no MAC address, so FOG has no host for it. Check its network adapter, and enroll the agent again with a new key."
 msgstr ""
@@ -25876,6 +25964,9 @@ msgstr "Für das Hardwaremodell dieses Computers ist kein Image aktiviert."
 msgid "The hardware model was not set."
 msgstr "Das Hardwaremodell wurde nicht zugewiesen."
 
+msgid "The hardware of this computer does not match the host of its network card. Boot it from the network, or register it."
+msgstr ""
+
 #, fuzzy
 msgid "The history could not be deleted."
 msgstr "Temporäre Datei konnte nicht gelesen werden."
@@ -26266,6 +26357,10 @@ msgstr "Das Image ist kein WIM-Image oder die Datei ist nicht verwendbar."
 #, fuzzy
 msgid "The image is not enabled."
 msgstr "Abbild ist nicht aktiv"
+
+#, fuzzy
+msgid "The image is not verified on the master node of the storage group; the multicast session is refused (policy Require Verified)"
+msgstr "Image %s ist auf dem Master-Knoten %s nicht verifiziert (%s). Die Multicast-Sitzung wird abgelehnt (Richtlinie „Verifizierung erforderlich“)"
 
 #, fuzzy, php-format
 msgid "The image name %s has a control character."
@@ -26868,6 +26963,10 @@ msgstr "Neustarten"
 #, fuzzy
 msgid "The master node serves images over HTTPS."
 msgstr "Neustarten"
+
+#, fuzzy
+msgid "The master nodes of the storage group could not be read."
+msgstr "da innerhalb diese Speichergruppe einer aktiviert ist"
 
 #, fuzzy
 msgid "The menu item to clone does not exist."
@@ -28563,14 +28662,6 @@ msgstr ""
 msgid "The software package needs an enabled uninstall snapin."
 msgstr ""
 
-#, fuzzy
-msgid "The software package picker could not be loaded."
-msgstr "Temporäre Datei konnte nicht gelesen werden."
-
-#, fuzzy
-msgid "The software removal could not be scheduled."
-msgstr "Temporäre Datei konnte nicht gelesen werden."
-
 msgid "The sort values are too long to make a cursor for this page."
 msgstr ""
 
@@ -28883,6 +28974,10 @@ msgstr "Diese Methode ist nicht vorhanden"
 
 msgid "The storage folder uses the reserved NFS pool alias path."
 msgstr ""
+
+#, fuzzy
+msgid "The storage group has more than one master node, so FOG does not check a new capture. Keep only the master node that has the current copy."
+msgstr "Aktualisierung der Speichergruppe fehlgeschlagen"
 
 msgid "The storage group needs a local master with a snapin directory."
 msgstr ""
@@ -30933,6 +31028,9 @@ msgstr ""
 msgid "This software package is unavailable or disabled."
 msgstr ""
 
+msgid "This storage group has more than one master node. FOG does not know which one has the newest files. So it copies an image or a snapin only to a node that has none, and replaces nothing. Keep only one master node. First make sure that it has the newest copy of each image and snapin, because the other nodes get their files from it. The replication log names the items that differ."
+msgstr ""
+
 #, fuzzy
 msgid "This storage group is not associated. Nothing was changed."
 msgstr "Temporäre Datei konnte nicht gelesen werden."
@@ -30963,6 +31061,10 @@ msgstr ""
 #, fuzzy
 msgid "This storage node has no node key. Set one on the page of the storage node."
 msgstr "Der Speicherpool für die Image-Erfassung ist auf diesem Knoten nicht konfiguriert"
+
+#, fuzzy
+msgid "This storage node is disabled, so it cannot become the master node. Enable it first. Nothing was changed."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 #, fuzzy
 msgid "This storage node is disabled. FOG does not check its image stores."
@@ -31138,6 +31240,9 @@ msgid "To back up your FOG database yourself, run the command below in a termina
 msgstr ""
 
 msgid "To change the name, password, type, API fields or `disabled` of another account, the caller must hold every permission and site of that account. The sign-in source, and the name of an account that has one, need full access. A token with a scope list can change these fields of its own account only when the list covers the whole account. Otherwise the answer is 403 and nothing is written. No caller can disable their own account."
+msgstr ""
+
+msgid "To choose it, use \"Make master\" on the Storage Nodes tab, or turn off \"Storage Node Master\" on the page of each other master node."
 msgstr ""
 
 msgid "To give the account a FOG password again, use Return To Local Login on the General tab and then set a new password."
@@ -33899,6 +34004,15 @@ msgstr ""
 msgid "an unnamed image"
 msgstr "Ungültiges Image"
 
+#. translators: this comes after a list of names.
+#. %d is how many more storage groups there are.
+#. Both forms are the same in English.
+#, fuzzy, php-format
+msgid "and %d more"
+msgid_plural "and %d more"
+msgstr[0] "%d Modul"
+msgstr[1] "%d Modul"
+
 msgid "another machine holds this address; clearing it"
 msgstr ""
 
@@ -36590,10 +36704,6 @@ msgstr ""
 #~ msgid "Manufacturer Delete Success"
 #~ msgstr "erfolgreich gelöscht"
 
-#, fuzzy, php-format
-#~ msgid "Master node: %s (%s)"
-#~ msgstr "Master-Knoten"
-
 #~ msgid "Membership"
 #~ msgstr "Mitgliedschaft"
 
@@ -37167,6 +37277,14 @@ msgstr ""
 #, fuzzy
 #~ msgid "The snapin pick could not be saved."
 #~ msgstr "wurde abgebrochen"
+
+#, fuzzy
+#~ msgid "The software package picker could not be loaded."
+#~ msgstr "Temporäre Datei konnte nicht gelesen werden."
+
+#, fuzzy
+#~ msgid "The software removal could not be scheduled."
+#~ msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 #, fuzzy, php-format
 #~ msgid "The upload is kept in %s. Nothing was moved or deleted."
