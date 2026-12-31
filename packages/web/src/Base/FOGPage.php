@@ -3233,7 +3233,7 @@ abstract class FOGPage extends FOGBase
             }
             echo '</table>';
         } catch (\Exception $e) {
-            return $e->getMessage();
+            return \Initiator::e(self::errorSentence($e));
         }
         return ob_get_clean()
             . $actionbox
@@ -5056,7 +5056,7 @@ abstract class FOGPage extends FOGBase
                 $array
             );
         } catch (\Exception $e) {
-            echo $e->getMessage();
+            echo $e instanceof \PDOException ? self::errorSentence($e) : $e->getMessage();
         }
         exit;
     }
@@ -6009,7 +6009,7 @@ abstract class FOGPage extends FOGBase
                 $warnings[] = sprintf(
                     _('Could not apply %s: %s'),
                     $label,
-                    $e->getMessage()
+                    self::errorSentence($e)
                 );
             }
         }
@@ -7515,7 +7515,7 @@ abstract class FOGPage extends FOGBase
                     // Names the clashing fields, never the value (#2756).
                     $rowError = $e->sentence();
                 } catch (\Exception $e) {
-                    $rowError = $e->getMessage();
+                    $rowError = self::errorSentence($e);
                 }
                 if (null !== $rowError) {
                     // In the transaction of a caller that can only roll back

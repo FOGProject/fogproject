@@ -2649,6 +2649,9 @@ msgstr ""
 msgid "An integer, a string or an object."
 msgstr "L'écouteur doit être un tableau ou un objet"
 
+msgid "An internal error occurred. Give the reference to your administrator."
+msgstr ""
+
 msgid "An internal error occurred. Quote the reference in instance to the administrator."
 msgstr ""
 
@@ -3702,6 +3705,10 @@ msgstr "Impossible de supprimer %1$s car %2$s y fait toujours référence. Veuil
 
 msgid "Cannot delete the primary mac address, please reselect"
 msgstr "Impossible de supprimer l'adresse MAC principale, veuillez resélectionner"
+
+#, fuzzy
+msgid "Cannot delete this record because another record still refers to it. Reassign or remove it first."
+msgstr "Impossible de supprimer %1$s car %2$s y fait toujours référence. Veuillez d'abord le réassigner ou le supprimer."
 
 #, php-format
 msgid "Cannot filter %s on: %s"
@@ -13999,6 +14006,10 @@ msgstr "Rediriger la connexion vers ce fournisseur"
 
 msgid "Redirect URI"
 msgstr "URI de redirection"
+
+#, fuzzy
+msgid "Reference"
+msgstr "Préférences"
 
 #, fuzzy
 msgid "Refresh"

@@ -1356,7 +1356,7 @@ $.fogRenderAgentVersions = function(box, headline, agents, t) {
 // 400 says "Assigned image is invalid". The mass edit modal fixed the same
 // race the same way ($.registerMassEdit).
 $.taskFormFailed = function(jqXHR, taskName) {
-  var reason = (jqXHR.responseJSON && jqXHR.responseJSON.error)
+  var reason = (jqXHR.responseJSON && $.apiErrorText(jqXHR.responseJSON))
     || jqXHR.statusText
     || 'Request failed';
   $('#task-modal .modal-dialog').setLoading(false);
@@ -3119,11 +3119,11 @@ function wireCreateModal(slug, opts) {
         // caret in a field the user can actually see.
         holder.find(':input:visible:first').trigger('focus');
       }
-    ).fail(function() {
+    ).fail(function(jqXHR) {
       // Let them retry by closing and reopening.
       loaded = false;
       holder.setLoading(false);
-      $.notify('Error', 'Could not load the create form.', 'error');
+      $.notify('Error', $.apiErrorText(jqXHR.responseJSON || {}) || 'Could not load the create form.', 'error');
     });
   });
 
@@ -4798,7 +4798,7 @@ $.registerMassEdit = function(opts) {
           // "Loading, please wait..." indefinitely, with only a toast beside
           // it to say why. Writing the reason where the person is already
           // looking needs no race won, and is what they wanted anyway.
-          var reason = (jqXHR.responseJSON && jqXHR.responseJSON.error)
+          var reason = (jqXHR.responseJSON && $.apiErrorText(jqXHR.responseJSON))
             || jqXHR.statusText
             || 'Request failed';
           holder.html(
@@ -5007,6 +5007,30 @@ $.notify = function(title, body, type) {
   toast.show();
   return toast;
 };
+// The error text of an answer. The text of an internal failure asks for a
+// reference (#4543). The server log has it without the URN prefix. A dialog
+// that shows the text itself uses this too.
+//
+// The API words that text for a program (#4556). In a problem document of a
+// server fault `detail` is the same text, and the page shows its own sentence
+// from the page shell. An answer of a page has that sentence already, maybe
+// after a text of its own ("4 hosts were deleted, but ..."), and stays.
+$.apiErrorText = function(res) {
+  var text = res.error,
+    own;
+  if (res.code !== 'server.internal' && res.code !== 'server.database') {
+    return text;
+  }
+  own = $('#internalErrorText').val();
+  if (own && typeof text === 'string' && res.detail === text && text.indexOf(own) < 0) {
+    text = own;
+  }
+  if (typeof res.instance === 'string' && res.instance) {
+    text += '\nReference: ' + res.instance.replace(/^urn:fog:request:/, '');
+  }
+  return text;
+};
+
 $.notifyFromAPI = function(res, isError) {
   // A body that is not an object cannot carry a message, and the guard used
   // to be `res === undefined` -- which a STRING body walks straight past. A
@@ -5050,13 +5074,7 @@ $.notifyFromAPI = function(res, isError) {
     msg;
   if (res.error) {
     type = 'error';
-    msg = res.error;
-    // The text of an internal failure asks for this reference (#4543). The
-    // server log has it without the URN prefix.
-    if ((res.code === 'server.internal' || res.code === 'server.database')
-      && typeof res.instance === 'string' && res.instance) {
-      msg += '\nReference: ' + res.instance.replace(/^urn:fog:request:/, '');
-    }
+    msg = $.apiErrorText(res);
   }
   if (res.info) {
     type = 'info';
@@ -6665,7 +6683,7 @@ if ($.fn.dataTable) {
 
     if (xhr) {
       if (xhr.responseJSON && xhr.responseJSON.error) {
-        detail = xhr.responseJSON.error;
+        detail = $.apiErrorText(xhr.responseJSON);
       } else if (xhr.responseText) {
         // Truncated for the toast only; the console below keeps all of it. An
         // HTML error page is worth showing the first line of -- it is usually
@@ -9590,7 +9608,7 @@ function clearAllIntervals(){
       var res = req.responseJSON || {};
       $.notify(
         res.title || 'Error',
-        res.error || 'The page could not be loaded. Try again.',
+        $.apiErrorText(res) || 'The page could not be loaded. Try again.',
         'error'
       );
     });

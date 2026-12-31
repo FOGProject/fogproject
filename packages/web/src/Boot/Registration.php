@@ -17,6 +17,7 @@ use FOG\Agent\MachineIdentity;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Base\FOGPage;
 use FOG\Base\SmbiosIdentity;
 use FOG\Db\PDODB;
 use FOG\Exception\DuplicateKey;
@@ -494,7 +495,7 @@ class Registration extends FOGBase
      */
     private static function _failureText(\Exception $e)
     {
-        $text = $e->getMessage();
+        $text = FOGPage::errorSentence($e);
         if ($e instanceof DuplicateKey && $e->isHostMac()) {
             Audit::markOutcome(Audit::FAILED, 'primary MAC in use');
             $text = _('Registration stopped: another host has the MAC address of this computer.');

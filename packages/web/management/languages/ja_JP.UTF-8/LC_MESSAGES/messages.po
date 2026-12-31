@@ -2589,6 +2589,9 @@ msgstr ""
 msgid "An integer, a string or an object."
 msgstr "リスナーは配列またはオブジェクトである必要があります"
 
+msgid "An internal error occurred. Give the reference to your administrator."
+msgstr ""
+
 msgid "An internal error occurred. Quote the reference in instance to the administrator."
 msgstr ""
 
@@ -3613,6 +3616,10 @@ msgstr "%2$s がまだ %1$s を参照しているため、削除できません�
 
 msgid "Cannot delete the primary mac address, please reselect"
 msgstr "プライマリ MAC アドレスは削除できません。選択し直してください"
+
+#, fuzzy
+msgid "Cannot delete this record because another record still refers to it. Reassign or remove it first."
+msgstr "%2$s がまだ %1$s を参照しているため、削除できません。先に参照先を変更するか、参照元を削除してください。"
 
 #, php-format
 msgid "Cannot filter %s on: %s"
@@ -13708,6 +13715,10 @@ msgstr "ログイン時にこのプロバイダーへリダイレクト"
 
 msgid "Redirect URI"
 msgstr "リダイレクト URI"
+
+#, fuzzy
+msgid "Reference"
+msgstr "個人設定"
 
 msgid "Refresh"
 msgstr "更新"

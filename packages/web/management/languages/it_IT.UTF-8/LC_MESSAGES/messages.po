@@ -2757,6 +2757,9 @@ msgstr ""
 msgid "An integer, a string or an object."
 msgstr "Listener deve essere un array o un oggetto"
 
+msgid "An internal error occurred. Give the reference to your administrator."
+msgstr ""
+
 msgid "An internal error occurred. Quote the reference in instance to the administrator."
 msgstr ""
 
@@ -3859,6 +3862,9 @@ msgid "Cannot delete %1$s because a queued file deletion still refers to it. Wai
 msgstr ""
 
 msgid "Cannot delete the primary mac address, please reselect"
+msgstr ""
+
+msgid "Cannot delete this record because another record still refers to it. Reassign or remove it first."
 msgstr ""
 
 #, php-format
@@ -14889,6 +14895,9 @@ msgid "Redirect Login To This Provider"
 msgstr ""
 
 msgid "Redirect URI"
+msgstr ""
+
+msgid "Reference"
 msgstr ""
 
 #, fuzzy
