@@ -530,6 +530,54 @@ final class RouteImages extends FOGBase
      *
      * @return array
      */
+    public static function postDownloadScripts($id, bool $replace): array
+    {
+        $image = self::_scopedImage($id);
+        $scripts = \FOG\Util\ImagePostDownloadScripts::class;
+        if ($replace) {
+            Authorization::assertPermission('postdownload.edit');
+            $body = RouteRequest::_requestObject();
+            $rows = $body->assignments ?? null;
+            if (!is_array($rows) || array_keys(get_object_vars($body)) !== ['assignments']) {
+                throw RouteProblem::coded(422, 'validation.invalid', _('Expected an assignments list.'));
+            }
+            foreach ($rows as $row) {
+                if (!$row instanceof \stdClass || array_diff(
+                    array_keys(get_object_vars($row)),
+                    ['ownerGroupId', 'scriptName', 'position', 'enabled']
+                )) {
+                    throw RouteProblem::coded(422, 'validation.invalid', _('Invalid image script assignment.'));
+                }
+            }
+            $tag = ETag::ifMatch();
+            if ('' === $tag) {
+                throw RouteProblem::coded(428, 'request.invalid', _('Set If-Match to the assignment list ETag.'));
+            }
+            try {
+                $view = $scripts::replace($image, array_map('get_object_vars', $rows), $tag);
+            } catch (\RuntimeException $error) {
+                $status = (int)$error->getCode();
+                if (in_array($status, [403, 404, 409, 412, 422], true)) {
+                    throw RouteProblem::coded($status, 'validation.invalid', $error->getMessage());
+                }
+                throw $error;
+            }
+        } else {
+            $view = $scripts::view($image);
+        }
+        $headers = ['Cache-Control: no-store'];
+        if ($view['editable']) {
+            $view['etag'] = $scripts::revision($view);
+            $headers[] = 'ETag: ' . $view['etag'];
+        }
+        return [HTTPResponseCodes::HTTP_SUCCESS, $view, $headers];
+    }
+
+    /**
+     * Returns the storage nodes and the current pool move for an image.
+     *
+     * @return array
+     */
     public static function imagePools($id)
     {
         self::_scopedImage($id);

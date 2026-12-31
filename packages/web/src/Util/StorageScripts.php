@@ -440,9 +440,16 @@ final class StorageScripts
             );
         }
         $this->_checkImported();
-        $this->_expect($root, $name, $expectHash);
-        if (!FosScriptStore::remove($this->_group, $root, $name)) {
-            throw new \Exception(_('The file could not be deleted.'));
+        $delete = function () use ($root, $name, $expectHash): void {
+            $this->_expect($root, $name, $expectHash);
+            if (!FosScriptStore::remove($this->_group, $root, $name)) {
+                throw new \Exception(_('The file could not be deleted.'));
+            }
+        };
+        if ('postdownload' === $root) {
+            ImagePostDownloadScripts::deleteFile($this->_group, $name, $delete);
+        } else {
+            $delete();
         }
     }
     /**

@@ -92,6 +92,12 @@ class ImageAssociation extends FOGController
     public function save()
     {
         WimEdition::assertNoStorageGroup([$this->get('imageID')]);
+        if ((int)$this->get('id') < 1 || $this->isDirty('imageID') || $this->isDirty('storagegroupID')) {
+            \FOG\Util\ImagePostDownloadScripts::assertPlacementChange(
+                (int)$this->get('imageID'),
+                [(int)$this->get('storagegroupID')]
+            );
+        }
         return parent::save();
     }
     /**

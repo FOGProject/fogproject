@@ -565,6 +565,16 @@ final class V2OpenAPI extends FOGBase
         if ($route['secret']) {
             $operation['description'] = ($operation['description'] ?? self::ISSUES[$class]) . self::SECRET_TEXT;
         }
+        if ('replacePostDownloadScripts' === $op) {
+            $parameters[] = [
+                'name' => 'If-Match',
+                'in' => 'header',
+                'required' => true,
+                'schema' => ['type' => 'string'],
+                'description' => 'Use the assignment ETag returned in the response body.',
+            ];
+            $operation['description'] = 'Requires image.edit and postdownload.edit within the applicable Site and script-owner scope.';
+        }
         if ($parameters) {
             $operation['parameters'] = $parameters;
         }
@@ -580,6 +590,7 @@ final class V2OpenAPI extends FOGBase
             'createWimEdition' => 'ImageWimEditionCreate',
             'changeEngine' => 'ImageEngineChange',
             'moveToPool' => 'ImagePoolMove',
+            'replacePostDownloadScripts' => 'ImagePostDownloadScriptReplace',
         ];
         if (isset($bodies[$op])) {
             $operation['requestBody'] = [
@@ -635,6 +646,7 @@ final class V2OpenAPI extends FOGBase
                 : 'Answers the new object.',
             'replace' => 'A body that leaves a writable field out is refused with a 422. Use PATCH to change some fields.',
             'patch' => 'A field that the body leaves out keeps its value, and a list in the body replaces the whole list.',
+            'getPostDownloadScripts' => 'Returns the assigned scripts and the script owners visible to the caller.',
             'delete' => $tag
                 ? 'Send `If-Match` to delete the object only when it is still the version that you read.'
                 : 'The answer has no body.',
@@ -717,6 +729,8 @@ final class V2OpenAPI extends FOGBase
             'retryEngineChange' => 'Try the stopped imaging engine change of an image again.',
             'cancelEngineChange' => 'Cancel the imaging engine change of an image.',
             'getPools' => 'Get where the files of an image are, and where they can go.',
+            'getPostDownloadScripts' => 'Get an image’s post-download script assignments.',
+            'replacePostDownloadScripts' => 'Replace an image’s post-download script assignments.',
             'moveToPool' => 'Move the files of an image to another storage pool.',
             'retryPoolMove' => 'Start the stopped move of an image again.',
             'cancelPoolMove' => 'Cancel the move of an image.',
@@ -903,6 +917,14 @@ final class V2OpenAPI extends FOGBase
                 $out = ['200' => ['description' => 'The storage nodes of the image, and the move.', 'content' => $ref('ImagePools')]];
                 array_push($errors, '404', '409');
                 break;
+            case 'getPostDownloadScripts':
+            case 'replacePostDownloadScripts':
+                $out = ['200' => ['description' => 'The scoped assignment list.', 'content' => $ref('ImagePostDownloadScripts')]];
+                array_push($errors, '404');
+                if ('replacePostDownloadScripts' === $op) {
+                    array_push($errors, '409', '412', '422', '428');
+                }
+                break;
             case 'moveToPool':
             case 'retryPoolMove':
                 $out = ['202' => ['description' => 'FOG moves the files later. `/images/{id}/pools` shows the progress.', 'content' => $ref('ImagePoolJobAnswer')]];
@@ -942,6 +964,7 @@ final class V2OpenAPI extends FOGBase
                 RouteRequest::MAX_V2_BODY
             ),
             '422' => 'A field or a query parameter is not valid. `errors` names each one.',
+            '428' => 'The request is missing a required If-Match header.',
             '429' => 'Too many requests.',
             '500' => 'An internal error. The body holds the request id, not the cause.',
             '503' => 'The API is off, or the server is busy.',
@@ -2125,6 +2148,27 @@ final class V2OpenAPI extends FOGBase
                 ],
                 ['engine', 'from', 'generation']
             ),
+            'ImagePostDownloadScript' => self::_object([
+                'ownerGroupId' => ['type' => 'integer', 'minimum' => 1],
+                'scriptName' => ['type' => 'string', 'maxLength' => 128],
+                'position' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 1000],
+                'enabled' => ['type' => 'boolean'],
+            ], ['ownerGroupId', 'scriptName', 'position', 'enabled']),
+            'ImagePostDownloadScriptReplace' => self::_object([
+                'assignments' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/ImagePostDownloadScript']],
+            ], ['assignments']),
+            'ImagePostDownloadScriptOwner' => self::_object([
+                'id' => ['type' => 'integer'],
+                'name' => ['type' => 'string'],
+                'scripts' => ['type' => 'array', 'items' => ['type' => 'string']],
+            ], ['id', 'name', 'scripts']),
+            'ImagePostDownloadScripts' => self::_object([
+                'assignments' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/ImagePostDownloadScript']],
+                'groups' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/ImagePostDownloadScriptOwner']],
+                'editable' => ['type' => 'boolean'],
+                'etag' => ['type' => 'string'],
+                'ownersByGroup' => ['type' => 'object', 'additionalProperties' => ['type' => 'integer']],
+            ], ['assignments', 'groups', 'editable']),
             'ImagePools' => self::_object(
                 [
                     'nodes' => ['type' => 'array', 'description' => 'The storage nodes of the image that the caller can see.', 'items' => ['$ref' => '#/components/schemas/ImagePoolNode']],

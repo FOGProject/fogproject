@@ -268,6 +268,13 @@ $t->check(
     'op=script for that group reads the primary set too',
     200 === $r['status'] && str_repeat('p', 312) === $r['body']
 );
+foreach (['scripts', 'script'] as $op) {
+    $bound = ['op' => $op, 'tree' => 'postdownload', 'group' => '3', 'path' => 'fog.postdownload'];
+    $r = $ask($bound + ['owner' => '1']);
+    $t->check("the $op request accepts the planned script owner", 200 === $r['status']);
+    $r = $ask($bound + ['owner' => '3']);
+    $t->check("the $op request refuses a different effective owner", 409 === $r['status']);
+}
 $effective = [];
 $r = $ask(['op' => 'scripts', 'tree' => 'postinit', 'group' => '3']);
 $t->check(

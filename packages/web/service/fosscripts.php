@@ -47,6 +47,7 @@ try {
             'op' => filter_input(INPUT_GET, 'op'),
             'tree' => filter_input(INPUT_GET, 'tree'),
             'group' => filter_input(INPUT_GET, 'group'),
+            'owner' => filter_input(INPUT_GET, 'owner'),
             'path' => filter_input(INPUT_GET, 'path'),
         ]
     );

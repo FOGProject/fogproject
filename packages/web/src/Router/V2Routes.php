@@ -525,6 +525,8 @@ final class V2Routes extends FOGBase
                 }
                 if ('image' === $class) {
                     $routes[] = self::_entry('GET', $one . '/pools', 'imagepools', $class, 'getPools', $group);
+                    $routes[] = self::_entry('GET', $one . '/post-download-scripts', 'imagepostdownloadread', $class, 'getPostDownloadScripts', $group);
+                    $routes[] = self::_entry('PUT', $one . '/post-download-scripts', 'imagepostdownloadreplace', $class, 'replacePostDownloadScripts', $group);
                 }
                 if ('hardwaremodel' === $class) {
                     $minimums = $one . '/firmware-minimums';

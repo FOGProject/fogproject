@@ -874,6 +874,8 @@ class Authorization extends FOGBase
         // The storage pools of an image (#3128). ImageMoveJob shows and moves
         // only what the user can see: isPlaceSeen().
         'imagepools' => 'image.view',
+        'imagepostdownloadread' => 'image.edit',
+        'imagepostdownloadreplace' => 'image.edit',
         'imagepoolmove' => 'image.edit',
         'imagepoolretry' => 'image.edit',
         'imagepoolcancel' => 'image.edit',

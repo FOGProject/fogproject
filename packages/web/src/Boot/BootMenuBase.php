@@ -69,7 +69,7 @@ abstract class BootMenuBase extends FOGBase
      * @var array
      */
     const TASK_KEYS = [
-        'mac', 'ftp', 'storage', 'fosscripts', 'storageip', 'osid', 'osfamily', 'mcastrdv',
+        'mac', 'ftp', 'storage', 'fosscripts', 'imagepostdownload', 'storageip', 'osid', 'osfamily', 'mcastrdv',
         'hostname', 'chkdsk', 'img', 'imgType', 'imgPartitionType', 'imgid',
         'imgFormat', 'PIGZ_COMP', 'shutdown', 'fdrive', 'hostearly', 'pct',
         'ignorepg', 'port', 'mcastMaxWait', 'winuser', 'isdebug', 'seconds',
@@ -1718,6 +1718,11 @@ abstract class BootMenuBase extends FOGBase
             $managedArgs ? '' : "ftp=" . (isset($ftp) ? $ftp : ''),
             $managedArgs ? '' : "storage=" . (isset($storage) ? $storage : ''),
             "fosscripts=" . (isset($fosscripts) ? $fosscripts : 0),
+            [
+                'value' => 'imagepostdownload=1',
+                'active' => isset($fosscripts) && $fosscripts > 0
+                    && (bool)\FOG\Util\ImagePostDownloadScripts::names($Task, (int)$fosscripts),
+            ],
             $managedArgs ? '' : "storageip=" . (isset($storageip) ? $storageip : ''),
             "osid=" . (isset($osid) ? $osid : ''),
             "osfamily=" . (isset($osfamily) ? $osfamily : ''),

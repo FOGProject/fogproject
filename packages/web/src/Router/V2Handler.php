@@ -60,7 +60,8 @@ final class V2Handler extends FOGBase
         'importWim',
         'createWimEdition',
         'changeEngine',
-        'moveToPool'
+        'moveToPool',
+        'replacePostDownloadScripts'
     ];
     /**
      * The body of a task start: v1 key => JSON types. The keys of GROUP_TASK
@@ -244,6 +245,10 @@ final class V2Handler extends FOGBase
                 ];
             case 'get':
                 return self::_get($scope, $class, $id, $query);
+            case 'getPostDownloadScripts':
+                return RouteImages::postDownloadScripts($id, false);
+            case 'replacePostDownloadScripts':
+                return RouteImages::postDownloadScripts($id, true);
             case 'liveList':
                 $node = null;
                 // The log files belong to a node, which the caller has to see.

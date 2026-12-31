@@ -3909,12 +3909,24 @@ class IpxeBootMenu extends BootMenuBase
             $this->_printDeployRefused(_('The deploy task could not be saved.'));
             return false;
         }
+        $imageScriptGroup = (int)$StorageNode->get('storagegroupID');
+        $imageScripts = null === $fogtoken
+            ? \FOG\Util\ImagePostDownloadScripts::snapshot($Image)
+            : \FOG\Util\ImagePostDownloadScripts::names(BootToken::taskFor(explode('|', $mac), $fogtoken), $imageScriptGroup);
+        if (null === $fogtoken && null !== $imageScripts) {
+            $this->_printDeployRefused(_('Image post-download scripts require a deploy task. Start a task and boot it with current FOS.'));
+            return false;
+        }
         $this->_endPinRow(Audit::ALLOWED, 'joined by host');
         $kernelArgsArray = [
             "mac=$mac",
             "ftp=$ftp",
             "storage=$storage",
             "fosscripts=" . (int)$StorageNode->get('storagegroupID'),
+            [
+                'value' => 'imagepostdownload=1',
+                'active' => (bool)$imageScripts,
+            ],
             "storageip=$storageip",
             "osid=$osid",
             "osfamily=$osfamily",
