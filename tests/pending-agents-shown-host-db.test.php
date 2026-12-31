@@ -121,7 +121,8 @@ $act = static function ($method, array $post, array $lists, array $more = []) us
 
     return $got;
 };
-$generic = \FOG\Router\Problem::genericText();
+// Not the text of the API, which names a field of its answer (#4567).
+$generic = 'An internal error occurred. Give the reference to your administrator.';
 // The generic text, one reference, and a log line with that id and the cause.
 $fault = static function ($what, array $got, $cause) use ($t, $generic) {
     $t->check("$what: answers 500 (got {$got['status']})", 500 === $got['status']);

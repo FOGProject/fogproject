@@ -78,6 +78,26 @@ check('a row with no host says so', ['new-pcNo host is chosen yet', 0], [div.tex
 check('a search finds the host in FOG', true,
   render('says-pc9', 'filter', { hostID: 3, hostName: 'north-1' }).includes('north-1'));
 
+// A search finds the text of a cell, and the stored value.
+const reason = options.columnDefs.find(d => d.targets === 1).render;
+const words = (html) => {
+  const box = win.document.createElement('div');
+  box.innerHTML = html.replace(/<br>/g, ' ');
+  return box.textContent;
+};
+[
+  ['a host in FOG', render, 'says-pc9', { hostID: 3, hostName: 'north-1' }],
+  ['a host with no name', render, 'says-pc9', { hostID: 3, hostName: '' }],
+  ['no host', render, 'new-pc', { hostID: 0, hostName: '' }],
+  ['a new seat', reason, 'new-seat', { conflictHosts: [] }],
+  ['a conflict', reason, 'identity-conflict', { conflictHosts: [{ id: 1, name: 'a' }, { id: 2, name: 'b' }] }],
+].forEach(([what, column, value, row]) => {
+  const found = column(value, 'filter', row);
+  check('a search finds the shown text: ' + what, [true, true], [found.includes(words(column(value, 'display', row))), found.includes(value)]);
+});
+check('the order of the rows stays: by the stored value', ['new-pc ', 'new-seat '],
+  [render('new-pc', 'sort', { hostID: 0, hostName: '' }), reason('new-seat', 'sort', {})]);
+
 $('#confirmApproveModal').trigger('click');
 check('an approval sends the host of each ticked row',
   { pending: ['7', '8'], hosts: { 7: 3, 8: 0 }, approvepending: 1 }, sent.data);

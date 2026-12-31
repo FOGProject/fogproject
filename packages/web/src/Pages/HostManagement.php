@@ -1927,7 +1927,9 @@ class HostManagement extends FOGPage
     /**
      * The text that an agent action shows for a failure. A refusal (4xx)
      * keeps its own. Any other failure can carry database or helper text, so
-     * it goes to the log and the user gets the generic text (#4543).
+     * it goes to the log and the user gets a generic text (#4543). Not the one
+     * of the API, which names a field of its answer: the page shows the
+     * reference below this text ($.apiErrorText()).
      *
      * @param \RuntimeException $e      what stopped the action
      * @param int               $faults counts the failures that were logged
@@ -1946,7 +1948,7 @@ class HostManagement extends FOGPage
         // The one server fault whose text the admin needs and may see.
         return \FOG\Agent\Enrollment::NOT_CONFIGURED === $e->getMessage()
             ? _('agent certificate issuance is not configured')
-            : Problem::genericText();
+            : _('An internal error occurred. Give the reference to your administrator.');
     }
     /**
      * The bare half of removeAgentSeatAjax(). FOGPageManager appends the

@@ -237,6 +237,13 @@ foreach ($ways as $way => $approve) {
             500 === $got[0] && false !== strpos($got[1], 'An internal error occurred.')
             && false !== strpos($text, 'FOG API ') && $before === $stored()
         );
+        // `instance` is a field of the API answer: the page does not name it.
+        $t->check(
+            "$way, a failed read of $what: the text is for its reader, got {$got[1]}",
+            'page' === $way
+            ? false !== strpos($got[1], 'Give the reference to your administrator.') && false === strpos($got[1], 'instance')
+            : 'An internal error occurred. Quote the reference in instance to the administrator.' === $got[1]
+        );
     }
     $pdo->exec('UPDATE `agentEnrollment` SET `aeHostID` = 99 WHERE `aeID` = 1');
     $got = $approve(1, null, ['shown' => 99], 1);
@@ -315,6 +322,12 @@ $t->check(
     "page, a failed read of the identity: 500 and in the log, got {$got['status']} {$got['body']}",
     500 === $got['status'] && false !== strpos($got['body'], 'An internal error occurred.')
     && false === strpos($got['body'], 'identity_unread') && false !== strpos($text, 'identity_unread') && 'pending 1' === $row()
+);
+$got = (array)json_decode($got['body'], true);
+$t->check(
+    'page, with the reference that the text asks for',
+    'server.internal' === ($got['code'] ?? '') && 1 === preg_match('/^urn:fog:request:([0-9a-f]{32})$/', $got['instance'] ?? '', $m)
+    && false !== strpos($text, $m[1])
 );
 
 // ---- the API alone.
