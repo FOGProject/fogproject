@@ -254,6 +254,16 @@ class StorageNode extends FOGController
         }
     }
     /**
+     * A node with an empty required setting opens too. Its page is the place
+     * to fill that setting in (#4571).
+     *
+     * @return bool
+     */
+    public function canOpen(): bool
+    {
+        return $this->wasFound();
+    }
+    /**
      * Whether a node can be used (#4571). Unlike isValid(), a failed read is
      * an error here and not "no".
      *

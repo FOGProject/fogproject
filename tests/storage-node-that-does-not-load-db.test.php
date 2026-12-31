@@ -568,4 +568,43 @@ $out = $pass();
 $t->check('scheduler, failed wake: the log says so', false !== strpos($out, 'could not be sent: the network is gone'));
 $t->check('scheduler, failed wake: the pass goes on to its later steps', $states[4][0] === $orphan() && false !== strpos($out, 'Found a scheduled task that should run'));
 
+// ---- A broken node can be repaired ----------------------------------------
+
+noLoadNodes([1 => $bad]);
+$open = static function ($id) {
+    global $node, $sub;
+    $node = 'storagenode';
+    $sub = 'edit';
+    $_GET['id'] = (string)$id;
+    $GLOBALS['id'] = $id;
+
+    return noLoadTry(static function () {
+        $page = new \FOG\Pages\StorageNodeManagement();
+
+        $obj = new \ReflectionProperty(\FOG\Base\FOGPage::class, 'obj');
+        $obj->setAccessible(true);
+
+        return (int)$obj->getValue($page)->get('id');
+    });
+};
+$got = $open(1);
+$t->check('a broken node: its page opens, got ' . json_encode($got), 1 === $got);
+$t->check('a node that is gone does not open', !(new StorageNode(4242))->canOpen());
+// Set when the request itself is GET /storagenode/{id}.
+FogTestHarness::setStatic('Route', '_ownerScopeClass', 'storagenode');
+$got = noLoadTry(static function () {
+    Route::indiv('storagenode', 1);
+
+    return Route::$data['name'] ?? null;
+});
+$t->check('a broken node: an API request reads it, got ' . json_encode($got), 'node1' === $got);
+FogTestHarness::setStatic('Route', '_ownerScopeClass', null);
+$got = noLoadTry(static function () {
+    return Route::getItem('storagenode', 1);
+});
+$t->check('a broken node: code that uses it still gets no node', 0 === strpos((string)json_encode($got), '"threw: '));
+$t->check('a broken node: it still cannot be used', !(new StorageNode(1))->isValid());
+$repaired = (new StorageNode(1))->set('pass', 'p')->save();
+$t->check('... and it works after its setting is saved', $repaired && (new StorageNode(1))->isValid());
+
 $t->finish();

@@ -11857,7 +11857,7 @@ class Route extends FOGBase
                 self::_armV1('single', $classname);
             }
             $class = self::_newEntity($class, $id);
-            self::_requireFound($class);
+            self::_requireFound($class, $ownerScope);
             // A row on another site's host or group reads as missing (#2719).
             if ($ownerScope) {
                 self::_assertReadRowInScope(
@@ -14604,7 +14604,7 @@ class Route extends FOGBase
                 ) {
                     $endedTasks = [];
                     $class = self::_newEntity($class, $id);
-                    self::_requireFound($class);
+                    self::_requireFound($class, true);
                     if ('' !== $ifMatch) {
                         self::_requirePrecondition($class, $classname, $ifMatch);
                     }
@@ -16854,16 +16854,20 @@ class Route extends FOGBase
      * Answers through sendResponse(), which throws, so this either returns
      * having found the item or does not return at all.
      *
-     * @param object $class The item addressed by the request.
+     * @param object $class  The item addressed by the request.
+     * @param bool   $toOpen The request reads or edits this item, so a row
+     *                       that is not valid counts too when its class says
+     *                       so (canOpen(), #4571). Never for a caller in PHP:
+     *                       it uses the item, and takes 404 for "not usable".
      *
      * @return void
      */
-    private static function _requireFound($class)
+    private static function _requireFound($class, bool $toOpen = false)
     {
         // isValid() alone passes any positive id for a class with no
         // required fields (ipxe, multicastsession, tasklog), so also ask
         // that load() found a row.
-        if (!$class->isValid() || !$class->wasFound()) {
+        if (!($toOpen ? $class->canOpen() : $class->isValid()) || !$class->wasFound()) {
             // ADR 0049: a body naming `<class>.not_found`. It is the same
             // body an out-of-scope object gets on the versioned prefix.
             self::sendResponse(
