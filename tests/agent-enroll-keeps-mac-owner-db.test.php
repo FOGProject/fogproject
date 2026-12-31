@@ -272,6 +272,40 @@ $t->check("race, only MAC: try again (got: $answer)", '409 enrollment_host_save_
 $t->check('race, only MAC: the rival keeps it', isset($macsOf($rival)[$only]));
 $t->check('race, only MAC: no host and no request are left behind', $hosts === $hostCount() && null === $row($fp));
 
+// The FOG client of the same computer checks in at the same time: it finds the
+// new host by its name, stores the MAC there as pending, and is told that it
+// is registered (#4508).
+$only = $mac();
+$hosts = $hostCount();
+$newest = static function () use ($pdo) {
+    return (int)$pdo->query('SELECT MAX(`hostID`) FROM `hosts`')->fetchColumn();
+};
+list($poll, $fp) = enrollMacAgent('race-client', [$only]);
+EnrollMacPdo::$before = ['/INSERT INTO `hostMAC`/', static function () use ($pdo, $newest, $only) {
+    $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPending`) VALUES ({$newest()}, '$only', 1)");
+}];
+$answer = $poll();
+EnrollMacPdo::$before = null;
+$t->check("race with the client: pending as an unknown host (got: $answer)", $waiting('unknown-host') === $answer);
+$t->check('race with the client: the host stays', $hosts + 1 === $hostCount() && $newest() === ($row($fp)[0] ?? 0));
+$t->check('race with the client: it has the MAC as primary', [$only => 'primary'] === $macsOf($newest()));
+$t->check(
+    'race with the client: the MAC is approved',
+    0 === (int)$pdo->query("SELECT `hmPending` FROM `hostMAC` WHERE `hmMAC` = '$only'")->fetchColumn()
+);
+// The same, but this request loses its MAC to another host.
+list($only, $other) = [$mac(), $mac()];
+$hosts = $hostCount();
+list($poll, $fp) = enrollMacAgent('race-used', [$only]);
+EnrollMacPdo::$before = ['/INSERT INTO `hostMAC`/', static function () use ($pdo, $newest, $rival, $only, $other) {
+    $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`) VALUES ($rival, '$only')");
+    $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPending`) VALUES ({$newest()}, '$other', 1)");
+}];
+$answer = $poll();
+EnrollMacPdo::$before = null;
+$t->check("host in use: try again (got: $answer)", '409 enrollment_host_save_failed' === $answer);
+$t->check('host in use: it stays with the MAC of the client', $hosts + 1 === $hostCount() && [$other] === array_keys($macsOf($newest())));
+
 // The pending MAC filter still applies, and does not end the request.
 $kept();
 $own = $mac();

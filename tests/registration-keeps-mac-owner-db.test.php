@@ -9,8 +9,11 @@
  * write moved them too.
  *
  * Each MAC of a registration is a plain INSERT now (Host::keepMacOwners()).
- * A taken primary MAC refuses the registration and removes the new host. A
- * failed read of the owners does the same.
+ * A taken primary MAC refuses the registration and removes the new host.
+ *
+ * The removal has a limit of its own: another request can find the new host
+ * by its name, store the same MAC there and answer `complete` to its computer.
+ * Such a host stays, and a row on this host is not a MAC of another one.
  *
  * This runs the real private methods in process, through reflection, against
  * a real scratch database with the real foreign keys. A PDO subclass
@@ -101,6 +104,8 @@ $register = static function ($method, array $macs) use ($registration) {
     // FOS posts these base64-encoded; stripAndDecode() undoes it.
     $_POST = array_map('base64_encode', ['host' => $name, 'sysserial' => $name]);
     \FOG\Audit\Audit::record(['type' => 'host.register', 'subjectType' => 'host']);
+    // Each request starts with no host.
+    FogTestHarness::setStatic('FOGBase', 'Host', new \FOG\Items\Host());
     $run = new \ReflectionMethod(\FOG\Boot\Registration::class, $method);
     $run->setAccessible(true);
     ob_start();
@@ -124,10 +129,9 @@ $readFails = static function ($match) {
     }];
 };
 $insert = '/INSERT INTO `hostMAC`/';
-$ownersRead = '/FROM `hostMAC` .* AND `hmHostID` <> :id/';
 $done = 'Done, without imaging!';
 $taken = 'Registration stopped: another host has the MAC address of this computer.';
-$unread = 'FOG could not check which hosts have these MAC addresses. Please try again.';
+$stays = ' The new host stays, because another request uses it. Check it in the host list.';
 $rival = enrollMacHost($pdo, 'rival', 0, [$mac()]);
 
 foreach (['_quickReg', '_quickRegAuto', '_fullReg'] as $method) {
@@ -169,22 +173,59 @@ foreach (['_quickReg', '_quickRegAuto', '_fullReg'] as $method) {
         [$macs[0] => [1, 0], $macs[2] => [0, 0]] === $macsOf($newest())
     );
 
-    // The read of the owners fails while another host has the second MAC.
+    // Another host has the second MAC.
     $macs = [$mac(), $mac()];
     $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPending`) VALUES ($rival, '{$macs[1]}', 1)");
     $before = $macsOf($rival);
+    $out = $register($method, $macs);
+    $t->check("$method, second MAC held: registers (got: $out)", $done === $out);
+    $t->check("$method, second MAC held: with its own MAC only", [$macs[0] => [1, 0]] === $macsOf($newest()));
+    $t->check("$method, second MAC held: the other host keeps it", $before === $macsOf($rival));
+
+    // Two registrations of one computer at once. The other one finds the new
+    // host by its name, stores the primary MAC there for an admin to approve,
+    // and answers `complete`.
+    $macs = [$mac(), $mac()];
     $hosts = $hostCount();
-    $readFails($ownersRead);
+    EnrollMacPdo::$before = [$insert, static function () use ($pdo, $newest, $macs) {
+        $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPending`) VALUES ({$newest()}, '{$macs[0]}', 1)");
+    }];
     $out = $register($method, $macs);
     EnrollMacPdo::$before = null;
-    $t->check("$method, failed read: asks to try again (got: $out)", $unread === $out);
-    $t->check("$method, failed read: nothing moved", $before === $macsOf($rival));
-    $t->check("$method, failed read: no host is left behind", $hosts === $hostCount());
-    $t->check("$method, failed read: the audit row says so", ['failed', 'MAC insert failed'] === $lastAudit());
-    $out = $register($method, $macs);
-    $t->check("$method, failed read: the next try registers (got: $out)", $done === $out);
-    $t->check("$method, failed read: with its own MAC only", [$macs[0] => [1, 0]] === $macsOf($newest()));
-    $t->check("$method, failed read: the other host keeps its pending MAC", $before === $macsOf($rival));
+    $t->check("$method, one computer twice: registers (got: $out)", $done === $out);
+    $t->check("$method, one computer twice: one host", $hosts + 1 === $hostCount());
+    $t->check(
+        "$method, one computer twice: the MAC is primary and approved",
+        [$macs[0] => [1, 0], $macs[1] => [0, 0]] === $macsOf($newest())
+    );
+
+    // Another host takes the primary MAC, and a request that found the new
+    // host by its name stores a row for it. The host is not this one's alone.
+    foreach (
+        [
+            'a MAC' => "INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPending`) VALUES (%d, '%s', 1)",
+            'an inventory' => 'INSERT INTO `inventory` (`iHostID`) VALUES (%d)',
+            'a task' => 'INSERT INTO `tasks` (`taskHostID`, `taskStateID`, `taskTypeID`) VALUES (%d, 1, 1)',
+            'a group' => 'INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (%d, 7)',
+        ] as $what => $sql
+    ) {
+        $macs = [$mac()];
+        $other = $mac();
+        $hosts = $hostCount();
+        EnrollMacPdo::$before = [$insert, static function () use ($pdo, $newest, $rival, $macs, $sql, $other) {
+            $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`) VALUES ($rival, '{$macs[0]}')");
+            $pdo->exec(sprintf($sql, $newest(), $other));
+        }];
+        $out = $register($method, $macs);
+        EnrollMacPdo::$before = null;
+        $t->check("$method, $what of another request: the person reads it (got: $out)", $taken . $stays === $out);
+        $t->check("$method, $what of another request: the host stays", $hosts + 1 === $hostCount());
+        $t->check("$method, $what of another request: the audit row is failed", ['failed', 'primary MAC in use'] === $lastAudit());
+        $t->check(
+            "$method, $what of another request: the audit row names the host",
+            $newest() === (int)$pdo->query('SELECT `alSubjectID` FROM `auditLog` ORDER BY `alID` DESC LIMIT 1')->fetchColumn()
+        );
+    }
 
     // Another host has the primary MAC as a pending one: seen before a host
     // is made. Then the same with a failed read of that owner.
@@ -247,11 +288,13 @@ $held = $mac();
 $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPending`) VALUES ($rival, '$held', 1)");
 $beforeRival = $macsOf($rival);
 $beforeKnown = $macsOf($known);
-$readFails($ownersRead);
 $out = $attach($known, [$held]);
-EnrollMacPdo::$before = null;
-$t->check("attach, failed read: asks to try again (got: $out)", 'THREW: ' . $unread === $out);
-$t->check('attach, failed read: nothing moved', $beforeRival === $macsOf($rival) && $beforeKnown === $macsOf($known));
+$t->check("attach, MAC held: answered as known (got: $out)", 'attach' === $out);
+$t->check('attach, MAC held: nothing moved', $beforeRival === $macsOf($rival) && $beforeKnown === $macsOf($known));
+$t->check(
+    'attach, MAC held: the audit row says so',
+    ['allowed', 'firmware identity: attached none (a host already has every MAC)'] === $lastAudit()
+);
 
 // Its own MAC that waits for an admin: it stays pending, and the approval
 // that comes later still works.
@@ -268,5 +311,61 @@ $t->check('attach, own pending MAC: an admin can approve it', [0, 0] === $macsOf
 // is the one it was.
 (new \FOG\Items\Host($known))->addMAC([$held]);
 $t->check('control: addMAC() of an admin moves the MAC', isset($macsOf($known)[$held]) && !isset($macsOf($rival)[$held]));
+
+// removeHalfMade() against a request that stores a MAC of the same host at the
+// same time, in a process of its own. It comes after the look at the rows, so
+// it waits for the lock of the host, and then the host is gone: it cannot say
+// `complete`. No request ends as the victim of a deadlock.
+$Half = (new \FOG\Items\Host())
+    ->set('name', 'half-made')
+    ->addPriMAC($mac())
+    ->keepMacOwners()
+    ->plainInsert();
+$Half->save();
+$halfID = (int)$Half->get('id');
+$late = $mac();
+$child = null;
+$pipes = [];
+$waited = false;
+EnrollMacPdo::$before = ['/DELETE FROM `hosts`/', static function () use ($pdo, $db, $halfID, $late, &$child, &$pipes, &$waited) {
+    $code = '$u = getenv("FOG_TEST_USER"); $p = getenv("FOG_TEST_PASS");'
+        . '$d = new PDO($argv[1], false === $u ? "root" : $u, false === $p ? "" : $p, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);'
+        . 'try { $d->exec($argv[2]); echo "stored"; } catch (PDOException $e) { echo $e->errorInfo[1]; }';
+    $child = proc_open(
+        [
+            PHP_BINARY,
+            '-r',
+            $code,
+            directoryTestDsn($db),
+            "INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPending`) VALUES ($halfID, '$late', 1)"
+        ],
+        [1 => ['pipe', 'w']],
+        $pipes
+    );
+    // Until the server shows that the INSERT runs, and so waits.
+    for ($i = 0; $i < 100 && !$waited; $i++) {
+        usleep(100000);
+        $q = $pdo->prepare(
+            'SELECT COUNT(*) FROM `information_schema`.`PROCESSLIST` WHERE `DB` = ? AND `INFO` LIKE ?'
+        );
+        $q->execute([$db, "INSERT INTO `hostMAC`%$late%"]);
+        $waited = (int)$q->fetchColumn() > 0;
+    }
+}];
+$gone = $Half->removeHalfMade();
+EnrollMacPdo::$before = null;
+$said = $child ? stream_get_contents($pipes[1]) : 'no child';
+if ($child) {
+    fclose($pipes[1]);
+    proc_close($child);
+}
+$t->check('removal and a late MAC: the late one waits', $waited);
+$t->check("removal and a late MAC: it is refused, the host is gone (got: $said)", '1452' === $said);
+$t->check('removal and a late MAC: the host is removed', $gone && 0 === (int)$Half->get('id'));
+$t->check(
+    'removal and a late MAC: no row is left',
+    0 === (int)$pdo->query("SELECT COUNT(*) FROM `hosts` WHERE `hostID` = $halfID")->fetchColumn()
+        && [] === $macsOf($halfID)
+);
 
 $t->finish();

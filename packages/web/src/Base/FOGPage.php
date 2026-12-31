@@ -7359,10 +7359,7 @@ abstract class FOGPage extends FOGBase
                         // foreign-key guard and aborted the import.
                         if ($isHost && count($macs ?: [])) {
                             try {
-                                $Item->addMAC($macs);
-                                if (count($Item->takenMacs()) > 0) {
-                                    throw new DuplicateKey('hostMAC', 'hmMAC', ['hmMAC'], ['macs']);
-                                }
+                                $Item->addMacsOrRefuse((array)$macs);
                             } catch (\Exception $e) {
                                 // The row fails as a whole, as it does for
                                 // an owned MAC before the save (#4508).
@@ -7447,8 +7444,9 @@ abstract class FOGPage extends FOGBase
                     } elseif ((int)$Item->get('id') > 0) {
                         // The item's row is written, but a later part of the
                         // save failed. The item is here, so it counts as
-                        // imported (#3165). Not a host: one whose primary MAC
-                        // does not store is removed, with id 0 (#4508).
+                        // imported (#3165). A host whose primary MAC does not
+                        // store is here only when another request uses it:
+                        // else it is removed, with id 0 (#4508).
                         // The steps after a full save (associations, the
                         // default site) did not run, so say what to do.
                         $numSuccess++;
@@ -7482,6 +7480,11 @@ abstract class FOGPage extends FOGBase
                     $rowError = $e->getMessage();
                 }
                 if (null !== $rowError) {
+                    if ($Item instanceof Host && $Item->isKeptHalfMade()) {
+                        // The new host is in the database all the same.
+                        $rowSaved = true;
+                        $rowError .= ' ' . _('The new host stays, because another request uses it. Check it in the host list.');
+                    }
                     $line = sprintf(
                         "%s #%s: %s\n",
                         _('Row'),

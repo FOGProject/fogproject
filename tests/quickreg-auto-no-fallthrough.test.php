@@ -56,29 +56,26 @@ $world = new class {
     public $sql = [];
     /** @var array globalSettings the fake answers */
     public $settings = [];
-    /** @var string[] MACs another host owns (Host::macsOwnedElsewhere()) */
+    /** @var string[] MACs another host owns: an INSERT of one is refused */
     public $ownedElsewhere = [];
 };
 
-$db->responder = function ($sql, $params = []) use ($world, $mac) {
+$db->responder = function ($sql, $params = []) use ($world, $mac, $db) {
+    $db->error = false;
+    if (0 === stripos(ltrim($sql), 'INSERT INTO `hostMAC`')
+        && count(array_intersect(array_map('strval', $params), $world->ownedElsewhere)) > 0
+    ) {
+        // The unique key refuses a MAC that another host owns.
+        $db->error = 'Duplicate key (1062)';
+        $db->errorCode = 1062;
+        $db->lastErrorInfo = ['23000', 1062, "Duplicate entry 'x' for key 'hmMAC'"];
+        return [];
+    }
     $world->sql[] = (string)$sql . ' ' . json_encode($params);
     if (0 === stripos(ltrim($sql), 'INSERT INTO `hosts`')) {
         ++$world->hostInserts;
         $world->macOwned = true;
         return null;
-    }
-    if (0 === stripos(ltrim($sql), 'SELECT `hmMAC` FROM `hostMAC`')
-        && false !== strpos($sql, '`hmHostID` <> :id')
-    ) {
-        // Host::macsOwnedElsewhere(): answer the MACs bound that another
-        // host owns.
-        $rows = [];
-        foreach ($params as $value) {
-            if (in_array($value, $world->ownedElsewhere, true)) {
-                $rows[] = ['hmMAC' => $value];
-            }
-        }
-        return $rows;
     }
     if (false !== strpos($sql, '`globalSettings`')) {
         // getSetting() asks for `settingKey IN ('A','B')`; answer the keys

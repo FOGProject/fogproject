@@ -318,6 +318,9 @@ class FogFakeDb
      */
     public $errorCode = false;
 
+    /** @var array|null The errorInfo of the last failure, as in PDODB. */
+    public $lastErrorInfo = null;
+
     /**
      * An error fetch() records, the way PDODB::fetch() does when the read
      * fails after query() succeeded. False: fetch() never fails.

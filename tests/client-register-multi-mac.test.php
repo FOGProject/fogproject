@@ -208,18 +208,14 @@ namespace {
         FogTestRequestInput::$post = [];
 
         $db->log = [];
-        $db->responder = function ($sql, $params = []) use ($owned) {
-            // Host::macsOwnedElsewhere(): the bound MACs another host owns.
-            if (0 === stripos(ltrim($sql), 'SELECT `hmMAC` FROM `hostMAC`')
-                && false !== strpos($sql, '`hmHostID` <> :id')
-            ) {
-                $rows = [];
-                foreach ($params as $value) {
-                    if (in_array($value, $owned, true)) {
-                        $rows[] = ['hmMAC' => $value];
-                    }
-                }
-                return $rows;
+        $db->responder = function ($sql, $params = []) use ($owned, $db) {
+            $db->error = false;
+            // The unique key refuses a MAC that another host owns.
+            if (extraMacInsert($sql) && count(array_intersect(array_map('strval', $params), $owned)) > 0) {
+                $db->error = 'Duplicate key (1062)';
+                $db->errorCode = 1062;
+                $db->lastErrorInfo = ['23000', 1062, "Duplicate entry 'x' for key 'hmMAC'"];
+                return [];
             }
             // Counts the extra MAC rows addMAC() writes.
             if (extraMacInsert($sql)) {

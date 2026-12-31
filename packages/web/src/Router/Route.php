@@ -16098,8 +16098,8 @@ class Route extends FOGBase
                         $saved = $class->save();
                     } catch (DuplicateKey $e) {
                         // The primary MAC, taken after the check.
-                        if ('host' === $classname && 'hostMAC' === $e->table()) {
-                            throw self::_takenMac($vars, $class->get('mac'));
+                        if ('host' === $classname && $e->isHostMac()) {
+                            throw DuplicateKey::hostMac(self::_macField($vars, $class->get('mac')));
                         }
                         throw $e;
                     }
@@ -16108,13 +16108,12 @@ class Route extends FOGBase
                         Site::addNewMember($classname, $id, $site);
                         $class = new $class($id);
                         if ('host' === $classname && !empty($vars->macs)) {
-                            $taken = $class
-                                ->keepMacOwners()
-                                ->addMAC($vars->macs)
-                                ->takenMacs();
-                            if (count($taken) > 0) {
-                                throw self::_takenMac($vars, $taken[0]);
-                            }
+                            $class->addMacsOrRefuse(
+                                (array)$vars->macs,
+                                function ($mac) use ($vars) {
+                                    return self::_macField($vars, $mac);
+                                }
+                            );
                         }
                         // A group's grants need its id; see the group arm of
                         // _applyCreateAssociations() (#2395).
@@ -16163,27 +16162,26 @@ class Route extends FOGBase
         }
     }
     /**
-     * The refusal of a new host whose MAC another request stored between the
-     * check and the write (#4508). It names the field that carried the MAC, as
-     * the check does.
+     * The field of a create that carried a MAC.
+     *
+     * For the refusal of a MAC that another request stored between the check
+     * and the write (#4508): it names the field, as the check does.
      *
      * @param object $vars The body, after _applyCreateAssociations().
      * @param mixed  $mac  The taken MAC.
      *
-     * @return DuplicateKey
+     * @return string
      */
-    private static function _takenMac($vars, $mac)
+    private static function _macField($vars, $mac)
     {
-        $field = 'macs';
         // `macs` holds the MACs of the other two by now, so it is not asked.
         foreach (['primac', 'mac'] as $name) {
             $sent = array_map('strval', Host::parseMacList((array)($vars->$name ?? [])));
             if (in_array(Host::macToLower((string)$mac), $sent, true)) {
-                $field = $name;
-                break;
+                return $name;
             }
         }
-        return new DuplicateKey('hostMAC', 'hmMAC', ['hmMAC'], [$field]);
+        return 'macs';
     }
     /**
      * Answers a create that hit a unique key: 409 resource.duplicate (#2756).
@@ -21530,7 +21528,7 @@ class Route extends FOGBase
             && count(Host::parseMacList((array)$vars->macs)) > 0
             && count($classes->data) > 1
         ) {
-            throw new DuplicateKey('hostMAC', 'hmMAC', ['hmMAC'], ['macs']);
+            throw DuplicateKey::hostMac('macs');
         }
         // A rename or a description change of sites the caller may not
         // manage is refused once, for every site the loop below will save,

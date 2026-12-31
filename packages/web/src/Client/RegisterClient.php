@@ -116,14 +116,12 @@ class RegisterClient extends FOGClient
                     // failed save. addPriMAC() throws this for a primary MAC
                     // that waits for approval on another host, and
                     // Host::save() for its row, so the reason names both.
-                    Audit::markOutcome(Audit::FAILED, 'host name or MAC taken');
-                    return ['error' => 'db'];
+                    return self::_notRegistered('host name or MAC taken');
                 }
                 // The result, not isValid(): a host whose primary MAC did not
                 // store has an id but cannot be found by its MAC (#2968).
                 if (!$hostSaved || !self::$Host->isValid()) {
-                    Audit::markOutcome(Audit::FAILED, 'host save failed');
-                    return ['error' => 'db'];
+                    return self::_notRegistered('host save failed');
                 }
                 Audit::identify(
                     'host',
@@ -139,24 +137,15 @@ class RegisterClient extends FOGClient
                 // all while a single-NIC one worked. The primary is
                 // unaffected -- addPriMAC() stages it and save() writes it
                 // once the id exists.
-                // A MAC another host owns is dropped.
+                // A MAC that another host has stays there (keepMacOwners()).
                 try {
-                    $owned = self::$Host->macsOwnedElsewhere($MACs ?: []);
-                    self::$Host->addMAC(
-                        array_filter(
-                            (array)$MACs,
-                            function ($mac) use ($owned) {
-                                return !in_array(Host::macToLower($mac), $owned, true);
-                            }
-                        )
-                    );
+                    self::$Host->addMAC((array)$MACs);
                 } catch (\Exception $e) {
-                    // The read of the owners or the insert failed. The header
-                    // must not stay "allowed" (#2954), and the host goes, so
-                    // the next check-in registers it whole (#4508).
-                    Audit::markOutcome(Audit::FAILED, 'MAC insert failed');
+                    // The insert failed. The header must not stay "allowed"
+                    // (#2954), and the host goes, so the next check-in
+                    // registers it whole (#4508).
                     self::$Host->removeHalfMade();
-                    return ['error' => 'db'];
+                    return self::_notRegistered('MAC insert failed');
                 }
                 return ['complete' => true];
             }
@@ -249,6 +238,30 @@ class RegisterClient extends FOGClient
             return ['complete' => true];
         }
         return ['error' => 'ig'];
+    }
+    /**
+     * The answer for a new host that did not store as a whole.
+     *
+     * The client asks again at its next check-in. A host that stays, because
+     * another request uses it (Host::removeHalfMade()), is found then by its
+     * name or its MAC. The audit row names it.
+     *
+     * @param string $why the reason, for the audit row
+     *
+     * @return array
+     */
+    private static function _notRegistered($why)
+    {
+        if (self::$Host->isKeptHalfMade()) {
+            $why .= '; the host stays, another request uses it';
+            Audit::identify(
+                'host',
+                (int)self::$Host->get('id'),
+                (string)self::$Host->get('name')
+            );
+        }
+        Audit::markOutcome(Audit::FAILED, $why);
+        return ['error' => 'db'];
     }
     /**
      * Whether storing $new more pending MACs would take a host past

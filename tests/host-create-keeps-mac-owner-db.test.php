@@ -71,15 +71,18 @@ $hostID = static function ($name) use ($pdo) {
     return (int)$q->fetchColumn();
 };
 $rival = enrollMacHost($pdo, 'rival', 0, [$mac()]);
-/** The write of another request, before write $nth of a MAC. */
-$rivalStores = static function ($m, $nth) use ($pdo, $rival) {
+/** The write of another request, and $also, before write $nth of a MAC. */
+$rivalStores = static function ($m, $nth, ?callable $also = null) use ($pdo, $rival) {
     $seen = 0;
-    $race = static function () use (&$race, &$seen, $pdo, $rival, $m, $nth) {
+    $race = static function () use (&$race, &$seen, $pdo, $rival, $m, $nth, $also) {
         if (++$seen < $nth) {
             EnrollMacPdo::$before = ['/INSERT INTO `hostMAC`/', $race];
             return;
         }
         $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`) VALUES ($rival, '$m')");
+        if ($also) {
+            $also();
+        }
     };
     EnrollMacPdo::$before = ['/INSERT INTO `hostMAC`/', $race];
 };
@@ -148,8 +151,15 @@ foreach (['no site' => '', 'a site' => 'site:north'] as $case => $assoc) {
     foreach (['primary' => ['mac', 0], 'extra' => ['macs', 1]] as $which => list($field, $index)) {
         $macs = [$mac(), $mac(), $mac()];
         $rivalStores($macs[$index], $index + 1);
+        \FOG\Audit\Audit::record(['type' => 'host.import', 'subjectType' => 'host', 'subjectLabel' => 'the file']);
         $got = $import("imp-$tag-$which", $macs, $assoc);
         EnrollMacPdo::$before = null;
+        $subject = $pdo->query('SELECT `alSubjectID`, `alSubjectLabel` FROM `auditLog` ORDER BY `alID` DESC LIMIT 1')
+            ->fetch(\PDO::FETCH_NUM);
+        $t->check(
+            "import, $case, race for the $which MAC: the audit row does not name the removed host (got " . json_encode($subject) . ')',
+            0 === (int)$subject[0] && 'the file' === $subject[1]
+        );
         $t->check(
             "import, $case, race for the $which MAC: the row fails (got " . json_encode($got) . ')',
             'Import Failed' === $got[0]
@@ -178,6 +188,25 @@ foreach (['no site' => '', 'a site' => 'site:north'] as $case => $assoc) {
         );
         $t->check("import, $case, failed write of the $which MAC: no host is left behind", 0 === $hostID("imp-$tag-w$primary"));
     }
+}
+
+// The import loses a MAC to another host, and a request that found the new
+// host by its name uses it: the host stays, and the result counts it.
+foreach (['primary' => 1, 'extra' => 2] as $which => $nth) {
+    $macs = [$mac(), $mac()];
+    $other = $mac();
+    $rivalStores($macs[$nth - 1], $nth, static function () use ($pdo, $hostID, $which, $other) {
+        $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPending`) VALUES ({$hostID("used-$which")}, '$other', 1)");
+    });
+    $got = $import("used-$which", $macs, '');
+    EnrollMacPdo::$before = null;
+    $t->check(
+        "import, $which MAC taken, host in use: counted as imported, with the reason (got " . json_encode($got) . ')',
+        false !== strpos($got[1], 'Imported: 1.') && false !== strpos($got[1], 'Failed: 0.')
+            && false !== strpos($got[1], 'is already in use')
+            && false !== strpos($got[1], 'The new host stays, because another request uses it.')
+    );
+    $t->check("import, $which MAC taken, host in use: it stays", in_array($other, $macsOf($hostID("used-$which")), true));
 }
 
 $t->finish();

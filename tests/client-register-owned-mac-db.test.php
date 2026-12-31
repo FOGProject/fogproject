@@ -299,20 +299,51 @@ namespace {
         );
     }
 
-    // A new host, and the read of the owners fails while B has the second MAC.
+    // A new host, and B has the second MAC.
     $macs = [$mac(), $b2];
     $bRows = $rows($B);
-    $readFails();
-    $payload = $checkin($macs, 'new-read');
+    $payload = $checkin($macs, 'new-held');
+    $t->check('new host, second MAC held: completes (got ' . json_encode($payload) . ')', $complete === $payload);
+    $t->check('new host, second MAC held: has its own MAC only', [$macs[0] => 0] === $macsOf($hostID('new-held')));
+    $t->check('new host, second MAC held: B keeps its MACs', $bRows === $rows($B));
+
+    // Two check-ins of one computer at once. The real second one runs just
+    // before the first writes its MAC, and finds the new host by its name.
+    $m = $mac();
+    $second = null;
+    EnrollMacPdo::$before = [$insert, static function () use ($checkin, $m, &$second) {
+        $Host = (new \ReflectionProperty(\FOG\Base\FOGBase::class, 'Host'));
+        $Host->setAccessible(true);
+        $first = $Host->getValue();
+        $second = $checkin([$m], 'new-twice');
+        $Host->setValue(null, $first);
+    }];
+    $payload = $checkin([$m], 'new-twice');
     EnrollMacPdo::$before = null;
-    $t->check('new host, failed read: replies db (got ' . json_encode($payload) . ')', $failed === $payload);
-    $t->check('new host, failed read: B keeps its MACs', $bRows === $rows($B));
-    $t->check('new host, failed read: no host is left behind', 0 === $hostID('new-read'));
-    $t->check('new host, failed read: the audit row is failed', ['host.register', 'failed', 0] === $lastAudit());
-    $payload = $checkin($macs, 'new-read');
-    $t->check('new host, next check-in: completes (got ' . json_encode($payload) . ')', $complete === $payload);
-    $t->check('new host, next check-in: has its own MAC only', [$macs[0] => 0] === $macsOf($hostID('new-read')));
-    $t->check('new host, next check-in: B keeps its MACs', $bRows === $rows($B));
+    $t->check('one computer twice: the second completes (got ' . json_encode($second) . ')', $complete === $second);
+    $t->check('one computer twice: the first completes (got ' . json_encode($payload) . ')', $complete === $payload);
+    $t->check('one computer twice: the host has the MAC, approved', [$m => 0] === $macsOf($hostID('new-twice')));
+    $payload = $checkin([$m], 'new-twice');
+    $t->check('one computer twice: the next check-in finds the host (got ' . json_encode($payload) . ')', $ig === $payload);
+
+    // B takes the first MAC, and another request stores a MAC for the new
+    // host: the host stays, and the audit row names it.
+    list($m, $other) = [$mac(), $mac()];
+    EnrollMacPdo::$before = [$insert, static function () use ($pdo, $B, $m, $other, $hostID) {
+        $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`) VALUES ($B, '$m')");
+        $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPending`) VALUES ({$hostID('new-used')}, '$other', 1)");
+    }];
+    $payload = $checkin([$m], 'new-used');
+    EnrollMacPdo::$before = null;
+    $t->check('host in use: replies db (got ' . json_encode($payload) . ')', $failed === $payload);
+    $t->check('host in use: it stays with the other MAC', [$other => 1] === $macsOf($hostID('new-used')));
+    $audit = $pdo->query('SELECT `alOutcome`, `alText`, `alSubjectID` FROM `auditLog` ORDER BY `alID` DESC LIMIT 1')
+        ->fetch(\PDO::FETCH_NUM);
+    $t->check(
+        'host in use: the audit row says so (got ' . json_encode($audit) . ')',
+        'failed' === $audit[0] && $hostID('new-used') === (int)$audit[2]
+            && 'host name or MAC taken; the host stays, another request uses it' === $audit[1]
+    );
 
     // The primary MAC of a new host waits for approval on B. No lookup by MAC
     // finds it, so the check-in is a new registration.
