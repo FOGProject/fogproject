@@ -396,19 +396,23 @@ abstract class FOGService extends FOGBase
         // was re-forked straight back into it. That is every non-master node
         // running the multicast daemon with the Location plugin on (#815).
         $MasterIDs = [];
+        $unusable = [];
         foreach ($MasterIDsFound as $id) {
             if (!self::isLocalNode($id)) {
                 continue;
             }
-            // getItem(), not indiv(): a node that vanished between the list
-            // and the fetch used to exit the daemon child here. Refs #907.
+            // A node that is gone or does not load must not stop the other
+            // masters of this machine. Refs #907, #4571.
             //
             // No `online` check. This node is the machine running the daemon,
             // so it is reachable by definition, and requiring an answer from
             // its sshd let a stopped sshd switch off multicast, which needs
             // no ssh at all. 1.5 never checked here.
-            $StorageNode = Route::getItem('storagenode', $id);
+            $StorageNode = self::storageNodeItem($id, $why);
             if (!$StorageNode) {
+                if (null !== $why) {
+                    $unusable[] = $why;
+                }
                 continue;
             }
             $StorageNodes[] = $StorageNode;
@@ -427,7 +431,9 @@ abstract class FOGService extends FOGBase
             return $StorageNodes;
         }
         throw new \Exception(
-            _(' | This is not the master node')
+            count($unusable) > 0
+                ? ' | ' . implode(' ', $unusable)
+                : _(' | This is not the master node')
         );
     }
     /**
@@ -1053,12 +1059,12 @@ abstract class FOGService extends FOGBase
         if ($master) {
             $find['isMaster'] = [1];
         }
-        // getItem(), not indiv(): the two throws below are what this method
-        // already uses to report "cannot sync from here", and a node that has
-        // been deleted belongs with them rather than exiting. Refs #907.
-        $myStorageNode = Route::getItem('storagenode', $myStorageNodeID);
+        // The throws below are what this method already uses to report "cannot
+        // sync from here", and a node that is gone or does not load belongs
+        // with them rather than exiting. Refs #907, #4571.
+        $myStorageNode = self::storageNodeItem($myStorageNodeID, $why);
         if (!$myStorageNode) {
-            throw new \Exception(_('This node could not be found'));
+            throw new \Exception($why ?? _('This node could not be found'));
         }
         if (!$myStorageNode->isMaster) {
             throw new \Exception(_('This is not the master for this group'));
@@ -1608,12 +1614,23 @@ abstract class FOGService extends FOGBase
                     $nodePass = $cached['pass'];
                 }
             }
-            // getItem(), not indiv(): a node that vanished between the list
-            // and the fetch used to exit the daemon child here. Refs #907.
-            // Still the right call -- `online` is computed by getter() and is
-            // not carried on a list row, so this is where it comes from.
-            $StorageNode = Route::getItem('storagenode', $StorageNode->id);
+            // A second fetch, because `online` is computed by getter() and is
+            // not carried on a list row. A node that is gone is skipped
+            // (#907). One that does not load is a failed target, and the
+            // other targets go on (#4571).
+            $listed = $StorageNode;
+            $StorageNode = self::storageNodeItem($listed->id, $why);
             if (!$StorageNode) {
+                if (null === $why
+                    || ($master && $listed->storagegroupID == $myStorageGroupID)
+                ) {
+                    continue;
+                }
+                self::outall(' | ' . $why);
+                $recordState($listed->id, 'failed', $why);
+                // As for a node that is offline, below.
+                $this->_transferRunning($itemType, $procKey, $i);
+                self::_forgetFailedCopy($objType, $Obj, $listed->id);
                 continue;
             }
             if ($master && $StorageNode->storagegroupID == $myStorageGroupID) {

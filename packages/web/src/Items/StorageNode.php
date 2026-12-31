@@ -252,6 +252,43 @@ class StorageNode extends FOGController
         }
     }
     /**
+     * Why FOG cannot use this node (#4571): the required settings that are
+     * empty, by the names the node page uses. Never a value.
+     *
+     * @return string|null Null when the node is valid or its row was not read.
+     */
+    public function unusableReason()
+    {
+        if (!$this->wasFound() || $this->isValid()) {
+            return null;
+        }
+        $labels = [
+            'ip' => _('Storage Node IP'),
+            'path' => _('Storage Node Image Path'),
+            'ftppath' => _('Storage Node FTP Path'),
+            'user' => _('Node Service Account'),
+            'pass' => _('Node Service Account Password')
+        ];
+        // A storage node never sees the password. See isValid().
+        if (NodeWrites::active()) {
+            unset($labels['pass']);
+        }
+        $empty = [];
+        foreach ($labels as $field => $label) {
+            if ('' === trim((string)$this->get($field))) {
+                $empty[] = $label;
+            }
+        }
+        return sprintf(
+            /* translators: %1$s is a storage node name, %2$d its ID, %3$s a
+               list of setting names */
+            _('Storage node %1$s (ID %2$d) cannot be used. These settings are empty or cannot be read: %3$s. Set them on the page of the node.'),
+            addcslashes((string)$this->get('name'), "\0..\37\177"),
+            (int)$this->get('id'),
+            implode(', ', $empty)
+        );
+    }
+    /**
      * Stores the node. The check is here, so the page, the REST routes, the
      * bulk edit and the import all pass it.
      *

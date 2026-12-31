@@ -643,23 +643,33 @@ class ImageVerify extends FOGService
      * a test of the look can stand in for the DNS and the node table, as it
      * can for _verifyImage().
      *
+     * @throws \Exception When this machine is a node, but none of its records
+     *                    can be used.
+     *
      * @return array the node objects
      */
     protected function _myNodes()
     {
         self::getIPAddress();
         $nodes = [];
+        $unusable = [];
         foreach ((array)Route::getIds('storagenode', ['isEnabled' => 1]) as $id) {
             $nodeIP = Route::getIds('storagenode', ['id' => $id], 'ip');
             $ip = self::resolveHostname((string)array_shift($nodeIP));
             if (!in_array($ip, self::$ips)) {
                 continue;
             }
-            $StorageNode = Route::getItem('storagenode', $id);
+            $StorageNode = self::storageNodeItem($id, $why);
             if (!$StorageNode) {
+                if (null !== $why) {
+                    $unusable[] = $why;
+                }
                 continue;
             }
             $nodes[] = $StorageNode;
+        }
+        if (count($nodes) < 1 && count($unusable) > 0) {
+            throw new \Exception(' | ' . implode(' ', $unusable));
         }
         return $nodes;
     }

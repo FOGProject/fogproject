@@ -29,6 +29,7 @@ use FOG\Items\NodeAddress;
 use FOG\Items\Plugin;
 use FOG\Items\Schema;
 use FOG\Items\Setting;
+use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
 use FOG\Items\User;
 use FOG\Managers\HostManager;
@@ -5673,6 +5674,53 @@ abstract class FOGBase
         return is_numeric($size) ? $size : 0;
     }
     /**
+     * One storage node for code that works on several nodes (#4571).
+     *
+     * Route::getItem() throws "No such route." for a node with an empty
+     * required setting, so one such node ended the work for every other one.
+     * Here that node answers null, and the fault log names it, once until it
+     * loads again or its problem changes. A failed database read still throws.
+     *
+     * @param int         $id  The storage node id.
+     * @param string|null $why Set to the problem when the node exists but
+     *                         cannot be used, else null.
+     *
+     * @throws \RuntimeException When the node could not be read.
+     *
+     * @return object|null The node, or null when it is gone or unusable.
+     */
+    protected static function storageNodeItem($id, &$why = null)
+    {
+        static $noted = [];
+        $why = null;
+        try {
+            $item = Route::getItem('storagenode', $id);
+            unset($noted[$id]);
+            return $item;
+        } catch (\RuntimeException $e) {
+            if (HTTPResponseCodes::HTTP_NOT_FOUND !== $e->getCode()) {
+                throw $e;
+            }
+        }
+        $why = (new StorageNode($id))->unusableReason();
+        if (null === $why) {
+            // The row is there and no setting is empty: the read failed.
+            throw new \RuntimeException(
+                sprintf(
+                    _('Storage node %d could not be read from the database.'),
+                    $id
+                ),
+                0,
+                $e
+            );
+        }
+        if (($noted[$id] ?? null) !== $why) {
+            $noted[$id] = $why;
+            self::logFault($why);
+        }
+        return null;
+    }
+    /**
      * Perform enmass wake on lan.
      *
      * @param array $macs The macs to send
@@ -5710,9 +5758,9 @@ abstract class FOGBase
             ['isEnabled' => 1]
         );
         foreach ($StorageNodes as &$StorageNode) {
-            // getItem(), not indiv(): a node deleted between the list and the
-            // fetch answers null here rather than ending the response.
-            $StorageNode = Route::getItem('storagenode', $StorageNode->id);
+            // A node that does not load is logged and skipped, so the other
+            // nodes still get the request (#4571).
+            $StorageNode = self::storageNodeItem($StorageNode->id);
             if (!$StorageNode || !$StorageNode->online) {
                 continue;
             }

@@ -184,6 +184,7 @@ namespace {
         . ' public function __construct($name, array $enabled) {'
         . '  $this->_d = ["name" => $name, "enablednodes" => $enabled, "allnodes" => $enabled]; }'
         . ' public function get($k = "") { return $this->_d[$k] ?? ""; }'
+        . ' public static function storageNodeItem($id) { return Route::getItem("storagenode", $id); }'
         . ' public function _fallbackNode($ids, $why) { return $ids[0] ?? 0; }'
         . \FogTestHarness::liftMethod(
             dirname(__DIR__) . '/packages/web/src/Items/StorageGroup.php',

@@ -208,6 +208,19 @@ abstract class FOGBase
     {
         return $host;
     }
+    /**
+     * One node, or null.
+     *
+     * @param int         $id  The id.
+     * @param string|null $why Why the node cannot be used.
+     *
+     * @return object|null
+     */
+    protected static function storageNodeItem($id, &$why = null)
+    {
+        $why = null;
+        return Route::getItem('storagenode', $id);
+    }
 }
 
 /**

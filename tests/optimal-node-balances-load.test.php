@@ -79,6 +79,17 @@ abstract class LoadController
     {
         return 3;
     }
+    /**
+     * One node, or null.
+     *
+     * @param int $id The id.
+     *
+     * @return object|null
+     */
+    protected static function storageNodeItem($id)
+    {
+        return LoadRoute::getItem('storagenode', $id);
+    }
 }
 
 /**

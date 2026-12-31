@@ -289,7 +289,18 @@ class StorageGroup extends FOGController
         if (count($ids) < 1) {
             return null;
         }
-        $chosen = min($ids);
+        // A node that does not load is chosen only when no other does (#4571).
+        $usable = array_filter(
+            $ids,
+            function ($id) {
+                return (new StorageNode($id))->isValid();
+            }
+        );
+        $chosen = min($usable ?: $ids);
+        if (count($usable) < 1) {
+            // The caller refuses it and says why.
+            return $chosen;
+        }
         // error_log, not self::error(). The latter writes only when its
         // logging setting is switched on, and returns without printing
         // anything at all on an ajax request -- which is how tasking runs.
@@ -310,6 +321,19 @@ class StorageGroup extends FOGController
         );
 
         return $chosen;
+    }
+    /**
+     * The refusal for a node pick that ended without a usable node (#4571).
+     *
+     * @param mixed  $node    The node that was picked, if any.
+     * @param string $default The text when no node is to blame.
+     *
+     * @return string
+     */
+    private static function _unusableText($node, $default)
+    {
+        $why = $node instanceof StorageNode ? $node->unusableReason() : null;
+        return $why ?? $default;
     }
     /**
      * The node ids a deploy can choose from: the enabled nodes, or every
@@ -350,12 +374,12 @@ class StorageGroup extends FOGController
         // $StorageNodes stays the paginated envelope on purpose: it is handed
         // to MASTER_STORAGE_NODE below by reference, so its shape is surface a
         // third-party plugin may already read. Only the per-row fetch moves --
-        // getItem() answers null for a node deleted between the list and the
-        // fetch, where indiv() ended the response outright. Refs ADR 0011.
+        // storageNodeItem() answers null for a node that is gone or does not
+        // load, so the next one gets its turn. Refs ADR 0011, #4571.
         $masterIds = [];
         foreach ($StorageNodes->data as $StorageNode) {
             $masterIds[] = (int)$StorageNode->id;
-            $StorageNode = Route::getItem('storagenode', $StorageNode->id);
+            $StorageNode = self::storageNodeItem($StorageNode->id);
             if (!$StorageNode || !$StorageNode->online) {
                 continue;
             }
@@ -388,7 +412,9 @@ class StorageGroup extends FOGController
             ]
         );
         if (empty($StorageNode) || !$StorageNode->isValid()) {
-            throw new \Exception(_('No master nodes available'));
+            throw new \Exception(
+                self::_unusableText($StorageNode, _('No master nodes available'))
+            );
         }
         return $StorageNode;
     }
@@ -438,7 +464,7 @@ class StorageGroup extends FOGController
         // Envelope kept, per the note in getMasterStorageNode(): this one is
         // handed to OPTIMAL_STORAGE_NODE by reference.
         foreach ($StorageNodes->data as &$StorageNode) {
-            $StorageNode = Route::getItem('storagenode', $StorageNode->id);
+            $StorageNode = self::storageNodeItem($StorageNode->id);
             if (!$StorageNode || !$StorageNode->online) {
                 continue;
             }
@@ -481,7 +507,9 @@ class StorageGroup extends FOGController
             ]
         );
         if (empty($StorageNode) || !$StorageNode->isValid()) {
-            throw new \Exception(_('No nodes available'));
+            throw new \Exception(
+                self::_unusableText($StorageNode, _('No nodes available'))
+            );
         }
         return $StorageNode;
     }
@@ -502,7 +530,7 @@ class StorageGroup extends FOGController
         if ($nodeID < 1) {
             return null;
         }
-        $item = Route::getItem('storagenode', $nodeID);
+        $item = self::storageNodeItem($nodeID);
         $online = $item && !empty($item->online);
         // nodeEligible() is the whole rule (id, membership, online); this
         // method only reads its inputs.

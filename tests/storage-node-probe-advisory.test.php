@@ -143,7 +143,7 @@ if ($fallback === '') {
             . 'request -- and tasking is an ajax request';
     }
     $checks++;
-    if (strpos($fallback, 'min($ids)') === false) {
+    if (strpos($fallback, 'min($usable?:$ids)') === false) {
         $failures[] = '_fallbackNode() no longer picks deterministically';
     }
 }

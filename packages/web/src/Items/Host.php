@@ -2494,7 +2494,22 @@ class Host extends FOGController
                     ->save();
             }
             if ($wol || $TaskType->id == 14) {
-                $this->wakeOnLAN();
+                try {
+                    $this->wakeOnLAN();
+                } catch (\Throwable $e) {
+                    // A Wake-up is only the wake: end its row and report it.
+                    if ($TaskType->id == 14) {
+                        (new TaskManager())->cancelTaskRows($Task->get('id'));
+                        throw $e;
+                    }
+                    // Any other task is made and stays queued (#4571). The
+                    // scheduler wakes its host again on each pass.
+                    self::logFault(
+                        'Task ' . (int)$Task->get('id')
+                        . ' was created, but its wake request failed: '
+                        . $e->getMessage()
+                    );
+                }
             }
             if ($TaskType->id == 14) {
                 // The row, with its event and log row (#3409).

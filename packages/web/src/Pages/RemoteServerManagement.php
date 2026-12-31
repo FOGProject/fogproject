@@ -946,10 +946,10 @@ class RemoteServerManagement extends FOGPage
             }
             $row = self::_serverRow((int)self::requestParam('id', 0));
             $token = self::_readyToken($row);
-            $master = RemotePull::localMaster((int)$row['rsStorageGroupID']);
+            $master = RemotePull::localMaster((int)$row['rsStorageGroupID'], $why);
             if (null === $master) {
                 throw new \Exception(
-                    _('The master node of the storage group is not on this machine.'),
+                    $why ?? _('The master node of the storage group is not on this machine.'),
                     HTTPResponseCodes::HTTP_CONFLICT
                 );
             }
@@ -1245,12 +1245,12 @@ class RemoteServerManagement extends FOGPage
                 }
             }
             $groupID = (int)$row['rsStorageGroupID'];
-            $master = RemotePull::localMaster($groupID);
+            $master = RemotePull::localMaster($groupID, $why);
             if (null === $master) {
                 $add(
                     'fail',
                     'here',
-                    _('The master node of the storage group is not on this machine.'),
+                    $why ?? _('The master node of the storage group is not on this machine.'),
                     _('Pick a storage group whose master node is this server, or make this server its master.'),
                     '?node=storagegroup&sub=edit&id=' . $groupID
                 );
@@ -1835,9 +1835,9 @@ class RemoteServerManagement extends FOGPage
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }
-        if ($checkGroup && null === RemotePull::localMaster($groupID)) {
+        if ($checkGroup && null === RemotePull::localMaster($groupID, $why)) {
             throw new \Exception(
-                _('The master node of this storage group is not on this machine.'),
+                $why ?? _('The master node of this storage group is not on this machine.'),
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }

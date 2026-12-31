@@ -170,7 +170,18 @@ class TaskScheduler extends FOGService
                             $macCount === 1 ? '' : 's'
                         )
                     );
-                    self::wakeUp($hostMACs);
+                    // A failed wake must not end the pass (#4571).
+                    try {
+                        self::wakeUp($hostMACs);
+                    } catch (\Throwable $e) {
+                        self::outall(
+                            sprintf(
+                                ' * %s: %s',
+                                _('The wake on lan requests could not be sent'),
+                                $e->getMessage()
+                            )
+                        );
+                    }
                 }
             }
             /*

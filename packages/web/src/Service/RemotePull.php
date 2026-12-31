@@ -256,26 +256,31 @@ class RemotePull extends FOGBase
      * The target of a pull must be this machine: the child writes under the
      * node's ftppath as the storage account here.
      *
-     * @param int $groupID The storage group.
+     * @param int         $groupID The storage group.
+     * @param string|null $why     Set to the problem when the master is on
+     *                             this machine but cannot be used, else null.
      *
      * @return object|null the node: id, name, ip, ftppath, storagegroupID
      */
-    public static function localMaster(int $groupID)
+    public static function localMaster(int $groupID, ?string &$why = null)
     {
+        $why = null;
         if ($groupID < 1) {
             return null;
         }
         self::getIPAddress();
-        foreach ((array)Route::getIds('storagenode', ['storagegroupID' => $groupID, 'isEnabled' => 1]) as $id) {
+        foreach ((array)Route::getIds('storagenode', ['storagegroupID' => $groupID, 'isEnabled' => 1, 'isMaster' => 1]) as $id) {
             $nodeIP = Route::getIds('storagenode', ['id' => $id], 'ip');
             $ip = self::resolveHostname((string)array_shift($nodeIP));
             if (!in_array($ip, self::$ips)) {
                 continue;
             }
-            $node = Route::getItem('storagenode', $id);
+            $node = self::storageNodeItem($id, $problem);
             if ($node && 1 === (int)$node->isMaster) {
+                $why = null;
                 return $node;
             }
+            $why = $problem ?? $why;
         }
         return null;
     }

@@ -252,6 +252,7 @@ class Svc
     public static $onNode = false;
     public static function onStorageNodeInstall() { return self::$onNode; }
 
+    public static function storageNodeItem($id, &$why = null) { return Route::getItem('storagenode', $id); }
     public static function outall($s) { self::$out[] = $s; }
     public static function shortName($o) { return 'Snapin'; }
     public static function byteconvert($v) { return 0; }
