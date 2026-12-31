@@ -2773,6 +2773,9 @@ msgstr ""
 msgid "An integer, a string or an object."
 msgstr "Listener muss ein Array oder ein Objekt sein"
 
+msgid "An internal error occurred. Give the reference to your administrator."
+msgstr ""
+
 msgid "An internal error occurred. Quote the reference in instance to the administrator."
 msgstr ""
 

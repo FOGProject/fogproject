@@ -2642,6 +2642,9 @@ msgstr ""
 msgid "An integer, a string or an object."
 msgstr "L'écouteur doit être un tableau ou un objet"
 
+msgid "An internal error occurred. Give the reference to your administrator."
+msgstr ""
+
 msgid "An internal error occurred. Quote the reference in instance to the administrator."
 msgstr ""
 
