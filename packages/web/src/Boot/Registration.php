@@ -16,9 +16,12 @@ namespace FOG\Boot;
 use FOG\Agent\MachineIdentity;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
+use FOG\Auth\LoginRateLimit;
 use FOG\Base\FOGBase;
 use FOG\Base\SmbiosIdentity;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\MacTie;
+use FOG\Items\BootPin;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\Inventory;
@@ -30,6 +33,7 @@ use FOG\Managers\HostManager;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Net\NetworkScopes;
 use FOG\Router\Route;
+use FOG\Util\WimEdition;
 
 /**
  * Performs host registration
@@ -48,6 +52,11 @@ class Registration extends FOGBase
      * @var array
      */
     protected $MACs = [];
+
+    // Inventory, enrollment and a retry normally finish in one boot.
+    private const SB_REGISTRATION_MINUTES = 15;
+
+    private bool $_registrationAccepted = false;
     /**
      * The host's primary mac.
      *
@@ -108,15 +117,67 @@ class Registration extends FOGBase
         if (!self::getSetting('FOG_REGISTRATION_ENABLED')) {
             return;
         }
+        $completion = filter_input(INPUT_POST, 'regcomplete');
+        if (!$check && '1' === filter_input(INPUT_POST, 'regsbnonce')) {
+            header('Cache-Control: no-store');
+        }
+        $settled = false;
         try {
-            $this->MACs = self::getHostItem(
-                false,
-                true,
-                true,
-                true
-            );
+            try {
+                $this->MACs = self::getHostItem(
+                    false,
+                    true,
+                    true,
+                    true,
+                    false,
+                    false,
+                    true
+                );
+            } catch (MacTie $tie) {
+                if (null !== $completion && $tie->additional) {
+                    // A completion makes no host and moves no MAC. Its own
+                    // rules find the host that the nonce belongs to, also a
+                    // new one with a generated MAC on shared adapters.
+                    $this->MACs = $tie->macs;
+                } else {
+                    $answer = $this->_macTieAnswer($tie);
+                    if ('' !== $answer) {
+                        throw new \Exception($answer);
+                    }
+                    // The MACs that hosts have stay with them.
+                    $this->MACs = $tie->free;
+                    $settled = true;
+                    if ($tie->proven) {
+                        $this->_newMachine = self::smbiosFromRequest();
+                    }
+                }
+            }
             $this->PriMAC = array_shift($this->MACs);
-            if ($this->regExists($check)) {
+            /** @var Host|null $host */
+            $host = self::$Host;
+            if ($host && $host->isMaintenanceOnly()) {
+                // The catch below prints this for the technician, and
+                // ##refused for the completion protocol.
+                throw new \Exception(
+                    _('This computer is reserved for firmware maintenance. Register it when the reservation ends.')
+                );
+            }
+            if (null !== $completion) {
+                echo !$check && 'sb-v1' === $completion
+                    ? $this->_completeSecureBootRegistration()
+                    : '##refused';
+                return;
+            }
+            // A settled tie is a new computer. regExists() would ask the
+            // hardware again, and could attach the free MACs to its host.
+            if ($settled) {
+                if (!$this->PriMAC) {
+                    $this->_useSyntheticMac(self::smbiosFromRequest());
+                }
+                if ($check) {
+                    throw new \Exception('#!ok');
+                }
+            } elseif ($this->regExists($check)) {
                 throw new \Exception();
             }
             $this->macsimple = strtolower(
@@ -148,10 +209,212 @@ class Registration extends FOGBase
                 $this->_quickRegAuto();
             }
             $this->_recordNewMachineFirmware();
+            if ($this->_registrationAccepted) {
+                self::_acknowledgeRegistration();
+            }
         } catch (\Exception $e) {
-            die($e->getMessage());
+            echo null === $completion ? $e->getMessage() : '##refused';
+        } finally {
+            if (!$check
+                && null === $completion
+                && !$this->_registrationAccepted
+                && in_array(filter_input(INPUT_POST, 'regsb'), ['0', '1'], true)
+                && self::_registrationEnrollmentEnabled()
+            ) {
+                // A capable client can distinguish this refusal from the
+                // human-readable reply of an older server.
+                echo "\n#!register-refused-v1\n";
+            }
         }
     }
+    /**
+     * The answer to a computer whose MAC addresses tie between hosts (#4506).
+     *
+     * A refusal, so no host is made and no MAC moves. When the hardware
+     * identity settles the tie, it is the answer that a known MAC gets. In
+     * enforce and register mode that host then gets the free MACs, when the
+     * first MAC is one of them: the attach of regExists().
+     *
+     * Empty when the computer is a new one on shared adapters. It then
+     * registers with $tie->free, or with a generated MAC when that is empty.
+     * The MACs that hosts have stay with them.
+     *
+     * @param MacTie $tie the tie
+     *
+     * @return string
+     */
+    private function _macTieAnswer(MacTie $tie): string
+    {
+        $smbios = self::smbiosFromRequest();
+        $hostID = HostManager::settleMacTie($tie, $smbios, 'registration');
+        if (null === $hostID) {
+            return '';
+        }
+        if ($hostID > 0) {
+            $mode = SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
+            if ($tie->firstIsFree() && SmbiosIdentity::enforces($mode)) {
+                $this->MACs = $tie->free;
+                $this->PriMAC = array_shift($this->MACs);
+                $this->_smbiosOutcome($mode, $smbios, $hostID, 0);
+            }
+            return sprintf(
+                _('This machine already registered as %s'),
+                (new Host($hostID))->get('name')
+            );
+        }
+        return implode(' ', MacTie::publicText());
+    }
+    /**
+     * Emit a versioned acknowledgement only for an accepted registration.
+     * The hashes bind the downloaded files to this registration response.
+     */
+    private static function _acknowledgeRegistration(): void
+    {
+        $readyForSetup = filter_input(INPUT_POST, 'regsb');
+        if (!in_array($readyForSetup, ['0', '1'], true)) {
+            return;
+        }
+        $reply = '#!register-ok-v1 ' . (int) self::$Host->get('id');
+        $setup = self::_registrationEnrollmentEnabled() ? ' setup-unavailable' : '';
+        if ('' !== $setup && '1' === $readyForSetup && '1' === filter_input(INPUT_POST, 'regsbnonce')) {
+            $hashes = [];
+            $cert = SecureBootState::certPath();
+            foreach (['MOK.der', 'db.auth', 'KEK.auth', 'PK.auth'] as $name) {
+                $path = dirname($cert) . DS . $name;
+                if (!is_readable($path) || !($hash = hash_file('sha256', $path))) {
+                    $hashes = [];
+                    break;
+                }
+                $hashes[] = $hash;
+            }
+            if (!$hashes) {
+                echo "\n" . _('Secure Boot enrollment skipped: the server is missing an enrollment file.') . "\n";
+            } else {
+                $nonce = bin2hex(random_bytes(32));
+                $ready = self::$DB->query(
+                    "UPDATE hosts SET hostSbRegistrationPending = CONCAT(UNIX_TIMESTAMP() + "
+                    . (60 * self::SB_REGISTRATION_MINUTES) . ", ':', :hash) WHERE hostID = :id",
+                    [],
+                    [
+                        ':id' => (int) self::$Host->get('id'),
+                        ':hash' => hash('sha256', $nonce),
+                    ]
+                );
+                if (false === $ready->error && $ready->affectedRows() === 1) {
+                    $setup = ' setup ' . implode(' ', $hashes) . ' ' . $nonce;
+                }
+            }
+        }
+        echo "\n" . $reply . $setup . "\n";
+    }
+
+    private static function _registrationEnrollmentEnabled(): bool
+    {
+        return '1' === self::getSetting('FOG_REGISTRATION_SB_SETUP');
+    }
+
+    /**
+     * Record a client report through the registration endpoint, before any
+     * host creation, MAC attachment, counter claim or task creation.
+     */
+    private function _completeSecureBootRegistration(): string
+    {
+        $expectedID = filter_input(INPUT_POST, 'registeredid', FILTER_VALIDATE_INT);
+        $outcome = filter_input(INPUT_POST, 'result');
+        $nonce = filter_input(INPUT_POST, 'nonce');
+        if (!$expectedID || !$this->PriMAC || !in_array($outcome, ['db', 'none'], true)
+            || !is_string($nonce) || !preg_match('/\A[0-9a-f]{64}\z/', $nonce)
+            || !self::_registrationEnrollmentEnabled()
+        ) {
+            return '##refused';
+        }
+        $cert = '';
+        if ($outcome === 'db') {
+            $cert = SecureBootState::normalizeFingerprint(filter_input(INPUT_POST, 'cert'));
+            if ('' === $cert || $cert !== SecureBootState::serverFingerprint()) {
+                return '##refused';
+            }
+        }
+
+        // Resolve through registration's MAC and SMBIOS rules without calling
+        // regExists(), which can attach a previously unknown adapter.
+        $smbios = self::smbiosFromRequest();
+        $macHosts = MachineIdentity::macHostIDs([$this->PriMAC]);
+        $mode = SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
+        $smbiosID = 'off' !== $mode
+            ? (int) HostManager::resolveHostBySmbios($smbios)
+            : 0;
+        $hostID = count($macHosts ?? []) === 1 ? (int) reset($macHosts) : 0;
+        if ($hostID && MachineIdentity::serialClash($hostID, $smbios) !== null) {
+            $hostID = $mode === 'register' ? $smbiosID : 0;
+        }
+        if ($hostID !== $expectedID || ($smbiosID && $smbiosID !== $hostID)) {
+            return '##refused';
+        }
+
+        $pending = self::_secureBootRegistrationState($hostID);
+        if (!preg_match('/\A([0-9]{1,19}):([0-9a-f]{64})\z/', $pending, $parts)) {
+            return '##refused';
+        }
+        [, $deadline, $digest] = $parts;
+        // The receipt commits to the exact accepted result. It cannot
+        // authenticate a new update, even with the original nonce.
+        $receipt = hash_hmac('sha256', "registration-completion\0$outcome\0$cert", $nonce);
+        if (hash_equals($digest, $receipt)) {
+            return '##ok';
+        }
+        if (!hash_equals($digest, hash('sha256', $nonce))) {
+            return '##refused';
+        }
+
+        $write = 'hostSbRegistrationPending = :receipt';
+        $guard = '';
+        $params = [
+            ':receipt' => "$deadline:$receipt",
+            ':id' => $hostID,
+            ':pending' => $pending,
+            ':deadline' => (int) $deadline,
+        ];
+        if ($outcome === 'db') {
+            $write .= ", hostSbEnrolled = :stamp, hostSbEnrollVia = 'registration', hostSbEnrollCert = :cert";
+            $guard = " AND COALESCE(hostSbEnrollVia, '') = '' AND hostSbEnrolled IS NULL "
+                . "AND COALESCE(hostSbEnrollCert, '') = ''";
+            $params[':cert'] = $cert;
+            $params[':stamp'] = self::niceDate()->format('Y-m-d H:i:s');
+        }
+        // Compare and set the receipt together with the enrollment fields.
+        // The raw nonce never reaches SQL or the audit trail.
+        $result = self::$DB->query(
+            'UPDATE hosts SET ' . $write . ' WHERE hostID = :id AND hostPending = 0 '
+            . 'AND BINARY hostSbRegistrationPending = :pending AND UNIX_TIMESTAMP() < :deadline '
+            . "AND EXISTS (SELECT 1 FROM globalSettings WHERE settingKey = 'FOG_REGISTRATION_SB_SETUP' "
+            . "AND settingValue = '1')" . $guard,
+            [],
+            $params
+        );
+        if (false !== $result->error) {
+            return '##refused';
+        }
+        // A concurrent identical request may already have won the update.
+        return $result->affectedRows() === 1
+            || hash_equals("$deadline:$receipt", self::_secureBootRegistrationState($hostID))
+            ? '##ok' : '##refused';
+    }
+
+    /**
+     * Read the unexpired nonce hash or receipt using the database clock.
+     */
+    private static function _secureBootRegistrationState(int $hostID): string
+    {
+        $result = self::$DB->query(
+            "SELECT hostSbRegistrationPending AS pending FROM hosts WHERE hostID = :id AND hostPending = 0 "
+            . "AND CAST(SUBSTRING_INDEX(hostSbRegistrationPending, ':', 1) AS UNSIGNED) > UNIX_TIMESTAMP()",
+            [],
+            [':id' => $hostID]
+        );
+        return false === $result->error ? (string) $result->fetch()->get('pending') : '';
+    }
+
     /**
      * Checks if the host exists or not.
      *
@@ -165,12 +428,10 @@ class Registration extends FOGBase
         // it before the MAC costs one indexed query and lets a disagreement
         // be logged whichever way the MAC goes; SmbiosIdentity::
         // registrationAction() says what the answer is worth.
-        $mode = strtolower(
-            trim((string)self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))
-        );
-        $smbios = $this->_smbiosFromRequest();
+        $mode = SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
+        $smbios = self::smbiosFromRequest();
         $smbiosID = 0;
-        if (in_array($mode, SmbiosIdentity::MODES, true)
+        if ('off' !== $mode
             && strlen(implode('', $smbios))
         ) {
             $smbiosID = (int)HostManager::resolveHostBySmbios($smbios);
@@ -179,6 +440,11 @@ class Registration extends FOGBase
             (new HostManager())->getHostByMacAddresses($this->PriMAC);
             if (!self::$Host->isValid()) {
                 (new HostManager())->getHostByMacAddresses($this->MACs);
+            } elseif (self::$Host->isMaintenanceOnly()) {
+                // The first MAC is a shared adapter that is reserved for
+                // firmware maintenance (#3146). The constructor found a
+                // registered host with all of the MACs.
+                (new HostManager())->getHostByMacAddresses(array_merge([$this->PriMAC], $this->MACs));
             }
             if (self::$Host->isValid()) {
                 $macID = (int)self::$Host->get('id');
@@ -229,9 +495,12 @@ class Registration extends FOGBase
      * compare. An older FOS sends only the UUID, and a value that is not
      * base64 at all is kept as sent; SmbiosIdentity drops what is empty.
      *
+     * Public and static so the replace-host endpoint (#3049) reads the same
+     * fields the same way.
+     *
      * @return array field => canonicalized value, every field present
      */
-    private function _smbiosFromRequest()
+    public static function smbiosFromRequest()
     {
         $smbios = [];
         foreach (SmbiosIdentity::FIELDS as $field) {
@@ -341,7 +610,7 @@ class Registration extends FOGBase
             // where they are. Written before the audit row, so the row names
             // what was stored.
             try {
-                $SmbiosHost->keepMacOwners()->addMAC($macs);
+                $macs = $SmbiosHost->keepMacOwners()->addUnreservedMacs($macs);
             } catch (\Exception $e) {
                 Audit::record($audit + [
                     'outcome' => Audit::FAILED,
@@ -349,7 +618,6 @@ class Registration extends FOGBase
                 ]);
                 throw $e;
             }
-            $macs = array_diff($macs, $SmbiosHost->keptMacs());
             Audit::record($audit + [
                 'text' => $macs
                     ? sprintf('firmware identity: attached %s', implode(',', $macs))
@@ -362,10 +630,14 @@ class Registration extends FOGBase
     /**
      * Saves the new host in self::$Host.
      *
+     * A temporary maintenance host can reserve the primary MAC after the
+     * lookup (#3146). The save then answers 409 and writes no host row, and
+     * the audit header says that the registration failed.
+     *
      * @param string $nameTaken the answer when a host has its name
      *
      * @throws DuplicateKey when another host has its primary MAC
-     * @throws \Exception   when it did not store
+     * @throws \Exception   when it did not store, 409 for a reserved MAC
      *
      * @return void
      */
@@ -381,6 +653,11 @@ class Registration extends FOGBase
             // image and the groups of the caller into that host (#2928).
             Audit::markOutcome(Audit::FAILED, 'host name taken');
             throw new \Exception($nameTaken);
+        } catch (\RuntimeException $e) {
+            if (409 === $e->getCode()) {
+                Audit::markOutcome(Audit::FAILED, 'primary MAC in use');
+            }
+            throw $e;
         }
         if (!$hostSaved) {
             // The header is already written, so say it did not take.
@@ -400,7 +677,8 @@ class Registration extends FOGBase
      * Only after the save: addMAC() writes the hostMAC rows at once with the
      * id the object holds, and before save() a new host holds none. The
      * primary is unaffected -- addPriMAC() stages it and save() writes it
-     * once the id exists. A MAC that another host has stays there.
+     * once the id exists. A MAC that another host has stays there, also one
+     * that a temporary maintenance host reserved after the lookup (#3146).
      *
      * A failure removes the host, so the computer can register again (#4508).
      *
@@ -411,7 +689,7 @@ class Registration extends FOGBase
     private function _addOtherMacs()
     {
         try {
-            self::$Host->addMAC((array)$this->MACs);
+            self::$Host->addUnreservedMacs((array)$this->MACs);
         } catch (\Exception $e) {
             Audit::markOutcome(Audit::FAILED, 'MAC insert failed');
             self::$Host->removeHalfMade();
@@ -479,9 +757,9 @@ class Registration extends FOGBase
         $this->_newMachine = $smbios;
     }
     /**
-     * Store the firmware of a machine registered by register mode's 'new'.
+     * Store the firmware of a machine that register mode proved to be new.
      *
-     * Its MAC belongs to another host. So only the firmware can find it.
+     * A MAC it uses belongs to another host. So the firmware must find it.
      * The next boot finds it by firmware. So does the inventory post that
      * FOS sends with the adapter's MAC after registration
      * (service/inventory.php).
@@ -545,6 +823,10 @@ class Registration extends FOGBase
                 $imageid :
                 0
             );
+            $imageRefused = !self::_registrantMayUseImage((int)$imageid);
+            if ($imageRefused) {
+                $imageid = 0;
+            }
             $primaryuser = filter_var($stripped['primaryuser'] ?? '');
             $other1 = filter_var($stripped['other1'] ?? '');
             $other2 = filter_var($stripped['other2'] ?? '');
@@ -633,6 +915,12 @@ class Registration extends FOGBase
                 )
                 ->keepMacOwners()
                 ->plainInsert();
+            // Before the save, so the deploy below already uses the site's
+            // node.
+            $siteID = self::_postedSiteID($stripped['location'] ?? '');
+            if ($siteID > 0) {
+                self::$Host->set('siteScopeID', $siteID);
+            }
             // A host can take the name after the check above. The name is the
             // caller's own, so the existing text is the answer.
             self::_saveNewHost(_('Hostname already used, please try again'));
@@ -652,6 +940,11 @@ class Registration extends FOGBase
                 echo _('Domain join skipped: it needs a FOG login that may create hosts.')
                     . ' ';
             }
+            if ($imageRefused) {
+                echo _(
+                    'Image skipped: it needs a FOG login that may use this image and the image that holds its WIM file.'
+                ) . ' ';
+            }
             try {
                 if (!$doimage) {
                     throw new \Exception(
@@ -668,9 +961,29 @@ class Registration extends FOGBase
                 ->set('other1', $other1)
                 ->set('other2', $other2)
                 ->save();
+            $this->_registrationAccepted = true;
         } catch (\Exception $e) {
             echo self::_failureText($e);
         }
+    }
+    /**
+     * The site chosen at the FOS prompt, which FOS posts as `location`.
+     *
+     * Only a site with no network can be chosen (#3688), the ones that
+     * service/locationlisting.php lists. A site with a network is chosen by
+     * address. Any other value is ignored, so the registration goes on.
+     *
+     * @param mixed $posted the decoded value
+     *
+     * @return int the scope id, or 0 for none
+     */
+    private static function _postedSiteID($posted): int
+    {
+        if (!is_string($posted) || !ctype_digit($posted)) {
+            return 0;
+        }
+        $ids = array_column((new NetworkScopeManager())->withoutNetwork(), 'id');
+        return in_array((int)$posted, $ids, true) ? (int)$posted : 0;
     }
     /**
      * The FOG username and password the registering operator typed.
@@ -715,9 +1028,42 @@ class Registration extends FOGBase
         return $registrant->can('host.create');
     }
     /**
+     * Whether the registering operator may give the new host this image.
+     *
+     * Only an image that uses the WIM file of another image needs a FOG
+     * login (#3571): its account must see both images. The login is not read
+     * for any other image.
+     *
+     * @param int $imageID The image, or 0 for none.
+     *
+     * @return bool
+     */
+    private static function _registrantMayUseImage($imageID)
+    {
+        $imageIDs = WimEdition::scopeImageIDs([$imageID]);
+        if (count($imageIDs) < 1) {
+            return true;
+        }
+        $registrant = self::_registrant();
+        if (!$registrant->isValid()) {
+            return false;
+        }
+        foreach ($imageIDs as $id) {
+            if (!BootPin::imageInScope($id, (int)$registrant->get('id'))) {
+                return false;
+            }
+        }
+        return true;
+    }
+    /**
      * The account of the posted FOG login. The typed name does not say it:
      * a directory plugin can sign a person in to an account that has another
      * name.
+     *
+     * Throttled with the same LoginRateLimit as checkcredentials.php and
+     * replacehost.php, so full registration is not a third endpoint that
+     * answers unlimited password guesses. No username is no guess: quick
+     * registration sends none and must not count toward the lockout.
      *
      * @return User not valid when the login is refused
      */
@@ -725,8 +1071,18 @@ class Registration extends FOGBase
     {
         if (null === self::$_registrant) {
             list($username, $password) = self::_postedCredentials();
-            self::$_registrant = (new User())
-                ->authenticate($username, $password);
+            $remoteIP = LoginRateLimit::remoteIP();
+            if ('' === $username || LoginRateLimit::locked($remoteIP)) {
+                self::$_registrant = new User();
+            } else {
+                self::$_registrant = (new User())
+                    ->authenticate($username, $password);
+                if (self::$_registrant->isValid()) {
+                    LoginRateLimit::clear($remoteIP, (string)$username);
+                } else {
+                    LoginRateLimit::recordBad($remoteIP, (string)$username);
+                }
+            }
         }
         return self::$_registrant;
     }
@@ -750,21 +1106,18 @@ class Registration extends FOGBase
         // Full registration deploys as the account that signed in, so it
         // needs the Deploy task type (GH-1878). Quick registration has no
         // account: the administrator turned it on in settings.
-        if (!$quickReg) {
-            if (!Authorization::canTaskType(
+        // An image that uses the WIM file of another image also needs both
+        // images in the scope of a signed-in account (#3571).
+        if ((!$quickReg
+            && !Authorization::canTaskType(
                 TaskType::DEPLOY,
                 (int)$registrant->get('id')
-            )) {
-                throw new \Exception(
-                    _('Done, without imaging: that account may not deploy.')
-                );
-            }
-        }
-        if (!self::$Host->get('token')) {
-            self::$Host->getManager()->update(
-                ['id' => self::$Host->get('id')],
-                '',
-                ['token' => self::createSecToken()]
+            ))
+            || ($registrant->isValid()
+            && !WimEdition::mayGive((int)self::$Host->get('imageID'), (int)$registrant->get('id')))
+        ) {
+            throw new \Exception(
+                _('Done, without imaging: that account may not deploy.')
             );
         }
         // Quick registration needs no account. Without a sign-in the task's
@@ -773,7 +1126,35 @@ class Registration extends FOGBase
         $creator = $registrant->isValid()
             ? $registrant->get('name')
             : Audit::MACHINE_ACTOR;
-        $Image = self::$Host->getImage();
+        self::queueDeploy(self::$Host, $creator);
+    }
+    /**
+     * Queue the deploy task of a host that was just registered or replaced.
+     *
+     * Not a trust check: it authorizes nothing. The caller has already
+     * proved the login, the Deploy task type permission and, for an edition
+     * (#3571), the scope on both images.
+     *
+     * @param Host   $Host     the host to image
+     * @param string $username the task's creator
+     * @param string $taskName the task's name, before the host and the time
+     *
+     * @throws \Exception always; the message is the outcome
+     * @return void
+     */
+    public static function queueDeploy(
+        Host $Host,
+        $username,
+        $taskName = 'AutoRegTask'
+    ) {
+        if (!$Host->get('token')) {
+            $Host->getManager()->update(
+                ['id' => $Host->get('id')],
+                '',
+                ['token' => self::createSecToken()]
+            );
+        }
+        $Image = $Host->getImage();
         if (!$Image->isValid()) {
             throw new \Exception(
                 _('Done, without imaging! No image assigned.')
@@ -801,14 +1182,14 @@ class Registration extends FOGBase
                 )
             );
         }
-        $task = self::$Host->createImagePackage(
+        $task = $Host->createImagePackage(
             $tasktype,
-            'AutoRegTask',
+            $taskName,
             false,
             false,
             true,
             false,
-            $creator
+            $username
         );
         if (!$task) {
             throw new \Exception(
@@ -1111,6 +1492,7 @@ class Registration extends FOGBase
             } catch (\Exception $e) {
                 echo $e->getMessage();
             }
+            $this->_registrationAccepted = true;
         } catch (\Exception $e) {
             echo self::_failureText($e);
         }
@@ -1153,9 +1535,8 @@ class Registration extends FOGBase
                 'HOST_REGISTER',
                 ['Host' => &self::$Host]
             );
-            throw new \Exception(
-                _('Done, without imaging!')
-            );
+            $this->_registrationAccepted = true;
+            echo _('Done, without imaging!');
         } catch (\Exception $e) {
             echo self::_failureText($e);
         }

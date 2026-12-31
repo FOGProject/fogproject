@@ -186,6 +186,8 @@ function chunksOf(ImageChunker $chunker, string $path): array
 
 /**
  * The files below a folder, relative, sorted; links listed, not followed.
+ *
+ * @phpstan-impure
  */
 function filesBelow(string $dir): array
 {
@@ -853,8 +855,10 @@ $t->check(
         && 1 === preg_match('/\nrequire \$classFile;\n(?:\/\/[^\n]*\n)*if \(\\\\FOG\\\\Util\\\\ImageChunker::isRoot\(/', $src)
 );
 $t->check(
-    'chunk-index.php requires no file but the class file and, for an archive mode, ImageArchiveStore.php beside it (so it reads no FOG config)',
-    2 === preg_match_all('/^\s*(require|include)(_once)?[\s(]/m', $src)
+    'chunk-index.php requires no file but the class file and, beside it, ImageArchiveStore.php for an archive mode or CaptureLeftovers.php for capture-drop (so it reads no FOG config)',
+    3 === preg_match_all('/^\s*(require|include)(_once)?[\s(]/m', $src)
+        && 1 === preg_match('/\n    require \$leftoversFile;\n/', $src)
+        && 1 === preg_match('/\$leftoversFile = dirname\(\$classFile\) \. \'\/CaptureLeftovers\.php\';/', $src)
         && 1 === preg_match('/\nrequire \$classFile;\n/', $src)
         && 1 === preg_match('/\n    require \$archiveFile;\n/', $src)
         && 1 === preg_match('/\$archiveFile = dirname\(\$classFile\) \. \'\/ImageArchiveStore\.php\';/', $src)
@@ -867,13 +871,24 @@ $t->check(
 $serviceSrc = $repo . '/packages/web/src/Service/FOGService.php';
 eval(
     "namespace FOGTestChunk;\n"
+    . "use FOG\\Util\\CaptureLeftovers;\n"
     . "use FOG\\Util\\ImageChunker;\n"
+    . "class Image { public function __construct(\$id) {} public static function foldersInside(\$path, \$id) { return []; } }\n"
+    . "class StorageNode { public static function lockImageFiles(...\$args) { return static function () {}; } }\n"
+    . "class PDODB { public static function isConnected() { return true; } }\n"
+    . "class ImageVerificationManager { public function dbNow() { return ''; } }\n"
+    // The sweep of a pool: tests/image-archive-pool-sweep-db.test.php.
+    . "class StoragePaths { public static function archivePools(array \$ids) { return ['own' => [], 'extra' => []]; } }\n"
     . "class Svc {\n"
+    . "    const IDLE_TICK_CAP = 5;\n"
+    . "    public function waitDbReady() {}\n"
     . "    public \$chunkIndexProc = null;\n"
+    . "    private \$startingIndex = null;\n"
+    . "    private \$verifiedPlacements = [];\n"
     . "    public \$chunkIndexFailed = [];\n"
     . "    public \$restoreFollow = null;\n"
     . "    public \$_chunkSweepDue = [];\n"
-    . "    public \$_chunkSweepLast = 0;\n"
+    . "    public \$_chunkSweepLast = [0, 0];\n"
     . "    public \$_chunk32Logged = false;\n"
     . "    public static \$log = [];\n"
     . "    public static \$runAs = null;\n"
@@ -890,18 +905,27 @@ eval(
     // The pass: every node this machine is, and for each the hook of
     // _verifyNode() after its image loop (pinned in the source checks).
     . "    protected function _myNodes() { return self::\$nodes; }\n"
+    . "    private function _captureSweep(array \$nodes) {}\n"
+    . "    private function _checkDeployments(array \$nodes) {}\n"
+    . "    protected function serveReplicaHashes() {}\n"
     . "    private function _verifyNode(\$n) { \$this->_chunkIndexNode(\$n, [1]); }\n"
     // The archive step (#2331) has its own test, image-archive-ingest.
     . "    private function _archivePass(array \$n) { }\n"
-    . "    protected function chunkIndexImages(\$nodeID, array \$ids) { return []; }\n"
+    . "    protected function chunkIndexImages(\$nodeID, array \$ids) { foreach (self::\$nodes as \$n) { if (\$n->id === \$nodeID && isset(self::\$targets[\$n->ftppath])) { \$target = self::\$targets[\$n->ftppath]; return [\$target['id'] => ['path' => \$target['path'], 'generation' => 1]]; } } return []; }\n"
+    . "    protected function imageWorkPlacement(\$image, \$node) { \$path = self::\$targets[\$node->ftppath]['path']; return ['root' => \$node->ftppath, 'folder' => \$node->ftppath . '/' . \$path, 'path' => \$path, 'managed' => false, 'generation' => 1, 'uuid' => null]; }\n"
     . "    public static function chunkIndexTarget(\$ftppath, array \$images) { return self::\$targets[\$ftppath] ?? null; }\n"
     . "    public static function logFor(...\$a) { return self::_chunkIndexLog(...\$a); }\n"
     . "    public function pass() { \$this->_commonOutput(); }\n"
+    . "    public function dropCapture(\$root, \$name, \$uuid) { return \$this->_captureDrop(\$root, \$name, \$uuid); }\n"
+    . FogTestHarness::liftMethod($verifySrc, '_captureDrop') . "\n"
+    . FogTestHarness::liftMethod($verifySrc, '_chunkIndexLaunch') . "\n"
     . FogTestHarness::liftMethod($serviceSrc, '_runAsEnv') . "\n"
     . FogTestHarness::liftMethod($serviceSrc, '_nodeLabel') . "\n"
     . FogTestHarness::liftMethod($verifySrc, '_chunkerClassFile') . "\n"
     . FogTestHarness::liftMethod($verifySrc, 'startChunkIndex') . "\n"
     . FogTestHarness::liftMethod($verifySrc, 'reapChunkIndex') . "\n"
+    . FogTestHarness::liftMethod($verifySrc, '_answerIndexChild') . "\n"
+    . FogTestHarness::liftMethod($verifySrc, '_indexAnswer') . "\n"
     . FogTestHarness::liftMethod($verifySrc, '_chunkIndexLog') . "\n"
     . FogTestHarness::liftMethod($verifySrc, '_chunkIndexNode') . "\n"
     . FogTestHarness::liftMethod($verifySrc, '_chunkIndexSweep') . "\n"
@@ -1029,6 +1053,28 @@ $t->check(
     ] === \FOGTestChunk\Svc::$log
 );
 
+// The delete of a failed capture has the same launch. The stand-in records it
+// and deletes nothing.
+\FOGTestChunk\Svc::$setpriv = stubSetpriv($stubs, 'drop', 0, 0, '');
+$svc = new \FOGTestChunk\Svc();
+$why = $svc->dropCapture($procRoot, '0a1b2c3d4e5f', 'abcd-1234');
+$t->check(
+    'A19 (b): the delete of a failed capture gets the same setpriv options, then php chunk-index.php <class file> <ftppath> capture-drop <MAC>',
+    '' === $why
+        && ['--reuid=4242', '--regid=4343', '--init-groups', '--', PHP_BINARY, $script, realpath($classFile), $procRoot, 'capture-drop', '0a1b2c3d4e5f', '--end--']
+            === explode("\n", rtrim((string)@file_get_contents($stubs . '/drop.argv'), "\n"))
+);
+$env = (string)@file_get_contents($stubs . '/drop.env');
+$t->check(
+    '...and the same clean environment, with the disk of the pool and the pid of the service',
+    false !== strpos($env, "HOME=/home/fogstore\n") && false !== strpos($env, "USER=fogstore\n")
+        && false !== strpos($env, "LOGNAME=fogstore\n") && false !== strpos($env, "LANG=C\n")
+        && false !== strpos($env, "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n")
+        && false !== strpos($env, "FOG_POOL_UUID=abcd-1234\n") && false !== strpos($env, 'FOG_CHUNK_PARENT=' . getmypid() . "\n")
+        && false === strpos($env, 'FOG_CHUNK_TEST_LEAK')
+);
+\FOGTestChunk\Svc::$setpriv = $stubs . '/record';
+
 // The refusals: no account, uid 0, gid 0, no setpriv. Nothing starts.
 $refusals = [
     'the storage account does not resolve' => [null, $stubs . '/record'],
@@ -1049,6 +1095,12 @@ foreach ($refusals as $why => $case) {
         false === $ok && null === $svc->chunkIndexProc
             && $launches === substr_count((string)@file_get_contents($stubs . '/record.argv'), "--end--\n")
             && [' * Chunk index skipped: no storage account'] === \FOGTestChunk\Svc::$log
+    );
+    $why2 = $svc->dropCapture($procRoot, '0a1b2c3d4e5f', null);
+    $t->check(
+        "when $why, the delete of a failed capture is not started either: $why2",
+        'no storage account' === $why2
+            && $launches === substr_count((string)@file_get_contents($stubs . '/record.argv'), "--end--\n")
     );
 }
 \FOGTestChunk\Svc::$runAs = $account;
@@ -1127,7 +1179,7 @@ foreach ([$rootN1, $rootN2, $rootN3] as $dir) {
     mkdir($dir);
 }
 $node = function ($id, $root, $name) {
-    return (object)['id' => $id, 'ftppath' => $root, 'name' => $name];
+    return (object)['id' => $id, 'ftppath' => $root, 'name' => $name, 'ip' => '127.0.0.1'];
 };
 \FOGTestChunk\Svc::$setpriv = stubSetpriv($stubs, 'pass', 2, 0);
 \FOGTestChunk\Svc::$log = [];
@@ -1237,6 +1289,34 @@ if ($asRoot) {
     );
 }
 
+// The real child and parent exchange a placement check before publication.
+if (!$asRoot) {
+    $guardRoot = $work . '/root-guard-protocol';
+    put($guardRoot . '/imgGuard/d1p1.img', seeded('fog-guard-protocol-', 100000));
+    $guardNode = $node(7, $guardRoot, 'node');
+    \FOGTestChunk\Svc::$nodes = [$guardNode];
+    \FOGTestChunk\Svc::$targets = [
+        $guardRoot => ['id' => 8, 'path' => 'imgGuard', 'files' => ['d1p1.img']]
+    ];
+    $guardedService = new \FOGTestChunk\Svc();
+    $guardedService->pass();
+    $t->check(
+        'the checked worker publishes after the parent confirms its placement',
+        reapUntilGone($guardedService, 30)
+            && is_file($guardRoot . '/.chunks/index/imgGuard/d1p1.img.idx')
+    );
+
+    unlink($guardRoot . '/.chunks/index/imgGuard/d1p1.img.idx');
+    $guardedService = new \FOGTestChunk\Svc();
+    $guardedService->pass();
+    \FOGTestChunk\Svc::$targets[$guardRoot]['path'] = 'moved';
+    $t->check(
+        'the checked worker leaves no index when the parent reports a changed placement',
+        reapUntilGone($guardedService, 30)
+            && !file_exists($guardRoot . '/.chunks/index/imgGuard/d1p1.img.idx')
+    );
+}
+
 // The real _chunkIndexScript(): <service dir>/lib/chunk-index.php, from the
 // daemon's own path; never a link.
 $svcDir = $work . '/svc';
@@ -1254,6 +1334,27 @@ $_SERVER['SCRIPT_FILENAME'] = $savedScript;
 $t->check(
     '_chunkIndexScript() finds lib/chunk-index.php beside the daemon folder, and refuses a link or no file',
     $svcDir . '/lib/chunk-index.php' === $found && null === $linked && null === $missing
+);
+
+// The parent can refuse an index publication after the read.
+$guarded = $work . '/guarded-index';
+put($guarded . '/imgG/d1p1.img', seeded('guarded-index', 50000));
+$checked = new ImageChunker($guarded);
+$t->check(
+    'an index stays unpublished after a stale placement, with no file left, and a retry publishes it',
+    null === $checked->indexFile('imgG', 'd1p1.img', static function () {
+        return false;
+    })
+        && [] === filesBelow($guarded . '/.chunks')
+        && is_array($checked->indexFile('imgG', 'd1p1.img', static function () {
+            return true;
+        }))
+        && ['index/imgG/d1p1.img.idx'] === filesBelow($guarded . '/.chunks')
+);
+put($guarded . '/single.img', seeded('single-index', 50000));
+$t->check(
+    'an image whose path is one file gets no index: nothing reads it',
+    null === ImageVerify::chunkIndexTarget($guarded, [5 => 'single.img'])
 );
 
 // The choice of the image (the root daemon reads only header lines).
@@ -1306,25 +1407,52 @@ $t->check(
         === filesBelow($selRoot . '/.chunks')
 );
 
+put($selRoot . '/parent/owned-by-other/disk.img', seeded('nested-owner', 50000));
+put($selRoot . '/parent/own.img', seeded('parent-owner', 50000));
+$selChunker->indexFile('parent', 'own.img');
+$t->check(
+    'the parent does not queue indexing for files in a nested image it does not own',
+    null === ImageVerify::chunkIndexTarget($selRoot, [4 => 'parent'], ['owned-by-other'])
+);
+
 // Source checks: where the hook is, and where it is not.
 $iv = (string)file_get_contents($verifySrc);
 $body = function ($name) use ($verifySrc) {
     return FogTestHarness::liftMethod($verifySrc, $name);
 };
 $start = $body('startChunkIndex');
+$drop = $body('_captureDrop');
+$launch = $body('_chunkIndexLaunch');
 $t->check(
-    'startChunkIndex(): proc_open() of an argv array through setpriv --init-groups, the clean environment of _runAsEnv(), via _runAsAccount() and _setprivPath()',
-    1 === preg_match('/\$cmd = array_merge\(\s*\[\s*\$setpriv,\s*\'--reuid=\' \. \$runAs\[\'uid\'\],\s*\'--regid=\' \. \$runAs\[\'gid\'\],\s*\'--init-groups\',\s*\'--\',/', $start)
-        && 1 === preg_match('/proc_open\(\s*\$cmd,/', $start)
-        // The clean environment, plus only the worker's pid (#2331, S3).
-        && 1 === preg_match('/proc_open\([^;]*static::_runAsEnv\(\$runAs\)\s*\+\s*\[\'FOG_CHUNK_PARENT\' => \(string\)getmypid\(\)\]\s*\)/s', $start)
-        && false !== strpos($start, 'static::_runAsAccount()')
-        && false !== strpos($start, 'static::_setprivPath()')
+    '_chunkIndexLaunch(): an argv array through setpriv --init-groups, the clean environment of _runAsEnv(), via _runAsAccount() and _setprivPath()',
+    1 === preg_match('/\'cmd\' => array_merge\(\s*\[\s*\$setpriv,\s*\'--reuid=\' \. \$runAs\[\'uid\'\],\s*\'--regid=\' \. \$runAs\[\'gid\'\],\s*\'--init-groups\',\s*\'--\',/', $launch)
+        // The clean environment, plus only the pool and the worker's pid
+        // (#2331, S3).
+        && 1 === preg_match('/\'env\' => \(null === \$poolUuid \? \[\] : \[\'FOG_POOL_UUID\' => \$poolUuid\]\)\s*\+\s*static::_runAsEnv\(\$runAs\)\s*\+\s*\[\'FOG_CHUNK_PARENT\' => \(string\)getmypid\(\)\]\s*\];/', $launch)
+        && false !== strpos($launch, 'static::_runAsAccount()')
+        && false !== strpos($launch, 'static::_setprivPath()')
 );
+$t->check(
+    '_chunkIndexLaunch(): its first check refuses no account, uid 0, gid 0 and no setpriv, with no command',
+    1 === preg_match('/if \(!\$runAs \|\| 0 === \$runAs\[\'uid\'\] \|\| 0 === \$runAs\[\'gid\'\] \|\| !\$setpriv\) \{\s*return \[\'refusal\' => \'account\', \'cmd\' => \[\], \'env\' => \[\]\];/', $launch)
+        && 1 === substr_count(substr($launch, 0, (int)strpos($launch, "'refusal' => 'account'")), 'if (')
+);
+foreach (['startChunkIndex' => $start, '_captureDrop' => $drop] as $name => $code) {
+    $t->check(
+        "$name() runs the command of _chunkIndexLaunch() in its environment and nothing else, after its refusal",
+        1 === preg_match('/\$launch = self::_chunkIndexLaunch\([^;]*;\s*if \(\'\' !== \$launch\[\'refusal\'\]\) \{[^}]*return [^}]*\}/', $code)
+            && strpos($code, "\$launch['refusal']") < strpos($code, 'proc_open(')
+            && 1 === substr_count($code, 'proc_open(')
+            && 1 === preg_match('/proc_open\(\s*\$launch\[\'cmd\'\],[^;]*null,\s*\$launch\[\'env\'\]\s*\);/', $code)
+            && 1 === substr_count($code, '$launch =')
+            && 0 === preg_match('/\$launch\[[^]]*\](\[[^]]*\])?\s*=[^=]/', $code)
+            && 0 === preg_match('/setpriv|_runAs|FOG_CHUNK_PARENT/i', $code)
+    );
+}
 $t->check(
     'the lftp start of the replicator and the chunk-index start share one clean environment: _runAsEnv()',
     1 === preg_match('/\$env = self::_runAsEnv\(\$runAs\);/', FogTestHarness::liftMethod($serviceSrc, 'startTasking'))
-        && 0 === preg_match('/\'HOME\' =>/', FogTestHarness::liftMethod($serviceSrc, 'startTasking') . $start)
+        && 0 === preg_match('/\'HOME\' =>/', FogTestHarness::liftMethod($serviceSrc, 'startTasking') . $launch . $start . $drop)
 );
 $t->check(
     'startChunkIndex(): the one-child guard is its first check, and it never waits',
@@ -1346,12 +1474,16 @@ $t->check(
         && 1 === preg_match('/\|\| \(int\)self::getSetting\(\'IMAGECHUNKINDEX\'\) < 1\s*\) \{\s*return;/', $body('_chunkIndexSweep'))
 );
 $t->check(
-    'the hook is in _verifyNode(), after verifyImages(); the sweep is in _commonOutput(), after its loop over the nodes and the archive step (#2331); they and the archive step are the only starts',
+    'deployment work comes first, then the old files of failed captures, per-node verification (replica hashes after each image) and indexing, archive work, and the index sweep',
     1 === preg_match('/\$this->verifyImages\(\$StorageNode, \$imageIDs\);\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexNode\(\$StorageNode, \$imageIDs\);/', $body('_verifyNode'))
+        && 1 === preg_match('/\$this->_verifyImage\(\$StorageNode, \(int\)\$imageID\);\s*\$this->serveReplicaHashes\(\);/', $body('verifyImages'))
         && 1 === preg_match('/foreach \(\$nodes as \$StorageNode\) \{\s*\$this->_verifyNode\(\$StorageNode\);\s*\}\s*(?:\/\/[^\n]*\n\s*)*\$this->_archivePass\(\$nodes\);\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexSweep\(\);/', $body('_commonOutput'))
         && 1 === substr_count($iv, '->_chunkIndexNode(')
         && 1 === substr_count($iv, '->_chunkIndexSweep(')
-        && 8 === substr_count($iv, '->startChunkIndex(')
+        && 1 === preg_match('/\$this->_checkDeployments\(\$nodes\);\s*(?:\/\/[^\n]*\n\s*)*\$this->_captureSweep\(\$nodes\);\s*foreach \(\$nodes as \$StorageNode\)/', $body('_commonOutput'))
+        && 1 === substr_count($iv, '->_captureSweep(')
+        && 10 === substr_count($iv, '->startChunkIndex(')
+        && 2 === substr_count($body('_deploymentPass'), '->startChunkIndex(')
         // The claim ahead of the capture hand-off (#2857), called by _archivePass().
         && 1 === substr_count($body('_archiveClaim'), '->startChunkIndex(')
         && 1 === substr_count($body('_chunkIndexNode'), '->startChunkIndex(')
@@ -1364,16 +1496,18 @@ $t->check(
 $look = $body('waitUntilDue') . $body('serveNodeRequests') . $body('_serveRequests')
     . $body('serveImage') . $body('_verifyImage') . $body('verifyImages');
 $t->check(
-    'serveImage(), _verifyImage() and the $tick look never start the child; the look only reaps',
+    'the tick can dispatch a deployment but ordinary verification still cannot start a child',
     0 === preg_match('/startChunkIndex|_chunkIndexNode|_chunkIndexSweep/', $look)
         && false !== strpos($body('waitUntilDue'), '$this->reapChunkIndex();')
+        && false !== strpos($body('waitUntilDue'), '$this->_checkDeployments(')
 );
 $t->check(
     'the root daemon opens an index without blocking, and refuses a handle that is not a regular file',
     false !== strpos(FogTestHarness::liftMethod($classFile, '_openIndex'), "@fopen(\$idx, 'rbn')")
         && false !== strpos(FogTestHarness::liftMethod($classFile, '_openIndex'), 'self::_isRegular($fh)')
 );
-// chunk-index.php has one launch site in packages/: startChunkIndex().
+// chunk-index.php has two launch sites in packages/: startChunkIndex() and
+// _captureDrop(). Both take the command from _chunkIndexLaunch().
 $sites = [];
 $tree = new \RecursiveIteratorIterator(
     new \RecursiveDirectoryIterator($repo . '/packages', \FilesystemIterator::SKIP_DOTS)
@@ -1395,10 +1529,13 @@ foreach ($tree as $f) {
     }
 }
 $t->check(
-    'chunk-index.php has no launch site in packages/ but startChunkIndex() (through _chunkIndexScript())',
+    'chunk-index.php has no launch site in packages/ but startChunkIndex() and _captureDrop() (through _chunkIndexLaunch())',
     ['packages/web/src/Service/ImageVerify.php:$script = dirname($self, 2) . \'/lib/chunk-index.php\';'] === $sites
-        && 1 === substr_count($iv, 'static::_chunkIndexScript()')
-        && false !== strpos($start, 'static::_chunkIndexScript()')
+        && 1 === substr_count($iv, '::_chunkIndexScript()')
+        && false !== strpos($launch, 'static::_chunkIndexScript()')
+        && 2 === substr_count($iv, '::_chunkIndexLaunch(')
+        && 1 === substr_count($start, '::_chunkIndexLaunch(')
+        && 1 === substr_count($drop, '::_chunkIndexLaunch(')
 );
 
 // ---------------------------------------------------------------------------
@@ -1466,6 +1603,22 @@ $t->check(
         return (new FOG\Items\Image(5))->set('path', '.fog-pull/legacy');
     })
 );
+// The disk of a node can ignore letter case, and a delete reads the path as
+// StorageNode::plainPath() does. So save() refuses the same names (#3643).
+foreach (
+    [
+        '.CHUNKS' => $reserved, ' .chunks' => $reserved, '.chunks\\x' => $reserved,
+        '.Fog-Pull' => $pullReserved, ' .fog-pull' => $pullReserved, '.fog-pull\\x' => $pullReserved
+    ] as $path => $message
+) {
+    $t->check(
+        "Image::save() refuses a new image at '$path'",
+        $message === $save(function () use ($path) {
+            return (new FOG\Items\Image())->set('name', 'New image')->set('path', $path)
+                ->set('imageTypeID', 1)->set('osID', 9);
+        })
+    );
+}
 // A capture keeps replaced copies beside the image under these names (#3494).
 foreach (['win10.movetmp', 'win10.movetmp.img5.gen3', 'win10.MOVETMP.img5.gen3.2.drop', 'lab/win10.movetmp.drop', 'win10.movetmp/x'] as $path) {
     $t->check(

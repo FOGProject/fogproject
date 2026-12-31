@@ -280,6 +280,17 @@ foreach ([1701 => 1, 1706 => 101, 1707 => 1, 1708 => 101] as $id => $typeID) {
     $task($id, $id, $typeID);
     $ready[$id] = [$host, $poll($host)];
 }
+// #4504: a plan with no Deploy (a rename), with the name and the account that
+// it expects. Those two are lost when FOG drops the plan.
+$renaming = $pc(1709);
+$poll($renaming, 'true');
+$renamePlan = [
+    'operation' => 'rename', 'mode' => 'reuse', 'phase' => 'ready', 'attempt_id' => str_repeat('a', 32),
+    'host_id' => 1709, 'name' => 'PC1709', 'domain' => 'corp.example', 'dc' => 'dc1.corp.example',
+    'fingerprint' => hash('sha256', 'pc1709'), 'trigger_task_id' => 0,
+    'target' => ['guid' => '11111111-2222-3333-4444-555555555555', 'sid' => 'S-1-5-21-10-20-30', 'account' => 'OLD$']
+];
+$pdo->prepare('UPDATE hostDirectory SET hdRejoinState = ? WHERE hdHostID = 1709')->execute([json_encode($renamePlan + $state($renaming))]);
 $shipped = $pc(1702);
 $task(1702, 1702, 1);
 $custom = $pc(1703);
@@ -307,13 +318,22 @@ foreach ([1701 => 'a deploy', 1706 => 'a custom deploy'] as $id => $what) {
         'directory_task_claim_changed' === $got && 'ready' === ($s['phase'] ?? '') && 0 === ($s['last_deploy_task_id'] ?? null)
     );
 }
-foreach ([1707 => 'a deploy', 1708 => 'a custom deploy'] as $id => $what) {
-    $got = $poll($ready[$id][0]);
-    $s = $state($ready[$id][0]);
+// observe() stores what the agent sees now. The plan itself must not change.
+$planOf = static function (Host $host) use ($state) {
+    return array_diff_key($state($host), ['observation' => 0, 'observed_at' => 0, 'placement_hold' => 0, 'workgroup' => 0]);
+};
+$holds = [1707 => [$ready[1707][0], 'a deploy'], 1708 => [$ready[1708][0], 'a custom deploy'], 1709 => [$renaming, 'a rename']];
+$held = [];
+foreach ($holds as $id => list($host, $what)) {
+    $held[$id] = $planOf($host);
+    $got = $poll($host, 1709 === $id ? 'true' : 'false');
     $t->check(
-        "and a poll takes back the plan from $what, and uses up nothing: " . json_encode($got),
+        "and a poll holds the plan of $what: " . json_encode($got),
         ['phase' => 'blocked', 'reason' => 'directory_task_unknown'] === $got
-        && empty($s['attempt_id']) && 0 === ($s['last_deploy_task_id'] ?? null)
+    );
+    $t->check(
+        "and changes nothing of it (#4504): " . json_encode($planOf($host)),
+        $held[$id] === $planOf($host) && 'ready' === ($held[$id]['phase'] ?? '') && '' !== ($held[$id]['attempt_id'] ?? '')
     );
 }
 $got = '';
@@ -328,6 +348,12 @@ $t->check(
     && '{bad' === $pdo->query('SELECT hdRejoinState FROM hostDirectory WHERE hdHostID=1705')->fetchColumn()
 );
 $pdo->exec('RENAME TABLE `taskTypesAway` TO `taskTypes`');
+$got = $poll($renaming, 'true');
+$t->check(
+    'when the types are back, the rename has the same plan: ' . json_encode($got),
+    is_array($got) && 'ready' === ($got['phase'] ?? '') && $renamePlan['attempt_id'] === ($got['attempt_id'] ?? '')
+    && $held[1709] === $planOf($renaming)
+);
 foreach ([1702 => $shipped, 1703 => $custom] + array_map('current', $ready) as $id => $host) {
     $got = $poll($host);
     $t->check("the next poll plans the rejoin of deploy $id again: " . json_encode($got), $isPlan($got, $id));

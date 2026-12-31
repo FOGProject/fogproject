@@ -1276,6 +1276,8 @@ class SoftwareCache extends FOGBase
                     $keep[] = self::cachedName($item['url'], $item['sha256']);
                 }
             } catch (\RuntimeException $e) {
+                // rewriteManifest() refuses this manifest too, so no host is
+                // sent to its installers, and they can go.
                 continue;
             }
         }
@@ -1719,6 +1721,8 @@ class SoftwareCache extends FOGBase
                     $io['restamp']((int)$entry['id'], (int)$node['id'], $entry['sha']);
                 }
             } catch (\Throwable $e) {
+                // The loop below does this entry again and reports what fails.
+                // A row that ages out sends its hosts to the main server.
                 continue;
             }
         }

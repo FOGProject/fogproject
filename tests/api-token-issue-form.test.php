@@ -295,6 +295,13 @@ $t->check(
     'grid: the Task types row has its All cell',
     false !== strpos($grid, 'id="newclientscopes-tasktype-all" value="tasktype.*"')
 );
+$t->check(
+    'grid: what an area grants is small below its name',
+    false !== strpos(
+        $grid,
+        'Audit Log<small class="text-muted d-block">shows attempted usernames; Manage sets how long it is kept</small></td>'
+    )
+);
 // The id prefix and the input name are caller input, so they are escaped.
 $hostile = TokenIssueForm::scopeMatrix('p"<i>', 'n"<i>[]', ['host.*', 'host.view'], ['host.*']);
 $t->check(
@@ -349,9 +356,23 @@ foreach ([
         && false !== strpos($src, 'newtokenscopes:')
         && false !== strpos($src, 'newtokenexpires:')
         && false !== strpos($src, 'badge text-bg-warning')
-        && false !== strpos($src, '#newtokenscopes-row')
     );
 }
+$t->check(
+    'the Permissions row shows only for the Custom access mode',
+    false !== strpos(
+        $fields,
+        'id="newtokenscopes-row" data-show-when=\'{"newtokenmode-custom":["checked"]}\''
+    )
+);
+$t->check(
+    'a cell is disabled by the Administrator box and by its row\'s All box',
+    false !== strpos(
+        $fields,
+        'data-enable-when=\'{"newtokenscopes-admin":["unchecked"],'
+        . '"newtokenscopes-host-all":["unchecked"]}\''
+    )
+);
 
 // #2738: every free-text column of both grids is escaped on display. A raw
 // {data: 'x'} column writes the stored value into the page as HTML.

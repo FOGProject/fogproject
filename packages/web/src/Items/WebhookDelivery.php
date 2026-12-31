@@ -30,6 +30,10 @@ use FOG\Base\FOGController;
 class WebhookDelivery extends FOGController
 {
     /**
+     * The states WebhookSender and Endpoints write.
+     */
+    const STATES = ['pending', 'delivered', 'dead'];
+    /**
      * The table.
      *
      * @var string

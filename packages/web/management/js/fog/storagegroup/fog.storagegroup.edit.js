@@ -311,48 +311,14 @@
         item: 'storagenode',
         sub: 'getStoragenodesList',
         allowRemove: false,
-        afterCommit: function() {
-            setTimeout(storagegroupStoragenodeMasterSelectorUpdate, 1000);
+        single: {
+            field: 'master',
+            button: '#storagegroup-storagenode-master-send',
+            flag: 'confirmmaster',
+            value: 'master',
+            ask: $.singleDialog('#storagegroup-master-modal'),
+            note: '#storagegroup-note-master'
         }
-    });
-
-    // Master area
-    var storagegroupStoragenodeMasterUpdateBtn = $('#storagegroup-storagenode-master-send'),
-        storagegroupStoragenodeMasterSelector = $('#storagenodeselector'),
-        storagegroupStoragenodeMasterSelectorUpdate = function() {
-            var url = '../management/index.php?node='
-                + Common.node
-                + '&sub=getStoragegroupMasterStoragenodes&id='
-                + Common.id;
-            Pace.ignore(function() {
-                storagegroupStoragenodeMasterSelector.html('');
-                $.get(url, function(data) {
-                    storagegroupStoragenodeMasterSelector.html(data.content);
-                    storagegroupStoragenodeMasterUpdateBtn.prop('disabled', data.disablebtn);
-                }, 'json');
-            });
-        };
-
-    function disableStoragenodeMasterButtons(disable) {
-        storagegroupStoragenodeMasterUpdateBtn.prop('disabled', disable);
-    }
-
-    storagegroupStoragenodeMasterSelectorUpdate();
-
-    storagegroupStoragenodeMasterUpdateBtn.on('click', function(e) {
-        e.preventDefault();
-        var method = $(this).attr('method'),
-            action = $(this).attr('action'),
-            opts = {
-                confirmmaster: 1,
-                master: $('#storagenode option:selected').val()
-            };
-        $.apiCall(method,action,opts,function(err) {
-            disableStoragenodeMasterButtons(false);
-            if (err) {
-                return;
-            }
-        });
     });
 
     if (Common.search && Common.search.length > 0) {

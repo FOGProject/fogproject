@@ -29,6 +29,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('password-policy-server');
 $db = FogTestHarness::fakeDb();
@@ -144,15 +145,17 @@ $t->check(
     false !== strpos($pw, 'PasswordPolicy::error($password)')
         && strpos($pw, 'PasswordPolicy::error($password)') < strpos($pw, "->set('password', \$password)")
 );
-$route = $strip(file_get_contents(
-    dirname(__DIR__) . '/packages/web/src/Router/Route.php'
-));
-$body = policyMethodBody($route, 'create');
+$route = $strip(fogRouteSource());
+// create() saves the object of _checkedCreate(), which sets the fields.
+$create = policyMethodBody($route, 'create');
+$body = policyMethodBody($route, '_checkedCreate');
 $assert = strpos($body, 'self::_assertUserPassword($classname, $vars);');
 $apply = strpos($body, 'self::_applyCreateFields(');
 $t->check(
     'Route::create() checks a user password before it sets any field',
     false !== $assert && false !== $apply && $assert < $apply
+        && false === strpos($create, 'self::_applyCreateFields(')
+        && 1 === preg_match('/= self::_checkedCreate\(.*->save\(\)/s', $create)
 );
 // edit() and the bulk edit (_joiningUpdate()) both set fields through
 // _applyEditFields(), so the check lives there, before its field loop.
@@ -166,7 +169,7 @@ $t->check(
 foreach (['edit', '_joiningUpdate'] as $caller) {
     $t->check(
         "Route::$caller() sets fields through _applyEditFields()",
-        false !== strpos(policyMethodBody($route, $caller), 'self::_applyEditFields(')
+        1 === preg_match('/(?:self|RouteEntityWrite)::_applyEditFields\(/', policyMethodBody($route, $caller))
     );
 }
 $page = $strip(file_get_contents(

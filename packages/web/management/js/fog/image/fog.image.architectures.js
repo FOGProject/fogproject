@@ -36,11 +36,14 @@
     // paging style, plus column resizing, exactly as every other grid in FOG
     // does. That consistency is the point of using it here.
     $('#architectures-images').registerTable(null, {
-        // A read-only report. registerTable() defaults to multi-select with
-        // Select All / Deselect All buttons, which offer an action that does
-        // not exist on this page.
+        // A read-only report: no action here works on ticked rows. The shared
+        // toolbar stays. registerTable() leaves out the buttons that select,
+        // and Refresh, because this table has no ajax.
         select: false,
-        buttons: [],
+        // Captured has a date and a time. The date filter "equals" compares
+        // the whole text, so it would never match a day. As text, "starts
+        // with 2026-12-24" does.
+        columnDefs: [{targets: 3, searchBuilderType: 'string'}],
         // Ordered by the first column, the image name -- the order the PHP
         // already emitted, so the first paint does not reshuffle.
         order: [[0, 'asc']]

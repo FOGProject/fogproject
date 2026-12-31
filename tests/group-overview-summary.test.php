@@ -425,15 +425,15 @@ check(
     $checks
 );
 
-// renderStatTiles(): a tile with no id renders exactly as it always did, and
-// an id lands on the value element, escaped.
-$old = '<div class="row"><div class="col-sm-6 col-md-3"><div class="card '
+// renderStatTiles(): the whole markup of a tile with no id, with the gap for
+// tiles that wrap to a second row. An id lands on the value element, escaped.
+$plain = '<div class="row row-gap-3"><div class="col-sm-6 col-md-3"><div class="card '
     . 'card-danger card-outline"><div class="card-body text-center">'
     . '<h3 class="mb-0">3</h3><p class="mb-0 text-muted">A</p></div></div>'
     . '</div></div>';
 check(
-    'renderStatTiles without id is byte-identical to the old markup',
-    $old === GroupManagement::renderStatTiles(
+    'renderStatTiles without id: the whole markup',
+    $plain === GroupManagement::renderStatTiles(
         [['value' => 3, 'label' => 'A', 'warn' => true]],
         3
     ),
@@ -451,6 +451,52 @@ check(
     $fails,
     $checks
 );
+check(
+    'renderStatTiles with an empty href: the markup of a tile without one',
+    $plain === GroupManagement::renderStatTiles(
+        [['value' => 3, 'label' => 'A', 'warn' => true, 'href' => '']],
+        3
+    ),
+    $fails,
+    $checks
+);
+check(
+    'renderStatTiles with an href: the label is the link, escaped, and covers the card',
+    str_replace(
+        '>A</p>',
+        '><a class="stretched-link" href="?a=1&amp;b=%22&quot;&gt;">A</a></p>',
+        $plain
+    ) === GroupManagement::renderStatTiles(
+        [['value' => 3, 'label' => 'A', 'warn' => true, 'href' => '?a=1&b=%22">']],
+        3
+    ),
+    $fails,
+    $checks
+);
+
+// tabFields(): the third argument names the tab that opens.
+$openTab = static function (...$open) {
+    $tab = static function ($id) {
+        return ['name' => $id, 'id' => $id, 'generator' => null];
+    };
+    $html = GroupManagement::tabFields(
+        [$tab('one'), $tab('two'), ['tabs' => ['name' => 'More', 'tabData' => [$tab('three')]]]],
+        false,
+        ...$open
+    );
+    preg_match_all('/<div id="(\w+)" class="tab-pane fade show active"/', $html, $panes);
+    preg_match_all('/<a class="[\w -]+ active" href="#(\w+)"/', $html, $links);
+    return [$panes[1], $links[1]];
+};
+foreach ([
+    'no name opens the first tab' => [[], 'one'],
+    'an empty name opens the first tab' => [[''], 'one'],
+    'a name that is no tab opens the first tab' => [['four'], 'one'],
+    'a name opens that tab' => [['two'], 'two'],
+    'a name opens a tab in a dropdown' => [['three'], 'three'],
+] as $label => [$open, $wanted]) {
+    check('tabFields: ' . $label, [[$wanted], [$wanted]] === $openTab(...$open), $fails, $checks);
+}
 
 // The quick-task confirm modal: exactly one on the page in every permission
 // combination. renderInfoCard() drains the queued modal before the tabs are

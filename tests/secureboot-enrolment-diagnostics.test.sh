@@ -212,13 +212,13 @@ fi
 # so an unrelated mention of efitools elsewhere on the page cannot mask this.
 # ---------------------------------------------------------------------------
 block=$(awk '
-    /if \(!\$haveAuth\) \{/ { inb = 1 }
+    /private function _whyNotReady\(/ { inb = 1 }
     inb { print }
-    inb && /echo \$this->_box\(/ { exit }
+    inb && /^    \}$/ { inb = 0 }
 ' "$PAGE")
 
 if [[ -z $block ]]; then
-    bad "F: could not find the !\$haveAuth block -- the anchor moved"
+    bad "F: could not find _whyNotReady() -- the anchor moved"
 elif grep -qi "and re-run the installer to enable it" <<<"$block"; then
     bad "F: the page still asserts efitools as the cause"
 elif grep -qi "Publishing Secure Boot variable updates" <<<"$block"; then

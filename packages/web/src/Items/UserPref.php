@@ -18,11 +18,15 @@ use FOG\Base\FOGController;
 /**
  * One stored preference belonging to one user.
  *
- * The value is OPAQUE. Nothing here parses it, and nothing server-side may
- * decide anything on the strength of what is inside it -- the first consumer
- * is DataTables' own saved state, whose shape belongs to DataTables and
- * changes between its major versions. Keeping the value uninterpreted is what
- * stops that becoming a schema migration every time the library moves.
+ * The value is OPAQUE here. Nothing in this class parses it, and the first
+ * consumer is DataTables' own saved state, whose shape belongs to DataTables
+ * and changes between its major versions. Keeping the value uninterpreted is
+ * what stops that becoming a schema migration every time the library moves.
+ *
+ * The server reads the value of a few keys that it owns: "display.*" (how a
+ * page is shown to this user) and "notice.*" (which notices this user hid,
+ * FOG\Util\Notices). Such a value decides only what shows. Nothing
+ * server-side may decide access on the strength of a preference.
  *
  * @category UserPref
  * @package  FOGProject
