@@ -23,7 +23,6 @@ use FOG\Items\AgentEnrollToken;
 use FOG\Items\Host;
 use FOG\Items\HostDiskHealth;
 use FOG\Items\Inventory;
-use FOG\Items\MACAddressAssociation;
 use FOG\Managers\HostManager;
 use FOG\Net\NodeCertIssuer;
 use FOG\Router\Route;
@@ -289,6 +288,7 @@ class Enrollment extends FOGBase
                     // may be valid now, or the deploy that vouches for this host
                     // may have finished since the agent first asked.
                     self::_bindFromStoredIdentity($Row);
+                    self::_conflictOnPendingHost($Row);
                     $Row->save();
                     $via = self::_autoApproval($Row, $token);
                     if ($via) {
@@ -336,7 +336,7 @@ class Enrollment extends FOGBase
             ->set('updated', $now)
             ->plainInsert();
 
-        $created = 0;
+        $Created = null;
         if (0 === $hostID && self::REASON_UNKNOWN === $reason) {
             // Nobody has seen this machine. It becomes a pending host, the
             // same thing the current client's auto-registration produces,
@@ -345,11 +345,12 @@ class Enrollment extends FOGBase
             // can address.
             if (empty($macs)) {
                 $Row->set('reason', self::REASON_NO_MAC);
-                self::_saveFirstContact($Row, 0);
+                self::_saveFirstContact($Row, null);
                 self::_audit($Row, 'waiting: no MAC address reported');
                 return [202, self::_pendingPayload($Row)];
             }
-            $hostID = $created = self::_createPendingHost($Row, $identity, $macs);
+            $Created = self::_createPendingHost($Row, $identity, $macs);
+            $hostID = $Created ? (int)$Created->get('id') : 0;
             $Row->set('hostID', $hostID);
             if ($hostID < 1) {
                 // No MAC is free: another host holds it, or the pending MAC
@@ -360,7 +361,7 @@ class Enrollment extends FOGBase
                 self::_logKeptMacs($Row, $macs, 'another host or the pending MAC filter holds each one back');
             }
         }
-        self::_saveFirstContact($Row, $created);
+        self::_saveFirstContact($Row, $Created);
 
         $via = self::_autoApproval($Row, $token);
         if ($via) {
@@ -438,14 +439,14 @@ class Enrollment extends FOGBase
      * connection does not, so the plain INSERT is the backstop.
      *
      * @param AgentEnrollment $Row     the row, set to a plain INSERT
-     * @param int             $created the host this request made, 0 for none
+     * @param Host|null       $Created the host this request made, null for none
      *
      * @throws \RuntimeException 409 when it did not store: the agent asks
      *                           again and is answered from the stored row
      *
      * @return void
      */
-    private static function _saveFirstContact(AgentEnrollment $Row, $created)
+    private static function _saveFirstContact(AgentEnrollment $Row, ?Host $Created)
     {
         try {
             $saved = $Row->save();
@@ -455,38 +456,11 @@ class Enrollment extends FOGBase
         if ($saved) {
             return;
         }
-        if ($created > 0) {
-            self::_dropUnnamedHost($created);
+        if ($Created) {
+            // Not when another request resolved to it by then (#4507).
+            $Created->removeHalfMade();
         }
         throw new \RuntimeException('enrollment_host_save_failed', 409);
-    }
-
-    /**
-     * Removes a host this request made, unless an enrollment row names it.
-     *
-     * Another request can resolve to the new host at once, and the delete
-     * takes the rows of a host with it (#4507). A read that fails keeps the
-     * host: a spare pending host does less harm than a lost request.
-     *
-     * @param int $hostID the host
-     *
-     * @return void
-     */
-    private static function _dropUnnamedHost($hostID)
-    {
-        try {
-            $q = self::$DB->link()->prepare(
-                'SELECT COUNT(*) FROM `agentEnrollment` WHERE `aeHostID` = :host'
-            );
-            $q->execute([':host' => (int)$hostID]);
-            $named = $q->fetchColumn();
-            $q->closeCursor();
-        } catch (\Throwable $e) {
-            return;
-        }
-        if ('0' === (string)$named) {
-            (new Host((int)$hostID))->destroy();
-        }
     }
 
     /**
@@ -682,7 +656,7 @@ class Enrollment extends FOGBase
      */
     private static function _resolve(array $identity, array $macs, $os)
     {
-        if (count((array)($identity['macs'] ?? [])) > MachineIdentity::MAX_MACS) {
+        if (null === MachineIdentity::sentMacs($identity['macs'] ?? [])) {
             return [0, self::REASON_CONFLICT];
         }
         $smbiosID = null;
@@ -752,20 +726,25 @@ class Enrollment extends FOGBase
     /**
      * Revalidate a feature-bound request before issuance.
      *
-     * @param AgentEnrollment $row the request
+     * A MAC alone may name the pending host the row is bound to when an admin
+     * approves it, or when the row made that host (#4509).
+     *
+     * @param AgentEnrollment $row  the request
+     * @param bool            $auto whether no admin decides
      *
      * @throws \RuntimeException 409 when the identity no longer resolves to the row's host
      *
      * @return void
      */
-    public static function guardDirectoryIdentity(AgentEnrollment $row)
+    public static function guardDirectoryIdentity(AgentEnrollment $row, $auto = false)
     {
         $identity = json_decode((string)$row->get('identity'), true) ?: [];
         $meta = $identity['_directoryIdentity'] ?? [];
         if (empty($meta['required'])) {
             return;
         }
-        $resolved = MachineIdentity::resolve($identity, true);
+        $macMayNameBoundHost = !$auto || self::REASON_UNKNOWN === $row->get('reason');
+        $resolved = MachineIdentity::resolve($identity, true, $macMayNameBoundHost ? (int)$row->get('hostID') : 0);
         if ('resolved' !== $resolved['status'] || $resolved['host_id'] !== (int)$row->get('hostID')) {
             throw new \RuntimeException('enrollment_identity_unresolved', 409);
         }
@@ -838,7 +817,8 @@ class Enrollment extends FOGBase
             // Nothing names this machine now, for example after the admin
             // removed a shared adapter's MAC from another host. It becomes
             // a pending host, as on first contact.
-            $hostID = self::_createPendingHost($Row, $identity, $macs);
+            $Created = self::_createPendingHost($Row, $identity, $macs);
+            $hostID = $Created ? (int)$Created->get('id') : 0;
         }
         if ($hostID < 1) {
             return;
@@ -847,6 +827,40 @@ class Enrollment extends FOGBase
         // The reason stays identity-conflict, so _autoApproval() never
         // approves this request: an admin always clicks Approve.
         self::_audit($Row, 'waiting: identity-conflict, now bound to host ' . (int)$Row->get('hostID'));
+    }
+
+    /**
+     * Makes a waiting request an identity conflict when only a MAC ties it to
+     * a pending host that it did not make (#4509).
+     *
+     * First contact binds no request that way. This is for a row an older
+     * version bound, and for a host whose hardware no longer matches. The
+     * host stays on the row, so an admin can still approve it.
+     *
+     * @param AgentEnrollment $Row the pending request
+     *
+     * @return void
+     */
+    private static function _conflictOnPendingHost(AgentEnrollment $Row)
+    {
+        $hostID = (int)$Row->get('hostID');
+        // An unknown-host row made its host. The other two wait for an admin.
+        $skip = [self::REASON_UNKNOWN, self::REASON_CONFLICT, self::REASON_REMOVED];
+        if ($hostID < 1
+            || in_array($Row->get('reason'), $skip, true)
+            || !(new Host($hostID))->get('pending')
+        ) {
+            return;
+        }
+        $identity = json_decode((string)$Row->get('identity'), true) ?: [];
+        if (empty($identity['_directoryIdentity']['required'])
+            || 'conflict' !== MachineIdentity::resolve($identity, true)['status']
+            || $hostID !== MachineIdentity::resolve($identity, true, $hostID)['host_id']
+        ) {
+            return;
+        }
+        $Row->set('reason', self::REASON_CONFLICT);
+        self::_audit($Row, 'waiting: identity-conflict, only a MAC address names the pending host ' . $hostID);
     }
 
     /**
@@ -879,7 +893,7 @@ class Enrollment extends FOGBase
         )) {
             return '';
         }
-        self::guardDirectoryIdentity($Row);
+        self::guardDirectoryIdentity($Row, true);
         if ('' !== $token && self::_consumeToken($token)) {
             return self::VIA_TOKEN;
         }
@@ -995,22 +1009,22 @@ class Enrollment extends FOGBase
      *
      * @throws \RuntimeException 409 when the agent has to try again
      *
-     * @return int the new host id, or 0 when no MAC is free
+     * @return Host|null the new host, or null when no MAC is free
      */
     private static function _createPendingHost(AgentEnrollment $Row, array $identity, array $macs)
     {
         // One spelling for each MAC, without the ones the pending MAC filter
         // refuses, as addMAC() and addPriMAC() store them.
         $macs = array_values(array_unique(array_map('strval', self::parseMacList($macs))));
-        $kept = (new Host())->macsOwnedElsewhere($macs);
-        if (self::$DB->error) {
-            // query() records a failed read and does not throw, and the
-            // empty answer would read as "every MAC is free".
+        try {
+            $kept = (new Host())->macsOwnedElsewhere($macs);
+        } catch (\RuntimeException $e) {
+            // The owners could not be read (#4508): the agent tries again.
             throw new \RuntimeException('enrollment_host_save_failed', 409);
         }
         $macs = array_values(array_diff($macs, $kept));
         if (empty($macs)) {
-            return 0;
+            return null;
         }
         $name = (string)$Row->get('hostname');
         $Probe = new Host();
@@ -1046,18 +1060,12 @@ class Enrollment extends FOGBase
             throw new \RuntimeException('enrollment_host_name_taken', 409);
         }
         // After save, not before: a hostMAC row needs the host's id.
-        $hostID = (int)$Host->get('id');
         $primary = false;
         foreach ($hostSaved ? $macs : [] as $mac) {
             try {
-                // A plain INSERT, never addMAC(): its upsert moves a MAC that
-                // another request stored after the read above.
-                $hostSaved = (new MACAddressAssociation())
-                    ->set('hostID', $hostID)
-                    ->set('mac', $mac)
-                    ->set('primary', $primary ? '0' : '1')
-                    ->plainInsert()
-                    ->save();
+                // Never addMAC(): its upsert moves a MAC that another request
+                // stored after the read above.
+                $hostSaved = $Host->storeMac($mac, !$primary);
             } catch (DuplicateKey $e) {
                 $kept[] = $mac;
                 continue;
@@ -1074,10 +1082,8 @@ class Enrollment extends FOGBase
             // route answers only 400/403/409, and the agent's next poll tries
             // again. The host row this call wrote is removed first: nothing
             // can find it by MAC, so each retry would otherwise leave one
-            // more pending host behind.
-            if ($hostID) {
-                self::_dropUnnamedHost($hostID);
-            }
+            // more pending host behind. One that another request uses stays.
+            $Host->removeHalfMade();
             throw new \RuntimeException('enrollment_host_save_failed', 409);
         }
         if (!empty($kept)) {
@@ -1090,13 +1096,14 @@ class Enrollment extends FOGBase
         }
         $usable = SmbiosIdentity::usable($ids);
         if (!empty($usable)) {
-            $Inventory = (new Inventory())->set('hostID', $hostID);
+            $Inventory = (new Inventory())->set('hostID', $Host->get('id'));
             foreach ($usable as $field => $value) {
                 $Inventory->set($field, $value);
             }
             $Inventory->save();
+            $Host->noteOwnRow('inventory', $Inventory->get('id'));
         }
-        return $hostID;
+        return $Host;
     }
 
     /**
@@ -1350,6 +1357,9 @@ class Enrollment extends FOGBase
     /**
      * Validated, lower-cased, de-duplicated MACs from the request.
      *
+     * Each keeps its separators: a MAC with dashes finds no approved host in
+     * _resolve(), and must not start to.
+     *
      * @param mixed $macs whatever the agent sent
      *
      * @return array
@@ -1358,8 +1368,8 @@ class Enrollment extends FOGBase
     {
         $out = [];
         foreach ((array)$macs as $mac) {
-            $mac = strtolower(trim((string)$mac));
-            if (filter_var($mac, FILTER_VALIDATE_MAC)) {
+            if (null !== MachineIdentity::normalMac($mac)) {
+                $mac = strtolower(trim($mac));
                 $out[$mac] = $mac;
             }
         }

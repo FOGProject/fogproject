@@ -282,6 +282,10 @@ namespace {
         '[G] its audit row is marked failed (got ' . json_encode($rows) . ')',
         1 === count($rows) && 'host.register' === $rows[0][0] && 'failed' === $rows[0][3]
     );
+    $t->check(
+        '[G] the host that has no MAC is removed (#4508)',
+        0 === (int)$pdo->query("SELECT COUNT(*) FROM `hosts` WHERE `hostName` = 'nomacpc'")->fetchColumn()
+    );
 
     $t->finish();
 }

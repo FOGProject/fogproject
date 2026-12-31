@@ -27,6 +27,7 @@ use FOG\Auth\SiteScope;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Boot\SecureBootState;
+use FOG\Exception\DuplicateKey;
 use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Exception\ServerFault;
@@ -1343,6 +1344,18 @@ class HostManagement extends FOGPage
         echo '</h4>';
         echo '</div>';
         echo '<div class="card-body">';
+        // The list stops at MAX_ROWS (#4534). The count follows the site rule
+        // of the list, so it says nothing about the requests of other sites.
+        if (Route::getVisibleCount('agentenrollment', ['state' => 'pending']) > FOGManagerController::MAX_ROWS) {
+            echo '<div class="alert alert-warning">';
+            echo \Initiator::e(
+                sprintf(
+                    _('Only the oldest %s requests are shown. Deny the ones that you do not know to see the rest.'),
+                    number_format(FOGManagerController::MAX_ROWS)
+                )
+            );
+            echo '</div>';
+        }
         $this->render(12, 'dataTable', $buttons);
         echo '</div>';
         echo '<div class="card-footer">';
@@ -2367,6 +2380,14 @@ class HostManagement extends FOGPage
                 }
                 // Before the insert, so a refused post creates nothing.
                 $this->assertPostedSiteAllowed('host');
+                try {
+                    self::$Host->addPriMAC($MAC);
+                } catch (DuplicateKey $e) {
+                    // The lookup above does not see a MAC that waits for
+                    // approval on another host. The text is the one that
+                    // savePlainInsert() gives for a taken value.
+                    throw new \Exception(_('Add host failed!') . ' ' . $e->sentence());
+                }
                 self::$Host
                     ->set('name', $host)
                     ->set('description', $description)
@@ -2379,7 +2400,9 @@ class HostManagement extends FOGPage
                     ->set('efiexit', $efiBootTypeExit)
                     ->set('productKey', $productKey)
                     ->set('enforce', $enforce)
-                    ->addPriMAC($MAC)
+                    // A MAC that another request stores first stays with its
+                    // host (#4508).
+                    ->keepMacOwners()
                     ->setAD(
                         $useAD,
                         $domain,
@@ -9548,18 +9571,27 @@ class HostManagement extends FOGPage
      * The page adds the name of the bound host, which the route does not
      * send: the hostname in a row is only what the caller called itself.
      *
+     * The rows come from Route::$data, not from the JSON text: a second copy
+     * of a large list can use all memory (#4519).
+     *
      * @return void
      */
     public function getPendingAgentList()
     {
+        header('Content-type: application/json');
+
         Route::agentEnrollments();
-        $listed = json_decode((string)Route::getData());
-        $ids = array_values(array_unique(array_filter(array_column($listed->data, 'hostID'))));
+        $listed = Route::$data;
+        Route::$data = '';
+        $ids = array_values(array_unique(array_filter(array_column($listed['data'], 'hostID'))));
         $names = $ids ? array_column(Route::getNames('host', ['id' => $ids]), 'name', 'id') : [];
-        foreach ($listed->data as $row) {
-            $row->hostName = (string)($names[$row->hostID] ?? '');
+        foreach ($listed['data'] as $at => $row) {
+            $listed['data'][$at]['hostName'] = (string)($names[$row['hostID']] ?? '');
         }
-        echo json_encode($listed, JSON_UNESCAPED_UNICODE);
+        Route::$data = $listed;
+        // getData() frees the list before the text goes out.
+        unset($listed, $row);
+        HTTPResponseCodes::sendText(Route::getData());
         exit;
     }
     /**

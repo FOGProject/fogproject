@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 namespace FOG\Util;
 
+use FOG\Db\PDODB;
 use FOG\Exception\StorageScriptConflict;
 use FOG\Items\StorageGroup;
 use FOG\Items\SyncPath;
@@ -213,20 +214,25 @@ final class StorageScripts
      *
      * @param string $root The root key.
      *
-     * @throws \Exception On an unknown root or a missing sync path.
+     * @throws \Exception On an unknown root or a missing sync path, and with
+     *                    503 when a read failed: a missing association would
+     *                    allow every group.
      *
      * @return array allowed (ids), primary (id, 0 for none), default (id, 0
      *               when no group is allowed)
      */
     public static function picker(string $root): array
     {
-        $syncPath = self::syncPathFor($root);
-        $flagged = self::_primaryOf($syncPath);
-        $allowed = self::allowedFrom(
-            (array)Route::getIds('storagegroup'),
-            array_map('intval', (array)$syncPath->get('storagegroups')),
-            $flagged
-        );
+        [$allowed, $flagged] = PDODB::readOrFail(static function () use ($root): array {
+            $syncPath = self::syncPathFor($root);
+            $flagged = self::_primaryOf($syncPath);
+            $allowed = self::allowedFrom(
+                (array)Route::getIds('storagegroup'),
+                array_map('intval', (array)$syncPath->get('storagegroups')),
+                $flagged
+            );
+            return [$allowed, $flagged];
+        });
         $primary = in_array($flagged, $allowed, true) ? $flagged : 0;
         return [
             'allowed' => $allowed,
@@ -242,12 +248,13 @@ final class StorageScripts
      * is never trusted. The exception code is the HTTP status: 400 when the
      * rule allows no group at all (checked first, so the message says there
      * is no group), 400 for a missing or malformed group, 403 for a group
-     * the rule excludes, and 400 for a group deleted since the rule was read.
+     * the rule excludes, 400 for a group deleted since the rule was read, and
+     * 503 when the database could not be read.
      *
      * @param string $root      The root key.
      * @param mixed  $requested The posted or queried group id.
      *
-     * @throws \Exception 400 or 403, with a message for the user.
+     * @throws \Exception 400, 403 or 503, with a message for the user.
      *
      * @return StorageGroup
      */
@@ -273,7 +280,9 @@ final class StorageScripts
                 403
             );
         }
-        $group = new StorageGroup($id);
+        $group = PDODB::readOrFail(static function () use ($id): StorageGroup {
+            return new StorageGroup($id);
+        });
         if (!$group->isValid()) {
             throw new \Exception(_('That storage group does not exist.'), 400);
         }

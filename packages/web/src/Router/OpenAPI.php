@@ -7020,9 +7020,19 @@ class OpenAPI extends FOGBase
                     '',
                     'agentenrollments',
                     _('Pending agent enrollments'),
-                    _('The enrollments of the hosts in the caller\'s sites, and '
-                        . 'those with no host, that still wait for a decision, '
-                        . 'without the CSR. What the Pending Agents page reads.'),
+                    _('The enrollments of the hosts in the caller\'s sites that '
+                        . 'still wait for a decision, without the CSR. One with '
+                        . 'no host is listed when a host in those sites, and no '
+                        . 'host outside them, has one of its MAC addresses. A '
+                        . 'caller with no site limit gets all of them. An '
+                        . 'identity that is much larger than an agent sends '
+                        . 'is cut to the fields that name the machine. A usual '
+                        . 'one is cut too when the identities before it fill '
+                        . 'the size limit of the list. When many are cut, the '
+                        . 'last of them have no MAC addresses. '
+                        . 'Nothing in a row says '
+                        . 'that its identity is cut. What the Pending Agents '
+                        . 'page reads.'),
                     $json(
                         [
                             'type' => 'object',

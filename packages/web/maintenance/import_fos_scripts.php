@@ -15,8 +15,9 @@
  * that fails is listed in .import-pending and stays not imported.
  *
  * Exit status: 0 when the run ended (a failed group is reported, not fatal),
- * 1 when the script store folder does not exist or the boot failed. Over a web
- * SAPI it answers 404 and does nothing else.
+ * 1 when the script store folder does not exist, the storage groups could not
+ * be read or the boot failed. Over a web SAPI it answers 404 and does nothing
+ * else.
  *
  * PHP version 7.4+
  *

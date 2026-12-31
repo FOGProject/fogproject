@@ -238,6 +238,29 @@ abstract class FOGBase
      */
     protected static $TimeZone;
     /**
+     * Whether the read of FOG_TZ_INFO failed. $TimeZone is then the zone of
+     * PHP, until _readTimeZoneAgain() can read the setting.
+     *
+     * @var bool
+     */
+    protected static $timeZoneUnread = false;
+    /**
+     * The pause between two tries of a read that failed. See readIsDue().
+     *
+     * Short enough that a service has the right zone soon after the database
+     * is back, and long enough that a page with a thousand dates asks once.
+     *
+     * @var int
+     */
+    const READ_PAUSE_SECONDS = 5;
+    /**
+     * When each value of readIsDue() may be read again, on the clock of
+     * hrtime().
+     *
+     * @var array<string, int>
+     */
+    private static $_nextRead = [];
+    /**
      * The zone datetimes are SHOWN in, resolved once per request.
      *
      * Separate from $TimeZone so a user can be shown times in their own zone
@@ -1258,7 +1281,7 @@ abstract class FOGBase
         if (null === $enabled
             && !self::settingHasNoRow('FOG_PLUGINSYS_ENABLED')
         ) {
-            return self::_tableIsMissing() ? [] : null;
+            return self::tableIsMissing() ? [] : null;
         }
         if (!$enabled) {
             return [];
@@ -1281,7 +1304,7 @@ abstract class FOGBase
             'name'
         );
         if (!empty(self::$DB->error)) {
-            return self::_tableIsMissing() ? [] : null;
+            return self::tableIsMissing() ? [] : null;
         }
         $plugins = array_map('strtolower', $plugins);
         if (!\Initiator::isRootProcess()) {
@@ -1309,7 +1332,7 @@ abstract class FOGBase
      *
      * @return bool
      */
-    private static function _tableIsMissing(): bool
+    public static function tableIsMissing(): bool
     {
         return !empty(self::$DB->error)
             && 1146 === (int)self::$DB->errorCode;
@@ -2474,13 +2497,98 @@ abstract class FOGBase
         return array_combine(array_keys($services), $serviceEn);
     }
     /**
-     * Sets the date.
+     * Whether a value that is kept for the process may be read now.
      *
-     * @param mixed $date The date stamp, defaults to now if not set
-     * @param bool  $utc  Whether to use utc timezone or not
+     * A read that failed is not kept, so it is asked again. The zones are
+     * asked for on nearly every date, and a database that is down must not
+     * cost one query for each date. So there is one try in each
+     * READ_PAUSE_SECONDS until readIsDone().
      *
-     * @return \DateTime
+     * The pause starts before the read: a failed query is logged, and the log
+     * line holds a date, which asks here again.
+     *
+     * A date is also asked for between an INSERT and its insertId(). The read
+     * then waits for a later date, because it would set insertId() to 0.
+     *
+     * @param string $what         The name of the value.
+     * @param bool   $hasNoStandIn Whether nothing right can answer in its
+     *                             place. Its first read then never waits.
+     *
+     * @return bool
      */
+    protected static function readIsDue($what, $hasNoStandIn = false): bool
+    {
+        // Not time(): that clock can be set back.
+        $now = hrtime(true);
+        if ($now < (self::$_nextRead[$what] ?? $now)) {
+            return false;
+        }
+        $mayWait = !$hasNoStandIn || isset(self::$_nextRead[$what]);
+        if ($mayWait && PDODB::insertIdIsPending()) {
+            return false;
+        }
+        self::pauseRead($what, self::READ_PAUSE_SECONDS);
+        return true;
+    }
+    /**
+     * Makes readIsDue() answer false for a time.
+     *
+     * @param string $what    The name of the value.
+     * @param int    $seconds How long.
+     *
+     * @return void
+     */
+    protected static function pauseRead($what, $seconds)
+    {
+        self::$_nextRead[$what] = hrtime(true) + $seconds * 1000000000;
+    }
+    /**
+     * Ends the pause of readIsDue(): the read worked.
+     *
+     * @param string $what The name of the value.
+     *
+     * @return void
+     */
+    protected static function readIsDone($what)
+    {
+        unset(self::$_nextRead[$what]);
+    }
+    /**
+     * Reads FOG_TZ_INFO again when setEnv() could not read it.
+     *
+     * A service calls setEnv() once. Without this, one failed read there kept
+     * the zone of PHP in place of the install's until a restart, and every
+     * cron schedule ran at the wrong hour (#4529).
+     *
+     * @return void
+     */
+    private static function _readTimeZoneAgain()
+    {
+        if (!self::$timeZoneUnread || !self::readIsDue('FOG_TZ_INFO')) {
+            return;
+        }
+        $zone = self::getSetting('FOG_TZ_INFO');
+        if (self::isTimeZoneUnread($zone)) {
+            return;
+        }
+        self::readIsDone('FOG_TZ_INFO');
+        self::$timeZoneUnread = false;
+        self::$TimeZone = $zone ?? self::$TimeZone;
+    }
+    /**
+     * Whether getSetting('FOG_TZ_INFO') failed. No row, and no table yet, are
+     * answers.
+     *
+     * @param string|null $zone What getSetting() gave.
+     *
+     * @return bool
+     */
+    protected static function isTimeZoneUnread($zone): bool
+    {
+        return null === $zone
+            && !self::settingHasNoRow('FOG_TZ_INFO')
+            && !self::tableIsMissing();
+    }
     /**
      * The zone stored datetimes are written in and interpreted as.
      *
@@ -2506,6 +2614,7 @@ abstract class FOGBase
         if (class_exists(StorageEpoch::class) && StorageEpoch::active()) {
             return new \DateTimeZone('UTC');
         }
+        self::_readTimeZoneAgain();
         if (empty(self::$TimeZone)) {
             return new \DateTimeZone('UTC');
         }
@@ -2533,6 +2642,7 @@ abstract class FOGBase
         // FOG_TZ_INFO. Before the boundary this is also the storage zone, so
         // nothing moves; after it, this is all it ever means -- the zone an
         // install shows dates in for anyone who has not chosen their own.
+        self::_readTimeZoneAgain();
         if (empty(self::$TimeZone)) {
             return self::storageTimeZone();
         }
@@ -2580,15 +2690,25 @@ abstract class FOGBase
         if (empty(self::$TimeZone) || !$user || !$user->isValid()) {
             return $storage;
         }
-        self::$_displayTimeZone = $storage;
+        // Nor is an answer kept that a failed read gave (#4529).
+        if (self::$timeZoneUnread || !self::readIsDue('displayTimeZone', true)) {
+            return $storage;
+        }
+        $pref = '';
         try {
             $pref = (new UserPrefManager())
                 ->fetch((int)$user->get('id'), self::TIMEZONE_PREF);
+            $isRead = empty(self::$DB->error);
         } catch (\Exception $e) {
+            $isRead = false;
+        }
+        if (!$isRead) {
             // A preference store that cannot be read is not a reason to stop
             // rendering dates; the install-wide default still applies.
-            return self::$_displayTimeZone;
+            return $storage;
         }
+        self::readIsDone('displayTimeZone');
+        self::$_displayTimeZone = $storage;
         if ('' === trim((string)$pref)) {
             return self::$_displayTimeZone;
         }
@@ -2617,6 +2737,7 @@ abstract class FOGBase
      */
     public static function forgetDisplayPreferences()
     {
+        self::readIsDone('displayTimeZone');
         self::$_displayTimeZone = null;
         self::$_displayTimeFormat = null;
         self::$_displayTheme = null;

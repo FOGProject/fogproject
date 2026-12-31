@@ -947,6 +947,10 @@ msgstr ""
 msgid "A LDAP setup already exists with this name!"
 msgstr "この名前の LDAP 設定は既に存在します！"
 
+#, fuzzy
+msgid "A MAC address could not be stored."
+msgstr "アーカイブを読み取れませんでした。"
+
 msgid "A MAC address for IPv4, a DUID for IPv6, as hex bytes joined by \":\" or \"-\"."
 msgstr ""
 
@@ -1311,6 +1315,10 @@ msgstr "%s には複数のホストが必要です"
 #, fuzzy
 msgid "A part of the folder on this node could not be read"
 msgstr "ID プロバイダーに接続できませんでした"
+
+#, fuzzy
+msgid "A part of the work could not be undone, so nothing was saved. The fault log has the details."
+msgstr "データベースが更新を拒否したため、変更はありませんでした"
 
 msgid "A partial update: only the fields sent change. A new URL is checked again by the URL guard. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
 msgstr ""
@@ -6345,6 +6353,9 @@ msgid "FOG cannot tell whether %1$s and %2$s (storage node %3$s) are one machine
 msgstr ""
 
 msgid "FOG cannot tell which upload is the new capture. It keeps the previous image. Cancel this task and create a new one."
+msgstr ""
+
+msgid "FOG could not check which hosts have these MAC addresses. Please try again."
 msgstr ""
 
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
@@ -12317,6 +12328,10 @@ msgstr "プライベート CA を使用した HTTPS ネットワークブート�
 msgid "Only the client_credentials grant is supported."
 msgstr ""
 
+#, php-format
+msgid "Only the oldest %s requests are shown. Deny the ones that you do not know to see the rest."
+msgstr ""
+
 msgid "Only the sender can pause an endpoint."
 msgstr ""
 
@@ -13782,6 +13797,9 @@ msgstr "登録プロファイルの更新に失敗しました！"
 msgid "Registration profile updated!"
 msgstr "登録プロファイルを更新しました！"
 
+msgid "Registration stopped: another host has the MAC address of this computer."
+msgstr ""
+
 #, fuzzy
 msgid "Registry value"
 msgstr "ルール値"
@@ -13929,6 +13947,10 @@ msgstr "%2$d 個のグループから %1$d 台のホストを削除しました�
 #, fuzzy
 msgid "Removed On"
 msgstr "削除済み"
+
+#, fuzzy
+msgid "Removed a new host that could not be completed"
+msgstr "完了できませんでした"
 
 #. translators: %1$d row count, %2$s group name,
 #. %3$s per-table breakdown
@@ -17569,6 +17591,10 @@ msgid "The database could not be read"
 msgstr "アーカイブを読み取れませんでした。"
 
 #, fuzzy
+msgid "The database could not be read."
+msgstr "アーカイブを読み取れませんでした。"
+
+#, fuzzy
 msgid "The database could not delete the list. The PHP error log has the cause."
 msgstr "データベースが更新を拒否したため、変更はありませんでした"
 
@@ -17676,7 +17702,7 @@ msgid "The enrollment is no longer pending."
 msgstr "この登録要求は既に保留中ではありません。"
 
 #, fuzzy
-msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
+msgid "The enrollments of the hosts in the caller's sites that still wait for a decision, without the CSR. One with no host is listed when a host in those sites, and no host outside them, has one of its MAC addresses. A caller with no site limit gets all of them. An identity that is much larger than an agent sends is cut to the fields that name the machine. A usual one is cut too when the identities before it fill the size limit of the list. When many are cut, the last of them have no MAC addresses. Nothing in a row says that its identity is cut. What the Pending Agents page reads."
 msgstr "承認・拒否の判断待ちとなっているすべての登録要求を、CSR を除いて返します。「保留中のエージェント」ページで使用される情報です。"
 
 msgid "The event id, as in `X-FOG-Delivery`."
@@ -18528,6 +18554,9 @@ msgid "The networks of registration profile %s decide where this entry shows."
 msgstr ""
 
 msgid "The new groups are in no site. You cannot see them until an administrator puts them in a site that you are in."
+msgstr ""
+
+msgid "The new host stays, because FOG could not remove it safely. Check it in the host list."
 msgstr ""
 
 #, fuzzy

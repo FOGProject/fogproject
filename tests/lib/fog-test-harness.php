@@ -199,6 +199,16 @@ class FogFakePdo
     }
 
     /**
+     * PDO::lastInsertId(). This handle stores no row.
+     *
+     * @return string
+     */
+    public function lastInsertId()
+    {
+        return '0';
+    }
+
+    /**
      * The backticked column names a SELECT asks for.
      *
      * @param string $sql the statement
@@ -317,6 +327,9 @@ class FogFakeDb
      * @var bool|int|string
      */
     public $errorCode = false;
+
+    /** @var array|null The errorInfo of the last failure, as in PDODB. */
+    public $lastErrorInfo = null;
 
     /**
      * An error fetch() records, the way PDODB::fetch() does when the read
@@ -446,6 +459,28 @@ class FogFakeDb
     public function retryTransaction(callable $work)
     {
         return $this->transaction($work);
+    }
+
+    /**
+     * PDODB::savepointTransaction(), without the savepoint.
+     *
+     * @param callable $work does the writes; its return value is returned
+     *
+     * @return mixed
+     */
+    public function savepointTransaction(callable $work)
+    {
+        return $this->transaction($work);
+    }
+
+    /**
+     * PDODB::lostTransaction(): no server here can end a transaction.
+     *
+     * @return null
+     */
+    public function lostTransaction()
+    {
+        return null;
     }
 
     /**

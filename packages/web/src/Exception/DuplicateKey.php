@@ -93,6 +93,28 @@ class DuplicateKey extends \Exception
     }
 
     /**
+     * A MAC that another host has.
+     *
+     * @param string $field the request field that carried the MAC
+     *
+     * @return self
+     */
+    public static function hostMac($field)
+    {
+        return new self('hostMAC', 'hmMAC', ['hmMAC'], [(string)$field]);
+    }
+
+    /**
+     * Whether the taken value is a MAC of a host.
+     *
+     * @return bool
+     */
+    public function isHostMac()
+    {
+        return 'hostMAC' === $this->table;
+    }
+
+    /**
      * The table.
      *
      * @return string

@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 namespace FOG\Util;
 
+use FOG\Db\PDODB;
 use FOG\Items\StorageGroup;
 use FOG\Managers\StorageScriptRevisionManager;
 use FOG\Router\Route;
@@ -38,7 +39,8 @@ use FOG\Router\Route;
  * succeeds (fail closed). The file under a tree over 1000 files or 64 MiB
  * fails the group too.
  *
- * The network and the database go through $io, so a test needs neither:
+ * The network and the database go through $io, so a test needs neither. A
+ * read that failed throws a \RuntimeException:
  *
  *  - groups(): int[], every storage group id;
  *  - effective(int, string): int, FosScriptStore::effectiveGroup();
@@ -73,7 +75,8 @@ final class FosScriptImport
      *
      * Does nothing when the store has the .import-done marker. A group that
      * already has a folder in the store is left alone. The marker is written
-     * when the run ends, whatever the groups' results.
+     * when the run ends, whatever the groups' results. When the list of the
+     * groups could not be read, nothing runs and no marker is written.
      *
      * @param array $io The seams.
      *
@@ -83,8 +86,8 @@ final class FosScriptImport
     {
         $io += self::_defaultIo();
         $root = FosScriptStore::root();
-        $st = @lstat($root);
-        if (false === $st || ScriptTree::S_DIR !== ($st['mode'] & ScriptTree::S_FMT)) {
+        $hasRun = FosScriptStore::importHasRun();
+        if (null === $hasRun) {
             return [
                 'ran' => false,
                 'lines' => ['The script store ' . $root . ' does not exist.'],
@@ -92,20 +95,34 @@ final class FosScriptImport
                 'imported' => [],
             ];
         }
-        if (false !== @lstat($root . '/' . FosScriptStore::DONE)) {
+        if ($hasRun) {
             return ['ran' => false, 'lines' => [], 'failed' => [], 'imported' => []];
         }
         $lines = [];
         $failed = [];
         $imported = [];
-        $groups = array_values(array_unique(array_map('intval', $io['groups']())));
+        try {
+            $groups = array_values(array_unique(array_map('intval', $io['groups']())));
+        } catch (\RuntimeException $e) {
+            // Not "no groups": the marker would end the import for good, and
+            // the installer would then make an empty folder for each group.
+            return [
+                'ran' => false,
+                'lines' => [
+                    'The storage groups could not be read from the database. '
+                    . 'Nothing was imported. Run the installer again.'
+                ],
+                'failed' => [],
+                'imported' => [],
+            ];
+        }
         sort($groups);
         foreach ($groups as $gid) {
             if ($gid < 1 || null !== ScriptTree::lstatChain($root, [(string)$gid])) {
                 continue;
             }
             $trees = self::_ownTrees($gid, $io);
-            if (count($trees) < 1) {
+            if (null !== $trees && count($trees) < 1) {
                 continue;
             }
             $one = self::_importGroup($gid, $trees, $io);
@@ -178,14 +195,18 @@ final class FosScriptImport
     {
         return [
             'groups' => function (): array {
-                return (array)Route::getIds('storagegroup');
+                return PDODB::readOrFail(static function (): array {
+                    return (array)Route::getIds('storagegroup');
+                });
             },
             'effective' => function (int $gid, string $tree): int {
                 return FosScriptStore::effectiveGroup($gid, $tree);
             },
             'connect' => function (int $gid): array {
-                $group = new StorageGroup($gid);
-                $node = $group->getMasterStorageNode();
+                [$node, $port] = PDODB::readOrFail(static function () use ($gid): array {
+                    $node = (new StorageGroup($gid))->getMasterStorageNode();
+                    return [$node, $node->sshPort()];
+                });
                 if (!$node->get('id') || !$node->get('isMaster')) {
                     throw new \RuntimeException('the group has no master node');
                 }
@@ -193,7 +214,7 @@ final class FosScriptImport
                 $ssh->username = $node->get('user');
                 $ssh->password = $node->get('pass');
                 $ssh->host = $node->get('ip');
-                if (!$ssh->connect('', $node->sshPort())) {
+                if (!$ssh->connect('', $port)) {
                     throw new \RuntimeException(
                         'the SSH connection to ' . $node->get('ip') . ' failed'
                     );
@@ -223,34 +244,42 @@ final class FosScriptImport
      * @param int   $gid The group.
      * @param array $io  The seams.
      *
-     * @return string[]
+     * @return string[]|null Null when that could not be read.
      */
-    private static function _ownTrees(int $gid, array $io): array
+    private static function _ownTrees(int $gid, array $io): ?array
     {
         $own = [];
-        foreach (array_keys(FosScriptStore::TREES) as $tree) {
-            if ((int)$io['effective']($gid, $tree) === $gid) {
-                $own[] = $tree;
+        try {
+            foreach (array_keys(FosScriptStore::TREES) as $tree) {
+                if ((int)$io['effective']($gid, $tree) === $gid) {
+                    $own[] = $tree;
+                }
             }
+        } catch (\RuntimeException $e) {
+            return null;
         }
         return $own;
     }
     /**
      * Imports one group into a temporary folder, then renames it into place.
      *
-     * @param int      $gid   The group.
-     * @param string[] $trees The trees the group's own set serves.
-     * @param array    $io    The seams.
+     * @param int           $gid   The group.
+     * @param string[]|null $trees The trees the group's own set serves. Null
+     *                             fails the import: they could not be read.
+     * @param array         $io    The seams.
      *
      * @return array ok (bool), reason (string), lines (string[])
      */
-    private static function _importGroup(int $gid, array $trees, array $io): array
+    private static function _importGroup(int $gid, ?array $trees, array $io): array
     {
         $root = FosScriptStore::root();
         $lines = [];
         $tmp = $root . '/.import-' . $gid . '-' . bin2hex(random_bytes(6));
         $ssh = null;
         try {
+            if (null === $trees) {
+                throw new \RuntimeException('the Storage Sync item of the scripts could not be read');
+            }
             [$ssh, $nfs, $label] = $io['connect']($gid);
             if (!@mkdir($tmp, FosScriptStore::DIR_MODE) && !is_dir($tmp)) {
                 throw new \RuntimeException('the temporary folder could not be created');
@@ -273,7 +302,7 @@ final class FosScriptImport
             }
         } catch (\Throwable $e) {
             self::_rmTree($tmp);
-            $reason = $e->getMessage();
+            $reason = rtrim($e->getMessage(), '.');
             // The lines of a tree that did copy would mislead: nothing of
             // this group was imported.
             $lines = [];

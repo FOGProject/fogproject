@@ -15,6 +15,7 @@ namespace FOG\Managers;
 
 use FOG\Audit\Audit;
 use FOG\Base\FOGManagerController;
+use FOG\Db\PDODB;
 
 /**
  * Storage script revision manager class
@@ -74,13 +75,18 @@ class StorageScriptRevisionManager extends FOGManagerController
      * @param string $sql    The statement.
      * @param array  $params The bound values.
      *
+     * @throws \RuntimeException When they could not be read. The code is 503.
+     *                           No rows would say that a stored secret is gone.
+     *
      * @return array
      */
     private static function _rows($sql, array $params)
     {
-        $rows = self::$DB->query($sql, [], $params)
-            ->fetch('', 'fetch_all')
-            ->get();
+        $rows = PDODB::readOrFail(static function () use ($sql, $params) {
+            return self::$DB->query($sql, [], $params)
+                ->fetch('', 'fetch_all')
+                ->get();
+        });
         return is_array($rows) ? array_values($rows) : [];
     }
     /**
@@ -142,12 +148,17 @@ class StorageScriptRevisionManager extends FOGManagerController
      */
     private function _prune($root, $name, $group)
     {
-        $rows = self::_rows(
-            'SELECT `ssrID` FROM `storageScriptRevisions` WHERE '
-            . self::SCRIPT . ' ORDER BY `ssrID` DESC LIMIT 1 OFFSET '
-            . self::KEEP,
-            self::_script($root, $name, $group)
-        );
+        try {
+            $rows = self::_rows(
+                'SELECT `ssrID` FROM `storageScriptRevisions` WHERE '
+                . self::SCRIPT . ' ORDER BY `ssrID` DESC LIMIT 1 OFFSET '
+                . self::KEEP,
+                self::_script($root, $name, $group)
+            );
+        } catch (\RuntimeException $e) {
+            // The revision is stored. The next one prunes.
+            return;
+        }
         if (count($rows) < 1) {
             return;
         }

@@ -180,7 +180,9 @@ function siteWalkState(\PDO $pdo)
  *                        node, sub, id and tab of a page that is built by its
  *                        constructor. cgi: run under php-cgi, because
  *                        Route::ids() has no site rule in a CLI process.
- *                        body: the JSON body of a POST, which needs cgi
+ *                        body: the JSON body of a POST, which needs cgi.
+ *                        memory: the memory_limit of the request, which then
+ *                        prints its answer as a real one does
  * @param bool   $machine declare FOG_MACHINE_REQUEST, as a daemon does
  *
  * @return array status, body, sql, ids (the row ids of a list), total (its
@@ -256,6 +258,9 @@ function siteWalkChild()
     if (!is_array($spec)) {
         return;
     }
+    if (isset($spec['request']['memory'])) {
+        ini_set('memory_limit', $spec['request']['memory']);
+    }
     FogTestHarness::boot('site-walk-child');
     if ($spec['machine']) {
         define('FOG_MACHINE_REQUEST', true);
@@ -323,13 +328,18 @@ function siteWalkChild()
         ini_set('error_log', $request['log']);
     }
     SiteWalkStatement::$log = [];
-    ob_start();
+    // With a memory limit, one buffer with a callback, as base.inc.php has.
+    // Its text goes to stdout, so no copy of the test counts.
+    $printed = isset($request['memory']);
+    ob_start($printed ? static function ($text) {
+        return $text;
+    } : null);
     $base = ob_get_level();
-    register_shutdown_function(static function () use ($spec, $base) {
-        while (ob_get_level() > $base) {
+    register_shutdown_function(static function () use ($spec, $base, $printed) {
+        while (ob_get_level() > $base - (int)$printed) {
             ob_end_flush();
         }
-        $body = (string)ob_get_clean();
+        $body = $printed ? '' : (string)ob_get_clean();
         $last = error_get_last();
         if (null !== $last && in_array($last['type'], [E_ERROR, E_COMPILE_ERROR], true)) {
             $body .= ' FATAL ' . $last['message'];
@@ -341,6 +351,9 @@ function siteWalkChild()
     if ('route' === $request['kind']) {
         // A direct call: a list answers in Route::$data, a wrapper returns.
         $answer = Route::{$request['method']}(...$request['args']);
+        if ($printed && null === $answer) {
+            Route::printer(Route::$data);
+        }
         echo null === $answer ? Route::getData() : json_encode(['data' => $answer]);
     } elseif ('owners' === $request['kind']) {
         // The site rule of each class that has one: class => SQL. The API

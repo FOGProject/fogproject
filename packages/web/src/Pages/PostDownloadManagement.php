@@ -435,7 +435,8 @@ class PostDownloadManagement extends FOGPage
     }
     /**
      * The HTTP status of a failure: 409 conflict, 403 refused group, 404 for
-     * a missing history row, else 400.
+     * a missing history row, 503 for a database that could not be read, else
+     * 400.
      *
      * @param \Exception $e The exception.
      *
@@ -445,6 +446,9 @@ class PostDownloadManagement extends FOGPage
     {
         if ($e instanceof StorageScriptConflict) {
             return HTTPResponseCodes::HTTP_CONFLICT;
+        }
+        if (HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE === $e->getCode()) {
+            return HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE;
         }
         // A history row that does not exist (getrevision, restorescript,
         // purgehistory).

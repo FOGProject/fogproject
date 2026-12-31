@@ -92,67 +92,55 @@ class RegisterClient extends FOGClient
                     'subjectType' => 'host',
                     'renderable' => 1
                 ]);
-                self::$Host = (new Host())
-                    ->set('name', $hostname)
-                    ->set(
-                        'description',
-                        _('Pending Registration created by FOG_CLIENT')
-                    )
-                    // A pending registration names no image. NULL rather
-                    // than 0 since schema step 386 -- see that step.
-                    ->set('imageID', null)
-                    ->set('pending', "1")
-                    ->set('enforce', (string)$enforce)
-                    ->addPriMAC($PriMAC)
-                    ->plainInsert();
                 try {
+                    self::$Host = (new Host())
+                        ->set('name', $hostname)
+                        ->set(
+                            'description',
+                            _('Pending Registration created by FOG_CLIENT')
+                        )
+                        // A pending registration names no image. NULL rather
+                        // than 0 since schema step 386 -- see that step.
+                        ->set('imageID', null)
+                        ->set('pending', "1")
+                        ->set('enforce', (string)$enforce)
+                        ->addPriMAC($PriMAC)
+                        // A MAC that another request stores first stays with
+                        // its host (#4508).
+                        ->keepMacOwners()
+                        ->plainInsert();
                     $hostSaved = self::$Host->save();
                 } catch (DuplicateKey $e) {
                     // A host took the name between the lookup and the
                     // insert: the answer the client already gets for a
-                    // failed save. Host::save() also throws this for the
-                    // primary MAC's row, so the reason names both.
-                    Audit::markOutcome(Audit::FAILED, 'host name or MAC taken');
-                    return ['error' => 'db'];
+                    // failed save. addPriMAC() throws this for a primary MAC
+                    // that waits for approval on another host, and
+                    // Host::save() for its row, so the reason names both.
+                    return self::_notRegistered('host name or MAC taken');
                 }
                 // The result, not isValid(): a host whose primary MAC did not
                 // store has an id but cannot be found by its MAC (#2968).
                 if (!$hostSaved || !self::$Host->isValid()) {
-                    Audit::markOutcome(Audit::FAILED, 'host save failed');
-                    return ['error' => 'db'];
+                    return self::_notRegistered('host save failed');
                 }
                 Audit::identify(
                     'host',
                     (int)self::$Host->get('id'),
                     (string)self::$Host->get('name')
                 );
-                // Only after the save: addMAC() writes the hostMAC rows at
-                // once with the id the object holds, and before save() a new
-                // host holds none, so insertBatch()'s foreign-key guard threw
-                // and the whole registration died -- silently, because the
-                // client protocol answers an uncaught error with an empty
-                // 200. That made a multi-NIC machine unable to register at
-                // all while a single-NIC one worked. The primary is
-                // unaffected -- addPriMAC() stages it and save() writes it
-                // once the id exists.
-                // A MAC another host owns is dropped: addMAC() would move it.
-                $owned = self::$Host->macsOwnedElsewhere($MACs ?: []);
-                $MACs = array_filter(
-                    (array)$MACs,
-                    function ($mac) use ($owned) {
-                        return !in_array(Host::macToLower($mac), $owned, true);
-                    }
-                );
-                if (count($MACs ?: [])) {
-                    try {
-                        self::$Host->addMAC($MACs);
-                    } catch (\Exception $e) {
-                        // The insert writes at once and throws on failure;
-                        // the header must not stay "allowed" (#2954). The
-                        // client's answer is unchanged.
-                        Audit::markOutcome(Audit::FAILED, 'MAC insert failed');
-                        throw $e;
-                    }
+                // Only after the save: addMAC() writes each hostMAC row at
+                // once with the id of the host, and a new host has none
+                // before its save. The primary is unaffected: addPriMAC()
+                // stages it, and save() writes it once the id exists.
+                // A MAC that another host has stays there (keepMacOwners()).
+                try {
+                    self::$Host->addMAC((array)$MACs);
+                } catch (\Exception $e) {
+                    // The insert failed. The header must not stay "allowed"
+                    // (#2954), and the host goes, so the next check-in
+                    // registers it whole (#4508).
+                    self::$Host->removeHalfMade();
+                    return self::_notRegistered('MAC insert failed');
                 }
                 return ['complete' => true];
             }
@@ -184,8 +172,13 @@ class RegisterClient extends FOGClient
             $MACs
         );
         // Before the pending limit: a MAC another host owns is not ours to
-        // count or to move. addPendMAC() would take it from its owner.
-        $owned = self::$Host->macsOwnedElsewhere($MACs);
+        // count or to move.
+        try {
+            $owned = self::$Host->macsOwnedElsewhere($MACs);
+        } catch (\RuntimeException $e) {
+            // Nothing is stored; the client sends its MACs again (#4508).
+            return ['error' => 'db'];
+        }
         $MACs = array_diff($MACs, $owned);
         if (count($MACs ?: [])) {
             // Checked against the batch, not just what is already stored:
@@ -204,23 +197,35 @@ class RegisterClient extends FOGClient
                     )
                 ];
             }
-            // The host exists, so the header names it now (#2954).
-            Audit::record([
+            // The host exists, so the header names it now (#2954). It is
+            // recorded after the write, so it counts what was stored.
+            $audit = [
                 'type' => 'host.pendingmac',
                 'authSource' => Audit::SOURCE_ANONYMOUS,
                 'subjectType' => 'host',
                 'subjectID' => self::$Host->get('id'),
                 'subjectLabel' => self::$Host->get('name'),
-                'affectedCount' => count($MACs),
                 'renderable' => 1
-            ]);
+            ];
             try {
-                // insertBatch() writes the rows here, not at save().
-                self::$Host->addPendMAC($MACs);
+                // The rows are written here, not at save().
+                self::$Host->keepMacOwners()->addPendMAC($MACs);
             } catch (\Exception $e) {
-                Audit::markOutcome(Audit::FAILED, 'pending MAC insert failed');
+                // A failed row counts the MACs that were tried.
+                Audit::record($audit + [
+                    'affectedCount' => count($MACs),
+                    'outcome' => Audit::FAILED,
+                    'text' => 'pending MAC insert failed'
+                ]);
                 throw $e;
             }
+            $MACs = array_diff($MACs, self::$Host->keptMacs());
+            if (count($MACs) < 1) {
+                // Another request stored each one first (#4508): nothing is
+                // new, as when another host owned them before.
+                return ['error' => 'ig'];
+            }
+            Audit::record($audit + ['affectedCount' => count($MACs)]);
             if (!self::$Host->save()) {
                 Audit::markOutcome(Audit::FAILED, 'host save failed');
                 return ['error' => 'db'];
@@ -228,6 +233,30 @@ class RegisterClient extends FOGClient
             return ['complete' => true];
         }
         return ['error' => 'ig'];
+    }
+    /**
+     * The answer for a new host that did not store as a whole.
+     *
+     * The client asks again at its next check-in. A host that
+     * Host::removeHalfMade() left is found then by its name or its MAC. The
+     * audit row names it.
+     *
+     * @param string $why the reason, for the audit row
+     *
+     * @return array
+     */
+    private static function _notRegistered($why)
+    {
+        if (self::$Host->isKeptHalfMade()) {
+            $why .= '; the host stays, it could not be removed safely';
+            Audit::identify(
+                'host',
+                (int)self::$Host->get('id'),
+                (string)self::$Host->get('name')
+            );
+        }
+        Audit::markOutcome(Audit::FAILED, $why);
+        return ['error' => 'db'];
     }
     /**
      * Whether storing $new more pending MACs would take a host past
