@@ -1579,6 +1579,12 @@ class RecycleBin extends FOGBase
                 return self::_restoreMenu((int)$doID);
             });
         } catch (\Throwable $e) {
+            // A refusal of RowSnapshot has a text for the user. Any other
+            // error can hold a statement, so only the log gets it.
+            if (409 === $e->getCode() && !$e instanceof \PDOException) {
+                return ['ok' => false, 'message' => $e->getMessage(), 'id' => 0];
+            }
+            self::logFault(sprintf('Deleted menu item %d could not be restored: %s', (int)$doID, $e->getMessage()));
             return ['ok' => false, 'message' => _('The database refused the write. Nothing was restored.'), 'id' => 0];
         }
     }
@@ -1808,7 +1814,8 @@ class RecycleBin extends FOGBase
      *
      * @param int $doID The deletedObjects.doID.
      *
-     * @return bool False when the snapshot is not there or the delete failed.
+     * @return bool|null False when the snapshot is not there, null when the
+     *                   delete failed and the snapshot stays (logged).
      */
     public static function purge($doID)
     {
@@ -1838,7 +1845,10 @@ class RecycleBin extends FOGBase
                 return true;
             });
         } catch (\Throwable $e) {
-            return false;
+            self::logFault(
+                sprintf('Deleted menu item %d could not be deleted for good: %s', (int)$doID, $e->getMessage())
+            );
+            return null;
         }
     }
     /**

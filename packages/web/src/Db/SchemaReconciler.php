@@ -1329,7 +1329,8 @@ class SchemaReconciler extends FOGBase
         // unprefixed declaration, so `col` and `col(20)` must not compare
         // equal.
         $liveIdx = [];
-        foreach (self::uniqueIndexSnapshot() ?? [] as $row) {
+        $indexes = self::uniqueIndexSnapshot();
+        foreach ($indexes ?? [] as $row) {
             $part = $row['SUB_PART'];
             $liveIdx[strtolower((string)$row['TABLE_NAME'])]
                 [strtolower((string)$row['INDEX_NAME'])][] =
@@ -1369,7 +1370,9 @@ class SchemaReconciler extends FOGBase
                 ];
             }
             $create = (string)($spec['create'] ?? '');
-            if ('' === $create) {
+            // Null is a list that could not be read (the fault log has the
+            // cause). It does not say that an index is absent.
+            if ('' === $create || null === $indexes) {
                 continue;
             }
             preg_match_all(
