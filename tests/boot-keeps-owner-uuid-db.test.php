@@ -321,6 +321,7 @@ foreach (['off', 'log', 'enforce', 'register'] as $mode) {
             $label = "$mode, $who, $what, the placeholder list";
             for ($n = 1; $n < 40; $n++) {
                 $arrange($mode, $withToken, ['sysuuid' => OWN, 'sysserial' => 'SITE-PLACEHOLDER']);
+                $pdo->exec("UPDATE inventory SET iMemSerials = 'STORED-PRINT' WHERE iHostID = 1");
                 $r = $failing($mem + $same, $withToken, '/FOG_HOST_IDENTIFY_SMBIOS_IGNORE/', $n);
                 if (false === strpos($r['log'], 'zz_failed_read')) {
                     break;
@@ -330,6 +331,11 @@ foreach (['off', 'log', 'enforce', 'register'] as $mode) {
                     $needed
                         ? 'Invalid Host' === trim($r['body']) && [] === $hostsOfPost() && 0 === $audits()
                         : 'Done' === trim($r['body']) && [1] === $hostsOfPost()
+                );
+                // Without the list, a placeholder looks like a real serial.
+                $t->check(
+                    "$label cannot be read ($n): the stored memory fingerprint stays",
+                    'STORED-PRINT' === $pdo->query('SELECT iMemSerials FROM inventory WHERE iHostID = 1')->fetchColumn()
                 );
             }
             // A token with no memory serials in another mode reads no list.

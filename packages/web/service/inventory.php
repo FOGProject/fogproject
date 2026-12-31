@@ -135,6 +135,11 @@ try {
             'memserials',
             $decodedMem === false ? $rawMem : $decodedMem
         );
+        // Without the placeholder list, a fingerprint of placeholders looks
+        // like a real one. The stored fingerprint stays then.
+        if ($failedQueries !== PDODB::$failedQueries) {
+            $memSerials = '';
+        }
     }
     // A post with no token shows no task, only a MAC. So in the window it never
     // replaces the inventory of another machine, whatever the mode (#4585). A
@@ -183,8 +188,8 @@ try {
             FOGCore::$Host = new Host($otherID);
         }
         // The placeholder list of the site counts too: the memory serials are
-        // the first to read it. A post with a token in another mode does not
-        // need the list or the stored identity, so it is not refused for them.
+        // the first to read it. A post with a token in another mode is stored
+        // without them.
         if ($failedQueries !== PDODB::$failedQueries) {
             throw new \Exception(_('Invalid Host'));
         }
