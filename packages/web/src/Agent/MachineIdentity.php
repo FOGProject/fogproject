@@ -15,7 +15,10 @@ namespace FOG\Agent;
 
 use FOG\Base\FOGBase;
 use FOG\Base\SmbiosIdentity;
+use FOG\Db\PDODB;
+use FOG\Exception\MacTie;
 use FOG\Items\Host;
+use FOG\Managers\HostManager;
 use FOG\Router\Route;
 
 /**
@@ -56,11 +59,17 @@ class MachineIdentity extends FOGBase
      * Resolves the host a live identity names.
      *
      * Unlike the legacy MAC resolver, it never votes between different
-     * hosts: any disagreement is a conflict. A MAC host whose stored serial
-     * proves it is a different machine is not a disagreement (choose()).
+     * hosts: any disagreement is a conflict, with two exceptions (choose()).
+     * A MAC host whose stored serial proves it is a different machine does
+     * not count. MACs of several hosts are settled by SMBIOS when it names a
+     * host that they tie on, or the one that they name (_macsAllow()), and
+     * the reported serial does not contradict that host (#4506).
      *
      * @param array $identity     the identity block from the request
      * @param bool  $allowPending whether a pending host may resolve
+     *
+     * @throws \RuntimeException 409 when the serial that decides a tie
+     *                           cannot be read
      *
      * @return array [status => resolved|unresolved|conflict, host_id => int]
      */
@@ -120,12 +129,23 @@ class MachineIdentity extends FOGBase
                 $sharedHosts[] = $id;
             }
         }
+        $tieSettled = false;
+        if (count($macHosts) > 1 && isset($macHosts[(int)$smbios])) {
+            // A failed read does not throw. It looks like no contradiction.
+            $queries = PDODB::$failedQueries;
+            $tieSettled = null === self::serialClash((int)$smbios, $filter)
+                && self::_macsAllow((int)$smbios, $identity['macs']);
+            if ($queries !== PDODB::$failedQueries) {
+                throw new \RuntimeException('identity_unread', 409);
+            }
+        }
         $answer = self::choose(
             $smbios,
             !empty($candidates) && null === $smbios,
             array_values($macHosts),
             $macClash,
-            $sharedHosts
+            $sharedHosts,
+            $tieSettled
         );
         if ('resolved' === $answer['status']) {
             $host = new Host($answer['host_id']);
@@ -134,6 +154,34 @@ class MachineIdentity extends FOGBase
             }
         }
         return $answer;
+    }
+
+    /**
+     * Do the MACs of several hosts leave this host as an answer?
+     *
+     * The rule of boot and of the ordinary enrollment: the MACs name this
+     * host, or tie between it and others. A host that the MACs outvote is
+     * not an answer.
+     *
+     * @param int   $hostID the host the firmware names
+     * @param array $macs   the MACs the machine reported
+     *
+     * @return bool
+     */
+    private static function _macsAllow($hostID, array $macs)
+    {
+        // The lookup sets the host of the request, which is not ours to change.
+        $current = self::$Host;
+        // One form, and each MAC once: a MAC sent twice is not two votes.
+        $macs = array_unique(array_map('strtolower', str_replace('-', ':', $macs)));
+        try {
+            (new HostManager())->getHostByMacAddresses($macs, true);
+            return $hostID === (int)self::$Host->get('id');
+        } catch (MacTie $tie) {
+            return in_array($hostID, array_map('intval', $tie->hostIDs), true);
+        } finally {
+            self::$Host = $current;
+        }
     }
 
     /**
@@ -343,12 +391,13 @@ class MachineIdentity extends FOGBase
     /**
      * Combines the SMBIOS answer and the MAC answers into one host.
      *
-     * SMBIOS and a MAC that name different hosts are a conflict. The one
-     * exception is a host in $sharedHosts: its stored serial proves that it
-     * is a different machine, so its MAC is on a shared adapter. When
-     * SMBIOS names a host, such a MAC host is ignored and the firmware's
-     * host wins (forum 18319). Boot does the same in enforce and register
-     * mode.
+     * SMBIOS and a MAC that name different hosts are a conflict. One
+     * exception is a tie that SMBIOS settles ($tieSettled): the MACs name
+     * several hosts, and SMBIOS names one of them. The other exception is a
+     * host in $sharedHosts: its stored serial proves that it is a different
+     * machine, so its MAC is on a shared adapter. When SMBIOS names a host,
+     * such a MAC host is ignored and the firmware's host wins (forum 18319).
+     * Boot does the same in enforce and register mode.
      *
      * @param int|null $smbios      the host SMBIOS names, or null
      * @param bool     $ambiguous   whether SMBIOS matched several hosts
@@ -356,14 +405,19 @@ class MachineIdentity extends FOGBase
      * @param bool     $macClash    whether the reported serial contradicts
      *                              the MAC host's stored one (serialClash())
      * @param array    $sharedHosts the MAC host ids sharedAdapter() accepts
+     * @param bool     $tieSettled  whether the MACs and the reported serial
+     *                              both allow the SMBIOS host
      *
      * @return array [status => resolved|unresolved|conflict, host_id => int]
      */
-    public static function choose($smbios, $ambiguous, array $macHosts, $macClash = false, array $sharedHosts = [])
+    public static function choose($smbios, $ambiguous, array $macHosts, $macClash = false, array $sharedHosts = [], $tieSettled = false)
     {
         $macHosts = array_values(array_unique(array_map('intval', $macHosts)));
         if ($smbios) {
             $macHosts = array_values(array_diff($macHosts, array_map('intval', $sharedHosts)));
+        }
+        if ($smbios && $tieSettled && in_array((int)$smbios, $macHosts, true)) {
+            $macHosts = [(int)$smbios];
         }
         if ($ambiguous || count($macHosts) > 1
             || ($smbios && $macHosts && (int)$smbios !== $macHosts[0])
