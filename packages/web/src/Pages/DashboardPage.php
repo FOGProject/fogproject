@@ -292,6 +292,7 @@ class DashboardPage extends FOGPage
         self::_pluginUpdateNotice();
         self::_userTrackingRetentionNotice();
         self::_certExpiryNotice();
+        self::_twoMastersNotice();
         $SystemUptime = self::$FOGCore->systemUptime();
         $fields = [
             _('Web Server') => filter_input(
@@ -1101,6 +1102,99 @@ class DashboardPage extends FOGPage
                 _('Run the FOG installer, or run /opt/fog/pki/renewal-helper --zone web')
             ),
             $banner['level'],
+            true,
+            true
+        );
+    }
+    /**
+     * Warns that a storage group has two or more enabled master nodes (#4634).
+     *
+     * The rule is the one of StorageGroupManagement::_twoMastersWarning(). A
+     * user sees only the groups whose page they may open.
+     *
+     * @return void
+     */
+    private static function _twoMastersNotice()
+    {
+        if (!Authorization::can(
+            Authorization::resolvePagePermission('storagegroup', 'edit', false)
+        )) {
+            return;
+        }
+        try {
+            $query = self::$DB->link()->prepare(
+                'SELECT `ngID`, `ngName` FROM `nfsGroups` '
+                . 'INNER JOIN `nfsGroupMembers` ON `ngmGroupID` = `ngID` '
+                . "WHERE `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' "
+                . 'GROUP BY `ngID`, `ngName` HAVING COUNT(*) > 1 '
+                . 'ORDER BY `ngName`, `ngID`'
+            );
+            $query->execute();
+            $groups = $query->fetchAll(\PDO::FETCH_KEY_PAIR);
+        } catch (\Throwable $e) {
+            self::logFault(
+                'Storage groups with two master nodes not read: '
+                . $e->getMessage()
+            );
+            return;
+        }
+        $groups = array_filter(
+            $groups,
+            function ($id) {
+                return Authorization::objectInScope('storagegroup', $id);
+            },
+            ARRAY_FILTER_USE_KEY
+        );
+        $count = count($groups);
+        if ($count < 1) {
+            return;
+        }
+        if (1 === $count) {
+            $title = sprintf(
+                _('Storage group %s has more than one master node'),
+                \Initiator::e(reset($groups))
+            );
+            $text = _('New captures do not replace older copies in this storage group, so a computer can get an old image. With Require Verified, FOG refuses to deploy a new capture. The storage group needs one master node. Its page says what to check first.');
+            $sub = 'edit&id=' . key($groups);
+            $link = _('Open the storage group');
+        } else {
+            $title = sprintf(
+                ngettext(
+                    '%d storage group has more than one master node',
+                    '%d storage groups have more than one master node',
+                    $count
+                ),
+                $count
+            );
+            $names = implode(', ', array_slice($groups, 0, 5));
+            $others = $count - 5;
+            $text = (
+                $others > 0 ?
+                sprintf(
+                    ngettext(
+                        'Storage groups: %1$s and %2$d more.',
+                        'Storage groups: %1$s and %2$d more.',
+                        $others
+                    ),
+                    $names,
+                    $others
+                ) :
+                sprintf(_('Storage groups: %s.'), $names)
+            )
+                . ' '
+                . _('New captures do not replace older copies in these storage groups, so a computer can get an old image. With Require Verified, FOG refuses to deploy a new capture. Each storage group needs one master node. The page of each one says what to check first.');
+            $sub = 'list';
+            $link = _('Open Storage Groups');
+        }
+        self::displayAlert(
+            $title,
+            sprintf(
+                '%s <a href="?node=storagegroup&sub=%s"><b>%s</b></a>',
+                \Initiator::e($text),
+                $sub,
+                $link
+            ),
+            'warning',
             true,
             true
         );
