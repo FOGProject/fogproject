@@ -111,6 +111,8 @@ class Task extends TaskType
         'passreset' => 'taskPassreset',
         'isDebug' => 'taskIsDebug',
         'imageID' => 'taskImageID',
+        'waitingUuid' => 'taskWaitingUuid',
+        'waitingSerial' => 'taskWaitingSerial',
         'wol' => 'taskWOL',
         'bypassbitlocker' => 'taskBypassBitlocker',
         'diskselect' => 'taskDiskSelect',
@@ -189,6 +191,8 @@ class Task extends TaskType
     protected $databaseFieldsInsertOnly = [
         'readTokenHash',
         'reportTokenHash',
+        'waitingUuid',
+        'waitingSerial',
         'uploadTokenHash',
         // Only admission pins the store. Pool removal can clear a finished pin.
         'capturePathID',

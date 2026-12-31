@@ -30,6 +30,15 @@ namespace HostgetkeyTest;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 
+// The host-key issuance fixtures exercise ordinary, unbound deployments.
+class WaitingRoom
+{
+    public static function taskRefusal($task): string
+    {
+        return '';
+    }
+}
+
 // The lifetime comes from the real constant, so the boundary cases below
 // follow it if it changes.
 preg_match(

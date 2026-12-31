@@ -2371,7 +2371,7 @@ return [
             ],
         ],
         'tasks' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `tasks` ( `taskID` int(11) NOT NULL AUTO_INCREMENT, `taskName` varchar(250) NOT NULL DEFAULT \'\', `taskCreateTime` timestamp NOT NULL DEFAULT current_timestamp(), `taskCheckIn` datetime DEFAULT NULL, `taskHostID` int(11) DEFAULT NULL, `taskImageID` int(11) DEFAULT NULL, `taskStateID` int(11) NOT NULL, `taskIsDebug` mediumint(9) NOT NULL DEFAULT 0, `taskCreateBy` varchar(200) NOT NULL DEFAULT \'\', `taskForce` varchar(1) NOT NULL DEFAULT \'\', `taskScheduledStartTime` datetime DEFAULT NULL, `taskTypeID` mediumint(9) NOT NULL, `taskPCT` int(10) unsigned zerofill NOT NULL DEFAULT 0000000000, `taskBPM` varchar(250) NOT NULL DEFAULT \'\', `taskTimeElapsed` varchar(250) NOT NULL DEFAULT \'\', `taskTimeRemaining` varchar(250) NOT NULL DEFAULT \'\', `taskDataCopied` varchar(250) NOT NULL DEFAULT \'\', `taskPercentText` varchar(250) NOT NULL DEFAULT \'\', `taskDataTotal` varchar(250) NOT NULL DEFAULT \'\', `taskNFSGroupID` int(11) DEFAULT NULL, `taskNFSMemberID` int(11) DEFAULT NULL, `taskNFSFailures` char(1) NOT NULL DEFAULT \'\', `taskLastMemberID` int(11) DEFAULT NULL, `taskWOL` tinyint(1) NOT NULL DEFAULT 0, `taskPassreset` varchar(250) NOT NULL DEFAULT \'\', `taskShutdown` char(1) NOT NULL DEFAULT \'\', `taskBypassBitlocker` tinyint(1) NOT NULL DEFAULT 0, `taskDiskSelect` tinyint(1) NOT NULL DEFAULT 0, `taskStateChangedTime` datetime DEFAULT NULL, `taskMAC` varchar(17) NOT NULL DEFAULT \'\', `taskTokenHash` char(64) NOT NULL DEFAULT \'\', `taskMulticastSessionID` int(11) DEFAULT NULL, `taskLinkMbps` int(10) unsigned DEFAULT NULL, `taskReadTokenHash` char(64) NOT NULL DEFAULT \'\', `taskReportTokenHash` char(64) NOT NULL DEFAULT \'\', `taskFirmwareFirst` tinyint(1) NOT NULL DEFAULT 0, `taskBootIP` varchar(45) NOT NULL DEFAULT \'\', `taskBootTime` int(11) NOT NULL DEFAULT 0, `taskSecretsServed` tinyint(1) NOT NULL DEFAULT 0, `taskUploadTokenHash` char(64) NOT NULL DEFAULT \'\', `taskArchiveGeneration` int(11) DEFAULT NULL, `taskMaintenanceMode` varchar(16) DEFAULT NULL, `taskMaintenanceGrants` longtext DEFAULT NULL, `taskMaintenanceDeadline` datetime DEFAULT NULL, `taskMaintenanceResult` longtext DEFAULT NULL, `taskFirmwareBySetting` tinyint(1) NOT NULL DEFAULT 0, `taskFirmwareStage` tinyint(1) NOT NULL DEFAULT 0, `taskWimIndex` int(10) unsigned NOT NULL DEFAULT 0, `taskWimAppliedBytes` bigint(20) unsigned NOT NULL DEFAULT 0, `taskWimGeneration` int(10) unsigned NOT NULL DEFAULT 0, `taskWimEditionID` int(11) DEFAULT NULL, `taskCapturePathID` int(11) DEFAULT NULL, `taskFirmwareVerification` longtext DEFAULT NULL, `taskUploadIP` varchar(45) NOT NULL DEFAULT \'\', `taskCapturedSize` varchar(255) DEFAULT NULL, PRIMARY KEY (`taskID`), KEY `new_index` (`taskHostID`), KEY `new_index1` (`taskCheckIn`), KEY `new_index2` (`taskStateID`), KEY `new_index3` (`taskForce`), KEY `new_index4` (`taskTypeID`), KEY `new_index5` (`taskNFSGroupID`), KEY `new_index6` (`taskNFSMemberID`), KEY `new_index7` (`taskNFSFailures`), KEY `new_index8` (`taskLastMemberID`), KEY `idx_taskCreateTime` (`taskCreateTime`), KEY `fk_tasks_taskImageID` (`taskImageID`), KEY `idx_taskTokenHash` (`taskTokenHash`), KEY `taskMulticastSessionID` (`taskMulticastSessionID`), KEY `fk_tasks_taskWimEditionID` (`taskWimEditionID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `tasks` ( `taskID` int(11) NOT NULL AUTO_INCREMENT, `taskName` varchar(250) NOT NULL DEFAULT \'\', `taskCreateTime` timestamp NOT NULL DEFAULT current_timestamp(), `taskCheckIn` datetime DEFAULT NULL, `taskHostID` int(11) DEFAULT NULL, `taskImageID` int(11) DEFAULT NULL, `taskStateID` int(11) NOT NULL, `taskIsDebug` mediumint(9) NOT NULL DEFAULT 0, `taskCreateBy` varchar(200) NOT NULL DEFAULT \'\', `taskForce` varchar(1) NOT NULL DEFAULT \'\', `taskScheduledStartTime` datetime DEFAULT NULL, `taskTypeID` mediumint(9) NOT NULL, `taskPCT` int(10) unsigned zerofill NOT NULL DEFAULT 0000000000, `taskBPM` varchar(250) NOT NULL DEFAULT \'\', `taskTimeElapsed` varchar(250) NOT NULL DEFAULT \'\', `taskTimeRemaining` varchar(250) NOT NULL DEFAULT \'\', `taskDataCopied` varchar(250) NOT NULL DEFAULT \'\', `taskPercentText` varchar(250) NOT NULL DEFAULT \'\', `taskDataTotal` varchar(250) NOT NULL DEFAULT \'\', `taskNFSGroupID` int(11) DEFAULT NULL, `taskNFSMemberID` int(11) DEFAULT NULL, `taskNFSFailures` char(1) NOT NULL DEFAULT \'\', `taskLastMemberID` int(11) DEFAULT NULL, `taskWOL` tinyint(1) NOT NULL DEFAULT 0, `taskPassreset` varchar(250) NOT NULL DEFAULT \'\', `taskShutdown` char(1) NOT NULL DEFAULT \'\', `taskBypassBitlocker` tinyint(1) NOT NULL DEFAULT 0, `taskDiskSelect` tinyint(1) NOT NULL DEFAULT 0, `taskStateChangedTime` datetime DEFAULT NULL, `taskMAC` varchar(17) NOT NULL DEFAULT \'\', `taskTokenHash` char(64) NOT NULL DEFAULT \'\', `taskMulticastSessionID` int(11) DEFAULT NULL, `taskLinkMbps` int(10) unsigned DEFAULT NULL, `taskReadTokenHash` char(64) NOT NULL DEFAULT \'\', `taskReportTokenHash` char(64) NOT NULL DEFAULT \'\', `taskFirmwareFirst` tinyint(1) NOT NULL DEFAULT 0, `taskBootIP` varchar(45) NOT NULL DEFAULT \'\', `taskBootTime` int(11) NOT NULL DEFAULT 0, `taskSecretsServed` tinyint(1) NOT NULL DEFAULT 0, `taskUploadTokenHash` char(64) NOT NULL DEFAULT \'\', `taskArchiveGeneration` int(11) DEFAULT NULL, `taskMaintenanceMode` varchar(16) DEFAULT NULL, `taskMaintenanceGrants` longtext DEFAULT NULL, `taskMaintenanceDeadline` datetime DEFAULT NULL, `taskMaintenanceResult` longtext DEFAULT NULL, `taskFirmwareBySetting` tinyint(1) NOT NULL DEFAULT 0, `taskFirmwareStage` tinyint(1) NOT NULL DEFAULT 0, `taskWimIndex` int(10) unsigned NOT NULL DEFAULT 0, `taskWimAppliedBytes` bigint(20) unsigned NOT NULL DEFAULT 0, `taskWimGeneration` int(10) unsigned NOT NULL DEFAULT 0, `taskWimEditionID` int(11) DEFAULT NULL, `taskCapturePathID` int(11) DEFAULT NULL, `taskFirmwareVerification` longtext DEFAULT NULL, `taskUploadIP` varchar(45) NOT NULL DEFAULT \'\', `taskCapturedSize` varchar(255) DEFAULT NULL, `taskWaitingUuid` varchar(255) DEFAULT NULL, `taskWaitingSerial` varchar(255) DEFAULT NULL, PRIMARY KEY (`taskID`), KEY `new_index` (`taskHostID`), KEY `new_index1` (`taskCheckIn`), KEY `new_index2` (`taskStateID`), KEY `new_index3` (`taskForce`), KEY `new_index4` (`taskTypeID`), KEY `new_index5` (`taskNFSGroupID`), KEY `new_index6` (`taskNFSMemberID`), KEY `new_index7` (`taskNFSFailures`), KEY `new_index8` (`taskLastMemberID`), KEY `idx_taskCreateTime` (`taskCreateTime`), KEY `fk_tasks_taskImageID` (`taskImageID`), KEY `idx_taskTokenHash` (`taskTokenHash`), KEY `taskMulticastSessionID` (`taskMulticastSessionID`), KEY `fk_tasks_taskWimEditionID` (`taskWimEditionID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'taskID' => 'int(11) NOT NULL',
                 'taskName' => 'varchar(250) NOT NULL DEFAULT \'\'',
@@ -2428,6 +2428,8 @@ return [
                 'taskFirmwareVerification' => 'longtext DEFAULT NULL',
                 'taskUploadIP' => 'varchar(45) NOT NULL DEFAULT \'\'',
                 'taskCapturedSize' => 'varchar(255) DEFAULT NULL',
+                'taskWaitingUuid' => 'varchar(255) DEFAULT NULL',
+                'taskWaitingSerial' => 'varchar(255) DEFAULT NULL',
             ],
         ],
         'taskStates' => [
@@ -2528,6 +2530,44 @@ return [
                 'utCreatedBy' => 'varchar(30) NOT NULL DEFAULT \'\'',
                 'utIP' => 'varchar(50) NOT NULL DEFAULT \'\'',
                 'utHostName' => 'varchar(16) NOT NULL DEFAULT \'\'',
+            ],
+        ],
+        'waitingRoomJoinRate' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `waitingRoomJoinRate` ( `roomID` int(11) NOT NULL, `bucket` bigint(20) NOT NULL, `sourceAddress` varchar(45) NOT NULL, `attempts` int(11) NOT NULL, PRIMARY KEY (`roomID`,`bucket`,`sourceAddress`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci',
+            'columns' => [
+                'roomID' => 'int(11) NOT NULL',
+                'bucket' => 'bigint(20) NOT NULL',
+                'sourceAddress' => 'varchar(45) NOT NULL',
+                'attempts' => 'int(11) NOT NULL',
+            ],
+        ],
+        'waitingRooms' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `waitingRooms` ( `id` int(11) NOT NULL AUTO_INCREMENT, `siteID` int(11) NOT NULL, `activeSite` int(11) DEFAULT NULL, `createdBy` int(11) NOT NULL, `endsAt` bigint(20) NOT NULL, `closedAt` bigint(20) NOT NULL DEFAULT 0, `signIn` tinyint(1) NOT NULL DEFAULT 1, PRIMARY KEY (`id`), UNIQUE KEY `activeSite` (`activeSite`), KEY `closedAt` (`closedAt`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci',
+            'columns' => [
+                'id' => 'int(11) NOT NULL',
+                'siteID' => 'int(11) NOT NULL',
+                'activeSite' => 'int(11) DEFAULT NULL',
+                'createdBy' => 'int(11) NOT NULL',
+                'endsAt' => 'bigint(20) NOT NULL',
+                'closedAt' => 'bigint(20) NOT NULL DEFAULT 0',
+                'signIn' => 'tinyint(1) NOT NULL DEFAULT 1',
+            ],
+        ],
+        'waitingRoomSessions' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `waitingRoomSessions` ( `roomID` int(11) NOT NULL, `hostID` int(11) NOT NULL, `bootMac` char(17) NOT NULL, `uuid` varchar(255) NOT NULL, `serialNumber` varchar(255) NOT NULL, `tokenHash` char(64) NOT NULL, `joinedAt` bigint(20) NOT NULL, `lastSeen` bigint(20) NOT NULL, `staleAt` bigint(20) NOT NULL, `sequence` int(10) unsigned NOT NULL DEFAULT 0, `conflicted` tinyint(1) NOT NULL DEFAULT 0, `taskID` int(11) NOT NULL DEFAULT 0, PRIMARY KEY (`roomID`,`hostID`), UNIQUE KEY `tokenHash` (`tokenHash`), KEY `hostID` (`hostID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci',
+            'columns' => [
+                'roomID' => 'int(11) NOT NULL',
+                'hostID' => 'int(11) NOT NULL',
+                'bootMac' => 'char(17) NOT NULL',
+                'uuid' => 'varchar(255) NOT NULL',
+                'serialNumber' => 'varchar(255) NOT NULL',
+                'tokenHash' => 'char(64) NOT NULL',
+                'joinedAt' => 'bigint(20) NOT NULL',
+                'lastSeen' => 'bigint(20) NOT NULL',
+                'staleAt' => 'bigint(20) NOT NULL',
+                'sequence' => 'int(10) unsigned NOT NULL DEFAULT 0',
+                'conflicted' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'taskID' => 'int(11) NOT NULL DEFAULT 0',
             ],
         ],
         'webhookAttempts' => [

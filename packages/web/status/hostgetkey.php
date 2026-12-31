@@ -13,6 +13,7 @@
 
 use FOG\Agent\MachineIdentity;
 use FOG\Base\FOGCore;
+use FOG\TaskHandling\WaitingRoom;
 
 /**
  * Hostgetkey returns the host token for hostinfo getting
@@ -68,6 +69,10 @@ try {
      */
     if (!FOGCore::hostKeySourceAllowed(filter_input(INPUT_SERVER, 'REMOTE_ADDR'))) {
         throw new \Exception(_('Invalid Tasking'));
+    }
+    $refusal = WaitingRoom::taskRefusal(FOGCore::$Host->get('task'));
+    if ($refusal !== '') {
+        throw new \RuntimeException($refusal);
     }
     /*
      * A token is single use and short lived. Mint a new one every time and

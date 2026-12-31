@@ -14,6 +14,7 @@
 namespace FOG\Service;
 
 use FOG\Audit\Retention;
+use FOG\TaskHandling\WaitingRoom;
 
 /**
  * Ages out the tables that record what happened.
@@ -267,6 +268,9 @@ class RetentionRunner extends FOGService
             return;
         }
         try {
+            if (WaitingRoom::enabled()) {
+                WaitingRoom::prune();
+            }
             $removed = Retention::sweep();
         } catch (\Throwable $e) {
             // Throwable, not Exception: the registry is extensible by a

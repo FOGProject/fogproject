@@ -1710,6 +1710,20 @@ function Get-FogRefusalText {
 hostgetkey.php, then hostinfo.php: the task's values and its tokens. With a
 boot token, winpe/taskinfo.php alone.
 #>
+function Add-FogTaskHardware {
+    param([System.Collections.IDictionary]$Fields)
+    if ($null -eq $script:FogTaskHardware) {
+        $system = Get-CimInstance Win32_ComputerSystemProduct -ErrorAction SilentlyContinue
+        $script:FogTaskHardware = @{
+            waiting_uuid = [string]$system.UUID
+            waiting_serial = [string]$system.IdentifyingNumber
+        }
+    }
+    foreach ($field in $script:FogTaskHardware.Keys) {
+        $Fields[$field] = $script:FogTaskHardware[$field]
+    }
+}
+
 function Get-FogTaskInfo {
     if ('' -ne $script:FogBootToken) {
         # A lost answer is asked for again: until the check-in, the server
@@ -1724,7 +1738,9 @@ function Get-FogTaskInfo {
         Stop-FogTask "The server refused this task: $(Get-FogRefusalText $a.Body)" -NoReport
     }
     for ($try = 1; $try -le 3; $try++) {
-        $key = Invoke-FogForm 'status/hostgetkey.php' ([ordered]@{ mac = $script:FogMacs })
+        $keyFields = [ordered]@{ mac = $script:FogMacs }
+        Add-FogTaskHardware $keyFields
+        $key = Invoke-FogForm 'status/hostgetkey.php' $keyFields
         $hostKey = ([string]$key.Body).Trim()
         if ($hostKey -notmatch '\A[0-9a-f]{128}\z') {
             Write-FogLog "  hostgetkey.php: $hostKey"
@@ -1735,6 +1751,7 @@ function Get-FogTaskInfo {
             Stop-FogTask "The server gave no host key: $hostKey"
         }
         $fields = New-FogTaskInfoFields $script:FogMacs $hostKey $script:FogBoot
+        Add-FogTaskHardware $fields
         $a = Invoke-FogForm 'service/hostinfo.php' $fields 120 1
         $info = ConvertFrom-FogHostInfo $a.Body
         if ($info.Count -gt 0 -and $info.ContainsKey('type')) {
@@ -1747,6 +1764,7 @@ function Get-FogTaskInfo {
 function Invoke-FogCheckIn {
     param([string]$Type)
     $f = [ordered]@{ mac = $script:FogMacs; type = $Type; engine = 'wim'; winpever = $script:FogProtocol }
+    Add-FogTaskHardware $f
     Add-FogBootToken $f
     # The task this script has the tokens for. The server refuses another one.
     $f['taskid'] = [string]$script:FogInfo['fogtaskid']

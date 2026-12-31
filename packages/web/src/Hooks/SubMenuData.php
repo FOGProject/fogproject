@@ -143,6 +143,9 @@ class SubMenuData extends Hook
                     'activesnapins' => _('Active Snapin Tasks'),
                     'activescheduled' => _('Scheduled Tasks'),
                 ];
+                if (\FOG\TaskHandling\WaitingRoom::enabled()) {
+                    $arguments['menu']['waitingroom'] = _('Waiting Room');
+                }
                 break;
             case 'image':
             case 'storagenode':

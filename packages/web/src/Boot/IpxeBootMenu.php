@@ -13,6 +13,8 @@
 
 namespace FOG\Boot;
 
+use FOG\TaskHandling\WaitingRoom;
+
 use FOG\Agent\MachineIdentity;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
@@ -166,6 +168,7 @@ class IpxeBootMenu extends BootMenuBase
      * @var string
      */
     private $_web;
+    private $_waitingKernel;
     /**
      * The kernel line's web= address and bare pin, from FosTlsPin::kernelWeb()
      * (#2906). A WIM task's transport guard reads them (#3029).
@@ -1042,7 +1045,10 @@ class IpxeBootMenu extends BootMenuBase
         if (self::$Host->isValid()) {
             // The machine behind the MAC of a temporary firmware host may be
             // a registered one, so its identity is not stored there either.
-            if (!self::$Host->isMaintenanceOnly()) {
+            if (!self::$Host->isMaintenanceOnly()
+                && !self::hasRequestParam('waitingRoom')
+                && (!WaitingRoom::enabled() || (int)(WaitingRoom::roomForHost(self::$Host)['signIn'] ?? 1) === 1)
+            ) {
                 self::_recordBootIdentifiers();
             }
             // getItem(), not indiv(): a miss answers null rather than
@@ -1351,6 +1357,17 @@ class IpxeBootMenu extends BootMenuBase
             $this->_storage,
             self::_reachedOverIpv6() ? ' ipv6boot=1' : ''
         );
+        $this->_waitingKernel = sprintf(
+            'kernel %s initrd=%s root=/dev/ram0 rw ramdisk_size=%s web=%s%s '
+            . 'rootfstype=ext4 consoleblank=0 mode=waitingroom mdraid=false raid=noautodetect '
+            . 'rdinit=/bin/fog.waiting-init init=/bin/fog.waiting-init%s',
+            $kernelTarget,
+            basename($initrd),
+            $ramsize,
+            $kernelWeb,
+            $kernelPin,
+            self::_reachedOverIpv6() ? ' ipv6boot=1' : ''
+        );
         // _initrd is the plain `imgfetch <name>` line in every case. With a
         // node, the node attempt is its own field that takes the line's place
         // (see _initrdLine()), so there is exactly one image for the init
@@ -1385,6 +1402,14 @@ class IpxeBootMenu extends BootMenuBase
             $this->_defaultChoice
         );
         $this->_ipxeLog();
+        if (self::hasRequestParam('waitingRoom')) {
+            if (self::hasRequestParam('username')) {
+                $this->verifyCreds();
+            } else {
+                $this->_waitingRoom();
+            }
+            return;
+        }
         if (self::hasRequestParam('archiveBoot')) {
             $token = self::requestParam('archiveBoot');
             $this->_bootPxeArchive(is_string($token) ? $token : '');
@@ -5266,6 +5291,10 @@ class IpxeBootMenu extends BootMenuBase
             $this->_signedInName = (string)$tmpUser->get('name');
             self::$HookManager
                 ->processEvent('ALTERNATE_LOGIN_BOOT_MENU_PARAMS');
+            if (self::hasRequestParam('waitingRoom')) {
+                $this->_waitingRoom((int)$tmpUser->get('id'));
+                return;
+            }
             if ($advLogin && self::hasRequestParam('advLog') && self::requestParam('advLog')) {
                 $this->advLogin();
             }
@@ -5389,6 +5418,53 @@ class IpxeBootMenu extends BootMenuBase
             );
         }
     }
+    /** Admit a registered computer or show the existing console sign-in. */
+    private function _waitingRoom(?int $userID = null): void
+    {
+        if (!WaitingRoom::enabled()) {
+            $this->_say('waitingRoomDisabled', ['echo The Waiting Room is disabled.']);
+            return;
+        }
+        if ($this->_refuseNotVisible(WaitingRoom::MENU) || $this->_refuseMenuPassword(WaitingRoom::MENU)) {
+            return;
+        }
+        try {
+            if (!self::$Host->isValid() || self::$Host->get('pending')
+                || self::$Host->isMaintenanceOnly()) {
+                throw new \RuntimeException(_('Use the native FOG registration menu before entering the Waiting Room.'));
+            }
+            if (self::$Host->get('task')->isValid()) {
+                throw new \RuntimeException(_('This host already has a task.'));
+            }
+            $room = WaitingRoom::roomForHost(self::$Host);
+            if (!$room) {
+                throw new \RuntimeException(_('No Waiting Room is open for this host site.'));
+            }
+            if ((int)$room['signIn'] && $userID === null) {
+                $params = ['param waitingRoom 1', 'param username ${username}', 'param password ${password}'];
+                $this->_parseMe(['waitingRoomLogin' => array_merge(
+                    ['login'],
+                    $this->_chainParams($params, true, true)
+                )]);
+                return;
+            }
+            $mac = self::_postedMac();
+            $session = WaitingRoom::join(self::$Host, self::_requestedIdentity(), $mac,
+                (string)filter_input(INPUT_SERVER, 'REMOTE_ADDR'), $userID);
+            $this->_parseMe(['waitingRoom' => array_merge(
+                ['clear username', 'clear password'],
+                $this->_kernelLines(sprintf('%s waitingtoken=%s waitingmac=%s waitingseconds=%d',
+                    $this->_waitingKernel, $session['token'], $mac, $session['remaining'])),
+                [$this->_initrdLine(), 'boot']
+            )]);
+        } catch (\RuntimeException $error) {
+            $this->_say('waitingRoomRefused', ['echo ' . self::_setSafe($error->getMessage())]);
+        } catch (\Throwable $error) {
+            self::logFault('Could not admit a computer to the Waiting Room: ' . self::shortName($error));
+            $this->_say('waitingRoomFailed', ['echo The Waiting Room could not be reached.']);
+        }
+    }
+
     /**
      * Select a source after the console login and host checks.
      */
@@ -5957,6 +6033,12 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _menuScript($option, $type, array $Send)
     {
+        if (WaitingRoom::MENU === $option->name) {
+            return array_merge($Send,
+                str_replace(['goto bootlogin', 'goto bootme'], 'goto waitingroom-chain',
+                    $this->_chainParams(['param waitingRoom 1'], false)),
+                [':waitingroom-chain', $this->_bootChain(true)]);
+        }
         // A WinPE entry (#2914) boots wimboot with the media's three files;
         // its Parameters are not used. _filterMenus() has already dropped an
         // entry whose media is missing or incomplete, and every ARM entry.
@@ -6364,6 +6446,9 @@ class IpxeBootMenu extends BootMenuBase
     private function _filterMenus($Menus)
     {
         $hide = [];
+        if (!WaitingRoom::enabled()) {
+            $hide[] = WaitingRoom::MENU;
+        }
         /**
          * "Enroll Secure Boot Key (MOK attended setup)" and its unattended
          * sibling are both meaningless on a legacy BIOS boot: there is no
@@ -8428,6 +8513,11 @@ class IpxeBootMenu extends BootMenuBase
             $ids[$field] = $read($field);
         }
         return $ids;
+    }
+
+    protected function waitingRoomHardware(): array
+    {
+        return self::_requestedIdentity();
     }
     /**
      * The usable memory serials this request carries, as one log fragment.

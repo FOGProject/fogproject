@@ -15,6 +15,7 @@ use FOG\Agent\DirectoryJoin;
 use FOG\Agent\MachineIdentity;
 use FOG\Base\FOGCore;
 use FOG\Boot\BootMenuBase;
+use FOG\TaskHandling\WaitingRoom;
 use FOG\Boot\WinpeConfig;
 use FOG\Exception\DeployRefused;
 use FOG\Items\MulticastSession;
@@ -72,6 +73,10 @@ try {
     // on the kernel line and gets nothing here for its MAC (#3146).
     if (FOGCore::$Host->isMaintenanceOnly() || !$Task->isValid()) {
         throw new \Exception(_('Invalid tasking!'));
+    }
+    $refusal = WaitingRoom::taskRefusal($Task);
+    if ($refusal !== '') {
+        throw new DeployRefused($refusal);
     }
     $hosttoken = filter_input(INPUT_POST, 'hosttoken');
     if (!$hosttoken) {

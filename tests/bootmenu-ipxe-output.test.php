@@ -714,6 +714,30 @@ foreach ([
     ];
 }
 $checks = [
+    'Waiting Room is hidden on an unconfigured Core' => [
+        'scenario' => [
+            'request' => ['arch' => 'x86_64', 'platform' => 'bios'],
+            'extraItems' => ['fog.waitingroom' => 2],
+        ],
+        'refuteLine' => ['param waitingRoom 1', 'Fatal error'],
+    ],
+    'Waiting Room chains to admission before deciding whether to ask for a login' => [
+        'scenario' => [
+            'request' => ['arch' => 'x86_64', 'platform' => 'efi'],
+            'settings' => ['FOG_WAITING_ROOM_ENABLED' => '1'],
+            'extraItems' => ['fog.waitingroom' => 2],
+        ],
+        'expectLine' => ['param waitingRoom 1', ':waitingroom-chain'],
+        'refuteLine' => ['waitingtoken=', 'Fatal error'],
+    ],
+    'unregistered Waiting Room clients receive the registration hint' => [
+        'scenario' => [
+            'request' => ['arch' => 'x86_64', 'platform' => 'bios', 'waitingRoom' => '1'],
+            'settings' => ['FOG_WAITING_ROOM_ENABLED' => '1'],
+        ],
+        'expectLine' => ['Use the native FOG registration menu'],
+        'refuteLine' => ['waitingtoken=', 'Fatal error'],
+    ],
     'a stored WIM task refuses the FOS chain' => [
         'scenario' => $wimDeploy,
         'expectLine' => [$httpsBoot],
