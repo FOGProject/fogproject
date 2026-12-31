@@ -19,6 +19,7 @@ use FOG\Items\Site;
 use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\Managers\HostManager;
+use FOG\Net\ReportToken;
 
 final class WaitingRoom extends FOGBase
 {
@@ -443,5 +444,13 @@ final class WaitingRoom extends FOGBase
             }
         }
         return '';
+    }
+
+    public static function reportRefusal(Task $task, string $token): string
+    {
+        if ((string)$task->get('waitingUuid') === '' && (string)$task->get('waitingSerial') === '') {
+            return '';
+        }
+        return ReportToken::refusalForHash((string)$task->get('reportTokenHash'), $token);
     }
 }

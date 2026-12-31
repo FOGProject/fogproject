@@ -1561,6 +1561,9 @@ function Send-FogReport {
     param([string]$Type, [string]$Text)
     $f = [ordered]@{ mac = $script:FogMacs; type = $Type; script = 'fogwinpe'; text = $Text }
     Add-FogBootToken $f
+    if ($script:FogInfo -and $script:FogInfo['fogreporttoken']) {
+        $f['fogreporttoken'] = $script:FogInfo['fogreporttoken']
+    }
     if ('' -ne $script:FogTaskID) {
         $f['taskid'] = $script:FogTaskID
     }

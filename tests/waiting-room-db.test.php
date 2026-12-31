@@ -111,6 +111,12 @@ $t->check('only committed queue tells FOS to reboot', WaitingRoom::poll($anonymo
 $t->check('matching hardware can start', WaitingRoom::taskRefusal($task, $ids) === '');
 $t->check('missing hardware fails closed', WaitingRoom::taskRefusal($task, []) !== '');
 $t->check('matching UUID with conflicting serial fails', WaitingRoom::taskRefusal($task, ['sysserial' => 'other'] + $ids) !== '');
+$report = str_repeat('a', 64);
+$t->check('a bound task rejects a report before server admission', WaitingRoom::reportRefusal($task, $report) !== '');
+$task->set('reportTokenHash', hash('sha256', $report));
+$t->check('a bound task accepts only its issued report token', WaitingRoom::reportRefusal($task, $report) === ''
+    && WaitingRoom::reportRefusal($task, '') !== ''
+    && WaitingRoom::reportRefusal($task, str_repeat('b', 64)) !== '');
 $t->check('competing claim is refused', $refused(static function () use ($ids, $mac, $address) {
     WaitingRoom::join(new Host(10), $ids, $mac, $address, null);
 }));

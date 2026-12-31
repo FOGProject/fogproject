@@ -19,6 +19,7 @@ use FOG\Boot\UbootTftpSync;
 use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
+use FOG\Net\ReportToken;
 use FOG\Service\NodeWrites;
 use FOG\Util\FirmwareAfterDeploy;
 use FOG\Util\WimEdition;
@@ -204,6 +205,13 @@ class TaskError extends FOGBase
                     )
                 );
             }
+            // A refused Waiting Room boot has never received a report token
+            // for the pending deployment and cannot fail it by reporting.
+            $report = ReportToken::posted();
+            $refusal = WaitingRoom::reportRefusal($Task, $report);
+            if ($refusal !== '') {
+                throw new \RuntimeException($refusal);
+            }
             // "<MAC> (unregistered)" for a hostless task, the host name
             // otherwise.
             $label = BootToken::label($Task, self::$Host);
@@ -221,7 +229,7 @@ class TaskError extends FOGBase
             // A task that ended after it was read above is the case of the
             // check above: there is no active task to report on (#3436).
             if (TaskLog::TYPE_ERROR === $type
-                && !self::_markFailed($Task)
+                && !self::_markFailed($Task, $report)
             ) {
                 throw new \Exception(_('No active task found for this host'));
             }
@@ -488,7 +496,7 @@ class TaskError extends FOGBase
      *
      * @return bool False when the task had already ended (#3436).
      */
-    private static function _markFailed($Task)
+    private static function _markFailed($Task, string $report)
     {
         $failed = TaskState::getFailedState();
         if (!(new TaskState($failed))->isValid()) {
@@ -502,7 +510,12 @@ class TaskError extends FOGBase
         // The save and the task.failed webhook event are one transaction
         // (ADR 0051 section 6), for every task type: the event is the task
         // outcome, not the imaging notification.
-        $ended = $Task->endOnce($failed, Outbox::TASK_FAILED);
+        $ended = $Task->endOnce($failed, Outbox::TASK_FAILED, [], static function () use ($Task, $report): void {
+            $refusal = WaitingRoom::reportRefusal($Task, $report);
+            if ($refusal !== '') {
+                throw new \RuntimeException($refusal);
+            }
+        });
         if (false === $ended) {
             return false;
         }
