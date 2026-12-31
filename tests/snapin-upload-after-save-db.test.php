@@ -1133,4 +1133,56 @@ foreach ($uploads as $how => list($fail, $throws, $taken, $cause)) {
     );
 }
 
+// w) A line says "remains" only when the node shows the file, else "can
+// remain" (#4503). Unconfirmed: the file is not listed and isGone() cannot say.
+$aside = $dest . '.fogold-0123456789ab';
+$tmp = $dest . '.fogupload-0123456789ab';
+// $node is the page's global by now, so the storage node has its own name.
+$supNode = new \FOG\Items\StorageNode();
+$supNode->set('name', 'sup-node');
+$statics = [
+    'the temporary file' => [$tmp, static function () use ($supNode, $tmp) {
+        \FOG\Items\Snapin::removeUploadTemp($supNode, $tmp);
+    }],
+    'the replaced file' => [$aside, static function () use ($supNode, $aside) {
+        \FOG\Items\Snapin::removeReplacedFile($supNode, $aside);
+    }],
+    'the kept upload' => [$tmp, static function () use ($supNode, $tmp) {
+        \FOG\Items\Snapin::logKeptUpload($supNode, $tmp, 'why');
+    }],
+    'the file not put back' => [$aside, static function () use ($supNode, $aside, $dest) {
+        \FOG\Items\Snapin::restoreReplacedFile($supNode, $aside, $dest);
+    }],
+];
+foreach ($statics as $which => list($path, $call)) {
+    foreach (['it remains at ' => true, 'it can remain at ' => false] as $words => $there) {
+        $ssh = new SupSsh();
+        $ssh->files = $there ? [$path] : [];
+        $ssh->fail = ['unlinkFile', 'isGone', 'rename:.fogold-'];
+        FogTestHarness::setStatic('FOGBase', 'FOGSSH', $ssh);
+        $lines = FogTestHarness::errorLogOf($call);
+        $t->check(
+            "w) $which: '" . trim($words) . "' [" . implode(' | ', $lines) . ']',
+            1 === count($lines) && false !== strpos($lines[0], $words . $path)
+        );
+    }
+}
+
+// x) FOG cannot check who names the file after the save: the line does not say
+// that another snapin does.
+supSeed($pdo);
+$post = supGeneralPost();
+$ssh = new SupSsh();
+$ssh->files = [$dest];
+$ssh->onRename = $noRead;
+$lines = FogTestHarness::errorLogOf(static function () use ($post, $ssh) {
+    supPost($post, 'b.sh', $ssh);
+});
+$pdo->exec('RENAME TABLE `nfsGroupMembersGone` TO `nfsGroupMembers`');
+$lines = array_values(preg_grep('/uploaded snapin file/', $lines));
+$t->check(
+    'x) a failed check: the line says that FOG could not check [' . implode(' | ', $lines) . ']',
+    1 === count($lines) && false !== strpos($lines[0], 'another snapin names the file, or FOG could not check')
+);
+
 $t->finish();

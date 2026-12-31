@@ -2015,7 +2015,8 @@ class SnapinManagement extends FOGPage
                 Snapin::logKeptUpload(
                     $pending['node'],
                     $tmp,
-                    $taken ? 'another snapin names the file' : 'the rename answered false'
+                    // fileNamedAtLocation() answers true when its read fails.
+                    $taken ? 'another snapin names the file, or FOG could not check' : 'the rename answered false'
                 );
                 // Put the original back; the row is saved, so the failure
                 // is still reported, naming the uploaded file -- and the

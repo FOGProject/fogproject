@@ -1141,9 +1141,9 @@ class Snapin extends FOGController
         error_log(
             sprintf(
                 'FOG: the temporary file of a snapin upload could not be removed'
-                . ' from the storage node %s: it remains at %s%s',
+                . ' from the storage node %s: %s%s',
                 $StorageNode->get('name'),
-                $tmp,
+                FOGSSH::remainsText(self::$FOGSSH, $tmp),
                 '' === $why ? '' : ': ' . $why
             )
         );
@@ -1170,9 +1170,9 @@ class Snapin extends FOGController
         error_log(
             sprintf(
                 'FOG: a replaced snapin file could not be removed from the'
-                . ' storage node %s: it remains at %s: %s',
+                . ' storage node %s: %s: %s',
                 $StorageNode->get('name'),
-                $aside,
+                FOGSSH::remainsText(self::$FOGSSH, $aside),
                 $why
             )
         );
@@ -1189,19 +1189,15 @@ class Snapin extends FOGController
      */
     public static function logKeptUpload($StorageNode, string $tmp, string $why): void
     {
-        try {
-            if (self::$FOGSSH->isGone($tmp)) {
-                return;
-            }
-        } catch (\Throwable $e) {
-            // Not known to be gone, so it is logged.
+        if (FOGSSH::knownGone(self::$FOGSSH, $tmp)) {
+            return;
         }
         error_log(
             sprintf(
                 'FOG: an uploaded snapin file could not be moved into place on'
-                . ' the storage node %s: it remains at %s: %s',
+                . ' the storage node %s: %s: %s',
                 $StorageNode->get('name'),
-                $tmp,
+                FOGSSH::remainsText(self::$FOGSSH, $tmp),
                 $why
             )
         );
@@ -1221,37 +1217,14 @@ class Snapin extends FOGController
      */
     public static function moveAside($StorageNode, string $dest, string $aside): bool
     {
-        try {
-            if (self::$FOGSSH->sftp_rename($dest, $aside)) {
-                return true;
+        return FOGSSH::moveAside(
+            self::$FOGSSH,
+            $dest,
+            $aside,
+            static function (string $why) use ($StorageNode, $aside, $dest): void {
+                self::restoreAfterThrow($StorageNode, $aside, $dest, $why);
             }
-        } catch (\Throwable $e) {
-            self::_undoMoveAside($StorageNode, $aside, $dest, $e->getMessage());
-            throw $e;
-        }
-        self::_undoMoveAside($StorageNode, $aside, $dest, 'the move aside answered false');
-        return false;
-    }
-    /**
-     * After a failed move aside: nothing to do when the file is not at $aside.
-     *
-     * @param object $StorageNode the node the file is on
-     * @param string $aside       the path the move named
-     * @param string $dest        the path the row names
-     * @param string $why         the cause
-     *
-     * @return void
-     */
-    private static function _undoMoveAside($StorageNode, string $aside, string $dest, string $why): void
-    {
-        try {
-            if (self::$FOGSSH->isGone($aside)) {
-                return;
-            }
-        } catch (\Throwable $e) {
-            // Not known, so the file can be there.
-        }
-        self::restoreAfterThrow($StorageNode, $aside, $dest, $why);
+        );
     }
     /**
      * Renames the old file that was moved aside back to its name, on the open
@@ -1315,9 +1288,9 @@ class Snapin extends FOGController
         error_log(
             sprintf(
                 'FOG: the replaced snapin file could not be put back on the'
-                . ' storage node %s: it remains at %s, expected at %s: %s',
+                . ' storage node %s: %s, expected at %s: %s',
                 $StorageNode->get('name'),
-                $aside,
+                FOGSSH::remainsText(self::$FOGSSH, $aside),
                 $dest,
                 $why
             )

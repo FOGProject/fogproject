@@ -491,9 +491,9 @@ class BootFileMirror extends FOGBase
             if (null !== $why) {
                 error_log(sprintf(
                     'FOG: a temporary boot file could not be removed from the'
-                    . ' storage node %s: it remains at %s: %s',
+                    . ' storage node %s: %s: %s',
                     $ssh->host,
-                    $tmp,
+                    FOGSSH::remainsText($ssh, $tmp),
                     $why
                 ));
             }
@@ -533,14 +533,10 @@ class BootFileMirror extends FOGBase
                 $aside = $dest . '.fogold-' . bin2hex(random_bytes(6));
                 // A move that the node made and then reported as failed is
                 // undone, so the boot name is not left empty.
-                try {
-                    $movedAside = $ssh->sftp_rename($dest, $aside);
-                } catch (\Throwable $e) {
-                    self::_undoMoveAside($ssh, $aside, $dest, $e->getMessage());
-                    throw $e;
-                }
-                if (!$movedAside) {
-                    self::_undoMoveAside($ssh, $aside, $dest, 'the move aside answered false');
+                $undo = static function (string $why) use ($ssh, $aside, $dest): void {
+                    self::_restoreAfterThrow($ssh, $aside, $dest, $why);
+                };
+                if (!FOGSSH::moveAside($ssh, $dest, $aside, $undo)) {
                     throw $fail;
                 }
             }
@@ -599,9 +595,9 @@ class BootFileMirror extends FOGBase
         }
         error_log(sprintf(
             'FOG: a replaced boot file could not be removed from the storage'
-            . ' node %s: it remains at %s: %s',
+            . ' node %s: %s: %s',
             $ssh->host,
-            $aside,
+            FOGSSH::remainsText($ssh, $aside),
             $why
         ));
     }
@@ -628,28 +624,6 @@ class BootFileMirror extends FOGBase
             $why = $e->getMessage();
         }
         self::_logStranded($ssh, $aside, $dest, $why);
-    }
-
-    /**
-     * After a failed move aside: nothing to do when the file is not at $aside.
-     *
-     * @param object $ssh   the open session
-     * @param string $aside the path the move named
-     * @param string $dest  the boot file's name
-     * @param string $why   the cause
-     *
-     * @return void
-     */
-    private static function _undoMoveAside(object $ssh, string $aside, string $dest, string $why): void
-    {
-        try {
-            if ($ssh->isGone($aside)) {
-                return;
-            }
-        } catch (\Throwable $e) {
-            // Not known, so the file can be there.
-        }
-        self::_restoreAfterThrow($ssh, $aside, $dest, $why);
     }
 
     /**
@@ -688,9 +662,9 @@ class BootFileMirror extends FOGBase
     {
         error_log(sprintf(
             'FOG: the previous boot file could not be put back on the storage'
-            . ' node %s: it remains at %s, expected at %s: %s',
+            . ' node %s: %s, expected at %s: %s',
             $ssh->host,
-            $aside,
+            FOGSSH::remainsText($ssh, $aside),
             $dest,
             $why
         ));
@@ -910,12 +884,14 @@ class BootFileMirror extends FOGBase
                 // A staged WinPE file that did not reach its final name goes.
                 // A failed removal is logged with the path, as WinpeStore does.
                 if ('' !== $stage && is_object($sess['ssh'])) {
-                    $ssh = $sess['ssh'];
-                    if (!$ssh->unlinkFile($stage) && false !== @$ssh->sftp_lstat($stage)) {
+                    // It never throws, so one file cannot end the pass.
+                    $why = FOGSSH::whyStillThere($sess['ssh'], $stage);
+                    if (null !== $why) {
                         $say(sprintf(
-                            '%s: %s',
+                            '%s: %s: %s',
                             _('WinPE media: could not remove the leftover file'),
-                            $stage
+                            $stage,
+                            $why
                         ));
                     }
                 }

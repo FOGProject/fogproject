@@ -857,14 +857,74 @@ class FOGSSH
         } catch (\Throwable $e) {
             $why = $e->getMessage();
         }
+        return self::knownGone($ssh, $path) ? null : $why;
+    }
+    /**
+     * Whether a file is known to be gone. A failed lookup means not known.
+     *
+     * @param object $ssh  the open session
+     * @param string $path the absolute path on the node
+     *
+     * @return bool
+     */
+    public static function knownGone(object $ssh, string $path): bool
+    {
         try {
-            if ($ssh->isGone($path)) {
-                return null;
+            return $ssh->isGone($path);
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+    /**
+     * The words of a log line about a file that stays on a node. It "remains"
+     * only when the node shows it, else it "can remain".
+     *
+     * @param object $ssh  the open session
+     * @param string $path the absolute path on the node
+     *
+     * @return string the words with the path
+     */
+    public static function remainsText(object $ssh, string $path): string
+    {
+        try {
+            if ($ssh->exists($path)) {
+                return 'it remains at ' . $path;
             }
         } catch (\Throwable $e) {
-            // Not known to be gone, so the cause stands.
+            // Not confirmed.
         }
-        return $why;
+        return 'it can remain at ' . $path;
+    }
+    /**
+     * Moves a file aside. When the node reports a failure but the file can be
+     * at $aside, $undo gets the cause, so the caller can put the file back.
+     *
+     * @param object   $ssh   the open session
+     * @param string   $dest  the name the file has
+     * @param string   $aside the name to move it to
+     * @param callable $undo  takes the cause
+     *
+     * @throws \Throwable what the rename throws, after $undo
+     *
+     * @return bool whether the node said that the file moved
+     */
+    public static function moveAside(object $ssh, string $dest, string $aside, callable $undo): bool
+    {
+        $thrown = null;
+        try {
+            if ($ssh->sftp_rename($dest, $aside)) {
+                return true;
+            }
+        } catch (\Throwable $e) {
+            $thrown = $e;
+        }
+        if (!self::knownGone($ssh, $aside)) {
+            $undo(null === $thrown ? 'the move aside answered false' : $thrown->getMessage());
+        }
+        if (null !== $thrown) {
+            throw $thrown;
+        }
+        return false;
     }
     /**
      * Whether a file that was moved aside can go back to its name: only when
@@ -877,10 +937,10 @@ class FOGSSH
      */
     public static function whyNotBack(object $ssh, string $dest): ?string
     {
+        if (self::knownGone($ssh, $dest)) {
+            return null;
+        }
         try {
-            if ($ssh->isGone($dest)) {
-                return null;
-            }
             if ($ssh->exists($dest)) {
                 return 'a file is there';
             }

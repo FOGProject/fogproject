@@ -127,6 +127,8 @@ class BfmFakeSsh
     public $unlinkAs = '';
     public $unlinkOf = '.fogold-';
     public $isGoneThrows = false;
+    /** @var bool Whether exists() cannot see any file. */
+    public $blind = false;
 
     public function connect($host = '', $port = 0)
     {
@@ -206,7 +208,7 @@ class BfmFakeSsh
     public function exists($path)
     {
         $this->log[] = 'exists';
-        return file_exists($path);
+        return !$this->blind && file_exists($path);
     }
 
     public function unlinkFile($path)
@@ -241,11 +243,17 @@ class BfmFakeSsh
 class BfmWinpeSsh extends BfmFakeSsh
 {
     public $unlinkFails = false;
+    public $unlinkThrows = false;
+    /** @var bool Whether the session dropped: no lookup of an upload works. */
+    public $dead = false;
     public $mkdirs = [];
 
     public function sftp_lstat($path)
     {
         $this->log[] = 'lstat';
+        if ($this->dead && false !== strpos($path, '.fogupload-')) {
+            return false;
+        }
         clearstatcache(true, $path);
         $s = @lstat($path);
         return false === $s ? false : ['size' => $s['size'], 'mode' => $s['mode']];
@@ -263,7 +271,10 @@ class BfmWinpeSsh extends BfmFakeSsh
     public function unlinkFile($path)
     {
         $this->log[] = 'unlink';
-        return !$this->unlinkFails && @unlink($path);
+        if ($this->unlinkThrows) {
+            throw new \Exception('unlink broke');
+        }
+        return !$this->unlinkFails && !$this->dead && @unlink($path);
     }
 }
 
@@ -789,6 +800,43 @@ foreach (
     );
 }
 
+// A line says "remains" only when the node shows the file, else "can remain"
+// (#4503).
+$leftOver = [
+    'the temporary file' => [['chmodFails' => true, 'unlinkAs' => 'false', 'unlinkOf' => '.bf-'], '.bf-*'],
+    'the replaced file' => [['unlinkAs' => 'false'], 'bzImage.fogold-*'],
+    'the file not put back' => [['failRenames' => [3, 4]], 'bzImage.fogold-*'],
+];
+foreach ($leftOver as $which => list($breaks, $pattern)) {
+    foreach (['it remains at ' => false, 'it can remain at ' => true] as $words => $blind) {
+        $dir = $root . '/word-' . bin2hex(random_bytes(4));
+        mkdir($dir, 0700);
+        file_put_contents($dir . '/bzImage', 'old');
+        file_put_contents($dir . '.new', 'new');
+        $ssh = new BfmFakeSsh();
+        $ssh->blind = $blind;
+        $ssh->isGoneThrows = $blind;
+        foreach ($breaks as $key => $value) {
+            $ssh->$key = $value;
+        }
+        $lines = FogTestHarness::errorLogOf(static function () use ($ssh, $dir) {
+            try {
+                BootFileMirror::installFile($ssh, $dir . '.new', $dir . '/bzImage', static function (): bool {
+                    return true;
+                });
+            } catch (\Throwable $e) {
+                // The line is what this case reads.
+            }
+        });
+        $lines = array_values(preg_grep('/boot file/', $lines));
+        $left = glob($dir . '/' . $pattern);
+        $t->check(
+            "boot file, $which: '" . trim($words) . "' [" . implode(' | ', $lines) . ']',
+            1 === count($lines) && 1 === count($left) && false !== strpos($lines[0], $words . $left[0])
+        );
+    }
+}
+
 // E: the storage account cannot create files in the directory.
 $ssh = new BfmFakeSsh();
 $ssh->putFails = true;
@@ -1225,6 +1273,37 @@ $eq(
     [1, true],
     [count($left), false !== strpos($sayAll($r), 'could not remove the leftover file: ' . ($left[0] ?? '?'))]
 );
+
+// A removal that throws, or a session that dropped (#4503): the file is logged
+// with its path, and the pass goes on to the next file.
+foreach (['unlinkThrows' => 'unlink broke', 'dead' => 'the removal answered false'] as $how => $why) {
+    $ssh = new BfmWinpeSsh();
+    $ssh->$how = true;
+    $ssh->isGoneThrows = 'dead' === $how;
+    $thrown = '';
+    $r = ['base' => '', 'say' => [], 'counts' => ['failed' => 0]];
+    try {
+        $r = $wp(function ($base) {
+            mkdir($base . '/winpe/1', 0755, true);
+        }, [$wpRow(1, 'wim'), $wpRow(1, 'bcd')], $ssh, [
+            'winpe/1/boot.wim' => 'tampered bytes',
+            'winpe/1/bcd' => $wpBodies['bcd'],
+        ]);
+    } catch (\Throwable $e) {
+        $thrown = $e->getMessage();
+    }
+    $left = '' === $r['base'] ? [] : glob($r['base'] . '/winpe/1/*.fogupload-*');
+    $t->check("winpe, $how: the pass does not stop [$thrown]", '' === $thrown && 1 === count($left));
+    $t->check(
+        "winpe, $how: the file that stays is logged with its path and the cause [" . $sayAll($r) . ']',
+        false !== strpos($sayAll($r), 'could not remove the leftover file: ' . ($left[0] ?? '?') . ': ' . $why)
+    );
+    $eq(
+        "winpe, $how: the next file is installed",
+        $wpBodies['bcd'],
+        is_file($r['base'] . '/winpe/1/bcd') ? file_get_contents($r['base'] . '/winpe/1/bcd') : null
+    );
+}
 
 // An incomplete media is never wanted: the default reader lists only a
 // complete media, only a name winpeName() accepts, with winpeMedia's hashes.
