@@ -1245,6 +1245,18 @@ class Authorization extends FOGBase
      */
     private static $_taskTypes = null;
     /**
+     * When the last read of the task types failed, as hrtime(true), or null.
+     *
+     * @var int|null
+     */
+    private static $_taskTypesFailed = null;
+    /**
+     * The seconds after a failed read of the task types without a new one.
+     *
+     * @var int
+     */
+    private static $_taskTypesRetry = 5;
+    /**
      * Page nodes already reported as unregistered this request, so the
      * diagnostic in resolvePagePermission() is logged once per node rather
      * than once per call. buildMainMenuItems() resolves a permission for
@@ -1418,7 +1430,7 @@ class Authorization extends FOGBase
     {
         // Build it again once the task types can be read: a daemon would
         // otherwise deny every task type until it restarts (#4504).
-        if (self::$_registryLacksTypes && !self::taskTypesUnreadable()) {
+        if (self::$_registryLacksTypes && null !== self::readTaskTypes()) {
             self::$_registry = null;
             self::$_registryLacksTypes = false;
         }
@@ -1429,7 +1441,7 @@ class Authorization extends FOGBase
         // The task type actions are the ttIDs on this server, so they are
         // read here and not written into coreRegistry()'s literal. See the
         // 'tasktype' entry there.
-        $types = self::_readTaskTypes();
+        $types = self::readTaskTypes();
         $registry['tasktype'] = array_map('strval', array_keys($types ?? []));
         // Memoized with the CORE registry BEFORE the event fires, and again
         // with the plugin-augmented one after. can() now consults this on
@@ -6052,44 +6064,46 @@ class Authorization extends FOGBase
         self::$_registry = null;
         self::$_registryLacksTypes = false;
         self::$_taskTypes = null;
+        self::$_taskTypesFailed = null;
     }
     /**
      * The task types on this server, ttID => current ttName.
      *
      * An unreadable table answers [], which denies every task type to every
      * role, '*' included -- closed, not open. A caller that decides from the
-     * list what to store asks taskTypesUnreadable() too (#4504).
+     * list what to store uses readTaskTypes() (#4504).
      *
      * @return array int ttID => string ttName, ordered by ttID
      */
     public static function taskTypeNames()
     {
-        return self::_readTaskTypes() ?? [];
-    }
-    /**
-     * Could the task types not be read? Then taskTypeNames() is empty because
-     * of a fault, and not because there are none.
-     *
-     * @return bool
-     */
-    public static function taskTypesUnreadable()
-    {
-        return null === self::_readTaskTypes();
+        return self::readTaskTypes() ?? [];
     }
     /**
      * The task types, or null when they cannot be read.
      *
+     * One call gives the list and says whether it is one. Do not ask twice: a
+     * second read can work where the first one failed.
+     *
      * Read directly rather than through Route: registry() calls this, and
-     * Route reaches code that asks permission questions. Only a read that
-     * worked is kept, so the next question reads again.
+     * Route reaches code that asks permission questions. A read that worked
+     * is kept for the request. A read that failed is not tried again for
+     * $_taskTypesRetry seconds: every permission check comes here, and each
+     * would otherwise wait for the same slow or locked table.
      *
      * @return array|null int ttID => string ttName
      */
-    private static function _readTaskTypes()
+    public static function readTaskTypes()
     {
         if (null !== self::$_taskTypes) {
             return self::$_taskTypes;
         }
+        if (null !== self::$_taskTypesFailed
+            && hrtime(true) - self::$_taskTypesFailed < self::$_taskTypesRetry * 1e9
+        ) {
+            return null;
+        }
+        self::$_taskTypesFailed = null;
         try {
             $query = self::$DB
                 ->query(
@@ -6099,10 +6113,12 @@ class Authorization extends FOGBase
             $rows = $query->get();
         } catch (\Throwable $e) {
             // Null is "not read". query() has logged a database fault.
+            self::$_taskTypesFailed = hrtime(true);
             return null;
         }
         // query() and fetch() record an error and do not throw.
         if (false !== $query->error || !is_array($rows)) {
+            self::$_taskTypesFailed = hrtime(true);
             return null;
         }
         $names = [];

@@ -657,6 +657,9 @@ $t->check(
     "#4504: a save without the task types is refused, and the role keeps its grants [$status $error " . implode(',', efoPerms($pdo)) . ']',
     500 === $status && '' !== (string)$error && ['host.*', 'tasktype.1', 'tasktype.2'] === efoPerms($pdo)
 );
+// The next request is a new process.
+\FOG\Auth\Authorization::resetCache();
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 list($status) = efoPost('role-tasktype', $post);
 $t->check(
     '#4504: the same save works when they can be read again [' . $status . ' ' . implode(',', efoPerms($pdo)) . ']',

@@ -861,8 +861,9 @@ class RoleManagement extends FOGPage
         // Without the list, each grant looks like one of a removed type, and
         // the script would post an empty list after its first save. So the
         // tab then shows what it has and cannot be saved (#4504).
-        $unreadable = Authorization::taskTypesUnreadable();
-        $names = Authorization::taskTypeNames();
+        $names = Authorization::readTaskTypes();
+        $unreadable = null === $names;
+        $names = $names ?? [];
         $types = array_keys($names);
         foreach ($this->_taskTypeGrants() as $perm) {
             $typeID = (int)substr($perm, strlen('tasktype.'));
@@ -1063,12 +1064,12 @@ class RoleManagement extends FOGPage
             );
             // With no list, every posted type would read as removed, and the
             // save would clear the grants of the role (#4504).
-            if (Authorization::taskTypesUnreadable()) {
+            $valid = Authorization::readTaskTypes();
+            if (null === $valid) {
                 throw new ServerFault(
                     _('The task types could not be read, so nothing was saved. Try again.')
                 );
             }
-            $valid = Authorization::taskTypeNames();
             foreach ((array)($posted['tasktype'] ?? []) as $perm) {
                 $typeID = (int)substr((string)$perm, strlen('tasktype.'));
                 // Only a type on this server. A box for a removed type

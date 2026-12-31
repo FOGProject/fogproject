@@ -301,7 +301,7 @@ final class TokenIssueForm
         if (self::MODE_FULL === $mode) {
             // The list is stored once. Without the task types it would miss
             // them for good, and the create would answer success (#4504).
-            if (Authorization::taskTypesUnreadable()) {
+            if (null === Authorization::readTaskTypes()) {
                 return [
                     'error' => _('The task types could not be read, so nothing was saved. Try again.')
                 ];
