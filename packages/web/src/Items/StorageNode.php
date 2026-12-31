@@ -16,6 +16,7 @@ namespace FOG\Items;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Boot\FosTlsPin;
+use FOG\Db\NodeReadSchema;
 use FOG\Exception\ServerFault;
 use FOG\Net\ContentToken;
 use FOG\Net\FOGURLRequests;
@@ -1681,7 +1682,9 @@ class StorageNode extends FOGController
         $name = '';
         try {
             if ($own) {
-                $key = $link->query('SELECT DATABASE()')->fetchColumn() . '|' . $key;
+                // A storage node reads through its own database (ADR 0063),
+                // and has to ask for the lock of the main server.
+                $key = NodeReadSchema::mainDb((string)$link->query('SELECT DATABASE()')->fetchColumn()) . '|' . $key;
             }
             // A lock name has 64 characters at the most.
             $name = 'fog_landing_' . md5($key);

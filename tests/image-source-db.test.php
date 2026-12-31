@@ -55,6 +55,7 @@ require __DIR__ . '/lib/portable-create.php';
 FogTestHarness::boot('image-source-db');
 $pdo = namedDbOpen();
 
+use FOG\Db\NodeReadSchema;
 use FOG\Items\Image;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
@@ -338,6 +339,23 @@ $held = $checkout->query("SELECT GET_LOCK($name, 0)")->fetchColumn();
 $t->check('15g: a capture lands now: the copy does not start', '1' === (string)$held && !ImageSource::fillAllowed(1, $to(1), 'img1', 5));
 $checkout->query("SELECT RELEASE_LOCK($name)")->fetchColumn();
 $t->check('15h: the lock is free again, also for the next checkout', ImageSource::fillAllowed(1, $to(1), 'img1', 5) && '1' === (string)$checkout->query("SELECT GET_LOCK($name, 0)")->fetchColumn());
+// The replicator of a storage node is on the node database (ADR 0063). It asks
+// for the lock of the checkout, which is on the main database.
+$main = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
+$nodeDb = NodeReadSchema::nodeDb($main);
+$pdo->exec("CREATE DATABASE `$nodeDb`");
+register_shutdown_function(static function () use ($pdo, $nodeDb) {
+    $pdo->exec("DROP DATABASE IF EXISTS `$nodeDb`");
+});
+foreach (['tasks', 'nfsGroupMembers', 'images'] as $table) {
+    $pdo->exec("CREATE VIEW `$nodeDb`.`$table` AS SELECT * FROM `$main`.`$table`");
+}
+$pdo->exec("USE `$nodeDb`");
+$refused = !ImageSource::fillAllowed(1, $to(1), 'img1', 5);
+$checkout->query("SELECT RELEASE_LOCK($name)")->fetchColumn();
+$allowed = ImageSource::fillAllowed(1, $to(1), 'img1', 5);
+$pdo->exec("USE `$main`");
+$t->check('15j: from a storage node: the copy waits while a capture lands, and then starts', $refused && $allowed);
 unset($checkout);
 // A read that fails is not "none pending".
 $pdo->exec('RENAME TABLE `tasks` TO `tasks_gone`');
