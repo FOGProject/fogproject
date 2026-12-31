@@ -41,6 +41,12 @@ class MachineIdentity extends FOGBase
     const FEATURE = 'directory-join-target-v1';
 
     /**
+     * The most MACs an identity may name, on both enrollment paths. A
+     * longer list is a conflict with no host.
+     */
+    const MAX_MACS = 64;
+
+    /**
      * Did the request declare the directory identity feature?
      *
      * @param array $body the decoded JSON body
@@ -230,11 +236,11 @@ class MachineIdentity extends FOGBase
      * @param mixed $macs the MAC list from the identity block
      *
      * @return array|null host id => host id, or null when the list is not
-     *                    a list of at most 64 valid MACs
+     *                    a list of at most MAX_MACS valid MACs
      */
     public static function macHostIDs($macs)
     {
-        if (!is_array($macs) || count($macs) > 64) {
+        if (!is_array($macs) || count($macs) > self::MAX_MACS) {
             return null;
         }
         $hosts = [];
