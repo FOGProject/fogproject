@@ -16,6 +16,7 @@ namespace FOG\Pages;
 
 use FOG\Base\ClientModulesPage;
 use FOG\Base\FOGPage;
+use FOG\Exception\ServerFault;
 use FOG\Items\Module;
 use FOG\Items\Setting;
 use FOG\Router\HTTPResponseCodes;
@@ -263,10 +264,10 @@ class ServiceConfigurationPage extends FOGPage
                 $extra();
             }
             if (!$Service->save()) {
-                throw new \Exception(_('Unable to update global setting'));
+                throw new ServerFault(_('Unable to update global setting'));
             }
             if (!$Module->save()) {
-                throw new \Exception(_('Unable to update module default setting'));
+                throw new ServerFault(_('Unable to update module default setting'));
             }
         }
     }
@@ -727,7 +728,9 @@ class ServiceConfigurationPage extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
-            $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            $code = $e instanceof ServerFault
+                ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                : HTTPResponseCodes::HTTP_BAD_REQUEST;
             $hook = 'SERVICE_EDIT_FAIL';
             $msg = json_encode(
                 [

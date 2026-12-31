@@ -499,6 +499,8 @@ class StorageNode extends FOGController
             }
             if ($e instanceof \PDOException) {
                 self::logFault($e->getMessage());
+                // For the reference on a page's 500 (#4627).
+                Problem::noteFailedSave(self::faultText($e->getMessage()));
                 return false;
             }
             if (false === $saved) {
