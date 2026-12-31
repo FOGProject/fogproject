@@ -309,14 +309,18 @@ class Enrollment extends FOGBase
      * An admin approves a pending request: the CSR is signed and the host
      * bound. The agent collects the certificate on its next poll.
      *
-     * @param int    $id the enrollment row
-     * @param string $by the approving user's name, for the row and the audit
+     * @param int      $id    the enrollment row
+     * @param string   $by    the approving user's name, for the row and the audit
+     * @param int|null $shown the host the admin saw on the request, 0 for none.
+     *                        A poll can bind a waiting request to a host, and
+     *                        the admin must not approve one they did not see
+     *                        (#4507). Null checks nothing: the caller showed none.
      *
      * @throws \RuntimeException with an HTTP code when it cannot be done
      *
      * @return AgentEnrollment
      */
-    public static function approve($id, $by)
+    public static function approve($id, $by, $shown = null)
     {
         $Row = new AgentEnrollment((int)$id);
         if (!$Row->isValid()) {
@@ -327,6 +331,12 @@ class Enrollment extends FOGBase
         }
         if ((int)$Row->get('hostID') < 1) {
             throw new \RuntimeException('enrollment is not bound to a host', 409);
+        }
+        if (null !== $shown && (int)$Row->get('hostID') !== (int)$shown) {
+            throw new \RuntimeException(
+                _('This request names another host now. Load the page again and check it.'),
+                409
+            );
         }
         $cert = self::_issue($Row, self::VIA_ADMIN, (string)$by);
         $Row->set('cert', $cert)->save();
