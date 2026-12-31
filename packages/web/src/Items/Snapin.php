@@ -744,6 +744,9 @@ class Snapin extends FOGController
             $count = (int)$statement->fetchColumn();
             $statement->closeCursor();
         } catch (\Throwable $e) {
+            // The caller says that the file name is taken, so the real cause
+            // is only here.
+            self::logFault(sprintf('Check of the snapin file %s: %s', $snapinfile, $e->getMessage()));
             return true;
         }
         return $count > 0;
@@ -1093,13 +1096,68 @@ class Snapin extends FOGController
     {
         try {
             if (!$connected && !self::_connectSftp($StorageNode)) {
-                return;
+                throw new \RuntimeException(self::$FOGSSH->failureText('the SSH connection failed'));
             }
-            self::$FOGSSH->unlinkFile($tmp);
-            self::$FOGSSH->disconnect();
         } catch (\Throwable $e) {
+            self::_logUploadTemp($StorageNode, $tmp, $e->getMessage());
             return;
         }
+        self::removeUploadTemp($StorageNode, $tmp);
+        self::$FOGSSH->disconnect();
+    }
+    /**
+     * Removes the temporary file of an upload from the storage node, on the
+     * open connection.
+     *
+     * It never throws, so the caller can report its own error and close the
+     * session. A file that stays on the node is logged; a file that is not
+     * there is no failure.
+     *
+     * @param object $StorageNode the node the file went to
+     * @param string $tmp         the path of the temporary file
+     *
+     * @return void
+     */
+    public static function removeUploadTemp($StorageNode, string $tmp): void
+    {
+        $why = '';
+        try {
+            if (self::$FOGSSH->unlinkFile($tmp)) {
+                return;
+            }
+        } catch (\Throwable $e) {
+            $why = $e->getMessage();
+        }
+        try {
+            if (self::$FOGSSH->isGone($tmp)) {
+                return;
+            }
+        } catch (\Throwable $e) {
+            // Not known to be gone, so it is logged.
+        }
+        self::_logUploadTemp($StorageNode, $tmp, $why);
+    }
+    /**
+     * Logs a temporary file that stays on a node. error_log(), not
+     * self::error(): FOG_LOG_ERROR turns that one off by default.
+     *
+     * @param object $StorageNode the node the file is on
+     * @param string $tmp         the path of the temporary file
+     * @param string $why         the error, '' when there is no text
+     *
+     * @return void
+     */
+    private static function _logUploadTemp($StorageNode, string $tmp, string $why): void
+    {
+        error_log(
+            sprintf(
+                'FOG: the temporary file of a snapin upload could not be removed'
+                . ' from the storage node %s: it remains at %s%s',
+                $StorageNode->get('name'),
+                $tmp,
+                '' === $why ? '' : ': ' . $why
+            )
+        );
     }
     /**
      * Renames the temporary upload to its final name, after the row was saved.
@@ -1427,12 +1485,10 @@ class Snapin extends FOGController
                 unset($staged[$tmp]);
             }
         } finally {
+            // The error that stopped the upload is the answer; a file that
+            // stays is only logged.
             foreach (array_keys($staged) as $tmp) {
-                try {
-                    self::$FOGSSH->unlinkFile($tmp);
-                } catch (\Throwable $ignored) {
-                    // Best effort: the error that stopped the upload is the answer.
-                }
+                self::removeUploadTemp($StorageNode, $tmp);
             }
             self::$FOGSSH->disconnect();
         }

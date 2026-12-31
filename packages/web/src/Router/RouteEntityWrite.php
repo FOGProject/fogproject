@@ -647,7 +647,7 @@ final class RouteEntityWrite extends FOGBase
         } elseif ((int)$imageID > 0) {
             $imageIDs = [$imageID];
         } else {
-            // An empty list of IDs is no filter.
+            // With no member the query is not needed.
             $imageIDs = $hostIDs ? Route::getIds('host', ['id' => $hostIDs], 'imageID') : [];
         }
         self::_assertReferencesInScope('image', WimEdition::scopeImageIDs($imageIDs));

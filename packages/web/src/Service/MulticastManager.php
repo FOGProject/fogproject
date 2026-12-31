@@ -140,8 +140,7 @@ class MulticastManager extends FOGService
      */
     public static function droppedTaskIDs(array $taskIDs)
     {
-        // An empty id list can match every row in a filter, so it is never
-        // passed to one.
+        // With no task the query is not needed.
         if (!count($taskIDs)) {
             return [];
         }
@@ -170,8 +169,7 @@ class MulticastManager extends FOGService
      */
     public static function movedTaskIDs(array $taskIDs, int $sessionID)
     {
-        // An empty id list can match every row in a filter, so it is never
-        // passed to one.
+        // With no task the query is not needed.
         if (!count($taskIDs)) {
             return [];
         }

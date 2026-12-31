@@ -2563,11 +2563,26 @@ abstract class FOGManagerController extends FOGBase
         ];
     }
     /**
+     * Whether an empty list is one of the values of a filter. Such a filter
+     * matches no row, with OR too, as in RouteQuery::_buildSql(). A filter
+     * that is empty as a whole matches every row.
+     *
+     * @param array $findWhere the filter
+     *
+     * @return bool
+     */
+    private static function _matchesNothing(array $findWhere): bool
+    {
+        return in_array([], $findWhere, true);
+    }
+    /**
      * Function deals with enmass updating.
      *
-     * @param array  $findWhere     what specific to update
+     * @param array  $findWhere     what specific to update. [] is every row;
+     *                              see _matchesNothing() for an empty list
      * @param string $whereOperator what to join where with
-     * @param array  $insertData    the data to update
+     * @param array  $insertData    the data to update, or a list of such
+     *                              sets. No data is refused with false
      *
      * @return bool
      */
@@ -2581,6 +2596,24 @@ abstract class FOGManagerController extends FOGBase
         }
         if (empty($whereOperator)) {
             $whereOperator = 'AND';
+        }
+        // An UPDATE with no SET is not valid SQL. One empty set refuses the
+        // whole list, before the first set is written.
+        if (empty($insertData)
+            || (!self::is_assoc_array($insertData) && in_array([], (array)$insertData, true))
+        ) {
+            self::logFault(
+                sprintf(
+                    '%s: %s: %s, %s: %s',
+                    _('Mass update failed'),
+                    _('Table'),
+                    $this->databaseTable,
+                    _('Error'),
+                    _('there is no data to write')
+                )
+            );
+
+            return false;
         }
 
         if (self::is_assoc_array($insertData)) {
@@ -2607,6 +2640,9 @@ abstract class FOGManagerController extends FOGBase
      */
     private function perform_update($findWhere, $whereOperator, $insertData)
     {
+        if (self::_matchesNothing($findWhere)) {
+            return true;
+        }
         $insertArray = [];
         $whereArray = [];
         $updateVals = [];
@@ -2642,7 +2678,7 @@ abstract class FOGManagerController extends FOGBase
         if (count($findWhere ?: []) > 0) {
             foreach ($findWhere as $field => &$value) {
                 $key = trim($field);
-                if (is_array($value) && count($value ?: []) > 0) {
+                if (is_array($value)) {
                     foreach ($value as $i => &$val) {
                         $val = self::_trimValue($val);
                         // Define the key
@@ -2668,9 +2704,6 @@ abstract class FOGManagerController extends FOGBase
                     );
                     unset($findKeys);
                 } else {
-                    if (is_array($value)) {
-                        $value = '';
-                    }
                     // Read side, same rule as the write side above: a filter
                     // holding false has to bind the same literal the column
                     // now stores, or it silently matches nothing.
@@ -3042,7 +3075,8 @@ abstract class FOGManagerController extends FOGBase
      * Returns the distinct (all matching).
      *
      * @param string $field         the field to be distinct
-     * @param array  $findWhere     what to find
+     * @param array  $findWhere     what to find. [] is every row; see
+     *                              _matchesNothing() for an empty list
      * @param string $whereOperator how to scan for where multiples
      * @param string $compare       comparitor
      *
@@ -3063,6 +3097,9 @@ abstract class FOGManagerController extends FOGBase
         if (empty($compare)) {
             $compare = '=';
         }
+        if (self::_matchesNothing($findWhere)) {
+            return 0;
+        }
         $whereArray = [];
         $countVals = [];
         // Monotonic index so every bound value gets a unique placeholder.
@@ -3082,7 +3119,7 @@ abstract class FOGManagerController extends FOGBase
                     &$phIndex
                 ) {
                     $field = trim($field);
-                    if (is_array($value) && count($value ?: []) > 0) {
+                    if (is_array($value)) {
                         $inKeys = [];
                         foreach ((array) $value as &$val) {
                             $ph = sprintf('countVal%d', $phIndex++);
@@ -3110,9 +3147,6 @@ abstract class FOGManagerController extends FOGBase
                             $this->databaseFields[$field]
                         );
                     } else {
-                        if (is_array($value)) {
-                            $value = '';
-                        }
                         $ph = sprintf('countVal%d', $phIndex++);
                         $countVals[$ph] = $value;
                         $whereArray[] = sprintf(

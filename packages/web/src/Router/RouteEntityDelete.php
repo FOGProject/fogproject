@@ -547,8 +547,8 @@ final class RouteEntityDelete extends FOGBase
                 // The menu entry a profile owns goes with it (#2201), on
                 // every delete path: the REST delete and the model
                 // destroy() both reach deletemass(). Only the ids the
-                // profiles hold in rpMenuID, and never an empty list, which
-                // would match every entry.
+                // profiles hold in rpMenuID; with none there is no entry to
+                // delete.
                 $menuIDs = array_values(
                     array_filter(
                         (array)Route::getIds(

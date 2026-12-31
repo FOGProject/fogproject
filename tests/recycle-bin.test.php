@@ -667,6 +667,33 @@ $r = RecycleBin::restore(77);
 $t->check('restore: an id that is not in the bin is refused', false === $r['ok']);
 binSet('refuse', null);
 
+// The saved copy has data of a plugin that is off or gone. The answer says so
+// and does not blame the database (#4501).
+binReset();
+RecycleBin::captureMenus([11]);
+$copies = binGet('bin');
+$copies[1]['doSnapshot'] = json_encode(['extra' => ['gone' => ['x' => 1]]] + json_decode($copies[1]['doSnapshot'], true));
+binSet('bin', $copies);
+binDrop('menu', 11);
+$r = RecycleBin::restore(1);
+$t->check(
+    'restore: data that no plugin takes is refused with that reason (got: ' . $r['message'] . ')',
+    false === $r['ok'] && 'A plugin is unavailable to restore saved data.' === $r['message']
+        && !isset(binGet('menu')[11]) && isset(binGet('bin')[1])
+);
+// Any other error keeps its details out of the answer and puts them in the log.
+binSet('refuse', 'INSERT INTO `pxeMenu` (');
+$lines = FogTestHarness::errorLogOf(static function () use (&$r) {
+    $r = RecycleBin::restore(1);
+});
+$db->error = false;
+binSet('refuse', null);
+$t->check(
+    'restore: an error of the database gives the general text, and the log names the copy',
+    'The database refused the write. Nothing was restored.' === $r['message']
+        && 1 === count(preg_grep('/Deleted menu item 1 could not be restored: ./', $lines))
+);
+
 // A snapshot that is not readable.
 binReset();
 RecycleBin::captureMenus([11]);
@@ -696,6 +723,20 @@ $t->check('purge: audits ipxemenu.purged with ipxe.delete', ['ipxemenu.purged'] 
 $t->check('purge: the item itself is not touched', isset(binGet('menu')[11]));
 binSet('audits', []);
 $t->check('purge: an id that is not there is false and not audited', false === RecycleBin::purge(1) && [] === binAuditTypes());
+// A delete that fails is not "not there": the page tells the two apart (#4501).
+binSet('refuse', 'DELETE FROM `deletedObjects`');
+$answer = false;
+$lines = FogTestHarness::errorLogOf(static function () use (&$answer) {
+    $answer = RecycleBin::purge(2);
+});
+$db->error = false;
+binSet('refuse', null);
+$t->check('purge: a delete that the database refuses is null, and the copy stays', null === $answer && isset(binGet('bin')[2]));
+$t->check('purge: a delete that fails is not audited', [] === binAuditTypes());
+$t->check(
+    'purge: the log names the copy that was not deleted',
+    1 === count(preg_grep('/Deleted menu item 2 could not be deleted for good: ./', $lines))
+);
 RecycleBin::discard([2]);
 $t->check('discard: removes the copy with no audit row', [] === binGet('bin') && [] === binAuditTypes());
 
