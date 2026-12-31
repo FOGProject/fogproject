@@ -48,10 +48,16 @@ $t->check('a deploy cannot set capture OS metadata',
 $unclear = json_encode(['status' => 'ambiguous'] + $probe);
 $t->check('an automatic image cannot use an ambiguous probe',
     null === CaptureOSAdmission::authorize($task, $image, $token, '/dev/vda', '81', $unclear));
+$t->check('a malformed report cannot establish an admission',
+    null === CaptureOSAdmission::authorize($task, $image, $token, '/dev/vda', '81', '{"status":'));
 $accepted = CaptureOSAdmission::authorize($task, $image, $token, '/dev/vda', '81', $json);
 $t->check('authorized capture gets its native OS ID', 50 === ($accepted['osID'] ?? null));
 $t->check('the admission phase reuses the same receipt',
     $accepted === CaptureOSAdmission::authorize($task, $image, $token, '/dev/vda', '81', null));
+$replayed = $probe;
+$replayed['candidates'][0]['version'] = '13';
+$t->check('a subsequent report cannot overwrite the original receipt',
+    $accepted === CaptureOSAdmission::authorize($task, $image, $token, '/dev/vda', '81', json_encode($replayed)));
 $t->check('a reused device path with a different disk sequence is refused',
     null === CaptureOSAdmission::authorize($task, $image, $token, '/dev/vda', '82', null));
 $t->check('check-in has not changed the image OS',

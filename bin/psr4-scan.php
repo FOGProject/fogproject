@@ -325,6 +325,7 @@ const TABLE = [
     // What a capture stored for each partition (#4025). It extends FOGBase
     // only for the database. Util: it holds no entity and no page.
     'CaptureFacts' => 'Util',
+    'CaptureOS' => 'Util',             // normalize a FOS report and map it to an OS ID
     // An entity in everything but its parent -- it has a table, an id and a
     // manager, it just does not extend FOGController.
     'MACAddress' => 'Items',
@@ -744,6 +745,7 @@ const TABLE = [
     'SoftwareCache' => 'Agent',
     'TaskingElement' => 'TaskHandling',
     'TaskQueue' => 'TaskHandling',
+    'CaptureOSAdmission' => 'TaskHandling', // bind an OS choice to its capture task
     'TaskError' => 'TaskHandling',
     // The boot token of a hostless task (forum 18086, ADR 0044): issues the
     // task from the boot menu and finds it again from every FOS endpoint.

@@ -639,14 +639,14 @@ $t->check('page: a deadlock saves one image on the second try' . $say($got), 201
 
 // ---- The OS selection shares the native image form and create routes.
 $readOS = static function () use ($pdo): array {
-    $row = $pdo->query('SELECT imageOSID, imageDetectOS, imageDataState FROM images')->fetch(PDO::FETCH_ASSOC);
+    $row = $pdo->query('SELECT imageOSID, imageDetectOS, imageDataState FROM images')->fetch(\PDO::FETCH_ASSOC);
     return false === $row ? [] : array_map(static function ($value): ?int {
         return null === $value ? null : (int)$value;
     }, $row);
 };
 $automaticOS = ['imageOSID' => null, 'imageDetectOS' => 1, 'imageDataState' => 1];
 $reset();
-$formOptions = new DOMXPath(efdParse($print('add')));
+$formOptions = new \DOMXPath(efdParse($print('add')));
 $t->check('image form defaults to detection and offers an explicit OS',
     1.0 === $formOptions->evaluate('count(//select[@id="os"]/option[1][@value="detect" and @selected])')
     && 1.0 === $formOptions->evaluate('count(//select[@id="os"]/option[@value="1"])'));
