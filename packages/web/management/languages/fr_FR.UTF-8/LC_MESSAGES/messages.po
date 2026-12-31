@@ -13976,6 +13976,10 @@ msgid "Redirect URI"
 msgstr "URI de redirection"
 
 #, fuzzy
+msgid "Reference"
+msgstr "Préférences"
+
+#, fuzzy
 msgid "Refresh"
 msgstr "Par défaut Taux de rafraîchissement"
 

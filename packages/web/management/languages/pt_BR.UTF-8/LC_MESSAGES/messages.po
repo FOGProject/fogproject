@@ -15047,6 +15047,9 @@ msgstr ""
 msgid "Redirect URI"
 msgstr ""
 
+msgid "Reference"
+msgstr ""
+
 #, fuzzy
 msgid "Refresh"
 msgstr "Padrão Refresh Rate"

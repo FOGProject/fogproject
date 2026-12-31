@@ -13684,6 +13684,10 @@ msgstr "ログイン時にこのプロバイダーへリダイレクト"
 msgid "Redirect URI"
 msgstr "リダイレクト URI"
 
+#, fuzzy
+msgid "Reference"
+msgstr "個人設定"
+
 msgid "Refresh"
 msgstr "更新"
 

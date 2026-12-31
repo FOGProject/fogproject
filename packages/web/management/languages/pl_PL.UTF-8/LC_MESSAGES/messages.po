@@ -13927,6 +13927,10 @@ msgid "Redirect URI"
 msgstr "Adres URI przekierowania"
 
 #, fuzzy
+msgid "Reference"
+msgstr "Preferencje"
+
+#, fuzzy
 msgid "Refresh"
 msgstr "Odświeżono pamięć podręczną"
 
