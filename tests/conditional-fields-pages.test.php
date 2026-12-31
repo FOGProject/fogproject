@@ -294,7 +294,18 @@ $fragments['snapin'] = $capture(function () use ($page) {
 $fragments['ipxe'] = $capture(function () use ($page) {
     $page(\FOG\Pages\IpxeManagement::class, 'ipxe')->add();
 });
-$fragments['useraddmodal'] = $capture(function () use ($page) {
+$fragments['regprofileadd'] = $capture(function () use ($page) {
+    $page(\FOG\Pages\RegProfileManagement::class, 'regprofile')->add();
+});
+$fragments['regprofileaddmodal'] = $capture(function () use ($page) {
+    $page(\FOG\Pages\RegProfileManagement::class, 'regprofile')->addModal();
+});
+$fragments['regprofileedit'] = $capture(function () use ($page) {
+    $profile = (new \FOG\Items\RegProfile())->set('id', 1)->set('name', 'p')
+        ->set('deploy', 1)->set('shutdown', 1);
+    $page(\FOG\Pages\RegProfileManagement::class, 'regprofile', $profile)->regprofileGeneral();
+});
+$fragments['useraddmodal'] =$capture(function () use ($page) {
     $page(\FOG\Pages\UserManagement::class, 'user')->addModal();
 });
 
