@@ -239,6 +239,22 @@ class MachineIdentity extends FOGBase
     }
 
     /**
+     * One MAC an agent sent, as hostMAC stores it: lowercase, with colons.
+     *
+     * @param mixed $mac one entry of the MAC list
+     *
+     * @return string|null null when it is not a MAC
+     */
+    public static function normalMac($mac)
+    {
+        $mac = is_string($mac) ? strtolower(trim($mac)) : '';
+        if (!filter_var($mac, FILTER_VALIDATE_MAC)) {
+            return null;
+        }
+        return implode(':', str_split(str_replace([':', '-', '.'], '', $mac), 2));
+    }
+
+    /**
      * The hosts the reported MACs belong to, by approved MAC rows.
      *
      * @param mixed $macs the MAC list from the identity block
@@ -252,11 +268,12 @@ class MachineIdentity extends FOGBase
             return null;
         }
         $hosts = [];
-        foreach ($macs as $mac) {
-            if (!is_string($mac) || !preg_match('/^(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/iD', $mac)) {
+        foreach ($macs as $sent) {
+            $mac = self::normalMac($sent);
+            // Only colons or dashes, and no space around it.
+            if (null === $mac || $mac !== strtolower(str_replace('-', ':', $sent))) {
                 return null;
             }
-            $mac = strtolower(str_replace('-', ':', $mac));
             foreach ((array)Route::getList('macaddressassociation', ['mac' => $mac, 'pending' => 0]) as $row) {
                 $id = self::candidateHostID($row);
                 if ($id > 0) {

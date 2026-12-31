@@ -1281,6 +1281,9 @@ class Enrollment extends FOGBase
     /**
      * Validated, lower-cased, de-duplicated MACs from the request.
      *
+     * Each keeps its separators: a MAC with dashes finds no approved host in
+     * _resolve(), and must not start to.
+     *
      * @param mixed $macs whatever the agent sent
      *
      * @return array
@@ -1289,8 +1292,8 @@ class Enrollment extends FOGBase
     {
         $out = [];
         foreach ((array)$macs as $mac) {
-            $mac = strtolower(trim((string)$mac));
-            if (filter_var($mac, FILTER_VALIDATE_MAC)) {
+            if (null !== MachineIdentity::normalMac($mac)) {
+                $mac = strtolower(trim($mac));
                 $out[$mac] = $mac;
             }
         }

@@ -179,7 +179,8 @@ function siteWalkState(\PDO $pdo)
  *                        node, sub, id and tab of a page that is built by its
  *                        constructor. cgi: run under php-cgi, because
  *                        Route::ids() has no site rule in a CLI process.
- *                        body: the JSON body of a POST, which needs cgi
+ *                        body: the JSON body of a POST, which needs cgi.
+ *                        memory: the memory_limit of the request
  * @param bool   $machine declare FOG_MACHINE_REQUEST, as a daemon does
  *
  * @return array status, body, sql, ids (the row ids of a list), total (its
@@ -254,6 +255,9 @@ function siteWalkChild()
     $spec = json_decode((string)getenv('SITE_WALK'), true);
     if (!is_array($spec)) {
         return;
+    }
+    if (isset($spec['request']['memory'])) {
+        ini_set('memory_limit', $spec['request']['memory']);
     }
     FogTestHarness::boot('site-walk-child');
     if ($spec['machine']) {

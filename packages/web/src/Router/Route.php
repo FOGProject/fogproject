@@ -2762,6 +2762,12 @@ class Route extends FOGBase
         return count($parts) ? implode(' AND ', $parts) : null;
     }
     /**
+     * The longest identity text of an agent's request that is read in full.
+     *
+     * The text of a real agent is far shorter. The column takes 64 KB.
+     */
+    const ENROLLMENT_TEXT = 16384;
+    /**
      * The site rule of an agent's request for a certificate (#4519).
      *
      * The host of a request decides. A request with no host names machines
@@ -2795,10 +2801,13 @@ class Route extends FOGBase
      * The requests with no host that are of the limited caller's sites.
      *
      * The MACs are inside the identity JSON, which the oldest supported
-     * MariaDB cannot join to a table. So the rows are read in blocks, and the
-     * owners of all their MACs after that, never one query for each row. A
-     * MAC counts for its host also while it waits for approval. A read that
-     * fails answers no request.
+     * MariaDB cannot join to a table. So the rows are read in blocks, with one
+     * query for the owners of all MACs of a block. A MAC counts for its host
+     * also while it waits for approval. A read that fails answers no request.
+     *
+     * Anyone can send a request to the enroll route, so a large one is of no
+     * site: a text over ENROLLMENT_TEXT, or more MACs than enrollment takes.
+     * Only the ids are kept from one block to the next.
      *
      * @param array $classVars The class's field definitions.
      *
@@ -2806,86 +2815,80 @@ class Route extends FOGBase
      */
     private static function _ownUnboundEnrollments($classVars)
     {
-        $read = static function ($sql) {
-            $res = self::$DB->query($sql);
-            $rows = false === $res->error
-                ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
-                : null;
-            return is_array($rows) ? $rows : null;
-        };
         $fields = $classVars['databaseFields'];
-        // An identity can fill its 64 KB column.
-        $block = 250;
-        $requests = [];
-        $macs = [];
-        $last = 0;
-        do {
-            $rows = $read(
-                sprintf(
-                    'SELECT `%1$s` AS `id`, `%2$s` AS `identity` FROM `%3$s`'
-                    . ' WHERE (`%4$s` IS NULL OR `%4$s` = 0) AND `%1$s` > %5$d'
-                    . ' ORDER BY `%1$s` LIMIT %6$d',
-                    $fields['id'],
-                    $fields['identity'],
-                    $classVars['databaseTable'],
-                    $fields['hostID'],
-                    $last,
-                    $block
-                )
-            );
-            if (null === $rows) {
-                return [];
-            }
-            foreach ($rows as $row) {
-                $last = (int)$row['id'];
-                $identity = json_decode((string)$row['identity'], true);
-                foreach ((array)($identity['macs'] ?? []) as $mac) {
-                    // Every spelling PHP takes as a MAC, as hostMAC stores it.
-                    $hex = is_string($mac)
-                        ? strtolower(preg_replace('/[^0-9a-f]/i', '', $mac))
-                        : '';
-                    if (12 === strlen($hex)) {
-                        $mac = implode(':', str_split($hex, 2));
-                        $requests[$last][] = $mac;
-                        $macs[$mac] = null;
-                    }
-                }
-            }
-        } while (count($rows) === $block);
         $owner = self::_classVars('macaddressassociation');
         $column = $owner['databaseFields']['hostID'];
         $own = Authorization::scopedObjectWhere(
             'host',
             sprintf('`%s`.`%s`', $owner['databaseTable'], $column)
         );
-        // MAC => whether its host is of the caller's sites.
-        $held = [];
-        foreach (array_chunk(array_keys($macs), 1000) as $some) {
-            $rows = $read(
+        $block = 250;
+        $last = 0;
+        $ids = [];
+        do {
+            $rows = self::_rowsOrNull(
                 sprintf(
-                    'SELECT `%1$s` AS `mac`, (%2$s) AS `own` FROM `%3$s`'
-                    . " WHERE `%4\$s` > 0 AND `%1\$s` IN ('%5\$s')",
-                    $owner['databaseFields']['mac'],
-                    $own ?? '1=0',
-                    $owner['databaseTable'],
-                    $column,
-                    implode("','", $some)
+                    'SELECT `%1$s` AS `id`, `%2$s` AS `identity` FROM `%3$s`'
+                    . ' WHERE (`%4$s` IS NULL OR `%4$s` = 0) AND `%1$s` > %5$d'
+                    . ' AND LENGTH(`%2$s`) <= %7$d'
+                    . ' ORDER BY `%1$s` LIMIT %6$d',
+                    $fields['id'],
+                    $fields['identity'],
+                    $classVars['databaseTable'],
+                    $fields['hostID'],
+                    $last,
+                    $block,
+                    self::ENROLLMENT_TEXT
                 )
             );
             if (null === $rows) {
                 return [];
             }
+            // Request id => [MAC => null], and the MACs of the whole block.
+            $requests = [];
+            $macs = [];
             foreach ($rows as $row) {
-                $held[strtolower($row['mac'])] = (bool)$row['own'];
+                $last = (int)$row['id'];
+                $identity = json_decode((string)$row['identity'], true);
+                $sent = (array)($identity['macs'] ?? []);
+                if (count($sent) > \FOG\Agent\MachineIdentity::MAX_MACS) {
+                    continue;
+                }
+                foreach ($sent as $mac) {
+                    $mac = \FOG\Agent\MachineIdentity::normalMac($mac);
+                    if (null !== $mac) {
+                        $requests[$last][$mac] = $macs[$mac] = null;
+                    }
+                }
             }
-        }
-        $ids = [];
-        foreach ($requests as $id => $sent) {
-            $owners = array_intersect_key($held, array_flip($sent));
-            if (count($owners) > 0 && !in_array(false, $owners, true)) {
-                $ids[] = $id;
+            if (count($macs) > 0) {
+                $owners = self::_rowsOrNull(
+                    sprintf(
+                        'SELECT `%1$s` AS `mac`, (%2$s) AS `own` FROM `%3$s`'
+                        . " WHERE `%4\$s` > 0 AND `%1\$s` IN ('%5\$s')",
+                        $owner['databaseFields']['mac'],
+                        $own ?? '1=0',
+                        $owner['databaseTable'],
+                        $column,
+                        implode("','", array_keys($macs))
+                    )
+                );
+                if (null === $owners) {
+                    return [];
+                }
+                // MAC => whether its host is of the caller's sites.
+                $held = [];
+                foreach ($owners as $row) {
+                    $held[strtolower($row['mac'])] = (bool)$row['own'];
+                }
+                foreach ($requests as $id => $sent) {
+                    $hosts = array_intersect_key($held, $sent);
+                    if (count($hosts) > 0 && !in_array(false, $hosts, true)) {
+                        $ids[] = $id;
+                    }
+                }
             }
-        }
+        } while (count($rows) === $block);
         return $ids;
     }
     /**
@@ -7438,23 +7441,22 @@ class Route extends FOGBase
      * A request that is not of the caller's sites is left out, as
      * agentEnrollmentDecide() refuses it (_enrollmentScopeWhere()).
      *
+     * A CSR and an identity can each fill 64 KB, and the enroll route is
+     * public. So the rows are read in blocks, and an identity text over
+     * ENROLLMENT_TEXT is cut (_cutIdentity()).
+     *
      * @return void
      */
     public static function agentEnrollments()
     {
-        $pending = array_map(
-            function ($row) {
-                return (array)$row;
-            },
-            (array)self::getList('agentenrollment', ['state' => 'pending'], 'AND', 'id')
-        );
-        $visible = null;
         $classVars = self::_classVars('agentenrollment');
         $table = $classVars['databaseTable'];
         $where = self::_ownerScopeWhere('agentenrollment', $classVars, $table);
-        if (null !== $where) {
+        if (null === $where) {
+            $ids = self::getIds('agentenrollment', ['state' => 'pending']);
+        } else {
             // A failed read gives no row, so nothing is shown.
-            $visible = array_flip(array_column(self::_rawRows(
+            $ids = array_column(self::_rawRows(
                 sprintf(
                     "SELECT `%s` AS `id` FROM `%s` WHERE `%s` = 'pending' AND %s",
                     $classVars['databaseFields']['id'],
@@ -7462,31 +7464,63 @@ class Route extends FOGBase
                     $classVars['databaseFields']['state'],
                     $where
                 )
-            ), 'id'));
+            ), 'id');
         }
+        $ids = array_map('intval', $ids);
+        sort($ids);
         $rows = [];
-        foreach ($pending as $row) {
-            if (null !== $visible && !isset($visible[(int)($row['id'] ?? 0)])) {
-                continue;
+        // At most 10000 rows, the limit of one getList().
+        foreach (array_chunk(array_slice($ids, 0, 10000), 100) as $some) {
+            $pending = self::getList('agentenrollment', ['id' => $some, 'state' => 'pending'], 'AND', 'id');
+            foreach ($pending as $row) {
+                $row = (array)$row;
+                $text = (string)($row['identity'] ?? '');
+                $identity = json_decode($text, true);
+                $conflictHosts = self::_enrollmentConflictHosts($row, $identity);
+                if (strlen($text) > self::ENROLLMENT_TEXT) {
+                    $identity = self::_cutIdentity((array)$identity);
+                }
+                $rows[] = [
+                    'id' => (int)($row['id'] ?? 0),
+                    'hostID' => (int)($row['hostID'] ?? 0),
+                    'conflictHosts' => $conflictHosts,
+                    'hostname' => (string)($row['hostname'] ?? ''),
+                    'os' => (string)($row['os'] ?? ''),
+                    'arch' => (string)($row['arch'] ?? ''),
+                    'agentVersion' => (string)($row['agentVersion'] ?? ''),
+                    'remoteIP' => (string)($row['remoteIP'] ?? ''),
+                    'reason' => (string)($row['reason'] ?? ''),
+                    'fingerprint' => (string)($row['fingerprint'] ?? ''),
+                    'identity' => is_array($identity) ? $identity : [],
+                    'created' => (string)($row['created'] ?? ''),
+                    'updated' => (string)($row['updated'] ?? '')
+                ];
             }
-            $identity = json_decode((string)($row['identity'] ?? ''), true);
-            $rows[] = [
-                'id' => (int)($row['id'] ?? 0),
-                'hostID' => (int)($row['hostID'] ?? 0),
-                'conflictHosts' => self::_enrollmentConflictHosts($row, $identity),
-                'hostname' => (string)($row['hostname'] ?? ''),
-                'os' => (string)($row['os'] ?? ''),
-                'arch' => (string)($row['arch'] ?? ''),
-                'agentVersion' => (string)($row['agentVersion'] ?? ''),
-                'remoteIP' => (string)($row['remoteIP'] ?? ''),
-                'reason' => (string)($row['reason'] ?? ''),
-                'fingerprint' => (string)($row['fingerprint'] ?? ''),
-                'identity' => is_array($identity) ? $identity : [],
-                'created' => (string)($row['created'] ?? ''),
-                'updated' => (string)($row['updated'] ?? '')
-            ];
         }
         self::$data = ['data' => $rows, 'msg' => _('success')];
+    }
+    /**
+     * The part of a very long identity that the admin's list shows: the
+     * fields that enrollment reads, each cut to the length it reads.
+     *
+     * @param array $identity the decoded identity the agent sent
+     *
+     * @return array
+     */
+    private static function _cutIdentity(array $identity)
+    {
+        $cut = static function ($value) {
+            return is_string($value) ? mb_substr($value, 0, 256) : '';
+        };
+        $short = [];
+        foreach (array_merge(array_keys(\FOG\Agent\Enrollment::IDENTITY_MAP), ['macs']) as $key) {
+            if (isset($identity[$key])) {
+                $short[$key] = is_array($identity[$key])
+                    ? array_map($cut, array_slice($identity[$key], 0, \FOG\Agent\MachineIdentity::MAX_MACS))
+                    : $cut($identity[$key]);
+            }
+        }
+        return $short;
     }
     /**
      * The other hosts an identity-conflict request names by MAC (forum
@@ -19202,14 +19236,25 @@ class Route extends FOGBase
      */
     private static function _rawRows($sql)
     {
+        return self::_rowsOrNull($sql) ?? [];
+    }
+    /**
+     * Runs one read for a caller that must tell a failure from no rows.
+     *
+     * @param string $sql The query. Built here, never from a request.
+     *
+     * @return array|null The rows, or null when the read failed.
+     */
+    private static function _rowsOrNull($sql)
+    {
         $res = self::$DB->query($sql);
         if (false !== $res->error) {
-            return [];
+            return null;
         }
 
-        // A failed fetch makes get() answer false; (array)false is [false],
-        // a phantom row. `?: []` reads it as no rows.
-        return $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() ?: [];
+        // A failed fetch makes get() answer false.
+        $rows = $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        return is_array($rows) ? $rows : null;
     }
     /**
      * Builds a grid column whose formatter resolves a related object.

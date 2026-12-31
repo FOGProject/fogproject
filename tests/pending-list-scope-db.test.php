@@ -438,7 +438,60 @@ $t->check(
     'no host: 600 more requests are listed, got ' . count((array)$got['ids']),
     count($ofNorth) + 601 === count((array)$got['ids'])
 );
-$t->check("no host: ... with a few more queries, got $few and then " . count($got['sql']), count($got['sql']) <= $few + 4);
+$t->check("no host: ... with a few more queries, got $few and then " . count($got['sql']), count($got['sql']) <= $few + 24);
+// Anyone can send requests, as large as the columns take. They are of no site
+// and cost little memory. Each has a MAC of the north.
+$big = static function ($count, $macs) use ($pdo) {
+    $add = $pdo->prepare(
+        'INSERT INTO `agentEnrollment` (`aeID`, `aeFingerprint`, `aeCSR`, `aeIdentity`, `aeState`, `aeReason`) '
+        . "VALUES (?, ?, REPEAT('c', 60000), ?, 'pending', 'identity-conflict')"
+    );
+    $pdo->beginTransaction();
+    for ($i = 1000; $i < 1000 + $count; $i++) {
+        $sent = ['02:00:00:00:00:04'];
+        for ($n = 1; $n < $macs; $n++) {
+            $sent[] = sprintf('06:%02x:%02x:00:%02x:%02x', $i >> 8, $i & 255, $n >> 8, $n & 255);
+        }
+        $add->execute([$i, "b$i", json_encode(['system_serial' => "S$i", 'macs' => $sent])]);
+    }
+    $pdo->commit();
+};
+$limit = ['memory' => '256M'];
+$audit = $route('getVisibleCount', 'auditlog');
+$requestsOf = ['the page' => $agentPage, 'the REST route' => $agentRoute, 'the total' => $agentCount, 'the audit total' => $audit];
+$seed();
+$was = [];
+foreach ($requestsOf as $where => $request) {
+    $was[$where] = siteWalkRun(__FILE__, $pdo, 2, $request + $limit);
+}
+$big(1000, 3000);
+foreach ($requestsOf as $where => $request) {
+    $got = siteWalkRun(__FILE__, $pdo, 2, $request + $limit);
+    $t->check(
+        "no host: 1000 large requests change nothing on $where, got " . count($got['sql']) . ' queries, ' . substr($got['body'], -150),
+        $was[$where]['body'] === $got['body'] && '' !== $got['body'] && count($got['sql']) <= count($was[$where]['sql']) + 4
+    );
+}
+$got = siteWalkRun(__FILE__, $pdo, 1, $agentPage + $limit);
+$rows = (array)(json_decode($got['body'], true)['data'] ?? []);
+$last = end($rows);
+$t->check(
+    'admin: 1000 large requests are listed, got ' . count($rows) . ' with ' . count($got['sql']) . ' queries, ' . substr($got['body'], -150),
+    count($requests) + 1003 === count($rows) && count($got['sql']) < 150
+);
+$t->check(
+    'admin: ... each with its serial and the first MACs',
+    'S1999' === ($last['identity']['system_serial'] ?? '') && 64 === count($last['identity']['macs'] ?? [])
+);
+// One MAC over the limit hides a short request too.
+$seed();
+$big(1, 64);
+$got = siteWalkRun(__FILE__, $pdo, 2, $agentRoute);
+$t->check('no host: a request with 64 MACs is listed, got ' . json_encode($got['ids']), in_array(1000, (array)$got['ids'], true));
+$seed();
+$big(1, 65);
+$got = siteWalkRun(__FILE__, $pdo, 2, $agentRoute);
+$t->check('no host: one with 65 is not, got ' . json_encode($got['ids']), array_merge([1], $ofNorth) === $got['ids']);
 
 if ('--capture' === ($argv[1] ?? '')) {
     file_put_contents($fixture, json_encode($captured, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
