@@ -30909,6 +30909,9 @@ msgstr ""
 msgid "This releases the account. After that, the next person who signs in with this username can get this account, with its roles. The API tokens of the account stay valid."
 msgstr ""
 
+msgid "This request names another host now. Load the page again and check it."
+msgstr ""
+
 #, fuzzy
 msgid "This reservation does not exist."
 msgstr "O método não existe"
