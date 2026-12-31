@@ -27,6 +27,8 @@ $pdo = efdBoot('shownhost');
 $t = new FogChecks();
 siteWalkSeed($pdo);
 $pdo->exec("UPDATE `agentEnrollment` SET `aeHostname` = 'says-it-is-pc9'");
+// Request 3 has no host, and a MAC of north-1, so the person of the north sees it.
+$pdo->exec("UPDATE `agentEnrollment` SET `aeIdentity` = '{\"macs\":[\"02:00:00:00:00:04\"]}' WHERE `aeID` = 3");
 $run = static function ($userID, $method, array $more = []) use ($pdo) {
     return siteWalkRun(__FILE__, $pdo, $userID, ['kind' => 'page', 'class' => HostManagement::class, 'method' => $method] + $more);
 };

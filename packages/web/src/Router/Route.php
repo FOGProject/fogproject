@@ -2660,8 +2660,9 @@ class Route extends FOGBase
      * a role or a user group is in no site's user list. Both are rules for
      * reads. A write is judged by every reference.
      *
-     * A multicast session has its own rule (#3535), and an audit or a history
-     * row follows its subject (_subjectScopeWhere()).
+     * A multicast session has its own rule (#3535), and so has an agent
+     * request (_enrollmentScopeWhere()). An audit or a history row follows its
+     * subject (_subjectScopeWhere()).
      *
      * @param string $classname The lowercased class name.
      * @param array  $classVars The class's field definitions.
@@ -2682,6 +2683,9 @@ class Route extends FOGBase
         }
         if (in_array($classname, self::SUBJECT_ROW_CLASSES, true)) {
             return self::_subjectScopeWhere($classname, $classVars, $table);
+        }
+        if ('agentenrollment' === $classname) {
+            return self::_enrollmentScopeWhere($classVars, $table);
         }
         $fields = (array)($classVars['databaseFields'] ?? []);
         $col = function ($column) use ($table) {
@@ -2756,6 +2760,144 @@ class Route extends FOGBase
             }
         }
         return count($parts) ? implode(' AND ', $parts) : null;
+    }
+    /**
+     * The longest identity text of an agent's request that is read in full.
+     *
+     * The text of a real agent is far shorter. The column takes 64 KB.
+     */
+    const ENROLLMENT_TEXT = 16384;
+    /**
+     * The most values, and the most levels, of an identity that the Pending
+     * Agents list shows in full. A real agent sends far fewer.
+     */
+    const ENROLLMENT_VALUES = 512;
+    const ENROLLMENT_DEPTH = 8;
+    /**
+     * About how many bytes of memory all identities in one list may use
+     * before the rest are cut. 10000 usual ones fit. The cut ones may use as
+     * much again before the rest of them lose their MACs.
+     */
+    const ENROLLMENT_LIST = 33554432;
+    /**
+     * The site rule of an agent's request for a certificate (#4519).
+     *
+     * The host of a request decides. A request with no host names machines
+     * only by the MACs the agent sent, so it is of the caller's sites when a
+     * host there holds one of them and no host outside does.
+     *
+     * @param array  $classVars The class's field definitions.
+     * @param string $table     The table to qualify columns with.
+     *
+     * @return string|null The fragment in parentheses, or null for no limit.
+     */
+    private static function _enrollmentScopeWhere($classVars, $table)
+    {
+        $fields = $classVars['databaseFields'];
+        $host = sprintf('`%s`.`%s`', $table, $fields['hostID']);
+        $where = Authorization::scopedObjectWhere('host', $host);
+        if (null === $where) {
+            return null;
+        }
+        $ids = self::_ownUnboundEnrollments($classVars);
+        return sprintf(
+            '((%1$s > 0 AND %2$s) OR ((%1$s IS NULL OR %1$s = 0) AND %3$s))',
+            $host,
+            $where,
+            count($ids) > 0
+                ? sprintf('`%s`.`%s` IN (%s)', $table, $fields['id'], implode(',', $ids))
+                : '1=0'
+        );
+    }
+    /**
+     * The requests with no host that are of the limited caller's sites.
+     *
+     * The MACs are inside the identity JSON, which the oldest supported
+     * MariaDB cannot join to a table. So the rows are read in blocks, with one
+     * query for the owners of all MACs of a block. A MAC counts for its host
+     * also while it waits for approval. A read that fails answers no request.
+     *
+     * Anyone can send a request to the enroll route, so a large one is of no
+     * site: a text over ENROLLMENT_TEXT, or more MACs than enrollment takes.
+     * Only the ids are kept from one block to the next.
+     *
+     * @param array $classVars The class's field definitions.
+     *
+     * @return int[] The request ids.
+     */
+    private static function _ownUnboundEnrollments($classVars)
+    {
+        $fields = $classVars['databaseFields'];
+        $owner = self::_classVars('macaddressassociation');
+        $column = $owner['databaseFields']['hostID'];
+        $own = Authorization::scopedObjectWhere(
+            'host',
+            sprintf('`%s`.`%s`', $owner['databaseTable'], $column)
+        );
+        $block = 250;
+        $last = 0;
+        $ids = [];
+        do {
+            $rows = self::_rowsOrNull(
+                sprintf(
+                    'SELECT `%1$s` AS `id`, `%2$s` AS `identity` FROM `%3$s`'
+                    . ' WHERE (`%4$s` IS NULL OR `%4$s` = 0) AND `%1$s` > %5$d'
+                    . ' AND LENGTH(`%2$s`) <= %7$d'
+                    . ' ORDER BY `%1$s` LIMIT %6$d',
+                    $fields['id'],
+                    $fields['identity'],
+                    $classVars['databaseTable'],
+                    $fields['hostID'],
+                    $last,
+                    $block,
+                    self::ENROLLMENT_TEXT
+                )
+            );
+            if (null === $rows) {
+                return [];
+            }
+            // Request id => [MAC => null], and the MACs of the whole block.
+            $requests = [];
+            $macs = [];
+            foreach ($rows as $row) {
+                $last = (int)$row['id'];
+                $identity = json_decode((string)$row['identity'], true);
+                foreach (\FOG\Agent\MachineIdentity::sentMacs($identity['macs'] ?? []) ?? [] as $mac) {
+                    $mac = \FOG\Agent\MachineIdentity::normalMac($mac);
+                    if (null !== $mac) {
+                        $requests[$last][$mac] = $macs[$mac] = null;
+                    }
+                }
+            }
+            if (count($macs) > 0) {
+                $owners = self::_rowsOrNull(
+                    sprintf(
+                        'SELECT `%1$s` AS `mac`, (%2$s) AS `own` FROM `%3$s`'
+                        . " WHERE `%4\$s` > 0 AND `%1\$s` IN ('%5\$s')",
+                        $owner['databaseFields']['mac'],
+                        $own ?? '1=0',
+                        $owner['databaseTable'],
+                        $column,
+                        implode("','", array_keys($macs))
+                    )
+                );
+                if (null === $owners) {
+                    return [];
+                }
+                // MAC => whether its host is of the caller's sites.
+                $held = [];
+                foreach ($owners as $row) {
+                    $held[strtolower($row['mac'])] = (bool)$row['own'];
+                }
+                foreach ($requests as $id => $sent) {
+                    $hosts = array_intersect_key($held, $sent);
+                    if (count($hosts) > 0 && !in_array(false, $hosts, true)) {
+                        $ids[] = $id;
+                    }
+                }
+            }
+        } while (count($rows) === $block);
+        return $ids;
     }
     /**
      * The site rule of an audit row, an audit change and a history row: each
@@ -2942,7 +3084,7 @@ class Route extends FOGBase
             return;
         }
         // These rules are SQL only, so the row is matched with the list's own.
-        if ('multicastsession' === $classname
+        if (in_array($classname, ['multicastsession', 'agentenrollment'], true)
             || in_array($classname, self::SUBJECT_ROW_CLASSES, true)
         ) {
             $where = self::_ownerScopeWhere(
@@ -7304,77 +7446,192 @@ class Route extends FOGBase
      * identity, the hostname and where the request came from, not on the
      * key bytes.
      *
-     * A request bound to a host outside the caller's sites is left out, as
-     * agentEnrollmentDecide() refuses it. A request with no host stays: no
-     * site owns it yet.
+     * A request that is not of the caller's sites is left out, as
+     * agentEnrollmentDecide() refuses it (_enrollmentScopeWhere()).
+     *
+     * A CSR and an identity can each fill 64 KB, and the enroll route is
+     * public. So the rows are read in blocks, and an identity that is larger
+     * than a real agent sends is cut (_cutIdentity()).
      *
      * @return void
      */
     public static function agentEnrollments()
     {
-        $pending = array_map(
-            function ($row) {
-                return (array)$row;
-            },
-            (array)self::getList('agentenrollment', ['state' => 'pending'], 'AND', 'id')
-        );
-        $visible = array_flip(
-            self::_visibleMembers('host', array_map('intval', array_column($pending, 'hostID')))
-        );
+        $classVars = self::_classVars('agentenrollment');
+        $table = $classVars['databaseTable'];
+        $where = self::_ownerScopeWhere('agentenrollment', $classVars, $table);
+        if (null === $where) {
+            $ids = self::getIds('agentenrollment', ['state' => 'pending']);
+        } else {
+            // A failed read gives no row, so nothing is shown.
+            $ids = array_column(self::_rawRows(
+                sprintf(
+                    "SELECT `%s` AS `id` FROM `%s` WHERE `%s` = 'pending' AND %s",
+                    $classVars['databaseFields']['id'],
+                    $table,
+                    $classVars['databaseFields']['state'],
+                    $where
+                )
+            ), 'id');
+        }
+        $ids = array_map('intval', $ids);
+        sort($ids);
         $rows = [];
-        foreach ($pending as $row) {
-            $hostID = (int)($row['hostID'] ?? 0);
-            if ($hostID > 0 && !isset($visible[$hostID])) {
-                continue;
+        $room = $cutRoom = self::ENROLLMENT_LIST;
+        // The oldest rows. HostManagement::pendingAgents() says when more wait.
+        foreach (array_chunk(array_slice($ids, 0, FOGManagerController::MAX_ROWS), 100) as $some) {
+            $pending = self::getList('agentenrollment', ['id' => $some, 'state' => 'pending'], 'AND', 'id');
+            // Position in $rows => the MACs of an identity conflict.
+            $conflicts = [];
+            foreach ($pending as $row) {
+                $row = (array)$row;
+                $text = (string)($row['identity'] ?? '');
+                $identity = json_decode($text, true);
+                $identity = is_array($identity) ? $identity : [];
+                if (\FOG\Agent\Enrollment::REASON_CONFLICT === (string)($row['reason'] ?? '')) {
+                    $conflicts[count($rows)] = (array)\FOG\Agent\MachineIdentity::validMacs($identity['macs'] ?? []);
+                }
+                $size = self::_identitySize($text, $identity);
+                if ($size > $room) {
+                    $identity = self::_cutIdentity($identity);
+                    $size = self::_identitySize((string)json_encode($identity), $identity);
+                    if ($size > $cutRoom) {
+                        // The MACs are the largest part of a cut identity.
+                        unset($identity['macs']);
+                    } else {
+                        $cutRoom -= $size;
+                    }
+                } else {
+                    $room -= $size;
+                }
+                $rows[] = [
+                    'id' => (int)($row['id'] ?? 0),
+                    'hostID' => (int)($row['hostID'] ?? 0),
+                    'conflictHosts' => [],
+                    'hostname' => (string)($row['hostname'] ?? ''),
+                    'os' => (string)($row['os'] ?? ''),
+                    'arch' => (string)($row['arch'] ?? ''),
+                    'agentVersion' => (string)($row['agentVersion'] ?? ''),
+                    'remoteIP' => (string)($row['remoteIP'] ?? ''),
+                    'reason' => (string)($row['reason'] ?? ''),
+                    'fingerprint' => (string)($row['fingerprint'] ?? ''),
+                    'identity' => $identity,
+                    'created' => (string)($row['created'] ?? ''),
+                    'updated' => (string)($row['updated'] ?? '')
+                ];
             }
-            $identity = json_decode((string)($row['identity'] ?? ''), true);
-            $rows[] = [
-                'id' => (int)($row['id'] ?? 0),
-                'hostID' => (int)($row['hostID'] ?? 0),
-                'conflictHosts' => self::_enrollmentConflictHosts($row, $identity),
-                'hostname' => (string)($row['hostname'] ?? ''),
-                'os' => (string)($row['os'] ?? ''),
-                'arch' => (string)($row['arch'] ?? ''),
-                'agentVersion' => (string)($row['agentVersion'] ?? ''),
-                'remoteIP' => (string)($row['remoteIP'] ?? ''),
-                'reason' => (string)($row['reason'] ?? ''),
-                'fingerprint' => (string)($row['fingerprint'] ?? ''),
-                'identity' => is_array($identity) ? $identity : [],
-                'created' => (string)($row['created'] ?? ''),
-                'updated' => (string)($row['updated'] ?? '')
-            ];
+            foreach (self::_enrollmentConflictHosts($conflicts) as $at => $hosts) {
+                // The Host column shows the bound host.
+                unset($hosts[$rows[$at]['hostID']]);
+                $rows[$at]['conflictHosts'] = array_values($hosts);
+            }
         }
         self::$data = ['data' => $rows, 'msg' => _('success')];
     }
     /**
-     * The other hosts an identity-conflict request names by MAC (forum
-     * 18319), so the admin can see who the conflict is with before a
-     * decision. The bound host is left out: the Host column shows it. So is
-     * a host outside the caller's sites.
+     * About how many bytes a decoded identity uses in the admin's list.
      *
-     * @param array      $row      the enrollment row
-     * @param array|null $identity the decoded identity the agent sent
+     * @param string $text     the identity text
+     * @param array  $identity the same, decoded
      *
-     * @return array of [id => int, name => string]
+     * @return int PHP_INT_MAX for one that no real agent sends
      */
-    private static function _enrollmentConflictHosts(array $row, $identity)
+    private static function _identitySize($text, array $identity)
     {
-        if (\FOG\Agent\Enrollment::REASON_CONFLICT !== (string)($row['reason'] ?? '')) {
-            return [];
+        if (strlen($text) > self::ENROLLMENT_TEXT) {
+            return PHP_INT_MAX;
         }
-        $macs = is_array($identity) ? ($identity['macs'] ?? []) : [];
-        $bound = (int)($row['hostID'] ?? 0);
-        $hosts = [];
-        $ids = self::_visibleMembers(
-            'host',
-            (array)\FOG\Agent\MachineIdentity::macHostIDs($macs)
-        );
-        foreach ($ids as $id) {
-            if ($id !== $bound) {
-                $hosts[] = ['id' => $id, 'name' => (string)(new Host($id))->get('name')];
+        $values = $arrays = $depth = 0;
+        // One level of the identity at a time.
+        for ($level = [$identity]; count($level) > 0; $level = $next) {
+            $next = [];
+            $arrays += count($level);
+            foreach ($level as $array) {
+                $values += count($array);
+                foreach ($array as $value) {
+                    if (is_array($value)) {
+                        $next[] = $value;
+                    }
+                }
+            }
+            if (++$depth > self::ENROLLMENT_DEPTH || $values > self::ENROLLMENT_VALUES) {
+                return PHP_INT_MAX;
             }
         }
-        return $hosts;
+        // PHP uses up to 376 bytes for a small array, and 48 for a short text.
+        return strlen($text) + 400 * $arrays + 48 * $values;
+    }
+    /**
+     * The part of a very large identity that the admin's list shows: the
+     * fields that enrollment reads, each cut. The limits are in bytes, because
+     * one character can use four. A MAC is 17 bytes. Control characters go,
+     * because one can use six bytes in the answer.
+     *
+     * @param array $identity the decoded identity the agent sent
+     *
+     * @return array
+     */
+    private static function _cutIdentity(array $identity)
+    {
+        $short = [];
+        foreach (array_merge(array_keys(\FOG\Agent\Enrollment::IDENTITY_MAP), ['macs']) as $key) {
+            if (isset($identity[$key])) {
+                $isMac = 'macs' === $key;
+                $most = $isMac ? \FOG\Agent\MachineIdentity::MAX_MACS : \FOG\Base\SmbiosIdentity::MEMORY_INSTANCES;
+                $cut = static function ($value) use ($isMac) {
+                    return is_string($value)
+                        ? (string)preg_replace('/[\x00-\x1f]/', '', mb_strcut($value, 0, $isMac ? 17 : 64))
+                        : '';
+                };
+                // A list the agent sent as an object has keys of any length.
+                $short[$key] = is_array($identity[$key])
+                    ? array_map($cut, array_values(array_slice($identity[$key], 0, $most)))
+                    : $cut($identity[$key]);
+            }
+        }
+        return $short;
+    }
+    /**
+     * The hosts that identity-conflict requests name by MAC (forum 18319), so
+     * the admin can see who the conflict is with before a decision. A host
+     * outside the caller's sites is left out, and so is a MAC that waits for
+     * approval.
+     *
+     * One query for all of them: anyone can send a request with many MACs.
+     *
+     * @param array $requests key => the MACs of one request, normalized
+     *
+     * @throws \RuntimeException When the read fails.
+     *
+     * @return array key => host id => [id => int, name => string], in the
+     *               order of the MACs
+     */
+    private static function _enrollmentConflictHosts(array $requests)
+    {
+        $macs = [];
+        foreach ($requests as $sent) {
+            $macs += array_flip($sent);
+        }
+        if (count($macs) < 1) {
+            return [];
+        }
+        $held = \FOG\Agent\MachineIdentity::macOwners(array_keys($macs));
+        if (null === $held) {
+            throw new \RuntimeException(
+                'the hosts of the MAC addresses could not be read',
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+            );
+        }
+        $seen = array_flip(self::_visibleMembers('host', array_column($held, 'id')));
+        $named = [];
+        foreach ($requests as $key => $sent) {
+            foreach ($sent as $mac) {
+                if (isset($held[$mac], $seen[$held[$mac]['id']])) {
+                    $named[$key][$held[$mac]['id']] = $held[$mac];
+                }
+            }
+        }
+        return $named;
     }
     /**
      * Approve or deny one pending fog-agent enrollment.
@@ -7393,13 +7650,26 @@ class Route extends FOGBase
         $by = (string)self::$FOGUser->get('name');
         // An enrollment is bound to a host: one out of the caller's sites is
         // not theirs to decide (site scope). 404, as delete(). A plugin can
-        // also hide the enrollment itself (#4153).
+        // also hide the enrollment itself (#4153). One with no host follows
+        // the rule of the list (#4519).
         try {
             self::_assertReferencesInScope('agentenrollment', [$id]);
             self::_assertReferencesInScope(
                 'host',
                 self::rowHostIDs('agentenrollment', [$id])
             );
+            $classVars = self::_classVars('agentenrollment');
+            $where = self::_ownerScopeWhere(
+                'agentenrollment',
+                $classVars,
+                $classVars['databaseTable'],
+                true
+            );
+            if (null !== $where
+                && !self::_rowsMatch('agentenrollment', self::_positiveIds([$id]), $where)
+            ) {
+                throw new \RuntimeException('no such enrollment', HTTPResponseCodes::HTTP_NOT_FOUND);
+            }
         } catch (\Exception $e) {
             // One answer for a hidden and a missing enrollment.
             if (HTTPResponseCodes::HTTP_NOT_FOUND === (int)$e->getCode()) {
@@ -19086,14 +19356,25 @@ class Route extends FOGBase
      */
     private static function _rawRows($sql)
     {
+        return self::_rowsOrNull($sql) ?? [];
+    }
+    /**
+     * Runs one read for a caller that must tell a failure from no rows.
+     *
+     * @param string $sql The query. Built here, never from a request.
+     *
+     * @return array|null The rows, or null when the read failed.
+     */
+    private static function _rowsOrNull($sql)
+    {
         $res = self::$DB->query($sql);
         if (false !== $res->error) {
-            return [];
+            return null;
         }
 
-        // A failed fetch makes get() answer false; (array)false is [false],
-        // a phantom row. `?: []` reads it as no rows.
-        return $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() ?: [];
+        // A failed fetch makes get() answer false.
+        $rows = $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        return is_array($rows) ? $rows : null;
     }
     /**
      * Builds a grid column whose formatter resolves a related object.

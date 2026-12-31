@@ -227,6 +227,8 @@ function traAudit()
         39 => ['netreservation.added', 'setting', 0, 'south reservations', 'admin'],
         40 => ['netreservation.added', 'setting', 0, 'mine', 'member'],
         41 => ['netreservation.changed', 'setting', 2, 'south reservation', 'member'],
+        // An agent request with no host and no MAC of the north (#4519).
+        42 => ['access.page', 'agentenrollment', 3, 'south, no host', 'admin'],
     ];
 }
 
