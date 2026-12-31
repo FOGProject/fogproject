@@ -373,15 +373,16 @@ $made = static function () use ($pdo): array {
 foreach (['none' => [NIC, DOCK], 'second' => [NIC, FREE, DOCK]] as $place => $macs) {
     foreach (
         [
-            'register' => ['register', $proof, true],
-            'log' => ['log', $proof, false],
-            'enforce' => ['enforce', $proof, false],
-            'off' => ['off', $proof, false],
-            'register, a tied host with no inventory' => ['register', '', false],
-            'register, a tied host with an empty serial' => ['register', "INSERT INTO inventory (iHostID, iSysserial) VALUES (2, '')", false],
-            'register, a tied host with a placeholder serial' => ['register', "INSERT INTO inventory (iHostID, iSysserial) VALUES (2, 'To Be Filled By O.E.M.')", false],
-        ] as $what => list($mode, $sql, $new)
+            'register' => ['register', $proof],
+            'log' => ['log', $proof],
+            'enforce' => ['enforce', $proof],
+            'off' => ['off', $proof],
+            'register, a tied host with no inventory' => ['register', ''],
+            'register, a tied host with an empty serial' => ['register', "INSERT INTO inventory (iHostID, iSysserial) VALUES (2, '')"],
+            'register, a tied host with a placeholder serial' => ['register', "INSERT INTO inventory (iHostID, iSysserial) VALUES (2, 'To Be Filled By O.E.M.')"],
+        ] as $what => list($mode, $sql)
     ) {
+        $new = 'register' === $what;
         $label = "$what, a new computer on two shared adapters, free MAC: $place";
         $reset($mode, 0);
         if ('' !== $sql) {
@@ -389,19 +390,24 @@ foreach (['none' => [NIC, DOCK], 'second' => [NIC, FREE, DOCK]] as $place => $ma
         }
         $had = $owners();
         $r = $boot($macs, $hardware['no host']);
+        $asked = $new ? '#!ok' : $sorry;
+        $result = $new ? 'a new host' : 'refused';
+        $follow = $new && 'none' === $place;
+        $count = $new ? 1 : 0;
         $menu = $new || 'second' === $place;
         $t->check("boot, $label: " . ($menu ? 'the menu' : 'the message') . $show($r), 200 === $r['status']
             && $menu === (false === strpos($r['body'], $sorry)) && $menu === (false !== strpos($r['body'], ':MENU'))
             && false === strpos($r['body'], 'zz-') && 1 === count($tieLines($r)));
         $r = $register($macs, $hardware['no host'], 'service/man.hostexists.php');
-        $t->check("service/man.hostexists.php, $label" . $show($r), 0 === strpos($r['body'], $new ? '#!ok' : $sorry) && [] === $made());
+        $t->check("service/man.hostexists.php, $label" . $show($r), 0 === strpos($r['body'], $asked)
+            && 3 === (int)$pdo->query('SELECT COUNT(*) FROM hosts')->fetchColumn());
         $r = $register($macs, $hardware['no host']);
         $mine = $made();
-        $t->check("service/auto.register.php, $label: " . ($new ? 'a new host' : 'refused') . $show($r), $new
-            ? 1 === count($mine) && ('second' === $place ? FREE === $mine[0] : !in_array($mine[0], $macs, true)) && false === strpos($r['body'], $sorry)
-            : [] === $mine && 0 === strpos($r['body'], $sorry));
+        $t->check("service/auto.register.php, $label: $result" . $show($r), $count === count($mine)
+            && [] === array_intersect($mine, [NIC, DOCK]) && ('none' === $place || [] === array_diff($mine, [FREE]))
+            && (0 === $count) === (0 === strpos($r['body'], $sorry)));
         $t->check("service/auto.register.php, $label: no MAC moves", $had === $owners());
-        if ($new && 'none' === $place) {
+        if ($follow) {
             $id = (int)$pdo->query('SELECT MAX(hostID) FROM hosts')->fetchColumn();
             $name = (string)$pdo->query("SELECT hostName FROM hosts WHERE hostID = $id")->fetchColumn();
             $r = $boot($macs, $hardware['no host']);
