@@ -280,6 +280,7 @@ class RecycleBin extends FOGBase
                 if ($scriptRefs) {
                     \FOG\Util\ImagePostDownloadScripts::lockOwners(array_column($scriptRefs, 'ownerGroupID'));
                     $snapshot = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+                    unset($snapshot['tables']['imagePostDownloadScripts'], $snapshot['edges']['imagePostDownloadScripts']);
                     $snapshot['imagePostDownloadScripts'] = $scriptRefs;
                     $json = json_encode($snapshot, JSON_THROW_ON_ERROR);
                 }
@@ -913,6 +914,11 @@ class RecycleBin extends FOGBase
             }
             $report = PrinterSnapshot::emptyReport();
             if ($restore) {
+                if ('image' === $type) {
+                    // The dedicated restore validates script ownership, scope
+                    // and availability before inserting any assignment.
+                    unset($snapshot['tables']['imagePostDownloadScripts'], $snapshot['edges']['imagePostDownloadScripts']);
+                }
                 $report = RowSnapshot::restoreGeneric($entry, $objectID, (string)$row['doName'], $snapshot);
                 StoragePools::assertRestoredPlace($type, $objectID, $snapshot);
                 if ('image' === $type) {
