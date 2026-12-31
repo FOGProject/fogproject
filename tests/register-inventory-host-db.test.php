@@ -175,7 +175,7 @@ $inventory = static function (array $macs, array $hw, string $token = '', array 
             'mbman' => 'ACME', 'mbproductname' => 'BOARD', 'mbversion' => 'A00', 'mbserial' => 'None', 'mbasset' => 'None',
             'cpuman' => 'Intel', 'cpuversion' => 'Core', 'cpucurrent' => 'Current Speed: 2400 MHz', 'cpumax' => 'Max Speed: 4000 MHz',
             'mem' => 'MemTotal: 16000000 kB', 'hdinfo' => 'Model=DISK, FwRev=1, SerialNo=D1',
-            'caseman' => 'ACME', 'casever' => 'None', 'caseserial' => 'None', 'caseasset' => $hw[2] ?? 'No Asset Tag',
+            'caseman' => 'ACME', 'casever' => 'None', 'caseserial' => 'None', 'caseasset' => 'No Asset Tag',
         ] as $name => $value
     ) {
         $fields[$name] = $b64($value);
@@ -411,22 +411,13 @@ foreach (['off', 'log', 'enforce'] as $mode) {
     $task(1, REPORT_TOKEN);
     $isStored("$mode, one shared adapter: with the token of the task, the MAC decides as before", $inventory([NIC], $other, REPORT_TOKEN), 1);
 }
-// A tie that the asset tag settles: no serial agrees, and the UUID differs.
-$tagged = [$new[0], 'None', 'ZZ-TAG-1'];
+// settleMacTie() names a host only when a UUID or a serial agrees and no serial
+// differs, so this check never refuses its answer. Here only one of them
+// agrees.
 foreach (['log', 'enforce', 'register'] as $mode) {
-    foreach ([false, true] as $proven) {
+    foreach (['the serial agrees, the UUID differs' => [$new[0], $nic[1]], 'the UUID agrees, no serial' => [$nic[0], 'None']] as $what => $hw) {
         $reset($mode, [1]);
-        $pdo->exec("UPDATE inventory SET iSysserial = '', iCaseasset = 'ZZ-TAG-1' WHERE iHostID = 1");
-        $token = $proven ? REPORT_TOKEN : '';
-        $proven && $task(1, $token);
-        $r = $inventory([NIC, DOCK], $tagged, $token);
-        $label = "$mode, a tie that only the asset tag settles";
-        if ($proven) {
-            $isStored("$label, with the token of the task", $r, 1);
-            continue;
-        }
-        $isRefused("$label, no token", $r, $dump());
-        $t->check("$label: the tie was settled, and the identity refused it" . $show($r), 0 === strpos($r['body'], 'This machine is not the host'));
+        $isStored("$mode, a tie, $what, no token", $inventory([NIC, DOCK], $hw), 1);
     }
 }
 // The window of a replaced host (#3049): the replace stored the identity of
@@ -436,10 +427,6 @@ foreach (['off', 'log', 'enforce', 'register'] as $mode) {
         $reset($mode);
         $replaced->execute([$now(), 3]);
         $pdo->prepare('UPDATE inventory SET iSystemUUID = ?, iSysserial = ? WHERE iHostID = 3')->execute($row);
-        if (!$ok) {
-            // Host 1 has the same identity, and would be the match.
-            $pdo->exec('DELETE FROM inventory WHERE iHostID = 1');
-        }
         $r = $inventory([OTHER], $other);
         $ok ? $isStored("$mode, a replaced host with $what", $r, 3)
             : $isRefused("$mode, a replaced host with the identity of another computer", $r, $dump());
