@@ -9529,9 +9529,9 @@ class HostManagement extends FOGPage
             $listed['data'][$at]['hostName'] = (string)($names[$row['hostID']] ?? '');
         }
         Route::$data = $listed;
-        // getData() frees the list before the text is copied to the output.
+        // getData() frees the list before the text goes out.
         unset($listed, $row);
-        echo Route::getData();
+        HTTPResponseCodes::sendText(Route::getData());
         exit;
     }
     /**
