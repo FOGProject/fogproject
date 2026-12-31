@@ -4315,6 +4315,10 @@ msgstr "Neueste Version"
 msgid "Choose a storage group."
 msgstr "bildet ab zu einer Speichergruppe"
 
+#, fuzzy
+msgid "Choose a storage node. Nothing was changed."
+msgstr "da innerhalb diese Speichergruppe einer aktiviert ist"
+
 msgid "Choose a user"
 msgstr ""
 

@@ -4279,6 +4279,10 @@ msgstr "Ultima versione"
 msgid "Choose a storage group."
 msgstr "Immagini in un gruppo di archiviazione"
 
+#, fuzzy
+msgid "Choose a storage node. Nothing was changed."
+msgstr "c'è uno abilitato all'interno di questo gruppo di archiviazione"
+
 msgid "Choose a user"
 msgstr ""
 

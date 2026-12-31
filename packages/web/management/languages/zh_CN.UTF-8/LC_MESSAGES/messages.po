@@ -4314,6 +4314,10 @@ msgstr "最新版本"
 msgid "Choose a storage group."
 msgstr "主存储组"
 
+#, fuzzy
+msgid "Choose a storage node. Nothing was changed."
+msgstr "找不到存储节点是否有什么这个存储组中启用"
+
 msgid "Choose a user"
 msgstr ""
 

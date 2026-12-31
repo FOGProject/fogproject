@@ -4314,6 +4314,10 @@ msgstr "Última versão"
 msgid "Choose a storage group."
 msgstr "Grupo de armazenamento primário"
 
+#, fuzzy
+msgid "Choose a storage node. Nothing was changed."
+msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado dentro deste grupo de armazenamento"
+
 msgid "Choose a user"
 msgstr ""
 

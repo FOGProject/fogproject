@@ -4325,6 +4325,10 @@ msgstr "Versión del sistema"
 msgid "Choose a storage group."
 msgstr "Grupo de almacenamiento primaria"
 
+#, fuzzy
+msgid "Choose a storage node. Nothing was changed."
+msgstr "Grupo de almacenamiento primaria"
+
 msgid "Choose a user"
 msgstr ""
 

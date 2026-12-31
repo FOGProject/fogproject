@@ -4088,6 +4088,10 @@ msgstr "Wybierz użytkownika"
 msgid "Choose a storage group."
 msgstr "obrazy do grupy magazynu"
 
+#, fuzzy
+msgid "Choose a storage node. Nothing was changed."
+msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
+
 msgid "Choose a user"
 msgstr "Wybierz użytkownika"
 

@@ -3990,6 +3990,10 @@ msgstr "ユーザーを選択してください"
 msgid "Choose a storage group."
 msgstr "イメージをストレージグループへ"
 
+#, fuzzy
+msgid "Choose a storage node. Nothing was changed."
+msgstr "このストレージグループに割り当てられたストレージノードがありません"
+
 msgid "Choose a user"
 msgstr "ユーザーを選択してください"
 
