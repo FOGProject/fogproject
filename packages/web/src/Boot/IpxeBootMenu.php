@@ -20,6 +20,7 @@ use FOG\Base\FOGBase;
 use FOG\Base\SmbiosIdentity;
 use FOG\Exception\ArchivePreparing;
 use FOG\Exception\DeployRefused;
+use FOG\Exception\MacTie;
 use FOG\Items\Architecture;
 use FOG\Items\BootPin;
 use FOG\Items\HardwareModel;
@@ -837,11 +838,22 @@ class IpxeBootMenu extends BootMenuBase
     /**
      * Initializes the boot menu class
      *
+     * @param MacTie|null $tie the tie that the lookup of the MAC addresses
+     *                         ended in, with no host in self::$Host
+     *
      * @return void
      */
-    public function __construct()
+    public function __construct(?MacTie $tie = null)
     {
         parent::__construct();
+        // Before every other rule, so what follows sees one host or none.
+        if (null !== $tie) {
+            $hostID = HostManager::settleMacTie($tie, self::_requestedIdentity(), 'boot');
+            if ($hostID > 0) {
+                self::$Host = new Host($hostID);
+                $tie = null;
+            }
+        }
         // Before anything else uses it: the machine has just told us
         // what it is, and this is the only moment FOG ever hears it.
         // Identity first -- the two records below write onto the host.
@@ -849,7 +861,8 @@ class IpxeBootMenu extends BootMenuBase
         // MAC. When it has no such work, the firmware may name a registered
         // computer that uses the same adapter. Nothing is recorded on a
         // temporary host.
-        if (null === self::_maintenanceMode()
+        if (null === $tie
+            && null === self::_maintenanceMode()
             && !(self::$Host->isMaintenanceOnly() && self::$Host->hasMaintenanceWork())
         ) {
             self::_applySmbiosIdentity();
@@ -1282,6 +1295,9 @@ class IpxeBootMenu extends BootMenuBase
          * storage-ip is built under the condition.
          */
         $this->_parseMe($Send);
+        if (null !== $tie) {
+            $this->_printMacTie();
+        }
         // The kernel line's web= and fogpin= only (#2906): a storage node that
         // renders this menu over http gives FOS https and the main server's
         // stored pin for the web host. _web, boot-url and fog-ip stay as is.
@@ -1992,6 +2008,26 @@ class IpxeBootMenu extends BootMenuBase
             false
         );
         $this->printDefault();
+    }
+
+    /**
+     * Tells a computer that FOG cannot tell which host it is (#4506).
+     *
+     * No menu and no task: both could be those of another computer. It then
+     * leaves FOG by the exit type of the server, as the default menu entry
+     * does. Without that, a computer that boots from the network first never
+     * reaches its own disk until an administrator corrects the MACs.
+     *
+     * @return void
+     */
+    private function _printMacTie()
+    {
+        $lines = [];
+        foreach (MacTie::publicText() as $line) {
+            $lines[] = 'echo ' . self::_setSafe($line);
+        }
+        $this->_say('mactie', $lines, 15, false);
+        $this->noMenu();
     }
 
     /**
@@ -8039,6 +8075,10 @@ class IpxeBootMenu extends BootMenuBase
      * not been updated yet must behave as it did before the row existed.
      * When the firmware is silent, ambiguous, or the two agree, nothing
      * happens in any mode -- the MAC fallback is the whole safety net.
+     *
+     * MACs that tie between hosts name no host to fall back to. The
+     * constructor settles that first, with HostManager::settleMacTie(), and
+     * `log` then takes a match on a tied host as the answer (#4506).
      *
      * This runs HERE, on the iPXE boot path, and not in getHostItem(), the
      * chokepoint every caller shares, on purpose. Only iPXE sends these

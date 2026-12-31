@@ -13,6 +13,7 @@
 
 use FOG\Base\FOGCore;
 use FOG\Boot\IpxeBootMenu;
+use FOG\Exception\MacTie;
 
 /**
  * Boot page for pxe/iPXE
@@ -75,12 +76,19 @@ $mac = implode(
         )
     )
 );
-FOGCore::getHostItem(
-    false,
-    false,
-    true,
-    false,
-    false,
-    $mac
-);
-new IpxeBootMenu();
+// Several hosts can match equally well. The menu asks the hardware identity,
+// and says so on the screen when that gives no answer (#4506).
+$tie = null;
+try {
+    FOGCore::getHostItem(
+        false,
+        false,
+        true,
+        false,
+        false,
+        $mac
+    );
+} catch (MacTie $e) {
+    $tie = $e;
+}
+new IpxeBootMenu($tie);
