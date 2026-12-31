@@ -984,6 +984,30 @@ foreach ([
         );
     }
 }
+// An object, as a read embeds it, is no id. It is not read as id 1.
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageOSID`, `imageTypeID`, `imagePartitionTypeID`, `imageEnabled`, `imageGeneration`) VALUES (1, 'first', 'first', 1, 1, 1, '1', 1)");
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'first')");
+$copies([]);
+foreach (['image' => 950, 'storagegroupID' => 960] as $field => $id) {
+    $answers = [];
+    foreach (['off', 'require'] as $mode) {
+        $policy($mode);
+        siteWorld($pdo, [920 => ['lab', null]]);
+        $r = $rest('PUT', '/fog/multicastsession/920/edit', [$field => ['id' => $id]]);
+        $answers[$mode] = [$r['status'], $r['body']];
+    }
+    $t->check("policy, API edit with an object as $field, as with Off: " . json_encode($answers), $answers['off'] === $answers['require']);
+}
+// Other spellings that the save stores as an id are checked as that id.
+foreach (['a list' => [[951, 2], 'win10'], 'a NUL' => ["951\0", 'win10'], 'a space' => ['951 ', 'win10'], 'true' => [true, 'first']] as $what => list($value, $name)) {
+    siteWorld($pdo, [920 => ['lab', null]]);
+    $before = $rowOf(920);
+    $r = $rest('PUT', '/fog/multicastsession/920/edit', ['image' => $value]);
+    $t->check(
+        "policy, API edit, an image sent as $what: {$r['status']} " . substr($r['body'], 0, 300),
+        $refused('Not Verified', $name) === $textOf($r, false) && $before === $rowOf(920)
+    );
+}
 // The site node of a session sends it, not the master of its group.
 foreach ([964 => null, 961 => $refused('Not Verified', 'win10', 'node2')] as $node => $want) {
     $copies([[951, $node, 'verified']]);

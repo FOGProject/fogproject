@@ -13590,19 +13590,30 @@ class Route extends FOGBase
     }
     /**
      * What a multicast session sends: its image, and the storage group whose
-     * master sends it. Read before the body is applied, for
-     * _assertSessionVerified().
+     * master sends it when no site node does. Read before the body is
+     * applied, for _assertSessionVerified().
      *
      * @param object $class     the entity
      * @param string $classname the lowercased class name
      *
-     * @return int[] [] for another class
+     * @return array the two ids; [] for another class
      */
     private static function _sessionKey($class, $classname)
     {
-        return 'multicastsession' === $classname
-            ? [(int)$class->get('image'), (int)$class->get('storagegroupID')]
-            : [];
+        if ('multicastsession' !== $classname) {
+            return [];
+        }
+        // The id that save() stores: the first entry of a list, and trimmed
+        // text. The object that a read embeds is no id: a cast makes it 1.
+        $image = $class->get('image');
+        if (is_array($image)) {
+            $image = $image[0] ?? '';
+        }
+        $image = is_scalar($image) ? trim((string)$image) : '';
+        return [
+            is_numeric($image) ? (int)$image : 0,
+            (int)$class->get('storagegroupID')
+        ];
     }
     /**
      * Refuse a multicast session whose image is not verified on the node that
