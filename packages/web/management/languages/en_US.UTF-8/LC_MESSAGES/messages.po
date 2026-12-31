@@ -21308,6 +21308,9 @@ msgstr ""
 msgid "The target of the symlink %s cannot be read."
 msgstr " | File or path cannot be reached"
 
+msgid "The task does not start: this host has no MAC address that FOG can use. Add one to the host in FOG."
+msgstr ""
+
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr ""
 
