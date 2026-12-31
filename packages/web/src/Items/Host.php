@@ -1734,7 +1734,8 @@ class Host extends FOGController
      * a new image has no association to find yet.
      *
      * This method reads and fires a hook. It does not check permissions and
-     * writes nothing.
+     * writes nothing to the database. A refusal that hides a name writes it
+     * to the fault log: see DeployPolicy::scopedText().
      *
      * @param Image  $Image      The image the task carries.
      * @param object $TaskType   The task type, as Route::getItem('tasktype')
@@ -1790,11 +1791,18 @@ class Host extends FOGController
             );
             if (count($inGroup ?: []) < 1) {
                 throw new \Exception(
-                    sprintf(
-                        '%s: %s -> %s',
-                        _('Image is not replicated to this storage group'),
-                        $Image->get('name'),
-                        $StorageGroup->get('name')
+                    DeployPolicy::scopedText(
+                        sprintf(
+                            '%s: %s -> %s',
+                            _('Image is not replicated to this storage group'),
+                            $Image->get('name'),
+                            $StorageGroup->get('name')
+                        ),
+                        _('The image is not replicated to the storage group that this task would use'),
+                        [
+                            'image' => $Image->get('id'),
+                            'storagegroup' => $StorageGroup->get('id')
+                        ]
                     )
                 );
             }
@@ -1809,7 +1817,7 @@ class Host extends FOGController
             // Under Require Verified the session's master needs a verified
             // copy (#2429); the sender reads the image from it.
             if (!$isCapture) {
-                DeployPolicy::assertNodeVerified($Image, $StorageNode, true);
+                DeployPolicy::assertSessionVerified($Image, $StorageNode);
             }
             return ['group' => $StorageGroup, 'node' => $StorageNode];
         }
@@ -1841,7 +1849,7 @@ class Host extends FOGController
             }
         } elseif (!$isCapture) {
             // A node a listener chose has not been through the pick above.
-            DeployPolicy::assertNodeVerified($Image, $StorageNode);
+            DeployPolicy::assertTaskVerified($Image, $StorageNode);
         }
         if (!$StorageNode->isValid()) {
             $msg = sprintf(

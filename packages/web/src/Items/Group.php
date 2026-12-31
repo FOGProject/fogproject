@@ -19,6 +19,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
+use FOG\Exception\DeployRefused;
 use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Exception\ServerFault;
@@ -1241,17 +1242,22 @@ class Group extends FOGController
      * there. The hosts are then bucketed by group. With no listener on
      * HOST_NEW_SETTINGS every host gets the image's group, which is one
      * answer, so it is read once and the hosts are not loaded. A host that
-     * cannot be resolved refuses the whole deploy and the message names it.
+     * cannot be resolved refuses the whole deploy, and the message names it
+     * when the user may see it. A schedule asks for every member of the
+     * group, also one outside the user's scope (#4647).
      *
-     * Reads and fires a hook. Writes nothing.
+     * Reads and fires a hook. Writes nothing to the database. A refusal that
+     * hides a name writes it to the fault log.
      *
      * @param array  $hostIDs  The hosts to task.
      * @param Image  $Image    The image.
      * @param object $TaskType The task type, as Route::getItem('tasktype')
      *                         returns it.
      *
-     * @throws \Exception When a host's group is not valid, lacks the image or
-     *                    has no master node.
+     * @throws DeployRefused When the deploy policy refuses a host's master
+     *                       node.
+     * @throws \Exception    When a host's group is not valid, lacks the image
+     *                       or has no master node.
      *
      * @return array One entry for each group, by group id: group
      *               (StorageGroup), node (its master StorageNode) and
@@ -1279,10 +1285,16 @@ class Group extends FOGController
                 try {
                     $target = $Host->resolveStorageTarget($Image, $type, true);
                 } catch (\Exception $e) {
-                    throw new \Exception(
+                    $text = DeployPolicy::scopedText(
                         sprintf('%s: %s', $Host->get('name'), $e->getMessage()),
-                        (int)$e->getCode()
+                        $e->getMessage(),
+                        ['host' => $hostID]
                     );
+                    $code = (int)$e->getCode();
+                    // Route::task() answers this class with 400.
+                    throw $e instanceof DeployRefused
+                        ? new DeployRefused($text, $code)
+                        : new \Exception($text, $code);
                 }
             }
             $groupID = (int)$target['group']->get('id');

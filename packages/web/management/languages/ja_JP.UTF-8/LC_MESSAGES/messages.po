@@ -18175,6 +18175,9 @@ msgstr "ID プロバイダーから認可コードが返されませんでした
 msgid "The ids of the task. Nothing else is sent."
 msgstr ""
 
+msgid "The image already has a capture task on another host. That task must end or be canceled first."
+msgstr ""
+
 msgid "The image associated does not have a valid OS!"
 msgstr "関連付けられたイメージに有効な OS が設定されていません！"
 
@@ -18209,6 +18212,9 @@ msgstr "ファイルが存在しません"
 msgid "The image folder resolves outside the storage path."
 msgstr ""
 
+msgid "The image has no verified copy on any storage node (policy Require Verified)"
+msgstr ""
+
 msgid "The image id as a string in a list, an empty string when the session has none. A single GET of a session that has an image replaces it with the embedded image object; the id is then in imageID."
 msgstr ""
 
@@ -18219,7 +18225,14 @@ msgstr ""
 msgid "The image is not enabled."
 msgstr "イメージが有効ではありません"
 
+#, fuzzy
+msgid "The image is not replicated to the storage group that this task would use"
+msgstr "このストレージグループにはイメージがレプリケーションされていません"
+
 msgid "The image is not verified on the master node of the storage group; the multicast session is refused (policy Require Verified)"
+msgstr ""
+
+msgid "The image is not verified on the storage node that this deploy would use; the deploy is refused (policy Require Verified)"
 msgstr ""
 
 #, fuzzy, php-format
