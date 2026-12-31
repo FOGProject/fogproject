@@ -18043,9 +18043,11 @@ msgstr "存储组"
 msgid "Storage node %1$s (ID %2$d) cannot be used. These settings are empty or cannot be read: %3$s. Set them on the page of the node."
 msgstr ""
 
-#, fuzzy, php-format
-msgid "Storage node %d could not be read from the database."
-msgstr "无法读取临时文件"
+#. translators: %1$s is a storage node name, %2$d its ID, %3$s and
+#. %4$s are the names of two storage nodes
+#, php-format
+msgid "Storage node %1$s (ID %2$d) did not answer over SSH, or its folder dev cannot be used. So FOG cannot tell whether storage nodes %3$s and %4$s have the same disk, and it refuses the capture."
+msgstr ""
 
 #, fuzzy, php-format
 msgid "Storage node %s already uses this address."
@@ -19997,6 +19999,13 @@ msgstr "管理单元路径"
 msgid "The image verification schedule is not valid and is off"
 msgstr "图片未启用"
 
+msgid "The image was not saved, because the storage node that has the upload cannot be used now. Repair that node, then capture this computer again. If the computer started from the FOS USB kit or U-Boot, cancel the task and create it again. The fault log of the FOG server names the node and the reason."
+msgstr ""
+
+#, php-format
+msgid "The image was not saved. The upload is on storage node %1$s, but the capture goes to storage node %2$s, which has another disk. Restart the computer to capture it again. If the computer started from the FOS USB kit or U-Boot, cancel the task and create it again."
+msgstr ""
+
 msgid "The images whose Allow remote pull box is ticked and that the acting user's object scope allows. Core does not scope images; a plugin can. On /api/v1 only."
 msgstr ""
 
@@ -21709,14 +21718,15 @@ msgstr "图像已经存在具有此名称！"
 msgid "This client holds too many live tokens. Retry after the time in the Retry-After header."
 msgstr ""
 
-msgid "This computer started with a storage node that cannot be used now. Restart the computer. If this message comes back, cancel the task and create it again."
+msgid "This computer started with a storage node that cannot be used now. Restart the computer. If this message comes back, cancel the task and create it again. The fault log of the FOG server names the node and the reason."
 msgstr ""
 
 #, php-format
-msgid "This computer started with storage node %s, which cannot take the capture now. Restart the computer. If this message comes back, cancel the task and create it again."
+msgid "This computer started with storage node %1$s, but the capture goes to storage node %2$s, which has another disk. Both are master nodes of the storage group. Restart the computer. If this message comes back, keep only one master node in the storage group."
 msgstr ""
 
-msgid "This computer uploaded the image to a storage node that cannot take the capture now. Leave the computer on, and the capture ends when that node works again. Or restart the computer to capture again."
+#, php-format
+msgid "This computer started with storage node %1$s, but the capture goes to storage node %2$s. Restart the computer. If this message comes back, cancel the task and create it again."
 msgstr ""
 
 #, php-format
@@ -26757,6 +26767,10 @@ msgstr[1] "不是一个数字"
 
 #~ msgid "Storage Node deleted"
 #~ msgstr "存储节点删除"
+
+#, fuzzy, php-format
+#~ msgid "Storage node %d could not be read from the database."
+#~ msgstr "无法读取临时文件"
 
 #, fuzzy
 #~ msgid "Successfully added hosts to the provided groups!"
