@@ -13,6 +13,18 @@
         createForm = $('#create-form'),
         createnewSendBtn = $('#send');
     var groupList = [];
+    var selectedIds = new Set(),
+        projectingSelection = false,
+        selectionCount = $('#host-selection-count'),
+        listModal = $('#hostListSelection'),
+        listText = $('#hostListSelectionText'),
+        identifierType = $('#hostIdentifierType'),
+        identifiers = $('#hostIdentifiers'),
+        preview = $('#hostSelectionPreview'),
+        resolveIdentifiers = $('#resolveHostIdentifiers'),
+        applyMatches = $('#applyHostMatches'),
+        selectionError = $('#hostSelectionError'),
+        lookupRequest;
     // How many rows were ticked when the Queue Task modal was opened. Read
     // again at submit time rather than trusted: the grid stays interactive
     // behind the modal.
@@ -27,10 +39,44 @@
     }
     disableButtons(true);
 
-    function onSelect(selected) {
-        var count = selected.count();
+    function onSelect() {
+        var count = selectedIds.size;
         disableButtons(count == 0);
         applyQuickAvailability(count);
+        if (table) {
+            table.button('fogDeselectAll:name').enable(count > 0);
+        }
+        selectionCount.text((listText.attr('data-selected') || '').replace('%d', count));
+    }
+
+    function projectSelection() {
+        projectingSelection = true;
+        // The set also contains IDs for rows that the server hasn't sent.
+        table.rows(function(index, data) {
+            return !selectedIds.has(String(data.id));
+        }, {selected: true}).deselect();
+        table.rows(function(index, data) {
+            return selectedIds.has(String(data.id));
+        }, {selected: false}).select();
+        projectingSelection = false;
+        onSelect();
+        fogSyncActionBox(table);
+    }
+
+    function clearSelection() {
+        selectedIds.clear();
+        projectSelection();
+    }
+
+    function clearPreview() {
+        if (lookupRequest) {
+            lookupRequest.abort();
+            lookupRequest = null;
+        }
+        resolveIdentifiers.prop('disabled', false);
+        preview.addClass('d-none').find('tbody').empty();
+        selectionError.addClass('d-none').empty();
+        applyMatches.prop('disabled', true);
     }
 
     function loadGroupSelect(){
@@ -585,7 +631,7 @@
                     // again.
                     return;
                 }
-                dt.rows({selected: true}).deselect();
+                clearSelection();
             }
         );
     }
@@ -619,7 +665,16 @@
         linkedCols.push(col);
     });
 
-    var table = $('#dataTable').registerTable(onSelect, {
+    var table = $('#dataTable').data('fogSelectedIds', selectedIds).registerTable(onSelect, {
+        select: {style: 'multi+shift', info: false},
+        clearSelection: clearSelection,
+        extraButtons: listModal.length ? [{
+            text: $('<span>').text(listText.attr('data-button')).html(),
+            attr: {id: 'openHostListSelection'},
+            action: function() {
+                listModal.modal('show');
+            }
+        }] : [],
         searchCols: searchCols,
         // Sort on the host name. Named rather than numbered for the same
         // reason columnDefs is: the position moves when a column is added
@@ -638,6 +693,101 @@
             url: '../management/index.php?node=host&sub=list',
             type: 'POST'
         }
+    });
+
+    table.on('select.dt deselect.dt', function(e, dt, kind, indexes) {
+        if (projectingSelection || kind !== 'row') {
+            return;
+        }
+        dt.rows(indexes).ids().each(function(id) {
+            if (e.type === 'select') {
+                selectedIds.add(String(id));
+            } else {
+                selectedIds.delete(String(id));
+            }
+        });
+        onSelect();
+    });
+    table.on('draw.dt', projectSelection);
+    function showSelectionCount() {
+        selectionCount.removeClass('d-none').appendTo(
+            $(table.table().container()).find('.fog-dt-toolbar')
+        );
+        onSelect();
+    }
+    if (table.settings()[0]._bInitComplete) {
+        showSelectionCount();
+    } else {
+        table.one('init.dt', showSelectionCount);
+    }
+    listModal.attr('aria-labelledby', 'hostListSelectionTitle')
+        .on('shown.bs.modal', function() {
+            identifiers.trigger('focus');
+        })
+        .on('hide.bs.modal', clearPreview)
+        .on('hidden.bs.modal', function() {
+            $('#openHostListSelection').trigger('focus');
+        });
+    identifierType.on('change', clearPreview);
+    identifiers.on('input', clearPreview);
+    resolveIdentifiers.on('click', function() {
+        clearPreview();
+        resolveIdentifiers.prop('disabled', true);
+        lookupRequest = $.ajax({
+            type: 'POST',
+            url: '../management/index.php?node=host&sub=getHostListSelection',
+            data: {type: identifierType.val(), identifiers: identifiers.val()},
+            dataType: 'json'
+        }).done(function(data) {
+            var texts = {
+                found: listText.attr('data-found'),
+                notFound: listText.attr('data-not-found'),
+                ambiguous: listText.attr('data-ambiguous'),
+                duplicate: listText.attr('data-duplicate')
+            };
+            if (!data || !Array.isArray(data.results)) {
+                selectionError.removeClass('d-none').text(listText.attr('data-failed'));
+                return;
+            }
+            data.results.forEach(function(result) {
+                var name = $('<td>');
+                if (result.status === 'found') {
+                    name.append($('<label>').append(
+                        $('<input>', {
+                            type: 'checkbox',
+                            class: 'form-check-input me-2',
+                            value: result.id,
+                            checked: true
+                        }),
+                        document.createTextNode(result.name)
+                    ));
+                }
+                preview.find('tbody').append($('<tr>').append(
+                    $('<td>').text(result.value), name, $('<td>').text(texts[result.status])
+                ));
+            });
+            preview.removeClass('d-none');
+            applyMatches.prop('disabled', !preview.find(':checked').length);
+        }).fail(function(xhr, status) {
+            if (status !== 'abort') {
+                selectionError.removeClass('d-none').text(
+                    (xhr.responseJSON || {}).error || listText.attr('data-failed')
+                );
+            }
+        }).always(function() {
+            lookupRequest = null;
+            resolveIdentifiers.prop('disabled', false);
+        });
+    });
+    preview.on('change', ':checkbox', function() {
+        applyMatches.prop('disabled', !preview.find(':checked').length);
+    });
+    applyMatches.on('click', function() {
+        preview.find(':checked').each(function() {
+            selectedIds.add(this.value);
+        });
+        projectSelection();
+        $.hideModal(listModal);
     });
 
     if (Common.search && Common.search.length > 0) {
@@ -732,10 +882,12 @@
             // that are still selected. A search can have taken them away
             // meanwhile.
             if (err) {
-                onSelect(table.rows({selected: true}));
+                onSelect();
                 fogSyncActionBox(table);
+            } else {
+                clearSelection();
             }
-        });
+        }, {ids: $.getSelectedIds(table)});
     });
 
     // Edit the selected hosts' group membership, both directions.
@@ -878,7 +1030,7 @@
                     return;
                 }
                 $.hideModal(queueTaskModal);
-                table.rows({selected: true}).deselect();
+                clearSelection();
             }
         );
     });
@@ -983,7 +1135,7 @@
                                         return;
                                     }
                                     $.hideModal(queueTaskModal);
-                                    table.rows({selected: true}).deselect();
+                                    clearSelection();
                                 });
                             };
                             clearSplit();

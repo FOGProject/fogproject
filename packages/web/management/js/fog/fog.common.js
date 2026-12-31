@@ -5484,6 +5484,10 @@ $(document).on('mouseenter', '.fog-table-clip tbody td', function() {
   }
 });
 $.getSelectedIds = function(table) {
+  var ids = $(table.table().node()).data('fogSelectedIds');
+  if (ids) {
+    return Array.from(ids);
+  }
   var rows = table.rows({selected: true});
   return rows.ids().toArray();
 };
@@ -5570,7 +5574,7 @@ function fogMenuToggle(toggles, off) {
 function fogSyncActionBox(table) {
   var box = $(table.table().container()).nextAll('.btn-actionbox[data-select-hint]').first(),
     // No box: the table can be missing too, and then page.info() is undefined.
-    none = box.length && !table.rows({selected: true}).count() && table.page.info().recordsDisplay > 0;
+    none = box.length && !$.getSelectedIds(table).length && table.page.info().recordsDisplay > 0;
   box.find('.dropdown-toggle-split').each(function() {
     var actions = $(this).siblings('.dropdown-menu').find('button.dropdown-item');
     if (actions.length) {
@@ -9078,6 +9082,8 @@ $(window).on('load', function() {
 
 $.fn.registerTable = function(onSelect, opts) {
   opts = opts || {};
+  var clearSelection = opts.clearSelection;
+  delete opts.clearSelection;
   fogHostAssetColumns($(this), opts);
 
   // Idempotent; every grid calls this and only the first does any work.
@@ -9330,7 +9336,13 @@ $.fn.registerTable = function(onSelect, opts) {
         selectorModifier: {search: 'applied'},
         text: '<i class="far fa-square-check"></i> Select All'
       },
-      {
+      clearSelection ? {
+        name: 'fogDeselectAll',
+        className: 'buttons-select-none',
+        enabled: false,
+        text: '<i class="far fa-square"></i> Deselect All',
+        action: clearSelection
+      } : {
         extend: 'selectNone',
         text: '<i class="far fa-square"></i> Deselect All'
       },
