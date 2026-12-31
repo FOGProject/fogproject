@@ -3,10 +3,11 @@
  * The Storage Sync page lists the snapins the service copies (#2336, #2386).
  *
  * Since #2386 the sync replicator copies snapins as well as sync items, so
- * the Storage Sync page shows them in a read-only Snapins card. The card and
- * its endpoint, getSnapinList(), answer only to a user who holds snapin.view,
- * the permission of the snapin list. This pins four things, each run in its
- * own process because the endpoint ends the request with exit:
+ * the Storage Sync page shows them in a Snapins card. The card and its
+ * endpoint, getSnapinList(), answer only to a user who holds snapin.view, the
+ * permission of the snapin list. The switches of the card are in
+ * tests/syncpath-overview-actions.test.php (#3844). This pins four things,
+ * each run in its own process because the endpoint ends the request with exit:
  *
  *  - without snapin.view the endpoint answers 403 and reads no snapin;
  *  - with it, the rows carry the primary and the other storage groups, and

@@ -157,6 +157,7 @@ const EFN_KEY = [
     'serveHttps' => 'serveHttps',
     'pullHttps' => 'pullHttps',
     'acceptUpload' => 'acceptUpload',
+    'isExternal' => 'isExternal',
     'graphcolor' => 'graphcolor',
     'interface' => 'interface',
     'bandwidth' => 'bandwidth',
@@ -422,7 +423,7 @@ foreach ([true, false] as $checked) {
     // The disabled pin is not in the rows: it posts nothing.
     $t->check("$state: the general form posts no element named tlsPin", !isset($seenNames['tlsPin']));
 
-    // 3. The Addresses tab: every element opts out and the node row never
+    // 3. The dialog of the Addresses tab: every element opts out and the node row never
     // changes. A new address, posted whole, writes a nodeAddresses row only.
     $arows = efdElements($forms['storagenode-addresses']);
     $aSeen = [];
@@ -446,7 +447,7 @@ foreach ([true, false] as $checked) {
             [] === array_diff($other, EFN_ADDRESS_SIBLINGS)
         );
     }
-    foreach (['addressaction', 'address', 'interface', 'removeaddresses[]'] as $name) {
+    foreach (['addressaction', 'address', 'interface'] as $name) {
         $t->check("$state addresses: the form posts an element named $name", isset($aSeen[$name]));
     }
 }
@@ -808,7 +809,7 @@ $t->check('regenerate: the button is drawn, type=button', null !== $btn && 'butt
 $t->check('regenerate: the confirm modal names the standalone step and the 5 minutes', null !== $doc->getElementById('node-key-confirm-modal')
     && false !== strpos($doc->getElementById('node-key-confirm-modal')->textContent, 'fog-node-key.php --set')
     && false !== strpos($doc->getElementById('node-key-confirm-modal')->textContent, 'within 5 minutes'));
-$t->check('regenerate: the reveal modal holds no key on load', null !== $doc->getElementById('node-key-reveal') && '' === trim($doc->getElementById('node-key-reveal')->textContent));
+$t->check('regenerate: the reveal modal holds no key on load', null !== $doc->getElementById('node-key-reveal') && '' === trim($doc->getElementById('node-key-reveal')->getElementsByTagName('code')->item(0)->textContent));
 
 // One confirm, a title, a body and a button for each action. Remove says the
 // server-wide key, not "the new key".

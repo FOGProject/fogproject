@@ -207,6 +207,17 @@ $t->check(
 );
 
 // ---------------------------------------------------------------------------
+// An image store in the folder of the image: its ID is not copied (#4177).
+// ---------------------------------------------------------------------------
+$ids = ['.fog-store-id', 'sub/.fog-store-id', '.fog-store-id.copy', 'sub/.fog-store-id.copy'];
+$got = push($lab + array_fill_keys($ids, 'here'), ['a.img' => 'aaaa', 'sub/.fog-store-id' => 'there', '.fog-store-id.copy' => 'there'], []);
+$t->check(
+    'the ID file of a store is not sent, and the one on the target stays: ' . json_encode($got),
+    [1, [], ['sub/b.img']] === array_slice($got, 0, 3)
+        && $ids === left($got[3], array_merge($ids, ['.fog-store-id2', 'x.fog-store-id', '.fog-store-id.copy2', '.fog-store-id-copy', 'sub/b.img']))
+);
+
+// ---------------------------------------------------------------------------
 // Two levels down, a name with regex characters, letter case.
 // ---------------------------------------------------------------------------
 $got = push(
@@ -313,6 +324,16 @@ foreach (['', '.movetmp', '.MOVETMP.img11.gen1'] as $start) {
     }
 }
 $t->check('insideFolder() and keptName() agree on which names are kept copies: ' . json_encode($differ), [] === $differ);
+// A caller cuts a name at .movetmp, so it asks with no image folder for every
+// other name (#3781). PHP 7.4 warns about an empty needle.
+$warned = '';
+set_error_handler(static function ($level, $text) use (&$warned) {
+    $warned .= $text;
+    return true;
+});
+$none = [\FOGTest\Image::keptName('win11', ''), \FOGTest\Image::keptName('.movetmp.img11.gen1', '')];
+restore_error_handler();
+$t->check("keptName() with no image folder: no kept copy, and no warning ($warned)", [null, null] === $none && '' === $warned);
 
 // A path change moves no files, so the image of a copy can be anywhere.
 $moved = [

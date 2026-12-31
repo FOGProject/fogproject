@@ -149,6 +149,7 @@ class PrimaryRoReplicator extends SyncReplicator
      * @param bool   $master                Group to group, or group to nodes?
      * @param bool   $deleteTargetOnlyFiles Not used.
      * @param array  $pullNodeIDs           Not used.
+     * @param array|null $only              Not used.
      *
      * @return void
      */
@@ -158,7 +159,8 @@ class PrimaryRoReplicator extends SyncReplicator
         $Obj,
         $master = false,
         $deleteTargetOnlyFiles = true,
-        array $pullNodeIDs = []
+        array $pullNodeIDs = [],
+        ?array $only = null
     ) {
         $groups = array_map('intval', $master ? (array)$Obj->get('storagegroups') : [$myStorageGroupID]);
         sort($groups);

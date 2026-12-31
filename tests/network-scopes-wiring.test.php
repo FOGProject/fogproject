@@ -67,6 +67,11 @@ $t->check(
     'settings.view' === Authorization::resolvePagePermission('network', 'netscopes', false)
 );
 $t->check(
+    'the list sub getnetscopes needs settings.view, and checks authorization and CSRF first',
+    'settings.view' === Authorization::resolvePagePermission('network', 'getnetscopes', false)
+    && 1 === preg_match('/^\s*self::checkAuthAndCSRF\(\);/', methodBody($pageSrc, 'getnetscopes'))
+);
+$t->check(
     'Authorization.php does not name the sub, so no override was added',
     false === stripos($src('src/Auth/Authorization.php'), 'netscopes')
 );
@@ -93,7 +98,11 @@ $post = methodBody($pageSrc, 'netscopesPost');
 $t->check('the write checks authorization and CSRF first', 1 === preg_match('/^\s*self::checkAuthAndCSRF\(\);/', $post));
 $t->check(
     'the write checks settings.edit itself, before it reads anything',
-    strpos($post, "Authorization::can('settings.edit')") < strpos($post, 'filter_input(')
+    // Both are found: a bare strpos() < strpos() passes when the first is
+    // missing, because false < int is true.
+    false !== strpos($post, "Authorization::refuses('settings.edit')")
+    && false !== strpos($post, 'filter_input(')
+    && strpos($post, "Authorization::refuses('settings.edit')") < strpos($post, 'filter_input(')
     && false !== strpos($post, 'HTTP_FORBIDDEN')
 );
 $t->check(
@@ -126,6 +135,15 @@ $t->check(
 
 // ---- The page ---------------------------------------------------------------
 $page = methodBody($pageSrc, 'netscopes');
+$rowsSrc = methodBody($pageSrc, '_scopeRows');
+$tableSrc = methodBody($pageSrc, '_scopesTable');
+$t->check(
+    'getnetscopes() answers with the rows, and the page draws the table with no row of its own',
+    false !== strpos(methodBody($pageSrc, 'getnetscopes'), "['data' => \$this->_scopeRows()]")
+    && false !== strpos($page, '$this->_scopesTable($canEdit, $siteOnly)')
+    && false === strpos($page, '_scopeRows(')
+    && false === strpos($page, '->listing()')
+);
 $t->check(
     'netscopes() sets its title and does not redirect',
     false !== strpos($page, "\$this->title = _('DHCP Scopes');")
@@ -133,36 +151,33 @@ $t->check(
 );
 $t->check(
     'the limited-entry count of each row comes from ONE menuCounts() read, taken before the rows',
-    1 === substr_count($page, '->menuCounts()')
-    && strpos($page, '->menuCounts()') < strpos($page, 'foreach ($scopeRows as $r)')
-    && false !== strpos($page, "(int)(\$menuCounts[(int)\$r['id']] ?? 0)")
-    && false !== strpos($page, "\$e(_('Limited menu entries'))")
+    1 === substr_count($rowsSrc, '->menuCounts()')
+    && strpos($rowsSrc, '->menuCounts()') < strpos($rowsSrc, 'foreach ($scopeRows as $r)')
+    && false !== strpos($rowsSrc, "(int)(\$menuCounts[(int)\$r['id']] ?? 0)")
+    && false !== strpos($tableSrc, "_('Limited menu entries')")
+);
+// tests/network-tables-js.test.sh proves that the script escapes the text
+// columns.
+$t->check(
+    'the state is HTML: its label and its message go through $e()',
+    false !== strpos($rowsSrc, "\$e(\$r['message'])")
+    && 1 === substr_count($rowsSrc, "\$e(\$r['message'])")
+    && false !== strpos($rowsSrc, "\$e(\$this->_netStateLabel(\$r['state']))")
+    && false !== strpos($rowsSrc, "\$e(_('Site only'))")
 );
 $t->check(
-    'every value of a row goes through $e()',
-    false !== strpos($page, "\$e(\$r['name'])")
-    && false !== strpos($page, "\$e(\$r['description'])")
-    && false !== strpos($page, "\$e(\$r['kind'])")
-    && false !== strpos($page, "\$e(\$r['interface'])")
-    && false !== strpos($page, "\$e(\$r['network'])")
-    && false !== strpos($page, "\$e(\$r['rangeStart'])")
-    && false !== strpos($page, "\$e(\$r['rangeEnd'])")
-    && false !== strpos($page, "\$e(\$r['router'])")
-    && false !== strpos($page, "\$e(\$r['dns'])")
-    && false !== strpos($page, "\$e(\$r['message'])")
-    && false !== strpos($page, "\$e(\$this->_netStateLabel(\$r['state']))")
+    'and the script puts no other column than the three HTML ones on the page unescaped',
+    3 === preg_match_all("/data: '(\w+)'/", $src('management/js/fog/network/fog.network.netscopes.js'), $m)
+    && ['siteNodes', 'bootFiles', 'state'] === $m[1]
 );
-$t->check(
-    'and no text field of a row is used outside $e() (numbers are cast)',
-    0 === preg_match_all(
-        "/(?<!\\\$e\()(?<!\\\$e\(\\\$kinds\[)\\\$r\['(name|description|interface|network|rangeStart|rangeEnd|router|dns|message)'\]\s*\./",
-        $page
-    )
-);
+$primarySrc = methodBody($pageSrc, '_primaryScopeRow');
 $t->check(
     'the primary network is the first row, read-only, with a link to Network Settings',
-    strpos($page, 'id="scopePrimary"') < strpos($page, 'foreach ($scopeRows as $r)')
-    && false !== strpos($page, '?node=network&sub=netsettings')
+    false !== strpos($rowsSrc, "'scopePrimary',")
+    && strpos($rowsSrc, "'scopePrimary',") < strpos($rowsSrc, 'foreach ($scopeRows as $r)')
+    && false !== strpos($primarySrc, "'primary' => true")
+    && false === strpos($primarySrc, "'edit' =>")
+    && false !== strpos($primarySrc, '?node=network&sub=netsettings')
 );
 $t->check(
     'the buttons exist only for settings.edit on a server that can save a scope',
@@ -171,11 +186,11 @@ $t->check(
 $modals = methodBody($pageSrc, '_scopeModals');
 $t->check(
     'Add and Save are btn-primary float-end, Cancel is btn-outline-secondary float-start, Delete is btn-danger',
-    false !== strpos($page, "'btn btn-primary float-end'")
+    false !== strpos($tableSrc, "'btn btn-primary float-end'")
     && false !== strpos($modals, "'btn btn-outline-secondary float-start'")
     && false !== strpos($modals, "'btn btn-danger float-end'")
-    && false !== strpos($page, 'btn btn-danger '
-        . "'\n                    . 'btn-sm scope-delete")
+    && false !== strpos($tableSrc, "self::_selectedRowButtons('scope', !\$siteOnly)")
+    && false !== strpos(methodBody($pageSrc, '_selectedRowButtons'), "'btn btn-danger float-start'")
 );
 
 // ---- The JS file, loaded on its own sub ---------------------------------
@@ -187,7 +202,7 @@ $t->check(
     false !== strpos($js, 'sub=netscopes')
     && false !== strpos($js, '#scopeSave')
     && false !== strpos($js, '#scopeDeleteConfirm')
-    && false !== strpos($js, '.scope-toggle')
+    && false !== strpos($js, "action: 'toggle'")
 );
 $t->check('the script has no setTimeout chain', false === strpos($js, 'setTimeout'));
 $pageClass = $src('src/Base/Page.php');
@@ -379,17 +394,16 @@ $t->check(
 $listSrc = methodBody($pageSrc, 'netscopes');
 $t->check(
     'the list has an IP version column, and each row carries its family for the edit form',
-    false !== strpos($listSrc, "_('IP version')") && false !== strpos($listSrc, "data-family=\"' . \$e(\$r['family'])")
+    false !== strpos($tableSrc, "_('IP version')") && false !== strpos($rowsSrc, "'family' => (string)\$r['family'],")
 );
 $t->check(
     'the list has a Site storage nodes column after the registration profile, filled by _siteNodesCell(); each row carries its explicit ids for the edit form',
-    1 === preg_match("/_\('Registration profile'\)\).*?_\('Site storage nodes'\)\).*?_\('Limited menu entries'\)/s", $listSrc)
-    && 1 === preg_match('/\$this->_siteNodesCell\(\s*\$r,\s*\$nodes,\s*\$nodeAddresses,\s*\$groups\s*\)/', $listSrc)
-    && false !== strpos($listSrc, 'NetworkScopes::addressesByNode($nodes)')
-    && false !== strpos($listSrc, 'NetworkScopes::needsAddresses($r)')
-    && false !== strpos($listSrc, "data-storagenodeids=\"'")
-    && false !== strpos($listSrc, "implode(',', array_map('intval', \$r['storageNodeIDs']))")
-    && false !== strpos($listSrc, "data-storagegroupid=\"'")
+    1 === preg_match("/_\('Registration profile'\),\s*_\('Site storage nodes'\).*?_\('Limited menu entries'\)/s", $tableSrc)
+    && 1 === preg_match('/\$this->_siteNodesCell\(\s*\$r,\s*\$nodes,\s*\$nodeAddresses,\s*\$groups\s*\)/', $rowsSrc)
+    && false !== strpos($rowsSrc, 'NetworkScopes::addressesByNode($nodes)')
+    && false !== strpos($rowsSrc, 'NetworkScopes::needsAddresses($r)')
+    && 1 === preg_match("/'storageNodeIDs' => implode\(\s*',',\s*array_map\('intval', \\\$r\['storageNodeIDs'\]\)\s*\)/", $rowsSrc)
+    && false !== strpos($rowsSrc, "'storageGroupID' => (string)\$r['storageGroupID']")
 );
 $cell = new \ReflectionMethod(NetworkManagement::class, '_siteNodesCell');
 $cell->setAccessible(true);
@@ -409,6 +423,37 @@ $t->check(
 $t->check(
     'a scope with no list shows Automatic and the names of the nodes inside its network',
     'Automatic: siteb-1, siteb-2' === $cell->invoke($page, $scopeB, $siteNodes, $addr)
+);
+// #4182: an extra address puts a node in the network for images only.
+$extraNodes = $siteNodes;
+$extraNodes[4] += ['extra' => ['172.16.2.55'], 'serveHttps' => false, 'tlsPin' => ''];
+$extraNodes[6] += ['extra' => ['10.8.8.8', '172.16.2.9'], 'serveHttps' => false, 'tlsPin' => ''];
+$t->check(
+    'a node that only an extra address puts in the network is named "(images only)", escaped; one inside by its primary address is not',
+    'Automatic: siteb-1, siteb-2, &lt;i&gt;far&lt;/i&gt; (images only)' === $cell->invoke($page, $scopeB, $extraNodes, $addr)
+);
+// #4193: serveHttps is on by default, and a NAS has no pin.
+$boxOn = [6 => ['serveHttps' => true] + $extraNodes[6]] + $extraNodes;
+$t->check(
+    'a node with serveHttps and no pin is named "(images only)": the scope can choose it',
+    'Automatic: siteb-1, siteb-2, &lt;i&gt;far&lt;/i&gt; (images only)' === $cell->invoke($page, $scopeB, $boxOn, $addr)
+);
+$t->check(
+    'a node that serves HTTPS and is inside only by an extra address is not named',
+    'Automatic: siteb-1, siteb-2' === $cell->invoke(
+        $page,
+        $scopeB,
+        [6 => ['tlsPin' => str_repeat('A', 43) . '='] + $boxOn[6]] + $boxOn,
+        $addr
+    )
+);
+$t->check(
+    'the node of this server with serveHttps and no pin is not named: its resolved address is on this machine',
+    'Automatic: siteb-1, siteb-2' === $cell->invoke($page, $scopeB, $boxOn, [6 => ['127.0.0.1']] + $addr)
+);
+$t->check(
+    'an extra address changes nothing for a scope with an explicit list',
+    'siteb-2' === $cell->invoke($page, ['storageNodeIDs' => [5]] + $scopeB, $extraNodes, $addr)
 );
 $groupScope = ['storageGroupID' => 3, 'storageGroupNodeIDs' => [6, 4, 99]] + $scopeB;
 $t->check(
@@ -446,9 +491,14 @@ $t->check('a field error is worded for the family of the scope', false !== strpo
 $js = $src('management/js/fog/network/fog.network.netscopes.js');
 $t->check(
     'the script posts the family, hides the router and fixes the prefix at 64 for IPv6, and filters the interfaces',
-    false !== strpos($js, "'family'") && false !== strpos($js, "$('#scope-router-row').toggleClass('d-none', v6)")
-    && false !== strpos($js, "$('#scope-prefix').val('64')") && false !== strpos($js, "'data-v6' : 'data-v4'")
+    false !== strpos($js, "'family'")
+    && false !== strpos($html, 'id="scope-router-row" data-show-when=\'{"scope-family":["v4"]}\'')
+    && false !== strpos($js, "$('#scope-prefix').val(none ? '' : '64')") && false !== strpos($js, "'data-v6' : 'data-v4'")
     && false !== strpos($js, "$('#scope-family').on('change', showFamily)")
+);
+$t->check(
+    'the interface row shows for the Direct kind only',
+    false !== strpos($html, 'id="scope-interface-row" data-show-when=\'{"scope-kind":["direct"]}\'')
 );
 
 // ---- The counts columns (#2313 phase 6) -------------------------------------
@@ -457,18 +507,20 @@ $scopesPage = methodBody($pageSrc, 'netscopes');
 $t->check(
     'the table has Hosts, Leases, Pool and Tasks columns, between the menu entries and State',
     1 === preg_match(
-        "/<th>' \. \\\$e\(_\('Limited menu entries'\)\).*?_\('Hosts'\).*?_\('Leases'\).*?_\('Pool'\).*?_\('Tasks'\).*?_\('State'\)/s",
-        $scopesPage
+        "/_\('Limited menu entries'\),\s*_\('Hosts'\),\s*_\('Leases'\),\s*_\('Pool'\),\s*_\('Tasks'\),\s*_\('State'\)/",
+        $tableSrc
     )
 );
 $t->check(
-    'each of the three row kinds (Primary IPv4, Primary IPv6, a scope) prints the four count cells',
-    3 === substr_count($scopesPage, '$this->_scopeCountCells(')
+    'each of the three row kinds (Primary IPv4, Primary IPv6, a scope) has the four counts',
+    1 === substr_count($rowsSrc, '$this->_scopeCountColumns(')
+    && 2 === substr_count($rowsSrc, '$this->_primaryScopeRow(')
+    && 1 === substr_count($primarySrc, '$this->_scopeCountColumns($c)')
 );
 $t->check(
     'the counts are loaded once, before the rows, in the one pass of _scopeCounts()',
-    1 === substr_count($scopesPage, '$this->_scopeCounts(')
-    && strpos($scopesPage, '$this->_scopeCounts(') < strpos($scopesPage, 'id="scopePrimary"')
+    1 === substr_count($rowsSrc, '$this->_scopeCounts(')
+    && strpos($rowsSrc, '$this->_scopeCounts(') < strpos($rowsSrc, "'scopePrimary',")
     && false !== strpos(methodBody($pageSrc, '_scopeCounts'), 'NetworkCounts::count(')
 );
 $cells = function ($name, array $args) use ($page) {
@@ -477,25 +529,45 @@ $cells = function ($name, array $args) use ($page) {
     return $m->invokeArgs($page, $args);
 };
 $t->check(
-    'the cells print a percent for IPv4, a bare count for IPv6, dashes for no range and for no row',
-    '<td>3</td><td>10</td><td>2 of 100 (2%)</td><td>1</td>'
-        === $cells('_scopeCountCells', [['hosts' => 3, 'leases' => 10, 'tasks' => 1, 'pool' => 2, 'size' => 100, 'percent' => 2]])
-    && '<td>0</td><td>4</td><td>4</td><td>0</td>'
+    'the texts are a percent for IPv4, a bare count for IPv6, and empty (a dash) for no range and for no row',
+    ['hosts' => '3', 'leases' => '1,000', 'pool' => '2 of 1,100 (0%)', 'tasks' => '1']
+        === $cells('_scopeCountCells', [['hosts' => 3, 'leases' => 1000, 'tasks' => 1, 'pool' => 2, 'size' => 1100, 'percent' => 0]])
+    && ['hosts' => '0', 'leases' => '4', 'pool' => '4', 'tasks' => '0']
         === $cells('_scopeCountCells', [['hosts' => 0, 'leases' => 4, 'tasks' => 0, 'pool' => 4, 'size' => null, 'percent' => null]])
-    && '<td>0</td><td>0</td><td>&mdash;</td><td>0</td>'
+    && ['hosts' => '0', 'leases' => '0', 'pool' => '', 'tasks' => '0']
         === $cells('_scopeCountCells', [['hosts' => 0, 'leases' => 0, 'tasks' => 0, 'pool' => null, 'size' => null, 'percent' => null]])
-    && str_repeat('<td>&mdash;</td>', 4) === $cells('_scopeCountCells', [null])
+    && ['hosts' => '', 'leases' => '', 'pool' => '', 'tasks' => ''] === $cells('_scopeCountCells', [null])
+);
+$columns = $cells('_scopeCountColumns', [['hosts' => 3, 'leases' => 1000, 'tasks' => 1, 'pool' => null, 'size' => null, 'percent' => null]]);
+$t->check(
+    'each text has the plain number that sorts it beside it, and a dash has null',
+    ['1,000', 1000, 3, 1] === [$columns['leases'], $columns['leasesSort'], $columns['hostsSort'], $columns['tasksSort']]
+    && ['', null] === [$columns['pool'], $columns['poolSort']]
+    && array_fill_keys(['hostsSort', 'leasesSort', 'poolSort', 'tasksSort'], null)
+        === array_filter($cells('_scopeCountColumns', [null]), 'is_null')
+);
+$sortKeys = [];
+foreach (['9.0.0.0', '10.0.0.9', '10.0.0.10', '10.0.0.100', '2001:db8::1', 'Files.Example', ''] as $text) {
+    $sortKeys[] = $cells('_addressSortKey', [$text]);
+}
+$sorted = array_slice($sortKeys, 0, 5);
+sort($sorted, SORT_STRING);
+$t->check(
+    'an address sorts by its value, IPv4 before IPv6; another text by itself in lowercase; a dash is empty',
+    '409000000' === $sortKeys[0] && $sorted === array_slice($sortKeys, 0, 5)
+    && ['files.example', ''] === array_slice($sortKeys, 5)
 );
 $t->check(
     'the Primary IPv4 subnet is NetworkSettings::subnets(), the one the rest of the module uses, not a copy of its rule',
-    false !== strpos($scopesPage, 'NetworkSettings::subnets(')
-    && false !== strpos($scopesPage, 'NetworkCounts::primarySubnet4($subnets)')
+    false !== strpos($rowsSrc, 'NetworkSettings::subnets(')
+    && false !== strpos($rowsSrc, 'NetworkCounts::primarySubnet4($subnets)')
     && false === strpos($pageSrc, '_primarySubnet(')
-    && false === strpos($scopesPage, "NET_subnet_mask")
+    && false === strpos($rowsSrc, "NET_subnet_mask")
 );
 $t->check(
     'the Primary IPv6 range start is read with the same ?? guard as its end',
-    false !== strpos($scopesPage, "(\$config['DHCP6_range_start'] ?? '') . ' - '")
+    false !== strpos($rowsSrc, "(string)(\$config['DHCP6_range_start'] ?? '')")
+    && false !== strpos($rowsSrc, "(string)(\$config['DHCP6_range_end'] ?? '')")
 );
 $t->check(
     'the count loader builds no Host object per row',
@@ -567,10 +639,11 @@ $t->check(
     [] === $shown
 );
 $t->check(
-    'the page offers no Enable or Disable button in site-only mode, and prints Site only and a dash for the range of a row with no range',
-    1 === preg_match('/if \(!\$siteOnly\) \{\s*\$actions \.= [^;]*scope-toggle/s', $scopesPage)
-    && false !== strpos($scopesPage, "\$state = \$e(_('Site only'));")
-    && 1 === preg_match("/\\\$noRange\s*\?\s*'&mdash;'\s*:\s*\\\$e\(\\\$r\['rangeStart'\]/", $scopesPage)
+    // tests/card-table-buttons.test.php draws the buttons in both modes.
+    'the page offers no Enable or Disable button in site-only mode, and a row with no range is Site only and has an empty range',
+    false !== strpos($tableSrc, "self::_selectedRowButtons('scope', !\$siteOnly)")
+    && false !== strpos($rowsSrc, "\$state = \$e(_('Site only'));")
+    && 1 === preg_match("/'range' => \\\$noRange\s*\?\s*''\s*:\s*\\\$r\['rangeStart'\]/", $rowsSrc)
 );
 $t->check(
     'the page shows the one-sentence intro in site-only mode, and a hard block still shows its alert',
@@ -584,7 +657,7 @@ $t->check(
 $t->check(
     'the buttons still need settings.edit and no hard block, and the form gets the site-only flag',
     false !== strpos($scopesPage, "Authorization::can('settings.edit') && '' === \$reason")
-    && 1 === preg_match('/\$this->_scopeModals\(\s*\$config,\s*\$profiles,\s*\$nodes,\s*\$siteOnly,\s*\$groups\s*\)/', $scopesPage)
+    && 1 === preg_match('/\$this->_scopeModals\(\s*\$config,\s*\$this->_regProfiles\(\),\s*\$this->_storageNodes\(\),\s*\$siteOnly,\s*\(new NetworkScopeManager\(\)\)->storageGroups\(\)\s*\)/', $scopesPage)
 );
 $t->check(
     'the write refuses action=toggle in site-only mode with the site-only reason, before it reads the row',
@@ -607,7 +680,8 @@ $t->check(
     1 === preg_match('/\$fields = \$siteOnly\s*\?\s*NetworkScopes::SITE_FIELDS\s*:\s*NetworkScopes::FIELDS;/', $post)
     && false !== strpos($post, 'NetworkScopes::siteSave($input, $others, $stored)')
     && false === strpos($post, 'NetworkScopes::validateSite(')
-    && 1 === preg_match("/if \(\\\$siteOnly && 'add' === \\\$action\) \{\s*\\\$values\['enabled'\] = false;/", $post)
+    && false !== strpos($post, '$asSite = $siteOnly || NetworkScopes::asksNoNetwork($input);')
+    && 1 === preg_match("/if \(\\\$asSite && 'add' === \\\$action\) \{\s*\\\$values\['enabled'\] = false;/", $post)
 );
 $t->check(
     'the import state tells the profile planner whether this server is site-only',

@@ -7,7 +7,8 @@
 . /etc/init.d/functions
 
 # Like FOGPluginRunner, this daemon runs as the web user rather than root: it
-# needs a database connection and nothing else. FOGWEBUSER is rewritten to
+# needs a database connection and the script store (#4185), which the web user
+# can write, and nothing else. FOGWEBUSER is rewritten to
 # $apacheuser in the installed copy by installInitScript(); the init script
 # itself still runs as root so it can write the lock file.
 RUNASUSER=FOGWEBUSER

@@ -20,6 +20,9 @@
  * PHP version 7.4+
  */
 
+require_once __DIR__ . '/route-source.php';
+require_once __DIR__ . '/pages-filter-input-fixture.php';
+
 /**
  * The checks shared by every report built on ADR 0030's panel helpers.
  */
@@ -41,6 +44,8 @@ class FogReportWiring
      *                           silently stopped escaping a column, or
      *                           quietly started serving its own rows, is
      *                           exactly what this file exists to catch.
+     *                           'renderedHeader' can supply the real row for
+     *                           a report that resolves headings at runtime.
      *
      * @return string the report's source with comments stripped, for the
      *                caller's own report-specific assertions
@@ -155,18 +160,19 @@ class FogReportWiring
             false !== strpos($js, '#' . $tableId)
             && false !== strpos($code, "'" . $tableId . "'")
         );
-        // The whole array, not a fixed window of it. A 33-column grid's
-        // header does not fit in 600 characters, and a check that silently
-        // read half the array would have counted half the headers and
-        // failed for a reason that is not the one it names.
-        $hdrAt = strpos($code, '$this->headerData');
-        $hdrEnd = false === $hdrAt ? false : strpos($code, '];', $hdrAt);
-        $header = (false === $hdrAt || false === $hdrEnd)
-            ? ''
-            : substr($code, $hdrAt, $hdrEnd - $hdrAt);
+        if (isset($opts['renderedHeader'])) {
+            $headerCount = substr_count($opts['renderedHeader'], '<th ');
+        } else {
+            $hdrAt = strpos($code, '$this->headerData');
+            $hdrEnd = false === $hdrAt ? false : strpos($code, '];', $hdrAt);
+            $header = (false === $hdrAt || false === $hdrEnd)
+                ? ''
+                : substr($code, $hdrAt, $hdrEnd - $hdrAt);
+            $headerCount = substr_count($header, '_(');
+        }
         $t->check(
             "$slug: the header row has one cell per column",
-            count($wanted) === substr_count($header, '_(')
+            count($wanted) === $headerCount
         );
 
         // Columns a report deliberately does not escape in the browser --
@@ -182,9 +188,7 @@ class FogReportWiring
             )
         );
         if ([] !== $raw && '' !== $listem) {
-            $router = (string)@file_get_contents(
-                $web . '/src/Router/Route.php'
-            );
+            $router = fogRouteSource();
             $at = strpos($router, "case '" . $listem . "':");
             $span = false === $at
                 ? ''
@@ -318,6 +322,164 @@ class FogReportWiring
     }
 
     /**
+     * The rules of the `show` parameter that need no rows.
+     *
+     * tests/report-tiles-db.test.php follows the link of each tile.
+     *
+     * @param FogChecks $t       the check collector
+     * @param string    $class   unqualified class name, e.g. 'Snapin_Report'
+     * @param array     $wanted  the keys of SHOW that filter the rows
+     * @param array     $builder [rollup class, row builder] when the filter
+     *                           is in the SQL of the rows
+     *
+     * @return void
+     */
+    public static function checkTiles($t, $class, array $wanted = [], array $builder = [])
+    {
+        $fq = 'FOG\\Reports\\' . $class;
+        $map = constant($fq . '::SHOW');
+        $call = static function ($method, array $args = []) use ($fq) {
+            return FogTestHarness::callStatic($fq, $method, $args);
+        };
+        $was = $GLOBALS['filter_input_fixture'] ?? null;
+        $get = static function (array $fields) {
+            $GLOBALS['filter_input_fixture'] = [INPUT_GET => $fields + ['f' => 'YWJj']];
+        };
+        // A viewer five or six hours behind the storage zone. The link names
+        // the same instants as the tile that carries it.
+        FogTestHarness::setStatic('FOGBase', 'TimeZone', 'UTC');
+        FogTestHarness::setStatic('FOGBase', '_displayTimeZone', new \DateTimeZone('America/Chicago'));
+        $start = new \DateTime('2026-03-01 04:05:06', new \DateTimeZone('UTC'));
+        $end = new \DateTime('2026-07-05 23:59:59', new \DateTimeZone('UTC'));
+
+        $t->check("$class: SHOW holds the filters", [] === array_diff($wanted, array_keys($map)));
+        foreach ($map as $show => [$tab]) {
+            $filters = in_array($show, $wanted, true);
+            $get(['show' => $show]);
+            $tile = ['value' => 1, 'label' => 'A&B', 'show' => $show];
+            $href = (string)($call('linkTiles', [[$tile], $start, $end, ['model' => 'id:7']])[0]['href'] ?? '');
+            parse_str((string)parse_url($href, PHP_URL_QUERY), $query);
+            $bounds = [];
+            foreach (['start', 'end'] as $bound) {
+                $bounds[] = $call('viewerDate', [$query[$bound] ?? ''])->getTimestamp();
+                unset($query[$bound]);
+            }
+            $t->check(
+                "$class: the link of $show is this report, got $href",
+                ['node' => 'report', 'sub' => 'file', 'f' => 'YWJj', 'model' => 'id:7', 'show' => $show] === $query
+            );
+            $t->check(
+                "$class: and it reads back as the same window",
+                [$start->getTimestamp(), $end->getTimestamp()] === $bounds
+            );
+            $none = $call('linkTiles', [[['value' => 0] + $tile], $start, $end]);
+            $t->check(
+                "$class: $show with the value 0 is " . ($filters ? 'no link' : 'a link'),
+                $filters === !isset($none[0]['href'])
+            );
+            $line = $call('filterLine', [[$tile], $start, $end]);
+            $plain = array_search([$tab, false], $map, true);
+            $t->check(
+                "$class: $show " . ($filters ? 'names its filter and the way out' : 'has no filter line'),
+                $filters
+                    ? 0 === strpos($line, '<p><strong>A&amp;B</strong> <a href="../management/index.php?node=report&amp;sub=file')
+                        && false !== strpos($line, "&amp;show=$plain\">Show all</a>")
+                    : '' === $line
+            );
+            $t->check(
+                "$class: new dates " . ($filters ? 'keep' : 'drop') . " show=$show",
+                $filters === (false !== strpos(
+                    $call('renderReportWindow', ['gate', '2026-01-01 00:00:00', '2026-01-02 00:00:00']),
+                    '<input type="hidden" name="show" value="' . $show . '">'
+                ))
+            );
+            if ($filters && [] !== $builder) {
+                $sql = FogTestHarness::callStatic($builder[0], $builder[1], [$show]);
+                preg_match_all('/:[a-z_][a-z0-9_]*/i', $sql, $hits);
+                $t->check(
+                    "$class: the rows of $show are filtered in SQL and bind each placeholder once",
+                    $sql !== FogTestHarness::callStatic($builder[0], $builder[1])
+                    && $hits[0] === array_unique($hits[0])
+                );
+            }
+        }
+        foreach (['nope', '', '"><b>'] as $bad) {
+            $get(['show' => $bad]);
+            $t->check(
+                "$class: show=" . json_encode($bad) . ' is ignored',
+                ['', '', ''] === [$call('shown'), $call('shownTab'), $call('shownFilter')]
+                && '' === $call('filterLine', [[], $start, $end])
+                && false === strpos($call('renderReportWindow', ['gate', '', '']), 'name="show"')
+            );
+        }
+
+        FogTestHarness::setStatic('FOGBase', '_displayTimeZone', null);
+        $GLOBALS['filter_input_fixture'] = $was;
+    }
+
+    /**
+     * The rows statement of each graph ID, with a part and with the fold.
+     *
+     * It is read off the fake database, so it is the statement that the report
+     * runs. tests/report-graphs-db.test.php counts its rows.
+     *
+     * @param FogChecks $t     the check collector
+     * @param FogFakeDb $db    the fake database
+     * @param string    $class unqualified class name, e.g. 'Snapin_Report'
+     * @param callable  $rows  runs the rows statement: fn($start, $end, array $graph)
+     * @param array     $parts graph ID => a part, when 'v1' is none
+     * @param array     $flat  the graph IDs without a fold that are no day
+     *
+     * @return void
+     */
+    public static function checkGraphs($t, $db, $class, callable $rows, array $parts = [], array $flat = [])
+    {
+        $start = new \DateTimeImmutable('2026-03-01', new \DateTimeZone('UTC'));
+        $end = new \DateTimeImmutable('2026-03-05', new \DateTimeZone('UTC'));
+        $was = $db->responder;
+        $params = [];
+        $db->responder = static function ($sql, $binds) use (&$params) {
+            $params = $binds;
+            if (false === strpos($sql, 'GROUP BY')) {
+                return null;
+            }
+            // More values than a graph names, and a slot in each hour.
+            $out = [];
+            for ($i = 0; $i < 12; $i++) {
+                $out[] = [
+                    'label' => "v$i", 'image' => "v$i", 'snapin' => "v$i", 'c' => (string)(20 - $i),
+                    'd' => sprintf('2026-03-03 %02d:00', $i)
+                ];
+            }
+            return $out;
+        };
+        $graphs = FogTestHarness::callStatic('FOG\\Reports\\' . $class, 'graphs');
+        $t->check("$class: it has graphs", count($graphs) > 0);
+        foreach ($graphs + ['no-such-graph' => []] as $id => $about) {
+            $day = !empty($about['day']);
+            $part = $day ? '2026-03-03' : ($parts[$id] ?? 'v1');
+            foreach ([$part => false, 'other=1' => true] as $name => $other) {
+                $rows($start, $end, ['graph' => $id, 'part' => $other ? '' : (string)$name, 'other' => $other]);
+                $sql = (string)end($db->log);
+                preg_match_all('/:[a-z_][a-z0-9_]*/i', $sql, $hits);
+                $t->check(
+                    "$class: the rows of $id, $name, bind each placeholder once",
+                    $hits[0] === array_unique($hits[0])
+                    && [] === array_diff($hits[0], array_keys($params))
+                );
+                $none = [] === $about || ($other && ($day || in_array($id, $flat, true)));
+                $t->check(
+                    "$class: the rows of $id, $name, are " . ($none ? 'none' : 'filtered in SQL'),
+                    $none === (false !== strpos($sql, '0 = 1'))
+                    && (!$day || $other || in_array('2026-03-03 11:00', $params, true))
+                    && ($none || !$other || (in_array('v0', $params, true) && !in_array('v11', $params, true)))
+                );
+            }
+        }
+        $db->responder = $was;
+    }
+
+    /**
      * Every SQL a rollup builds is safe to bind.
      *
      * A NAMED PLACEHOLDER CANNOT BE REPEATED IN ONE STATEMENT under native
@@ -382,7 +544,7 @@ class FogReportWiring
                 $m->getName(),
                 $args
             );
-            preg_match_all('/:[a-z_]+/i', $sql, $hits);
+            preg_match_all('/:[a-z_][a-z0-9_]*/i', $sql, $hits);
             $repeated = array_keys(
                 array_filter(
                     array_count_values($hits[0]),

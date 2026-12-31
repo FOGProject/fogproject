@@ -28,12 +28,14 @@
  *     DISABLES the field, a disabled input is not submitted at all, and
  *     filter_input() then answers null -- straight into trim(), which is a
  *     PHP 8.1 deprecation that a distro php.ini hides.
- *  5. The client toggle does all three of required/disabled/hide. Dropping
- *     `required` alone leaves the form refusing to submit against fields
- *     nobody can see; dropping `disabled` alone posts '' and defeats 3;
- *     dropping the hide leaves the question the user actually asked.
+ *  5. Both password fields hide and disable while the box is ticked (their
+ *     fieldWhen() rule; the shared script also drops `required` on a hidden
+ *     field, and tests/conditional-fields-js.test.sh pins that). Dropping
+ *     `disabled` posts '' and defeats 3; dropping the hide leaves the
+ *     question the user actually asked. fog.common.js clears the values, for
+ *     the page and for the create modal alike.
  *  6. FOG_BCACHE_VER moved, or the browser keeps the old fog.common.js and
- *     the old fog.user.add.js and every one of these fixes is invisible.
+ *     every one of these fixes is invisible.
  *
  * Usage: php tests/apionly-password-and-validation.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -47,7 +49,6 @@ $t = new FogChecks();
 
 $web = dirname(__DIR__) . '/packages/web';
 $commonSrc = file_get_contents($web . '/management/js/fog/fog.common.js');
-$addJsSrc = file_get_contents($web . '/management/js/fog/user/fog.user.add.js');
 $pageSrc = file_get_contents($web . '/src/Pages/UserManagement.php');
 $sysSrc = file_get_contents($web . '/src/Base/System.php');
 
@@ -60,7 +61,6 @@ $strip = function ($src) {
     return preg_replace('#(^|\s)//[^\n]*#', '$1', $src);
 };
 $common = $strip($commonSrc);
-$addJs = $strip($addJsSrc);
 $page = $strip($pageSrc);
 
 // ---------------------------------------------------------------------------
@@ -138,68 +138,50 @@ $t->check(
 // 5. The client toggle.
 // ---------------------------------------------------------------------------
 $t->check(
-    'the toggle listens for a change on the API-only box',
-    (bool)preg_match(
-        "/\\\$\(document\)\.on\('change', '#apionly'/",
-        $addJs
+    'both password fields hide and disable while the box is ticked',
+    false !== strpos($page, "\$takesPassword = ['apionly' => 'unchecked'];")
+    && false !== strpos(
+        $page,
+        'self::fieldWhen($takesPassword, [], $takesPassword)'
     )
+    && 3 === substr_count($page, '$passwordWhen')
+);
+// By name, so the create modal's id prefix does not matter. Behavior is run
+// in tests/conditional-fields-pages-js.test.sh.
+$clearAt = strpos($common, "\$(document).on('change', 'input[name=\"apionly\"]'");
+$clear = false === $clearAt ? '' : substr($common, $clearAt, 400);
+$t->check(
+    'the toggle listens for a change on the API-only box',
+    false !== $clearAt
 );
 $t->check(
-    'it targets both password fields',
-    false !== strpos($addJs, "$('#password, #password_name')")
+    'it targets both password fields of the same form',
+    false !== strpos($clear, "closest('form').find('[name=\"password\"], [name=\"password_name\"]')")
 );
 $t->check(
-    'it clears required, so validateForm() stops blocking on hidden fields',
-    (bool)preg_match("/\.prop\('required', !apiOnly\)/", $addJs)
+    'it clears any value left behind',
+    false !== strpos($clear, ".val('')")
 );
 $t->check(
-    'it disables them, so nothing is posted and the server generates one',
-    (bool)preg_match("/\.prop\('disabled', apiOnly\)/", $addJs)
+    'it clears a stale invalid marker rather than hiding an error',
+    false !== strpos($clear, ".removeClass('is-invalid')")
+    && false !== strpos($clear, ".next('span.invalid-feedback').remove()")
 );
 $t->check(
-    'it hides the row',
-    (bool)preg_match("/row\.toggleClass\('d-none', apiOnly\)/", $addJs)
-);
-// The selector, pinned separately and deliberately. renderAddForm() emits
-// '<div class="row mb-3">'; there is no form-group anywhere on the page.
-// The first cut of this copied validateForm()'s own
-// 'div[class^="form-group"]' lookup, which matches nothing -- so closest()
-// returned an empty set, toggleClass() was a no-op on it, and the rows
-// stayed visible while every other check here passed. Source review could
-// not see it; deploying it could.
-$t->check(
-    'the row is found by the wrapper renderAddForm() actually emits',
-    (bool)preg_match("/field\.closest\('\.row\.mb-3'\)/", $addJs)
-    && false === strpos($addJs, 'form-group')
-);
-$t->check(
-    'renderAddForm() still emits that wrapper',
+    'the shared rule hides the row renderAddForm() actually emits',
     false !== strpos(
+        file_get_contents($web . '/management/js/fog/fog.conditional.fields.js'),
+        "\$(this).closest('.row')"
+    )
+    && false !== strpos(
         file_get_contents($web . '/src/Base/FOGPage.php'),
         '<div class="row mb-3">'
     )
 );
 $t->check(
-    'the stale error span is cleared where validateForm() puts it',
-    false !== strpos($addJs, "field.next('span.invalid-feedback').remove()")
-);
-$t->check(
-    'it clears any value left behind',
-    (bool)preg_match("/field\.val\(''\)/", $addJs)
-);
-$t->check(
-    'it clears a stale invalid marker rather than hiding an error',
-    false !== strpos($addJs, "field.removeClass('is-invalid')")
-    && false !== strpos($addJs, "span.invalid-feedback")
-);
-$t->check(
-    'it runs once on load, so a re-rendered ticked box starts consistent',
-    (bool)preg_match("/\}\)\.trigger\('change'\);/", $addJs)
-);
-$t->check(
-    'the note explaining where the credential comes from exists',
+    'the note explaining where the credential comes from shows when ticked',
     false !== strpos($pageSrc, "id=\"apionly-password-note\"")
-    && false !== strpos($addJs, "#apionly-password-note")
+    && false !== strpos($page, "self::fieldWhen(['apionly' => 'checked'])")
 );
 $t->check(
     'the note ships hidden',

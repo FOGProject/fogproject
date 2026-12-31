@@ -120,6 +120,8 @@ if (FOGCore::getSetting('FOG_ADVANCED_MENU_LOGIN')) {
     // authenticateOnly, not attemptLogin: nothing here can carry a session
     // cookie, so establishing one would leave an authenticated session that
     // no request will ever present back. isValid() is the real test.
+    // It holds the lockout of the boot sign-ins (#3633): a locked address
+    // gets the answer of a wrong password.
     if (!FOGCore::authenticateOnly($user, $pass)->isValid()) {
         $parseMe(
             [

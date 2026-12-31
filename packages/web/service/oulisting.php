@@ -11,6 +11,7 @@
  * @link     https://fogproject.org
  */
 
+use FOG\Base\FOGCore;
 use FOG\TaskHandling\TaskingElement;
 
 /**
@@ -32,4 +33,9 @@ use FOG\TaskHandling\TaskingElement;
 define('FOG_MACHINE_REQUEST', true);
 
 require '../commons/base.inc.php';
-TaskingElement::getlisting('ou');
+// Retired plugin files can still be on disk, so the class proves nothing. This
+// is the test of oucheck.php.
+if (in_array('ou', FOGCore::$pluginsinstalled)) {
+    TaskingElement::getlisting('ou');
+}
+exit;

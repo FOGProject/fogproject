@@ -75,9 +75,11 @@ class BundleManagement extends FOGPage
             _('Snapins'),
             _('Printers'),
             _('Groups'),
-            _('Hosts')
+            _('Hosts'),
+            _('Hardware models')
         ];
         $this->attributes = [
+            [],
             [],
             [],
             [],
@@ -135,6 +137,7 @@ class BundleManagement extends FOGPage
             $decoded['data'][$i]['printerCount'] = (int)($c['printer'] ?? 0);
             $decoded['data'][$i]['groupCount'] = (int)($c['groups'] ?? 0);
             $decoded['data'][$i]['hostCount'] = (int)($c['hosts'] ?? 0);
+            $decoded['data'][$i]['modelCount'] = (int)($c['models'] ?? 0);
         }
         $encoded = json_encode($decoded);
         if (false !== $encoded) {
@@ -147,7 +150,7 @@ class BundleManagement extends FOGPage
      * @param array $ids the bundle ids
      *
      * @return array bundleID => ['software', 'snapin', 'printer', 'groups',
-     *               'hosts'] => int
+     *               'hosts', 'models'] => int
      */
     public static function countsFor(array $ids)
     {
@@ -159,7 +162,8 @@ class BundleManagement extends FOGPage
                 'snapin' => 0,
                 'printer' => 0,
                 'groups' => 0,
-                'hosts' => 0
+                'hosts' => 0,
+                'models' => 0
             ];
         }
         if (count($ids) < 1) {
@@ -194,6 +198,16 @@ class BundleManagement extends FOGPage
                     $out[(int)$row['bundleID']][$key]++;
                 }
             }
+        }
+        $models = Route::getIds(
+            'hardwaremodelbundleassociation',
+            ['bundleID' => $ids],
+            'bundleID',
+            'AND',
+            'id'
+        );
+        foreach ((array)$models as $bundleID) {
+            $out[(int)$bundleID]['models']++;
         }
         return $out;
     }
@@ -788,6 +802,14 @@ class BundleManagement extends FOGPage
             'host',
             $this->_grantorIds('bundleassociation', 'hostID')
         );
+        // A model is not site-scoped, so every granting model is listed.
+        $this->_grantCard(
+            'bundle-granted-models',
+            _('Hardware models that grant this bundle'),
+            _('Not granted to any hardware model.'),
+            'hardwaremodel',
+            $this->_grantorIds('hardwaremodelbundleassociation', 'modelID')
+        );
     }
     /**
      * The ids that grant this bundle, in scope or not.
@@ -861,15 +883,13 @@ class BundleManagement extends FOGPage
         echo '</div>';
         echo '<div class="card-body">';
         if (count($visible) > 0) {
-            echo '<table class="table table-sm" id="' . $id . '-table">';
-            echo '<thead><tr><th>' . \Initiator::e(_('Name')) . '</th></tr>';
-            echo '</thead><tbody>';
+            $rows = '';
             foreach ($visible as $gid) {
-                echo '<tr><td>'
+                $rows .= '<tr><td>'
                     . self::entityLink($node, $gid, $names[$gid] ?? '')
                     . '</td></tr>';
             }
-            echo '</tbody></table>';
+            echo self::listTable($id . '-table', [_('Name')], $rows);
         } elseif (0 === $hidden) {
             echo '<p class="form-text">' . \Initiator::e($none) . '</p>';
         }
