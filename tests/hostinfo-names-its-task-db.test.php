@@ -13,6 +13,8 @@
  *   - two active tasks, in both orders: the reply is for the named one, and only
  *     that one changes;
  *   - no number, an empty one: the first one by name, as before;
+ *   - type=down or type=up, as a debug task sends it: the deploy or the capture,
+ *     also when a snapin task sorts first;
  *   - the number of a canceled or a completed task, of a task of another host,
  *     or no number at all: refused, no task changes, and the key of the host is
  *     used up;
@@ -95,7 +97,8 @@ foreach ([1 => 'Queued', 2 => 'Checked In', 3 => 'In-Progress', 4 => 'Complete',
     5 => 'Canceled', 6 => 'Failed', 7 => 'No Report'] as $id => $label) {
     $pdo->exec("INSERT INTO `taskStates` (`tsID`, `tsName`) VALUES ($id, '$label')");
 }
-foreach ([1 => 'type=down', 12 => '', 29 => 'mode=fwinventory', 30 => 'mode=fwupdate', 32 => 'mode=dbxupdate'] as $id => $args) {
+foreach ([1 => 'type=down', 12 => '', 15 => 'type=down mode=debug', 16 => 'type=up mode=debug',
+    29 => 'mode=fwinventory', 30 => 'mode=fwupdate', 32 => 'mode=dbxupdate'] as $id => $args) {
     $pdo->exec(
         "INSERT INTO `taskTypes` (`ttID`, `ttName`, `ttIcon`, `ttKernelArgs`) VALUES ($id, 'type $id', 'x', '$args')"
     );
@@ -229,6 +232,29 @@ foreach (['first' => 'a', 'second' => 'z'] as $place => $name) {
             'Invalid token passed for host' === $body && $before === $rows() && $locked()
         );
     }
+}
+// A debug task sends its type and no number, as its check-in does. The snapin
+// task sorts first.
+$tasks = [
+    83 => ['taskStateID' => RUNS, 'taskTypeID' => 15, 'taskName' => 'm'],
+    84 => ['taskStateID' => RUNS, 'taskTypeID' => 16, 'taskName' => 'z', 'taskImageID' => 2],
+    86 => ['taskStateID' => QUEUED, 'taskTypeID' => 12, 'taskName' => 'a']
+];
+foreach (['down' => 83, 'up' => 84] as $type => $want) {
+    $what = "hostinfo, a snapin task sorts first, type=$type";
+    $fresh($tasks);
+    $others = $rows($want);
+    [$body, $set, $log] = $ask(['type' => $type]);
+    $t->check(
+        "$what: the settings of $want " . substr($body, 0, 200) . $log,
+        [(string)$want, 'image' . ($want - 82), $type] === [$set['fogtaskid'] ?? '', $set['img'] ?? '', $set['type'] ?? '']
+    );
+    $t->check("$what: no other task changes", $others === $rows($want));
+    $mine = array_column($rows(), null, 'taskID')[$want];
+    $t->check("$what: the report token is of $want", hash('sha256', $set['fogreporttoken'] ?? '') === $mine['taskReportTokenHash']);
+    $fresh([86 => $tasks[86]]);
+    $before = $rows();
+    $t->check("$what, no such task: refused, no task changes", 'Invalid tasking!' === $ask(['type' => $type])[0] && $before === $rows());
 }
 $fresh([81 => ['taskStateID' => COMPLETE, 'taskTypeID' => 1]]);
 $t->check('hostinfo, no active task: the answer as before', 'Invalid tasking!' === $ask(['taskid' => '81'])[0]);
