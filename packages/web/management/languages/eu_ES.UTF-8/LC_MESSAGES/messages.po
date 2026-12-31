@@ -20376,7 +20376,7 @@ msgstr ""
 msgid "The new groups are in no site. You cannot see them until an administrator puts them in a site that you are in."
 msgstr ""
 
-msgid "The new host stays, because another request uses it. Check it in the host list."
+msgid "The new host stays, because FOG could not remove it safely. Check it in the host list."
 msgstr ""
 
 #, fuzzy
