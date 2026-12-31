@@ -82,6 +82,7 @@ $dispatch = methodBody($pageSrc, '_reservationGroup');
 $group = methodBody($pageSrc, '_reservationGroupLoad');
 $commit = methodBody($pageSrc, '_reservationGroupCommit');
 $view = methodBody($pageSrc, '_reservationsView');
+$table = methodBody($pageSrc, '_reservationsTable');
 $modals = methodBody($pageSrc, '_reservationModals');
 $t->check(
     'the three group methods and the page methods were found',
@@ -285,13 +286,15 @@ $t->check('no $foglang in the group methods or the modal', false === strpos($dis
 $t->check(
     'the button exists only for a user who holds settings.edit (the reservation buttons) and group.view',
     1 === preg_match("/\\\$canGroup = \\\$canEdit && Authorization::can\('group.view'\);/", $view)
-    && $before($view, 'if ($canGroup) {', "'reservationGroup'")
+    && false !== strpos($view, '$this->_reservationsTable($canEdit, $canGroup)')
+    && $before($table, 'if ($canEdit) {', 'if ($canGroup) {')
+    && $before($table, 'if ($canGroup) {', "'reservationGroup'")
 );
 $t->check(
     'Reserve a group is btn-secondary, emitted after the primary Add, so it lands left of it',
-    $before($view, "'reservationAdd'", "'reservationGroup'")
-    && 1 === preg_match("/'reservationGroup',\s*_\('Reserve a group'\),\s*'btn btn-secondary float-end/", $view)
-    && 1 === preg_match("/'reservationAdd',\s*_\('Add reservation'\),\s*'btn btn-primary float-end'/", $view)
+    $before($table, "'reservationAdd'", "'reservationGroup'")
+    && 1 === preg_match("/'reservationGroup',\s*_\('Reserve a group'\),\s*'btn btn-secondary float-end/", $table)
+    && 1 === preg_match("/'reservationAdd',\s*_\('Add reservation'\),\s*'btn btn-primary float-end'/", $table)
 );
 $t->check(
     'the group list is read only inside the modal block that needs $canGroup',

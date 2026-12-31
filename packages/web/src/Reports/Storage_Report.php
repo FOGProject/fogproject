@@ -15,6 +15,7 @@ namespace FOG\Reports;
 
 use FOG\Audit\ReportWindow;
 use FOG\Audit\StorageStats;
+use FOG\Auth\Authorization;
 use FOG\Pages\ReportManagement;
 
 /**
@@ -60,6 +61,47 @@ class Storage_Report extends ReportManagement
      */
     const DEFAULT_WINDOW = '-365 days';
     /**
+     * What a tile opens. See ReportManagement::SHOW. A key that filters is
+     * also a key of StorageStats::totals().
+     *
+     * @var array<string, array{string, bool}>
+     */
+    const SHOW = [
+        'images' => ['storage-report-images', false],
+        'where' => ['storage-report-where', false],
+        'stale' => ['storage-report-images', true]
+    ];
+    /**
+     * See ReportManagement::ALL_ROWS.
+     *
+     * @var string
+     */
+    const ALL_ROWS = 'images';
+    /**
+     * See ReportManagement::graphs().
+     *
+     * @return array
+     */
+    protected static function graphs()
+    {
+        return [
+            'storage-group' => [
+                'title' => _('Allocated bytes per storage group'),
+                'series' => _('Bytes'),
+                'labels' => ['' => _('Unassigned')]
+            ],
+            'storage-largest' => [
+                'title' => _('Largest images'),
+                'series' => _('Bytes')
+            ],
+            'storage-added' => [
+                'title' => _('Images added per day'),
+                'series' => _('Images'),
+                'day' => true
+            ]
+        ];
+    }
+    /**
      * Display page.
      *
      * @return void
@@ -89,7 +131,7 @@ class Storage_Report extends ReportManagement
         ];
 
         [$start, $end] = ReportWindow::fromRequest(self::DEFAULT_WINDOW);
-        $totals = StorageStats::totals($start, $end);
+        $totals = StorageStats::totals($start, $end, self::graphFilter());
         $groups = StorageStats::sizeByGroup($start, $end);
         $largest = StorageStats::largest($start, $end);
         $added = StorageStats::addedPerDay($start, $end);
@@ -121,73 +163,56 @@ class Storage_Report extends ReportManagement
             )
         );
 
-        echo self::renderReportCap(
-            $totals['truncated'],
-            StorageStats::MAX_ROWS
-        );
+        echo self::renderTotalsCap($totals, StorageStats::MAX_ROWS);
 
-        echo self::renderStatTiles(
+        $tiles = [
             [
-                ['value' => $totals['images'], 'label' => _('Images')],
-                [
-                    'value' => self::formatByteSize((float)$totals['bytes']),
-                    'label' => _('Allocated')
-                ],
-                [
-                    'value' => $totals['stale'],
-                    'label' => _('Stale'),
-                    'warn' => true
-                ],
-                [
-                    'value' => $totals['nodes'],
-                    'label' => _('Storage nodes')
-                ]
+                'value' => $totals['images'],
+                'label' => _('Images'),
+                'show' => 'images'
             ],
-            4
-        );
+            [
+                'value' => self::formatByteSize((float)$totals['bytes']),
+                'label' => _('Allocated'),
+                'show' => 'where'
+            ],
+            [
+                'value' => $totals['stale'],
+                'label' => _('Stale'),
+                'warn' => true,
+                'show' => 'stale'
+            ],
+            [
+                'value' => $totals['nodes'],
+                'label' => _('Storage nodes'),
+                'href' => Authorization::can('storagenode.view')
+                    ? '../management/index.php?node=storagenode&sub=list'
+                    : ''
+            ]
+        ];
+        echo self::renderStatTiles(self::linkTiles($tiles, $start, $end), 4);
+        $line = self::filterLine($tiles, $start, $end);
 
         echo self::tabFields(
             [
                 [
                     'name' => _('Where it lives'),
                     'id' => 'storage-report-where',
-                    'generator' => function () use ($groups, $largest) {
+                    'generator' => function () use ($groups, $largest, $start, $end) {
                         echo '<div class="row">';
-                        echo self::renderChartPanel(
-                            'storage-group',
-                            _('Allocated bytes per storage group'),
-                            [
-                                'type' => 'doughnut',
-                                'labels' => array_column($groups, 'label'),
-                                'series' => [
-                                    [
-                                        'label' => _('Bytes'),
-                                        'data' => array_map(
-                                            'intval',
-                                            array_column($groups, 'count')
-                                        )
-                                    ]
-                                ]
-                            ],
-                            5
+                        echo self::renderGraph(
+                            'doughnut',
+                            ['storage-group' => $groups],
+                            5,
+                            $start,
+                            $end
                         );
-                        echo self::renderChartPanel(
-                            'storage-largest',
-                            _('Largest images'),
-                            [
-                                'type' => 'bar',
-                                'labels' => array_column($largest, 'label'),
-                                'series' => [
-                                    [
-                                        'label' => _('Bytes'),
-                                        'data' => array_map(
-                                            'intval',
-                                            array_column($largest, 'count')
-                                        )
-                                    ]
-                                ]
-                            ],
-                            7
+                        echo self::renderGraph(
+                            'bar',
+                            ['storage-largest' => $largest],
+                            7,
+                            $start,
+                            $end
                         );
                         echo '</div>';
                     }
@@ -195,25 +220,14 @@ class Storage_Report extends ReportManagement
                 [
                     'name' => _('Growth'),
                     'id' => 'storage-report-growth',
-                    'generator' => function () use ($added) {
+                    'generator' => function () use ($added, $start, $end) {
                         echo '<div class="row">';
-                        echo self::renderChartPanel(
-                            'storage-added',
-                            _('Images added per day'),
-                            [
-                                'type' => 'line',
-                                'labels' => array_column($added, 'date'),
-                                'series' => [
-                                    [
-                                        'label' => _('Images'),
-                                        'data' => array_map(
-                                            'intval',
-                                            array_column($added, 'count')
-                                        )
-                                    ]
-                                ]
-                            ],
-                            12
+                        echo self::renderGraph(
+                            'line',
+                            ['storage-added' => $added],
+                            12,
+                            $start,
+                            $end
                         );
                         echo '</div>';
                     }
@@ -221,12 +235,14 @@ class Storage_Report extends ReportManagement
                 [
                     'name' => _('Images'),
                     'id' => 'storage-report-images',
-                    'generator' => function () {
+                    'generator' => function () use ($line) {
+                        echo $line;
                         $this->render(12, 'storagereport-table');
                     }
                 ]
             ],
-            0
+            0,
+            self::shownTab()
         );
 
         echo '</div>';
@@ -243,7 +259,12 @@ class Storage_Report extends ReportManagement
     protected function reportRows()
     {
         [$start, $end] = ReportWindow::fromRequest(self::DEFAULT_WINDOW);
-        $rows = StorageStats::images($start, $end);
+        $rows = StorageStats::images(
+            $start,
+            $end,
+            self::shownFilter(),
+            self::graphFilter()
+        );
 
         $never = _('Never');
         $yes = _('Yes');

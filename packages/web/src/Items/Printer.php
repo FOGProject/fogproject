@@ -14,7 +14,6 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
-use FOG\Managers\PrinterAssociationManager;
 use FOG\Router\Route;
 
 /**
@@ -28,6 +27,76 @@ use FOG\Router\Route;
  */
 class Printer extends FOGController
 {
+    /**
+     * The printer types buildPrinterTypeSelector() offers. A row of another
+     * type does not load; the compare ignores case.
+     */
+    const TYPES = ['Local', 'iPrint', 'Network', 'Cups'];
+
+    /**
+     * The entry of TYPES that a stored or typed value means, or null. The
+     * column can hold a space at the end, or another case.
+     *
+     * @param string $value The value.
+     *
+     * @return string|null
+     */
+    public static function knownType(string $value): ?string
+    {
+        foreach (self::TYPES as $type) {
+            if (strcasecmp($type, trim($value)) === 0) {
+                return $type;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The entry of TYPES that a submitted value means.
+     *
+     * @param string $value The value.
+     *
+     * @throws \InvalidArgumentException 400 when the type is empty or unknown
+     *
+     * @return string
+     */
+    public static function normalizeType(string $value): string
+    {
+        $type = self::knownType($value);
+        if (null === $type) {
+            throw new \InvalidArgumentException(_('Please select a valid printer type.'), 400);
+        }
+        return $type;
+    }
+
+    /**
+     * The name of each type, as the printer page shows it.
+     *
+     * @return array type => name
+     */
+    public static function typeNames(): array
+    {
+        return [
+            'Local' => _('TCP/IP Port Printer'),
+            'iPrint' => _('iPrint Printer'),
+            'Network' => _('Network Printer'),
+            'Cups' => _('CUPS Printer'),
+        ];
+    }
+
+    /**
+     * The port to store: the default RAW port (9100) for a type that needs a
+     * port and has none.
+     *
+     * @param string $type The entry of TYPES.
+     * @param string $port The submitted port.
+     *
+     * @return string
+     */
+    public static function defaultPort(string $type, string $port): string
+    {
+        return $port === '' && in_array($type, ['Local', 'iPrint'], true) ? '9100' : $port;
+    }
     /**
      * The printer table
      *
@@ -128,53 +197,13 @@ class Printer extends FOGController
         );
     }
     /**
-     * Update the default printer for the host.
-     *
-     * @param int  $hostid the host id to update for.
-     * @param bool $onoff  if the printer is on or off.
-     *
-     * @return object
-     */
-    public function updateDefault($hostid, $onoff)
-    {
-        $find = ['printerID' => $this->get('id')];
-        $AllHostsPrinter = Route::getIds(
-            'printerassociation',
-            $find
-        );
-        (new PrinterAssociationManager())
-            ->update(
-                [
-                    'id' => $AllHostsPrinter,
-                    'isDefault' => 0
-                ]
-            );
-        (new PrinterAssociationManager())
-            ->update(
-                [
-                    'hostID' => $onoff,
-                    'printerID' => $this->get('id')
-                ],
-                '',
-                ['isDefault' => 1]
-            );
-        return $this;
-    }
-    /**
-     * The printer types. A row of another type does not load.
-     *
-     * @var string[]
-     */
-    public const TYPES = ['iprint', 'network', 'local', 'cups'];
-    /**
      * Whether the type is one of TYPES.
      *
      * @return bool
      */
     public function hasKnownType()
     {
-        $type = strtolower(trim((string)$this->get('config')));
-        return in_array($type, self::TYPES, true);
+        return null !== self::knownType((string)$this->get('config'));
     }
     /**
      * Returns if the printer is valid
@@ -270,12 +299,7 @@ class Printer extends FOGController
      */
     public static function buildPrinterTypeSelector()
     {
-        $printerTypes = [
-            'Local' => _('TCP/IP Port Printer'),
-            'iPrint' => _('iPrint Printer'),
-            'Network' => _('Network Printer'),
-            'Cups' => _('CUPS Printer'),
-        ];
+        $printerTypes = self::typeNames();
         ob_start();
         foreach ((array)$printerTypes as $short => &$long) {
             printf(
@@ -304,19 +328,64 @@ class Printer extends FOGController
         return $optionPrinter;
     }
     /**
+     * Locks an existing printer for a polymorphic bundle assignment.
+     *
+     * The assignment writer holds this lock through its write because
+     * bundleItems cannot declare a foreign key to printers.
+     *
+     * @param int $id the managed printer ID
+     *
+     * @return void
+     */
+    public static function lockForBundleAssignment($id)
+    {
+        $row = self::$DB->query(
+            'SELECT `pID` FROM `printers` WHERE `pID` = :id FOR UPDATE',
+            [],
+            [':id' => (int)$id]
+        )->fetch()->get();
+        if (empty($row['pID'])) {
+            throw new \RuntimeException(_('The printer no longer exists.'), 409);
+        }
+    }
+
+    /**
      * Destroy this particular object.
      *
      * @param string $key the key to destroy for match
      *
-     * @return bool
+     * @return bool|object
      */
     public function destroy($key = 'id')
     {
-        // Funnel cleanup through the single cascade authority (the printer case in
-        // Route::deletemass removes printerassociation rows and fires
-        // DELETEMASS_API for plugins). deletemass also deletes the printer row; the
-        // trailing parent::destroy() is a harmless no-op preserving the history.
-        Route::deletemass('printer', ['id' => $this->get('id')]);
-        return parent::destroy($key);
+        // The shared path deletes and audits the exact same locked rows.
+        // A second DELETE here could remove a concurrently restored printer.
+        $key = $key ?: 'id';
+        if (!$this->key($key) || !isset($this->databaseFields[$key])) {
+            return false;
+        }
+        $value = $this->get($key);
+        if (null === $value || '' === $value) {
+            return false;
+        }
+        // A failed delete writes its own "has failed to destroy" History row
+        // in Route::deletemass(), which ends the request on failure.
+        return Route::deletemass('printer', [$key => [$value]]) ? $this : false;
+    }
+
+    /**
+     * The History sentence for a failed destroy of this printer.
+     *
+     * Route::deletemass() deletes printers without calling destroy(), so it
+     * writes the row itself. This reaches FOGController::_historyText(), the
+     * builder destroy() uses, so the two sentences cannot differ.
+     *
+     * @param string $error the failure message
+     *
+     * @return string
+     */
+    public function failedDestroyText($error)
+    {
+        return $this->_historyText('has failed to destroy', $error);
     }
 }

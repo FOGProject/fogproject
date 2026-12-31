@@ -121,7 +121,8 @@ $act = static function ($method, array $post, array $lists, array $more = []) us
 
     return $got;
 };
-$generic = \FOG\Router\Problem::genericText();
+// Not the text of the API, which names a field of its answer (#4567).
+$generic = 'An internal error occurred. Give the reference to your administrator.';
 // The generic text, one reference, and a log line with that id and the cause.
 $fault = static function ($what, array $got, $cause) use ($t, $generic) {
     $t->check("$what: answers 500 (got {$got['status']})", 500 === $got['status']);
@@ -142,7 +143,7 @@ $fault = static function ($what, array $got, $cause) use ($t, $generic) {
 $got = $act('pendingAgentsAjax', ['approvepending' => 1], ['pending' => [1], 'hosts' => [1 => 1]]);
 $t->check(
     'the page showed the host: past the check, to the signer, got ' . substr($got['body'], 0, 160),
-    false === strpos($got['body'], $plain) && false !== strpos($got['body'], 'agent certificate issuance is not configured')
+    500 === $got['status'] && false === strpos($got['body'], $plain) && false !== strpos($got['body'], 'agent certificate issuance is not configured')
 );
 $t->check('no signer: it is logged', 1 === preg_match('/agent page: [^\n]*agent certificate issuance is not configured/', $got['log']));
 
@@ -151,7 +152,10 @@ $approval = [['approvepending' => 1], ['pending' => [1, 2], 'hosts' => [1 => 1, 
 // An approval runs in a transaction, so the statement throws its own error.
 $got = $act('pendingAgentsAjax', $approval[0], $approval[1], ['fail' => 'FROM `hostAgents`', 'cgi' => true]);
 $fault('approve, a failed statement', $got, 'this read fails');
-$t->check('approve, a failed statement: both rows are named', false !== strpos($got['error'], '0 decided, 2 not: 1: '));
+$t->check(
+    'approve, a failed statement: both rows are named, by the computer',
+    0 === strpos($got['error'], '0 decided, 2 not: says-it-is-pc9: ') && 2 === substr_count($got['error'], 'says-it-is-pc9: ')
+);
 $t->check('a failed approval leaves the request', 'pending' === $state());
 
 // A refusal keeps its text and its status, and needs no reference.
@@ -159,7 +163,8 @@ $pdo->exec("UPDATE `agentEnrollment` SET `aeState` = 'denied' WHERE `aeID` = 1")
 $got = $act('pendingAgentsAjax', ['deny' => 1], ['pending' => [1]]);
 $t->check(
     "deny, a refusal: 400 with its text (got {$got['status']} {$got['error']})",
-    400 === $got['status'] && '0 decided, 1 not: 1: enrollment is not pending' === $got['error']
+    400 === $got['status']
+    && '0 decided, 1 not: says-it-is-pc9: This request no longer waits. Load the page again.' === $got['error']
 );
 
 // The token actions of the same page.

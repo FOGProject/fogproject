@@ -18,6 +18,7 @@ namespace FOG\Base;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Auth\CSRF;
+use FOG\Auth\LoginRateLimit;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Db\SchemaReconciler;
@@ -34,13 +35,16 @@ use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
 use FOG\Items\User;
 use FOG\Managers\HostManager;
+use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\SettingManager;
 use FOG\Managers\UserPrefManager;
+use FOG\Net\NetworkScopes;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Util\OwnedFile;
 use FOG\Util\ServiceLog;
+use FOG\Util\StoredSecret;
 
 /**
  * FOGBase, the base class for pretty much all of fog.
@@ -609,7 +613,8 @@ abstract class FOGBase
      *
      * requestMacs drops filtered, ignored and pending addresses. A boot token
      * is matched against these, and a hostless task takes the first one when
-     * the filter leaves none. Lower case, colon separated.
+     * the filter leaves none. The check for a registered machine reads them
+     * too (#3584). Lower case, colon separated.
      *
      * @var array
      */
@@ -949,6 +954,87 @@ abstract class FOGBase
         return $address;
     }
     /**
+     * The node address a client images from over NFS (#4182).
+     *
+     * The network of the client is the scope that holds its address. The
+     * scope that a host is pinned to does not count. When the primary address
+     * is outside that scope and an extra address (nodeAddresses) is inside it,
+     * the extra address with the lowest ID is the answer. In every other case
+     * it is the primary address, unchanged: a boot never fails because of this
+     * choice.
+     *
+     * For unicast imaging only. A multicast session uses
+     * sessionNodeAddress().
+     *
+     * @param int    $nodeID   the storage node id
+     * @param string $primary  the node's primary address (ngmHostname)
+     * @param string $clientIP the address of the client, '' for none
+     *
+     * @return string
+     */
+    public static function nodeAddressForClient(int $nodeID, string $primary, string $clientIP): string
+    {
+        if (null === NetworkScopes::addressBinary($clientIP)) {
+            return $primary;
+        }
+        try {
+            // First: most nodes have none, and then nothing else is read.
+            // Not Route::getIds(): a failed read there can end the request.
+            $rows = self::$DB->query(
+                'SELECT `naAddress` FROM `nodeAddresses` '
+                . 'WHERE `naStorageNodeID` = :node ORDER BY `naID`',
+                [],
+                [':node' => $nodeID]
+            )->fetch('', 'fetch_all')->get();
+            self::_assertRead($rows);
+            if ([] === $rows) {
+                return $primary;
+            }
+            $scopes = (new NetworkScopeManager())->all();
+            self::_assertRead($scopes);
+            $scope = NetworkScopes::scopeForAddress($clientIP, $scopes);
+            if (null === $scope) {
+                return $primary;
+            }
+            foreach (NetworkScopes::nodeAddresses(self::canonicalIP($primary)) as $address) {
+                if (null !== NetworkScopes::scopeForAddress($address, [$scope])) {
+                    return $primary;
+                }
+            }
+            foreach (array_column($rows, 'naAddress') as $address) {
+                if (null !== NetworkScopes::scopeForAddress((string)$address, [$scope])) {
+                    return (string)$address;
+                }
+            }
+        } catch (\Throwable $e) {
+            self::logFault(
+                sprintf(
+                    'Storage node %d: its address for client %s could not be chosen, so the primary address is used: %s',
+                    $nodeID,
+                    $clientIP,
+                    $e->getMessage()
+                )
+            );
+        }
+        return $primary;
+    }
+    /**
+     * Throws when the last database read failed. PDODB reports a failed read
+     * on ->error and does not throw.
+     *
+     * @param mixed $rows what the read gave
+     *
+     * @throws \RuntimeException when it failed
+     *
+     * @return void
+     */
+    private static function _assertRead($rows): void
+    {
+        if (!is_array($rows) || !empty(self::$DB->error)) {
+            throw new \RuntimeException('A database read failed');
+        }
+    }
+    /**
      * Resolves a hostname to one address of one family, or ''.
      *
      * IPv4 goes through resolveHostname(), the resolver the multicast daemon
@@ -1139,6 +1225,9 @@ abstract class FOGBase
      * @param bool        $override        Perform an override of the items?
      * @param bool|string $mac             The MAC list to look up; false
      *                                     reads it from the request
+     * @param bool        $anyTie          Also throw a tie of hosts that match
+     *                                     by an additional MAC only: for a
+     *                                     caller that answers a MacTie
      *
      * @throws Exception
      *
@@ -1150,7 +1239,8 @@ abstract class FOGBase
         $hostnotrequired = false,
         $returnmacs = false,
         $override = false,
-        $mac = false
+        $mac = false,
+        $anyTie = false
     ) {
         self::$Host = new Host(0);
         // Store the mac
@@ -1199,7 +1289,7 @@ abstract class FOGBase
         self::$requestMacs = $macs;
         // Get the host element based on the mac address
         try {
-            (new HostManager())->getHostByMacAddresses($macs);
+            (new HostManager())->getHostByMacAddresses($macs, $anyTie);
         } catch (MacTie $tie) {
             // Most callers print the message, and the computer is not signed
             // in. The lookup has written the hosts to the error log.
@@ -1905,6 +1995,53 @@ abstract class FOGBase
         return null === $masked ? (string) strtok((string) $text, "'") : $masked;
     }
     /**
+     * logFault() for a text that a computer can cause again and again: the same
+     * line is written once in $seconds (#4172).
+     *
+     * The fault log itself says when, so nothing else is stored. With no fault
+     * log to read, each call writes to PHP's own log.
+     *
+     * @param string $message see logFault()
+     * @param int    $seconds how long the same line is left out
+     *
+     * @return void
+     */
+    public static function logFaultOnce(string $message, int $seconds = 600): void
+    {
+        $file = self::_faultLogPath();
+        $size = '' === $file || !is_file($file) ? 0 : (int)@filesize($file);
+        if ($size > 0) {
+            // The end of the log is enough: older lines are older than that.
+            $tail = "\n" . @file_get_contents($file, false, null, max(0, $size - 65536));
+            // As logFault() writes it, without the quoted values (#4377).
+            $line = trim(self::maskQueryValues((string)preg_replace('#\s+#', ' ', $message)));
+            $end = strrpos($tail, '] ' . $line . PHP_EOL);
+            if (false !== $end && $end >= 20) {
+                $at = \DateTime::createFromFormat('Y-m-d H:i:s', substr($tail, $end - 19, 19), self::niceDate()->getTimezone());
+                if (false !== $at && abs(self::niceDate()->getTimestamp() - $at->getTimestamp()) < $seconds) {
+                    return;
+                }
+            }
+        }
+        self::logFault($message);
+    }
+    /**
+     * Logs a database error and gives the text for the client.
+     *
+     * The error text holds the statement and the database's own words, so a
+     * client never gets it.
+     *
+     * @param string        $where what ran, for the log line
+     * @param \PDOException $e     the error
+     *
+     * @return string
+     */
+    public static function databaseFault(string $where, \PDOException $e): string
+    {
+        self::logFault($where . ': ' . $e->getMessage());
+        return _('The server could not read its database. Try again.');
+    }
+    /**
      * A PDODB error message without its debug tail.
      *
      * PDODB::query() appends "\nSQL: ...\nParams: ...\nErrorInfo: ...
@@ -2087,7 +2224,8 @@ abstract class FOGBase
             header('Strict-Transport-Security: max-age=31536000');
         }
         header('X-Content-Type-Options: nosniff');
-        header('X-XSS-Protection: 1; mode=block');
+        // 0, as commons/base.inc.php sends it (#3216).
+        header('X-XSS-Protection: 0');
         header('X-Robots-Tag: none');
         header('X-Frame-Options: SAMEORIGIN');
         /*
@@ -3090,6 +3228,7 @@ abstract class FOGBase
                 StorageEpoch::priorZone()
             );
         } catch (\Exception $e) {
+            // Not reached: isPreBoundary() has parsed this value.
             return self::toDisplay($value);
         }
 
@@ -3706,6 +3845,24 @@ abstract class FOGBase
         return $token;
     }
     /**
+     * The stored form of an API token (#3169).
+     *
+     * The user token and FOG_API_TOKEN are only compared, never sent on, so
+     * the database holds a one-way hash. The tokens are long and random, so
+     * a fast fixed hash is enough, and a fixed hash keeps the WHERE lookup
+     * of the user token working. An empty token stays empty: '' means "no
+     * token", and an empty header still compares as ''.
+     *
+     * @param string $plain The token as the client sends it.
+     *
+     * @return string
+     */
+    public static function apiTokenHash($plain)
+    {
+        $plain = (string)$plain;
+        return '' === $plain ? '' : 'sha256:' . hash('sha256', $plain);
+    }
+    /**
      * Strips a product key down to its raw alphanumeric characters.
      *
      * Removes hyphens, spaces, bullets and anything else, and uppercases
@@ -3946,7 +4103,9 @@ abstract class FOGBase
      */
     public static function decodeStoredText($stored)
     {
-        $pass = trim((string)$stored);
+        // A sealed value (#3156) opens first. The text inside is what the
+        // column held before sealing, so the old decoders below still apply.
+        $pass = trim((string)StoredSecret::open(trim((string)$stored)));
         if ('' === $pass) {
             return '';
         }
@@ -4915,9 +5074,12 @@ abstract class FOGBase
             }
         }
 
+        // The cache and the shared settings file keep a sealed value as it
+        // is stored (#3156); it opens here, at the return, so no file on
+        // disk holds a plain secret.
         if (is_string($key)) {
             return isset(self::$_settingsCache[$key])
-                ? self::$_settingsCache[$key]['value']
+                ? self::_openSetting($key, self::$_settingsCache[$key]['value'])
                 : null;
         }
 
@@ -4936,11 +5098,28 @@ abstract class FOGBase
         $vals = [];
         foreach ($keys as $k) {
             $vals[] = isset(self::$_settingsCache[$k])
-                ? self::$_settingsCache[$k]['value']
+                ? self::_openSetting($k, self::$_settingsCache[$k]['value'])
                 : null;
         }
 
         return $vals;
+    }
+    /**
+     * The plain value of a cached setting.
+     *
+     * Only the keys in StoredSecret::SETTINGS can hold a sealed value.
+     *
+     * @param string $key   The setting key.
+     * @param mixed  $value The cached (stored) value.
+     *
+     * @return mixed
+     */
+    protected static function _openSetting($key, $value)
+    {
+        if (null === $value || !StoredSecret::isSecretSetting($key)) {
+            return $value;
+        }
+        return StoredSecret::open($value);
     }
     /**
      * Set global setting value by key.
@@ -4954,10 +5133,18 @@ abstract class FOGBase
      */
     public static function setSetting($key, $value)
     {
+        $value = trim($value);
+        // A secret setting is stored sealed (#3156). The cache below keeps
+        // the stored form, as getSetting() opens at its return.
+        // seal() throws InvalidArgumentException for a sealed value that
+        // this server's key does not open.
+        if (StoredSecret::isSecretSetting($key)) {
+            $value = StoredSecret::seal($value, $key);
+        }
         $result = (new SettingManager())->update(
             ['name' => $key],
             '',
-            ['value' => trim($value)]
+            ['value' => $value]
         );
 
         // Only refresh the cache on a successful write, and normalize exactly
@@ -5703,6 +5890,10 @@ abstract class FOGBase
      */
     public static function getFilesize($path)
     {
+        $real = realpath($path);
+        if (false !== $real && \FOG\Util\ImageChunker::isPoolAliasPath($real)) {
+            return 0;
+        }
         $size = filesize($path);
         if (is_dir($path)) {
             $size = 0;
@@ -5717,7 +5908,13 @@ abstract class FOGBase
                 $path,
                 \FilesystemIterator::SKIP_DOTS
             );
-            $rii = new \RecursiveIteratorIterator($di);
+            $visible = new \RecursiveCallbackFilterIterator(
+                $di,
+                static function (\SplFileInfo $entry): bool {
+                    return !\FOG\Util\ImageChunker::isPoolAliasPath($entry->getFilename());
+                }
+            );
+            $rii = new \RecursiveIteratorIterator($visible);
             foreach ($rii as $file) {
                 $size += filesize($file);
             }
@@ -5799,13 +5996,19 @@ abstract class FOGBase
      * that failed or left out a storage node (#4571). notifyFromAPI() shows it
      * under the `msg`.
      *
-     * @return string[] Empty when every node could be asked.
+     * @param array $other Another `warning` of the same answer, with its
+     *                     `link` if it has one (WimReadiness::taskWarning()).
+     *                     Its text goes first, beside its link.
+     *
+     * @return array $other alone when every node could be asked.
      */
-    protected static function wakeWarning(): array
+    protected static function wakeWarning(array $other = []): array
     {
-        return self::$_wakeIncomplete
-            ? ['warning' => _('The wake request did not go to every storage node, so a computer can stay off. An administrator finds the reason in the error log of the FOG server.')]
-            : [];
+        if (!self::$_wakeIncomplete) {
+            return $other;
+        }
+        $text = _('The wake request did not go to every storage node, so a computer can stay off. An administrator finds the reason in the error log of the FOG server.');
+        return ['warning' => isset($other['warning']) ? $other['warning'] . ' ' . $text : $text] + $other;
     }
     /**
      * Perform enmass wake on lan.
@@ -5936,19 +6139,21 @@ abstract class FOGBase
     /**
      * Attempts to login
      *
-     * @param string $username the username to attempt
-     * @param string $password the password to attempt
-     * @param bool   $remember Are we remembering user?
+     * @param string            $username the username to attempt
+     * @param string            $password the password to attempt
+     * @param bool              $remember Are we remembering user?
+     * @param string|false|null $domain   as for User::passwordValidate()
      *
      * @return object
      */
     public static function attemptLogin(
         $username,
         $password,
-        $remember = false
+        $remember = false,
+        $domain = null
     ) {
         return (new User())
-            ->validatePw($username, $password, $remember);
+            ->validatePw($username, $password, $remember, $domain);
     }
     /**
      * Proves a credential without establishing a session.
@@ -5961,6 +6166,10 @@ abstract class FOGBase
      * Returns a User either way, exactly like attemptLogin(), so callers
      * MUST test isValid(). A returned object is never itself the answer.
      *
+     * The lockout of the boot sign-ins applies here (#3633). A locked address
+     * gets a user that is not valid, and no password is tested. A request
+     * with no name and no password is no attempt. A test that throws counts.
+     *
      * @param string $username the username to attempt
      * @param string $password the password to attempt
      *
@@ -5968,8 +6177,23 @@ abstract class FOGBase
      */
     public static function authenticateOnly($username, $password)
     {
-        return (new User())
-            ->authenticate($username, $password);
+        $ip = LoginRateLimit::remoteIP();
+        if (LoginRateLimit::locked($ip)) {
+            return new User();
+        }
+        $signedIn = false;
+        try {
+            $user = (new User())
+                ->authenticate($username, $password);
+            $signedIn = $user->isValid();
+            return $user;
+        } finally {
+            if ($signedIn) {
+                LoginRateLimit::clear($ip, (string)$username);
+            } elseif ('' !== (string)$username || '' !== (string)$password) {
+                LoginRateLimit::recordBad($ip, (string)$username);
+            }
+        }
     }
     /**
      * Clears the mac lookup table
@@ -6776,7 +7000,13 @@ abstract class FOGBase
                 . "VALUES (%s, %s, %s, %s)",
                 self::$DB->escape($key),
                 self::$DB->escape($desc),
-                self::$DB->escape($candidate),
+                // Sealed before the INSERT (#3156). The re-read below
+                // opens whichever value won the race.
+                self::$DB->escape(
+                    StoredSecret::isSecretSetting($key)
+                        ? StoredSecret::seal($candidate, $key)
+                        : $candidate
+                ),
                 self::$DB->escape($category)
             )
         );
@@ -6842,7 +7072,8 @@ abstract class FOGBase
         if (count($rows) < 1) {
             return '';
         }
-        return trim((string) ($rows[0]['ngmKey'] ?? ''));
+        // ngmKey is stored sealed (#3156): open it before it signs.
+        return trim((string) StoredSecret::open($rows[0]['ngmKey'] ?? ''));
     }
     /**
      * Every key a signature reaching THIS server could legitimately carry.
@@ -6897,7 +7128,10 @@ abstract class FOGBase
             . "WHERE `ngmKey` <> ''"
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         foreach ((array) $rows as $row) {
-            $candidate = trim((string) ($row['ngmKey'] ?? ''));
+            // Open the sealed key (#3156); an unopenable one is '' and skipped.
+            $candidate = trim(
+                (string) StoredSecret::open($row['ngmKey'] ?? '')
+            );
             if ($candidate !== '') {
                 $keys[] = $candidate;
             }

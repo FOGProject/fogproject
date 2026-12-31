@@ -139,6 +139,24 @@ $t->check('control: the quick host exists', 1 === $count('PC-FREE-1'));
 $out = $register('_quickReg', '52:54:00:29:28:02', []);
 $t->check('control: _quickReg with a free MAC name answers Done (got: ' . $out . ')', 'Done, without imaging!' === $out);
 $t->check('control: the MAC-named host exists', 1 === $count('525400292802'));
+$out = $register('_fullReg', '52:54:00:29:28:05', ['host' => 'full-free', 'primaryuser' => 'jdoe']);
+$t->check('control: the full registration of a free name makes the host (got: ' . $out . ')', 1 === $count('full-free'));
+// #3089: a machine that registers here belongs to this server. The primary
+// user that a person types makes an inventory row, and that is no hardware
+// report.
+$origins = $pdo->query(
+    "SELECT `hostName`, `hostExportOrigin` FROM `hosts` WHERE `hostName` IN ('PC-FREE-1', '525400292802', 'full-free')"
+    . ' ORDER BY `hostName`'
+)->fetchAll(\PDO::FETCH_KEY_PAIR);
+$t->check(
+    'control: each registered host is marked local, got ' . json_encode($origins),
+    ['local', 'local', 'local'] === array_values($origins)
+);
+$typed = $pdo->query(
+    'SELECT `iPrimaryUser`, `iObservedAt` FROM `inventory` JOIN `hosts` ON `iHostID` = `hostID`'
+    . " WHERE `hostName` = 'full-free'"
+)->fetch(\PDO::FETCH_NUM);
+$t->check('control: a typed primary user sets no collection time, got ' . json_encode($typed), ['jdoe', null] === $typed);
 
 // _quickRegAuto: a host already holds the name the pattern builds. No race.
 $addHost('PC-ABC-123', '02:00:00:00:29:a1', 'victim one');

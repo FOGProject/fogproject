@@ -12,6 +12,9 @@
  */
 
 use FOG\Base\FOGCore;
+use FOG\Items\TaskState;
+use FOG\TaskHandling\BootToken;
+use FOG\TaskHandling\MaintenanceInventory;
 use FOG\TaskHandling\TaskQueue;
 
 /**
@@ -33,6 +36,22 @@ use FOG\TaskHandling\TaskQueue;
 define('FOG_MACHINE_REQUEST', true);
 
 require '../commons/base.inc.php';
+$proof = (string)filter_input(INPUT_POST, BootToken::FIELD);
+$mac = (string)filter_input(INPUT_POST, 'mac');
+// FOS had an update to do, or could not find out, and wrote nothing.
+$refused = 'refused' === filter_input(INPUT_POST, 'unwritten');
+if ($proof !== '' && ($status = MaintenanceInventory::checkoutUnwritten($mac, $proof, $refused)) !== null) {
+    http_response_code($status);
+    exit($status === 200 ? '##' : 'Firmware checkout was refused');
+}
+if ($proof !== '' && MaintenanceInventory::requestTask($mac, $proof, (int)TaskState::getCompleteState())) {
+    exit('##');
+}
+if (filter_has_var(INPUT_POST, 'firmware_result')) {
+    $status = TaskQueue::checkoutFirmwareUpdate($refused);
+    http_response_code($status);
+    exit(200 === $status ? '##' : 'Firmware checkout was refused');
+}
 // As in Post_Stage3.php, for a client that names its task (#4576).
 TaskQueue::ackIfAlreadyComplete();
 TaskQueue::$signalNoTask = true;

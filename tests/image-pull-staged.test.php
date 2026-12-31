@@ -139,6 +139,16 @@ PHP
  */
 class StagedPull extends ImagePull
 {
+    protected function copySpaceRefusal($node, int $imageID): ?array
+    {
+        return null;
+    }
+
+    public function receiverRoot($node, int $imageID): string
+    {
+        return (string)$node->ftppath;
+    }
+
     public static $records = [];
     public static $hashes = [];
     public static $onRecord = null;
@@ -164,6 +174,15 @@ class StagedPull extends ImagePull
     {
         // A constant clock: pullNode() called alone has no pass start.
         return 0;
+    }
+    // Recently Deleted (#3834) needs a database: see
+    // tests/node-copy-keeps-deleted-items-db.test.php.
+    protected function folderRefusal($node, int $imageID, string $path, array $nested): ?string
+    {
+        return null;
+    }
+    protected function showRefused(int $imageID, int $nodeID, int $generation, ?string $why): void
+    {
     }
     protected function eligible(int $nodeID, int $imageID): bool
     {
@@ -834,6 +853,13 @@ $t->check(
     && is_file($root . '/elsewhere/b/k.img')
 );
 
+// The two ID files of an image store in the folder (#4177). The manifest never
+// has them.
+$ids = ['.fog-store-id' => 'MINE', 'sub/.fog-store-id' => 'MINE', '.fog-store-id.copy' => 'MINE', 'sub/.fog-store-id.copy' => 'MINE'];
+$scene($old + $ids, $new);
+$drive($job($new) + ['nested' => [], 'foreign' => Image::foreignPatterns([])], $new);
+$t->check('the child: the ID file of an image store is not deleted', $snapOf($new + $ids) === $live());
+
 // A symlink on the way to an inner image, and the pull has a file behind it,
 // or in its place.
 foreach (['a/own.img' => 'OWN', 'A/own.img' => 'OWN', 'a' => 'OWN'] as $path => $content) {
@@ -973,7 +999,8 @@ $keep = $newPull()->pullNode($node);
 $t->check(
     'the pull: the images cannot be read: nothing is asked, recorded or changed, and the log says why',
     [10] === $keep && $original === $live() && [] === StagedMaster::$requests && [] === StagedPull::$records
-    && 1 === count(preg_grep('/Image Win11: waiting, .*images table is gone/', $log))
+    && 1 === count(preg_grep('/Image Win11: Waiting: could not check /', $log))
+    && 1 === count(preg_grep('/Image Win11: .*images table is gone/', $log))
 );
 
 ImagePull::$fetcher = null;

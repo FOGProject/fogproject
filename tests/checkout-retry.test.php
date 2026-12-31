@@ -23,6 +23,8 @@
  *      error; a retry whose move works completes it
  *   c. a capture is not moved before the commit, and is moved once
  *   d. a task-log failure after the commit still answers '##', marks PARTIAL
+ *   f. a failed read of the generation of a kept copy stops a capture before
+ *      the commit: no task save, no event, no newest-copy flag (#4516)
  *   e. an invalid host throws before any side effect
  *
  * checkout() is the real one, run against a fake database
@@ -88,6 +90,7 @@ require __DIR__ . '/lib/multicast-session-tables.php';
 
 FogTestHarness::boot('checkout-retry');
 $db = FogTestHarness::fakeDb();
+hostlessUsePdoImageLock($db);
 $db->pdo->countValue = 0;
 $db->pdo->rowCount = 0;
 // Everything but deprecations: core's own dynamic-property deprecations
@@ -960,6 +963,59 @@ $t->check(
     'b2. the task could not be put back: it stays Complete (stored: '
     . $tasks[7]['taskStateID'] . ')',
     $complete === (int)$tasks[7]['taskStateID']
+);
+
+// ----- f. the generation of a kept copy cannot be read (#4516)
+
+resetWorld(TaskType::CAPTURE);
+$tasks[7]['imageGeneration'] = 2;
+$fs->reset([$dev, $dest, $dest . '.movetmp']);
+$link = $db->rawConnection;
+$db->rawConnection = new class($db->pdo) extends \PDO {
+    /** @var FogFakePdo */
+    private $_fake;
+
+    public function __construct(FogFakePdo $fake)
+    {
+        $this->_fake = $fake;
+    }
+
+    public function query($query, ?int $fetchMode = null, ...$args): HostlessImageLockStatement
+    {
+        return new HostlessImageLockStatement($this->_fake->query($query));
+    }
+
+    public function prepare($query, $options = []): HostlessImageLockStatement
+    {
+        if (0 === strpos($query, 'SELECT COUNT(*) FROM `imageArchive`')) {
+            throw new \PDOException('server has gone away');
+        }
+        return new HostlessImageLockStatement($this->_fake->prepare($query));
+    }
+};
+$logAt = count($db->log);
+$out = runCheckout(new RetryHost());
+$db->rawConnection = $link;
+$t->check(
+    "f. the capture answers the failed read (got: $out)",
+    0 === strpos($out, 'Unable to look up the generation of an older kept copy of the image')
+);
+$t->check(
+    "f. the task was never saved, so nothing had to go back (saves: $taskSaves)",
+    0 === $taskSaves && $progress === (int)$tasks[7]['taskStateID']
+);
+$t->check(
+    'f. no event was written or retracted, and no newest-copy flag was set',
+    [] === webhookStatements(array_slice($db->log, $logAt)) && !writesTo($seen, 'imageGroupAssoc')
+);
+$t->check(
+    'f. nothing moved',
+    0 === $fs->tried() && $fs->has($dev) && $fs->has($dest) && $fs->has($dest . '.movetmp')
+);
+$out = runCheckout(new RetryHost());
+$t->check(
+    "f. the retry lands the capture, and the older copy gets its number (got: $out)",
+    '##' === $out && 1 === $fs->moved() && $complete === (int)$tasks[7]['taskStateID']
 );
 
 // ----- d2. a step after the commit throws

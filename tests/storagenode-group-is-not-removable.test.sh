@@ -150,13 +150,50 @@ done <<< "$php_out"
 # ---------------------------------------------------------------------------
 # 2. The storage group page must pass the flag. This is the USE, and on its own
 #    it would be a weak assertion -- section 1 is what proves the flag does
-#    anything. Anchored on the whole call so a reordered argument list fails
-#    here rather than silently passing false to $noun.
+#    anything. The arguments are read with PHP's own tokenizer and the one at
+#    the place of $allowRemove is checked, because other arguments follow it and
+#    two of them are booleans too.
 # ---------------------------------------------------------------------------
-if perl -0777 -ne 'exit(/renderAssocTab\(\s*'"'"'storagegroup-storagenode'"'"'.*?\n\s*false\s*\n\s*\);/s ? 0 : 1)' "$PAGE"; then
-    ok "storagegroupmanagement passes allowRemove=false as the last argument"
+passed=$(PAGE="$PAGE" RENDER="$RENDER" php <<'PHPEOF'
+<?php
+/** The top-level parts of the first (...) after $start, split at each comma. */
+function parts($file, $start)
+{
+    $src = file_get_contents(getenv($file));
+    $at = strpos($src, $start);
+    if (false === $at) {
+        return [];
+    }
+    $parts = [''];
+    $depth = 0;
+    foreach (array_slice(token_get_all('<?php ' . substr($src, $at)), 1) as $token) {
+        $text = is_array($token) ? $token[1] : $token;
+        if (is_array($token) && in_array($token[0], [T_WHITESPACE, T_COMMENT], true)) {
+            continue;
+        }
+        if (in_array($text, [')', ']'], true) && 0 === --$depth) {
+            return $parts;
+        }
+        if (',' === $text && 1 === $depth) {
+            $parts[] = '';
+        } elseif ($depth > 0) {
+            $parts[count($parts) - 1] .= $text;
+        }
+        if (in_array($text, ['(', '['], true)) {
+            $depth++;
+        }
+    }
+    return [];
+}
+$at = array_search('$allowRemove=true', parts('RENDER', 'renderAssocTab('), true);
+$call = parts('PAGE', "renderAssocTab(\n            'storagegroup-storagenode'");
+echo false === $at ? 'no parameter $allowRemove' : ($call[$at] ?? 'not passed');
+PHPEOF
+)
+if [[ $passed == false ]]; then
+    ok "storagegroupmanagement passes allowRemove=false"
 else
-    bad "storagegroupmanagement passes allowRemove=false as the last argument"
+    bad "storagegroupmanagement passes allowRemove=false (got: $passed)"
 fi
 
 # ---------------------------------------------------------------------------
@@ -187,7 +224,7 @@ if (!m) {
 function build(allowRemove) {
   const slug = 'storagegroup-storagenode';
   // eslint-disable-next-line no-new-func
-  return new Function('allowRemove', 'slug', 'return (' + m[1] + ');')(allowRemove, slug);
+  return new Function('allowRemove', 'allowAdd', 'slug', 'return (' + m[1] + ');')(allowRemove, true, slug);
 }
 
 const assoc = {id: 7, association: 'associated'};
@@ -225,7 +262,7 @@ const asked = /slug:\s*'storagegroup-storagenode'[\s\S]{0,400}?allowRemove:\s*fa
 console.log((asked ? 'PASS' : 'FAIL')
   + ': fog.storagegroup.edit.js passes allowRemove:false on the storagenode tab');
 NODEEOF
-)
+) || bad "the JavaScript harness ran cleanly"
     echo "$node_out"
     while IFS= read -r line; do
         case "$line" in

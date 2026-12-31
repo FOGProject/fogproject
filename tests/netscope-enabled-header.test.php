@@ -16,18 +16,20 @@
 $file = $argv[1] ?? dirname(__DIR__) . '/packages/web/src/Pages/NetworkManagement.php';
 $src = (string)file_get_contents($file);
 
-// The body of netscopes(): from its signature to the next method.
-$at = strpos($src, 'public function netscopes(');
+// The body of _scopesTable(): from its signature to the next method.
+$at = strpos($src, 'private function _scopesTable(');
 $end = false === $at ? false : strpos($src, "\n    }\n", $at);
 $body = false === $at || false === $end ? '' : substr($src, $at, $end - $at);
 
 $fails = [];
 if ('' === $body) {
-    $fails[] = 'netscopes() was not found';
+    $fails[] = '_scopesTable() was not found';
 }
 $heads = [];
-preg_match_all("/<th>' \\. \\\$e\\(_\\('([^']*)'\\)\\) \\. '<\\/th>'/", $body, $m);
-$heads = $m[1];
+if (preg_match('/\$this->headerData = \[(.*?)\];/s', $body, $m)) {
+    preg_match_all("/_\\('([^']*)'\\)/", $m[1], $m);
+    $heads = $m[1];
+}
 $boot = array_search('Boot files', $heads, true);
 $dhcp = array_search('DHCP enabled', $heads, true);
 if (false === $boot) {

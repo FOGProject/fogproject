@@ -3,8 +3,8 @@
  * The pages keep one master for each storage group (#4582).
  *
  * The node page moves the master flag to the node that is saved with it. A node
- * that a storage group page moves into a group with a master arrives as a
- * normal node. A second master that a group has already does not go away.
+ * that a storage group page moves into a group with nodes arrives as a normal
+ * node. A second master that a group has already does not go away.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
@@ -68,16 +68,16 @@ $both = [1 => [1, 1, 1], 2 => [2, 1, 1], 3 => [2, 0, 1]];
 $got = $move($both, ['2', '3']);
 $t->check('a master that moves into a group with a master arrives as a normal node: ' . json_encode($got), [1 => '1/1', 2 => '1/0', 3 => '1/0'] === $got);
 $got = $move([1 => [1, 0, 1], 2 => [2, 1, 1]], [2]);
-$t->check('it stays a master in a group that has none: ' . json_encode($got), [1 => '1/0', 2 => '1/1'] === $got);
-$got = $move([1 => [1, 1, 0], 2 => [2, 1, 1]], [2]);
-$t->check('a disabled master does not count: ' . json_encode($got), [1 => '1/1', 2 => '1/1'] === $got);
+$t->check('also in a group that has nodes and no master: ' . json_encode($got), [1 => '1/0', 2 => '1/0'] === $got);
+$got = $move([2 => [2, 1, 1]], [2]);
+$t->check('alone in an empty group it stays the master: ' . json_encode($got), [2 => '1/1'] === $got);
 $got = $move($both, [1, 3]);
 $t->check('a node that is in the group already keeps its flag: ' . json_encode($got), [1 => '1/1', 2 => '2/1', 3 => '1/0'] === $got);
 $got = $move([1 => [1, 1, 1], 2 => [1, 1, 1], 3 => [2, 0, 1]], [1, 3]);
 $t->check('two masters of before keep their flags: ' . json_encode($got), [1 => '1/1', 2 => '1/1', 3 => '1/0'] === $got);
 
-$got = $move([1 => [1, 0, 1], 2 => [2, 1, 1], 3 => [2, 1, 1]], [3, 2]);
-$t->check('two masters into a group that has none: the first by name stays the master: ' . json_encode($got), [1 => '1/0', 2 => '1/1', 3 => '1/0'] === $got);
+$got = $move([2 => [2, 1, 1], 3 => [2, 1, 1]], [3, 2]);
+$t->check('two masters into an empty group: none stays a master: ' . json_encode($got), [2 => '1/0', 3 => '1/0'] === $got);
 
 // The page tells the user which moved master is a normal node now.
 $told = static function (array $seeded, array $ids) use ($seed) {
@@ -94,7 +94,9 @@ $told = static function (array $seeded, array $ids) use ($seed) {
 };
 $text = $told($both, [2, 3]);
 $t->check("the page names the moved master only: $text", 1 === preg_match('/No longer a master node, .*: node2\.$/', $text));
-$text = $told([1 => [1, 0, 1], 2 => [2, 1, 1]], [2]);
+$text = $told([1 => [1, 1, 1], 2 => [2, 1, 0], 3 => [2, 0, 1]], [2, 3]);
+$t->check("a disabled master and a normal node: no text ($text)", '' === $text);
+$text = $told([2 => [2, 1, 1]], [2]);
 $t->check("a master that stays one: no text ($text)", '' === $text);
 
 // The page of the group.
