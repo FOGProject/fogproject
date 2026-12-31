@@ -524,9 +524,11 @@ final class RouteAgent extends FOGBase
      * public. So the rows are read in blocks, and an identity that is larger
      * than a real agent sends is cut (_cutIdentity()).
      *
-     * @return array
+     * @throws \RuntimeException When a read fails.
+     *
+     * @return \Generator lists of up to 100 rows
      */
-    public static function agentEnrollments()
+    public static function pendingEnrollments()
     {
         $classVars = RouteRead::_classVars('agentenrollment');
         $table = $classVars['databaseTable'];
@@ -547,11 +549,11 @@ final class RouteAgent extends FOGBase
         }
         $ids = array_map('intval', $ids);
         sort($ids);
-        $rows = [];
         $room = $cutRoom = self::ENROLLMENT_LIST;
         // The oldest rows. HostManagement::pendingAgents() says when more wait.
         foreach (array_chunk(array_slice($ids, 0, FOGManagerController::MAX_ROWS), 100) as $some) {
             $pending = Route::getList('agentenrollment', ['id' => $some, 'state' => 'pending'], 'AND', 'id');
+            $rows = [];
             // Position in $rows => the MACs of an identity conflict.
             $conflicts = [];
             foreach ($pending as $row) {
@@ -581,8 +583,9 @@ final class RouteAgent extends FOGBase
                 unset($hosts[$rows[$at]['hostID']]);
                 $rows[$at]['conflictHosts'] = array_values($hosts);
             }
+            unset($pending);
+            yield $rows;
         }
-        return ['data' => $rows, 'msg' => _('success')];
     }
     /**
      * The identity of one request as a list shows it: in full while there is
