@@ -12590,6 +12590,10 @@ msgstr "Uniquement nécessaire pour le démarrage réseau HTTPS derrière une au
 msgid "Only the client_credentials grant is supported."
 msgstr ""
 
+#, php-format
+msgid "Only the oldest %s requests are shown. Deny the ones that you do not know to see the rest."
+msgstr ""
+
 msgid "Only the sender can pause an endpoint."
 msgstr ""
 
@@ -18098,7 +18102,7 @@ msgid "The enrollment is no longer pending."
 msgstr "L'inscription n'est plus en attente."
 
 #, fuzzy
-msgid "The enrollments of the hosts in the caller's sites that still wait for a decision, without the CSR. One with no host is listed when a host in those sites, and no host outside them, has one of its MAC addresses. A caller with no site limit gets all of them. An identity that is much larger than an agent sends is cut to the fields that name the machine. What the Pending Agents page reads."
+msgid "The enrollments of the hosts in the caller's sites that still wait for a decision, without the CSR. One with no host is listed when a host in those sites, and no host outside them, has one of its MAC addresses. A caller with no site limit gets all of them. An identity that is much larger than an agent sends is cut to the fields that name the machine. A usual one is cut too when the identities before it fill the size limit of the list. Nothing in a row says that its identity is cut. What the Pending Agents page reads."
 msgstr "Toutes les demandes d’enrôlement encore en attente d’une décision, sans la demande de signature de certificat (CSR). Données affichées sur la page « Agents en attente »."
 
 msgid "The event id, as in `X-FOG-Delivery`."
