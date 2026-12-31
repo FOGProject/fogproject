@@ -19,6 +19,7 @@ use FOG\Auth\Authorization;
 use FOG\Boot\WakeOnLan;
 use FOG\Client\RegisterClient;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\MacTie;
 use FOG\Items\BootFile;
 use FOG\Items\BootPin;
 use FOG\Items\FileDeleteQueue;
@@ -4928,7 +4929,17 @@ abstract class FOGPage extends FOGBase
         }
         // Handles adding additional system macs for us.
         ob_start();
-        (new RegisterClient())->json();
+        try {
+            (new RegisterClient())->json();
+        } catch (MacTie $tie) {
+            // "ih" is the word of the client for an invalid host. It reads
+            // no body with an HTTP error, so the status stays 200 (#4547).
+            ob_end_clean();
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_SUCCESS,
+                json_encode(['error' => 'ih'])
+            );
+        }
         ob_end_clean();
         try {
             // The legacy client has no module for `software`: the agent

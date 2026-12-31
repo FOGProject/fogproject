@@ -16,6 +16,7 @@
  *   - a failed read is never ##unknownhost or ##notasking. FOS would leave a
  *     scheduled task open and run it again at the next boot;
  *   - status/hostgetkey.php gives no key for a tie;
+ *   - the check-in of the FOG Client answers a tie with "ih" and HTTP 200;
  *   - a page for a caller with no sign-in does not name the tied hosts. The
  *     error log does. The lookup of the host import keeps its text.
  *
@@ -33,6 +34,8 @@ require_once __DIR__ . '/lib/api-write-safety-db.php';
 // ---------------------------------------------------------------- child mode
 $file = (string)getenv('SB_TIE_CHILD');
 if ('' !== $file) {
+    // commons/init.php does this for a real request.
+    $sub = (string)filter_input(INPUT_GET, 'sub');
     FogTestHarness::boot('secureboot-report-tie-child');
     error_reporting(E_ERROR | E_PARSE);
     FogTestHarness::fakeDb();
@@ -65,7 +68,8 @@ if ('' !== $file) {
         exit;
     }
     $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/' . $file);
-    eval('?>' . preg_replace("#^\h*require '(\.\./)+commons/base\.inc\.php';#m", '', $src));
+    // Without the open tag: strict_types must be the first statement.
+    eval(substr(preg_replace("#^\h*require '(\.\./)+commons/base\.inc\.php';#m", '', $src), strlen('<?php')));
     exit;
 }
 
@@ -103,13 +107,13 @@ $reset = static function (int $type) use ($pdo): void {
             ->execute(['zz-task', $type, hash('sha256', TOKEN)]);
     }
 };
-$send = static function (string $file, array $fields, string $fail = '') use ($db): array {
+$send = static function (string $file, array $fields, string $fail = '', string $query = '') use ($db): array {
     $r = problemCgi(__FILE__, '', wsafeEnv($db, [
         'SB_TIE_CHILD' => $file,
         'SB_TIE_FAIL' => $fail,
-        'REQUEST_METHOD' => 'POST',
+        'REQUEST_METHOD' => $fields ? 'POST' : 'GET',
         'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
-        'QUERY_STRING' => '',
+        'QUERY_STRING' => $query,
     ]), http_build_query($fields));
     $r['answer'] = $r['status'] . ' ' . trim($r['body']);
     return $r;
@@ -212,5 +216,31 @@ foreach (
 }
 $r = $send('lookup', ['mac' => $tie]);
 $t->check('the lookup of the host import still names the hosts' . $show($r), 1 === preg_match('/\[1\] => 1\s+\[2\] => 1/', $r['body']));
+
+// --- the check-in of the FOG Client ------------------------------------------
+// Service/FOGSystemService.cs of fog-client sends this GET. The client reads
+// "ih" as an invalid host, and it reads no body with an HTTP error.
+$checkIn = static function (string $mac) use ($send): array {
+    return $send('management/index.php', [], '', 'sub=requestClientInfo&mac=' . rawurlencode($mac) . '&newService&json');
+};
+$error = static function (array $r): string {
+    return $r['status'] . ' ' . (json_decode($r['body'], true)['error'] ?? '');
+};
+foreach (
+    ['AUTOLOGOFF', 'HOSTNAMECHANGER', 'HOSTREGISTER', 'POWERMANAGEMENT', 'PRINTERMANAGER', 'SNAPIN', 'SOFTWARE', 'TASKREBOOT', 'USERTRACKER'] as $module
+) {
+    $pdo->exec("INSERT INTO globalSettings (settingKey, settingDesc, settingValue, settingCategory) VALUES ('FOG_CLIENT_{$module}_ENABLED', '', '0', 'test') ON DUPLICATE KEY UPDATE settingValue = '0'");
+}
+$reset(0);
+$r = $checkIn(FIRST);
+$t->check('client check-in: a host with no session key is told to sign in' . $show($r), '200 #!ihc' === $r['answer']);
+$r = $checkIn(FREE);
+$t->check('client check-in: a MAC of no host is ih' . $show($r), '200 ih' === $error($r));
+$r = $checkIn($tie);
+$t->check('client check-in: a tie is ih' . $show($r), '200 {"error":"ih"}' === $r['answer']);
+$t->check(
+    'client check-in: the error log names each host of the tie' . $show($r),
+    false !== strpos($r['log'], 'Host ID: 1, Hostname: zz-first') && false !== strpos($r['log'], 'Host ID: 2, Hostname: zz-second')
+);
 
 $t->finish();
