@@ -40,6 +40,28 @@ if ('' !== $file) {
     \FOG\Base\SmbiosIdentity::ignoreFrom(static function () {
         return (string)\FOG\Base\FOGBase::getSetting('FOG_HOST_IDENTIFY_SMBIOS_IGNORE');
     });
+    if ('' !== (string)getenv('USB_IDENTITY_FAIL')) {
+        // Only the n-th read fails, as a real query error. Without the cache,
+        // each setting is a read of its own.
+        FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+        FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
+        $args = new \ReflectionProperty(ApiRouteSlowPdo::class, '_connArgs');
+        $args->setAccessible(true);
+        $link = new \ReflectionProperty(\FOG\Db\PDODB::class, '_link');
+        $link->setAccessible(true);
+        $link->setValue(null, new class(...$args->getValue($link->getValue())) extends ApiRouteSlowPdo {
+            private $_seen = 0;
+
+            #[\ReturnTypeWillChange]
+            public function prepare($statement, $options = [])
+            {
+                if (preg_match('/^\s*SELECT/i', (string)$statement) && ++$this->_seen === (int)getenv('USB_IDENTITY_FAIL')) {
+                    $statement = 'SELECT 1 FROM `zz_failed_read`';
+                }
+                return parent::prepare($statement, $options);
+            }
+        });
+    }
     $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/' . $file);
     eval('?>' . preg_replace("#^\h*require '(\.\./)+commons/base\.inc\.php';#m", '', $src));
     exit;
@@ -108,8 +130,8 @@ $identity = static function (?string $uuid): array {
         'memserials' => '',
     ];
 };
-$send = static function (string $file, array $post, string $from = '192.0.2.10') use ($db): array {
-    return problemCgi(__FILE__, '', wsafeEnv($db, [
+$send = static function (string $file, array $post, string $from = '192.0.2.10', array $env = []) use ($db): array {
+    return problemCgi(__FILE__, '', wsafeEnv($db, $env + [
         'USB_IDENTITY_CHILD' => $file,
         'REQUEST_METHOD' => 'POST',
         'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
@@ -212,5 +234,35 @@ $setting('FOG_HOSTKEY_ALLOWED_SOURCES', '198.51.100.0/24');
 $reset(EXTRA);
 $r = $key(ADAPTER . '|' . EXTRA, OTHER);
 $t->check('a source that gets no key learns nothing from the identity' . $show($r), 'Invalid Tasking' === trim($r['body']) && '' === $mac($r) && 0 === $locked());
+
+// Each read of a request fails once. No failed read gives another computer
+// the key or the settings of the owner.
+$setting('FOG_HOSTKEY_ALLOWED_SOURCES', '');
+foreach (['enforce' => [OTHER], 'register' => [OTHER, NOBODY]] as $mode => $uuids) {
+    $setting('FOG_HOST_IDENTIFY_SMBIOS', $mode);
+    foreach ($uuids as $uuid) {
+        foreach (['status/hostgetkey.php', 'service/hostinfo.php'] as $file) {
+            $given = [];
+            for ($n = 1; $n < 80; $n++) {
+                $reset();
+                $post = ['mac' => base64_encode(ADAPTER)];
+                if ('service/hostinfo.php' === $file) {
+                    $post = ['mac' => ADAPTER, 'hosttoken' => trim($key(ADAPTER, null)['body'])];
+                }
+                $r = $send($file, $post + $identity($uuid), '192.0.2.10', ['USB_IDENTITY_FAIL' => (string)$n]);
+                if (false === strpos($r['log'], 'zz_failed_read')) {
+                    break;
+                }
+                if ('service/hostinfo.php' === $file ? false !== strpos($r['body'], 'zzowner') : $isKey($r)) {
+                    $given[] = $n;
+                }
+            }
+            $t->check(
+                "$mode, $file: no failed read gives the owner to another computer, " . ($n - 1) . ' reads, got ' . json_encode($given),
+                [] === $given && $n > 3 && $n < 80
+            );
+        }
+    }
+}
 
 $t->finish();

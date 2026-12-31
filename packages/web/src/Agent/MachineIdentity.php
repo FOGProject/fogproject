@@ -17,6 +17,7 @@ use FOG\Base\FOGBase;
 use FOG\Base\FOGCore;
 use FOG\Base\SmbiosIdentity;
 use FOG\Boot\Registration;
+use FOG\Db\PDODB;
 use FOG\Items\Host;
 use FOG\Managers\HostManager;
 use FOG\Router\Route;
@@ -525,19 +526,41 @@ class MachineIdentity extends FOGBase
      * host is named only when this caller could get it without the claim: it
      * sent a MAC of that host, or that MAC is the one register mode computes
      * from the sent values (SmbiosIdentity::syntheticMac()). Else there is no
-     * host.
+     * host. A request with the fields is refused when a read fails.
      *
-     * @throws \Exception when there is no host, or not the one of the MAC
+     * @throws \Exception when there is no host, or not the one of the MAC, or
+     *                    the database cannot be read
      *
      * @return string the MAC by which FOS names the host from now on, when it
      *                is not the host of the MACs it sent; else ''
      */
     public static function fosHost()
     {
-        $mode = strtolower(trim((string)self::getSetting('FOG_HOST_IDENTIFY_SMBIOS')));
         // The server field, as status/hostgetkey.php reads it.
-        if (null === filter_input(INPUT_POST, 'sysserial')
-            || !SmbiosIdentity::enforces($mode)
+        if (null === filter_input(INPUT_POST, 'sysserial')) {
+            self::getHostItem(false);
+            return '';
+        }
+        // A read that fails looks like "no host" and "no clash", and the MAC
+        // host would then get the key and the settings.
+        return PDODB::readOrFail(
+            static function () {
+                return self::_usbHost();
+            }
+        );
+    }
+
+    /**
+     * fosHost() for a request that carries the identity of the computer.
+     *
+     * @throws \Exception as fosHost()
+     *
+     * @return string as fosHost()
+     */
+    private static function _usbHost()
+    {
+        $mode = strtolower(trim((string)self::getSetting('FOG_HOST_IDENTIFY_SMBIOS')));
+        if (!SmbiosIdentity::enforces($mode)
             || !FOGCore::hostKeySourceAllowed(filter_input(INPUT_SERVER, 'REMOTE_ADDR'))
         ) {
             self::getHostItem(false);
