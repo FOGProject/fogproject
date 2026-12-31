@@ -353,6 +353,7 @@ final class WaitingRoom extends FOGBase
         return in_array($type, [TaskType::DEPLOY, TaskType::MULTICAST], true);
     }
 
+    /** @phpstan-impure */
     private static function activeTasks(array $hosts): array
     {
         $states = array_map('intval', array_merge(self::getQueuedStates(), [(int)self::getProgressState()]));
