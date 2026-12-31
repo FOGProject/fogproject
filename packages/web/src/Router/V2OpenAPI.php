@@ -455,6 +455,8 @@ final class V2OpenAPI extends FOGBase
             if (V2Routes::hasTag($class)) {
                 $parameters[] = 'IfMatch';
             }
+        } elseif ('replacePostDownloadScripts' === $op) {
+            $parameters[] = 'IfMatch';
         } elseif ('POST' === $route['method']) {
             $parameters[] = 'IdempotencyKey';
         }
@@ -566,14 +568,7 @@ final class V2OpenAPI extends FOGBase
             $operation['description'] = ($operation['description'] ?? self::ISSUES[$class]) . self::SECRET_TEXT;
         }
         if ('replacePostDownloadScripts' === $op) {
-            $parameters[] = [
-                'name' => 'If-Match',
-                'in' => 'header',
-                'required' => true,
-                'schema' => ['type' => 'string'],
-                'description' => 'Use the assignment ETag returned in the response body.',
-            ];
-            $operation['description'] = 'Requires image.edit and postdownload.edit within the applicable Site and script-owner scope.';
+            $operation['description'] = 'Requires image.edit and postdownload.edit within the applicable Site and script-owner scope. Send the assignment ETag from the response body in If-Match.';
         }
         if ($parameters) {
             $operation['parameters'] = $parameters;
@@ -922,7 +917,7 @@ final class V2OpenAPI extends FOGBase
                 $out = ['200' => ['description' => 'The scoped assignment list.', 'content' => $ref('ImagePostDownloadScripts')]];
                 array_push($errors, '404');
                 if ('replacePostDownloadScripts' === $op) {
-                    array_push($errors, '409', '412', '422', '428');
+                    array_push($errors, '400', '409', '412', '422', '428');
                 }
                 break;
             case 'moveToPool':

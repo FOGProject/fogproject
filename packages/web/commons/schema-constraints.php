@@ -778,4 +778,10 @@ return [
     // move. The table is new, so there is nothing to sweep.
     ['child' => 'imageMoveJobs', 'column' => 'imjImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 45],
     ['child' => 'imageMoveJobs', 'column' => 'imjNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 45],
+    // Keep references through soft deletion. The assignment or archived
+    // reference ends with its owning object and keeps its script owner alive.
+    ['child' => 'imagePostDownloadScripts', 'column' => 'imageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 46],
+    ['child' => 'imagePostDownloadScripts', 'column' => 'ownerGroupID', 'parent' => 'nfsGroups', 'pcolumn' => 'ngID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 46],
+    ['child' => 'deletedImagePostDownloadScriptRefs', 'column' => 'deletedObjectID', 'parent' => 'deletedObjects', 'pcolumn' => 'doID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 46],
+    ['child' => 'deletedImagePostDownloadScriptRefs', 'column' => 'ownerGroupID', 'parent' => 'nfsGroups', 'pcolumn' => 'ngID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 46],
 ];
