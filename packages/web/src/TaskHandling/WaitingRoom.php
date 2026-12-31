@@ -386,41 +386,41 @@ final class WaitingRoom extends FOGBase
 
     private static function assignInTransaction(int $room, array $hosts, int $type, int $userID, callable $queue): void
     {
-            $current = self::lockRoom($room);
-            if (!self::siteAllowed((int)$current['siteID'], $userID)) {
-                throw new \RuntimeException(_('This Waiting Room is outside your sites.'), 403);
+        $current = self::lockRoom($room);
+        if (!self::siteAllowed((int)$current['siteID'], $userID)) {
+            throw new \RuntimeException(_('This Waiting Room is outside your sites.'), 403);
+        }
+        Host::lockRows($hosts);
+        $rows = self::rows('SELECT * FROM waitingRoomSessions WHERE roomID=:room '
+            . 'AND hostID IN (' . implode(',', $hosts) . ') FOR UPDATE', [':room' => $room]);
+        $sessions = array_column($rows, null, 'hostID');
+        foreach ($hosts as $hostID) {
+            if (!isset($sessions[$hostID]) || !self::selectable($sessions[$hostID], time())
+                || !in_array((int)$current['siteID'], self::hostSites($hostID), true)
+                || !Authorization::objectInScope('host', $hostID, $userID)) {
+                throw new \RuntimeException(_('A selected computer is no longer available in this Waiting Room.'), 409);
             }
-            Host::lockRows($hosts);
-            $rows = self::rows('SELECT * FROM waitingRoomSessions WHERE roomID=:room '
-                . 'AND hostID IN (' . implode(',', $hosts) . ') FOR UPDATE', [':room' => $room]);
-            $sessions = array_column($rows, null, 'hostID');
-            foreach ($hosts as $hostID) {
-                if (!isset($sessions[$hostID]) || !self::selectable($sessions[$hostID], time())
-                    || !in_array((int)$current['siteID'], self::hostSites($hostID), true)
-                    || !Authorization::objectInScope('host', $hostID, $userID)) {
-                    throw new \RuntimeException(_('A selected computer is no longer available in this Waiting Room.'), 409);
-                }
+        }
+        if (self::activeTasks($hosts)) {
+            throw new \RuntimeException(_('A selected host already has an active task.'), 409);
+        }
+        $queue();
+        $tasks = self::activeTasks($hosts);
+        if (!$tasks || count($tasks) !== count($hosts) || count(array_unique(array_column($tasks, 'taskHostID'))) !== count($hosts)) {
+            throw new \RuntimeException(_('The selected hosts could not all be tasked.'), 409);
+        }
+        foreach ($tasks as $task) {
+            $hostID = (int)$task['taskHostID'];
+            if ((int)$task['taskTypeID'] !== $type || (int)$current['endsAt'] <= time()) {
+                throw new \RuntimeException(_('The Waiting Room deployment could not be committed.'), 409);
             }
-            if (self::activeTasks($hosts)) {
-                throw new \RuntimeException(_('A selected host already has an active task.'), 409);
-            }
-            $queue();
-            $tasks = self::activeTasks($hosts);
-            if (count($tasks) !== count($hosts) || count(array_unique(array_column($tasks, 'taskHostID'))) !== count($hosts)) {
-                throw new \RuntimeException(_('The selected hosts could not all be tasked.'), 409);
-            }
-            foreach ($tasks as $task) {
-                $hostID = (int)$task['taskHostID'];
-                if ((int)$task['taskTypeID'] !== $type || (int)$current['endsAt'] <= time()) {
-                    throw new \RuntimeException(_('The Waiting Room deployment could not be committed.'), 409);
-                }
-                $session = $sessions[$hostID];
-                $taskID = (int)$task['taskID'];
-                self::$DB->query('UPDATE tasks SET taskWaitingUuid=:uuid,taskWaitingSerial=:serial WHERE taskID=:task',
-                    [], [':uuid' => $session['uuid'], ':serial' => $session['serialNumber'], ':task' => $taskID]);
-                self::$DB->query('UPDATE waitingRoomSessions SET taskID=:task WHERE roomID=:room AND hostID=:host',
-                    [], [':task' => $taskID, ':room' => $room, ':host' => $hostID]);
-            }
+            $session = $sessions[$hostID];
+            $taskID = (int)$task['taskID'];
+            self::$DB->query('UPDATE tasks SET taskWaitingUuid=:uuid,taskWaitingSerial=:serial WHERE taskID=:task',
+                [], [':uuid' => $session['uuid'], ':serial' => $session['serialNumber'], ':task' => $taskID]);
+            self::$DB->query('UPDATE waitingRoomSessions SET taskID=:task WHERE roomID=:room AND hostID=:host',
+                [], [':task' => $taskID, ':room' => $room, ':host' => $hostID]);
+        }
     }
 
     public static function taskRefusal($task, ?array $reported = null): string

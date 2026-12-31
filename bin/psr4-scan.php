@@ -751,6 +751,8 @@ const TABLE = [
     'BootToken' => 'TaskHandling',
     // Admission and task-bound reporting for read-only firmware maintenance.
     'MaintenanceInventory' => 'TaskHandling',
+    // Admission and task binding for the waiting boot before native tasking.
+    'WaitingRoom' => 'TaskHandling',
     // Checks and stores the progress FOS posts to /fos/v1/task/progress.
     // Task machinery: it writes the task's progress columns.
     'FosProgress' => 'TaskHandling',
