@@ -72,9 +72,11 @@ sure, and only when told to.**
    no equal serial can be another computer on a shared adapter, so nothing is
    stored and one line is logged (#4585). The next FOS inventory with a task
    token is the authority, and it brings the new values, also a placeholder.
-   An inventory without a token follows the same rule. A storage node sends
-   the equal serials as proof, and the main server checks the rule again.
-   Every UUID is validated on every write (Aisle 019).
+   An inventory without a token is accepted only when the UUID or a serial
+   agrees, or when the row holds no usable UUID or serial. An accepted one
+   replaces the values, as one with a token does. A storage node sends the
+   UUID and the serials that agree as proof, and the main server checks the
+   rule again. Every UUID is validated on every write (Aisle 019).
 6. **The four columns get indexes** (schema step 413). The lookup runs on
    every boot request and `inventory` had none.
 7. **Registration asks the firmware too** (added 2026-09-02). FOS already

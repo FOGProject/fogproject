@@ -6335,12 +6335,12 @@ class IpxeBootMenu extends BootMenuBase
         $usable = SmbiosIdentity::storable($reported);
         // The usable stored values that only an equal serial lets us replace.
         $keep = SmbiosIdentity::storable($known);
-        if ($uuidOk
+        if (isset($usable['sysuuid'])
             && strcasecmp(
                 SmbiosIdentity::canonicalize($known['sysuuid']),
                 $reported['sysuuid']
             ) !== 0
-            && (!isset($keep['sysuuid']) || ($same && isset($usable['sysuuid'])))
+            && (!isset($keep['sysuuid']) || $same)
         ) {
             $write['sysuuid'] = $reported['sysuuid'];
         }
@@ -6374,7 +6374,11 @@ class IpxeBootMenu extends BootMenuBase
             }
             $stored = SmbiosIdentity::canonicalize($Inventory->get($field));
             if ($stored === '') {
-                $write[$field] = $value;
+                // No placeholder: the main server refuses the whole report of
+                // a storage node that holds one.
+                if (isset($usable[$field])) {
+                    $write[$field] = $value;
+                }
             } elseif (!SmbiosIdentity::same($stored, $value)) {
                 error_log(
                     sprintf(
