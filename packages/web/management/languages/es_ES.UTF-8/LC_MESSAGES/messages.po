@@ -7547,6 +7547,9 @@ msgstr "tamaño del archivo"
 msgid "Filesize"
 msgstr "tamaño del archivo"
 
+msgid "Fill in the settings that this check names on the page of the node, then run the check again."
+msgstr ""
+
 #, fuzzy
 msgid "Filter"
 msgstr "Archivo"
@@ -21359,6 +21362,9 @@ msgstr "Nombre del grupo de almacenamiento"
 msgid "The storage node has no IPv%d address for this multicast session"
 msgstr ""
 
+msgid "The storage node of this task cannot be used. An administrator finds the reason in the error log of the FOG server."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The storage path %s cannot be entered."
 msgstr "está protegido, no se permite la eliminación"
@@ -21559,6 +21565,9 @@ msgstr ""
 #, fuzzy
 msgid "The wake on lan requests could not be sent"
 msgstr "No se pudo leer el archivo temporal"
+
+msgid "The wake request did not go to every storage node, so a computer can stay off. An administrator finds the reason in the error log of the FOG server."
+msgstr ""
 
 msgid "The web address is the source server's FOG web root. FOG reads the key of its web certificate and shows its pin. You compare that pin with \"TLS pin for remote FOG servers\" on the Certificates page of the source, then confirm it. Only then can you save a token. The storage group must have its master node on this machine."
 msgstr ""
@@ -21794,8 +21803,14 @@ msgstr "Una imagen ya existe con este nombre!"
 msgid "This client holds too many live tokens. Retry after the time in the Retry-After header."
 msgstr ""
 
+msgid "This computer started with a storage node that cannot be used now. Restart the computer. If this message comes back, cancel the task and create it again."
+msgstr ""
+
 #, php-format
 msgid "This computer started with storage node %s, which cannot take the capture now. Restart the computer. If this message comes back, cancel the task and create it again."
+msgstr ""
+
+msgid "This computer uploaded the image to a storage node that cannot take the capture now. Leave the computer on, and the capture ends when that node works again. Or restart the computer to capture again."
 msgstr ""
 
 #, php-format
