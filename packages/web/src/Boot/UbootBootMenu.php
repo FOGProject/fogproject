@@ -328,11 +328,8 @@ class UbootBootMenu extends BootMenuBase
                 $this->printDefault();
             }
         } catch (UbootRenderHalted $e) {
-            // _printImageIgnored() already built $this->_output; getTasking()
-            // has no return after calling it (see that hook's own comment),
-            // so this is what stops it here instead of running on into
-            // _printTasking() and overwriting a single-document format with
-            // a second, contradictory one.
+            // A refusal hook already built $this->_output (see that hook's
+            // own comment): nothing more is rendered.
             unset($e);
         }
         if ($emitOutput) {
@@ -422,9 +419,7 @@ class UbootBootMenu extends BootMenuBase
             'This MAC is set to be ignored for imaging.'
         );
         /*
-         * Stop here, which IpxeBootMenu's version deliberately does not --
-         * it prints a notice and lets getTasking() carry on, because an iPXE
-         * script is a sequence and a later chain simply wins. extlinux is a
+         * Stop here. getTasking() also returns after this hook. extlinux is a
          * single document: a second `label fog` after this one is not a
          * later instruction, it is a duplicate the parser resolves by taking
          * whichever it saw first. Emitting both would make the ignore flag

@@ -507,6 +507,14 @@ $bootHost = new class extends Host {
                 {
                     return $this->ignored;
                 }
+                public function isPending(): bool
+                {
+                    return false;
+                }
+                public function __toString(): string
+                {
+                    return '02:00:00:00:02:03';
+                }
             };
         }
         return parent::get($key);
