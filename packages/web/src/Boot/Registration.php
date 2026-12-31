@@ -20,6 +20,7 @@ use FOG\Auth\LoginRateLimit;
 use FOG\Base\FOGBase;
 use FOG\Base\SmbiosIdentity;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\MacTie;
 use FOG\Items\BootPin;
 use FOG\Items\Host;
 use FOG\Items\Image;
@@ -121,12 +122,16 @@ class Registration extends FOGBase
             header('Cache-Control: no-store');
         }
         try {
-            $this->MACs = self::getHostItem(
-                false,
-                true,
-                true,
-                true
-            );
+            try {
+                $this->MACs = self::getHostItem(
+                    false,
+                    true,
+                    true,
+                    true
+                );
+            } catch (MacTie $tie) {
+                throw new \Exception(self::_macTieAnswer($tie));
+            }
             $this->PriMAC = array_shift($this->MACs);
             /** @var Host|null $host */
             $host = self::$Host;
@@ -192,6 +197,28 @@ class Registration extends FOGBase
                 echo "\n#!register-refused-v1\n";
             }
         }
+    }
+    /**
+     * The answer to a computer whose MAC addresses tie between hosts (#4506).
+     *
+     * Always a refusal: every one of those MACs has a host. So no host is
+     * made, and no MAC moves. When the hardware identity settles the tie, the
+     * answer is the one that a known MAC gets.
+     *
+     * @param MacTie $tie the tie
+     *
+     * @return string
+     */
+    private static function _macTieAnswer(MacTie $tie): string
+    {
+        $hostID = HostManager::settleMacTie($tie, self::smbiosFromRequest(), 'registration');
+        if ($hostID > 0) {
+            return sprintf(
+                _('This machine already registered as %s'),
+                (new Host($hostID))->get('name')
+            );
+        }
+        return implode(' ', MacTie::publicText());
     }
     /**
      * Emit a versioned acknowledgement only for an accepted registration.
