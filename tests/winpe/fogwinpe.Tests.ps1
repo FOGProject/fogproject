@@ -800,8 +800,10 @@ Check 'no boot token: the log names the host' $script:RunLog.Contains('Task: dep
 
 # ----- the task of the host that fog.ini names, and of no other (#4563)
 
-$noHost = 'The FOG server did not say which host this task is for, so no task was started and the disk was not changed. Restart this computer from the network.'
-$otherTask = 'The server did not confirm the task that this computer started with; the disk was not changed. Restart this computer from the network.'
+$noHost = 'The FOG server did not say which host this task is for, so no task was started and the disk was not changed.'
+$otherTask = 'The server did not confirm the task that this computer started with; the disk was not changed.'
+# A local boot restarts to Windows by itself, so its text asks for nothing.
+$byHand = ' Restart this computer from the network.'
 foreach ($type in 'down', 'up') {
     $does = @{ down = 'deploy'; up = 'capture' }[$type]
     foreach ($owner in 'wim', 'partclone') {
@@ -810,7 +812,7 @@ foreach ($type in 'down', 'up') {
     }
 }
 CheckRun 'the server answers for another task: no check-in, no report' 'cmd.exe' @('-ReplyTask', '8')
-Check 'the server answers for another task: the screen says it' $script:RunShown.Contains("FAILED: $otherTask")
+Check 'the server answers for another task: the screen says it' $script:RunShown.Contains("FAILED: $otherTask$byHand")
 CheckRun 'the server names no task: no check-in, no report' 'cmd.exe' @('-ReplyTask', '')
 foreach ($case in @(
         @('no host', 'cmd.exe', @('-NoHost')),
@@ -822,9 +824,13 @@ foreach ($case in @(
         @('a local boot with no task ID', 'wpeutil reboot', @('-HostTask', '', '-Boot', 'local')))) {
     CheckRun "fog.ini, $($case[0]): no request at all" $case[1] (@('-ShowStart', '-Owner', 'wim') + $case[2])
     Check "fog.ini, $($case[0]): the screen says it" $script:RunShown.Contains("FAILED: $noHost")
+    Check "fog.ini, $($case[0]): the screen asks for a restart only when it must" `
+        ($script:RunShown.Contains($byHand) -eq ('wpeutil reboot' -cne $case[1]))
 }
 CheckRun 'local boot with a host in fog.ini: the server answers for another task, no report, restart' 'wpeutil reboot' `
     @('-Boot', 'local', '-HostMac', '02:00:00:00:00:0a', '-ReplyTask', '8')
+Check 'local boot, the server answers for another task: the screen says it, and asks for nothing' `
+    ($script:RunShown.Contains("FAILED: $otherTask") -and -not $script:RunShown.Contains($byHand))
 CheckRun 'local boot with a host in fog.ini: its task runs' `
     'post service/Pre_Stage1.php taskid=9; deploy checkedin=True; report error; cmd.exe' `
     @('-Boot', 'local', '-HostMac', '02:00:00:00:00:0a', '-Owner', 'wim')

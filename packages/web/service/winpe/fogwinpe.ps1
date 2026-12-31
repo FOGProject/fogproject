@@ -1343,6 +1343,19 @@ function Get-FogOfferRefusal {
 }
 
 <#
+What a person does after a stop that names no task. A locally staged WinPE
+restarts to Windows by itself, and the FOG agent does the rest, so it asks for
+nothing.
+#>
+function Get-FogRestartHint {
+    param([string]$Boot)
+    if ('local' -ceq $Boot) {
+        return ''
+    }
+    return ' Restart this computer from the network.'
+}
+
+<#
 .SYNOPSIS
 Why fog.ini does not say whose task this is, or '' when it does (#4563).
 .DESCRIPTION
@@ -1359,7 +1372,7 @@ function Get-FogHostRefusal {
         return ''
     }
     if ($mac -cnotmatch $script:FogMacPattern -or $task -cnotmatch $script:FogTaskPattern) {
-        return 'The FOG server did not say which host this task is for, so no task was started and the disk was not changed. Restart this computer from the network.'
+        return 'The FOG server did not say which host this task is for, so no task was started and the disk was not changed.' + (Get-FogRestartHint ([string]$Ini['boot']))
     }
     return ''
 }
@@ -3055,7 +3068,7 @@ function Invoke-FogMain {
     # The task of the reply decides the image and the disk. One task has one
     # host, and hostinfo.php refuses WinPE a task of another engine.
     if ('' -ne $script:FogTaskID -and $script:FogTaskID -cne [string]$script:FogInfo['fogtaskid']) {
-        Stop-FogTask 'The server did not confirm the task that this computer started with; the disk was not changed. Restart this computer from the network.' -NoReport
+        Stop-FogTask ('The server did not confirm the task that this computer started with; the disk was not changed.' + (Get-FogRestartHint ([string]$ini['boot']))) -NoReport
     }
     $script:FogTaskID = [string]$script:FogInfo['fogtaskid']
     $type = [string]$script:FogInfo['type']
