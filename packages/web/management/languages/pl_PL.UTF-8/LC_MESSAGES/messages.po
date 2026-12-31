@@ -18022,7 +18022,7 @@ msgid "The enrollment is no longer pending."
 msgstr "Rejestracja nie jest już oczekująca."
 
 #, fuzzy
-msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
+msgid "The enrollments of the hosts in the caller's sites that still wait for a decision, without the CSR. One with no host is listed when a host in those sites, and no host outside them, has one of its MAC addresses. A caller with no site limit gets all of them. What the Pending Agents page reads."
 msgstr "Wszystkie rejestracje oczekujące na decyzję, bez CSR. Te dane odczytuje strona oczekujących agentów."
 
 msgid "The event id, as in `X-FOG-Delivery`."
