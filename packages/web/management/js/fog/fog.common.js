@@ -1612,6 +1612,18 @@ $.taskFormFailed = function(jqXHR, taskName) {
   );
   $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
 };
+// Create in the "Create new tasking" modal. The modal opens before its form
+// arrives, so Create stays off until then.
+//
+// handler - the click handler for the form that arrived: Create goes on.
+//      None, at each open: Create goes off, and the last form's handler with it.
+$.setTaskingSend = function(handler) {
+  var sendBtn = $('#tasking-send').off('click.fogTaskingSend');
+  if (handler) {
+    sendBtn.on('click.fogTaskingSend', handler);
+  }
+  sendBtn.prop('disabled', !handler);
+};
 // What a modal that opened above another must put back when it closes.
 //
 // Closing it makes Bootstrap 5.3.3 undo what the modal under it still needs
@@ -2172,6 +2184,7 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
   // Show Modal loading
   $('.task-name').text('Loading...');
   $('#task-form-holder').html("Loading, please wait...");
+  $.setTaskingSend();
   $('#task-modal .modal-dialog').setLoading(true);
   taskModal.modal('show'); // NOTE: If you remove modal loading UI, you will need to put this after the HTML is added.
   // END: Show modal loading
@@ -2209,7 +2222,7 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
         Common.iCheck('#task-form-holder input');
         $.wireTaskSchedule($(groupDeployForm));
 
-        $('#tasking-send').on('click', function(e) {
+        $.setTaskingSend(function(e) {
           e.stopImmediatePropagation();
           // processForm hands the callback the jqXHR on a
           // failure. A 409 lists member hosts that already
@@ -3708,6 +3721,8 @@ function wireCreateModal(slug, opts) {
       return;
     }
     loaded = true;
+    // Off until the form is there. It stays off when the form does not load.
+    sendBtn.prop('disabled', true);
     holder.setLoading(true);
     $.get(
       '../management/index.php?node=' + createNode + '&sub=addModal',
@@ -3740,6 +3755,7 @@ function wireCreateModal(slug, opts) {
         if (typeof onForm === 'function') {
           onForm(holder.find('form'));
         }
+        sendBtn.prop('disabled', false);
         // Submit on Enter, matching the list page's create modal.
         holder.find(':input:not(textarea)').on('keypress', function(ev) {
           if (ev.which == 13) {
