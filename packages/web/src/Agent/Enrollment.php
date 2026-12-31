@@ -17,7 +17,9 @@ use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGCore;
 use FOG\Base\SmbiosIdentity;
+use FOG\Db\PDODB;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\MacTie;
 use FOG\Items\AgentEnrollment;
 use FOG\Items\AgentEnrollToken;
 use FOG\Items\Host;
@@ -416,13 +418,41 @@ class Enrollment extends FOGBase
      * A MAC host whose stored serial proves it is a different machine is
      * not a conflict: its MAC is on a shared adapter.
      *
+     * MACs that tie between hosts name none of them. A firmware match on a
+     * tied host is the answer (HostManager::settleMacTie(), #4506). Without
+     * one it is a conflict with no host, the answer that
+     * MachineIdentity::resolve() gives.
+     *
+     * @param array  $identity the identity block from the request
+     * @param array  $macs     validated MACs
+     * @param string $os       the OS the agent sent
+     *
+     * @throws \RuntimeException 409 when a read failed: that is no answer, so
+     *                           nothing is stored and the agent asks again
+     *
+     * @return array [int hostID, string reason]
+     */
+    private static function _resolve(array $identity, array $macs, $os)
+    {
+        // A failed read does not throw. It looks like a host that is not there.
+        $failed = PDODB::$failedQueries;
+        $answer = self::_resolveHost($identity, $macs, $os);
+        if ($failed !== PDODB::$failedQueries) {
+            throw new \RuntimeException('enrollment_identity_unread', 409);
+        }
+        return $answer;
+    }
+
+    /**
+     * The answer of _resolve(), before it knows whether every read worked.
+     *
      * @param array  $identity the identity block from the request
      * @param array  $macs     validated MACs
      * @param string $os       the OS the agent sent
      *
      * @return array [int hostID, string reason]
      */
-    private static function _resolve(array $identity, array $macs, $os)
+    private static function _resolveHost(array $identity, array $macs, $os)
     {
         $smbiosID = null;
         $ids = [];
@@ -439,8 +469,19 @@ class Enrollment extends FOGBase
                 if (self::$Host->isValid() && !self::$Host->get('pending')) {
                     $macID = (int)self::$Host->get('id');
                 }
-            } catch (\Exception $e) {
-                $macID = 0;
+            } catch (MacTie $tie) {
+                // A match outside the tie counts only when every tied host is
+                // provably another machine: the shared adapter rule below.
+                $shared = array_filter(
+                    $tie->hostIDs,
+                    function ($hostID) use ($smbiosID, $ids) {
+                        return MachineIdentity::sharedAdapter((int)$smbiosID, $hostID, SmbiosIdentity::usable($ids));
+                    }
+                );
+                $hostID = HostManager::settleMacTie($tie, $ids, 'agent', count($shared) === count($tie->hostIDs));
+                return $hostID > 0
+                    ? [$hostID, self::_seatReason($hostID, $os)]
+                    : [(int)$smbiosID, self::REASON_CONFLICT];
             }
         }
         $hostID = (int)($smbiosID ?: $macID);
@@ -530,9 +571,9 @@ class Enrollment extends FOGBase
     }
 
     /**
-     * Binds a pending directory identity request that has no host yet, when
-     * its stored identity now resolves to one. When nothing names the
-     * machine any more, it becomes a pending host, as on first contact.
+     * Binds a pending identity conflict that has no host yet, when its stored
+     * identity now resolves to one. When nothing names the machine any more,
+     * it becomes a pending host, as on first contact.
      *
      * An identity conflict leaves the request with no host, and approve()
      * refuses a request with no host. The admin removes the cause, for
@@ -541,6 +582,9 @@ class Enrollment extends FOGBase
      * is resolved, the same one guardDirectoryIdentity() checks at
      * issuance, never the identity in the poll. The reason stays
      * identity-conflict, so only an admin's click approves the request.
+     *
+     * An agent without the directory feature gets such a row from MACs that
+     * tie (#4506). Its identity goes through _resolve() again.
      *
      * @param AgentEnrollment $Row the pending request
      *
@@ -555,9 +599,19 @@ class Enrollment extends FOGBase
         }
         $identity = json_decode((string)$Row->get('identity'), true) ?: [];
         if (empty($identity['_directoryIdentity']['required'])) {
-            return;
+            list($hostID, $reason) = self::_resolve(
+                $identity,
+                self::_macs($identity['macs'] ?? []),
+                (string)$Row->get('os')
+            );
+            if ($hostID > 0) {
+                $resolved = ['status' => 'resolved', 'host_id' => $hostID];
+            } else {
+                $resolved = ['status' => self::REASON_CONFLICT === $reason ? 'conflict' : 'unresolved'];
+            }
+        } else {
+            $resolved = MachineIdentity::resolve($identity, true);
         }
-        $resolved = MachineIdentity::resolve($identity, true);
         if ('unresolved' === $resolved['status']) {
             // Nothing names this machine now, for example after the admin
             // removed a shared adapter's MAC from another host. It becomes
@@ -596,8 +650,8 @@ class Enrollment extends FOGBase
         }
         // Only an admin's click approves an identity conflict. A token or a
         // recent deploy never does. The legacy resolver binds a conflict at
-        // first contact. _bindFromStoredIdentity() binds a directory
-        // conflict on a later poll.
+        // first contact, except for MACs that tie. _bindFromStoredIdentity()
+        // binds one with no host on a later poll.
         // The same holds for a removed seat: the agent still holds its key
         // and maybe a valid token, so only an admin's click binds it again.
         if (in_array(
