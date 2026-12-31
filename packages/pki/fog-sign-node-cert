@@ -119,8 +119,29 @@ parent="${parent%/*}"
 [[ -n $parent && -d $parent && ! -L $parent ]] || die "the staging directory's parent is not a directory"
 [[ $(stat -c '%u' "$parent") == "$EUID" ]] && (( (8#$(stat -c '%a' "$parent") & 8#022) == 0 )) \
     || die "${parent} must be owned by root and writable only by root -- run: chown root:root ${parent} && chmod go-w ${parent}"
-work=$(mktemp -d -p "$parent" .fog-sign-XXXXXXXX) || die "could not create a working directory in ${parent}"
-trap 'rm -rf "$work"' EXIT
+work=$(mktemp -u -p "$parent" .fog-sign-XXXXXXXX) || die "could not create a working directory in ${parent}"
+
+# timeout signals this shell, and then the whole process group, so TERM comes
+# twice. Without a handler, the second one ended the shell or its rm in the
+# middle of the cleanup, and the directory stayed. With a handler, the shell
+# waits for its child to end, and only then cleans up. The cleanup and its rm
+# ignore further signals. The handlers come before the directory, so there is
+# no moment when a signal can leave it behind.
+#
+# Each handler cleans up itself, not only through EXIT: a signal can arrive
+# when the EXIT trap has started and does not ignore it yet, and an exit there
+# ends the shell with no second EXIT trap.
+cleanup() {
+    trap '' HUP INT TERM
+    rm -rf "$work"
+}
+trap cleanup EXIT
+trap 'cleanup; exit 129' HUP
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
+# mkdir refuses a name that exists, a link too. That name is not ours to remove.
+mkdir -m 0700 "$work" \
+    || { trap - EXIT HUP INT TERM; die "could not create a working directory in ${parent}"; }
 
 # take NAME: copy one staged request file into the work directory. nofollow
 # refuses a link; nonblock keeps a FIFO from hanging the helper; 64 KiB is far
