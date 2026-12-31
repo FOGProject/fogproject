@@ -58,18 +58,32 @@
     }
   };
 
-  // Pause Reload stops the refresh of every tab and of the counts on them.
+  // Pause is in the toolbar of each list, after Refresh. It stops the automatic
+  // refresh of every list and of the counts. Refresh still works then.
   var paused = false;
-  $.registerReloadToggle('#task-reload-toggle', {
-    onPause: function() {
-      paused = true;
-    },
-    onResume: function() {
-      paused = false;
-      updateBadges();
-      activatePane(visiblePaneId());
-    }
-  });
+  function pauseText() {
+    return '<i class="fas fa-' + (paused ? 'play' : 'pause') + '"></i> '
+      + $.escapeHtml($(initialTabEl).data(paused ? 'continue' : 'pause'));
+  }
+  function pauseButton() {
+    return {
+      name: 'taskPause',
+      text: pauseText,
+      titleAttr: $(initialTabEl).data('pause-hint'),
+      action: function() {
+        paused = !paused;
+        $.each(panes, function(id, pane) {
+          if (pane.table) {
+            pane.table.button('taskPause:name').text(pauseText());
+          }
+        });
+        if (!paused) {
+          updateBadges();
+          activatePane(visiblePaneId());
+        }
+      }
+    };
+  }
 
   function paneOnSelect(pane) {
     return function(selected) {
@@ -187,6 +201,7 @@
       e.stopPropagation();
     });
     return $('#active-tasks-table').registerTable(paneOnSelect(pane), {
+      extraButtons: [pauseButton()],
       // Infinite-scroll (Scroller) for UI consistency with the other lists, but
       // with deferRender explicitly OFF for this table only. It polls every 5s and
       // frequently transitions to zero rows (task canceled/completed); with
@@ -405,6 +420,7 @@
       });
     }
     return $('#active-multicast-table').registerTable(paneOnSelect(pane), {
+      extraButtons: [pauseButton()],
       // Several sessions can be canceled at once; Request PIN needs exactly one.
       select: {style: 'multi+shift'},
       order: [
@@ -612,6 +628,7 @@
 
   function buildSnapins(pane) {
     return $('#active-snapintasks-table').registerTable(paneOnSelect(pane), {
+      extraButtons: [pauseButton()],
       order: [
         [0, 'asc'],
         [2, 'desc']
@@ -668,6 +685,7 @@
 
   function buildScheduled(pane) {
     return $('#scheduled-task-table').registerTable(paneOnSelect(pane), {
+      extraButtons: [pauseButton()],
       columns: [
         {data: 'hostLink'},
         {data: 'taskTypeName'},
@@ -686,6 +704,7 @@
 
   function buildDeletions(pane) {
     return $('#scheduled-deletion-table').registerTable(paneOnSelect(pane), {
+      extraButtons: [pauseButton()],
       columns: [
         {data: 'storagegroupLink'},
         {data: 'path'},
@@ -736,6 +755,7 @@
     // action, Run this task again, sits below the rows and acts on the single
     // selected row (rule R2). No polling.
     var table = $('#recent-tasks-table').registerTable(onRecentSelect, {
+      extraButtons: [pauseButton()],
       select: {style: 'single'},
       order: [
         [5, 'desc'],
@@ -827,6 +847,7 @@
     // the icons come from the same taskStates/taskTypes rows the other panes
     // draw from, so a Failed row is marked the same way everywhere.
     return $('#task-logs-table').registerTable(null, {
+      extraButtons: [pauseButton()],
       order: [
         [0, 'desc']
       ],
@@ -1084,19 +1105,18 @@
     return null;
   }
 
-  // The card wrapping both the nav-tabs and the panes. Scoping the listener
-  // (and the nav queries) here keeps them clear of any other tab markup and
+  // The row that holds the list of tabs and the panes. Scoping the listener
+  // (and the link queries) here keeps them clear of any other tab markup and
   // lets the handler die with the element on an AJAX page swap.
-  var card = document.getElementById('active');
-  card = card && card.closest ? card.closest('.card') : null;
-  var tabScope = card || document;
+  var activePane = document.getElementById('active'),
+    tabScope = (activePane && activePane.closest('.fog-tab-list')) || document;
 
   function navLinkFor(id) {
-    return tabScope.querySelector('.nav-tabs a.nav-link[href="#' + id + '"]');
+    return tabScope.querySelector('a[role="tab"][href="#' + id + '"]');
   }
 
   // The tab shim only bridges modal events to jQuery, so listen natively.
-  // Bootstrap fires shown.bs.tab on the nav link; it bubbles to the card.
+  // Bootstrap fires shown.bs.tab on the link; it bubbles to the row.
   tabScope.addEventListener('shown.bs.tab', function(e) {
     if (!document.body.contains(initialTabEl)) {
       return;
@@ -1263,7 +1283,7 @@
     target = navLinkFor(initialTabEl.value);
   }
   if (!target) {
-    target = tabScope.querySelector('.nav-tabs a.nav-link.active');
+    target = tabScope.querySelector('a[role="tab"].active');
   }
   if (target) {
     if (target.classList.contains('active')) {
