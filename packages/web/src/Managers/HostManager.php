@@ -58,7 +58,7 @@ class HostManager extends FOGManagerController
         if (empty($filter)) {
             return null;
         }
-        $rows = Route::getList('inventory', $filter, 'OR');
+        $rows = Route::getList('inventory', SmbiosIdentity::storedForms($filter), 'OR');
         $hostID = SmbiosIdentity::pick($filter, (array)$rows);
         if (null === $hostID) {
             return null;

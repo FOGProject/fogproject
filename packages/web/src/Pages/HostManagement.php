@@ -35,6 +35,7 @@ use FOG\Db\PDODB;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
+use FOG\Exception\ServerFault;
 use FOG\Items\AgentEnrollment;
 use FOG\Items\Architecture;
 use FOG\Items\Group;
@@ -1675,7 +1676,12 @@ class HostManagement extends FOGPage
         } catch (\RuntimeException $e) {
             $faults = 0;
             $error = self::_agentFailText($e, $faults);
-            $refuse(HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, $error . self::_referenceLine($faults));
+            // The dialog shows the text itself, not through $.notifyFromAPI(),
+            // so the reference is in the text, in the same form.
+            $refuse(
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+                $error . ($faults ? "\nReference: " . Problem::requestId() : '')
+            );
         }
         $offer = $answer['offer'];
         $text = self::_selectHostText($offer, $answer['cause']);
@@ -1892,9 +1898,9 @@ class HostManagement extends FOGPage
             );
             $msg = json_encode(
                 [
-                    'error' => $error . self::_referenceLine($faults),
+                    'error' => $error,
                     'title' => $errt
-                ]
+                ] + ($faults ? ['code' => 'server.internal', 'instance' => Problem::instance()] : [])
             );
             $code = $done > 0
                 ? HTTPResponseCodes::HTTP_ACCEPTED
@@ -1941,18 +1947,6 @@ class HostManagement extends FOGPage
         return \FOG\Agent\Enrollment::NOT_CONFIGURED === $e->getMessage()
             ? _('agent certificate issuance is not configured')
             : Problem::genericText();
-    }
-    /**
-     * The line that gives the reference of the logged failures, or ''. The
-     * same form as $.notifyFromAPI() shows it.
-     *
-     * @param int $faults how many failures were logged
-     *
-     * @return string
-     */
-    private static function _referenceLine($faults)
-    {
-        return $faults ? "\nReference: " . Problem::requestId() : '';
     }
     /**
      * The bare half of removeAgentSeatAjax(). FOGPageManager appends the
@@ -2237,12 +2231,16 @@ class HostManagement extends FOGPage
                 ]
             );
         } catch (\RuntimeException $e) {
-            $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            $faults = 0;
+            $error = self::_agentFailText($e, $faults);
+            $code = $faults
+                ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                : HTTPResponseCodes::HTTP_BAD_REQUEST;
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $error,
                     'title' => _('Token Create Fail')
-                ]
+                ] + ($faults ? ['code' => 'server.internal', 'instance' => Problem::instance()] : [])
             );
         }
         $this->jsonSend($code, $msg);
@@ -2260,16 +2258,26 @@ class HostManagement extends FOGPage
         $items = filter_input_array(INPUT_POST, ['tokens' => $flags]);
         $by = (string)self::$FOGUser->get('name');
         $failed = [];
+        $faults = 0;
+        $done = 0;
         foreach (array_map('intval', (array)($items['tokens'] ?? [])) as $id) {
             try {
                 \FOG\Agent\Token::revoke($id, $by);
+                $done++;
             } catch (\RuntimeException $e) {
-                $failed[] = sprintf('%d: %s', $id, $e->getMessage());
+                $failed[] = sprintf('%d: %s', $id, self::_agentFailText($e, $faults));
             }
         }
         if (count($failed)) {
-            $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
-            $msg = json_encode(['error' => implode('; ', $failed), 'title' => _('Token Revoke Fail')]);
+            $code = 0 === $done && count($failed) === $faults
+                ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                : HTTPResponseCodes::HTTP_BAD_REQUEST;
+            $msg = json_encode(
+                [
+                    'error' => implode('; ', $failed),
+                    'title' => _('Token Revoke Fail')
+                ] + ($faults ? ['code' => 'server.internal', 'instance' => Problem::instance()] : [])
+            );
         } else {
             $code = HTTPResponseCodes::HTTP_SUCCESS;
             $msg = json_encode(['msg' => _('Revoked selected tokens.'), 'title' => _('Token Revoke Success')]);
@@ -7594,8 +7602,14 @@ class HostManagement extends FOGPage
             $pu = filter_input(INPUT_POST, 'pu');
             $other1 = filter_input(INPUT_POST, 'other1');
             $other2 = filter_input(INPUT_POST, 'other2');
-            $this->obj
-                ->get('inventory')
+            $Inventory = $this->obj->get('inventory');
+            if ($Inventory->isValid()) {
+                // The host filled this object without a load. The save
+                // compares with the row that load() reads, so the audit rows
+                // hold the true old values (#4546).
+                $Inventory->load();
+            }
+            $Inventory
                 ->set('primaryUser', $pu)
                 ->set('other1', $other1)
                 ->set('other2', $other2)
@@ -10322,7 +10336,8 @@ class HostManagement extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
-            $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            // A failed write of a new group or of its site is a 500 (#4543).
+            $code = self::failureCode($e, $e instanceof ServerFault);
             $msg = json_encode(
                 [
                     'error' => $e->getMessage(),

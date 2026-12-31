@@ -378,6 +378,12 @@ $t->check(
     "a failed read of the request: 500 and in the log, got {$got['status']} {$got['error']}",
     500 === $got['status'] && false !== strpos($got['error'], 'An internal error occurred.') && false !== strpos($text, 'FOG API ')
 );
+// The dialog shows this text itself, so it holds the reference, once.
+$t->check(
+    'and the text has the reference of the log',
+    1 === preg_match('/\nReference: ([0-9a-f]{32})$/', $got['error'], $m)
+    && false !== strpos($text, 'FOG API ' . $m[1]) && !isset($got['instance'])
+);
 $got = $dialog(1, [], 4711);
 $t->check("no such request: got {$got['status']} {$got['error']}", 404 === $got['status']);
 

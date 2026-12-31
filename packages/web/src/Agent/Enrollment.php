@@ -66,6 +66,7 @@ class Enrollment extends FOGBase
     /**
      * The failure of a server that cannot sign. It names nothing private, so
      * a page may show it (#4543).
+     * HostManagement::_agentFailText() repeats the text in _() to translate it.
      */
     const NOT_CONFIGURED = 'agent certificate issuance is not configured';
 
@@ -298,9 +299,25 @@ class Enrollment extends FOGBase
                     // Same key, certificate already collected: the agent lost
                     // its certificate but kept its key. Not automatic -- an
                     // admin looks at it, the same as a rebind.
-                    $Row->set('state', AgentEnrollment::STATE_PENDING)
-                        ->set('reason', self::REASON_REISSUE)
-                        ->save();
+                    $Row->save();
+                    // Only while the row is still issued. An admin may have
+                    // removed the seat since it was read, and a reissue on
+                    // top of that would let a token approve it.
+                    self::$DB->query(
+                        'UPDATE `agentEnrollment` SET `aeState` = :pending, `aeReason` = :reason'
+                        . ' WHERE `aeID` = :id AND `aeState` = :issued',
+                        [],
+                        [
+                            'pending' => AgentEnrollment::STATE_PENDING,
+                            'reason' => self::REASON_REISSUE,
+                            'id' => (int)$Row->get('id'),
+                            'issued' => AgentEnrollment::STATE_ISSUED
+                        ]
+                    );
+                    if (self::$DB->error || 1 !== self::$DB->affectedRows()) {
+                        return [202, self::_pendingPayload(new AgentEnrollment((int)$Row->get('id')))];
+                    }
+                    $Row->set('reason', self::REASON_REISSUE);
                     self::_audit($Row, 'waiting: ' . self::REASON_REISSUE);
                     return [202, self::_pendingPayload($Row)];
                 default:
@@ -312,7 +329,7 @@ class Enrollment extends FOGBase
                     $Row->save();
                     $via = self::_autoApproval($Row, $token);
                     if ($via) {
-                        return self::_issueNow($Row, $via, $remoteIP);
+                        return self::_issueNow($Row, $via, $remoteIP, $token);
                     }
                     return self::_issueFromPeer($Row, $fingerprint, $body['os'])
                         ?? [202, self::_pendingPayload($Row)];
@@ -385,7 +402,7 @@ class Enrollment extends FOGBase
 
         $via = self::_autoApproval($Row, $token);
         if ($via) {
-            return self::_issueNow($Row, $via, $remoteIP);
+            return self::_issueNow($Row, $via, $remoteIP, $token);
         }
         $peer = self::_issueFromPeer($Row, $fingerprint, $body['os']);
         if ($peer !== null) {
@@ -526,14 +543,21 @@ class Enrollment extends FOGBase
             if ((int)$Row->get('hostID') < 1) {
                 throw new \RuntimeException('enrollment is not bound to a host', 409);
             }
+            // The host of the locked row. A poll can bind a host after the
+            // caller's site check. The same answer as that check gives.
+            if (!self::_mayReach((int)$Row->get('hostID'))) {
+                throw new \RuntimeException('no such enrollment', 404);
+            }
             // On the locked row: a poll cannot bind it to another host now.
             if (null !== $shown && (int)$Row->get('hostID') !== (int)$shown) {
                 throw new \RuntimeException(self::_otherHostText(), 409);
             }
             $cert = self::_issue($Row, self::VIA_ADMIN, (string)$by);
-            $Row->set('cert', $cert)->save();
+            if (!$Row->set('cert', $cert)->save()) {
+                throw new \RuntimeException('could not store the certificate', 500);
+            }
             return $Row;
-        });
+        }, true);
     }
 
     /**
@@ -771,10 +795,17 @@ class Enrollment extends FOGBase
             sort($compared);
         }
         try {
-            return self::$DB->transaction(static function () use ($seen, $identity, $id, $by, $hostID, $compared) {
+            // Before the transaction, as in _decidePending().
+            $seats = $seen['hosts']
+                ? RemotePull::rows(
+                    'SELECT haHostID, haOS FROM hostAgents WHERE haHostID IN (' . implode(',', $seen['hosts'])
+                    . ') ORDER BY haHostID, haID'
+                )
+                : [];
+            return self::$DB->transaction(static function () use ($seen, $seats, $identity, $id, $by, $hostID, $compared) {
                 // No consistent read before these: InnoDB would answer the
                 // reads below from a view older than the locks.
-                self::_lockHosts($seen['hosts'], self::_macs($identity['macs'] ?? []));
+                self::_lockHosts($seen['hosts'], $seats, self::_macs($identity['macs'] ?? []));
                 return self::_decidePending($id, static function (AgentEnrollment $Row) use ($seen, $identity, $by, $hostID, $compared) {
                     // A poll can store other MACs, which are not locked. A
                     // host that joined the tie was not compared: the admin
@@ -834,18 +865,19 @@ class Enrollment extends FOGBase
      * gap.
      *
      * @param array $hosts host IDs, ascending
+     * @param array $seats the seats they have, as rows of haHostID and haOS
      * @param array $macs  validated MACs
      *
      * @return void
      */
-    private static function _lockHosts(array $hosts, array $macs)
+    private static function _lockHosts(array $hosts, array $seats, array $macs)
     {
         if (!$hosts) {
             return;
         }
         $in = implode(',', array_map('intval', $hosts));
         RemotePull::rows("SELECT hostID FROM hosts WHERE hostID IN ($in) ORDER BY hostID FOR UPDATE");
-        RemotePull::rows("SELECT haID FROM hostAgents WHERE haHostID IN ($in) ORDER BY haHostID, haID FOR UPDATE");
+        self::_lockSeats($seats);
         RemotePull::rows("SELECT hmID FROM hostMAC WHERE hmHostID IN ($in) ORDER BY hmID FOR UPDATE");
         $binds = [];
         foreach ($macs as $i => $mac) {
@@ -855,6 +887,24 @@ class Enrollment extends FOGBase
             RemotePull::rows(
                 'SELECT hmID FROM hostMAC WHERE hmMAC IN (:' . implode(',:', array_keys($binds)) . ') ORDER BY hmMAC FOR UPDATE',
                 $binds
+            );
+        }
+    }
+
+    /**
+     * Locks seats that exist, by their (host, OS) key. A search that finds
+     * none locks a gap that other hosts insert into, and deadlocks them.
+     *
+     * @param array $seats rows of haHostID and haOS
+     *
+     * @return void
+     */
+    private static function _lockSeats(array $seats)
+    {
+        foreach ($seats as $seat) {
+            RemotePull::rows(
+                'SELECT haID FROM hostAgents WHERE haHostID = :host AND haOS = :os FOR UPDATE',
+                ['host' => $seat['haHostID'], 'os' => $seat['haOS']]
             );
         }
     }
@@ -953,29 +1003,65 @@ class Enrollment extends FOGBase
     public static function deny($id, $by)
     {
         return self::_decidePending((int)$id, static function (AgentEnrollment $Row) use ($by) {
-            $Row->set('state', AgentEnrollment::STATE_DENIED)
+            // As in approve(). A request with no host has no host to check.
+            $hostID = (int)$Row->get('hostID');
+            if ($hostID > 0 && !self::_mayReach($hostID)) {
+                throw new \RuntimeException('no such enrollment', 404);
+            }
+            $saved = $Row->set('state', AgentEnrollment::STATE_DENIED)
                 ->set('decided', self::niceDate()->format('Y-m-d H:i:s'))
                 ->set('decidedBy', (string)$by)
                 ->set('decidedVia', self::VIA_ADMIN)
                 ->set('cert', '')
                 ->save();
+            // Before the audit line: the request still waits (#4545).
+            if (!$saved) {
+                throw new \RuntimeException('could not store the denial', 500);
+            }
             self::_audit($Row, 'denied by ' . $by, (string)$by);
             return $Row;
         });
     }
 
     /**
-     * Shares the enrollment row lock with the peer decision. A manual
-     * denial committed first is never overwritten by a peer response.
+     * Runs one decision on a pending request, in one transaction and with its
+     * row locked. A step that throws rolls every write back, so nothing is
+     * left half done and the request can be decided again (#4545). The peer
+     * decision takes the same lock: a manual denial committed first is never
+     * overwritten by a peer response.
      *
-     * @param int      $id   The pending enrollment.
-     * @param callable $work The local enrollment procedure.
+     * A decision that issues also locks the host and its seats, before the
+     * request, and holds them while the signer runs. Seat::remove() takes the
+     * same order: hosts, hostAgents, agentEnrollment.
+     *
+     * @param int      $id     the pending enrollment
+     * @param callable $work   the decision; its return value is returned
+     * @param bool     $issues whether the decision binds a seat to the host
+     *
+     * @throws \RuntimeException with an HTTP code when it cannot be done
      *
      * @return mixed
      */
-    private static function _decidePending(int $id, callable $work)
+    private static function _decidePending(int $id, callable $work, bool $issues = false)
     {
-        return self::$DB->transaction(static function () use ($id, $work) {
+        // Read before the transaction. A plain read inside it starts the
+        // snapshot, and MariaDB 11.6.2 and later then refuse to write a row
+        // that changed since (error 1020), so every lock comes first.
+        $hostID = 0;
+        $seats = [];
+        if ($issues) {
+            $seen = RemotePull::rows('SELECT aeHostID, aeOS FROM agentEnrollment WHERE aeID = :id', ['id' => $id]);
+            $hostID = (int)($seen[0]['aeHostID'] ?? 0);
+            $seats = RemotePull::rows(
+                "SELECT haHostID, haOS FROM hostAgents WHERE haHostID = :host AND haOS IN ('', :os)",
+                ['host' => $hostID, 'os' => (string)($seen[0]['aeOS'] ?? '')]
+            );
+        }
+        return self::$DB->transaction(static function () use ($id, $work, $issues, $hostID, $seats) {
+            if ($issues) {
+                RemotePull::rows('SELECT hostID FROM hosts WHERE hostID = :id FOR UPDATE', ['id' => $hostID]);
+                self::_lockSeats($seats);
+            }
             RemotePull::rows('SELECT aeID FROM agentEnrollment WHERE aeID = :id FOR UPDATE', ['id' => $id]);
             $row = self::read($id);
             if (!$row->isValid()) {
@@ -983,6 +1069,10 @@ class Enrollment extends FOGBase
             }
             if ($row->get('state') !== AgentEnrollment::STATE_PENDING) {
                 throw new \RuntimeException('enrollment is not pending', 409);
+            }
+            // The host lock above is for the host the request named then.
+            if ($issues && (int)$row->get('hostID') !== $hostID) {
+                throw new \RuntimeException(self::_otherHostText(), 409);
             }
             return $work($row);
         });
@@ -1390,10 +1480,34 @@ class Enrollment extends FOGBase
         if (0 === $uses) {
             return false;
         }
-        if ($uses > 0) {
-            $Token->set('uses', $uses - 1)->save();
+        if ($uses < 0) {
+            return true;
         }
-        return true;
+        // One statement takes the use, so two requests cannot both take the
+        // last one, and a failed write takes none (#4545).
+        self::$DB->query(
+            'UPDATE `agentEnrollToken` SET `atUses` = `atUses` - 1 WHERE `atID` = :id AND `atUses` > 0',
+            [],
+            ['id' => (int)$Token->get('id')]
+        );
+        return !self::$DB->error && 1 === self::$DB->affectedRows();
+    }
+
+    /**
+     * Gives back the use _consumeToken() took for a request that was not
+     * issued after all. An unlimited token has none to give back.
+     *
+     * @param string $token the token as presented
+     *
+     * @return void
+     */
+    private static function _returnToken($token)
+    {
+        self::$DB->query(
+            'UPDATE `agentEnrollToken` SET `atUses` = `atUses` + 1 WHERE `atHash` = :hash AND `atUses` >= 0',
+            [],
+            ['hash' => hash('sha256', $token)]
+        );
     }
 
     /**
@@ -1652,17 +1766,30 @@ class Enrollment extends FOGBase
      * @param AgentEnrollment $Row      the request
      * @param string          $via      token or deploy
      * @param string          $remoteIP the caller
+     * @param string          $token    the token presented, if any
      *
      * @return array [int, array]
      */
-    private static function _issueNow(AgentEnrollment $Row, $via, $remoteIP)
+    private static function _issueNow(AgentEnrollment $Row, $via, $remoteIP, $token)
     {
+        // What _autoApproval() decided on. It read it without the lock.
+        $reason = $Row->get('reason');
+        $work = static function (AgentEnrollment $row) use ($via, $reason, $token) {
+            // Changed since, for example to a removed seat: it waits for an
+            // admin, and the token keeps its use.
+            if ($row->get('reason') !== $reason) {
+                if (self::VIA_TOKEN === $via) {
+                    self::_returnToken($token);
+                }
+                return [202, self::_pendingPayload($row)];
+            }
+            $cert = self::_issue($row, $via, '');
+            // Collected in this response; nothing left in the row to hand out.
+            $row->set('cert', '')->save();
+            return [200, self::_issuedPayload($row, $cert)];
+        };
         try {
-            return self::_decidePending((int)$Row->get('id'), static function (AgentEnrollment $row) use ($via) {
-                $cert = self::_issue($row, $via, '');
-                $row->set('cert', '')->save();
-                return [200, self::_issuedPayload($row, $cert)];
-            });
+            return self::_decidePending((int)$Row->get('id'), $work, true);
         } catch (\RuntimeException $e) {
             error_log(
                 sprintf(
@@ -1705,10 +1832,6 @@ class Enrollment extends FOGBase
                     'SELECT hostPending FROM hosts WHERE hostID = :id FOR UPDATE',
                     ['id' => $hostID]
                 );
-                $seats = RemotePull::rows(
-                    "SELECT haID FROM hostAgents WHERE haHostID = :id AND haOS IN ('', :os) FOR UPDATE",
-                    ['id' => $hostID, 'os' => $candidate->get('os')]
-                );
                 $id = (int)$candidate->get('id');
                 $denials = RemotePull::rows(
                     "SELECT aeID FROM agentEnrollment WHERE aeHostID = :host AND aeOS IN ('', :os)"
@@ -1719,6 +1842,13 @@ class Enrollment extends FOGBase
                     ]
                 );
                 RemotePull::rows('SELECT aeID FROM agentEnrollment WHERE aeID = :id FOR UPDATE', ['id' => $id]);
+                // Read after the locks, and not locked: any seat refuses, and
+                // the lock of the host keeps a new one out. For the gap that
+                // a locked search takes, see _lockSeats().
+                $seats = RemotePull::rows(
+                    "SELECT haID FROM hostAgents WHERE haHostID = :id AND haOS IN ('', :os)",
+                    ['id' => $hostID, 'os' => $candidate->get('os')]
+                );
                 $row = new AgentEnrollment($id);
                 if (!$hosts || (int)$hosts[0]['hostPending'] !== 0 || $seats || $denials
                     || !self::_peerEligible($row, $key)
@@ -1780,7 +1910,8 @@ class Enrollment extends FOGBase
      */
     private static function _issue(AgentEnrollment $Row, $via, $by, ?array $peer = null)
     {
-        self::guardDirectoryIdentity($Row);
+        // The automatic paths keep their strict rule on the locked row too.
+        self::guardDirectoryIdentity($Row, self::VIA_ADMIN !== $via);
         $hostID = (int)$Row->get('hostID');
         $failed = PDODB::$failedQueries;
         $Host = new Host($hostID);
@@ -1877,7 +2008,8 @@ class Enrollment extends FOGBase
         $cmd = 'sudo -n '
             . escapeshellarg(rtrim(FOG_BASE_DIR, DS) . '/bin/fog-sign-node-cert')
             . ' agent ' . escapeshellarg($reqid) . ' 2>&1';
-        $output = shell_exec($cmd);
+        exec($cmd, $lines, $status);
+        $output = implode("\n", $lines);
         $leaf = file_exists($outfile) ? file_get_contents($outfile) : '';
         $chain = file_exists($chainfile) ? file_get_contents($chainfile) : '';
         foreach ([$csrfile, $hostfile, $outfile, $chainfile] as $tmp) {
@@ -1886,6 +2018,10 @@ class Enrollment extends FOGBase
             }
         }
         if (!$leaf) {
+            // The helper's own time limit: 124, or 137 when it had to kill.
+            if (124 === $status || 137 === $status) {
+                throw new \RuntimeException('signing passed the time limit of 20 seconds', 503);
+            }
             throw new \RuntimeException(NodeCertIssuer::reason($output) ?: 'signing failed', 503);
         }
         return [$leaf, $chain];

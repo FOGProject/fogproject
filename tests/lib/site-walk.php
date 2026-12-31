@@ -167,9 +167,10 @@ function siteWalkState(\PDO $pdo)
  * @param string $file    the test file, which calls siteWalkChild()
  * @param \PDO   $pdo     the connection
  * @param int    $userID  the signed-in user, 0 for none
- * @param array  $request kind (page, route, get, owners), and its fields.
+ * @param array  $request kind (page, route, call, get, owners), and its fields.
  *                        refuse: a host a plugin listener refuses. fail: the
- *                        text of a statement that fails. without: the
+ *                        text of a statement that fails. log: the error log
+ *                        file. without: the
  *                        permissions the person does not hold. with: more
  *                        permissions they hold. where: [class, template], the
  *                        limit of a plugin listener, with %s for the id.
@@ -329,6 +330,10 @@ function siteWalkChild()
     }
 
     SiteWalkStatement::$fail = $request['fail'] ?? '';
+    if (isset($request['log'])) {
+        ini_set('log_errors', '1');
+        ini_set('error_log', $request['log']);
+    }
     SiteWalkStatement::$log = [];
     // With a memory limit, one buffer with a callback, as base.inc.php has.
     // Its text goes to stdout, so no copy of the test counts.
@@ -357,6 +362,14 @@ function siteWalkChild()
             Route::printer(Route::$data);
         }
         echo null === $answer ? Route::getData() : json_encode(['data' => $answer]);
+    } elseif ('call' === $request['kind']) {
+        // A static method that decides something: done, or its refusal.
+        try {
+            $request['class']::{$request['method']}(...$request['args']);
+            echo json_encode(['code' => 0, 'error' => '']);
+        } catch (\RuntimeException $e) {
+            echo json_encode(['code' => (int)$e->getCode(), 'error' => $e->getMessage()]);
+        }
     } elseif ('owners' === $request['kind']) {
         // The site rule of each class that has one: class => SQL. The API
         // has no agentenrollment class of its own.

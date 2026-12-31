@@ -794,7 +794,13 @@ class Registration extends FOGBase
     private function _fullReg()
     {
         try {
-            $stripped = self::stripAndDecode($_POST);
+            // Plain, as the host page and the inventory post store them
+            // (#4546). Read first: stripAndDecode() rewrites $_POST.
+            $plain = array_map(
+                [self::class, 'decodeItem'],
+                array_intersect_key($_POST, ['primaryuser' => 1, 'other1' => 1, 'other2' => 1])
+            );
+            $stripped = array_merge(self::stripAndDecode($_POST), $plain);
             $productKey = trim((string)filter_var($stripped['productKey'] ?? '', FILTER_UNSAFE_RAW));
             if ($productKey !== '' && !preg_match('/^[A-Za-z0-9\\-]{1,29}$/', $productKey)) {
                 throw new \Exception(_('Invalid product key supplied'));

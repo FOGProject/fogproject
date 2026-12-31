@@ -494,6 +494,22 @@ namespace {
         '(g) the same memory with the same system serial is refused: ' . $body,
         "#!no This computer's firmware matches another host." === $body
     );
+    // A serial that an earlier version stored HTML-escaped (#4546).
+    foreach (['A&amp;B-9' => true, 'A&B-9' => true, 'A&amp;amp;B-9' => false] as $stored => $refused) {
+        $pdo->exec('UPDATE `inventory` SET `iSysserial` = ' . $pdo->quote($stored) . " WHERE `iSysserial` = 'OTHER-SER'");
+        $f = $base();
+        $f['sysserial'] = 'A&B-9';
+        // The shared tag would find the row without the serial.
+        $f['caseasset'] = '';
+        $body = $preview($f);
+        $t->check(
+            "(g) the serial A&B-9, stored as $stored on another host: " . $body,
+            $refused
+                ? "#!no This computer's firmware matches another host." === $body
+                : 0 === strpos($body, '#!ok')
+        );
+        $pdo->exec("UPDATE `inventory` SET `iSysserial` = 'OTHER-SER' WHERE `iSysserial` = " . $pdo->quote($stored));
+    }
     $f = $base();
     $f['sysuuid'] = '';
     $f['sysserial'] = '';

@@ -47,12 +47,14 @@ require '../commons/base.inc.php';
 header('Content-Type: text/plain');
 // The observation uses the raw scalar POST field.
 unset($_POST['sbstate'], $_GET['sbstate']);
-// The client base64-encodes inventory values, so decode (and sanitize) the
-// request up front before any field is read. stripAndDecode() takes the
-// array by reference and decodes it in place, so run it on both sources
-// that FOGCore::requestParam() reads.
-FOGCore::stripAndDecode($_POST);
-FOGCore::stripAndDecode($_GET);
+// The client base64-encodes inventory values, so decode the request up front
+// before any field is read, in both sources that FOGCore::requestParam() reads.
+//
+// Not stripAndDecode(): it HTML-escapes, and the boot menu, registration, the
+// agent and the host page compare and store the plain value (#4546). Each page
+// that shows a value escapes it.
+$_POST = array_map([FOGCore::class, 'decodeItem'], $_POST);
+$_GET = array_map([FOGCore::class, 'decodeItem'], $_GET);
 try {
     // Authenticate by host/MAC the same way the other FOS-facing service
     // endpoints do; getHostItem() reads the mac itself (via filter_input on
@@ -126,9 +128,8 @@ try {
     // If the firmware names no host, nothing is written. The inventory of
     // one machine must not replace the inventory of another.
     // The memory serials, one per line (#2329). FOS base64-encodes them. They
-    // are read raw here, as Registration does: stripAndDecode() above
-    // HTML-escapes what it decodes, so a serial with & < or " would hash
-    // differently on the two paths. The fingerprint is computed once.
+    // are read raw here, as Registration does: the fingerprint needs the true
+    // bytes, and decodeItem() can change them. It is computed once.
     $memSerials = null;
     if (FOGCore::hasRequestParam('memserials')) {
         $rawMem = (string)(
@@ -194,6 +195,11 @@ try {
     ) {
         $Inventory = (new Inventory())
             ->set('hostID', FOGCore::$Host->get('id'));
+    } else {
+        // The host filled this object without a load. The save compares with
+        // the row that load() reads. Without it, each posted field is a change
+        // from nothing, and gets an audit row (#4546).
+        $Inventory->load()->reported();
     }
     // Explicit allowlist of fields a client is permitted to write. Server
     // managed fields (id, hostID, createdTime, deleteDate) are intentionally
