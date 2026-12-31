@@ -327,6 +327,8 @@ $mustReturn = [
     // The audit catches its own errors, so only the COMMIT notices this one.
     'a deadlock in the audit line' => [$sudo, $last, $ended(1213), 503],
     'the certificate is not stored' => [$sudo, '/^\s*UPDATE\b.*agentEnrollment\b/is', $refused, 503],
+    // As a Galera node does. No other server gives this answer.
+    'the server answers the COMMIT with a rollback' => [$sudo, '/^\s*COMMIT\b/', $ended(1213), 503],
     'the read before the transaction is refused' => [$sudo, '/^SELECT aeHostID, aeOS FROM agentEnrollment/', $ended(1213), 503],
     'the first lock is refused' => [$sudo, $host, $ended(1213), 503],
     'the request names another host' => [$sudo, $host, $other('UPDATE `agentEnrollment` SET `aeHostID` = 2 WHERE `aeID` = 1'), 503],

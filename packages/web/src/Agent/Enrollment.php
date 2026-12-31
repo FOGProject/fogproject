@@ -1326,9 +1326,11 @@ class Enrollment extends FOGBase
             // No certificate went out, and the seat was rolled back, so the
             // token keeps its use (#4569). Not when the COMMIT itself failed:
             // the server may have stored the seat, and then the use is spent.
-            // A request whose reason changed has no seat, whatever happened. An
-            // \Error is a fault in the code, and it too left no certificate.
-            if (self::VIA_TOKEN === $via && ($changed || !$began || !PDODB::commitSent())) {
+            // It stored none when it answered that it rolled back, nor for a
+            // request whose reason changed. An \Error is a fault in the code,
+            // and it too left no certificate.
+            $noSeat = $changed || !$began || !PDODB::commitSent() || PDODB::askedToRestart($e);
+            if (self::VIA_TOKEN === $via && $noSeat) {
                 self::_returnToken($tokenID, $Row);
             }
             if (!$e instanceof \RuntimeException) {
