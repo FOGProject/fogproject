@@ -3823,6 +3823,12 @@ class OpenAPI extends FOGBase
                         . 'profile owns, or null. The server maintains it: a '
                         . 'PUT or a create that sends it is accepted but the '
                         . 'value is ignored.'
+                ],
+                'shutdown' => [
+                    'description' => 'Shutdown after deployment. The computer '
+                        . 'powers off when the deploy task that this profile '
+                        . 'makes is complete. It has no effect when deploy is '
+                        . 'off. The host and its later tasks do not change.'
                 ]
             ],
             // The column is a varchar, so its type names no values (#3697).

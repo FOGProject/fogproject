@@ -241,9 +241,9 @@ $pdo->exec("INSERT INTO scheduledTasks (stID,stName,stType,stTaskTypeID,stIsGrou
     . " VALUES (4016,'u3-group-schedule','C',1,'1',401)");
 $pdo->exec("INSERT INTO pxeMenu (pxeID,pxeName,pxeDesc,pxeArgs,pxeRegOnly)"
     . " VALUES (9701,'fog.reg.u3p','Register: u3-profile','mode=autoreg regprofile=u3p',0)");
-$pdo->exec("INSERT INTO regProfiles (rpID,rpName,rpSlug,rpMask,rpManageMenu,rpMenuID)"
-    . " VALUES (701,'u3-profile','u3p','u3-*',1,9701),(702,'u3-plain','u3plain','u3plain-*',0,NULL),"
-    . "(703,'u3-fail','u3fail','u3fail-*',1,NULL)");
+$pdo->exec("INSERT INTO regProfiles (rpID,rpName,rpSlug,rpMask,rpManageMenu,rpMenuID,rpShutdown)"
+    . " VALUES (701,'u3-profile','u3p','u3-*',1,9701,1),(702,'u3-plain','u3plain','u3plain-*',0,NULL,0),"
+    . "(703,'u3-fail','u3fail','u3fail-*',1,NULL,0)");
 $pdo->exec('INSERT INTO regProfileGroups (rpgID,rpgProfileID,rpgGroupID) VALUES (7011,701,401),(7012,701,402)');
 $pdo->exec("INSERT INTO networkScopes (nsID,nsName,nsKind,nsNetwork,nsPrefix,nsRangeStart,nsRangeEnd,nsRegProfileID,nsStorageGroupID)"
     . " VALUES (7101,'u3-scope','dhcp','192.0.2.0',24,'192.0.2.10','192.0.2.20',701,801)");
