@@ -13,6 +13,7 @@
 namespace FOG\Net;
 
 use FOG\Base\FOGBase;
+use FOG\Db\PDODB;
 use FOG\Items\StorageGroup;
 use FOG\Util\FosScriptStore;
 use FOG\Util\ScriptTree;
@@ -38,7 +39,9 @@ use FOG\Util\ScriptTree;
  *    group id that does not exist;
  *  - op=script&tree=T&group=G&path=P: 200 the bytes of a listed regular
  *    file, 404 a path that is not one (a symlink, a `..` form, a file that
- *    is not listed).
+ *    is not listed);
+ *  - both: 500 "unavailable" when the database could not say whether G exists
+ *    or which set it uses, or when the web user may not open the store.
  *
  * An empty op means scripts. Each error is a short text body with no path
  * in it. The group lookup goes through $io, so a test needs no database.
@@ -61,7 +64,8 @@ class FosScriptsEndpoint extends FOGBase
      * Answer one request.
      *
      * @param array $query the query string values: op, tree, group, path
-     * @param array $io    seams: groupExists(int): bool, effective(int, string): int
+     * @param array $io    seams: groupExists(int): bool, effective(int, string): int.
+     *                     Each throws a \RuntimeException when it cannot tell.
      *
      * @return array status, type and body
      */
@@ -69,7 +73,9 @@ class FosScriptsEndpoint extends FOGBase
     {
         $io += [
             'groupExists' => function (int $id): bool {
-                return (new StorageGroup($id))->isValid();
+                return PDODB::readOrFail(static function () use ($id): bool {
+                    return (new StorageGroup($id))->isValid();
+                });
             },
             'effective' => function (int $id, string $tree): int {
                 return FosScriptStore::effectiveGroup($id, $tree);
@@ -94,11 +100,25 @@ class FosScriptsEndpoint extends FOGBase
                 ? self::_listing($tree, [])
                 : self::_text(404, 'not found');
         }
-        if (!$io['groupExists']($groupID)) {
-            return self::_text(404, 'not found');
+        try {
+            if (!$io['groupExists']($groupID)) {
+                return self::_text(404, 'not found');
+            }
+            $set = (int)$io['effective']($groupID, $tree);
+        } catch (\RuntimeException $e) {
+            // Not 503: FOS prints "is not imported" for each 503.
+            return self::_text(500, 'unavailable');
         }
-        $set = (int)$io['effective']($groupID, $tree);
-        if (FosScriptStore::isPending($set)) {
+        if (FosScriptStore::isClosed()) {
+            self::logFault(
+                sprintf(
+                    'FOG fosscripts: the web user may not open the script store %s',
+                    FosScriptStore::root()
+                )
+            );
+            return self::_text(500, 'unavailable');
+        }
+        if (FosScriptStore::awaitsImport($set)) {
             return self::_text(503, 'unavailable');
         }
         if ('script' === $op) {

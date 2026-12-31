@@ -120,6 +120,7 @@ $selects = static function () use ($db): int {
     ChunkIndexOverview::snapshot();
     return $count() - $before;
 };
+FogTestHarness::holdStorageEpochRead();
 $t->check('The list needs two queries', 2 === $selects());
 $withoutPools = $getRows();
 $pool = "$root/data pool";

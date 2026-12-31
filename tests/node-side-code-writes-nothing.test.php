@@ -90,7 +90,7 @@ const WIDENED = [
     'web/src/TaskHandling/FosProgress.php' => [2, false, 'FOS progress route (/fos/v1/task/progress), main server (web=)'],
     'web/service/secureboot.report.php' => [2, false, 'FOS report endpoint, main server (web=)'],
     'web/src/TaskHandling/TaskError.php' => [4, false, 'FOS check-in and error endpoints, main server (web=)'],
-    'web/src/TaskHandling/TaskQueue.php' => [18, false, 'FOS check-in and check-out on the main server (web=), including pending and decided firmware verification in the task log'],
+    'web/src/TaskHandling/TaskQueue.php' => [19, false, 'FOS check-in and check-out on the main server (web=), including pending and decided firmware verification in the task log. Registered firmware checkout refuses storage nodes before ending the task'],
     'web/src/Util/FirmwareAfterDeploy.php' => [3, false, 'the firmware task or schedule after a deploy, and its mark, from TaskQueue, TaskError and TaskScheduler, main server'],
     'web/src/Util/FirmwareCompliance.php' => [3, false, 'the hardware model minimum writer refuses storage nodes before opening the audit transaction'],
     'web/src/Util/FirmwareObservation.php' => [1, false, 'the task observation and its refusal, under a main-server task lock'],

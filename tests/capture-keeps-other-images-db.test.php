@@ -47,6 +47,13 @@
  *     image, live or in Recently Deleted, and one that it cannot look into.
  *     The capture lands, and the audit row says why the copy stays.
  *
+ * 12. The number of an older copy at <image>.movetmp (#4516): a damaged entry
+ *     in Recently Deleted, a node name that does not resolve and a folder that
+ *     cannot be listed do not stop the capture, and the copy gets the number
+ *     that it gets without them. A failed read of the history stops it before
+ *     the task is saved. A copy that is first seen at the move gets a number
+ *     too.
+ *
  * 10. No storage group of the image has an enabled master node (#4429): the
  *     capture is refused before it starts. One group that has one is enough,
  *     and a plugin that chooses the group is asked at the check-in.
@@ -94,11 +101,18 @@ class CkoSsh extends LocalDiskSsh
     public static $poolArchive = true;
     /** @var bool stop after the old image is moved aside, until a line comes in */
     public static $stop = false;
+    /** @var callable|null runs at the second connect, the one of the move */
+    public static $atMove = null;
+    /** @var int */
+    private $_connects = 0;
     /** @var string a folder whose list cannot be read, '' for none */
     public static $noList = '';
 
     public function connect($a = '', $port = 22)
     {
+        if (2 === ++$this->_connects && self::$atMove) {
+            (self::$atMove)();
+        }
         return !self::$refuse;
     }
     public function supportsPinnedCapture(string $webroot): bool
@@ -840,7 +854,7 @@ try {
 } catch (\RuntimeException $e) {
     $got = $e->getMessage();
 }
-$t->check("a delete for Mine stops at an entry whose folder nobody knows ($got)", 'The copy of Binned there in Recently Deleted cannot be read' === $got);
+$t->check("a delete for Mine stops at an entry whose folder nobody knows ($got)", 'The copy of Binned there in Recently Deleted cannot be read. To end this, open Recently Deleted and delete that entry for good.' === $got);
 // A sync item of the other store stops a capture. A delete never asked for it.
 $capture(['mine' => 'branch/drivers', 'item' => ['drivers', 4]]);
 $user = StoragePaths::folderNeededBy($record, $root . '/m', 'branch/drivers', 60, $binNeeds);
@@ -1180,7 +1194,7 @@ try {
 } catch (\RuntimeException $e) {
     $got = $e->getMessage();
 }
-$t->check("a delete does not go on without its folder ($got)", 'The copy of Lost in Recently Deleted cannot be read' === $got);
+$t->check("a delete does not go on without its folder ($got)", 'The copy of Lost in Recently Deleted cannot be read. To end this, open Recently Deleted and delete that entry for good.' === $got);
 $pdo->exec('DELETE FROM `deletedObjects` WHERE `doObjectID` IN (130, 131)');
 
 // An entry damaged before the upgrade whose image was deleted with its files:
@@ -1308,6 +1322,97 @@ foreach (['10.9.0.1' => true, '10.9.0.3' => false] as $host => $stays) {
     );
     $pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 3');
 }
+
+// ------------------- 12: the number of a copy that a landing left (#4516)
+
+// An image of generation 3 with an older copy at .movetmp. Generation 1 is
+// kept beside it, and $isTaken says whether generation 2 is too.
+$older = static function (bool $isTaken) use ($pdo, $addImage, $addCapture, $put, &$next) {
+    $addImage($id = ++$next, "Older $id", "older$id");
+    $pdo->exec("UPDATE `images` SET `imageGeneration` = 3 WHERE `imageID` = $id");
+    $put("older$id", "the previous copy $id");
+    $put("older$id.movetmp", "the older copy $id");
+    $put("older$id.movetmp.img$id.gen1", "copy 1 of $id");
+    $isTaken && $put("older$id.movetmp.img$id.gen2", "copy 2 of $id");
+    return [$id, $addCapture($id)];
+};
+// The generation in the name of the copy, beside the image or in the archive.
+$number = static function ($text) use ($where) {
+    return preg_match('/\.gen(\d+)(\.\d+)?\//', $where($text), $part) ? (int)$part[1] : -1;
+};
+foreach (['nothing', 'a damaged entry', 'a node name', 'no list'] as $cause) {
+    foreach ([false, true] as $isTaken) {
+        list($id, $a) = $older($isTaken);
+        $what = "$cause, generation 2 is " . ($isTaken ? 'taken' : 'free');
+        if ('a damaged entry' === $cause) {
+            // Read for a second record of the machine only.
+            $node->execute([3, 'node3', 2, $root, $root, '10.9.0.1']);
+            binImage($pdo, 140, 'Harmed', 'harmed');
+            $pdo->exec("UPDATE `deletedObjects` SET `doSnapshot` = '{' WHERE `doObjectID` = 140");
+        } elseif ('a node name' === $cause) {
+            $store = "$root/older$id.movetmp.img$id.gen" . ($isTaken ? 2 : 1);
+            $node->execute([3, 'node3', 2, $store, $store, 'node.invalid']);
+        } elseif ('no list' === $cause) {
+            CkoSsh::$noList = $root;
+        }
+        $got = ckoCheckout($a, 1);
+        CkoSsh::$noList = '';
+        $pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 3');
+        $pdo->exec('DELETE FROM `deletedObjects` WHERE `doObjectID` = 140');
+        $t->check("$what: the capture lands ($got)", '##' === $got && "upload $a" === ($tree()["older$id/d1p1.img"] ?? ''));
+        $numbers = array_map($number, ["copy 1 of $id", "copy 2 of $id", "the older copy $id"]);
+        $t->check(
+            "$what: each copy is there, and the older one has the right number " . json_encode($numbers),
+            [1, $isTaken ? 2 : -1, $isTaken ? 3 : 2] === $numbers && '' !== $where("the previous copy $id")
+        );
+    }
+}
+$hide = static function () use ($pdo) {
+    $pdo->exec('RENAME TABLE `imageArchive` TO `gone_imageArchive`');
+};
+$show = static function () use ($pdo) {
+    $pdo->exec('RENAME TABLE `gone_imageArchive` TO `imageArchive`');
+};
+list($id, $a) = $older(false);
+$before = $tree();
+$hide();
+$got = ckoCheckout($a, 1);
+$show();
+$t->check(
+    "the history cannot be read: the capture stops, nothing moved, and the task is open ($got)",
+    0 === strpos($got, 'Unable to look up the generation') && $before === $tree() && [3, 0] === $stored($a)
+);
+$got = ckoCheckout($a, 1);
+$t->check("and the next try lands it with the right number ($got)", '##' === $got && 2 === $number("the older copy $id"));
+// First seen at the move: checkout() found no copy before the commit.
+foreach (['a copy' => false, 'a copy, and the history cannot be read then' => true] as $what => $isBroken) {
+    list($id, $a) = $older(false);
+    LocalDiskSsh::remove("$root/older$id.movetmp");
+    CkoSsh::$atMove = static function () use ($put, $id, $isBroken, $hide) {
+        $put("older$id.movetmp", "the older copy $id");
+        $isBroken && $hide();
+    };
+    $got = ckoCheckout($a, 1);
+    CkoSsh::$atMove = null;
+    $isBroken && $show();
+    $t->check(
+        "first seen at the move, $what ($got)",
+        $isBroken
+            ? 0 === strpos($got, 'Unable to look up the generation') && [3, 0] === $stored($a)
+                && "the previous copy $id" === ($tree()["older$id/d1p1.img"] ?? '') && "older$id.movetmp/d1p1.img" === $where("the older copy $id")
+            : '##' === $got && 2 === $number("the older copy $id")
+    );
+}
+// The history goes away after the question: the move uses the answer.
+list($id, $a) = $older(false);
+CkoSsh::$atMove = $hide;
+$got = ckoCheckout($a, 1);
+CkoSsh::$atMove = null;
+$show();
+$t->check(
+    "the history goes away after the question: the upload lands, and the older copy has its number ($got)",
+    "upload $a" === ($tree()["older$id/d1p1.img"] ?? '') && 2 === $number("the older copy $id")
+);
 
 $poolRoot = $root . '/capture-pool';
 mkdir($poolRoot);

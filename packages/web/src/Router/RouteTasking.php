@@ -517,18 +517,22 @@ final class RouteTasking extends FOGBase
      * Eight call sites: indiv(), edit(), task(), and all five of cancel()'s
      * arms. A cancel always names one object (GH-1949).
      *
-     * @param object $class The item addressed by the request.
+     * @param object $class  The item addressed by the request.
+     * @param bool   $toOpen The request reads or edits this item, so a row
+     *                       that is not valid counts too when its class says
+     *                       so (canOpen(), #4571). Never for a caller in PHP:
+     *                       it uses the item, and takes 404 for "not usable".
      *
      * @throws RouteProblem 404 when it does not.
      *
      * @return void
      */
-    public static function _requireFound($class)
+    public static function _requireFound($class, bool $toOpen = false)
     {
         // isValid() alone passes any positive id for a class with no
         // required fields (ipxe, multicastsession, tasklog), so also ask
         // that load() found a row.
-        if (!$class->isValid() || !$class->wasFound()) {
+        if (!($toOpen ? $class->canOpen() : $class->isValid()) || !$class->wasFound()) {
             // ADR 0049: a body naming `<class>.not_found`. It is the same
             // body an out-of-scope object gets on the versioned prefix.
             throw new RouteProblem(
@@ -820,9 +824,8 @@ final class RouteTasking extends FOGBase
                     // TaskManager::cancel() is the established bulk path and
                     // re-applies the same state filter itself.
                     //
-                    // Only the members the user can reach (#2384). An empty
-                    // hostID filter would match every active task, so no
-                    // target means no ids.
+                    // Only the members the user can reach (#2384). With no
+                    // target the query is not needed.
                     $targets = $class->targetHostIDs();
                     $taskIDs = count($targets) > 0 ? Route::getIds(
                         'task',

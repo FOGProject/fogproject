@@ -24,6 +24,9 @@ require __DIR__ . '/lib/fog-test-harness.php';
 FogTestHarness::boot('agent-identity-check');
 $fake = FogTestHarness::fakeDb();
 $t = new FogChecks();
+// Without a value the hardware is not read, as at boot (#4506).
+FogTestHarness::setStatic('FOGBase', '_settingsCache', ['FOG_HOST_IDENTIFY_SMBIOS' => ['value' => 'log']]);
+FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
 
 use FOG\Agent\Enrollment;
 use FOG\Agent\MachineIdentity as I;

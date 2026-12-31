@@ -128,6 +128,7 @@ $chain = implode("\n", [
 $script = static function ($file) use ($chain) {
     return implode("\n", [
         '#!ipxe',
+        'echo A message about a missing image CMDLINE is normal here.',
         'imgfree <CMDLINE> && goto fognetdriver ||',
         'isset ${next-server} || goto fognetdriver',
         'echo Loading ipxe.efi for this hardware model...',
@@ -176,7 +177,7 @@ $prints(
 $prints(
     'a driver of iPXE',
     array_replace_recursive($host, ['request' => ['netchip' => '82574l']]),
-    "#!ipxe\nimgfree <CMDLINE> ||\n" . $chain
+    "#!ipxe\nimgfree ||\n" . $chain
 );
 $prints('an unregistered computer, by product', $new, $script('secureboot-local/ipxe.efi'));
 $version = $new;

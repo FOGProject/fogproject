@@ -17,6 +17,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\FileDeleteQueue;
+use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\MulticastSession;
 use FOG\Items\SnapinJob;
@@ -3104,14 +3105,19 @@ class Route extends FOGBase
         self::_sendAgent(RouteAgent::agentRenew());
     }
     /**
-     * Forwards to RouteAgent::agentEnrollments().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteAgent::pendingEnrollments() (ADR 0066). The answer
+     * is made in blocks, as the rows are read, and it ends the request.
      *
      * @return void
      */
     public static function agentEnrollments()
     {
-        self::$data = RouteAgent::agentEnrollments();
+        // Not printer(): it needs the whole list in memory, and none of its
+        // steps apply here (no secret fields, ?fields=, v1 shape, Link).
+        HTTPResponseCodes::breakHead(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            HTTPResponseCodes::spoolRows(RouteAgent::pendingEnrollments())
+        );
     }
     /**
      * Forwards to RouteAgent::agentEnrollmentDecide().
@@ -5102,6 +5108,20 @@ class Route extends FOGBase
         return self::_handle(static function () use ($class, $whereItems, $operator, $orderby, $archiveTopLevel) {
             return RouteEntityDelete::deletemass($class, $whereItems, $operator, $orderby, $archiveTopLevel);
         });
+    }
+
+    /**
+     * Forwards to RouteEntityDelete::hostRemoved().
+     *
+     * @param Host  $Host     The host, with its id.
+     * @param array $audience EntityEvents::audienceBefore() of the host.
+     * @return void
+     *
+     * @route-split-forwarder
+     */
+    public static function hostRemoved(Host $Host, array $audience = [])
+    {
+        RouteEntityDelete::hostRemoved($Host, $audience);
     }
 
     /**

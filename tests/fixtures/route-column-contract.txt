@@ -564,6 +564,7 @@ regprofile	13	rpManageMenu	manageMenu	-	-
 regprofile	14	rpMenuID	menuID	-	-
 regprofile	15	rpCreatedTime	createdTime	f	-
 regprofile	16	rpCreatedBy	createdBy	-	-
+regprofile	17	rpShutdown	shutdown	-	-
 role	0	rID	id	-	-
 role	1	rID	DT_RowId	f	-
 role	2	rName	name	-	-

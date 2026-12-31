@@ -251,6 +251,16 @@ class FogFakePdo
     }
 
     /**
+     * PDO::lastInsertId(). This handle stores no row.
+     *
+     * @return string
+     */
+    public function lastInsertId()
+    {
+        return '0';
+    }
+
+    /**
      * The backticked column names a SELECT asks for.
      *
      * @param string $sql the statement
@@ -375,6 +385,9 @@ class FogFakeDb
      * @var bool|int|string
      */
     public $errorCode = false;
+
+    /** @var array|null The errorInfo of the last failure, as in PDODB. */
+    public $lastErrorInfo = null;
 
     /**
      * An error fetch() records, the way PDODB::fetch() does when the read
@@ -507,6 +520,28 @@ class FogFakeDb
     public function retryTransaction(callable $work)
     {
         return $this->transaction($work);
+    }
+
+    /**
+     * PDODB::savepointTransaction(), without the savepoint.
+     *
+     * @param callable $work does the writes; its return value is returned
+     *
+     * @return mixed
+     */
+    public function savepointTransaction(callable $work)
+    {
+        return $this->transaction($work);
+    }
+
+    /**
+     * PDODB::lostTransaction(): no server here can end a transaction.
+     *
+     * @return null
+     */
+    public function lostTransaction()
+    {
+        return null;
     }
 
     /**
@@ -944,6 +979,24 @@ class FogTestHarness
             $p->setAccessible(true);
         }
         return $p->getValue();
+    }
+
+    /**
+     * Keeps FOG from reading the storage epoch again. Call it before a check
+     * that counts queries.
+     *
+     * A test database has no storageEpoch row. FOG then reads it again after
+     * StorageEpoch::NONE_PAUSE_SECONDS, as soon as a log line or a date needs
+     * the time zone (#4529). On a slow machine that read can fall in the
+     * count, which is then one query too high.
+     *
+     * @return void
+     */
+    public static function holdStorageEpochRead()
+    {
+        $next = self::getStatic('FOGBase', '_nextRead');
+        $next['storageEpoch'] = PHP_INT_MAX;
+        self::setStatic('FOGBase', '_nextRead', $next);
     }
 
     /**

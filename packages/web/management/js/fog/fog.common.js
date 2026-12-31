@@ -1396,9 +1396,10 @@ $.apiCall = function(method, action, data, cb, processData, quiet) {
 // rows  - the rows, in order. The list itself does not change.
 // body  - body(row) returns the fields of the post for one row.
 // each  - each(row, reason, answer, status) runs after each answer. reason is ''
-//         for success, else the reason the server gave, or null when it gave
-//         none. answer is the body. status is the HTTP status: 200 for each
-//         success, 0 for no answer.
+//         for success, else the reason the server gave, with its reference
+//         when it has one (#4617), or null when it gave none. answer is the
+//         body. status is the HTTP status: 200 for each success, 0 for no
+//         answer.
 // done  - done(refused) runs once at the end, also after stop(). refused is a
 //         list of {row, reason}.
 // quiet - optional: true shows no message for each answer.
@@ -1417,7 +1418,7 @@ $.postInTurn = function(url, rows, body, each, done, quiet) {
     }
     var row = waiting.shift();
     $.apiCall('post', typeof url === 'function' ? url(row) : url, body(row), function(err, answer) {
-      var reason = err ? answer && answer.error || null : '';
+      var reason = err ? answer && answer.error && $.apiErrorText(answer) || null : '';
       if (err) {
         refused.push({row: row, reason: reason});
       }
@@ -1598,7 +1599,7 @@ $.fogRenderAgentVersions = function(box, headline, agents, t) {
 // 400 says "Assigned image is invalid". The mass edit modal fixed the same
 // race the same way ($.registerMassEdit).
 $.taskFormFailed = function(jqXHR, taskName) {
-  var reason = (jqXHR.responseJSON && jqXHR.responseJSON.error)
+  var reason = (jqXHR.responseJSON && $.apiErrorText(jqXHR.responseJSON))
     || jqXHR.statusText
     || 'Request failed';
   $('#task-modal .modal-dialog').setLoading(false);
@@ -1610,6 +1611,18 @@ $.taskFormFailed = function(jqXHR, taskName) {
     + '</div>'
   );
   $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
+};
+// Create in the "Create new tasking" modal. The modal opens before its form
+// arrives, so Create stays off until then.
+//
+// handler - the click handler for the form that arrived: Create goes on.
+//      None, at each open: Create goes off, and the last form's handler with it.
+$.setTaskingSend = function(handler) {
+  var sendBtn = $('#tasking-send').off('click.fogTaskingSend');
+  if (handler) {
+    sendBtn.on('click.fogTaskingSend', handler);
+  }
+  sendBtn.prop('disabled', !handler);
 };
 // What a modal that opened above another must put back when it closes.
 //
@@ -2171,6 +2184,7 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
   // Show Modal loading
   $('.task-name').text('Loading...');
   $('#task-form-holder').html("Loading, please wait...");
+  $.setTaskingSend();
   $('#task-modal .modal-dialog').setLoading(true);
   taskModal.modal('show'); // NOTE: If you remove modal loading UI, you will need to put this after the HTML is added.
   // END: Show modal loading
@@ -2208,7 +2222,7 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
         Common.iCheck('#task-form-holder input');
         $.wireTaskSchedule($(groupDeployForm));
 
-        $('#tasking-send').on('click', function(e) {
+        $.setTaskingSend(function(e) {
           e.stopImmediatePropagation();
           // processForm hands the callback the jqXHR on a
           // failure. A 409 lists member hosts that already
@@ -3707,6 +3721,8 @@ function wireCreateModal(slug, opts) {
       return;
     }
     loaded = true;
+    // Off until the form is there. It stays off when the form does not load.
+    sendBtn.prop('disabled', true);
     holder.setLoading(true);
     $.get(
       '../management/index.php?node=' + createNode + '&sub=addModal',
@@ -3739,6 +3755,7 @@ function wireCreateModal(slug, opts) {
         if (typeof onForm === 'function') {
           onForm(holder.find('form'));
         }
+        sendBtn.prop('disabled', false);
         // Submit on Enter, matching the list page's create modal.
         holder.find(':input:not(textarea)').on('keypress', function(ev) {
           if (ev.which == 13) {
@@ -3750,11 +3767,11 @@ function wireCreateModal(slug, opts) {
         // caret in a field the user can actually see.
         holder.find(':input:visible:first').trigger('focus');
       }
-    ).fail(function() {
+    ).fail(function(jqXHR) {
       // Let them retry by closing and reopening.
       loaded = false;
       holder.setLoading(false);
-      $.notify('Error', 'Could not load the create form.', 'error');
+      $.notify('Error', $.apiErrorText(jqXHR.responseJSON || {}) || 'Could not load the create form.', 'error');
     });
   });
 
@@ -5787,7 +5804,7 @@ $.registerMassEdit = function(opts) {
           // "Loading, please wait..." indefinitely, with only a toast beside
           // it to say why. Writing the reason where the person is already
           // looking needs no race won, and is what they wanted anyway.
-          var reason = (jqXHR.responseJSON && jqXHR.responseJSON.error)
+          var reason = (jqXHR.responseJSON && $.apiErrorText(jqXHR.responseJSON))
             || jqXHR.statusText
             || 'Request failed';
           holder.html(
@@ -6085,6 +6102,30 @@ $(function() {
   }
 });
 
+// The error text of an answer. The text of an internal failure asks for a
+// reference (#4543). The server log has it without the URN prefix. A dialog
+// that shows the text itself uses this too.
+//
+// The API words that text for a program (#4556). In a problem document of a
+// server fault `detail` is the same text, and the page shows its own sentence
+// from the page shell. An answer of a page has that sentence already, maybe
+// after a text of its own ("4 hosts were deleted, but ..."), and stays.
+$.apiErrorText = function(res) {
+  var text = res.error,
+    own;
+  if (res.code !== 'server.internal' && res.code !== 'server.database') {
+    return text;
+  }
+  own = $('#internalErrorText').val();
+  if (own && typeof text === 'string' && res.detail === text && text.indexOf(own) < 0) {
+    text = own;
+  }
+  if (typeof res.instance === 'string' && res.instance) {
+    text += '\nReference: ' + res.instance.replace(/^urn:fog:request:/, '');
+  }
+  return text;
+};
+
 $.notifyFromAPI = function(res, isError) {
   // A body that is not an object cannot carry a message, and the guard used
   // to be `res === undefined` -- which a STRING body walks straight past. A
@@ -6128,7 +6169,7 @@ $.notifyFromAPI = function(res, isError) {
     msg;
   if (res.error) {
     type = 'error';
-    msg = res.error;
+    msg = $.apiErrorText(res);
   }
   if (res.info) {
     type = 'info';
@@ -6860,6 +6901,94 @@ $.fn.registerModal = function(onOpen, onClose, opts) {
       // A list decides again for its ticked rows (fogWatchActionBox()).
       .closest('.btn-actionbox').trigger('fogreenabled');
     $.removeData(this, 'fogReenableOnHide');
+  });
+}());
+/**
+ * The focus after a dialog that came from a menu (#4552).
+ *
+ * The menu item that opened the dialog is hidden by the time the dialog closes,
+ * so Bootstrap leaves the focus on the page body. Put it on the button that
+ * opens the menu. This is on document, so it covers every dialog and also runs
+ * after the dialog's own handlers.
+ */
+(function() {
+  var remembered = null, // the toggle of the menu whose item was clicked last
+    dialogs = [], // the ones on screen, from show until hidden, oldest first
+    showCount = 0;
+
+  function isOff(el) {
+    return $(el).is(':disabled') || $(el).parents().addBack().is(function() {
+      return this.hidden || this.style.display === 'none' || $(this).hasClass('d-none');
+    });
+  }
+
+  // A dialog that was removed while it was open never fires hidden.bs.modal.
+  function isInPage(dialog) {
+    return document.contains(dialog.modal);
+  }
+
+  // Capture phase: before the item's own handler opens the dialog. A DataTables
+  // menu has no such toggle, so a click in it forgets the last one too.
+  document.addEventListener('click', function(e) {
+    remembered = $(e.target).closest('.dropdown-item').closest('.btn-group')
+      .children('[data-bs-toggle="dropdown"]')[0] || null;
+  }, true);
+
+  $(document).on('show.bs.modal', function(e) {
+    var below;
+    if (e.isDefaultPrevented()) {
+      return;
+    }
+    // One that is closing counts until its hidden.bs.modal is here: bootbox
+    // removes its dialog a moment before that.
+    dialogs = dialogs.filter(function(dialog) {
+      return dialog.isClosing || isInPage(dialog);
+    });
+    below = dialogs[dialogs.length - 1];
+    // Not in $.data(): the data goes with a dialog that is removed.
+    dialogs.push({modal: e.target, toggle: remembered || (below ? below.toggle : null)});
+    remembered = null;
+    showCount++;
+  }).on('hide.bs.modal', function(e) {
+    dialogs.forEach(function(dialog) {
+      if (dialog.modal === e.target && !e.isDefaultPrevented()) {
+        dialog.isClosing = true;
+      }
+    });
+  }).on('hidden.bs.modal', function(e) {
+    // The first one: a dialog can open again in its own hidden.bs.modal handler.
+    var closed = dialogs.filter(function(dialog) {
+        return dialog.modal === e.target;
+      })[0],
+      showsAtClose = showCount;
+    dialogs = dialogs.filter(function(dialog) {
+      return dialog !== closed;
+    });
+    if (!closed || !closed.toggle) {
+      return;
+    }
+    // By then the list has decided which buttons are on (fogWatchActionBox()),
+    // and Bootstrap has done its own focus work.
+    setTimeout(function() {
+      var active = document.activeElement,
+        toggle = closed.toggle,
+        target;
+      // Not .modal.show: the class comes after the fade of the backdrop.
+      if (showCount !== showsAtClose || dialogs.some(isInPage)) {
+        return;
+      }
+      if ((active && active !== document.body && !closed.modal.contains(active))
+        || !document.contains(toggle)) {
+        return;
+      }
+      target = [toggle].concat($(toggle).parent().find('button').not('.dropdown-item').get())
+        .filter(function(el) {
+          return !isOff(el);
+        })[0];
+      if (target) {
+        target.focus();
+      }
+    }, 150);
   });
 }());
 /**
@@ -7914,7 +8043,7 @@ if ($.fn.dataTable) {
 
     if (xhr) {
       if (xhr.responseJSON && xhr.responseJSON.error) {
-        detail = xhr.responseJSON.error;
+        detail = $.apiErrorText(xhr.responseJSON);
       } else if (xhr.responseText) {
         // Truncated for the toast only; the console below keeps all of it. An
         // HTML error page is worth showing the first line of -- it is usually
@@ -12178,7 +12307,7 @@ $(document)
       var res = req.responseJSON || {};
       $.notify(
         res.title || 'Error',
-        res.error || 'The page could not be loaded. Try again.',
+        $.apiErrorText(res) || 'The page could not be loaded. Try again.',
         'error'
       );
     });

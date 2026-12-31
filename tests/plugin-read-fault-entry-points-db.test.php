@@ -252,6 +252,26 @@ $t->check('no plugins table: the schema page opens for a session', $isSchemaPage
 $pdo->exec('UPDATE `schemaVersion` SET `vValue` = 99999');
 $pdo->exec('RENAME TABLE `pluginsAway` TO `plugins`');
 
+// An update from an old database: it has only its oldest tables, so no
+// roles, sites or audit log. A failed check stops a page (#4595), and none
+// of this is a failed check: the schema page must open.
+foreach (['users', 'globalSettings', 'schemaVersion'] as $table) {
+    $pdo->exec("CREATE TABLE `$empty`.`$table` LIKE `$name`.`$table`");
+    $pdo->exec("INSERT INTO `$empty`.`$table` SELECT * FROM `$name`.`$table`");
+}
+$pdo->exec("UPDATE `$empty`.`schemaVersion` SET `vValue` = 1");
+$configure($empty);
+foreach (['a session' => ['HTTP_COOKIE' => 'PHPSESSID=' . $sid], 'nobody' => []] as $who => $env) {
+    file_put_contents($session, 'FOG_USER|i:1;');
+    array_map('unlink', array_filter(glob($base . '/cache/*') ?: [], 'is_file'));
+    $t->check(
+        "an old database: the schema page opens for $who",
+        $isSchemaPage($request('management/index.php', 'node=schema', $env))
+    );
+}
+$configure($name);
+array_map('unlink', array_filter(glob($base . '/cache/*') ?: [], 'is_file'));
+
 wsafeBreakSetting($pdo, 'FOG_PLUGINSYS_ENABLED');
 $bad = $run();
 $t->check('failed read: a session gets a 503', 503 === $bad['session']['status']);

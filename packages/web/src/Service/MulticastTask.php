@@ -78,12 +78,9 @@ class MulticastTask extends FOGService
         $myStorageNodeID,
         $queuedStates
     ) {
-        // getItem(), not indiv(): a miss answers with null here rather than
-        // exiting the forked daemon child outright. Refs #907.
-        $StorageNode = Route::getItem(
-            'storagenode',
-            $myStorageNodeID
-        );
+        // A node that is gone or does not load answers null, so the daemon
+        // goes on with its other nodes. Refs #907, #4571.
+        $StorageNode = self::storageNodeItem($myStorageNodeID);
         if (!$StorageNode) {
             return;
         }
@@ -1728,6 +1725,15 @@ class MulticastTask extends FOGService
                 $archive = $this->_MultiSess->archivedSource($this->_intNodeID, 0, true);
                 $this->_strImage = self::_archiveDirectory($archive);
             } catch (DeployRefused $error) {
+                // The manager only says that the session failed to start.
+                self::outall(
+                    ' | ' . sprintf(
+                        _('Session %1$d (%2$s) cannot start: %3$s'),
+                        $this->getID(),
+                        $this->getName(),
+                        self::stripQueryDebug(($error->getPrevious() ?? $error)->getMessage())
+                    )
+                );
                 return false;
             }
             $this->_applyArchive($archive['settings']);

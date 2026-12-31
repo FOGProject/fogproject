@@ -81,7 +81,10 @@ class RegProfile extends FOGController
         'manageMenu' => 'rpManageMenu',
         'menuID' => 'rpMenuID',
         'createdTime' => 'rpCreatedTime',
-        'createdBy' => 'rpCreatedBy'
+        'createdBy' => 'rpCreatedBy',
+        // The task of `deploy` ends with a shutdown (#4609). Without `deploy`
+        // there is no task, and the value has no effect.
+        'shutdown' => 'rpShutdown'
     ];
     /**
      * The required fields.

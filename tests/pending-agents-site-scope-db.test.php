@@ -4,8 +4,10 @@
  *
  * THE RULE. Route::agentEnrollments() lists a request only when its host is
  * in the caller's sites, as agentEnrollmentDecide() judges it. A request with
- * no host stays, and a conflict names only the hosts the caller may see. The
- * totals on the dashboard and the Task Management tabs follow the same rule.
+ * no host is listed when a host of those sites holds one of its MACs and no
+ * other host does (#4519). A conflict names only the hosts the caller may see.
+ * The totals on the dashboard and the Task Management tabs follow the same
+ * rule. tests/pending-list-scope-db.test.php has the decisions.
  *
  * Needs FOG_TEST_DSN. A run without it prints SKIP.
  *
@@ -24,6 +26,7 @@
 use FOG\Items\User;
 use FOG\Pages\TaskManagement;
 use FOG\Router\Route;
+use FOG\Router\RouteAgent;
 use FOG\Util\Attention;
 
 if (!getenv('FOG_TEST_DSN')) {
@@ -59,9 +62,10 @@ $add = $pdo->prepare(
 );
 $both = json_encode(['macs' => ['02:00:00:00:00:01', '02:00:00:00:00:02']]);
 $conflict = \FOG\Agent\Enrollment::REASON_CONFLICT;
-$add->execute([1, 'f1', '{}', 'north-1', 'new']);
+$add->execute([1, 'f1', $both, 'north-1', $conflict]);
 $add->execute([2, 'f2', '{}', 'south-1', 'new']);
-$add->execute([null, 'f3', $both, 'unbound', $conflict]);
+$add->execute([null, 'f3', $both, 'of both', $conflict]);
+$add->execute([null, 'f4', json_encode(['macs' => ['02-00-00-00-00-01', '02:00:00:00:00:99']]), 'of north', $conflict]);
 
 /**
  * Signs in a user and forgets what the last one could see.
@@ -76,11 +80,10 @@ $as = static function ($id) {
     FogTestHarness::setStatic('FOGBase', 'FOGUser', new User($id));
 };
 $list = static function () {
-    Route::agentEnrollments();
-    $rows = json_decode(Route::getData(), true)['data'];
+    $rows = array_merge([], ...iterator_to_array(RouteAgent::pendingEnrollments(), false));
     $conflicts = [];
     foreach ($rows as $row) {
-        if (0 === $row['hostID']) {
+        if ('north-1' === $row['hostname']) {
             $conflicts = array_column($row['conflictHosts'], 'name');
         }
     }
@@ -105,15 +108,15 @@ $badges = static function () {
 };
 
 $as(1);
-$t->check('a full administrator sees each request', ['north-1', 'south-1', 'unbound'] === $list()[0]);
-$t->check('and each host of a conflict', ['north-1', 'south-1'] === $list()[1]);
-$t->check('and each total counts all, got ' . json_encode($visible()), [3, 2, 2, 2] === $visible());
+$t->check('a full administrator sees each request', ['north-1', 'south-1', 'of both', 'of north'] === $list()[0]);
+$t->check('and the other host of a conflict', ['south-1'] === $list()[1]);
+$t->check('and each total counts all, got ' . json_encode($visible()), [4, 2, 2, 2] === $visible());
 $t->check('and the tab badges count all', [2, 2] === $badges());
 
 $as(2);
 list($names, $conflicts) = $list();
-$t->check('a north user sees no south request, got ' . json_encode($names), ['north-1', 'unbound'] === $names);
-$t->check('the conflict names no south host, got ' . json_encode($conflicts), ['north-1'] === $conflicts);
+$t->check('a north user sees no south request, got ' . json_encode($names), ['north-1', 'of north'] === $names);
+$t->check('the conflict names no south host, got ' . json_encode($conflicts), [] === $conflicts);
 $t->check('no total counts south, got ' . json_encode($visible()), [2, 1, 1, 1] === $visible());
 $t->check('no tab badge counts south, got ' . json_encode($badges()), [1, 1] === $badges());
 $t->check(
@@ -122,15 +125,15 @@ $t->check(
 );
 
 $as(3);
-$t->check('a user whose site has no host sees only the request with no host', [['unbound'], []] === $list());
-$t->check('and no total counts another site, got ' . json_encode($visible()), [1, 0, 0, 0] === $visible());
+$t->check('a user whose site has no host sees no request', [[], []] === $list());
+$t->check('and no total counts another site, got ' . json_encode($visible()), [0, 0, 0, 0] === $visible());
 
 // The lines of the Dashboard card "Needs attention" (#4370).
 foreach ([
-    1 => ['macs' => 2, 'agents' => 3],
+    1 => ['macs' => 2, 'agents' => 4],
     2 => ['macs' => 1, 'agents' => 2],
     // A line with the count 0 is left out.
-    3 => ['agents' => 1]
+    3 => []
 ] as $id => $want) {
     $as($id);
     $lines = array_intersect_key(

@@ -16,6 +16,7 @@ namespace FOG\Pages;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
+use FOG\Exception\ServerFault;
 use FOG\Items\StorageGroup;
 use FOG\Managers\StorageScriptRevisionManager;
 use FOG\Router\HTTPResponseCodes;
@@ -116,7 +117,7 @@ class PostDownloadManagement extends FOGPage
             'tooLarge' => _('Too large to compare.'),
             'same' => _('This version is the same as the text in the editor.'),
             'confirmRestore' => _(
-                'Restore this version of %s? The script on the storage node '
+                'Restore this version of %s? The script on the FOG server '
                 . 'is replaced, and any unsaved changes in the editor are lost.'
             ),
             'confirmPurgeOne' => _(
@@ -228,7 +229,7 @@ class PostDownloadManagement extends FOGPage
                     $panes[$root]['imported'] = $list['imported'];
                     $panes[$root]['node'] = $list['node'];
                 } catch (\Exception $e) {
-                    $panes[$root]['error'] = $e->getMessage();
+                    $panes[$root]['error'] = self::errorSentence($e);
                 }
             }
         } catch (\Exception $e) {
@@ -237,7 +238,7 @@ class PostDownloadManagement extends FOGPage
             echo \Initiator::e(
                 sprintf(
                     _('The script store is not available: %s'),
-                    $e->getMessage()
+                    self::errorSentence($e)
                 )
             );
             echo '</div></div>';
@@ -435,7 +436,8 @@ class PostDownloadManagement extends FOGPage
     }
     /**
      * The HTTP status of a failure: 409 conflict, 403 refused group, 404 for
-     * a missing history row, else 400.
+     * a missing history row, 503 for a database that could not be read, else
+     * 400.
      *
      * @param \Exception $e The exception.
      *
@@ -445,6 +447,13 @@ class PostDownloadManagement extends FOGPage
     {
         if ($e instanceof StorageScriptConflict) {
             return HTTPResponseCodes::HTTP_CONFLICT;
+        }
+        // The server is at fault, so not the 400 of a refusal (#4640).
+        if ($e instanceof ServerFault) {
+            return HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+        }
+        if (HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE === $e->getCode()) {
+            return HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE;
         }
         // A history row that does not exist (getrevision, restorescript,
         // purgehistory).
@@ -520,6 +529,7 @@ class PostDownloadManagement extends FOGPage
         try {
             return self::toDisplay((string)$time)->format(self::displayFormat('datetime'));
         } catch (\Throwable $e) {
+            // One time that does not parse must not hide the whole history.
             return (string)$time;
         }
     }
@@ -842,6 +852,7 @@ class PostDownloadManagement extends FOGPage
             // so the first save after the upgrade can be undone. The row is
             // stored after the write, so a refused save leaves no row.
             $baseline = null;
+            $stored = true;
             if (!(new StorageScriptRevisionManager())->hasAny(
                 $root,
                 $name,
@@ -850,11 +861,12 @@ class PostDownloadManagement extends FOGPage
                 try {
                     $baseline = $scripts->read($root, $name);
                 } catch (\Exception $e) {
-                    $baseline = null;
+                    // write() decides whether the save goes on. If it does,
+                    // the audit row says that this version is in no history.
+                    $stored = false;
                 }
             }
             $new = $scripts->write($root, $name, $content, $old);
-            $stored = true;
             if (null !== $baseline) {
                 $stored = self::_record(
                     $root,
@@ -1251,7 +1263,12 @@ class PostDownloadManagement extends FOGPage
             }
             $maxId = (int)end($targets)['ssrID'];
             if (!$revisions->purge($root, $name, $gid, $maxId, $only)) {
-                throw new \Exception(_('The history could not be deleted.'));
+                // The DELETE was refused. The log gets the cause (#4640).
+                throw self::pageWriteFault(
+                    self::statementRefused(),
+                    _('The history could not be deleted.'),
+                    'history purge'
+                );
             }
             self::jsonSend(
                 HTTPResponseCodes::HTTP_ACCEPTED,

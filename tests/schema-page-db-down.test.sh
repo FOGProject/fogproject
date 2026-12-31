@@ -57,7 +57,7 @@ command -v node >/dev/null 2>&1 || {
     exit $pagefail
 }
 
-node - "$JS" <<'EOF' || exit 1
+node - "$JS" "$testdir/../packages/web/management/js/fog/fog.common.js" <<'EOF' || exit 1
 const fs = require('fs');
 const src = fs.readFileSync(process.argv[2], 'utf8');
 
@@ -72,6 +72,8 @@ function el(sel) {
             removeClass(c) { classes.delete(c); return e; },
             text(t) { if (t === undefined) { return text; } text = t; return e; },
             on() { return e; },
+            // The page before the sign-in has no #internalErrorText.
+            val() { return undefined; },
             prop() { return e; },
             visible() { return !classes.has('d-none'); },
         };
@@ -93,6 +95,11 @@ const Pace = { ignore: (fn) => fn() };
 let timers = [];
 const setTimeout = (fn) => { timers.push(fn); return timers.length; };
 const clearTimeout = () => {};
+
+// The page has the whole fog.common.js. This part of it makes the text.
+const common = fs.readFileSync(process.argv[3], 'utf8');
+const helper = common.indexOf('$.apiErrorText = ');
+new Function('$', common.slice(helper, common.indexOf('\n};', helper) + 3))($);
 
 // Answer the current check the way jQuery would: one handler, then complete.
 function answer(handler, ...args) {
@@ -139,6 +146,13 @@ answer('success', { running: true, redirect: false });
 check('a running database shows the button', el('.runningdb').visible());
 check('a running database hides the panel', !el('#stoppeddb').visible());
 check('a running database stops the checks', timers.length === 0);
+
+// An internal error has a reference, which finds it in the log (#4617).
+ajaxOpts.error({ status: 500, responseJSON: {
+    error: 'Internal.', code: 'server.internal', instance: 'urn:fog:request:0123abcd',
+} });
+check('an internal error shows its reference',
+    el('#dberror').text() === 'Internal.\nReference: 0123abcd');
 
 process.exit(failed ? 1 : 0);
 EOF

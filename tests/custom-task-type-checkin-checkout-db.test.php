@@ -247,6 +247,93 @@ foreach ([
     $t->check('and it moves nothing', "upload $id" === $read("master/image$id"));
 }
 
+// The group has a second master, node 3 (#4571). FOS uploads to the node of its
+// boot. An upload on another node than the checkout uses must not land: the
+// folder there can hold an older upload of the same computer.
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = '1' WHERE `ngmID` = 3");
+foreach ([
+    'does not load' => ["`ngmPass` = ''", "`ngmPass` = 'p'"],
+    'is offline' => ["`ngmHostname` = '192.0.2.1'", "`ngmHostname` = '10.9.0.2'"]
+] as $what => list($break, $repair)) {
+    $id = $add(2, 2);
+    $pdo->exec("UPDATE `nfsGroupMembers` SET $break WHERE `ngmID` = 2");
+    $got = $ask('checkin', $id, 'up');
+    $stored = $one("SELECT `taskStateID`, `taskNFSMemberID` FROM `tasks` WHERE `taskID` = $id");
+    $t->check(
+        "the boot node $what: the check-in refuses, and the task keeps its state and node ($got)",
+        1 === preg_match('/restart the computer/i', $got) && ['1', '2'] === $stored
+    );
+    $pdo->exec("UPDATE `nfsGroupMembers` SET $repair WHERE `ngmID` = 2");
+    $got = $ask('checkin', $id, 'up');
+    $t->check("the boot node works again: the check-in starts ($got)", '##@GO' === $got);
+
+    // The node breaks during the upload.
+    $dev = 'dev/' . str_replace(':', '', $mac($id));
+    $put("master/$dev", "upload $id");
+    $put("small/$dev", 'an older upload');
+    $pdo->exec("UPDATE `nfsGroupMembers` SET $break WHERE `ngmID` = 2");
+    $got = $ask('checkout', $id, 'up');
+    $stored = $one("SELECT `taskStateID` FROM `tasks` WHERE `taskID` = $id");
+    $t->check(
+        "the boot node $what: the checkout refuses, and the task goes on ($got)",
+        false !== strpos($got, 'The image was not saved') && false !== strpos($got, 'Repair that node') && ['3'] === $stored
+    );
+    $t->check('and no older upload becomes the image', '' === $read("small/image$id"));
+    $pdo->exec("UPDATE `nfsGroupMembers` SET $repair WHERE `ngmID` = 2");
+    $got = $ask('checkout', $id, 'up');
+    $t->check("the boot node works again: the capture lands ($got)", '##' === $got && "upload $id" === $read("master/image$id"));
+}
+// The first master is offline at the boot and back before the checkout. FOS
+// uploaded to node 3.
+$first = static function ($online) use ($pdo) {
+    $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmHostname` = '" . ($online ? '10.9.0.2' : '192.0.2.1') . "' WHERE `ngmID` = 2");
+};
+$id = $add(2, 3);
+$dev = 'dev/' . str_replace(':', '', $mac($id));
+$first(false);
+$got = $ask('checkin', $id, 'up');
+$t->check("the first master is offline: the capture starts on the second ($got)", '##@GO' === $got);
+$put("small/$dev", "upload $id");
+$put("master/$dev", 'an older upload');
+$put("master/image$id", 'the old image');
+$first(true);
+$got = $ask('checkout', $id, 'up');
+$stored = $one("SELECT `taskStateID` FROM `tasks` WHERE `taskID` = $id");
+$t->check(
+    "the first master is back, with its own disk: the checkout refuses, and names both ($got)",
+    false !== strpos($got, 'upload is on storage node small, but the capture goes to storage node master') && ['3'] === $stored
+);
+$t->check('the old image stays, and no older upload replaces it', 'the old image' === $read("master/image$id"));
+$t->check('and nothing lands on the second master, where replication would replace it', '' === $read("small/image$id"));
+
+// One disk with two addresses, and a path of its own for each record. This
+// landed before #4571.
+@mkdir($root . '/master/dev', 0777, true);
+symlink($root . '/master', $root . '/same');
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmRootPath` = '$root/same', `ngmFTPPath` = '$root/same' WHERE `ngmID` = 3");
+foreach (['works all the time' => true, 'is offline at the boot' => false] as $what => $online) {
+    $id = $add(2, 3);
+    $dev = 'dev/' . str_replace(':', '', $mac($id));
+    $first($online);
+    $got = $ask('checkin', $id, 'up');
+    $t->check("one disk, the first master $what: the capture starts ($got)", '##@GO' === $got);
+    $stored = $one("SELECT `taskNFSMemberID` FROM `tasks` WHERE `taskID` = $id");
+    $t->check('and the task keeps the node of its boot', ['3'] === $stored);
+    $put("same/$dev", "upload $id");
+    $first(true);
+    $got = $ask('checkout', $id, 'up');
+    $t->check("one disk, the first master $what: the capture lands ($got)", '##' === $got && "upload $id" === $read("master/image$id"));
+}
+// The boot node is no master any more when the upload ends.
+$id = $add(2, 3);
+$got = $ask('checkin', $id, 'up');
+$put('same/dev/' . str_replace(':', '', $mac($id)), "upload $id");
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = '0' WHERE `ngmID` = 3");
+$got = $ask('checkout', $id, 'up');
+$t->check("one disk, the boot node is no master at the end: the capture lands ($got)", '##' === $got && "upload $id" === $read("master/image$id"));
+$t->check('no folder of the check is left', [] === glob($root . '/*/dev/.fog-same-disk-*'));
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmRootPath` = '$root/small', `ngmFTPPath` = '$root/small' WHERE `ngmID` = 3");
+
 // Its image is on a storage pool of the master, and the task has no pin (#3128).
 $id = $add(2, 2, ['taskForce' => '1']);
 $pdo->exec("INSERT INTO `storageNodePaths` (`snpID`, `snpNodeID`, `snpPath`, `snpFtpPath`) VALUES (1, 2, '/pool', '/pool')");
