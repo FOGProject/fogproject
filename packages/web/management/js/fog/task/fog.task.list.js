@@ -420,9 +420,9 @@
       });
     }
     return $('#active-multicast-table').registerTable(paneOnSelect(pane), {
-      extraButtons: [pauseButton()],
       // Several sessions can be canceled at once; Request PIN needs exactly one.
       select: {style: 'multi+shift'},
+      extraButtons: [pauseButton()],
       order: [
         [0, 'asc']
       ],
