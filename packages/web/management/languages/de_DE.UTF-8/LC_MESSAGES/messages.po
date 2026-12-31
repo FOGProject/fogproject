@@ -19869,6 +19869,9 @@ msgstr "Temporäre Datei konnte nicht gelesen werden."
 msgid "The hardware model does not exist."
 msgstr "Diese Methode ist nicht vorhanden"
 
+msgid "The hardware of this computer does not match the host of its network card. Boot it from the network, or register it."
+msgstr ""
+
 #, fuzzy
 msgid "The history could not be deleted."
 msgstr "Temporäre Datei konnte nicht gelesen werden."

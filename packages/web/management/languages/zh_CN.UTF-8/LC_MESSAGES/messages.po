@@ -19849,6 +19849,9 @@ msgstr "无法读取临时文件"
 msgid "The hardware model does not exist."
 msgstr "方法不存在"
 
+msgid "The hardware of this computer does not match the host of its network card. Boot it from the network, or register it."
+msgstr ""
+
 #, fuzzy
 msgid "The history could not be deleted."
 msgstr "无法读取临时文件"

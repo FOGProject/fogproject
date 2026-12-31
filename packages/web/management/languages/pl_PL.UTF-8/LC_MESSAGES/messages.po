@@ -18392,6 +18392,9 @@ msgstr "Nie udało się skontaktować z dostawcą tożsamości"
 msgid "The hardware model does not exist."
 msgstr "Obraz nie istnieje."
 
+msgid "The hardware of this computer does not match the host of its network card. Boot it from the network, or register it."
+msgstr ""
+
 #, fuzzy
 msgid "The history could not be deleted."
 msgstr "Nie udało się rozpakować archiwum."
