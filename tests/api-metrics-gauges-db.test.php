@@ -308,7 +308,7 @@ $pdo->exec("INSERT INTO `storageEpoch` (`seBoundary`, `seZone`, `seDbZone`, `seS
 FogTestHarness::setStatic('FOG\\Base\\StorageEpoch', '_row', false);
 // The read before found no row, and the next one waits (#4535).
 FogTestHarness::setStatic('FOGBase', '_nextRead', []);
-$count =static function ($family) {
+$count = static function ($family) {
     return metricsFlat(Metrics::count(8)[$family] ?? null);
 };
 $t->check('after the UTC boundary, a check-in in the old zone is not one of now', [5 => 2, 60 => 3, 1440 => 4] !== $count('fog_agents_checked_in'));

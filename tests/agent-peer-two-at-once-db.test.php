@@ -10,6 +10,8 @@
  * Each agent is its own process and connection. Both ask the peer before
  * either opens its transaction, and the signer takes a moment.
  *
+ * FOG_TEST_SERIAL: forces a lock race between two processes; CPU load from tests running beside it makes the timing flaky.
+ *
  * Needs FOG_TEST_DSN. Skips without it. The database name carries the pid.
  *
  * Usage: FOG_TEST_DSN=... php tests/agent-peer-two-at-once-db.test.php
@@ -31,6 +33,8 @@ $base = false !== $child ? (string)getenv('PTO_BASE') : sys_get_temp_dir() . '/f
 define('FOG_PKI_DIR', $base);
 define('FOG_BASE_DIR', $base);
 require_once __DIR__ . '/lib/edit-field-db.php';
+// The time limit of the peer path does not run out on a slow machine.
+require_once __DIR__ . '/lib/agent-peer-approval-clock.php';
 
 /**
  * Notes each statement that the database ends for a deadlock, a timeout or a
@@ -70,8 +74,11 @@ if (false !== $child) {
     ImagePull::$fetcher = static function ($url, $options, $receive) use ($base, $child) {
         // Neither goes on before the other one asks.
         touch("$base/asked-$child");
-        for ($i = 0; $i < 400 && count((array)glob("$base/asked-*")) < 2; $i++) {
+        for ($i = 0; $i < 3000 && count((array)glob("$base/asked-*")) < 2; $i++) {
             usleep(10000);
+        }
+        if (count((array)glob("$base/asked-*")) < 2) {
+            PtoStatement::$errors[] = 'the other agent did not ask';
         }
         $receive(json_encode(['approved' => true] + json_decode($options[CURLOPT_POSTFIELDS], true)), 200);
 
