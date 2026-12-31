@@ -140,27 +140,30 @@ try {
         }
         $macID = (int)FOGCore::$Host->get('id');
         $clash = MachineIdentity::serialClash($macID, $posted);
+        // Only a serial that differs moves the post to another host. A UUID
+        // alone can be a copied one, so it only refuses.
+        $mayMove = $smbiosMode === 'register' && null !== $clash;
         if (null === $clash && $inWindow
             && false === SmbiosIdentity::sameMachine($known, $posted)
         ) {
             $clash = 'sysuuid';
         }
         if (null !== $clash) {
-            $otherID = $smbiosMode === 'register'
+            $otherID = $mayMove
                 ? (int)HostManager::resolveHostBySmbios($posted)
                 : 0;
             $moved = $otherID > 0 && $otherID !== $macID;
             error_log(
                 sprintf(
                     'FOG host identity (inventory, %s): MAC resolved '
-                    . '"%s" (id %d) but its %s contradicts the firmware; %s',
+                    . '"%s" (id %d) but its %s does not match the firmware; %s',
                     $smbiosMode,
                     FOGCore::$Host->get('name'),
                     $macID,
                     $clash,
                     $moved
                         ? sprintf('stored on SMBIOS host id %d', $otherID)
-                        : 'no SMBIOS host, nothing stored'
+                        : 'nothing stored'
                 )
             );
             if (!$moved) {

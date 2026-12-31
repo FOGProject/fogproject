@@ -736,7 +736,9 @@ $t->check('hostIdentity with another UUID and no serial that agrees writes nothi
 $r = wrOne('A', $mk($new + ['sysserial' => 'SN1'], false));
 $t->check('hostIdentity with an equal serial replaces the UUID and fills an empty serial', true === $r['ok'] && '87654321-1234-1234-1234-123456789ABC' === $inv(100, 'iSystemUUID') && 'MB1' === $inv(100, 'iMBSerial'));
 $fp = str_repeat('a1', 20);
-$t->check('hostIdentity writes a memory fingerprint', true === wrOne('A', $mk(['memserials' => $fp], false))['ok'] && $fp === $inv(100, 'iMemSerials'));
+$t->check('hostIdentity with no equal UUID or serial fills no gap', false === wrOne('A', $mk(['memserials' => $fp], false))['ok'] && $fp !== $inv(100, 'iMemSerials'));
+$t->check('hostIdentity with an equal UUID in the other byte order fills a gap and keeps the UUID', true === wrOne('A', $mk(['memserials' => $fp, 'sysuuid' => '21436587-3412-3412-1234-123456789ABC'], false))['ok']
+    && $fp === $inv(100, 'iMemSerials') && '87654321-1234-1234-1234-123456789ABC' === $inv(100, 'iSystemUUID'));
 $fpNew = str_repeat('b2', 20);
 $t->check('hostIdentity with no equal serial keeps the stored fingerprint', false === wrOne('A', $mk(['memserials' => $fpNew], false))['ok'] && $fp === $inv(100, 'iMemSerials'));
 $t->check('hostIdentity with an equal serial replaces the fingerprint', true === wrOne('A', $mk(['memserials' => $fpNew, 'sysserial' => 'SN1'], false))['ok'] && $fpNew === $inv(100, 'iMemSerials'));

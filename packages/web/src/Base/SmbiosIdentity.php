@@ -472,33 +472,35 @@ final class SmbiosIdentity
      *
      * A shared adapter brings the UUID of another machine, and so does a new
      * mainboard. Only a serial that both sides know tells the two apart, by
-     * the rules of contradicts(). Without one, a different UUID means another
-     * machine. Case and byte order (_uuidByteSwap()) are no difference.
+     * the rules of contradicts(). Without one, only an equal UUID, or a row
+     * that names no machine yet, lets the caller fill a gap. Case and byte
+     * order (_uuidByteSwap()) are no difference.
      *
      * @param array $stored   field => value from the host's inventory
      * @param array $reported field => value the machine sent
      *
-     * @return bool|null true: a serial agrees. false: another machine. null:
-     *                   nothing proves either, so only a gap may be filled
+     * @return bool|null true: a serial agrees. false: it can be another
+     *                   machine, so store nothing. null: only fill a gap
      */
     public static function sameMachine(array $stored, array $reported)
     {
         if (null !== self::contradicts($stored, $reported)) {
             return false;
         }
-        $known = array_intersect_key(self::usable($stored), self::usable($reported));
-        if (array_intersect_key($known, array_flip(self::SERIALS))) {
+        $serials = array_intersect_key(self::usable($stored), array_flip(self::SERIALS));
+        if (array_intersect_key($serials, self::usable($reported))) {
             return true;
         }
         $old = self::storable($stored)['sysuuid'] ?? '';
         $new = self::storable($reported)['sysuuid'] ?? '';
-        if ($old === '' || $new === ''
-            || strcasecmp($old, $new) === 0
-            || strcasecmp(self::_uuidByteSwap($old), $new) === 0
-        ) {
-            return null;
+        if ($old === '') {
+            // A serial names the machine of this row, and nothing agrees.
+            return $serials ? false : null;
         }
-        return false;
+        return strcasecmp($old, $new) === 0
+            || strcasecmp(self::_uuidByteSwap($old), $new) === 0
+            ? null
+            : false;
     }
     /**
      * Whether a stored host is provably another machine than the reporting

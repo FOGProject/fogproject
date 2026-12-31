@@ -12,9 +12,9 @@
  *
  *   - a usable stored UUID or memory fingerprint is replaced only when a
  *     serial that both sides know is equal;
- *   - another UUID and no serial that agrees: nothing of the request is
- *     stored, and one log line says so;
- *   - an empty value is still filled when nothing speaks against it;
+ *   - an empty value is filled only when the UUID or a serial agrees, or when
+ *     the row names no computer yet;
+ *   - else nothing of the request is stored, and one log line says so;
  *   - the same through a storage node, where the main server checks again;
  *   - the inventory of a task brings a new mainboard with no usable serial.
  *     One with no token, right after a registration, replaces no other
@@ -91,6 +91,7 @@ const OWN = '4c4c4544-0031-4a10-8052-b4c04f4a3101';
 // OWN with its first three fields in the other byte order.
 const OWN_SWAPPED = '44454c4c-3100-104a-8052-b4c04f4a3101';
 const OTHER = '4c4c4544-0031-4a10-8052-b4c04f4a3202';
+const ZERO = '00000000-0000-0000-0000-000000000000';
 const OEM = 'To be filled by O.E.M.';
 const COLUMNS = [
     'sysuuid' => 'iSystemUUID', 'sysserial' => 'iSysserial', 'mbserial' => 'iMbserial',
@@ -139,10 +140,17 @@ $cases = [
     ['a new mainboard, equal system serial: the new UUID', ['sysuuid' => OWN, 'sysserial' => 'SER-1', 'mbserial' => 'MB-1'], ['sysuuid' => OTHER, 'sysserial' => 'ser-1', 'mbserial' => 'MB-2', 'caseasset' => 'TAG-1'], ['sysuuid' => OTHER, 'caseasset' => 'TAG-1'], false],
     ['equal board serial, the system serial is a placeholder: the new UUID', ['sysuuid' => OWN, 'sysserial' => OEM, 'mbserial' => 'MB-1'], ['sysuuid' => OTHER, 'sysserial' => OEM, 'mbserial' => 'MB-1'], ['sysuuid' => OTHER], false],
     ['a placeholder UUID, equal serial: the good one stays', ['sysuuid' => OWN, 'sysserial' => 'SER-1'], ['sysuuid' => '03000200-0400-0500-0006-000700080009', 'sysserial' => 'SER-1'], [], false],
-    ['a UUID of zeros, no serial: the good one stays', ['sysuuid' => OWN], ['sysuuid' => '00000000-0000-0000-0000-000000000000'], [], false],
-    ['a UUID of F, no serial: the good one stays', ['sysuuid' => OWN], ['sysuuid' => 'ffffffff-ffff-ffff-ffff-ffffffffffff'], [], false],
-    ['no stored UUID: it is filled', ['sysserial' => 'SER-1'], ['sysuuid' => OTHER], ['sysuuid' => OTHER], false],
-    ['a stored placeholder UUID: a good one replaces it', ['sysuuid' => '00000000-0000-0000-0000-000000000000'], ['sysuuid' => OTHER], ['sysuuid' => OTHER], false],
+    ['a UUID of zeros, no serial: the good one stays', ['sysuuid' => OWN], ['sysuuid' => ZERO], [], true],
+    ['a UUID of F, no serial: the good one stays', ['sysuuid' => OWN], ['sysuuid' => 'ffffffff-ffff-ffff-ffff-ffffffffffff'], [], true],
+    ['a UUID of zeros and a serial, the stored serial is empty: nothing', ['sysuuid' => OWN], ['sysuuid' => ZERO, 'sysserial' => 'SER-2'], [], true],
+    ['no UUID and a serial, the stored serial is empty: nothing', ['sysuuid' => OWN], ['sysserial' => 'SER-2'], [], true],
+    ['only a stored serial, another one is a placeholder: nothing', ['sysserial' => 'SER-1'], ['sysuuid' => OTHER] + $oem, [], true],
+    ['only a stored board serial and no serial reported: nothing', ['mbserial' => 'MB-1'], ['sysuuid' => OTHER], [], true],
+    ['only a stored serial that agrees: the rest is filled', ['sysserial' => 'SER-1'], ['sysuuid' => OWN, 'sysserial' => 'SER-1', 'mbserial' => 'MB-1'], ['sysuuid' => OWN, 'mbserial' => 'MB-1'], false],
+    ['an empty row is filled', [], ['sysuuid' => OWN, 'sysserial' => 'SER-1', 'memserials' => 'NEWRAM02'], ['sysuuid' => OWN, 'sysserial' => 'SER-1', 'memserials' => $memory['NEWRAM02']], false],
+    ['a row with a fingerprint only is filled', ['memserials' => $memory['OWNRAM01']], ['sysuuid' => OWN, 'memserials' => 'NEWRAM02'], ['sysuuid' => OWN], false],
+    ['a row of placeholders gets the good UUID', ['sysuuid' => ZERO] + $oem, ['sysuuid' => OWN] + $oem, ['sysuuid' => OWN], false],
+    ['the second boot changes nothing', ['sysuuid' => OWN] + $oem, ['sysuuid' => OWN] + $oem, [], false],
     ['the same UUID in upper case: the empty fields are filled', ['sysuuid' => OWN], ['sysuuid' => strtoupper(OWN), 'sysserial' => 'SER-1', 'caseasset' => 'TAG-1'], ['sysserial' => 'SER-1', 'caseasset' => 'TAG-1'], false],
     ['the same UUID in the other byte order: the empty fields are filled', ['sysuuid' => OWN], ['sysuuid' => OWN_SWAPPED, 'sysserial' => 'SER-1'], ['sysserial' => 'SER-1'], false],
     ['new memory, equal serial: the new fingerprint', ['sysuuid' => OWN, 'sysserial' => 'SER-1', 'memserials' => $memory['OWNRAM01']], ['sysuuid' => OWN, 'sysserial' => 'SER-1', 'memserials' => 'NEWRAM02'], ['memserials' => $memory['NEWRAM02']], false],
@@ -181,21 +189,41 @@ foreach (['off', 'log', 'enforce', 'register'] as $mode) {
     $reset(['sysuuid' => OWN, 'sysserial' => OEM], $now);
     $r = $inventory();
     $t->check("$mode: with no token, another computer does not replace the inventory [" . $r['body'] . ']', 'Done' !== trim($r['body']) && OWN === $stored()['sysuuid']);
+    foreach ([
+        'a UUID of zeros' => [['sysserial' => OEM], ['sysuuid' => ZERO]],
+        'a UUID of zeros and a serial' => [['sysserial' => OEM], ['sysuuid' => ZERO, 'sysserial' => 'SER-2']],
+        'an empty UUID' => [['sysserial' => OEM], ['sysuuid' => '']],
+        'a UUID of zeros, a stored serial' => [['sysserial' => 'SER-1'], ['sysuuid' => ZERO]],
+    ] as $label => list($row, $more)) {
+        $row = ['sysuuid' => OWN] + $row;
+        $reset($row, $now);
+        $r = $inventory($more);
+        $t->check("$mode: with no token, $label does not replace the inventory [" . $r['body'] . ']', 'Done' !== trim($r['body']) && $row + $empty == $stored());
+    }
+    $reset([], $now);
+    $r = $inventory();
+    $t->check("$mode: the first inventory after a registration needs no token [" . $r['body'] . ']', 'Done' === trim($r['body']) && OTHER === $stored()['sysuuid']);
     foreach ([OWN, strtoupper(OWN), OWN_SWAPPED] as $uuid) {
         $reset(['sysuuid' => OWN, 'sysserial' => OEM], $now);
         $r = $inventory(['sysuuid' => $uuid, 'mbserial' => 'MB-1']);
         $t->check("$mode: with no token, the same computer ($uuid) stores its inventory [" . $r['body'] . ']', 'Done' === trim($r['body']) && 'MB-1' === $stored()['mbserial']);
     }
 }
-// Register mode: the second computer has a host, so its inventory goes there.
-$reset(['sysuuid' => OWN, 'sysserial' => OEM], gmdate('Y-m-d H:i:s'));
-$pdo->exec("INSERT INTO hosts (hostID, hostName, hostCreateDate) VALUES (2, 'zz-second', '2026-01-01 00:00:00')");
-$pdo->exec("INSERT INTO inventory (iHostID, iSystemUUID) VALUES (2, '" . OTHER . "')");
-$r = $inventory();
-$t->check(
-    'register: the inventory of a known computer goes to its own host [' . $r['body'] . ']',
-    'Done' === trim($r['body']) && OWN === $stored()['sysuuid']
-    && 'Other' === $pdo->query('SELECT iSysproduct FROM inventory WHERE iHostID = 2')->fetchColumn()
-);
+// Register mode: the second computer has a host. Only a serial that differs
+// moves the inventory there. A UUID can be a copied one, so it only refuses.
+foreach ([
+    'only the UUID differs: refused' => [[], ''],
+    'the serial differs: stored on its own host' => [['sysserial' => 'SER-2'], 'Other'],
+] as $label => list($more, $product)) {
+    $reset(['sysuuid' => OWN, 'sysserial' => $more ? 'SER-1' : OEM], gmdate('Y-m-d H:i:s'));
+    $pdo->exec("INSERT INTO hosts (hostID, hostName, hostCreateDate) VALUES (2, 'zz-second', '2026-01-01 00:00:00')");
+    $pdo->exec("INSERT INTO inventory (iHostID, iSystemUUID) VALUES (2, '" . OTHER . "')");
+    $r = $inventory($more);
+    $t->check(
+        "register, $label [" . $r['body'] . ']',
+        ('' !== $product) === ('Done' === trim($r['body'])) && OWN === $stored()['sysuuid']
+        && $product === (string)$pdo->query('SELECT iSysproduct FROM inventory WHERE iHostID = 2')->fetchColumn()
+    );
+}
 
 $t->finish();

@@ -103,6 +103,7 @@ use FOG\Util\ImageIntegrity;
  *    row of a host that has none; otherwise the row must exist, and a serial
  *    or the asset tag only fills a gap. A serial equal to the stored one is
  *    no write: it shows that the UUID and memserials may be replaced (#4585).
+ *    An equal UUID is no write either: it shows that a gap may be filled.
  *  - bootToken(type, image, node, mac, who, mc, ip): BootToken::issue() for
  *    a hostless deploy (type 1) or multicast join (type 8, with the session
  *    mc). The node is enabled and in a group that holds a node of N, and the
@@ -546,8 +547,9 @@ class NodeReportOps extends FOGBase
      * Without it the row must exist, and a serial or the asset tag is written
      * only where the stored one is empty. The UUID and the memory fingerprint
      * replace a usable stored one only when the values hold a serial equal to
-     * the stored one, as on the main server (#4585). A pending host gets nothing
-     * (#4509): the machine that booted has no login.
+     * the stored one, and a gap in a row that names a machine is filled only
+     * when the values hold its UUID or serial, as on the main server (#4585). A
+     * pending host gets nothing (#4509): the machine that booted has no login.
      *
      * @param array $op The operation.
      *
@@ -597,10 +599,12 @@ class NodeReportOps extends FOGBase
         $usable = SmbiosIdentity::storable($known);
         $write = [];
         foreach ($values as $field => $value) {
-            if (in_array($field, SmbiosIdentity::SERIALS, true)
-                && SmbiosIdentity::same($known[$field], $value)
+            // The proof for $same, not a write. With null, a usable stored UUID
+            // is the reported one, in either byte order.
+            if ('sysuuid' === $field
+                ? null === $same && isset($usable[$field])
+                : in_array($field, SmbiosIdentity::SERIALS, true) && SmbiosIdentity::same($known[$field], $value)
             ) {
-                // The proof for $same, not a write.
                 continue;
             }
             if (in_array($field, ['sysserial', 'mbserial', 'caseasset'], true)

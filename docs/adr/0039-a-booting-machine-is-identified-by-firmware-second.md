@@ -61,13 +61,20 @@ sure, and only when told to.**
    base64 payloads, and its check-in sends a MAC that already came from the
    resolved host. Deciding once, where the values originate, is enough.
 5. **Boot fills the inventory row.** A host created in the UI, by CSV or
-   over the API has no inventory row until it has run a full FOS inventory,
-   so nothing could find it by firmware. The boot path now creates the row
-   with just the identity fields when it is missing, and fills empty fields
-   on an existing one. It never overwrites a serial FOS stored; when the two
-   disagree it logs the pair. The UUID keeps its existing rule: a
-   well-formed UUID that differs replaces the stored one (motherboard swap),
-   validated on every write (Aisle 019).
+   over the API has no inventory row until a full FOS inventory. The boot
+   path creates the row with the usable identity fields. On an existing row
+   it fills an empty field only when the UUID or a serial agrees, or when the
+   row holds no usable UUID or serial. It never overwrites a stored serial.
+   When the two disagree, it logs the pair. A usable stored UUID or memory
+   fingerprint is replaced only when a serial that both sides know is equal
+   (a new mainboard, new memory). The system serial decides before the board
+   serial. A placeholder never replaces a usable value. A different UUID with
+   no equal serial can be another computer on a shared adapter, so nothing is
+   stored and one line is logged (#4585). The next FOS inventory with a task
+   token is the authority, and it brings the new values, also a placeholder.
+   An inventory without a token follows the same rule. A storage node sends
+   the equal serials as proof, and the main server checks the rule again.
+   Every UUID is validated on every write (Aisle 019).
 6. **The four columns get indexes** (schema step 413). The lookup runs on
    every boot request and `inventory` had none.
 7. **Registration asks the firmware too** (added 2026-09-02). FOS already
@@ -138,5 +145,6 @@ toggle and a revert.
   inventory, as the UUID already was. They are canonicalized and limited to
   printable ASCII within the column; the Inventory report escapes on
   output. A crafted POST can fill an empty serial on a host it knows the
-  MAC of, which is the same exposure the UUID write has carried since it
-  was validated, and cannot overwrite a value FOS stored.
+  MAC of only when the row holds no usable UUID or serial, or when the POST
+  also carries a UUID or serial that agrees. It cannot overwrite a serial
+  FOS stored.

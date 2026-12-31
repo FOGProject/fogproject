@@ -6220,8 +6220,8 @@ class IpxeBootMenu extends BootMenuBase
      * is not this host -- a USB adapter moved between laptops resolves by
      * its MAC to the host it was last on (forum 18319). Nothing is written,
      * neither the UUID nor a gap, and one line goes to the error log. The
-     * same holds for a different UUID when no serial agrees
-     * (SmbiosIdentity::sameMachine(), #4585).
+     * same holds when the row has a usable UUID or serial and neither the
+     * UUID nor a serial agrees (SmbiosIdentity::sameMachine(), #4585).
      *
      * A pending host gets nothing. No login stands behind this request, and
      * an agent that matches the stored identity of a pending host can be
@@ -6313,19 +6313,21 @@ class IpxeBootMenu extends BootMenuBase
             );
             return;
         }
-        // A different UUID and no serial that agrees: it can be another machine
-        // on a shared adapter whose serials are placeholders (#4585).
+        // Neither the UUID nor a serial agrees: it can be another machine on a
+        // shared adapter whose serials are placeholders (#4585).
         $same = SmbiosIdentity::sameMachine($known, $reported);
         if (false === $same) {
             error_log(
                 sprintf(
                     'FOG host identity: host "%s" (id %d) sysuuid is "%s" in '
-                    . 'inventory but iPXE reports "%s", and no serial shows '
-                    . 'the same machine; nothing recorded',
+                    . 'inventory and iPXE reports "%s"; no usable UUID or '
+                    . 'serial shows the same machine, nothing recorded',
                     self::$Host->get('name'),
                     $hostID,
                     SmbiosIdentity::canonicalize($known['sysuuid']),
-                    $reported['sysuuid']
+                    $reported['sysuuid'] === '' || $textOk($reported['sysuuid'])
+                        ? $reported['sysuuid']
+                        : '(not printable)'
                 )
             );
             return;
@@ -6387,9 +6389,10 @@ class IpxeBootMenu extends BootMenuBase
                 );
             }
         }
-        // A storage node writes nothing (#2988, ADR 0062). It sends the serials
-        // that agree too: the main server checks the same rule (#4585).
-        $proof = [];
+        // A storage node writes nothing (#2988, ADR 0062). It sends the UUID and
+        // the serials that agree too: the main server checks the same rule
+        // (#4585). Here a UUID that $write does not hold is the stored one.
+        $proof = $same ? [] : array_intersect_key($usable, ['sysuuid' => true]);
         foreach (SmbiosIdentity::SERIALS as $field) {
             if (isset($usable[$field]) && SmbiosIdentity::same($known[$field], $usable[$field])) {
                 $proof[$field] = $usable[$field];
