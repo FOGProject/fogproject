@@ -1916,18 +1916,7 @@ abstract class FOGBase
              * operator actually needs is the part before the tail: the
              * driver, the SQLSTATE and the message.
              */
-            $raw = self::stripQueryDebug((string) $message);
-            // One line per fault, so `tail -f` on this file is readable and
-            // a multi-line message cannot be mistaken for several faults.
-            $flat = preg_replace('#\s+#', ' ', $raw);
-            // Never let a message become an empty one. preg_replace returns
-            // null when it gives up, and a (string) cast of that is '', which
-            // the guard below would then throw away -- losing the one record
-            // this method exists to keep. The pattern carries no /u, so it
-            // works bytewise and invalid UTF-8 cannot trip it; this covers
-            // whatever else might.
-            // Hidden on the one line, so that a value cannot span two (#4377).
-            $line = trim(self::maskQueryValues(null === $flat ? $raw : $flat));
+            $line = trim(self::faultText((string) $message));
             if ('' === $line) {
                 return;
             }
@@ -2063,6 +2052,28 @@ abstract class FOGBase
         }
 
         return $raw;
+    }
+    /**
+     * An error text as a log may have it: no debug tail, one line, and no value
+     * that a database error quotes.
+     *
+     * @param string $message the error text, possibly PDODB's
+     *
+     * @return string
+     */
+    public static function faultText(string $message): string
+    {
+        $raw = self::stripQueryDebug($message);
+        // One line per fault, so `tail -f` on the fault log is readable and
+        // a multi-line message cannot be mistaken for several faults.
+        $flat = preg_replace('#\s+#', ' ', $raw);
+        // Never let a message become an empty one. preg_replace returns
+        // null when it gives up, and a (string) cast of that is '', which
+        // would lose the one record of the fault. The pattern carries no
+        // /u, so it works bytewise and invalid UTF-8 cannot trip it; this
+        // covers whatever else might.
+        // Hidden on the one line, so that a value cannot span two (#4377).
+        return self::maskQueryValues(null === $flat ? $raw : $flat);
     }
     /**
      * The exception for a statement that the database refused.

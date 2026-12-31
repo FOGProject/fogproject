@@ -455,7 +455,7 @@ trait FOGPagePost
     protected static function jsonSend($code, $body)
     {
         if ($code >= 400) {
-            $body = self::_withReference($body);
+            $body = self::_withReference($body, (int)$code);
         }
         http_response_code($code);
         echo $body;
@@ -464,14 +464,16 @@ trait FOGPagePost
 
     /**
      * Adds the reference that the generic error text asks the user to quote
-     * (#4543), and puts the sentence in place of a router error (#4556). Every
-     * other body is returned as it is.
+     * (#4543), and puts the sentence in place of a router error (#4556). A 500
+     * with a text of the page gets it too, when the log has the cause (#4627).
+     * Every other body is returned as it is.
      *
-     * @param string $body The response body (already JSON-encoded).
+     * @param string $body   The response body (already JSON-encoded).
+     * @param int    $status The HTTP status of the answer.
      *
      * @return string
      */
-    private static function _withReference($body)
+    private static function _withReference($body, int $status)
     {
         $payload = json_decode((string)$body, true);
         if (!is_array($payload) || !is_string($payload['error'] ?? null)) {
@@ -484,7 +486,9 @@ trait FOGPagePost
             if ('' === $code) {
                 return json_encode($payload);
             }
-        } elseif (Problem::genericText() !== $payload['error'] || isset($payload['instance'])) {
+        } elseif (isset($payload['instance'])
+            || (Problem::genericText() !== $payload['error'] && !self::_logPageCause($payload['error'], $status))
+        ) {
             return $body;
         }
 
@@ -494,6 +498,23 @@ trait FOGPagePost
                 'instance' => Problem::instance()
             ]
         );
+    }
+
+    /**
+     * Writes the cause of a 500 with a text of the page, and says whether the
+     * text gets the reference. It does not when the log has no cause, or when
+     * the text has the reference already, as errorSentence() gives it.
+     *
+     * @param string $error  The text of the page.
+     * @param int    $status The HTTP status of the answer.
+     *
+     * @return bool
+     */
+    private static function _logPageCause(string $error, int $status): bool
+    {
+        return HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $status
+            && false === strpos($error, Problem::requestId())
+            && Problem::logCause();
     }
 
     /**
