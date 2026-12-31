@@ -169,7 +169,8 @@ function siteWalkState(\PDO $pdo)
  * @param int    $userID  the signed-in user, 0 for none
  * @param array  $request kind (page, route, get, owners), and its fields.
  *                        refuse: a host a plugin listener refuses. fail: the
- *                        text of a statement that fails. without: the
+ *                        text of a statement that fails. throws: it throws, as
+ *                        in a transaction. log: the error log file. without: the
  *                        permissions the person does not hold. with: more
  *                        permissions they hold. where: [class, template], the
  *                        limit of a plugin listener, with %s for the id.
@@ -317,6 +318,12 @@ function siteWalkChild()
     }
 
     SiteWalkStatement::$fail = $request['fail'] ?? '';
+    // As inside a transaction: a failed statement throws its PDOException.
+    \FOG\Db\PDODB::$throwOnQueryError = !empty($request['throws']);
+    if (isset($request['log'])) {
+        ini_set('log_errors', '1');
+        ini_set('error_log', $request['log']);
+    }
     SiteWalkStatement::$log = [];
     ob_start();
     $base = ob_get_level();

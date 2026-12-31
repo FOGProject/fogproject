@@ -58,6 +58,7 @@ use FOG\Managers\MACAddressAssociationManager;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\PowerManagementManager;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Util\FOGCron;
 use FOG\Util\FirmwareApproval;
@@ -1382,6 +1383,7 @@ class HostManagement extends FOGPage
         $approve = isset($_POST['approvepending']);
         $errt = $approve ? _('Approve Agent Fail') : _('Deny Agent Fail');
         $failed = [];
+        $faults = 0;
         $done = 0;
         foreach ($pending as $id) {
             try {
@@ -1392,24 +1394,29 @@ class HostManagement extends FOGPage
                 }
                 $done++;
             } catch (\RuntimeException $e) {
-                $failed[] = sprintf('%d: %s', $id, $e->getMessage());
+                $failed[] = sprintf('%d: %s', $id, self::_agentFailText($e, $faults));
             }
         }
         if (count($failed)) {
+            $error = sprintf(
+                _('%d decided, %d not: %s'),
+                $done,
+                count($failed),
+                implode('; ', $failed)
+            );
             $msg = json_encode(
                 [
-                    'error' => sprintf(
-                        _('%d decided, %d not: %s'),
-                        $done,
-                        count($failed),
-                        implode('; ', $failed)
-                    ),
+                    'error' => $error . self::_referenceLine($faults),
                     'title' => $errt
                 ]
             );
             $code = $done > 0
                 ? HTTPResponseCodes::HTTP_ACCEPTED
-                : HTTPResponseCodes::HTTP_BAD_REQUEST;
+                : (
+                    count($failed) === $faults
+                    ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                    : HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
         } else {
             $msg = json_encode(
                 [
@@ -1424,6 +1431,39 @@ class HostManagement extends FOGPage
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
         }
         $this->jsonSend($code, $msg);
+    }
+    /**
+     * The text that an agent action shows for a failure. A refusal (4xx)
+     * keeps its own. Any other failure can carry database or helper text, so
+     * it goes to the log and the user gets the generic text (#4543).
+     *
+     * @param \RuntimeException $e      what stopped the action
+     * @param int               $faults counts the failures that were logged
+     *
+     * @return string
+     */
+    private static function _agentFailText(\RuntimeException $e, &$faults)
+    {
+        $code = (int)$e->getCode();
+        if (!$e instanceof \PDOException && $code >= 400 && $code < 500) {
+            return $e->getMessage();
+        }
+        $faults++;
+        Problem::logInternal($e, 'agent page');
+
+        return Problem::genericText();
+    }
+    /**
+     * The line that gives the reference of the logged failures, or ''. The
+     * same form as $.notifyFromAPI() shows it.
+     *
+     * @param int $faults how many failures were logged
+     *
+     * @return string
+     */
+    private static function _referenceLine($faults)
+    {
+        return $faults ? "\nReference: " . Problem::requestId() : '';
     }
     /**
      * The bare half of removeAgentSeatAjax(). FOGPageManager appends the
@@ -1708,10 +1748,14 @@ class HostManagement extends FOGPage
                 ]
             );
         } catch (\RuntimeException $e) {
-            $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            $faults = 0;
+            $error = self::_agentFailText($e, $faults);
+            $code = $faults
+                ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                : HTTPResponseCodes::HTTP_BAD_REQUEST;
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $error . self::_referenceLine($faults),
                     'title' => _('Token Create Fail')
                 ]
             );
@@ -1731,16 +1775,26 @@ class HostManagement extends FOGPage
         $items = filter_input_array(INPUT_POST, ['tokens' => $flags]);
         $by = (string)self::$FOGUser->get('name');
         $failed = [];
+        $faults = 0;
+        $done = 0;
         foreach (array_map('intval', (array)($items['tokens'] ?? [])) as $id) {
             try {
                 \FOG\Agent\Token::revoke($id, $by);
+                $done++;
             } catch (\RuntimeException $e) {
-                $failed[] = sprintf('%d: %s', $id, $e->getMessage());
+                $failed[] = sprintf('%d: %s', $id, self::_agentFailText($e, $faults));
             }
         }
         if (count($failed)) {
-            $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
-            $msg = json_encode(['error' => implode('; ', $failed), 'title' => _('Token Revoke Fail')]);
+            $code = 0 === $done && count($failed) === $faults
+                ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                : HTTPResponseCodes::HTTP_BAD_REQUEST;
+            $msg = json_encode(
+                [
+                    'error' => implode('; ', $failed) . self::_referenceLine($faults),
+                    'title' => _('Token Revoke Fail')
+                ]
+            );
         } else {
             $code = HTTPResponseCodes::HTTP_SUCCESS;
             $msg = json_encode(['msg' => _('Revoked selected tokens.'), 'title' => _('Token Revoke Success')]);
