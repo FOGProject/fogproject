@@ -109,8 +109,9 @@ class Notices extends FOGBase
      * @param int   $now     the time now, Unix seconds
      * @param array $session the session, which keeps the answers
      *
-     * @return array one array per notice: key, stamp, level, title, text and
-     *               link (url and text, or null)
+     * @return array one array per notice: key, stamp, level, title, names (a
+     *               list of text and url), more (the text after the names, or
+     *               ''), text and link (url and text, or null)
      */
     public static function visible(bool $fresh, int $now, array &$session): array
     {
@@ -440,25 +441,23 @@ class Notices extends FOGBase
         if (!$groups) {
             return false;
         }
-        $names = [];
+        $seen = [];
         foreach ($groups as $group) {
             if (Authorization::objectInScope('storagegroup', (int)$group['ngID'])) {
-                $names[(int)$group['ngID']] = (string)$group['ngName'];
+                $seen[] = ['id' => (int)$group['ngID'], 'name' => (string)$group['ngName']];
             }
         }
-        if (!$names) {
+        if (!$seen) {
             return null;
         }
-        $ids = array_keys($names);
-        $first = $ids[0];
+        $ids = array_column($seen, 'id');
         // Sorted, so that a new name does not change the stamp.
         sort($ids);
         return [
             'stamp' => hash('sha256', (string)json_encode($ids)),
             'level' => 'warning',
             'count' => count($ids),
-            'group' => $first,
-            'names' => array_slice(array_values($names), 0, self::GROUPS_NAMED)
+            'groups' => array_slice($seen, 0, self::GROUPS_NAMED)
         ];
     }
     /**
@@ -467,11 +466,13 @@ class Notices extends FOGBase
      * @param string $key  the notice key
      * @param array  $fact stamp, level and the numbers of the check
      *
-     * @return array stamp, level, title, text and link, all plain text
+     * @return array stamp, level, title, names, more, text and link, all plain
+     *               text
      */
     private static function _describe(string $key, array $fact): array
     {
-        $title = $text = '';
+        $title = $more = $text = '';
+        $names = [];
         $link = null;
         switch ($key) {
             case 'plugin-update':
@@ -522,31 +523,28 @@ class Notices extends FOGBase
                     $fact['count']
                 );
                 $wait = $fact['longest'];
+                $url = '?node=image&sub=edit&id=' . (int)$wait['image'];
+                $names[] = ['text' => $wait['imageName'], 'url' => $url];
                 $text = sprintf(
-                    _('%1$s on %2$s: %3$s. Computers can still get the older copy from there.'),
-                    $wait['imageName'],
+                    _('On storage node %1$s: %2$s. Computers can still get the older copy from there.'),
                     $wait['nodeName'],
                     ImageCopyWaitManager::reasonText($wait['reason']) ?? $wait['reason']
                 );
                 if ('reading' === $wait['reason']) {
                     $text .= ' ' . _('Check that the FOGImageVerify service runs on that storage node.');
                 }
-                $link = [
-                    'url' => '?node=image&sub=edit&id=' . (int)$wait['image'],
-                    'text' => _('Open the image')
-                ];
+                $link = ['url' => $url, 'text' => _('Open the image')];
                 break;
             case 'two-masters':
-                if (1 === $fact['count']) {
-                    $title = sprintf(
-                        _('Storage group %s has more than one master node'),
-                        $fact['names'][0]
-                    );
-                    $text = _('New captures do not replace older copies in this storage group, so a computer can get an old image. With Require Verified, FOG refuses to deploy a new capture. The storage group needs one master node. Its page says what to check first.');
-                    $link = [
-                        'url' => '?node=storagegroup&sub=edit&id=' . (int)$fact['group'],
-                        'text' => _('Open the storage group')
+                foreach ($fact['groups'] as $group) {
+                    $names[] = [
+                        'text' => $group['name'],
+                        'url' => '?node=storagegroup&sub=edit&id=' . $group['id']
                     ];
+                }
+                if (1 === $fact['count']) {
+                    $title = self::_coreNames()[$key];
+                    $text = _('New captures do not replace older copies in this storage group, so a computer can get an old image. With Require Verified, FOG refuses to deploy a new capture. The storage group needs one master node. Its page says what to check first.');
                     break;
                 }
                 $title = sprintf(
@@ -557,23 +555,21 @@ class Notices extends FOGBase
                     ),
                     $fact['count']
                 );
-                $names = implode(', ', $fact['names']);
-                $others = $fact['count'] - count($fact['names']);
-                $text = $others > 0
-                    ? sprintf(
+                $others = $fact['count'] - count($names);
+                if ($others > 0) {
+                    $more = sprintf(
                         ngettext(
-                            /* translators: %1$s is a list of names, %2$d is
-                               how many more storage groups there are. Both
-                               forms are the same in English. */
-                            'Storage groups: %1$s and %2$d more.',
-                            'Storage groups: %1$s and %2$d more.',
+                            /* translators: this comes after a list of names.
+                               %d is how many more storage groups there are.
+                               Both forms are the same in English. */
+                            'and %d more',
+                            'and %d more',
                             $others
                         ),
-                        $names,
                         $others
-                    )
-                    : sprintf(_('Storage groups: %s.'), $names);
-                $text .= ' ' . _('New captures do not replace older copies in these storage groups, so a computer can get an old image. With Require Verified, FOG refuses to deploy a new capture. Each storage group needs one master node. The page of each one says what to check first.');
+                    );
+                }
+                $text = _('New captures do not replace older copies in these storage groups, so a computer can get an old image. With Require Verified, FOG refuses to deploy a new capture. Each storage group needs one master node. The page of each one says what to check first.');
                 $link = [
                     'url' => '?node=storagegroup&sub=list',
                     'text' => _('Open Storage Groups')
@@ -584,6 +580,8 @@ class Notices extends FOGBase
             'stamp' => $fact['stamp'],
             'level' => $fact['level'],
             'title' => $title,
+            'names' => $names,
+            'more' => $more,
             'text' => $text,
             'link' => $link
         ];
@@ -630,7 +628,8 @@ class Notices extends FOGBase
      * The notice of a plugin with its prefixed key, or null for a bad field.
      *
      * A link that leaves this server is dropped and logged, and the notice
-     * shows without it: the warning still reaches the user.
+     * shows without it: the warning still reaches the user. Any other field,
+     * such as names or more, is ignored.
      *
      * @param string $plugin the name of the plugin
      * @param mixed  $notice what the listener added
@@ -683,6 +682,8 @@ class Notices extends FOGBase
             'stamp' => $notice['stamp'],
             'level' => $notice['level'],
             'title' => $notice['title'],
+            'names' => [],
+            'more' => '',
             'text' => $notice['text'],
             'link' => $link
         ];

@@ -4,8 +4,9 @@
  * a scratch database.
  *
  * It checks:
- *  - which storage groups count, and the title, the text and the link for one,
- *    two, five, six and seven of them;
+ *  - which storage groups count, and the title, the names, the text and the
+ *    link for one, two, five, six and seven of them;
+ *  - the stamp, so that a hidden notice stays hidden after an update of FOG;
  *  - that a user learns no more than the page of the storage group gives: the
  *    permission, a user of one site, and a plugin that hides a group;
  *  - that the session keeps nothing of it;
@@ -124,13 +125,20 @@ $faults = static function () use ($log): int {
 $oneText = 'New captures do not replace older copies in this storage group, so a computer can get an old image.'
     . ' With Require Verified, FOG refuses to deploy a new capture.'
     . ' The storage group needs one master node. Its page says what to check first.';
-$moreText = ' New captures do not replace older copies in these storage groups, so a computer can get an old image.'
+$moreText = 'New captures do not replace older copies in these storage groups, so a computer can get an old image.'
     . ' With Require Verified, FOG refuses to deploy a new capture.'
     . ' Each storage group needs one master node. The page of each one says what to check first.';
 $listLink = ['url' => '?node=storagegroup&sub=list', 'text' => 'Open Storage Groups'];
+$oneTitle = 'A storage group has more than one master node';
+$name = static function (string $text, int $id): array {
+    return ['text' => $text, 'url' => '?node=storagegroup&sub=edit&id=' . $id];
+};
+$stamp = static function (array $sortedIDs): string {
+    return hash('sha256', (string)json_encode($sortedIDs));
+};
 
 // ---- which groups, and what the notice says ----------------------------------
-$t->check('the notice has a name for the list of hidden ones', 'A storage group has more than one master node' === (Notices::names()['two-masters'] ?? null));
+$t->check('the notice has a name for the list of hidden ones', $oneTitle === (Notices::names()['two-masters'] ?? null));
 $keys = Notices::KEYS;
 $t->check('it is the last one of the core notices', 'two-masters' === end($keys));
 
@@ -138,46 +146,52 @@ $as(2);
 $seed([4 => ['lab', $two], 5 => ['office', $one]]);
 $seen = $notice();
 $t->check(
-    'one group: its name, and the link to its page: ' . json_encode($seen),
+    'one group: the fixed title, its name as the link to its page, and no link at the end: ' . json_encode($seen),
     [
         'key' => 'two-masters',
+        'stamp' => $stamp([4]),
         'level' => 'warning',
-        'title' => 'Storage group lab has more than one master node',
+        'title' => $oneTitle,
+        'names' => [$name('lab', 4)],
+        'more' => '',
         'text' => $oneText,
-        'link' => ['url' => '?node=storagegroup&sub=edit&id=4', 'text' => 'Open the storage group']
-    ] === array_diff_key((array)$seen, ['stamp' => 1])
+        'link' => null
+    ] === $seen
 );
 
-$seed($many(2));
-$seen = (array)$notice();
-$t->check(
-    'two groups: the number, both names in their order, and the link to the list: ' . json_encode($seen),
-    ['2 storage groups have more than one master node', 'Storage groups: pool-a, pool-b.' . $moreText, $listLink]
-        === [$seen['title'] ?? null, $seen['text'] ?? null, $seen['link'] ?? null]
-);
-foreach ([5 => 'Storage groups: pool-a, pool-b, pool-c, pool-d, pool-e.',
-    6 => 'Storage groups: pool-a, pool-b, pool-c, pool-d, pool-e and 1 more.',
-    7 => 'Storage groups: pool-a, pool-b, pool-c, pool-d, pool-e and 2 more.'] as $count => $names) {
+// The group with the last ID has the first name.
+$letters = static function (int $count) use ($name): array {
+    $names = [];
+    for ($at = 0; $at < min($count, 5); $at++) {
+        $names[] = $name('pool-' . chr(ord('a') + $at), $count - $at);
+    }
+    return $names;
+};
+foreach ([2 => '', 5 => '', 6 => 'and 1 more', 7 => 'and 2 more'] as $count => $more) {
     $seed($many($count));
-    $seen = (array)$notice();
+    $seen = $notice();
     $t->check(
-        "$count groups: " . json_encode($seen),
-        "$count storage groups have more than one master node" === ($seen['title'] ?? null)
-            && $names . $moreText === ($seen['text'] ?? null) && $listLink === $seen['link']
-            && false === strpos((string)json_encode($seen), 'pool-f') && false === strpos((string)json_encode($seen), 'pool-g')
+        "$count groups: the number, each name in its order with its page, and the link to the list: " . json_encode($seen),
+        [
+            'key' => 'two-masters',
+            'stamp' => $stamp(range(1, $count)),
+            'level' => 'warning',
+            'title' => "$count storage groups have more than one master node",
+            'names' => $letters($count),
+            'more' => $more,
+            'text' => $moreText,
+            'link' => $listLink
+        ] === $seen
     );
 }
 
-$markup = '<b>x</b>';
-$seed([1 => [$markup, $two]]);
+$seed([1 => ['<b>x</b>', $two], 2 => ['100% %s', $two]]);
+$seen = (array)$notice();
+$urls = array_column($seen['names'] ?? [], 'url', 'text');
+ksort($urls);
 $t->check(
-    'a name with markup is in the title as it is stored, for the page to show as text',
-    "Storage group $markup has more than one master node" === ($notice()['title'] ?? null)
-);
-$seed([1 => [$markup, $two], 2 => ['100% %s', $two]]);
-$t->check(
-    'and in the text for two, also a name with a percent sign',
-    in_array($notice()['text'] ?? null, ["Storage groups: 100% %s, $markup." . $moreText, "Storage groups: $markup, 100% %s." . $moreText], true)
+    'a name with markup or a percent sign is as it is stored, for the page to show as text',
+    ['100% %s' => $name('', 2)['url'], '<b>x</b>' => $name('', 1)['url']] === $urls && $moreText === $seen['text']
 );
 
 $seed([1 => ['lab', [[1, 1], [1, 0]]]]);
@@ -216,7 +230,7 @@ $warning = new \ReflectionMethod($page, '_twoMastersWarning');
 $warning->setAccessible(true);
 $t->check(
     'a user of one site sees the notice, as the page of the group shows its warning',
-    '' !== $warning->invoke($page) && 'Storage group lab has more than one master node' === ($notice()['title'] ?? null)
+    '' !== $warning->invoke($page) && [$name('lab', 1)] === ($notice()['names'] ?? null)
 );
 $pdo->exec('DELETE FROM `siteHostMembers`');
 $pdo->exec('DELETE FROM `siteUserMembers`');
@@ -229,9 +243,8 @@ $hiddenGroups = [1];
 $seen = (array)$notice();
 $t->check(
     'a plugin hides one of two: the notice for one, without the other name: ' . json_encode($seen),
-    'Storage group office has more than one master node' === ($seen['title'] ?? null)
-        && '?node=storagegroup&sub=edit&id=2' === $seen['link']['url'] && $oneText === $seen['text']
-        && false === strpos((string)json_encode($seen), 'lab')
+    [$oneTitle, [$name('office', 2)], '', $oneText, null]
+        === [$seen['title'] ?? null, $seen['names'] ?? null, $seen['more'] ?? null, $seen['text'] ?? null, $seen['link'] ?? null]
 );
 $seed($many(7));
 // Group 7 has the first name, pool-a.
@@ -240,7 +253,8 @@ $seen = (array)$notice();
 $t->check(
     'it hides one of seven: six count: ' . json_encode($seen),
     '6 storage groups have more than one master node' === ($seen['title'] ?? null)
-        && 'Storage groups: pool-b, pool-c, pool-d, pool-e, pool-f and 1 more.' . $moreText === $seen['text']
+        && [$name('pool-b', 6), $name('pool-c', 5), $name('pool-d', 4), $name('pool-e', 3), $name('pool-f', 2)] === ($seen['names'] ?? null)
+        && 'and 1 more' === $seen['more']
 );
 $hiddenGroups = [];
 $seed([1 => ['lab', $two]]);
