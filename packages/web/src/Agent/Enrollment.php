@@ -17,7 +17,9 @@ use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGCore;
 use FOG\Base\SmbiosIdentity;
+use FOG\Db\PDODB;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\MacTie;
 use FOG\Items\AgentEnrollment;
 use FOG\Items\AgentEnrollToken;
 use FOG\Items\Host;
@@ -298,8 +300,7 @@ class Enrollment extends FOGBase
 
         // First contact for this key. Resolve the host the way boot does.
         if ($directoryIdentityRequired) {
-            // The live identity resolver never votes between hosts, so the
-            // legacy resolver is not consulted at all.
+            // This resolver never lets the votes of the MACs decide alone.
             $resolved = MachineIdentity::resolve($identity, true);
             $hostID = $resolved['host_id'];
             if ('conflict' === $resolved['status']) {
@@ -634,36 +635,63 @@ class Enrollment extends FOGBase
      * not a conflict: its MAC is on a shared adapter. A list of more than
      * MachineIdentity::MAX_MACS MACs is a conflict with no host.
      *
+     * MACs that tie: HostManager::settleMacTie() and ADR 0039, decision 8.
+     *
+     * @param array  $identity the identity block from the request
+     * @param array  $macs     validated MACs
+     * @param string $os       the OS the agent sent
+     *
+     * @throws \RuntimeException 409 when a read failed: that is no answer, so
+     *                           nothing is stored and the agent asks again
+     *
+     * @return array [int hostID, string reason]
+     */
+    private static function _resolve(array $identity, array $macs, $os)
+    {
+        // A failed read does not throw. It looks like a host that is not there.
+        $failed = PDODB::$failedQueries;
+        $answer = self::_resolveHost($identity, $macs, $os);
+        if ($failed !== PDODB::$failedQueries) {
+            throw new \RuntimeException('enrollment_identity_unread', 409);
+        }
+        return $answer;
+    }
+
+    /**
+     * The answer of _resolve(), before it knows whether every read worked.
+     *
      * @param array  $identity the identity block from the request
      * @param array  $macs     validated MACs
      * @param string $os       the OS the agent sent
      *
      * @return array [int hostID, string reason]
      */
-    private static function _resolve(array $identity, array $macs, $os)
+    private static function _resolveHost(array $identity, array $macs, $os)
     {
         if (count((array)($identity['macs'] ?? [])) > MachineIdentity::MAX_MACS) {
             return [0, self::REASON_CONFLICT];
         }
-        $smbiosID = null;
         $ids = [];
-        if ('off' !== FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS')) {
+        if ('off' !== SmbiosIdentity::mode(FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))) {
             foreach (self::IDENTITY_MAP as $key => $field) {
                 $ids[$field] = MachineIdentity::reportedValue($identity, $key, $field);
             }
-            $smbiosID = HostManager::resolveHostBySmbios($ids);
         }
         $macID = 0;
         if (!empty($macs)) {
             try {
-                (new HostManager())->getHostByMacAddresses($macs);
+                (new HostManager())->getHostByMacAddresses($macs, true);
                 if (self::$Host->isValid() && !self::$Host->get('pending')) {
                     $macID = (int)self::$Host->get('id');
                 }
-            } catch (\Exception $e) {
-                $macID = 0;
+            } catch (MacTie $tie) {
+                $hostID = (int)HostManager::settleMacTie($tie, $ids, 'agent');
+                return $hostID > 0
+                    ? [$hostID, self::_seatReason($hostID, $os)]
+                    : [0, self::REASON_CONFLICT];
             }
         }
+        $smbiosID = HostManager::resolveHostBySmbios($ids);
         $hostID = (int)($smbiosID ?: $macID);
         if ($hostID < 1) {
             return [0, self::REASON_UNKNOWN];
@@ -780,9 +808,10 @@ class Enrollment extends FOGBase
         $identity = json_decode((string)$Row->get('identity'), true) ?: [];
         $macs = self::_macs($identity['macs'] ?? []);
         if (empty($identity['_directoryIdentity']['required'])) {
-            // Without the feature, a conflict has no host when no MAC was
-            // free at first contact (#4507), or when the list is too long,
-            // which _resolve() answers the same way each time.
+            // Without the feature, a conflict has no host when the MACs tie
+            // (#4506), when no MAC was free at first contact (#4507), or when
+            // the list is too long, which _resolve() answers the same way
+            // each time.
             list($hostID, $reason) = self::_resolve($identity, $macs, (string)$Row->get('os'));
             if ($hostID < 1 && self::REASON_CONFLICT === $reason) {
                 return;

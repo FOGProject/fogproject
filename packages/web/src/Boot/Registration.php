@@ -20,6 +20,7 @@ use FOG\Auth\LoginRateLimit;
 use FOG\Base\FOGBase;
 use FOG\Base\SmbiosIdentity;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\MacTie;
 use FOG\Items\BootPin;
 use FOG\Items\Host;
 use FOG\Items\Image;
@@ -120,13 +121,37 @@ class Registration extends FOGBase
         if (!$check && '1' === filter_input(INPUT_POST, 'regsbnonce')) {
             header('Cache-Control: no-store');
         }
+        $settled = false;
         try {
-            $this->MACs = self::getHostItem(
-                false,
-                true,
-                true,
-                true
-            );
+            try {
+                $this->MACs = self::getHostItem(
+                    false,
+                    true,
+                    true,
+                    true,
+                    false,
+                    false,
+                    true
+                );
+            } catch (MacTie $tie) {
+                if (null !== $completion && $tie->additional) {
+                    // A completion makes no host and moves no MAC. Its own
+                    // rules find the host that the nonce belongs to, also a
+                    // new one with a generated MAC on shared adapters.
+                    $this->MACs = $tie->macs;
+                } else {
+                    $answer = $this->_macTieAnswer($tie);
+                    if ('' !== $answer) {
+                        throw new \Exception($answer);
+                    }
+                    // The MACs that hosts have stay with them.
+                    $this->MACs = $tie->free;
+                    $settled = true;
+                    if ($tie->proven) {
+                        $this->_newMachine = self::smbiosFromRequest();
+                    }
+                }
+            }
             $this->PriMAC = array_shift($this->MACs);
             /** @var Host|null $host */
             $host = self::$Host;
@@ -143,7 +168,16 @@ class Registration extends FOGBase
                     : '##refused';
                 return;
             }
-            if ($this->regExists($check)) {
+            // A settled tie is a new computer. regExists() would ask the
+            // hardware again, and could attach the free MACs to its host.
+            if ($settled) {
+                if (!$this->PriMAC) {
+                    $this->_useSyntheticMac(self::smbiosFromRequest());
+                }
+                if ($check) {
+                    throw new \Exception('#!ok');
+                }
+            } elseif ($this->regExists($check)) {
                 throw new \Exception();
             }
             $this->macsimple = strtolower(
@@ -192,6 +226,43 @@ class Registration extends FOGBase
                 echo "\n#!register-refused-v1\n";
             }
         }
+    }
+    /**
+     * The answer to a computer whose MAC addresses tie between hosts (#4506).
+     *
+     * A refusal, so no host is made and no MAC moves. When the hardware
+     * identity settles the tie, it is the answer that a known MAC gets. In
+     * enforce and register mode that host then gets the free MACs, when the
+     * first MAC is one of them: the attach of regExists().
+     *
+     * Empty when the computer is a new one on shared adapters. It then
+     * registers with $tie->free, or with a generated MAC when that is empty.
+     * The MACs that hosts have stay with them.
+     *
+     * @param MacTie $tie the tie
+     *
+     * @return string
+     */
+    private function _macTieAnswer(MacTie $tie): string
+    {
+        $smbios = self::smbiosFromRequest();
+        $hostID = HostManager::settleMacTie($tie, $smbios, 'registration');
+        if (null === $hostID) {
+            return '';
+        }
+        if ($hostID > 0) {
+            $mode = SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
+            if ($tie->firstIsFree() && SmbiosIdentity::enforces($mode)) {
+                $this->MACs = $tie->free;
+                $this->PriMAC = array_shift($this->MACs);
+                $this->_smbiosOutcome($mode, $smbios, $hostID, 0);
+            }
+            return sprintf(
+                _('This machine already registered as %s'),
+                (new Host($hostID))->get('name')
+            );
+        }
+        return implode(' ', MacTie::publicText());
     }
     /**
      * Emit a versioned acknowledgement only for an accepted registration.
@@ -269,8 +340,8 @@ class Registration extends FOGBase
         // regExists(), which can attach a previously unknown adapter.
         $smbios = self::smbiosFromRequest();
         $macHosts = MachineIdentity::macHostIDs([$this->PriMAC]);
-        $mode = self::getSetting('FOG_HOST_IDENTIFY_SMBIOS');
-        $smbiosID = in_array($mode, SmbiosIdentity::MODES, true)
+        $mode = SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
+        $smbiosID = 'off' !== $mode
             ? (int) HostManager::resolveHostBySmbios($smbios)
             : 0;
         $hostID = count($macHosts ?? []) === 1 ? (int) reset($macHosts) : 0;
@@ -357,12 +428,10 @@ class Registration extends FOGBase
         // it before the MAC costs one indexed query and lets a disagreement
         // be logged whichever way the MAC goes; SmbiosIdentity::
         // registrationAction() says what the answer is worth.
-        $mode = strtolower(
-            trim((string)self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))
-        );
+        $mode = SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
         $smbios = self::smbiosFromRequest();
         $smbiosID = 0;
-        if (in_array($mode, SmbiosIdentity::MODES, true)
+        if ('off' !== $mode
             && strlen(implode('', $smbios))
         ) {
             $smbiosID = (int)HostManager::resolveHostBySmbios($smbios);
@@ -635,9 +704,9 @@ class Registration extends FOGBase
         $this->_newMachine = $smbios;
     }
     /**
-     * Store the firmware of a machine registered by register mode's 'new'.
+     * Store the firmware of a machine that register mode proved to be new.
      *
-     * Its MAC belongs to another host. So only the firmware can find it.
+     * A MAC it uses belongs to another host. So the firmware must find it.
      * The next boot finds it by firmware. So does the inventory post that
      * FOS sends with the adapter's MAC after registration
      * (service/inventory.php).

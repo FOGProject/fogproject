@@ -183,30 +183,44 @@ foreach (['old' => false, 'dir' => true] as $path => $feature) {
     $kept();
 }
 
-// The additional MACs of two registered hosts. The legacy resolver finds no
-// host for them.
+// The additional MACs of two registered hosts. While they wait for approval
+// they name no host, so this is a new computer.
 $own = $mac();
 $dockA = $mac();
 $dockB = $mac();
 $a = enrollMacHost($pdo, 'two-a', 0, [$mac(), $dockA]);
 $b = enrollMacHost($pdo, 'two-b', 0, [$mac(), $dockB]);
+$pdo->exec("UPDATE `hostMAC` SET `hmPending` = 1 WHERE `hmMAC` IN ('$dockA', '$dockB')");
 $beforeA = $macsOf($a);
 $beforeB = $macsOf($b);
-list($poll, $fp) = enrollMacAgent('two-docks', [$own, $dockA, $dockB]);
+list($poll, $fp) = enrollMacAgent('two-wait', [$own, $dockA, $dockB]);
 $answer = $poll();
-$t->check("two hosts: pending as an unknown host (got: $answer)", $waiting('unknown-host') === $answer);
-$t->check('two hosts: each keeps its MAC', $beforeA === $macsOf($a) && $beforeB === $macsOf($b));
-$t->check('two hosts: the new host has its own MAC as primary', [$own => 'primary'] === $macsOf($row($fp)[0] ?? 0));
+$t->check("two hosts, MACs that wait: pending as an unknown host (got: $answer)", $waiting('unknown-host') === $answer);
+$t->check('two hosts, MACs that wait: each keeps its MAC', $beforeA === $macsOf($a) && $beforeB === $macsOf($b));
+$t->check('two hosts, MACs that wait: the new host has its own MAC as primary', [$own => 'primary'] === $macsOf($row($fp)[0] ?? 0));
 $lines = $kept();
 $t->check(
-    'two hosts: one log line names both MACs',
+    'two hosts, MACs that wait: one log line names both MACs',
     1 === count($lines) && false !== strpos($lines[0], $dockA) && false !== strpos($lines[0], $dockB)
 );
 $poll();
-$t->check('two hosts: the later poll moves nothing', $beforeA === $macsOf($a) && $beforeB === $macsOf($b));
+$t->check('two hosts, MACs that wait: the later poll moves nothing', $beforeA === $macsOf($a) && $beforeB === $macsOf($b));
 
-// The same with no MAC of its own. Both hosts were deployed just now, so the
-// deploy window is open, and the agent has a valid token.
+// Approved, they tie between the two hosts (#4506). An administrator decides,
+// also when one MAC is free. Both hosts were deployed just now, so the deploy
+// window is open, and the agent has a valid token.
+$pdo->exec("UPDATE `hostMAC` SET `hmPending` = 0 WHERE `hmMAC` IN ('$dockA', '$dockB')");
+$hosts = $hostCount();
+list($poll, $fp) = enrollMacAgent('two-docks', [$mac(), $dockA, $dockB], false, $token);
+foreach (['first contact', 'later poll'] as $when) {
+    $answer = $poll();
+    $t->check("two hosts tie, $when: a pending conflict (got: $answer)", $waiting('identity-conflict') === $answer);
+    $t->check("two hosts tie, $when: stored with no host", $conflict === $row($fp) && $hosts === $hostCount());
+    $t->check("two hosts tie, $when: each keeps its MAC", $beforeA === $macsOf($a) && $beforeB === $macsOf($b));
+    $t->check("two hosts tie, $when: the token is not spent", 5 === $tokenUses());
+}
+
+// The same with no MAC of its own.
 list($poll, $fp) = enrollMacAgent('two-none', [$dockA, $dockB], false, $token);
 $answer = $poll();
 $t->check("two hosts, none free: a pending conflict (got: $answer)", $waiting('identity-conflict') === $answer);
@@ -215,6 +229,56 @@ $t->check("two hosts, none free: the later poll is the same (got: $answer)", $wa
 $t->check('two hosts, none free: stored with no host', $conflict === $row($fp));
 $t->check('two hosts, none free: each keeps its MAC', $beforeA === $macsOf($a) && $beforeB === $macsOf($b));
 $t->check('two hosts, none free: the token is not spent', 5 === $tokenUses());
+
+// A pending host never settles a tie (#4506). Anybody can make one with the
+// public route, here with the serial of the next request. An agent with the
+// directory feature has a resolver that accepts pending hosts.
+foreach (['a tie' => 1, 'most of the MACs' => 2] as $what => $count) {
+    foreach (['old' => false, 'dir' => true] as $path => $feature) {
+        $name = "made-$path-$count";
+        $sent = 1 === $count ? [$mac()] : [$mac(), $mac()];
+        list($poll, $fp) = enrollMacAgent($name, $sent, $feature);
+        $poll();
+        $made = (int)($row($fp)[0] ?? 0);
+        $sent[] = $mac();
+        enrollMacHost($pdo, "reg-$path-$count", 0, [$sent[$count]]);
+        if ($feature || 1 === $count) {
+            list($poll, $fp) = enrollMacAgent($name, $sent, $feature, $token);
+            foreach (['first contact', 'later poll'] as $when) {
+                $answer = $poll();
+                $t->check("$path, pending host, $what, $when: a pending conflict (got: $answer)", $waiting('identity-conflict') === $answer);
+                $t->check("$path, pending host, $what, $when: stored with no host", $made > 0 && $conflict === $row($fp));
+                $t->check("$path, pending host, $what, $when: the token is not spent", 5 === $tokenUses());
+            }
+        }
+        // Approved by an administrator, the same host settles it.
+        $pdo->exec("UPDATE `hosts` SET `hostPending` = 0 WHERE `hostID` = $made");
+        list($poll, $fp) = enrollMacAgent($name, $sent, $feature);
+        $answer = $poll();
+        $t->check("$path, registered host, $what: it is the answer (got: $answer)", $waiting('known-host-no-agent') === $answer);
+        $t->check("$path, registered host, $what: stored with it", [$made, 'known-host-no-agent', 'pending'] === $row($fp));
+    }
+}
+
+// Not a tie: the stored serial of the registered host proves that it is another
+// machine, so its MAC is on a shared adapter (forum 18319). The pending host
+// that the hardware names is the answer, never the registered one.
+$sent = [$mac(), $mac()];
+list($poll, $fp) = enrollMacAgent('shared-dir', [$sent[0]], true);
+$poll();
+$made = (int)($row($fp)[0] ?? 0);
+$other = enrollMacHost($pdo, 'shared-owner', 0, [$sent[1]]);
+$pdo->exec("INSERT INTO `inventory` (`iHostID`, `iSysserial`) VALUES ($other, 'SER-another')");
+list($poll, $fp) = enrollMacAgent('shared-dir', $sent, true);
+foreach (['first contact', 'later poll'] as $when) {
+    $answer = $poll();
+    $t->check("dir, shared adapter, $when: pending for a known host (got: $answer)", $waiting('known-host-no-agent') === $answer);
+    $t->check("dir, shared adapter, $when: bound to the pending host", $made > 0 && [$made, 'known-host-no-agent', 'pending'] === $row($fp));
+    $t->check(
+        "dir, shared adapter, $when: no MAC moves",
+        [$sent[0] => 'primary'] === $macsOf($made) && [$sent[1] => 'primary'] === $macsOf($other)
+    );
+}
 
 // A MAC of a pending host, later in the list and first in the list.
 $dock = $mac();

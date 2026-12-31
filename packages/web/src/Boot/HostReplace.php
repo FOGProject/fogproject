@@ -20,6 +20,7 @@ use FOG\Auth\LoginRateLimit;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
 use FOG\Base\SmbiosIdentity;
+use FOG\Exception\MacTie;
 use FOG\Items\Host;
 use FOG\Items\Inventory;
 use FOG\Items\TaskType;
@@ -438,6 +439,10 @@ class HostReplace extends FOGBase
     {
         try {
             $macs = self::getHostItem(false, true, true, true);
+        } catch (MacTie $e) {
+            // The MACs are good. _assertMacsFree() names the one that
+            // another host owns.
+            $macs = self::$requestMacs;
         } catch (\Throwable $e) {
             $macs = [];
         }
