@@ -506,25 +506,58 @@ $pending = static function (string $serial = '') use ($pdo): void {
 $exists = static function (array $hw, string $mac = ADAPTER) use ($send): string {
     return trim($send('service/man.hostexists.php', array_map('base64_encode', ['mac' => $mac] + $hw))['body']);
 };
-foreach (['register', 'enforce'] as $mode) {
+// A pending row ties with an approved host, or outscores it, and then the
+// firmware names no host. In register mode, the host that register mode made
+// for this hardware is the one exception.
+const PENDING_MAC = '02:45:85:00:00:33';
+$madeFor = '02:' . implode(':', str_split(substr(md5(OTHER), 0, 10), 2));
+$approvedSecond = static function (string $mac) use ($pdo, $second): void {
+    $second();
+    $pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary, hmPending) VALUES (2, '$mac', '1', '0')");
+    $pdo->exec("INSERT INTO tasks (taskID, taskName, taskHostID, taskStateID, taskTypeID) VALUES (82, 'zz-second', 2, 1, 10)");
+};
+$menu = static function (string $mac, array $hw) use ($send): array {
+    return $send('service/ipxe/boot.php', ['arch' => 'x86_64', 'platform' => 'efi', 'mac0' => $mac] + $hw);
+};
+foreach (['register', 'enforce', 'log'] as $mode) {
     $setting->execute(['FOG_HOST_IDENTIFY_SMBIOS', $mode]);
     $reset($owner);
-    $second();
+    $approvedSecond('02:45:85:00:00:22');
     $pending();
-    // In enforce mode registration asks the firmware only for an unknown MAC.
-    $body = $exists($laptop, 'register' === $mode ? ADAPTER : UNKNOWN_MAC);
-    $t->check("$mode: a pending host makes no tie for an approved one [$body]", false !== strpos($body, 'zz-second'));
+    $body = $exists($laptop, UNKNOWN_MAC);
+    $t->check("$mode: a pending row ties with an approved host, so no host [$body]", '#!ok' === $body);
+    $reset($owner);
+    $approvedSecond('02:45:85:00:00:22');
+    $pending('SER-7');
+    $body = $exists(['sysuuid' => OTHER, 'sysserial' => 'SER-7'], UNKNOWN_MAC);
+    $t->check("$mode: a pending row outscores an approved one, so no host [$body]", '#!ok' === $body);
+    $reset($owner);
+    $approvedSecond($madeFor);
+    $pending();
+    $r = $menu(ADAPTER, $laptop);
+    $t->check(
+        "$mode: the host made for this hardware " . ('register' === $mode ? 'is found' : 'is not found') . ' beside a pending row',
+        ('register' === $mode) === (false !== strpos($r['body'], $madeFor))
+    );
+    // A copied UUID: the pending computer boots on its own MAC.
+    foreach (['no serial' => ['', $laptop], 'another serial' => ['SER-7', ['sysuuid' => OTHER, 'sysserial' => 'SER-7']]] as $label => list($serial, $hw)) {
+        $reset($owner);
+        $approvedSecond($madeFor);
+        $pending($serial);
+        $pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary, hmPending) VALUES (3, '" . PENDING_MAC . "', '1', '0')");
+        $r = $menu(PENDING_MAC, $hw);
+        $t->check(
+            "$mode, $label: the pending computer on its own MAC does not get the task of the other [" . substr($r['log'], -200) . ']',
+            0 === strpos($r['body'], '#!ipxe') && false === strpos($r['body'], $madeFor) && false === strpos($r['body'], 'zz-second')
+        );
+        $body = $exists($hw, PENDING_MAC);
+        $t->check(
+            "$mode, $label: nor its record or a MAC on it [$body]",
+            false === strpos($body, 'zz-second')
+            && 1 === (int)$pdo->query('SELECT COUNT(*) FROM hostMAC WHERE hmHostID = 2')->fetchColumn()
+        );
+    }
 }
-$setting->execute(['FOG_HOST_IDENTIFY_SMBIOS', 'enforce']);
-$reset($owner);
-$pending();
-$body = $exists($laptop, UNKNOWN_MAC);
-$t->check("enforce: a pending host is not chosen [$body]", '#!ok' === $body);
-$reset($owner);
-$second();
-$pending('SER-7');
-$body = $exists(['sysuuid' => OTHER, 'sysserial' => 'SER-7'], UNKNOWN_MAC);
-$t->check("enforce: a pending host does not outscore an approved one [$body]", false !== strpos($body, 'zz-second'));
 $setting->execute(['FOG_HOST_IDENTIFY_SMBIOS', 'register']);
 $reset($owner);
 $pending();
