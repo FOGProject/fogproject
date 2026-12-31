@@ -453,7 +453,8 @@ class Problem
             }
             // The answer names this request, so the log must hold it too
             // (#4543). A caller that gave no cause may not have logged one.
-            if (null === $detail && !self::$_logged) {
+            // Only for 500: anybody can send an unmatched method (501).
+            if (500 === $status && null === $detail && !self::$_logged) {
                 self::logInternal('The request failed and gave no cause');
             } elseif (null !== $detail
                 && self::genericText() !== $detail

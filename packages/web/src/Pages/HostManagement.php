@@ -29,6 +29,7 @@ use FOG\Base\FOGPage;
 use FOG\Boot\SecureBootState;
 use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
+use FOG\Exception\ServerFault;
 use FOG\Items\Architecture;
 use FOG\Items\Group;
 use FOG\Items\Host;
@@ -9261,7 +9262,8 @@ class HostManagement extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
-            $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            // A failed write of a new group or of its site is a 500 (#4543).
+            $code = self::failureCode($e, $e instanceof ServerFault);
             $msg = json_encode(
                 [
                     'error' => $e->getMessage(),

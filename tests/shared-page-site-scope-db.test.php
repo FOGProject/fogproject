@@ -513,7 +513,8 @@ $got = $ask(2, HostManagement::class, 'saveGroup', [
     'open' => ['host', 'saveGroup', null, null], 'post' => ['action' => 'add'],
     'lists' => ['hosts' => ['1'], 'groups' => [], 'groups_new' => ['fresh']], 'fail' => 'INTO `siteGroupMembers`',
 ]);
-$is('member: a typed group whose site is not stored is refused', 400, $got['status'], $got['body']);
+// A failed write is the server's fault (#4543).
+$is('member: a typed group whose site is not stored answers 500', 500, $got['status'], $got['body']);
 $is('... and nothing is made', ['0'], $rows($groupCount));
 
 // --- 8. DHCP reservations --------------------------------------------------

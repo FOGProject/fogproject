@@ -8,7 +8,7 @@
  *
  * - a bare 500 writes one line, with the id of the answer's `instance`;
  * - a request that already logged its cause gets no second line;
- * - a 4xx writes nothing.
+ * - a 4xx, a 501 and a 503 write nothing.
  *
  * Usage: php tests/problem-bare-5xx-is-logged.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -59,9 +59,11 @@ pblTake($log);
 Problem::build(500, false);
 $t->check('a request with a logged cause gets no second line', '' === pblTake($log));
 
-Problem::reset();
-Problem::build(404, false);
-$t->check('a 4xx writes nothing', '' === pblTake($log));
+foreach ([404, 501, 503] as $status) {
+    Problem::reset();
+    Problem::build($status, false);
+    $t->check("a bare $status writes nothing", '' === pblTake($log));
+}
 
 unlink($log);
 $t->finish();

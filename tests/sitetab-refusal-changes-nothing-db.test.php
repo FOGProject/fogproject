@@ -26,6 +26,7 @@
  * - the answer of a failed insert, on the Site tab and on a create form, is
  *   sent by the real jsonSend() and carries code server.internal and the
  *   `instance` of the request id that its log line has (#4543);
+ * - a group that the host list cannot write answers 500, not 400 (#4543);
  * - a create post naming a deleted site (user, group, usergroup) creates
  *   nothing and leaves no membership row, and a retry with a real site works.
  *   The host create form has no Site field, so it has no such path.
@@ -52,6 +53,7 @@ if (!getenv('FOG_TEST_DSN')) {
 require_once __DIR__ . '/lib/edit-field-db.php';
 // siteTabPost() reads its request in FOG\Base, the page classes in FOG\Pages.
 require_once __DIR__ . '/lib/filter-input-fixture.php';
+require_once __DIR__ . '/lib/pages-filter-input-array-fixture.php';
 // The framework is booted before the page classes below extend its classes.
 // The child binds to the parent's database further down.
 $pdo = null;
@@ -189,6 +191,28 @@ function stpEditPost($node, array $case, $site)
     return ['status' => 0, 'msg' => ''];
 }
 
+/**
+ * Post the host list's "add to a new group" window.
+ *
+ * @param string $name the new group's name
+ *
+ * @return array as stpEditPost()
+ */
+function stpHostGroupPost($name)
+{
+    efdRequest('host', 'saveGroup', []);
+    $GLOBALS['filter_input_array_fixture'] = ['groups' => [], 'hosts' => ['1'], 'groups_new' => [$name]];
+    try {
+        (new StpHostPage())->saveGroup();
+    } catch (EfdSent $sent) {
+        return [
+            'status' => (int)$sent->status,
+            'msg' => (string)($sent->body['error'] ?? $sent->body['msg'] ?? ''),
+        ];
+    }
+    return ['status' => 0, 'msg' => ''];
+}
+
 // Child: bind to the parent's scratch database, open an audit row for the
 // "request", post the Site tab and print the answer. A child that prints no
 // marker ended the process with exit, which is the router answering inside
@@ -226,7 +250,9 @@ if (false !== getenv('STP_CHILD_DB')) {
         exit(1);
     }
     // Through editPost(), so the answer is the one the browser gets.
-    $answer = stpEditPost($node, $cases[$node], (string)getenv('STP_CHILD_SITE'));
+    $answer = 'hostgroup' === $node
+        ? stpHostGroupPost('stpfromhost')
+        : stpEditPost($node, $cases[$node], (string)getenv('STP_CHILD_SITE'));
     echo STP_MARKER . json_encode($answer) . "\n";
     FogTestHarness::verdict(0);
 }
@@ -486,6 +512,14 @@ foreach (['edit' => 'Site tab', 'create' => 'create form'] as $mode => $what) {
         $logged && 'urn:fog:request:' . $m[1] === ($body['instance'] ?? null)
     );
 }
+
+// --- A group the host list cannot write is the server's fault (#4543). ---
+$r = stpPostWithTrigger($pdo, 'hostgroup', ['', '', 'groups'], '', 'INSERT');
+$t->check(
+    "host list: a failed group insert answers its failure text [{$r['msg']}]",
+    false !== strpos($r['msg'], 'stpfromhost')
+);
+$t->check("host list: a failed group insert answers 500 [{$r['status']}]", 500 === $r['status']);
 
 // --- A create post naming a deleted site creates nothing. ---
 // node => [page class, member table, member object column, object table, id column, name column, post fields]
