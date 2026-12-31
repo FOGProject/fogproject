@@ -1963,6 +1963,8 @@ final class RouteRead extends FOGBase
                             $sn = $groupFor($row['ngID'])
                                 ->getMasterStorageNode();
                         } catch (\Exception $e) {
+                            // A group with no nodes has no master, and the
+                            // list must still show the group.
                             $sn = new StorageNode();
                         }
                         // embed(), not getter(): this is a nested entity on

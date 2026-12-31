@@ -520,6 +520,7 @@ class PostDownloadManagement extends FOGPage
         try {
             return self::toDisplay((string)$time)->format(self::displayFormat('datetime'));
         } catch (\Throwable $e) {
+            // One time that does not parse must not hide the whole history.
             return (string)$time;
         }
     }
