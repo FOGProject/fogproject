@@ -508,6 +508,7 @@ final class RouteRead extends FOGBase
             if ('task' === $classname) {
                 unset(
                     $tmpcolumns['archiveGeneration'],
+                    $tmpcolumns['imageScriptPlan'],
                     $tmpcolumns['firmwareBySetting'],
                     $tmpcolumns['firmwareStage']
                 );
