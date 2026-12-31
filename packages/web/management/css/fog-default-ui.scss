@@ -2405,7 +2405,6 @@ div.dts div.dt-scroll-body:has(tr.child) {
   }
 }
 
-<<<<<<< HEAD
 // The screen of FOS (#4012): a console, so it is dark in both themes.
 .fos-screen {
   width: max-content;
@@ -2455,11 +2454,7 @@ div.dts div.dt-scroll-body:has(tr.child) {
   max-width: min(75rem, 95vw);
 }
 
-// The Progress column holds the bar and all of
-// "00:12:34 / 00:05:10 12.34 GiB of 45.67 GiB (7.89 GiB/min)" (#3973).
-=======
 // The Progress column holds the bar and its percentage.
->>>>>>> feat/task-progress-columns
 // !important: fogFastResizeAuto() sets min-width 0 on the cells it measures.
 @media (min-width: 768px) {
   .fog-task-progress-col {
