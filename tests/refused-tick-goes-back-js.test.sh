@@ -38,6 +38,7 @@ const load = ({ address, script, body, table, inputs }) => {
       on: (name, listener) => { if (name === 'draw') { list.drawn.push(listener); } return list; },
       draw: () => list,
       search: () => list,
+      table: () => ({ container: () => win.document.createElement('div') }),
       rows: () => ({ count: () => 0, deselect: () => {}, ids: () => ({ toArray: () => [] }) }),
     };
     lists[id] = list;
@@ -46,12 +47,16 @@ const load = ({ address, script, body, table, inputs }) => {
   win.Pace.track = (send) => send();
   win.Pace.ignore = (send) => send();
   $.notifyFromAPI = () => {};
+  $.fogLoadNotices = () => {};
   $.ajax = (url, options) => { requests.push(options || url); };
   $.fn.registerTable = function() { return makeList(this.attr('id')); };
+  $.fn.dataTable = { render: { text: () => ({}) } };
   $.registerAssociationTab = (options) => makeList(options.slug);
   ['inputmask', 'slider', 'tooltip', 'select2', 'modal', 'cron'].forEach((name) => {
     $.fn[name] = function() { return this; };
   });
+  // The settings page of 1.9 calls this one, which every page loads.
+  win.eval(fs.readFileSync('packages/web/management/js/fog/fog.conditional.fields.js', 'utf8'));
   win.eval(fs.readFileSync('packages/web/management/js/fog/' + script, 'utf8'));
   if (table) {
     $('#' + table).html('<tbody><tr><td>' + inputs + '</td></tr></tbody>');

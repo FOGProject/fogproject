@@ -56,6 +56,16 @@ $manifest = include $manifestFile;
 
 $t = new FogChecks();
 
+// The generator keeps only the tables that it finds in the schema steps. One that
+// it does not find is gone after the next run, and its step has no statement.
+$root = dirname(__DIR__);
+$source = (string)file_get_contents($root . '/bin/schema-manifest.php');
+$start = strpos($source, "\nfunction declaredTables(");
+$body = substr($source, (int)$start, strpos($source, "\n}\n", (int)$start) + 2 - (int)$start);
+$declared = eval('return ' . str_replace('function declaredTables(', 'function (', trim($body)) . ';');
+$lost = array_udiff(array_keys($manifest['tables']), $declared($root . '/packages/web'), 'strcasecmp');
+$t->check('the generator finds every table of the manifest: ' . implode(', ', $lost), [] === $lost);
+
 /**
  * The column definitions a single-line CREATE TABLE declares.
  *

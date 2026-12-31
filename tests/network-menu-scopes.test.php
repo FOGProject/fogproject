@@ -452,6 +452,37 @@ $t->check('a managed entry shows the field disabled', false !== strpos($tagOf($h
 $t->check('a managed entry says its profile decides, escaped', false !== strpos($html, 'The networks of registration profile Lab &lt;A&gt; decide where this entry shows.') && false === strpos($html, 'Lab <A>'));
 $world->owners = [];
 
+// ---- D2: a site with no network limits nothing, and never opens an entry ------
+// #3688. Scope 3 is a site that hosts are pinned to by hand: NULL in both
+// columns. No writer stores it as a limit. If a row says so anyway, the entry
+// is hidden from everyone, never shown to everyone.
+$staffScopes = $world->scopes;
+$world->scopes[] = $scopeRow(3, null, null);
+$world->limits = [[11, 3], [12, 1], [12, 3], [21, 3]];
+foreach (['10.9.8.40', '10.9.9.40', '203.0.113.5', '0.0.0.0', '::', '2001:db8::1', '::ffff:0.0.0.0', ''] as $from) {
+    foreach ([false, true] as $known) {
+        $who = ($known ? 'a registered host' : 'an unregistered host') . " at '$from'";
+        $t->check("no network: an entry limited only to it is hidden from $who", !$shows('staff.entry', $from, $known));
+        $t->check("no network: a submenu asked for by id is refused to $who", false !== strpos($asked(21, $from, $known), $refused));
+        $t->check("no network: an open entry still shows to $who", $shows('open.entry', $from, $known));
+    }
+}
+$t->check(
+    'no network: an entry that is also limited to staff shows in staff only',
+    $shows('both.entry', '10.9.8.40') && !$shows('both.entry', '10.9.9.40')
+);
+$world->writes = [];
+$t->check('a save that names it is refused', false !== strpos((string)$post(10, ['3']), 'A site with no network cannot limit a menu entry.'));
+$t->check('a save that names it beside a network is refused', null !== $post(10, ['1', '3']));
+$t->check('the refused saves wrote nothing', [] === $now()->writes && [] === $limitOf(10));
+$t->check('it is no choice for an entry that does not name it', false === strpos($netOptions($render(10)), 'value="3"'));
+$t->check(
+    'a stored one stays selected in the form, so a save can not empty the list unseen',
+    1 === preg_match('/value="3" selected>Net &lt;3&gt; \(no network\)</', $netOptions($render(11)))
+);
+$world->scopes = $staffScopes;
+$world->limits = [[11, 1], [12, 1], [12, 2], [21, 1]];
+
 // ---- E: a clone is limited to the same networks ------------------------------
 $world->writes = [];
 $world->audits = [];
@@ -599,17 +630,18 @@ $body = implode('', array_slice(
 $t->check('menuLimits() has no LIMIT, which would cut a limited entry loose', false === strpos($body, 'LIMIT'));
 
 // ---- H: the Networks column of the menu grid -----------------------------------
-$route = new \ReflectionClass('FOG\Router\Route');
+$route = new \ReflectionClass('FOG\Router\RouteRead');
+$scope = new \FOG\Router\ReadScope();
 $prime = $route->getMethod('_primeMenuNetworks');
 $prime->setAccessible(true);
 $cell = $route->getMethod('_menuNetworks');
 $cell->setAccessible(true);
-$prime->invoke(null, [10, 12, 0, 'x']);
-$t->check('the grid column names every network of a limited entry, in one query', ['Net <1>', 'Net <2>'] === $cell->invoke(null, ['pxeID' => 12]));
-$t->check('the grid column is empty for an entry shown on every network', [] === $cell->invoke(null, ['pxeID' => 10]));
-$t->check('the grid column is empty for a row with no id', [] === $cell->invoke(null, []));
+$prime->invoke(null, $scope, [10, 12, 0, 'x']);
+$t->check('the grid column names every network of a limited entry, in one query', ['Net <1>', 'Net <2>'] === $cell->invoke(null, $scope, ['pxeID' => 12]));
+$t->check('the grid column is empty for an entry shown on every network', [] === $cell->invoke(null, $scope, ['pxeID' => 10]));
+$t->check('the grid column is empty for a row with no id', [] === $cell->invoke(null, $scope, []));
 $before = count($db->log);
-$prime->invoke(null, [11, 12, 21]);
+$prime->invoke(null, $scope, [11, 12, 21]);
 $t->check('priming a page runs ONE statement', 1 === count($db->log) - $before);
 
 $t->finish();

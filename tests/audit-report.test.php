@@ -46,6 +46,10 @@ $code = FogReportWiring::check(
     'auditreport-table'
 );
 FogReportWiring::checkSql($t, 'FOG\Audit\AuditStats');
+FogReportWiring::checkGraphs($t, $db, 'Audit_Report', static function ($start, $end, $graph) {
+    AuditStats::events($start, $end, '', $graph);
+});
+FogReportWiring::checkTiles($t, 'Audit_Report', ['denied', 'failed'], ['FOG\Audit\AuditStats', '_eventsSql']);
 
 /*
  * 1. The counting rules stay in AuditStats.

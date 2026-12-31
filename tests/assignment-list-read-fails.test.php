@@ -360,9 +360,10 @@ foreach (['printer', 'software'] as $type) {
 }
 // How many statements each one runs with a row on every tier. A lower number
 // means a fixture row went missing, and a read below was never failed.
+// Every list with bundles also reads the grants of the hardware model (#3178).
 $statements = [
-    'resolveSnapins' => 7, 'resolveSoftware' => 8, 'resolveSoftwareDetail' => 8,
-    'resolvePrinters' => 7, 'resolveModules' => 4, 'resolvePowerManagement' => 4,
+    'resolveSnapins' => 8, 'resolveSoftware' => 9, 'resolveSoftwareDetail' => 9,
+    'resolvePrinters' => 8, 'resolveModules' => 4, 'resolvePowerManagement' => 4,
     'exists(printer)' => 1, 'exists(software)' => 1
 ];
 foreach ($reads as $name => $read) {

@@ -47,6 +47,7 @@ use FOG\Reports\Hardware_Report;
 use FOG\Reports\History_Report;
 use FOG\Reports\Imaging_Report;
 use FOG\Reports\Installed_Software;
+use FOG\Reports\Performance_Report;
 use FOG\Reports\Printer_Deployment;
 use FOG\Reports\Run_History;
 use FOG\Reports\Snapin_Report;
@@ -86,7 +87,7 @@ function traSeed(\PDO $pdo, $sites = true)
     foreach ([
         'images', 'snapins', 'snapinJobs', 'snapinTasks', 'multicastSessions', 'multicastSessionsAssoc',
         'auditLog', 'auditChange', 'history', 'hostSoftware', 'hostUserSession', 'hostDirectory', 'apiTokens',
-        'architectures', 'networkReservations',
+        'architectures', 'networkReservations', 'hostPerfTests',
     ] as $table) {
         $pdo->exec("DELETE FROM `$table`");
     }
@@ -103,6 +104,7 @@ function traSeed(\PDO $pdo, $sites = true)
         'UPDATE `hosts` SET `hostImage` = 1, `hostArchID` = 1 WHERE `hostID` IN (1, 2)',
         "UPDATE `inventory` SET `iSysman` = IF(`iHostID` = 1, 'acme', 'south-make'), `iCreateDate` = $when",
         "UPDATE `softwareStatus` SET `sstChecked` = $when",
+        "INSERT INTO `hostPerfTests` (`hptHostID`, `hptDateTime`, `hptDiskMBps`) VALUES (1, $when, 500), (2, $when, 500)",
         // Tasks 11, 12 and 13 have ended. 13 has no host.
         'INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskStateID`, `taskTypeID`) VALUES '
             . "(11, 'n-done', 1, 4, 1), (12, 'south-done', 2, 4, 1), (13, 'south-none', NULL, 4, 1), "
@@ -244,9 +246,9 @@ $south = static function (array $got) {
 $tail = static function (array $got) {
     return ' ' . $got['status'] . ' ' . substr($got['body'], 0, 160);
 };
-// The value of a tile, by its label.
+// The value of a tile, by its label, which can be a link.
 $tile = static function (array $got, $label) {
-    return preg_match('~<h3 class="mb-0"[^>]*>([^<]*)</h3><p[^>]*>' . preg_quote($label, '~') . '</p>~', $got['body'], $m)
+    return preg_match('~<h3 class="mb-0"[^>]*>([^<]*)</h3><p[^>]*>(?:<a [^>]*>)?' . preg_quote($label, '~') . '</~', $got['body'], $m)
         ? $m[1]
         : null;
 };
@@ -294,12 +296,13 @@ $reports = [
     'hardware' => [Hardware_Report::class, 1], 'client authentication' => [Client_Authentication::class, 3],
     'directory membership' => [Directory_Membership::class, 3], 'installed software' => [Installed_Software::class, 1],
     'printer deployment' => [Printer_Deployment::class, 3], 'software' => [Software_Report::class, 1],
-    'user sessions' => [User_Sessions::class, 1],
+    'user sessions' => [User_Sessions::class, 1], 'performance' => [Performance_Report::class, 1],
 ];
 // Tiles: report => [label, everyone, north].
 $tiles = [
     'fleet' => ['Hosts', 6, 3], 'imaging' => ['Imaging runs', 5, 2], 'snapin' => ['Snapin runs', 2, 1],
     'audit' => ['Events', count($everyAudit), 12], 'hardware' => ['Inventoried', 2, 1],
+    'performance' => ['Computers tested', 2, 1],
 ];
 $badges = ['active' => 'the active tasks', 'multicast' => 'the multicast tasks', 'snapins' => 'the snapin tasks'];
 $chartTotal = static function (array $got) {
@@ -516,9 +519,9 @@ foreach ($ways as $who => $way) {
         traSeed($pdo);
         foreach ([
             $way,
-            "UPDATE `users` SET `uAllowAPI` = 1, `uAPIToken` = 'usertoken' WHERE `uId` = 1",
+            "UPDATE `users` SET `uAllowAPI` = 1, `uAPIToken` = 'sha256:" . hash('sha256', 'usertoken') . "' WHERE `uId` = 1",
             'REPLACE INTO `globalSettings` (`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) VALUES '
-                . "('FOG_API_ENABLED', '', '1', ''), ('FOG_API_TOKEN', '', 'servertoken', ''), ('FOG_WEB_ROOT', '', '/fog/', '')",
+                . "('FOG_API_ENABLED', '', '1', ''), ('FOG_API_TOKEN', '', 'sha256:" . hash('sha256', 'servertoken') . "', ''), ('FOG_WEB_ROOT', '', '/fog/', '')",
             // 8 is of the south and has a south host.
             "INSERT INTO `multicastSessions` (`msID`, `msName`, `msState`, `msNFSGroupID`, `msSiteID`) VALUES (8, 'south-host', 1, 1, 11)",
             'INSERT INTO `tasks` (`taskID`, `taskHostID`, `taskStateID`, `taskTypeID`) VALUES (18, 2, 1, 8)',

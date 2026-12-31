@@ -219,6 +219,12 @@ class StubTask extends StubModel
      */
     public static $saves = 0;
     /**
+     * What save() returns: a scenario sets false to make a save fail.
+     *
+     * @var bool
+     */
+    public static $saveResult = true;
+    /**
      * Counts the save; there is still no database.
      *
      * @return bool
@@ -226,7 +232,7 @@ class StubTask extends StubModel
     public function save()
     {
         self::$saves++;
-        return true;
+        return self::$saveResult;
     }
     /**
      * Whether this is a snapin-only tasking.
@@ -275,7 +281,7 @@ class StubTask extends StubModel
     /**
      * Returns the image being deployed or captured.
      *
-     * @return Image
+     * @return BootMenuImageStub
      */
     public function getImage()
     {
@@ -283,9 +289,9 @@ class StubTask extends StubModel
         // task loads its image by that column.
         $imageID = $this->data['imageID'] ?? null;
         if (null !== $imageID && isset(Route::$rows['imagesbyid'][$imageID])) {
-            return new Image($imageID);
+            return new BootMenuImageStub($imageID);
         }
-        return new Image((array)($this->data['image'] ?? []));
+        return new BootMenuImageStub((array)($this->data['image'] ?? []));
     }
     /**
      * Returns the node the task records: the one its storagenodeID names.
@@ -296,6 +302,14 @@ class StubTask extends StubModel
     {
         return new StorageNode($this->get('storagenodeID'));
     }
+}
+
+/**
+ * The Task that the menu makes itself: falseTasking() hands an unsaved one
+ * that holds the node to the transport test (#3576).
+ */
+class Task extends StubTask
+{
 }
 
 /**
@@ -312,9 +326,11 @@ class TaskType extends StubModel
      * them.
      */
     const DEPLOY = 1;
+    const CAPTURE = 2;
     const DEBUG = 3;
     const MEMTEST = 4;
     const MULTICAST = 8;
+    const DEPLOY_NO_SNAPINS = 17;
     const FIRMWARE_INVENTORY = 29;
     const FIRMWARE_UPDATE = 30;
     const DBX_UPDATE = 32;
@@ -334,6 +350,7 @@ class TaskType extends StubModel
     {
         parent::__construct($data);
         if (is_int($data) && isset(self::$_names[$data])) {
+            $this->data['id'] = $data;
             $this->data['name'] = self::$_names[$data];
         }
     }
@@ -398,7 +415,7 @@ class TaskType extends StubModel
 /**
  * Image stub, with the two type lookups getTasking() chains through.
  */
-class Image extends StubModel
+class BootMenuImageStub extends StubModel
 {
     /**
      * Instantiates the image from its fields, or from an id a scenario named
@@ -507,6 +524,8 @@ class Image extends StubModel
     }
 }
 
+class_alias(BootMenuImageStub::class, 'FOG\\Items\\Image');
+
 /**
  * Storage group stub.
  *
@@ -588,6 +607,16 @@ class StorageGroup extends StubModel
         $ids = self::$eligible[(int)$this->get('id')] ?? [];
         return in_array($nodeID, $ids, true) ? new StorageNode($nodeID) : null;
     }
+    /** @var int[] The nodes that a hook got from a pick without the image. */
+    public static $groupPicks = [];
+    /** The rule is tests/deploy-pool-admission-db.test.php's. */
+    public static function repick($node, int $imageID)
+    {
+        $id = (int)$node->get('id');
+        return !in_array($id, self::$groupPicks, true) || StoragePaths::servableNodes($imageID, [$id])
+            ? $node
+            : (new self($node->getStorageGroup()->get('id')))->getOptimalStorageNode($imageID);
+    }
     /**
      * The node a deploy reads from.
      *
@@ -597,7 +626,33 @@ class StorageGroup extends StubModel
     {
         self::$picked[] = 'optimal:' . (null === $imageID ? 'none' : $imageID)
             . '@group' . (int)$this->get('id');
+        if (null !== $imageID && null !== self::$optimalRefusal) {
+            throw new \FOG\Exception\DeployRefused(self::$optimalRefusal);
+        }
         return new StorageNode(1);
+    }
+    /**
+     * The refusal getOptimalStorageNode() throws for a deploy, as Require
+     * Verified does when no node of the group is verified (#3323); null
+     * picks node 1.
+     *
+     * @var string|null
+     */
+    public static $optimalRefusal = null;
+    /**
+     * The deploy node ids of every group.
+     *
+     * @var int[]
+     */
+    public static $deployNodes = [1];
+    /**
+     * The nodes a deploy may read from.
+     *
+     * @return int[]
+     */
+    public function deployNodeIDs()
+    {
+        return self::$deployNodes;
     }
     /**
      * The node a capture writes to.
@@ -719,6 +774,26 @@ class VerifyDb extends \VerifiedSetDb
      */
     public static $firmwareManual = 0;
     /**
+     * Whether ContentToken::nodeOffer()'s verified-copy read throws.
+     *
+     * @var bool
+     */
+    public static $offerThrows = false;
+    /** @var int[] Nodes for which the open verification query finds work. */
+    public static $openVerifyNodes = [];
+    /**
+     * How many model images are offered (#3584).
+     *
+     * @var int
+     */
+    public static $modelImages = 0;
+    /**
+     * The one value of the last count query, or null.
+     *
+     * @var int|null
+     */
+    private $_count = null;
+    /**
      * Answers a firmwareDecision query and the model policy query itself;
      * any other goes to the policy.
      *
@@ -730,6 +805,11 @@ class VerifyDb extends \VerifiedSetDb
      */
     public function query($sql, $flags = [], $binds = [])
     {
+        $this->_count = null;
+        if (false !== strpos((string)$sql, '`hardwareModelImageAssoc`')) {
+            $this->_count = self::$modelImages;
+            return $this;
+        }
         if (false !== strpos((string)$sql, '`hwmFirmwarePolicy`')) {
             if (self::$firmwarePolicyThrows) {
                 throw new \PDOException('policy read failed');
@@ -745,17 +825,139 @@ class VerifyDb extends \VerifiedSetDb
             $this->_firmware = self::$firmwareRows;
             return $this;
         }
+        // ContentToken::nodeOffer()'s verified-copy read for one node
+        // (#3029 U2): a row when the node is in `$verified`. `$offerThrows`
+        // makes the read fail.
+        if (array_key_exists(':node', (array)$binds)
+            && false !== strpos((string)$sql, '`imageVerifications`')
+        ) {
+            if (self::$offerThrows) {
+                throw new \PDOException('verification read failed');
+            }
+            $nodes = isset($binds[':pending']) ? self::$openVerifyNodes : self::$verified;
+            $this->_firmware = in_array((int)$binds[':node'], array_map('intval', $nodes), true)
+                ? [['ivID' => 1]]
+                : [];
+            return $this;
+        }
         $this->_firmware = null;
         return parent::query($sql, $flags, $binds);
     }
     /**
      * The rows of the last query.
      *
-     * @return array
+     * @return array|int
      */
     public function get()
     {
+        if (null !== $this->_count) {
+            return $this->_count;
+        }
         return null !== $this->_firmware ? $this->_firmware : parent::get();
+    }
+    /**
+     * The PDO handle, for the reads of the hardware models (#4477).
+     *
+     * @return ModelCatalogLink
+     */
+    public function link()
+    {
+        return new ModelCatalogLink();
+    }
+}
+/**
+ * Answers the hardware model reads with the rows of a scenario (#4477). It is
+ * the handle and the statement in one, and it knows the hardware tables only.
+ */
+class ModelCatalogLink
+{
+    /**
+     * The rows, by table.
+     *
+     * @var array
+     */
+    public static $tables = [];
+    /**
+     * Whether a read fails.
+     *
+     * @var bool
+     */
+    public static $throws = false;
+    /**
+     * The table of each read, in order.
+     *
+     * @var string[]
+     */
+    public static $reads = [];
+    /**
+     * The faults that the render logged.
+     *
+     * @var string[]
+     */
+    public static $faults = [];
+    /**
+     * The rows of this statement.
+     *
+     * @var array
+     */
+    private $_rows = [];
+    /**
+     * Prepares a read.
+     *
+     * @param string $sql the SELECT
+     *
+     * @throws \Exception on another read, or when the scenario asks for it
+     *
+     * @return self
+     */
+    public function prepare($sql)
+    {
+        if (self::$throws) {
+            throw new \PDOException('model read failed');
+        }
+        if (1 !== preg_match('/ FROM `(hardware(?:Models|ModelRules|Manufacturers|ManufacturerAliases))`/', $sql, $m)) {
+            throw new \Exception("harness: no fixture for the read: $sql");
+        }
+        self::$reads[] = $m[1];
+        $this->_rows = (array)(self::$tables[$m[1]] ?? []);
+        if (false !== strpos($sql, '`hwmIpxeDriver` = 1')) {
+            $this->_rows = array_values(array_filter($this->_rows, static function (array $row): bool {
+                return 1 === $row['hwmIpxeDriver'];
+            }));
+        }
+        return $this;
+    }
+    /**
+     * Runs the read.
+     *
+     * @return bool
+     */
+    public function execute()
+    {
+        return true;
+    }
+    /**
+     * The rows: whole, or the first column of each.
+     *
+     * @param int $mode a PDO fetch mode
+     *
+     * @return array
+     */
+    public function fetchAll($mode)
+    {
+        return \PDO::FETCH_COLUMN === $mode
+            ? array_map(static function (array $row) {
+                return reset($row);
+            }, $this->_rows)
+            : $this->_rows;
+    }
+    /**
+     * Ends the read.
+     *
+     * @return void
+     */
+    public function closeCursor()
+    {
     }
 }
 /**
@@ -820,8 +1022,43 @@ class SiteChildLedger
 /**
  * Multicast session stub.
  */
-class MulticastSession extends StubModel
+class MulticastSession extends StubModel implements \JsonSerializable
 {
+    public function archiveGeneration(): ?int
+    {
+        return $this->data['archiveGeneration'] ?? null;
+    }
+
+    /**
+     * The fields, so that a printed task argument names its session.
+     *
+     * @return array
+     */
+    #[\ReturnTypeWillChange]
+    public function jsonSerialize()
+    {
+        return $this->data;
+    }
+
+    /**
+     * The scenario's archived sessions of one name.
+     *
+     * @param string $name the name
+     *
+     * @return MulticastSession[]
+     */
+    public static function liveArchivedByName(string $name): array
+    {
+        $found = [];
+        foreach (Route::getList('multicastsession', ['name' => $name]) as $row) {
+            $session = new self($row->id);
+            if (null !== $session->archiveGeneration()) {
+                $found[] = $session;
+            }
+        }
+        return $found;
+    }
+
     /**
      * Instantiates the session from its fields, or from the msID of a fixture
      * association row.
@@ -841,6 +1078,7 @@ class MulticastSession extends StubModel
                         'family' => $assoc->family ?? 0,
                         'name' => $assoc->name ?? '',
                         'imageRow' => (array)($assoc->imageRow ?? []),
+                        'archiveGeneration' => $assoc->archiveGeneration ?? null,
                     ] + SiteChildLedger::siteFields((array)$assoc);
                     break;
                 }
@@ -902,6 +1140,23 @@ class MulticastSession extends StubModel
     public function isPinned(): bool
     {
         return (int)$this->get('nodeID') > 0;
+    }
+    /**
+     * Does the session run without the rendezvous address? The real rule.
+     *
+     * @return bool
+     */
+    public function skipsRendezvous(): bool
+    {
+        if (!$this->isPinned()) {
+            return false;
+        }
+        if ((int)$this->get('parentID') > 0) {
+            return true;
+        }
+        $Node = new StorageNode((int)$this->get('nodeID'));
+        return 1 !== (int)$Node->get('isMaster')
+            || (int)$Node->get('storagegroupID') !== (int)$this->get('storagegroupID');
     }
     /**
      * The nodes that hold a child (#2892).
@@ -1000,7 +1255,7 @@ class MulticastSession extends StubModel
     /**
      * The image the session streams, from the scenario's image fields.
      *
-     * @return Image
+     * @return BootMenuImageStub
      */
     public function getImage()
     {
@@ -1064,6 +1319,17 @@ class NodeAddress
  */
 class StubHost extends StubModel
 {
+    const MAINTENANCE_ENABLED = 'FOG_FIRMWARE_MAINTENANCE_HOSTS';
+    public function isMaintenanceOnly(): bool
+    {
+        return !empty($this->data['maintenanceOnly']);
+    }
+    // The stub is reserved for a task that runs, so its MAC stays with it.
+    public function hasMaintenanceWork(): bool
+    {
+        return $this->isMaintenanceOnly();
+    }
+
     /**
      * The host's task, built once. The real Host loads its task once and
      * hands back the same object, so a write the boot menu makes to it is
@@ -1190,15 +1456,35 @@ class StubHost extends StubModel
         return '';
     }
     /**
+     * The real choice reads the storage groups and has its own test
+     * (archived-multicast-form-post-db). Here every archived session counts.
+     *
+     * @param mixed  $TaskType the task type row
+     * @param string $name     the session name
+     *
+     * @return MulticastSession[]
+     */
+    public function sessionsByName($TaskType, string $name): array
+    {
+        $found = [];
+        foreach (Route::getList('multicastsession', ['name' => $name]) as $row) {
+            $session = new MulticastSession($row->id);
+            if (null !== $session->archiveGeneration()) {
+                $found[] = $session;
+            }
+        }
+        return $found;
+    }
+    /**
      * Returns the assigned image.
      *
      * An Image, not a bare record: the boot menu asks it for its type (#2640).
      *
-     * @return Image
+     * @return BootMenuImageStub
      */
     public function getImage()
     {
-        return new Image((array)($this->data['image'] ?? []));
+        return new BootMenuImageStub((array)($this->data['image'] ?? []));
     }
     /**
      * Every MAC on the host.
@@ -1447,6 +1733,26 @@ class Route
  */
 class FOGBase
 {
+    /** No persistent log in the rendering harness; `printFaults` prints them. */
+    public static function logFault($message)
+    {
+        \FOG\ModelCatalogLink::$faults[] = (string)$message;
+    }
+
+    /**
+     * A class name without its namespace, as the real FOGBase::shortName()
+     * gives it: the WIM boot guard logs a failed read with it (#3029 U2).
+     *
+     * @param object|string $class an object or a class name
+     *
+     * @return string
+     */
+    public static function shortName($class)
+    {
+        $name = is_object($class) ? get_class($class) : (string)$class;
+        $pos = strrpos($name, '\\');
+        return false === $pos ? $name : substr($name, $pos + 1);
+    }
     /**
      * The database handle, for the real DeployPolicy (#2429): a VerifyDb.
      *
@@ -1699,6 +2005,31 @@ class FOGBase
         return $address;
     }
     /**
+     * A fixture, not the real FOGBase::nodeAddressForClient():
+     * tests/node-address-for-client.test.php covers the real rule. The same
+     * answer, from the scopes and the extra addresses a scenario gives
+     * (`siteNodeExtra`), for a node whose `ip` is a literal.
+     *
+     * @param int    $nodeID   the storage node id
+     * @param string $primary  the node's primary address
+     * @param string $clientIP the address of the client
+     *
+     * @return string
+     */
+    public static function nodeAddressForClient(int $nodeID, string $primary, string $clientIP): string
+    {
+        $scope = \FOG\Net\NetworkScopes::scopeForAddress($clientIP, NetworkScopeManager::$scopes);
+        if (null === $scope || null !== \FOG\Net\NetworkScopes::scopeForAddress($primary, [$scope])) {
+            return $primary;
+        }
+        foreach (NetworkScopeManager::$extra[$nodeID] ?? [] as $address) {
+            if (null !== \FOG\Net\NetworkScopes::scopeForAddress($address, [$scope])) {
+                return $address;
+            }
+        }
+        return $primary;
+    }
+    /**
      * The chkdsk value FOS reads. Same as the real FOGBase::chkdskFlag().
      *
      * @param mixed $disabled the FOG_DISABLE_CHKDSK setting
@@ -1938,6 +2269,10 @@ class FOGBase
 class BootToken
 {
     /**
+     * The name of the token in a request, as the real class has it.
+     */
+    const FIELD = 'fogtoken';
+    /**
      * The fixed raw token every issue() returns.
      */
     const FIXED = 'fixedtoken0123456789abcdef0123456789abcdef0123456789abcdef01';
@@ -1954,6 +2289,18 @@ class BootToken
      */
     public static $bootIps = [];
     /**
+     * The shutdown flag and the WIM fields of each call, in order (#3576).
+     *
+     * @var array
+     */
+    public static $tasks = [];
+    /**
+     * A scenario sets true: no task was saved, so issue() returns null.
+     *
+     * @var bool
+     */
+    public static $fails = false;
+    /**
      * Records one issue.
      *
      * @param mixed  $TaskType    the task type
@@ -1962,8 +2309,11 @@ class BootToken
      * @param string $mac         the machine's MAC
      * @param string $createdBy   the menu user's login
      * @param mixed  $mc          the multicast session, if any
+     * @param string $bootIp      the address to arm the task for
+     * @param mixed  $shutdown    whether the machine shuts down at the end
+     * @param array  $wim         the fields of a WIM task
      *
-     * @return string
+     * @return string|null
      */
     public static function issue(
         $TaskType,
@@ -1972,7 +2322,9 @@ class BootToken
         $mac,
         $createdBy,
         $mc = null,
-        $bootIp = ''
+        $bootIp = '',
+        $shutdown = false,
+        array $wim = []
     ) {
         self::$recorded[] = [
             'taskType' => $TaskType->get('name'),
@@ -1983,7 +2335,12 @@ class BootToken
         // The IP that owns the task's FOS secrets (#2607). Kept apart from
         // $recorded, which a golden prints: only a scenario that asks sees it.
         self::$bootIps[] = $bootIp;
-        return self::FIXED;
+        self::$tasks[] = [
+            'nodeID' => (int)$StorageNode->get('id'),
+            'shutdown' => (bool)$shutdown,
+            'wim' => $wim,
+        ];
+        return self::$fails ? null : self::FIXED;
     }
 }
 
@@ -2049,13 +2406,19 @@ class NodeWrites
         return true;
     }
     /**
-     * This is not a storage node.
+     * Set by a scenario that renders on a storage node (#3584).
+     *
+     * @var bool
+     */
+    public static $onNode = false;
+    /**
+     * This is not a storage node, unless a scenario says so.
      *
      * @return bool
      */
     public static function active(): bool
     {
-        return false;
+        return self::$onNode;
     }
     /**
      * Nothing was sent, so nothing was accepted.
@@ -2438,6 +2801,30 @@ class StorageNode extends StubModel
      */
     public static $loads = [];
     /**
+     * Whether a storage node renders the menu (#4193).
+     *
+     * @var bool
+     */
+    public static $onNodeInstall = false;
+    /**
+     * The rule of the real method, which
+     * tests/network-scope-storage-node.test.php tests.
+     *
+     * @param bool     $serveHttps the box of the node
+     * @param string   $tlsPin     the stored pin
+     * @param string[] $addresses  the primary addresses
+     *
+     * @return bool
+     */
+    public static function canServeHttps(bool $serveHttps, string $tlsPin, array $addresses): bool
+    {
+        return $serveHttps && (
+            self::$onNodeInstall
+            || \FOG\Boot\FosTlsPin::isPin($tlsPin)
+            || [] !== array_filter($addresses, [\FOG\Boot\FosTlsPin::class, 'isLocalAddress'])
+        );
+    }
+    /**
      * This node's load of clients.
      *
      * @return float
@@ -2454,6 +2841,73 @@ class StorageNode extends StubModel
     public function getStorageGroup()
     {
         return new StubModel(['id' => 1, 'name' => 'default']);
+    }
+}
+
+/** The boot path consumes the selected node's placement from the resolver. */
+class StoragePaths
+{
+    /** @var array<int, string|false|null> Root, a database fault, or a refusal by node ID. */
+    public static $roots = [];
+
+    /** @var int[] Nodes whose managed root is unavailable on the local machine. */
+    public static $unmounted = [];
+
+    public static function resolve(BootMenuImageStub $image, StorageNode $node, bool $checkLocalMount = false): array
+    {
+        $id = (int)$node->get('id');
+        $path = array_key_exists($id, self::$roots) ? self::$roots[$id] : (string)$node->get('path');
+        if (false === $path) {
+            throw new \PDOException('private database fault');
+        }
+        if (null === $path) {
+            throw new \RuntimeException('Assigned storage path is unavailable');
+        }
+        return ['path' => $path, 'ftppath' => $path];
+    }
+
+    public static function placement(BootMenuImageStub $image, StorageNode $node, bool $checkLocalMount = false): array
+    {
+        if ($checkLocalMount && in_array((int)$node->get('id'), self::$unmounted, true)) {
+            throw new \RuntimeException('The local storage mount is unavailable');
+        }
+        return self::resolve($image, $node, $checkLocalMount)
+            + ['managed' => array_key_exists((int)$node->get('id'), self::$roots)];
+    }
+
+    public static function screenText(\RuntimeException $e, StorageNode $node): string
+    {
+        return $e->getMessage();
+    }
+
+    /** The nodes whose store is there: a refused root is a pool that is off. */
+    public static function servableNodes(int $imageID, array $nodeIDs): array
+    {
+        return array_values(array_filter(array_map('intval', $nodeIDs), static function (int $id): bool {
+            return !array_key_exists($id, self::$roots) || null !== self::$roots[$id];
+        }));
+    }
+
+    /** @var array<int, int|string|false> The pool of the image, 'off', or false for a database fault, by node ID. */
+    public static $pools = [];
+
+    public static function capturePlacement(BootMenuImageStub $image, StorageNode $node): ?int
+    {
+        $pool = self::$pools[(int)$node->get('id')] ?? null;
+        if (false === $pool) {
+            throw new \PDOException('private database fault');
+        }
+        if ('off' === $pool) {
+            throw new \RuntimeException('Assigned storage path is unavailable');
+        }
+        return null === $pool ? null : (int)$pool;
+    }
+
+    public static function assertCaptureStore(BootMenuImageStub $image, StorageNode $node, int $pin): void
+    {
+        if ((self::$pools[(int)$node->get('id')] ?? 0) !== $pin) {
+            throw new \FOG\Exception\DeployRefused('This capture does not go to the storage pool');
+        }
     }
 }
 
@@ -2505,6 +2959,24 @@ class PXEMenuOptions extends StubModel
  */
 class WinpeMedia extends StubModel
 {
+    /**
+     * The media a WIM task boots: the lowest id that is complete and
+     * flagged "Use for WIM imaging", none for ARM or 32-bit UEFI.
+     *
+     * @param bool $isArm whether the client is ARM
+     * @param bool $efi32 whether the client is 32-bit UEFI
+     *
+     * @return WinpeMedia|null
+     */
+    public static function forWimTask(bool $isArm, bool $efi32): ?WinpeMedia
+    {
+        if ($isArm || $efi32) {
+            return null;
+        }
+        $media = Route::getList('winpemedia', ['complete' => true, 'wimImaging' => true], 'AND', 'id');
+        return $media ? new self((int)$media[0]->id) : null;
+    }
+
     /**
      * Looks the row up by id.
      *
@@ -2578,6 +3050,13 @@ class NetworkScopeManager
      * @var array
      */
     public static $nodes = [];
+    /**
+     * The extra addresses a scenario gives (#4182): node id => addresses, by
+     * the id of the nodeAddresses row.
+     *
+     * @var array
+     */
+    public static $extra = [];
     /**
      * How many times storageNodes() was read. The boot menu reads it only to
      * resolve hostnames, so 0 means no name reached the resolver.

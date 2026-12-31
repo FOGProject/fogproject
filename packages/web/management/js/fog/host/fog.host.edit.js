@@ -113,7 +113,7 @@
                     return;
                 }
                 // The seat list is rendered by PHP, so reload the page.
-                window.location.reload();
+                $.reloadKeepingToasts();
             }
         );
     });
@@ -202,13 +202,19 @@
     }
     function disableMacButtons(disable) {
         macImageIgnoreBtn.prop('disabled', disable);
-        macImageIgnoreBtn.next('button').prop('disabled', disable);
         macImageUnignoreBtn.prop('disabled', disable);
         macClientIgnoreBtn.prop('disabled', disable);
         macClientUnignoreBtn.prop('disabled', disable);
         macPendingBtn.prop('disabled', disable);
         macUnpendingBtn.prop('disabled', disable);
         macDeleteBtn.prop('disabled', disable);
+        if (macsTable) {
+            fogSyncActionBox(macsTable);
+        }
+    }
+    // After a request: on only for the rows that are still ticked.
+    function resetMacButtons() {
+        onMacsSelect(macsTable.rows({selected: true}));
     }
     var macsTable = macTable.registerTable(onMacsSelect, {
         order: [
@@ -384,7 +390,7 @@
                     primary: id
                 };
             $.apiCall(method,action,opts,function(err) {
-                disableMacButtons(false);
+                resetMacButtons();
                 if (err) {
                     // The server changed nothing. The other radios were
                     // cleared above, so each one goes back to its last draw.
@@ -429,7 +435,7 @@
                 pending: pending
             };
         $.apiCall(method,action,opts,function(err) {
-            disableMacButtons(false);
+            resetMacButtons();
             if (err) {
                 // As in $.checkItemUpdate(): the server changed nothing.
                 box.checked = !box.checked;
@@ -449,7 +455,7 @@
                 removeMacs: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableMacButtons(false);
+            resetMacButtons();
             if (err) {
                 return;
             }
@@ -466,7 +472,7 @@
                 markimageignore: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableMacButtons(false);
+            resetMacButtons();
             if (err) {
                 return;
             }
@@ -483,7 +489,7 @@
                 markimageunignore: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableMacButtons(false);
+            resetMacButtons();
             if (err) {
                 return;
             }
@@ -500,7 +506,7 @@
                 markclientignore: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableMacButtons(false);
+            resetMacButtons();
             if (err) {
                 return;
             }
@@ -517,7 +523,7 @@
                 markclientunignore: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableMacButtons(false);
+            resetMacButtons();
             if (err) {
                 return;
             }
@@ -534,7 +540,7 @@
                 markpending: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableMacButtons(false);
+            resetMacButtons();
             if (err) {
                 return;
             }
@@ -551,7 +557,7 @@
                 markunpending: 1
             };
         $.apiCall(method, action, opts, function(err) {
-            disableMacButtons(false);
+            resetMacButtons();
             if (err) {
                 return;
             }
@@ -664,14 +670,15 @@
 
     // ---------------------------------------------------------------
     // TASKING TAB
-    var taskItem = $('.taskitem'),
+    var taskTable = $('#host-tasks-table'),
         taskModal = $('#task-modal');
+    $.registerTaskTable('#host-tasks-table');
 
     // Shut down, restart and wake take no options, so there is no form to
     // fetch and no modal to open -- the click IS the action. They post to the
     // same endpoint the Hosts list uses, with a selection of one, so the two
     // surfaces cannot drift into behaving differently.
-    $('.powertaskitem').on('click', function(e) {
+    taskTable.on('click', '.powertaskitem', function(e) {
         e.preventDefault();
         var action = $(this).attr('data-power'),
             $item = $(this);
@@ -685,9 +692,9 @@
             }
         );
     });
-    taskItem.on('click', function(e) {
+    taskTable.on('click', '.taskitem', function(e) {
         e.preventDefault();
-        var taskName = $(this).text();
+        var taskName = $(this).text().trim();
         var method = $(this).attr('href');
 
         // Show Modal loading
@@ -720,46 +727,10 @@
                     $('.task-name').text(taskName);
                     // END: Hide modal loading
 
-                    var scheduleType = $('input[name="scheduleType"]'),
-                        hostDeployForm = '#host-deploy-form',
-                        minutes = $('#cronMin', $(hostDeployForm)),
-                        hours = $('#cronHour', $(hostDeployForm)),
-                        dom = $('#cronDom', $(hostDeployForm)),
-                        month = $('#cronMonth', $(hostDeployForm)),
-                        dow = $('#cronDow', $(hostDeployForm)),
-                        createTaskBtn = $('#tasking-send');
+                    var hostDeployForm = '#host-deploy-form';
                     Common.iCheck('#task-form-holder input');
+                    $.wireTaskSchedule($(hostDeployForm));
 
-                    $('#checkdebug').on('change', function(e) {
-                        if (!this.checked) {
-                            return;
-                        }
-                        $('.hideFromDebug,.delayedinput,.croninput').addClass('d-none');
-                        $('.instant').prop('checked', true).trigger('change');
-                    }).on('change', function(e) {
-                        if (this.checked) {
-                            return;
-                        }
-                        $('.hideFromDebug').removeClass('d-none');
-                    });
-                    $('input[name="scheduleType"]').on('change', function(e) {
-                        // A scheduled task cannot carry Update firmware first.
-                        $('#firmwarefirst', $(hostDeployForm)).prop('disabled', this.value !== 'instant');
-                        switch (this.value) {
-                            case 'instant':
-                                $('.delayedinput,.croninput').addClass('d-none');
-                                break;
-                            case 'single':
-                                $('.delayedinput').removeClass('d-none');
-                                $('.croninput').addClass('d-none');
-                                $('#delayedinput').datetimepicker('show');
-                                break;
-                            case 'cron':
-                                $('.delayedinput').addClass('d-none');
-                                $('.croninput').removeClass('d-none');
-                                break;
-                        }
-                    });
                     $('#tasking-send').on('click', function(e) {
                         e.stopImmediatePropagation();
                         $(hostDeployForm).processForm(function(err) {
@@ -772,18 +743,6 @@
                     taskModal.on('hidden.bs.modal', function(e) {
                         $(hostDeployForm).remove();
                         $('#task-form-holder').empty();
-                    });
-                    $('#delayedinput').datetimepicker({format: 'YYYY-MM-DD HH:mm:ss'});
-                    $('.fogcron').cron({
-                        initial: '* * * * *',
-                        onChange: function() {
-                            var vals = $(this).cron('value').split(' ');
-                            minutes.val(vals[0]);
-                            hours.val(vals[1]);
-                            dom.val(vals[2]);
-                            month.val(vals[3]);
-                            dow.val(vals[4]);
-                        }
                     });
                 },
                 error: function(jqXHR, textStatus, errorThrown) {
@@ -1133,12 +1092,14 @@
     });
 
     // ---------------------------------------------------------------
-    // INSTALLED SOFTWARE TAB (read only)
+    // INSTALLED SOFTWARE TAB
     //
     // hsInstallDate/hsFirstSeen/hsLastSeen are nullable and hsPublisher/
     // hsArch can be '' -- $.escapedColumn already turns a null into '',
     // same as every other column here, so no per-column handling is needed.
-    var hostInstalledSoftwareTable = $('#host-installed-software-table').registerTable(null, {
+    // Only a user who may remove software has the dialog.
+    var removalModal = $('#installed-software-removal');
+    $('#host-installed-software-table').registerTable(null, {
         columns: [
             // OS first: a dual-boot host reports one list per seat, and
             // the column search filters by it.
@@ -1159,7 +1120,7 @@
         rowId: 'id',
         processing: true,
         serverSide: true,
-        select: false,
+        select: removalModal.length ? undefined : false,
         ajax: {
             url: '../management/index.php?node='
                 + Common.node
@@ -1168,6 +1129,170 @@
             type: 'post'
         }
     });
+
+    function setupSoftwareRemoval() {
+        var openBtn = $('#installed-software-remove'),
+            confirmBtn = $('#installed-software-removal-confirm'),
+            countText = $('#installed-software-removal-count'),
+            box = $('#installed-software-removal-lines'),
+            lineHtml = $('#installed-software-removal-line').html(),
+            // One for each row in the dialog: {id, name, element, picker, hint}.
+            // A new selection does not change them.
+            lines = [],
+            // Goes up when the dialog opens or closes. An answer of an earlier
+            // one does nothing.
+            request = 0,
+            // True until each picker has its answer.
+            asking = false,
+            // True from the click in the dialog until the last answer.
+            removing = false,
+            run = null,
+            actions = $.registerRowActions($('#host-installed-software-table'), [
+                {button: openBtn}
+            ], function() {
+                return removing;
+            });
+
+        function isChosen(line) {
+            return !!line.picker.val();
+        }
+        // Shows how many lines Remove sends, and turns it on or off.
+        function syncRemoval() {
+            var chosen = lines.filter(isChosen).length,
+                text = asking ? 'data-reading' : chosen === lines.length ? 'data-all' : 'data-some';
+            confirmBtn.prop('disabled', asking || removing || !chosen);
+            countText.text(countText.attr(text).replace('%1$d', chosen).replace('%2$d', lines.length));
+        }
+        function makeLine(row) {
+            var element = $(lineHtml),
+                pickerID = 'installed-software-removal-package-' + row.id,
+                line = {
+                    id: row.id,
+                    name: row.name + ' (' + row.os + ')',
+                    element: element,
+                    picker: element.find('select').attr('id', pickerID),
+                    hint: element.find('[role="status"]')
+                };
+            element.find('strong').text(line.name);
+            element.find('label').attr('for', pickerID);
+            line.picker.on('change', function() {
+                showHint(line, '');
+                syncRemoval();
+            });
+            return line;
+        }
+        function showHint(line, text, isError) {
+            line.hint.text(text).toggleClass('text-danger', !!isError);
+        }
+        function fillPicker(line, choices) {
+            var eligible = false;
+            choices.forEach(function(choice) {
+                var option = new Option(
+                    choice.reason ? choice.name + ' — ' + choice.reason : choice.name,
+                    choice.id,
+                    false,
+                    choice.suggested
+                );
+                option.disabled = !!choice.reason;
+                line.picker.append(option);
+                eligible = eligible || !choice.reason;
+                if (choice.suggested) showHint(line, box.attr('data-suggested'));
+            });
+            line.picker.prop('disabled', choices.length === 0);
+            if (!eligible) showHint(line, box.attr('data-empty'));
+        }
+        // Asks for the packages of one line, and then of the next one.
+        function askFrom(at) {
+            var asked = request;
+            if (at >= lines.length) {
+                asking = false;
+                syncRemoval();
+                return;
+            }
+            $.apiCall(
+                'get',
+                '../management/index.php?node=host&sub=getInstalledSoftwareRemoval&id=' + Common.id,
+                {row: lines[at].id},
+                function(err, data) {
+                    if (asked !== request) return;
+                    if (!err) {
+                        fillPicker(lines[at], data.choices);
+                    } else {
+                        // With no answer, the server is not asked again.
+                        lines.slice(at, err.status === 0 ? undefined : at + 1).forEach(function(line) {
+                            showHint(line, data && data.error || confirmBtn.attr('data-no-answer'), true);
+                        });
+                    }
+                    askFrom(err && err.status === 0 ? lines.length : at + 1);
+                },
+                undefined,
+                // The line shows the reason.
+                true
+            );
+        }
+
+        openBtn.on('click', function() {
+            request++;
+            lines = actions.rows().data().toArray().map(makeLine);
+            box.empty().append(lines.map(function(line) {
+                return line.element;
+            }));
+            asking = true;
+            syncRemoval();
+            removalModal.modal('show');
+            askFrom(0);
+        });
+        // Closing the dialog stops what is not sent yet.
+        removalModal.on('hide.bs.modal', function() {
+            request++;
+            if (run) {
+                run.stop();
+            }
+        });
+        confirmBtn.on('click', function() {
+            var asked = request,
+                pickers = box.find('select:enabled');
+            removing = true;
+            pickers.prop('disabled', true);
+            syncRemoval();
+            actions.sync();
+            run = $.postForRows({
+                url: '../management/index.php?node=host&sub=removeInstalledSoftware&id=' + Common.id,
+                rows: lines.filter(isChosen),
+                body: function(line) {
+                    return {row: line.id, software: line.picker.val()};
+                },
+                texts: confirmBtn,
+                name: function(line) {
+                    return line.name;
+                },
+                done: function(refused) {
+                    removing = false;
+                    actions.sync();
+                    if (asked !== request) {
+                        return;
+                    }
+                    if (!refused.length) {
+                        $.hideModal(removalModal);
+                        return;
+                    }
+                    // Only the refused lines stay, for another try.
+                    lines = refused.map(function(item) {
+                        showHint(item.row, item.reason, true);
+                        return item.row;
+                    });
+                    box.children().not(lines.map(function(line) {
+                        return line.element[0];
+                    })).remove();
+                    pickers.prop('disabled', false);
+                    syncRemoval();
+                }
+            });
+        });
+    }
+    if (removalModal.length) {
+        setupSoftwareRemoval();
+    }
 
     // ---------------------------------------------------------------
     // PERFORMANCE TAB (read only)
@@ -1775,6 +1900,8 @@
             if (err) {
                 return;
             }
+            // As processForm() does: see fogHasUnsavedForm().
+            hostInventoryForm.removeData('fogUnsaved');
         })
     });
 
@@ -1824,7 +1951,10 @@
             {data: 'createdTime'},
             {data: 'statename'},
             {data: 'taskTypeName'},
-            {data: 'imageName'}
+            {data: 'imageName'},
+            // The report text of a warning or an error. A machine on the
+            // network wrote it, so it is escaped.
+            {data: 'text', render: $.fn.dataTable.render.text()}
         ],
         order: [
             [1, 'desc']

@@ -366,12 +366,21 @@ class DirectoryPlacementIntent extends FOGBase
         if (!$ids) {
             return [];
         }
-        $rows = self::_rows(
-            self::$DB->link(),
-            'SELECT DISTINCT dpiHostID FROM directoryPlacementIntent WHERE dpiStatus IN (' . self::_statusList(self::REVIEW) . ') AND dpiHostID IN ('
-            . implode(',', array_fill(0, count($ids), '?')) . ')',
-            $ids
-        );
+        $bind = [];
+        foreach ($ids as $index => $id) {
+            $bind[':host' . $index] = $id;
+        }
+        $query = self::$DB->query(
+            'SELECT DISTINCT dpiHostID FROM directoryPlacementIntent WHERE dpiStatus IN ('
+            . self::_statusList(self::REVIEW) . ') AND dpiHostID IN ('
+            . implode(',', array_keys($bind)) . ')',
+            [],
+            $bind
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all');
+        if (false !== $query->error) {
+            throw new \PDOException('Unable to verify pending directory placement');
+        }
+        $rows = (array)$query->get();
         return array_map('intval', array_column($rows, 'dpiHostID'));
     }
 
@@ -394,6 +403,8 @@ class DirectoryPlacementIntent extends FOGBase
             try {
                 $destination = (string)(self::_payload($row)['destination']['dn'] ?? '');
             } catch (\RuntimeException $e) {
+                // The request still needs a review, so it stays in the list. Only
+                // the destination text is missing.
                 $destination = '';
             }
             $out[] = ['guid' => self::_uuid($row['dpiGUID']), 'status' => (string)$row['dpiStatus'],

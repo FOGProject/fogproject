@@ -50,6 +50,7 @@
   }
 
   var charts = {};   // element id -> Chart instance
+  var links = {};    // element id -> the links of its parts, see buildLinks()
   var boxes = [];    // element ids in render order
 
   // Chart "chrome" -- tick labels, legend text, grid lines -- is the only
@@ -110,13 +111,98 @@
     );
   }
 
-  function config(data) {
+  // The links of a graph, as links[series][part]: an <a>, or undefined for a
+  // part that counts 0. A canvas cannot be reached with the keyboard, so they
+  // are a list under it that shows only while a link in it has the focus. A
+  // click on the canvas clicks the same link.
+  function buildLinks(data, $box) {
+    var $list = $('<ul class="list-unstyled mb-0 fog-report-chart-links"></ul>');
+    var series = data.series || [];
+    var built = series.map(function (s) {
+      return (s.links || []).map(function (link, i) {
+        if (!link) {
+          return undefined;
+        }
+        var label = String((data.labels || [])[i]);
+        if (series.length > 1) {
+          // The server translates the format, as for the line above the table.
+          label = data.lineFormat.replace('%1$s', s.label).replace('%2$s', label);
+        }
+        var $a = $('<a class="visually-hidden-focusable"></a>')
+          .attr('href', data.url + link)
+          .text(label + ': ' + s.data[i]);
+        $list.append($('<li></li>').append($a));
+        return $a[0];
+      });
+    });
+    $box.after($list);
+    return built;
+  }
+
+  // The options that make the parts of one chart links, on top of its own.
+  function linked(id, options) {
+    var overLegend = false;
+    function linkOf(part) {
+      return part && ((links[id] || [])[part.datasetIndex || 0] || [])[part.index];
+    }
+    function open(part) {
+      var link = linkOf(part);
+      if (link) {
+        link.click();
+      }
+    }
+    function hand(chart, on) {
+      chart.canvas.style.cursor = on ? 'pointer' : '';
+    }
+    options.onClick = function (event, parts) {
+      open(parts[0]);
+    };
+    options.onHover = function (event, parts, chart) {
+      hand(chart, linkOf(parts[0]));
+    };
+    return {
+      options: options,
+      // For the legend of a ring, whose entries are the slices.
+      legend: {
+        onClick: function (event, item) {
+          open(item);
+        },
+        onHover: function (event, item) {
+          overLegend = !!linkOf(item);
+        },
+        onLeave: function () {
+          overLegend = false;
+        }
+      },
+      // onHover above is not called outside the plot, which is where the
+      // legend and the axes are.
+      plugins: [{
+        id: 'fogReportHand',
+        afterEvent: function (chart, args) {
+          if (!args.inChartArea) {
+            hand(chart, overLegend);
+          }
+        }
+      }]
+    };
+  }
+
+  function config(id, data) {
     var labels = data.labels || [];
     var series = data.series || [];
     var first = series[0] || {};
     var values = first.data || [];
+    var yAxis = { beginAtZero: true, ticks: { precision: 0 } };
+    var parts;
 
     if (data.type === 'doughnut') {
+      parts = linked(id, { cutout: '50%' });
+      parts.options.plugins = {
+        legend: $.extend({
+          position: 'right',
+          labels: { boxWidth: 12, color: chromeLegend() }
+        }, parts.legend)
+      };
       return {
         type: 'doughnut',
         data: {
@@ -129,17 +215,49 @@
             borderWidth: 0
           }]
         },
-        options: {
-          cutout: '50%',
-          plugins: {
-            legend: {
-              position: 'right',
-              labels: { boxWidth: 12, color: chromeLegend() }
-            }
-          }
-        }
+        options: parts.options,
+        plugins: parts.plugins
       };
     }
+
+    if (data.type === 'bar') {
+      parts = linked(id, {
+        // The whole column of a bar, so that a small bar can be hit too.
+        interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { display: false } },
+        scales: {
+          y: yAxis,
+          // Every bar has its name.
+          x: { ticks: { autoSkip: false, maxRotation: 90 } }
+        }
+      });
+      return {
+        type: 'bar',
+        data: {
+          labels: labels,
+          datasets: [{
+            label: first.label || '',
+            data: values,
+            backgroundColor: PALETTE[0]
+          }]
+        },
+        options: parts.options,
+        plugins: parts.plugins
+      };
+    }
+
+    parts = linked(id, {
+      // The nearest point: past 60 days the points have no radius to hit.
+      interaction: { mode: 'nearest', intersect: false },
+      plugins: { legend: { display: series.length > 1, labels: { color: chromeLegend() } } },
+      scales: {
+        y: yAxis,
+        // Dates come from the server already formatted for the window, so
+        // the axis is categorical -- no time adapter, and no dependence on
+        // moment being loaded on a report page.
+        x: { ticks: { autoSkip: true, maxRotation: 0 } }
+      }
+    });
 
     // One dataset per series. A second series is how "runs" and "failures"
     // share an axis, which is the only way either number means anything --
@@ -168,16 +286,8 @@
           };
         })
       },
-      options: {
-        plugins: { legend: { display: series.length > 1, labels: { color: chromeLegend() } } },
-        scales: {
-          y: { beginAtZero: true, ticks: { precision: 0 } },
-          // Dates come from the server already formatted for the window, so
-          // the axis is categorical -- no time adapter, and no dependence on
-          // moment being loaded on a report page.
-          x: { ticks: { autoSkip: true, maxRotation: 0 } }
-        }
-      }
+      options: parts.options,
+      plugins: parts.plugins
     };
   }
 
@@ -222,9 +332,18 @@
     }).empty();
     $box.append('<canvas></canvas>');
 
+    // Once: a redraw for a new theme keeps the list and the focus in it. They
+    // are kept on the box, because each visit to a report runs this file again
+    // and the listener of the last visit draws too.
+    links[id] = $box.data('fogReportLinks');
+    if (!links[id]) {
+      links[id] = buildLinks(data, $box);
+      $box.data('fogReportLinks', links[id]);
+    }
+
     charts[id] = new Chart(
       $box.find('canvas')[0].getContext('2d'),
-      config(data)
+      config(id, data)
     );
   }
 

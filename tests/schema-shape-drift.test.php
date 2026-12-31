@@ -278,6 +278,27 @@ $t->check(
     SchemaReconciler::shapeDrift($manifest) === []
 );
 
+// --- an index list that cannot be read says nothing about the indexes ------
+// A failed read is not "no index". Before #4501 every declared UNIQUE key was
+// then logged as absent. The columns were read, so their drift still counts.
+$db = $serve(
+    [$col('hmID', 'int(11)'), $col('hmMAC', 'varchar(80)'), $col('hmDesc', 'longtext'), $col('hmPending', 'tinyint(1)', 'YES')],
+    $uniqueOk
+);
+$answer = $db->responder;
+$db->responder = static function ($sql) use ($db, $answer) {
+    if (false !== strpos($sql, 'STATISTICS')) {
+        $db->error = 'the test refuses this read';
+        return [];
+    }
+    return $answer($sql);
+};
+$drift = SchemaReconciler::shapeDrift($manifest);
+$t->check(
+    'an index list that cannot be read reports the column and no index [' . json_encode(array_column($drift, 'kind')) . ']',
+    ['column'] === array_column($drift, 'kind')
+);
+
 // --- it never issues a write -----------------------------------------------
 // The property the whole change rests on. Repairing is a bigger decision than
 // this pass is allowed to make.

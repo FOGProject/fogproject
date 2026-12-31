@@ -86,6 +86,32 @@ $rivalStores = static function ($m, $nth, ?callable $also = null) use ($pdo, $ri
     };
     EnrollMacPdo::$before = ['/INSERT INTO `hostMAC`/', $race];
 };
+/**
+ * The write of another request before the next save locks its MACs.
+ *
+ * In a transaction, the read that looks for a reserved MAC (#3146) locks the
+ * range of the MAC until the end, so another request waits there. It runs in
+ * this process, so it would wait for itself: it has to win before that read.
+ *
+ * With $checked, first after the next check of the owners. For a row that is
+ * not the first one, when each row has a transaction of its own.
+ */
+$rivalFirst = static function ($m, $checked = false) use ($pdo, $rival) {
+    $lock = ['/FROM hostMAC m JOIN hosts h .* FOR UPDATE/s', static function () use ($pdo, $rival, $m) {
+        $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`) VALUES ($rival, '$m')");
+    }];
+    EnrollMacPdo::$before = !$checked ? $lock : ['/SELECT `hmMAC` FROM `hostMAC` WHERE `hmMAC` IN/', static function () use ($lock) {
+        EnrollMacPdo::$before = $lock;
+    }];
+};
+// MariaDB 11.6.2 and later end a transaction that locks a row which changed
+// after it began (1020), so the race is another one there.
+try {
+    FogTestHarness::getStatic('FOGBase', 'DB')->link()->exec('SET SESSION innodb_snapshot_isolation = OFF');
+} catch (\PDOException $e) {
+    // Another server: it has no such setting.
+    unset($e);
+}
 
 /** Posts the Create Host page and returns [status, error text]. */
 $create = static function ($name, $m) {
@@ -112,7 +138,7 @@ $t->check('page, free MAC: creates the host (got ' . json_encode($got) . ')', [2
 $t->check('page, free MAC: it has the MAC', [$m] === $macsOf($hostID('ui-free')));
 
 $m = $mac();
-$rivalStores($m, 1);
+$rivalFirst($m);
 $got = $create('ui-race', $m);
 EnrollMacPdo::$before = null;
 $t->check('page, race: refused (got ' . json_encode($got) . ')', $refused === $got);
@@ -150,7 +176,7 @@ foreach (['no site' => '', 'a site' => 'site:north'] as $case => $assoc) {
 
     foreach (['primary' => ['mac', 0], 'extra' => ['macs', 1]] as $which => list($field, $index)) {
         $macs = [$mac(), $mac(), $mac()];
-        $rivalStores($macs[$index], $index + 1);
+        0 === $index ? $rivalFirst($macs[0]) : $rivalStores($macs[$index], $index + 1);
         \FOG\Audit\Audit::record(['type' => 'host.import', 'subjectType' => 'host', 'subjectLabel' => 'the file']);
         $got = $import("imp-$tag-$which", $macs, $assoc);
         EnrollMacPdo::$before = null;
@@ -243,7 +269,7 @@ foreach (['no site' => '', 'a site' => 'site:north'] as $case => $assoc) {
         foreach (['commit' => true, 'rollback' => false] as $end => $commit) {
             $name = 't' . substr($end, 0, 1) . $nth . ('' === $assoc ? 'n' : 's');
             $macs = [$mac(), $mac()];
-            $rivalStores($macs[$nth - 1], $nth);
+            $rivalFirst($macs[$nth - 1]);
             $events->take();
             $inside = null;
             $got = [];
@@ -386,8 +412,8 @@ foreach (['no site' => '', 'a site' => 'site:north'] as $case => $assoc) {
             $tag = "d$nth" . ('' === $assoc ? 'n' : 's') . $how;
             $macs = [$mac(), $mac(), $mac(), $mac()];
             $text = "primac,name,associations\n{$macs[0]},$tag-one,$assoc\n{$macs[1]}|{$macs[2]},$tag-stuck,$assoc\n{$macs[3]},$tag-two,$assoc\n";
-            // The associations of row 2 save it again, with its MAC.
-            $rivalStores($macs[$nth - 1], '' === $assoc ? $nth : $nth + 1);
+            // The first row has one MAC, so nothing checks the owners for it.
+            $rivalFirst($macs[$nth - 1], 'import' === $how);
             $answer = '';
             $run = static function () use ($text, &$answer) {
                 list(, $body) = Route::importExportPage('host', 'import')->importText($text, false);
@@ -480,6 +506,10 @@ $left = static function () use ($pdo, $tables, $id) {
 };
 $t->check('no foreign keys: the host has its rows first (got ' . implode(',', $left()) . ')', array_keys($tables) === $left());
 $events->take();
+// The owner of a webhook endpoint who sees the hosts of this site only.
+$pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (50, 'north-owner', '')");
+$pdo->exec('INSERT INTO `siteUserMembers` (`sumUserID`, `sumSiteID`) VALUES (50, 10)');
+$pdo->exec("INSERT INTO `webhookEndpoints` (`wepOwnerID`, `wepURL`, `wepEvents`, `wepSecretEnc`) VALUES (50, 'https://127.0.0.1/', '[]', '')");
 $gone = $Half->removeHalfMade();
 $fired = $events->take();
 $t->check('no foreign keys: the host is removed', $gone && 0 === (int)$Half->get('id'));
@@ -488,6 +518,67 @@ $t->check(
     'removal: DESTROY_HOST and DELETEMASS_API, once (got ' . json_encode($fired) . ')',
     [['DESTROY_HOST', $id, 'half'], ['DELETEMASS_API', $id, true]] === $fired
 );
+$binned = static function ($id) use ($pdo) {
+    return (int)$pdo->query("SELECT COUNT(*) FROM `deletedObjects` WHERE `doType` = 'host' AND `doObjectID` = $id")->fetchColumn();
+};
+/** The webhook events of a host, each with its audience, in their order. */
+$hooked = static function ($id) use ($pdo) {
+    return $pdo->query("SELECT `wevWireName`, `wevAudience` FROM `webhookEvents` WHERE `wevPayload` LIKE '%\"hostID\":$id}%' ORDER BY `wevID`")
+        ->fetchAll(\PDO::FETCH_NUM);
+};
+$t->check('removal: Recently Deleted has no entry', 0 === $binned($id));
+$t->check(
+    'removal: one host.created and one host.deleted webhook, for the owner who could see it (got ' . json_encode($hooked($id)) . ')',
+    [['host.created', null], ['host.deleted', '[50]']] === $hooked($id)
+);
+
+// An admin deletes the new host before FOG removes it. That delete made the
+// entry and sent the events, so the removal adds nothing. A MAC that this
+// request stored after the delete goes.
+$Half = (new \FOG\Items\Host())
+    ->set('name', 'half-2')
+    ->addPriMAC($mac())
+    ->keepMacOwners()
+    ->plainInsert();
+$Half->save();
+$id = (int)$Half->get('id');
+$events->take();
+Route::asValue(static function () use ($id) {
+    Route::deletemass('host', ['id' => $id]);
+});
+$t->check('an admin deletes it first, control: Recently Deleted has it', 1 === $binned($id));
+$t->check('an admin deletes it first, control: the events (got ' . json_encode($seen = $events->take()) . ')', 2 === count($seen));
+$late = $mac();
+$Half->addMAC([$late]);
+$t->check('an admin deletes it first, control: a late MAC is stored', [$late] === $macsOf($id));
+$gone = $Half->removeHalfMade();
+$t->check('an admin deletes it first: the host is gone', $gone && 0 === (int)$Half->get('id') && !$Half->isKeptHalfMade());
+$t->check('an admin deletes it first: the late MAC goes', [] === $macsOf($id));
+$t->check('an admin deletes it first: no second event', [] === $events->take());
+$t->check('an admin deletes it first: one host.deleted webhook', ['host.created', 'host.deleted'] === array_column($hooked($id), 0));
+$t->check('an admin deletes it first: its entry stays, alone', 1 === $binned($id));
+
+// A temporary maintenance host reserved one of the MACs (#3146), a regular
+// host has another one, and one is free.
+$pdo->exec("INSERT INTO `hosts` (`hostName`, `hostMaintenanceOnly`) VALUES ('fw-reserved', 1)");
+$held = (int)$pdo->lastInsertId();
+list($free, $reserved, $taken) = [$mac(), $mac(), $mac()];
+$pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES ($held, '$reserved', 1), ($rival, '$taken', 0)");
+$New = (new \FOG\Items\Host())->set('name', 'mixed')->addPriMAC($mac())->keepMacOwners()->plainInsert();
+$New->save();
+$added = $New->addUnreservedMacs([$free, $reserved, $taken]);
+$t->check('reserved, taken and free: only the free one is added (got ' . json_encode($added) . ')', [$free] === $added);
+$t->check('reserved, taken and free: only the taken one counts as kept', [$taken] === $New->keptMacs());
+$t->check('reserved, taken and free: the others keep theirs', [$reserved] === $macsOf($held) && in_array($taken, $macsOf($rival), true));
+$t->check('reserved only: an import leaves it out', true === $New->addUnreservedMacsOrRefuse([$mac(), $reserved]));
+$t->check('free only: an import leaves nothing out', false === $New->addUnreservedMacsOrRefuse([$mac(), $free]));
+$field = '';
+try {
+    $New->addUnreservedMacsOrRefuse([$reserved, $taken]);
+} catch (\FOG\Exception\DuplicateKey $e) {
+    $field = implode(',', $e->fields());
+}
+$t->check('reserved and taken: an import refuses the taken one (got ' . $field . ')', 'macs' === $field);
 
 // The import loses a MAC to another host, and a request that found the new
 // host by its name uses it: the host stays, and the result counts it.
