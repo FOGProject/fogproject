@@ -194,8 +194,8 @@ class OAuthClient extends FOGController
      * @return array|string|false ['client' => OAuthClient, 'clientID' =>
      *                            string, 'secret' => string]; or a refusal:
      *                            NOT_API_ONLY, or one of APIToken's INVALID_SCOPE,
-     *                            SCOPE_NOT_HELD or SCOPE_EXCLUDED; or false when
-     *                            it did not store.
+     *                            SCOPE_NOT_HELD, TYPES_UNREAD or SCOPE_EXCLUDED;
+     *                            or false when it did not store.
      */
     public static function create($userID, $name, $scopes, $issuerID)
     {

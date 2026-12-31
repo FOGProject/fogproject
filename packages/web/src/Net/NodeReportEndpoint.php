@@ -161,10 +161,34 @@ class NodeReportEndpoint extends FOGBase
                     ? self::_run($op, $nodes, $writes, $fp)
                     : NodeReportOps::no('bad operation');
             } catch (\Throwable $e) {
+                self::_logFailed($op['op'] ?? '', $nodes, $e);
                 $results[] = NodeReportOps::no('refused');
             }
         }
         return [200, ['results' => $results]];
+    }
+
+    /**
+     * Logs an operation that failed here. The node gets the same "refused" as
+     * for one that it may not do, so only this line shows the fault. A node
+     * can repeat it in each pass, so the same line is written once in a while.
+     *
+     * @param mixed      $op    The operation, as the node sent it.
+     * @param int[]      $nodes The acting set N.
+     * @param \Throwable $e     The fault.
+     *
+     * @return void
+     */
+    private static function _logFailed($op, array $nodes, \Throwable $e): void
+    {
+        // The name comes from the request, so only the form of a name is logged.
+        $op = is_string($op) && 1 === preg_match('/\A[A-Za-z]{1,32}\z/', $op) ? $op : 'unknown';
+        self::logFaultOnce(sprintf(
+            'Node report: the operation %s of storage node %s failed: %s',
+            $op,
+            implode(',', $nodes),
+            $e->getMessage()
+        ));
     }
 
     /**
@@ -753,6 +777,7 @@ class NodeReportEndpoint extends FOGBase
             if ($db->inTransaction()) {
                 $db->rollBack();
             }
+            self::_logFailed('baseline', $nodes, $e);
             return NodeReportOps::no('refused');
         }
         // The node cannot write the audit row, so the main server writes it

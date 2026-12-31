@@ -576,6 +576,20 @@ $t->check(
 $pdo->prepare('UPDATE remoteServers SET rsTokenCipher=? WHERE rsID=1')->execute([$cipher]);
 list($status) = $call('getVersionInformation', [], ['id' => 'invalid']);
 $t->check('versions: rejects an invalid identifier', $status === 400 && count($peerRequests) === $requestCount);
+list($status, $versionReply) = $call('getVersionInformation', [], ['id' => 987654]);
+$t->check('versions: a server that does not exist is 404', $status === 404 && $versionReply === ['status' => 'No such server.']);
+// #4504: a failed read is not an absent server.
+$pdo->exec('RENAME TABLE `remoteServers` TO `remoteServersAway`');
+$log = FogTestHarness::errorLogOf(static function () use (&$status, &$versionReply, $call) {
+    list($status, $versionReply) = $call('getVersionInformation', [], ['id' => 1]);
+});
+$pdo->exec('RENAME TABLE `remoteServersAway` TO `remoteServers`');
+$t->check(
+    'versions: a failed read is 500, and does not say that the server does not exist: ' . json_encode([$status, $versionReply]),
+    $status === 500 && '' !== (string)($versionReply['status'] ?? '') && 'No such server.' !== $versionReply['status']
+    && false === strpos($versionReply['status'], 'SQLSTATE') && count($peerRequests) === $requestCount
+);
+$t->check('versions: and it is logged', false !== strpos(implode("\n", $log), 'remoteServers'));
 $_SERVER['REQUEST_METHOD'] = 'POST';
 list($status) = $call('getVersionInformation', [], ['id' => 1]);
 $t->check('versions: rejects POST before contacting a source', $status === 405 && count($peerRequests) === $requestCount);

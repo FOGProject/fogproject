@@ -28,6 +28,9 @@
  *  7. The modal that shows a new secret also shows the token URL (#2942).
  *     It runs before the sites are configured, which is why it sits above 6.
  *
+ *  8. While the task types cannot be read, a new client that would carry one
+ *     is refused with that reason, and nothing is stored (#4504).
+ *
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without it.
  *
@@ -67,7 +70,8 @@ if (isset($argv[1]) && 'child' === $argv[1]) {
     $GLOBALS['filter_input_fixture'][INPUT_POST]['enabled'] = (string)$argv[6];
     // What the Create handler reads; the other handlers ignore both.
     $GLOBALS['filter_input_fixture'][INPUT_POST]['newclientname'] = 'created-by-test';
-    $GLOBALS['filter_input_fixture'][INPUT_POST]['newclientscopes'] = ['host.view'];
+    $GLOBALS['filter_input_fixture'][INPUT_POST]['newclientscopes'] = explode(',', (string)(getenv('OAUTH_SCOPES') ?: 'host.view'));
+    $GLOBALS['filter_input_fixture'][INPUT_POST]['newclientmode'] = (string)getenv('OAUTH_MODE');
     ob_start();
     register_shutdown_function(static function () {
         $body = (string)ob_get_clean();
@@ -182,6 +186,36 @@ $run = static function ($sub, $actor, $page, $enable = 1) use (&$ocid) {
     preg_match('/BODY=(.*)/', $out, $body);
     return [isset($code[1]) ? (int)$code[1] : -1, (string)($body[1] ?? ''), $out];
 };
+
+// ---- 8. The task types cannot be read.
+$admin->exec("INSERT INTO `rolePermissions` (`rpRoleID`, `rpName`) VALUES (10, 'tasktype.1')");
+putenv('OAUTH_SCOPES=host.view,tasktype.1');
+$stored = $count('SELECT COUNT(*) FROM `oauthClients`');
+$admin->exec('RENAME TABLE `taskTypes` TO `taskTypesAway`');
+foreach (['custom', 'full'] as $mode) {
+    putenv("OAUTH_MODE=$mode");
+    list($code, $body, $raw) = $run('userOAuthClientCreatePost', 35, 10);
+    $t->check(
+        "create ($mode) while the task types cannot be read says so ($code $body)",
+        500 === $code && 'The task types could not be read, so nothing was saved. Try again.' === (json_decode($body, true)['error'] ?? '')
+    );
+    $t->check('...and stores nothing', $stored === $count('SELECT COUNT(*) FROM `oauthClients`'));
+}
+$admin->exec('RENAME TABLE `taskTypesAway` TO `taskTypes`');
+putenv('OAUTH_MODE=custom');
+$typeID = $count('SELECT COUNT(*) FROM `taskTypes` WHERE `ttID` = 1');
+if ($typeID < 1) {
+    $admin->exec("INSERT IGNORE INTO `taskTypes` (`ttID`, `ttName`) VALUES (1, 'Deploy')");
+}
+list($code, $body, $raw) = $run('userOAuthClientCreatePost', 35, 10);
+$t->check("with the task types, the same client is created ($code)", 201 === $code && $stored + 1 === $count('SELECT COUNT(*) FROM `oauthClients`'));
+$admin->exec('DELETE FROM `oauthClients` WHERE `ocID` <> ' . $ocid);
+if ($typeID < 1) {
+    $admin->exec('DELETE FROM `taskTypes` WHERE `ttID` = 1');
+}
+$admin->exec("DELETE FROM `rolePermissions` WHERE `rpRoleID` = 10 AND `rpName` = 'tasktype.1'");
+putenv('OAUTH_SCOPES');
+putenv('OAUTH_MODE');
 
 $before = $hash();
 // ---- 1. Rotate and enable: an actor who lacks a client scope.
