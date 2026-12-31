@@ -54,6 +54,23 @@ if ('' !== $file) {
         echo json_encode($eligible->invoke(null, $request, (string)$request->get('fingerprint')));
         FogTestHarness::verdict(0);
     }
+    if ('check' === $file) {
+        // The live check of an enrolled agent, and the check at issue time.
+        FogTestHarness::markVerdict();
+        $answer = \FOG\Agent\MachineIdentity::check(
+            new \FOG\Items\Host((int)getenv('MAC_TIE_HOST')),
+            json_decode((string)getenv('MAC_TIE_BODY'), true)
+        );
+        $id = \FOG\Router\Route::getIds('agentenrollment', [], 'id');
+        try {
+            \FOG\Agent\Enrollment::guardDirectoryIdentity(new \FOG\Items\AgentEnrollment((int)reset($id)));
+            $guard = 'may issue';
+        } catch (\RuntimeException $e) {
+            $guard = $e->getMessage();
+        }
+        echo $answer['identity']['status'] . ', ' . $guard;
+        FogTestHarness::verdict(0);
+    }
     if ('import' === $file) {
         FogTestHarness::markVerdict();
         foreach (['FOGBase', 'Authorization', 'Route'] as $class) {
@@ -245,11 +262,11 @@ $r = $register([NIC, DOCK], $hardware['a tied host'], 'service/auto.register.php
 $t->check('registration: a Secure Boot completion on a tie stays refused' . $show($r), 0 === strpos($r['body'], '##refused'));
 
 // 3. The agent. Each client has a key of its own and can poll again.
-$client = static function (array $macs, array $hw, string $token = '') use ($send): \Closure {
+$client = static function (array $macs, array $hw, string $token = '', array $features = []) use ($send): \Closure {
     $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
     openssl_csr_export(openssl_csr_new(['commonName' => 'zz'], $key, ['digest_alg' => 'sha256']), $csr);
     $body = (string)json_encode([
-        'protocol' => 1, 'csr_pem' => $csr, 'hostname' => 'zz-laptop', 'os' => 'linux', 'token' => $token,
+        'protocol' => 1, 'csr_pem' => $csr, 'hostname' => 'zz-laptop', 'os' => 'linux', 'token' => $token, 'features' => $features,
         'identity' => ['system_uuid' => $hw['uuid'], 'system_serial' => $hw['serial'], 'macs' => $macs],
     ]);
     return static function () use ($send, $body): array {
@@ -390,5 +407,144 @@ $pdo->exec("DELETE FROM hostMAC WHERE hmMAC = '$new'");
 $r = $send('import', [], ['MAC_TIE_BODY' => "primac,name\n$new|" . NIC . '|' . DOCK . ",zz-new\n"]);
 $t->check('host import: the row fails, with no new host and no MAC moved' . $show($r), $before === $dump()
     && false !== strpos($r['body'], 'Import Failed'));
+
+// 9. An agent with the directory feature has its own resolver. A tie gets the
+//    same answers, at first contact, at the live check and at issue time.
+$feature = ['directory-join-target-v1'];
+foreach ([1, 0] as $primary) {
+    foreach (array_keys($answers) as $mode) {
+        foreach (array_keys($answers[$mode]) as $match) {
+            $label = ($primary ? '' : 'additional MACs, ') . "directory agent, $mode, the hardware names $match";
+            $reset($mode, $primary);
+            $before = $dump();
+            $settled = 'a tied host' === $match && 'off' !== $mode;
+            $poll = $client([NIC, DOCK], $hardware[$match], '', $feature);
+            $r = $poll();
+            $t->check("$label: " . ($settled ? 'an ordinary request of that host' : 'a conflict with no host') . $show($r),
+                $is($row(), $settled ? 1 : null, $settled ? 'known-host-no-agent' : 'identity-conflict') && $before === $dump());
+            $r = $send('check', [], ['MAC_TIE_HOST' => '1', 'MAC_TIE_BODY' => (string)json_encode(['features' => $feature, 'identity' => [
+                'system_uuid' => $hardware[$match]['uuid'], 'system_serial' => $hardware[$match]['serial'], 'macs' => [NIC, DOCK],
+            ]])]);
+            $t->check("$label: the live check and the issue check agree" . $show($r),
+                0 === strpos($r['body'], $settled ? 'matched, may issue' : 'conflict, enrollment_identity_unresolved'));
+        }
+    }
+}
+// Not a tie: a second MAC of one host outvotes the other host. Both kinds of
+// agent accept the hardware only when it names the host that the MACs name.
+foreach (['agent' => [], 'directory agent' => $feature] as $what => $features) {
+    foreach ([1 => 'known-host-no-agent', 2 => 'identity-conflict'] as $winner => $reason) {
+        foreach (['log', 'enforce', 'register'] as $mode) {
+            $reset($mode);
+            $pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary, hmPending) VALUES ($winner, '02:45:06:00:00:0b', 0, 0)");
+            $poll = $client([NIC, DOCK, '02:45:06:00:00:0b'], $hardware['a tied host'], '', $features);
+            $r = $poll();
+            $rows = $row();
+            $t->check("$what, $mode, the MACs name host $winner and the hardware names host 1: $reason" . $show($r),
+                1 === count($rows) && $reason === $rows[0][1] && (2 === $winner || 1 === (int)$rows[0][0]));
+        }
+    }
+}
+$reset('log');
+$r = $send('check', [], ['MAC_TIE_HOST' => '1', 'MAC_TIE_BODY' => (string)json_encode(['features' => $feature, 'identity' => [
+    'system_uuid' => $hardware['a tied host']['uuid'], 'system_serial' => $hardware['a tied host']['serial'],
+    'macs' => [str_replace(':', '-', NIC), DOCK, DOCK],
+]])]);
+$t->check('directory agent: a MAC with dashes and a MAC sent twice do not change a tie' . $show($r), 0 === strpos($r['body'], 'matched'));
+$reset('off');
+$poll = $client([NIC, DOCK], $hardware['a tied host'], '', $feature);
+$poll();
+$setting->execute(['FOG_HOST_IDENTIFY_SMBIOS', 'log']);
+$r = $poll();
+$t->check('directory agent: a later poll binds a stored conflict, for an administrator to approve' . $show($r), $is($row(), 1, 'identity-conflict'));
+
+// 10. A computer with a MAC of its own, on the adapters of two hosts. Where
+//     no hardware answer counts, it is a new computer, as before #4506. The
+//     agent still waits for a person.
+const FREE = '02:45:06:00:00:0a';
+$owners = static function () use ($pdo): array {
+    return $pdo->query('SELECT hmMAC, hmHostID, hmPrimary, hmPending FROM hostMAC WHERE hmHostID < 4 ORDER BY 1')->fetchAll(\PDO::FETCH_NUM);
+};
+$owner = static function () use ($pdo): array {
+    return $pdo->query("SELECT hmHostID > 3, hmPrimary, (SELECT COUNT(*) FROM hosts) FROM hostMAC WHERE hmMAC = '" . FREE . "'")->fetchAll(\PDO::FETCH_NUM);
+};
+foreach ($answers as $mode => $cases) {
+    foreach ($cases as $match => $host) {
+        $label = "a free MAC, $mode, the hardware names $match";
+        $reset($mode, 0);
+        $had = $owners();
+        $r = $boot([NIC, FREE, DOCK], $hardware[$match]);
+        $lines = $tieLines($r);
+        $t->check("boot, $label: " . ('' === $host ? 'the menu, with no host' : $host) . $show($r), 200 === $r['status']
+            && false === strpos($r['body'], $sorry) && false !== strpos($r['body'], '#!ipxe') && false !== strpos($r['body'], ':MENU')
+            && ('' === $host ? false === strpos($r['body'], 'zz-') : false !== strpos($r['body'], "set hostname $host")));
+        $t->check("boot, $label: one log line" . $show($r), 1 === count($lines)
+            && ('a host outside the tie' !== $match || 'off' === $mode || false !== strpos($lines[0], 'zz-other')));
+        $r = $register([NIC, FREE, DOCK], $hardware[$match], 'service/man.hostexists.php');
+        $t->check("service/man.hostexists.php, $label" . $show($r), 0 === strpos($r['body'], '' === $host ? '#!ok' : "This machine already registered as $host"));
+        $r = $register([NIC, FREE, DOCK], $hardware[$match]);
+        $t->check("service/auto.register.php, $label: " . ('' === $host ? 'a new host with that MAC only' : $host) . $show($r),
+            ('' === $host ? [[1, 1, 4]] : []) === array_map(static function ($one) {
+                return array_map('intval', $one);
+            }, $owner()));
+        $t->check("service/auto.register.php, $label: no MAC moves", $had === $owners());
+        if ('' !== $host) {
+            continue;
+        }
+        $reset($mode, 0);
+        $poll = $client([NIC, FREE, DOCK], $hardware[$match], $token);
+        $r = $poll();
+        $t->check("agent, $label: a conflict with no host" . $show($r), $is($row(), null, 'identity-conflict') && 5 === $uses());
+    }
+    // Refused: the third MAC is a pending MAC of a host, or the tie is of
+    // primary MACs.
+    foreach (['a pending MAC' => 0, 'primary MACs and a free MAC' => 1] as $what => $primary) {
+        $reset($mode, $primary);
+        if (!$primary) {
+            $pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary, hmPending) VALUES (3, '" . FREE . "', 0, 1)");
+        }
+        $before = $dump();
+        $r = $boot([NIC, FREE, DOCK], $hardware['no host']);
+        $t->check("boot, $mode, $what: the message" . $show($r), false !== strpos($r['body'], "echo $sorry"));
+        $r = $register([NIC, FREE, DOCK], $hardware['no host']);
+        $t->check("registration, $mode, $what: refused" . $show($r), 0 === strpos($r['body'], $sorry) && $before === $dump());
+    }
+}
+
+// 11. A failed read at boot and at registration proves nothing: no new host,
+//     and the log does not say that the hardware names no host.
+foreach (['log', 'enforce', 'register'] as $mode) {
+    foreach ($breaks as $table => list($break, $repair)) {
+        $label = "$mode, a failed read of $table";
+        foreach (['boot' => $boot, 'registration' => $register] as $what => $ask) {
+            $reset($mode, 0);
+            $pdo->exec("INSERT INTO inventory (iHostID, iSysserial) VALUES (2, 'DOCK-SERIAL-2')");
+            $before = $dump();
+            $pdo->exec("ALTER TABLE $table $break");
+            $r = $ask([NIC, FREE, DOCK], $hardware['no host']);
+            $pdo->exec("ALTER TABLE $table $repair");
+            $lines = $tieLines($r);
+            $t->check("$what, $label: the message, and no new host" . $show($r), false !== strpos($r['body'], $sorry) && $before === $dump());
+            $t->check("$what, $label: the log" . $show($r), 1 === count($lines)
+                && ('inventory' !== $table || (false !== strpos($lines[0], 'SMBIOS could not be read') && false === strpos($lines[0], 'resolved no host'))));
+        }
+    }
+}
+
+// 12. An empty or unknown value of the setting means off, for the agent too.
+foreach (['', 'junk'] as $mode) {
+    foreach (['agent' => [], 'directory agent' => $feature] as $what => $features) {
+        $reset($mode);
+        $poll = $client([NIC, DOCK], $hardware['a tied host'], '', $features);
+        $r = $poll();
+        $t->check("$what, the setting is '$mode': a tie is a conflict with no host" . $show($r), $is($row(), null, 'identity-conflict'));
+        $reset($mode);
+        $poll = $client([FREE], $hardware['a tied host'], '', $features);
+        $r = $poll();
+        $rows = $row();
+        $t->check("$what, the setting is '$mode': the hardware alone names no host" . $show($r), 1 === count($rows)
+            && 3 < (int)$rows[0][0] && 'unknown-host' === $rows[0][1]);
+    }
+}
 
 $t->finish();

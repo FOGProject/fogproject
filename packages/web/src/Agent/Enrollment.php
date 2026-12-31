@@ -457,13 +457,11 @@ class Enrollment extends FOGBase
      */
     private static function _resolveHost(array $identity, array $macs, $os)
     {
-        $smbiosID = null;
         $ids = [];
         if ('off' !== SmbiosIdentity::mode(FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))) {
             foreach (self::IDENTITY_MAP as $key => $field) {
                 $ids[$field] = MachineIdentity::reportedValue($identity, $key, $field);
             }
-            $smbiosID = HostManager::resolveHostBySmbios($ids);
         }
         $macID = 0;
         if (!empty($macs)) {
@@ -473,20 +471,13 @@ class Enrollment extends FOGBase
                     $macID = (int)self::$Host->get('id');
                 }
             } catch (MacTie $tie) {
-                // A match outside the tie counts only when every tied host is
-                // provably another machine: the shared adapter rule below.
-                $shared = array_filter(
-                    $tie->hostIDs,
-                    function ($hostID) use ($smbiosID, $ids) {
-                        return MachineIdentity::sharedAdapter((int)$smbiosID, $hostID, SmbiosIdentity::usable($ids));
-                    }
-                );
-                $hostID = HostManager::settleMacTie($tie, $ids, 'agent', count($shared) === count($tie->hostIDs));
+                $hostID = (int)HostManager::settleMacTie($tie, $ids, 'agent', true);
                 return $hostID > 0
                     ? [$hostID, self::_seatReason($hostID, $os)]
                     : [0, self::REASON_CONFLICT];
             }
         }
+        $smbiosID = HostManager::resolveHostBySmbios($ids);
         $hostID = (int)($smbiosID ?: $macID);
         if ($hostID < 1) {
             return [0, self::REASON_UNKNOWN];

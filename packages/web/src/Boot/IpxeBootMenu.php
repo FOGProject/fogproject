@@ -847,6 +847,7 @@ class IpxeBootMenu extends BootMenuBase
     {
         parent::__construct();
         // Before every other rule, so what follows sees one host or none.
+        $asked = null !== $tie;
         if (null !== $tie) {
             $hostID = HostManager::settleMacTie($tie, self::_requestedIdentity(), 'boot');
             if (0 !== $hostID) {
@@ -866,7 +867,10 @@ class IpxeBootMenu extends BootMenuBase
             && null === self::_maintenanceMode()
             && !(self::$Host->isMaintenanceOnly() && self::$Host->hasMaintenanceWork())
         ) {
-            self::_applySmbiosIdentity();
+            // A tie has already asked the hardware, by its own rules.
+            if (!$asked) {
+                self::_applySmbiosIdentity();
+            }
             if (!self::$Host->isMaintenanceOnly()) {
                 self::_recordHostArch();
                 self::_recordSecureBootState();

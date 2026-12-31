@@ -16,6 +16,7 @@ namespace FOG\Managers;
 use FOG\Agent\MachineIdentity;
 use FOG\Base\FOGManagerController;
 use FOG\Base\SmbiosIdentity;
+use FOG\Db\PDODB;
 use FOG\Exception\MacTie;
 use FOG\Items\Host;
 use FOG\Router\Route;
@@ -107,48 +108,75 @@ class HostManager extends FOGManagerController
      * different encodings (ADR 0039).
      *
      * Every mode but `off` asks the hardware identity. A unique match on a
-     * tied host is the answer. A match on another host counts only when
-     * $outside says so. No match counts when the serial that the computer
-     * reports contradicts the one of that host: a copied UUID names a host
-     * that this computer is not (MachineIdentity::serialClash()).
+     * tied host is the answer. A match on another host counts in enforce and
+     * register mode at boot and registration. For the agent it counts, in
+     * each of the modes, only when the serials prove that every tied host is
+     * another machine (shared adapters, forum 18319). No match counts when
+     * the reported serial contradicts the one of that host: a copied UUID
+     * names a host that this computer is not.
      *
      * No answer means that a person must decide: the caller then refuses, and
      * never picks one of the tied hosts. One line in the error log names the
      * tied hosts and what decided.
      *
-     * One case is neither: the computer is provably new. In register mode the
-     * reported serial contradicts every tied host, no host matches, and no
-     * tied host has its primary MAC here. It then stays an unregistered
-     * computer, as with one shared adapter (SmbiosIdentity::
-     * registrationAction(), forum 18319).
+     * At boot and registration, a computer whose hosts match by an additional
+     * MAC only can also be a new one that uses shared adapters:
+     * - it has a MAC that no host has (freeMacs()); or
+     * - in register mode, no host matches the hardware and the serials prove
+     *   that every tied host is another machine.
+     * It stays an unregistered computer. A failed read is never proof.
      *
-     * @param MacTie    $tie     the tie that getHostByMacAddresses() threw
-     * @param array     $ids     field => decoded value, keyed by
-     *                           SmbiosIdentity::FIELDS
-     * @param string    $source  who asks, for the log
-     * @param bool|null $outside whether a match on a host outside the tie
-     *                           counts. Null: only where the hardware
-     *                           overrules a MAC (enforce and register), and
-     *                           the computer can be a new one
+     * @param MacTie $tie    the tie that getHostByMacAddresses() threw
+     * @param array  $ids    field => decoded value, keyed by
+     *                       SmbiosIdentity::FIELDS
+     * @param string $source who asks, for the log
+     * @param bool   $agent  whether the rules of the agent apply
+     *
+     * @throws \Exception for the agent, when the hardware cannot be read
      *
      * @return int|null the host ID, 0 when a person must decide, null when
      *                  the computer is new
      */
-    public static function settleMacTie(MacTie $tie, array $ids, $source, $outside = null)
+    public static function settleMacTie(MacTie $tie, array $ids, $source, bool $agent = false)
     {
+        $queries = PDODB::$failedQueries;
         $mode = SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
-        $reads = 'off' !== $mode;
-        $smbiosID = $reads ? (int)self::resolveHostBySmbios($ids) : 0;
         $usable = SmbiosIdentity::usable($ids);
-        $clash = MachineIdentity::serialClash($smbiosID, $usable);
-        $new = 'register' === $mode && $tie->additional && null === $outside && $smbiosID < 1;
-        foreach ($new ? $tie->hostIDs : [] as $hostID) {
-            $new = $new && null !== MachineIdentity::serialClash($hostID, $usable);
+        $smbiosID = 0;
+        $clash = null;
+        $others = false;
+        $unread = false;
+        if ('off' !== $mode) {
+            try {
+                $smbiosID = (int)self::resolveHostBySmbios($ids);
+                $clash = MachineIdentity::serialClash($smbiosID, $usable);
+                $others = !in_array(
+                    null,
+                    array_map(
+                        function ($hostID) use ($usable) {
+                            return MachineIdentity::serialClash($hostID, $usable);
+                        },
+                        $tie->hostIDs
+                    ),
+                    true
+                );
+            } catch (\Exception $e) {
+                if ($agent) {
+                    throw $e;
+                }
+                $unread = true;
+            }
         }
-        $counts = $smbiosID > 0
+        // Most failed reads do not throw. They look like a missing row.
+        $unread = $unread || $queries !== PDODB::$failedQueries;
+        $counts = !$unread
+            && $smbiosID > 0
             && null === $clash
             && (in_array($smbiosID, $tie->hostIDs, true)
-            || ($outside ?? SmbiosIdentity::enforces($mode)));
+            || ($agent ? $others : SmbiosIdentity::enforces($mode)));
+        $new = !$unread && !$counts && !$agent && $tie->additional
+            && (('register' === $mode && $smbiosID < 1 && $others)
+            || [] !== self::freeMacs($tie->macs));
         $name = function ($hostID) {
             return sprintf(
                 '"%s" (id %d)',
@@ -156,13 +184,22 @@ class HostManager extends FOGManagerController
                 $hostID
             );
         };
-        if (!$reads) {
+        if ($unread) {
+            $found = 'SMBIOS could not be read, a database read failed';
+        } elseif ('off' === $mode) {
             $found = 'SMBIOS not read';
         } elseif ($smbiosID < 1) {
             $found = 'SMBIOS resolved no host';
         } else {
             $found = 'SMBIOS resolved ' . $name($smbiosID)
                 . (null === $clash ? '' : ", but its $clash contradicts the firmware");
+        }
+        if ($counts) {
+            $decision = 'SMBIOS decides';
+        } elseif ($new) {
+            $decision = 'handled as an unregistered machine on shared adapters';
+        } else {
+            $decision = 'no decision, an administrator must correct the MACs';
         }
         error_log(
             sprintf(
@@ -172,17 +209,34 @@ class HostManager extends FOGManagerController
                 implode(',', $tie->macs),
                 implode(', ', array_map($name, $tie->hostIDs)),
                 $found,
-                $counts ? 'SMBIOS decides' : (
-                    $new
-                    ? 'its serial contradicts every one, handled as an unregistered machine'
-                    : 'no decision, an administrator must correct the MACs'
-                )
+                $decision
             )
         );
         if ($new) {
             return null;
         }
         return $counts ? $smbiosID : 0;
+    }
+    /**
+     * The MACs that no host has. A pending MAC of a host is not free.
+     *
+     * @param array $macs the MACs of a computer
+     *
+     * @return array empty also when the read fails
+     */
+    public static function freeMacs(array $macs): array
+    {
+        $queries = PDODB::$failedQueries;
+        $held = Route::getIds('macaddressassociation', ['mac' => $macs], 'mac');
+        if ($queries !== PDODB::$failedQueries) {
+            return [];
+        }
+        return array_values(
+            array_diff(
+                array_map('strtolower', $macs),
+                array_map('strtolower', (array)$held)
+            )
+        );
     }
     /**
      * Returns a single host object based on the passed MACs.
@@ -195,7 +249,9 @@ class HostManager extends FOGManagerController
      *                            the FOG Client then goes by its host name
      *
      * @throws MacTie when more than one host has its primary MAC among them,
-     *                and several hosts hold the same highest number of them
+     *                and several hosts hold the same highest number of them;
+     *                with $anyTie also when several hosts match and none has
+     *                its primary MAC among them
      *
      * @return void
      */
@@ -242,6 +298,7 @@ class HostManager extends FOGManagerController
         }
         if (count($MACHost) > 1) {
             $matched = $MACHost;
+            $queries = PDODB::$failedQueries;
             $find['primary'] = 1;
             $MACHost = array_intersect(
                 array_unique(Route::getIds('macaddressassociation', $find, 'hostID')),
@@ -256,7 +313,8 @@ class HostManager extends FOGManagerController
                         . implode(', ', $matched),
                         $matched,
                         $macs,
-                        true
+                        // A failed read does not prove that no MAC is a primary.
+                        $queries === PDODB::$failedQueries
                     );
                 }
                 return;

@@ -16,8 +16,10 @@ declare(strict_types=1);
 namespace FOG\Exception;
 
 /**
- * HostManager::getHostByMacAddresses() throws it when two or more hosts hold
- * the same highest number of the MAC addresses.
+ * HostManager::getHostByMacAddresses() throws it when the MAC addresses of a
+ * computer belong to several hosts and name none of them: the hosts hold the
+ * same highest number of the addresses, or no host has its primary MAC among
+ * them ($additional).
  *
  * A class of its own, so a caller can tell a tie from a failed read.
  * HostManager::settleMacTie() takes it and asks the hardware identity.
