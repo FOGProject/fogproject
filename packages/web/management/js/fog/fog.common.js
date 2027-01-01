@@ -1361,24 +1361,22 @@ $.apiCall = function(method, action, data, cb, processData, quiet) {
         if (myXHR.upload) {
           $('.filedisp')
             .after('<div class="form-control progressFileUp" id="progressFileUp">'
-              + '<div class="progress progress-md active">'
-              + '<div class="progress-bar progress-bar-success progress-bar-striped" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" style="width: 0%">0.00%</div></div>'
+              + '<div class="fog-progress"><div class="progress progress-md active">'
+              + '<div class="progress-bar progress-bar-success progress-bar-striped" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" style="width: 0%"></div></div>'
+              + '<span>0.00%</span></div>'
             );
           myXHR.upload.addEventListener('progress', function(e) {
             if (e.lengthComputable) {
               var max = e.total,
                 current = e.loaded,
                 percentComplete = (current * 100) / max;
-              $('#progressFileUp').html('<div class="progress progress-md active">'
+              $('#progressFileUp').html('<div class="fog-progress"><div class="progress progress-md active">'
                 + '<div class="progress-bar progress-bar-success progress-bar-striped" role="progressbar" aria-valuenow="'
                 + percentComplete.toFixed(2)
                 + '" aria-valuemin="0" aria-valuemax="100" style="width:'
                 + percentComplete.toFixed(2)
-                + '%">'
-                + percentComplete.toFixed(2)
-                + '%'
-                + '</div>'
-                + '</div>');
+                + '%"></div></div>'
+                + '<span>' + percentComplete.toFixed(2) + '%</span></div>');
               if (percentComplete === 100) {
                 $('#progressFileUp').remove();
               }
@@ -1396,9 +1394,10 @@ $.apiCall = function(method, action, data, cb, processData, quiet) {
 // rows  - the rows, in order. The list itself does not change.
 // body  - body(row) returns the fields of the post for one row.
 // each  - each(row, reason, answer, status) runs after each answer. reason is ''
-//         for success, else the reason the server gave, or null when it gave
-//         none. answer is the body. status is the HTTP status: 200 for each
-//         success, 0 for no answer.
+//         for success, else the reason the server gave, with its reference
+//         when it has one (#4617), or null when it gave none. answer is the
+//         body. status is the HTTP status: 200 for each success, 0 for no
+//         answer.
 // done  - done(refused) runs once at the end, also after stop(). refused is a
 //         list of {row, reason}.
 // quiet - optional: true shows no message for each answer.
@@ -1417,7 +1416,7 @@ $.postInTurn = function(url, rows, body, each, done, quiet) {
     }
     var row = waiting.shift();
     $.apiCall('post', typeof url === 'function' ? url(row) : url, body(row), function(err, answer) {
-      var reason = err ? answer && answer.error || null : '';
+      var reason = err ? answer && answer.error && $.apiErrorText(answer) || null : '';
       if (err) {
         refused.push({row: row, reason: reason});
       }
@@ -1598,7 +1597,7 @@ $.fogRenderAgentVersions = function(box, headline, agents, t) {
 // 400 says "Assigned image is invalid". The mass edit modal fixed the same
 // race the same way ($.registerMassEdit).
 $.taskFormFailed = function(jqXHR, taskName) {
-  var reason = (jqXHR.responseJSON && jqXHR.responseJSON.error)
+  var reason = (jqXHR.responseJSON && $.apiErrorText(jqXHR.responseJSON))
     || jqXHR.statusText
     || 'Request failed';
   $('#task-modal .modal-dialog').setLoading(false);
@@ -1610,6 +1609,18 @@ $.taskFormFailed = function(jqXHR, taskName) {
     + '</div>'
   );
   $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
+};
+// Create in the "Create new tasking" modal. The modal opens before its form
+// arrives, so Create stays off until then.
+//
+// handler - the click handler for the form that arrived: Create goes on.
+//      None, at each open: Create goes off, and the last form's handler with it.
+$.setTaskingSend = function(handler) {
+  var sendBtn = $('#tasking-send').off('click.fogTaskingSend');
+  if (handler) {
+    sendBtn.on('click.fogTaskingSend', handler);
+  }
+  sendBtn.prop('disabled', !handler);
 };
 // What a modal that opened above another must put back when it closes.
 //
@@ -2171,6 +2182,7 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
   // Show Modal loading
   $('.task-name').text('Loading...');
   $('#task-form-holder').html("Loading, please wait...");
+  $.setTaskingSend();
   $('#task-modal .modal-dialog').setLoading(true);
   taskModal.modal('show'); // NOTE: If you remove modal loading UI, you will need to put this after the HTML is added.
   // END: Show modal loading
@@ -2208,7 +2220,7 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
         Common.iCheck('#task-form-holder input');
         $.wireTaskSchedule($(groupDeployForm));
 
-        $('#tasking-send').on('click', function(e) {
+        $.setTaskingSend(function(e) {
           e.stopImmediatePropagation();
           // processForm hands the callback the jqXHR on a
           // failure. A 409 lists member hosts that already
@@ -3707,6 +3719,8 @@ function wireCreateModal(slug, opts) {
       return;
     }
     loaded = true;
+    // Off until the form is there. It stays off when the form does not load.
+    sendBtn.prop('disabled', true);
     holder.setLoading(true);
     $.get(
       '../management/index.php?node=' + createNode + '&sub=addModal',
@@ -3739,6 +3753,7 @@ function wireCreateModal(slug, opts) {
         if (typeof onForm === 'function') {
           onForm(holder.find('form'));
         }
+        sendBtn.prop('disabled', false);
         // Submit on Enter, matching the list page's create modal.
         holder.find(':input:not(textarea)').on('keypress', function(ev) {
           if (ev.which == 13) {
@@ -3750,11 +3765,11 @@ function wireCreateModal(slug, opts) {
         // caret in a field the user can actually see.
         holder.find(':input:visible:first').trigger('focus');
       }
-    ).fail(function() {
+    ).fail(function(jqXHR) {
       // Let them retry by closing and reopening.
       loaded = false;
       holder.setLoading(false);
-      $.notify('Error', 'Could not load the create form.', 'error');
+      $.notify('Error', $.apiErrorText(jqXHR.responseJSON || {}) || 'Could not load the create form.', 'error');
     });
   });
 
@@ -5787,7 +5802,7 @@ $.registerMassEdit = function(opts) {
           // "Loading, please wait..." indefinitely, with only a toast beside
           // it to say why. Writing the reason where the person is already
           // looking needs no race won, and is what they wanted anyway.
-          var reason = (jqXHR.responseJSON && jqXHR.responseJSON.error)
+          var reason = (jqXHR.responseJSON && $.apiErrorText(jqXHR.responseJSON))
             || jqXHR.statusText
             || 'Request failed';
           holder.html(
@@ -6088,12 +6103,25 @@ $(function() {
 // The error text of an answer. The text of an internal failure asks for a
 // reference (#4543). The server log has it without the URN prefix. A dialog
 // that shows the text itself uses this too.
+//
+// The API words that text for a program (#4556). In a problem document of a
+// server fault `detail` is the same text, and the page shows its own sentence
+// from the page shell. An answer of a page has that sentence already, maybe
+// after a text of its own ("4 hosts were deleted, but ..."), and stays.
 $.apiErrorText = function(res) {
-  if ((res.code === 'server.internal' || res.code === 'server.database')
-    && typeof res.instance === 'string' && res.instance) {
-    return res.error + '\nReference: ' + res.instance.replace(/^urn:fog:request:/, '');
+  var text = res.error,
+    own;
+  if (res.code !== 'server.internal' && res.code !== 'server.database') {
+    return text;
   }
-  return res.error;
+  own = $('#internalErrorText').val();
+  if (own && typeof text === 'string' && res.detail === text && text.indexOf(own) < 0) {
+    text = own;
+  }
+  if (typeof res.instance === 'string' && res.instance) {
+    text += '\nReference: ' + res.instance.replace(/^urn:fog:request:/, '');
+  }
+  return text;
 };
 
 $.notifyFromAPI = function(res, isError) {
@@ -8013,7 +8041,7 @@ if ($.fn.dataTable) {
 
     if (xhr) {
       if (xhr.responseJSON && xhr.responseJSON.error) {
-        detail = xhr.responseJSON.error;
+        detail = $.apiErrorText(xhr.responseJSON);
       } else if (xhr.responseText) {
         // Truncated for the toast only; the console below keeps all of it. An
         // HTML error page is worth showing the first line of -- it is usually
@@ -8352,6 +8380,46 @@ function fogHoldEarlyDraw(table) {
     return settings.bInitialised ? draw.apply(this, arguments) : this;
   };
   return table;
+}
+
+/**
+ * Puts new columns into a layout that was saved before a list had them.
+ *
+ * A saved layout holds its columns by position. Without this, a new column
+ * takes the place of the column that was there, and is hidden when that one was
+ * hidden. The rest of the layout stays.
+ *
+ * @param {object} state the saved layout
+ * @param {object} added {at, count, width}: the opts.addedColumns of
+ *                       registerTable(). width names the column whose text went
+ *                       to the new ones: its saved width is not right any more.
+ *
+ * @return {object} the same layout
+ */
+function fogAddColumnsToState(state, added) {
+  if (!added || !state || !state.columns || state.fogAddedColumns === added.count) {
+    return state;
+  }
+  var shift = function(index) {
+      return index < added.at ? index : index + added.count;
+    },
+    i;
+  if (state.fogColWidths) {
+    delete state.fogColWidths[added.width];
+  }
+  if (state.colReorder) {
+    state.colReorder = state.colReorder.map(shift);
+  }
+  (state.order || []).forEach(function(order) {
+    order[0] = shift(order[0]);
+  });
+  for (i = 0; i < added.count; i++) {
+    state.columns.splice(added.at + i, 0, {visible: true});
+    if (state.colReorder) {
+      state.colReorder.splice(added.at + i, 0, added.at + i);
+    }
+  }
+  return state;
 }
 
 // Build optional host asset columns from server-rendered headers. The server
@@ -9224,6 +9292,10 @@ $.fn.registerTable = function(onSelect, opts) {
       // Separate the configured default from DataTables' current length,
       // which can come from the length menu or Scroller's viewport size.
       data.fogPaging = {mode: pagingMode, pageLength: opts.pageLength};
+      // A layout with this number has the new columns (fogAddColumnsToState()).
+      if (opts.addedColumns) {
+        data.fogAddedColumns = opts.addedColumns.count;
+      }
       value = JSON.stringify(fogStripVolatileState(data));
       if (!key || window.fogLayoutsReset) {
         return;
@@ -9271,7 +9343,7 @@ $.fn.registerTable = function(onSelect, opts) {
           // -- or by localStorage before this shipped -- can carry a saved
           // search, and restoring one invisibly is the failure this whole
           // arrangement is written to avoid.
-          var state = fogStripVolatileState(JSON.parse(raw));
+          var state = fogAddColumnsToState(fogStripVolatileState(JSON.parse(raw)), opts.addedColumns);
           // Both preference sources can contain a length and position from
           // before an admin changed the default or scroll mode. Old layouts
           // without paging metadata also need to use the current defaults.
@@ -12277,7 +12349,7 @@ $(document)
       var res = req.responseJSON || {};
       $.notify(
         res.title || 'Error',
-        res.error || 'The page could not be loaded. Try again.',
+        $.apiErrorText(res) || 'The page could not be loaded. Try again.',
         'error'
       );
     });

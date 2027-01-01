@@ -304,7 +304,7 @@ class TaskManagement extends FOGPage
             'TASK_TABS',
             ['tabData' => &$tabData]
         );
-        echo self::tabFields($tabData, false);
+        echo self::tabFields($tabData, false, '', _('Tasks'));
         // Create is this modal's commit action, so it is the primary and sits
         // right; the dismiss sits left. Matches the multicast session modal on
         // imagemanagement, which is the reference for this pane shape.
@@ -362,10 +362,15 @@ class TaskManagement extends FOGPage
             . \Initiator::e(_('Unregistered hosts'))
             . '" data-no-report-link="'
             . \Initiator::e(_('What can cause this?'))
+            . '" data-pause="' . \Initiator::e(_('Pause'))
+            . '" data-continue="' . \Initiator::e(_('Continue'))
+            . '" data-pause-hint="' . \Initiator::e(
+                _('Pause or continue the automatic refresh of all the task lists')
+            )
             . '"/>';
     }
     /**
-     * The cancel/pause/resume footer buttons for one pane.
+     * The footer buttons for one pane.
      *
      * Ids are suffixed so all panes can coexist in one page; the JS
      * binds by class and reads the POST endpoint off the action prop.
@@ -390,59 +395,52 @@ class TaskManagement extends FOGPage
                 $props
             );
         }
-        // Create session, on the multicast pane only. Emitted before the
-        // toggle: in this block container the first float-end lands rightmost.
-        $create = 'activemulticast' === $sub
-            && ImageManagement::mayCreateSession();
-        if ($create) {
-            $buttons .= self::makeButton(
-                'task-session-create',
-                _('Create session'),
-                'btn btn-primary float-end',
-                'type="button"'
-            );
-        }
-        // One self-relabeling toggle, not a pause/resume pair -- pausing the
-        // auto-refresh destroys nothing so it never belonged on the left with
-        // Cancel Selected, and only ever one of the two was pressable. It
-        // takes primary unless Create session holds it.
-        $buttons .= self::makeReloadToggle(
-            'reload-toggle-' . $suffix,
-            $create ? 'btn btn-secondary float-end' : 'btn btn-primary float-end'
-        );
         // Force start (restored from 1.5) for the selected tasks that wait
-        // for a slot. A supporting button, so secondary. The JS keeps it off
-        // until a selected task can be forced. forcestartPost() checks the
+        // for a slot. Amber: it can overload a storage node. The JS keeps it
+        // off until a selected task can be forced. forcestartPost() checks the
         // type of each task, so one type it takes is enough to show it.
         if ('active' === $sub && self::_mayTaskAny(self::FORCEABLE_TYPES)) {
             $buttons .= self::makeButton(
                 'force-start-selected-' . $suffix,
                 _('Force start selected'),
-                'btn btn-secondary force-start-selected float-end',
+                'btn btn-warning force-start-selected float-start',
                 ' type="button" disabled="disabled"'
             );
         }
-        // Shutdown after deploy for the selected unicast tasks (#2286). Two
-        // supporting buttons, so both are secondary: the reload toggle
-        // stays the one primary. In this block container the first float-end
-        // button lands rightmost, so they follow the toggle. The types are the
-        // ones TaskManager::setShutdown() changes.
+        // Shutdown after deploy for the selected unicast tasks (#2286), one
+        // button with a menu. The types are the ones
+        // TaskManager::setShutdown() changes.
         if ('active' === $sub
             && self::_mayTaskAny(TaskType::imagingIDs())
         ) {
-            $shutdownProps = ' method="post" action="'
+            $shutdownProps = 'method="post" action="'
                 . '../management/index.php?node=task&sub=taskshutdown" ';
-            $buttons .= self::makeButton(
-                'shutdown-no-selected-' . $suffix,
-                _('Reboot After Deploy'),
-                'btn btn-secondary shutdown-selected float-end',
-                $shutdownProps . 'data-shutdown="0"'
+            $buttons .= self::makeActionGroup(
+                [
+                    [
+                        'id' => 'shutdown-yes-selected-' . $suffix,
+                        'text' => _('Shutdown After Deploy'),
+                        'class' => 'shutdown-selected',
+                        'props' => $shutdownProps . 'data-shutdown="1"'
+                    ],
+                    [
+                        'id' => 'shutdown-no-selected-' . $suffix,
+                        'text' => _('Reboot After Deploy'),
+                        'class' => 'shutdown-selected',
+                        'props' => $shutdownProps . 'data-shutdown="0"'
+                    ]
+                ],
+                'left'
             );
+        }
+        // Create session, on the multicast pane only. Emitted before Request
+        // PIN: in this block container the first float-end lands rightmost.
+        if ('activemulticast' === $sub && ImageManagement::mayCreateSession()) {
             $buttons .= self::makeButton(
-                'shutdown-yes-selected-' . $suffix,
-                _('Shutdown After Deploy'),
-                'btn btn-secondary shutdown-selected float-end',
-                $shutdownProps . 'data-shutdown="1"'
+                'task-session-create',
+                _('Create session'),
+                'btn btn-primary float-end',
+                'type="button"'
             );
         }
         // Request PIN (#2213) for the one selected multicast session. A PIN
@@ -474,19 +472,12 @@ class TaskManagement extends FOGPage
             _('Last Check In'),
             _('Task Type'),
             _('Status'),
-            _('Progress')
+            _('Progress'),
+            _('Elapsed / Left'),
+            _('Copied'),
+            _('Speed')
         ];
-        $this->attributes = [
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
-            []
-        ];
+        $this->attributes = array_fill(0, count($this->headerData), []);
         if (Authorization::can('host.view')) {
             $this->appendHostAssetHeaders();
         }
@@ -769,12 +760,13 @@ class TaskManagement extends FOGPage
         // session is only as far along as its slowest running client.
         $percent = (int)$progress['percent'];
         echo '<h5 class="mt-3">' . \Initiator::e(_('Overall progress')) . '</h5>';
-        echo '<div class="progress progress-md">'
+        echo '<div class="fog-progress"><div class="progress progress-md">'
             . '<div id="multicast-session-bar" class="progress-bar '
             . 'progress-bar-success progress-bar-striped" '
             . 'role="progressbar" aria-valuenow="' . $percent . '" '
             . 'aria-valuemin="0" aria-valuemax="100" style="width:'
-            . $percent . '%">' . $percent . '%</div></div>';
+            . $percent . '%"></div></div>'
+            . '<span id="multicast-session-percent">' . $percent . '%</span></div>';
         echo '<p class="mt-2 mb-0"><span id="multicast-session-complete">'
             . \Initiator::e(
                 sprintf(

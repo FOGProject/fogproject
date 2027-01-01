@@ -359,6 +359,13 @@ foreach (['log', 'register'] as $mode) {
     $t->check("agent, $mode, two shared adapters: the host of the hardware" . $show($r), $is($row(), 3, 'known-host-no-agent'));
 }
 
+//    A UUID can be a copied one. For an agent it is no such proof (#4642).
+$reset('register');
+$pdo->exec("INSERT INTO inventory (iHostID, iSystemUUID) VALUES (2, '45060000-0000-4000-8000-0000000000d2')");
+$poll = $client([NIC, DOCK], $hardware['a host outside the tie']);
+$r = $poll();
+$t->check('agent, register, only a UUID differs from a tied host: no host' . $show($r), $is($row(), 0, 'identity-conflict'));
+
 //    With no match, register mode proves that the computer is new, also when
 //    its first MAC belongs to a tied host. Boot and registration agree. The
 //    new host gets the free MACs or a generated one, and no MAC moves.
@@ -374,8 +381,11 @@ foreach (['none' => [NIC, DOCK], 'second' => [NIC, FREE, DOCK], 'first' => [FREE
     foreach (
         [
             'register' => ['register', $proof],
+            // No serial to compare, and another UUID (#4642).
+            'register, only another UUID' => ['register', "INSERT INTO inventory (iHostID, iSystemUUID) VALUES (2, '45060000-0000-4000-8000-0000000000d2')"],
             'log' => ['log', $proof],
             'enforce' => ['enforce', $proof],
+            'enforce, only another UUID' => ['enforce', "INSERT INTO inventory (iHostID, iSystemUUID) VALUES (2, '45060000-0000-4000-8000-0000000000d2')"],
             'off' => ['off', $proof],
             'register, a tied host with no inventory' => ['register', ''],
             'register, a tied host with an empty serial' => ['register', "INSERT INTO inventory (iHostID, iSysserial) VALUES (2, '')"],
@@ -383,7 +393,7 @@ foreach (['none' => [NIC, DOCK], 'second' => [NIC, FREE, DOCK], 'first' => [FREE
         ] as $what => list($mode, $sql)
     ) {
         // No host has the first MAC: a new computer in every mode.
-        $new = 'register' === $what || 'first' === $place;
+        $new = in_array($what, ['register', 'register, only another UUID'], true) || 'first' === $place;
         $label = "$what, a new computer on two shared adapters, free MAC: $place";
         $reset($mode, 0);
         if ('' !== $sql) {

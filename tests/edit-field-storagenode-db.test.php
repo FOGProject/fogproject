@@ -26,9 +26,8 @@
  * the probe fails at once and the page reports a warning. A counting stand-in
  * replaces FOGSSH, and the test asserts that no SSH connect happened.
  *
- * Making a node the master also clears the master flag of its group's other
- * nodes. That is a write to the SIBLING row, not to the edited row, so the
- * edited row is checked on its own and the sibling write is asserted apart.
+ * No case here makes the edited node an enabled master of its group, so the
+ * sibling node keeps its row in each of them.
  *
  * The Addresses tab writes nodeAddresses rows, not the node: each of its
  * elements opts out, and none may change the node row.
@@ -402,13 +401,12 @@ foreach ([true, false] as $checked) {
             // declared), so an opt-out here has no allowlisted column.
             $t->check("$label: an opt-out input on the General tab has no allowlist$shown", false);
         }
-        // The sibling node: only the master box, turned on, clears the
-        // group's other master. Nothing else touches it.
-        $wantSibling = ('isMaster' === $r['name'] && !$checked) ? ['ngmIsMasterNode'] : [];
+        // One changed element never makes the edited node an enabled master
+        // here, so no other node loses its flag (#4582). The test
+        // storage-group-one-master-pages-db covers the saves that do.
         $t->check(
-            "$label: the sibling node " . ($wantSibling ? 'loses its master flag, and only that' : 'is untouched')
-            . ($sib ? ' [' . implode(',', $sib) . ']' : ''),
-            $wantSibling === $sib
+            "$label: the sibling node is untouched" . ($sib ? ' [' . implode(',', $sib) . ']' : ''),
+            [] === $sib
         );
         $t->check(
             "$label writes no other table but the audit row" . ($other ? ' [' . implode(',', $other) . ']' : ''),

@@ -1044,19 +1044,27 @@ final class FirmwareCache
         if (!$Host->isValid() || $Host->isMaintenanceOnly()) {
             return 0;
         }
-        $Task = $Host->get('task');
-        $type = $Task ? (int)$Task->get('typeID') : 0;
-        // A deploy with the firmware first flag takes the Firmware Update
-        // path: the same files, and the same approval check (#2457).
-        if ($Task && FirmwareApproval::isFirmwareTask($Task)) {
-            $type = TaskType::FIRMWARE_UPDATE;
+        $type = 0;
+        // The host can have another active task that sorts first (#4587).
+        foreach ($Host->activeTaskIDs() as $id) {
+            if (!$Host->useTask($id)) {
+                continue;
+            }
+            $Task = $Host->get('task');
+            if (!self::isCacheTask($Task)
+                || TaskState::getProgressState() != $Task->get('stateID')
+            ) {
+                continue;
+            }
+            // A deploy with the firmware first flag takes the Firmware Update
+            // path: the same files, and the same approval check (#2457). With
+            // a dbx task beside it, the check stays.
+            if (FirmwareApproval::isFirmwareTask($Task)) {
+                return TaskType::FIRMWARE_UPDATE;
+            }
+            $type = (int)$Task->get('typeID');
         }
-        return $Task
-            && $Task->isValid()
-            && self::isCacheTask($Task)
-            && TaskState::getProgressState() == $Task->get('stateID')
-            ? $type
-            : 0;
+        return $type;
     }
 
     /**

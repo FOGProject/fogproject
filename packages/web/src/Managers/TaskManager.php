@@ -399,6 +399,30 @@ class TaskManager extends FOGManagerController
         );
     }
     /**
+     * Fails the task rows themselves, with one task.failed event row per task
+     * (#4571). For a task whose one step went wrong on the server. No cancel
+     * audit row: nobody stopped it. See reapUnrunnable().
+     *
+     * @param array $taskIDs The tasks to fail.
+     *
+     * @return bool False when the write failed and a task is still active.
+     */
+    public function failTaskRows($taskIDs)
+    {
+        $failed = (int)self::getFailedState();
+        // The database can be older than the web tree, as in reapUnrunnable().
+        if (!(new TaskState($failed))->isValid()) {
+            return $this->cancelTaskRows($taskIDs);
+        }
+        $fileHosts = null;
+        return $this->_endTaskRows(
+            $taskIDs,
+            $failed,
+            Outbox::TASK_FAILED,
+            $fileHosts
+        );
+    }
+    /**
      * The states a task can still end from: queued and in progress.
      *
      * @return array

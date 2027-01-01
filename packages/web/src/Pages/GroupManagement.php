@@ -4601,10 +4601,12 @@ class GroupManagement extends FOGPage
                 [
                     'msg' => $okMsg,
                     'title' => _('Create Task Success')
-                ] + WimReadiness::taskWarning(
-                    // An archived generation is Partclone and runs in FOS.
-                    null === $archiveGeneration ? [$imageID] : [],
-                    false
+                ] + self::wakeWarning(
+                    WimReadiness::taskWarning(
+                        // An archived generation is Partclone and runs in FOS.
+                        null === $archiveGeneration ? [$imageID] : [],
+                        false
+                    )
                 )
             );
         } catch (MulticastSplitRequired $e) {

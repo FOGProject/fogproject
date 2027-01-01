@@ -75,6 +75,7 @@ final class RouteProblem extends \RuntimeException
             (int)$status,
             $previous
         );
+        Problem::noteThrown((int)$status, $this->getMessage());
         $this->body = $body;
         $this->headers = $headers;
     }

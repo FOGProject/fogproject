@@ -4,6 +4,9 @@
  * creates nothing (#3429). It was a 500, because only a host and a group have
  * createImagePackage(). Every class but those two, on both URL prefixes.
  *
+ * A server fault answers 500 with the documented error body, and the error log
+ * has its reference (#4571).
+ *
  * Drives the real router against a real per-run database.
  *
  * Usage: FOG_TEST_DSN=... php tests/api-task-start-class-db.test.php
@@ -13,6 +16,26 @@
 require_once __DIR__ . '/lib/api-write-safety-db.php';
 
 if ('1' === (string)getenv('SNAP_CHILD')) {
+    /**
+     * Makes the choice of a storage node fail, when a case asks for it.
+     *
+     * @return void
+     */
+    function apiRouteRigHook()
+    {
+        $fault = (string)getenv('START_FAULT');
+        if ('' === $fault) {
+            return;
+        }
+        FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+            'OPTIMAL_STORAGE_NODE',
+            static function () use ($fault) {
+                throw 'node' === $fault
+                    ? FogTestHarness::callStatic('StorageNode', 'readFailed', [901])
+                    : new \Exception('SQLSTATE[HY000]: secret_column');
+            }
+        );
+    }
     apiRouteChild();
     exit(0);
 }
@@ -78,5 +101,38 @@ $t->check(
     'and the answer names one task: ' . $r['status'],
     201 === $r['status'] && 1 === count(json_decode((string)$r['body'], true)['tasks'] ?? [])
 );
+
+// A server fault while a host task is made.
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (901, 'sg')");
+$pdo->exec(
+    'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmIsMasterNode`, `ngmIsEnabled`, `ngmHostname`, '
+    . "`ngmRootPath`, `ngmFTPPath`, `ngmUser`, `ngmPass`, `ngmMaxClients`) VALUES (901, 'n', 901, '1', '1', '127.0.0.1', '/i', '/i', 'u', 'p', 10)"
+);
+$pdo->exec("INSERT INTO `imageTypes` (`imageTypeID`, `imageTypeName`) VALUES (1, 'Single Disk')");
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`, `imageOSID`, `imageEnabled`) VALUES (902, 'i2', 'i2', 1, 1, '1')");
+$pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (902, 901, 1)');
+$pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostImage`, `hostPending`) VALUES (904, 'four', 902, '0')");
+$before = $count();
+foreach (['/fog', '/fog/api/v1'] as $prefix) {
+    foreach (['node' => 'Storage node 901 could not be read', 'sql' => 'secret_column'] as $fault => $cause) {
+        $r = wsafeRequest(__FILE__, $db, 'POST', "$prefix/host/904/task", '{"taskTypeID":1,"wol":0}', ['START_FAULT' => $fault]);
+        $body = (array)json_decode((string)$r['body'], true);
+        $keys = array_keys($body);
+        sort($keys);
+        $t->check(
+            "$prefix a server fault ($fault) is 500 with the documented body: " . $r['status'] . ' ' . $r['body'],
+            500 === $r['status']
+            && ['code', 'detail', 'error', 'instance', 'status', 'title', 'type'] === $keys
+            && 'server.internal' === $body['code'] && 500 === $body['status'] && $body['detail'] === $body['error']
+            && false === strpos((string)$r['body'], $cause)
+        );
+        $id = (string)($r['headers']['fog-request-id'] ?? '');
+        $t->check(
+            "$prefix the log has the reference and the cause ($fault): " . substr((string)$r['log'], 0, 300),
+            32 === strlen($id) && 1 === preg_match("/FOG API $id .*" . preg_quote($cause, '/') . '/', (string)$r['log'])
+        );
+    }
+}
+$t->check('and no task is made', $before === $count());
 
 $t->finish();

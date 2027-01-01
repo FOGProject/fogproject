@@ -274,6 +274,21 @@ function page(body) {
         !!keep && !keep.closest('.d-none')
         && !keep.closest('[style*="display: none"]') && !!keep.closest('form'));
 
+    // ----- registration profile: the shutdown of the deploy (#4609)
+    for (const form of ['regprofileadd', 'regprofileaddmodal', 'regprofileedit']) {
+        p = page(fragments[form]);
+        await p.settle();
+        const stored = form === 'regprofileedit';
+        const rows = Array.from(p.w.document.querySelectorAll('input[type="checkbox"]')).map(box => box.id);
+        check(form + ': the shutdown box is directly below the deploy box',
+            rows.indexOf('shutdown') === rows.indexOf('deploy') + 1);
+        check(form + ': the shutdown box shows only with the deploy box, and starts as stored',
+            p.shown('shutdown') === stored && p.el('shutdown').checked === stored);
+        p.tick('deploy', !stored);
+        check(form + ': a click on the deploy box ' + (stored ? 'hides' : 'shows') + ' it',
+            p.shown('shutdown') === !stored);
+    }
+
     // ----- the create modal: prefixed ids
     p = page('<button id="s-create" data-create-node="user">c</button>'
         + '<div id="s-createModal"><div id="s-create-form"></div>'

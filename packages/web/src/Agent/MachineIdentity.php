@@ -14,7 +14,9 @@
 namespace FOG\Agent;
 
 use FOG\Base\FOGBase;
+use FOG\Base\FOGCore;
 use FOG\Base\SmbiosIdentity;
+use FOG\Boot\Registration;
 use FOG\Db\PDODB;
 use FOG\Exception\MacTie;
 use FOG\Items\Host;
@@ -505,6 +507,254 @@ class MachineIdentity extends FOGBase
      */
     public static function serialClash($hostID, array $ids)
     {
+        $stored = self::_storedIdentity($hostID, $ids);
+        return null === $stored
+            ? null
+            : SmbiosIdentity::contradicts($stored, $ids);
+    }
+
+    /**
+     * The field that shows a machine is not the host its MAC names, or null.
+     *
+     * This is the one question of a machine that the firmware match names no
+     * host for. The boot menu, registration, the inventory post and agent
+     * enrollment all ask it. In every mode a serial that differs answers it
+     * (serialClash()). Register mode also answers 'sysuuid' when no serial
+     * can be compared and the UUID shows another machine
+     * (SmbiosIdentity::otherUuidMachine(), #4642). The agent's live identity
+     * check (resolve()) asks serialClash() only: the certificate of an
+     * enrolled agent already binds it to its host.
+     *
+     * A failed read of the inventory answers null, as for serialClash().
+     *
+     * @param int    $hostID the host a MAC named
+     * @param array  $ids    field => value the machine reported
+     * @param string $mode   the FOG_HOST_IDENTIFY_SMBIOS value
+     *
+     * @return string|null 'sysserial', 'mbserial', 'sysuuid' or null
+     */
+    public static function hardwareClash($hostID, array $ids, $mode)
+    {
+        $stored = self::_storedIdentity($hostID, $ids);
+        if (null === $stored) {
+            return null;
+        }
+        $clash = SmbiosIdentity::contradicts($stored, $ids);
+        if (null === $clash
+            && 'register' === strtolower(trim((string)$mode))
+            && SmbiosIdentity::otherUuidMachine($stored, $ids)
+        ) {
+            return 'sysuuid';
+        }
+        return $clash;
+    }
+
+    /**
+     * The host that a booting computer is, by its MAC host and its firmware.
+     *
+     * The one rule of the boot menu and of a boot from USB (#4645):
+     *
+     *  - enforce and register: a unique firmware match wins over the MAC.
+     *  - register: when the firmware names no host and the hardware
+     *    contradicts the MAC host (hardwareClash()), it is no host. A
+     *    temporary firmware host stores no hardware that could contradict it.
+     *  - else the MAC's answer stays.
+     *
+     * @param int    $macID the host the MACs name, 0 for none
+     * @param array  $ids   field => value the computer reported
+     * @param string $mode  the FOG_HOST_IDENTIFY_SMBIOS value, lowercased,
+     *                      one of SmbiosIdentity::MODES
+     *
+     * @return array [int host to use (0 = none), int host the firmware names,
+     *               string|null the field that contradicts the MAC host]
+     */
+    public static function bootHost($macID, array $ids, $mode)
+    {
+        $smbiosID = (int)HostManager::resolveHostBySmbios($ids);
+        $clash = null;
+        if ($smbiosID < 1) {
+            if ('register' === $mode && $macID > 0 && !(new Host($macID))->isMaintenanceOnly()) {
+                $clash = self::hardwareClash($macID, $ids, $mode);
+            }
+            return [null === $clash ? (int)$macID : 0, 0, $clash];
+        }
+        return [SmbiosIdentity::enforces($mode) ? $smbiosID : (int)$macID, $smbiosID, null];
+    }
+
+    /**
+     * Sets the host of a request of FOS for the key or the settings of its
+     * task (#4645).
+     *
+     * A network boot is decided by the boot menu, on its kernel line. A boot
+     * from USB has no menu, so FOS sends the identity of the computer with
+     * these two requests, and bootHost() answers as the menu does. Without
+     * the fields (a network boot, an older FOS), in off and log mode, and
+     * from a source that gets no key (FOG_HOSTKEY_ALLOWED_SOURCES), the MAC
+     * decides, as before.
+     *
+     * The requests have no login, and the identity is a claim. So another
+     * host is named only when this caller could get it without the claim: it
+     * sent a MAC of that host, or that MAC is the one register mode computes
+     * from the sent values (SmbiosIdentity::syntheticMac()). Else there is no
+     * host. A request with the fields is refused when a read fails.
+     *
+     * With the fields, MACs that tie between hosts are settled as in the boot
+     * menu (HostManager::settleMacTie()).
+     *
+     * @throws \Exception when there is no host, or not the one of the MAC, or
+     *                    the database cannot be read
+     *
+     * @return string the MAC by which FOS names the host from now on, when it
+     *                is not the host of the MACs it sent; else ''
+     */
+    public static function fosHost()
+    {
+        // The server field, as status/hostgetkey.php reads it.
+        if (null === filter_input(INPUT_POST, 'sysserial')) {
+            self::getHostItem(false);
+            return '';
+        }
+        // A read that fails looks like "no host" and "no clash", and the MAC
+        // host would then get the key and the settings.
+        return PDODB::readOrFail(
+            static function () {
+                return self::_usbHost();
+            }
+        );
+    }
+
+    /**
+     * fosHost() for a request that carries the identity of the computer.
+     *
+     * @throws \Exception as fosHost()
+     *
+     * @return string as fosHost()
+     */
+    private static function _usbHost()
+    {
+        $mode = SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
+        if (!SmbiosIdentity::enforces($mode)
+            || !FOGCore::hostKeySourceAllowed(filter_input(INPUT_SERVER, 'REMOTE_ADDR'))
+        ) {
+            self::getHostItem(false);
+            return '';
+        }
+        $ids = Registration::smbiosFromRequest();
+        try {
+            self::getHostItem(false, false, true, false, false, false, true);
+        } catch (MacTie $tie) {
+            // One text for all, so a caller with made-up values does not learn
+            // that a host has them.
+            $hostID = (int)HostManager::settleMacTie($tie, $ids, 'boot');
+            $mac = $hostID > 0 ? self::_claimableMac($hostID, $ids) : '';
+            if ('' === $mac) {
+                throw $tie;
+            }
+            self::$Host = new Host($hostID);
+            return $mac;
+        }
+        $macID = self::$Host->isValid() && !self::$Host->get('pending')
+            ? (int)self::$Host->get('id')
+            : 0;
+        list($hostID, , $clash) = self::bootHost($macID, $ids, $mode);
+        if ($hostID > 0 && $hostID === $macID) {
+            return '';
+        }
+        $mac = $hostID > 0 ? self::_claimableMac($hostID, $ids) : '';
+        if ('' !== $mac) {
+            error_log(
+                sprintf(
+                    'FOG host identity (USB boot, %s): MAC resolved host id %d; SMBIOS '
+                    . 'resolved host id %d; SMBIOS decides',
+                    $mode,
+                    $macID,
+                    $hostID
+                )
+            );
+            self::$Host = new Host($hostID);
+            return $mac;
+        }
+        self::$Host = new Host(0);
+        // With no host of the MAC there is nothing to explain, and a caller
+        // with made-up values must not learn that a host has them.
+        if ($macID < 1) {
+            throw new \Exception(_('Invalid Host'));
+        }
+        error_log(
+            sprintf(
+                'FOG host identity (USB boot, %s): MAC resolved host id %d, but %s; '
+                . 'no key and no task',
+                $mode,
+                $macID,
+                null !== $clash
+                    ? "its $clash contradicts the firmware"
+                    : sprintf('SMBIOS resolved host id %d', $hostID)
+            )
+        );
+        throw new \Exception(
+            _('The hardware of this computer does not match the host of its network card. Boot it from the network, or register it.')
+        );
+    }
+
+    /**
+     * A MAC of a host that this caller has: one it sent, or the one register
+     * mode computes from the values it sent. Both are approved rows of the
+     * host, and both pass the filter that getHostItem() applies to a sent MAC.
+     *
+     * @param int   $hostID the host the firmware names
+     * @param array $ids    field => value the computer reported
+     *
+     * @return string '' when it has none
+     */
+    private static function _claimableMac($hostID, array $ids)
+    {
+        $macs = self::$requestMacs;
+        $generated = SmbiosIdentity::syntheticMac($ids);
+        if (null !== $generated) {
+            foreach (self::parseMacList($generated, true, false) as $MAC) {
+                $macs[] = (string)$MAC;
+            }
+        }
+        $macs = array_map('strtolower', $macs);
+        if (!$macs) {
+            return '';
+        }
+        $own = array_map('strtolower', (array)Route::getIds(
+            'macaddressassociation',
+            ['hostID' => $hostID, 'mac' => $macs, 'pending' => [0, '']],
+            'mac'
+        ));
+        $own = array_values(array_intersect($macs, $own));
+        return $own[0] ?? '';
+    }
+
+    /**
+     * Whether register mode made this host for this very firmware: its
+     * primary MAC is the generated one (SmbiosIdentity::syntheticMac()).
+     *
+     * @param int   $hostID the host
+     * @param array $ids    field => value the machine reported
+     *
+     * @return bool
+     */
+    public static function madeForFirmware($hostID, array $ids)
+    {
+        $mac = SmbiosIdentity::syntheticMac($ids);
+        return null !== $mac
+            && 0 === strcasecmp($mac, (string)(new Host($hostID))->get('mac'));
+    }
+
+    /**
+     * The identity fields a host's inventory holds, or null when there is
+     * nothing to compare: no host, no report, or no row that can be read.
+     *
+     * @param int   $hostID the host
+     * @param array $ids    field => value the machine reported
+     *
+     * @return array|null
+     */
+    private static function _storedIdentity($hostID, array $ids)
+    {
         if ($hostID < 1 || empty($ids)) {
             return null;
         }
@@ -513,10 +763,10 @@ class MachineIdentity extends FOGBase
             return null;
         }
         $stored = [];
-        foreach (SmbiosIdentity::SERIALS as $field) {
+        foreach (SmbiosIdentity::FIELDS as $field) {
             $stored[$field] = $Inventory->get($field);
         }
-        return SmbiosIdentity::contradicts($stored, $ids);
+        return $stored;
     }
 
     /**

@@ -25,6 +25,9 @@ namespace FOG\Exception;
  * A class of its own, so a caller can tell it from every other error.
  * HostManager::settleMacTie() takes it and asks the hardware identity.
  *
+ * Its message is for an administrator and has the host IDs. A computer gets
+ * the text of publicText(): FOGBase::getHostItem() calls hideHosts().
+ *
  * @category MacTie
  * @package  FOGProject
  * @author   Tom Elliott <tommygunsster@gmail.com>
@@ -103,6 +106,17 @@ class MacTie extends \Exception
     public function firstIsFree(): bool
     {
         return [] !== $this->free && strtolower($this->macs[0]) === $this->free[0];
+    }
+
+    /**
+     * Replaces the message with the text for the computer that asked.
+     *
+     * @return self
+     */
+    public function hideHosts(): self
+    {
+        $this->message = implode(' ', self::publicText());
+        return $this;
     }
 
     /**

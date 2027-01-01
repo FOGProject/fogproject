@@ -37,7 +37,7 @@
         dbstoppedShow.removeClass('d-none');
         var dberror = $('#dberror');
         if (data && data.error) {
-            dberror.text(data.error).removeClass('d-none');
+            dberror.text($.apiErrorText(data)).removeClass('d-none');
         } else {
             dberror.text('').addClass('d-none');
         }

@@ -2533,11 +2533,8 @@ abstract class FOGManagerController extends FOGBase
             // this the loop went on to report affectedRows for a batch the
             // server rejected. Throws rather than returning a count, because
             // the caller's two return values describe a write that happened.
-            // Without PDODB's debug tail: callers hand this message to a page
-            // notice or a JSON body, and the tail prints every bound value of
-            // the batch. PDODB's own error() line keeps it.
             if (self::$DB->error) {
-                throw new \Exception(self::stripQueryDebug((string) self::$DB->error));
+                throw self::statementRefused();
             }
             $chunkFirst = (int) self::$DB->insertId();
             if ($ind === 0) {

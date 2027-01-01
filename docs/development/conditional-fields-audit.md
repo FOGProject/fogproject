@@ -120,6 +120,7 @@ What the columns mean:
 | fogproject | Task create form (host, group, host list, Tasks page) | `archiveGeneration` | scheduleType = instant (an archived generation is refused otherwise); also shown while it is not Current | no | no | yes |
 | fogproject | Tasks page, multicast Boot PIN modal | `boot-pin-amount` | boot-pin-expires-at empty (disabled when set) | no | no | yes |
 | fogproject | Tasks page, multicast Boot PIN modal | `boot-pin-unit` | boot-pin-expires-at empty (disabled when set) | no | no | yes |
+| fogproject | Registration Profile add / edit / create modal | `shutdown` | deploy checked (ignored otherwise) | no | no | yes |
 | fogproject | iPXE menu add / edit | `keysequence` | hotkey checked | no | no | yes |
 | fogproject | iPXE menu add / edit | `default` | submenu unchecked and parentmenu = none (refused otherwise); also shown while it is checked | no | no | yes |
 | fogproject | iPXE menu add / edit | `winpe` | submenu unchecked (refused otherwise); also shown while it is not empty | no | no | yes |
