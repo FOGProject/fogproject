@@ -59,17 +59,19 @@ changes is its reason:
 
 - Between two stores, one node sends. In the source group this is the master. A node that pulls
   over HTTPS still copies for itself, and step 3 covers that path too.
-- Two nodes that are attached to one store never copy to each other.
+- Two nodes that are attached to one store do not copy to each other while a live file proves it.
 - A job on the files of a store (a delete, a size, a check, a chunk index) runs once. The master
   does it when it is attached. If not, the attached and enabled node with the lowest ID does it.
-- Another attached node may take over a job when that node is off. A node that **hangs** is not
-  off (ADR 0071), so FOG waits for it.
+- When that node is off, another attached node may do the job through its own folder. The job of
+  the node that is off stays in the queue, as in 1.9, until it answers and a live file proves the
+  store. Then it has nothing left to do. A node that **hangs** is not off (ADR 0071), so FOG
+  waits for it.
 
 ### What still works when a part is down
 
 | Down | Deploy | Capture | Copy and delete |
 |---|---|---|---|
-| One of several nodes of a store | Unicast: yes, from another node of the store. Multicast: not when that node is the master, as today | Yes, if another node of the store may take it | Yes, another node takes over |
+| One of several nodes of a store | Unicast: yes, from another node of the store. Multicast: not when that node is the master, as today | Yes, if another node of the store may take it | Yes, through another node. The job of the node that is off stays in the queue, as today |
 | The only node of a store | Yes, if the group has the image in another store | As today: only to the site master of the host, if it has one. Else it waits or fails | Waits |
 | A store | Yes, if the group has the image in another store | To another store only if the image is placed there | Waits. Nothing is deleted |
 | The link between two sites | Yes, from the stores of the site | Yes, to the store of the site (ADR 0060) | Waits, then goes on |
@@ -102,7 +104,7 @@ Each step ships alone, and leaves a server that works.
 | 1. The store records and the proven attachments | Nothing | this record |
 | 2. The Image Stores page: names, and which nodes reach a store. The API resource | A new page | 1 |
 | 3. Copies skip a node that is attached to the store of the source | Less work on a shared NAS | 1 |
-| 4. Deletes, sizes, checks and chunk indexes run once for each store, with a takeover | Less work. A node that is off holds up less | 1 |
+| 4. Deletes, sizes, checks and chunk indexes run once for each store, also when one of its nodes is off | Less work, and the files of a store are handled while one of its nodes is off | 1 |
 | 5. Free space on the store, and "attach to an existing store" when a folder is added | One setting for each disk | 2 |
 | 6. The network for replication | Two optional addresses and the fallback | none of them |
 
