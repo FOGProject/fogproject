@@ -991,6 +991,18 @@ class StorageNodeManagement extends FOGPage
         } else {
             $acceptUpload = '';
         }
+        $replicationIP = (
+            filter_input(INPUT_POST, 'replicationIP') ?:
+            $this->obj->get('replicationIP')
+        );
+        // POST only, like serveHttps.
+        $replicationFallback = null !== filter_input(INPUT_POST, 'replicationFallback') ?:
+            $this->obj->get('replicationFallback');
+        if ($replicationFallback) {
+            $replicationFallback = ' checked';
+        } else {
+            $replicationFallback = '';
+        }
         if ($isgren) {
             $isgren = ' checked';
         } else {
@@ -1297,6 +1309,52 @@ class StorageNodeManagement extends FOGPage
                 -1,
                 $pullHttps . self::fogField('pullHttps')
                 . self::fieldWhen(['isMaster' => 'unchecked'])
+            ),
+            // Also on the master: the pull uses the network only when both
+            // nodes have an address (ADR 0076).
+            self::makeLabel(
+                $labelClass,
+                'replicationIP',
+                _('Replication Address')
+            ) => self::makeInput(
+                'form-control storagenodereplicationip-input',
+                'replicationIP',
+                '',
+                'text',
+                'replicationIP',
+                $replicationIP,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogField('replicationIP')
+                . self::fieldWhen(['isExternal' => 'unchecked'])
+            )
+            . '<div class="form-text">'
+            . _('The address of this node on a separate network for image copies. Used only when this node and the master of its storage group both have one. Leave it empty to use the normal network.')
+            . '</div>',
+            self::makeLabel(
+                $labelClass,
+                'replicationFallback',
+                _('Use the normal network when the replication network fails')
+            ) => self::makeInput(
+                'storagenodereplicationfallback-input',
+                'replicationFallback',
+                '',
+                'checkbox',
+                'replicationFallback',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                $replicationFallback . self::fogField('replicationFallback')
+                . self::fieldWhen([
+                    'isExternal' => 'unchecked',
+                    'isMaster' => 'unchecked',
+                    'pullHttps' => 'checked',
+                    'replicationIP' => ['not' => ['']]
+                ])
             ),
             // Shown so an admin can see whether the node can be offered
             // HTTPS at all. Disabled, so the browser never posts it: only
@@ -1776,12 +1834,20 @@ class StorageNodeManagement extends FOGPage
         }
         // Before the connection checks: a refusal needs no network.
         $imagingBudget = self::_postImagingBudget();
+        $replicationIP = trim(
+            (string)filter_input(INPUT_POST, 'replicationIP')
+        );
         $posted = clone $this->obj;
         $posted
             ->set('ip', $ip)
             ->set('user', $user)
             ->set('pass', $pass)
+            ->set('replicationIP', $replicationIP)
             ->assertAssignable();
+        $replicationRefusal = $posted->replicationAddressRefusal();
+        if (null !== $replicationRefusal) {
+            throw new \Exception($replicationRefusal);
+        }
         // An old page can post an old address that save() then skips. Without
         // full access, only the stored node is contacted.
         $stored = new StorageNode($this->obj->get('id'));
@@ -1811,6 +1877,7 @@ class StorageNodeManagement extends FOGPage
         $serveHttps = (int)(null !== filter_input(INPUT_POST, 'serveHttps'));
         $pullHttps = (int)(null !== filter_input(INPUT_POST, 'pullHttps'));
         $acceptUpload = (int)(null !== filter_input(INPUT_POST, 'acceptUpload'));
+        $replicationFallback = (int)(null !== filter_input(INPUT_POST, 'replicationFallback'));
         $graphcolor = trim(
             (string)filter_input(INPUT_POST, 'graphcolor')
         );
@@ -1915,6 +1982,8 @@ class StorageNodeManagement extends FOGPage
             ->set('serveHttps', $serveHttps)
             ->set('pullHttps', $pullHttps)
             ->set('acceptUpload', $acceptUpload)
+            ->set('replicationIP', $replicationIP)
+            ->set('replicationFallback', $replicationFallback)
             ->set('isEnabled', $isen)
             ->set('user', $user)
             ->set('pass', $pass)

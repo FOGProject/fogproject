@@ -620,6 +620,11 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
     if ('image' === $class) {
         $body['path'] = $name;
     }
+    // The template is a fixture node, and two nodes cannot have one replication
+    // address (ADR 0076).
+    if ('storagenode' === $class) {
+        $body['replicationIP'] = '198.51.100.200';
+    }
     if (array_key_exists('slug', $body)) {
         $body['slug'] = $name;
     }
