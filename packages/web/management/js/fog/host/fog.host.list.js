@@ -945,6 +945,11 @@
                                 $('input[name="splitByStorageGroup"]', form).remove();
                                 $.clearSpeedSplitAnswer(form);
                             };
+                            // It stays for the two questions above, and
+                            // covers one click too.
+                            var clearChoice = function() {
+                                $('input[name="conflicts"]', form).remove();
+                            };
                             var send = function() {
                                 // Read the selection again HERE. The grid is
                                 // still live behind the modal, so what was
@@ -966,6 +971,13 @@
                                         if ($.taskConflictActions(err, form, queueSend, {
                                             selectHosts: function(ids) {
                                                 kept = ids;
+                                            },
+                                            // Only for hosts whose task the
+                                            // user may not see.
+                                            resubmit: function(choice) {
+                                                clearChoice();
+                                                $('<input type="hidden" name="conflicts">').val(choice).appendTo(form);
+                                                send();
                                             }
                                         })) {
                                             return;
@@ -998,6 +1010,7 @@
                                     table.rows({selected: true}).deselect();
                                 });
                             };
+                            clearChoice();
                             clearSplit();
                             send();
                         }

@@ -138,12 +138,11 @@ $t->check('a close with no confirmation calls onDismiss', 1 === preg_match('/if 
 // modal, which stacks the same way; five with the task in the way (#4015).
 $t->check('every stacked modal restores the modal below through one helper', 5 === substr_count($common, '$.restoreModalBelow(modal);') && 1 === substr_count($common, '$.restoreModalBelow = function(modal)'));
 
-// The group task modal asks both questions and keeps both answers.
+// The group task modal. tests/task-conflict-dialog-js.test.sh clicks through
+// both questions.
 $t->check('the group modal re-posts a split confirmation as a hidden field', 1 === preg_match('/\$\.groupTaskSplit\(err, function\(\) \{\s+answer\(\'splitByStorageGroup\', \'1\'\);\s+send\(\);/', $edit));
-$t->check('the group modal keeps one answer while it asks the other', 1 === preg_match('/answer\(\'conflicts\', choice\);\s+send\(\);\s+\}, clearAnswers\)\) \{\s+return;\s+\}\s+if \(\$\.groupTaskSplit/', $edit));
-$t->check('the group modal does not clear an answer before a 409 is handled', 1 === preg_match('/processForm\(function\(err\) \{\s+if \(err\) \{\s+if \(\$\.taskConflictActions\(.*?\}\)\) \{\s+clearAnswers\(\);\s+return;\s+\}\s+if \(\$\.groupTaskConflicts/s', $edit));
-// Three questions since the speed split (#2391), each dismissed the same way.
-$t->check('a stop or a refusal clears every answer', 3 === substr_count($edit, 'clearAnswers)) {') && 1 === preg_match('/clearAnswers\(\);\s+return;\s+\}\s+\$\.hideModal\(taskModal\)/', $edit) && 1 === preg_match('/input\[name="conflicts"\],input\[name="splitByStorageGroup"\]/', $edit));
+// Two questions, each dismissed the same way.
+$t->check('a stop or a refusal clears every answer', 2 === substr_count($edit, 'clearAnswers)) {') && 1 === preg_match('/clearAnswers\(\);\s+return;\s+\}\s+\$\.hideModal\(taskModal\)/', $edit) && 1 === preg_match('/input\[name="conflicts"\],input\[name="splitByStorageGroup"\]/', $edit));
 
 // The host list asks the same question.
 $t->check('the host list re-posts the same form with the field', 1 === preg_match('/\$\.groupTaskSplit\(err, function\(\) \{\s+clearSplit\(\);\s+\$\(\'<input>\'\)\.attr\(\{\s+type: \'hidden\',\s+name: \'splitByStorageGroup\'\s+\}\)\.val\(\'1\'\)\.appendTo\(form\);\s+send\(\);/', $list));
