@@ -5,8 +5,10 @@ namespace FOG\Util;
 use FOG\Base\FOGBase;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
+use FOG\Exception\DeployRefused;
 use FOG\Items\Image;
 use FOG\Items\RowSnapshot;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Service\NodeWrites;
 use FOG\Items\Task;
 
@@ -93,8 +95,16 @@ final class ImagePostDownloadScripts extends FOGBase
             array_map('intval', array_column($rows, 'ownerGroupID'))
         )));
         sort($owners, SORT_NUMERIC);
+        // An owner that now uses another group's copy is stale. Its rows
+        // stay on the image, so an editor must still see and remove them.
+        $stale = array_values(array_filter(
+            array_unique(array_map('intval', array_column($rows, 'ownerGroupID'))),
+            static function (int $owner): bool {
+                return FosScriptStore::effectiveGroup($owner, 'postdownload') !== $owner;
+            }
+        ));
         $visible = array_filter(
-            array_intersect($owners, StorageScripts::picker('postdownload')['allowed']),
+            array_intersect($owners, array_merge(StorageScripts::picker('postdownload')['allowed'], $stale)),
             static function (int $owner): bool {
                 return Authorization::objectInScope('storagegroup', $owner);
             }
@@ -111,9 +121,10 @@ final class ImagePostDownloadScripts extends FOGBase
             $groups[$owner] = [
                 'id' => $owner,
                 'name' => (string)$group->get('name'),
-                'scripts' => $canEdit && StorageScripts::isImported($owner)
+                'scripts' => $canEdit && !in_array($owner, $stale, true) && StorageScripts::isImported($owner)
                     ? array_values(array_diff(FosScriptStore::topNames($owner, 'postdownload'), ['fog.postdownload']))
                     : [],
+                'stale' => in_array($owner, $stale, true),
             ];
         }
         $rows = array_values(array_filter($rows, static function (array $row) use ($groups): bool {
@@ -165,6 +176,16 @@ final class ImagePostDownloadScripts extends FOGBase
             $owners = array_values(self::owners($image));
             $oldOwners = array_column($view['assignments'], 'ownerGroupId');
             self::lockOwners(array_merge($owners, $oldOwners));
+            // A stale owner's rows can be removed, or stay disabled.
+            $stale = array_column(array_filter($view['groups'], static function (array $group): bool {
+                return $group['stale'];
+            }), 'id');
+            $held = [];
+            foreach ($view['assignments'] as $entry) {
+                if (in_array($entry['ownerGroupId'], $stale, true)) {
+                    $held[$entry['ownerGroupId']][$entry['scriptName']] = true;
+                }
+            }
             $normalized = [];
             $locations = [];
             foreach ($rows as $row) {
@@ -175,12 +196,18 @@ final class ImagePostDownloadScripts extends FOGBase
                 $name = $row['scriptName'] ?? null;
                 $position = $row['position'] ?? null;
                 $enabled = $row['enabled'] ?? null;
-                if (!is_int($owner) || !in_array($owner, $owners, true)
+                if (!is_int($owner) || (!in_array($owner, $owners, true) && !in_array($owner, $stale, true))
                     || !is_string($name) || !StorageScripts::validName($name) || 'fog.postdownload' === $name
                     || !is_int($position) || $position < 1 || $position > 1000 || !is_bool($enabled)
                     || isset($normalized[$owner][$name]) || isset($locations[$owner][$position])
                 ) {
                     throw new \RuntimeException(_('Invalid or duplicate image post-download assignment.'), 422);
+                }
+                if (in_array($owner, $stale, true) && ($enabled || !isset($held[$owner][$name]))) {
+                    throw new \RuntimeException(
+                        sprintf(_('Storage group %d now uses the scripts of another storage group. Remove its assignments or leave them disabled.'), $owner),
+                        409
+                    );
                 }
                 self::assertAvailable($owner, $owner, [$name]);
                 $locations[$owner][$position] = true;
@@ -250,14 +277,42 @@ final class ImagePostDownloadScripts extends FOGBase
     public static function assertRemovable(int $owner, string $name): void
     {
         $bind = [':owner' => $owner, ':name' => $name];
-        foreach (['imagePostDownloadScripts', 'deletedImagePostDownloadScriptRefs'] as $table) {
-            if (RowSnapshot::rows(
-                'SELECT 1 FROM `' . $table . '` WHERE `ownerGroupID` = :owner AND `scriptName` = :name LIMIT 1',
-                $bind
-            )) {
-                throw new \RuntimeException(_('This script is assigned to an image, including images in Recently Deleted.'), 409);
+        $live = RowSnapshot::rows(
+            'SELECT `images`.`imageID` AS `id`, `imageName` AS `name` FROM `imagePostDownloadScripts` '
+            . 'INNER JOIN `images` ON `images`.`imageID` = `imagePostDownloadScripts`.`imageID` '
+            . 'WHERE `ownerGroupID` = :owner AND `scriptName` = :name ORDER BY `imageName`',
+            $bind
+        );
+        $deleted = RowSnapshot::rows(
+            'SELECT `doObjectID` AS `id`, `doName` AS `name` FROM `deletedImagePostDownloadScriptRefs` '
+            . 'INNER JOIN `deletedObjects` ON `doID` = `deletedObjectID` '
+            . 'WHERE `ownerGroupID` = :owner AND `scriptName` = :name ORDER BY `doName`',
+            $bind
+        );
+        if (!$live && !$deleted) {
+            return;
+        }
+        // Only an image in the caller's scope is named.
+        $names = [];
+        foreach ($live as $row) {
+            if (Authorization::objectInScope('image', (int)$row['id'])) {
+                $names[] = (string)$row['name'];
             }
         }
+        foreach ($deleted as $row) {
+            if (Authorization::archivedObjectInScope('image', (int)$row['id'], [])) {
+                $names[] = sprintf(_('%s (in Recently Deleted)'), $row['name']);
+            }
+        }
+        if (!$names) {
+            $message = _('This script is assigned to an image, including images in Recently Deleted.');
+        } else {
+            $message = sprintf(_('This script is assigned to these images: %s.'), implode(', ', $names));
+            if (count($names) < count($live) + count($deleted)) {
+                $message .= ' ' . _('It is also assigned to images that you cannot see.');
+            }
+        }
+        throw new \RuntimeException($message, 409);
     }
 
     /**
@@ -392,6 +447,19 @@ final class ImagePostDownloadScripts extends FOGBase
                 $lists[$owner][] = (string)$row['scriptName'];
             }
         }
+        // A group that now uses another group's copy would leave its enabled
+        // scripts out of every list, and the deploy would run nothing.
+        foreach ($lists as $owner => $names) {
+            if ($names && FosScriptStore::effectiveGroup($owner, 'postdownload') !== $owner) {
+                throw new DeployRefused(
+                    sprintf(
+                        _('The image has enabled post-download scripts for storage group %d, which now uses the scripts of another storage group. Remove them on the Scripts tab of the image.'),
+                        $owner
+                    ),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
+        }
         $groups = self::owners($image);
         if (!$groups) {
             throw new \RuntimeException(_('The image with post-download scripts has no deployment storage group.'), 409);
@@ -423,13 +491,13 @@ final class ImagePostDownloadScripts extends FOGBase
         }
         $plan = json_decode((string)$raw, true, 512, JSON_THROW_ON_ERROR);
         if (($plan['imageId'] ?? null) !== (int)$task->get('imageID')) {
-            throw new \RuntimeException(_('The image changed after the script list was queued. Create a new deploy task.'));
+            throw new DeployRefused(_('The image changed after the script list was queued. Create a new deploy task.'));
         }
         $owner = $plan['groups'][$group] ?? null;
         if (!$owner || FosScriptStore::effectiveGroup($group, 'postdownload') !== $owner
             || !isset($plan['lists'][$owner])
         ) {
-            throw new \RuntimeException(
+            throw new DeployRefused(
                 sprintf(_('The image script owner changed for storage group %d. Create a new deploy task.'), $group)
             );
         }

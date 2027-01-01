@@ -151,6 +151,8 @@ $leftoverRows = [
     'snapinTasks' => [row('SnapinTask', ['stID' => 70, 'stJobID' => 55,
         'stState' => 1, 'stSnapinID' => 9, 'stSequence' => 1])],
 ];
+// The image's script assignments, empty except for case 13.
+$GLOBALS['scriptRows'] = [];
 // Route::listem() prepares on the raw PDO handle, not on query(). Answer
 // those from the same fixture, narrowed by any `xID IN (...)` list.
 $db->pdo = new class($fixture) extends FogFakePdo {
@@ -220,6 +222,9 @@ $db->responder = function ($sql, $params) use ($fixture, $leftoverRows, &$insert
         return null;
     }
     $table = $m[1];
+    if ('imagePostDownloadScripts' === $table) {
+        return $GLOBALS['scriptRows'];
+    }
     if (preg_match('/SELECT\s+COUNT/i', $sql)) {
         $n = count($fixture[$table] ?? []);
         if ('multicastSessions' === $table) {
@@ -817,6 +822,22 @@ $error = taskReplacing([1, 2], $deploy, [90], $leftOut);
 check('a refused task cancels nothing to replace (got: ' . $error . ')', 'Image is not enabled' === $error && 0 === count(updatesTo('tasks')), $fails, $checks);
 $GLOBALS['imageOff'] = false;
 $GLOBALS['activeTasks'] = [];
+
+// 13. A Deploy whose image script is missing (#4608) is refused before the
+//     queued snapins are canceled. The store does not exist here, so the
+//     file is unavailable.
+\FOG\Util\FosScriptStore::useRoot(sys_get_temp_dir() . '/fog-no-script-store-' . getmypid());
+$GLOBALS['leftoverOn'] = true;
+$GLOBALS['scriptRows'] = [['ownerGroupID' => 3, 'scriptName' => 'gone.sh',
+    'position' => 1, 'enabled' => 1]];
+$error = taskHost($deploy);
+check('host deploy with a missing image script is refused (got: ' . $error . ')', false !== strpos($error, 'gone.sh'), $fails, $checks);
+check('the refused deploy cancels nothing', 0 === updateCount(), $fails, $checks);
+check('the refused deploy writes no task row', 0 === count(taskRows($inserts)), $fails, $checks);
+$error = taskHost($capture, false, true);
+check('a capture does not read the image scripts (got: ' . $error . ')', '' === $error, $fails, $checks);
+$GLOBALS['scriptRows'] = [];
+$GLOBALS['leftoverOn'] = false;
 
 $GLOBALS['reported'] = true;
 if (count($fails)) {

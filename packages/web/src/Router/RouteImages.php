@@ -555,10 +555,20 @@ final class RouteImages extends FOGBase
             }
             try {
                 $view = $scripts::replace($image, array_map('get_object_vars', $rows), $tag);
+            } catch (RouteProblem $error) {
+                // A scope refusal keeps its own code.
+                throw $error;
             } catch (\RuntimeException $error) {
                 $status = (int)$error->getCode();
-                if (in_array($status, [403, 404, 409, 412, 422], true)) {
-                    throw RouteProblem::coded($status, 'validation.invalid', $error->getMessage());
+                $codes = [
+                    403 => 'auth.forbidden',
+                    404 => 'image.not_found',
+                    409 => 'request.conflict',
+                    412 => 'request.precondition_failed',
+                    422 => 'validation.invalid',
+                ];
+                if (isset($codes[$status])) {
+                    throw RouteProblem::coded($status, $codes[$status], $error->getMessage());
                 }
                 throw $error;
             }

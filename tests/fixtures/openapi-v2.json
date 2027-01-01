@@ -3429,9 +3429,10 @@
 "properties": {
 "id": {"format":"int64","type":"integer"},
 "name": {"type":"string"},
-"scripts": {"items":{"type":"string"},"type":"array"}
+"scripts": {"items":{"type":"string"},"type":"array"},
+"stale": {"type":"boolean"}
 },
-"required": ["id","name","scripts"],
+"required": ["id","name","scripts","stale"],
 "type": "object"
 },
 "ImagePostDownloadScriptReplace": {

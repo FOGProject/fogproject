@@ -1170,7 +1170,7 @@ class TaskQueue extends TaskingElement
         $group = $node instanceof StorageNode ? (int)$node->get('storagegroupID') : 0;
         try {
             $names = \FOG\Util\ImagePostDownloadScripts::names($this->Task, $group);
-        } catch (\RuntimeException $error) {
+        } catch (DeployRefused | \RuntimeException $error) {
             throw new \RuntimeException('##@FAIL ' . $error->getMessage(), 0, $error);
         }
         if (!$names) {

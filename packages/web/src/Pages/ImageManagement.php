@@ -2415,6 +2415,14 @@ class ImageManagement extends FOGPage
             $entries = $saved[$owner] ?? [];
             $names = array_unique(array_merge(array_keys($entries), $group['scripts']));
             echo '<h4>' . \Initiator::e($group['name']) . '</h4>';
+            if ($group['stale']) {
+                echo '<div class="alert alert-warning" role="alert">'
+                    . _('This storage group now uses the scripts of another storage group. A deploy of this image is refused while one of these assignments is enabled.');
+                if ($view['editable']) {
+                    echo ' ' . _('Set the order to zero to remove an assignment.');
+                }
+                echo '</div>';
+            }
             foreach ($names as $name) {
                 $entry = $entries[$name] ?? ['position' => 0, 'enabled' => false];
                 echo '<div class="row py-1 align-items-center" data-script="' . \Initiator::e($name)
