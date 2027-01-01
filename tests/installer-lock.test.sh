@@ -199,7 +199,11 @@ printf "<?php\ndefine('FOG_VERSION', '1.8.1');\n" >"$tree/packages/web/src/Base/
 printf '#!/bin/sh\necho stamped >../packages/web/commons/version.php\n' >"$tree/.githooks/lib/write-version-file.sh"
 chmod +x "$tree/.githooks/lib/write-version-file.sh"
 for s in installfog.sh updatefog.sh revertfog.sh revertupdate.sh restorekernel.sh; do
-    sed 's/^if \[\[ ! \$EUID -eq 0 \]\]; then$/if false; then/' "$root/bin/$s" >"$tree/bin/$s"
+    # updatefog.sh --unattended writes its status under /var/lib/fog.
+    sed -e 's/^if \[\[ ! \$EUID -eq 0 \]\]; then$/if false; then/' \
+        -e "s#^updateStatusFile=.*#updateStatusFile=$work/var/update-status.json#" \
+        -e "s#^updateLogFile=.*#updateLogFile=$work/var/update-log.txt#" \
+        -e "s#^updateOwner=0#updateOwner=$(id -u)#" "$root/bin/$s" >"$tree/bin/$s"
     chmod +x "$tree/bin/$s"
     grep -q '^if false; then$' "$tree/bin/$s" || { echo "$s: root check not found"; exit 1; }
 done
@@ -253,6 +257,25 @@ has "$(<"$updatelog")" "log of the busy run"$'\n'" * Another FOG installation or
 echo "log of the busy run" >"$updatelog"
 is "$(state | grep -v fog_update_error)" "$(grep -v fog_update_error <<<"$before")" "updatefog.sh changed no other file"
 is "$(ls "$work" | grep -c '^fog-updatefog')" 0 "updatefog.sh leaves no temporary copy"
+[[ ! -e $work/var ]] && ok "a refused run by hand writes no status" || bad "a refused run by hand writes no status"
+
+# The timer's run. The web shows the status, so a refused one writes it too.
+grep -q "^updateStatusFile=$work/var/" "$tree/bin/updatefog.sh" || { echo "the status file was not replaced"; exit 1; }
+mkdir "$work/var"
+printf '{\n  "result": "success",\n  "ended": "2026-01-01T03:00:00Z",\n  "version_after": "1.8.1"\n}\n' >"$work/var/update-status.json"
+before=$(state)
+run updatefog.sh --unattended
+is "$st" 0 "a refused unattended run exits 0"
+status=$(cat "$work/var/update-status.json")
+has "$status" '"result": "skipped"' "its status says skipped"
+has "$status" '"detail": "another FOG installation or update is running"' "and why"
+has "$status" '"last_success_ended": "2026-01-01T03:00:00Z"' "the time of the last success stays"
+has "$status" '"last_success_version": "1.8.1"' "and its version"
+ulog=$(cat "$work/var/update-log.txt" 2>/dev/null)
+has "$ulog" " * Another FOG installation or update is running (process ID $holder, started $(date +%Y)-" "the update log names the busy run"
+has "$ulog" "Result: skipped (another FOG installation or update is running)." "and ends with the result"
+is "$(state)" "$before" "it changed no file of the checkout, and kept the busy run's log"
+is "$(ls "$work" | grep -c '^fog-update')" 0 "and it leaves no temporary file"
 
 for s in "revertfog.sh --list" "revertfog.sh --dry-run" "revertupdate.sh" "restorekernel.sh --list" "restorekernel.sh"; do
     for l in fog_revert_error fog_revertupdate_error fog_restorekernel_error; do
@@ -324,6 +347,15 @@ run updatefog.sh --channel stable --yes
 is "$st" 1 "updatefog.sh runs when no other run is busy"
 has "$out" "No existing FOG install found" "and gets past the lock"
 is "$(<"$updatelog")" "" "and starts a new log"
+# The lock is of the script's own process, not of a subshell that captures.
+out=$(cd "$tree/bin" && fogprogramdir="$work/no-fog" TMPDIR="$work" bash -c 'echo $$ >"$1"; exec bash ./updatefog.sh --channel stable --yes' _ "$work/uppid" </dev/null 2>&1)
+is "$(awk 'END { print $2 }' "$lock/fog-install.lock")" "$(<"$work/uppid")" "updatefog.sh takes the lock for its own process"
+rm "$lock/fog-install.lock"
+mkdir "$lock/fog-install.lock"
+run updatefog.sh --channel stable --yes
+has "$out" "Could not make the lock" "updatefog.sh shows the warning when the lock cannot be made"
+has "$out" "No existing FOG install found" "and goes on"
+rmdir "$lock/fog-install.lock"
 # As updatefog.sh starts it: from the process that has the lock.
 out=$(cd "$tree/bin" && fogprogramdir="$work/no-fog" bash -c '. ../lib/common/installlock.sh; takeInstallLock || exit 9
     (bash installfog.sh -y 2>&1 | cat; exit "${PIPESTATUS[0]}")' </dev/null 2>&1)

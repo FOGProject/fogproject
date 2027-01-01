@@ -105,16 +105,16 @@ const RECORD = [
     // The Hardware Models page declares every General input from the start
     // (#2651).
     'HardwareModel' => [0, 'edit', []],
+    'HardwareManufacturer' => [0, 'edit', []],
     // Image 13 -> 0, Printer 10 -> 0 and Snapin 20 -> 0 (#2748 slice 3a).
     'Image' => [0, 'edit', []],
     // Ipxe 13 -> 0 and StorageNode 30 -> 0 (#2748 slice 3b). StorageNode keeps
     // its two unrendered tabs: neither holds an input (RATCHET_UNRENDERED).
     'Ipxe' => [0, 'edit', []],
-    'Module' => [0, 'edit', []],
     'Printer' => [0, 'edit', []],
     'RegProfile' => [0, 'edit', []],
     // Role 6 -> 7 -> 0 and User 9 -> 0 (#2748 slice 4c). The 7 is the tasktype[]
-    // checkbox, which only a state with a task type draws (the 'tasktypes' state).
+    // input, which only a state with an allowed type draws (the 'tasktypes' state).
     'Role' => [0, 'edit', []],
     'Site' => [0, 'edit', []],
     'Snapin' => [0, 'edit', []],
@@ -290,15 +290,18 @@ function ratchetExtraStates()
         ],
         'Role' => [
             'permissions' => [
-                ['permissions' => ['host.view', 'host.edit', '*']],
-                'the permission matrix with granted permissions'
+                ['permissions' => ['host.view', 'host.edit', 'location.view', '*']],
+                'the permission matrix with granted permissions, and one with no box'
             ],
             // The fake database holds no task types, so tasktype[] was never
             // drawn (#2748 slice 4c). A statement that holds the table name
-            // answers these rows.
+            // answers these rows. Only an allowed type has an input.
             'tasktypes' => [
-                ['@rows' => ['taskTypes' => [['ttID' => 1, 'ttName' => 'Deploy']]]],
-                'the Task Types tab with one task type and its checkbox'
+                [
+                    'permissions' => ['tasktype.1'],
+                    '@rows' => ['taskTypes' => [['ttID' => 1, 'ttName' => 'Deploy']]]
+                ],
+                'the Task Types tab with one allowed task type and its hidden input'
             ]
         ],
         'Group' => [
@@ -316,6 +319,14 @@ function ratchetExtraStates()
             'type-cups' => [['config' => 'Cups'], 'a CUPS printer']
         ],
         'Image' => [
+            'wim' => [
+                ['engine' => 'wim'],
+                'a WIM image, which has the WIM Compression select (#3384)'
+            ],
+            'edition' => [
+                ['engine' => 'wim', 'wimSourceID' => 7],
+                'an image that uses the WIM file of another image (#3571)'
+            ],
             'unprotected' => [
                 ['protected' => '0', 'isEnabled' => '0', 'toReplicate' => '0'],
                 'an image with every box unchecked'
@@ -331,18 +342,8 @@ function ratchetExtraStates()
         ],
         // StorageNode renders tab by tab, so each state draws every rendered
         // tab: the General boxes all unchecked (blank) and all checked (full)
-        // are the base states, and this state adds the Addresses rows.
+        // are the base states.
         'StorageNode' => [
-            'addresses' => [
-                [
-                    '@rows' => [
-                        'nodeAddresses' => [
-                            ['naID' => 1, 'naAddress' => '2001:db8::10', 'naFamily' => 6, 'naInterface' => 'eth0']
-                        ]
-                    ]
-                ],
-                'the Addresses tab with one stored address and its remove checkbox'
-            ],
             'unchecked' => [
                 [
                     'isMaster' => 0, 'isEnabled' => 0, 'isGraphEnabled' => 0,
@@ -708,7 +709,8 @@ function ratchetPageScan(
         'adFieldsToDisplay' => ['$declare'],
         'newPMDisplay' => ['$noField'],
         'renderSiteTab' => [],
-        'hostArchSelector' => ['$extra']
+        'hostArchSelector' => ['$extra'],
+        '_siteScopeSelect' => ['$extra']
     ],
     $class = 'FOG\\Pages\\HostManagement'
 ) {
@@ -773,7 +775,7 @@ function ratchetScanPlans()
                 'hostSoftware', 'hostModules', 'hostPowermanagement', 'hostInventory',
                 '_enforceControl', '_softwareLevelCard', '_legacyClientVouchPanel',
                 'rejoinCandidateHtml', 'hostArchSelector', 'adFieldsToDisplay',
-                'newPMDisplay', 'renderSiteTab']
+                'newPMDisplay', 'renderSiteTab', '_siteScopeSelect']
         ],
         // The create forms share _printerFormSections(); the edit call
         // passes $edit, which the helper turns into $f and $none.
@@ -792,9 +794,11 @@ function ratchetScanPlans()
                 [
                     '/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab',
                     '/^(?:_bootPinModal|_bootPinModeFields)$/' => 'the Boot PIN modal: its inputs'
-                        . ' have no name, and the tab holds no form'
+                        . ' have no name, and the tab holds no form',
+                    '/^_wimEditions$/' => 'the WIM File tab: its input posts to'
+                        . ' sub=createwimedition, and the tab holds no form'
                 ],
-                [],
+                ['_wimCompressSelect' => ['$extra'], '_cleanBootEntriesSelect' => ['$extra']],
                 'FOG\\Pages\\ImageManagement'
             ],
             ['edit', 'imageGeneral', 'imageHosts', 'imageStoragegroups', 'imageIntegrity',
@@ -851,15 +855,6 @@ function ratchetScanPlans()
                 'FOG\\Pages\\BundleManagement'
             ],
             ['edit', 'bundleGeneral', '_fieldsFor']
-        ],
-        'Module' => [
-            [
-                ['edit'],
-                ['/^(?:add|addModal|_addFields|addPost)$/' => 'the create form, not an edit tab'],
-                [],
-                'FOG\\Pages\\ModuleManagement'
-            ],
-            ['edit', 'moduleGeneral']
         ],
         'Site' => [
             [
@@ -1312,11 +1307,19 @@ function ratchetRender($class, $model, $full, $mode = 'edit', array $overrides =
     }
     // '@rows' is not a model key either: a statement that holds the table
     // name answers these rows, for a state that depends on stored rows (the
-    // iPXE menu password, a node's extra addresses).
+    // iPXE menu password).
     $rows = (array)($overrides['@rows'] ?? []);
     unset($overrides['@rows']);
-    if ($rows) {
-        FogTestHarness::getStatic('FOGBase', 'DB')->responder = function ($sql) use ($rows) {
+    // The Storage Pools tab loads the node again, through StoragePools.
+    $stored = 'StorageNode' !== $class ? [] : [
+        'ngmID' => 1, 'ngmMemberName' => 'node', 'ngmHostname' => '192.0.2.1', 'ngmGroupID' => 1,
+        'ngmRootPath' => '/images', 'ngmFTPPath' => '/images', 'ngmUser' => 'fogproject', 'ngmPass' => 'x'
+    ];
+    if ($rows || $stored) {
+        FogTestHarness::getStatic('FOGBase', 'DB')->responder = function ($sql) use ($rows, $stored) {
+            if ($stored && 1 === preg_match('/ FROM `nfsGroupMembers` .* WHERE `ngmID`=:/s', $sql)) {
+                return $stored;
+            }
             foreach ($rows as $table => $answer) {
                 if (false !== strpos($sql, '`' . $table . '`')) {
                     return $answer;
@@ -1479,6 +1482,11 @@ function ratchetModel($model, $full, array $overrides = [])
     }
     // An id, so the tab forms carry their real sub=edit action.
     $obj->set('id', 1);
+    // A full image is not an edition of another one (#3571). The page of an
+    // edition draws four inputs only, and has a state of its own.
+    if ('Image' === $model) {
+        $obj->set('wimSourceID', '');
+    }
     // A found object, as a real edit page has: the page then emits the edit
     // baseline (fog-edit-base).
     $found = new \ReflectionProperty('FOG\\Base\\FOGController', 'found');
@@ -1831,6 +1839,14 @@ $classes = ratchetDerive();
 // renderEditTabs(). A scan that silently finds nothing, or the wrong pages,
 // cannot pass all of these.
 $viaTabs = ratchetDerive('edit', 'renderEditTabs');
+// ModuleManagement saves only the hosts of a module and draws no edit form
+// (#4043), so it has no input to count. edit-field-module-db.test.php sends the
+// fields of its old form and proves that they write nothing.
+$t->check(
+    'Module still saves through handleEditPost(), and still has no edit tabs',
+    array_key_exists('Module', $classes) && !array_key_exists('Module', $viaTabs)
+);
+unset($classes['Module']);
 $t->check(
     'the class set (editPost calls handleEditPost) equals the set whose'
     . ' edit() calls renderEditTabs',
@@ -2111,8 +2127,8 @@ foreach ($classes as $class => $model) {
         'Group' => ['andHosts', 'action', 'pmaddod', 'pmadd'],
         'RegProfile' => ['nextnumber', 'nextnumbershown'],
         // Slice 4c. tasktype[] is drawn only by the 'tasktypes' state.
-        'Role' => ['allperm', 'permission[]', 'tasktypeall', 'tasktype[]'],
-        'User' => ['password', 'password_name']
+        'Role' => ['allperm', 'permission[]', 'nobox[]', 'tasktypeall', 'tasktype[]'],
+        'User' => ['password', 'password_name', 'enabled']
     ][$class] ?? [] as $name) {
         $t->check(
             "$class: a render drew the $name opt-out, and none declares it",
@@ -2129,8 +2145,8 @@ foreach ($classes as $class => $model) {
     }
     if ('StorageNode' === $class) {
         $t->check(
-            'StorageNode: a state drew the Addresses remove checkbox',
-            in_array('removeaddresses[]', $optOut, true)
+            'StorageNode: a render drew the address field of the Add dialog, and none declares it',
+            in_array('address', $optOut, true) && !in_array('address', $declared, true)
         );
     }
     // A zero record is only worth what the render reached: each converted
@@ -2140,7 +2156,8 @@ foreach ($classes as $class => $model) {
             'model', 'configFile', 'uri'],
         'Image' => ['name', 'description', 'path', 'compress', 'osID',
             'imageTypeID', 'imagePartitionTypeID', 'archID', 'format',
-            'protected', 'isEnabled', 'toReplicate'],
+            'protected', 'isEnabled', 'toReplicate', 'wimCompress',
+            'cleanBootEntries', 'wimRecovery', 'wimFastStartupOff'],
         'Snapin' => ['name', 'description', 'packtype', 'runWith', 'runWithArgs',
             'file', 'args', 'protected', 'isEnabled', 'toReplicate', 'hide',
             'beforeSoftware', 'os', 'timeout', 'returnCodes', 'rerunLimit'],
@@ -2152,7 +2169,6 @@ foreach ($classes as $class => $model) {
         'Ipxe' => ['name', 'description', 'params', 'args', 'regMenu', 'default',
             'hotkey', 'keysequence', 'order', 'submenu', 'parent'],
         'Bundle' => ['name', 'description'],
-        'Module' => ['name', 'description', 'shortName', 'isDefault'],
         'Site' => ['name', 'description'],
         'StorageGroup' => ['name', 'description', 'trustedcidrs'],
         'SyncPath' => ['name', 'path', 'isEnabled', 'toReplicate'],
@@ -2160,7 +2176,7 @@ foreach ($classes as $class => $model) {
         // Slice 4b.
         'Group' => ['name', 'description', 'order', 'expectedHosts', 'autoSpeedSplit'],
         'RegProfile' => ['name', 'slug', 'description', 'mask', 'imageID', 'productKey',
-            'deploy', 'enabled', 'manageMenu'],
+            'deploy', 'shutdown', 'enabled', 'manageMenu'],
         'Software' => ['name', 'description', 'backend', 'package', 'version', 'state',
             'source', 'args', 'timeout', 'returnCodes', 'isEnabled', 'stopSnapins', 'cache'],
         // Slice 4c. returnlocal is declared authsource, and the render needs

@@ -110,6 +110,12 @@ class BundleItem extends FOGController
             // assertLinkState() throws with no code; this is a bad request.
             throw new \Exception($e->getMessage(), 400);
         }
+        if (self::TYPE_PRINTER === $type) {
+            return self::$DB->transaction(function () {
+                Printer::lockForBundleAssignment((int)$this->get('itemID'));
+                return parent::save();
+            });
+        }
         return parent::save();
     }
 }

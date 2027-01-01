@@ -134,6 +134,14 @@ class SiteScope extends FOGBase
      */
     private static $_unreadableSites = [];
     /**
+     * The reads of the boundary that failed (#4143). The key is 0 for
+     * sitesInUse() and the user id for isUnscoped(). It is 'count' for a check
+     * of one object.
+     *
+     * @var array
+     */
+    private static $_unreadableBoundary = [];
+    /**
      * Per-request cache of catch-all membership by user id.
      *
      * @var array
@@ -166,6 +174,7 @@ class SiteScope extends FOGBase
     {
         self::$_userSites = [];
         self::$_unreadableSites = [];
+        self::$_unreadableBoundary = [];
         self::$_catchAll = [];
         self::$_sitesInUse = null;
         self::$_catchAllID = null;
@@ -185,16 +194,41 @@ class SiteScope extends FOGBase
      */
     private static function _count($sql, $params = [])
     {
+        $count = self::_countOrNull($sql, $params);
+        if (null === $count) {
+            // Zero refuses. boundaryUnreadable() says that it is no answer.
+            self::$_unreadableBoundary['count'] = true;
+        }
+        return $count ?? 0;
+    }
+    /**
+     * Runs a scalar count, and tells a failed read from zero.
+     *
+     * A missing table (MySQL error 1146) is the pre-migration state in the
+     * class docblock, so it counts as none. Any other failed read answers
+     * null, the same split as PxeMenuPassword::protectedIds().
+     *
+     * @param string $sql    the query, returning a column aliased cnt
+     * @param array  $params bound parameters
+     *
+     * @return int|null The count, or null when the read failed.
+     */
+    private static function _countOrNull($sql, $params = [])
+    {
         try {
             $res = self::$DB->query($sql, [], $params);
             if (false !== $res->error) {
-                return 0;
+                return self::TABLE_MISSING === (int)$res->errorCode ? 0 : null;
             }
-            $row = $res->fetch(\PDO::FETCH_ASSOC)->get();
+            $res = $res->fetch(\PDO::FETCH_ASSOC);
+            if (false !== $res->error) {
+                return null;
+            }
+            $row = $res->get();
         } catch (\Exception $e) {
-            return 0;
+            return null;
         }
-        return is_array($row) && isset($row['cnt']) ? (int)$row['cnt'] : 0;
+        return is_array($row) && isset($row['cnt']) ? (int)$row['cnt'] : null;
     }
     /**
      * Is this install actually using sites?
@@ -213,45 +247,38 @@ class SiteScope extends FOGBase
     public static function sitesInUse()
     {
         if (null === self::$_sitesInUse) {
-            $count = self::_sitesInUseCount();
+            $count = self::_countOrNull(
+                'SELECT COUNT(*) AS `cnt` FROM `sites` '
+                . 'WHERE `siteCatchAll` IS NULL'
+            );
             if (null === $count) {
                 // A failed read is not "no sites": that answer turns the
                 // site boundary off for the request. Keep the boundary on,
                 // and do not cache it, so the next call reads again (#2661).
+                self::$_unreadableBoundary[0] = true;
                 return true;
             }
+            unset(self::$_unreadableBoundary[0]);
             self::$_sitesInUse = $count > 0;
         }
         return self::$_sitesInUse;
     }
     /**
-     * Counts the sites other than the catch-all.
+     * Did a read of the boundary of this user fail in this request?
      *
-     * A missing `sites` table (MySQL error 1146) is the pre-migration state
-     * in the class docblock, so it counts as none. Any other failed read
-     * answers null, the same split as PxeMenuPassword::protectedIds().
+     * A failed read keeps the boundary on and refuses the object. That is
+     * safe, but it is not the access of the user. A caller that stores or
+     * compares the access asks this too (#4143).
      *
-     * @return int|null The count, or null when the read failed.
+     * @param int $userID the user id
+     *
+     * @return bool
      */
-    private static function _sitesInUseCount()
+    public static function boundaryUnreadable($userID)
     {
-        try {
-            $res = self::$DB->query(
-                'SELECT COUNT(*) AS `cnt` FROM `sites` '
-                . 'WHERE `siteCatchAll` IS NULL'
-            );
-            if (false !== $res->error) {
-                return self::TABLE_MISSING === (int)$res->errorCode ? 0 : null;
-            }
-            $res = $res->fetch(\PDO::FETCH_ASSOC);
-            if (false !== $res->error) {
-                return null;
-            }
-            $row = $res->get();
-        } catch (\Exception $e) {
-            return null;
-        }
-        return is_array($row) && isset($row['cnt']) ? (int)$row['cnt'] : null;
+        return isset(self::$_unreadableBoundary[0])
+            || isset(self::$_unreadableBoundary['count'])
+            || isset(self::$_unreadableBoundary[(int)$userID]);
     }
     /**
      * The catch-all site's id, or 0 if this install has not got one.
@@ -312,6 +339,8 @@ class SiteScope extends FOGBase
                 return false;
             }
         } catch (\Exception $e) {
+            // A user in no site reaches less, not more. query() has logged the
+            // failure.
             return false;
         }
         // The membership caches now describe a world one row out of date,
@@ -400,12 +429,20 @@ class SiteScope extends FOGBase
             // the user would be scoped to a site nothing is explicitly
             // assigned to -- which is deny-all wearing the name of the
             // site that means "no restriction".
-            self::$_catchAll[$userID] = self::_count(
+            $count = self::_countOrNull(
                 'SELECT COUNT(*) AS `cnt` FROM `sites` `s` '
                 . 'WHERE `s`.`siteCatchAll` IS NOT NULL '
                 . 'AND `s`.`siteID` IN (' . self::_reachableSitesSql() . ')',
                 self::_reachableSitesParams($userID)
-            ) > 0;
+            );
+            if (null === $count) {
+                // The boundary stays on, and the next call reads again, as
+                // in sitesInUse() (#4143).
+                self::$_unreadableBoundary[$userID] = true;
+                return false;
+            }
+            unset(self::$_unreadableBoundary[$userID]);
+            self::$_catchAll[$userID] = $count > 0;
         }
         return self::$_catchAll[$userID];
     }
@@ -561,6 +598,20 @@ class SiteScope extends FOGBase
             'SELECT `taskHostID` AS `cnt` FROM `tasks` WHERE `taskID` = :tid',
             ['tid' => (int)$id]
         );
+    }
+    /**
+     * The membership table of a site-scoped node, for a reader that has the
+     * rows in hand rather than in the database: Recently Deleted keeps them
+     * in a snapshot (#3158).
+     *
+     * @param string $node the node
+     *
+     * @return array|null [table, site column, object column], or null when
+     *                    the node has no membership table
+     */
+    public static function membership($node)
+    {
+        return self::$_nodes[strtolower(trim((string)$node))] ?? null;
     }
     /**
      * Is this node subject to a site boundary at all?

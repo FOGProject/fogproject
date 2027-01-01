@@ -14,6 +14,9 @@
  *              task's token hash. The hash is credential-equivalent, and the
  *              grid builds its JSON from this list.
  *   the log    the log pane selects logMAC and emits it as `mac`.
+ *   the group  a list grouped by Host has the heading "Unregistered hosts"
+ *              over these rows (#4384). The whole script runs in jsdom
+ *              (tests/lib/fog-page.js) on the page that _tabbed() draws.
  *
  * Usage: php tests/task-list-unregistered-host.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -192,5 +195,126 @@ $t->check(
         "' (unregistered)'"
     )
 );
+
+// ------------------------------------------------- the heading of the group
+
+$user = (new \FOG\Items\User())->set('id', 3)->set('name', 'viewer');
+foreach (['FOGBase', 'Authorization'] as $class) {
+    FogTestHarness::setStatic($class, 'FOGUser', $user);
+}
+FogTestHarness::setStatic('Authorization', '_taskTypes', [1 => 'Deploy']);
+FogTestHarness::setStatic('Authorization', '_registry', null);
+FogTestHarness::setStatic('Authorization', '_permCache', [3 => ['task.view']]);
+$GLOBALS['node'] = 'task';
+$GLOBALS['sub'] = 'active';
+$tabbed = new \ReflectionMethod('FOG\Pages\TaskManagement', '_tabbed');
+$tabbed->setAccessible(true);
+$pages = [];
+foreach (['active', 'recent', 'logs'] as $pane) {
+    ob_start();
+    $tabbed->invoke($page, $pane);
+    $pages[$pane] = ob_get_clean();
+}
+$script = <<<'JS'
+const fs = require('fs');
+const [root, file] = process.argv.slice(2);
+const fog = require(root + '/tests/lib/fog-page.js');
+const js = root + '/packages/web/management/js/';
+const pages = JSON.parse(fs.readFileSync(file, 'utf8'));
+const tables = {active: 'active-tasks-table', recent: 'recent-tasks-table', logs: 'task-logs-table'};
+const row = (id, more) => ({id, hostid: null, hostname: null, hostLabel: '', tasktypename: 'Deploy',
+  imagename: '', storagenodename: '', createdBy: '', taskstatename: 'Queued', scheduledStartTime: '',
+  checkInTime: '', percent: '', timeRemaining: '', dataCopied: '', bpm: '', statechanged: '', logtime: '', logtype: '', logtext: '', ...more});
+const machine = (id, mac) => row(id, {hostLabel: mac + ' (unregistered)'});
+const machines = [machine(1, 'aa:aa'), machine(2, 'bb:bb')];
+const lab = row(3, {hostid: 3, hostname: 'lab'});
+const pause = () => new Promise((done) => setTimeout(done, 20));
+// Without this, node prints the whole minified line of the error.
+process.on('uncaughtException', (e) => {
+  fog.check('no exception', '', String(e && e.message || e));
+  process.exit(1);
+});
+
+// One pane of the task page, grouped by a column. Only the server is a
+// stand-in, and it answers later, as a real one does.
+async function open(pane, key, rows, change) {
+  const win = fog.open(pages[pane], {address: '?node=task&sub=active', tables: true});
+  const {$} = win;
+  const sel = '#' + tables[pane];
+  const errors = [];
+  win.addEventListener('error', (e) => errors.push(e.message));
+  ['bootstrap5.bundle.min.js', 'moment.min.js'].forEach((name) => win.eval(fs.readFileSync(js + name, 'utf8')));
+  $('<script type="application/json" id="fog-table-groups">').text(
+    JSON.stringify({[win.fogGroupPrefKey(tables[pane])]: key})).appendTo('body');
+  $.fn.dataTable.ext.errMode = 'throw';
+  $.fn.tab = function() {
+    this[0].dispatchEvent(new win.CustomEvent('shown.bs.tab', {bubbles: true}));
+  };
+  win.Common.node = 'task';
+  $.ajaxTransport('+*', (request) => ({
+    send: (headers, complete) => setTimeout(() => {
+      const draw = Number(new win.URLSearchParams(request.data).get('draw'));
+      const list = {draw, recordsTotal: rows.length, recordsFiltered: rows.length, data: rows};
+      complete(200, 'OK', {text: JSON.stringify(draw ? list : {})}, 'Content-Type: application/json');
+    }, 1),
+    abort: () => {}
+  }));
+  (change || (() => {}))($);
+  win.eval(fs.readFileSync(js + 'fog/task/fog.task.list.js', 'utf8'));
+  for (let i = 0; i < 250 && !$(sel + ' tr.dtrg-start').length; i++) {
+    await pause();
+  }
+  return {
+    $, errors,
+    headings: () => $(sel + ' tr.dtrg-start').toArray().map((tr) => $(tr).text().trim()),
+    text: () => $(sel + ' tbody').text(),
+    // The next draw, as the poll makes it.
+    redraw: () => new Promise((done) => {
+      $(sel).one('draw.dt', () => setTimeout(done, 1));
+      $(sel).DataTable().ajax.reload(null, false);
+    })
+  };
+}
+
+(async () => {
+  for (const pane of Object.keys(tables)) {
+    const p = await open(pane, 'hostname', [...machines, lab]);
+    const want = ['Unregistered hosts', 'lab'];
+    fog.check(pane + ': grouped by Host, the machines have a heading', want, p.headings());
+    fog.check(pane + ': each row still shows its MAC', [true, true],
+      ['aa:aa (unregistered)', 'bb:bb (unregistered)'].map((text) => p.text().includes(text)));
+    await p.redraw();
+    fog.check(pane + ': also after the next draw', want, p.headings());
+    fog.check(pane + ': no script error', [], p.errors);
+  }
+  let p = await open('active', 'hostname', [...machines, row(4), lab]);
+  fog.check('a group with another row with no name stays "(empty)"', ['(empty)', 'lab'], p.headings());
+  p = await open('active', 'tasktypename', machines);
+  fog.check('grouped by another column, the heading stays', ['Deploy'], p.headings());
+  p = await open('active', 'hostname', machines, ($) => $('#task-initial-tab').attr('data-unregistered-heading', '<i>x</i>'));
+  fog.check('the heading is text, not markup', ['<i>x</i>'], p.headings());
+  fog.finish();
+})();
+JS;
+$tmp = tempnam(sys_get_temp_dir(), 'tlu');
+$html = tempnam(sys_get_temp_dir(), 'tlu');
+file_put_contents($tmp, $script);
+file_put_contents($html, json_encode($pages));
+exec(
+    'node ' . escapeshellarg($tmp) . ' ' . escapeshellarg(dirname(__DIR__))
+    . ' ' . escapeshellarg($html) . ' 2>&1',
+    $lines,
+    $status
+);
+unlink($tmp);
+unlink($html);
+foreach ($lines as $line) {
+    if (0 === strpos($line, 'ok: ') || 0 === strpos($line, 'FAIL: ')) {
+        $t->check($line, 'o' === $line[0]);
+    } else {
+        echo $line . "\n";
+    }
+}
+$t->check('the script ran to its end', 0 === $status);
 
 $t->finish();

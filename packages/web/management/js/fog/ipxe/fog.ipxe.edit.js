@@ -74,6 +74,7 @@
                     btn.prop('disabled', false);
                     return;
                 }
+                $.carryToasts();
                 window.location.href = '../management/index.php?node='
                     + Common.node + '&sub=edit&id='
                     + encodeURIComponent(data.object.id);

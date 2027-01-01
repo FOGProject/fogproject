@@ -229,6 +229,41 @@ $t->check('register: the computed MAC names the host of the computer' . $show($r
 $r = $info($synthetic, OTHER, trim($r['body']));
 $t->check('register: and it gets the settings of that host' . $show($r), false !== strpos($r['body'], 'zzlaptop'));
 
+// MACs that tie between hosts are settled as in the boot menu (#4506), once
+// with two primary MACs and once with additional MACs only.
+const TIE = 'FOG cannot tell which host this computer is';
+foreach (['enforce', 'register'] as $mode) {
+    $setting('FOG_HOST_IDENTIFY_SMBIOS', $mode);
+    foreach (['1', '0'] as $primary) {
+        foreach (
+            [
+                'a tied host' => [OTHER, ''],
+                'no host' => [NOBODY, ''],
+                'a tied host, with another serial' => [OTHER, 'COPY-7'],
+                'a host outside the tie' => ['4c4c4544-0031-4a10-8052-b4c04f4a3404', ''],
+            ] as $what => list($uuid, $serial)
+        ) {
+            $label = "$mode, two tied hosts (primary $primary), the hardware is $what";
+            $reset();
+            $pdo->exec("UPDATE hostMAC SET hmPrimary = $primary");
+            $pdo->exec("UPDATE inventory SET iSysserial = 'SER-2' WHERE iHostID = 2");
+            $pdo->exec("INSERT INTO hosts (hostID, hostName) VALUES (3, 'zzthird')");
+            $pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary, hmPending) VALUES (3, '" . EXTRA . "', '1', '0')");
+            $pdo->exec("INSERT INTO inventory (iHostID, iSystemUUID) VALUES (3, '4c4c4544-0031-4a10-8052-b4c04f4a3404')");
+            $r = $send('status/hostgetkey.php', ['mac' => base64_encode(ADAPTER . '|' . ONBOARD), 'sysserial' => base64_encode("$serial\n")] + $identity($uuid));
+            if ('a tied host' !== $what) {
+                $t->check("$label: one text for all" . $show($r), [false, 0, ''] === [$isKey($r), $locked(), $mac($r)] && 0 === strpos($r['body'], TIE));
+                continue;
+            }
+            $t->check("$label: its key" . $show($r), [true, 2, ONBOARD] === [$isKey($r), $locked(), $mac($r)]);
+        }
+    }
+}
+// With no identity such a tie gets no key, as before.
+$reset();
+$r = $key(ADAPTER . '|' . ONBOARD, null);
+$t->check('two tied hosts and no identity: no key' . $show($r), [false, 0] === [$isKey($r), $locked()]);
+
 // FOG_HOSTKEY_ALLOWED_SOURCES decides first, with its own text.
 $setting('FOG_HOSTKEY_ALLOWED_SOURCES', '198.51.100.0/24');
 $reset(EXTRA);

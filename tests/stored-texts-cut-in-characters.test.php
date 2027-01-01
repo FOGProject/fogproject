@@ -14,6 +14,7 @@
 
 use FOG\Agent\DirectoryJoin;
 use FOG\Agent\DirectoryPlacementIntent;
+use FOG\Agent\InventoryFacts;
 use FOG\Agent\NetworkFacts;
 use FOG\Agent\PrinterFacts;
 use FOG\Agent\PrinterSet;
@@ -41,6 +42,12 @@ $whole = static function ($label, $value, $width) use ($t) {
 $whole('a user session domain', $call(UserSessions::class, '_trim', $long(255), 'domain'), 255);
 $whole('a join error', $call(DirectoryJoin::class, 'errorFor', 'failed', $long(DirectoryJoin::MAX_ERROR)), DirectoryJoin::MAX_ERROR);
 $whole('a printer error', $call(PrinterSet::class, 'errorFor', 'failed', $long(PrinterSet::MAX_ERROR)), PrinterSet::MAX_ERROR);
+
+$whole(
+    'an inventory value',
+    $call(InventoryFacts::class, '_value', ['sysman' => $long(InventoryFacts::MAX_VALUE)], 'sysman'),
+    InventoryFacts::MAX_VALUE
+);
 
 $printers = $call(PrinterFacts::class, '_clean', [['name' => $long(255), 'uri' => $long(1024)]], '');
 $printer = (array)reset($printers);

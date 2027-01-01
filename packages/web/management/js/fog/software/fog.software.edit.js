@@ -6,19 +6,6 @@
         formSel: '#software-general-form'
     });
 
-    // Version policy select shows the pinned-version input only when
-    // "Pinned" is chosen; see fog.software.add.js for the identical wiring
-    // on the create form.
-    var generalForm = $('#software-general-form');
-
-    function toggleVersionPolicy() {
-        var pinned = generalForm.find('[name="versionPolicy"]').val() === 'pinned';
-        generalForm.find('.softwareversion-pinned').toggleClass('d-none', !pinned);
-    }
-
-    toggleVersionPolicy();
-    generalForm.on('change', '[name="versionPolicy"]', toggleVersionPolicy);
-
     // ASSOCIATIONS
     // ---------------------------------------------------------------
     // HOST TAB

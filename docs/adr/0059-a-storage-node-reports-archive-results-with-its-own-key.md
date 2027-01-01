@@ -47,7 +47,10 @@ body.
   stored as the record's pending key and signs nothing. An admin approves it on
   the storage node page (the `Approve pending key` button, a POST with CSRF,
   `storagenode.edit`). The button posts the fingerprint that the page showed,
-  so a key that arrived later is not approved by mistake.
+  so a key that arrived later is not approved by mistake. Changed 2026-12-28: when
+  the node has reported its SSH host keys, the approval takes full access (`*`). It
+  empties these keys, so it decides which server gets the storage password next
+  (ADR 0070). Without reported keys it stays `storagenode.edit`.
 - **D4. The master stores keys where `fogstorage` cannot write.** Table
   `nodeIdentities` (one row for each node record, with a foreign key to
   `nfsGroupMembers`, `ON DELETE CASCADE`) and `nodeReportNonces`. `fogstorage`
@@ -80,6 +83,10 @@ body.
   | finishPlace(id, files, checked) | the restore is `placing`; the master takes the new image and its generation from its own rows; `manifest` needs the files to equal the source manifest; `ingest` is accepted only when the source has no manifest |
   | baseline(image, gen, files) | a node in the set is the enabled master of the group replication copies the image from (`ImageSource::sourceGroupID()`: the newest copy, else the primary group, else the lowest one); the newest copy is in place; the generation is the current one; no capture runs; it creates a manifest and never replaces one |
 
+  A report about an archive on an additional pool must name that pool (`poolID`).
+  A report without a pool is accepted only for an archive in the node's own
+  folder. This stops a worker from settling a row of another pool.
+
 - **D7. The node client uses the pinned master transport.** `ApiArchiveWrites`
   posts over https only, with the main server's key pinned (the pin that
   `BootFileMirror` uses) and no redirect. `ImageVerify` uses it when the
@@ -91,6 +98,14 @@ body.
   hour. Each pass derives its work again from the `.done` files and the result
   files on the node disk, and the master answers a repeated report with ok, so
   no queue is needed.
+- **D9. The main server has a key too.** Added 2026-12-25 for the signed file
+  check (ADR 0063, D15). The installer runs `maintenance/main_node_key.php` as
+  root on the main server, and it writes the database with no network request.
+  It accepts only an address that is on an interface of this machine, and only
+  node records that exist. D3 holds: a different key never replaces a trusted
+  one. The key stays root-only (0600, in a 0700 folder). A key therefore does
+  not mean "a storage node": the check of an archived deployment also asks if
+  the record is this machine.
 
 ## Known gaps
 

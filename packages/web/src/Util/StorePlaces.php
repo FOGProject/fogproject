@@ -1,0 +1,126 @@
+<?php
+/**
+ * The records of the image store IDs (#4177).
+ *
+ * PHP version 7.4+
+ *
+ * @category StorePlaces
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Util;
+
+use FOG\Base\FOGBase;
+use FOG\Items\StorageNode;
+use FOG\Service\NodeWrites;
+
+/**
+ * The imageStorePlaces table: which ID FOG read in which folder of which node.
+ * A record is the evidence that a store was there, also while its disk is not
+ * mounted. Only the main server reads and writes the table.
+ *
+ * @category StorePlaces
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+final class StorePlaces extends FOGBase
+{
+    /**
+     * Stores the ID that a folder of a node has now.
+     *
+     * @param int    $nodeID the node
+     * @param string $folder the FTP path of the folder
+     * @param string $id     the ID
+     *
+     * @return void
+     */
+    public static function store(int $nodeID, string $folder, string $id): void
+    {
+        if (NodeWrites::active() || !StoreId::isId($id)) {
+            return;
+        }
+        self::$DB->link()->prepare(
+            'INSERT INTO `imageStorePlaces` (`ispNodeID`, `ispPath`, `ispPathDigest`, `ispStoreID`, `ispCheckedTime`)'
+            . ' VALUES (?, ?, ?, ?, NOW()) ON DUPLICATE KEY UPDATE `ispPath` = VALUES(`ispPath`),'
+            . ' `ispStoreID` = VALUES(`ispStoreID`), `ispCheckedTime` = NOW()'
+        )->execute([$nodeID, $folder, self::_hash($folder), $id]);
+    }
+
+    /**
+     * The folders that have an ID, of disabled nodes too.
+     *
+     * @param string $id the ID
+     *
+     * @throws \LogicException on a storage node, which cannot read the table:
+     *                         an empty answer would read as "nobody has it"
+     *
+     * @return array[] each ['node' => int, 'path' => string]
+     */
+    public static function places(string $id): array
+    {
+        if (NodeWrites::active()) {
+            throw new \LogicException('Only the main server reads the places of a store');
+        }
+        $statement = self::$DB->link()->prepare(
+            'SELECT `ispNodeID`, `ispPath` FROM `imageStorePlaces` WHERE `ispStoreID` = ? ORDER BY `ispNodeID`, `ispID`'
+        );
+        $statement->execute([$id]);
+        $places = [];
+        foreach ($statement->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $places[] = ['node' => (int)$row['ispNodeID'], 'path' => (string)$row['ispPath']];
+        }
+        return $places;
+    }
+
+    /**
+     * Removes the record of a folder of a node.
+     *
+     * @param int    $nodeID the node
+     * @param string $folder the FTP path of the folder
+     *
+     * @return void
+     */
+    public static function remove(int $nodeID, string $folder): void
+    {
+        if (NodeWrites::active()) {
+            return;
+        }
+        self::$DB->link()->prepare(
+            'DELETE FROM `imageStorePlaces` WHERE `ispNodeID` = ? AND `ispPathDigest` = ?'
+        )->execute([$nodeID, self::_hash($folder)]);
+    }
+
+    /**
+     * The IDs that FOG read before.
+     *
+     * @return array<int, array<string, string>> node ID => spelled() => ID
+     */
+    public static function recorded(): array
+    {
+        $recorded = [];
+        $rows = self::$DB->link()->query('SELECT `ispNodeID`, `ispPath`, `ispStoreID` FROM `imageStorePlaces`');
+        foreach ($rows->fetchAll(\PDO::FETCH_NUM) as list($nodeID, $folder, $id)) {
+            $recorded[(int)$nodeID][self::spelled((string)$folder)] = (string)$id;
+        }
+        return $recorded;
+    }
+
+    /** One spelling for each folder, with its letter case. */
+    public static function spelled(string $folder): string
+    {
+        return implode('/', StorageNode::pathParts($folder));
+    }
+
+    /**
+     * One hash for each spelling of a folder, with its letter case.
+     */
+    private static function _hash(string $folder): string
+    {
+        return hash('sha256', self::spelled($folder));
+    }
+}

@@ -311,54 +311,14 @@
         item: 'storagenode',
         sub: 'getStoragenodesList',
         allowRemove: false,
-        afterCommit: function() {
-            setTimeout(storagegroupStoragenodeMasterSelectorUpdate, 1000);
+        single: {
+            field: 'master',
+            button: '#storagegroup-storagenode-master-send',
+            flag: 'confirmmaster',
+            value: 'master',
+            ask: $.singleDialog('#storagegroup-master-modal'),
+            note: '#storagegroup-note-master'
         }
-    });
-
-    // Master area
-    var storagegroupStoragenodeMasterUpdateBtn = $('#storagegroup-storagenode-master-send'),
-        storagegroupStoragenodeMasterSelector = $('#storagenodeselector'),
-        storagegroupStoragenodeMasterSelectorUpdate = function() {
-            var url = '../management/index.php?node='
-                + Common.node
-                + '&sub=getStoragegroupMasterStoragenodes&id='
-                + Common.id;
-            // With no list there is no choice, and an empty one clears the
-            // master of the group (#4582).
-            disableStoragenodeMasterButtons(true);
-            storagegroupStoragenodeMasterSelector.html('');
-            Pace.ignore(function() {
-                $.ajax({
-                    url: url,
-                    dataType: 'json',
-                    success: function(data) {
-                        storagegroupStoragenodeMasterSelector.html(data.content);
-                        disableStoragenodeMasterButtons(data.disablebtn);
-                    },
-                    error: function(jqXHR) {
-                        $.notifyFromAPI(jqXHR.responseJSON, jqXHR);
-                    }
-                });
-            });
-        };
-
-    function disableStoragenodeMasterButtons(disable) {
-        storagegroupStoragenodeMasterUpdateBtn.prop('disabled', disable);
-    }
-
-    storagegroupStoragenodeMasterSelectorUpdate();
-
-    storagegroupStoragenodeMasterUpdateBtn.on('click', function(e) {
-        e.preventDefault();
-        var list = $('#storagenode');
-        if (!list.length) {
-            return;
-        }
-        $.apiCall($(this).attr('method'), $(this).attr('action'), {
-            confirmmaster: 1,
-            master: list.val()
-        });
     });
 
     if (Common.search && Common.search.length > 0) {

@@ -76,6 +76,13 @@ class ImagingStats extends WindowedStats
      */
 
     /**
+     * How many images the runs-by-image chart names.
+     *
+     * @var int
+     */
+    const TOP_N = 8;
+
+    /**
      * readWindow() with the canceled-state bind this class' fold needs.
      *
      * Written once here rather than at each of the four call sites, where
@@ -348,9 +355,13 @@ class ImagingStats extends WindowedStats
      * COUNT query over the same fold. The extra row is dropped by the
      * callers, which is what makes `truncated` mean it.
      *
-     * @return string SQL taking :start, :end and :canceled.
+     * @param string $where the condition of _graphWhere(), or ''. It is
+     *                      outside the fold, so it asks about whole runs.
+     *
+     * @return string SQL taking :start, :end and :canceled, and the binds of
+     *                $where.
      */
-    private static function _runsSql()
+    private static function _runsSql($where = '')
     {
         return "SELECT `runs`.`taskID` AS `taskID`,
                        `runs`.`started` AS `started`,
@@ -363,9 +374,67 @@ class ImagingStats extends WindowedStats
                        `l`.`taskStateID` AS `stateID`,
                        `l`.`createdBy` AS `createdBy`
                   FROM (" . self::_reportFoldSql() . ") AS `runs`
-                  JOIN `taskLog` AS `l` ON `l`.`id` = `runs`.`lastID`
+                  JOIN `taskLog` AS `l` ON `l`.`id` = `runs`.`lastID`"
+                . ('' === $where ? '' : " WHERE ($where)") . "
                  ORDER BY `runs`.`started` DESC
                  LIMIT " . (self::MAX_ROWS + 1);
+    }
+
+    /**
+     * The condition for the runs behind a part of a graph.
+     *
+     * @param array              $graph the graph filter, see partWhere()
+     * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end   Inclusive upper bound, FOG's clock.
+     *
+     * @return array [SQL condition, binds]
+     */
+    private static function _graphWhere(
+        array $graph,
+        \DateTimeInterface $start,
+        \DateTimeInterface $end
+    ) {
+        switch ($graph['graph']) {
+            case 'imaging-by-image':
+                return self::partWhere(
+                    '`l`.`logImageName`',
+                    $graph,
+                    $graph['other'] ? self::runsByImage($start, $end) : []
+                );
+            case 'imaging-per-day':
+                return self::dayWhere(
+                    '`runs`.`started`',
+                    $graph,
+                    self::_read(self::_runsPerDaySql(), $start, $end),
+                    $start,
+                    $end,
+                    // A TIMESTAMP, as in runsPerDay().
+                    false
+                );
+        }
+
+        return self::NO_ROWS;
+    }
+
+    /**
+     * The runs of a request, and one more when the limit cuts them.
+     *
+     * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
+     * @param \DateTimeInterface $end   Inclusive upper bound, FOG's clock.
+     * @param array              $graph the graph filter, or []
+     *
+     * @return array
+     */
+    private static function _rows(
+        \DateTimeInterface $start,
+        \DateTimeInterface $end,
+        array $graph = []
+    ) {
+        list($where, $binds) = [] === $graph
+            ? ['', []]
+            : self::_graphWhere($graph, $start, $end);
+
+        return self::_read(self::_runsSql($where), $start, $end, $binds);
     }
 
     /**
@@ -550,32 +619,24 @@ class ImagingStats extends WindowedStats
     /**
      * Runs grouped by image, biggest first.
      *
+     * Past TOP_N images, the rest are folded into one "Other" entry rather
+     * than dropped, so the slices still add up to the total on the tile above.
+     *
      * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
      * @param \DateTimeInterface $end   Inclusive upper bound, FOG's clock.
-     * @param int                $limit How many images to name; the rest are
-     *                                  folded into one "Other" entry rather
-     *                                  than dropped, so the bars still add
-     *                                  up to the total on the tile above.
      *
-     * @return array Ordered list of ['image' => string, 'count' => int].
+     * @return array Ordered list, as topN() returns it.
      */
     public static function runsByImage(
         \DateTimeInterface $start,
-        \DateTimeInterface $end,
-        $limit = 10
+        \DateTimeInterface $end
     ) {
-        $rows = self::_read(self::_runsByImageSql(), $start, $end);
-
-        $top = self::topN($rows, 'image', 'c', $limit);
-        $out = [];
-        foreach ($top as $row) {
-            // Renamed on the way out rather than in the shared helper: this
-            // class' callers ask for images, and a generic 'label' key here
-            // would make every one of them say what it already knows.
-            $out[] = ['image' => $row['label'], 'count' => $row['count']];
-        }
-
-        return $out;
+        return self::topN(
+            self::_read(self::_runsByImageSql(), $start, $end),
+            'image',
+            'c',
+            self::TOP_N
+        );
     }
 
     /**
@@ -583,16 +644,20 @@ class ImagingStats extends WindowedStats
      *
      * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
      * @param \DateTimeInterface $end   Inclusive upper bound, FOG's clock.
+     * @param array              $graph the graph filter, or []
      *
      * @return array Rows, capped at MAX_ROWS.
      */
     public static function runs(
         \DateTimeInterface $start,
-        \DateTimeInterface $end
+        \DateTimeInterface $end,
+        array $graph = []
     ) {
-        $rows = (array)self::_read(self::_runsSql(), $start, $end);
-
-        return array_slice($rows, 0, self::MAX_ROWS);
+        return array_slice(
+            self::_rows($start, $end, $graph),
+            0,
+            self::MAX_ROWS
+        );
     }
 
     /**
@@ -605,14 +670,18 @@ class ImagingStats extends WindowedStats
      *
      * @param \DateTimeInterface $start Inclusive lower bound, FOG's clock.
      * @param \DateTimeInterface $end   Inclusive upper bound, FOG's clock.
+     * @param array              $graph the graph filter of the table, or [].
+     *                                  Only `truncated` depends on it.
      *
      * @return array runs, hosts, images, truncated
      */
     public static function totals(
         \DateTimeInterface $start,
-        \DateTimeInterface $end
+        \DateTimeInterface $end,
+        array $graph = []
     ) {
-        $rows = (array)self::_read(self::_runsSql(), $start, $end);
+        $rows = self::_rows($start, $end);
+        $shown = [] === $graph ? $rows : self::_rows($start, $end, $graph);
         $capped = array_slice($rows, 0, self::MAX_ROWS);
 
         $hosts = [];
@@ -638,7 +707,7 @@ class ImagingStats extends WindowedStats
             'runs' => count($capped),
             'hosts' => count($hosts),
             'images' => count($images),
-            'truncated' => count($rows) > self::MAX_ROWS
+            'truncated' => count($shown) > self::MAX_ROWS
         ];
     }
 }

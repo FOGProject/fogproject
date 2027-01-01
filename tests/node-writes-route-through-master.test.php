@@ -43,6 +43,7 @@ require __DIR__ . '/lib/node-report-rig.php';
 use FOG\Agent\SoftwareCache;
 use FOG\Items\MulticastSession;
 use FOG\Managers\FileHashManager;
+use FOG\Managers\ImageCopyWaitManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Managers\SyncStateManager;
 use FOG\Net\NodeIdentity;
@@ -142,10 +143,17 @@ function rtWriters(string $keyFile): void
     $iv = new ImageVerificationManager();
     $iv->record(10, 1, ['state' => 'verified', 'generation' => 1]);
     $iv->markDue(10, 1);
+    $iv->markRefused(10, 1, 'deleted');
+    // No row says that it is refused, so this sends nothing.
+    $iv->clearRefused(10, 1);
     $iv->markRepairing(10, 1, 1);
     $iv->demoteScheduled(10, 1);
     $iv->markScheduled([1]);
     $iv->clearRequested(10, 1, '2099-01-01 00:00:00');
+    $icw = new ImageCopyWaitManager();
+    $icw->store(10, 1, 'reading');
+    // No row says that it waits, so this sends nothing.
+    $icw->clear(10, 1);
     $fh = new FileHashManager();
     $fh->store(1, '/images/a', hash('sha256', '/images/a'), 1, 2, 3, str_repeat('b', 64));
     $fh->flushStores();
@@ -170,13 +178,13 @@ function rtWriters(string $keyFile): void
     MulticastSessionWrites::complete(new MulticastSession(1), false);
 }
 
-$tables = ['imageVerifications', 'fileHashes', 'syncStates', 'softwareCacheNodes'];
+$tables = ['imageVerifications', 'imageCopyWaits', 'fileHashes', 'syncStates', 'softwareCacheNodes'];
 $expected = [
-    'verify', 'verify', 'verify', 'verify', 'verify', 'verify',
+    'verify', 'verify', 'verify', 'verify', 'verify', 'verify', 'verify', 'verify',
     'hashStore', 'hashForget', 'syncState', 'cacheNode', 'cacheNode', 'syncCycle',
     'mcClaim', 'mcRelease', 'mcState', 'mcStats', 'mcState', 'mcClaim', 'mcState', 'mcRelease', 'mcCancel', 'mcComplete',
 ];
-$kinds = ['record', 'due', 'repairing', 'demote', 'scheduled', 'clearRequested'];
+$kinds = ['record', 'due', 'refused', 'repairing', 'demote', 'scheduled', 'clearRequested', 'waiting'];
 
 // ---- a storage node: every writer sends one operation, none writes ---------
 NodeWrites::useForTest(rtClient($keyFile), true);
@@ -197,7 +205,14 @@ foreach ($GLOBALS['sent'] as $ops) {
         }
     }
 }
-$t->check('the verify operations are the six kinds', $kinds === $verifyKinds);
+$t->check('the verify operations are the eight kinds', $kinds === $verifyKinds);
+$t->check(
+    'a node sends the code of a refusal, and no text (#3834)',
+    [['op' => 'verify', 'kind' => 'refused', 'image' => 10, 'node' => 1, 'reason' => 'deleted']]
+        === array_values(array_filter(array_merge(...$GLOBALS['sent']), static function ($op) {
+            return 'refused' === ($op['kind'] ?? '');
+        }))
+);
 $forgets = array_values(array_filter(array_merge(...$GLOBALS['sent']), function ($op) {
     return 'hashForget' === $op['op'];
 }));
@@ -273,6 +288,148 @@ $t->check(
 );
 $t->check('a mark forgets the copy to its own target only', ['10|2' => 0] === $copies->getValue());
 $copies->setValue(null, []);
+
+// A node sends no refusal that the row already has, and none with a reason
+// that FOG does not know (#3834).
+$pdo->prepare(
+    'INSERT INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivState`, `ivGeneration`, `ivMessage`, `ivFailures`)'
+    . " SELECT 10, 1, 'failed', `imageGeneration`, REPLACE(?, '#', `imagePath`), '[]' FROM `images` WHERE `imageID` = 10"
+)->execute([\FOG\Items\Image::refusalText('deleted', '#')]);
+$GLOBALS['sent'] = [];
+(new ImageVerificationManager())->markRefused(10, 1, 'deleted');
+$t->check('a refusal that the row has is not sent', [] === $GLOBALS['sent']);
+(new ImageVerificationManager())->markRefused(10, 1, 'live');
+$t->check('another reason is', 'live' === ($GLOBALS['sent'][0][0]['reason'] ?? ''));
+$GLOBALS['sent'] = [];
+try {
+    (new ImageVerificationManager())->markRefused(10, 1, 'why');
+    $unknown = false;
+} catch (\InvalidArgumentException $e) {
+    $unknown = true;
+}
+$t->check('an unknown reason is an error, and nothing is sent', $unknown && [] === $GLOBALS['sent']);
+$pdo->exec('DELETE FROM `imageVerifications`');
+
+// ended (#4446): a node sends false only while there is an attempt to give
+// back, also when the refusal itself needs no write.
+$pdo->exec(
+    'INSERT INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivState`, `ivGeneration`, `ivRepairAt`, `ivRepairAttempts`)'
+    . " SELECT 10, 1, 'pending', `imageGeneration`, NOW(), 2 FROM `images` WHERE `imageID` = 10"
+);
+$GLOBALS['sent'] = [];
+(new ImageVerificationManager())->markRefused(10, 1, 'deleted', false);
+$t->check(
+    'a node sends ended false for an open repair, and writes no row',
+    [[['op' => 'verify', 'kind' => 'refused', 'image' => 10, 'node' => 1, 'reason' => 'deleted', 'ended' => false]]] === $GLOBALS['sent']
+        && '2' === (string)$pdo->query('SELECT `ivRepairAttempts` FROM `imageVerifications`')->fetchColumn()
+);
+$GLOBALS['sent'] = [];
+(new ImageVerificationManager())->markRefused(10, 1, 'deleted');
+$t->check('a copy that ended sends no ended', 1 === count($GLOBALS['sent']) && !isset($GLOBALS['sent'][0][0]['ended']));
+$pdo->exec("UPDATE `imageVerifications` SET `ivState` = 'verified', `ivRepairAt` = NULL, `ivRequested` = 0");
+$GLOBALS['sent'] = [];
+(new ImageVerificationManager())->markRefused(10, 1, 'deleted', false);
+$t->check('with no open repair, a confirmed copy sends nothing', [] === $GLOBALS['sent']);
+$pdo->exec('DELETE FROM `imageVerifications`');
+
+// A node takes a refusal back only when a row has one (#3834).
+$pdo->exec(
+    "INSERT INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivState`, `ivMessage`, `ivFailures`)"
+    . " VALUES (10, 1, 'failed', 'why', '[]'), (11, 1, 'failed', 'a pull stopped', NULL)"
+);
+$GLOBALS['sent'] = [];
+(new ImageVerificationManager())->clearRefused(10, 1);
+(new ImageVerificationManager())->clearRefused(11, 1);
+$t->check(
+    'a node takes back the refusal, and sends nothing for a pull that stopped',
+    [[['op' => 'verify', 'kind' => 'unrefused', 'image' => 10, 'node' => 1]]] === $GLOBALS['sent']
+);
+$t->check(
+    'and changes no row',
+    ['failed', 'failed'] === $pdo->query('SELECT `ivState` FROM `imageVerifications`')->fetchAll(\PDO::FETCH_COLUMN)
+);
+$pdo->exec('DELETE FROM `imageVerifications`');
+
+// The refusal of a copy with problems is in imageCopyWaits (#4338). A node
+// sends the same two operations for it: the reason once an hour, and the end
+// only when a row is there.
+$pdo->exec(
+    'INSERT INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivState`, `ivGeneration`, `ivFailures`)'
+    . " SELECT 10, 1, 'failed', `imageGeneration`, '{\"count\":1,\"items\":[]}' FROM `images` WHERE `imageID` = 10"
+);
+$refusedOp = ['op' => 'verify', 'kind' => 'refused', 'image' => 10, 'node' => 1, 'reason' => 'deleted'];
+$unrefusedOp = ['op' => 'verify', 'kind' => 'unrefused', 'image' => 10, 'node' => 1];
+$iv = new ImageVerificationManager();
+$GLOBALS['sent'] = [];
+$iv->clearRefused(10, 1);
+$t->check('no refusal beside the problems: its end is not sent', [] === $GLOBALS['sent']);
+$iv->markRefused(10, 1, 'deleted');
+$t->check('a node sends the refusal of a copy with problems, and writes no row', [[$refusedOp]] === $GLOBALS['sent'] && 0 === rtRows($pdo, 'imageCopyWaits'));
+$pdo->prepare(
+    "INSERT INTO `imageCopyWaits` (`icwImageID`, `icwNodeID`, `icwReason`, `icwSince`, `icwLastReport`) VALUES (10, 1, 'deleted', ?, ?)"
+)->execute([gmdate('Y-m-d H:i:s', time() - 600), gmdate('Y-m-d H:i:s', time() - 600)]);
+$GLOBALS['sent'] = [];
+$iv->markRefused(10, 1, 'deleted');
+$t->check('the same reason is not sent again in the hour', [] === $GLOBALS['sent']);
+$iv->markRefused(10, 1, 'live');
+$t->check('another reason is sent at once', [[['reason' => 'live'] + $refusedOp]] == $GLOBALS['sent']);
+$GLOBALS['sent'] = [];
+$iv->clearRefused(10, 1);
+$t->check('a node sends the end of it, and the row stays', [[$unrefusedOp]] === $GLOBALS['sent'] && 1 === rtRows($pdo, 'imageCopyWaits'));
+$pdo->exec('DELETE FROM `imageCopyWaits`');
+$pdo->exec('DELETE FROM `imageVerifications`');
+
+// A node reports a wait once an hour, and takes one back only when a row is
+// there (#4190). It learns whether the main server took the change.
+$waits = new ImageCopyWaitManager();
+$waitRow = static function (int $age) use ($pdo): void {
+    $pdo->exec('DELETE FROM `imageCopyWaits`');
+    $pdo->prepare(
+        'INSERT INTO `imageCopyWaits` (`icwImageID`, `icwNodeID`, `icwReason`, `icwSince`, `icwLastReport`) VALUES (10, 1, ?, ?, ?)'
+    )->execute(['silent', '2001-01-01 00:00:00', gmdate('Y-m-d H:i:s', time() - $age)]);
+};
+$waitNow = static function () use ($pdo) {
+    return $pdo->query('SELECT CONCAT(`icwReason`, "|", `icwSince`) FROM `imageCopyWaits`')->fetchAll(\PDO::FETCH_COLUMN);
+};
+$stored = ['silent|2001-01-01 00:00:00'];
+$waitOp = ['op' => 'verify', 'kind' => 'waiting', 'image' => 10, 'node' => 1, 'reason' => 'reading'];
+$unwaitOp = ['op' => 'verify', 'kind' => 'unwaiting', 'image' => 10, 'node' => 1];
+$GLOBALS['answer'] = rtOk();
+$waitRow(3500);
+$GLOBALS['sent'] = [];
+$t->check('a wait that was reported in the last hour is not sent', 0 === $waits->store(10, 1, 'reading') && [] === $GLOBALS['sent']);
+$waitRow(3700);
+$t->check('after the hour it is, with the reason of now', 0 === $waits->store(10, 1, 'reading') && [[$waitOp]] === $GLOBALS['sent']);
+$GLOBALS['sent'] = [];
+$t->check('a node takes back a wait that has a row', 0 === $waits->clear(10, 1) && [[$unwaitOp]] === $GLOBALS['sent']);
+$t->check('and changes no row', $stored === $waitNow());
+foreach ([
+    'ok:false' => [200, json_encode(['results' => [['ok' => false, 'changed' => false, 'error' => 'refused']]])],
+    'HTTP 500' => [500, ''],
+    'no answer' => [0, ''],
+] as $label => $answer) {
+    $GLOBALS['answer'] = $answer;
+    $t->check(
+        "$label: a wait and its end answer false, and the row stays",
+        false === $waits->store(10, 1, 'reading') && false === $waits->clear(10, 1) && $stored === $waitNow()
+    );
+}
+// logFaultOnce() writes here: this run has no fault folder.
+$faultLog = FOG_LOG_DIR . '/node-writes.log';
+ini_set('error_log', $faultLog);
+$pdo->exec('RENAME TABLE `imageCopyWaits` TO `icwGone`');
+$GLOBALS['answer'] = rtOk();
+$GLOBALS['sent'] = [];
+$t->check(
+    'a read that fails counts as no row: the wait is sent, its end is not',
+    0 === $waits->store(10, 1, 'reading') && 0 === $waits->clear(10, 1) && [[$waitOp]] === $GLOBALS['sent']
+);
+$t->check(
+    'and the fault log says so',
+    false !== strpos((string)file_get_contents($faultLog), 'The waits of image copies did not read: ')
+);
+$pdo->exec('RENAME TABLE `icwGone` TO `imageCopyWaits`');
+$pdo->exec('DELETE FROM `imageCopyWaits`');
 
 // ---- the main server: direct writes, nothing sent -------------------------
 NodeWrites::useForTest(rtClient($keyFile), false);

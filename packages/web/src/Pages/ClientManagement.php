@@ -109,12 +109,12 @@ class ClientManagement extends FOGPage
         echo '<h5 class="mt-4">';
         echo _('Windows: silent MSI install');
         echo '</h5>';
-        echo '<pre class="user-select-all"><code>'
-            . 'msiexec /i fog-agent-&lt;version&gt;-x64.msi /qn SERVER='
+        echo self::codeBlock(
+            'msiexec /i fog-agent-<version>-x64.msi /qn SERVER='
             . $server
-            . ' CAFINGERPRINT=&lt;fingerprint&gt; TOKEN=&lt;token&gt;'
+            . ' CAFINGERPRINT=<fingerprint> TOKEN=<token>'
             . ' /l*v C:\fog-agent-install.log'
-            . '</code></pre>';
+        );
         // msiexec rejects a ".\" path prefix: it exits 1619 at once and,
         // with /qn, shows nothing (forum 18346). PowerShell tab completion
         // adds that prefix, so say so next to the command.
@@ -129,17 +129,17 @@ class ClientManagement extends FOGPage
         echo _('Enroll from the command line');
         echo '</h5>';
         echo '<p class="mb-1">' . _('Windows, from an administrator prompt (installs the service):') . '</p>';
-        echo '<pre class="user-select-all"><code>'
-            . 'fog-agent.exe service install --server '
+        echo self::codeBlock(
+            'fog-agent.exe service install --server '
             . $server
-            . ' --ca-fingerprint &lt;fingerprint&gt; --token &lt;token&gt;'
-            . '</code></pre>';
+            . ' --ca-fingerprint <fingerprint> --token <token>'
+        );
         echo '<p class="mb-1">' . _('Linux and macOS, as root:') . '</p>';
-        echo '<pre class="user-select-all"><code>'
-            . 'fog-agent enroll --server '
+        echo self::codeBlock(
+            'fog-agent enroll --server '
             . $server
-            . ' --ca-fingerprint &lt;fingerprint&gt; --token &lt;token&gt;'
-            . '</code></pre>';
+            . ' --ca-fingerprint <fingerprint> --token <token>'
+        );
         echo '<ul class="mb-0">';
         echo '<li>'
             . _('fingerprint: the SHA-256 of the Root row under FOG Configuration, Certificates.')
