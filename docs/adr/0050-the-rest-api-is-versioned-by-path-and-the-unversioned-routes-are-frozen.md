@@ -336,6 +336,24 @@ be corrected later:
 - The Remote FOG puller refused an export with a field it did not know. It leaves
   such a field out now.
 
+## Amended 2027-01-01 — the API of the notification plugins moves into core in 1.10
+
+Approved by the maintainer on 2027-01-01, before 1.9.0 is on `stable`.
+
+Notifications become a part of core in FOG 1.10 (#4058), and the plugins `slack`,
+`ntfy` and `pushbullet` are retired. Their API is not removed. Core presents it at
+`/notification-channels` of v2, and no plugin does. So these addresses stop in 1.10:
+
+- `/ext/slack-accounts`, `/ext/ntfy-topics` and `/ext/pushbullet-accounts` of v2;
+- the classes `slack`, `ntfy` and `pushbullet` of v1 and of the unversioned routes.
+
+The change policy sends the removal of a route to a v3. This is an exception for
+these three plugins only. The documentation of 1.9 announces it, so a script has one
+release to prepare.
+
+Rejected: routes at the old addresses that read and write the new channels. They
+would stay for the life of v2, for a resource that a script seldom changes.
+
 ## Amended 2026-12-29 — v2 can be corrected until 1.9.0 is on `stable`, and a list of ids has a limit
 
 Approved by the maintainer on 2026-12-29.
