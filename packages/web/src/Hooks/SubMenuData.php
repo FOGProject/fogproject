@@ -88,6 +88,7 @@ class SubMenuData extends Hook
             case 'webhooks':
             case 'secureboot':
             case 'bootpins':
+            case 'imagestores':
                 $arguments['menu'] = [];
                 break;
                 // Moved out of the 'about' list below. Kept in step with the

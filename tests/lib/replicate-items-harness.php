@@ -132,6 +132,8 @@ final class ReplicateItemsHarness
             . FogTestHarness::liftMethod($service, '_lftpQuote')
             . FogTestHarness::liftMethod($service, '_transferLogName')
             . FogTestHarness::liftMethod($service, 'runAsRefusal')
+            // The environment of the commands of StoreProof (#4248).
+            . FogTestHarness::liftMethod($service, '_runAsEnv')
             . FogTestHarness::liftMethod($base, 'storageNodeItem')
             . FogTestHarness::liftMethod($base, 'noteUnusableNode')
             . ' private static $_unusableNodes = [];'
@@ -174,6 +176,7 @@ final class ReplicateItemsHarness
             . "use FOG\\Service\\ImagePull;\n"
             . "use FOG\\Service\\NodeWrites;\n"
             . "use FOG\\Util\\ImageArchiveStore;\n"
+            . "use FOG\\Util\\StoreProof;\n"
             . "use FOG\\Util\\SyncPathRules;\n";
         // FOGTest\ftp_chdir() and ftp_pwd() call chdirStub() and pwdStub()
         // on the link, so the real realDir() runs on the stub.

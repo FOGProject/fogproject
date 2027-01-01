@@ -1809,7 +1809,8 @@ class Image extends FOGController
      * capture lands, it can be the only old copy of that image.
      *
      * The two ID files of an image store that is in the folder (StoreId) are
-     * FOG's: a copy would name another folder, and the store needs its own.
+     * FOG's: a copy would name another folder, and the store needs its own. A
+     * probe file (StoreProof) is there for a moment only.
      *
      * @param array $folders see insideFolder()
      *
@@ -1820,7 +1821,8 @@ class Image extends FOGController
         $patterns = [
             '([^\/]+\/)*?[^\/]+' . self::keptPattern(true),
             '([^\/]+\/)*?' . preg_quote(\FOG\Util\StoreId::FILE, '/'),
-            '([^\/]+\/)*?' . preg_quote(\FOG\Util\StoreId::COPY, '/')
+            '([^\/]+\/)*?' . preg_quote(\FOG\Util\StoreId::COPY, '/'),
+            '([^\/]+\/)*?' . \FOG\Util\StoreId::PROBE_PATTERN
         ];
         foreach ($folders as $folder) {
             $patterns[] = preg_quote(StorageNode::plainPath((string)$folder), '/') . '(' . self::keptPattern() . ')?';
