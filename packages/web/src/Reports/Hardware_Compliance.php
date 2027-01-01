@@ -46,11 +46,11 @@ class Hardware_Compliance extends ReportManagement
             $this->profiles($filters);
             return;
         }
-        $hosts = HardwareCompliance::report($filters);
         if ('csv' === self::input(INPUT_GET, 'format')) {
-            $this->writeCsv($hosts);
+            $this->writeCsv($this->reportRows()['data']);
             return;
         }
+        $hosts = HardwareCompliance::report($filters);
         echo '<h2>' . \Initiator::e($this->title) . '</h2>';
         echo '<p>' . \Initiator::e(_('This report evaluates visible assignments. FOS usable RAM can be lower than installed RAM. Historical imaging link speed describes the link during imaging.')) . '</p>';
         echo '<p><a href="' . \Initiator::e(self::url(['view' => 'profiles', 'group' => $filters['group'], 'age' => $filters['age']])) . '">'
@@ -59,6 +59,36 @@ class Hardware_Compliance extends ReportManagement
         echo '<p><a class="btn btn-primary" href="' . \Initiator::e(self::url($filters + ['format' => 'csv'])) . '">'
             . \Initiator::e(_('Export CSV')) . '</a></p>';
         $this->reportTable($hosts, $filters);
+    }
+
+    /**
+     * The native report data/export entry points use the same filtered rows
+     * and cell formatting as the report view.
+     */
+    protected function reportRows()
+    {
+        Authorization::assertPermission('host.view');
+        $rows = [];
+        foreach (HardwareCompliance::report(self::filters()) as $host) {
+            foreach (self::lines($host) as $line) {
+                $rows[] = $line;
+            }
+        }
+        return [
+            'data' => $rows,
+            'recordsTotal' => count($rows),
+            'recordsFiltered' => count($rows),
+            'truncated' => false
+        ];
+    }
+
+    public function exportAll()
+    {
+        try {
+            $this->writeCsv($this->reportRows()['data']);
+        } catch (\Exception $error) {
+            throw self::pageError($error);
+        }
     }
 
     public function filePost(): void
@@ -290,7 +320,7 @@ class Hardware_Compliance extends ReportManagement
         }
     }
 
-    private function writeCsv(array $hosts): void
+    private function writeCsv(array $lines): void
     {
         while (ob_get_level()) {
             ob_end_clean();
@@ -304,10 +334,8 @@ class Hardware_Compliance extends ReportManagement
         }
         fwrite($stream, "\xEF\xBB\xBF");
         fputcsv($stream, self::heads(), ',', '"', '');
-        foreach ($hosts as $host) {
-            foreach (self::lines($host) as $line) {
-                fputcsv($stream, array_map([self::class, 'csvFormulaSafe'], $line), ',', '"', '');
-            }
+        foreach ($lines as $line) {
+            fputcsv($stream, array_map([self::class, 'csvFormulaSafe'], $line), ',', '"', '');
         }
         fclose($stream);
         exit;
