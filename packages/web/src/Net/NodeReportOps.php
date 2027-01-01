@@ -31,6 +31,7 @@ use FOG\Items\SyncPath;
 use FOG\Items\TaskType;
 use FOG\Managers\FileHashManager;
 use FOG\Managers\HostManager;
+use FOG\Managers\ImageCopyWaitManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Managers\MulticastSessionManager;
 use FOG\Managers\SyncStateManager;
@@ -41,6 +42,8 @@ use FOG\Service\ImageVerify;
 use FOG\Service\MulticastSessionWrites;
 use FOG\TaskHandling\BootToken;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImagingEngine;
+use FOG\Util\SyncNow;
 
 /**
  * The operations of NodeReportEndpoint that replace a storage node's own
@@ -60,6 +63,14 @@ use FOG\Util\ImageIntegrity;
  *    Without it the mark counts. It also takes a boolean ended: false says
  *    that the last copy was interrupted, so a mark on an open repair is no
  *    new attempt (#4439). Without it the last copy ended by itself.
+ *  - verify{refused,unrefused}: why the replicator does not copy an image to a
+ *    node T, and that nothing stops it any more (the same rule, #3834). The
+ *    node sends a code of Image::refusalText(), and the text is made here. A
+ *    confirmed copy keeps its row, and so does one that a check found bad: its
+ *    reason goes to imageCopyWaits (#4338).
+ *  - verify{waiting,unwaiting}: that the newest copy of an image waits for a
+ *    node T, and that it does not wait any more (the same rule, #4190). The
+ *    node sends a code of ImageCopyWaitManager::reasonText().
  *  - verify{record,scheduled,demote,clearRequested}: what a node read from its
  *    own files, so nodes of N only.
  *  - hashStore(rows): fileHashes rows of a node T (target rule with no item).
@@ -112,6 +123,22 @@ use FOG\Util\ImageIntegrity;
  *    value the menu puts on the kernel line; the main server keeps sha256.
  *    The product key change of the menu is not an operation: it needs an
  *    account that only the main server can check.
+ *  - shares(shares): the full list of the shares that root marked on the
+ *    machine of the key (#3818, ADR 0068). It names no node: the rows are
+ *    those of the records that the key is bound to. NodeShares::parse()
+ *    checks the list, of at most 100 shares. The answer carries `wishes`,
+ *    what an administrator asked for: name, on or off, and the rev.
+ *  - syncNow{take,report,due}: the requests to copy a sync item now (#3848).
+ *    A node cannot read their table. SyncNow does the work.
+ *    take(nodes): the active requests whose source node is one of `nodes`,
+ *    all of N. The answer carries `rows`.
+ *    report(row, state, message): the new state of one request. Its source
+ *    node is in N, and the target rule holds for its node and item.
+ *    due(nodes): the sync items that `nodes`, all of N, must hash in full
+ *    now. The answer carries `folders`: the item and its folder, no more.
+ *  - sshHostKeys(keys): the public SSH host keys of the machine of the key
+ *    (#3995, ADR 0070). It names no node: they go to the records of N.
+ *    NodeSshHostKeys::parse() checks the list.
  *
  * Each operation checks its fields. A field it does not know is refused.
  *
@@ -143,12 +170,13 @@ class NodeReportOps extends FOGBase
     /**
      * Runs one operation of this class.
      *
-     * @param array $op    The operation.
-     * @param int[] $nodes N.
+     * @param array  $op          The operation.
+     * @param int[]  $nodes       N.
+     * @param string $fingerprint The node key that signed the request.
      *
      * @return array|null The result, or null when the name is not one of ours
      */
-    public static function run(array $op, array $nodes): ?array
+    public static function run(array $op, array $nodes, string $fingerprint = ''): ?array
     {
         switch ((string)($op['op'] ?? '')) {
             case 'verify':
@@ -175,6 +203,12 @@ class NodeReportOps extends FOGBase
                 return self::_mcEnd($op, $nodes, false);
             case 'mcComplete':
                 return self::_mcEnd($op, $nodes, true);
+            case 'snapinTransferCheck':
+                $token = $op['token'] ?? null;
+                if (!self::_only($op, ['op', 'token']) || !is_string($token)) {
+                    return self::no();
+                }
+                return self::yes(false, ['grant' => SnapinTransfer::check($token, array_map('intval', $nodes))]);
             case 'transferCheck':
                 return self::_transferCheck($op, $nodes);
             case 'nodeCreds':
@@ -196,8 +230,88 @@ class NodeReportOps extends FOGBase
                 return self::_hostIdentity($op);
             case 'bootToken':
                 return self::_bootToken($op, $nodes);
+            case 'shares':
+                return self::_shares($op, $nodes);
+            case 'syncNow':
+                return self::_syncNow($op, $nodes);
+            case 'sshHostKeys':
+                return self::_only($op, ['op', 'keys'])
+                    && NodeSshHostKeys::store($nodes, $fingerprint, $op['keys'] ?? null)
+                    ? self::yes(true)
+                    : self::no();
         }
         return null;
+    }
+
+    /**
+     * Operation syncNow: the Sync now requests of the machine of the key.
+     *
+     * @param array $op    The operation.
+     * @param int[] $nodes N.
+     *
+     * @return array
+     */
+    private static function _syncNow(array $op, array $nodes): array
+    {
+        $kind = $op['kind'] ?? null;
+        if ('report' === $kind) {
+            return self::_syncNowReport($op, $nodes);
+        }
+        $asked = self::_nodeIDs($op['nodes'] ?? null);
+        if (!in_array($kind, ['take', 'due'], true) || !self::_only($op, ['op', 'kind', 'nodes'])
+            || !$asked || count(array_diff($asked, $nodes)) > 0
+        ) {
+            return self::no();
+        }
+        return 'take' === $kind
+            ? self::yes(false, ['rows' => SyncNow::take($asked)])
+            : self::yes(false, ['folders' => SyncNow::due($asked)]);
+    }
+
+    /**
+     * Operation syncNow, kind report.
+     *
+     * @param array $op    The operation.
+     * @param int[] $nodes N.
+     *
+     * @return array
+     */
+    private static function _syncNowReport(array $op, array $nodes): array
+    {
+        $id = self::int($op['row'] ?? null, 1);
+        $state = $op['state'] ?? null;
+        $message = $op['message'] ?? null;
+        if (!self::_only($op, ['op', 'kind', 'row', 'state', 'message']) || null === $id
+            || !is_string($state) || !is_string($message) || strlen($message) > 4096
+        ) {
+            return self::no();
+        }
+        $row = SyncNow::row($id);
+        if (null === $row || !in_array($row['source'], $nodes, true)
+            || !self::_mayTarget($nodes, $row['node'], 'syncpath', $row['item'])
+            || !SyncNow::report($id, $nodes, $state, $message)
+        ) {
+            return self::no();
+        }
+        return self::yes(true);
+    }
+
+    /**
+     * Operation shares: NodeShares::store() for the machine of the key. A
+     * request can name fewer records than the key is bound to, but the home
+     * record is the lowest of them all.
+     *
+     * @param array $op    The operation.
+     * @param int[] $nodes N.
+     *
+     * @return array
+     */
+    private static function _shares(array $op, array $nodes): array
+    {
+        $wishes = self::_only($op, ['op', 'shares'])
+            ? NodeShares::store(NodeIdentity::sameKey($nodes), $op['shares'] ?? null)
+            : null;
+        return null === $wishes ? self::no() : self::yes(true, ['wishes' => $wishes]);
     }
 
     /**
@@ -360,8 +474,9 @@ class NodeReportOps extends FOGBase
         $st = $db->prepare(
             'UPDATE `tasks` SET `taskNFSMemberID` = ?, `taskNFSGroupID` = ?'
             . ' WHERE `taskID` = ? AND `taskStateID` IN (' . $marks . ')'
+            . ' AND (`taskCapturePathID` IS NULL OR (`taskNFSMemberID` = ? AND `taskNFSGroupID` = ?))'
         );
-        $ok = $st->execute(array_merge([$node, (int)$group, $task], self::_activeStates()));
+        $ok = $st->execute(array_merge([$node, (int)$group, $task], self::_activeStates(), [$node, (int)$group]));
         // A task already bound to this node and group matches no changed row.
         return self::_wrote($ok ? $st->rowCount() : false);
     }
@@ -627,7 +742,8 @@ class NodeReportOps extends FOGBase
      * Operation bootToken: BootToken::issue() for a hostless deploy or join.
      * No task exists yet, so the rule is on what the task would use: the node
      * is enabled and its group holds a node of N, and the image is in that
-     * group. A join names its session, which must be of that group and image.
+     * group. A WIM image is refused (#3576). A join names its session, which
+     * must be of that group and image.
      * The main server mints the token and answers it once; it stores only the
      * hash.
      *
@@ -683,6 +799,11 @@ class NodeReportOps extends FOGBase
         $Image = new Image($image);
         $Node = new StorageNode($node);
         if (!$Image->isValid() || !$Node->isValid() || (null !== $Session && !$Session->isValid())) {
+            return self::no();
+        }
+        // The boot menu of a node starts no WIM deploy, so no node asks for
+        // one. Task::save() lets a new hostless one through (#3576).
+        if (ImagingEngine::WIM === $Image->get('engine')) {
             return self::no();
         }
         $raw = BootToken::issue(new TaskType($type), $Image, $Node, $mac, $who, $Session, $ip);
@@ -928,10 +1049,11 @@ class NodeReportOps extends FOGBase
         }
         $image = self::int($op['image'] ?? null, 1);
         $node = self::int($op['node'] ?? null, 1);
-        // The replicator marks a copy it changes on another node. Every other
-        // kind is what a node read from its own files.
+        // The replicator marks a copy it changes, or may not change, on
+        // another node. Every other kind is what a node read from its own
+        // files.
         if (null === $image || null === $node
-            || !(in_array($kind, ['due', 'repairing'], true)
+            || !(in_array($kind, ['due', 'repairing', 'refused', 'unrefused', 'waiting', 'unwaiting'], true)
                 ? self::_mayTarget($nodes, $node, 'image', $image)
                 : in_array($node, $nodes, true))
         ) {
@@ -976,6 +1098,37 @@ class NodeReportOps extends FOGBase
                     return self::no();
                 }
                 return self::_wrote($manager->markDue($image, $node));
+            case 'refused':
+                // A code, never a text: every viewer of the image reads it.
+                // markRefused() leaves a confirmed copy alone.
+                $reason = $op['reason'] ?? null;
+                $ended = array_key_exists('ended', $op) ? $op['ended'] : true;
+                if (!self::_only($op, ['op', 'kind', 'image', 'node', 'reason', 'ended'])
+                    || !is_string($reason) || null === Image::refusalText($reason, '')
+                    || !is_bool($ended)
+                ) {
+                    return self::no();
+                }
+                return self::_wrote($manager->markRefused($image, $node, $reason, $ended));
+            case 'unrefused':
+                if (!self::_only($op, ['op', 'kind', 'image', 'node'])) {
+                    return self::no();
+                }
+                return self::_wrote($manager->clearRefused($image, $node));
+            case 'waiting':
+                // A code, never a text, as for `refused`.
+                $reason = $op['reason'] ?? null;
+                if (!self::_only($op, ['op', 'kind', 'image', 'node', 'reason'])
+                    || !is_string($reason) || null === ImageCopyWaitManager::reasonText($reason)
+                ) {
+                    return self::no();
+                }
+                return self::_wrote((new ImageCopyWaitManager())->store($image, $node, $reason));
+            case 'unwaiting':
+                if (!self::_only($op, ['op', 'kind', 'image', 'node'])) {
+                    return self::no();
+                }
+                return self::_wrote((new ImageCopyWaitManager())->clear($image, $node));
             case 'repairing':
                 $generation = $op['generation'] ?? null;
                 $generation = null === $generation ? null : self::int($generation);

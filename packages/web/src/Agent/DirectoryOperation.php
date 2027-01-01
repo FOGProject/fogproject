@@ -498,6 +498,11 @@ class DirectoryOperation extends \FOG\Base\FOGBase
                 $superseded = empty($s['trigger_task_id'])
                     ? !in_array($task['status'], ['none','consumed'], true)
                     : 'eligible' !== $task['status'] || $task['task_id'] !== $s['trigger_task_id'];
+                if ($superseded && !empty($task['unread'])) {
+                    // Nothing says that a Deploy replaced the plan. Keep it:
+                    // the next poll reads again (#4504).
+                    return self::taskBlocked($task);
+                }
                 if ($superseded) {
                     // A Deploy still running holds the plan until it ends.
                     // So does an operation the agent reports as in progress.

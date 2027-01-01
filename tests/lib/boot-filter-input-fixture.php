@@ -1,24 +1,35 @@
 <?php
 /**
- * Gives a class in FOG\Boot a request to read under the CLI.
+ * Gives a class in FOG\Boot or FOG\Auth a request to read under the CLI.
  *
- * Same shape as filter-input-fixture.php, which answers for FOG\Base only.
- * A test sets $GLOBALS['filter_input_fixture'][INPUT_POST|INPUT_GET][name] to
- * a string; a missing entry is null, as for an absent parameter.
+ * The twin of filter-input-fixture.php, which answers for FOG\Base. It reads
+ * the same $GLOBALS['filter_input_fixture'][INPUT_*][name]. Registration, the
+ * host replacement and the login lockout read their fields with it.
  */
 
-namespace FOG\Boot;
-
-if (!function_exists(__NAMESPACE__ . '\filter_input')) {
+namespace FOG\Boot {
     /**
-     * @param int    $type    INPUT_POST or INPUT_GET.
+     * @param int    $type    INPUT_POST, INPUT_GET or INPUT_SERVER.
      * @param string $name    The field.
-     * @param int    $filter  Ignored.
-     * @param mixed  $options Ignored.
+     * @param mixed  ...$rest Ignored.
      *
-     * @return mixed
+     * @return string|null
      */
-    function filter_input($type, $name, $filter = FILTER_DEFAULT, $options = 0)
+    function filter_input($type, $name, ...$rest)
+    {
+        return $GLOBALS['filter_input_fixture'][$type][$name] ?? null;
+    }
+}
+
+namespace FOG\Auth {
+    /**
+     * @param int    $type    INPUT_POST, INPUT_GET or INPUT_SERVER.
+     * @param string $name    The field.
+     * @param mixed  ...$rest Ignored.
+     *
+     * @return string|null
+     */
+    function filter_input($type, $name, ...$rest)
     {
         return $GLOBALS['filter_input_fixture'][$type][$name] ?? null;
     }

@@ -73,6 +73,8 @@ $spy = new class {
     public $free = 0;
     /** @var string the FOG_FIRMWARE_APPROVAL value */
     public $mode = 'off';
+    /** @var string whether outgoing firmware downloads are disabled */
+    public $offline = '0';
     /** @var array firmwareDecision rows: fdCab, fdSha256, fdState */
     public $decisions = [];
     /** @var int how many times firmwareDecision was read */
@@ -130,7 +132,10 @@ $db->responder = function ($sql, $params) use ($taskResponder, $spy, $decisionRo
     // $spy is still used below for the mode and the query count.
     $flat = (string)preg_replace('/\s+/', ' ', $sql);
     if (false !== strpos($flat, 'FROM `globalSettings`')) {
-        return [['settingKey' => 'FOG_FIRMWARE_APPROVAL', 'settingValue' => $spy->mode]];
+        return [
+            ['settingKey' => 'FOG_FIRMWARE_APPROVAL', 'settingValue' => $spy->mode],
+            ['settingKey' => FirmwareCache::OFFLINE_SETTING, 'settingValue' => $spy->offline],
+        ];
     }
     if (false !== strpos($flat, 'FROM `firmwareDecision`')) {
         $spy->decisionQueries++;
@@ -1094,5 +1099,48 @@ $t->check('a task that has not checked in is refused before any decision is read
 $spy->mode = 'off';
 $spy->decisions = [];
 $spy->state = $updating();
+
+$dir = $freshDir();
+$cache = new FirmwareCache($dir, $fetch, static function () {
+    return 2 * SoftwareCache::MIN_FREE_BYTES;
+});
+$spy->mode = 'off';
+$spy->state = $updating();
+$body = 'firmware package';
+$hash = hash('sha256', $body);
+$approved = [
+    ['state' => 'approved', 'cab' => 'available.cab', 'sha256' => $hash],
+    ['state' => 'approved', 'cab' => 'download.cab', 'sha256' => $hash],
+    ['state' => 'approved', 'cab' => 'failed.cab', 'sha256' => $hash],
+    ['state' => 'excluded', 'cab' => 'excluded.cab', 'sha256' => $hash],
+    ['state' => 'cleared', 'cab' => 'cleared.cab', 'sha256' => $hash],
+];
+file_put_contents($dir . '/available.cab', $body);
+file_put_contents($dir . '/download.cab', 'bad local bytes');
+$spy->answers = [
+    FirmwareCache::CDN . 'download.cab' => [200, $body],
+    FirmwareCache::CDN . 'failed.cab' => [200, 'bad vendor response'],
+];
+$spy->calls = [];
+$spy->offline = '1';
+$t->check('offline FOS still gets an approved cached CAB', $cache->resolve(FWC_MAC, 'available.cab', $hash) === $dir . '/available.cab');
+$t->check('offline FOS reports a missing CAB', $cache->resolve(FWC_MAC, 'failed.cab', $hash) === null);
+$t->check('offline FOS reports a missing CAB on a repeated request', $cache->resolve(FWC_MAC, 'failed.cab', $hash) === null);
+$t->check('offline FOS cannot fetch missing metadata', $cache->resolve(FWC_MAC, FirmwareCache::METADATA[0], '') === null);
+foreach (FirmwareCache::METADATA as $name) {
+    file_put_contents($dir . '/' . $name, 'local metadata fixture');
+    touch($dir . '/' . $name, time() - FirmwareCache::MAX_AGE - 1);
+}
+$t->check('offline FOS can use old local metadata', $cache->resolve(FWC_MAC, FirmwareCache::METADATA[0], '') === $dir . '/' . FirmwareCache::METADATA[0]);
+$t->check('offline prefetch detects the cache hit and skips egress', $cache->fetchApproved($approved) === ['fetched' => 0, 'available' => 1, 'failed' => 0, 'offline' => 2]);
+$t->check('offline task and prefetch made no LVFS requests', $calls() === []);
+$t->check('one marker covers the repeated offline miss', count((array)glob($dir . '/.cab-*.offline')) === 1);
+$t->check('a CAB with the wrong SHA-256 is invalid', $cache->cabState('download.cab', $hash) === 'invalid');
+$spy->offline = '0';
+$t->check('prefetch downloads the approved repair, reports failure and skips excluded or cleared rows', $cache->fetchApproved($approved) === ['fetched' => 1, 'available' => 1, 'failed' => 1, 'offline' => 0]);
+$t->check('prefetch downloads only approved cache misses', $calls() === [FirmwareCache::CDN . 'download.cab', FirmwareCache::CDN . 'failed.cab']);
+$t->check('prefetch repairs the invalid CAB and keeps a bad download out', $cache->cabState('download.cab', $hash) === 'available' && $cache->cabState('failed.cab', $hash) === 'missing');
+$t->check('the next prefetch reuses valid CABs and shares the CAB retry window', $cache->fetchApproved($approved) === ['fetched' => 0, 'available' => 2, 'failed' => 1, 'offline' => 0] && count($calls()) === 2);
+$t->check('FOS shares the retry window after a failed prefetch', $cache->resolve(FWC_MAC, 'failed.cab', $hash) === null && count($calls()) === 2);
 
 $t->finish();

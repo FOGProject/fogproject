@@ -84,6 +84,7 @@ if (!defined('FOG_PLUGIN_DIR')) {
 }
 
 require_once $init;
+require_once __DIR__ . '/lib/route-source.php';
 new Initiator();
 
 /** Route fires hooks on these paths; nothing else about it is needed. */
@@ -119,7 +120,7 @@ $hooks = new \ReflectionProperty(\FOG\Base\FOGBase::class, 'HookManager');
 $hooks->setAccessible(true);
 $hooks->setValue(null, new ServerOwnedStubHooks());
 
-$refuse = new \ReflectionMethod(\FOG\Router\Route::class, '_refuseServerOwned');
+$refuse = new \ReflectionMethod('FOG\Router\RouteFieldPolicy', '_refuseServerOwned');
 $refuse->setAccessible(true);
 
 /*
@@ -309,6 +310,12 @@ $check(
     in_array('token', Route::serverOwnedFields('user'), true)
 );
 
+$check(
+    'user.apiOffBy is not server-owned (#4226); a client that writes signin '
+    . 'lets a sign-in give back the API access an administrator took',
+    in_array('apiOffBy', Route::serverOwnedFields('user'), true)
+);
+
 // The router hands class names in mixed case (the URL segment is
 // lowercased, the model name is not), so the lookup cannot be case
 // sensitive or the guard silently finds nothing.
@@ -325,8 +332,10 @@ $check(
 );
 
 $check(
-    'image.generation is server-owned (#2429): only a capture raises it',
-    ['generation'] === Route::serverOwnedFields('image')
+    'image.generation is server-owned (#2429), and so are the two values of '
+    . 'an imported WIM file (#3574), the owner of an edition (#3571) and the '
+    . 'state of the data (#3690)',
+    ['generation', 'wimIndex', 'wimAppliedBytes', 'wimSourceID', 'dataState'] === Route::serverOwnedFields('image')
 );
 
 /*
@@ -360,7 +369,7 @@ foreach ($cases as $case => $spec) {
  * 4. Both entry points are wired to it, and edit() no longer re-sets what
  *    the body did not send.
  */
-$route = file_get_contents($webroot . '/src/Router/Route.php');
+$route = fogRouteSource();
 
 $bodyOf = function ($src, $needle) {
     $start = strpos($src, $needle);
@@ -395,7 +404,7 @@ $bodyOf = function ($src, $needle) {
 // cheap companion that catches an outright deletion.
 foreach (
     [
-        'private static function _applyEditFields(' => 'edit',
+        'static function _applyEditFields(' => 'edit',
         'private static function _applyCreateFields(' => 'create'
     ] as $needle => $what
 ) {
@@ -411,7 +420,7 @@ foreach (
     );
 }
 
-$edit = (string)$bodyOf($route, 'private static function _applyEditFields(');
+$edit = (string)$bodyOf($route, 'static function _applyEditFields(');
 $check(
     'Route::edit() assigns a field back to its own stored value again. '
     . 'That is not a no-op: User::set() hashes any non-override write to '

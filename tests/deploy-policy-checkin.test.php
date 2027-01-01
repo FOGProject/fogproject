@@ -177,6 +177,7 @@ namespace {
         . ' public function isValid() { return $this->_id > 0; }'
         . ' public function get($k = "") { return "id" === $k ? $this->_id : ""; }'
         . '}'
+        . 'class StoragePaths { public static function servableNodes($i, $n) { return $n; } }'
         . 'class HookStub { public function processEvent($e, $a = []) {} }'
         . 'class LiftedGroup {'
         . ' public static $HookManager;'
@@ -587,10 +588,18 @@ namespace {
             {
                 return new PolicyImage();
             }
+            public function archiveGeneration(): ?int
+            {
+                return 99 === $this->_id ? 0 : null;
+            }
         };
     };
     $sender = new \FOG\Service\SenderStub();
     $setMode('require');
+    $t->check(
+        'sender, require: an archived session starts, its rebuild checked every file',
+        null === $sender->_deployPolicyRefusal($session(99), (object)['id' => 4])
+    );
     $why = $sender->_deployPolicyRefusal($session(7), (object)['id' => 4]);
     $t->check(
         'sender, require: a node with a stale copy does not start, and the reason names the master',

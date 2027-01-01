@@ -51,7 +51,10 @@ $node = [
 // FirmwareApproval::hostinfoFields() reads is named too.
 $settings = ['FOG_FIRMWARE_APPROVAL' => 'required'];
 $on = [
-    'settings' => $settings + ['FOG_FIRMWARECACHE_NODES' => '1'],
+    'settings' => $settings + [
+        'FOG_FIRMWARECACHE_NODES' => '1',
+        'FOG_FIRMWARECACHE_OFFLINE' => '0',
+    ],
     'remoteaddr' => '10.1.1.9',
     'firmwareCacheNodes' => [1 => $node],
 ];

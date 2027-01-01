@@ -33,12 +33,11 @@
  *    for here, and so is the literal 0 the insert now pins.
  *
  * The Wake-Up half -- moved into the pane rather than duplicated -- is
- * checked on the source instead, and deliberately. Rendering it needs the
- * task types themselves, and Route::getList() reaches far enough into the
- * database that seeding it costs more than the check is worth; the fake DB
- * answers the schema probe and never issues the SELECT. The two assertions
- * below are anchored on the whole branch rather than on the constant, so a
- * `continue` deleted or a condition inverted is a visible failure.
+ * checked here on the source of taskTypeRows(), which the accordion and the
+ * Tasks tabs share. The assertions below are anchored on the whole branch
+ * rather than on the constant, so a `continue` deleted or a condition inverted
+ * is a visible failure. tests/task-table-page.test.php renders it, with canned
+ * task types.
  *
  * Usage: php tests/power-actions-are-tasks.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -144,13 +143,13 @@ $t->check(
 $src = file_get_contents($web . '/src/Base/FOGPageRender.php');
 $body = '';
 if (preg_match(
-    '#protected function taskTypeAccordion\(.*?\n    \}\n#s',
+    '#protected function taskTypeRows\(.*?\n    \}\n#s',
     $src,
     $m
 )) {
     $body = preg_replace('#^\s*//.*$#m', '', $m[0]);
 } else {
-    $t->check('taskTypeAccordion() is readable', false);
+    $t->check('taskTypeRows() is readable', false);
 }
 
 if ('' !== $body) {
@@ -159,8 +158,8 @@ if ('' !== $body) {
     $t->check(
         'Wake-Up is routed into the power pane when there is one',
         (bool)preg_match(
-            '#if \(count\(\$power\) > 0\s*&&\s*TaskType::WAKE_UP == '
-            . '\$TaskType->id\s*\)\s*\{\s*'
+            '#if \(\$withPower && TaskType::WAKE_UP == '
+            . '\$TaskType->id\)\s*\{\s*'
             . '\$power\[\$anchor\(\$TaskType\)\] = \$TaskType->description;'
             . '\s*continue;\s*\}#s',
             $body
@@ -176,11 +175,12 @@ if ('' !== $body) {
             $body
         )
     );
-    // Guarded on the pane existing. Without this, a surface with no power
+    // Guarded on the part existing. Without this, a dialog with no power
     // anchor loses Wake-Up entirely rather than keeping it under Advanced.
     $t->check(
-        'the move is conditional on the pane being built',
-        false !== strpos($body, 'if (count($power) > 0')
+        'the move is conditional on the part being there: a power anchor, or asked for',
+        false !== strpos($body, '$withPower = false')
+        && false !== strpos($body, '$withPower = $withPower || null !== $powerAnchor;')
     );
 }
 

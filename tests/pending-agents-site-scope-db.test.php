@@ -26,6 +26,8 @@
 use FOG\Items\User;
 use FOG\Pages\TaskManagement;
 use FOG\Router\Route;
+use FOG\Router\RouteAgent;
+use FOG\Util\Attention;
 
 if (!getenv('FOG_TEST_DSN')) {
     echo "SKIP pending agents site scope: FOG_TEST_DSN not set\n";
@@ -78,7 +80,7 @@ $as = static function ($id) {
     FogTestHarness::setStatic('FOGBase', 'FOGUser', new User($id));
 };
 $list = static function () {
-    $rows = array_merge([], ...iterator_to_array(Route::pendingEnrollments(), false));
+    $rows = array_merge([], ...iterator_to_array(RouteAgent::pendingEnrollments(), false));
     $conflicts = [];
     foreach ($rows as $row) {
         if ('north-1' === $row['hostname']) {
@@ -126,12 +128,19 @@ $as(3);
 $t->check('a user whose site has no host sees no request', [[], []] === $list());
 $t->check('and no total counts another site, got ' . json_encode($visible()), [0, 0, 0, 0] === $visible());
 
-$dashboard = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/DashboardPage.php');
-foreach (['macaddressassociation', 'agentenrollment'] as $class) {
-    $t->check(
-        "the dashboard's $class notice uses the limited count",
-        1 === preg_match("/getVisibleCount\(\s*'$class'/", $dashboard)
+// The lines of the Dashboard card "Needs attention" (#4370).
+foreach ([
+    1 => ['macs' => 2, 'agents' => 4],
+    2 => ['macs' => 1, 'agents' => 2],
+    // A line with the count 0 is left out.
+    3 => []
+] as $id => $want) {
+    $as($id);
+    $lines = array_intersect_key(
+        array_column(Attention::counts()['items'], 'count', 'key'),
+        ['macs' => 0, 'agents' => 0]
     );
+    $t->check("the dashboard's lines count for user $id as the lists do, got " . json_encode($lines), $want === $lines);
 }
 
 $t->finish();
