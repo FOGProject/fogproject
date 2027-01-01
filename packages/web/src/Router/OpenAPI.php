@@ -6397,7 +6397,7 @@ class OpenAPI extends FOGBase
         }
         if ('storagenode' === $class) {
             return ' ' . _('Only a caller with full access can create a storage node, or change its '
-                . 'path, ftppath, snapinpath, sslpath, ip, webroot, user, pass or key. '
+                . 'path, ftppath, snapinpath, sslpath, ip, replicationIP, webroot, user, pass or key. '
                 . 'Otherwise the answer is 403 and nothing is written. '
                 . 'A snapinpath that is the FOG web folder or a folder that FOG uses for its own files (programs, sessions, cache, PKI and others), a folder in one, or a folder above one, is refused for every caller.');
         }

@@ -22,7 +22,8 @@
  * after it, so the earlier status must win. The MAC is built here with
  * hash_hmac(), not with the class's own helper. An IPv6 source in two text
  * forms matches; a node registered by host name is refused; a Bearer request
- * keeps the step 1 behavior even with node headers on it.
+ * keeps the step 1 behavior even with node headers on it. The replication
+ * address of a node (ADR 0076) is a source too, only with the node's own key.
  *
  * Needs no database.
  *
@@ -91,6 +92,8 @@ $nodes = [
     11 => ['ngmID' => 11, 'ngmIsEnabled' => '1', 'ngmIsMasterNode' => '0', 'ngmGroupID' => 2, 'ngmHostname' => '10.0.0.11', 'ngmRootPath' => $store],
     12 => ['ngmID' => 12, 'ngmIsEnabled' => '1', 'ngmIsMasterNode' => '0', 'ngmGroupID' => 1, 'ngmHostname' => 'fd00::c', 'ngmRootPath' => $store],
 ];
+/** @var array<int, string> $keys node ID => the public key it enrolled */
+$keys = [];
 $images = [
     10 => ['imagePath' => 'imgA', 'imageGeneration' => 4],
     20 => ['imagePath' => 'imgB', 'imageGeneration' => 1],
@@ -111,12 +114,15 @@ $io = [
     'readPool' => static function () use ($store): string {
         return $store;
     },
-    'rows' => function (string $sql, array $binds) use (&$nodes, &$images, $manifest, $tasks): array {
+    'rows' => function (string $sql, array $binds) use (&$nodes, &$keys, &$images, $manifest, $tasks): array {
         FogFakeDb::assertBindable($sql, $binds);
         if (false !== strpos($sql, 'FROM `tasks`')) {
             return array_values(array_filter($tasks, function ($r) use ($binds) {
                 return $r['taskReadTokenHash'] === $binds[':hash'];
             }));
+        }
+        if (false !== strpos($sql, 'FROM `nodeIdentities`')) {
+            return isset($keys[$binds[':id']]) ? [['niPublicKey' => $keys[$binds[':id']]]] : [];
         }
         if (false !== strpos($sql, 'FROM `nfsGroupMembers`') && isset($binds[':group'])) {
             $out = [];
@@ -196,7 +202,7 @@ $ask = function (array $q, array $over = [], array $io2 = [], $token = null) use
         ),
         'addr' => '10.0.0.7',
     ];
-    foreach (['id', 'time', 'mac', 'addr'] as $k) {
+    foreach (['id', 'time', 'mac', 'sig', 'addr'] as $k) {
         if (array_key_exists($k, $over)) {
             $peer[$k] = $over[$k];
         }
@@ -300,6 +306,43 @@ $r = $ask($q, ['addr' => '::ffff:10.0.0.7']);
 $t->check('403: an IPv4-mapped source is another text, and another address', 403 === $r['status']);
 $r = $ask($q, ['addr' => '']);
 $t->check('403: no source address', 403 === $r['status']);
+
+// The replication address of a node (ADR 0076).
+$pair = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
+$public = openssl_pkey_get_details($pair)['key'];
+$signed = static function (array $q, string $id, string $addr) use ($pair, $now): array {
+    $text = "content\n{$q['op']}\n{$q['imageid']}\n{$q['nodeid']}\n" . ($q['path'] ?? '') . "\n$id\n$now";
+    openssl_sign($text, $sig, $pair, OPENSSL_ALGO_SHA256);
+    return ['signId' => $id, 'mac' => '', 'sig' => base64_encode($sig), 'addr' => $addr];
+};
+$nodes[7]['ngmReplicationIP'] = '198.51.100.7';
+$nodes[12]['ngmReplicationIP'] = 'fd01::c';
+$r = $ask($q, ['addr' => '198.51.100.7']);
+$t->check('403: the replication address with the shared secret', 403 === $r['status']);
+$keys = [7 => $public, 11 => $public, 12 => $public];
+foreach (['10.0.0.7' => 200, '198.51.100.7' => 200, '198.51.100.8' => 403, '::ffff:198.51.100.7' => 403, '' => 403] as $addr => $status) {
+    $r = $ask($q, $signed($q, '7', (string)$addr));
+    $t->check("$status: a signed pull of node 7 from '$addr'", $status === $r['status']);
+}
+$r = $ask($q, $signed($q, '12', '198.51.100.7'));
+$t->check('403: a signed pull from the replication address of another node', 403 === $r['status']);
+$r = $ask($q, $signed($q, '12', 'fd01:0:0::000c'));
+$t->check('200: a replication address in another IPv6 spelling', 200 === $r['status']);
+$r = $ask($q, ['sig' => base64_encode('x')] + $signed($q, '7', '198.51.100.7'));
+$t->check('401: a wrong signature from the replication address', 401 === $r['status']);
+$r = $ask($q, $signed($q, '11', '198.51.100.7'));
+$t->check('403: a node with no replication address', 403 === $r['status']);
+$nodes[7]['ngmIsEnabled'] = '0';
+$r = $ask($q, $signed($q, '7', '198.51.100.7'));
+$t->check('403: a disabled node from its replication address', 403 === $r['status']);
+$nodes[7]['ngmIsEnabled'] = '1';
+foreach (['', 'node7.lab'] as $bad) {
+    $nodes[7]['ngmReplicationIP'] = $bad;
+    $r = $ask($q, $signed($q, '7', '198.51.100.7'));
+    $t->check("403: the stored replication address is '$bad'", 403 === $r['status']);
+}
+unset($nodes[7]['ngmReplicationIP'], $nodes[12]['ngmReplicationIP']);
+$keys = [];
 foreach (['fd00::c', 'fd00:0:0:0:0:0:0:c', 'FD00::C'] as $form) {
     $r = $ask($q, ['signId' => '12', 'addr' => $form]);
     $t->check("200: the IPv6 source $form matches fd00::c", 200 === $r['status']);
