@@ -882,6 +882,14 @@ $real = FogTestHarness::getStatic('FOGBase', 'FOGURLRequests');
 FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', $probe);
 list($status, $error) = efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost(['ip' => '192.0.2.9', 'pass' => 'typed'] + $form));
 $t->check("limited user: a new address is a 403 and is not contacted [$status $error, {$probes()} probes]", 403 === $status && 0 === $probes());
+// The refusal is the same when another node uses the address (#4688).
+$pdo->exec(
+    'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmHostname`, `ngmRootPath`, `ngmFTPPath`, `ngmUser`, `ngmPass`)'
+    . " VALUES (77, 'othernode', 1, '192.0.2.77', '/images', '/images', 'u', 'p')"
+);
+list($status, $error) = efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost(['ip' => '192.0.2.77', 'pass' => 'typed'] + $form));
+$t->check("limited user: the address of another node is a 403 that does not name it [$status $error]", 403 === $status && false === strpos($error, 'othernode'));
+$pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 77');
 // A posted baseline that matches the posted address makes save() skip it. The
 // address is still not contacted. The stored one is.
 $base = efdBaseline(EfnPage::class, 'storagenode');
@@ -891,6 +899,14 @@ foreach (['ip' => '192.0.2.9', 'pass' => 'typed'] as $key => $value) {
 $probe->probes = 0;
 list($status) = efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost(['ip' => '192.0.2.9', 'pass' => 'typed', 'fog_base' => json_encode($base)] + $form));
 $t->check("limited user: an address the save skips is not contacted [$status, {$probes()} probes]", 202 === $status && 0 === $probes());
+// The answer is the same when another node uses that address (#4688).
+$pdo->exec(
+    'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmHostname`, `ngmRootPath`, `ngmFTPPath`, `ngmUser`, `ngmPass`)'
+    . " VALUES (77, 'othernode', 1, '192.0.2.9', '/images', '/images', 'u', 'p')"
+);
+list($status, $error) = efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost(['ip' => '192.0.2.9', 'pass' => 'typed', 'fog_base' => json_encode($base)] + $form));
+$t->check("limited user: a used address the save skips reads the same [$status $error]", 202 === $status && '192.0.2.9' !== efdRow($pdo, 'nfsGroupMembers', 'ngmID')['ngmHostname']);
+$pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 77');
 efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost($form));
 $t->check("limited user: the stored node is contacted [{$probes()} probes]", $probes() > 0);
 $probe->probes = 0;

@@ -1767,13 +1767,6 @@ class StorageNodeManagement extends FOGPage
         if (null !== $refusal) {
             throw new \Exception($refusal);
         }
-        $addressRefusal = StorageNode::addressRefusal(
-            $ip,
-            $this->obj->get('id')
-        );
-        if (null !== $addressRefusal) {
-            throw new \Exception($addressRefusal);
-        }
         // Before the connection checks: a refusal needs no network.
         $imagingBudget = self::_postImagingBudget();
         $posted = clone $this->obj;
@@ -1782,6 +1775,15 @@ class StorageNodeManagement extends FOGPage
             ->set('user', $user)
             ->set('pass', $pass)
             ->assertAssignable();
+        // For full access only: the message names the other node (#4688).
+        // Without it, save() stores no new address: assertAssignable() refuses
+        // it, or the posted baseline says that it did not change.
+        $addressRefusal = Authorization::can('*')
+            ? StorageNode::addressRefusal($ip, $this->obj->get('id'))
+            : null;
+        if (null !== $addressRefusal) {
+            throw new \Exception($addressRefusal);
+        }
         // An old page can post an old address that save() then skips. Without
         // full access, only the stored node is contacted.
         $stored = new StorageNode($this->obj->get('id'));
