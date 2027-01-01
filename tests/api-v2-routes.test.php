@@ -68,7 +68,7 @@ const V2R_DECISIONS = [
     'v1' => [
         'export', 'metrics', 'openapiForUi', 'oauthtoken',
         'agentenroll', 'agentfeatures', 'agentidentitycheck', 'agentrejoinstart', 'agentpoll',
-        'agentrenew', 'agentresult', 'agentpayload', 'fostaskprogress',
+        'agentrenew', 'agentresult', 'agentpayload', 'fostaskprogress', 'fostaskscreen',
         'imagetransferlist', 'imagetransfergrant', 'snapintransferlist', 'snapintransfergrant', 'printercataloglist', 'peerversioninformation', 'peersharedsettings', 'agentpeerapproval',
         'peerfirmwarecache',
         'networkleaseimport', 'userprefs', 'userpref', 'savedfilters', 'savedfilter',

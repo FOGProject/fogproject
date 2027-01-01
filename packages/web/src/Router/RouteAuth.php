@@ -534,7 +534,9 @@ final class RouteAuth extends FOGBase
             $webrootbase . 'agent/v1/enroll',
             // FOS imaging progress. FOS has no API credential; the handler
             // takes the report token of the host's task (#2549) instead.
-            $webrootbase . Route::FOS_ROUTE_SEGMENT . 'task/progress'
+            $webrootbase . Route::FOS_ROUTE_SEGMENT . 'task/progress',
+            // The text screen of FOS (#4012), with the same token check
+            $webrootbase . Route::FOS_ROUTE_SEGMENT . 'task/screen'
         ];
         /**
          * A plugin may declare one of its /ext/ routes reachable without API

@@ -2,7 +2,7 @@
 /**
  * IMAGEVERIFYMAXJOBS: the cluster-wide cap on verifications (#2429, phase 3).
  *
- * A slot is a named database lock, `fog_imageverify_slot_<i>`, taken with
+ * A slot is a named database lock, `fog_imageverify_slot_<md5 of the database>_<i>`, taken with
  * GET_LOCK(name, 0) around one serveImage(). This runs the REAL
  * FOG\Service\VerifySlots and the real ImageVerify::withSlot() with a fake
  * lock function that behaves like the database's named locks (a name is held
@@ -141,9 +141,19 @@ class SlotsFakeDb
     {
         return $this->pdo;
     }
+
+    /** @var string */
+    public $name = 'fogtest';
+
+    public function dbName()
+    {
+        return $this->name;
+    }
 }
 
 $t = new FogChecks();
+// The name of a slot has the name of the database.
+FogTestHarness::setStatic('FOGBase', 'DB', new SlotsFakeDb());
 VerifySlots::$lockFn = ['SlotsFakeLocks', 'call'];
 ImageVerify::$log = sys_get_temp_dir() . '/fog-slots-' . getmypid() . '.log';
 register_shutdown_function(function () {
@@ -152,17 +162,20 @@ register_shutdown_function(function () {
 
 // ---- 1. N = 1 and N = 2 ----------------------------------------------------
 SlotsFakeLocks::reset();
+$slotOf = static function (int $i, string $db = 'fogtest'): string {
+    return 'fog_imageverify_slot_' . md5($db) . '_' . $i;
+};
 $first = VerifySlots::acquire(1);
 $second = VerifySlots::acquire(1);
 $t->check(
     'N=1: the first acquire gets a slot, a second concurrent acquire gets null',
-    'fog_imageverify_slot_1' === $first && null === $second
+    $slotOf(1) === $first && null === $second
 );
 VerifySlots::release($first);
 $third = VerifySlots::acquire(1);
 $t->check(
     'after a release the next acquire succeeds',
-    'fog_imageverify_slot_1' === $third
+    $slotOf(1) === $third
 );
 VerifySlots::release($third);
 SlotsFakeLocks::reset();
@@ -171,7 +184,7 @@ $b = VerifySlots::acquire(2);
 $c = VerifySlots::acquire(2);
 $t->check(
     'N=2: two different slots, then null',
-    'fog_imageverify_slot_1' === $a && 'fog_imageverify_slot_2' === $b
+    $slotOf(1) === $a && $slotOf(2) === $b
         && null === $c
 );
 VerifySlots::release($a);
@@ -207,14 +220,14 @@ $slot = VerifySlots::acquire(1);
 list($sql, $st) = $db->pdo->prepared[0];
 $t->check(
     'the default takes GET_LOCK(name, 0) with the name bound as a parameter, never in the text',
-    'SELECT GET_LOCK(?, 0)' === $sql && ['fog_imageverify_slot_1'] === $st->args
-        && 'fog_imageverify_slot_1' === $slot
+    'SELECT GET_LOCK(?, 0)' === $sql && [$slotOf(1)] === $st->args
+        && $slotOf(1) === $slot
 );
 VerifySlots::release($slot);
 list($sql, $st) = $db->pdo->prepared[1];
 $t->check(
     'the default releases with RELEASE_LOCK(name), the name bound',
-    'SELECT RELEASE_LOCK(?)' === $sql && ['fog_imageverify_slot_1'] === $st->args
+    'SELECT RELEASE_LOCK(?)' === $sql && [$slotOf(1)] === $st->args
 );
 $db->pdo->answer = '0';
 $held = VerifySlots::acquire(1);
@@ -226,6 +239,20 @@ $t->check(
 );
 VerifySlots::$lockFn = ['SlotsFakeLocks', 'call'];
 
+// A storage node reads <database>_node. It shares the slots of the main server.
+$db->pdo->answer = '1';
+$db->name = 'fogtest_node';
+\FOG\Service\NodeWrites::useForTest(null, true);
+$onNode = VerifySlots::acquire(1);
+\FOG\Service\NodeWrites::useForTest();
+$db->name = 'other';
+$elsewhere = VerifySlots::acquire(1);
+$db->name = 'fogtest';
+VerifySlots::$lockFn = ['SlotsFakeLocks', 'call'];
+$t->check(
+    'a storage node takes the slots of the main database, and another FOG takes its own: ' . json_encode([$onNode, $elsewhere]),
+    $slotOf(1) === $onNode && $slotOf(1, 'other') === $elsewhere
+);
 // ---- 4. The wrapper ---------------------------------------------------------
 SlotsFakeLocks::reset();
 $ran = 0;
@@ -240,7 +267,7 @@ $out = ImageVerify::withSlot(
 $t->check(
     'withSlot() returns what the verification returns and releases the slot',
     'result' === $out && 1 === $ran && [] === SlotsFakeLocks::$held
-        && [['get', 'fog_imageverify_slot_1'], ['release', 'fog_imageverify_slot_1']]
+        && [['get', $slotOf(1)], ['release', $slotOf(1)]]
             === SlotsFakeLocks::$calls
 );
 SlotsFakeLocks::reset();
@@ -259,12 +286,12 @@ try {
 $t->check(
     'withSlot() releases the slot even when the verification throws, and the throw goes on',
     'boom' === $thrown && [] === SlotsFakeLocks::$held
-        && ['release', 'fog_imageverify_slot_1'] === end(SlotsFakeLocks::$calls)
+        && ['release', $slotOf(1)] === end(SlotsFakeLocks::$calls)
 );
 // With the cap full the wrapper waits (SLOT_WAIT), logs once, and runs when a
 // slot frees. The sleeper frees the slot on its third call.
 SlotsFakeLocks::reset();
-SlotsFakeLocks::$held['fog_imageverify_slot_1'] = true;
+SlotsFakeLocks::$held[$slotOf(1)] = true;
 $naps = [];
 ImageVerify::$slotSleeper = function ($seconds) use (&$naps) {
     $naps[] = $seconds;

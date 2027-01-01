@@ -235,6 +235,8 @@ class Authorization extends FOGBase
         'task' => [
             'active' => ['GET' => 'task.view', 'POST' => 'task.task'],
             'activemulticast' => ['GET' => 'task.view', 'POST' => 'task.task'],
+            // The screen of FOS for one task (#4012): it shows, no more.
+            'fosscreen' => 'task.view',
             // The session page under Active Multicast Tasks (#2253). Without
             // this, the "multicast" prefix maps it to task.task, and a user
             // who may view the grid is refused the page its own link opens.
@@ -832,6 +834,8 @@ class Authorization extends FOGBase
         // FOS imaging progress: public in the router, gated by the report
         // token of the host's task in the handler (#2549).
         'fostaskprogress' => null,
+        // The screen of FOS (#4012): the same gate, in the handler.
+        'fostaskscreen' => null,
         'agentenrollments' => 'host.view',
         'agentenrollmentdecide' => 'host.edit',
         'agentseatremove' => 'host.edit',
