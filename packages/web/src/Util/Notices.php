@@ -36,8 +36,9 @@ use FOG\Router\Route;
  * The answers stay in the session for CACHE_TTL, under the ID of the
  * effective user. The session holds facts, never the translated text, and
  * the permission and the preference are read on every request. The fact of
- * pool-copy-wait names an image, so it does not stay: a user who loses the
- * right to that image sees its name on no other page (#4190).
+ * pool-copy-wait names an image, and that of two-masters names storage groups,
+ * so these two do not stay: a user who loses the right to one of them sees its
+ * name on no other page (#4190, #4639).
  *
  * A user hides a notice with the preference PREF_PREFIX and its key. The
  * value is {"stamp": "...", "until": <unix time or null>}. It decides only
@@ -82,6 +83,12 @@ class Notices extends FOGBase
      */
     const STAMP_FIXED = '1';
     /**
+     * How many storage groups the notice two-masters names at most.
+     *
+     * @var int
+     */
+    const GROUPS_NAMED = 5;
+    /**
      * The keys of the core notices, in the order they show.
      *
      * @var array
@@ -91,7 +98,8 @@ class Notices extends FOGBase
         'login-retention',
         'stored-key',
         'https-certificate',
-        'pool-copy-wait'
+        'pool-copy-wait',
+        'two-masters'
     ];
 
     /**
@@ -101,8 +109,9 @@ class Notices extends FOGBase
      * @param int   $now     the time now, Unix seconds
      * @param array $session the session, which keeps the answers
      *
-     * @return array one array per notice: key, stamp, level, title, text and
-     *               link (url and text, or null)
+     * @return array one array per notice: key, stamp, level, title, names (a
+     *               list of text and url), more (the text after the names, or
+     *               ''), text and link (url and text, or null)
      */
     public static function visible(bool $fresh, int $now, array &$session): array
     {
@@ -116,7 +125,7 @@ class Notices extends FOGBase
             if (!self::_permitted($key)) {
                 continue;
             }
-            $stays = 'pool-copy-wait' !== $key;
+            $stays = !in_array($key, ['pool-copy-wait', 'two-masters'], true);
             $kept = $stays ? $session[self::SESSION_KEY][$userID][$key] ?? null : null;
             if ($fresh || !self::_keeps($kept, $now)) {
                 $kept = ['ts' => $now, 'fact' => self::_run($key, $now, $session)];
@@ -197,7 +206,8 @@ class Notices extends FOGBase
             'login-retention' => _('Host login records are kept forever'),
             'stored-key' => _('Stored secret key missing or wrong'),
             'https-certificate' => _('HTTPS certificate'),
-            'pool-copy-wait' => _('An image has no newest copy in a storage pool')
+            'pool-copy-wait' => _('An image has no newest copy in a storage pool'),
+            'two-masters' => _('A storage group has more than one master node')
         ];
     }
     /**
@@ -227,6 +237,11 @@ class Notices extends FOGBase
                 return true;
             case 'pool-copy-wait':
                 return Authorization::can('image.view');
+            case 'two-masters':
+                // The permission that the page of the storage group needs.
+                return Authorization::can(
+                    Authorization::resolvePagePermission('storagegroup', 'edit', false)
+                );
         }
         return false;
     }
@@ -260,6 +275,8 @@ class Notices extends FOGBase
                     return self::_checkHttpsCertificate($session);
                 case 'pool-copy-wait':
                     return self::_checkPoolCopyWait($now);
+                case 'two-masters':
+                    return self::_checkTwoMasters();
             }
             return null;
         } catch (\Throwable $e) {
@@ -398,16 +415,64 @@ class Notices extends FOGBase
         ];
     }
     /**
+     * Whether a storage group has two or more enabled master nodes (#4639).
+     *
+     * The rule is that of StorageGroupManagement::_twoMastersWarning(). It
+     * covers only the groups that the signed-in user may see. When there are
+     * only others, it cannot tell: "nothing is wrong" would delete the choice
+     * to hide the notice.
+     *
+     * objectInScope() is what the page of a storage group asks. It also fires
+     * OBJECT_SCOPE_CHECK, which a WHERE of scopedObjectWhere() does not.
+     *
+     * @return array|false|null
+     */
+    private static function _checkTwoMasters()
+    {
+        $st = self::$DB->link()->prepare(
+            'SELECT `ngID`, `ngName` FROM `nfsGroups`'
+            . ' JOIN `nfsGroupMembers` ON `ngmGroupID` = `ngID`'
+            . " WHERE `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1'"
+            . ' GROUP BY `ngID`, `ngName` HAVING COUNT(*) > 1'
+            . ' ORDER BY `ngName` ASC, `ngID` ASC'
+        );
+        $st->execute();
+        $groups = $st->fetchAll(\PDO::FETCH_ASSOC);
+        if (!$groups) {
+            return false;
+        }
+        $seen = [];
+        foreach ($groups as $group) {
+            if (Authorization::objectInScope('storagegroup', (int)$group['ngID'])) {
+                $seen[] = ['id' => (int)$group['ngID'], 'name' => (string)$group['ngName']];
+            }
+        }
+        if (!$seen) {
+            return null;
+        }
+        $ids = array_column($seen, 'id');
+        // Sorted, so that a new name does not change the stamp.
+        sort($ids);
+        return [
+            'stamp' => hash('sha256', (string)json_encode($ids)),
+            'level' => 'warning',
+            'count' => count($ids),
+            'groups' => array_slice($seen, 0, self::GROUPS_NAMED)
+        ];
+    }
+    /**
      * The notice of a fact, in the language of this request.
      *
      * @param string $key  the notice key
      * @param array  $fact stamp, level and the numbers of the check
      *
-     * @return array stamp, level, title, text and link, all plain text
+     * @return array stamp, level, title, names, more, text and link, all plain
+     *               text
      */
     private static function _describe(string $key, array $fact): array
     {
-        $title = $text = '';
+        $title = $more = $text = '';
+        $names = [];
         $link = null;
         switch ($key) {
             case 'plugin-update':
@@ -458,18 +523,56 @@ class Notices extends FOGBase
                     $fact['count']
                 );
                 $wait = $fact['longest'];
+                $url = '?node=image&sub=edit&id=' . (int)$wait['image'];
+                $names[] = ['text' => $wait['imageName'], 'url' => $url];
                 $text = sprintf(
-                    _('%1$s on %2$s: %3$s. Computers can still get the older copy from there.'),
-                    $wait['imageName'],
+                    _('On storage node %1$s: %2$s. Computers can still get the older copy from there.'),
                     $wait['nodeName'],
                     ImageCopyWaitManager::reasonText($wait['reason']) ?? $wait['reason']
                 );
                 if ('reading' === $wait['reason']) {
                     $text .= ' ' . _('Check that the FOGImageVerify service runs on that storage node.');
                 }
+                $link = ['url' => $url, 'text' => _('Open the image')];
+                break;
+            case 'two-masters':
+                foreach ($fact['groups'] as $group) {
+                    $names[] = [
+                        'text' => $group['name'],
+                        'url' => '?node=storagegroup&sub=edit&id=' . $group['id']
+                    ];
+                }
+                if (1 === $fact['count']) {
+                    $title = self::_coreNames()[$key];
+                    $text = _('New captures do not replace older copies in this storage group, so a computer can get an old image. With Require Verified, FOG refuses to deploy a new capture. The storage group needs one master node. Its page says what to check first.');
+                    break;
+                }
+                $title = sprintf(
+                    ngettext(
+                        '%d storage group has more than one master node',
+                        '%d storage groups have more than one master node',
+                        $fact['count']
+                    ),
+                    $fact['count']
+                );
+                $others = $fact['count'] - count($names);
+                if ($others > 0) {
+                    $more = sprintf(
+                        ngettext(
+                            /* translators: this comes after a list of names.
+                               %d is how many more storage groups there are.
+                               Both forms are the same in English. */
+                            'and %d more',
+                            'and %d more',
+                            $others
+                        ),
+                        $others
+                    );
+                }
+                $text = _('New captures do not replace older copies in these storage groups, so a computer can get an old image. With Require Verified, FOG refuses to deploy a new capture. Each storage group needs one master node. The page of each one says what to check first.');
                 $link = [
-                    'url' => '?node=image&sub=edit&id=' . (int)$wait['image'],
-                    'text' => _('Open the image')
+                    'url' => '?node=storagegroup&sub=list',
+                    'text' => _('Open Storage Groups')
                 ];
                 break;
         }
@@ -477,6 +580,8 @@ class Notices extends FOGBase
             'stamp' => $fact['stamp'],
             'level' => $fact['level'],
             'title' => $title,
+            'names' => $names,
+            'more' => $more,
             'text' => $text,
             'link' => $link
         ];
@@ -523,7 +628,8 @@ class Notices extends FOGBase
      * The notice of a plugin with its prefixed key, or null for a bad field.
      *
      * A link that leaves this server is dropped and logged, and the notice
-     * shows without it: the warning still reaches the user.
+     * shows without it: the warning still reaches the user. Any other field,
+     * such as names or more, is ignored.
      *
      * @param string $plugin the name of the plugin
      * @param mixed  $notice what the listener added
@@ -576,6 +682,8 @@ class Notices extends FOGBase
             'stamp' => $notice['stamp'],
             'level' => $notice['level'],
             'title' => $notice['title'],
+            'names' => [],
+            'more' => '',
             'text' => $notice['text'],
             'link' => $link
         ];

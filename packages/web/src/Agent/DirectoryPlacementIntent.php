@@ -182,7 +182,14 @@ class DirectoryPlacementIntent extends FOGBase
         $q = $db->prepare($sql);
         $q->execute($params);
         $rows = $q->fetchAll(\PDO::FETCH_ASSOC);
+        // After the first row fetchAll() does not throw (#4671).
+        $info = $q->errorInfo();
         $q->closeCursor();
+        if ('00000' !== $info[0] && isset($info[1])) {
+            $e = new \PDOException(sprintf('SQLSTATE[%s]: %s %s', $info[0], $info[1], $info[2] ?? ''));
+            $e->errorInfo = $info;
+            throw $e;
+        }
         return $rows;
     }
 
@@ -403,6 +410,8 @@ class DirectoryPlacementIntent extends FOGBase
             try {
                 $destination = (string)(self::_payload($row)['destination']['dn'] ?? '');
             } catch (\RuntimeException $e) {
+                // The request still needs a review, so it stays in the list. Only
+                // the destination text is missing.
                 $destination = '';
             }
             $out[] = ['guid' => self::_uuid($row['dpiGUID']), 'status' => (string)$row['dpiStatus'],

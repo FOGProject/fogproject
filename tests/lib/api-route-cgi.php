@@ -35,7 +35,8 @@ require_once dirname(__DIR__, 2) . '/packages/web/src/Db/WatchedConnection.php';
  * never matches: one request in 100 runs it, so it would move the count by one.
  * SNAP_RACE_OWN_CONN=1 runs the
  * statement on a second, autocommitting connection, so a request that holds a
- * transaction open does not roll the rival write back with its own.
+ * transaction open does not roll the rival write back with its own. A rival that
+ * waits two seconds for a lock writes nothing: header X-Snap-Rival-Lost says so.
  * SNAP_RACE_SQL=EXIT ends the request there, with no answer.
  *
  * SNAP_LOCK_WAIT=<n> makes a GET_LOCK() wait n seconds at most. For a case
@@ -106,6 +107,8 @@ class ApiRouteSlowPdo extends \FOG\Db\WatchedConnection
                         if (1205 !== (int)($e->errorInfo[1] ?? 0)) {
                             throw $e;
                         }
+                        // So a test can tell that its race did not happen.
+                        header('X-Snap-Rival-Lost: 1');
                     }
                 } else {
                     // Past the recorder: the request did not write this.

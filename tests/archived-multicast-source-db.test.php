@@ -146,7 +146,27 @@ $late = MulticastTask::getAllMulticastTasks($testRoot, 2, [1]);
 $checks->check('...and goes to the manager after it, which ends it',
     1 === count($late) && $firstRow === (int)$late[0]->getID()
     && !file_exists($late[0]->getImagePath()) && $late[0]->getSess()->mayEndWithoutImage(2));
-$checks->check('...and never starts a sender', isset($late[0]) && false === $late[0]->startTask());
+// The manager then cancels the session, so the log must say why (#4501). A
+// refusal with a cause of its own, here a broken table, gives that cause.
+$startLog = dirname(FOG_CACHE_DIR) . '/multicast-start.log';
+$start = static function () use ($late, $startLog): array {
+    @unlink($startLog);
+    FogTestHarness::setStatic('FOGService', 'log', $startLog);
+    $isStarted = isset($late[0]) ? $late[0]->startTask() : null;
+    FogTestHarness::setStatic('FOGService', 'log', '');
+    return [$isStarted, is_file($startLog) ? (string)file_get_contents($startLog) : ''];
+};
+list($isStarted, $said) = $start();
+$checks->check('...and never starts a sender', false === $isStarted);
+$checks->check("...and the sender log says why once; got '$said'",
+    1 === substr_count($said, "Session $firstRow (first session) cannot start: The archived multicast image tree is unavailable\n")
+    && 1 === substr_count($said, "\n"));
+$db->exec('RENAME TABLE imageDeploySources TO imageDeploySourcesGone');
+list($isStarted, $said) = $start();
+$db->exec('RENAME TABLE imageDeploySourcesGone TO imageDeploySources');
+$checks->check("a source that the database cannot read starts no sender, and the log names the table; got '$said'",
+    false === $isStarted && 1 === preg_match("/Session $firstRow \\(first session\\) cannot start: .*imageDeploySources/", $said)
+    && false === strpos($said, 'SQL: '));
 rename($path . '.gone', $path);
 $started->execute([FOGBase::niceDate()->format('Y-m-d H:i:s')]);
 $db->exec("UPDATE imageDeploySources SET idsRoot = '/images' WHERE idsOwnerType = 'session'");
@@ -486,6 +506,14 @@ $bootHost = new class extends Host {
                 public function isImageIgnored(): bool
                 {
                     return $this->ignored;
+                }
+                public function isPending(): bool
+                {
+                    return false;
+                }
+                public function __toString(): string
+                {
+                    return '02:00:00:00:02:03';
                 }
             };
         }

@@ -16,6 +16,7 @@ declare(strict_types=1);
 namespace FOG\Util;
 
 use FOG\Base\FOGBase;
+use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 
@@ -145,6 +146,35 @@ class ImageSource extends FOGBase
         return $flagged > 0 ? $flagged : self::_primary($rows);
     }
     /**
+     * Has the source group of an image more than one enabled master (#4582)?
+     *
+     * Then FOG does not know which one has the newest copy, and none of them
+     * records a manifest.
+     *
+     * @param int $imageID The image.
+     *
+     * @throws \RuntimeException When the group or its masters cannot be read,
+     *                           or the group has no enabled master.
+     *
+     * @return bool
+     */
+    public static function hasManyMasters(int $imageID): bool
+    {
+        $group = self::sourceGroupID($imageID);
+        $rows = self::$DB->query(
+            'SELECT COUNT(*) AS `n` FROM `nfsGroupMembers` WHERE `ngmGroupID` = :group '
+            . "AND `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1'",
+            [],
+            [':group' => $group]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $masters = (int)($rows[0]['n'] ?? 0);
+        // Not known is not "one master".
+        if ($group < 1 || $masters < 1) {
+            throw new \RuntimeException(_('The master nodes of the storage group could not be read.'));
+        }
+        return $masters > 1;
+    }
+    /**
      * Is the newest copy of an image still being put in place?
      *
      * @param int $imageID The image.
@@ -236,7 +266,7 @@ class ImageSource extends FOGBase
      * The SQL condition on `tasks` for "a capture is pending": a task of a
      * capture type, custom types included, in a pending state. The one
      * definition, read by pendingCaptureGroupIDs(), handBack() and
-     * activeCapture(). The caller adds the image.
+     * _activeCaptureRow(). The caller adds the image.
      *
      * @return string
      */
@@ -256,29 +286,23 @@ class ImageSource extends FOGBase
      *
      * @param int $imageID The image.
      *
+     * @throws \Throwable When the read fails: that is not "none pending".
+     *
      * @return int[] Group ids, lowest first.
      */
     public static function pendingCaptureGroupIDs(int $imageID): array
     {
-        $rows = self::$DB->query(
+        // Not query(): it answers a failed read as no rows.
+        $query = self::$DB->link()->prepare(
             'SELECT DISTINCT `nfsGroupMembers`.`ngmGroupID` AS `gid` '
             . 'FROM `tasks` JOIN `nfsGroupMembers` ON '
             . '`nfsGroupMembers`.`ngmID` = `tasks`.`taskNFSMemberID` '
             . 'WHERE `tasks`.`taskImageID` = :image AND '
             . self::_pendingCaptureCondition() . ' '
-            . 'ORDER BY `nfsGroupMembers`.`ngmGroupID` ASC',
-            [],
-            [':image' => $imageID]
-        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-        if (!is_array($rows)) {
-            return [];
-        }
-        return array_map(
-            static function ($row) {
-                return (int)$row['gid'];
-            },
-            $rows
+            . 'ORDER BY `nfsGroupMembers`.`ngmGroupID` ASC'
         );
+        $query->execute([':image' => $imageID]);
+        return array_map('intval', $query->fetchAll(\PDO::FETCH_COLUMN));
     }
     /**
      * The primary group, when a group is a temporary sender of an image.
@@ -352,6 +376,8 @@ class ImageSource extends FOGBase
      * @param int $targetGroup The group the files go into.
      * @param int $fromGroupID The group that sends.
      *
+     * @throws \Throwable When the pending captures cannot be read.
+     *
      * @return bool
      */
     public static function pushAllowed(
@@ -382,6 +408,44 @@ class ImageSource extends FOGBase
             self::pendingCaptureGroupIDs($imageID),
             true
         );
+    }
+    /**
+     * May a master start a copy of an image to a node that has none, when the
+     * source group has two masters (#4582)?
+     *
+     * False when a capture is pending into the group of the node, when one lands
+     * now, or when one landed since the compare began. pushAllowed() does not
+     * see the last two: the source group stays the same.
+     *
+     * The order closes each gap. A checkout takes the locks before it completes
+     * its task, and keeps them until the new generation is saved. So a capture
+     * that is not pending any more holds the locks, or has raised the generation.
+     *
+     * @param int    $imageID    The image.
+     * @param object $node       The storage node the files go to.
+     * @param string $path       The folder of the image in the image store.
+     * @param int    $generation The generation at the start of the compare.
+     *
+     * @throws \Throwable When the pending captures cannot be read.
+     *
+     * @return bool
+     */
+    public static function fillAllowed(int $imageID, $node, string $path, int $generation): bool
+    {
+        if (in_array((int)$node->storagegroupID, self::pendingCaptureGroupIDs($imageID), true)) {
+            return false;
+        }
+        $release = StorageNode::lockImageFiles($imageID, (string)$node->ip, $node->ftppath . '/' . $path, 0);
+        if (null === $release) {
+            return false;
+        }
+        $release();
+        $rows = self::$DB->query(
+            'SELECT `imageGeneration` AS `generation` FROM `images` WHERE `imageID` = :image',
+            [],
+            [':image' => $imageID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        return isset($rows[0]['generation']) && $generation === (int)$rows[0]['generation'];
     }
     /**
      * Refuse a capture upload that cannot land.
@@ -637,8 +701,9 @@ class ImageSource extends FOGBase
      * the same generation match the same manifest, so they are equal.
      *
      * One conditional UPDATE for each image, with the conditions of
-     * handBack() and three more: the group is still the primary one, and the
-     * masters of both groups are verified (_mastersVerifiedCondition()). Any
+     * handBack() and more: the group is still the primary one, each of the two
+     * groups has one enabled master (#4582), and both masters are verified
+     * (_mastersVerifiedCondition()). Any
      * other state keeps the branch as the source: no Image Verify, a failed
      * or an old result, a check that is due, or generation 0.
      *
@@ -686,7 +751,12 @@ class ImageSource extends FOGBase
                 )
                 . ' AND ' . self::_mastersVerifiedCondition(
                     '`hub`.`igaStorageGroupID`'
-                ),
+                )
+                // Not with two masters in one of the groups (#4582).
+                . ' AND 2 = (SELECT COUNT(*) FROM `nfsGroupMembers` `n` '
+                . 'WHERE `n`.`ngmGroupID` IN '
+                . '(`imageGroupAssoc`.`igaStorageGroupID`, `hub`.`igaStorageGroupID`) '
+                . "AND `n`.`ngmIsMasterNode` = '1' AND `n`.`ngmIsEnabled` = '1')",
                 [],
                 [
                     ':hub' => $primary,
@@ -836,9 +906,6 @@ class ImageSource extends FOGBase
     /**
      * Another host's capture of an image that is queued or running.
      *
-     * Two captures of one image write one folder. Every capture type
-     * counts, in the states ImageIntegrity::isBeingCaptured() reads.
-     *
      * @param int $imageID       The image.
      * @param int $excludeHostID A host whose own task is not a conflict.
      *
@@ -848,8 +915,27 @@ class ImageSource extends FOGBase
         int $imageID,
         int $excludeHostID = 0
     ): ?string {
+        $row = self::_activeCaptureRow($imageID, $excludeHostID);
+        return null === $row ? null : (string)$row['hname'];
+    }
+    /**
+     * The host of another capture of an image that is queued or running.
+     *
+     * Two captures of one image write one folder. Every capture type
+     * counts, in the states ImageIntegrity::isBeingCaptured() reads.
+     *
+     * @param int $imageID       The image.
+     * @param int $excludeHostID A host whose own task is not a conflict.
+     *
+     * @return array|null The host's `hid` and `hname`, both null for a task
+     *                    without a host; null when there is no capture.
+     */
+    private static function _activeCaptureRow(
+        int $imageID,
+        int $excludeHostID
+    ): ?array {
         $rows = self::$DB->query(
-            'SELECT `hosts`.`hostName` AS `hname` '
+            'SELECT `hosts`.`hostID` AS `hid`, `hosts`.`hostName` AS `hname` '
             . 'FROM `tasks` LEFT JOIN `hosts` ON '
             . '`hosts`.`hostID` = `tasks`.`taskHostID` '
             . 'WHERE `tasks`.`taskImageID` = :image AND '
@@ -863,14 +949,15 @@ class ImageSource extends FOGBase
         if (!is_array($rows) || count($rows) < 1) {
             return null;
         }
-        return (string)$rows[0]['hname'];
+        return $rows[0];
     }
     /**
      * Refuse a second capture of an image.
      *
      * The one refusal that Host::createImagePackage() and the group capture
      * arm both call, before anything is written, so the refusal changes
-     * nothing.
+     * nothing. The text names no object that the user may not see: see
+     * DeployPolicy::scopedText().
      *
      * @param int    $imageID       The image.
      * @param string $imageName     The image name, for the message.
@@ -885,13 +972,17 @@ class ImageSource extends FOGBase
         string $imageName,
         int $excludeHostID
     ): void {
-        $other = self::activeCapture($imageID, $excludeHostID);
+        $other = self::_activeCaptureRow($imageID, $excludeHostID);
         if (null !== $other) {
             throw new \Exception(
-                sprintf(
-                    _('Image %1$s already has a capture task (host %2$s). Cancel it first.'),
-                    $imageName,
-                    $other
+                DeployPolicy::scopedText(
+                    sprintf(
+                        _('Image %1$s already has a capture task (host %2$s). Cancel it first.'),
+                        $imageName,
+                        (string)$other['hname']
+                    ),
+                    _('The image already has a capture task on another host. That task must end or be canceled first.'),
+                    ['image' => $imageID, 'host' => (int)$other['hid']]
                 )
             );
         }

@@ -268,9 +268,10 @@ foreach ($winpeNames as $name) {
         && array_column($file['properties'] ?? [], 'type') === ['string', 'string', 'integer']);
 }
 $winpeConfig = $winpe['properties']['config'] ?? [];
-$t->check('poll task.winpe.config is web, pin and protocol, with no ip',
+// The frozen document gains no required entry, so the two of #4563 are not in that list.
+$t->check('poll task.winpe.config is web, pin, protocol, fogmac and fogtaskid, with no ip',
     ($winpeConfig['required'] ?? []) === ['web', 'pin', 'protocol']
-    && array_keys($winpeConfig['properties'] ?? []) === ['web', 'pin', 'protocol']);
+    && array_keys($winpeConfig['properties'] ?? []) === ['web', 'pin', 'protocol', 'fogmac', 'fogtaskid']);
 $t->check('directory plan remains nullable with conditional shapes',
     !empty($directoryPlan['nullable']) && count($planAlternatives) === 2);
 $blockedPlan = null;

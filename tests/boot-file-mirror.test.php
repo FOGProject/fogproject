@@ -117,6 +117,18 @@ class BfmFakeSsh
     public $corruptOnRename = false;
     public $renames = 0;
     public $disconnects = 0;
+    /** @var int[] the renames that throw, counted as $failRenames */
+    public $throwRenames = [];
+    /** @var int[] the renames that happen and then throw */
+    public $landedRenames = [];
+    /** @var int[] the renames that happen and then answer false */
+    public $landedFalse = [];
+    /** @var string '', 'false', 'throw' or 'lies', for a path with $unlinkOf */
+    public $unlinkAs = '';
+    public $unlinkOf = '.fogold-';
+    public $isGoneThrows = false;
+    /** @var bool Whether exists() cannot see any file. */
+    public $blind = false;
 
     public function connect($host = '', $port = 0)
     {
@@ -164,7 +176,18 @@ class BfmFakeSsh
     {
         $this->log[] = 'rename';
         $this->renames++;
+        if (in_array($this->renames, $this->throwRenames, true)) {
+            throw new \Exception('rename broke');
+        }
         if (in_array($this->renames, $this->failRenames, true)) {
+            return false;
+        }
+        if (in_array($this->renames, $this->landedRenames, true)) {
+            rename($from, $to);
+            throw new \Exception('rename broke');
+        }
+        if (in_array($this->renames, $this->landedFalse, true)) {
+            rename($from, $to);
             return false;
         }
         if (file_exists($to) || is_link($to)) {
@@ -185,13 +208,31 @@ class BfmFakeSsh
     public function exists($path)
     {
         $this->log[] = 'exists';
-        return file_exists($path);
+        return !$this->blind && file_exists($path);
     }
 
     public function unlinkFile($path)
     {
         $this->log[] = 'unlink';
+        if ('' !== $this->unlinkAs && false !== strpos($path, $this->unlinkOf)) {
+            if ('throw' === $this->unlinkAs) {
+                throw new \Exception('unlink broke');
+            }
+            if ('lies' === $this->unlinkAs) {
+                @unlink($path);
+            }
+            return false;
+        }
         return @unlink($path);
+    }
+
+    public function isGone(string $path): bool
+    {
+        if ($this->isGoneThrows) {
+            throw new \Exception('isGone broke');
+        }
+        clearstatcache(true, $path);
+        return !file_exists($path) && !is_link($path);
     }
 }
 
@@ -202,11 +243,17 @@ class BfmFakeSsh
 class BfmWinpeSsh extends BfmFakeSsh
 {
     public $unlinkFails = false;
+    public $unlinkThrows = false;
+    /** @var bool Whether the session dropped: no lookup of an upload works. */
+    public $dead = false;
     public $mkdirs = [];
 
     public function sftp_lstat($path)
     {
         $this->log[] = 'lstat';
+        if ($this->dead && false !== strpos($path, '.fogupload-')) {
+            return false;
+        }
         clearstatcache(true, $path);
         $s = @lstat($path);
         return false === $s ? false : ['size' => $s['size'], 'mode' => $s['mode']];
@@ -224,7 +271,10 @@ class BfmWinpeSsh extends BfmFakeSsh
     public function unlinkFile($path)
     {
         $this->log[] = 'unlink';
-        return !$this->unlinkFails && @unlink($path);
+        if ($this->unlinkThrows) {
+            throw new \Exception('unlink broke');
+        }
+        return !$this->unlinkFails && !$this->dead && @unlink($path);
     }
 }
 
@@ -634,6 +684,158 @@ $eq(
     [[], 1],
     [$listing($r['dir']), $r['counts']['failed']]
 );
+
+// The old file and the failures around it (#4503). The renames of an install
+// over a server that will not replace a name: 1 refused, 2 aside, 3 move in,
+// 4 back. Each case: what breaks, whether the check of the bytes passes, the
+// error (null for success), the content at the name (null for no file), whether
+// the old file stays aside, and the cause in the line (null for no line).
+$put = ['failRenames' => [3, 4]];
+/** @var array<string, array{0: array<string, mixed>, 1: bool, 2: ?string, 3: ?string, 4: bool, 5: ?string}> $swaps */
+$swaps = [
+    'the rename back answers false' => [$put, true, 'Cannot write', null, true, 'the rename answered false'],
+    'the rename back throws' => [['failRenames' => [3], 'throwRenames' => [4]], true, 'Cannot write', null, true, 'rename broke'],
+    'the move in throws' => [['throwRenames' => [3]], true, 'rename broke', 'old', false, null],
+    'the move in throws, the rename back fails' => [
+        ['throwRenames' => [3], 'failRenames' => [4]], true, 'rename broke', null, true, 'the rename answered false'
+    ],
+    'the move in lands and throws' => [['landedRenames' => [3]], true, 'rename broke', 'new', true, 'a file is there'],
+    'the move in throws, isGone() throws' => [
+        ['throwRenames' => [3], 'isGoneThrows' => true], true, 'rename broke', null, true, 'FOG cannot tell'
+    ],
+    'the move aside lands and answers false' => [['landedFalse' => [2]], true, 'Cannot write', 'old', false, null],
+    'the move aside lands and throws' => [['landedRenames' => [2]], true, 'rename broke', 'old', false, null],
+    'the move aside lands, the rename back fails' => [
+        ['landedFalse' => [2], 'failRenames' => [3]], true, 'Cannot write', null, true, 'the rename answered false'
+    ],
+    'the move aside fails, nothing moved' => [['failRenames' => [2]], true, 'Cannot write', 'old', false, null],
+    'the old file cannot be removed' => [['unlinkAs' => 'false'], true, null, 'new', true, 'the removal answered false'],
+    'the removal of the old file throws' => [['unlinkAs' => 'throw'], true, null, 'new', true, 'unlink broke'],
+    'the removal answers false for a file it removed' => [['unlinkAs' => 'lies'], true, null, 'new', false, null],
+    'wrong bytes, the rename back answers false' => [
+        ['failRenames' => [4]], false, 'does not match', null, true, 'the rename answered false'
+    ],
+    'wrong bytes, the removal of them throws' => [
+        ['unlinkAs' => 'throw', 'unlinkOf' => 'bzImage'], false, 'does not match', 'new', true, 'the rename answered false'
+    ],
+];
+foreach ($swaps as $how => list($breaks, $good, $wantError, $atName, $aside, $cause)) {
+    $dir = $root . '/swap-' . bin2hex(random_bytes(4));
+    mkdir($dir, 0700);
+    file_put_contents($dir . '/bzImage', 'old');
+    file_put_contents($dir . '.new', 'new');
+    $ssh = new BfmFakeSsh();
+    $ssh->host = '10.0.0.9';
+    $ssh->password = 'sup-secret-pass';
+    foreach ($breaks as $key => $value) {
+        $ssh->$key = $value;
+    }
+    $error = null;
+    $lines = FogTestHarness::errorLogOf(static function () use ($ssh, $dir, $good, &$error) {
+        try {
+            BootFileMirror::installFile($ssh, $dir . '.new', $dir . '/bzImage', static function () use ($good): bool {
+                return $good;
+            });
+        } catch (\Throwable $e) {
+            $error = $e->getMessage();
+        }
+    });
+    $lines = array_values(preg_grep('/boot file/', $lines));
+    $left = glob($dir . '/bzImage.fogold-*');
+    $case = "old file: $how";
+    $t->check(
+        "$case: " . (null === $wantError ? 'success' : "the error says '$wantError'") . " [$error]",
+        null === $wantError ? null === $error : false !== strpos((string)$error, $wantError)
+    );
+    clearstatcache();
+    $eq("$case: at the name", $atName, is_file($dir . '/bzImage') ? file_get_contents($dir . '/bzImage') : null);
+    $eq("$case: the old file stays aside", $aside, 1 === count($left) && 'old' === file_get_contents($left[0]));
+    $t->check(
+        "$case: " . (null === $cause ? 'no line' : 'one line names the node, the path and the cause') . ' [' . implode(' | ', $lines) . ']',
+        null === $cause ? [] === $lines : 1 === count($lines)
+            && false !== strpos($lines[0], '10.0.0.9')
+            && (!$left || false !== strpos($lines[0], $left[0]))
+            && false !== strpos($lines[0], $cause)
+            && false === strpos($lines[0], 'sup-secret-pass')
+            && false === strpos($lines[0], '://')
+    );
+}
+
+// The temporary .bf- file of a failed install (#4503): one line when it stays,
+// and the first error reaches the caller.
+foreach (
+    [
+        'it is removed' => ['', null],
+        'the removal answers false' => ['false', 'the removal answered false'],
+        'the removal throws' => ['throw', 'unlink broke'],
+    ] as $how => list($as, $cause)
+) {
+    $dir = $root . '/tmp-' . bin2hex(random_bytes(4));
+    mkdir($dir, 0700);
+    file_put_contents($dir . '.new', 'new');
+    $ssh = new BfmFakeSsh();
+    $ssh->host = '10.0.0.9';
+    $ssh->chmodFails = true;
+    $ssh->unlinkAs = $as;
+    $ssh->unlinkOf = '.bf-';
+    $error = null;
+    $lines = FogTestHarness::errorLogOf(static function () use ($ssh, $dir, &$error) {
+        try {
+            BootFileMirror::installFile($ssh, $dir . '.new', $dir . '/bzImage', static function (): bool {
+                return true;
+            });
+        } catch (\Throwable $e) {
+            $error = $e->getMessage();
+        }
+    });
+    $lines = array_values(preg_grep('/boot file/', $lines));
+    $left = glob($dir . '/.bf-*');
+    $t->check("temporary file, $how: the first error [$error]", false !== strpos((string)$error, 'Cannot write'));
+    $t->check(
+        "temporary file, $how: " . (null === $cause ? 'no line' : 'one line names the node, the path and the cause') . ' [' . implode(' | ', $lines) . ']',
+        null === $cause ? [] === $lines && [] === $left : 1 === count($lines) && 1 === count($left)
+            && false !== strpos($lines[0], '10.0.0.9')
+            && false !== strpos($lines[0], $left[0])
+            && false !== strpos($lines[0], $cause)
+    );
+}
+
+// A line says "remains" only when the node shows the file, else "can remain"
+// (#4503).
+$leftOver = [
+    'the temporary file' => [['chmodFails' => true, 'unlinkAs' => 'false', 'unlinkOf' => '.bf-'], '.bf-*'],
+    'the replaced file' => [['unlinkAs' => 'false'], 'bzImage.fogold-*'],
+    'the file not put back' => [['failRenames' => [3, 4]], 'bzImage.fogold-*'],
+];
+foreach ($leftOver as $which => list($breaks, $pattern)) {
+    foreach (['it remains at ' => false, 'it can remain at ' => true] as $words => $blind) {
+        $dir = $root . '/word-' . bin2hex(random_bytes(4));
+        mkdir($dir, 0700);
+        file_put_contents($dir . '/bzImage', 'old');
+        file_put_contents($dir . '.new', 'new');
+        $ssh = new BfmFakeSsh();
+        $ssh->blind = $blind;
+        $ssh->isGoneThrows = $blind;
+        foreach ($breaks as $key => $value) {
+            $ssh->$key = $value;
+        }
+        $lines = FogTestHarness::errorLogOf(static function () use ($ssh, $dir) {
+            try {
+                BootFileMirror::installFile($ssh, $dir . '.new', $dir . '/bzImage', static function (): bool {
+                    return true;
+                });
+            } catch (\Throwable $e) {
+                // The line is what this case reads.
+            }
+        });
+        $lines = array_values(preg_grep('/boot file/', $lines));
+        $left = glob($dir . '/' . $pattern);
+        $t->check(
+            "boot file, $which: '" . trim($words) . "' [" . implode(' | ', $lines) . ']',
+            1 === count($lines) && 1 === count($left) && false !== strpos($lines[0], $words . $left[0])
+        );
+    }
+}
 
 // E: the storage account cannot create files in the directory.
 $ssh = new BfmFakeSsh();
@@ -1071,6 +1273,37 @@ $eq(
     [1, true],
     [count($left), false !== strpos($sayAll($r), 'could not remove the leftover file: ' . ($left[0] ?? '?'))]
 );
+
+// A removal that throws, or a session that dropped (#4503): the file is logged
+// with its path, and the pass goes on to the next file.
+foreach (['unlinkThrows' => 'unlink broke', 'dead' => 'the removal answered false'] as $how => $why) {
+    $ssh = new BfmWinpeSsh();
+    $ssh->$how = true;
+    $ssh->isGoneThrows = 'dead' === $how;
+    $thrown = '';
+    $r = ['base' => '', 'say' => [], 'counts' => ['failed' => 0]];
+    try {
+        $r = $wp(function ($base) {
+            mkdir($base . '/winpe/1', 0755, true);
+        }, [$wpRow(1, 'wim'), $wpRow(1, 'bcd')], $ssh, [
+            'winpe/1/boot.wim' => 'tampered bytes',
+            'winpe/1/bcd' => $wpBodies['bcd'],
+        ]);
+    } catch (\Throwable $e) {
+        $thrown = $e->getMessage();
+    }
+    $left = '' === $r['base'] ? [] : glob($r['base'] . '/winpe/1/*.fogupload-*');
+    $t->check("winpe, $how: the pass does not stop [$thrown]", '' === $thrown && 1 === count($left));
+    $t->check(
+        "winpe, $how: the file that stays is logged with its path and the cause [" . $sayAll($r) . ']',
+        false !== strpos($sayAll($r), 'could not remove the leftover file: ' . ($left[0] ?? '?') . ': ' . $why)
+    );
+    $eq(
+        "winpe, $how: the next file is installed",
+        $wpBodies['bcd'],
+        is_file($r['base'] . '/winpe/1/bcd') ? file_get_contents($r['base'] . '/winpe/1/bcd') : null
+    );
+}
 
 // An incomplete media is never wanted: the default reader lists only a
 // complete media, only a name winpeName() accepts, with winpeMedia's hashes.

@@ -1176,8 +1176,8 @@ class GroupManagement extends FOGPage
             // The legacy sweep -- member hosts' own rows, not this group's
             // grants. See groupPowermanagement().
             //
-            // Only the members the user can reach (#2384). An empty hostID
-            // filter would match every host's rows, so none means no delete.
+            // Only the members the user can reach (#2384). With none there is
+            // nothing to delete.
             $hostIDs = $this->obj->targetHostIDs();
             if (count($hostIDs) > 0) {
                 Route::deletemass(
@@ -1963,7 +1963,7 @@ class GroupManagement extends FOGPage
         // Read once. They fire hooks, and the summary takes them as input.
         $queuedStates = array_map('intval', TaskState::getQueuedStates());
         $progressState = (int)TaskState::getProgressState();
-        // An empty id list would match every host, so skip the queries.
+        // With no host the queries are not needed.
         if (count($ids) > 0) {
             $imageIDs = [];
             // Pending hosts count: the info card and the Hosts tab count
@@ -2411,8 +2411,8 @@ class GroupManagement extends FOGPage
      */
     public function groupInventory()
     {
-        // Only the members the user may see (#3414). An empty filter would
-        // read every host, so an empty group reads nothing.
+        // Only the members the user may see (#3414). An empty group has
+        // nothing to read.
         $hostIDs = $this->obj->targetHostIDs();
         $inventories = !$hostIDs ? [] : Route::getList(
             'inventory',
@@ -4166,7 +4166,7 @@ class GroupManagement extends FOGPage
      */
     public static function sharedMemberImageID(array $hosts)
     {
-        // With no hosts, none: an empty id filter matches every host.
+        // With no hosts, none, and the queries are not needed.
         if (!$hosts) {
             return 0;
         }
@@ -4213,8 +4213,8 @@ class GroupManagement extends FOGPage
             // Update firmware first needs the deploy permission above and
             // tasktype.30 (#2457). Refused before any task is created.
             $firmwareFirst = $this->_assertGroupsFirmwareFirst($groupIDs);
-            // Host checks. Only the members the user can reach (#2384). An
-            // empty id filter matches every host, so none is refused here.
+            // Host checks. Only the members the user can reach (#2384). With
+            // none the query is not needed, and the task is refused below.
             $hosts = $this->obj->targetHostIDs();
             $find = [
                 'id' => $hosts,
@@ -4622,10 +4622,12 @@ class GroupManagement extends FOGPage
                 [
                     'msg' => $okMsg,
                     'title' => _('Create Task Success')
-                ] + WimReadiness::taskWarning(
-                    // An archived generation is Partclone and runs in FOS.
-                    null === $archiveGeneration ? [$imageID] : [],
-                    false
+                ] + self::wakeWarning(
+                    WimReadiness::taskWarning(
+                        // An archived generation is Partclone and runs in FOS.
+                        null === $archiveGeneration ? [$imageID] : [],
+                        false
+                    )
                 )
             );
         } catch (RouteProblem $e) {

@@ -117,6 +117,11 @@ final class V2OpenAPI extends FOGBase
             'icon' => 'The icon the plugin declares: Font Awesome classes, such as `fas fa-plug fa-fw`, or the '
                 . 'address of an image. It is null when there is none.',
         ],
+        'regprofile' => [
+            'shutdown' => 'Shutdown after deployment. The computer powers off when the deploy task that this '
+                . 'profile makes is complete. It has no effect when `deploy` is off. The host and its later '
+                . 'tasks do not change.',
+        ],
         'task' => [
             'imageId' => 'The image that was deployed, also when it uses the WIM file of another image.',
             'diskSelect' => 'Whether the person at the client chooses the disk of a deploy. 0 is off. 1 always '
@@ -577,6 +582,7 @@ final class V2OpenAPI extends FOGBase
             'patch' => $name . 'Patch',
             'startTask' => $name . 'TaskStart',
             'removeAgentSeat' => 'AgentSeatRemoval',
+            'approve' => 'AgentEnrollmentApproval',
             'setFirmwareMinimum' => 'FirmwareMinimumChange',
             'importWim' => 'ImageWimImport',
             'createWimEdition' => 'ImageWimEditionCreate',
@@ -585,7 +591,8 @@ final class V2OpenAPI extends FOGBase
         ];
         if (isset($bodies[$op])) {
             $operation['requestBody'] = [
-                'required' => true,
+                // Only a request with no host needs one.
+                'required' => 'approve' !== $op,
                 'content' => self::_json(['$ref' => '#/components/schemas/' . $bodies[$op]]),
             ];
         }
@@ -1995,6 +2002,18 @@ final class V2OpenAPI extends FOGBase
                     ],
                 ],
                 ['os']
+            ),
+            'AgentEnrollmentApproval' => self::_object(
+                [
+                    'hostId' => [
+                        'type' => 'integer',
+                        'description' => 'The host of the computer, for a request that has no host because its MAC '
+                            . 'addresses belong to several hosts. It must be one of these hosts, or the one host '
+                            . 'that matches now. Leave it out for a request that has a host.',
+                        'example' => 42,
+                    ],
+                ],
+                []
             ),
             'AgentEnrollmentDecision' => self::_object(
                 [

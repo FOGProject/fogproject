@@ -525,8 +525,12 @@ $t->check(
 $t->check('a registered host and a PIN: the host keeps its own image', $before[0]['hostImage'] === $rowsOf('hosts')[0]['hostImage']);
 $reply = $menu($known);
 $t->check(
-    'and its next boot starts WinPE with no token' . $end($reply),
-    false !== strpos($reply['body'], '/winpe/config.php fog.ini || goto winpetaskfailed') && false === strpos($reply['body'], 'fogtoken')
+    'and its next boot starts WinPE with its MAC and its task, and with no token' . $end($reply),
+    false !== strpos(
+        $reply['body'],
+        'param fogmac ' . REGISTERED . " || goto winpetaskfailed\nparam fogtaskid {$rows[0]['taskID']} || goto winpetaskfailed\n"
+    )
+    && false !== strpos($reply['body'], '/winpe/config.php##params fog.ini || goto winpetaskfailed') && false === strpos($reply['body'], 'fogtoken')
 );
 
 // --------------------------------- 3. refusals before and at the save of a task

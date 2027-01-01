@@ -576,6 +576,20 @@ $t->check(
 $pdo->prepare('UPDATE remoteServers SET rsTokenCipher=? WHERE rsID=1')->execute([$cipher]);
 list($status) = $call('getVersionInformation', [], ['id' => 'invalid']);
 $t->check('versions: rejects an invalid identifier', $status === 400 && count($peerRequests) === $requestCount);
+list($status, $versionReply) = $call('getVersionInformation', [], ['id' => 987654]);
+$t->check('versions: a server that does not exist is 404', $status === 404 && $versionReply === ['status' => 'No such server.']);
+// #4504: a failed read is not an absent server.
+$pdo->exec('RENAME TABLE `remoteServers` TO `remoteServersAway`');
+$log = FogTestHarness::errorLogOf(static function () use (&$status, &$versionReply, $call) {
+    list($status, $versionReply) = $call('getVersionInformation', [], ['id' => 1]);
+});
+$pdo->exec('RENAME TABLE `remoteServersAway` TO `remoteServers`');
+$t->check(
+    'versions: a failed read is 500, and does not say that the server does not exist: ' . json_encode([$status, $versionReply]),
+    $status === 500 && '' !== (string)($versionReply['status'] ?? '') && 'No such server.' !== $versionReply['status']
+    && false === strpos($versionReply['status'], 'SQLSTATE') && count($peerRequests) === $requestCount
+);
+$t->check('versions: and it is logged', false !== strpos(implode("\n", $log), 'remoteServers'));
 $_SERVER['REQUEST_METHOD'] = 'POST';
 list($status) = $call('getVersionInformation', [], ['id' => 1]);
 $t->check('versions: rejects POST before contacting a source', $status === 405 && count($peerRequests) === $requestCount);
@@ -1836,6 +1850,53 @@ $t->check(
     'pull group into a site id that does not exist answers the same 403 and imports nothing',
     403 === $status && 0 === $count('hosts') && 0 === $labGroups()
 );
+
+// #4508: the site step of the group row fails, so no group is stored. The
+// hosts would come in with no group, and the answer would be a success.
+$pdo->exec(
+    'CREATE TRIGGER `fog_test_refuse_group_site` BEFORE INSERT ON `siteGroupMembers` FOR EACH ROW '
+    . "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused'"
+);
+list($status, $body) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab', 'site' => 6]);
+$t->check(
+    'pull group, the group row fails: the answer is a failure with the reason: ' . json_encode([$status, $body]),
+    400 === $status && 'Pull Group Fail' === ($body['title'] ?? '')
+    && false !== strpos((string)($body['error'] ?? ''), 'The row could not be saved')
+);
+$t->check('pull group, the group row fails: no group and no host is stored', 0 === $count('hosts') && 0 === $labGroups());
+$emptyLab = function () use ($pdo) {
+    foreach (['siteHostMembers', 'siteGroupMembers', 'groupMembers', 'hostMAC', 'hosts'] as $table) {
+        $pdo->exec("DELETE FROM `$table`");
+    }
+    $pdo->exec("DELETE FROM `groups` WHERE groupName = 'lab'");
+};
+$emptyLab();
+// A group that is here already is not stored either, and the hosts join it.
+$pdo->exec("INSERT INTO `groups` (`groupName`) VALUES ('lab')");
+$actAs(1);
+list($status, $body) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab', 'site' => 6]);
+$actAs(2);
+$t->check(
+    'pull group, the group is here already: the hosts join it: ' . json_encode([$status, $body]),
+    202 === $status && ['pc1', 'pc2'] === $inGroup('lab') && 1 === $labGroups()
+);
+$pdo->exec('DROP TRIGGER `fog_test_refuse_group_site`');
+$emptyLab();
+// One host row fails: the group and the other host stay.
+$pdo->exec(
+    'CREATE TRIGGER `fog_test_refuse_host_site` BEFORE INSERT ON `siteHostMembers` FOR EACH ROW '
+    . "BEGIN IF (SELECT `hostName` FROM `hosts` WHERE `hostID` = NEW.`shmHostID`) = 'pc1' "
+    . "THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused'; END IF; END"
+);
+list($status, $body) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab', 'site' => 6]);
+$pdo->exec('DROP TRIGGER `fog_test_refuse_host_site`');
+$t->check(
+    'pull group, one host row fails: the group and the other host are stored: ' . json_encode([$status, $body]),
+    202 === $status && ['pc2'] === $inGroup('lab') && 1 === $count('hosts')
+    && false !== strpos((string)($body['msg'] ?? ''), 'Failed: 1.')
+);
+$emptyLab();
+
 list($status, $body) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab', 'site' => 6]);
 $t->check(
     'pull group into a chosen site: the hosts join the group: ' . json_encode([$status, $body]),
@@ -2148,5 +2209,57 @@ $t->check('schedule: it is saved as off', 202 === $call('saveapplyschedulePost',
 list($status, $body) = $call('settokenPost', ['id' => 23, 'token' => 'third-token']);
 $t->check('schedule: the answer does not speak of one that is off: ' . json_encode($body),
     202 === $status && false === strpos((string)($body['msg'] ?? ''), 'scheduled Apply'));
+
+// A master node here that cannot be used: the page says why its group is not
+// in the list (#4571).
+$page = function () {
+    efdRequest('remoteserver', '', []);
+    ob_start();
+    (new RspPage())->index();
+
+    return (string)ob_get_clean();
+};
+$setPerms(['remoteserver.*', 'image.create', 'storagenode.edit']);
+$t->check('page: no warning when the master node can be used', false === strpos($page(), 'remoteserver-node-unusable'));
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '' WHERE `ngmMemberName` = 'master1'");
+$html = $page();
+$t->check(
+    'page: it names the master node that cannot be used',
+    1 === substr_count($html, 'remoteserver-node-unusable') && false !== strpos($html, 'Storage node master1')
+);
+// The reason names the node, so only a user who can see each master node of
+// the group gets it.
+$pdo->exec('UPDATE remoteServers SET rsStorageGroupID = 1 WHERE rsID = 23');
+$hideID = 0;
+$manager->register('OBJECT_SCOPE_CHECK', static function ($arguments) use (&$hideID) {
+    /** @var int $hideID */
+    if ('storagenode' === $arguments['node'] && $hideID === (int)$arguments['id']) {
+        $arguments['allowed'] = false;
+    }
+});
+$reasons = static function () use ($call, $page): array {
+    $pick = ['id' => 23, 'remoteid' => 41, 'name' => 'reason', 'path' => 'reason'];
+
+    return [
+        false !== strpos($page(), 'Storage node master'),
+        false !== strpos((string)json_encode($call('pickPost', $pick)), 'Storage node master'),
+        false !== strpos((string)json_encode($call('fixservehttpsPost', ['id' => 23])), 'Storage node master'),
+        false !== strpos((string)json_encode($call('addserverPost', ['name' => 'reason', 'url' => RSP_URL, 'groupid' => 1])), 'Storage node master')
+    ];
+};
+$got = $reasons();
+$t->check('the page, Pick, the HTTPS fix and Add name the broken node: ' . json_encode($got), [true, true, true, true] === $got);
+$hideID = (int)$pdo->query("SELECT ngmID FROM nfsGroupMembers WHERE ngmMemberName = 'master1'")->fetchColumn();
+$got = $reasons();
+$t->check('none of them names a hidden one: ' . json_encode($got), [false, false, false, false] === $got);
+// The first master is elsewhere and can be seen. The broken one here is hidden.
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmHostname` = '10.254.254.98' WHERE `ngmMemberName` = 'master1'");
+$member->execute(['master9', 1, $root, '', '10.254.254.1']);
+$hideID = (int)$pdo->lastInsertId();
+$got = $reasons();
+$t->check('nor a hidden second master node: ' . json_encode($got), [false, false, false, false] === $got);
+$hideID = 0;
+$got = $reasons();
+$t->check('a second master node that can be seen is named: ' . json_encode($got), [true, true, true, true] === $got);
 
 $t->finish();

@@ -32,6 +32,10 @@ use FOG\Base\FOGBase;
 final class V2Router extends FOGBase
 {
     /**
+     * How json_encode() writes each v2 answer.
+     */
+    const JSON = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE;
+    /**
      * The URL of v2: the webroot and the prefix, with no slash at the end.
      *
      * @return string
@@ -113,12 +117,8 @@ final class V2Router extends FOGBase
         }
         RouteResponse::sendResponse(
             $status,
-            null === $body
-                ? ''
-                : json_encode(
-                    $body,
-                    JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE
-                )
+            // A stream is a finished answer (HTTPResponseCodes::spoolRows()).
+            null === $body ? '' : (is_resource($body) ? $body : json_encode($body, self::JSON))
         );
     }
     /**

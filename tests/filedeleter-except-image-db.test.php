@@ -611,6 +611,13 @@ $seed([5 => 'img5']);
 binImage($pdo, 9, 'binned', 'img5');
 $pdo->exec("UPDATE `deletedObjects` SET `doSnapshot` = '{}'");
 $check('an entry of Recently Deleted cannot be read: failed, nothing deleted', $run(), FileDeleter::FAILED, [], 'cannot be read');
+// The text says how to end it (#4528). A storage node reads an empty name.
+$wayOut = 'The copy of %s in Recently Deleted cannot be read. To end this, open Recently Deleted and delete that entry for good.';
+$check('and the text names the entry and the way out', $run(), FileDeleter::FAILED, [], sprintf($wayOut, 'binned'));
+$pdo->exec("UPDATE `deletedObjects` SET `doName` = '', `doDeletedAt` = '2026-01-02 03:04:05'");
+$binID = (int)$pdo->query('SELECT `doID` FROM `deletedObjects`')->fetchColumn();
+$check('an entry with no name goes by its ID', $run(), FileDeleter::FAILED, [], sprintf($wayOut, "ID $binID, deleted 2026-01-02 03:04:05"));
+$pdo->exec("UPDATE `deletedObjects` SET `doName` = 'binned'");
 // With the place in columns the copy is not needed (#3781). A place that is
 // known in part only is not known.
 $pdo->exec("UPDATE `deletedObjects` SET `doFilePath` = 'img5'");

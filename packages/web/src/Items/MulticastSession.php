@@ -1547,6 +1547,8 @@ class MulticastSession extends FOGController
                     self::sessionNodeAddress($node->get('id'), trim($node->get('ip')), $family);
                     return true;
                 } catch (\Exception $error) {
+                    // No known address in the family of the session, so this
+                    // node cannot send it. The choice goes on without it.
                     return false;
                 }
             },
@@ -1937,6 +1939,9 @@ class MulticastSession extends FOGController
             $mine = $held->fetchColumn();
             $held->closeCursor();
         } catch (\Throwable $e) {
+            // GET_LOCK() below asks on the same connection. When it fails too,
+            // the call is refused and logged. When it works, a second lock of
+            // one connection is safe on every server that FOG supports.
             $mine = null;
         }
         if ('1' === (string)$mine) {
@@ -1950,6 +1955,9 @@ class MulticastSession extends FOGController
             $lock->closeCursor();
         } catch (\Throwable $e) {
             $got = null;
+            // The exception below says that the lock is busy, so the real
+            // cause is only here.
+            self::logFault('Multicast port lock: ' . $e->getMessage());
         }
         if ('1' !== (string)$got) {
             throw new \Exception(
@@ -2385,8 +2393,7 @@ class MulticastSession extends FOGController
             );
         }
         $ids = $this->getAssociatedTaskIDs();
-        // An empty id list can match every row in a filter, so it is never
-        // passed to one.
+        // With no task the query is not needed.
         $arrived = [];
         if (count($ids)) {
             $arrived = self::arrivedTaskIDs($ids);
@@ -2698,8 +2705,7 @@ class MulticastSession extends FOGController
                 $unfinished[] = $taskID;
             }
         }
-        // An empty id list can match every row in a filter, so it is never
-        // passed to one.
+        // With no unfinished task the update is not needed.
         if (count($unfinished) > 0) {
             (new TaskManager())->update(
                 ['id' => $unfinished],
@@ -2811,8 +2817,8 @@ class MulticastSession extends FOGController
         ) as $task) {
             $tasks[(int)$task['id']] = $task;
         }
-        // A task that has an association row and no link yet. An empty id
-        // list must never reach a filter: it could match all rows.
+        // A task that has an association row and no link yet. With none the
+        // second query is not needed.
         $assocIDs = array_diff(
             array_map('intval', $this->getAssociatedTaskIDs()),
             array_keys($tasks)
@@ -2964,7 +2970,7 @@ class MulticastSession extends FOGController
         }
         // Under Require Verified the master needs a verified copy (#2429),
         // refused before anything is canceled.
-        DeployPolicy::assertNodeVerified($Image, $StorageNode, true);
+        DeployPolicy::assertSessionVerified($Image, $StorageNode);
         StoragePaths::assertMulticast($Image, (int)$StorageGroup->get('id'));
         // Read before anything is canceled too (#3535).
         $siteID = $this->_retrySite($hostIDs);

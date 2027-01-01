@@ -215,8 +215,10 @@ class Group extends FOGController
      * and other service contexts, which have no user): every member is
      * returned. An array narrows the members to the ids in it, and an empty
      * array means the user reaches no member, so the result is [] and the
-     * action must do nothing. Callers must test for an empty result, because
-     * an empty id filter means "no filter" in several manager calls.
+     * action must do nothing. Callers must test for an empty result: as one
+     * value of a filter it matches no row, but deletemass() answers it with
+     * a 404 for hosts, insertBatch() throws, and passed as the whole filter,
+     * as to buildSelectBox(), it means every row.
      *
      * @return int[]
      */
@@ -1105,8 +1107,8 @@ class Group extends FOGController
      */
     public function setAlo($time)
     {
-        // Only the members the user can reach (#2384). An empty list is
-        // refused here: an empty hostID filter would match every host.
+        // Only the members the user can reach (#2384). An empty list ends
+        // here: insertBatch() below throws when it has no rows.
         $targets = $this->targetHostIDs();
         if (count($targets) < 1) {
             return $this;
@@ -1195,7 +1197,7 @@ class Group extends FOGController
             (array)self::getProgressState()
         );
         // Only the members the user can reach (#2384). Nothing to act on means
-        // nothing to write: an empty id filter would match every host.
+        // nothing to write, so the queries below are not needed.
         $targets = $this->targetHostIDs();
         if (count($targets) < 1) {
             return $this;
@@ -1247,9 +1249,12 @@ class Group extends FOGController
      * there. The hosts are then bucketed by group. With no listener on
      * HOST_NEW_SETTINGS every host gets the image's group, which is one
      * answer, so it is read once and the hosts are not loaded. A host that
-     * cannot be resolved refuses the whole deploy and the message names it.
+     * cannot be resolved refuses the whole deploy, and the message names it
+     * when the user may see it. A schedule asks for every member of the
+     * group, also one outside the user's scope (#4647).
      *
-     * Reads and fires a hook. Writes nothing.
+     * Reads and fires a hook. Writes nothing to the database. A refusal that
+     * hides a name writes it to the fault log.
      *
      * @param array  $hostIDs  The hosts to task.
      * @param Image  $Image    The image.
@@ -1260,8 +1265,10 @@ class Group extends FOGController
      * @param int    $family   The IP family: 0 Auto, 4 or 6. Read for an
      *                         archived generation only.
      *
-     * @throws \Exception When a host's group is not valid, lacks the image or
-     *                    has no master node.
+     * @throws DeployRefused When the deploy policy refuses a host's master
+     *                       node.
+     * @throws \Exception    When a host's group is not valid, lacks the image
+     *                       or has no master node.
      *
      * @return array One entry for each group, by group id: group
      *               (StorageGroup), node (its master StorageNode, or the
@@ -1291,10 +1298,16 @@ class Group extends FOGController
                 try {
                     $target = $Host->resolveStorageTarget($Image, $type, true, null, null !== $generation);
                 } catch (\Exception $e) {
-                    throw new \Exception(
+                    $text = DeployPolicy::scopedText(
                         sprintf('%s: %s', $Host->get('name'), $e->getMessage()),
-                        (int)$e->getCode()
+                        $e->getMessage(),
+                        ['host' => $hostID]
                     );
+                    $code = (int)$e->getCode();
+                    // RouteTasking::task() answers this class with 400.
+                    throw $e instanceof DeployRefused
+                        ? new DeployRefused($text, $code)
+                        : new \Exception($text, $code);
                 }
             }
             if (null !== $generation) {
@@ -1304,10 +1317,16 @@ class Group extends FOGController
                     $target = ['group' => $site[0], 'node' => $site[1]];
                 }
                 if (!in_array((int)$target['node']->get('id'), $archiveNodes, true)) {
-                    throw new DeployRefused(sprintf(
-                        _('%s: the archive generation is unavailable on the multicast sender'),
-                        $host->get('name')
-                    ));
+                    throw new DeployRefused(
+                        DeployPolicy::scopedText(
+                            sprintf(
+                                _('%s: the archive generation is unavailable on the multicast sender'),
+                                $host->get('name')
+                            ),
+                            _('Archived deployment source is unavailable on the multicast sender'),
+                            ['host' => $hostID]
+                        )
+                    );
                 }
             }
             $groupID = (int)$target['group']->get('id');
@@ -1475,7 +1494,7 @@ class Group extends FOGController
         foreach ($found as $groupID => $suggestion) {
             $entry = [
                 'groupID' => (int)$groupID,
-                'group' => (string)$buckets[$groupID]['group']->get('name'),
+                'group' => self::_shownGroupName($buckets[$groupID]['group']),
                 'hosts' => [],
                 // one, average and last in seconds, or null (#2469).
                 'predicted' => $suggestion['predicted']
@@ -1510,6 +1529,27 @@ class Group extends FOGController
         );
     }
     /**
+     * The name of a storage group for the user who gets a refusal (#4673).
+     *
+     * A user who may not see the group gets its ID, which keeps two hidden
+     * groups apart. The name goes to the fault log.
+     *
+     * @param object $StorageGroup The storage group.
+     *
+     * @return string
+     */
+    private static function _shownGroupName($StorageGroup): string
+    {
+        $id = (int)$StorageGroup->get('id');
+        $name = (string)$StorageGroup->get('name');
+        if (Authorization::objectInScope('storagegroup', $id)) {
+            return $name;
+        }
+        $unnamed = sprintf(_('Storage group %d'), $id);
+        self::logFault("$unnamed: $name");
+        return $unnamed;
+    }
+    /**
      * The groups and host counts of a set of buckets, as a list and as text.
      *
      * @param array $buckets The result of _multicastBuckets().
@@ -1521,7 +1561,7 @@ class Group extends FOGController
         $parts = [];
         $list = [];
         foreach ($buckets as $groupID => $bucket) {
-            $name = (string)$bucket['group']->get('name');
+            $name = self::_shownGroupName($bucket['group']);
             $count = count($bucket['hostIDs']);
             $list[] = [
                 'groupID' => (int)$groupID,
@@ -2103,7 +2143,11 @@ class Group extends FOGController
                                 );
                             } catch (DeployRefused $e) {
                                 throw new DeployRefused(
-                                    sprintf('%s: %s', $Host->get('name'), $e->getMessage()),
+                                    DeployPolicy::scopedText(
+                                        sprintf('%s: %s', $Host->get('name'), $e->getMessage()),
+                                        $e->getMessage(),
+                                        ['host' => $hostID]
+                                    ),
                                     (int)$e->getCode(),
                                     $e
                                 );
@@ -2637,10 +2681,20 @@ class Group extends FOGController
             }
         }
         if ($wol) {
-            $wake = function () use ($targets): void {
+            $wake = function () use ($targets, $TaskType): void {
                 ignore_user_abort(true);
                 set_time_limit(0);
-                $this->wakeOnLAN($targets);
+                try {
+                    $this->wakeOnLAN($targets);
+                } catch (\Throwable $e) {
+                    // A Wake-up is only the wake, so its failure is the answer.
+                    if (TaskType::WAKE_UP == $TaskType->id) {
+                        throw $e;
+                    }
+                    // Any other task is made and stays queued (#4571). With the
+                    // task scheduler on, each pass wakes its hosts again.
+                    self::wakeFailed('The tasks were created,', $e);
+                }
             };
             if (null === $conflictTargets || !\FOG\Db\PDODB::afterCommit($wake)) {
                 $wake();
@@ -2743,7 +2797,7 @@ class Group extends FOGController
         $hostIDs = null === $hostIDs
             ? $this->targetHostIDs()
             : array_values((array)$hostIDs);
-        // An empty hostID filter would match every MAC.
+        // No host has no MAC to read.
         if (count($hostIDs) < 1) {
             return;
         }
@@ -2950,8 +3004,8 @@ class Group extends FOGController
         if ($pass !== null) {
             $update['ADPass'] = $pass;
         }
-        // Only the members the user can reach (#2384). An empty id filter
-        // would match every host, so no target means no write.
+        // Only the members the user can reach (#2384). No target means no
+        // write.
         $targets = $this->targetHostIDs();
         if (count($update) > 0 && count($targets) > 0) {
             (new HostManager())
@@ -2983,10 +3037,8 @@ class Group extends FOGController
      * Loads hosts in this group.
      *
      * A group with no id has no associations to load, and asking anyway is
-     * two pointless queries whose filters are both the empty-value shape
-     * that means "no filter" somewhere else in this codebase: `gmGroupID =
-     * ''` against groupMembers, then a COUNT of hosts filtered by an empty
-     * id list. Neither is currently wrong, and neither is worth relying on.
+     * two pointless queries: `gmGroupID = ''` against groupMembers, then a
+     * COUNT of hosts filtered by an empty id list, which matches no host.
      *
      * Not a hypothetical. HostManagement::deployMulti() drives a Group that
      * is deliberately never saved -- it is the carrier for an ad-hoc host

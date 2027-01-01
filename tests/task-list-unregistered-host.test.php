@@ -224,7 +224,7 @@ const pages = JSON.parse(fs.readFileSync(file, 'utf8'));
 const tables = {active: 'active-tasks-table', recent: 'recent-tasks-table', logs: 'task-logs-table'};
 const row = (id, more) => ({id, hostid: null, hostname: null, hostLabel: '', tasktypename: 'Deploy',
   imagename: '', storagenodename: '', createdBy: '', taskstatename: 'Queued', scheduledStartTime: '',
-  checkInTime: '', percent: '', statechanged: '', logtime: '', logtype: '', logtext: '', ...more});
+  checkInTime: '', percent: '', timeRemaining: '', dataCopied: '', bpm: '', statechanged: '', logtime: '', logtype: '', logtext: '', ...more});
 const machine = (id, mac) => row(id, {hostLabel: mac + ' (unregistered)'});
 const machines = [machine(1, 'aa:aa'), machine(2, 'bb:bb')];
 const lab = row(3, {hostid: 3, hostname: 'lab'});

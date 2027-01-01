@@ -238,6 +238,24 @@ class FOGCore
 }
 
 /**
+ * Stand-in for TaskingElement: the request names no task (#4587).
+ */
+class TaskingElement
+{
+    /**
+     * The task that the lookup found.
+     *
+     * @param StubTask $task the task
+     *
+     * @return StubTask
+     */
+    public static function namedTask($task)
+    {
+        return $task;
+    }
+}
+
+/**
  * The token the caller posts.
  *
  * @var string
@@ -256,6 +274,18 @@ function filter_input($type, $name)
 {
     global $posted;
     return INPUT_POST === $type ? $posted : null;
+}
+
+/**
+ * Stand-in for time(): the clock stands still, so a slow machine cannot use up
+ * the one second that the boundary case has.
+ *
+ * @return int
+ */
+function time()
+{
+    static $now = null;
+    return $now = $now ?? \time();
 }
 
 $t = new \FogChecks();

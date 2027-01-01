@@ -3823,6 +3823,12 @@ class OpenAPI extends FOGBase
                         . 'profile owns, or null. The server maintains it: a '
                         . 'PUT or a create that sends it is accepted but the '
                         . 'value is ignored.'
+                ],
+                'shutdown' => [
+                    'description' => 'Shutdown after deployment. The computer '
+                        . 'powers off when the deploy task that this profile '
+                        . 'makes is complete. It has no effect when deploy is '
+                        . 'off. The host and its later tasks do not change.'
                 ]
             ],
             // The column is a varchar, so its type names no values (#3697).
@@ -6586,9 +6592,9 @@ class OpenAPI extends FOGBase
             . 'is not refused.');
     }
     /**
-     * The sentence a storage node write adds for an address another node
-     * holds (#2965). It starts with a space, to follow the text before it,
-     * and is empty for every other class.
+     * The sentences a storage node write adds for an address another node
+     * holds (#2965) and for a second master (#4582). They start with a
+     * space, to follow the text before them, and are empty for every other class.
      *
      * @param string $class The class the operation belongs to.
      *
@@ -6602,7 +6608,8 @@ class OpenAPI extends FOGBase
         return ' ' . _('An `ip` that another storage node already uses '
             . '(compared without case or surrounding spaces) answers '
             . '`resource.duplicate`, with `ip` in `errors`. A node keeps '
-            . 'its own address on update.');
+            . 'its own address on update.')
+            . ' ' . _('A write that gives a storage group a second enabled master node answers `request.conflict`.');
     }
     /**
      * The sentence a storage node write adds for an image store that a node of
@@ -7964,7 +7971,18 @@ class OpenAPI extends FOGBase
                                                                 'properties' => [
                                                                     'web' => ['type' => 'string'],
                                                                     'pin' => ['type' => 'string'],
-                                                                    'protocol' => ['type' => 'string']
+                                                                    'protocol' => ['type' => 'string'],
+                                                                    'fogmac' => [
+                                                                        'type' => 'string',
+                                                                        'description' => _('The MAC address by '
+                                                                            . 'which WinPE asks for the task of '
+                                                                            . 'this host.')
+                                                                    ],
+                                                                    'fogtaskid' => [
+                                                                        'type' => 'string',
+                                                                        'description' => _('The ID of the task '
+                                                                            . 'that WinPE runs.')
+                                                                    ]
                                                                 ]
                                                             ]
                                                         ]
@@ -8294,9 +8312,19 @@ class OpenAPI extends FOGBase
                     '',
                     'agentenrollments',
                     _('Pending agent enrollments'),
-                    _('The enrollments of the hosts in the caller\'s sites, and '
-                        . 'those with no host, that still wait for a decision, '
-                        . 'without the CSR. What the Pending Agents page reads.'),
+                    _('The enrollments of the hosts in the caller\'s sites that '
+                        . 'still wait for a decision, without the CSR. One with '
+                        . 'no host is listed when a host in those sites, and no '
+                        . 'host outside them, has one of its MAC addresses. A '
+                        . 'caller with no site limit gets all of them. An '
+                        . 'identity that is much larger than an agent sends '
+                        . 'is cut to the fields that name the machine. A usual '
+                        . 'one is cut too when the identities before it fill '
+                        . 'the size limit of the list. When many are cut, the '
+                        . 'last of them have no MAC addresses. '
+                        . 'Nothing in a row says '
+                        . 'that its identity is cut. What the Pending Agents '
+                        . 'page reads.'),
                     $json(
                         [
                             'type' => 'object',
@@ -9298,14 +9326,15 @@ class OpenAPI extends FOGBase
                     _('approve signs the CSR, binds the certificate to the '
                         . 'host and takes the host out of pending; deny '
                         . 'records the refusal. Either way the agent learns '
-                        . 'the outcome on its next poll. Audited as '
+                        . 'the outcome on its next poll. An enrollment with no '
+                        . 'host needs hostID to be approved. Audited as '
                         . 'agent.enroll.'),
                     [
                         '200' => ['description' => _('Decided.')],
                         '404' => ['description' => _('No such enrollment, or no such action.')],
                         '503' => ['description' => _('The signer is unavailable; nothing changed.')]
                     ] + self::_conflictResponse(
-                        _('The enrollment is no longer pending.')
+                        _('The enrollment is no longer pending, it has no host, or hostID cannot be selected for it.')
                     ),
                     [
                         self::_idParameter(),
@@ -9315,6 +9344,20 @@ class OpenAPI extends FOGBase
                             'required' => true,
                             'schema' => ['type' => 'string', 'enum' => ['approve', 'deny']]
                         ]
+                    ],
+                    [
+                        'required' => false,
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'properties' => [
+                                'hostID' => [
+                                    'type' => 'integer',
+                                    'description' => _('For approve: the host of an enrollment that has none because '
+                                        . 'its MAC addresses belong to several hosts. It must be one of these hosts, '
+                                        . 'or the one host that matches now. deny ignores it.')
+                                ]
+                            ]
+                        ]]]
                     ]
                 )
             ],

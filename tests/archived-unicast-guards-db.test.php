@@ -529,6 +529,14 @@ class ArchiveBootHost extends Host
                 {
                     return false;
                 }
+                public function isPending()
+                {
+                    return false;
+                }
+                public function __toString()
+                {
+                    return '02:00:00:00:05:28';
+                }
             };
         }
         return parent::get($key);

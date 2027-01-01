@@ -17,6 +17,8 @@
                 responsivePriority: 0,
                 targets: 1
             }
-        ]
+        ],
+        // The node is 'usergroup' (#4518).
+        noun: 'user group'
     });
 })(jQuery);

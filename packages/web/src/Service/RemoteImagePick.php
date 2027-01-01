@@ -2,12 +2,14 @@
 
 namespace FOG\Service;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGPage;
 use FOG\Exception\DuplicateKey;
 use FOG\Items\Image;
 use FOG\Items\RemoteImage;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Route;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePools;
 
@@ -38,24 +40,42 @@ final class RemoteImagePick extends FOGBase
      * RemotePull::localMaster() for the user. A group that the user cannot see,
      * or whose master node the user cannot see, reads as a missing one (#4165).
      *
-     * @param int $groupID The storage group.
+     * @param int         $groupID The storage group.
+     * @param string|null $why     as RemotePull::localMaster(). It names a node,
+     *                             so it is null when the user cannot see each
+     *                             master node of the group (#4571).
      *
      * @return object|null
      */
-    public static function seenMaster(int $groupID)
+    public static function seenMaster(int $groupID, ?string &$why = null)
     {
-        return null === StoragePools::hiddenGroup([$groupID]) ? RemotePull::localMaster($groupID) : null;
+        $why = null;
+        if (null !== StoragePools::hiddenGroup([$groupID])) {
+            return null;
+        }
+        $master = RemotePull::localMaster($groupID, $why);
+        if (null !== $why) {
+            // hiddenGroup() looks at the first master node only.
+            foreach ((array)Route::getIds('storagenode', ['storagegroupID' => $groupID, 'isEnabled' => 1, 'isMaster' => 1]) as $id) {
+                if (!Authorization::objectInScope('storagenode', (int)$id)) {
+                    $why = null;
+                }
+            }
+        }
+        return $master;
     }
 
     /**
      * The refusal of a storage group that seenMaster() did not give.
      *
+     * @param string|null $why What seenMaster() set, if anything.
+     *
      * @return \Exception
      */
-    public static function noMaster(): \Exception
+    public static function noMaster(?string $why = null): \Exception
     {
         return new \Exception(
-            _('The master node of the storage group is not on this machine.'),
+            $why ?? _('The master node of the storage group is not on this machine.'),
             HTTPResponseCodes::HTTP_CONFLICT
         );
     }

@@ -335,7 +335,7 @@ class UploadToken extends FOGBase
     {
         $root = rtrim((string)$StorageNode->get('ftppath'), '/');
         if ('' === $root) {
-            return false;
+            return self::_notPrepared($StorageNode, 'the node has no root path');
         }
         $ssh = self::$FOGSSH;
         try {
@@ -343,10 +343,14 @@ class UploadToken extends FOGBase
             $ssh->password = $StorageNode->get('pass');
             $ssh->host = $StorageNode->get('ip');
             if (!$ssh->connect('', $StorageNode->sshPort())) {
-                return false;
+                return self::_notPrepared($StorageNode, $ssh->failureText(
+                    'login' === $ssh->lastFailure()
+                        ? 'the node refused the SSH login'
+                        : 'no SSH connection (the node did not answer, or PHP has no ssh2 extension)'
+                ));
             }
             if (null !== $pool && !$ssh->matchesCapturePool($pool['path'], $pool['ftppath'], $pool['uuid'])) {
-                return false;
+                return self::_notPrepared($StorageNode, 'the storage pool is not mounted as saved');
             }
             $staging = $root . '/' . self::STAGING;
             $dir = $staging . '/' . $mac;
@@ -359,11 +363,11 @@ class UploadToken extends FOGBase
                 $ssh->sftp_chmod($dir, 0777);
             }
             if (!$ssh->exists($staging) || !$ssh->exists($dir)) {
-                return false;
+                return self::_notPrepared($StorageNode, 'the folder could not be made');
             }
             $names = $ssh->listDir($dir);
             if (!is_array($names)) {
-                return false;
+                return self::_notPrepared($StorageNode, 'the folder could not be listed');
             }
             foreach ($names as $entry) {
                 $path = $dir . '/' . $entry;
@@ -372,19 +376,37 @@ class UploadToken extends FOGBase
                 if (!is_array($stat)
                     || 0100000 !== ((int)($stat['mode'] ?? 0) & 0170000)
                 ) {
-                    return false;
+                    return self::_notPrepared($StorageNode, 'the folder holds something that is not a file');
                 }
                 $isPart = self::PART_SUFFIX === substr((string)$entry, -strlen(self::PART_SUFFIX));
                 if (!$isPart && !$ssh->unlinkFile($path)) {
-                    return false;
+                    return self::_notPrepared($StorageNode, 'an old file could not be deleted');
                 }
             }
             return true;
         } catch (\Throwable $e) {
-            return false;
+            return self::_notPrepared($StorageNode, $e->getMessage());
         } finally {
             $ssh->disconnect();
         }
+    }
+    /**
+     * Logs why prepareFolder() gives up, and answers false for it. FOS then
+     * captures over NFS and says nothing, so only this line shows it (#4504).
+     *
+     * @param object $StorageNode the node: get()
+     * @param string $why         the reason, with no credential in it
+     *
+     * @return bool false
+     */
+    private static function _notPrepared($StorageNode, string $why): bool
+    {
+        self::logFault(sprintf(
+            'Capture over HTTPS is off for this task: the staging folder on storage node %d is not ready: %s',
+            (int)$StorageNode->get('id'),
+            $why
+        ));
+        return false;
     }
     /**
      * The URL and the pin to send, or null when a condition fails.

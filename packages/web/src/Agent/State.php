@@ -16,7 +16,9 @@ namespace FOG\Agent;
 use FOG\Assign\Resolver;
 use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
+use FOG\Boot\BootMenuBase;
 use FOG\Boot\WinpeConfig;
+use FOG\Db\PDODB;
 use FOG\Items\Host;
 use FOG\Items\HostFactState;
 use FOG\Items\Image;
@@ -311,6 +313,12 @@ class State extends FOGBase
      * arrive on any of the server's addresses, so it would move the
      * revision. Without any one of these there is no block.
      *
+     * fogmac and fogtaskid name this host and its waiting task (#4563), as
+     * the boot menu does for a start from the network. By its network cards
+     * WinPE could get the task of another host, the owner of a shared
+     * adapter. A host with no MAC that WinPE can use gets no block. The agent
+     * then uses PXE, and the boot menu says what is wrong with the MAC.
+     *
      * A failure here is logged and answers null: a poll never fails for this
      * block, and without it the agent uses PXE.
      *
@@ -382,9 +390,18 @@ class State extends FOGBase
             if (null === $config) {
                 return null;
             }
+            $named = WinpeConfig::postedTask(
+                strtolower(BootMenuBase::taskMac($Host)),
+                (string)(int)$Task->get('id')
+            );
+            if ([] === $named) {
+                return null;
+            }
             if (!self::_winpeNodeAdmits($Task, $TaskType, $Image, $config)) {
                 return null;
             }
+            $config[WinpeConfig::MAC_FIELD] = $named[0];
+            $config[WinpeConfig::TASK_FIELD] = $named[1];
             return ['id' => $id, 'files' => $files, 'config' => $config];
         } catch (\Throwable $e) {
             error_log(
@@ -847,7 +864,13 @@ class State extends FOGBase
                 // sends the same content, so the row's report time moves past
                 // the Deploy (Directory Membership "Reported").
                 if ($stale || $hash !== $stored) {
+                    $failed = PDODB::$failedQueries;
                     $class::report($Host, $block);
+                    if ($failed !== PDODB::$failedQueries) {
+                        // Not stored: keep the old hash and ask again (#4554).
+                        $answer['want_' . $kind] = true;
+                        continue;
+                    }
                     self::_setFactHash($hostID, $key, $hash);
                     $stored = $hash;
                 } else {

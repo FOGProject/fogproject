@@ -56,29 +56,26 @@ $world = new class {
     public $sql = [];
     /** @var array globalSettings the fake answers */
     public $settings = [];
-    /** @var string[] MACs another host owns (Host::macsOwnedElsewhere()) */
+    /** @var string[] MACs another host owns: an INSERT of one is refused */
     public $ownedElsewhere = [];
 };
 
-$db->responder = function ($sql, $params = []) use ($world, $mac) {
+$db->responder = function ($sql, $params = []) use ($world, $mac, $db) {
+    $db->error = false;
+    if (0 === stripos(ltrim($sql), 'INSERT INTO `hostMAC`')
+        && count(array_intersect(array_map('strval', $params), $world->ownedElsewhere)) > 0
+    ) {
+        // The unique key refuses a MAC that another host owns.
+        $db->error = 'Duplicate key (1062)';
+        $db->errorCode = 1062;
+        $db->lastErrorInfo = ['23000', 1062, "Duplicate entry 'x' for key 'hmMAC'"];
+        return [];
+    }
     $world->sql[] = (string)$sql . ' ' . json_encode($params);
     if (0 === stripos(ltrim($sql), 'INSERT INTO `hosts`')) {
         ++$world->hostInserts;
         $world->macOwned = true;
         return null;
-    }
-    if (0 === stripos(ltrim($sql), 'SELECT `hmMAC` FROM `hostMAC`')
-        && false !== strpos($sql, '`hmHostID` <> :id')
-    ) {
-        // Host::macsOwnedElsewhere(): answer the MACs bound that another
-        // host owns.
-        $rows = [];
-        foreach ($params as $value) {
-            if (in_array($value, $world->ownedElsewhere, true)) {
-                $rows[] = ['hmMAC' => $value];
-            }
-        }
-        return $rows;
     }
     if (false !== strpos($sql, '`globalSettings`')) {
         // getSetting() asks for `settingKey IN ('A','B')`; answer the keys
@@ -183,17 +180,20 @@ $t->check(
     'AUTOPOP registration inserts one host row (got ' . $world->hostInserts . ')',
     1 === $world->hostInserts
 );
-$wrote = false;
-foreach ($world->sql as $q) {
-    // addMAC() is the only writer of this column list (the primary also
-    // sets hmPrimary); the MAC value is an object, so it is not in the text.
-    if (0 === stripos(ltrim($q), 'INSERT INTO `hostMAC` (`hmHostID`,`hmMAC`)')
-        && false !== strpos($q, '"hostID_0":1')
-    ) {
-        $wrote = true;
-    }
-}
-$t->check('AUTOPOP registration writes the secondary MAC to hostMAC', $wrote);
+// The hostMAC rows for an additional MAC: only the primary sets hmPrimary.
+// Each is a plain INSERT, which cannot move a MAC (#4508).
+$addMacInserts = function () use ($world) {
+    return count(array_filter($world->sql, static function ($q) {
+        return 0 === stripos(ltrim($q), 'INSERT INTO `hostMAC`')
+            && false === strpos($q, 'hmPrimary')
+            && false === strpos($q, 'ON DUPLICATE KEY')
+            && 1 === preg_match('/"[^"]*hmHostID[^"]*":1\b/', $q);
+    }));
+};
+$t->check(
+    'AUTOPOP registration writes the secondary MAC to hostMAC (got ' . $addMacInserts() . ')',
+    1 === $addMacInserts()
+);
 
 // Row 45: an additional MAC another host owns is dropped, not moved. The
 // reply and the one host insert are as before.
@@ -204,15 +204,6 @@ $autopop = [
     'FOG_QUICKREG_PROD_KEY_BIOS' => '0',
 ];
 $mac3 = '52:54:00:24:98:a3';
-$addMacInserts = function () use ($world) {
-    $n = 0;
-    foreach ($world->sql as $q) {
-        if (0 === stripos(ltrim($q), 'INSERT INTO `hostMAC` (`hmHostID`,`hmMAC`)')) {
-            $n += substr_count($q, '"hostID_');
-        }
-    }
-    return $n;
-};
 $world->ownedElsewhere = [$mac2];
 $out = $register([$mac2], $autopop);
 $t->check(

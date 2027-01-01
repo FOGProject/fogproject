@@ -1997,8 +1997,10 @@ eval(
     . "    public static function requestParam(\$k) { return 'aa:bb:cc:dd:ee:ff'; }\n"
     . "    public static function niceDate() { return new \\DateTime('2030-01-01 10:00:00'); }\n"
     . \FogTestHarness::liftMethod($queueSrc, '_connectNode') . "\n"
+    . \FogTestHarness::liftMethod($queueSrc, '_openSession') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_moveUpload') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_asideGeneration') . "\n"
+    . \FogTestHarness::liftMethod($queueSrc, '_isKept') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_keptCopies') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_isImageFolder') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_byAge') . "\n"
@@ -2962,7 +2964,11 @@ $binThere = function () use ($binPending, $binStays): array {
 \FOGTestArchive\Svc::$nodes = [(object)['id' => 87, 'ftppath' => $bin, 'name' => 'n87']];
 \FOGTestArchive\Svc::$clockShift = 40 * 86400;
 // Another entry cannot be read, and its text has no archive table in it.
-$putBin->execute([88, 'image', '{broken']);
+$putDamaged = $pdo->prepare(
+    'INSERT INTO `deletedObjects` (`doID`, `doType`, `doSnapshot`, `doName`, `doDeletedAt`)'
+    . " VALUES (?, 'image', ?, ?, '2026-01-02 03:04:05')"
+);
+$putDamaged->execute([88, '{broken', 'win88']);
 \FOGTestArchive\Svc::$log = [];
 $job = aivCycle(new \FOGTestArchive\Svc());
 $t->check(
@@ -2970,7 +2976,33 @@ $t->check(
     null === $job && 5 === count($binThere())
         && [] !== preg_grep('/A saved image in Recently Deleted cannot be read/', \FOGTestArchive\Svc::$log)
 );
+// The log names the entry and the way out (#4528). One damaged entry at a
+// time: the first failed read ends the sweep.
+$wayOut = static function (string $label): array {
+    return preg_grep(
+        '/A saved image in Recently Deleted cannot be read: ' . $label
+            . '\. To end this, open Recently Deleted and delete that entry for good\.$/',
+        \FOGTestArchive\Svc::$log
+    );
+};
+$t->check('...and names the entry and the way out: ' . json_encode(\FOGTestArchive\Svc::$log), 1 === count($wayOut('win88')));
 $pdo->exec('DELETE FROM `deletedObjects` WHERE `doID` = 88');
+foreach ([
+    // binnedKeep() reads only an entry with this word in its text.
+    'an entry that binnedKeep() cannot read' => [90, '{"imageArchive"', 'win90', 'win90', 1],
+    // As a storage node reads it.
+    'an entry with no name' => [91, '{broken', '', 'ID 91, deleted 2026-01-02 03:04:05', 0]
+] as $what => list($id, $text, $name, $label, $isKeep)) {
+    $putDamaged->execute([$id, $text, $name]);
+    \FOGTestArchive\Svc::$log = [];
+    $job = aivCycle(new \FOGTestArchive\Svc());
+    $t->check(
+        "$what: nothing is swept, and the log names it and the way out: " . json_encode(\FOGTestArchive\Svc::$log),
+        null === $job && 5 === count($binThere()) && 1 === count($wayOut($label))
+            && $isKeep === count(preg_grep('/the lists of archives to keep cannot be read/', \FOGTestArchive\Svc::$log))
+    );
+    $pdo->exec("DELETE FROM `deletedObjects` WHERE `doID` = $id");
+}
 \FOGTestArchive\Svc::$log = [];
 aivCycle(new \FOGTestArchive\Svc());
 $t->check(

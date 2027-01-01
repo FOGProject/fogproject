@@ -15,10 +15,13 @@ declare(strict_types=1);
 
 namespace FOG\Util;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Exception\DeployRefused;
+use FOG\Items\Image;
 use FOG\Items\StorageGroup;
 use FOG\Items\TaskLog;
+use FOG\Managers\ImageManifestFileManager;
 
 /**
  * Decides what a deploy does when the copy of the image on its node is not
@@ -307,7 +310,7 @@ class DeployPolicy extends FOGBase
             _('Image %s has no verified copy on any node in storage group %s (policy Require Verified)'),
             WimEdition::shownName((int)$imageID),
             $groupName
-        );
+        ) . self::_whyUnchecked((int)$imageID);
     }
     /**
      * Refuses a deploy of an image that has no verified copy in any of its
@@ -319,6 +322,9 @@ class DeployPolicy extends FOGBase
      * boot and the verified copy may sit in a group the task does not name.
      * The hand-off check stays the guarantee for the node FOS is given.
      * Under Off and Warn it does nothing and runs no query.
+     *
+     * The refusal does not name an image that the user may not see: see
+     * scopedText().
      *
      * @param object $Image The image the tasks deploy.
      *
@@ -341,9 +347,13 @@ class DeployPolicy extends FOGBase
         $imageID = (int)$Image->get('id');
         if (count(self::verifiedNodeIDs($imageID, $nodeIDs)) < 1) {
             throw new DeployRefused(
-                sprintf(
-                    _('Image %s has no verified copy on any storage node (policy Require Verified)'),
-                    WimEdition::shownName($imageID, (string)$Image->get('name'))
+                self::scopedText(
+                    sprintf(
+                        _('Image %s has no verified copy on any storage node (policy Require Verified)'),
+                        WimEdition::shownName($imageID, (string)$Image->get('name'))
+                    ) . self::_whyUnchecked($imageID),
+                    _('The image has no verified copy on any storage node (policy Require Verified)'),
+                    ['image' => WimEdition::shownID($imageID)]
                 )
             );
         }
@@ -399,6 +409,10 @@ class DeployPolicy extends FOGBase
      * Warn is not written here. That line belongs to warnIfUnverified(), at
      * the one point every deploy passes.
      *
+     * The refusal always names the image and the node, for the machine paths.
+     * Where a user gets the text, call assertTaskVerified() or
+     * assertSessionVerified().
+     *
      * @param object $Image       The image the task deploys.
      * @param object $StorageNode The node the task would use.
      * @param bool   $isMulticast True when the node is a session's master.
@@ -418,6 +432,103 @@ class DeployPolicy extends FOGBase
         $label = self::_unverifiedLabel($Image, $StorageNode);
         if (null !== $label) {
             throw self::_refusal($Image, $StorageNode, $label, $isMulticast);
+        }
+    }
+    /**
+     * The text of a refusal, for the user who gets it (#4647).
+     *
+     * A user can start a task that uses an object they may not see. One
+     * hidden object removes every name. The text with the names then goes to
+     * the fault log, so an administrator can still find it.
+     *
+     * @param string $named   The text with the names.
+     * @param string $unnamed The text without the names of $objects.
+     * @param array  $objects The objects to ask about: node => id.
+     *
+     * @return string
+     */
+    public static function scopedText($named, $unnamed, array $objects)
+    {
+        foreach ($objects as $node => $id) {
+            if (!Authorization::objectInScope($node, $id)) {
+                self::logFault($named);
+                return $unnamed;
+            }
+        }
+        return $named;
+    }
+    /**
+     * The check on the node a listener chose for a task: assertNodeVerified()
+     * with a text for the user (#4647).
+     *
+     * @param object $Image       The image the task deploys.
+     * @param object $StorageNode The node the task would use.
+     *
+     * @throws DeployRefused Under Require Verified, for an unverified copy.
+     *
+     * @return void
+     */
+    public static function assertTaskVerified($Image, $StorageNode)
+    {
+        self::_assertVerifiedForUser(
+            $Image,
+            $StorageNode,
+            false,
+            _('The image is not verified on the storage node that this deploy would use; the deploy is refused (policy Require Verified)')
+        );
+    }
+    /**
+     * The check on the master node of a multicast session, when the session
+     * or its tasks are made or changed (#4643): assertNodeVerified() with a
+     * text for the user.
+     *
+     * @param object $Image       The image the session sends.
+     * @param object $StorageNode The node that sends it.
+     *
+     * @throws DeployRefused Under Require Verified, for an unverified copy.
+     *
+     * @return void
+     */
+    public static function assertSessionVerified($Image, $StorageNode)
+    {
+        self::_assertVerifiedForUser(
+            $Image,
+            $StorageNode,
+            true,
+            _('The image is not verified on the master node of the storage group; the multicast session is refused (policy Require Verified)')
+        );
+    }
+    /**
+     * assertNodeVerified(), with the refusal put through scopedText().
+     *
+     * @param object $Image       The image.
+     * @param object $StorageNode The node.
+     * @param bool   $isMulticast True when the node is a session's master.
+     * @param string $unnamed     The refusal without names.
+     *
+     * @throws DeployRefused Under Require Verified, for an unverified copy.
+     *
+     * @return void
+     */
+    private static function _assertVerifiedForUser(
+        $Image,
+        $StorageNode,
+        $isMulticast,
+        $unnamed
+    ) {
+        try {
+            self::assertNodeVerified($Image, $StorageNode, $isMulticast);
+        } catch (DeployRefused $e) {
+            throw new DeployRefused(
+                self::scopedText(
+                    $e->getMessage(),
+                    $unnamed,
+                    [
+                        'image' => WimEdition::shownID((int)$Image->get('id')),
+                        'storagenode' => $StorageNode->get('id')
+                    ]
+                )
+            );
         }
     }
     /**
@@ -454,7 +565,7 @@ class DeployPolicy extends FOGBase
         // The image that the person picked (#3571).
         $name = WimEdition::shownName((int)$Image->get('id'), (string)$Image->get('name'));
         return new DeployRefused(
-            $isMulticast
+            ($isMulticast
                 ? sprintf(
                     _('Image %s on master node %s is not verified (%s); the multicast session is refused (policy Require Verified)'),
                     $name,
@@ -466,7 +577,35 @@ class DeployPolicy extends FOGBase
                     $name,
                     $StorageNode->get('name'),
                     $label
-                )
+                )) . self::_whyUnchecked((int)$Image->get('id'))
         );
+    }
+    /**
+     * Why FOG checks no copy of an image, for the end of a refusal (#4582).
+     *
+     * With two enabled masters in the source group no master records the
+     * manifest of a new capture, so no copy can be verified.
+     *
+     * @param int $imageID The image.
+     *
+     * @return string '' when that is not the cause, or it cannot be read.
+     */
+    private static function _whyUnchecked(int $imageID): string
+    {
+        try {
+            // An image with a manifest of its generation is checked.
+            if (!ImageSource::hasManyMasters($imageID)
+                || (new ImageManifestFileManager())->hasGeneration(
+                    $imageID,
+                    (int)(new Image($imageID))->get('generation')
+                )
+            ) {
+                return '';
+            }
+        } catch (\Throwable $e) {
+            // The refusal stands without its reason.
+            return '';
+        }
+        return '. ' . _('FOG does not check this image, because the storage group has more than one master node. Keep only one master node.');
     }
 }

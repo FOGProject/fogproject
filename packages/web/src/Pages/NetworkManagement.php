@@ -5486,6 +5486,8 @@ class NetworkManagement extends FOGPage
                             ->getTimestamp() - time()
                     );
                 } catch (\Exception $ex) {
+                    // Only the countdown is lost. The state and the buttons
+                    // of the row do not read the deadline.
                     $left = 0;
                 }
             }
