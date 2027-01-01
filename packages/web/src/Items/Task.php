@@ -656,8 +656,8 @@ class Task extends TaskType
      * The task is saved first. Its snapin job and its multicast session are
      * touched only after that, so they stay open while the task could not be
      * canceled, and the next cancel finds all of them (#3409). The host then
-     * gets a new token and loses its lock, as in TaskManager::cancel()
-     * (#4701).
+     * gets a new token and loses its lock, as TaskManager::resetHostTokens()
+     * says (#4701).
      *
      * A task that had already ended is a success, and nothing changes: this
      * object then holds the stored state (#3436).
@@ -689,9 +689,12 @@ class Task extends TaskType
         TaskLog::recordState($this);
         (new TaskManager())->auditCancel([$this->get('id')]);
         // The same reset as a bulk cancel (#4701). A hostless task has none.
-        (new TaskManager())->resetHostTokens(
-            array_filter([(int)$this->get('hostID')])
-        );
+        $hostID = (int)$this->get('hostID');
+        if ($hostID > 0) {
+            (new TaskManager())->resetHostTokens([$hostID]);
+            // Its save() writes the whole row, with the old token. Load it.
+            $this->getHost()->load();
+        }
         $SnapinJob = $this
             ->getHost()
             ->get('snapinjob');

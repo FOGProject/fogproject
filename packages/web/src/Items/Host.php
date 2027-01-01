@@ -1441,6 +1441,8 @@ class Host extends FOGController
                 '',
                 ['stateID' => self::getCancelledState()]
             );
+        // A canceled task here can be one that FOS ran (#4701).
+        (new TaskManager())->resetHostTokens($fileHosts);
         // The host keeps $MyTask, so its U-Boot file is written again.
         UbootTftpSync::removeMany($fileHosts);
     }
