@@ -275,7 +275,7 @@ The ruleset gates a branch, so landing work there is not a plain `git push`:
 - **the queue does not test a tree twice.** The required contexts have to be
   reported against the merge-group ref as well, so `tests.yml` triggers on
   both `pull_request` and `merge_group`. When nothing else merged in between,
-  the queue entry has the tree that the pull request passed with. Then the
+  the queue entry has the tree and the base of the run that passed. Then the
   queue runs only the documentation tests, and every check still reports. The
   proof is `tested_by_pr()` in the `changes` job. Without it, everything runs.
 - **a path filter picks the checks that run.** The `changes` job

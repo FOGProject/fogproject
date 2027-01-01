@@ -25,7 +25,7 @@ cat > "$WORK/bin/gh" <<'EOF'
 case "$2" in
     */compare/*) f=compare ;;
     */commits/*) f=commit ;;
-    */artifacts\?name=tested-tree-TREE\&*) f=artifacts ;;
+    */artifacts\?name=tested-tree-TREE-BASE\&*) f=artifacts ;;
     */artifacts*) echo '{"artifacts":[]}'; exit 0 ;;
     */jobs*) f=jobs ;;
     */actions/runs/*) f=run ;;
@@ -69,6 +69,7 @@ expect "the pull request passed with this tree" merge_group false
 grep '^suite_tests=tests/' "$WORK/out" >/dev/null || { echo "FAIL: no test reports"; FAILS=$((FAILS + 1)); }
 expect "the run of the pull request itself" pull_request true
 edit commit '.commit.tree.sha = "OTHER"'; expect "something merged in between" merge_group true
+fixtures; edit commit '.parents[0].sha = "OTHERBASE"'; expect "the run had another base, also with this tree" merge_group true
 fixtures; edit commit '.parents[1].sha = "NEWER"'; expect "the record is of another head" merge_group true
 fixtures; edit commit '.parents = [.parents[0]]'; expect "the queue commit is no merge" merge_group true
 fixtures; edit artifacts '.artifacts[0].expired = true'; expect "the record expired" merge_group true

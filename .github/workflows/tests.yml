@@ -99,8 +99,10 @@ jobs:
   # THE QUEUE DOES NOT TEST THE SAME TREE TWICE. When nothing else merged
   # since the run of the pull request, the queue entry has the tree that this
   # run tested. Then only the documentation tests run, so every required check
-  # still reports. The run of a pull request records its tree at its start, as
-  # an artifact with the tree in its name. tested_by_pr() below has the proof
+  # still reports. The run of a pull request records its tree and its base
+  # commit at its start, as an artifact with both in its name. The base counts
+  # because the filter compares with it: a pull request that moved to another
+  # base has the same tree, and another diff. tested_by_pr() below has the proof
   # that the queue needs; without it, everything runs. A second run of one tree
   # could only find a test that fails now and then, and the nightly does that.
   #
@@ -132,15 +134,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tree=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.commit.tree.sha')
-          echo "$tree" | grep -E '^[0-9a-f]{40}$' > tested-tree.txt
-          echo "sha=$tree" >> "$GITHUB_OUTPUT"
+          key=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.commit.tree.sha + "-" + .parents[0].sha')
+          echo "$key" | grep -E '^[0-9a-f]{40}-[0-9a-f]{40}$' > tested-tree.txt
+          echo "key=$key" >> "$GITHUB_OUTPUT"
       - name: Keep the record for the merge queue
-        if: steps.tree.outputs.sha != ''
+        if: steps.tree.outputs.key != ''
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
-          name: tested-tree-${{ steps.tree.outputs.sha }}
+          name: tested-tree-${{ steps.tree.outputs.key }}
           path: tested-tree.txt
           retention-days: 7
           overwrite: true
@@ -268,16 +270,17 @@ jobs:
 
           # Did the pull request of this queue entry pass with this tree? The
           # run must be a run of this workflow for the head that is merged
-          # here, with a record of the same tree. Each of its jobs must have
+          # here, with a record of the same tree and base. Each of its jobs must have
           # ended, none may have failed, and the suite and phpstan must have
           # run. Anything else is no proof.
           tested_by_pr() {
-            local commit tree prhead runs run
+            local commit tree parent prhead runs run
             commit=$(gh api "repos/$REPO/commits/$head") || return 1
             tree=$(printf '%s' "$commit" | jq -r '.commit.tree.sha // empty')
+            parent=$(printf '%s' "$commit" | jq -r '.parents[0].sha // empty')
             prhead=$(printf '%s' "$commit" | jq -r 'if (.parents | length) == 2 then .parents[1].sha else empty end')
-            if [ -z "$tree" ] || [ -z "$prhead" ]; then return 1; fi
-            runs=$(gh api "repos/$REPO/actions/artifacts?name=tested-tree-$tree&per_page=100" \
+            if [ -z "$tree" ] || [ -z "$parent" ] || [ -z "$prhead" ]; then return 1; fi
+            runs=$(gh api "repos/$REPO/actions/artifacts?name=tested-tree-$tree-$parent&per_page=100" \
               | PRHEAD="$prhead" jq -r '.artifacts[] | select(.expired | not) | .workflow_run | select(.head_sha == $ENV.PRHEAD) | .id') || return 1
             for run in $(printf '%s\n' "$runs" | sort -u); do
               gh api "repos/$REPO/actions/runs/$run" \
