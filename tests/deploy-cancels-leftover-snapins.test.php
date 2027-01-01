@@ -836,6 +836,24 @@ check('the refused deploy cancels nothing', 0 === updateCount(), $fails, $checks
 check('the refused deploy writes no task row', 0 === count(taskRows($inserts)), $fails, $checks);
 $error = taskHost($capture, false, true);
 check('a capture does not read the image scripts (got: ' . $error . ')', '' === $error, $fails, $checks);
+
+// A join of an archived multicast session runs the scripts too, and is checked
+// before the queued snapins are canceled.
+$session = (new \FOG\Items\MulticastSession())
+    ->set('id', 5)
+    ->set('image', 7)
+    ->set('archiveGeneration', 1);
+$inserts = [];
+$updates = [];
+$error = '';
+try {
+    (new Host(1))->createImagePackage($multicast, 'Task', false, false, false, false, 'tester', '', $session);
+} catch (\Exception $e) {
+    $error = $e->getMessage();
+}
+check('an archived join with a missing image script is refused (got: ' . $error . ')', false !== strpos($error, 'gone.sh'), $fails, $checks);
+check('the refused archived join cancels nothing', 0 === updateCount(), $fails, $checks);
+check('the refused archived join writes no task row', 0 === count(taskRows($inserts)), $fails, $checks);
 $GLOBALS['scriptRows'] = [];
 $GLOBALS['leftoverOn'] = false;
 

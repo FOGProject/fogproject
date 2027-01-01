@@ -3430,9 +3430,10 @@
 "id": {"format":"int64","type":"integer"},
 "name": {"type":"string"},
 "scripts": {"items":{"type":"string"},"type":"array"},
-"stale": {"type":"boolean"}
+"stale": {"type":"boolean"},
+"unused": {"type":"boolean"}
 },
-"required": ["id","name","scripts","stale"],
+"required": ["id","name","scripts","stale","unused"],
 "type": "object"
 },
 "ImagePostDownloadScriptReplace": {

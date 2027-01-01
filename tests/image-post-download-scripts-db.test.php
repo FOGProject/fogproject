@@ -31,12 +31,12 @@ use FOG\Util\ImagePostDownloadScripts as Scripts;
 require_once __DIR__ . '/lib/api-write-safety-db.php';
 
 /**
- * Storage group 3. Typed as object: the StorageGroup stubs of other tests hide
- * the real class from PHPStan.
+ * Storage group 3, or a new one with ID 0. Typed as object: the StorageGroup
+ * stubs of other tests hide the real class from PHPStan.
  */
-function imageScriptsSpareGroup(): object
+function imageScriptsSpareGroup(int $id = 3): object
 {
-    return new StorageGroup(3);
+    return new StorageGroup($id);
 }
 
 if ('1' === getenv('SNAP_CHILD')) {
@@ -211,6 +211,36 @@ $t->check('a disabled stale row refuses no task', null === Scripts::snapshot(new
 $replace([]);
 $t->check('a stale row can be removed', [] === $rows(1));
 
+// Group 3 has its own copy and does not have image 1.
+$pdo->exec("INSERT INTO `imagePostDownloadScripts` VALUES (1, 3, 'b.sh', 1, 1)");
+$current = $view();
+$groups = array_column($current['groups'], null, 'id');
+$t->check(
+    'a group the image does not use is marked, with no script to add',
+    true === $current['editable'] && !empty($groups[3]['unused']) && [] === $groups[3]['scripts']
+    && false === $groups[3]['stale'] && false === $groups[1]['unused']
+);
+$e = $thrown(static function () use ($replace, $row) {
+    $replace([$row(3, 'b.sh', 1, true)]);
+});
+$t->check(
+    'a row of an unused group cannot be kept, and the refusal says so',
+    $e && 422 === $e->getCode() && false !== strpos($e->getMessage(), 'does not use storage group 3')
+);
+$replace([]);
+$t->check('a row of an unused group can be removed', [] === $rows(1));
+
+// A missing script is a refusal, not a server fault.
+$pdo->exec("INSERT INTO `imagePostDownloadScripts` VALUES (1, 1, 'gone.sh', 1, 1)");
+$e = $thrown(static function () {
+    Scripts::snapshot(new Image(1));
+});
+$t->check(
+    'a missing script is a DeployRefused',
+    $e instanceof DeployRefused && 409 === $e->getCode() && false !== strpos($e->getMessage(), 'gone.sh')
+);
+$pdo->exec('DELETE FROM `imagePostDownloadScripts` WHERE `imageID` = 1');
+
 // A queued plan that no longer matches the group is a refusal.
 $plan = json_encode(['imageId' => 1, 'groups' => [2 => 2], 'lists' => [2 => ['a.sh']]]);
 $task = (new Task())->set('imageID', 1)->set('imageScriptPlan', $plan);
@@ -247,6 +277,24 @@ $hidden['storagegroup'] = 0;
 $add();
 $t->check('an editor adds the image to the group', 1 === $linked());
 
+// A new storage group that starts with the image asks for the same.
+$create = static function () {
+    imageScriptsSpareGroup(0)->set('name', 'new')->set('images', [2])->save();
+};
+$created = static function () use ($pdo) {
+    return (int)$pdo->query(
+        'SELECT COUNT(*) FROM `nfsGroups` INNER JOIN `imageGroupAssoc` ON `igaStorageGroupID` = `ngID`'
+        . " WHERE `ngName` = 'new' AND `igaImageID` = 2"
+    )->fetchColumn();
+};
+$groupAdmin = ['storagegroup.view', 'storagegroup.create', 'storagegroup.edit'];
+$as(array_merge(['image.view', 'image.edit'], $groupAdmin));
+$e = $thrown($create);
+$t->check('a new group with the image needs postdownload.edit', null !== $e && 0 === $created());
+$as(array_merge($editor, $groupAdmin));
+$e = $thrown($create);
+$t->check('an editor creates a group with the image' . ($e ? ': ' . $e->getMessage() : ''), null === $e && 1 === $created());
+
 // The delete protection.
 $refusal = static function () use ($thrown) {
     $e = $thrown(static function () {
@@ -262,12 +310,18 @@ $thrown(static function () use (&$deleted) {
     });
 });
 $t->check('an assigned script is not deleted', false === $deleted);
+$as(['postdownload.edit']);
+$message = $refusal();
+$t->check('without image.view no image is named', '' !== $message && false === strpos($message, 'win-b'));
+$as($editor);
 $hidden['image'] = 2;
 $message = $refusal();
 $t->check('an image outside the scope is not named', '' !== $message && false === strpos($message, 'win-b'));
 $hidden['image'] = 0;
 
-// Recently Deleted keeps the assignment, and a restore brings it back.
+// Recently Deleted keeps the assignment, and a restore brings it back. Group
+// 2 is stale, so its rows come back unchanged and unchecked.
+$pdo->exec("INSERT INTO `imagePostDownloadScripts` VALUES (2, 2, 'a.sh', 1, 1), (2, 2, 'gone.sh', 2, 0)");
 $as(['*']);
 $t->check('the image is deleted', (bool)(new Image(2))->destroy() && [] === $rows(2));
 $bin = (int)$pdo->query("SELECT `doID` FROM `deletedObjects` WHERE `doType` = 'image'")->fetchColumn();
@@ -288,11 +342,19 @@ $e = $thrown(static function () use ($bin) {
 $t->check('a restore needs postdownload.edit', null !== $e && [] === $rows(2));
 $as(['*']);
 RecycleBin::changeGeneric($bin, true, 'image');
-$t->check('the restore brings the assignment back', ['1:a.sh:1'] === $rows(2));
+$t->check(
+    'the restore brings the assignments back, the stale ones unchanged',
+    ['1:a.sh:1', '2:a.sh:1', '2:gone.sh:0'] === $rows(2)
+);
 $t->check(
     'the restore drops the archived reference',
     0 === (int)$pdo->query('SELECT COUNT(*) FROM `deletedImagePostDownloadScriptRefs`')->fetchColumn()
 );
+$e = $thrown(static function () {
+    Scripts::snapshot(new Image(2));
+});
+$t->check('a deploy of the restored image stays refused', $e instanceof DeployRefused);
+$pdo->exec('DELETE FROM `imagePostDownloadScripts` WHERE `imageID` = 2 AND `ownerGroupID` = 2');
 
 // The API. Image 1 holds one stale enabled row again.
 $pdo->exec("INSERT INTO `imagePostDownloadScripts` VALUES (1, 2, 'a.sh', 1, 1)");
@@ -333,5 +395,19 @@ $t->check(
     'a site user is auth.forbidden (' . $code($r) . ')',
     '403 auth.forbidden' === $code($r) && ['2:a.sh:1'] === $rows(1)
 );
+
+// Adding an image to a group has no all-sites rule: a site user with
+// postdownload.edit can do it.
+$pdo->exec('DELETE FROM `imageGroupAssoc` WHERE `igaImageID` = 2 AND `igaStorageGroupID` = 3');
+$admin = ['storagegroup.view', 'storagegroup.edit'];
+$as(array_merge(['image.view', 'image.edit'], $admin));
+// The parent read "no sites" before the site was made.
+FogTestHarness::setStatic('SiteScope', '_sitesInUse', null);
+$t->check('the user is site limited', null !== \FOG\Auth\Authorization::scopedSiteWhere('sites.siteID'));
+$e = $thrown($add);
+$t->check('a site user adds no image to a group without postdownload.edit', null !== $e && 0 === $linked());
+$as(array_merge($editor, $admin));
+$e = $thrown($add);
+$t->check('a site user with postdownload.edit adds it' . ($e ? ': ' . $e->getMessage() : ''), null === $e && 1 === $linked());
 
 $t->finish();

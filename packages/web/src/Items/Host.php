@@ -3260,11 +3260,15 @@ class Host extends FOGController
                         StoragePaths::assertDeployableFrom($Image, ...$target['limit']);
                     }
                     ImagingEngine::assertWimMedia($Image);
-                    // Task::save() checks the image scripts too, but that is
-                    // after the queued snapins are canceled.
-                    if (!$isCapture && ImagingEngine::WIM !== $Image->get('engine')) {
-                        \FOG\Util\ImagePostDownloadScripts::snapshot($Image);
-                    }
+                }
+                // Task::save() checks the image scripts too, but that is after
+                // the queued snapins are canceled. An archived deploy runs the
+                // scripts whatever the engine of the image is now.
+                if (!$isCapture
+                    && (null !== $archiveGeneration || null !== $multicastGeneration || $archivedJoin
+                    || ImagingEngine::WIM !== $Image->get('engine'))
+                ) {
+                    \FOG\Util\ImagePostDownloadScripts::snapshot($Image);
                 }
                 // A picked image leaves the host alone: its assigned image
                 // is not changed in memory, so there is nothing to restore

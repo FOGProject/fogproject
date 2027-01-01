@@ -2423,6 +2423,13 @@ class ImageManagement extends FOGPage
                 }
                 echo '</div>';
             }
+            if ($group['unused']) {
+                echo '<div class="alert alert-warning" role="alert">'
+                    . ($view['editable']
+                        ? _('This image does not use this storage group. Set the order to zero to remove its assignments before you save.')
+                        : _('This image does not use this storage group.'))
+                    . '</div>';
+            }
             foreach ($names as $name) {
                 $entry = $entries[$name] ?? ['position' => 0, 'enabled' => false];
                 echo '<div class="row py-1 align-items-center" data-script="' . \Initiator::e($name)

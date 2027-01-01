@@ -3883,6 +3883,19 @@ class IpxeBootMenu extends BootMenuBase
         $mac = self::$Host->isValid()
             ? (string) self::$Host->get('mac')
             : (string) (self::$requestMacs[0] ?? self::$postedMacs[0] ?? '');
+        // Task::save() in BootToken::issue() refuses image scripts that cannot
+        // run, but issue() gives no reason back. A storage node has no script
+        // store, so there the main server alone decides.
+        if (!NodeWrites::active()
+            && (null !== $archive || ImagingEngine::WIM !== $Image->get('engine'))
+        ) {
+            try {
+                \FOG\Util\ImagePostDownloadScripts::snapshot($Image);
+            } catch (DeployRefused $e) {
+                $this->_printDeployRefused($e->getMessage());
+                return false;
+            }
+        }
         // A false tasking is a real hostless Task found by a single-use
         // boot token, so FOS can report progress for it (forum 18086). It
         // comes before _printTasking() because that call may end the

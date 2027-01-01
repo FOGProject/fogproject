@@ -90,19 +90,16 @@ final class ImagePostDownloadScripts extends FOGBase
         Authorization::assertApiObjectScope('image', (int)$image->get('id'));
         $rows = self::assignments((int)$image->get('id'));
         $placement = self::owners($image);
-        $owners = array_values(array_unique(array_merge(
-            $placement,
-            array_map('intval', array_column($rows, 'ownerGroupID'))
-        )));
+        $rowOwners = array_values(array_unique(array_map('intval', array_column($rows, 'ownerGroupID'))));
+        $owners = array_values(array_unique(array_merge($placement, $rowOwners)));
         sort($owners, SORT_NUMERIC);
         // An owner that now uses another group's copy is stale. Its rows
         // stay on the image, so an editor must still see and remove them.
-        $stale = array_values(array_filter(
-            array_unique(array_map('intval', array_column($rows, 'ownerGroupID'))),
-            static function (int $owner): bool {
-                return FosScriptStore::effectiveGroup($owner, 'postdownload') !== $owner;
-            }
-        ));
+        $stale = array_values(array_filter($rowOwners, static function (int $owner): bool {
+            return self::isStale($owner);
+        }));
+        // An owner that serves no group of the image now, and is not stale.
+        $unused = array_values(array_diff($rowOwners, $placement, $stale));
         $visible = array_filter(
             array_intersect($owners, array_merge(StorageScripts::picker('postdownload')['allowed'], $stale)),
             static function (int $owner): bool {
@@ -121,10 +118,12 @@ final class ImagePostDownloadScripts extends FOGBase
             $groups[$owner] = [
                 'id' => $owner,
                 'name' => (string)$group->get('name'),
-                'scripts' => $canEdit && !in_array($owner, $stale, true) && StorageScripts::isImported($owner)
+                'scripts' => $canEdit && !in_array($owner, $stale, true) && !in_array($owner, $unused, true)
+                    && StorageScripts::isImported($owner)
                     ? array_values(array_diff(FosScriptStore::topNames($owner, 'postdownload'), ['fog.postdownload']))
                     : [],
                 'stale' => in_array($owner, $stale, true),
+                'unused' => in_array($owner, $unused, true),
             ];
         }
         $rows = array_values(array_filter($rows, static function (array $row) use ($groups): bool {
@@ -180,6 +179,10 @@ final class ImagePostDownloadScripts extends FOGBase
             $stale = array_column(array_filter($view['groups'], static function (array $group): bool {
                 return $group['stale'];
             }), 'id');
+            // The rows of an owner that the image no longer uses can only be removed.
+            $unused = array_column(array_filter($view['groups'], static function (array $group): bool {
+                return $group['unused'];
+            }), 'id');
             $held = [];
             foreach ($view['assignments'] as $entry) {
                 if (in_array($entry['ownerGroupId'], $stale, true)) {
@@ -196,6 +199,12 @@ final class ImagePostDownloadScripts extends FOGBase
                 $name = $row['scriptName'] ?? null;
                 $position = $row['position'] ?? null;
                 $enabled = $row['enabled'] ?? null;
+                if (in_array($owner, $unused, true)) {
+                    throw new \RuntimeException(
+                        sprintf(_('This image does not use storage group %d. Remove its assignments.'), $owner),
+                        422
+                    );
+                }
                 if (!is_int($owner) || (!in_array($owner, $owners, true) && !in_array($owner, $stale, true))
                     || !is_string($name) || !StorageScripts::validName($name) || 'fog.postdownload' === $name
                     || !is_int($position) || $position < 1 || $position > 1000 || !is_bool($enabled)
@@ -292,16 +301,19 @@ final class ImagePostDownloadScripts extends FOGBase
         if (!$live && !$deleted) {
             return;
         }
-        // Only an image in the caller's scope is named.
+        // Only an image in the caller's scope is named, and only to a caller
+        // who may see images.
         $names = [];
-        foreach ($live as $row) {
-            if (Authorization::objectInScope('image', (int)$row['id'])) {
-                $names[] = (string)$row['name'];
+        if (Authorization::can('image.view')) {
+            foreach ($live as $row) {
+                if (Authorization::objectInScope('image', (int)$row['id'])) {
+                    $names[] = (string)$row['name'];
+                }
             }
-        }
-        foreach ($deleted as $row) {
-            if (Authorization::archivedObjectInScope('image', (int)$row['id'], [])) {
-                $names[] = sprintf(_('%s (in Recently Deleted)'), $row['name']);
+            foreach ($deleted as $row) {
+                if (Authorization::archivedObjectInScope('image', (int)$row['id'], [])) {
+                    $names[] = sprintf(_('%s (in Recently Deleted)'), $row['name']);
+                }
             }
         }
         if (!$names) {
@@ -366,12 +378,26 @@ final class ImagePostDownloadScripts extends FOGBase
         self::lockOwners($owners);
         foreach ($rows as $row) {
             $owner = (int)$row['ownerGroupID'];
-            StorageScripts::requireGroup('postdownload', $owner);
             $name = (string)$row['scriptName'];
-            self::assertAvailable($owner, $owner, [$name]);
+            // A stale row comes back as it was: these checks cannot pass for
+            // it. A deploy stays refused until someone removes it.
+            if (!self::isStale($owner)) {
+                StorageScripts::requireGroup('postdownload', $owner);
+                self::assertAvailable($owner, $owner, [$name]);
+            }
             self::insert($imageID, $owner, $name, (int)$row['position'], (bool)$row['enabled']);
         }
-        self::snapshot(new Image($imageID));
+        self::snapshot(new Image($imageID), true);
+    }
+
+    /**
+     * Whether a script owner now uses the scripts of another storage group.
+     *
+     * @return bool
+     */
+    private static function isStale(int $owner): bool
+    {
+        return FosScriptStore::effectiveGroup($owner, 'postdownload') !== $owner;
     }
 
     /**
@@ -429,11 +455,20 @@ final class ImagePostDownloadScripts extends FOGBase
     /**
      * Freeze references without reading their content or recording a hash.
      *
+     * @param bool $skipStale leave stale rows out instead of refusing them
+     *
+     * @throws DeployRefused when the assigned scripts cannot run
+     *
      * @return string|null
      */
-    public static function snapshot(Image $image): ?string
+    public static function snapshot(Image $image, bool $skipStale = false): ?string
     {
         $rows = self::assignments((int)$image->get('id'));
+        if ($skipStale) {
+            $rows = array_values(array_filter($rows, static function (array $row): bool {
+                return !self::isStale((int)$row['ownerGroupID']);
+            }));
+        }
         if (!array_filter($rows, static function (array $row): bool {
             return (bool)$row['enabled'];
         })) {
@@ -450,7 +485,7 @@ final class ImagePostDownloadScripts extends FOGBase
         // A group that now uses another group's copy would leave its enabled
         // scripts out of every list, and the deploy would run nothing.
         foreach ($lists as $owner => $names) {
-            if ($names && FosScriptStore::effectiveGroup($owner, 'postdownload') !== $owner) {
+            if ($names && self::isStale($owner)) {
                 throw new DeployRefused(
                     sprintf(
                         _('The image has enabled post-download scripts for storage group %d, which now uses the scripts of another storage group. Remove them on the Scripts tab of the image.'),
@@ -462,14 +497,22 @@ final class ImagePostDownloadScripts extends FOGBase
         }
         $groups = self::owners($image);
         if (!$groups) {
-            throw new \RuntimeException(_('The image with post-download scripts has no deployment storage group.'), 409);
+            throw new DeployRefused(
+                _('The image with post-download scripts has no deployment storage group.'),
+                HTTPResponseCodes::HTTP_CONFLICT
+            );
         }
         foreach ($groups as $group => $owner) {
             // An independent owner can have no assignments. Keep that empty
             // list with the task so a later remap cannot turn it into a script run.
             $lists[$owner] = $lists[$owner] ?? [];
             if ($lists[$owner]) {
-                self::assertAvailable($owner, $group, $lists[$owner]);
+                try {
+                    self::assertAvailable($owner, $group, $lists[$owner]);
+                } catch (\RuntimeException $error) {
+                    // The task paths answer a DeployRefused as a refusal.
+                    throw new DeployRefused($error->getMessage(), HTTPResponseCodes::HTTP_CONFLICT, $error);
+                }
             }
         }
         return json_encode(

@@ -1443,6 +1443,14 @@ $checks = [
         'expectLine' => [' hostless=1 fogtoken=fixedtoken0123456789abcdef'],
         'refuteLine' => ['must be registered', 'Fatal error'],
     ],
+    // #4608: the reason the image scripts cannot run is on screen, and no task
+    // is asked for.
+    'a false tasking prints why the image scripts cannot run' => [
+        'scenario' => $scenarios['falsetasking-pending-host']
+            + ['imageScriptRefusal' => 'Required image script gone.sh is unavailable'],
+        'expectLine' => ['echo Required image script gone.sh is unavailable', '#boottoken []'],
+        'refuteLine' => ['fogtoken=', 'type=down', 'require a deploy task', 'Fatal error'],
+    ],
     'qihost issues a token for a pending host the menu shows it to' => [
         'scenario' => array_merge(
             $qihost,

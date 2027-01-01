@@ -2353,9 +2353,20 @@ class BootToken
 /** Image assignment state for tokenless boots in the boot-menu fixture. */
 class ImagePostDownloadScriptsStub
 {
+    /** @var string|null why snapshot() refuses a deploy */
+    public static $refusal = null;
+
     public static function hasEnabled(int $imageID): bool
     {
         return false;
+    }
+
+    public static function snapshot($image): ?string
+    {
+        if (null !== self::$refusal) {
+            throw new \FOG\Exception\DeployRefused(self::$refusal);
+        }
+        return null;
     }
 }
 class_alias(ImagePostDownloadScriptsStub::class, 'FOG\\Util\\ImagePostDownloadScripts');

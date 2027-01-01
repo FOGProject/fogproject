@@ -2162,7 +2162,8 @@ final class V2OpenAPI extends FOGBase
                 'name' => ['type' => 'string'],
                 'scripts' => ['type' => 'array', 'items' => ['type' => 'string']],
                 'stale' => ['type' => 'boolean', 'description' => 'true when this storage group now uses the scripts of another storage group. Its assignments can only be removed or stay disabled.'],
-            ], ['id', 'name', 'scripts', 'stale']),
+                'unused' => ['type' => 'boolean', 'description' => 'true when the image does not use this storage group. Its assignments can only be removed.'],
+            ], ['id', 'name', 'scripts', 'stale', 'unused']),
             'ImagePostDownloadScripts' => self::_object([
                 'assignments' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/ImagePostDownloadScript']],
                 'groups' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/ImagePostDownloadScriptOwner']],
