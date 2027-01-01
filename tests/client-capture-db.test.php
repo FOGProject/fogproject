@@ -2,11 +2,16 @@
 /** Capture confirmation, native image/task persistence, and scope. */
 
 use FOG\Boot\ClientCapture;
+use FOG\Boot\IpxeBootMenu;
+use FOG\Items\BootPin;
 use FOG\Items\Host;
 use FOG\Items\Image;
+use FOG\Items\Task;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Items\User;
+use FOG\TaskHandling\TaskError;
+use FOG\Util\ImagingEngine;
 
 if (!getenv('FOG_TEST_DSN')) {
     echo "SKIP: FOG_TEST_DSN not set\n";
@@ -76,6 +81,8 @@ foreach ([
     "INSERT INTO imagePartitionTypes (imagePartitionTypeID,imagePartitionTypeName,imagePartitionTypeValue)"
         . " VALUES (1,'Everything','all')",
     "INSERT INTO taskTypes (ttID,ttName,ttIcon,ttType,ttIsAccess) VALUES (2,'Capture','capture','up','host')",
+    "INSERT INTO taskStates (tsID,tsName) VALUES (6,'Failed')",
+    "INSERT INTO globalSettings (settingKey,settingValue) VALUES ('FOG_IMAGE_LIST_MENU','1')",
     "INSERT INTO images (imageID,imageName,imageDesc,imagePath,imageTypeID,imagePartitionTypeID,imageOSID)"
         . " VALUES (1,'Assigned','Original','assigned',1,1,50),(2,'Selected','Keep this','selected',1,1,50)",
     "INSERT INTO imageGroupAssoc (igaImageID,igaStorageGroupID,igaPrimary) VALUES (1,1,1),(2,1,1)",
@@ -189,7 +196,43 @@ $checks->check('new image, description and capture task commit together exactly 
     && (int)$pdo->query("SELECT imageDetectOS FROM images WHERE imageName = 'Fresh image'")->fetchColumn() === 1
     && $pdo->query("SELECT imageOSID FROM images WHERE imageName = 'Fresh image'")->fetchColumn() === null
     && $hostID() === 1);
-$pdo->exec('UPDATE tasks SET taskStateID = ' . (int)TaskState::getCompleteState());
+$freshTaskID = (int)($result['task'] ?? 0);
+$freshImageID = (int)$pdo->query("SELECT imageID FROM images WHERE imageName = 'Fresh image'")->fetchColumn();
+$freshImage = new Image($freshImageID);
+$checks->check('an unpopulated definition is awaiting data and cannot be deployed',
+    (int)$freshImage->get('dataState') === ImagingEngine::DATA_AWAITING
+    && (int)$freshImage->get('generation') === 0
+    && ImagingEngine::dataRefusal($freshImage, false) !== ''
+    && ImagingEngine::dataRefusal($freshImage, true) === ''
+    && $refused(static fn () => BootPin::issueForImage($freshImageID, 1)));
+
+$menu = (new \ReflectionClass(IpxeBootMenu::class))->newInstanceWithoutConstructor();
+FogTestHarness::setStatic('FOGBase', 'Host', new Host(1));
+ob_start();
+try {
+    $menu->printImageList(1);
+    $deployMenu = (string)ob_get_contents();
+} finally {
+    ob_end_clean();
+}
+$checks->check('the PXE deploy menu lists a configured image but hides the empty definition',
+    strpos($deployMenu, 'item image1 Assigned (1)') !== false
+    && strpos($deployMenu, 'item image' . $freshImageID . ' ') === false);
+
+// This is the transition the native error endpoint uses when FOS reports cancel.
+$markFailed = new \ReflectionMethod(TaskError::class, '_markFailed');
+if (PHP_VERSION_ID < 80100) {
+    $markFailed->setAccessible(true);
+}
+$checks->check('the FOS failure releases the host while retaining the empty definition and receipt',
+    true === $markFailed->invoke(null, new Task($freshTaskID))
+    && (int)(new Task($freshTaskID))->get('stateID') === TaskState::getFailedState()
+    && !(new Host(1))->get('task')->isValid()
+    && ClientCapture::confirm(new Host(1), $user, $token, 'confirm') === $result
+    && (int)(new Image($freshImageID))->get('dataState') === ImagingEngine::DATA_AWAITING
+    && $pdo->query("SELECT imageOSID FROM images WHERE imageName = 'Fresh image'")->fetchColumn() === null
+    && $hostID() === 1
+    && (int)(new Image(2))->get('generation') === 1);
 foreach (['Fresh image', 'Fresh + image'] as $name) {
     $duplicate = ClientCapture::draftImage($name, '', 50, 1, $user);
     $token = ClientCapture::prepare(new Host(1), $user, ClientCapture::selection($duplicate, 1));
@@ -203,5 +246,18 @@ $pdo->exec('DELETE FROM taskTypes WHERE ttID = ' . TaskType::CAPTURE);
 $checks->check('a failed task rolls back the newly inserted image',
     $refused(static fn () => ClientCapture::confirm(new Host(1), $user, $token, 'confirm'))
     && $count('images') === 3 && $count('tasks') === 2);
+
+$pdo->exec("INSERT INTO taskTypes (ttID,ttName,ttIcon,ttType,ttIsAccess) VALUES (2,'Capture','capture','up','host')");
+$retry = ClientCapture::prepare(new Host(1), $user, ClientCapture::selection(new Image($freshImageID)));
+ClientCapture::confirm(new Host(1), $user, $retry, 'confirm');
+$retried = ClientCapture::confirm(new Host(1), $user, $retry, 'overwrite');
+$retryTaskID = (int)($retried['task'] ?? 0);
+$checks->check('a new confirmation retries the same definition without assigning it to the host',
+    $retryTaskID > 0 && $retryTaskID !== $freshTaskID
+    && (int)(new Task($retryTaskID))->get('imageID') === $freshImageID
+    && $count('images') === 3 && $count('tasks') === 3 && $hostID() === 1);
+$checks->check('repeating the old failure cannot end the new capture',
+    false === $markFailed->invoke(null, new Task($freshTaskID))
+    && (int)(new Host(1))->get('task')->get('id') === $retryTaskID);
 
 $checks->finish();

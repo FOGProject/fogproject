@@ -4572,20 +4572,18 @@ class IpxeBootMenu extends BootMenuBase
                 'image',
                 $imgFind
             );
-            // Only the images the account may deploy, by the same rule
-            // setTasking() refuses with. scopedObjectIDs() does not read
-            // OBJECT_SCOPE_CHECK, so it could list an image the deploy then
-            // refuses.
-            if (null !== $userID) {
-                $Images = array_values(
-                    array_filter(
-                        (array)$Images,
-                        function ($Image) use ($userID) {
-                            return BootPin::imageInScope((int)$Image->id, $userID);
-                        }
-                    )
-                );
-            }
+            $Images = array_values(array_filter((array)$Images, static function ($Image) use ($userID) {
+                // A new OS-detecting image can still be awaiting its first capture.
+                // Keep definitions with a configured OS or known generation so
+                // their existing archive selection and refusal rules still apply.
+                if ((int)($Image->dataState ?? 0) === ImagingEngine::DATA_AWAITING
+                    && !(int)($Image->osID ?? 0) && !(int)($Image->generation ?? 0)
+                ) {
+                    return false;
+                }
+                // Use the same scope check as setTasking(), including plugin hooks.
+                return null === $userID || BootPin::imageInScope((int)$Image->id, $userID);
+            }));
         }
         if (!$Images) {
             $this->_say(
