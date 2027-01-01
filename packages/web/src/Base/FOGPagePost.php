@@ -106,6 +106,9 @@ trait FOGPagePost
      */
     protected static function pageWriteFault(\Exception $e, string $text, string $label): \Exception
     {
+        if ($e instanceof ServerFault) {
+            return $e;
+        }
         $router = self::_routerError($e->getMessage());
         if (null !== $router && '' === $router[1]) {
             return $e;
@@ -551,7 +554,8 @@ trait FOGPagePost
             $database = self::_databaseCause($cause);
             if (null !== $database) {
                 Problem::logOnce($database, 'page');
-                $safe = $cause instanceof ServerFault || $error !== $cause->getMessage();
+                $safe = $error !== $database->getMessage()
+                    && ($cause instanceof ServerFault || $error !== $cause->getMessage());
                 $code = $cause instanceof ServerFault && 500 === $status ? 'server.internal' : 'server.database';
                 return [$safe ? $error : Problem::genericText(), $code];
             }
@@ -589,13 +593,16 @@ trait FOGPagePost
      */
     private static function _routerError($message)
     {
-        $status = Problem::thrownStatus($message);
-        if (null === $status) {
+        $thrown = Problem::thrownError($message);
+        if (null === $thrown) {
             return null;
         }
+        list($status, $code) = $thrown;
         $body = json_decode($message, true);
         $isBody = is_array($body) && is_string($body['error'] ?? null);
-        $code = $isBody && is_string($body['code'] ?? null) ? $body['code'] : '';
+        if ('' === $code && $isBody && is_string($body['code'] ?? null)) {
+            $code = $body['code'];
+        }
         if (502 === $status || 503 === $status) {
             Problem::logOnce($message);
             $registered = ProblemCode::lookup($code);
@@ -669,7 +676,8 @@ trait FOGPagePost
             $problem = '';
         } else {
             $status = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
-            list($error, $problem) = self::_pageError(Problem::genericText(), $status, $e);
+            list($error) = self::_pageError(Problem::genericText(), $status, $e);
+            $problem = 'server.internal';
         }
         try {
             if (self::$DB instanceof PDODB) {

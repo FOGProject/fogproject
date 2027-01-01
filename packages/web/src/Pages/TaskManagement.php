@@ -1613,8 +1613,10 @@ class TaskManagement extends FOGPage
                 [
                     'error' => $error,
                     'title' => _('Retry Failed')
-                ]
+                ],
+                JSON_INVALID_UTF8_SUBSTITUTE
             );
+            $msg = self::formatErrorResponse((string)$msg, $code, $e);
         }
         $this->jsonSend($code, $msg);
     }

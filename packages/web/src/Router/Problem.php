@@ -82,7 +82,7 @@ class Problem
      */
     private static $_logged = [];
     /**
-     * The status of answers the router threw, keyed by their message.
+     * The status and known problem code of thrown answers, keyed by message.
      *
      * @var array
      */
@@ -263,23 +263,24 @@ class Problem
      *
      * @param int    $status  The status of the answer.
      * @param string $message The message of the exception.
+     * @param string $code    The problem code, when known by the caller.
      *
      * @return void
      */
-    public static function noteThrown(int $status, string $message): void
+    public static function noteThrown(int $status, string $message, string $code = ''): void
     {
         if ($status >= 400 && 'cli' !== PHP_SAPI) {
-            self::$_thrown[$message] = $status;
+            self::$_thrown[$message] = [$status, $code];
         }
     }
     /**
-     * The status associated with a message from the router.
+     * The status and type associated with a trusted failure message.
      *
      * @param string $message The message of the exception.
      *
-     * @return int|null
+     * @return array{int, string}|null
      */
-    public static function thrownStatus(string $message): ?int
+    public static function thrownError(string $message): ?array
     {
         return self::$_thrown[$message] ?? null;
     }
@@ -500,7 +501,7 @@ class Problem
                 '%s: %s at %s:%d' . "\n" . '%s',
                 // Log text, so the short name (ADR 0013); the file and line
                 // that follow say where it came from.
-                \FOG\Base\FOGBase::shortName($what),
+                \FOG\Base\FOGBase::logText(\FOG\Base\FOGBase::shortName($what)),
                 \FOG\Base\FOGBase::faultText($what->getMessage()),
                 \FOG\Base\FOGBase::logText($what->getFile()),
                 $what->getLine(),
@@ -534,9 +535,9 @@ class Problem
                 isset($frame['file'])
                     ? \FOG\Base\FOGBase::logText($frame['file']) . '(' . (int)($frame['line'] ?? 0) . ')'
                     : '[internal function]',
-                (string)($frame['class'] ?? ''),
+                \FOG\Base\FOGBase::logText((string)($frame['class'] ?? '')),
                 (string)($frame['type'] ?? ''),
-                $frame['function']
+                \FOG\Base\FOGBase::logText($frame['function'])
             );
         }
         $lines[] = '#' . count($lines) . ' {main}';

@@ -2130,7 +2130,7 @@ abstract class FOGBase
         if ($info) {
             $fault->errorInfo = (array)$info;
         }
-        Problem::noteThrown(HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, $fault->getMessage());
+        Problem::noteThrown(HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, $fault->getMessage(), 'server.database');
 
         return $fault;
     }
