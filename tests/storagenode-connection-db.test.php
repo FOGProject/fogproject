@@ -246,4 +246,15 @@ foreach (['external' => ['isExternal' => '1'], 'own' => []] as $kind => $fields)
         ('own' === $kind) === (false !== strpos((string)($editBody['warning'] ?? ''), $needle)));
 }
 
+// A page that was open while another user changed the path (#4714).
+$pdo->exec("UPDATE nfsGroupMembers SET ngmRootPath = '/images' WHERE ngmID = 1");
+$base = efdBaseline(SncPage::class, 'storagenode');
+$pdo->exec("UPDATE nfsGroupMembers SET ngmRootPath = '/images-own' WHERE ngmID = 1");
+efdPost(SncPage::class, 'storagenode', 'storagenode-general',
+    ['storagenode' => 'success', 'description' => 'from an old page', 'path' => '/images', 'fog_base' => json_encode($base)] + $post);
+$editBody = (array)json_decode((string)$GLOBALS['efd_last_body'], true);
+$t->check('edit: an old page keeps the new path: ' . $GLOBALS['efd_last_body'],
+    '/images-own' === $pdo->query('SELECT ngmRootPath FROM nfsGroupMembers WHERE ngmID = 1')->fetchColumn());
+$t->check('edit: an old page gives no warning about the installer', false === strpos((string)($editBody['warning'] ?? ''), $needle));
+
 $t->finish();
