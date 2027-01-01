@@ -144,6 +144,10 @@ class ProblemCode extends FOGBase
                 'storage_pool.invalid' => [400, _('The request for the storage pool is not valid')],
                 'storage_pool.not_found' => [404, _('Storage pool or storage node not found')],
                 'storage_pool.conflict' => [409, _('The storage pool cannot be used or changed now')],
+                // The image stores (#4248). not_found is also a store whose
+                // storage nodes the caller cannot see.
+                'image_store.invalid' => [400, _('The request for the image store is not valid')],
+                'image_store.not_found' => [404, _('Image store not found')],
             ];
         }
 

@@ -76,6 +76,7 @@ const V2R_DECISIONS = [
         'classexport', 'classimport',
         'settingsCacheView', 'settingsCacheFlush', 'settingsCacheRefresh',
         'storagepools', 'storagepoolstate', 'storagepoolcreate', 'storagepoolupdate', 'storagepooldelete',
+        'imagestores', 'imagestore', 'imagestorerename',
     ],
 ];
 /** Files that read Problem::$strict, and how many times. ADR 0050, "How it is built". */

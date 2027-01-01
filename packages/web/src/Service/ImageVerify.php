@@ -4309,7 +4309,7 @@ class ImageVerify extends FOGService
             }
             $files = array_map('strval', array_keys((array)self::walk($folder)));
             $files = array_values(array_filter($files, static function ($file) use ($nested) {
-                return [] === $nested || null === Image::insideFolder($file, $nested);
+                return null === Image::insideFolder($file, $nested);
             }));
             foreach ($files as $file) {
                 if ($chunker->needsIndex($path, $file)) {

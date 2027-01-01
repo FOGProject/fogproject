@@ -111,6 +111,7 @@ const WIDENED = [
     'web/src/Agent/Snapins.php' => [9, false, 'the agent API, main server; markInProgress() runs through ContentEndpoint snapinStart on a node'],
     // The rules that the services, the pages and the endpoints share.
     'web/src/Util/StorePlaces.php' => [3, false, 'main server only: store() and remove() do nothing on a storage node (#4177; tests/store-id.test.php)'],
+    'web/src/Util/StoreAttachments.php' => [5, false, 'main server only: run() and attachPool() do nothing on a storage node (#4248; tests/store-attachments-db.test.php)'],
     'web/src/Util/CaptureFacts.php' => [1, false, 'record(): the FOS check-out of a capture, main server'],
     'web/src/Util/SyncNow.php' => [5, false, 'main server: nodereport.php; the replicator and the verify service of a node send the signed operation syncNow (#3848)'],
     'web/src/Util/ImageSource.php' => [8, false, 'handBack() and handBackVerified(): the replicator of the main server (checked below); promote(), landed(), revert(): the FOS check-out and the pull, main server; confirmLanding(), usePrimaryCopy(): the web UI'],
@@ -122,6 +123,8 @@ const WIDENED = [
     'web/src/Util/HardwareModelAssignment.php' => [1, false, 'the inventory reports of FOS and the agent API, main server'],
     'web/src/Util/WimImport.php' => [1, false, 'the image page and the API, main server'],
     'web/src/Util/WimEdition.php' => [2, false, 'the image page and the API, main server'],
+    'web/src/Util/ImageStores.php' => [1, false, 'edit(): the Image Stores page and the API, main server (#4248)'],
+    'web/src/Util/StoreMinimum.php' => [1, false, 'main server only: the image store and storage node pages, the API, and StoreAttachments (#4248)'],
     'web/src/Util/ImageEngineChange.php' => [4, false, 'the image page and the API, main server'],
     'web/src/Util/ImageEngineJob.php' => [10, false, 'the image page, the API and the FOGFileDeleter service, main server'],
     'web/src/Util/ImageMoveJob.php' => [3, false, 'the image page and the FOGFileDeleter service; each entry refuses a storage node or does nothing there'],
