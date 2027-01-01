@@ -19,7 +19,9 @@ $db = efdBoot('archive_restore_overview');
 $t = new FogChecks();
 $empty = ['rows' => [], 'truncated' => false];
 $t->check('Empty native record sets yield empty snapshots',
-    $empty === ImageArchiveOverview::snapshot() && $empty === ImageRestoreOverview::snapshot());
+    $empty + ['counts' => ['queued' => 0, 'completed' => 0]] === ImageArchiveOverview::snapshot()
+    && $empty + ['counts' => ['queued' => 0, 'running' => 0, 'completed' => 0, 'failed' => 0]]
+        === ImageRestoreOverview::snapshot());
 
 $db->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (10, 'First group'), (20, 'Second group')");
 $db->exec("INSERT INTO nfsGroupMembers"
@@ -67,6 +69,10 @@ $rowsFor = static function (string $operation): array {
 };
 $archive = $rowsFor('image-archive');
 $restores = $rowsFor('image-restore');
+$summary = BackgroundOperationOverview::snapshot()['summary'];
+$t->check('P1-03: diagnoses are excluded and missing archive associations retain unrestricted history',
+    ['queued' => 1, 'completed' => 2, 'running' => null, 'failed' => null] === $summary['image-archive']['counts']
+    && ['queued' => 3, 'running' => 2, 'completed' => 1, 'failed' => 1] === $summary['image-restore']['counts']);
 $t->check('Archive states and their generation, node and group come from the native records',
     'pending' === $archive[1]['status'] && ImageIntegrity::timeDisplay('2026-01-02 03:04:05') === $archive[1]['recordedAt']
     && 'archived' === $archive[2]['status'] && 'Peer node' === $archive[2]['source']
@@ -102,6 +108,11 @@ foreach ($permissions as $missing) {
 }
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => $permissions]);
 FogTestHarness::setStatic('FOGBase', 'HookManager', new class {
+    public function hasListeners($event)
+    {
+        return false;
+    }
+
     public function processEvent($event, $args = [])
     {
         $excluded = ['image' => 3, 'storagegroup' => 20, 'storagenode' => 12];
@@ -120,7 +131,8 @@ FogTestHarness::holdStorageEpochRead();
 $before = $selectCount();
 ImageArchiveOverview::snapshot();
 ImageRestoreOverview::snapshot();
-$t->check('Each archive or restore refresh uses one SELECT', 2 === $selectCount() - $before);
+$t->check('Each archive or restore refresh uses a bounded row read and one aggregate',
+    4 === $selectCount() - $before);
 
 $insertArchive = $db->prepare(
     "INSERT INTO imageArchive (iaImageID,iaGeneration,iaNodeID,iaState) VALUES (1,?,11,'archived')"
@@ -146,5 +158,8 @@ for ($generation = 5000; $generation <= 5000 + BackgroundOperationOverview::ROW_
 $t->check('Rows out of scope do not use up the limit',
     100 + BackgroundOperationOverview::ROW_LIMIT === (ImageArchiveOverview::snapshot()['rows'][0]['sourceGeneration'] ?? 0)
     && 100 + BackgroundOperationOverview::ROW_LIMIT === (ImageRestoreOverview::snapshot()['rows'][0]['sourceGeneration'] ?? 0));
+$t->check('P1-06: aggregates include the uncapped authorized population and exclude hidden identities',
+    ['queued' => 1, 'completed' => 1001] === ImageArchiveOverview::snapshot()['counts']
+    && ['queued' => 1, 'running' => 0, 'completed' => 1001, 'failed' => 0] === ImageRestoreOverview::snapshot()['counts']);
 
 $t->finish();

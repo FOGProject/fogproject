@@ -33,7 +33,8 @@ interface BackgroundOperationProvider
     /**
      * Read normalized rows within the viewer's object scopes.
      *
-     * @return array|null Rows and a truncation flag, or null on read failure.
+     * @return array|null Rows, a truncation flag and optional counts and next
+     *                    planned check, or null on read failure.
      */
     public static function snapshot(): ?array;
 }

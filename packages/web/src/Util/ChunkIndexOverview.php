@@ -130,18 +130,19 @@ class ChunkIndexOverview extends FOGBase implements BackgroundOperationProvider
      */
     private static function copies(int $limit): ?array
     {
-        $objects = [
-            'image' => '`images`.`imageID`',
-            'storagegroup' => '`nfsGroups`.`ngID`',
-            'storagenode' => '`nfsGroupMembers`.`ngmID`',
-        ];
-        $where = ['`images`.`imageEnabled` = 1'];
-        foreach ($objects as $object => $column) {
-            $scope = Authorization::scopedObjectWhere($object, $column);
-            if (null !== $scope) {
-                $where[] = '(' . $scope . ')';
-            }
+        $from = 'FROM `imageGroupAssoc` '
+            . 'JOIN `images` ON `imageID` = `igaImageID` '
+            . 'JOIN `nfsGroups` ON `ngID` = `igaStorageGroupID` '
+            . 'JOIN `nfsGroupMembers` ON `ngmGroupID` = `ngID` ';
+        $where = BackgroundOperationOverview::scope([
+            ['image', '`images`.`imageID`'],
+            ['storagegroup', '`nfsGroups`.`ngID`'],
+            ['storagenode', '`nfsGroupMembers`.`ngmID`'],
+        ], $from);
+        if (null === $where) {
+            return null;
         }
+        $where[] = '`images`.`imageEnabled` = 1';
         $rows = self::$DB->query(
             'SELECT `imageID` AS `iid`, `imageName` AS `image`, `imagePath` AS `path`, '
             . '`imageGeneration` AS `generation`, `ngName` AS `storagegroup`, '
@@ -152,10 +153,7 @@ class ChunkIndexOverview extends FOGBase implements BackgroundOperationProvider
             . '`d`.`snpPath` AS `defaultPath`, `d`.`snpFtpPath` AS `defaultFtpPath`, `d`.`snpEnabled` AS `defaultEnabled`, '
             . '`ngmIsEnabled` AS `enabled`, '
             . '`ivGeneration` AS `verifiedGeneration`, `ivState` AS `verification` '
-            . 'FROM `imageGroupAssoc` '
-            . 'JOIN `images` ON `imageID` = `igaImageID` '
-            . 'JOIN `nfsGroups` ON `ngID` = `igaStorageGroupID` '
-            . 'JOIN `nfsGroupMembers` ON `ngmGroupID` = `ngID` '
+            . $from
             . 'LEFT JOIN `imageVerifications` ON `ivImageID` = `imageID` AND `ivNodeID` = `ngmID` '
             . 'LEFT JOIN `imageOnNode` ON `ionImageID` = `imageID` AND `ionNodeID` = `ngmID` '
             . 'LEFT JOIN `storageNodePaths` `p` ON `p`.`snpID` = `ionPathID` AND `p`.`snpNodeID` = `ngmID` '

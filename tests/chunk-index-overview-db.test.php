@@ -161,6 +161,11 @@ foreach ($permissions as $missing) {
 }
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => $permissions]);
 FogTestHarness::setStatic('FOGBase', 'HookManager', new class {
+    public function hasListeners($event)
+    {
+        return false;
+    }
+
     public function processEvent($event, $args = [])
     {
         $excluded = ['image' => 2, 'storagegroup' => 20, 'storagenode' => 2];

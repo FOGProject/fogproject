@@ -658,6 +658,9 @@
         feedback = operations.find('[role="status"]'),
         operationsTable = $('#syncpath-operations-table'),
         operationsGrid = null,
+        summary = $('#syncpath-operations-summary'),
+        summaries = {},
+        visibleOperations = Object.keys(i18n.operations),
         // Does a read of the list run?
         reading = false,
         operationType = $('#syncpath-operations-type'),
@@ -731,6 +734,42 @@
         settings.oLanguage.sEmptyTable = $.escapeHtml(i18n[key]);
     }
 
+    function renderSummary() {
+        var selected = operationType.val(),
+            body = summary.find('tbody').empty();
+        Object.keys(summaries).forEach(function(operation) {
+            if (!i18n.operations[operation] || (selected && operation !== selected)) {
+                return;
+            }
+            var record = summaries[operation],
+                row = $('<tr>').appendTo(body),
+                heading = $('<th>', {scope: 'row'}).text(i18n.operations[operation].label).appendTo(row);
+            $('<div>', {'class': 'small fw-normal text-body-secondary'})
+                .text(i18n.countUnits[operation]).appendTo(heading);
+            ['queued', 'running', 'completed', 'failed'].forEach(function(key) {
+                var count = record.counts[key];
+                $('<td>').text(Number.isInteger(count) ? count : i18n.notAvailable).appendTo(row);
+            });
+            $('<td>').text(record.nextPlannedCheck || i18n.notAvailable).appendTo(row);
+        });
+        summary.prop('hidden', !body.children().length);
+    }
+
+    function setSummaries(records) {
+        summaries = records;
+        visibleOperations = Object.keys(records).filter(function(operation) {
+            return i18n.operations[operation];
+        });
+        var selected = operationType.val();
+        operationType.find('option').slice(1).remove();
+        visibleOperations.forEach(function(operation) {
+            operationType.append(new Option(i18n.operations[operation].label, operation));
+        });
+        operationType.val(visibleOperations.indexOf(selected) === -1 ? '' : selected);
+        updateStatusOptions();
+        renderSummary();
+    }
+
     function startOperations() {
         // Scoped to this table by node identity: ext.search is global. It reads
         // the data of the row, because infinite scroll draws only some rows.
@@ -758,17 +797,22 @@
                 return true;
             }
             reading = false;
-            if (!answer) {
+            if (!answer || !Array.isArray(answer.rows) || !answer.summary) {
                 operationsSay(settings, 'loadFail');
                 feedback.text('');
+                setSummaries({});
                 new $.fn.dataTable.Api(settings).clear().draw();
+                if (answer) {
+                    answer.rows = [];
+                }
                 // DataTables then skips its error report. The list reads again
                 // each minute, and a toast for each failure is too much.
                 return true;
             }
             // The page has no text for an operation that it did not get.
+            setSummaries(answer.summary);
             answer.rows = answer.rows.filter(function(row) {
-                return i18n.operations[row.operation];
+                return visibleOperations.indexOf(row.operation) !== -1;
             });
             operationsSay(settings, 'empty');
             feedback.text(answer.truncated ? i18n.truncated : '');
@@ -824,7 +868,7 @@
         var selected = operationType.val(),
             previous = statusFilter.val();
         statusFilter.find('option').slice(1).remove();
-        Object.keys(i18n.operations).forEach(function(operation) {
+        visibleOperations.forEach(function(operation) {
             if (selected && operation !== selected) {
                 return;
             }
@@ -864,6 +908,7 @@
     statusFilter.on('change', filterOperations);
     operationType.on('change', function() {
         updateStatusOptions();
+        renderSummary();
         filterOperations();
     });
     $('#syncpath-operations-tab').on('shown.bs.tab', loadOperations);

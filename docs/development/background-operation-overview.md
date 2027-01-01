@@ -40,3 +40,16 @@ same rule through `StoragePaths::offPools()`.
 Recorded phases show what a service last wrote. Confirmed activity and progress
 depend on fresh daemon telemetry and are future work. The monitor does not
 schedule operations or execute controls.
+
+The summary counts authorized native records by operation before the table
+limit. Status and text filters apply to the table. The operation selector
+also limits the summary. **Running (last reported)** describes a recorded
+phase. Completed and Failed describe applicable retained records. A supported
+bucket with no matching records shows zero. **Not available** means the
+provider has no source for that count or planned time.
+
+**Next planned check** uses the configured Image Integrity Verification cron
+plan and appears only if at least one plan-eligible image and node pair is
+visible. Cron is evaluated in the installation's time zone and the timestamp
+is rendered in the viewer's time zone. The service determines when a check
+actually starts.

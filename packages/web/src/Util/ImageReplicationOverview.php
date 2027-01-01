@@ -7,7 +7,6 @@
 
 namespace FOG\Util;
 
-use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\Image;
 use FOG\Managers\ImageCopyWaitManager;
@@ -46,18 +45,29 @@ class ImageReplicationOverview extends FOGBase implements BackgroundOperationPro
             '`target`.`ngmIsEnabled` = 1',
             '(`target`.`ngmIsMasterNode` <> 1 OR `target`.`ngmGroupID` <> `sourceGroup`.`ngID`)',
         ];
-        foreach ([
+        $from = 'FROM `images` '
+            . 'JOIN `imageGroupAssoc` `placement` ON `placement`.`igaImageID` = `images`.`imageID` '
+            . 'JOIN `nfsGroups` `targetGroup` ON `targetGroup`.`ngID` = `placement`.`igaStorageGroupID` '
+            . 'JOIN `nfsGroupMembers` `target` ON `target`.`ngmGroupID` = `targetGroup`.`ngID` '
+            . 'JOIN `nfsGroups` `sourceGroup` ON `sourceGroup`.`ngID` = '
+            . ImageSource::sourceGroupSubquery('`images`.`imageID`') . ' '
+            . 'JOIN `nfsGroups` `senderGroup` ON `senderGroup`.`ngID` = '
+            . 'IF(`target`.`ngmIsMasterNode` = 1, `sourceGroup`.`ngID`, `targetGroup`.`ngID`) '
+            . 'LEFT JOIN (SELECT `ngmGroupID`, MIN(`ngmID`) AS nodeID FROM `nfsGroupMembers` '
+            . 'WHERE `ngmIsMasterNode` = 1 AND `ngmIsEnabled` = 1 GROUP BY `ngmGroupID` HAVING COUNT(*) = 1) `masters` '
+            . 'ON `masters`.`ngmGroupID` = `senderGroup`.`ngID` '
+            . 'LEFT JOIN `nfsGroupMembers` `sender` ON `sender`.`ngmID` = `masters`.nodeID ';
+        $scope = BackgroundOperationOverview::scope([
             ['image', '`images`.`imageID`'],
             ['storagegroup', '`targetGroup`.`ngID`'],
             ['storagenode', '`target`.`ngmID`'],
             ['storagegroup', '`senderGroup`.`ngID`'],
             ['storagenode', '`sender`.`ngmID`'],
-        ] as list($object, $column)) {
-            $scope = Authorization::scopedObjectWhere($object, $column);
-            if (null !== $scope) {
-                $where[] = '(' . $scope . ')';
-            }
+        ], $from);
+        if (null === $scope) {
+            return null;
         }
+        $where = array_merge($where, $scope);
         $limit = BackgroundOperationOverview::ROW_LIMIT;
         $rows = self::$DB->query(
             'SELECT `images`.`imageName` AS image, `images`.`imageGeneration` AS imageGeneration, '
@@ -69,18 +79,7 @@ class ImageReplicationOverview extends FOGBase implements BackgroundOperationPro
             . '`v`.`ivLastAttempt` AS attempt, `v`.`ivMessage` AS reason, '
             . '`v`.`ivFailures` = :refused AS isRefusal, '
             . '`images`.`imagePath` AS imagePath, `w`.`icwReason` AS refusal, `w`.`icwLastReport` AS refusedAt '
-            . 'FROM `images` '
-            . 'JOIN `imageGroupAssoc` `placement` ON `placement`.`igaImageID` = `images`.`imageID` '
-            . 'JOIN `nfsGroups` `targetGroup` ON `targetGroup`.`ngID` = `placement`.`igaStorageGroupID` '
-            . 'JOIN `nfsGroupMembers` `target` ON `target`.`ngmGroupID` = `targetGroup`.`ngID` '
-            . 'JOIN `nfsGroups` `sourceGroup` ON `sourceGroup`.`ngID` = '
-            . ImageSource::sourceGroupSubquery('`images`.`imageID`') . ' '
-            . 'JOIN `nfsGroups` `senderGroup` ON `senderGroup`.`ngID` = '
-            . 'IF(`target`.`ngmIsMasterNode` = 1, `sourceGroup`.`ngID`, `targetGroup`.`ngID`) '
-            . 'LEFT JOIN (SELECT `ngmGroupID`, MIN(`ngmID`) AS nodeID FROM `nfsGroupMembers` '
-            . 'WHERE `ngmIsMasterNode` = 1 AND `ngmIsEnabled` = 1 GROUP BY `ngmGroupID` HAVING COUNT(*) = 1) `masters` '
-            . 'ON `masters`.`ngmGroupID` = `senderGroup`.`ngID` '
-            . 'LEFT JOIN `nfsGroupMembers` `sender` ON `sender`.`ngmID` = `masters`.nodeID '
+            . $from
             . 'LEFT JOIN `imageOnNode` `assignment` ON `assignment`.`ionImageID` = `images`.`imageID` '
             . 'AND `assignment`.`ionNodeID` = `target`.`ngmID` '
             . 'LEFT JOIN `storageNodePaths` `pool` ON `pool`.`snpNodeID` = `target`.`ngmID` '

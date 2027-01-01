@@ -241,6 +241,11 @@ foreach ($permissions as $missing) {
 }
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => $permissions]);
 $scope = new class {
+    public function hasListeners($event)
+    {
+        return false;
+    }
+
     public $enabled = false;
     public $allowed = ['image' => '= 1', 'storagegroup' => '<> 0', 'storagenode' => 'NOT IN (13,21)'];
 

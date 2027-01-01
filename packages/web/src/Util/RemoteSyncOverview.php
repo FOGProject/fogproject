@@ -37,7 +37,8 @@ class RemoteSyncOverview extends FOGBase implements BackgroundOperationProvider
     public static function snapshot(): ?array
     {
         $limit = BackgroundOperationOverview::ROW_LIMIT;
-        $rows = self::rows($limit + 1);
+        $counts = null;
+        $rows = self::read($limit + 1, true, $counts);
         if (null === $rows) {
             return null;
         }
@@ -54,6 +55,7 @@ class RemoteSyncOverview extends FOGBase implements BackgroundOperationProvider
         return [
             'rows' => $visible,
             'truncated' => count($rows) > $limit,
+            'counts' => $counts,
         ];
     }
 
@@ -79,10 +81,79 @@ class RemoteSyncOverview extends FOGBase implements BackgroundOperationProvider
      */
     public static function rows(?int $limit = null): ?array
     {
+        $counts = null;
+        return self::read($limit, false, $counts);
+    }
+
+    private static function read(?int $limit, bool $overview, ?array &$counts): ?array
+    {
         if (!self::allowed()) {
             return [];
         }
 
+        $from = 'FROM `remoteServers` LEFT JOIN `remoteImages` ON `riRemoteServerID` = `rsID` '
+            . 'LEFT JOIN `images` ON `imageID` = `riLocalImageID` '
+            . 'LEFT JOIN `nfsGroups` ON `ngID` = `rsStorageGroupID` ';
+        $where = $overview ? self::overviewScope($from) : self::remoteServerScope();
+        if (null === $where) {
+            return null;
+        }
+        $from .= $where ? 'WHERE ' . implode(' AND ', $where) : '';
+        if ($overview) {
+            $state = 'CAST(`riState` AS BINARY)';
+            $counts = BackgroundOperationOverview::counts(
+                $from,
+                '`riID`',
+                "CASE WHEN `imageID` IS NULL OR `ngID` IS NULL OR target.nodeID IS NULL THEN NULL "
+                    . "WHEN `rsEnabled` = 1 AND `riPullRequested` = 1 AND $state IN ('new', 'idle') THEN 'queued' "
+                    . "WHEN `rsEnabled` = 1 AND ($state = 'moving' OR "
+                    . "($state = 'pulling' AND CHAR_LENGTH(COALESCE(`riMessage`, '')) = 0)) THEN 'running' "
+                    . "WHEN $state = 'idle' AND `riPullRequested` = 0 AND `riLastSuccess` > '1000-01-01' THEN 'completed' "
+                    . "WHEN $state = 'failed' THEN 'failed' END",
+                ['queued', 'running', 'completed', 'failed']
+            );
+            if (null === $counts) {
+                return null;
+            }
+        }
+        $sql = 'SELECT `rsID`, `rsName`, `rsStorageGroupID`, `rsEnabled`, `rsUnreachableSince`, '
+            . '`rsLastError`, `rsPullAllError`, `ngName`, `riID`, `imageID`, `imageName`, `imageGeneration`, '
+            . '`riRemoteGeneration`, `riPullGeneration`, `riAuto`, `riPullRequested`, '
+            . '`riState`, `riMessage`, `riLastAttempt`, `riLastSuccess` '
+            . $from . ' ORDER BY `rsName`, `imageName`, `rsID`, `riID`'
+            . (null === $limit ? '' : ' LIMIT ' . (int)$limit);
+        $rows = self::$DB->query($sql)->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (self::$DB->error) {
+            return null;
+        }
+        $hidden = [];
+        return array_map(static function (array $row) use (&$hidden, $overview): array {
+            $id = (int)$row['rsStorageGroupID'];
+            $hidden[$id] = $hidden[$id] ?? (!$overview && null !== StoragePools::hiddenGroup([$id]));
+            return self::_displayRow($row, $hidden[$id]);
+        }, (array)$rows);
+    }
+
+    /**
+     * The remote peer is represented by the local pairing. The aggregate
+     * requires a resolved local image and one unambiguous enabled master.
+     */
+    private static function overviewScope(string &$from): ?array
+    {
+        $from .= 'LEFT JOIN (SELECT `ngmGroupID`, MIN(`ngmID`) AS nodeID FROM `nfsGroupMembers` '
+            . 'WHERE `ngmIsMasterNode` = 1 AND `ngmIsEnabled` = 1 GROUP BY `ngmGroupID` '
+            . 'HAVING COUNT(*) = 1) target ON target.`ngmGroupID` = `ngID` ';
+        return BackgroundOperationOverview::scope([
+            ['remoteserver', '`rsID`'],
+            ['remoteimage', '`riID`', '`riID` IS NULL'],
+            ['image', '`imageID`', '`riID` IS NULL'],
+            ['storagegroup', '`ngID`', '`rsStorageGroupID` IS NULL AND `riID` IS NULL'],
+            ['storagenode', 'target.nodeID', '`rsStorageGroupID` IS NULL AND `riID` IS NULL'],
+        ], $from);
+    }
+
+    private static function remoteServerScope(): ?array
+    {
         $objects = [
             'remoteserver' => ['remoteServers', 'rsID'],
             'image' => ['images', 'imageID'],
@@ -114,26 +185,7 @@ class RemoteSyncOverview extends FOGBase implements BackgroundOperationProvider
                 $where[] = '(`rsStorageGroupID` IS NULL OR `rsStorageGroupID` NOT IN (' . implode(',', $hidden) . '))';
             }
         }
-        $sql = 'SELECT `rsID`, `rsName`, `rsStorageGroupID`, `rsEnabled`, `rsUnreachableSince`, '
-            . '`rsLastError`, `rsPullAllError`, `ngName`, `riID`, `imageID`, `imageName`, `imageGeneration`, '
-            . '`riRemoteGeneration`, `riPullGeneration`, `riAuto`, `riPullRequested`, '
-            . '`riState`, `riMessage`, `riLastAttempt`, `riLastSuccess` '
-            . 'FROM `remoteServers` LEFT JOIN `remoteImages` ON `riRemoteServerID` = `rsID` '
-            . 'LEFT JOIN `images` ON `imageID` = `riLocalImageID` '
-            . 'LEFT JOIN `nfsGroups` ON `ngID` = `rsStorageGroupID` '
-            . ($where ? 'WHERE ' . implode(' AND ', $where) : '')
-            . ' ORDER BY `rsName`, `imageName`, `rsID`, `riID`'
-            . (null === $limit ? '' : ' LIMIT ' . (int)$limit);
-        $rows = self::$DB->query($sql)->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-        if (self::$DB->error) {
-            return null;
-        }
-        $hidden = [];
-        return array_map(static function (array $row) use (&$hidden): array {
-            $id = (int)$row['rsStorageGroupID'];
-            $hidden[$id] = $hidden[$id] ?? null !== StoragePools::hiddenGroup([$id]);
-            return self::_displayRow($row, $hidden[$id]);
-        }, (array)$rows);
+        return $where;
     }
 
     /**

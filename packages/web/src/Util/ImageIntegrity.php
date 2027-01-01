@@ -20,7 +20,9 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
+use FOG\Managers\ImageVerificationManager;
 use FOG\Router\Route;
+use FOG\Service\ImageVerify;
 
 /**
  * The read side and the request side of image integrity verification (#2429).
@@ -437,19 +439,56 @@ class ImageIntegrity extends FOGBase
     public static function overviewRows(int $limit): ?array
     {
         $objects = [
-            'image' => '`images`.`imageID`',
-            'storagegroup' => '`nfsGroups`.`ngID`',
-            'storagenode' => '`nfsGroupMembers`.`ngmID`',
+            ['image', '`images`.`imageID`'],
+            ['storagegroup', '`nfsGroups`.`ngID`'],
+            ['storagenode', '`nfsGroupMembers`.`ngmID`'],
         ];
-        $where = ['1=1'];
-        foreach ($objects as $node => $id) {
-            $scope = Authorization::scopedObjectWhere($node, $id);
-            if (null !== $scope) {
-                $where[] = '(' . $scope . ')';
+        $scope = BackgroundOperationOverview::scope($objects, self::COPIES);
+        if (null === $scope) {
+            return null;
+        }
+        $where = $scope ? implode(' AND ', $scope) : '1=1';
+        $cutoff = self::validCutoff();
+        $enabled = (int)self::getSetting('IMAGEVERIFYGLOBALENABLED') > 0;
+        $eligible = "`images`.`imageEnabled` = 1 AND `nfsGroupMembers`.`ngmIsEnabled` = 1 "
+            . "AND `nfsGroupMembers`.`ngmIsExternal` = 0";
+        $dueSeconds = (int)self::getSetting(ImageVerify::$sleeptime) ?: ImageVerify::$sleepdefault;
+        $pending = $enabled ? "($eligible) AND " . ImageVerificationManager::openFlagSql($dueSeconds) : '1=0';
+        $params = [':verified' => self::VERIFIED, ':failed' => self::FAILED, ':refused' => ImageVerificationManager::REFUSED];
+        $valid = '';
+        if (null !== $cutoff) {
+            $params[':cutoff'] = $cutoff;
+            $valid = ' AND `ivReadAt` >= :cutoff';
+        }
+        $counts = BackgroundOperationOverview::counts(
+            self::COPIES . 'WHERE ' . $where,
+            "CONCAT(`images`.`imageID`, ':', `nfsGroupMembers`.`ngmID`)",
+            "CASE WHEN $pending THEN 'queued' "
+                . 'WHEN `ivGeneration` <> `images`.`imageGeneration` THEN NULL '
+                . "WHEN CAST(`ivState` AS BINARY) = :verified$valid THEN 'completed' "
+                . "WHEN CAST(`ivState` AS BINARY) = :failed AND NOT (`ivFailures` <=> :refused) THEN 'failed' END",
+            ['queued', 'completed', 'failed'],
+            $params
+        );
+        if (null === $counts) {
+            return null;
+        }
+        $next = null;
+        $schedule = $enabled ? (string)self::getSetting('IMAGEVERIFYSCHEDULE') : '';
+        if ('' !== trim($schedule)) {
+            // A scheduled check can create the first verification row.
+            $target = self::$DB->query(
+                'SELECT 1 AS eligible ' . self::COPIES . "WHERE ($where) AND $eligible LIMIT 1"
+            )->fetch()->get('eligible');
+            if (self::$DB->error) {
+                return null;
+            }
+            if ($target) {
+                $next = self::nextPlannedCheck($schedule);
             }
         }
         $rows = self::_select(
-            implode(' AND ', $where),
+            $where,
             [],
             '`images`.`imageName` ASC, `images`.`imageID` ASC, ',
             $limit + 1,
@@ -458,7 +497,6 @@ class ImageIntegrity extends FOGBase
         if (null === $rows) {
             return null;
         }
-        $cutoff = self::validCutoff();
         $out = [];
         foreach (array_slice($rows, 0, $limit) as $row) {
             $hasRecord = null !== $row['ivid'];
@@ -479,7 +517,30 @@ class ImageIntegrity extends FOGBase
                 'lastSuccess__display' => $hasRecord ? self::timeDisplay($row['success']) : null,
             ];
         }
-        return ['rows' => $out, 'truncated' => count($rows) > $limit];
+        return [
+            'rows' => $out,
+            'truncated' => count($rows) > $limit,
+            'counts' => $counts,
+            'nextPlannedCheck' => $next,
+        ];
+    }
+
+    /**
+     * The next cron tick, expressed in the viewer's time zone.
+     * The daemon still decides whether it can do the work.
+     */
+    private static function nextPlannedCheck(string $value): ?string
+    {
+        try {
+            $cron = self::normalizeSchedule($value);
+            if ('' === $cron) {
+                return null;
+            }
+            $next = FOGCron::parse($cron, false, time());
+        } catch (\Exception $e) {
+            return null;
+        }
+        return self::formatTime(new \DateTime('@' . $next), self::displayFormat());
     }
 
     /**
