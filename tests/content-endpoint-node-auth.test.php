@@ -92,7 +92,7 @@ $nodes = [
     11 => ['ngmID' => 11, 'ngmIsEnabled' => '1', 'ngmIsMasterNode' => '0', 'ngmGroupID' => 2, 'ngmHostname' => '10.0.0.11', 'ngmRootPath' => $store],
     12 => ['ngmID' => 12, 'ngmIsEnabled' => '1', 'ngmIsMasterNode' => '0', 'ngmGroupID' => 1, 'ngmHostname' => 'fd00::c', 'ngmRootPath' => $store],
 ];
-// Node ID => the public key it enrolled.
+/** @var array<int, string> $keys node ID => the public key it enrolled */
 $keys = [];
 $images = [
     10 => ['imagePath' => 'imgA', 'imageGeneration' => 4],

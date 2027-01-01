@@ -1378,7 +1378,8 @@ final class RouteEntityWrite extends FOGBase
     }
     /**
      * Refuses a replication address that StorageNode::save() would refuse, so
-     * the answer names the field.
+     * the answer names the field. The full access rule of the model goes first:
+     * the refusal tells that another node uses the address.
      *
      * @param object $class The object, with the body applied.
      *
@@ -1388,6 +1389,7 @@ final class RouteEntityWrite extends FOGBase
     {
         $error = $class instanceof StorageNode ? $class->replicationAddressRefusal() : null;
         if (null !== $error) {
+            $class->assertAssignable();
             throw RouteProblem::message(
                 $error,
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
