@@ -27,7 +27,14 @@ if ('worker' === ($argv[1] ?? '')) {
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
     echo "ready\n";
     try {
-        Enrollment::allowAgain((int)$argv[3], 'tester', $argv[4]);
+        $action = $argv[5];
+        if ('approve' === $action) {
+            Enrollment::approve((int)$argv[3], 'tester', null, null, null, $argv[4]);
+        } elseif ('deny' === $action) {
+            Enrollment::deny((int)$argv[3], 'tester', $argv[4]);
+        } else {
+            Enrollment::allowAgain((int)$argv[3], 'tester', $argv[4]);
+        }
         echo "decision=200\n";
     } catch (\RuntimeException $error) {
         echo 'decision=' . $error->getCode() . "\n";
@@ -148,9 +155,9 @@ $pdo->beginTransaction();
 $pdo->query("SELECT aeID FROM agentEnrollment WHERE aeID = $id FOR UPDATE")->closeCursor();
 $children = [];
 try {
-    for ($i = 0; $i < 2; $i++) {
+    foreach (['allow-again', 'allow-again', 'approve', 'deny'] as $action) {
         $process = proc_open(
-            [PHP_BINARY, '-d', 'sys_temp_dir=' . sys_get_temp_dir(), __FILE__, 'worker', $database, (string)$id, $reviewed],
+            [PHP_BINARY, '-d', 'sys_temp_dir=' . sys_get_temp_dir(), __FILE__, 'worker', $database, (string)$id, $reviewed, $action],
             [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]],
             $pipes
         );
@@ -159,7 +166,7 @@ try {
         }
         fclose($pipes[0]);
         $children[] = [$process, $pipes[1]];
-        $t->check('competing decision started', "ready\n" === str_replace("\r", '', (string)fgets($pipes[1])));
+        $t->check('competing ' . $action . ' started', "ready\n" === str_replace("\r", '', (string)fgets($pipes[1])));
     }
 } finally {
     $pdo->rollBack();
@@ -173,7 +180,8 @@ foreach ($children as [$process, $output]) {
     $decisions[] = (int)($match[1] ?? 0);
 }
 sort($decisions);
-$t->check('two decisions for the same denial commit once', $decisions === [200, 409] && $row()['aeState'] === 'pending');
+$t->check('competing decisions for the same denial commit once',
+    $decisions === [200, 409, 409, 409] && $row()['aeState'] === 'pending');
 
 Enrollment::deny($id, 'tester');
 $pdo->exec('ALTER TABLE agentEnrollment DROP COLUMN aeDecisionVersion');
