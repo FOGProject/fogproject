@@ -15,6 +15,7 @@ namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
 use FOG\Items\Image;
+use FOG\Service\ImagePull;
 use FOG\Service\NodeWrites;
 use FOG\Util\ImageIntegrity;
 
@@ -190,14 +191,15 @@ class ImageVerificationManager extends FOGManagerController
      *
      * @return array|null state, generation, requested (0, or a constant of
      *                    ImageIntegrity), lastSuccessGeneration, repairAt (null when no repair
-     *                    window was opened) and repairAttempts; null when
-     *                    there is no row
+     *                    window was opened), repairAttempts and readAt (null
+     *                    when it is not known when the files were read); null
+     *                    when there is no row
      */
     public function currentRow($imageID, $nodeID)
     {
         $st = self::$DB->link()->prepare(
             'SELECT `ivState`, `ivGeneration`, `ivRequested`, `ivRepairAt`,'
-            . ' `ivRepairAttempts`, `ivLastSuccessGeneration`'
+            . ' `ivRepairAttempts`, `ivLastSuccessGeneration`, `ivReadAt`'
             . ' FROM `imageVerifications`'
             . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
         );
@@ -212,7 +214,8 @@ class ImageVerificationManager extends FOGManagerController
             'requested' => (int)$row['ivRequested'],
             'lastSuccessGeneration' => (int)$row['ivLastSuccessGeneration'],
             'repairAt' => $row['ivRepairAt'],
-            'repairAttempts' => (int)$row['ivRepairAttempts']
+            'repairAttempts' => (int)$row['ivRepairAttempts'],
+            'readAt' => $row['ivReadAt']
         ];
     }
     /**
@@ -352,6 +355,124 @@ class ImageVerificationManager extends FOGManagerController
         }
         $st = self::$DB->link()->prepare($sql);
         return $st->execute(array_merge($args, $updArgs)) ? $st->rowCount() : false;
+    }
+    /**
+     * Gives a node the Verified result of the master whose files it uses
+     * (#4248, ADR 0076), with the time at which the master read them.
+     *
+     * The checks and the write are one transaction. It holds the generation of
+     * the image and the rows of both nodes, so another writer comes before the
+     * checks, which then see it, or after the write, and then its result stays.
+     *
+     * @param int    $imageID    The image.
+     * @param int    $nodeID     The node that takes the result.
+     * @param int    $masterID   Its master. The caller checks that it is that.
+     * @param int    $generation The generation that the node looked at.
+     * @param int    $duration   The seconds that the pull took.
+     * @param string $since      Y-m-d H:i:s on the database clock, from before
+     *                           the proof of one folder. A repair mark since
+     *                           then stays, as in record().
+     *
+     * @throws \Throwable When the write failed, also for a deadlock or a lock
+     *                    wait that is too long. Then nothing is written.
+     *
+     * @return int|false The rows the write changed, 0 when there is nothing to
+     *                   take. 0 on a storage node, which hands the work to the
+     *                   main server; false when that did not accept it.
+     */
+    public function takeVerified(int $imageID, int $nodeID, int $masterID, int $generation, int $duration, string $since)
+    {
+        // Without locks first: each pass asks this for every image, and a
+        // storage node would send each one to the main server.
+        if (null === $this->_verifiedToTake($imageID, $nodeID, $masterID, $generation, $since, false)) {
+            return 0;
+        }
+        if (!NodeWrites::route(
+            [
+                'op' => 'verify',
+                'kind' => 'inherit',
+                'image' => $imageID,
+                'node' => $nodeID,
+                'master' => $masterID,
+                'generation' => $generation,
+                'duration' => $duration,
+                'since' => $since
+            ],
+            $answer
+        )) {
+            return NodeWrites::accepted($answer) ? 0 : false;
+        }
+        return self::$DB->transaction(function () use ($imageID, $nodeID, $masterID, $generation, $duration, $since): int {
+            $taken = $this->_verifiedToTake($imageID, $nodeID, $masterID, $generation, $since, true);
+            if (null === $taken) {
+                return 0;
+            }
+            if (!$taken['hasRow']) {
+                // A lock on a row that is not there stops no insert when the
+                // server runs READ COMMITTED. This fails if one came first.
+                self::$DB->link()->prepare(
+                    'INSERT INTO `imageVerifications` (`ivImageID`, `ivNodeID`) VALUES (?, ?)'
+                )->execute([$imageID, $nodeID]);
+            }
+            $wrote = $this->record($imageID, $nodeID, ImagePull::verifiedValues($generation, 0, $duration, $taken['readAt']));
+            if (false === $wrote) {
+                throw new \RuntimeException('the row was not written');
+            }
+            return $wrote;
+        });
+    }
+    /**
+     * What takeVerified() writes, or null when there is nothing to take: the
+     * image has another generation, the master is not confirmed
+     * (FOGService::copyConfirmed()) or its read time is not known, the node is
+     * confirmed already, a check found problems in it, or it has a repair mark
+     * since $since.
+     *
+     * @param int    $imageID    The image.
+     * @param int    $nodeID     The node.
+     * @param int    $masterID   Its master.
+     * @param int    $generation The generation.
+     * @param string $since      See takeVerified().
+     * @param bool   $lock       Hold what was read until the transaction ends.
+     *
+     * @return array|null readAt, and hasRow: whether the node has a row
+     */
+    private function _verifiedToTake(int $imageID, int $nodeID, int $masterID, int $generation, string $since, bool $lock): ?array
+    {
+        $db = self::$DB->link();
+        // Shared is enough to keep the generation, and the writers of the rows
+        // below share this lock. An image that is deleted is locked first too.
+        $st = $db->prepare('SELECT `imageGeneration` FROM `images` WHERE `imageID` = ?' . ($lock ? ' LOCK IN SHARE MODE' : ''));
+        $st->execute([$imageID]);
+        $now = $st->fetchColumn();
+        $st->closeCursor();
+        if (false === $now || (int)$now !== $generation) {
+            return null;
+        }
+        // The index gives the order of the locks. A view has none.
+        $st = $db->prepare(
+            'SELECT `ivNodeID`, `ivReadAt`, `ivGeneration` = ? AND `ivState` = ? AND `ivRequested` <> ? AS `isConfirmed`,'
+            . ' IFNULL(' . self::problemsSql('?') . ', 0) AS `hasProblems`,'
+            . ' `ivRepairAt` IS NOT NULL AND ' . self::LAST_MARK_SQL . ' >= ? AS `isMarked`'
+            . ' FROM `imageVerifications`' . ($lock ? ' FORCE INDEX (`ivImageNode`)' : '')
+            . ' WHERE `ivImageID` = ? AND `ivNodeID` IN (?, ?) ORDER BY `ivNodeID`' . ($lock ? ' FOR UPDATE' : '')
+        );
+        $st->execute([$generation, ImageIntegrity::VERIFIED, ImageIntegrity::DUE, $generation, $since, $imageID, $nodeID, $masterID]);
+        // Not fetchAll(): the link is unbuffered, and a lock that does not come
+        // for the second row would only end the list there. fetch() throws.
+        $rows = [];
+        while ($row = $st->fetch(\PDO::FETCH_ASSOC)) {
+            $rows[(int)$row['ivNodeID']] = $row;
+        }
+        $st->closeCursor();
+        $master = $rows[$masterID] ?? null;
+        $node = $rows[$nodeID] ?? null;
+        if (null === $master || !(int)$master['isConfirmed'] || null === $master['ivReadAt']
+            || (null !== $node && ((int)$node['isConfirmed'] || (int)$node['hasProblems'] || (int)$node['isMarked']))
+        ) {
+            return null;
+        }
+        return ['readAt' => (string)$master['ivReadAt'], 'hasRow' => null !== $node];
     }
     /**
      * Was the copy marked as repairing at or after a time?
@@ -901,6 +1022,28 @@ class ImageVerificationManager extends FOGManagerController
     {
         return '(`ivGeneration` = ' . $generation . " AND `ivState` <> '" . ImageIntegrity::VERIFIED . "'"
             . " AND IFNULL(`ivFailures`, '" . self::REFUSED . "') NOT IN ('" . self::REFUSED . "', '" . self::STOPPED . "'))";
+    }
+    /**
+     * Has a check found problems in the copy of an image on a node
+     * (problemsSql())? Unlike sourceFailed(), a pull that only stopped and a
+     * refusal do not count.
+     *
+     * @param int $imageID    The image.
+     * @param int $nodeID     The storage node.
+     * @param int $generation The image's generation now.
+     *
+     * @return bool
+     */
+    public function hasProblems(int $imageID, int $nodeID, int $generation): bool
+    {
+        $st = self::$DB->link()->prepare(
+            'SELECT 1 FROM `imageVerifications` WHERE `ivImageID` = ? AND `ivNodeID` = ?'
+            . ' AND ' . self::problemsSql('?')
+        );
+        $st->execute([$imageID, $nodeID, $generation]);
+        $found = $st->fetchColumn();
+        $st->closeCursor();
+        return false !== $found;
     }
     /**
      * Is the row of an image on a node that of markRefused()?

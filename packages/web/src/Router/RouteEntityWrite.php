@@ -1377,6 +1377,27 @@ final class RouteEntityWrite extends FOGBase
         self::_sendFieldProblems($errors);
     }
     /**
+     * Refuses a replication address that StorageNode::save() would refuse, so
+     * the answer names the field. The full access rule of the model goes first:
+     * the refusal tells that another node uses the address.
+     *
+     * @param object $class The object, with the body applied.
+     *
+     * @return void
+     */
+    public static function _assertReplicationAddress($class)
+    {
+        $error = $class instanceof StorageNode ? $class->replicationAddressRefusal() : null;
+        if (null !== $error) {
+            $class->assertAssignable();
+            throw RouteProblem::message(
+                $error,
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                self::_fieldProblem('replicationIP', 'validation.invalid', $error)
+            );
+        }
+    }
+    /**
      * Whether a row of the class has this name. A class with no name field
      * has none: exists() would build a query on an empty column, which the
      * database refuses, and in a transaction that fails the request (#3392).
@@ -3183,6 +3204,7 @@ final class RouteEntityWrite extends FOGBase
                     }
                     self::_assertPrinterType($class);
                     self::_assertNodeComplete($class);
+                    self::_assertReplicationAddress($class);
                     $placesBefore = self::_places(
                         $classname,
                         array_merge($placed, self::_placedItems($class, $classname))
@@ -4694,6 +4716,7 @@ final class RouteEntityWrite extends FOGBase
             $class->assertObjectDeletable();
         }
         self::_assertPrinterType($class);
+        self::_assertReplicationAddress($class);
         $site = self::_newObjectSite($classname, $vars);
 
         return [$class, $site, 'image' === $classname ? self::_newImagePool($vars) : null];

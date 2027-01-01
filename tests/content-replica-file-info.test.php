@@ -185,6 +185,10 @@ foreach ([
 ] as $label => $answer) {
     $t->check($label, 403 === $answer['status']);
 }
+// Only a pull may come from the replication address (ADR 0076).
+$nodes[1]['ngmReplicationIP'] = '198.51.100.1';
+$t->check('the replication address of the sender', 403 === $send([], ['addr' => '198.51.100.1'])['status']);
+unset($nodes[1]['ngmReplicationIP']);
 $local = ['192.0.2.1', '192.0.2.2', '192.0.2.4', '192.0.2.5', '192.0.2.6'];
 $t->check('a recipient that is not the master of its group is refused to another group', 403 === $send(['nodeid' => '6'])['status']);
 $t->check('a recipient whose group does not hold the image is refused', 403 === $send(['nodeid' => '4'])['status']);

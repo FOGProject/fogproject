@@ -530,6 +530,10 @@ final class V2Routes extends FOGBase
                 if ('image' === $class) {
                     $routes[] = self::_entry('GET', $one . '/pools', 'imagepools', $class, 'getPools', $group);
                 }
+                // The screen of FOS (#4012): a read of the task, so v2 only.
+                if ('task' === $class) {
+                    $routes[] = self::_entry('GET', $one . '/screen', 'indiv', $class, 'getScreen', $group);
+                }
                 if ('hardwaremodel' === $class) {
                     $minimums = $one . '/firmware-minimums';
                     $routes[] = self::_entry('GET', $minimums, 'indiv', $class, 'getFirmwareMinimums', $group);

@@ -45,6 +45,7 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePools;
 
 trait FOGPageRender
 {
@@ -3492,6 +3493,57 @@ trait FOGPageRender
             . ' data-fog-list' . ($select ? ' data-fog-select' : '') . '><thead><tr><th>'
             . implode('</th><th>', array_map(['Initiator', 'e'], $headers))
             . '</th></tr></thead><tbody>' . $rows . '</tbody></table>';
+    }
+    /**
+     * The number and the unit of a minimum of free space.
+     *
+     * @param string $prefix The start of the IDs and the names.
+     *
+     * @return string
+     */
+    protected static function minFreeInput(string $prefix): string
+    {
+        $options = '';
+        foreach (array_keys(StoragePools::UNITS) as $unit) {
+            $options .= '<option value="' . $unit . '">' . $unit . '</option>';
+        }
+        // Not type="number": a browser gives '' for a text that is no number,
+        // and '' is no minimum.
+        return '<div class="input-group">'
+            . self::makeInput(
+                'form-control',
+                $prefix . 'minfree',
+                '',
+                'text',
+                $prefix . 'minfree',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                'inputmode="decimal"' . self::fogNoField()
+            )
+            . '<select class="form-select" id="' . $prefix . 'unit" name="' . $prefix . 'unit" aria-label="'
+            . \Initiator::e(_('Unit')) . '"' . self::fogNoField() . '>' . $options . '</select>'
+            . '</div><div class="form-text">'
+            . _('With less free space than this, FOG refuses new captures and copies. Empty is no minimum. The units go in steps of 1024, so 50 GB here is 50 GiB in the table.')
+            . '</div>';
+    }
+    /**
+     * What the script puts in minFreeInput(). It posts them only when the user
+     * changes them, so the rounding changes no minimum.
+     *
+     * @param int $bytes The minimum, 0 for none.
+     *
+     * @return array{minFree: string, unit: string}
+     */
+    protected static function minFreeFields(int $bytes): array
+    {
+        $unit = $bytes < StoragePools::UNITS['TB'] ? 'GB' : 'TB';
+        return [
+            'minFree' => $bytes < 1 ? '' : (string)round($bytes / StoragePools::UNITS[$unit], 3),
+            'unit' => $unit
+        ];
     }
     /**
      * The texts of the one message that $.postForRows() shows at the end, for

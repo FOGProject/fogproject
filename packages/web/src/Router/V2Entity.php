@@ -279,6 +279,7 @@ final class V2Entity extends FOGBase
     const ADDED = [
         'hardwaremodel' => ['ipxeDriver'],
         'regprofile' => ['shutdown'],
+        'storagenode' => ['replicationIp', 'replicationFallback'],
     ];
     /**
      * Fields that a create takes and that no answer has: class => v2 name => the

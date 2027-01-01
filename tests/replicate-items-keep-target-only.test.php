@@ -41,6 +41,7 @@ $svcBody = FogTestHarness::liftMethod($service, 'replicateItems')
     . FogTestHarness::liftMethod($service, '_lftpQuote')
     . FogTestHarness::liftMethod($service, '_transferLogName')
     . FogTestHarness::liftMethod($service, 'runAsRefusal')
+    . FogTestHarness::liftMethod($service, '_runAsEnv')
     . FogTestHarness::liftMethod($base, 'storageNodeItem')
     . FogTestHarness::liftMethod($base, 'noteUnusableNode')
     . ' private static $_unusableNodes = [];'
@@ -71,6 +72,9 @@ $harness = "namespace FOGTest;\n"
     . "use FOG\\Service\\FileHashCache;\n"
     . "use FOG\\Util\\SyncPathRules;\n"
     . "class SyncPath { const EXCLUDED_REGEX = '.srvprivate'; }\n"
+    // The nodes have two stores (#4248): one store is tested in
+    // tests/replicate-items-same-store-db.test.php.
+    . "class StoreProof { public static function isSame() { return false; } }\n"
     . "class Route {\n"
     . "    public static \$nodes = [];\n"
     . "    public static function getList(\$c, \$f) { return array_values(self::\$nodes); }\n"
