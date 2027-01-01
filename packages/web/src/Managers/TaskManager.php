@@ -113,9 +113,10 @@ class TaskManager extends FOGManagerController
     /**
      * Cancels the specified tasks.
      *
-     * Only a task that this call moved gets its host token reset and its
-     * snapin job canceled. A task that ended first, by its checkout for
-     * example, keeps both, and its place in its session (#3436).
+     * Only a task that this call moved gets its host token reset (see
+     * resetHostTokens()) and its snapin job canceled. A task that ended first,
+     * by its checkout for example, keeps both, and its place in its session
+     * (#3436).
      *
      * A snapin-only task takes its job with it, if no other task needs it
      * (SnapinTaskManager::jobsOfTasks()). A deploy takes every open snapin
@@ -148,37 +149,7 @@ class TaskManager extends FOGManagerController
         if (count($taskids) < 1) {
             return true;
         }
-        $updateFields = [];
-        foreach ($hostIDs as $hostID) {
-            $updateFields[] = [
-                'token' => self::createSecToken(),
-                'tokenlock' => false,
-                'tokenlocktime' => 0
-            ];
-        }
-        // Reset token and lock on hosts from task cancel. Only when there is
-        // a host: with none (every canceled task hostless) $updateFields is
-        // empty, and update() refuses that and logs a fault.
-        if (count($hostIDs) > 0) {
-            // The tasks are canceled by now, so a refused reset does not fail
-            // the cancel. The log names the hosts (#3436).
-            $fault = sprintf(
-                'The host token was not reset after a cancel, host %s',
-                implode(', ', $hostIDs)
-            );
-            try {
-                if (!(new HostManager())->update(
-                    ['id' => $hostIDs],
-                    '',
-                    $updateFields
-                )) {
-                    self::logFault($fault);
-                }
-            } catch (\PDOException $e) {
-                // update() throws only inside a caller's transaction.
-                Outbox::notSaved($e, $fault);
-            }
-        }
+        $this->resetHostTokens($hostIDs);
         $allJobHosts = array_values(array_intersect($hostIDs, $allJobHosts));
         // The jobs at the places of the snapin-only tasks.
         $pairedJobs = [];
@@ -278,6 +249,74 @@ class TaskManager extends FOGManagerController
         return $done;
     }
     /**
+     * Gives the hosts of canceled tasks a new token and frees their lock.
+     *
+     * Every cancel of a task that FOS can run calls it, each only for the
+     * hosts of the tasks that the call itself ended (#4701). Call it after
+     * the transaction and the locks of the caller.
+     *
+     * A host that still has a live task that FOS can run keeps its token and
+     * lock: that task can be between hostgetkey.php and hostinfo.php, and a
+     * PXE capture then stops. A snapin-only task does not run in FOS.
+     *
+     * @param int[] $hostIDs The hosts. A hostless task has none.
+     *
+     * @return void
+     */
+    public function resetHostTokens(array $hostIDs): void
+    {
+        $hostIDs = self::positiveIntIds($hostIDs);
+        if (count($hostIDs) < 1) {
+            return;
+        }
+        // The tasks are canceled by now, so a refused reset does not fail the
+        // cancel. The log names the host (#3436).
+        $notReset = 'The host token was not reset after a cancel, host %s';
+        try {
+            // Plain SQL: Route::getIds() would add the caller's site scope,
+            // and could miss the other task.
+            $busy = self::$DB->query(
+                'SELECT DISTINCT `taskHostID` FROM `tasks`'
+                . ' WHERE `taskHostID` IN (' . implode(',', $hostIDs) . ')'
+                . ' AND `taskStateID` IN ('
+                . implode(',', array_map('intval', self::_liveStates())) . ')'
+                . ' AND `taskTypeID` NOT IN ('
+                . implode(',', TaskType::SNAPINTASKS) . ')'
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            if (self::$DB->error) {
+                throw new \PDOException((string)self::$DB->error);
+            }
+        } catch (\PDOException $e) {
+            Outbox::notSaved($e, sprintf($notReset, implode(', ', $hostIDs)));
+            return;
+        }
+        $hostIDs = array_diff(
+            $hostIDs,
+            self::positiveIntIds(array_column((array)$busy, 'taskHostID'))
+        );
+        foreach ($hostIDs as $hostID) {
+            $fault = sprintf($notReset, $hostID);
+            try {
+                // One update for each host: update() writes every row that it
+                // gets to every host that it finds.
+                if (!(new HostManager())->update(
+                    ['id' => $hostID],
+                    '',
+                    [
+                        'token' => self::createSecToken(),
+                        'tokenlock' => false,
+                        'tokenlocktime' => 0
+                    ]
+                )) {
+                    self::logFault($fault);
+                }
+            } catch (\PDOException $e) {
+                // update() throws only inside a caller's transaction.
+                Outbox::notSaved($e, $fault);
+            }
+        }
+    }
+    /**
      * Refreshes the U-Boot files of hosts. An image delete cancels inside its
      * transaction, so the files wait for the COMMIT (#3402).
      *
@@ -300,6 +339,7 @@ class TaskManager extends FOGManagerController
      * The state, one task.canceled event row per task (ADR 0051), one task
      * log row per task, and the U-Boot files of their hosts. It touches no
      * token, snapin job or multicast session: cancel() does that around it.
+     * A caller that cancels a task FOS can run calls resetHostTokens().
      * Only the queued and in-progress tasks among $taskIDs are touched.
      *
      * A caller that closes a job or a session passes an array as $fileHosts.
