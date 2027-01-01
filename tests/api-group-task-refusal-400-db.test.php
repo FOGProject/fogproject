@@ -178,7 +178,7 @@ $faults = [
     'a failed member read' => [1, ['RENAME TABLE `groupMembers` TO `groupMembersGone`'], ''],
     'a database error from a master node listener' => [1, [], 'node'],
 ];
-$post = static function ($prefix, $group, $type, $hook) use ($db) {
+$post = static function ($prefix, $group, $type, $hook, $more = '') use ($db) {
     $v2 = '/fog/api/v2' === $prefix;
     $env = '' === $hook ? [] : ['TARGET_HOOK' => $hook];
     // v2 takes a bearer token over HTTPS, and has its own route and names.
@@ -187,7 +187,7 @@ $post = static function ($prefix, $group, $type, $hook) use ($db) {
         $db,
         'POST',
         $v2 ? "$prefix/groups/$group/tasks" : "$prefix/group/$group/task",
-        $v2 ? '{"taskTypeId":' . $type . ',"wol":false}' : '{"taskTypeID":' . $type . ',"wol":0}',
+        $v2 ? '{"taskTypeId":' . $type . ',"wol":false' . $more . '}' : '{"taskTypeID":' . $type . ',"wol":0}',
         $env + ($v2 ? ['HTTPS' => 'on', 'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER] : []),
         !$v2
     );
@@ -223,6 +223,16 @@ foreach (['/fog', '/fog/api/v1', '/fog/api/v2'] as $prefix) {
             0 === strpos((string)(json_decode($r['body'], true)['code'] ?? ''), 'server.')
             && false === strpos($r['body'], 'SQLSTATE')
             && false === strpos($r['body'], 'secret_column')
+        );
+    }
+    // The same with the report of conflicts on: "no hosts" and a conflict come
+    // from a read too, so a failed read is not one of them (#4015).
+    foreach ($v2 ? $faults : [] as $name => list($type, $before, $hook)) {
+        $reset($before);
+        $r = $post($prefix, 1, $type, $hook, ',"reportTaskConflicts":true');
+        $t->check(
+            "$prefix, conflicts reported, $name: 500 (got " . $r['status'] . ' ' . substr($r['body'], 0, 300) . ')',
+            500 === $r['status']
         );
     }
     // The lock of another FOG database on this server does not count here.
