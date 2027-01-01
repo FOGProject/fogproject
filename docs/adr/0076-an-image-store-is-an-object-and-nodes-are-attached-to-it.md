@@ -43,14 +43,27 @@ possibly one store. Nothing in FOG is the store itself.
 - **A node that pulls asks its master for the live file.** The node makes the file, and asks with
   `op=probe` of `service/content.php`. The request is signed with the key of the node, as the pull is.
   The old shared secret never counts there, and the question finds no file but a probe file.
+- **Without a clear answer from the master, a pull changes nothing in the folder of the image.** A
+  pull deletes files, and a folder that FOG did not attach yet can be a shared one too. So the node
+  asks for each folder, attached or not: before it makes its list, and again before it changes files.
+  "Seen" ends the pull. "Not seen" lets it go on. With no usable answer, or when the pool of the master
+  cannot be used, the pull fails with a reason and the next pass asks again. A master says "not seen"
+  only from a folder that it can read. When the master refuses the question, or the node cannot write
+  the live file, the pull goes on only if the two folders are attached to two different stores. Before
+  the first "not seen", the pull removes no link. With nothing to change, it needs no answer.
+- **The answer of the master does not cover these cases:** the folder is also used by the master of
+  another group or by another FOG server; a link or a mount is deeper in the folder of the image; the
+  master has an empty local folder below a lost mount, and that folder has the folder of the image too.
 - **With the proof, a node that pulls takes over the verified mark of its master.** They are the same
   files, so the mark keeps the time at which the master read them. A node on which a check found
   problems keeps them. The limit above applies to the mark too: a link or a mount deeper inside the
   folder is not seen. Image Verify on the node finds such a copy later.
 - **A folder without an attachment follows the rules of 1.9.** This is the whole upgrade. An
-  admin does nothing, and a folder that FOG cannot prove today is treated as today.
+  admin does nothing, and a folder that FOG cannot prove today is treated as today. The one exception
+  is the pull over HTTPS: it needs the answer of the master, as above.
 - **An attachment that is there can only add a reason to keep files.** ADR 0071 stays as it is.
-  No delete is allowed because of a store record.
+  No delete is allowed because of a store record. The one exception is a pull when the master cannot
+  answer: two different stores on record are enough then, as above.
 - **A storage group still has its own stores.** FOG keeps refusing a change that puts one store in
   two groups (`StoreClash`). An older setup can have such a pair, and a check without an answer
   refuses nothing. So step 3 and step 4 must be right for a store in two groups too.

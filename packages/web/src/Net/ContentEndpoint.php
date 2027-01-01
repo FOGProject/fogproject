@@ -850,7 +850,9 @@ class ContentEndpoint extends FOGBase
     /**
      * Whether the folder of an image has the probe file that a node made
      * (StoreProof, ADR 0076). It answers for the name of a probe file only, so
-     * a node cannot ask for another file.
+     * a node cannot ask for another file. It says "not seen" only from a folder
+     * that it can read: the node deletes files after that answer, and a master
+     * that lost its mount knows nothing about them.
      *
      * @param string $root      the root of the image's storage pool
      * @param string $imagePath the image's folder under it
@@ -864,8 +866,15 @@ class ContentEndpoint extends FOGBase
             return self::_text(400, 'bad request');
         }
         $folder = trim($imagePath, '/');
-        $isSeen = '' !== $folder && !in_array('..', explode('/', $folder), true)
-            && 'file' === self::_kind(self::_lstat(rtrim($root, '/') . "/$folder/$name"));
+        $full = rtrim($root, '/') . "/$folder";
+        clearstatcache(true, $full);
+        // is_executable(): without it, no file in the folder can be looked up.
+        if ('' === $folder || in_array('..', explode('/', $folder), true)
+            || !is_dir($full) || !is_readable($full) || !is_executable($full)
+        ) {
+            return self::_text(503, 'unavailable');
+        }
+        $isSeen = 'file' === self::_kind(self::_lstat("$full/$name"));
         return ['status' => 200, 'type' => 'application/json', 'body' => (string)json_encode(['seen' => $isSeen])];
     }
 

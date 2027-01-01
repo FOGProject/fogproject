@@ -139,6 +139,13 @@ PHP
  */
 class StagedPull extends ImagePull
 {
+    // Another disk than the master. The question needs a database: see
+    // tests/image-pull-same-store-db.test.php.
+    protected function askMaster($target, \FOG\Service\ImagePullSource $src, int $imageID, string $folder): array
+    {
+        return [\FOG\Util\StoreProof::UNSEEN, ''];
+    }
+
     protected function copySpaceRefusal($node, int $imageID): ?array
     {
         return null;
@@ -442,7 +449,7 @@ $scene = function (array $live, array $master) use ($rmTree, $work, $root) {
     StagedPull::$command = null;
 };
 $job = function (array $manifestFiles) use ($root, $entries) {
-    return ['image' => 10, 'root' => $root, 'folder' => 'win11', 'manifest' => $entries($manifestFiles), 'cached' => []];
+    return ['image' => 10, 'root' => $root, 'folder' => 'win11', 'manifest' => $entries($manifestFiles), 'cached' => [], 'unlink' => true];
 };
 $frame = function (string $content, string $path) {
     return json_encode(['file' => $path, 'size' => strlen($content)]) . "\n" . $content;

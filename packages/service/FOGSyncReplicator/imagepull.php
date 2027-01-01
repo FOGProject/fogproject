@@ -23,7 +23,10 @@
  *    "foreign" are the patterns of those folders and of the copies that a
  *    capture kept (Image::foreignPatterns()). Nothing that matches is deleted
  *    or counted. The daemon leaves such files out of "manifest". "vacant" is
- *    true when the job may replace no file that is in the image folder;
+ *    true when the job may replace no file that is in the image folder.
+ *    "unlink" is true when the master said that the folder is not its own
+ *    (#4248). Without it the child removes no link in the image folder before
+ *    "move": a link in its way ends the job as failed;
  *  - child -> daemon, only for a "vacant" job: {"occupied": true} when the
  *    image folder holds a file (#3647). It comes before the first reply below
  *    or in place of "ready". Nothing in the image folder has changed, the
@@ -327,6 +330,19 @@ class ImagePullChild
      */
     private $_foreign = [];
     /**
+     * Whether a symlink in the way may be removed. Not before the daemon knows
+     * that the folder is not the one of the master (#4248).
+     *
+     * @var bool
+     */
+    private $_mayUnlink = false;
+    /**
+     * A symlink that was in the way and was left there, '' for none.
+     *
+     * @var string
+     */
+    private $_linkInWay = '';
+    /**
      * The folders chunks may come from, in order; empty when this process
      * cannot read an index (no class file).
      *
@@ -486,6 +502,22 @@ class ImagePullChild
         return 0;
     }
     /**
+     * Ends a job at a symlink that it may not remove. The temporary folder
+     * stays as it is.
+     *
+     * @return int 0
+     */
+    private function _failOnLink(): int
+    {
+        return $this->_fail(
+            '',
+            sprintf(
+                '%s is a symlink. FOG removes it only when the master said that this node does not use the same image folder, and there is no such answer. Nothing was changed. Check that the master can be reached, has the same FOG version and has approved the key of this node, or replace the symlink with a folder or a file',
+                addcslashes($this->_linkInWay, "\0..\37\177")
+            )
+        );
+    }
+    /**
      * Runs one image.
      *
      * @param array $job image, root, folder, manifest, nested, cached.
@@ -511,6 +543,7 @@ class ImagePullChild
         $cached = (array)($job['cached'] ?? []);
         $this->_nested = array_map('strval', (array)($job['nested'] ?? []));
         $this->_foreign = array_map('strval', (array)($job['foreign'] ?? []));
+        $this->_mayUnlink = true === ($job['unlink'] ?? null);
         $realRoot = realpath($root);
         if ($imageID < 1 || false === $realRoot || !is_dir($realRoot)
             || '' === $folder || false !== strpos($folder, "\0")
@@ -546,6 +579,9 @@ class ImagePullChild
             }
         }
         $folderAbs = $this->_ensureDirs($realRoot, $folder);
+        if ('' !== $this->_linkInWay) {
+            return $this->_failOnLink();
+        }
         clearstatcache();
         $realFolder = null === $folderAbs ? false : realpath($folderAbs);
         if (false === $realFolder
@@ -576,6 +612,9 @@ class ImagePullChild
             // A key of digits only is an int in PHP.
             $path = (string)$path;
             $have = $this->_have($realFolder, $path, $want, (array)($cached[$path] ?? []));
+            if ('' !== $this->_linkInWay) {
+                return $this->_failOnLink();
+            }
             if (null !== $have) {
                 // A live file that is right makes a staged copy useless.
                 $this->_dropStaged($tmp, $path);
@@ -716,11 +755,17 @@ class ImagePullChild
             // Paused or stopped by the daemon: no reply, nothing moved.
             return 0;
         }
+        // The daemon asked the master again before it said "move".
+        $this->_mayUnlink = true;
         $error = $this->_move($realFolder, $tmp, $manifest, array_keys($staged));
         if (null !== $error) {
             return $this->_fail($tmp, $error);
         }
-        $this->_deleteExtra($realFolder, '', $manifest);
+        // Not when there was nothing to change: the daemon did not ask then,
+        // and a file that came in since is possibly one of the master.
+        if ($ready['staged'] > 0 || $ready['extra'] > 0) {
+            $this->_deleteExtra($realFolder, '', $manifest);
+        }
         $this->_remove($tmp);
         $this->_send(['done' => true]);
         return 0;
@@ -1044,6 +1089,11 @@ class ImagePullChild
             clearstatcache(true, $path);
             $st = @lstat($path);
             if (false !== $st && 0120000 === ($st['mode'] & 0170000)) {
+                // 0700 is a temporary folder, which no image has files in.
+                if (0700 !== $mode && !$this->_mayUnlink) {
+                    $this->_linkInWay = $path;
+                    return null;
+                }
                 if (!@unlink($path)) {
                     return null;
                 }
@@ -1151,8 +1201,10 @@ class ImagePullChild
                 return null;
             }
             if (0120000 === ($st['mode'] & 0170000)) {
-                if ($unlink) {
+                if ($unlink && $this->_mayUnlink) {
                     @unlink($full);
+                } elseif ($unlink) {
+                    $this->_linkInWay = $full;
                 }
                 return null;
             }

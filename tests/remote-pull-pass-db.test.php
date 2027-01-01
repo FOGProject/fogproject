@@ -1455,6 +1455,12 @@ $t->check('no image needs the folder: the pull runs (' . $link()['riState'] . ')
  */
 class RpfPoolPull extends RpfPull
 {
+    // Another disk than the master: see tests/image-pull-same-store-db.test.php.
+    protected function askMaster($target, \FOG\Service\ImagePullSource $src, int $imageID, string $folder): array
+    {
+        return [\FOG\Util\StoreProof::UNSEEN, ''];
+    }
+
     /** @var int[] the images the node pulls */
     public static $ids = [];
     /** @var int the image whose pool goes away at the next file request; 0 for none */

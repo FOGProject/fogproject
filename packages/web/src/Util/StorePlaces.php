@@ -129,10 +129,28 @@ final class StorePlaces extends FOGBase
      */
     public static function isAttachedTogether(int $nodeA, string $folderA, int $nodeB, string $folderB): bool
     {
+        return self::_isAttached('=', $nodeA, $folderA, $nodeB, $folderB);
+    }
+
+    /**
+     * Whether two folders are attached to two different stores. A folder with no
+     * attachment is a no: nothing is known about it. The parameters are those of
+     * isAttachedTogether().
+     *
+     * @return bool false when the database gives no answer
+     */
+    public static function isAttachedApart(int $nodeA, string $folderA, int $nodeB, string $folderB): bool
+    {
+        return self::_isAttached('<>', $nodeA, $folderA, $nodeB, $folderB);
+    }
+
+    /** Whether the two attachments are there and compare so ('=' or '<>'). */
+    private static function _isAttached(string $compare, int $nodeA, string $folderA, int $nodeB, string $folderB): bool
+    {
         try {
             $statement = self::$DB->link()->prepare(
                 'SELECT 1 FROM `imageStorePlaces` AS `a` JOIN `imageStorePlaces` AS `b`'
-                . ' ON `b`.`ispAttachedStoreID` = `a`.`ispAttachedStoreID`'
+                . " ON `b`.`ispAttachedStoreID` $compare `a`.`ispAttachedStoreID`"
                 . ' WHERE `a`.`ispNodeID` = ? AND `a`.`ispPathDigest` = ? AND `b`.`ispNodeID` = ? AND `b`.`ispPathDigest` = ?'
             );
             $statement->execute([$nodeA, self::_hash($folderA), $nodeB, self::_hash($folderB)]);

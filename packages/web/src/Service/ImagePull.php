@@ -25,6 +25,7 @@ use FOG\Util\ImageIntegrity;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePaths;
 use FOG\Util\StoragePools;
+use FOG\Util\StorePlaces;
 use FOG\Util\StoreProof;
 use FOG\Util\WimFile;
 use FOG\Util\WimImport;
@@ -40,9 +41,10 @@ use FOG\Util\WimImport;
  * to the master's service/content.php, and decides. A child,
  * FOGSyncReplicator/imagepull.php, runs as the storage account through
  * setpriv and is the only process that opens a path under the node's
- * ftppath. The protocol between the two is in imagepull.php. For a node on
- * the image store of its master, StoreProof also makes and removes a probe
- * file in the image folder, with commands of the storage account.
+ * ftppath. The protocol between the two is in imagepull.php. To ask the
+ * master whether both have one folder, StoreProof also makes and removes a
+ * probe file in the image folder, with commands of the storage account.
+ * Without a clear answer, nothing in that folder changes (askMaster()).
  *
  * Results. A pull that checks every file of the manifest records Verified at
  * the manifest's generation. A failure records Failed, unless the image is no
@@ -686,10 +688,16 @@ class ImagePull extends FOGBase
             $this->showRefused($imageID, (int)$target->id, $generation, null);
         }
         // Before the child runs: it removes a link in the folder while it
-        // makes its list, and that can be a file of the master (#4248).
-        if ($this->isSameStore($target, $src, $imageID, $folder)) {
+        // makes its list, and that can be a file of the master (#4248). Root
+        // may not see a folder on a share, so a folder that seems absent is
+        // one that nobody was asked about.
+        list($answer) = $src instanceof ImagePullNodeSource && !is_dir($folder)
+            ? [StoreProof::UNKNOWN]
+            : $this->askMaster($target, $src, $imageID, $folder);
+        if (StoreProof::SEEN === $answer) {
             return $this->_endAsSameStore($target, $src, $imageID, $name, $started);
         }
+        $mayUnlink = StoreProof::UNSEEN === $answer;
         // The manifest.
         $body = '';
         $tooBig = false;
@@ -799,6 +807,7 @@ class ImagePull extends FOGBase
                             'sources' => $this->chunkSources($receiver, $imageID, (string)$image['path']),
                             'class' => $this->chunkerClassFile(),
                             'vacant' => $src->keepsLocalFiles(),
+                            'unlink' => $mayUnlink,
                             'wim' => $this->_wimJob($src->wimEdition())
                         ]
                     ],
@@ -1006,9 +1015,15 @@ class ImagePull extends FOGBase
                 return $this->_stopped($name);
             }
             $changes = (int)($msg['ready']['staged'] ?? 0) > 0 || (int)($msg['ready']['extra'] ?? 0) > 0;
-            // Again: the first no can come from a master that was busy.
-            if ($changes && $this->isSameStore($target, $src, $imageID, $folder)) {
+            // Again, and now the answer decides: what follows deletes files.
+            list($answer, $why) = $changes ? $this->askMaster($target, $src, $imageID, $folder) : ['', ''];
+            if (StoreProof::SEEN === $answer) {
                 return $this->_endAsSameStore($target, $src, $imageID, $name, $started);
+            }
+            if ('' !== $why) {
+                // As a cut: the staged files stay, so the next pass only asks
+                // again and does not fetch everything once more.
+                return $this->_failed($src, $name, $generation, $why, $started, true);
             }
             // Again, directly before the files change: the pull can take
             // hours, and an image can be deleted or restored in that time.
@@ -1509,20 +1524,24 @@ class ImagePull extends FOGBase
         );
     }
     /**
-     * Whether the folder of an image on this node is the one of its master, on
-     * one image store (StoreProof, ADR 0076). Every doubt is a no.
+     * Asks the master whether its folder of an image is the one of this node
+     * (StoreProof, ADR 0076). Attached or not: a folder that FOG did not attach
+     * yet can be a shared one too.
      *
      * @param object          $target  The record that pulls.
-     * @param ImagePullSource $src     The source. Only a master can be asked.
+     * @param ImagePullSource $src     The source. Only a master can be asked:
+     *                                 for another source the answer is UNSEEN.
      * @param int             $imageID The image.
      * @param string          $folder  The folder of the image on this node.
      *
-     * @return bool
+     * @return string[] the answer (StoreProof::SEEN, UNSEEN, UNWRITTEN, REFUSED
+     *                  or UNKNOWN), and why nothing in the folder may change, ''
+     *                  when it may or when it is SEEN
      */
-    protected function isSameStore($target, ImagePullSource $src, int $imageID, string $folder): bool
+    protected function askMaster($target, ImagePullSource $src, int $imageID, string $folder): array
     {
-        if (!$src instanceof ImagePullNodeSource || !is_dir($folder)) {
-            return false;
+        if (!$src instanceof ImagePullNodeSource) {
+            return [StoreProof::UNSEEN, ''];
         }
         try {
             $image = new Image($imageID);
@@ -1530,39 +1549,32 @@ class ImagePull extends FOGBase
             // This machine cannot check a mount of the master.
             $there = StoragePaths::placement($image, new StorageNode($src->masterID()), false)['ftppath'];
         } catch (\Throwable $e) {
-            return false;
+            return [
+                StoreProof::UNKNOWN,
+                sprintf(
+                    _('FOG cannot find the folder of the image on the master (%s). So it does not know whether this node uses the same folder, and nothing in it was changed. Check the storage pools of the master.'),
+                    StoragePaths::shortText($e) ?? self::reasonText($e)
+                )
+            ];
         }
-        $session = new class($src) {
-            /** @var ImagePullNodeSource */
-            private $_src;
+        $said = '';
+        $session = new class(function (string $file) use ($src, &$said): bool {
+            return $this->_probeMaster($src, basename($file), $said);
+        }) {
+            /** @var callable */
+            private $_ask;
 
-            public function __construct(ImagePullNodeSource $src)
+            public function __construct(callable $ask)
             {
-                $this->_src = $src;
+                $this->_ask = $ask;
             }
 
-            /**
-             * Whether the master has the probe file in its folder of the image.
-             *
-             * @throws \RuntimeException when the master does not say it: it is
-             *                           busy, older or cannot be reached
-             */
             public function exists(string $file): bool
             {
-                $body = '';
-                $answer = $this->_src->request('probe', basename($file), static function ($chunk, $status) use (&$body): bool {
-                    $body .= $chunk;
-                    return 200 === $status && strlen($body) <= 1024;
-                });
-                $said = strlen($body) <= 1024 ? json_decode($body, true) : null;
-                $isSeen = is_array($said) ? ($said['seen'] ?? null) : null;
-                if (200 !== $answer['status'] || '' !== $answer['error'] || !is_bool($isSeen)) {
-                    throw new \RuntimeException('the master gave no answer about the probe file');
-                }
-                return $isSeen;
+                return ($this->_ask)($file);
             }
         };
-        return StoreProof::isSame(
+        $answer = StoreProof::ask(
             $session,
             (int)$target->id,
             $store,
@@ -1571,9 +1583,68 @@ class ImagePull extends FOGBase
             $there,
             rtrim($there, '/') . '/' . trim((string)$image->get('path'), '/'),
             $this->_asAccount(),
-            $this->_env,
-            false
+            $this->_env
         );
+        if (in_array($answer, [StoreProof::SEEN, StoreProof::UNSEEN], true)) {
+            return [$answer, ''];
+        }
+        if (StoreProof::UNKNOWN === $answer) {
+            return [
+                $answer,
+                sprintf(
+                    _('FOG asked the master whether this node uses the same image folder, and got no usable answer (%s). So nothing in the folder was changed. Check that the master can be reached and can read its folder of the image.'),
+                    '' === $said ? _('a command of the storage account on this node did not end') : $said
+                )
+            ];
+        }
+        // The master cannot say it. Two stores on record are enough then.
+        if (StorePlaces::isAttachedApart((int)$target->id, $store, $src->masterID(), $there)) {
+            return [$answer, ''];
+        }
+        return [
+            $answer,
+            StoreProof::REFUSED === $answer
+                ? sprintf(
+                    _('FOG asked the master whether this node uses the same image folder, and the master refused the question (%s). So nothing in the folder was changed. Check that the master has the same FOG version, and that the key of this node is approved.'),
+                    $said
+                )
+                : _('FOG could not write a test file into the image folder of this node. So it does not know whether the master uses the same folder, and nothing in it was changed. Check the free space, and that the storage account can write into the folder.')
+        ];
+    }
+    /**
+     * Whether the master has the probe file in its folder of the image.
+     *
+     * @param ImagePullNodeSource $src  The master.
+     * @param string              $name The name of the file.
+     * @param string              $said Gets what the master said instead.
+     *
+     * @throws \DomainException  when the master refuses the question: it is
+     *                           older, or this node has no approved key
+     * @throws \RuntimeException when there is no usable answer
+     *
+     * @return bool
+     */
+    private function _probeMaster(ImagePullNodeSource $src, string $name, string &$said): bool
+    {
+        $body = '';
+        $answer = $src->request('probe', $name, static function ($chunk, $status) use (&$body): bool {
+            $body .= $chunk;
+            return 200 === $status && strlen($body) <= 1024;
+        });
+        $json = strlen($body) <= 1024 ? json_decode($body, true) : null;
+        $isSeen = is_array($json) ? ($json['seen'] ?? null) : null;
+        if (200 === $answer['status'] && '' === $answer['error'] && is_bool($isSeen)) {
+            return $isSeen;
+        }
+        $said = self::_httpReason($answer);
+        if (in_array(
+            $answer['status'],
+            [HTTPResponseCodes::HTTP_BAD_REQUEST, HTTPResponseCodes::HTTP_FORBIDDEN, HTTPResponseCodes::HTTP_NOT_FOUND],
+            true
+        )) {
+            throw new \DomainException($said);
+        }
+        throw new \RuntimeException($said);
     }
     /**
      * Records the Verified result of the master for this node, which has the
