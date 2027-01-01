@@ -724,6 +724,29 @@ $checks->check('each selected host gets a distinct Preparing source for the sele
     2 === (int)$db->query("SELECT COUNT(DISTINCT s.idsID) FROM imageDeploySources s JOIN tasks t ON s.idsOwnerType = 'task' AND s.idsOwnerID = t.taskID
         WHERE t.taskHostID IN (101, 102) AND s.idsArchiveID = 12 AND s.idsState = 'preparing'")->fetchColumn());
 
+// With the conflict report (#4015): the same tasks, and a busy host refuses all.
+$bulkTasks = $bulkTaskCount();
+$report = static function () use ($bulkType): int {
+    try {
+        \FOG\TaskHandling\TaskConflicts::admit([101, 102], $bulkType, false, static function ($guard) use ($bulkType): void {
+            Host::createArchivedBulkDeployments([101, 102], 10, 0, $bulkType, [
+                'name' => 'bulk', 'username' => 'fixture', 'shutdown' => false, 'debug' => false, 'snapins' => false,
+                'snapinAbort' => false, 'wol' => false, 'firmwareFirst' => false,
+            ], $guard);
+        });
+    } catch (\FOG\Router\RouteProblem $e) {
+        return $e->getCode();
+    }
+    return 0;
+};
+$busy = $report();
+$checks->check("the conflict report refuses a bulk deploy over busy hosts (got: $busy)", 409 === $busy && $bulkTasks === $bulkTaskCount());
+$db->exec('UPDATE tasks SET taskStateID = 5 WHERE taskHostID IN (101, 102)');
+$free = $report();
+$checks->check("and creates it for free hosts (got: $free)", 0 === $free && 2 === (int)$db->query(
+    'SELECT COUNT(*) FROM tasks WHERE taskHostID IN (101, 102) AND taskStateID = 1 AND taskArchiveGeneration = 0'
+)->fetchColumn());
+
 // #3525: the generation has no manifest. The node service of the main server
 // records it from the archive. For a storage node, which has a key of its own,
 // nothing can, so the task is refused when it is made.

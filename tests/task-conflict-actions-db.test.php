@@ -369,8 +369,10 @@ foreach ([['/hosts/1/tasks', 1], ['/hosts/1/tasks', 8], ['/groups/1/tasks', 1], 
     $calls->exchangeArray([]);
     FogTestHarness::setStatic('StorageNode', '_portAnswers', []);
     [$status] = $post($path, ['wol' => true] + $of($type));
-    $seen = array_unique(array_column($calls->getArrayCopy(), 0));
-    $held = array_filter(array_column($calls->getArrayCopy(), 1));
+    /** @var list<array{string, string}> $made */
+    $made = $calls->getArrayCopy();
+    $seen = array_unique(array_column($made, 0));
+    $held = array_filter(array_column($made, 1));
     $t->check("$path type $type: created ($status), and probes, plugins and the wake-up ran: " . implode(' ', $seen),
         201 === $status && !array_diff(['probe', 'plugin', 'wake'], $seen));
     $t->check("$path type $type: none of them under a lock: " . implode(', ', $held), [] === $held);
