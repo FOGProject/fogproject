@@ -834,7 +834,9 @@ class HostReplace extends FOGBase
             $this->_replace($hostID, $name, $macs, $smbios, $filter);
         } finally {
             try {
-                self::_query('SELECT RELEASE_LOCK(:l)', [':l' => self::LOCK]);
+                // _rows() reads the answer: a statement left open blocks the
+                // next one on the unbuffered link (#4671).
+                self::_rows('SELECT RELEASE_LOCK(:l)', [':l' => self::LOCK]);
             } catch (\Throwable $e) {
                 error_log('FOG replace host: lock release failed');
             }

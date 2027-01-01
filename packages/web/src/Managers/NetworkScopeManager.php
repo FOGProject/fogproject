@@ -459,12 +459,13 @@ class NetworkScopeManager extends NetworkRowManager
         if (!is_array($row) || !NetworkScopes::hasNetwork($row)) {
             return;
         }
-        $st = $db->prepare(
+        // Not on link(): fetch() sees an error after the first row (#4671).
+        $limits = self::$DB->query(
             'SELECT `pmsMenuID` FROM `pxeMenuScopes` WHERE `pmsScopeID` = ? '
-            . 'FOR UPDATE'
-        );
-        $st->execute([$id]);
-        $limits = $st->fetchAll(\PDO::FETCH_COLUMN);
+            . 'FOR UPDATE',
+            [],
+            [1 => $id]
+        )->fetch(\PDO::FETCH_COLUMN, 'fetch_all')->get();
         $code = '';
         if (null !== $row['regProfileID']) {
             $code = NetworkScopes::PROFILE_BOUND;

@@ -580,9 +580,17 @@ class StorageNode extends FOGController
      */
     public static function lockRoles(): array
     {
-        return self::$DB->link()->query(
+        // Not on link(): fetch() sees an error after the first row (#4671).
+        $rows = self::$DB->query(
             'SELECT `ngmID`, ' . self::ROLE_COLUMNS . ' FROM `nfsGroupMembers` ORDER BY `ngmID` FOR UPDATE'
-        )->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $nodes = [];
+        foreach ((array)$rows as $row) {
+            $id = (int)$row['ngmID'];
+            unset($row['ngmID']);
+            $nodes[$id] = $row;
+        }
+        return $nodes;
     }
     /**
      * The given nodes that the user of this request may see. A plugin can hide

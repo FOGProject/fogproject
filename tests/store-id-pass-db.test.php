@@ -639,7 +639,10 @@ class StorePassDb
         if (0 !== strpos((string)$args[0], 'SELECT `isp') && 0 !== strpos((string)$args[0], 'SELECT `ngm')) {
             return $this->db->query(...$args);
         }
+        // Buffered: $after writes while the pass still has these rows to read.
+        $this->pdo->setAttribute(\PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, true);
         $rows = $this->pdo->query($args[0]);
+        $this->pdo->setAttribute(\PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
         $run = $this->after;
         if ($run && preg_match('/^SELECT `isp| UNION /', $args[0])) {
             $this->after = null;

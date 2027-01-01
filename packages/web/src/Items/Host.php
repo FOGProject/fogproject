@@ -2547,7 +2547,8 @@ class Host extends FOGController
      * a new image has no association to find yet.
      *
      * This method reads and fires a hook. It does not check permissions and
-     * writes nothing.
+     * writes nothing to the database. A refusal that hides a name writes it
+     * to the fault log: see DeployPolicy::scopedText().
      *
      * @param Image  $Image      The image the task carries.
      * @param object $TaskType   The task type, as Route::getItem('tasktype')
@@ -2619,11 +2620,18 @@ class Host extends FOGController
                 ]
             );
             if (count($inGroup ?: []) < 1) {
-                $message = sprintf(
-                    '%s: %s -> %s',
-                    _('Image is not replicated to this storage group'),
-                    WimEdition::shownName((int)$Image->get('id'), (string)$Image->get('name')),
-                    $StorageGroup->get('name')
+                $message = DeployPolicy::scopedText(
+                    sprintf(
+                        '%s: %s -> %s',
+                        _('Image is not replicated to this storage group'),
+                        WimEdition::shownName((int)$Image->get('id'), (string)$Image->get('name')),
+                        $StorageGroup->get('name')
+                    ),
+                    _('The image is not replicated to the storage group that this task would use'),
+                    [
+                        'image' => WimEdition::shownID((int)$Image->get('id')),
+                        'storagegroup' => $StorageGroup->get('id')
+                    ]
                 );
                 throw null === $archiveGeneration ? new \Exception($message) : new DeployRefused($message);
             }
@@ -2638,7 +2646,7 @@ class Host extends FOGController
             // Under Require Verified the session's master needs a verified
             // copy (#2429); the sender reads the image from it.
             if (!$isCapture && !$archivedMulticast) {
-                DeployPolicy::assertNodeVerified($Image, $StorageNode, true);
+                DeployPolicy::assertSessionVerified($Image, $StorageNode);
             }
             return ['group' => $StorageGroup, 'node' => $StorageNode, 'limit' => $limit];
         }
@@ -2672,8 +2680,22 @@ class Host extends FOGController
             }
         } elseif (!$isCapture && null === $sourceNodes) {
             // A node a listener chose has not been through the pick above.
-            $StorageNode = StorageGroup::repick($StorageNode, (int)$Image->get('id'));
-            DeployPolicy::assertNodeVerified($Image, $StorageNode);
+            $picked = $StorageNode;
+            try {
+                $StorageNode = StorageGroup::repick($picked, (int)$Image->get('id'));
+            } catch (DeployRefused $e) {
+                throw new DeployRefused(
+                    DeployPolicy::scopedText(
+                        $e->getMessage(),
+                        _('The image has no verified copy in the storage group that this deploy would use (policy Require Verified)'),
+                        [
+                            'image' => WimEdition::shownID((int)$Image->get('id')),
+                            'storagegroup' => $picked->get('storagegroupID')
+                        ]
+                    )
+                );
+            }
+            DeployPolicy::assertTaskVerified($Image, $StorageNode);
         }
         if (null !== $sourceNodes && !self::_canServeArchive($StorageNode, $sourceNodes)) {
             if (!in_array((int)$StorageNode->get('id'), $sourceNodes, true)) {
@@ -2742,7 +2764,8 @@ class Host extends FOGController
      * @param Image  $Image    The image that holds the files.
      * @param object $TaskType The task type.
      *
-     * @throws DeployRefused code 400, and it names the host
+     * @throws DeployRefused code 400, and it names the host when the user may
+     *                       see it
      *
      * @return void
      */
@@ -2751,7 +2774,15 @@ class Host extends FOGController
         try {
             StoragePaths::assertDeployableFrom($Image, ...self::_deployLimit(...$this->_listenerTarget($TaskType)));
         } catch (DeployRefused $e) {
-            throw new DeployRefused(sprintf('%s: %s', $this->get('name'), $e->getMessage()), $e->getCode(), $e);
+            throw new DeployRefused(
+                DeployPolicy::scopedText(
+                    sprintf('%s: %s', $this->get('name'), $e->getMessage()),
+                    $e->getMessage(),
+                    ['host' => $this->get('id')]
+                ),
+                $e->getCode(),
+                $e
+            );
         }
     }
     /**

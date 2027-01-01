@@ -72,6 +72,8 @@ $row = static function ($name) use ($pdo) {
     );
     $q->execute([$name]);
     $r = $q->fetch(\PDO::FETCH_NUM);
+    // The link is unbuffered: free it for the next read.
+    $q->closeCursor();
     if (!$r) {
         return null;
     }
