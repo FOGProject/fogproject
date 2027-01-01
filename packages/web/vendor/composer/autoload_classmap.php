@@ -701,6 +701,7 @@ return array(
     'FOG\\Util\\StoreIdPass' => $baseDir . '/src/Util/StoreIdPass.php',
     'FOG\\Util\\StoreNodes' => $baseDir . '/src/Util/StoreNodes.php',
     'FOG\\Util\\StorePlaces' => $baseDir . '/src/Util/StorePlaces.php',
+    'FOG\\Util\\StoreProof' => $baseDir . '/src/Util/StoreProof.php',
     'FOG\\Util\\StoreStates' => $baseDir . '/src/Util/StoreStates.php',
     'FOG\\Util\\StoreUser' => $baseDir . '/src/Util/StoreUser.php',
     'FOG\\Util\\StoredSecret' => $baseDir . '/src/Util/StoredSecret.php',

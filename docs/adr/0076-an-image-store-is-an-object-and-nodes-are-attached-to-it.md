@@ -36,6 +36,10 @@ possibly one store. Nothing in FOG is the store itself.
 - **The proof is true at the moment of the attachment.** A disk can change later behind the same
   path, with a copy of the ID file. So before FOG skips a copy or a job because of an attachment,
   it proves it again with a live file. Without that proof it does what 1.9 does.
+- **For a copy, the live file is in the folder of the image, not at the top of the store.** On one of
+  the nodes, the folder of one image can be a link, or a mount of its own. Then the two stores are
+  one and the two images are not. A link or a mount deeper inside that folder is not seen: FOG makes
+  no such folders. Each image needs its own proof, and FOG keeps no answer.
 - **A folder without an attachment follows the rules of 1.9.** This is the whole upgrade. An
   admin does nothing, and a folder that FOG cannot prove today is treated as today.
 - **An attachment that is there can only add a reason to keep files.** ADR 0071 stays as it is.
@@ -112,7 +116,7 @@ Each step ships alone, and leaves a server that works.
 |---|---|---|
 | 1. The store records and the proven attachments | Nothing | this record |
 | 2. The Image Stores page: names, and which nodes reach a store. The API resource | A new page | 1 |
-| 3. Copies skip a node that is attached to the store of the source | Less work on a shared NAS | 1 |
+| 3. Copies skip a node that is attached to the store of the source. Done: the send from the main server. To follow: the send from a storage node, and the pull over HTTPS | Less work on a shared NAS | 1 |
 | 4. Deletes, sizes, checks and chunk indexes run once for each store, also when one of its nodes is off | Less work, and the files of a store are handled while one of its nodes is off | 1 |
 | 5. Free space on the store, and "attach to an existing store" when a folder is added | One setting for each disk | 2 |
 | 6. The network for replication | One optional address for each node, and the fallback | none of them |
