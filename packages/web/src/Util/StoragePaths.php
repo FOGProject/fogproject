@@ -1587,7 +1587,13 @@ class StoragePaths extends FOGBase
                 );
             }
             throw new DeployRefused(
-                self::deployRefusal($image, $row, $why, $kind, $canRead),
+                DeployPolicy::scopedText(
+                    self::deployRefusal($image, $row, $why, $kind, $canRead),
+                    'moving' === $why
+                        ? _('The image cannot be deployed now. FOG moves its files to another storage pool, and no other storage node that this deploy can use can serve it. Try again when the move is done.')
+                        : _('The image cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node that this deploy can use can serve it.'),
+                    ['image' => WimEdition::shownID((int)$image->get('id'))]
+                ),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
@@ -1643,7 +1649,8 @@ class StoragePaths extends FOGBase
     /**
      * What a user reads when no storage node can serve an image. The pool and
      * the node have a name only for a user who can see the node, and in the log
-     * of a service. The screen of a computer that boots has no user.
+     * of a service. The screen of a computer that boots has no user. A user who
+     * may not see the image gets neither text: see refuseUnserved().
      *
      * @param object               $image The image.
      * @param array<string, mixed> $row   A row of selections().

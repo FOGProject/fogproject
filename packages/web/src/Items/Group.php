@@ -1304,7 +1304,7 @@ class Group extends FOGController
                         ['host' => $hostID]
                     );
                     $code = (int)$e->getCode();
-                    // Route::task() answers this class with 400.
+                    // RouteTasking::task() answers this class with 400.
                     throw $e instanceof DeployRefused
                         ? new DeployRefused($text, $code)
                         : new \Exception($text, $code);
@@ -1317,10 +1317,16 @@ class Group extends FOGController
                     $target = ['group' => $site[0], 'node' => $site[1]];
                 }
                 if (!in_array((int)$target['node']->get('id'), $archiveNodes, true)) {
-                    throw new DeployRefused(sprintf(
-                        _('%s: the archive generation is unavailable on the multicast sender'),
-                        $host->get('name')
-                    ));
+                    throw new DeployRefused(
+                        DeployPolicy::scopedText(
+                            sprintf(
+                                _('%s: the archive generation is unavailable on the multicast sender'),
+                                $host->get('name')
+                            ),
+                            _('Archived deployment source is unavailable on the multicast sender'),
+                            ['host' => $hostID]
+                        )
+                    );
                 }
             }
             $groupID = (int)$target['group']->get('id');
@@ -2112,7 +2118,11 @@ class Group extends FOGController
                                 );
                             } catch (DeployRefused $e) {
                                 throw new DeployRefused(
-                                    sprintf('%s: %s', $Host->get('name'), $e->getMessage()),
+                                    DeployPolicy::scopedText(
+                                        sprintf('%s: %s', $Host->get('name'), $e->getMessage()),
+                                        $e->getMessage(),
+                                        ['host' => $hostID]
+                                    ),
                                     (int)$e->getCode(),
                                     $e
                                 );

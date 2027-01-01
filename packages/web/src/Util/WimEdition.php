@@ -116,10 +116,10 @@ class WimEdition extends FOGBase
 
     /**
      * The name of the edition that stands in for the image that holds its
-     * file: image ID => name. A service handles many tasks in one process, so
-     * a task that is not of an edition removes the name again.
+     * file: image ID => [name, ID of the edition]. A service handles many tasks
+     * in one process, so a task that is not of an edition removes it again.
      *
-     * @var string[]
+     * @var array<int, array{0: string, 1: int}>
      */
     private static $_shown = [];
 
@@ -194,7 +194,7 @@ class WimEdition extends FOGBase
                 )
             );
         }
-        self::$_shown[(int)$Owner->get('id')] = $name;
+        self::$_shown[(int)$Owner->get('id')] = [$name, (int)$Image->get('id')];
         return [
             'image' => $Owner,
             'wimIndex' => (int)$Image->get('wimIndex'),
@@ -296,7 +296,7 @@ class WimEdition extends FOGBase
             return $Task->getImage();
         }
         $Image = new Image((int)$Task->get('wimEditionID'));
-        self::$_shown[$imageID] = (string)$Image->get('name');
+        self::$_shown[$imageID] = [(string)$Image->get('name'), (int)$Image->get('id')];
         return $Image;
     }
     /**
@@ -324,7 +324,19 @@ class WimEdition extends FOGBase
      */
     public static function shownName(int $imageID, ?string $name = null): string
     {
-        return self::$_shown[$imageID] ?? $name ?? (string)(new Image($imageID))->get('name');
+        return self::$_shown[$imageID][0] ?? $name ?? (string)(new Image($imageID))->get('name');
+    }
+    /**
+     * The ID of the image that shownName() names, to ask whether the user may
+     * see it.
+     *
+     * @param int $imageID The image that holds the files.
+     *
+     * @return int 0 when the edition is deleted
+     */
+    public static function shownID(int $imageID): int
+    {
+        return self::$_shown[$imageID][1] ?? $imageID;
     }
     /**
      * Does this image hold an imported WIM file?
