@@ -151,6 +151,8 @@ $hashes = static function (array $files, string $image = 'win11') use ($root): v
  */
 $reset = static function ($there = true) use ($root, $put, $hashes, $attach, $faults): void {
     exec('chmod -R u+rwX ' . escapeshellarg($root) . '; rm -rf ' . escapeshellarg("$root/n1") . ' ' . escapeshellarg("$root/n2") . ' ' . escapeshellarg("$root/own"));
+    // PHP 7.4 does not see that a command removed a folder that is_dir() saw.
+    clearstatcache(true);
     $put("$root/n1/win11", FILES);
     FileHashFakes::$rows = [];
     if (true === $there) {
