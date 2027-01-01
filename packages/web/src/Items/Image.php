@@ -1120,6 +1120,16 @@ class Image extends FOGController
         return $this->load();
     }
 
+    /** A capture-time OS choice may be unresolved until the first generation lands. */
+    public function isValid()
+    {
+        return parent::isValid() && ($this->detectsOS() || false !== filter_var(
+            $this->get('osID'),
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1]]
+        ));
+    }
+
     /**
      * Whether a new capture must resolve the operating system from its source.
      */

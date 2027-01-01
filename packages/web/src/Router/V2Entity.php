@@ -29,6 +29,7 @@ use FOG\Items\BundleItem;
 use FOG\Items\FileDeleteQueue;
 use FOG\Items\History;
 use FOG\Items\Host;
+use FOG\Items\Image;
 use FOG\Items\ImageArchive;
 use FOG\Items\ImageRestore;
 use FOG\Items\Printer;
@@ -1285,7 +1286,9 @@ final class V2Entity extends FOGBase
                 $vars->{$field['key']} = 0;
                 continue;
             }
-            if ($field['required'] && (null === $value || '' === $value)) {
+            $requiresOS = 'image' === $class && 'osID' === $field['key']
+                && (!($entity instanceof Image) || !$entity->detectsOS());
+            if (($field['required'] || $requiresOS) && (null === $value || '' === $value)) {
                 $errors[] = self::fieldError($name, 'validation.required', _('This field cannot be empty.'));
                 continue;
             }

@@ -378,6 +378,8 @@ image.wimRecovery wimRecovery
 image.wimSourceID wimSourceId
 image.dataState dataState
 image.wimFastStartupOff wimFastStartupOff
+image.detectOS detectOs
+image.detectedOS detectedOs
 image.captureFacts captureFacts
 imageassociation.id id
 imageassociation.imageID imageId
