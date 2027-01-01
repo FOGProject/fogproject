@@ -8792,7 +8792,7 @@ abstract class FOGPage extends FOGBase
             echo '<div class="card-header"><h4 class="card-title">'
                 . \Initiator::e($list) . '</h4></div>';
             echo '<div class="card-body p-2">';
-            echo '<div class="list-group list-group-flush" role="tablist">';
+            echo '<div class="list-group list-group-flush" role="tablist" aria-orientation="vertical">';
             foreach ($items as $item) {
                 $isActive = ($activeId === $item['id']);
                 echo '<a class="list-group-item list-group-item-action d-flex'
