@@ -24,6 +24,7 @@ use FOG\Net\FirmwareCache;
 use FOG\Net\ReportToken;
 use FOG\TaskHandling\FosProgress;
 use FOG\TaskHandling\FosScreen;
+use FOG\TaskHandling\TaskHealth;
 use FOG\Util\UpdateInformation;
 use FOG\Util\SharedSettings;
 
@@ -182,6 +183,8 @@ final class RouteAgent extends FOGBase
      * post must carry the report token of its task (#2549), as the report
      * endpoints do. Only a registered host has that token: a hostless task
      * keeps posting to service/progress.php.
+     * A deployment with a negotiated transfer can also report a segment
+     * boundary without measurements.
      *
      * Answers 200 {"status":"ok"}, or a Problem: 401 auth.unauthenticated
      * (unknown host, no task, or a bad token), 409 request.conflict (the
@@ -203,11 +206,27 @@ final class RouteAgent extends FOGBase
         if (!$Task->getImage()->isValid()) {
             throw $refuse(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', 'Invalid image');
         }
-        $report = FosProgress::parse($body);
-        if (is_string($report)) {
-            throw $refuse(HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY, 'validation.failed', $report);
+        $event = null;
+        if (array_key_exists('transfer', $body)) {
+            $event = TaskHealth::parse($body['transfer']);
+            if (null === $event || $Task->isCapture() || $Task->isDebug()) {
+                throw $refuse(HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY, 'validation.failed', 'Invalid transfer event');
+            }
         }
-        FosProgress::apply($Task, $report);
+        $report = null;
+        $measurements = ['bytes_done', 'bytes_total', 'rate_bps', 'elapsed_s', 'remaining_s', 'percent',
+            'link_mbps', 'partition_bytes'];
+        if (null === $event || array_intersect($measurements, array_keys($body))) {
+            $report = FosProgress::parse($body);
+            if (is_string($report)) {
+                throw $refuse(HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY, 'validation.failed', $report);
+            }
+        }
+        if (null !== $event) {
+            TaskHealth::record($Task, $body['fogreporttoken'], $event, $report, (int)($_SERVER['REQUEST_TIME'] ?? time()));
+        } elseif (null !== $report) {
+            FosProgress::apply($Task, $report);
+        }
 
         return ['status' => 'ok'];
     }

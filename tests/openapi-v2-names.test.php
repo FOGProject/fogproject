@@ -283,6 +283,7 @@ $names = array_merge($names, ['GroupConflicts', 'ImageVerificationFailures', 'Im
     'AgentEnrollmentApproval', 'AgentEnrollmentConflictHost', 'AgentEnrollmentDecision', 'AgentSeatRemoval', 'AgentTokenIssued', 'BootPinCreate', 'BootPinIssued', 'WebhookIssued',
     'HardwareModelRuleCondition', 'HardwareModelRuleConditionInput',
     'ImageCaptureFacts', 'ImageCaptureFactsDisk', 'ImageCaptureFactsDiskPartition',
+    'TaskHealth', 'TaskHealthWarning',
     'ImageCaptureFactsInput', 'ImageCaptureFactsDiskInput', 'ImageCaptureFactsDiskPartitionInput',
     'ImageWimFile', 'ImageWimEdition', 'ImageWimImport', 'ImageWimImported', 'ImageWimEditionCreate', 'ImageWimEditionCreated',
     'FirmwareMinimum', 'FirmwareMinimumChange', 'FirmwareMinimumList',

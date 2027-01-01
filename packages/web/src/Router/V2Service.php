@@ -20,6 +20,8 @@ use FOG\Exception\WebhookProblem;
 use FOG\Items\BootPin;
 use FOG\Items\HardwareModelRule;
 use FOG\Items\Plugin;
+use FOG\Items\Task;
+use FOG\TaskHandling\TaskHealth;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\FirmwareCompliance;
 use FOG\Util\ImagingEngine;
@@ -221,6 +223,21 @@ final class V2Service extends FOGBase
         switch ($class) {
             case 'image':
                 return ['captureFacts' => OpenAPI::captureFacts(true)];
+            case 'task':
+                $timestamp = ['type' => 'string', 'format' => 'date-time', 'nullable' => true];
+                return [
+                    'health' => [
+                        'type' => 'object',
+                        'description' => 'Server assessment of the current native deployment transfer.',
+                        'properties' => [
+                            'lastProgressAt' => $timestamp,
+                            'lastProgressAgeSeconds' => ['type' => 'integer', 'nullable' => true, 'minimum' => 0],
+                            'warning' => ['type' => 'string', 'enum' => ['no_progress'], 'nullable' => true],
+                            'lastProgressReportAt' => $timestamp,
+                        ],
+                        'required' => ['lastProgressAt', 'lastProgressAgeSeconds', 'warning', 'lastProgressReportAt'],
+                    ],
+                ];
             case 'plugin':
                 return ['icon' => null];
             case 'webhookendpoint':
@@ -319,6 +336,19 @@ final class V2Service extends FOGBase
     public static function shape($class, array $rows, $only = null, &$room = null)
     {
         switch ($class) {
+            case 'task':
+                if (null === $only || in_array('health', $only, true)) {
+                    $now = time();
+                    $inProgress = (int)self::getProgressState();
+                    foreach ($rows as &$row) {
+                        $row['health'] = TaskHealth::assess(
+                            (string)($row[Task::HEALTH_EVIDENCE_FIELD] ?? ''),
+                            (int)$row['stateID'] === $inProgress,
+                            $now
+                        );
+                    }
+                }
+                break;
             case 'image':
                 // The facts can be large, so read them only when they are
                 // wanted, with one query for the whole page.

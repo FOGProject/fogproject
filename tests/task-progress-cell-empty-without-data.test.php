@@ -11,8 +11,8 @@
  * two queued "All Snapins" tasks.
  *
  * THE FIX is a guard at the top of the render: when row.dataTotal is
- * empty/falsy there is no transfer to describe, so the cell returns ''
- * instead of building the string and the bar.
+ * empty/falsy there is no transfer size to describe. The cell may show the
+ * server's health warning, or an empty string when there is no warning.
  *
  * The times, the size and the speed are columns of their own since #4665, and
  * each one has the same guard.
@@ -54,6 +54,15 @@ foreach ([8 => 'taskProgressBar(', 9 => 'row.timeElapsed', 10 => "' of '", 11 =>
         $checks
     );
 }
+check(
+    'without transfer data the Progress cell shows only the health warning',
+    (bool) preg_match(
+        "/var warning = row\.healthWarning\s*\?.*?: '';\s*if\s*\(\s*!row\.dataTotal\s*\)\s*\{\s*return warning;\s*\}/s",
+        $active
+    ),
+    $failures,
+    $checks
+);
 
 if (count($failures)) {
     fwrite(STDERR, 'FAIL (' . count($failures) . " of $checks):\n");

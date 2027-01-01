@@ -44,6 +44,7 @@ task.wimIndex wimIndex
 task.wimAppliedBytes wimAppliedBytes
 task.wimGeneration wimGeneration
 task.wimEditionID wimEditionId
+task.health health
 tasklog.id id
 tasklog.taskID taskId
 tasklog.stateID stateId

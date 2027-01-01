@@ -144,6 +144,18 @@ function models($webroot)
         if (!count($keys[1])) {
             continue;
         }
+        // Some models register internal fields at construction so they stay
+        // out of the default field list that the API reflects.
+        preg_match_all('#\$this->databaseFields\[self::(\w+)\]\s*=#', $src, $internal);
+        if ($internal[1]) {
+            preg_match_all('#\bconst\s+(\w+)\s*=\s*[\'"](\w+)[\'"]\s*;#', $src, $constants);
+            $values = array_combine($constants[1], $constants[2]);
+            foreach ($internal[1] as $constant) {
+                if (isset($values[$constant])) {
+                    $keys[1][] = $values[$constant];
+                }
+            }
+        }
         // Two spellings since core moved to PSR-4: src/Items/Host.php and a
         // plugin's class/ldap.class.php. basename($file, '.class.php') is a
         // no-op on the first and would leave the key as "host.php".

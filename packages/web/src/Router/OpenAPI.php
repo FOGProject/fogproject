@@ -7399,6 +7399,61 @@ class OpenAPI extends FOGBase
             ]
         ];
     }
+    /** Measurements and the optional, task-bound phase event use the same endpoint. */
+    private static function _fosProgressRequest(): array
+    {
+        $base = [
+            'mac' => ['type' => 'string'],
+            'fogreporttoken' => ['type' => 'string', 'writeOnly' => true, 'description' => _('The report token of the host\'s task: 64 lowercase hex characters.')],
+        ];
+        $transfer = [
+            'type' => 'object',
+            'description' => _('Native deployment transfer event. Omit measurements for a phase-only event.'),
+            'required' => ['attempt', 'segment', 'sequence', 'ended'],
+            'properties' => [
+                'attempt' => ['type' => 'string', 'pattern' => '^[0-9a-f]{32}$'],
+                'segment' => ['type' => 'integer', 'minimum' => 1],
+                'sequence' => ['type' => 'integer', 'minimum' => 1],
+                'ended' => ['type' => 'boolean'],
+            ],
+        ];
+        $measurements = [
+            'bytes_done' => ['type' => 'integer', 'minimum' => 0],
+            'bytes_total' => ['type' => 'integer', 'minimum' => 0],
+            'rate_bps' => ['type' => 'integer', 'minimum' => 0, 'description' => _('Bytes a second.')],
+            'elapsed_s' => ['type' => 'integer', 'minimum' => 0],
+            'remaining_s' => ['type' => 'integer', 'minimum' => 0],
+            'percent' => ['type' => 'number', 'minimum' => 0, 'maximum' => 100, 'description' => _('Worked out from the bytes when absent.')],
+            'link_mbps' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 400000],
+            'partition_bytes' => ['type' => 'integer', 'minimum' => 1, 'description' => _('The size of the partition a capture reads.')],
+        ];
+        $measurementReport = [
+            'type' => 'object',
+            'required' => ['mac', 'fogreporttoken', 'bytes_done', 'bytes_total', 'rate_bps', 'elapsed_s', 'remaining_s'],
+            'properties' => $base + $measurements + ['transfer' => $transfer],
+        ];
+        // Keep the unversioned request's existing object shape (ADR 0050).
+        if (!self::$_v1) {
+            return $measurementReport;
+        }
+
+        $hasMeasurement = array_map(static function (string $field): array {
+            return ['required' => [$field]];
+        }, array_keys($measurements));
+
+        return [
+            'anyOf' => [
+                $measurementReport,
+                [
+                    'type' => 'object',
+                    'required' => ['mac', 'fogreporttoken', 'transfer'],
+                    'properties' => $base + ['transfer' => $transfer],
+                    'not' => ['anyOf' => $hasMeasurement],
+                ],
+            ],
+        ];
+    }
+
     /**
      * The share-target lists, as sent and as returned.
      *
@@ -8321,22 +8376,7 @@ class OpenAPI extends FOGBase
                     ],
                     [],
                     [
-                        'content' => ['application/json' => ['schema' => [
-                            'type' => 'object',
-                            'required' => ['mac', 'fogreporttoken', 'bytes_done', 'bytes_total', 'rate_bps', 'elapsed_s', 'remaining_s'],
-                            'properties' => [
-                                'mac' => ['type' => 'string'],
-                                'fogreporttoken' => ['type' => 'string', 'writeOnly' => true, 'description' => _('The report token of the host\'s task: 64 lowercase hex characters.')],
-                                'bytes_done' => ['type' => 'integer', 'minimum' => 0],
-                                'bytes_total' => ['type' => 'integer', 'minimum' => 0],
-                                'rate_bps' => ['type' => 'integer', 'minimum' => 0, 'description' => _('Bytes a second.')],
-                                'elapsed_s' => ['type' => 'integer', 'minimum' => 0],
-                                'remaining_s' => ['type' => 'integer', 'minimum' => 0],
-                                'percent' => ['type' => 'number', 'minimum' => 0, 'maximum' => 100, 'description' => _('Worked out from the bytes when absent.')],
-                                'link_mbps' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 400000],
-                                'partition_bytes' => ['type' => 'integer', 'minimum' => 1, 'description' => _('The size of the partition a capture reads.')]
-                            ]
-                        ]]]
+                        'content' => ['application/json' => ['schema' => self::_fosProgressRequest()]]
                     ]
                 ) + ['security' => []]
             ],

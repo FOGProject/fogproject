@@ -42,6 +42,7 @@ use FOG\Managers\UserManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\TaskHandling\FosScreen;
+use FOG\TaskHandling\TaskHealth;
 use FOG\Util\ImagingEngine;
 use FOG\Util\WimEdition;
 
@@ -2224,6 +2225,18 @@ class TaskManagement extends FOGPage
             ON `tasks`.`taskCreateBy` = `users`.`uName`
             WHERE $total";
         $columns = $this->_taskJoinColumns();
+        $now = time();
+        $inProgress = (int)self::getProgressState();
+        $columns[] = [
+            'db' => 'taskHealthEvidence',
+            'dt' => 'healthWarning',
+            'noorder' => true,
+            'nosearch' => true,
+            'nogroup' => true,
+            'formatter' => static function ($value, $row) use ($now, $inProgress): string {
+                return TaskHealth::warningText((string)$value, (int)$row['taskStateID'] === $inProgress, $now);
+            },
+        ];
         $assetColumns = Authorization::can('host.view') ? Host::assetGridColumns($pass_vars) : [];
         if ($assetColumns !== []) {
             [$tasksSqlStr, $tasksFilterStr] = Host::assetGridQueries($tasksSqlStr, $tasksFilterStr);
@@ -2498,6 +2511,7 @@ class TaskManagement extends FOGPage
             // The boot token's hash is a credential-equivalent: it must
             // never reach a task grid's JSON (forum 18086).
             if ('tokenHash' === $common
+                || 'healthEvidence' === $common
                 || 'readTokenHash' === $common
                 || 'reportTokenHash' === $common
                 || 'uploadTokenHash' === $common

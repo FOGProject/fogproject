@@ -765,6 +765,8 @@ const TABLE = [
     'FosProgress' => 'TaskHandling',
     // Checks and stores the screen FOS posts to /fos/v1/task/screen.
     'FosScreen' => 'TaskHandling',
+    // Transfer observations and read-only task health.
+    'TaskHealth' => 'TaskHandling',
     'Timer' => 'Util',
     'FOGCron' => 'Util',
     'FOGLogPaths' => 'Util',
