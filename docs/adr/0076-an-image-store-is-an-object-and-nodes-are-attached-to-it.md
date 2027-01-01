@@ -99,8 +99,8 @@ deploy and a capture do what 1.9 does, and a delete keeps the files.
   a connection that fails. A refused sign-in, a wrong certificate or a failed check never falls back.
 - **The master must accept the second address of a node.** In 1.9 it refuses a pull that does not come
   from the registered address (ADR 0046). The address in the record of that same node counts too, only
-  for a pull that the node signed with its own key. The old shared secret never counts there. This is a
-  change of a trust check, so the maintainer approves it before it is built.
+  for a pull that the node signed with its own key. The old shared secret never counts there. The
+  maintainer approved this change of a trust check on 2027-01-01.
 
 ## Steps
 
