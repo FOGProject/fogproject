@@ -1723,13 +1723,15 @@ function Add-FogTaskHardware {
             # The WMI component is optional in WinPE. A bound task still
             # requires the server to accept the resulting hardware fields.
         }
-        $script:FogTaskHardware = @{
+        $script:FogTaskHardware = [ordered]@{
             waiting_uuid = [string]$system.UUID
             waiting_serial = [string]$system.IdentifyingNumber
         }
     }
     foreach ($field in $script:FogTaskHardware.Keys) {
-        $Fields[$field] = $script:FogTaskHardware[$field]
+        if ($script:FogTaskHardware[$field]) {
+            $Fields[$field] = $script:FogTaskHardware[$field]
+        }
     }
 }
 
