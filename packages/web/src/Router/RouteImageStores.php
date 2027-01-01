@@ -1,6 +1,6 @@
 <?php
 /**
- * The image store routes: list, read and name (#4248).
+ * The image store routes: list, read and change (#4248).
  *
  * PHP version 7.4+
  *
@@ -18,9 +18,10 @@ namespace FOG\Router;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Util\ImageStores;
+use FOG\Util\StoragePools;
 
 /**
- * The image store routes: list, read and name.
+ * The image store routes: list, read and change.
  *
  * The rules, the permissions and what the user can see are in ImageStores. This
  * class only reads the body, and gives a refusal its problem code.
@@ -70,7 +71,7 @@ final class RouteImageStores extends FOGBase
     }
 
     /**
-     * Name a store.
+     * Change the name or the minimum of free space of a store.
      *
      * @param int $id The store.
      *
@@ -82,16 +83,21 @@ final class RouteImageStores extends FOGBase
         Authorization::assertPermission('storagenode.view');
         $body = (array)RouteRequest::_requestObject();
         foreach (array_keys($body) as $key) {
-            if ('name' !== $key) {
+            if (!in_array((string)$key, ['name', 'minFree'], true)) {
                 throw self::_invalid(sprintf(_('The body has an unknown key: %s.'), $key));
             }
         }
-        $name = $body['name'] ?? null;
-        if (!is_string($name)) {
+        if (!$body) {
+            throw self::_invalid(_('Send at least one of name and minFree.'));
+        }
+        if (array_key_exists('name', $body) && !is_string($body['name'])) {
             throw self::_invalid(_('Send the name as a text.'));
         }
-        return self::_call(static function () use ($id, $name): array {
-            return ImageStores::rename($id, $name);
+        if (array_key_exists('minFree', $body) && !is_int($body['minFree'])) {
+            throw self::_invalid(StoragePools::minFreeText());
+        }
+        return self::_call(static function () use ($id, $body): array {
+            return ImageStores::edit($id, $body);
         });
     }
 

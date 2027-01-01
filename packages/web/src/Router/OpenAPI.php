@@ -10420,9 +10420,17 @@ class OpenAPI extends FOGBase
                     _('FOG signs in to the node and checks the folder. The folder must be there, and the storage account '
                         . 'must own it. FOG reads the filesystem UUID itself. The new pool is on, and it is not the default, '
                         . 'except the folder of the node when the node has no default. Run the FOG installer on the node '
-                        . 'to export the folder. Needs full access: a user, and the scopes of a token, that hold `*`.'),
+                        . 'to export the folder. When the folder is part of an image store that FOG knows, FOG attaches it to that store at once. '
+                        . 'Needs full access: a user, and the scopes of a token, that hold `*`.'),
                     [
-                        '201' => ['description' => _('The new pool.'), 'content' => $json($pool)]
+                        '201' => [
+                            'description' => _('The new pool.'),
+                            'content' => $json(array_replace_recursive($pool, ['properties' => ['notice' => [
+                                'type' => 'string',
+                                'nullable' => true,
+                                'description' => _('Whether FOG attached the folder to an image store, or why not. Null when no other folder of that store is known.')
+                            ]]]))
+                        ]
                     ] + self::_errorResponse(
                         '400',
                         _('`storage_pool.invalid`: the body has an unknown key or a bad value, or this folder can never be a pool.')
@@ -10473,7 +10481,8 @@ class OpenAPI extends FOGBase
                     'storagepoolupdate',
                     _('Change a storage pool'),
                     _('Changes the minimum, the switch or the default. All the changes are saved, or none. '
-                        . 'Send at least one key. Needs storagenode.edit.'),
+                        . 'Send at least one key. Needs storagenode.edit. When the folder is part of an image store, the minimum goes to each '
+                        . 'pool of that store. Then a caller who cannot see each storage node of the store gets a 403 for another minimum.'),
                     [
                         '200' => [
                             'description' => _('The changed pool.'),
@@ -10549,6 +10558,12 @@ class OpenAPI extends FOGBase
                     'type' => 'boolean',
                     'description' => _('True when a person set the name.')
                 ],
+                'minFree' => [
+                    'type' => 'integer',
+                    'format' => 'int64',
+                    'minimum' => 0,
+                    'description' => _('The minimum of free bytes, 0 for none. Each storage pool of the store has it.')
+                ],
                 'folders' => [
                     'type' => 'array',
                     'description' => _('The folders that lead to the store, of the storage nodes that the caller can see.'),
@@ -10598,18 +10613,20 @@ class OpenAPI extends FOGBase
                 'patch' => self::_op(
                     '',
                     'imagestorerename',
-                    _('Name an image store'),
-                    _('The name is only a label, and every user sees it. Needs storagenode.view and storagenode.edit.'),
+                    _('Change an image store'),
+                    _('Changes the name, the minimum of free space, or both. All the changes are saved, or none. Send at least one key. '
+                        . 'The name is only a label, and every user sees it. Needs storagenode.view and storagenode.edit. '
+                        . 'A caller who cannot see each storage node of the store gets a 403 for another minimum.'),
                     $row + self::_errorResponse(
                         '400',
-                        _('`image_store.invalid`: the body has an unknown key or no `name`, or the name is not a valid text.')
+                        _('`image_store.invalid`: the body is empty, or has an unknown key or a bad value, '
+                            . 'or no folder of the store is a storage pool, so FOG cannot keep a minimum. Nothing changed.')
                     ) + $noStore,
                     [$id],
                     [
                         'required' => true,
                         'content' => $json([
                             'type' => 'object',
-                            'required' => ['name'],
                             'properties' => [
                                 'name' => [
                                     'type' => 'string',
@@ -10617,7 +10634,8 @@ class OpenAPI extends FOGBase
                                     'description' => _('One line of text, with no emoji. FOG removes the spaces around it. '
                                         . 'An empty text, or the automatic name, brings the automatic name back.'),
                                     'example' => 'Main NAS'
-                                ]
+                                ],
+                                'minFree' => $store['properties']['minFree']
                             ]
                         ])
                     ]

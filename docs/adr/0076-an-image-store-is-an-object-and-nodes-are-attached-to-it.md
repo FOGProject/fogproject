@@ -59,8 +59,13 @@ possibly one store. Nothing in FOG is the store itself.
 
 - **Max Clients and the replication bandwidth stay on the node.** They protect the network card
   and the processor of a machine, and each node has its own.
-- **The minimum of free space moves to the store** in a later step. It is a fact about the
-  disk. Until then the value of the pool counts.
+- **A store has one minimum of free space.** It is a fact about the disk. The value stays on the
+  storage pools, so nothing that reads it changes: FOG gives each pool of the store the same one.
+  The largest one wins when a folder is attached, and in the first pass after an update. A folder
+  with no pool record keeps no minimum, as in 1.9.
+- **A user changes that minimum only when they can see every node of the store.** It needs
+  `storagenode.edit`, and the value goes to each node. The refusal says that the store is used by
+  nodes that the user cannot see, and names none.
 - **A limit for the whole store is not built.** It can come later as an optional field.
 
 ### The master node
@@ -125,7 +130,7 @@ Each step ships alone, and leaves a server that works.
 | 2. The Image Stores page: names, and which nodes reach a store. The API resource | A new page | 1 |
 | 3. Copies skip a node that is attached to the store of the source. Done: the send from the main server and from a storage node, and the pull over HTTPS | Less work on a shared NAS | 1 |
 | 4. Deletes, sizes, checks and chunk indexes run once for each store, also when one of its nodes is off | Less work, and the files of a store are handled while one of its nodes is off | 1 |
-| 5. Free space on the store, and "attach to an existing store" when a folder is added | One setting for each disk | 2 |
+| 5. One minimum of free space for each store. A storage pool that is added on the folder of a store is attached at once, with the same proof | One setting for each disk | 2 |
 | 6. The network for replication | One optional address for each node, and the fallback | none of them |
 
 A storage node reads `imageStorePlaces` through a view without the store IDs (ADR 0063): it compares

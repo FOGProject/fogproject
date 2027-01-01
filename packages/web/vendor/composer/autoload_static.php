@@ -736,6 +736,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Util\\StoreClash' => __DIR__ . '/../..' . '/src/Util/StoreClash.php',
         'FOG\\Util\\StoreId' => __DIR__ . '/../..' . '/src/Util/StoreId.php',
         'FOG\\Util\\StoreIdPass' => __DIR__ . '/../..' . '/src/Util/StoreIdPass.php',
+        'FOG\\Util\\StoreMinimum' => __DIR__ . '/../..' . '/src/Util/StoreMinimum.php',
         'FOG\\Util\\StoreNodes' => __DIR__ . '/../..' . '/src/Util/StoreNodes.php',
         'FOG\\Util\\StorePlaces' => __DIR__ . '/../..' . '/src/Util/StorePlaces.php',
         'FOG\\Util\\StoreProof' => __DIR__ . '/../..' . '/src/Util/StoreProof.php',

@@ -37,6 +37,7 @@ use FOG\Service\RemotePull;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\StoragePaths;
 use FOG\Util\StoragePools;
+use FOG\Util\StoreAttachments;
 use FOG\Util\StoreStates;
 use FOG\Util\VersionLabel;
 
@@ -51,13 +52,6 @@ use FOG\Util\VersionLabel;
  */
 class StorageNodeManagement extends FOGPage
 {
-    /**
-     * The units of the minimum free space of a storage pool, in bytes. The
-     * steps are of 1024, as in formatByteSize().
-     *
-     * @var array<string, int>
-     */
-    const POOL_UNITS = ['GB' => 1024 ** 3, 'TB' => 1024 ** 4];
     /**
      * The node this works off of.
      *
@@ -2955,18 +2949,13 @@ class StorageNodeManagement extends FOGPage
         if (!$mayEdit) {
             return $row;
         }
-        $unit = $pool['minFree'] < self::POOL_UNITS['TB'] ? 'GB' : 'TB';
         return $row + [
             'edit' => [
                 'path' => $pool['path'],
                 'own' => $pool['own'],
                 'enabled' => $pool['enabled'],
-                'default' => $pool['default'],
-                // The script posts it only when the user changes it, so the
-                // rounding changes no minimum.
-                'minFree' => $pool['minFree'] < 1 ? '' : (string)round($pool['minFree'] / self::POOL_UNITS[$unit], 3),
-                'unit' => $unit
-            ]
+                'default' => $pool['default']
+            ] + self::minFreeFields($pool['minFree'])
         ];
     }
     /**
@@ -3126,41 +3115,6 @@ class StorageNodeManagement extends FOGPage
         );
     }
     /**
-     * The number and the unit of a minimum of free space.
-     *
-     * @param string $prefix The start of the IDs and the names.
-     *
-     * @return string
-     */
-    private static function _poolMinFreeInput(string $prefix): string
-    {
-        $options = '';
-        foreach (array_keys(self::POOL_UNITS) as $unit) {
-            $options .= '<option value="' . $unit . '">' . $unit . '</option>';
-        }
-        // Not type="number": a browser gives '' for a text that is no number,
-        // and '' is no minimum.
-        return '<div class="input-group">'
-            . self::makeInput(
-                'form-control',
-                $prefix . 'minfree',
-                '',
-                'text',
-                $prefix . 'minfree',
-                '',
-                false,
-                false,
-                -1,
-                -1,
-                'inputmode="decimal"' . self::fogNoField()
-            )
-            . '<select class="form-select" id="' . $prefix . 'unit" name="' . $prefix . 'unit" aria-label="'
-            . \Initiator::e(_('Unit')) . '"' . self::fogNoField() . '>' . $options . '</select>'
-            . '</div><div class="form-text">'
-            . _('With less free space than this, FOG refuses new captures and copies. Empty is no minimum. The units go in steps of 1024, so 50 GB here is 50 GiB in the table.')
-            . '</div>';
-    }
-    /**
      * A checkbox with its label.
      *
      * @param string $id    The ID and the name.
@@ -3228,7 +3182,7 @@ class StorageNodeManagement extends FOGPage
                     . '</div><div class="form-text">'
                     . _('The full path of a folder on this node. Check it first, then add it.')
                     . '</div>',
-                self::makeLabel($labelClass, 'pooladdminfree', _('Minimum free space')) => self::_poolMinFreeInput('pooladd')
+                self::makeLabel($labelClass, 'pooladdminfree', _('Minimum free space')) => self::minFreeInput('pooladd')
             ])
             . '<div aria-live="polite">'
             . '<dl class="mb-0 d-none" id="storagenode-pool-facts">' . $facts . '</dl>'
@@ -3256,7 +3210,8 @@ class StorageNodeManagement extends FOGPage
             _('Edit storage pool'),
             '<p class="text-break"><strong id="storagenode-pool-path"></strong></p>'
             . self::formFields([
-                self::makeLabel('col-sm-3 col-form-label', 'pooleditminfree', _('Minimum free space')) => self::_poolMinFreeInput('pooledit')
+                self::makeLabel('col-sm-3 col-form-label', 'pooleditminfree', _('Minimum free space')) => self::minFreeInput('pooledit')
+                    . '<div class="form-text">' . _('When this folder is part of an image store, the minimum counts for each storage pool of that store.') . '</div>'
             ])
             . '<div class="form-check">' . self::_poolCheckbox('poolenabled', _('Enabled')) . '</div>'
             // The script hides it for the own folder of the node: that one stays
@@ -3369,13 +3324,17 @@ class StorageNodeManagement extends FOGPage
     public function pooladdPost()
     {
         $this->_poolSub(_('Storage Pool Add Fail'), false, static function (int $id): array {
-            StoragePools::add(
+            $poolID = StoragePools::add(
                 $id,
                 self::_postedPoolPath(),
-                self::_postedMinFree(),
+                self::postedMinFree(),
                 '1' === self::rawRequestParam('poolshared')
             );
-            return ['title' => _('Storage Pool Add Success'), 'msg' => _('Storage pool added.')];
+            return array_filter([
+                'title' => _('Storage Pool Add Success'),
+                'msg' => _('Storage pool added.'),
+                'warning' => StoreAttachments::attachPool($id, $poolID)
+            ]);
         });
     }
     /**
@@ -3398,7 +3357,7 @@ class StorageNodeManagement extends FOGPage
         $this->_poolSub(_('Storage Pool Update Fail'), false, static function (int $id): array {
             $changes = [];
             if (null !== self::rawRequestParam('minfree')) {
-                $changes['minFree'] = self::_postedMinFree();
+                $changes['minFree'] = self::postedMinFree();
             }
             // Any other text goes on as it is, and edit() refuses it.
             foreach (['enabled', 'default'] as $key) {
@@ -3532,32 +3491,6 @@ class StorageNodeManagement extends FOGPage
     private static function _postedPoolPath(): string
     {
         return trim((string)self::rawRequestParam('poolpath', ''));
-    }
-    /**
-     * The minimum of free space that was posted, in bytes. Empty is 0.
-     *
-     * @throws \RuntimeException code 400
-     *
-     * @return int
-     */
-    private static function _postedMinFree(): int
-    {
-        $number = trim((string)self::rawRequestParam('minfree', ''));
-        if ('' === $number) {
-            return 0;
-        }
-        $unit = self::POOL_UNITS[(string)self::rawRequestParam('unit', '')] ?? null;
-        $bytes = null !== $unit && 1 === preg_match('/\A\d{1,15}(?:\.\d{1,15})?\z/', $number)
-            ? round((float)$number * $unit)
-            : INF;
-        // (float)PHP_INT_MAX is one more than the largest integer.
-        if ($bytes >= (float)PHP_INT_MAX) {
-            throw new \RuntimeException(
-                _('Enter the minimum free space as a number, for example 50 or 1.5. The largest one is 8388607 TB.'),
-                HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
-        }
-        return (int)$bytes;
     }
     /**
      * Actually store the edits.

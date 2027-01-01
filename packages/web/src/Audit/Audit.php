@@ -173,6 +173,10 @@ class Audit extends FOGBase
     // subject is a node that leads to the store and that the administrator sees.
     // The text has the number of the store, and the old and the new name.
     const IMAGESTORE_RENAMED = 'imagestore.renamed';
+    // An administrator changed the minimum of free space of an image store
+    // (#4248). The subject is as for the name. The text has the number of the
+    // store, and the old and the new minimum in bytes.
+    const IMAGESTORE_MINIMUM = 'imagestore.minimum';
     /*
      * Deploy by hardware model (#3584). A machine with no login started the
      * image of its model, or was refused one. The strings the machine

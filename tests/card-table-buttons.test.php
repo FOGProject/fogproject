@@ -34,7 +34,8 @@ $oneStore = new class extends FogFakePdo {
     public function prepare($sql)
     {
         return new FogFakeStatement([[
-            'istID' => 5, 'istName' => '', 'ngmID' => 1, 'ngmMemberName' => 'node1', 'ngmIsEnabled' => '1', 'ispPath' => '/images'
+            'istID' => 5, 'istName' => '', 'ngmID' => 1, 'ngmMemberName' => 'node1', 'ngmIsEnabled' => '1', 'ispPath' => '/images',
+            'ispAttachedStoreID' => 5, 'ispNodeID' => 1, 'snpID' => null
         ]]);
     }
 };
@@ -287,8 +288,8 @@ $rows = [
         [['task.task'], 'danger deleteSelected=Revoke selected | ']
     ]],
     ['imagestores', 'list', 'ImageStoreManagement', 'index', [
-        [['*'], 'secondary imagestore-rename=Rename | '],
-        [['storagenode.view', 'storagenode.edit'], 'secondary imagestore-rename=Rename | '],
+        [['*'], 'secondary imagestore-rename=Edit | '],
+        [['storagenode.view', 'storagenode.edit'], 'secondary imagestore-rename=Edit | '],
         [['storagenode.view'], 'no row']
     ]],
     ['ipxe', 'recentlydeleted', 'IpxeManagement', 'recentlydeleted', [

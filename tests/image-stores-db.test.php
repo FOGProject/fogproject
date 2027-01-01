@@ -13,7 +13,8 @@
  *  1. who sees which store, folder and name, in the API and on the page;
  *  2. one 404 for a hidden store, an unused one and one that is not there;
  *  3. a rename: trimmed, one audit row, nothing for the same name, '' clears;
- *  4. each text that is refused, with no change;
+ *  4. each text and each minimum that is refused, with no change, and the
+ *     minimum of free space on the page and in the API;
  *  5. the automatic name that comes back is not stored;
  *  6. who may read and who may rename;
  *  7. that the ID in the folder is in no answer, no HTML and no document;
@@ -101,7 +102,7 @@ const EDIT = 'storagenode.edit';
 
 /** Node 71 is the one that is hidden. Nodes 71 and 72 lead to store 5. */
 $reset = static function () use ($pdo): void {
-    foreach (['nfsGroupMembers', 'imageStores', 'imageStorePlaces', 'auditLog'] as $table) {
+    foreach (['nfsGroupMembers', 'storageNodePaths', 'imageStores', 'imageStorePlaces', 'auditLog'] as $table) {
         $pdo->exec("DELETE FROM `$table`");
     }
     $node = $pdo->prepare('INSERT INTO nfsGroupMembers (ngmID, ngmMemberName, ngmGroupID, ngmIsEnabled, ngmRootPath, ngmFTPPath,'
@@ -214,10 +215,10 @@ $folder = static function (int $nodeID, string $node, string $path, bool $isEnab
 };
 $first = $folder(71, 'node1', '/images');
 $second = $folder(72, 'node2', '/mnt/nas/images');
-$whole = ['id' => BOTH, 'name' => 'node1: /images', 'named' => false, 'folders' => [$first, $second]];
-$part = ['id' => BOTH, 'name' => 'node2: /mnt/nas/images', 'named' => false, 'folders' => [$second]];
-$alone = ['id' => ONLY_71, 'name' => 'node1: /alone', 'named' => false, 'folders' => [$folder(71, 'node1', '/alone')]];
-$old = ['id' => DISABLED, 'name' => 'node3: /old', 'named' => false, 'folders' => [$folder(73, 'node3', '/old', false)]];
+$whole = ['id' => BOTH, 'name' => 'node1: /images', 'named' => false, 'minFree' => 0, 'folders' => [$first, $second]];
+$part = ['id' => BOTH, 'name' => 'node2: /mnt/nas/images', 'named' => false, 'minFree' => 0, 'folders' => [$second]];
+$alone = ['id' => ONLY_71, 'name' => 'node1: /alone', 'named' => false, 'minFree' => 0, 'folders' => [$folder(71, 'node1', '/alone')]];
+$old = ['id' => DISABLED, 'name' => 'node3: /old', 'named' => false, 'minFree' => 0, 'folders' => [$folder(73, 'node3', '/old', false)]];
 
 // ==== 1. Who sees what.
 $reset();
@@ -258,7 +259,7 @@ foreach (['', '/api/v1'] as $api) {
     }
 }
 foreach ([ONLY_71, UNUSED, MISSING] as $id) {
-    $is("the page, store $id", [404, ['error' => 'This image store was not found.', 'title' => 'Image Store Rename Fail']],
+    $is("the page, store $id", [404, ['error' => 'This image store was not found.', 'title' => 'Image Store Update Fail']],
         $post('renamePost', ['id' => (string)$id, 'name' => 'x'], [VIEW, EDIT], '71'));
 }
 $is('and nothing changed', $before, $all());
@@ -287,7 +288,7 @@ $is('250 characters fit', [200, $long], [$ask('PATCH', '/5', ['name' => $long])[
 
 $reset();
 [$status, $body] = $post('renamePost', ['id' => '5', 'name' => ' Main NAS ']);
-$is('the page: a rename', [202, 'Main NAS', 1, 'The name of the image store is saved.'], [$status, $nameOf(BOTH), count($audits()), $body['msg'] ?? '']);
+$is('the page: a rename', [202, 'Main NAS', 1, 'The image store is saved.'], [$status, $nameOf(BOTH), count($audits()), $body['msg'] ?? '']);
 $t->check('its answer has the new list, and not the card around it', 0 === strpos($body['list'] ?? '', '<table') && false !== strpos($body['list'], '>Main NAS</td>')
     && false !== strpos($body['list'], 'id="imagestore-rename"') && false !== strpos($html(), $body['list']));
 $t->check('a dialog starts with the name that a person set', false !== strpos($body['list'] ?? '', 'data-id="5" data-name="Main NAS" data-automatic="node1: /images"'));
@@ -302,7 +303,9 @@ $bodies = array_map(static function (string $text): array {
     return ['name' => $text];
 }, $texts) + [
     'no name' => '{}', 'a number' => ['name' => 5], 'null' => ['name' => null], 'a list' => ['name' => ['x']],
-    'an unknown key' => ['name' => 'x', 'id' => 5], 'only an unknown key' => ['label' => 'x']
+    'an unknown key' => ['name' => 'x', 'id' => 5], 'only an unknown key' => ['label' => 'x'],
+    'a minimum below 0' => ['minFree' => -1], 'a part of a byte' => ['minFree' => 1.5], 'a minimum as a text' => ['minFree' => '5'],
+    'no minimum as null' => ['name' => 'x', 'minFree' => null], 'a good name with a bad minimum' => ['name' => 'x', 'minFree' => -1]
 ];
 foreach ($bodies as $label => $body) {
     $answers = [];
@@ -320,13 +323,52 @@ $signIn();
 foreach ($texts + ['invalid UTF-8' => "a\xFFb"] as $label => $text) {
     foreach ([BOTH, MISSING] as $id) {
         $is("ImageStores, store $id: $label", 400, $refusal(static function () use ($id, $text) {
-            ImageStores::rename($id, $text);
+            ImageStores::edit($id, ['name' => $text]);
         }));
     }
     $is("the page: $label", 400, $post('renamePost', ['id' => '5', 'name' => $text])[0]);
 }
-$is('the page: no name', 400, $post('renamePost', ['id' => '5'])[0]);
+$is('the page: no name and no minimum', 400, $post('renamePost', ['id' => '5'])[0]);
+$is('the page: a minimum that is no number', 400, $post('renamePost', ['id' => '5', 'minfree' => 'many', 'unit' => 'GB'])[0]);
 $is('and nothing changed', $before, $all());
+
+// ==== 4b. The minimum of free space. Who may set it is in store-minimum-db.
+$reset();
+$minimums = static function () use ($pdo): array {
+    return array_map('intval', $pdo->query('SELECT snpMinFree FROM storageNodePaths ORDER BY snpID')->fetchAll(\PDO::FETCH_COLUMN));
+};
+$pdo->exec("INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpMinFree) VALUES (1, 71, '/images', '/images', 7),"
+    . " (2, 72, '/mnt/nas/images', '/mnt/nas/images', 7), (3, 71, '/alone', '/alone', 9)");
+$size = 1649267441664;
+foreach (['' => $size, '/api/v1' => 8] as $api => $bytes) {
+    $is("PATCH $api, the minimum: the answer has it", [200, array_replace($whole, ['minFree' => $bytes])], $ask('PATCH', '/5', ['minFree' => $bytes], [VIEW, EDIT], '', $api));
+    $is('each pool of the store has it, and no other one', [$bytes, $bytes, 9], $minimums());
+    $is('and it is read back', $bytes, $ask('GET', '/5', null, [VIEW], '', $api)[1]['minFree'] ?? null);
+}
+$is('with view alone: 403', 403, $ask('PATCH', '/5', ['minFree' => 5], [VIEW])[0]);
+$is('a store that the user cannot see: 404', 404, $ask('PATCH', '/6', ['minFree' => 5], [VIEW, EDIT], '71')[0]);
+// The same rule for the store and for the pool of the node that the user sees.
+foreach (['' => '', '/api/v1' => '/api/v1'] as $api) {
+    foreach (['the store' => '/imagestore/5', 'the pool' => '/storagenode/72/pools/2'] as $label => $path) {
+        foreach ([5 => 403, 8 => 200] as $bytes => $status) {
+            $r = wsafeRequest(__FILE__, $database, 'PATCH', "/fog$api$path", (string)json_encode(['minFree' => $bytes]), [
+                'HTTPS' => 'on', 'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER, 'SNAP_PERMS' => VIEW . ',' . EDIT, 'ISD_HIDDEN' => '71'
+            ], false);
+            $seen["PATCH $api$path minimum $bytes hidden=71"] = str_replace('\\/', '/', $r['body']);
+            $is("without node 71, $label on '$api': $bytes", [$status, 403 === $status], [$r['status'],
+                false !== strpos($r['body'], 'This image store is also used by storage nodes that you cannot see. Ask an administrator')]);
+        }
+    }
+}
+$is('a store with no pool: 400, and the name is not changed', [400, ''], [$ask('PATCH', '/8', ['name' => 'x', 'minFree' => 5])[0], $nameOf(DISABLED)]);
+$is('and nothing changed', [8, 8, 9], $minimums());
+$is('the page: a minimum with its unit', [202, [$size, $size, 9]], [$post('renamePost', ['id' => '5', 'minfree' => '1.5', 'unit' => 'TB'])[0], $minimums()]);
+$list = $html();
+$t->check('the list has it, with the bytes to sort by', false !== strpos($list, '<td data-order="' . $size . '">1.50 TiB</td>') && false !== strpos($list, '<td data-order="0">None</td>'));
+$t->check('the dialog starts with its number and its unit', false !== strpos($list, 'data-automatic="node1: /images" data-minfree="1.5" data-unit="TB"'));
+$is('name and minimum at once, and an empty minimum is none', [202, 'Main NAS', [0, 0, 9]], [
+    $post('renamePost', ['id' => '5', 'name' => 'Main NAS', 'minfree' => '', 'unit' => 'GB'])[0], $nameOf(BOTH), $minimums()
+]);
 
 // ==== 5. The automatic name comes back.
 $reset();
@@ -354,9 +396,9 @@ foreach (['view alone' => [VIEW], 'edit without view' => [EDIT], 'another permis
     $is("the page with $label: a rename is refused", 403, $post('renamePost', ['id' => '5', 'name' => 'x'], $perms)[0]);
     // The text and the store are judged after the permission.
     $is("ImageStores with $label", [403, 403], [$refusal(static function () {
-        ImageStores::rename(MISSING, 'x');
+        ImageStores::edit(MISSING, ['name' => 'x']);
     }), $refusal(static function () {
-        ImageStores::rename(BOTH, "a\nb");
+        ImageStores::edit(BOTH, ['name' => "a\nb"]);
     })]);
 }
 $is('without the right to view, ImageStores answers nothing', [403, 403], [$refusal(static function () {

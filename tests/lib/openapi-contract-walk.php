@@ -1004,6 +1004,8 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
     yield from $walk('GET', '/imagestore/{id}', "/imagestore/$imageStore");
     yield from $walk('GET', '/imagestore/{id}', '/imagestore/999999');
     yield from $walk('PATCH', '/imagestore/{id}', "/imagestore/$imageStore", ['name' => 'Main NAS']);
+    // No folder of it is a storage pool (400).
+    yield from $walk('PATCH', '/imagestore/{id}', "/imagestore/$imageStore", ['minFree' => 7]);
     yield from $walk('PATCH', '/imagestore/{id}', "/imagestore/$imageStore", ['name' => 5]);
     yield from $walk('PATCH', '/imagestore/{id}', '/imagestore/999999', ['name' => 'Main NAS']);
     yield from $walk('GET', '/webhook/{id}', "/webhook/$hook");
