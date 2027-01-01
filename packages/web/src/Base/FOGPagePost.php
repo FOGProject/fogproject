@@ -594,10 +594,9 @@ trait FOGPagePost
      */
     private static function _routerError($message, ?\Throwable $cause = null)
     {
-        $thrown = Problem::thrownError($message);
-        if (null === $thrown && $cause instanceof RouteProblem && $message === $cause->getMessage()) {
-            $thrown = [(int)$cause->getCode(), ''];
-        }
+        $thrown = $cause instanceof RouteProblem && $message === $cause->getMessage()
+            ? [(int)$cause->getCode(), '']
+            : Problem::thrownError($message);
         if (null === $thrown) {
             return null;
         }

@@ -94,6 +94,11 @@ if (isset($_GET['case'])) {
                 [new \FOG\Exception\ServerFault(Problem::genericText()), 'Save Failed']
             );
             break;
+        case 'same router text':
+            $busy = new RouteProblem(503, 'shared diagnostic');
+            Problem::noteThrown(500, 'shared diagnostic');
+            echo \FOG\Base\FOGPage::errorSentence($busy);
+            break;
         case 'correlated write':
             $marker = (string)getenv('PROBE_MARKER');
             $dir = FOG_LOG_DIR . '/' . FOGBase::FAULT_LOG_SUBDIR;
@@ -481,6 +486,9 @@ $got = problemCgi(__FILE__, 'no page catch', [
 $t->check('an uncaught busy answer keeps its Retry-After header and omits the lock detail', 503 === $got['status']
     && '1' === ($got['headers']['retry-after'] ?? null)
     && ['error' => 'The server is busy', 'title' => 'Error'] === json_decode($got['body'], true));
+$got = problemCgi(__FILE__, 'same router text');
+$t->check('the exception keeps its own kind when a later router error has the same text',
+    'Service unavailable' === $got['body']);
 
 $ids = [];
 foreach (['fallback' => '0', 'file' => '1'] as $sink => $file) {
