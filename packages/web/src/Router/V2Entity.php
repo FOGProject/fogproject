@@ -164,7 +164,7 @@ final class V2Entity extends FOGBase
     /**
      * Columns that no code reads or writes, so v2 does not have them.
      */
-    const HIDDEN = ['plugin' => ['pAnon5'], 'task' => ['NFSFailures']];
+    const HIDDEN = ['plugin' => ['pAnon5'], 'task' => ['NFSFailures', 'imageScriptPlan']];
     /**
      * The lists of related values an object carries: v2 name => where they
      * are. `class` is the association class, `owner` its field for this

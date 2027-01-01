@@ -600,6 +600,9 @@ class TaskQueue extends TaskingElement
         $report = '';
         $firmwareRefusal = '';
         try {
+            if ($this->Task->get('imageScriptPlan')) {
+                $this->_assertImagePostDownload($this->Task->getStorageNode());
+            }
             // FOS or the FOG WinPE script (#3029): a WIM task checks in only
             // for the WinPE runner, a Partclone task only for FOS.
             $runner = ImagingEngine::RUNNER_FOS;
@@ -716,6 +719,7 @@ class TaskQueue extends TaskingElement
                 if ($SiteNode) {
                     $this->StorageNode = $SiteNode;
                 }
+                $this->_assertImagePostDownload($this->StorageNode);
                 // The hand-off (#2429): the session's master is the node the
                 // stream and the image files come from. Checked before
                 // taskCheckIn(), so a refused host keeps its state: the
@@ -916,6 +920,7 @@ class TaskQueue extends TaskingElement
                         $this->_waitForSlot();
                     }
                 }
+                $this->_assertImagePostDownload($this->StorageNode);
                 // Before FOS uploads: the checkout would refuse it at the end.
                 if ($this->Task->isCapture()) {
                     StoragePaths::assertCaptureStore($this->Image, $this->StorageNode, (int)$this->Task->get('capturePathID'));
@@ -1149,6 +1154,50 @@ class TaskQueue extends TaskingElement
             echo \Initiator::e(
                 $e instanceof \PDOException ? self::databaseFault('check-in', $e) : $e->getMessage()
             );
+        }
+    }
+
+    /**
+     * Require the new FOS preflight for the group that actually serves the task.
+     *
+     * @return void
+     */
+    private function _assertImagePostDownload($node): void
+    {
+        if (!$this->imagingTask || $this->Task->isCapture() || !$this->Task->get('imageScriptPlan')) {
+            return;
+        }
+        $group = $node instanceof StorageNode ? (int)$node->get('storagegroupID') : 0;
+        try {
+            $names = \FOG\Util\ImagePostDownloadScripts::names($this->Task, $group);
+        } catch (DeployRefused | \RuntimeException $error) {
+            throw new \RuntimeException('##@FAIL ' . $error->getMessage(), 0, $error);
+        }
+        if (!$names) {
+            return;
+        }
+        if ('1' !== (string)filter_input(INPUT_POST, 'imagepostdownload')) {
+            throw new \RuntimeException('##@FAIL ' . _(
+                'This task requires image post-download scripts. Update FOS and boot the task again.'
+            ));
+        }
+        $matchedTask = 0;
+        $reason = \FOG\Net\FosTaskToken::refusal(
+            self::$Host,
+            (array)self::$postedMacs,
+            (string)filter_input(INPUT_POST, 'fogreporttoken'),
+            (string)filter_input(INPUT_POST, 'fogtoken'),
+            [],
+            $matchedTask
+        );
+        if ('' !== $reason || $matchedTask !== (int)$this->Task->get('id')
+            || $group !== (int)filter_input(INPUT_POST, 'imagepostdownloadgroup')
+            || \FOG\Util\FosScriptStore::effectiveGroup($group, 'postdownload')
+                !== (int)filter_input(INPUT_POST, 'imagepostdownloadowner')
+        ) {
+            throw new \RuntimeException('##@FAIL ' . _(
+                'The image post-download preflight does not match this boot or storage group. Boot the task again.'
+            ));
         }
     }
 

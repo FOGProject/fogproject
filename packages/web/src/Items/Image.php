@@ -830,6 +830,18 @@ class Image extends FOGController
         if ($this->isDirty('storagegroups') && self::positiveIntIds($this->get('storagegroups'))) {
             WimEdition::assertNoStorageGroup([$this->get('id')]);
         }
+        if ($this->isDirty('storagegroups')) {
+            \FOG\Util\ImagePostDownloadScripts::assertPlacementChange(
+                (int)$this->get('id'),
+                self::positiveIntIds($this->get('storagegroups'))
+            );
+        }
+        if ((int)$this->get('id') > 0 && $this->isDirty('engine')
+            && ImagingEngine::WIM === $this->get('engine')
+            && \FOG\Util\ImagePostDownloadScripts::hasEnabled((int)$this->get('id'))
+        ) {
+            throw new \RuntimeException(_('Disable the image post-download scripts before changing to the WIM engine.'), 409);
+        }
         if (array_key_exists('wimCompress', $this->dirty)) {
             ImagingEngine::assertWimCompress($this->data['wimCompress']);
         }

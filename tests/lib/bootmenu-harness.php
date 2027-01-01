@@ -2276,6 +2276,12 @@ class BootToken
      * The fixed raw token every issue() returns.
      */
     const FIXED = 'fixedtoken0123456789abcdef0123456789abcdef0123456789abcdef01';
+
+    /** Return the fixture task found by the token issued for this boot. */
+    public static function taskFor(array $macs, $token): StubTask
+    {
+        return new StubTask(['id' => self::FIXED === $token ? 1 : 0]);
+    }
     /**
      * The calls received, in order.
      *
@@ -2343,6 +2349,27 @@ class BootToken
         return self::$fails ? null : self::FIXED;
     }
 }
+
+/** Image assignment state for tokenless boots in the boot-menu fixture. */
+class ImagePostDownloadScriptsStub
+{
+    /** @var string|null why snapshot() refuses a deploy */
+    public static $refusal = null;
+
+    public static function hasEnabled(int $imageID): bool
+    {
+        return false;
+    }
+
+    public static function snapshot($image): ?string
+    {
+        if (null !== self::$refusal) {
+            throw new \FOG\Exception\DeployRefused(self::$refusal);
+        }
+        return null;
+    }
+}
+class_alias(ImagePostDownloadScriptsStub::class, 'FOG\\Util\\ImagePostDownloadScripts');
 
 /**
  * TaskBootArm stub (#2607). The real arm() runs one atomic UPDATE; this keeps

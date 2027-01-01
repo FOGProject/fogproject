@@ -3883,6 +3883,19 @@ class IpxeBootMenu extends BootMenuBase
         $mac = self::$Host->isValid()
             ? (string) self::$Host->get('mac')
             : (string) (self::$requestMacs[0] ?? self::$postedMacs[0] ?? '');
+        // Task::save() in BootToken::issue() refuses image scripts that cannot
+        // run, but issue() gives no reason back. A storage node has no script
+        // store, so there the main server alone decides.
+        if (!NodeWrites::active()
+            && (null !== $archive || ImagingEngine::WIM !== $Image->get('engine'))
+        ) {
+            try {
+                \FOG\Util\ImagePostDownloadScripts::snapshot($Image);
+            } catch (DeployRefused $e) {
+                $this->_printDeployRefused($e->getMessage());
+                return false;
+            }
+        }
         // A false tasking is a real hostless Task found by a single-use
         // boot token, so FOS can report progress for it (forum 18086). It
         // comes before _printTasking() because that call may end the
@@ -3909,12 +3922,23 @@ class IpxeBootMenu extends BootMenuBase
             $this->_printDeployRefused(_('The deploy task could not be saved.'));
             return false;
         }
+        if (null === $fogtoken && \FOG\Util\ImagePostDownloadScripts::hasEnabled((int)$Image->get('id'))) {
+            $this->_printDeployRefused(_('Image post-download scripts require a deploy task. Start a task and boot it with current FOS.'));
+            return false;
+        }
+        $imageScriptTask = null !== $fogtoken ? BootToken::taskFor(explode('|', $mac), $fogtoken) : null;
+        $hasImageScripts = $imageScriptTask && $imageScriptTask->get('imageScriptPlan')
+            && (bool)\FOG\Util\ImagePostDownloadScripts::names($imageScriptTask, (int)$StorageNode->get('storagegroupID'));
         $this->_endPinRow(Audit::ALLOWED, 'joined by host');
         $kernelArgsArray = [
             "mac=$mac",
             "ftp=$ftp",
             "storage=$storage",
             "fosscripts=" . (int)$StorageNode->get('storagegroupID'),
+            [
+                'value' => 'imagepostdownload=1',
+                'active' => $hasImageScripts,
+            ],
             "storageip=$storageip",
             "osid=$osid",
             "osfamily=$osfamily",

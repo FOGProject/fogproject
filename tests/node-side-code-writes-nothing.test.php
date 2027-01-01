@@ -61,6 +61,7 @@ const MASTER_ONLY = [
     'web/src/Service/RemotePrinterCatalog.php' => 'remotePrinters, printers: map() and unlink() refuse a storage node before their transaction; forget() runs in a save of the server page',
     'web/src/Service/RemoteSnapinPick.php' => 'a manual pick and its worker publish only on the main server and local storage master',
     'web/src/Service/WebhookSender.php' => 'webhook tables: the main server sends',
+    'web/src/Util/ImagePostDownloadScripts.php' => 'assignment and recycle mutations reject storage nodes before writing',
 ];
 /**
  * The files of the widened trees that write: file => [cap, route, reason].

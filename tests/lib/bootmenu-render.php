@@ -474,6 +474,8 @@ $verifyDbProp->setValue(null, new \FOG\VerifyDb());
 // renders as a storage node does.
 \FOG\VerifyDb::$modelImages = (int)($scenario['modelImages'] ?? 0);
 \FOG\NodeWrites::$onNode = !empty($scenario['onNode']);
+// 'imageScriptRefusal': the image scripts cannot run (#4608).
+\FOG\ImagePostDownloadScriptsStub::$refusal = $scenario['imageScriptRefusal'] ?? null;
 // The firmwareDecision rows of a scenario (#2457, phase 3).
 \FOG\VerifyDb::$firmwareRows = (array)($scenario['firmwareRows'] ?? []);
 // The firmware policy of the host's hardware model (#2651, ADR 0057): a

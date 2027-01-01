@@ -87,14 +87,19 @@ class FosScriptsEndpoint extends FOGBase
         }
         $tree = (string)($query['tree'] ?? '');
         $group = (string)($query['group'] ?? '');
+        $owner = (string)($query['owner'] ?? '');
         if (!in_array($op, ['scripts', 'script'], true)
             || !FosScriptStore::validTree($tree)
             || 1 !== preg_match(self::ID_PATTERN, $group)
+            || ('' !== $owner && ('postdownload' !== $tree || 1 !== preg_match(self::ID_PATTERN, $owner)))
         ) {
             return self::_text(404, 'not found');
         }
         $groupID = (int)$group;
         if (0 === $groupID) {
+            if ('' !== $owner) {
+                return self::_text(409, 'script owner changed');
+            }
             // The boot has no valid storage node: nothing runs.
             return 'scripts' === $op
                 ? self::_listing($tree, [])
@@ -108,6 +113,9 @@ class FosScriptsEndpoint extends FOGBase
         } catch (\RuntimeException $e) {
             // Not 503: FOS prints "is not imported" for each 503.
             return self::_text(500, 'unavailable');
+        }
+        if ('' !== $owner && (int)$owner !== $set) {
+            return self::_text(409, 'script owner changed');
         }
         if (FosScriptStore::isClosed()) {
             self::logFault(

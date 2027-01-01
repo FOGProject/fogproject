@@ -704,6 +704,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Util\\ImageIntegrity' => __DIR__ . '/../..' . '/src/Util/ImageIntegrity.php',
         'FOG\\Util\\ImageMoveFiles' => __DIR__ . '/../..' . '/src/Util/ImageMoveFiles.php',
         'FOG\\Util\\ImageMoveJob' => __DIR__ . '/../..' . '/src/Util/ImageMoveJob.php',
+        'FOG\\Util\\ImagePostDownloadScripts' => __DIR__ . '/../..' . '/src/Util/ImagePostDownloadScripts.php',
         'FOG\\Util\\ImageReplicationOverview' => __DIR__ . '/../..' . '/src/Util/ImageReplicationOverview.php',
         'FOG\\Util\\ImageRestoreOverview' => __DIR__ . '/../..' . '/src/Util/ImageRestoreOverview.php',
         'FOG\\Util\\ImageSource' => __DIR__ . '/../..' . '/src/Util/ImageSource.php',

@@ -1,4 +1,41 @@
 (function($) {
+    $('#image-scripts-form').on('submit', function(e) {
+        e.preventDefault();
+        var form = $(this);
+        var rows = [];
+        form.find('[data-script]').each(function() {
+            var row = $(this);
+            var position = Number(row.find('input[type=number]').val());
+            if (position > 0) {
+                rows.push({
+                    ownerGroupId: Number(row.attr('data-owner')),
+                    scriptName: row.attr('data-script'),
+                    position: position,
+                    enabled: row.find('input[type=checkbox]').prop('checked')
+                });
+            }
+        });
+        var button = form.find('button[type=submit]').prop('disabled', true);
+        $.post(form.attr('action'), {
+            assignments: JSON.stringify(rows),
+            revision: form.find('[name=revision]').val(),
+            _csrf: form.find('[name=_csrf]').val()
+        }).done(function(response) {
+            if (response && response.error) {
+                form.find('[role=status]').text($.apiErrorText(response));
+                return;
+            }
+            $.notifyFromAPI(response);
+            // The reload opens the tab that the address names.
+            history.replaceState(history.state, '', '#image-scripts');
+            $.reloadKeepingToasts();
+        }).fail(function(xhr) {
+            form.find('[role=status]').text($.apiErrorText(xhr.responseJSON || {}) || xhr.statusText);
+        }).always(function() {
+            button.prop('disabled', false);
+        });
+    });
+
     // ---------------------------------------------------------------
     // GENERAL TAB
     var opts = {};

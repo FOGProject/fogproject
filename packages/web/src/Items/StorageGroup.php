@@ -1034,12 +1034,19 @@ class StorageGroup extends FOGController
         // Before any write: an edition of a WIM file has no storage group
         // (#3571).
         if ($this->isDirty('images')) {
-            WimEdition::assertNoStorageGroup(
-                array_diff(
-                    self::positiveIntIds($this->get('images')),
-                    self::positiveIntIds($this->assocBaseline['images'] ?? [])
-                )
+            $added = array_diff(
+                self::positiveIntIds($this->get('images')),
+                self::positiveIntIds($this->assocBaseline['images'] ?? [])
             );
+            WimEdition::assertNoStorageGroup($added);
+            // insertBatch() skips ImageAssociation::save(), so each added
+            // image is checked here. A new group has no id to check yet.
+            foreach ($added as $imageID) {
+                \FOG\Util\ImagePostDownloadScripts::assertPlacementChange(
+                    (int)$imageID,
+                    $isNew ? [] : [(int)$this->get('id')]
+                );
+            }
         }
         // Propagate a failed write rather than reporting success; the
         // association work below has no row to attach to either. See

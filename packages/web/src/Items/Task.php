@@ -111,6 +111,7 @@ class Task extends TaskType
         'passreset' => 'taskPassreset',
         'isDebug' => 'taskIsDebug',
         'imageID' => 'taskImageID',
+        'imageScriptPlan' => 'taskImageScriptPlan',
         'wol' => 'taskWOL',
         'bypassbitlocker' => 'taskBypassBitlocker',
         'diskselect' => 'taskDiskSelect',
@@ -195,6 +196,7 @@ class Task extends TaskType
         'bootIP',
         'bootTime',
         'secretsServed',
+        'imageScriptPlan',
         'archiveGeneration'
     ];
     /**
@@ -1125,6 +1127,34 @@ class Task extends TaskType
                         } elseif (!$type->isCapture()) {
                             StoragePaths::assertDeployable($Image, (int)$this->get('storagegroupID'), (int)$this->get('storagenodeID'));
                         }
+                    }
+                }
+            }
+        }
+        if ((int)$this->get('id') < 1) {
+            $this->set('imageScriptPlan', null);
+            $type = new TaskType($this->get('typeID'));
+            if ($type->isDeploy() || $type->isMulticast()) {
+                $imageID = (int)$this->get('imageID');
+                $hostID = (int)$this->get('hostID');
+                if ($imageID < 1 && $hostID > 0) {
+                    $imageID = (int)(new Host($hostID))->get('imageID');
+                }
+                $sessionID = (int)$this->get('multicastSessionID');
+                $session = $type->isMulticast() && $sessionID > 0 ? new MulticastSession($sessionID) : null;
+                if (null !== $session) {
+                    $imageID = (int)$session->get('image');
+                }
+                $image = new Image($imageID);
+                if ($image->isValid()
+                    && (\FOG\Util\ImagingEngine::WIM !== $image->get('engine')
+                        || ArchiveUnicast::selected($this)
+                        || (null !== $session && null !== $session->archiveGeneration()))
+                ) {
+                    $plan = \FOG\Util\ImagePostDownloadScripts::snapshot($image);
+                    if (null !== $plan) {
+                        $this->set('imageID', (int)$image->get('id'));
+                        $this->set('imageScriptPlan', $plan);
                     }
                 }
             }

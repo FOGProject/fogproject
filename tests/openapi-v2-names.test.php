@@ -288,6 +288,8 @@ $names = array_merge($names, ['GroupConflicts', 'ImageVerificationFailures', 'Im
     'FirmwareMinimum', 'FirmwareMinimumChange', 'FirmwareMinimumList',
     'ImageEnginePreview', 'ImageEngineRefusal', 'ImageEngineChange', 'ImageEngineChanged',
     'ImageEngineDelete', 'ImageEngineJob', 'ImageEngineJobAnswer', 'ImageEngineCanceled',
+    'ImagePostDownloadScript', 'ImagePostDownloadScriptInput', 'ImagePostDownloadScriptOwner',
+    'ImagePostDownloadScriptReplace', 'ImagePostDownloadScripts',
     'ImagePools', 'ImagePoolNode', 'ImagePoolCurrent', 'ImagePool', 'ImagePoolMove', 'ImagePoolJob', 'ImagePoolFolder', 'ImagePoolJobAnswer', 'ImagePoolCanceled']);
 $wires = array_merge(\FOG\Webhook\Endpoints::WIRE_NAMES, [\FOG\Webhook\Endpoints::TEST_WIRE]);
 foreach ($wires as $wire) {

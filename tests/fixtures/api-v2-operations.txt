@@ -134,6 +134,7 @@ GET /image-verifications/{id} ImageVerification_Get
 GET /images Image_List
 GET /images/{id} Image_Get
 GET /images/{id}/pools Image_GetPools
+GET /images/{id}/post-download-scripts Image_GetPostDownloadScripts
 GET /inventories Inventory_List
 GET /inventories/{id} Inventory_Get
 GET /ipxe-entries IpxeEntry_List
@@ -421,6 +422,7 @@ PUT /image-generations/{id} ImageGeneration_Replace
 PUT /image-partition-types/{id} ImagePartitionType_Replace
 PUT /image-types/{id} ImageType_Replace
 PUT /images/{id} Image_Replace
+PUT /images/{id}/post-download-scripts Image_ReplacePostDownloadScripts
 PUT /inventories/{id} Inventory_Replace
 PUT /ipxe-entries/{id} IpxeEntry_Replace
 PUT /key-sequences/{id} KeySequence_Replace

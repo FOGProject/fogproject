@@ -20,6 +20,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Exception\DeployRefused;
 use FOG\Items\BootPin;
 use FOG\Items\Image;
 use FOG\Items\StorageNode;
@@ -522,6 +523,68 @@ final class RouteImages extends FOGBase
 
         return $body;
     }
+    /**
+     * The post-download scripts assigned to one image (#4608), read or replaced.
+     *
+     * @param int  $id      the image
+     * @param bool $replace true for the PUT
+     *
+     * @return array
+     */
+    public static function postDownloadScripts($id, bool $replace): array
+    {
+        $image = self::_scopedImage($id);
+        $scripts = \FOG\Util\ImagePostDownloadScripts::class;
+        if ($replace) {
+            Authorization::assertPermission('postdownload.edit');
+            $body = RouteRequest::_requestObject();
+            $rows = $body->assignments ?? null;
+            if (!is_array($rows) || array_keys(get_object_vars($body)) !== ['assignments']) {
+                throw RouteProblem::coded(422, 'validation.invalid', _('Expected an assignments list.'));
+            }
+            foreach ($rows as $row) {
+                if (!$row instanceof \stdClass || array_diff(
+                    array_keys(get_object_vars($row)),
+                    ['ownerGroupId', 'scriptName', 'position', 'enabled']
+                )) {
+                    throw RouteProblem::coded(422, 'validation.invalid', _('Invalid image script assignment.'));
+                }
+            }
+            $tag = ETag::ifMatch();
+            if ('' === $tag) {
+                throw RouteProblem::coded(428, 'request.invalid', _('Set If-Match to the assignment list ETag.'));
+            }
+            try {
+                $view = $scripts::replace($image, array_map('get_object_vars', $rows), $tag);
+            } catch (RouteProblem $error) {
+                // A scope refusal keeps its own code.
+                throw $error;
+            } catch (\RuntimeException | DeployRefused $error) {
+                $status = (int)$error->getCode();
+                $codes = [
+                    403 => 'auth.forbidden',
+                    404 => 'image.not_found',
+                    409 => 'request.conflict',
+                    412 => 'request.precondition_failed',
+                    422 => 'validation.invalid',
+                ];
+                if (isset($codes[$status])) {
+                    throw RouteProblem::coded($status, $codes[$status], $error->getMessage());
+                }
+                throw $error;
+            }
+        } else {
+            $view = $scripts::view($image);
+        }
+        $headers = ['Cache-Control: no-store'];
+        if ($view['editable']) {
+            $view['etag'] = $scripts::revision($view);
+            $headers[] = 'ETag: ' . $view['etag'];
+        }
+        unset($view['ownersByGroup']);
+        return [HTTPResponseCodes::HTTP_SUCCESS, $view, $headers];
+    }
+
     /**
      * Where the files of one image are, where they can go, and the move that
      * runs now (#3128). It reads the database only.

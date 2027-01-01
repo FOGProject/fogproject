@@ -2189,6 +2189,15 @@ class ImageManagement extends FOGPage
                 $this->imageGeneral();
             }
         ];
+        if (Authorization::can('image.edit') && ImagingEngine::WIM !== $this->obj->get('engine')) {
+            $tabData[] = [
+                'name' => _('Scripts'),
+                'id' => 'image-scripts',
+                'generator' => function (): void {
+                    $this->imageScripts();
+                },
+            ];
+        }
 
         // WIM File (#3574). Both of its buttons need image.edit, so a viewer
         // has no use for the tab.
@@ -2372,11 +2381,81 @@ class ImageManagement extends FOGPage
         return $place + ['index' => WimImport::importedIndex($this->obj)];
     }
     /**
-     * Creates the WIM File tab: where to copy an image.wim, and the buttons
-     * that read it and import one index of it (#3574).
+     * Shows the ordered FOS assignments for the visible script owners.
      *
-     * The tab holds no form. fog.image.edit.js draws the editions and binds
-     * the clicks; the Content Security Policy refuses an inline handler.
+     * @return void
+     */
+    public function imageScripts(): void
+    {
+        try {
+            $view = \FOG\Util\ImagePostDownloadScripts::view($this->obj);
+        } catch (\Exception $error) {
+            error_log('Image post-download script assignments: ' . $error->getMessage());
+            echo '<div class="alert alert-warning" role="alert">'
+                . _('Image script assignments are currently unavailable.')
+                . '</div>';
+            return;
+        }
+        $saved = [];
+        foreach ($view['assignments'] as $entry) {
+            $saved[$entry['ownerGroupId']][$entry['scriptName']] = $entry;
+        }
+        echo self::makeFormTag('', 'image-scripts-form', self::makeTabUpdateURL('image-scripts', $this->obj->get('id')));
+        echo '<input type="hidden" name="_csrf"' . self::fogNoField()
+            . ' value="' . \Initiator::e(\FOG\Auth\CSRF::token()) . '">';
+        echo '<input type="hidden" name="revision"' . self::fogNoField() . ' value="'
+            . \Initiator::e(\FOG\Util\ImagePostDownloadScripts::revision($view)) . '">';
+        echo '<div class="card"><div class="card-body">';
+        echo '<p>' . _('Image scripts run after the storage group dispatcher. Remove any existing calls to these scripts from that dispatcher before enabling the assignments.') . '</p>';
+        if ($view['editable']) {
+            echo '<p>' . _('Set the order to zero to leave a script unassigned.') . '</p>';
+        }
+        foreach ($view['groups'] as $group) {
+            $owner = $group['id'];
+            $entries = $saved[$owner] ?? [];
+            $names = array_unique(array_merge(array_keys($entries), $group['scripts']));
+            echo '<h4>' . \Initiator::e($group['name']) . '</h4>';
+            if ($group['stale']) {
+                echo '<div class="alert alert-warning" role="alert">'
+                    . _('This storage group now uses the scripts of another storage group. A deploy of this image is refused while one of these assignments is enabled.');
+                if ($view['editable']) {
+                    echo ' ' . _('Set the order to zero to remove an assignment.');
+                }
+                echo '</div>';
+            }
+            if ($group['unused']) {
+                echo '<div class="alert alert-warning" role="alert">'
+                    . ($view['editable']
+                        ? _('This image does not use this storage group. Set the order to zero to remove its assignments before you save.')
+                        : _('This image does not use this storage group.'))
+                    . '</div>';
+            }
+            foreach ($names as $name) {
+                $entry = $entries[$name] ?? ['position' => 0, 'enabled' => false];
+                echo '<div class="row py-1 align-items-center" data-script="' . \Initiator::e($name)
+                    . '" data-owner="' . (int)$owner . '">';
+                echo '<span class="col">' . \Initiator::e($name) . '</span>';
+                if ($view['editable']) {
+                    echo '<label class="col">' . _('Order') . ' <input class="form-control" type="number" min="0" max="1000"'
+                        . self::fogNoField() . ' value="' . (int)$entry['position'] . '"></label>';
+                    echo '<label class="col"><input type="checkbox" class="form-check-input"' . self::fogNoField() . ' '
+                        . ($entry['enabled'] ? 'checked' : '') . '> ' . _('Enabled') . '</label>';
+                } else {
+                    echo '<span class="col">' . (int)$entry['position'] . '</span><span class="col">'
+                        . ($entry['enabled'] ? _('Enabled') : _('Disabled')) . '</span>';
+                }
+                echo '</div>';
+            }
+        }
+        if ($view['editable']) {
+            echo '<button type="submit" class="btn btn-primary">' . _('Save scripts') . '</button>';
+        }
+        echo '<p class="mt-2" role="status"></p></div></div></form>';
+    }
+
+    /**
+     * Creates the WIM File tab and the controls for reading and importing
+     * one index of an image.wim (#3574).
      *
      * @return void
      */
@@ -4781,6 +4860,18 @@ class ImageManagement extends FOGPage
             function (&$serverFault) {
                 global $tab;
                 switch ($tab) {
+                    case 'image-scripts':
+                        \FOG\Auth\CSRF::requireForStateChanging();
+                        $rows = json_decode((string)filter_input(INPUT_POST, 'assignments'), true);
+                        if (!is_array($rows)) {
+                            throw new \RuntimeException(_('Invalid image script assignments.'));
+                        }
+                        \FOG\Util\ImagePostDownloadScripts::replace(
+                            $this->obj,
+                            $rows,
+                            (string)filter_input(INPUT_POST, 'revision')
+                        );
+                        return;
                     case 'image-general':
                         $this->imageGeneralPost();
                         break;

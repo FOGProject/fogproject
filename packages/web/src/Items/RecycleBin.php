@@ -274,6 +274,17 @@ class RecycleBin extends FOGBase
         $entry = RecyclePolicy::registry()[$type];
         foreach (RowSnapshot::captureMap($entry, $pending, $ids, $map) as $id => $json) {
             $name = (string)($pending[$id]['row'][$entry['name']] ?? '');
+            $scriptRefs = [];
+            if ('image' === $type) {
+                $scriptRefs = \FOG\Util\ImagePostDownloadScripts::assignments((int)$id);
+                if ($scriptRefs) {
+                    \FOG\Util\ImagePostDownloadScripts::lockOwners(array_column($scriptRefs, 'ownerGroupID'));
+                    $snapshot = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+                    unset($snapshot['tables']['imagePostDownloadScripts'], $snapshot['edges']['imagePostDownloadScripts']);
+                    $snapshot['imagePostDownloadScripts'] = $scriptRefs;
+                    $json = json_encode($snapshot, JSON_THROW_ON_ERROR);
+                }
+            }
             // Read back from the copy, so the two cannot differ (#3781).
             $place = isset(RecyclePolicy::HELD_FILES[$type]) ? self::filePlace($type, json_decode($json, true)) : null;
             if (false !== self::_store($type, $id, $name, $json, $place)->error) {
@@ -281,6 +292,9 @@ class RecycleBin extends FOGBase
             }
             // The entry that holds this object's file deletes (#3158).
             self::$_stored[$type][(int)$id] = (int)self::$DB->insertId();
+            if ($scriptRefs) {
+                \FOG\Util\ImagePostDownloadScripts::archiveReferences(self::$_stored[$type][(int)$id], $scriptRefs);
+            }
         }
     }
 
@@ -900,9 +914,17 @@ class RecycleBin extends FOGBase
             }
             $report = PrinterSnapshot::emptyReport();
             if ($restore) {
+                if ('image' === $type) {
+                    // The dedicated restore validates script ownership, scope
+                    // and availability before inserting any assignment.
+                    unset($snapshot['tables']['imagePostDownloadScripts'], $snapshot['edges']['imagePostDownloadScripts']);
+                }
                 $report = RowSnapshot::restoreGeneric($entry, $objectID, (string)$row['doName'], $snapshot);
                 StoragePools::assertRestoredPlace($type, $objectID, $snapshot);
                 if ('image' === $type) {
+                    if (!empty($snapshot['imagePostDownloadScripts'])) {
+                        \FOG\Util\ImagePostDownloadScripts::restore($objectID, $snapshot['imagePostDownloadScripts']);
+                    }
                     // No move can run for an image that was deleted (#3128).
                     self::$DB->query('UPDATE `imageOnNode` SET `ionMoving` = 0 WHERE `ionImageID` = :id', [], [':id' => $objectID]);
                     // Create and edit refuse a folder that another image
