@@ -130,7 +130,10 @@ class Authorization extends FOGBase
         // default page has no permission of its own: SUB_OVERRIDES['bootpin']
         // keeps it on task.task, which is what the old bootpins sub
         // resolved to through GLOBAL_SUB_OVERRIDES.
-        'bootpins' => 'bootpin'
+        'bootpins' => 'bootpin',
+        // The image stores are what the storage nodes lead to, so they have no
+        // permission of their own (ADR 0076).
+        'imagestores' => 'storagenode'
     ];
     /**
      * Report class => registry node (or full permission), for reports whose
@@ -414,7 +417,10 @@ class Authorization extends FOGBase
         // storagenode.view. The same permission on both verbs: a GET does
         // nothing.
         'storagenode' => [
-            'switchshare' => 'nodeshare.switch'
+            'switchshare' => 'nodeshare.switch',
+            // The save of the Image Stores page, whose node is an alias of this
+            // one.
+            'rename' => 'storagenode.edit'
         ],
         // The WinPE Boot Media page (#2914). Uploading a file is create (a
         // new set) or edit (a replaced file), so the subs that write take
@@ -891,6 +897,11 @@ class Authorization extends FOGBase
         'storagepoolcreate' => 'storagenode.edit',
         'storagepoolupdate' => 'storagenode.edit',
         'storagepooldelete' => 'storagenode.edit',
+        // The image stores (#4248). ImageStores also asks for storagenode.view
+        // in a rename.
+        'imagestores' => 'storagenode.view',
+        'imagestore' => 'storagenode.view',
+        'imagestorerename' => 'storagenode.edit',
         // Leases an external DHCP server pushes (forum 18347). Its own narrow
         // permission, so the account of a script on that server needs
         // nothing broader.

@@ -625,6 +625,10 @@ foreach ([
     // A folder that becomes a new image store (#4177).
     ['packages/web/src/Pages/StorageNodeManagement.php', 'public function storenewPost(', '$id', 'StoreStates::renew('],
     ['packages/web/src/Util/StoreStates.php', 'public static function renew(', 'Audit::STORAGENODE_STORE_RENEWED', 'Audit::recordAside('],
+    // The name of an image store (#4248).
+    ['packages/web/src/Pages/ImageStoreManagement.php', 'public function renamePost(', '$name', 'ImageStores::rename('],
+    ['packages/web/src/Util/ImageStores.php', 'public static function rename(', '$new', 'self::_audit('],
+    ['packages/web/src/Util/ImageStores.php', 'private static function _audit(', 'Audit::IMAGESTORE_RENAMED', 'Audit::recordAside('],
 ] as $entry) {
     list($path, $sig, $row) = $entry;
     $recorder = isset($entry[3]) ? $entry[3] : 'Audit::record(';

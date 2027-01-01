@@ -86,6 +86,8 @@ deploy and a capture do what 1.9 does, and a delete keeps the files.
 - Stores are a new, separate resource. Reading needs `storagenode.view` and changing needs
   `storagenode.edit`. There is no new permission. A user sees only the attachments of the nodes
   that they can see.
+- The routes are `GET /imagestore`, `GET /imagestore/{id}` and `PATCH /imagestore/{id}`. A user
+  cannot create or delete a store: FOG finds them.
 
 ### A network for replication
 
@@ -133,7 +135,7 @@ without secrets for it (ADR 0063).
 
 - After an update, stores appear when FOGFileDeleter has read the folders. A node that is off
   gets its attachment when it is back.
-- A store that loses its last folder is removed while it has nothing that a person set. Step 2
-  decides what happens to a store with a name of its own.
+- A store that loses its last folder is removed, and its name goes with it. A node that is off
+  keeps its folder on record, so it keeps the store and the name.
 - There are two records of a folder: the setting (pool) and what FOG proved (attachment). Only
   the second one may say that two folders are one store.
