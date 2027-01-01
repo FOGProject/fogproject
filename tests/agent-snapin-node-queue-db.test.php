@@ -186,8 +186,8 @@ $agentHost = static function (): Host {
         }
     };
 };
-$jobs = (new ReflectionClass(Jobs::class))->newInstanceWithoutConstructor();
-$legacy = (new ReflectionClass(SnapinClient::class))->newInstanceWithoutConstructor();
+$jobs = (new \ReflectionClass(Jobs::class))->newInstanceWithoutConstructor();
+$legacy = (new \ReflectionClass(SnapinClient::class))->newInstanceWithoutConstructor();
 $insertTask = $pdo->prepare(
     'INSERT INTO tasks (taskID, taskName, taskHostID, taskStateID, taskTypeID, taskCreateTime) VALUES (?, ?, 1, ?, ?, ?)'
 );

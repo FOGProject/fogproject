@@ -14,14 +14,14 @@ $name = 'fog_task_order_schema_' . getmypid();
 $user = getenv('FOG_TEST_USER') ?: 'root';
 $password = getenv('FOG_TEST_PASS') ?: '';
 $server = preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN'));
-$admin = new PDO($server, $user, $password, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$admin = new \PDO($server, $user, $password, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
 $admin->exec("CREATE DATABASE `$name`");
 register_shutdown_function(static function () use ($admin, $name): void {
     $admin->exec("DROP DATABASE `$name`");
 });
 
 putenv('FOG_DIRECTORY_TEST_DB=' . $name);
-$pdo = new PDO(directoryTestDsn($name), $user, $password, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$pdo = new \PDO(directoryTestDsn($name), $user, $password, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
 directoryTestBindPdodb($pdo);
 $pdo->exec('CREATE TABLE snapinJobs (sjID INT PRIMARY KEY, sjHostID INT, sjStateID INT)');
 $pdo->exec('INSERT INTO snapinJobs (sjID, sjHostID, sjStateID) VALUES (1, 10, 1)');

@@ -73,7 +73,7 @@ foreach ($cases as $label => [$queue, $expected, $jobState]) {
             $pipes
         );
         if (!is_resource($process)) {
-            throw new RuntimeException("Could not start the $menu renderer");
+            throw new \RuntimeException("Could not start the $menu renderer");
         }
         fclose($pipes[0]);
         $response = (string)stream_get_contents($pipes[1]);
