@@ -18,6 +18,7 @@ use FOG\Base\FOGBase;
 use FOG\Items\Image;
 use FOG\Items\StorageNode;
 use FOG\Items\SyncPath;
+use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Net\FOGSSH;
@@ -42,6 +43,8 @@ final class ImageMoveJob extends FOGBase
     const SWITCHED = 'switched';
     const RETIRING = 'retiring';
     const FAILED = 'failed';
+    const ARCHIVES = 'archives';
+    const CANCELED = 'canceled';
     /** The starts of a copy before the job fails. */
     const STARTS = 3;
     /** The refused renames of the old folder before FOG keeps it. */
@@ -58,8 +61,15 @@ final class ImageMoveJob extends FOGBase
     const SNAPINS_UNKNOWN = 'unknown';
 
     /** Start a move through the same scopes as choosing a pool for an image. */
-    public static function request(int $imageID, int $nodeID, int $poolID): void
+    public static function request(int $imageID, int $nodeID, int $poolID, string $kind = 'current', ?int $source = null): void
     {
+        if (self::ARCHIVES === $kind && null !== $source) {
+            self::_requestArchives($imageID, $nodeID, $source, $poolID);
+            return;
+        }
+        if ('current' !== $kind || null !== $source) {
+            throw self::_refusal(_('Choose a move kind and its source pool.'));
+        }
         WimImport::guard(static function () use ($imageID, $nodeID, $poolID): void {
             [$image, $node] = self::_seen($imageID, $nodeID);
             $pools = self::_refusing(static function () use ($image, $node, $imageID, $nodeID, $poolID): array {
@@ -81,6 +91,10 @@ final class ImageMoveJob extends FOGBase
     {
         WimImport::guard(static function () use ($imageID, $shown): void {
             [$job, $plan, $image, $node] = self::_held($imageID);
+            if (self::ARCHIVES === ($plan['kind'] ?? null)) {
+                self::_changeArchiveJob($job, $shown, false);
+                return;
+            }
             $release = self::_lock($imageID, $node, $plan['from']['ftppath'], $plan['path']);
             try {
                 [$job, $plan] = self::_read($imageID);
@@ -123,6 +137,10 @@ final class ImageMoveJob extends FOGBase
     {
         return WimImport::guard(static function () use ($imageID, $shown): array {
             [$job, $plan, , $node] = self::_held($imageID);
+            if (self::ARCHIVES === ($plan['kind'] ?? null)) {
+                self::_changeArchiveJob($job, $shown, true);
+                return ['text' => '', 'folders' => []];
+            }
             $locked = self::_lockRoot($job, $plan);
             // Before the lock: the node, or a name server, can answer late. Every
             // other page of this user waits for a session that is open.
@@ -207,7 +225,8 @@ final class ImageMoveJob extends FOGBase
     /** Does the image page have the tab: is there a job, or a node with two or more pools? */
     public static function hasPlaces(int $imageID): bool
     {
-        return [] !== array_filter(array_column(self::_places($imageID), 'others')) || null !== self::status($imageID);
+        return [] !== array_filter(array_column(self::_places($imageID), 'others')) || null !== self::status($imageID)
+            || [] !== self::archiveChoices($imageID);
     }
 
     /** The places of the image that the user can see, as StoragePaths::currentPlaces(). */
@@ -235,7 +254,7 @@ final class ImageMoveJob extends FOGBase
      * The caller checks image.view and the object scope of the image. A job that
      * the user must not see looks like no job.
      *
-     * @return array{nodeID: int, from: array{id: int, path: string}, to: array{id: int, path: string}, state: string, message: string, needsHelp: bool, folders: list<array{path: string, incomplete: bool}>, snapins: string, shown: string, createdBy: string, created: string, updated: string, canRetry: bool, canCancel: bool}|null
+     * @return array{kind?: 'archives', nodeID: int, from: array{id: int, path: string}, to: array{id: int, path: string}, state: string, message: string, needsHelp: bool, folders: list<array{path: string, incomplete: bool}>, snapins: string, shown: string, createdBy: string, created: string, updated: string, canRetry: bool, canCancel: bool}|null
      *         null for no job. folders: what a cancel can leave. snapins: what
      *         to do about snapins in them, '' for none. shown: for a
      *         cancel or a retry of what the user reads here. created and
@@ -245,7 +264,8 @@ final class ImageMoveJob extends FOGBase
     {
         return WimImport::guard(static function () use ($imageID): ?array {
             self::_assertMain();
-            $job = self::_query('SELECT * FROM imageMoveJobs WHERE imjImageID = ?', [$imageID])->fetch(\PDO::FETCH_ASSOC);
+            $job = self::_query('SELECT *, TIMESTAMPDIFF(SECOND, imjUpdated, NOW()) AS idle'
+                . ' FROM imageMoveJobs WHERE imjImageID = ?', [$imageID])->fetch(\PDO::FETCH_ASSOC);
             return $job && self::isPlaceSeen($imageID, (int)$job['imjNodeID']) ? self::_view($job) : null;
         }, self::LABEL);
     }
@@ -291,6 +311,9 @@ final class ImageMoveJob extends FOGBase
     private static function _view(array $job): array
     {
         $plan = self::_plan($job);
+        if (self::ARCHIVES === ($plan['kind'] ?? null)) {
+            return self::_archiveView($job, $plan);
+        }
         $state = $job['imjState'];
         $texts = [
             self::QUEUED => _('The move waits for earlier writes to end. It starts in a few minutes.'),
@@ -350,7 +373,12 @@ final class ImageMoveJob extends FOGBase
         )->fetchAll(\PDO::FETCH_COLUMN);
         foreach ($rows as $stored) {
             $plan = json_decode($stored, true, 512, JSON_THROW_ON_ERROR);
-            if (in_array($poolID, [$plan['source'], $plan['target']], true)) {
+            $uses = in_array($poolID, [$plan['source'], $plan['target']], true);
+            if (!$uses && self::ARCHIVES === ($plan['kind'] ?? null)) {
+                $resolved = StoragePaths::archiveStore($nodeID, $poolID, false, false, true);
+                $uses = in_array($resolved['poolID'], [$plan['from']['poolID'], $plan['to']['poolID']], true);
+            }
+            if ($uses) {
                 throw self::_refusal(_('An image move uses this storage pool. Wait until the move ends, or cancel it on the page of the image.'));
             }
         }
@@ -393,6 +421,9 @@ final class ImageMoveJob extends FOGBase
         }
         $state = $job['imjState'];
         $plan = self::_plan($job);
+        if (self::ARCHIVES === ($plan['kind'] ?? null)) {
+            return;
+        }
         $release = StorageNode::lockImageFiles(
             (int)$job['imjImageID'],
             $plan['address'],
@@ -880,7 +911,8 @@ final class ImageMoveJob extends FOGBase
             // pinCurrentMove() holds the row of the node, so no other request
             // is between this look and the commit.
             $other = self::_query(
-                'SELECT 1 FROM imageMoveJobs WHERE imjNodeID = ? AND imjImageID <> ? AND imjState IN (?, ?, ?) LIMIT 1',
+                'SELECT 1 FROM imageMoveJobs WHERE imjNodeID = ? AND imjImageID <> ? AND imjState IN (?, ?, ?)'
+                . " AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(imjPlan, '$.kind')), 'current') = 'current' LIMIT 1",
                 [$nodeID, $imageID, self::QUEUED, self::COPYING, self::STAGED]
             )->fetchColumn();
             if (false !== $other) {
@@ -1850,5 +1882,366 @@ final class ImageMoveJob extends FOGBase
         if (NodeWrites::active()) {
             throw new \RuntimeException(_('A move must be started on the main server.'), HTTPResponseCodes::HTTP_CONFLICT);
         }
+    }
+
+    /** Archive choices use the same visibility rule as Current Move. */
+    public static function archiveChoices(int $imageID): array
+    {
+        $choices = [];
+        $bindings = (new ImageArchiveManager())->archiveMoveBindings($imageID);
+        if (!$bindings) {
+            return [];
+        }
+        foreach (self::_places($imageID) as $place) {
+            if (!$place['enabled']) {
+                continue;
+            }
+            $nodeID = $place['id'];
+            $sources = [];
+            foreach ($bindings[$nodeID] ?? [] as $pool) {
+                try {
+                    $store = StoragePaths::archiveStore($nodeID, $pool, false, false, true);
+                    $sources[$store['poolID'] ?? 0] = $store['path'];
+                } catch (\RuntimeException $error) {
+                    if ($error instanceof \PDOException) {
+                        throw $error;
+                    }
+                }
+            }
+            $pools = [];
+            try {
+                $pools[0] = StoragePaths::archiveStore($nodeID, null)['path'];
+            } catch (\RuntimeException $error) {
+                if ($error instanceof \PDOException) {
+                    throw $error;
+                }
+            }
+            foreach ($sources ? StoragePaths::archivePoolCandidates([$nodeID]) : [] as $pool) {
+                try {
+                    $target = StoragePaths::archiveStore($nodeID, (int)$pool['snpID']);
+                    $pools[$target['poolID'] ?? 0] = $target['path'];
+                } catch (\RuntimeException $error) {
+                    if ($error instanceof \PDOException) {
+                        throw $error;
+                    }
+                }
+            }
+            foreach ($sources as $source => $path) {
+                $targets = [];
+                foreach ($pools as $id => $targetPath) {
+                    if ($id !== $source) {
+                        $targets[] = ['id' => $id, 'path' => $targetPath];
+                    }
+                }
+                if ($targets) {
+                    $choices[] = ['nodeID' => $nodeID, 'name' => $place['name'],
+                        'source' => ['id' => $source, 'path' => $path], 'targets' => $targets];
+                }
+            }
+        }
+        return $choices;
+    }
+
+    private static function _requestArchives(int $imageID, int $nodeID, int $source, int $target): void
+    {
+        [$image, $node] = self::_seen($imageID, $nodeID);
+        self::_assertUsesNode($image, $node);
+        self::_refusing(static function () use ($imageID, $nodeID, $source, $target): void {
+            self::$DB->retryTransaction(static function () use ($imageID, $nodeID, $source, $target): void {
+                self::_lockArchiveImage($imageID);
+                if (false === self::_query(
+                    'SELECT ngmID FROM nfsGroupMembers WHERE ngmID = ? AND ngmIsExternal = 0 FOR UPDATE',
+                    [$nodeID]
+                )->fetchColumn()) {
+                    throw self::_refusal(_('The archive move needs a native storage node.'));
+                }
+                if (false !== self::_query('SELECT imjID FROM imageMoveJobs WHERE imjImageID = ? FOR UPDATE', [$imageID])->fetchColumn()) {
+                    throw self::_refusal(_('This image already has a move. Retry or cancel that one.'));
+                }
+                $stores = StoragePaths::archiveMoveStores($nodeID, $source, $target);
+                $plan = ['kind' => self::ARCHIVES, 'source' => $source, 'target' => $target,
+                    'copied' => [], 'proved' => [], 'new' => [], 'retire' => [], 'sequence' => 0, 'work' => null] + $stores;
+                if (!self::_archiveRowsAt($imageID, $nodeID, $stores['from']['poolID'])) {
+                    throw self::_refusal(_('There are no archived generations in this source pool.'));
+                }
+                self::_query(
+                    'INSERT INTO imageMoveJobs (imjImageID, imjNodeID, imjPlan, imjStateAt, imjUser, imjCreated, imjUpdated)'
+                    . ' VALUES (?, ?, ?, NOW(), ?, NOW(), NOW())',
+                    [$imageID, $nodeID, self::_encode($plan), mb_substr((string)Audit::actor(), 0, 255)]
+                );
+                self::_audit(Audit::IMAGE_MOVE_REQUESTED, $imageID, $nodeID, $plan, _('Archived generations'));
+            });
+        }, $node);
+    }
+
+    private static function _lockArchiveImage(int $imageID): void
+    {
+        if (false === self::_query('SELECT imageID FROM images WHERE imageID = ? FOR UPDATE', [$imageID])->fetchColumn()) {
+            throw self::_refusal(_('The image was not found.'));
+        }
+    }
+
+    /** Archived rows in one resolved binding, keyed by their durable row identity. */
+    private static function _archiveRowsAt(int $imageID, int $nodeID, ?int $poolID): array
+    {
+        $rows = [];
+        foreach ((new ImageArchiveManager())->lockArchiveMoveRows($imageID, $nodeID) as $row) {
+            if ('archived' !== $row['iaState']) {
+                continue;
+            }
+            $binding = isset($row['iaPathID']) ? (int)$row['iaPathID'] : null;
+            if ($binding !== $poolID && (null !== $poolID || null !== StoragePaths::archiveStore($nodeID, $binding, false, false, true)['poolID'])) {
+                continue;
+            }
+            $rows[(int)$row['iaID']] = $row;
+        }
+        return $rows;
+    }
+
+    private static function _lockedArchiveJob(int $id, int $imageID): ?array
+    {
+        self::_lockArchiveImage($imageID);
+        $row = self::_query('SELECT * FROM imageMoveJobs WHERE imjID = ? FOR UPDATE', [$id])->fetch(\PDO::FETCH_ASSOC);
+        return $row && self::ARCHIVES === (self::_plan($row)['kind'] ?? null) ? $row : null;
+    }
+
+    private static function _archiveSave(array $job, string $state, array $plan, ?string $reason = null): void
+    {
+        self::_store($job, $state, ['imjPlan' => self::_encode($plan), 'imjReason' => $reason]);
+    }
+
+    private static function _changeArchiveJob(array $initial, ?string $shown, bool $cancel): void
+    {
+        self::$DB->retryTransaction(static function () use ($initial, $shown, $cancel): void {
+            $job = self::_lockedArchiveJob((int)$initial['imjID'], (int)$initial['imjImageID']);
+            if (null === $job) {
+                throw self::_noMove();
+            }
+            $plan = self::_plan($job);
+            if (null !== $shown && self::_archiveShown($job, $plan) !== $shown) {
+                throw self::_refusal(_('The move has changed. Look at its state again.'));
+            }
+            $plan['work'] = null;
+            if (!$cancel) {
+                if (self::FAILED !== $job['imjState']) {
+                    throw self::_refusal(_('Only a move that failed can start again.'));
+                }
+                self::_archiveSave($job, !empty($plan['canceled']) ? self::CANCELED
+                    : (!empty($plan['switched']) ? self::SWITCHED : self::QUEUED), $plan);
+                return;
+            }
+            if (!empty($plan['switched']) || !empty($plan['canceled']) || !$plan['new']) {
+                self::_end($job, $plan, Audit::IMAGE_MOVE_CANCELED, _('The recorded archive pool is kept.'));
+                return;
+            }
+            $plan['canceled'] = true;
+            self::_archiveSave($job, self::CANCELED, $plan);
+        });
+    }
+
+    /** Main-server assignment. The signed endpoint supplies only owned node IDs. */
+    public static function archiveTake(array $nodeIDs): ?array
+    {
+        self::_assertMain();
+        $nodeIDs = self::positiveIntIds($nodeIDs);
+        if (!$nodeIDs) {
+            return null;
+        }
+        $jobs = self::_query(
+            'SELECT imjID, imjImageID FROM imageMoveJobs WHERE imjNodeID IN ('
+            . implode(',', array_fill(0, count($nodeIDs), '?')) . ') AND imjState <> ?'
+            . " AND JSON_UNQUOTE(JSON_EXTRACT(imjPlan, '$.kind')) = ? ORDER BY imjUpdated, imjID",
+            array_merge(array_values($nodeIDs), [self::FAILED, self::ARCHIVES])
+        )->fetchAll(\PDO::FETCH_ASSOC);
+        foreach ($jobs as $candidate) {
+            $work = self::$DB->retryTransaction(static function () use ($candidate, $nodeIDs): ?array {
+                $job = self::_lockedArchiveJob((int)$candidate['imjID'], (int)$candidate['imjImageID']);
+                if (null === $job || !in_array((int)$job['imjNodeID'], $nodeIDs, true) || self::FAILED === $job['imjState']) {
+                    return null;
+                }
+                return self::_archiveAssignment($job);
+            });
+            if (null !== $work) {
+                return $work;
+            }
+        }
+        return null;
+    }
+
+    private static function _archiveAssignment(array $job): ?array
+    {
+        $plan = self::_plan($job);
+        $imageID = (int)$job['imjImageID'];
+        $nodeID = (int)$job['imjNodeID'];
+        try {
+            $stores = StoragePaths::archiveMoveStores($nodeID, $plan['source'], $plan['target']);
+            if ($stores !== ['from' => $plan['from'], 'to' => $plan['to']]) {
+                throw self::_refusal(_('A storage pool changed during the move.'));
+            }
+        } catch (\RuntimeException $error) {
+            if ($error instanceof \PDOException) {
+                throw $error;
+            }
+            self::_archiveSave($job, $job['imjState'], $plan, _('The recorded archive pools are unavailable or have changed.'));
+            return null;
+        }
+        $state = $job['imjState'];
+        $retiring = !empty($plan['switched']);
+        $canceled = !empty($plan['canceled']);
+        $rows = self::_archiveRowsAt($imageID, $nodeID, $stores[$retiring ? 'to' : 'from']['poolID']);
+        $work = $plan['work'];
+        if (null !== $work && !isset($rows[$work['row']])) {
+            $work = $plan['work'] = null;
+        }
+        if (null === $work) {
+            $next = $retiring ? array_intersect_key($plan['retire'], $rows)
+                : ($canceled ? array_intersect_key($plan['new'], $rows) : array_diff_key($rows, $plan['copied']));
+            $step = $retiring ? 'retire' : ($canceled ? 'discard' : 'inspect');
+            if (!$next) {
+                if ($retiring || $canceled || !$rows) {
+                    self::_end($job, $plan, $canceled ? Audit::IMAGE_MOVE_CANCELED : Audit::IMAGE_MOVE_COMPLETED);
+                    return null;
+                }
+                foreach ($rows as $item) {
+                    if ((int)$item['held']) {
+                        $plan['proved'] = [];
+                        self::_archiveSave($job, self::STAGED, $plan, _('Waiting for a historical deployment or restore to finish.'));
+                        return null;
+                    }
+                }
+                $next = array_diff_key($rows, $plan['proved']);
+                if (!$next) {
+                    self::_switchArchives($job, $plan, $rows);
+                    return null;
+                }
+                $step = 'verify';
+            }
+            $row = (int)array_key_first($next);
+            if ('inspect' === $step && isset($plan['prepared'][$row])) {
+                $step = 'copy';
+            }
+            if (in_array($step, ['retire', 'discard'], true) && (int)$rows[$row]['held']) {
+                self::_archiveSave($job, $state, $plan, _('Waiting for a historical deployment or restore to finish.'));
+                return null;
+            }
+            $work = ['row' => $row, 'generation' => (int)$rows[$row]['iaGeneration'], 'step' => $step];
+            $plan['work'] = $work;
+            ++$plan['sequence'];
+            if (!$retiring && !$canceled) {
+                $state = 'verify' === $step ? self::STAGED : self::COPYING;
+            }
+        }
+        self::_archiveSave($job, $state, $plan);
+        return ['id' => (int)$job['imjID'], 'revision' => $plan['sequence'], 'nodeID' => $nodeID,
+            'imageID' => $imageID, 'source' => $plan['source'], 'target' => $plan['target'],
+            'generation' => $work['generation'], 'step' => $work['step']] + $stores;
+    }
+
+    private static function _switchArchives(array $job, array $plan, array $rows): void
+    {
+        foreach ($rows as $row) {
+            if ((int)$row['held']) {
+                self::_archiveSave($job, self::STAGED, $plan, _('Waiting for a historical deployment or restore to finish.'));
+                return;
+            }
+        }
+        foreach ($rows as $id => $row) {
+            $n = self::_query(
+                "UPDATE imageArchive SET iaPathID = ? WHERE iaID = ? AND iaState = 'archived' AND iaPathID <=> ?",
+                [$plan['to']['poolID'], $id, $row['iaPathID']]
+            )->rowCount();
+            if (1 !== $n) {
+                throw self::_refusal(_('An archive binding changed during the move.'));
+            }
+        }
+        $plan['retire'] = array_intersect_key($plan['copied'], $rows);
+        $plan['switched'] = true;
+        self::_archiveSave($job, self::SWITCHED, $plan);
+    }
+
+    /** Accept only an outcome for exactly the work the server assigned to this node. */
+    public static function archiveReport(int $id, int $revision, string $outcome, array $nodeIDs, string $reason = ''): bool
+    {
+        self::_assertMain();
+        $candidate = self::_job($id);
+        if (null === $candidate || !in_array((int)$candidate['imjNodeID'], $nodeIDs, true)) {
+            return false;
+        }
+        return self::$DB->retryTransaction(static function () use ($candidate, $id, $revision, $outcome, $nodeIDs, $reason): bool {
+            $job = self::_lockedArchiveJob($id, (int)$candidate['imjImageID']);
+            if (null === $job || !in_array((int)$job['imjNodeID'], $nodeIDs, true)) {
+                return false;
+            }
+            $plan = self::_plan($job);
+            if ($revision === ($plan['ack'] ?? null)) {
+                return $outcome === ($plan['outcome'] ?? null);
+            }
+            $work = $plan['work'];
+            if ($revision !== $plan['sequence'] || null === $work) {
+                return false;
+            }
+            $step = $work['step'];
+            if (!in_array($outcome, 'inspect' === $step ? ['new', 'present', 'failed'] : ['done', 'failed'], true)) {
+                return false;
+            }
+            $row = $work['row'];
+            if ('new' === $outcome || 'present' === $outcome) {
+                $plan['prepared'][$row] = true;
+                if ('new' === $outcome) {
+                    $plan['new'][$row] = $work['generation'];
+                }
+            } elseif ('done' === $outcome) {
+                if ('copy' === $step) {
+                    $plan['copied'][$row] = $work['generation'];
+                } elseif ('verify' === $step) {
+                    $plan['proved'][$row] = true;
+                } elseif ('retire' === $step) {
+                    unset($plan['retire'][$row]);
+                } else {
+                    unset($plan['new'][$row]);
+                }
+            }
+            $plan['work'] = null;
+            $plan['ack'] = $revision;
+            $plan['outcome'] = $outcome;
+            $failed = 'failed' === $outcome;
+            if ($failed && 'verify' === $step) {
+                unset($plan['copied'][$row]);
+                $plan['proved'] = [];
+            }
+            $plan['short'] = $failed ? _('The storage node could not verify or access an archive pool.') : '';
+            self::_archiveSave($job, $failed ? self::FAILED : $job['imjState'], $plan,
+                $failed ? ($reason ?: $plan['short']) : null);
+            return true;
+        });
+    }
+
+    private static function _archiveShown(array $job, array $plan): string
+    {
+        return md5(self::_encode([(int)$job['imjID'], !empty($plan['switched']), !empty($plan['canceled'])]));
+    }
+
+    private static function _archiveView(array $job, array $plan): array
+    {
+        $state = $job['imjState'];
+        $silent = (int)($job['idle'] ?? 0) > 180;
+        $message = (string)$job['imjReason'];
+        if (self::FAILED === $state && '' !== $message && !StoragePaths::canReadPath((int)$job['imjNodeID'])) {
+            $message = ($plan['short'] ?? '') ?: self::_noPoolText();
+        }
+        if ('' === $message) {
+            $message = self::QUEUED === $state || $silent
+                ? _('Waiting for the storage node to respond and support archived image moves.')
+                : (!empty($plan['canceled']) ? _('Canceled. Waiting to remove unused copies from the destination.')
+                    : (!empty($plan['switched']) ? _('Archive bindings have moved. FOG checks the destination before retiring the source.')
+                        : _('FOG copies and verifies the archived generations.')));
+        }
+        return ['kind' => self::ARCHIVES, 'nodeID' => (int)$job['imjNodeID'],
+            'from' => ['id' => $plan['source'], 'path' => $plan['from']['path']],
+            'to' => ['id' => $plan['target'], 'path' => $plan['to']['path']],
+            'state' => $state, 'message' => $message, 'needsHelp' => self::FAILED === $state,
+            'folders' => [], 'snapins' => '', 'shown' => self::_archiveShown($job, $plan),
+            'createdBy' => $job['imjUser'], 'created' => $job['imjCreated'], 'updated' => $job['imjUpdated'],
+            'canRetry' => self::FAILED === $state, 'canCancel' => true];
     }
 }

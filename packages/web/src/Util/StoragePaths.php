@@ -1262,7 +1262,8 @@ class StoragePaths extends FOGBase
         int $nodeID,
         ?int $poolID,
         bool $checkLocalMount = false,
-        bool $started = false
+        bool $started = false,
+        bool $moveSource = false
     ): array {
         $row = self::statement(
             'SELECT n.ngmRootPath AS legacyPath, n.ngmFTPPath AS legacy, n.ngmIsExternal AS external, '
@@ -1290,7 +1291,7 @@ class StoragePaths extends FOGBase
         }
         $name = '' === $path ? (string)$poolID : $path;
         if ((int)$row['external'] || '' === $path || '' === $ftp || '' === $uuid
-            || (!(int)$row['enabled'] && !($started && $checkLocalMount))
+            || (!(int)$row['enabled'] && !$moveSource && !($started && $checkLocalMount))
             || ($checkLocalMount && realpath($path) !== $path)
         ) {
             throw self::pathProblem(_('Archive storage pool %s is unavailable.'), $name, _('The storage pool of the archived image is unavailable.'));
@@ -1304,6 +1305,20 @@ class StoragePaths extends FOGBase
             }
         }
         return ['path' => $path, 'ftppath' => $ftp, 'poolID' => $poolID, 'uuid' => $uuid];
+    }
+
+    /** Resolve both ends of a move, including a disabled source and the node's own store. */
+    public static function archiveMoveStores(int $nodeID, int $source, int $target, bool $local = false): array
+    {
+        $from = self::archiveStore($nodeID, $source ?: null, $local, false, true);
+        $to = self::archiveStore($nodeID, $target ?: null, $local);
+        if ($from['poolID'] === $to['poolID']) {
+            throw new \RuntimeException(_('The archive move needs two different storage pools'));
+        }
+        if ($local) {
+            ImageArchiveStore::assertDistinctMoveRoots($from['ftppath'], $to['ftppath']);
+        }
+        return ['from' => $from, 'to' => $to];
     }
 
     /**

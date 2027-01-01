@@ -535,7 +535,9 @@ final class RouteImages extends FOGBase
         self::_scopedImage($id);
         // As the page does (ImageManagement::_moveBody()).
         try {
-            return ['nodes' => ImageMoveJob::places((int)$id), 'job' => self::_poolJob((int)$id)];
+            $body = ['nodes' => ImageMoveJob::places((int)$id), 'job' => self::_poolJob((int)$id)];
+            $archives = ImageMoveJob::archiveChoices((int)$id);
+            return $archives ? $body + ['archives' => $archives] : $body;
         } catch (\Exception $e) {
             throw self::_refusal($e);
         }
@@ -553,7 +555,17 @@ final class RouteImages extends FOGBase
         // Before the body: the answer of an image out of scope.
         self::_scopedImage($id);
         $given = RouteRequest::_requestObject();
+        $kind = $given->kind ?? 'current';
+        $source = $given->sourcePoolID ?? null;
+        if (!in_array($kind, ['current', ImageMoveJob::ARCHIVES], true)
+            || (ImageMoveJob::ARCHIVES === $kind ? (!is_int($source) || $source < 0) : null !== $source)
+        ) {
+            throw RouteProblem::coded(HTTPResponseCodes::HTTP_BAD_REQUEST, 'request.invalid', _('Choose a move kind and its source pool.'));
+        }
         foreach (['nodeID', 'poolID'] as $field) {
+            if ('poolID' === $field && ImageMoveJob::ARCHIVES === $kind && 0 === ($given->{$field} ?? null)) {
+                continue;
+            }
             if (!is_int($given->{$field} ?? null) || $given->{$field} < 1) {
                 throw RouteProblem::coded(
                     HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -563,7 +575,7 @@ final class RouteImages extends FOGBase
             }
         }
         try {
-            ImageMoveJob::request((int)$id, $given->nodeID, $given->poolID);
+            ImageMoveJob::request((int)$id, $given->nodeID, $given->poolID, $kind, $source);
             return ['job' => self::_poolJob((int)$id)];
         } catch (\Exception $e) {
             throw self::_refusal($e);

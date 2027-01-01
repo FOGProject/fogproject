@@ -289,7 +289,8 @@ $names = array_merge($names, ['GroupConflicts', 'ImageVerificationFailures', 'Im
     'TaskScreen',
     'ImageEnginePreview', 'ImageEngineRefusal', 'ImageEngineChange', 'ImageEngineChanged',
     'ImageEngineDelete', 'ImageEngineJob', 'ImageEngineJobAnswer', 'ImageEngineCanceled',
-    'ImagePools', 'ImagePoolNode', 'ImagePoolCurrent', 'ImagePool', 'ImagePoolMove', 'ImagePoolJob', 'ImagePoolFolder', 'ImagePoolJobAnswer', 'ImagePoolCanceled']);
+    'ImagePools', 'ImagePoolNode', 'ImagePoolCurrent', 'ImagePool', 'ImageArchivePoolChoice',
+    'ImagePoolMove', 'ImagePoolMoveKind', 'ImagePoolJob', 'ImagePoolJobKind', 'ImagePoolFolder', 'ImagePoolJobAnswer', 'ImagePoolCanceled']);
 $wires = array_merge(\FOG\Webhook\Endpoints::WIRE_NAMES, [\FOG\Webhook\Endpoints::TEST_WIRE]);
 foreach ($wires as $wire) {
     $event = 'Event' . V2Name::pascal(str_replace('.', '-', $wire));

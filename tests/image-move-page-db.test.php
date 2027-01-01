@@ -156,7 +156,7 @@ foreach ($doc->getElementById('image-move-target')->getElementsByTagName('option
     $options[$option->getAttribute('value')] = $option->textContent;
 }
 $t->check('the choice has the node and the path: ' . json_encode($options), ['' => 'Choose a destination pool', '1:' . MoveRig::TO => "node1 · $m->to"] === $options);
-$t->check('the tab says what stays and what cannot run', false !== strpos($panel($doc), 'Archived generations stay in the old pool.')
+$t->check('the tab says what stays and what cannot run', false !== strpos($panel($doc), 'Archived generations stay in the old pool when you move the current image.')
     && false !== strpos($panel($doc), 'Until the image is in its new pool, this storage node cannot deploy or capture it.'));
 $t->check('Move is blue on the right, Cancel red on the left, Retry gray on the right', $has($doc, 'image-move-start', 'btn-primary') && $has($doc, 'image-move-start', 'float-end')
     && $has($doc, 'image-move-cancel', 'btn-danger') && $has($doc, 'image-move-cancel', 'float-start')

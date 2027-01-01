@@ -933,18 +933,31 @@ final class V2Service extends FOGBase
                 return [HTTPResponseCodes::HTTP_SUCCESS, self::_poolJob($body), []];
             case 'moveToPool':
                 $given = RouteRequest::_requestObject();
-                $errors = self::_closedBody($given, ['nodeId' => 'integer', 'poolId' => 'integer']);
+                $errors = self::_closedBody($given, ['nodeId' => 'integer', 'poolId' => 'integer', 'kind' => 'string', 'sourcePoolId' => 'integer']);
+                $kind = $given->kind ?? 'current';
+                $archives = 'archives' === $kind;
+                if (!in_array($kind, ['current', 'archives'], true)) {
+                    $errors[] = V2Entity::fieldError('kind', 'validation.invalid', _('Choose Current or archived generations.'));
+                }
+                if ($archives && !property_exists($given, 'sourcePoolId')) {
+                    $errors[] = V2Entity::fieldError('sourcePoolId', 'validation.required', _('This field is required.'));
+                } elseif (property_exists($given, 'sourcePoolId') && (!$archives || $given->sourcePoolId < 0)) {
+                    $errors[] = V2Entity::fieldError('sourcePoolId', 'validation.invalid', _('Choose an archive source pool.'));
+                }
                 foreach (['nodeId', 'poolId'] as $field) {
                     if (!property_exists($given, $field)) {
                         $errors[] = V2Entity::fieldError($field, 'validation.required', _('This field is required.'));
-                    } elseif (is_int($given->{$field}) && $given->{$field} < 1) {
+                    } elseif (is_int($given->{$field}) && $given->{$field} < 1
+                        && !($archives && 'poolId' === $field && 0 === $given->{$field})
+                    ) {
                         $errors[] = V2Entity::fieldError($field, 'validation.invalid', _('This must be a whole number above 0.'));
                     }
                 }
                 if (count($errors)) {
                     throw V2Entity::refuse($errors);
                 }
-                RouteRequest::useBody((object)['nodeID' => $given->nodeId, 'poolID' => $given->poolId]);
+                RouteRequest::useBody((object)['nodeID' => $given->nodeId, 'poolID' => $given->poolId,
+                    'kind' => $kind, 'sourcePoolID' => $given->sourcePoolId ?? null]);
                 // The image is there, so a 404 is about the storage node.
                 $body = self::_asField('nodeId', HTTPResponseCodes::HTTP_NOT_FOUND, static function () use ($id) {
                     return self::_asConflict(HTTPResponseCodes::HTTP_CONFLICT, static function () use ($id) {
@@ -1086,6 +1099,13 @@ final class V2Service extends FOGBase
         if (isset($body['job'])) {
             $body['job'] = ['nodeId' => $body['job']['nodeID']] + $body['job'];
             unset($body['job']['nodeID']);
+        }
+        if (isset($body['archives'])) {
+            $body['archives'] = array_map(static function (array $choice): array {
+                $choice['nodeId'] = $choice['nodeID'];
+                unset($choice['nodeID']);
+                return $choice;
+            }, $body['archives']);
         }
 
         return $body;

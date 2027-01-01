@@ -1055,6 +1055,203 @@ class ImageArchiveStore
         }
         return $files;
     }
+
+    /**
+     * Copy one generation while the service owns the shared child slot.
+     * Check the source against the recorded manifest before writing, publish
+     * chunks before recipes, and check the complete published destination.
+     * The source remains in place for archive readers and the later sweep.
+     *
+     * @param array $expected path => ['size' => int, 'sha256' => string]
+     */
+    public function copyGeneration(int $imageID, int $generation, array $expected, self $destination): void
+    {
+        $roots = $this->_assertMovePeer($destination);
+        $parts = [self::ARCHIVE_DIR, (string)$imageID, (string)$generation];
+        [$chunks, $recipes, $marker] = $this->_moveFiles($parts, $expected);
+        $synced = [];
+        foreach ($chunks as $sha => $length) {
+            $this->_checkParent();
+            $chunkParts = self::_chunkParts((string)$sha);
+            $dir = $this->_dir($chunkParts, false);
+            $path = $this->_path($chunkParts) . '/' . $sha;
+            $file = is_string($dir) ? self::_openRegular($path) : null;
+            if (null === $file) {
+                throw new \RuntimeException(_('Archive store chunk is missing') . ': ' . $sha);
+            }
+            try {
+                $destination->_storeChunk($file, $path, [0, $length, (string)$sha], $synced, true);
+            } finally {
+                fclose($file);
+            }
+        }
+        foreach (array_keys($synced + $destination->_madeIn) as $dir) {
+            self::_syncDir((string)$dir);
+        }
+        $written = [];
+        foreach ($recipes as $name => $proof) {
+            $this->_checkParent();
+            $this->_copyMoveMetadata($destination, $parts, $name, $proof, $written);
+        }
+        foreach (array_keys($written + $destination->_madeIn) as $dir) {
+            self::_syncDir((string)$dir);
+        }
+        $this->_checkParent();
+        $this->_copyMoveMetadata($destination, $parts, self::DONE, $marker, $written);
+        self::_syncDir($destination->_path($parts));
+        $destination->_moveFiles($parts, $expected);
+        if ($roots !== $this->_assertMovePeer($destination)) {
+            throw new \RuntimeException(_('A storage pool changed during the move.'));
+        }
+    }
+
+    /** Re-prove the authoritative generation before sweeping only its other recipe. */
+    public function sweepMovedGeneration(int $imageID, int $generation, array $expected, self $other): bool
+    {
+        $roots = $this->_assertMovePeer($other);
+        $this->verifyMovedGeneration($imageID, $generation, $expected);
+        $this->_checkParent();
+        if ($roots !== $this->_assertMovePeer($other)) {
+            throw new \RuntimeException(_('A storage pool changed during the move.'));
+        }
+        return $other->sweep([], [], [], $imageID . '/' . $generation);
+    }
+
+    /** A full read from the resolved destination, before switching its binding. */
+    public function verifyMovedGeneration(int $imageID, int $generation, array $expected): void
+    {
+        $this->_moveFiles([self::ARCHIVE_DIR, (string)$imageID, (string)$generation], $expected);
+    }
+
+    private function _assertMovePeer(self $other): array
+    {
+        if ($this->_serverDir !== $other->_serverDir || null === $this->_realRoot || null === $other->_realRoot) {
+            throw new \RuntimeException(_('Archive path refused'));
+        }
+        return self::assertDistinctMoveRoots($this->_realRoot, $other->_realRoot);
+    }
+
+    /** Local proof used by the archive resolver and repeated inside the child. */
+    public static function assertDistinctMoveRoots(string $first, string $second): array
+    {
+        clearstatcache();
+        $one = @stat($first);
+        $two = @stat($second);
+        if (false === $one || false === $two || [$one['dev'], $one['ino']] === [$two['dev'], $two['ino']]
+            || !is_file($first . '/.mntcheck') || !is_file($second . '/.mntcheck')
+        ) {
+            throw new \RuntimeException(_('The archive move needs two different mounted storage pools'));
+        }
+        return [[$one['dev'], $one['ino']], [$two['dev'], $two['ino']]];
+    }
+
+    /** Verify the recipes and reconstructed file hashes without rebuilding files. */
+    private function _moveFiles(array $parts, array $expected): array
+    {
+        $imageID = (int)$parts[1];
+        $generation = (int)$parts[2];
+        if (null === $this->_realRoot || $imageID < 1 || $generation < 0 || !$expected) {
+            throw new \RuntimeException(_('Nothing to check against'), self::CAUSE_OTHER);
+        }
+        $dir = $this->_dir($parts, false);
+        if (!is_string($dir)) {
+            throw new \RuntimeException(_('Archive recipe folder is missing or refused'), self::CAUSE_FILE);
+        }
+        $marker = self::_moveFile($dir . '/' . self::DONE);
+        $done = self::readDone($this->_realRoot, $this->_serverDir, $imageID, $generation);
+        if (null === $done || array_diff_key($done['files'], $expected)
+            || array_diff_key($expected, $done['files'])
+        ) {
+            throw new \RuntimeException(_('Archive recipe folder is missing or refused'), self::CAUSE_FILE);
+        }
+        $found = [];
+        self::_walk($dir, '', $found, true);
+        $files = [];
+        $chunks = [];
+        foreach ($expected as $rel => $want) {
+            if (!self::validRelPath((string)$rel) || !is_int($want['size'] ?? null) || $want['size'] < 0
+                || !is_string($want['sha256'] ?? null) || ($done['files'][$rel] ?? null) !== $want['sha256']
+                || !isset($found[$rel . '.idx'])
+            ) {
+                throw new \RuntimeException(_('Archive file does not match the expected one') . ': ' . $rel, self::CAUSE_FILE);
+            }
+            $idx = $found[$rel . '.idx'];
+            $before = self::_moveFile($idx);
+            $hash = hash_init('sha256');
+            $size = 0;
+            foreach (self::recipeChunks($idx) as [, $length, $sha]) {
+                $this->_checkParent();
+                if ($length < 1 || $length > ImageChunker::MAX_SIZE || $length > $want['size'] - $size) {
+                    throw new \RuntimeException(_('Archive recipe cannot be read') . ': ' . $rel, self::CAUSE_FILE);
+                }
+                hash_update($hash, $this->_readChunk($sha, $length));
+                $size += $length;
+                $chunks[$sha] = $length;
+            }
+            if ($size !== $want['size'] || hash_final($hash) !== $want['sha256'] || self::_moveFile($idx) !== $before) {
+                throw new \RuntimeException(_('Archive file does not match the expected one') . ': ' . $rel, self::CAUSE_FILE);
+            }
+            $files[$rel . '.idx'] = $before;
+        }
+        $recipes = preg_grep('/\.idx$/D', array_keys($found));
+        if (count($recipes) !== count($expected) || self::_moveFile($dir . '/' . self::DONE) !== $marker) {
+            throw new \RuntimeException(_('Archive recipe folder changed'), self::CAUSE_FILE);
+        }
+        return [$chunks, $files, $marker];
+    }
+
+    /** Publish the bytes that were verified, under checked directories. */
+    private function _copyMoveMetadata(self $destination, array $parts, string $relative, array $proof, array &$written): void
+    {
+        $dirs = explode('/', $relative);
+        $name = (string)array_pop($dirs);
+        $parts = array_merge($parts, $dirs);
+        $sourceDir = $this->_dir($parts, false);
+        $source = is_string($sourceDir) ? self::_openRegular($sourceDir . '/' . $name) : null;
+        if (null === $source) {
+            throw new \RuntimeException(_('Archive recipe cannot be read') . ': ' . $relative);
+        }
+        try {
+            $dir = $destination->_dir($parts, true);
+            if (!is_string($dir)) {
+                throw new \RuntimeException(_('Archive path refused') . ': ' . $relative);
+            }
+            $target = $dir . '/' . $name;
+            clearstatcache(true, $target);
+            if (false !== @lstat($target) && self::_moveFile($target) === $proof) {
+                return;
+            }
+            $destination->_writeFile($target, $source, $proof);
+            $written[$dir] = true;
+        } finally {
+            fclose($source);
+        }
+    }
+
+    /** Size and hash of a regular archive metadata file. */
+    private static function _moveFile(string $path): array
+    {
+        $fh = self::_openRegular($path);
+        if (null === $fh) {
+            throw new \RuntimeException(_('Archive recipe cannot be read'), self::CAUSE_FILE);
+        }
+        try {
+            $stat = fstat($fh);
+            $hash = hash_init('sha256');
+            $size = hash_update_stream($hash, $fh);
+            if (false === $stat || !feof($fh) || $size !== (int)$stat['size']) {
+                throw new \RuntimeException(_('Archive recipe cannot be read'), self::CAUSE_FILE);
+            }
+            return [$size, hash_final($hash)];
+        } finally {
+            fclose($fh);
+        }
+    }
+
+    private static function _chunkParts(string $sha): array
+    {
+        return [self::STORE_DIR, substr($sha, 0, 2), substr($sha, 2, 2)];
+    }
     /**
      * Ingests one pending generation: the chunks the store lacks, a recipe
      * per regular file, then .done, then the pending folder is deleted.
@@ -1180,16 +1377,17 @@ class ImageArchiveStore
      * @param string[] $deleteRestore The ids of the restores whose folder and
      *                                result file to delete (S3), and nothing
      *                                else of them.
+     * @param string|null $only       An archive move may remove only this recipe.
      *
      * @return bool True when there was no error
      */
-    public function sweep(array $keep, array $deletePending, array $deleteRestore = []): bool
+    public function sweep(array $keep, array $deletePending, array $deleteRestore = [], ?string $only = null): bool
     {
         if (null === $this->_realRoot) {
             $this->_fail(_('Archive path refused'), '');
             return false;
         }
-        foreach ($keep as $one) {
+        foreach (null === $only ? $keep : array_merge($keep, [$only]) as $one) {
             if (1 !== preg_match('/^[0-9]+\/[0-9]+$/D', (string)$one)) {
                 $this->_fail(_('Archive path refused'), (string)$one);
                 return false;
@@ -1220,7 +1418,7 @@ class ImageArchiveStore
         // tree: the next sweep finishes.
         try {
             if (null !== $archive) {
-                $this->_dropRecipes($archive, $keep);
+                $this->_dropRecipes($archive, $keep, $only);
             }
             foreach ($deletePending as $rel) {
                 $this->_checkParent();
@@ -1861,7 +2059,7 @@ class ImageArchiveStore
      */
     private function _readChunk(string $sha, int $length): string
     {
-        $parts = [self::STORE_DIR, substr($sha, 0, 2), substr($sha, 2, 2)];
+        $parts = self::_chunkParts($sha);
         $dir = $this->_storeDirs[$parts[1] . '/' . $parts[2]] ?? $this->_dir($parts, false);
         if (!is_string($dir)) {
             throw new \RuntimeException(_('Archive store chunk is missing') . ': ' . $sha, self::CAUSE_CHUNK);
@@ -2305,7 +2503,7 @@ class ImageArchiveStore
      *
      * @throws \RuntimeException on any error
      */
-    private function _storeChunk($src, string $abs, array $chunk, array &$synced): int
+    private function _storeChunk($src, string $abs, array $chunk, array &$synced, bool $verifyExisting = false): int
     {
         list($offset, $length, $sha) = $chunk;
         $parts = [self::STORE_DIR, substr($sha, 0, 2), substr($sha, 2, 2)];
@@ -2321,7 +2519,11 @@ class ImageArchiveStore
         if (is_string($dir)) {
             $this->_storeDirs[$key] = $dir;
             if (is_file($file)) {
-                return 0;
+                if (!$verifyExisting || self::_moveFile($file) === [$length, $sha]) {
+                    return 0;
+                }
+            } elseif ($verifyExisting && false !== @lstat($file)) {
+                throw new \RuntimeException(_('Archive path refused') . ': ' . $file);
             }
         }
         if (0 !== fseek($src, $offset)) {
@@ -2351,13 +2553,14 @@ class ImageArchiveStore
      * Writes a file whole: a temp name in the same folder, fsync, rename.
      *
      * @param string $file The file.
-     * @param string $text The contents.
+     * @param string|resource $text The contents or a stream at the start of the file.
+     * @param array|null $proof Size and SHA-256 when writing from a stream.
      *
      * @return void
      *
      * @throws \RuntimeException on any error
      */
-    private function _writeFile(string $file, string $text): void
+    private function _writeFile(string $file, $text, ?array $proof = null): void
     {
         $tmp = $file . '.' . getmypid() . '.tmp';
         if (is_link($tmp) || is_file($tmp)) {
@@ -2368,7 +2571,25 @@ class ImageArchiveStore
             throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $tmp);
         }
         try {
-            self::_put($out, $text, $tmp);
+            if (is_resource($text)) {
+                $hash = hash_init('sha256');
+                $size = 0;
+                while (!feof($text)) {
+                    $this->_checkParent();
+                    $bytes = fread($text, 65536);
+                    if (false === $bytes || ('' === $bytes && !feof($text))) {
+                        throw new \RuntimeException(_('Archive recipe cannot be read') . ': ' . $file);
+                    }
+                    $size += strlen($bytes);
+                    hash_update($hash, $bytes);
+                    self::_put($out, $bytes, $tmp);
+                }
+                if ([$size, hash_final($hash)] !== $proof) {
+                    throw new \RuntimeException(_('Archive recipe folder changed'));
+                }
+            } else {
+                self::_put($out, $text, $tmp);
+            }
             self::_close($out, $tmp);
             $out = null;
             if (!@rename($tmp, $file)) {
@@ -2479,11 +2700,24 @@ class ImageArchiveStore
      *
      * @param string $archive The archive folder.
      * @param array  $keep    "<imageID>/<generation>" => true.
+     * @param string|null $only The only recipe an archive move may remove.
      *
      * @return void
      */
-    private function _dropRecipes(string $archive, array $keep): void
+    private function _dropRecipes(string $archive, array $keep, ?string $only): void
     {
+        if (null !== $only) {
+            [$image, $gen] = explode('/', $only, 2);
+            $parent = $this->_dir([self::ARCHIVE_DIR, $image], false);
+            if (false === $parent) {
+                throw new \RuntimeException(_('Archive path refused'));
+            }
+            if (is_string($parent) && !isset($keep[$only])) {
+                $this->_dropOrFail($parent . '/' . $gen);
+                @rmdir($parent);
+            }
+            return;
+        }
         foreach (self::_names($archive) ?? [] as $image) {
             $path = $archive . '/' . $image;
             clearstatcache();

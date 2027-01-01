@@ -3509,8 +3509,9 @@ class ImageManagement extends FOGPage
             return $hidden ? ' d-none' : '';
         };
         echo '<div id="image-move-panel" class="card" data-places="' . $body['placesKey'] . '"><div class="card-body">'
-            . '<p>' . _('Archived generations stay in the old pool.') . ' '
-            . _('Until the image is in its new pool, this storage node cannot deploy or capture it.') . '</p>'
+            . '<p>' . _('Archived generations stay in the old pool when you move the current image.') . ' '
+            . _('Until the image is in its new pool, this storage node cannot deploy or capture it.') . ' '
+            . _('An archive move uses a separate source and destination and keeps the current image available.') . '</p>'
             . '<div id="image-move-places">' . $body['places'] . '</div>'
             . '<div id="image-move-job" role="status" class="alert ' . ($body['needsHelp'] ? 'alert-danger' : 'alert-warning') . ' mt-3'
             . $isHidden(!$body['isActive']) . '">'
@@ -3535,7 +3536,7 @@ class ImageManagement extends FOGPage
                 'btn btn-danger float-start' . $isHidden(!$body['isActive']),
                 'type="button"'
             )
-            . self::makeButton('image-move-start', _('Move current image'), 'btn btn-primary float-end', 'type="button" disabled')
+            . self::makeButton('image-move-start', _('Move'), 'btn btn-primary float-end', 'type="button" disabled')
             . self::makeButton('image-move-retry', _('Retry'), 'btn btn-secondary float-end' . $isHidden(!$body['canRetry']), 'type="button"')
             . '</div></div>';
     }
@@ -3561,9 +3562,17 @@ class ImageManagement extends FOGPage
             ImageMoveJob::STAGED => _('Changes the pool'),
             ImageMoveJob::SWITCHED => _('Checks before the old files are removed'),
             ImageMoveJob::RETIRING => _('Removes the old files'),
+            ImageMoveJob::CANCELED => _('Canceled'),
             ImageMoveJob::FAILED => _('Stopped')
         ];
         $step = $job ? ($steps[$job['state']] ?? $job['state']) : '';
+        if (ImageMoveJob::ARCHIVES === ($job['kind'] ?? null)) {
+            $archiveSteps = [
+                ImageMoveJob::QUEUED => _('Waiting to start'),
+                ImageMoveJob::STAGED => _('Verifying before cutover'),
+            ];
+            $step = sprintf(_('Archived generations: %s'), $archiveSteps[$job['state']] ?? $step);
+        }
         $rows = '';
         $options = '<option value="">' . _('Choose a destination pool') . '</option>';
         foreach (ImageMoveJob::places($id) as $node) {
@@ -3573,6 +3582,18 @@ class ImageManagement extends FOGPage
                 $options .= '<option value="' . $node['id'] . ':' . $pool['id'] . '">'
                     . \Initiator::e($node['name'] . ' · ' . $pool['path']) . '</option>';
             }
+        }
+        $archiveChoices = ImageMoveJob::archiveChoices($id);
+        if ($archiveChoices) {
+            $options .= '<optgroup label="' . \Initiator::e(_('Archived generations')) . '">';
+            foreach ($archiveChoices as $choice) {
+                foreach ($choice['targets'] as $pool) {
+                    $options .= '<option value="' . $choice['nodeID'] . ':' . $pool['id'] . ':' . $choice['source']['id'] . '">'
+                        . \Initiator::e(sprintf(_('%1$s: from %2$s to %3$s'), $choice['name'], $choice['source']['path'], $pool['path']))
+                        . '</option>';
+                }
+            }
+            $options .= '</optgroup>';
         }
         $places = self::listTable('image-move-places-table', [_('Storage Node'), _('Storage Pool'), _('State')], $rows);
         $body = [
@@ -3590,7 +3611,9 @@ class ImageManagement extends FOGPage
             return $body;
         }
         $isNew = in_array($job['state'], [ImageMoveJob::SWITCHED, ImageMoveJob::RETIRING], true);
-        $confirm = [$isNew ? _('Keep the old files? The image stays in its new pool.') : _('Cancel the move? The image stays in its old pool.')];
+        $confirm = [ImageMoveJob::ARCHIVES === ($job['kind'] ?? null)
+            ? _('Cancel the archive move? Archived generations keep their recorded pool.')
+            : ($isNew ? _('Keep the old files? The image stays in its new pool.') : _('Cancel the move? The image stays in its old pool.'))];
         if ($job['folders']) {
             if (1 === count($job['folders'])) {
                 $confirm[] = $isNew ? _('The old files can stay in this folder:') : _('Files can stay in this folder:');
@@ -3673,7 +3696,9 @@ class ImageManagement extends FOGPage
         $this->_generationSub(_('Move Image Failed'), static function ($image, $id): array {
             $node = (int)filter_input(INPUT_POST, 'nodeid', FILTER_VALIDATE_INT);
             $pool = (int)filter_input(INPUT_POST, 'poolid', FILTER_VALIDATE_INT);
-            ImageMoveJob::request($id, $node, $pool);
+            $kind = (string)(filter_input(INPUT_POST, 'movekind') ?: 'current');
+            $source = filter_input(INPUT_POST, 'sourcepoolid', FILTER_VALIDATE_INT);
+            ImageMoveJob::request($id, $node, $pool, $kind, is_int($source) ? $source : null);
             return [HTTPResponseCodes::HTTP_ACCEPTED, self::_moveBody($id) + [
                 'title' => _('Move Image'),
                 'msg' => _('FOG moves the image in the background. This page shows how far the move is.')

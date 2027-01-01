@@ -225,6 +225,17 @@ last().done(null, runs({ step: 'Late' }));
 same('an answer after the page changed draws nothing', 'Copies', node('#image-move-step').content);
 same('and the poll ends', [0, true], [poll(), polls[0].isEnded]);
 
+load();
+last().done(null, status());
+choose('3:52:0');
+click('#image-move-start');
+same('an archive move submits the selected source and target',
+    ['post', 'movecurrent', { imageid: 7, nodeid: '3', poolid: '52', movekind: 'archives', sourcepoolid: '0' }, false], said());
+last().done(null, runs({ step: 'Archived generations: Waits', message: 'Waiting for the storage node' }));
+same('the archive move shows the waiting reason and can be canceled',
+    ['Archived generations: Waits', 'Waiting for the storage node', false],
+    [node('#image-move-step').content, node('#image-move-message').content, node('#image-move-cancel').disabled]);
+
 if (fails.length) {
     console.error('FAIL:\n  - ' + fails.join('\n  - '));
     process.exit(1);

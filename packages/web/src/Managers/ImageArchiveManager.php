@@ -1518,6 +1518,39 @@ class ImageArchiveManager extends FOGManagerController
         $mark->execute($ids);
         return $mark->rowCount();
     }
+
+    /** The move's candidates and active holds. The caller has locked the image. */
+    public function lockArchiveMoveRows(int $imageID, int $nodeID): array
+    {
+        if (!self::$DB->hasActiveTransaction()) {
+            throw new \LogicException('The archive move requires a transaction');
+        }
+        $st = self::$DB->link()->prepare(
+            'SELECT iaID, iaGeneration, iaPathID, iaState, (' . self::DEPLOY_HOLD
+            . ' OR EXISTS (SELECT 1 FROM imageRestore WHERE irSourceImageID = iaImageID'
+            . ' AND irGeneration = iaGeneration AND irState IN (' . ImageRestoreManager::openStatesSql() . '))) AS held'
+            . ' FROM imageArchive WHERE iaImageID = ? AND iaNodeID = ? ORDER BY iaID FOR UPDATE'
+        );
+        $st->execute([$imageID, $nodeID]);
+        $rows = $st->fetchAll(\PDO::FETCH_ASSOC);
+        $st->closeCursor();
+        return $rows;
+    }
+
+    /** The recorded archive bindings of a single image, by node and pool. */
+    public function archiveMoveBindings(int $imageID): array
+    {
+        $st = self::$DB->link()->prepare(
+            "SELECT DISTINCT iaNodeID, iaPathID FROM imageArchive WHERE iaImageID = ? AND iaState = 'archived'"
+            . ' ORDER BY iaNodeID, iaPathID'
+        );
+        $st->execute([$imageID]);
+        $bindings = [];
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $bindings[(int)$row['iaNodeID']][] = isset($row['iaPathID']) ? (int)$row['iaPathID'] : null;
+        }
+        return $bindings;
+    }
     /**
      * Deletes a `deleting` generation's rows: its manifest rows, then its
      * archive row. The caller has seen its recipe folder gone, or its storage
