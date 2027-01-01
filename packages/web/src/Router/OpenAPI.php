@@ -4560,6 +4560,7 @@ class OpenAPI extends FOGBase
                             . 'Nothing is read or written.')
                         . self::_badReferenceNote($class)
                         . self::_storageNodeMoveNote($class)
+                        . self::_replicationAddressNote($class)
                         . self::_imagePoolMoveNote($class)
                         . self::_protectedCaptureNote($class)
                     )
@@ -6212,6 +6213,7 @@ class OpenAPI extends FOGBase
             . self::_badReferenceNote($class, true)
             . self::_passwordRuleNote($class)
             . self::_regProfileFormatNote($class)
+            . self::_replicationAddressNote($class)
             . self::_protectedCaptureNote($class);
     }
 
@@ -6229,6 +6231,7 @@ class OpenAPI extends FOGBase
             . self::_passwordRuleNote($class)
             . self::_regProfileFormatNote($class)
             . self::_storageNodeMoveNote($class)
+            . self::_replicationAddressNote($class)
             . self::_imagePoolMoveNote($class)
             . self::_protectedCaptureNote($class);
     }
@@ -6463,6 +6466,25 @@ class OpenAPI extends FOGBase
         return ' ' . _('An edit that changes ip, user, sshport or ftpport '
             . 'and carries no new non-empty pass is refused, as on the edit '
             . 'page. The stored password never goes to a changed target.');
+    }
+
+    /**
+     * The extra 400 cause of a create or an edit of a storage node (#4248).
+     * It starts with a space, to follow the text before it.
+     *
+     * @param string $class The class the operation writes.
+     *
+     * @return string
+     */
+    private static function _replicationAddressNote($class)
+    {
+        if ('storagenode' !== $class) {
+            return '';
+        }
+        return ' ' . _('A new replicationIP that is not an IPv4 or IPv6 address, '
+            . 'or that no storage node can use, such as a loopback or link-local address, is refused. '
+            . 'So is the ip of the node, and an address that a node with another ip uses. '
+            . 'An empty replicationIP is accepted.');
     }
 
     /**

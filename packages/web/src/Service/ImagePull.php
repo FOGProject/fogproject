@@ -143,8 +143,9 @@ class ImagePull extends FOGBase
     const CRASH = 46002;
     /**
      * The HTTP request: fn(string $url, array $curlOptions, callable $onBody):
-     * array ['status' => int, 'error' => string, 'headers' => array]. The
-     * headers are those of the final response, by lower-case name. $onBody(
+     * array ['status' => int, 'error' => string, 'headers' => array,
+     * 'connected' => bool]. A missing 'connected' reads as true. The headers
+     * are those of the final response, by lower-case name. $onBody(
      * string $chunk, int $status): bool takes each piece of the body and
      * answers false to abort. A Range request sets CURLOPT_RANGE in the
      * options. Null uses curl. A test sets it.
@@ -517,6 +518,9 @@ class ImagePull extends FOGBase
                         },
                         'record' => function (int $id, int $nodeID, array $values): void {
                             $this->record($id, $nodeID, $values);
+                        },
+                        'log' => function (string $line): void {
+                            $this->line($line);
                         }
                     ]
                 ),
@@ -1835,7 +1839,7 @@ class ImagePull extends FOGBase
      * @param callable                $onBody    fn(string $chunk, int $status): bool.
      * @param ImagePullRateLimit|null $rateLimit A shared budget for file and index data.
      *
-     * @return array status, error, errno, headers
+     * @return array status, error, errno, headers, connected
      */
     public static function fetch(
         string $url,
@@ -1868,13 +1872,14 @@ class ImagePull extends FOGBase
      *
      * @return array status, error, errno (the curl error number; 0 on
      *               success), headers (the final response's, lower-case
-     *               name => value)
+     *               name => value), connected (whether curl made a connection
+     *               to the server)
      */
     public static function curlFetch(string $url, array $options, callable $onBody): array
     {
         $ch = curl_init($url);
         if (false === $ch) {
-            return ['status' => 0, 'error' => 'curl_init failed', 'errno' => 0, 'headers' => []];
+            return ['status' => 0, 'error' => 'curl_init failed', 'errno' => 0, 'headers' => [], 'connected' => false];
         }
         // An exception in the body handler (a child crash) aborts the
         // transfer and is thrown again once curl is closed.
@@ -1908,11 +1913,18 @@ class ImagePull extends FOGBase
         $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         $error = false === $ok ? curl_error($ch) : '';
         $errno = false === $ok ? curl_errno($ch) : 0;
+        $connected = curl_getinfo($ch, CURLINFO_CONNECT_TIME) > 0;
         curl_close($ch);
         if (null !== $thrown) {
             throw $thrown;
         }
-        return ['status' => $status, 'error' => $error, 'errno' => $errno, 'headers' => $headers];
+        return [
+            'status' => $status,
+            'error' => $error,
+            'errno' => $errno,
+            'headers' => $headers,
+            'connected' => $connected
+        ];
     }
     /**
      * The reason a request failed, with no body in it: curl's error, or the
