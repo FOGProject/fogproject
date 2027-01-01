@@ -68,6 +68,8 @@ class SameStorePull extends ImagePull
 {
     /** @var array the next answers of eligible(), then always true. A closure runs and is a yes */
     public static $answers = [];
+    /** @var int[]|null the IDs of the node records, null to read them */
+    public static $nodeIDs;
 
     protected function remotePass(): void
     {
@@ -88,6 +90,10 @@ class SameStorePull extends ImagePull
             return true;
         }
         return $answer;
+    }
+    protected function nodeIDs(): array
+    {
+        return self::$nodeIDs ?? parent::nodeIDs();
     }
     protected function secret(): string
     {
@@ -413,9 +419,10 @@ foreach (ATTACHED + ['two stores' => APART] as $label => $stores) {
     $got = $pull();
     // A NAS shows a new file late, so "not seen" is asked again.
     $asked = count(array_keys($got['requests'], 'probe', true));
-    $first = [1, 1] === $stores ? ['probe', 'probe', 'manifest'] : ['manifest'];
-    $t->check("another disk, $label: asked before the move, before the manifest only for one store on record, and the copy of 1.9: " . json_encode($got),
-        count($first) + 1 === $asked
+    // With a link for a needed file, the others are asked about before the fetch.
+    $first = [1, 1] === $stores ? ['probe', 'probe', 'manifest'] : ['manifest', 'probe', 'probe'];
+    $t->check("another disk, $label: asked before the move, and once before the fetch, and the copy of 1.9: " . json_encode($got),
+        4 === $asked
         && $first === array_slice($got['requests'], 0, count($first)) && ['probe', 'probe'] === array_slice($got['requests'], -2)
         && FILES === $has() && !is_link("$root/n2/win11/d2.img") && ImageIntegrity::VERIFIED === $row()[0] && READ !== $row()[2]
         && (APART !== $stores && [1, 1] === $stores ? 1 : 0) === $logged('was not seen in that folder'));
@@ -509,7 +516,7 @@ foreach ([[503, 'unavailable', ''], [404, 'not found', '']] as $said) {
             return $said;
         });
         $t->check("HTTP $said[0], and $what is a link: it stays, and the pull says why: " . json_encode($got), $isFailed($got, "HTTP $said[0]")
-            && ('win11' !== $path || $isFailed($got, "/n2/$path is a symlink on the way")) && $before === $stays() && is_link("$root/n2/$path"));
+            && $before === $stays() && is_link("$root/n2/$path"));
         $got = $pull();
         $t->check("$what is a link on another disk: it goes, and what is behind it stays: " . json_encode([$got, $has(), $row()]), FILES === $has()
             && !is_link("$root/n2/$path") && 'aaaa' === file_get_contents("$root/n2/real" . ('win11' === $path ? '/d1.img' : ''))
@@ -539,7 +546,7 @@ foreach (['a new image' => null, 'an image behind the link' => ['d1.img' => 'old
     $linked($own);
     $got = $pull();
     $t->check("$label, a link above it on another disk: as in 1.9: " . json_encode($got), FILES === $below() && !is_link("$root/n2/win")
-        && ['manifest', 'file', 'file'] === array_slice($got['requests'], 0, 3) && ImageIntegrity::VERIFIED === $row()[0]
+        && (null === $own ? ['manifest', 'file', 'file'] : ['manifest', 'probe', 'probe', 'file', 'file']) === array_slice($got['requests'], 0, null === $own ? 3 : 5) && ImageIntegrity::VERIFIED === $row()[0]
         && (null === $own ? ['.', '..'] === scandir("$root/n2/real") : 'old' === file_get_contents("$root/n2/real/w11/d1.img")));
     foreach ([
         'no answer' => [static function (): array {
@@ -552,8 +559,18 @@ foreach (['a new image' => null, 'an image behind the link' => ['d1.img' => 'old
         $before = $tree();
         $got = $pull(FILES, $answer);
         $t->check("$label, a link above it, and $how: nothing changes, nothing is stored behind the link, and the text says why: " . json_encode($got),
-            $isFailed($got, '/n2/win is a symlink on the way') && $isFailed($got, $why) && $before === $stays());
+            (null !== $own || $isFailed($got, '/n2/win is a symlink on the way')) && $isFailed($got, $why) && $before === $stays());
     }
+}
+// The two questions fail in different ways: the first reason counts, and a good second answer does not end it.
+foreach (['HTTP 404 for the link' => [404, 'not found', ''], 'a clear no for the link' => null] as $how => $said) {
+    $linked(['d1.img' => 'old']);
+    $before = $tree();
+    $got = $pull(FILES, static function () use ($said, $root): ?array {
+        return glob("$root/n2/" . StoreId::PROBE . '*') ? $said : [503, 'unavailable', ''];
+    });
+    $t->check("no answer about the folder behind the link, and $how: nothing changes: " . json_encode($got), $isFailed($got, 'HTTP 503')
+        && false === strpos($got['log'], 'HTTP 404') && $before === $stays());
 }
 // One NAS, and its link leads each machine to a disk of its own: what is behind it is not shared, but the link is.
 $reset();
@@ -562,11 +579,41 @@ $put("$root/n1/real/w11", FILES);
 symlink('real', "$root/n1/win");
 $before = $tree();
 $got = $pull(FILES, static function (int $n): ?array {
-    return $n < 3 ? [200, '{"seen":false}', ''] : null;
+    return $n < 5 ? [200, '{"seen":false}', ''] : null;
 });
 $t->check('the link is also the one of the master: it stays: ' . json_encode($got), $isFailed($got, 'The master uses the same symlink') && $before === $stays());
 $got = $pull(['d1.img' => 'zzzz'] + FILES);
 $t->check('the link and what is behind it are of the master: the same store: ' . json_encode($got), 1 === substr_count($got['log'], SKIPPED) && $before === $stays());
+if (0 !== posix_geteuid()) {
+    $reset();
+    $attach(null, null);
+    $put("$root/n1/real/w11", FILES);
+    symlink('real', "$root/n1/win");
+    $before = $tree();
+    $pull(FILES, static function (): array {
+        return [503, 'unavailable', ''];
+    });
+    // Every file is staged now. From the last check on, root cannot see into the share.
+    SameStorePull::$answers = [true, static function () use ($root): void {
+        touch("$root/hidden");
+        chmod("$root/n2", 0000);
+    }];
+    $got = $pull();
+    chmod("$root/n2", 0755);
+    $t->check('root cannot see the folder behind the link, and the child can: the same store: ' . json_encode($got), ['manifest', 'probe'] === $got['requests']
+        && 1 === substr_count($got['log'], SKIPPED) && $before === $stays());
+}
+foreach (['above the image folder' => 'win', 'to a file of it' => 'win/w11/d2.img'] as $label => $path) {
+    $reset();
+    $attach(null, null);
+    $put("$root/n1/win/w11", FILES);
+    rename("$root/n1/$path", "$root/n1/real");
+    symlink("$root/n1/real", "$root/n1/$path");
+    $before = $tree();
+    $got = $pull();
+    $t->check("one folder, not attached, with a link $label: an unchanged image is not fetched: " . json_encode($got), ['manifest', 'probe'] === $got['requests']
+        && 1 === substr_count($got['log'], SKIPPED) && $before === $stays());
+}
 $pdo->exec("UPDATE `images` SET `imagePath` = 'win11' WHERE `imageID` = 10");
 
 // ---- a definite refusal, and a file that cannot be written ---------------------------------------------------------------
@@ -684,11 +731,13 @@ $left = static function () use ($root): array {
     }
     return $found;
 };
-$theirs = ['10.3/x.ok', '10.3/x.part', '10/x.ok', '10/x.part','99/x.ok', '99/x.part'];
+$pdo->exec("INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmIsEnabled`, `ngmHostname`) VALUES (3, 'node3', 1, '0', '10.9.0.3')");
+$theirs = ['10.3/x.ok', '10.3/x.part', '10/x.ok', '10/x.part', '99/x.ok', '99/x.part'];
 foreach (ATTACHED + ['two stores' => APART] as $label => $stores) {
     $reset();
     $attach(...$stores);
-    $stage(['10', '10.3', '99', '99.2']);
+    // Node 77 has no record any more.
+    $stage(['10', '10.3', '10.77', '99', '99.2']);
     $got = $pull($newer);
     $isOwn = APART === $stores;
     $t->check("one NAS, $label: a pull and the sweep of a node keep the staged files of other machines: " . json_encode($left()),
@@ -702,6 +751,13 @@ $got = $pull($newer, static function (): array {
 });
 $t->check('with no answer too, and its own files wait for the next pass: ' . json_encode($left()), $theirs === $left()
     && 2 === count(glob("$root/n2/.fog-pull/10.2/*.ok")));
+
+$reset();
+$stage(['10.77']);
+SameStorePull::$nodeIDs = [];
+$pull();
+SameStorePull::$nodeIDs = null;
+$t->check('the node records cannot be read: the folder of an unknown node stays', ['10.77/x.ok', '10.77/x.part'] === $left());
 
 // ---- what cannot be asked -----------------------------------------------------------------------------------------
 $reset($old);

@@ -714,7 +714,8 @@ class ImagePull extends FOGBase
         // Only for two folders that are one store on record: a question costs
         // about a second, and most images have nothing to change. The others
         // are asked about before something changes (#4248).
-        if ($this->_isAttachedToMaster($target, $src, $imageID, $folder)
+        $isAsked = $this->_isAttachedToMaster($target, $src, $imageID, $folder);
+        if ($isAsked
             && StoreProof::SEEN === $this->askMaster($target, $src, $imageID, $folder)[0]
         ) {
             return $this->_endAsSameStore($target, $src, $imageID, $name, $started);
@@ -840,6 +841,7 @@ class ImagePull extends FOGBase
             );
             $needs = [];
             $chunkable = [];
+            $isLinked = false;
             for (;;) {
                 $msg = $this->_readMessage();
                 if (isset($msg['listed'])) {
@@ -850,6 +852,7 @@ class ImagePull extends FOGBase
                     foreach ((array)($msg['chunked'] ?? []) as $chunkPath) {
                         $chunkable[(string)$chunkPath] = true;
                     }
+                    $isLinked = isset($msg['link']) && !empty($msg['behind']);
                     break;
                 }
                 if (isset($msg['failed'])) {
@@ -907,6 +910,13 @@ class ImagePull extends FOGBase
                 if (!$src->eligible()) {
                     $this->_endChild();
                     return $this->_stopped($name);
+                }
+                // A file behind a link is needed also when it is right. In the
+                // folder of the master, it would come again in each pass.
+                if (0 === $at && $isLinked && !$isAsked
+                    && StoreProof::SEEN === $this->askMaster($target, $src, $imageID, $folder)[0]
+                ) {
+                    return $this->_endAsSameStore($target, $src, $imageID, $name, $started);
                 }
                 // Once, before the first file (#4097). The staged files stay
                 // for the pass that finds the space. A pull that stops above
@@ -1043,14 +1053,15 @@ class ImagePull extends FOGBase
             $changes = (int)($msg['ready']['staged'] ?? 0) > 0 || (int)($msg['ready']['extra'] ?? 0) > 0 || '' !== $link;
             // Now the answer decides: what follows deletes files. Behind a
             // link, the image folder can be absent, and then only the question
-            // about the link is left.
-            list($answer, $why) = $changes && ('' === $link || is_dir($folder))
+            // about the link is left. The child says it: root can be unable to
+            // see into a share.
+            list($answer, $why) = $changes && ('' === $link || !empty($msg['ready']['behind']))
                 ? $this->askMaster($target, $src, $imageID, $folder)
                 : ['', ''];
             if (StoreProof::SEEN === $answer) {
                 return $this->_endAsSameStore($target, $src, $imageID, $name, $started);
             }
-            if ('' !== $link) {
+            if ('' === $why && '' !== $link) {
                 $why = $this->_linkRefusal($target, $src, $imageID, rtrim((string)$receiver->ftppath, '/') . '/' . $link);
             }
             if ('' !== $why) {
@@ -1239,9 +1250,23 @@ class ImagePull extends FOGBase
         return 'waiting';
     }
     /**
+     * The IDs of all node records. A test replaces it.
+     *
+     * @return int[] empty when they cannot be read
+     */
+    protected function nodeIDs(): array
+    {
+        try {
+            return array_map('intval', array_column(ContentToken::rows('SELECT `ngmID` FROM `nfsGroupMembers`', []), 'ngmID'));
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+    /**
      * Starts the child once more to remove the temporary folders of this
      * machine that are not in $keep. On a shared NAS, .fog-pull also has those
-     * of other machines (#4248): a folder with the ID of another node stays.
+     * of other machines (#4248): a folder with the ID of another node stays,
+     * as long as that node has a record.
      * One with no node ID is of the main server, or of a node before 1.10. So a
      * storage node removes it only from a store that is its own on record.
      *
@@ -1264,6 +1289,7 @@ class ImagePull extends FOGBase
                         'root' => (string)$node->ftppath,
                         'keep' => array_values(array_map('strval', $keep)),
                         'own' => $this->_ownIDs,
+                        'known' => $this->nodeIDs(),
                         'rest' => FOGService::isMainServer() || StorePlaces::isAlone((int)$node->id, (string)$node->ftppath)
                     ]],
                     JSON_UNESCAPED_SLASHES

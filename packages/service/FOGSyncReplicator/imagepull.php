@@ -16,7 +16,7 @@
  *  - daemon -> child, once: {"job": {"image", "root", "folder", "manifest",
  *    "nested": [folders], "foreign": [patterns], "cached",
  *    "sources": [{"folder"}], "class", "vacant", "unlink", "stage"}} or
- *    {"sweep": {"root", "keep", "own", "rest"}}.
+ *    {"sweep": {"root", "keep", "own", "known", "rest"}}.
  *    "sources" are the image folders chunks may come from, this image first.
  *    "class" is the installed ImageChunker.php. "nested" are the folders of
  *    other images in this image's folder, relative to it and in lower case.
@@ -38,7 +38,9 @@
  *    in the temporary folder, not live) or {"need": path}, with {"hashing":
  *    path} at least every HASHING_EVERY seconds while a file is hashed or a
  *    local index is scanned, then {"listed": n}, with "chunked": [paths] when
- *    a local index with the current chunk parameters exists for the needs.
+ *    a local index with the current chunk parameters exists for the needs, and
+ *    with "link" and "behind" as in "ready" when a symlink can be why a file is
+ *    needed ("link" is '' for one in the image folder).
  *    When the needs do not fit in the free space (their size and
  *    FREE_RESERVE), {"nospace": {"need": bytes, "free": bytes}} replaces
  *    "listed", the temporary folder stays and the child exits 0;
@@ -62,8 +64,10 @@
  *    m}}: n files wait to move and m files of the image folder are not named
  *    by the manifest. "link" is there when a symlink is on the way to the
  *    image folder: its path below the root. Nothing behind it was listed, and
- *    "move" replaces it with a folder. The daemon answers one line {"move":
- *    true}; end of input keeps the staged files and ends the job with no reply;
+ *    "move" replaces it with a folder. "behind" says whether the image folder
+ *    is there behind it: root can be unable to see that. The daemon answers one
+ *    line {"move": true}; end of input keeps the staged files and ends the job
+ *    with no reply;
  *  - child -> daemon, for each staged file it moves: {"moved": path, "size",
  *    "mtime", "ctime", "sha256"}, the lstat() after the rename;
  *  - child -> daemon at the end: {"done": true} after the moves and the
@@ -350,6 +354,12 @@ class ImagePullChild
      */
     private $_linkInWay = '';
     /**
+     * Whether a symlink in the image folder was left where a manifest file goes.
+     *
+     * @var bool
+     */
+    private $_isFileLinked = false;
+    /**
      * The folders chunks may come from, in order; empty when this process
      * cannot read an index (no class file).
      *
@@ -526,6 +536,21 @@ class ImagePullChild
         return false === $realFolder || 0 !== strpos($realFolder, rtrim($realRoot, '/') . '/') ? null : $realFolder;
     }
     /**
+     * What a message says about a symlink on the way to the image folder.
+     *
+     * @param string $realRoot The real ftppath.
+     * @param string $folder   The image folder, relative to it.
+     * @param string $link     The symlink.
+     *
+     * @return array link and behind
+     */
+    private static function _behind(string $realRoot, string $folder, string $link): array
+    {
+        $root = rtrim($realRoot, '/') . '/';
+        clearstatcache(true);
+        return ['link' => substr($link, strlen($root)), 'behind' => is_dir($root . $folder)];
+    }
+    /**
      * Runs one image.
      *
      * @param array $job image, root, folder, manifest, nested, cached.
@@ -670,8 +695,10 @@ class ImagePullChild
                 }
             }
         }
+        $links = null === $realFolder ? self::_behind($realRoot, $folder, $link) : ['link' => '', 'behind' => true];
         $this->_send(
             ['listed' => count($manifest)]
+            + ($needs && (null === $realFolder || $this->_isFileLinked) ? $links : [])
             + ([] === $chunked ? [] : ['chunked' => array_map('strval', array_keys($chunked))])
         );
         $tried = [];
@@ -726,7 +753,7 @@ class ImagePullChild
             'extra' => null === $realFolder ? 0 : $this->_deleteExtra($realFolder, '', $manifest, true)
         ];
         if (null === $realFolder) {
-            $ready['link'] = substr($link, strlen(rtrim($realRoot, '/')) + 1);
+            $ready += self::_behind($realRoot, $folder, $link);
         }
         $wim = $job['wim'] ?? null;
         if (is_array($wim)) {
@@ -1213,6 +1240,8 @@ class ImagePullChild
                 // _move() replaces the link.
                 if ($unlink && $this->_mayUnlink) {
                     @unlink($full);
+                } elseif ($unlink) {
+                    $this->_isFileLinked = true;
                 }
                 return null;
             }
@@ -2275,11 +2304,14 @@ class ImagePullChild
     /**
      * Removes what is in <ftppath>/.fog-pull and is not kept. On a shared NAS,
      * another machine has its staged files there too (#4248): a folder with the
-     * ID of another node is never removed, and one with no node ID only when
-     * the daemon says that this machine is the one that made it.
+     * ID of another node is removed only when that node has no record any more,
+     * and one with no node ID only when the daemon says that this machine is
+     * the one that made it.
      *
      * @param array $sweep root, keep (names), own (the node IDs of this
-     *                     machine), rest (whether what has no node ID goes too).
+     *                     machine), known (those of all records, empty when
+     *                     they could not be read), rest (whether what has
+     *                     no node ID goes too).
      *
      * @return int 0
      */
@@ -2292,6 +2324,7 @@ class ImagePullChild
         }
         $keep = array_map('strval', (array)($sweep['keep'] ?? []));
         $own = array_map('strval', (array)($sweep['own'] ?? []));
+        $known = array_map('strval', (array)($sweep['known'] ?? []));
         $rest = true === ($sweep['rest'] ?? null);
         $pullRoot = rtrim($realRoot, '/') . '/' . self::PULL_DIR;
         clearstatcache(true, $pullRoot);
@@ -2304,8 +2337,11 @@ class ImagePullChild
                 if ('.' === $name || '..' === $name) {
                     continue;
                 }
-                $isMine = null === self::_stageName($name) ? $rest : in_array(explode('.', $name)[1], $own, true);
-                if (!$isMine) {
+                $nodeID = null === self::_stageName($name) ? null : explode('.', $name)[1];
+                $isOurs = null === $nodeID
+                    ? $rest
+                    : in_array($nodeID, $own, true) || ($known && !in_array($nodeID, $known, true));
+                if (!$isOurs) {
                     continue;
                 }
                 $full = $pullRoot . '/' . $name;

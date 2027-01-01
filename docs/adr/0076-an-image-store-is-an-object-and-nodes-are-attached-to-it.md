@@ -52,12 +52,14 @@ possibly one store. Nothing in FOG is the store itself.
   only from a folder that it can read. When the master refuses the question, or the node cannot write
   the live file, the pull goes on only if the two folders are attached to two different stores.
 - **A pull removes no link before that answer.** A file behind a link is fetched into the temporary
-  folder. A link above the image folder is a name in the folder that holds it. So the node makes the
+  folder. Such a file is needed also when it is right, so the node asks once before it fetches too.
+  A link above the image folder is a name in the folder that holds it. So the node makes the
   live file there and asks a second time, and the master looks in each folder from the pool down to the
   image. When the master uses the link too, the pull fails with that reason.
 - **The temporary folder of a pull has the ID of the node in its name** (`.fog-pull/<image>.<node>`).
-  Two machines can have staged files of one image on one NAS. A node removes only its own. It removes
-  one with no node ID only when its folder is the only one that is attached to its store.
+  Two machines can have staged files of one image on one NAS. A node removes only its own, and
+  those of a node that has no record any more. It removes one with no node ID only when its folder is
+  the only one that is attached to its store.
 - **The answer of the master does not cover these cases:** the folder is also used by the master of
   another group or by another FOG server; a link or a mount is deeper in the folder of the image; the
   master has an empty local folder below a lost mount, and that folder has the folder of the image too.
