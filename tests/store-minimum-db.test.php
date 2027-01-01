@@ -76,6 +76,7 @@ $is = static function (string $label, $want, $got) use ($t): void {
 };
 $pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (2, 'limited', 'x')");
 
+/** @var int[] $hidden */
 $hidden = [];
 FogTestHarness::getStatic('FOGBase', 'HookManager')->register('OBJECT_SCOPE_CHECK', static function ($arguments) use (&$hidden) {
     if ('storagenode' === $arguments['node'] && in_array((int)$arguments['id'], $hidden, true)) {
@@ -214,9 +215,12 @@ $is('nothing changed', [7, 7, 7, 7], $minimums());
 $t->check('and no row says that it did', [] === preg_grep('/^(imagestore|storagenode\.pool)/', $audits()));
 $is('the value that it has is accepted', ['saved', 'saved'], [$pool(1, ONE, 7), $store(7)]);
 $is('a pool of a store with only that node is not limited', ['saved', [7, 7, 20, 7]], [$pool(3, OTHER_STORE, 20), $minimums()]);
-$is('control: a user who sees both nodes may', ['saved', [21, 21, 20, 7]], [$signIn($editor) ?? $pool(1, ONE, 21), $minimums()]);
-$is('with the right to edit alone too, as for a pool before', ['saved', [22, 22, 20, 7]], [$signIn(['storagenode.edit']) ?? $pool(1, ONE, 22), $minimums()]);
-$is('full access is not limited', ['saved', [23, 23, 20, 7]], [$signIn() ?? $store(23), $minimums()]);
+$signIn($editor);
+$is('control: a user who sees both nodes may', ['saved', [21, 21, 20, 7]], [$pool(1, ONE, 21), $minimums()]);
+$signIn(['storagenode.edit']);
+$is('with the right to edit alone too, as for a pool before', ['saved', [22, 22, 20, 7]], [$pool(1, ONE, 22), $minimums()]);
+$signIn();
+$is('full access is not limited', ['saved', [23, 23, 20, 7]], [$store(23), $minimums()]);
 
 $reset(7, 7, 7, 7);
 $pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 2');
@@ -225,7 +229,7 @@ $signIn($editor, 2);
 $is('a node that is gone keeps nobody from a change, and its value does not count', [7, 'saved'], [ImageStores::one(STORE)['minFree'], $store(20)]);
 $reset(7, 7, 7, 7);
 $pdo->exec('DELETE FROM `storageNodePaths` WHERE `snpID` < 3');
-$is('a store with no pool: no minimum, and a new one is refused', [0, 400, 'saved'], [ImageStores::one(STORE)['minFree'], $store(20)[0] ?? null, $store(0)]);
+$is('a store with no pool: no minimum, and a new one is refused', [0, 400, 'saved'], [ImageStores::one(STORE)['minFree'], ((array)$store(20))[0], $store(0)]);
 
 // ---- two at once --------------------------------------------------------------------
 $holder = efdConnect($database);
