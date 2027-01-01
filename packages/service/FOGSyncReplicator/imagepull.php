@@ -560,16 +560,25 @@ class ImagePullChild
         $tmp = null === $pullRoot
             ? null
             : $this->_ensureDirs($pullRoot, (string)$imageID, 0700);
+        // No folder can be made when the storage is read-only or full. That
+        // matters only when a file is needed (#4725).
+        $noFolder = '';
         if (null === $tmp) {
-            return $this->_fail(
-                '',
-                'The temporary folder cannot be used: it must be a folder of mode 0700 owned by the storage account'
-            );
+            if ('' === $this->_mkdirError) {
+                return $this->_fail(
+                    '',
+                    'The temporary folder cannot be used: it must be a folder of mode 0700 owned by the storage account'
+                );
+            }
+            $noFolder = 'The temporary folder cannot be made: ' . $this->_mkdirError;
+            $tmp = '';
         }
         // The listing: what is live and right, what is staged and right, and
         // what is needed. A part file and a staged file the manifest does not
         // name are removed first.
-        $this->_cleanStaging($tmp, $manifest);
+        if ('' !== $tmp) {
+            $this->_cleanStaging($tmp, $manifest);
+        }
         $needs = [];
         $staged = [];
         foreach ($manifest as $path => $want) {
@@ -578,9 +587,14 @@ class ImagePullChild
             $have = $this->_have($realFolder, $path, $want, (array)($cached[$path] ?? []));
             if (null !== $have) {
                 // A live file that is right makes a staged copy useless.
-                $this->_dropStaged($tmp, $path);
+                if ('' !== $tmp) {
+                    $this->_dropStaged($tmp, $path);
+                }
                 $this->_send(['have' => $path] + $have);
                 continue;
+            }
+            if ('' === $tmp) {
+                return $this->_fail('', $noFolder);
             }
             if ($this->_staged($tmp, $path, $want)) {
                 $staged[$path] = true;
@@ -685,6 +699,10 @@ class ImagePullChild
             'staged' => count($staged),
             'extra' => $this->_deleteExtra($realFolder, '', $manifest, true)
         ];
+        // A file that is too much cannot be deleted there either.
+        if ('' === $tmp && $ready['extra'] > 0) {
+            return $this->_fail('', $noFolder);
+        }
         $wim = $job['wim'] ?? null;
         if (is_array($wim)) {
             // The file that will be live after the move: the staged one, or
@@ -721,7 +739,9 @@ class ImagePullChild
             return $this->_fail($tmp, $error);
         }
         $this->_deleteExtra($realFolder, '', $manifest);
-        $this->_remove($tmp);
+        if ('' !== $tmp) {
+            $this->_remove($tmp);
+        }
         $this->_send(['done' => true]);
         return 0;
     }
@@ -1024,6 +1044,13 @@ class ImagePullChild
         return null;
     }
     /**
+     * Why the last _ensureDirs() could not make a folder; '' when it could, or
+     * when it refused one that is there.
+     *
+     * @var string
+     */
+    private $_mkdirError = '';
+    /**
      * Makes sure each folder of a relative path exists below a base, as a
      * real folder. A symlink is deleted and replaced with a folder; it is
      * never followed.
@@ -1038,6 +1065,7 @@ class ImagePullChild
      */
     private function _ensureDirs(string $base, string $rel, int $mode = self::DIR_MODE): ?string
     {
+        $this->_mkdirError = '';
         $path = rtrim($base, '/');
         foreach ('' === $rel ? [] : explode('/', $rel) as $part) {
             $path .= '/' . $part;
@@ -1050,7 +1078,10 @@ class ImagePullChild
                 $st = false;
             }
             if (false === $st) {
+                error_clear_last();
                 if (!@mkdir($path, $mode)) {
+                    // Such as "Read-only file system".
+                    $this->_mkdirError = preg_replace('/^mkdir\(\): /', '', (string)(error_get_last()['message'] ?? 'unknown error'));
                     return null;
                 }
                 ($this->chmod)($path, $mode);
