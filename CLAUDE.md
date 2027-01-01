@@ -81,6 +81,13 @@ The one exception to "once" is a bug that blocks a `working-*` branch itself (it
 cannot build, install or pass CI) while a merge-up cannot run. Wanting to test a
 fix on that branch sooner is not that exception.
 
+**The first candidate of a release also changes a label.** Before `rc-1.Z.0` is
+made, set `CANDIDATE_RELEASE` in `packages/web/src/Util/VersionLabel.php` to
+`1.Z.0` on `working-1.Z`. Without it, that branch still shows as `1.Z.0-Beta` and
+not as `1.Z.0-RC-Patches`. No CI runs on a push to `rc-*`, so run
+`php tests/version-label.test.php` on the `rc-*` branch before each tag: it fails
+when the constant names another release.
+
 **When the candidate becomes the release,** `master`, `stable` and `dev-branch`
 move to it, and the left column applies again. `working-1.Z` is deleted.
 `rc-1.Z.0` moves to the release commit and stays for a while: a server with
