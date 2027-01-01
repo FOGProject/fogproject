@@ -526,11 +526,32 @@ touch($probeFile);
 touch("$store/$probe");
 foreach (['', '/', 'imgA/../imgA', '..'] as $path) {
     $images[10]['imagePath'] = $path;
-    $t->check("200: op=probe for the image path '$path': not seen", $said(false) === $asks());
+    $t->check("503: op=probe for the image path '$path', which is no image folder", 503 === $asks()['status']);
+}
+// "Not seen" lets the node delete files, so a master that cannot look says 503.
+$images[10]['imagePath'] = 'gone';
+$t->check('503: op=probe for a folder that is not there, such as after a lost mount', 503 === $asks()['status']);
+$images[10]['imagePath'] = 'imgA/d1.img';
+$t->check('503: op=probe for an image path that is a file', 503 === $asks()['status']);
+$images[10]['imagePath'] = 'imgA';
+if (0 !== posix_geteuid()) {
+    $mode = fileperms("$store/imgA") & 07777;
+    foreach ([0000, 0400, 0100] as $closed) {
+        chmod("$store/imgA", $closed);
+        $t->check(sprintf('503: op=probe for a folder of mode %04o', $closed), 503 === $asks()['status']);
+    }
+    chmod("$store/imgA", $mode);
 }
 $images[10]['imagePath'] = '/imgA/';
 $t->check('200: op=probe for an image path with slashes', $said(true) === $asks());
 $images[10]['imagePath'] = 'imgA';
+// The node asks so about a link on the way to the image folder.
+unlink($probeFile);
+$t->check('200: op=probe with the file above the image folder, in the pool: seen', $said(true) === $asks());
+rename("$store/$probe", dirname($store) . "/$probe");
+$t->check('200: op=probe with the file above the pool: not seen', $said(false) === $asks());
+rename(dirname($store) . "/$probe", "$store/$probe");
+touch($probeFile);
 unlink("$store/$probe");
 foreach (['d1.img', "sub/$probe", "../imgA/$probe", "/$probe", $probe . '0', '.fogstore-x', ''] as $path) {
     $t->check("400: op=probe for the path '$path'", 400 === $asks(['path' => $path])['status']);

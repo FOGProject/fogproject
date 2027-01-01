@@ -25,6 +25,7 @@ use FOG\Util\ImageIntegrity;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePaths;
 use FOG\Util\StoragePools;
+use FOG\Util\StorePlaces;
 use FOG\Util\StoreProof;
 use FOG\Util\WimFile;
 use FOG\Util\WimImport;
@@ -40,9 +41,10 @@ use FOG\Util\WimImport;
  * to the master's service/content.php, and decides. A child,
  * FOGSyncReplicator/imagepull.php, runs as the storage account through
  * setpriv and is the only process that opens a path under the node's
- * ftppath. The protocol between the two is in imagepull.php. For a node on
- * the image store of its master, StoreProof also makes and removes a probe
- * file in the image folder, with commands of the storage account.
+ * ftppath. The protocol between the two is in imagepull.php. To ask the
+ * master whether both have one folder, StoreProof also makes and removes a
+ * probe file in the image folder, with commands of the storage account.
+ * Without a clear answer, nothing in that folder changes (askMaster()).
  *
  * Results. A pull that checks every file of the manifest records Verified at
  * the manifest's generation. A failure records Failed, unless the image is no
@@ -173,11 +175,18 @@ class ImagePull extends FOGBase
     private $_passStart = 0;
     /**
      * The storage roots of the pass: root => ['node' => a record of it,
-     * 'keep' => the step-2 image ids whose staged files stay].
+     * 'keep' => the names of the temporary folders that stay].
      *
      * @var array
      */
     private $_roots = [];
+    /**
+     * The records of this machine that pull in this pass: the sweep removes
+     * the temporary folders of these only.
+     *
+     * @var int[]
+     */
+    private $_ownIDs = [];
     /**
      * The receiver roots chunkSources() found in this pass: "node:image" =>
      * root, null when it cannot be used. It only picks chunk folders. A move
@@ -317,6 +326,7 @@ class ImagePull extends FOGBase
     {
         $this->_passStart = $this->now();
         $this->_roots = [];
+        $this->_ownIDs = array_map('intval', array_column($nodes, 'id'));
         $this->_chunkRoots = [];
         $this->_binNeeds = [];
         // The images whose receiver cannot be resolved now. Any root can hold
@@ -333,14 +343,15 @@ class ImagePull extends FOGBase
                 $this->noteRoot($node);
                 // Keep an interrupted image in its receiver pool.
                 foreach ($this->_timeUp() ? $this->eligibleIDs($node) : $this->pullNode($node) as $imageID) {
+                    $stage = self::_stageOf((int)$imageID, (int)$node->id);
                     try {
                         $receiver = $this->_receiver($node, (int)$imageID);
                     } catch (\RuntimeException $error) {
-                        $unplaced[] = (int)$imageID;
+                        $unplaced[] = $stage;
                         continue;
                     }
                     $this->noteRoot($receiver);
-                    $this->_roots[self::sweepKey($receiver)]['keep'][] = (int)$imageID;
+                    $this->_roots[self::sweepKey($receiver)]['keep'][] = $stage;
                 }
             }
             // The pull from independent FOG servers (ADR 0055). It runs when
@@ -364,6 +375,21 @@ class ImagePull extends FOGBase
                 $this->sweep($entry['node'], array_merge($entry['keep'], $unplaced, $keep));
             }
         }
+    }
+    /**
+     * The name of the temporary folder of an image that a node pulls from its
+     * master. It has the ID of the node: on a shared NAS, two machines can have
+     * files of one image in .fog-pull (#4248). A pull from an independent FOG
+     * server uses the image ID alone, because only the main server makes one.
+     *
+     * @param int $imageID The image.
+     * @param int $nodeID  The record that pulls.
+     *
+     * @return string
+     */
+    private static function _stageOf(int $imageID, int $nodeID): string
+    {
+        return "$imageID.$nodeID";
     }
     /**
      * The storage root of a record: its ftppath without a trailing slash.
@@ -685,9 +711,13 @@ class ImagePull extends FOGBase
             // A large image takes several passes: do not show an old reason.
             $this->showRefused($imageID, (int)$target->id, $generation, null);
         }
-        // Before the child runs: it removes a link in the folder while it
-        // makes its list, and that can be a file of the master (#4248).
-        if ($this->isSameStore($target, $src, $imageID, $folder)) {
+        // Only for two folders that are one store on record: a question costs
+        // about a second, and most images have nothing to change. The others
+        // are asked about before something changes (#4248).
+        $isAsked = $this->_isAttachedToMaster($target, $src, $imageID, $folder);
+        if ($isAsked
+            && StoreProof::SEEN === $this->askMaster($target, $src, $imageID, $folder)[0]
+        ) {
             return $this->_endAsSameStore($target, $src, $imageID, $name, $started);
         }
         // The manifest.
@@ -799,6 +829,10 @@ class ImagePull extends FOGBase
                             'sources' => $this->chunkSources($receiver, $imageID, (string)$image['path']),
                             'class' => $this->chunkerClassFile(),
                             'vacant' => $src->keepsLocalFiles(),
+                            // Not before the answer at "ready": it can be a
+                            // link of the master.
+                            'unlink' => !$src instanceof ImagePullNodeSource,
+                            'stage' => $src instanceof ImagePullNodeSource ? self::_stageOf($imageID, (int)$target->id) : null,
                             'wim' => $this->_wimJob($src->wimEdition())
                         ]
                     ],
@@ -807,6 +841,7 @@ class ImagePull extends FOGBase
             );
             $needs = [];
             $chunkable = [];
+            $isLinked = false;
             for (;;) {
                 $msg = $this->_readMessage();
                 if (isset($msg['listed'])) {
@@ -817,6 +852,7 @@ class ImagePull extends FOGBase
                     foreach ((array)($msg['chunked'] ?? []) as $chunkPath) {
                         $chunkable[(string)$chunkPath] = true;
                     }
+                    $isLinked = isset($msg['link']) && !empty($msg['behind']);
                     break;
                 }
                 if (isset($msg['failed'])) {
@@ -874,6 +910,13 @@ class ImagePull extends FOGBase
                 if (!$src->eligible()) {
                     $this->_endChild();
                     return $this->_stopped($name);
+                }
+                // A file behind a link is needed also when it is right. In the
+                // folder of the master, it would come again in each pass.
+                if (0 === $at && $isLinked && !$isAsked
+                    && StoreProof::SEEN === $this->askMaster($target, $src, $imageID, $folder)[0]
+                ) {
+                    return $this->_endAsSameStore($target, $src, $imageID, $name, $started);
                 }
                 // Once, before the first file (#4097). The staged files stay
                 // for the pass that finds the space. A pull that stops above
@@ -1005,10 +1048,26 @@ class ImagePull extends FOGBase
                 $this->_endChild();
                 return $this->_stopped($name);
             }
-            $changes = (int)($msg['ready']['staged'] ?? 0) > 0 || (int)($msg['ready']['extra'] ?? 0) > 0;
-            // Again: the first no can come from a master that was busy.
-            if ($changes && $this->isSameStore($target, $src, $imageID, $folder)) {
+            // The symlink on the way to the image folder, below the root.
+            $link = (string)($msg['ready']['link'] ?? '');
+            $changes = (int)($msg['ready']['staged'] ?? 0) > 0 || (int)($msg['ready']['extra'] ?? 0) > 0 || '' !== $link;
+            // Now the answer decides: what follows deletes files. Behind a
+            // link, the image folder can be absent, and then only the question
+            // about the link is left. The child says it: root can be unable to
+            // see into a share.
+            list($answer, $why) = $changes && ('' === $link || !empty($msg['ready']['behind']))
+                ? $this->askMaster($target, $src, $imageID, $folder)
+                : ['', ''];
+            if (StoreProof::SEEN === $answer) {
                 return $this->_endAsSameStore($target, $src, $imageID, $name, $started);
+            }
+            if ('' === $why && '' !== $link) {
+                $why = $this->_linkRefusal($target, $src, $imageID, rtrim((string)$receiver->ftppath, '/') . '/' . $link);
+            }
+            if ('' !== $why) {
+                // As a cut: the staged files stay, so the next pass only asks
+                // again and does not fetch everything once more.
+                return $this->_failed($src, $name, $generation, $why, $started, true);
             }
             // Again, directly before the files change: the pull can take
             // hours, and an image can be deleted or restored in that time.
@@ -1191,11 +1250,28 @@ class ImagePull extends FOGBase
         return 'waiting';
     }
     /**
-     * Starts the child once more to remove every <ftppath>/.fog-pull/<id>
-     * folder not in $keep.
+     * The IDs of all node records. A test replaces it.
+     *
+     * @return int[] empty when they cannot be read
+     */
+    protected function nodeIDs(): array
+    {
+        try {
+            return array_map('intval', array_column(ContentToken::rows('SELECT `ngmID` FROM `nfsGroupMembers`', []), 'ngmID'));
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+    /**
+     * Starts the child once more to remove the temporary folders of this
+     * machine that are not in $keep. On a shared NAS, .fog-pull also has those
+     * of other machines (#4248): a folder with the ID of another node stays,
+     * as long as that node has a record.
+     * One with no node ID is of the main server, or of a node before 1.10. So a
+     * storage node removes it only from a store that is its own on record.
      *
      * @param object $node The record.
-     * @param array  $keep The image ids whose folder stays.
+     * @param array  $keep The names of the folders that stay (_stageOf()).
      *
      * @return void
      */
@@ -1209,7 +1285,13 @@ class ImagePull extends FOGBase
         try {
             $this->_writeAll(
                 json_encode(
-                    ['sweep' => ['root' => (string)$node->ftppath, 'keep' => array_values(array_map('intval', $keep))]],
+                    ['sweep' => [
+                        'root' => (string)$node->ftppath,
+                        'keep' => array_values(array_map('strval', $keep)),
+                        'own' => $this->_ownIDs,
+                        'known' => $this->nodeIDs(),
+                        'rest' => FOGService::isMainServer() || StorePlaces::isAlone((int)$node->id, (string)$node->ftppath)
+                    ]],
                     JSON_UNESCAPED_SLASHES
                 ) . "\n"
             );
@@ -1509,60 +1591,121 @@ class ImagePull extends FOGBase
         );
     }
     /**
-     * Whether the folder of an image on this node is the one of its master, on
-     * one image store (StoreProof, ADR 0076). Every doubt is a no.
+     * The places of an image on the node and on its master.
      *
-     * @param object          $target  The record that pulls.
-     * @param ImagePullSource $src     The source. Only a master can be asked.
-     * @param int             $imageID The image.
-     * @param string          $folder  The folder of the image on this node.
+     * @param object              $target The record that pulls.
+     * @param ImagePullNodeSource $src    The master.
+     * @param Image               $image  The image.
+     *
+     * @throws \Throwable when one of them cannot be used now
+     *
+     * @return string[] the FTP folder of the store here, and there
+     */
+    private function _stores($target, ImagePullNodeSource $src, Image $image): array
+    {
+        return [
+            StoragePaths::placement($image, new StorageNode((int)$target->id), true)['ftppath'],
+            // This machine cannot check a mount of the master.
+            StoragePaths::placement($image, new StorageNode($src->masterID()), false)['ftppath']
+        ];
+    }
+    /**
+     * Whether the image folder is there, and the records put it on the store of
+     * the master. The parameters are those of askMaster().
      *
      * @return bool
      */
-    protected function isSameStore($target, ImagePullSource $src, int $imageID, string $folder): bool
+    private function _isAttachedToMaster($target, ImagePullSource $src, int $imageID, string $folder): bool
     {
         if (!$src instanceof ImagePullNodeSource || !is_dir($folder)) {
             return false;
         }
         try {
-            $image = new Image($imageID);
-            $store = StoragePaths::placement($image, new StorageNode((int)$target->id), true)['ftppath'];
-            // This machine cannot check a mount of the master.
-            $there = StoragePaths::placement($image, new StorageNode($src->masterID()), false)['ftppath'];
+            list($store, $there) = $this->_stores($target, $src, new Image($imageID));
+            return StorePlaces::isAttachedTogether((int)$target->id, $store, $src->masterID(), $there);
         } catch (\Throwable $e) {
             return false;
         }
-        $session = new class($src) {
-            /** @var ImagePullNodeSource */
-            private $_src;
+    }
+    /**
+     * Why a symlink on the way to the image folder may not be replaced with a
+     * folder. It is a name in the folder that holds it, so that folder is the
+     * one to ask about: on a shared NAS it is a link of the master too, also
+     * when it leads to another place there.
+     *
+     * @param object          $target  The record that pulls.
+     * @param ImagePullSource $src     The source.
+     * @param int             $imageID The image.
+     * @param string          $link    The symlink.
+     *
+     * @return string '' when it may
+     */
+    private function _linkRefusal($target, ImagePullSource $src, int $imageID, string $link): string
+    {
+        list($answer, $why) = $this->askMaster($target, $src, $imageID, dirname($link));
+        if (StoreProof::SEEN === $answer) {
+            return sprintf(
+                _('%s is a symlink on the way to the image folder. The master uses the same symlink, so FOG does not replace it with a folder. Nothing was changed. Check where it leads on this node and on the master.'),
+                $link
+            );
+        }
+        return '' === $why ? '' : sprintf(
+            _('%1$s is a symlink on the way to the image folder, and FOG replaces it with a folder only when the master does not use it. %2$s'),
+            $link,
+            $why
+        );
+    }
+    /**
+     * Asks the master whether its folder of an image is the one of this node
+     * (StoreProof, ADR 0076). Attached or not: a folder that FOG did not attach
+     * yet can be a shared one too.
+     *
+     * @param object          $target  The record that pulls.
+     * @param ImagePullSource $src     The source. Only a master can be asked:
+     *                                 for another source the answer is UNSEEN.
+     * @param int             $imageID The image.
+     * @param string          $folder  The folder of the image on this node, or
+     *                                 one above it in the store.
+     *
+     * @return string[] the answer (StoreProof::SEEN, UNSEEN, UNWRITTEN, REFUSED
+     *                  or UNKNOWN), and why nothing in the folder may change, ''
+     *                  when it may or when it is SEEN
+     */
+    protected function askMaster($target, ImagePullSource $src, int $imageID, string $folder): array
+    {
+        if (!$src instanceof ImagePullNodeSource) {
+            return [StoreProof::UNSEEN, ''];
+        }
+        try {
+            $image = new Image($imageID);
+            list($store, $there) = $this->_stores($target, $src, $image);
+        } catch (\Throwable $e) {
+            return [
+                StoreProof::UNKNOWN,
+                sprintf(
+                    _('FOG cannot find the folder of the image on the master (%s). So it does not know whether this node uses the same folder, and nothing in it was changed. Check the storage pools of the master.'),
+                    StoragePaths::shortText($e) ?? self::reasonText($e)
+                )
+            ];
+        }
+        $said = '';
+        $session = new class(function (string $file) use ($src, &$said): bool {
+            return $this->_probeMaster($src, basename($file), $said);
+        }) {
+            /** @var callable */
+            private $_ask;
 
-            public function __construct(ImagePullNodeSource $src)
+            public function __construct(callable $ask)
             {
-                $this->_src = $src;
+                $this->_ask = $ask;
             }
 
-            /**
-             * Whether the master has the probe file in its folder of the image.
-             *
-             * @throws \RuntimeException when the master does not say it: it is
-             *                           busy, older or cannot be reached
-             */
             public function exists(string $file): bool
             {
-                $body = '';
-                $answer = $this->_src->request('probe', basename($file), static function ($chunk, $status) use (&$body): bool {
-                    $body .= $chunk;
-                    return 200 === $status && strlen($body) <= 1024;
-                });
-                $said = strlen($body) <= 1024 ? json_decode($body, true) : null;
-                $isSeen = is_array($said) ? ($said['seen'] ?? null) : null;
-                if (200 !== $answer['status'] || '' !== $answer['error'] || !is_bool($isSeen)) {
-                    throw new \RuntimeException('the master gave no answer about the probe file');
-                }
-                return $isSeen;
+                return ($this->_ask)($file);
             }
         };
-        return StoreProof::isSame(
+        $answer = StoreProof::ask(
             $session,
             (int)$target->id,
             $store,
@@ -1571,9 +1714,71 @@ class ImagePull extends FOGBase
             $there,
             rtrim($there, '/') . '/' . trim((string)$image->get('path'), '/'),
             $this->_asAccount(),
-            $this->_env,
-            false
+            $this->_env
         );
+        if (in_array($answer, [StoreProof::SEEN, StoreProof::UNSEEN], true)) {
+            return [$answer, ''];
+        }
+        if (StoreProof::UNKNOWN === $answer) {
+            return [
+                $answer,
+                sprintf(
+                    _('FOG asked the master whether this node uses the same image folder, and got no usable answer (%s). So nothing in the folder was changed. Check that the master can be reached and can read its folder of the image.'),
+                    '' === $said ? _('a command of the storage account on this node did not end') : $said
+                )
+            ];
+        }
+        // The master cannot say it. Two stores on record are enough then.
+        if (StorePlaces::isAttachedApart((int)$target->id, $store, $src->masterID(), $there)) {
+            return [$answer, ''];
+        }
+        return [
+            $answer,
+            StoreProof::REFUSED === $answer
+                ? sprintf(
+                    _('FOG asked the master whether this node uses the same image folder, and the master refused the question (%s). So nothing in the folder was changed. Check that the master has the same FOG version, and that the key of this node is approved.'),
+                    $said
+                )
+                : sprintf(
+                    _('FOG could not write a test file into the folder %s of this node. So it does not know whether the master uses the same folder, and nothing in it was changed. Check the free space, and that the storage account can write into the folder.'),
+                    $folder
+                )
+        ];
+    }
+    /**
+     * Whether the master has the probe file in its folder of the image.
+     *
+     * @param ImagePullNodeSource $src  The master.
+     * @param string              $name The name of the file.
+     * @param string              $said Gets what the master said instead.
+     *
+     * @throws \DomainException  when the master refuses the question: it is
+     *                           older, or this node has no approved key
+     * @throws \RuntimeException when there is no usable answer
+     *
+     * @return bool
+     */
+    private function _probeMaster(ImagePullNodeSource $src, string $name, string &$said): bool
+    {
+        $body = '';
+        $answer = $src->request('probe', $name, static function ($chunk, $status) use (&$body): bool {
+            $body .= $chunk;
+            return 200 === $status && strlen($body) <= 1024;
+        });
+        $json = strlen($body) <= 1024 ? json_decode($body, true) : null;
+        $isSeen = is_array($json) ? ($json['seen'] ?? null) : null;
+        if (200 === $answer['status'] && '' === $answer['error'] && is_bool($isSeen)) {
+            return $isSeen;
+        }
+        $said = self::_httpReason($answer);
+        if (in_array(
+            $answer['status'],
+            [HTTPResponseCodes::HTTP_BAD_REQUEST, HTTPResponseCodes::HTTP_FORBIDDEN, HTTPResponseCodes::HTTP_NOT_FOUND],
+            true
+        )) {
+            throw new \DomainException($said);
+        }
+        throw new \RuntimeException($said);
     }
     /**
      * Records the Verified result of the master for this node, which has the

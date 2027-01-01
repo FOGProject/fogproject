@@ -126,6 +126,11 @@ class NckPull extends ImagePull
     /** @var string the root of the storage pool of the image, '' for the path of the node */
     public static $pool = '';
 
+    // Another disk than the master: see tests/image-pull-same-store-db.test.php.
+    protected function askMaster($target, \FOG\Service\ImagePullSource $src, int $imageID, string $folder): array
+    {
+        return [\FOG\Util\StoreProof::UNSEEN, ''];
+    }
     protected function copySpaceRefusal($node, int $imageID): ?array
     {
         return null;
