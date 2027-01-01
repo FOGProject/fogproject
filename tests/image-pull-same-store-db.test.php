@@ -368,8 +368,8 @@ FogTestHarness::setStatic(PDODB::class, '_link', $pdo);
 FogTestHarness::setStatic(PDODB::class, '_dbName', $mainDb);
 NodeWrites::useForTest(null, false);
 $sent = json_encode(SameStoreClient::$ops);
-$t->check("with the database of a node: the same, and the row goes to the main server: $sent", $isSkipped($got) && null === $row()
-    && false !== strpos($sent, '"readAt":"' . READ . '"') && false !== strpos($sent, '"state":"verified"'));
+$t->check("with the database of a node: the same, and the main server is asked: $sent", $isSkipped($got) && null === $row()
+    && false !== strpos($sent, '"kind":"inherit","image":10,"node":2,"master":1,"generation":3,'));
 
 // ---- no proof ------------------------------------------------------------------------------------------------
 $old = ['d1.img' => 'old', 'gone.img' => 'x'];

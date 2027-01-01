@@ -1580,7 +1580,8 @@ class ImagePull extends FOGBase
      * same files. A node with the problems of a check keeps them, and a result
      * whose read time is not known is not taken: it would look fresh.
      *
-     * A failed write is only logged, as in showRefused().
+     * ImageVerificationManager::takeVerified() decides it. A failed write is
+     * only logged, as in showRefused().
      *
      * @param int $imageID  The image.
      * @param int $nodeID   The record that pulls.
@@ -1595,15 +1596,15 @@ class ImagePull extends FOGBase
             // Read again: a pull can take hours.
             $generation = (int)($this->imageRow($imageID)['generation'] ?? 0);
             $rows = new ImageVerificationManager();
-            $readAt = (string)($rows->currentRow($imageID, $masterID)['readAt'] ?? '');
-            if ('' === $readAt
-                || !FOGService::copyConfirmed($imageID, $masterID, $generation)
-                || FOGService::copyConfirmed($imageID, $nodeID, $generation)
-                || $rows->hasProblems($imageID, $nodeID, $generation)
-            ) {
-                return;
+            // When the image started, on the clock of the database, and so
+            // before the proof. One second more, because both clocks give
+            // whole seconds.
+            $dbNow = (int)strtotime($rows->dbNow() . ' UTC');
+            $duration = max(0, $this->now() - $started);
+            $since = gmdate('Y-m-d H:i:s', $dbNow - $duration - 1);
+            if (false === $rows->takeVerified($imageID, $nodeID, $masterID, $generation, $duration, $since)) {
+                throw new \RuntimeException('the main server did not take the Verified result of the master');
             }
-            $this->record($imageID, $nodeID, self::verifiedValues($generation, $started, $this->now(), $readAt));
         } catch (\Throwable $e) {
             $this->_logNotRecorded($nodeID, $e);
         }
