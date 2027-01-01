@@ -159,6 +159,10 @@ msgid "%1$d image uses the WIM file of image %2$s. Delete it first."
 msgid_plural "%1$d images use the WIM file of image %2$s. Delete them first."
 msgstr[0] ""
 
+#, fuzzy, php-format
+msgid "%1$d item(s) deleted permanently. FOG could not delete %2$d item(s). The FOG error log has the cause."
+msgstr "データベースが更新を拒否したため、変更はありませんでした"
+
 #, php-format
 msgid "%1$d large file was compared by size only, because %2$s runs no FOG service."
 msgid_plural "%1$d large files were compared by size only, because %2$s runs no FOG service."
@@ -374,10 +378,6 @@ msgid "%1$s on %2$s: %3$s"
 msgstr "%2$s 上の %1$s: %3$s"
 
 #, php-format
-msgid "%1$s on %2$s: %3$s. Computers can still get the older copy from there."
-msgstr ""
-
-#, php-format
 msgid "%1$s on the storage node %2$s holds a kept copy of another image. Move that copy out first."
 msgstr ""
 
@@ -467,6 +467,10 @@ msgstr ""
 msgid "%1$s: a part of the folder on this node could not be read; no file that exists only on %2$s is deleted in this pass"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$s: a storage group has more than one master node, so the primary group does not become the source again"
+msgstr "グループに有効なマスターノードがありません"
+
 #, php-format
 msgid "%1$s: cannot read %2$s on this node, so it is skipped; a copy on %3$s stays as it is"
 msgstr ""
@@ -479,9 +483,21 @@ msgstr "権限を付与した対象を記録できませんでした"
 msgid "%1$s: not copied now, because FOG could not lock the item: %2$s"
 msgstr ""
 
+#, php-format
+msgid "%1$s: not copied to %2$s. A storage group has more than one master node (%3$s), and FOG does not know which copy is current. Nothing is replaced. Keep only the master node that has the current copy."
+msgstr ""
+
+#, php-format
+msgid "%1$s: not copying to %2$s now: could not check whether a capture is pending: %3$s"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%1$s: not copying to %2$s: %3$s"
 msgstr "%2$s 上の %1$s: %3$s"
+
+#, php-format
+msgid "%1$s: nothing is deleted or copied in this pass: could not check whether a capture is pending: %2$s"
+msgstr ""
 
 #, php-format
 msgid "%1$s: nothing is deleted or copied in this pass: could not check whether the folder of another image is inside its folder: %2$s"
@@ -652,6 +668,16 @@ msgstr[0] "このモジュールには設定可能な項目がありません。
 msgid "%d host outside your sites uses this image."
 msgid_plural "%d hosts outside your sites use this image."
 msgstr[0] "このモジュールには設定可能な項目がありません。"
+
+#, fuzzy, php-format
+msgid "%d host was deleted, but the group was not."
+msgid_plural "%d hosts were deleted, but the group was not."
+msgstr[0] "このグループにはまだホストが関連付けられていません"
+
+#, fuzzy, php-format
+msgid "%d host was deleted, but the groups were not."
+msgid_plural "%d hosts were deleted, but the groups were not."
+msgstr[0] "このグループにはまだホストが関連付けられていません"
 
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
@@ -874,6 +900,11 @@ msgstr[0] "%d 件のスナップイン"
 msgid "%d software"
 msgid_plural "%d software"
 msgstr[0] "すべてのソフトウェアを一覧表示"
+
+#, fuzzy, php-format
+msgid "%d storage group has more than one master node"
+msgid_plural "%d storage groups have more than one master node"
+msgstr[0] "グループに有効なマスターノードがありません"
 
 #, fuzzy, php-format
 msgid "%d storage node does not answer"
@@ -1502,6 +1533,10 @@ msgstr "この名前の LDAP 設定は既に存在します！"
 msgid "A MAC address appears more than once for the selected host."
 msgstr "%s には複数のホストが必要です"
 
+#, fuzzy
+msgid "A MAC address could not be stored."
+msgstr "アーカイブを読み取れませんでした。"
+
 msgid "A MAC address for IPv4, a DUID for IPv6, as hex bytes joined by \":\" or \"-\"."
 msgstr ""
 
@@ -2039,6 +2074,10 @@ msgstr "%s には複数のホストが必要です"
 msgid "A part of the folder on this node could not be read"
 msgstr "ID プロバイダーに接続できませんでした"
 
+#, fuzzy
+msgid "A part of the work could not be undone, so nothing was saved. The fault log has the details."
+msgstr "データベースが更新を拒否したため、変更はありませんでした"
+
 msgid "A partial update: only the fields sent change. A new URL is checked again by the URL guard. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
 msgstr ""
 
@@ -2223,9 +2262,9 @@ msgstr "この MAC アドレスは別のホストで既に使用されていま�
 msgid "A saved MAC address is already in use."
 msgstr "この MAC アドレスは別のホストで既に使用されています"
 
-#, fuzzy
-msgid "A saved image in Recently Deleted cannot be read"
-msgstr "ファイルまたはパスにアクセスできません"
+#, php-format
+msgid "A saved image in Recently Deleted cannot be read: %s. To end this, open Recently Deleted and delete that entry for good."
+msgstr ""
 
 #, fuzzy
 msgid "A saved plugin relationship is unavailable."
@@ -2407,11 +2446,22 @@ msgstr "この名前のストレージグループは既に存在します！"
 msgid "A storage group exists with this name!"
 msgstr "この名前のストレージグループは既に存在します！"
 
+#, fuzzy
+msgid "A storage group has more than one master node"
+msgstr "グループに有効なマスターノードがありません"
+
+msgid "A storage group has more than one master node, and FOG does not know which copy is current. Nothing is replaced. Keep only the master node that has the current copy."
+msgstr ""
+
 msgid "A storage node already exists with this name!"
 msgstr "この名前のストレージノードは既に存在します！"
 
 msgid "A storage node always belongs to exactly one storage group. Adding a node here MOVES it into this group from wherever it is now; a group with no nodes left is fine. To take a node out of this group, add it to the group it should be in instead."
 msgstr "ストレージノードは必ず 1 つのストレージグループに所属します。ここでノードを追加すると、現在所属しているグループからこのグループへ移動します。移動元のグループにノードがなくなっても問題ありません。このグループからノードを外すには、移動先のグループにそのノードを追加してください。"
+
+#, fuzzy
+msgid "A storage node could not be read from the database. The error log of the FOG server names it."
+msgstr "グループに有効なマスターノードがありません"
 
 msgid "A storage node did not answer in time, so FOG could not check whether two storage groups use one image store, and it did not refuse the change. The Storage Pools tab of a storage node shows the state of its image stores."
 msgstr ""
@@ -2599,6 +2649,9 @@ msgid "A worked example of the first one, end to end:"
 msgstr "最初の方法について、最初から最後までの具体例:"
 
 msgid "A write that changes which machines match a model that holds images also needs hardwaremodel.edit and image.edit. For a model that holds bundles it needs hardwaremodel.edit and bundle.edit. The caller must also not be limited to sites. Otherwise the answer is 403 and nothing is written."
+msgstr ""
+
+msgid "A write that gives a storage group a second enabled master node answers `request.conflict`."
 msgstr ""
 
 msgid "A zero padded decimal string, or a JSON number on some PHP versions."
@@ -3276,6 +3329,10 @@ msgstr "エージェントのリリースは最新です"
 msgid "Agent seat removed"
 msgstr "エージェントトークン"
 
+#, fuzzy
+msgid "Agent seat removed by an admin"
+msgstr "エージェントトークン"
+
 msgid "Agent updates are off, and no host or minimum version needs a release"
 msgstr "エージェントの更新が無効で、リリースを必要とするホストや最低バージョンの要件もありません"
 
@@ -3637,6 +3694,10 @@ msgid "An administrator must configure agent approval pairing."
 msgstr ""
 
 #, fuzzy
+msgid "An administrator must correct the MAC addresses."
+msgstr "ユーザーを選択してください"
+
+#, fuzzy
 msgid "An alias already uses this name."
 msgstr "この名前のイメージは既に存在します！"
 
@@ -3822,6 +3883,9 @@ msgstr ""
 msgid "An integer, a string or an object."
 msgstr "リスナーは配列またはオブジェクトである必要があります"
 
+msgid "An internal error occurred. Give the reference to your administrator."
+msgstr ""
+
 msgid "An internal error occurred. Quote the reference in instance to the administrator."
 msgstr ""
 
@@ -4004,6 +4068,14 @@ msgstr ""
 #, fuzzy
 msgid "Another storage node already uses this address."
 msgstr "この名前のストレージノードは既に存在します！"
+
+#, fuzzy
+msgid "Another storage node is the master node of this storage group, and a storage group can have only one."
+msgstr "レコードを書き込めませんでした。"
+
+#, fuzzy
+msgid "Another storage node of this storage group is no longer a master node, because a storage group can have only one."
+msgstr "グループに有効なマスターノードがありません"
 
 #, fuzzy
 msgid "Another update of the list runs now. Try again when it is done."
@@ -4196,6 +4268,10 @@ msgstr "保留中の MAC アドレスを承認"
 
 msgid "Approve all matching"
 msgstr "一致する項目をすべて承認"
+
+#, fuzzy
+msgid "Approve for this host"
+msgstr "このホストを承認しますか？"
 
 msgid "Approve or deny an agent enrollment"
 msgstr "エージェントの登録を承認または拒否"
@@ -5310,6 +5386,10 @@ msgstr "%2$s がまだ %1$s を参照しているため、削除できません�
 msgid "Cannot delete the primary mac address, please reselect"
 msgstr "プライマリ MAC アドレスは削除できません。選択し直してください"
 
+#, fuzzy
+msgid "Cannot delete this record because another record still refers to it. Reassign or remove it first."
+msgstr "%2$s がまだ %1$s を参照しているため、削除できません。先に参照先を変更するか、参照元を削除してください。"
+
 #, php-format
 msgid "Cannot filter %s on: %s"
 msgstr "%s を次の条件で絞り込めません: %s"
@@ -5828,6 +5908,10 @@ msgid "Choose a storage group."
 msgstr "イメージをストレージグループへ"
 
 #, fuzzy
+msgid "Choose a storage node. Nothing was changed."
+msgstr "レコードを書き込めませんでした。"
+
+#, fuzzy
 msgid "Choose a storage pool from the list."
 msgstr "このノードはこのグループのマスターではありません"
 
@@ -6215,6 +6299,9 @@ msgstr ""
 msgid "Compare the pin with the node, then confirm it."
 msgstr ""
 
+msgid "Compare the values, and select the host only if it is the right one. FOG shows only the hosts that you can reach. If the right host is not here, ask a person who can reach all hosts."
+msgstr ""
+
 msgid "Compare this pin with \"TLS pin for remote FOG servers\" on the Certificates page of the source server. Type the pin from the source below."
 msgstr ""
 
@@ -6476,6 +6563,9 @@ msgid "Consecutive Dead"
 msgstr "連続配信失敗件数（再試行終了後）"
 
 msgid "Contains"
+msgstr ""
+
+msgid "Continue"
 msgstr ""
 
 msgid "Converged"
@@ -7538,6 +7628,10 @@ msgstr "MAC アドレス一覧を削除"
 msgid "Delete MAC Listings"
 msgstr "MAC アドレス一覧を削除"
 
+#, fuzzy
+msgid "Delete Partly Done"
+msgstr "目標エージェントバージョン"
+
 msgid "Delete Success"
 msgstr "削除しました"
 
@@ -8283,6 +8377,9 @@ msgstr ""
 msgid "Either half may be sent, or both. ABSENT IS NOT EMPTY: a body with no \"shares\" key leaves the share list alone, while one carrying empty lists means \"shared with nobody\" and clears it. The whole list is replaced rather than added to: inside \"shares\", a missing users, groups or roles clears that list, so send back the ids that the GET gave to keep them. A share with a user or group outside your sites always stays, and you cannot add one. Sharing needs no permission -- it can only add one named entry to the picker of somebody you could already name -- but editing a GLOBAL filter requires savedfilter.edit."
 msgstr "片方だけ、または両方を送信できます。「指定なし」と「空」は異なります。リクエスト本文に \"shares\" キーがなければ共有先一覧は変更されませんが、空のリストを指定すると「誰とも共有しない」ことになり、一覧がクリアされます。共有先は追加ではなく一覧全体が置き換えられます。共有操作自体に権限は不要です。既に指定可能なユーザーの選択肢に名前付き項目を追加するだけだからです。ただし、GLOBAL フィルターの編集には savedfilter.edit 権限が必要です。"
 
+msgid "Elapsed / Left"
+msgstr ""
+
 msgid "Email"
 msgstr "メール"
 
@@ -8967,6 +9064,10 @@ msgstr ""
 msgid "FOG cannot remove a link to a directory yet. Update the LDAP plugin on the plugin page, and try again."
 msgstr ""
 
+#, php-format
+msgid "FOG cannot sign in to storage node %s over SSH. Correct the Node Service Account or its password on the page of that node."
+msgstr ""
+
 msgid "FOG cannot sign in to the storage node over SSH, so the capture cannot start. Check the storage account of the node."
 msgstr ""
 
@@ -9018,8 +9119,19 @@ msgstr ""
 msgid "FOG cannot tell whether this is one folder or a copy. Check that both disks are mounted."
 msgstr ""
 
+#, fuzzy
+msgid "FOG cannot tell which host this computer is."
+msgstr "権限を付与した対象を記録できませんでした"
+
+msgid "FOG cannot tell which host this computer is. Compare the values, and select the host."
+msgstr ""
+
 msgid "FOG cannot tell which upload is the new capture. It keeps the previous image. Cancel this task and create a new one."
 msgstr ""
+
+#, fuzzy, php-format
+msgid "FOG cannot use the folder dev of storage node %s over SSH. Repair that folder."
+msgstr "この名前のロールは既に存在します！"
 
 msgid "FOG cannot write .fog-store-id. Check the rights, and that it is no folder."
 msgstr ""
@@ -9038,6 +9150,10 @@ msgstr ""
 #, fuzzy
 msgid "FOG channel"
 msgstr "チャンネル"
+
+#, fuzzy
+msgid "FOG checks the storage nodes for another capture now. This computer asks again in a few seconds."
+msgstr "このストレージグループに割り当てられたストレージノードがありません"
 
 #, fuzzy
 msgid "FOG chooses the storage pool of a new image only. An edit cannot ask for it."
@@ -9068,6 +9184,9 @@ msgstr ""
 
 #, php-format
 msgid "FOG could not check whether two storage groups use one image store: %s"
+msgstr ""
+
+msgid "FOG could not check which hosts have these MAC addresses. Please try again."
 msgstr ""
 
 #, php-format
@@ -9166,6 +9285,13 @@ msgstr ""
 msgid "FOG did not sign in to %s: it is another machine, and a storage node signs in only to itself."
 msgstr ""
 
+#, php-format
+msgid "FOG does not accept the SSH host key of storage node %s. Check that key on the page of that node."
+msgstr ""
+
+msgid "FOG does not check this image, because the storage group has more than one master node. Keep only one master node."
+msgstr ""
+
 #, fuzzy
 msgid "FOG does not copy a built-in sync item."
 msgstr "ファイルまたはパスにアクセスできません"
@@ -9262,6 +9388,9 @@ msgid "FOG has no filesystem UUID for the storage pool %s. Run the FOG installer
 msgstr "このイメージがサーバー上で使用しているディスク容量です。"
 
 msgid "FOG has no filesystem UUID for this pool. Remove this pool, and add it again."
+msgstr ""
+
+msgid "FOG has no host for this computer. Correct the MAC addresses of its host, or register the computer."
 msgstr ""
 
 #, fuzzy
@@ -9390,6 +9519,10 @@ msgstr "タスクが終了すると、FOG はこの URL に署名付きメッセ
 msgid "FOG sends all email through this command. It is sendmail_path in php.ini. Change it there."
 msgstr ""
 
+#, php-format
+msgid "FOG sent the boot files at %s. FOS has not reported back."
+msgstr ""
+
 msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
 msgstr ""
 
@@ -9412,6 +9545,10 @@ msgstr ""
 
 msgid "FOG shows no command for this folder. It belongs to another account, and FOG cannot see what is in it. Use a new or empty folder."
 msgstr ""
+
+#, fuzzy
+msgid "FOG shows only the hosts that you can reach."
+msgstr "このグループは既にサブネットグループで使用されています。"
 
 msgid "FOG signs in to the node and checks the folder. The folder must be there, and the storage account must own it. FOG reads the filesystem UUID itself. The new pool is on, and it is not the default, except the folder of the node when the node has no default. Run the FOG installer on the node to export the folder. Needs full access: a user, and the scopes of a token, that hold `*`."
 msgstr ""
@@ -9936,6 +10073,9 @@ msgstr "ファイルサイズ"
 msgid "Filesystem"
 msgstr "システム"
 
+msgid "Fill in the settings that this check names on the page of the node, then run the check again."
+msgstr ""
+
 msgid "Fill the boxes:"
 msgstr ""
 
@@ -9964,6 +10104,9 @@ msgstr "関連付けられたイメージを検索しています"
 
 msgid "Finding any snapins associated"
 msgstr "関連付けられたスナップインを検索しています"
+
+msgid "Fingerprint of the memory modules"
+msgstr ""
 
 msgid "Finish or cancel the live firmware task before releasing the host."
 msgstr ""
@@ -10138,6 +10281,9 @@ msgid "For a network/SMB share use its path, e.g."
 msgstr "ネットワーク共有または SMB 共有の場合は、そのパスを指定してください。例:"
 
 msgid "For a site that hosts are pinned to by hand, leave the network, prefix, range, router, DNS servers and lease time empty."
+msgstr ""
+
+msgid "For approve: the host of an enrollment that has none because its MAC addresses belong to several hosts. It must be one of these hosts, or the one host that matches now. deny ignores it."
 msgstr ""
 
 msgid "For copies of one directory, enter several addresses with commas between them. If one does not answer, FOG asks the next one."
@@ -11125,6 +11271,14 @@ msgstr "このホストにはキャンセルできる実行中のタスクがあ
 msgid "Host has queued snapins. Let them finish, or cancel them, before a capture."
 msgstr ""
 
+#, fuzzy
+msgid "Host in FOG"
+msgstr "ホスト OU"
+
+#, fuzzy
+msgid "Host in FOG:"
+msgstr "ホスト OU"
+
 msgid "Host is not valid"
 msgstr "ホストが無効です"
 
@@ -11334,6 +11488,10 @@ msgstr "ICMP は有効ですが、エコー用ソケットを開けませんで�
 
 msgid "ID"
 msgstr "ID"
+
+#, fuzzy, php-format
+msgid "ID %1$s, deleted %2$s"
+msgstr "%1$s: %2$s"
 
 #, php-format
 msgid "ID %d"
@@ -12757,6 +12915,10 @@ msgid "Item restored."
 msgstr "プリンターモデル"
 
 #, fuzzy
+msgid "Its MAC addresses belong to more than one host."
+msgstr "この MAC アドレスは別のホストに属しています"
+
+#, fuzzy
 msgid "Its files on the storage host, or its record, could not be removed."
 msgstr "ID プロバイダーに接続できませんでした"
 
@@ -13797,6 +13959,9 @@ msgstr "MAC アドレス"
 msgid "MAC addresses"
 msgstr "MAC アドレス"
 
+msgid "MAC also on:"
+msgstr ""
+
 msgid "MAC or DUID"
 msgstr ""
 
@@ -14021,6 +14186,13 @@ msgstr "マスターノード"
 #, fuzzy
 msgid "Master node"
 msgstr "マスターノード"
+
+#, fuzzy, php-format
+msgid "Master nodes: %s."
+msgstr "マスターノード"
+
+msgid "Matches"
+msgstr ""
 
 msgid "Matches grouped by class. Each other key is a class name that holds its matching rows. A key that a plugin adds with the API_UNISEARCH_RESULTS hook is not described here."
 msgstr ""
@@ -14596,6 +14768,16 @@ msgstr ""
 msgid "New"
 msgstr "新規"
 
+#, fuzzy
+msgid "New OS on a host that already has an agent"
+msgstr "既にタスクがあるホストが含まれています"
+
+msgid "New captures do not replace older copies in these storage groups, so a computer can get an old image. With Require Verified, FOG refuses to deploy a new capture. Each storage group needs one master node. The page of each one says what to check first."
+msgstr ""
+
+msgid "New captures do not replace older copies in this storage group, so a computer can get an old image. With Require Verified, FOG refuses to deploy a new capture. The storage group needs one master node. Its page says what to check first."
+msgstr ""
+
 msgid "New image"
 msgstr "新しいイメージ"
 
@@ -14987,6 +15169,19 @@ msgstr "ファイルが存在しません"
 msgid "No hardware model matches this computer."
 msgstr "ファイルが存在しません"
 
+msgid "No host can be offered for this computer. Correct the MAC addresses of its host, or register the computer. FOG then finds the host when the agent asks again."
+msgstr ""
+
+msgid "No host can be offered: no approved host matches, and each MAC address of this computer is pending, belongs to a pending host, or is in the pending MAC filter. Approve or delete the pending host or the pending MAC address. FOG then finds the host when the agent asks again."
+msgstr ""
+
+msgid "No host can be offered: the serial numbers and the UUID of this computer fit several hosts, or another host than its MAC address. Correct the inventory or the MAC address of these hosts. FOG then finds the host when the agent asks again."
+msgstr ""
+
+#, php-format
+msgid "No host can be offered: this computer reported more than %d MAC addresses. Remove the network adapters that it does not need, and enroll the agent again with a new key."
+msgstr ""
+
 msgid "No host can be retried."
 msgstr "再試行できるホストはありません。"
 
@@ -14998,12 +15193,22 @@ msgid "No host in this group can run Secure Boot enrollment. Every member last r
 msgstr "このグループには Secure Boot 登録タスクを実行できるホストがありません。すべての所属ホストが最後に報告したファームウェアの状態は、このタスクに対応していません。ホスト一覧の Secure Boot 列を確認してください。"
 
 #, fuzzy
+msgid "No host is chosen yet"
+msgstr "ソフトウェアの追加に失敗しました！"
+
+msgid "No host is chosen yet. Use \"Select host\" to choose one."
+msgstr ""
+
+#, fuzzy
 msgid "No host is offline."
 msgstr "ソフトウェアの追加に失敗しました！"
 
 #, fuzzy
 msgid "No host is targeted by this entry."
 msgstr "このグループにはまだホストが関連付けられていません"
+
+msgid "No host matches this computer now. FOG makes a pending host for it when the agent asks again. Then approve this request."
+msgstr ""
 
 msgid "No hosts are assigned an image"
 msgstr "イメージが割り当てられているホストがありません"
@@ -15106,6 +15311,14 @@ msgstr "該当するユーザーが存在しません。"
 #, fuzzy
 msgid "No logo file was uploaded."
 msgstr "ファイルはアップロードされませんでした"
+
+#, php-format
+msgid "No longer a master node, because a moved node arrives as a normal node: %s."
+msgstr ""
+
+#, php-format
+msgid "No longer a master node, because a storage group can have only one: %s."
+msgstr ""
 
 #, fuzzy
 msgid "No longer in the export of this server"
@@ -15758,6 +15971,10 @@ msgstr "未記録"
 msgid "Not checked, because they are disabled: %s. Old files can still be there. Delete them before you enable the node again."
 msgstr ""
 
+#, fuzzy
+msgid "Not checked: the storage group has more than one master node. Keep only the one that has the newest copy."
+msgstr "グループに有効なマスターノードがありません"
+
 msgid "Not confirmed. MokManager was opened for this certificate, and nothing reported the result. Run the Enroll Secure Boot task to verify it, or set Enrolled Via to mok after you confirm it."
 msgstr "未確認です。この証明書の登録用に MokManager が開かれましたが、結果は報告されていません。Secure Boot 登録タスクを実行して確認するか、登録済みであることを確認してから「登録方法」を mok に設定してください。"
 
@@ -16188,6 +16405,10 @@ msgstr ""
 msgid "Nothing was changed. The request does not name the items."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Nothing was deleted. FOG could not delete %d item(s). The FOG error log has the cause."
+msgstr "データベースが更新を拒否したため、変更はありませんでした"
+
 msgid "Nothing was deleted. The items may already be gone."
 msgstr "何も削除されませんでした。項目は既に削除されている可能性があります。"
 
@@ -16405,6 +16626,10 @@ msgstr ""
 msgid "On reboot we will try to find a new node"
 msgstr "再起動後、新しいノードの検出を試みます"
 
+#, php-format
+msgid "On storage node %1$s: %2$s. Computers can still get the older copy from there."
+msgstr ""
+
 #, fuzzy
 msgid "On the source server"
 msgstr "このサーバーは FOG Web サーバーではありません"
@@ -16441,6 +16666,9 @@ msgstr "1 行につき 1 エントリを返します。要素の形式は要求�
 #, fuzzy
 msgid "One field a request failed on."
 msgstr "インポートに失敗しました！"
+
+msgid "One host matches this computer now. Compare the values, and select the host if it is the right one."
+msgstr ""
 
 msgid "One is imported. It is the \"Imported root\" row in the table above."
 msgstr "ルート証明書が 1 件インポートされています。上の表の「インポート済みルート証明書」の行です。"
@@ -16523,6 +16751,9 @@ msgid "Only a host or a group can start a task"
 msgstr ""
 
 msgid "Only a move that failed can start again."
+msgstr ""
+
+msgid "Only a request with the reason identity-conflict can get a host here"
 msgstr ""
 
 msgid "Only a sign-in links an account to a directory."
@@ -16642,6 +16873,10 @@ msgstr "プライベート CA を使用した HTTPS ネットワークブート�
 msgid "Only the client_credentials grant is supported."
 msgstr ""
 
+#, php-format
+msgid "Only the oldest %s requests are shown. Deny the ones that you do not know to see the rest."
+msgstr ""
+
 msgid "Only the sender can pause an endpoint."
 msgstr ""
 
@@ -16660,6 +16895,10 @@ msgstr ""
 #, fuzzy
 msgid "Open Plugins"
 msgstr "プラグイン"
+
+#, fuzzy
+msgid "Open Storage Groups"
+msgstr "ストレージグループ"
 
 msgid "Open VNC Connection To"
 msgstr "次への VNC 接続を開く"
@@ -17069,8 +17308,15 @@ msgstr "パスは許可されていません"
 msgid "Pattern"
 msgstr ""
 
+#, fuzzy
+msgid "Pause"
+msgstr "一時停止"
+
 msgid "Pause Reload"
 msgstr "再読み込みを一時停止"
+
+msgid "Pause or continue the automatic refresh of all the task lists"
+msgstr ""
 
 msgid "Paused"
 msgstr "一時停止"
@@ -18252,6 +18498,10 @@ msgstr "ログイン時にこのプロバイダーへリダイレクト"
 msgid "Redirect URI"
 msgstr "リダイレクト URI"
 
+#, fuzzy
+msgid "Reference"
+msgstr "個人設定"
+
 msgid "Refresh"
 msgstr "更新"
 
@@ -18375,6 +18625,9 @@ msgstr "登録プロファイルの更新に失敗しました！"
 msgid "Registration profile updated!"
 msgstr "登録プロファイルを更新しました！"
 
+msgid "Registration stopped: another host has the MAC address of this computer."
+msgstr ""
+
 #, fuzzy
 msgid "Registry value"
 msgstr "ルール値"
@@ -18392,6 +18645,10 @@ msgstr ""
 #, php-format
 msgid "Relay: %1$d. Direct: %2$d. Site only: %3$d."
 msgstr ""
+
+#, fuzzy
+msgid "Release Candidate"
+msgstr "FOS リリース"
 
 #, fuzzy
 msgid "Release Reservation"
@@ -18621,6 +18878,10 @@ msgstr "%2$d 個のグループから %1$d 台のホストを削除しました�
 msgid "Removed On"
 msgstr "削除済み"
 
+#, fuzzy
+msgid "Removed a new host that could not be completed"
+msgstr "完了できませんでした"
+
 #. translators: %1$d row count, %2$s group name,
 #. %3$s per-table breakdown
 #, php-format
@@ -18784,6 +19045,10 @@ msgstr "削除 "
 
 msgid "Reports"
 msgstr "レポート"
+
+#, fuzzy, php-format
+msgid "Request %d"
+msgstr "要求済み"
 
 #, php-format
 msgid "Request %d (%s %s) is %s. It was made %s."
@@ -19030,7 +19295,7 @@ msgid "Restore this version"
 msgstr "このバージョンを復元"
 
 #, php-format
-msgid "Restore this version of %s? The script on the storage node is replaced, and any unsaved changes in the editor are lost."
+msgid "Restore this version of %s? The script on the FOG server is replaced, and any unsaved changes in the editor are lost."
 msgstr ""
 
 #, fuzzy
@@ -20067,6 +20332,10 @@ msgid "Select at least one storage node."
 msgstr "選択したタスクをキャンセルしました！"
 
 #, fuzzy
+msgid "Select host"
+msgstr "ユーザーを選択"
+
+#, fuzzy
 msgid "Select hosts to apply Snapin assignments."
 msgstr "すべてのホストに同じイメージが割り当てられている必要があります"
 
@@ -20175,6 +20444,10 @@ msgstr "保持期間に基づいてレコードを削除した対象:"
 #, fuzzy
 msgid "Select one printer"
 msgstr "Webhook を作成"
+
+#, fuzzy
+msgid "Select one request only"
+msgstr "cron の種類を選択してください"
 
 #, fuzzy
 msgid "Select one row"
@@ -20852,6 +21125,10 @@ msgstr[0] "%2$s に対して %1$s タスクを作成しますか？"
 msgid "Shutdown after deploy changed for %d task."
 msgid_plural "Shutdown after deploy changed for %d tasks."
 msgstr[0] "展開後にシャットダウン"
+
+#, fuzzy
+msgid "Shutdown after deployment"
+msgstr "展開後にシャットダウン"
 
 #, fuzzy
 msgid "Shutdown all"
@@ -21938,6 +22215,10 @@ msgid "Storage group"
 msgstr "ストレージグループ"
 
 #, fuzzy, php-format
+msgid "Storage group %d"
+msgstr "ストレージグループ"
+
+#, fuzzy, php-format
 msgid "Storage group %s:"
 msgstr "ストレージグループ"
 
@@ -21945,9 +22226,23 @@ msgstr "ストレージグループ"
 msgid "Storage group:"
 msgstr "ストレージグループ"
 
+#. translators: %1$s is a storage node name, %2$d its ID, %3$s a
+#. list of setting names
+#, php-format
+msgid "Storage node %1$s (ID %2$d) cannot be used. These settings are empty or cannot be read: %3$s. Set them on the page of the node."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "Storage node %s already uses this address."
 msgstr "この名前のストレージノードは既に存在します！"
+
+#, fuzzy, php-format
+msgid "Storage node %s does not answer over SSH. Repair that node."
+msgstr "ファイルが存在しません"
+
+#, php-format
+msgid "Storage node %s is the master node of this storage group, and a storage group can have only one. Turn off \"Storage Node Master\" for that node first."
+msgstr ""
 
 #, fuzzy
 msgid "Storage node does not exist."
@@ -22456,6 +22751,15 @@ msgstr ""
 msgid "Task completed; the task log row was not written"
 msgstr ""
 
+msgid "Task ended; its end was not announced"
+msgstr ""
+
+msgid "Task ended; the U-Boot files of the host were not removed"
+msgstr ""
+
+msgid "Task ended; the firmware result is not in fosreports.log"
+msgstr ""
+
 msgid "Task failed"
 msgstr "タスク失敗"
 
@@ -22878,6 +23182,10 @@ msgstr "HTTPS 証明書の有効期限が切れています"
 msgid "The HTTPS pairing is unavailable."
 msgstr "グループに有効なマスターノードがありません"
 
+#, fuzzy
+msgid "The ID of the task that WinPE runs."
+msgstr "スナップインのダウンロード元"
+
 msgid "The ID token carries no subject"
 msgstr "ID トークンに subject（sub）が含まれていません"
 
@@ -22935,6 +23243,12 @@ msgstr "空です"
 #, fuzzy
 msgid "The Location plugin was not installed and active, so no location was converted."
 msgstr "プラグインはインストール済みで、スキーマも最新です。"
+
+msgid "The MAC address by which WinPE asks for the task of this host."
+msgstr ""
+
+msgid "The MAC addresses, the serial numbers and the UUID of this computer do not name this host alone. Correct them on the hosts, and approve the request again."
+msgstr ""
 
 msgid "The MAC is being assigned. Retry in a moment."
 msgstr ""
@@ -23610,6 +23924,10 @@ msgid "The change that deletes the data of the image now. null when there is non
 msgstr ""
 
 #, fuzzy
+msgid "The change was not saved for every selected item."
+msgstr "イメージが有効ではありません"
+
+#, fuzzy
 msgid "The changed pool."
 msgstr "イメージ"
 
@@ -23654,6 +23972,12 @@ msgstr ""
 #, fuzzy
 msgid "The computer is not in Setup Mode"
 msgstr "ファイルが存在しません"
+
+msgid "The computer powers off when this deployment is complete. Later tasks of the host do not change."
+msgstr ""
+
+msgid "The computer reported no MAC address, so FOG has no host for it. Check its network adapter, and enroll the agent again with a new key."
+msgstr ""
 
 #, fuzzy
 msgid "The computer reported this at the capture."
@@ -23701,9 +24025,9 @@ msgstr ""
 msgid "The copy is not there, or its files changed."
 msgstr "ファイルまたはパスにアクセスできません"
 
-#, fuzzy, php-format
-msgid "The copy of %s in Recently Deleted cannot be read"
-msgstr "ファイルまたはパスにアクセスできません"
+#, php-format
+msgid "The copy of %s in Recently Deleted cannot be read. To end this, open Recently Deleted and delete that entry for good."
+msgstr ""
 
 #, fuzzy
 msgid "The copy still runs, or the storage node does not say whether it runs."
@@ -23765,6 +24089,17 @@ msgstr "インポート済みのルート CA 証明書を削除しました。"
 #, fuzzy
 msgid "The database could not be read"
 msgstr "アーカイブを読み取れませんでした。"
+
+msgid "The database could not be read, so these shares cannot be turned on or off now. Load the page again."
+msgstr ""
+
+#, fuzzy
+msgid "The database could not be read."
+msgstr "アーカイブを読み取れませんでした。"
+
+#, fuzzy
+msgid "The database could not be read. Nothing was restored."
+msgstr "データベースが更新を拒否したため、変更はありませんでした"
 
 #, fuzzy
 msgid "The database could not delete the list. The PHP error log has the cause."
@@ -23886,6 +24221,25 @@ msgid "The directory \"%s\" exists and the web server can read it."
 msgstr "存在せず、作成することもできません"
 
 #, fuzzy
+msgid "The directory server address is not valid."
+msgstr "プラグインディレクトリが存在しません。"
+
+#, fuzzy
+msgid "The directory server answered the search with an error."
+msgstr "存在せず、作成することもできません"
+
+#, fuzzy
+msgid "The directory server did not answer, or it refused the sign-in."
+msgstr "アーカイブを想定どおりに展開できませんでした。"
+
+#, fuzzy
+msgid "The directory server does not serve the domain of this host."
+msgstr "これ以上参加できません"
+
+msgid "The directory server is not set in FOG Configuration."
+msgstr ""
+
+#, fuzzy
 msgid "The disabled setting must be 0 or 1."
 msgstr "%s を削除できませんでした。"
 
@@ -23953,16 +24307,19 @@ msgstr ""
 msgid "The engine is changed."
 msgstr "イメージ"
 
-msgid "The enrollment is no longer pending."
-msgstr "この登録要求は既に保留中ではありません。"
+msgid "The enrollment is no longer pending, it has no host, or hostID cannot be selected for it."
+msgstr ""
 
 #, fuzzy
 msgid "The enrollment material is off for this installation, or there is no signing key. So the installer made no platform keys."
 msgstr "このインストール環境では Secure Boot 登録用データが無効になっているか、署名鍵が設定されていないため、プラットフォーム鍵は生成されませんでした。"
 
+msgid "The enrollments of the hosts in the caller's sites that still wait for a decision, without the CSR. One with no host is listed when a host in those sites, and no host outside them, has one of its MAC addresses. A caller with no site limit gets all of them. An identity that is much larger than an agent sends is cut to the fields that name the machine. A usual one is cut too when the identities before it fill the size limit of the list. When many are cut, the last of them have no MAC addresses. Nothing in a row says that its identity is cut. What the Pending Agents page reads."
+msgstr ""
+
 #, fuzzy
-msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
-msgstr "承認・拒否の判断待ちとなっているすべての登録要求を、CSR を除いて返します。「保留中のエージェント」ページで使用される情報です。"
+msgid "The error log of the FOG server names the hosts."
+msgstr "このイメージがサーバー上で使用しているディスク容量です。"
 
 msgid "The event id, as in `X-FOG-Delivery`."
 msgstr ""
@@ -24373,6 +24730,10 @@ msgid "The folder of the image cannot be moved."
 msgstr "ファイルを読み取れません"
 
 #, fuzzy
+msgid "The folder of the image contains the folder of another image, so a capture would remove the files of that image. Change the image path to a folder of its own."
+msgstr "イメージ %1$s のフォルダー内にイメージ %2$s のフォルダーがあるため、%1$s をキャプチャすると %2$s のファイルが削除されます。%1$s のイメージパスを専用のフォルダーに変更してください。"
+
+#, fuzzy
 msgid "The folder of the image has a link or a special file."
 msgstr "このサーバーには %s がありません"
 
@@ -24385,6 +24746,14 @@ msgstr "ファイルまたはパスにアクセスできません"
 
 msgid "The folder of the image has no files, or it has a link, a special file or a name that FOG cannot move."
 msgstr ""
+
+#, fuzzy
+msgid "The folder of the image is, holds or is part of the image store of a storage node, so a capture would remove files that this store needs. Change the image path to a folder of its own. Nothing was moved or deleted."
+msgstr "イメージ %1$s のフォルダー内にイメージ %2$s のフォルダーがあるため、%1$s をキャプチャすると %2$s のファイルが削除されます。%1$s のイメージパスを専用のフォルダーに変更してください。"
+
+#, fuzzy
+msgid "The folder of the image is, or contains, the folder of another image in the image store of another storage node record of the same machine, so a capture would remove the files of that image. Change the image path to a folder of its own. Nothing was moved or deleted."
+msgstr "イメージ %1$s のフォルダー内にイメージ %2$s のフォルダーがあるため、%1$s をキャプチャすると %2$s のファイルが削除されます。%1$s のイメージパスを専用のフォルダーに変更してください。"
 
 msgid "The folder or the file changed after Read file. Click Read file again, then select the index."
 msgstr ""
@@ -24484,6 +24853,9 @@ msgstr "ファイルが存在しません"
 msgid "The hardware model was not set."
 msgstr "ファイルが存在しません"
 
+msgid "The hardware of this computer does not match the host of its network card. Boot it from the network, or register it."
+msgstr ""
+
 msgid "The history could not be deleted."
 msgstr "履歴を削除できませんでした。"
 
@@ -24529,6 +24901,10 @@ msgstr "このモジュールには設定可能な項目がありません。"
 
 #, fuzzy
 msgid "The host no longer uses the selected image"
+msgstr "ホストは既に存在しません"
+
+#, fuzzy
+msgid "The host of this request no longer exists. Load the page again."
 msgstr "ホストは既に存在しません"
 
 #, fuzzy
@@ -24778,9 +25154,18 @@ msgstr "インポート済みのルート CA 証明書を削除しました。"
 msgid "The image OS does not exist."
 msgstr "ファイルが存在しません"
 
+msgid "The image already has a capture task on another host. That task must end or be canceled first."
+msgstr ""
+
 #, fuzzy
 msgid "The image assignment could not be saved."
 msgstr "アーカイブを読み取れませんでした。"
+
+msgid "The image cannot be deployed now. FOG moves its files to another storage pool, and no other storage node that this deploy can use can serve it. Try again when the move is done."
+msgstr ""
+
+msgid "The image cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node that this deploy can use can serve it."
+msgstr ""
 
 #, fuzzy
 msgid "The image cannot move now, or it moves already. `error` says why. Nothing changed."
@@ -24847,6 +25232,13 @@ msgstr "署名サービスを利用できないため、変更はありません
 msgid "The image has no path or no image type."
 msgstr "この項目は対象ホストの有効なレコードではありません。"
 
+msgid "The image has no verified copy in the storage group that this deploy would use (policy Require Verified)"
+msgstr ""
+
+#, fuzzy
+msgid "The image has no verified copy on any storage node (policy Require Verified)"
+msgstr "ファイルまたはパスにアクセスできません"
+
 msgid "The image id as a string in a list, an empty string when the session has none. A single GET of a session that has an image replaces it with the embedded image object; the id is then in imageID."
 msgstr ""
 
@@ -24870,6 +25262,16 @@ msgstr "ファイルまたはパスにアクセスできません"
 #, fuzzy
 msgid "The image is not enabled."
 msgstr "イメージが有効ではありません"
+
+#, fuzzy
+msgid "The image is not replicated to the storage group that this task would use"
+msgstr "このストレージグループにはイメージがレプリケーションされていません"
+
+msgid "The image is not verified on the master node of the storage group; the multicast session is refused (policy Require Verified)"
+msgstr ""
+
+msgid "The image is not verified on the storage node that this deploy would use; the deploy is refused (policy Require Verified)"
+msgstr ""
 
 #, fuzzy, php-format
 msgid "The image name %s has a control character."
@@ -25034,12 +25436,27 @@ msgid "The image that was deployed, also when it uses the WIM file of another im
 msgstr "この項目は対象ホストの有効なレコードではありません。"
 
 #, fuzzy
+msgid "The image uses the WIM file of another image, so only a unicast deploy can use it."
+msgstr "この項目は対象ホストの有効なレコードではありません。"
+
+#, fuzzy
 msgid "The image verification schedule is due"
 msgstr "次のイメージのサイズを取得しています:"
 
 #, fuzzy
 msgid "The image verification schedule is not valid and is off"
 msgstr "イメージが有効ではありません"
+
+msgid "The image was not saved, because the storage node that has the upload cannot be used now. Repair that node, then capture this computer again. If the computer started from the FOS USB kit or U-Boot, cancel the task and create it again. The fault log of the FOG server names the node and the reason."
+msgstr ""
+
+#, fuzzy
+msgid "The image was not saved."
+msgstr "イメージが有効ではありません"
+
+#, php-format
+msgid "The image was not saved. The upload is on storage node %1$s, but the capture goes to storage node %2$s, which has another disk. Restart the computer to capture it again. If the computer started from the FOS USB kit or U-Boot, cancel the task and create it again."
+msgstr ""
 
 msgid "The image was removed from this host on this server. Apply leaves it empty."
 msgstr ""
@@ -25185,6 +25602,9 @@ msgstr ""
 
 msgid "The key of the source server does not match the confirmed pin."
 msgstr "取得元サーバーの鍵が確認済みのピンと一致しません。"
+
+msgid "The key of this agent belongs to another host. Remove the agent from that host first."
+msgstr ""
 
 msgid "The key will be assigned to registered hosts when a"
 msgstr "このキーは、次の場合に登録済みホストへ割り当てられます"
@@ -25333,6 +25753,10 @@ msgstr ""
 msgid "The log files a storage node reports. A node that is offline answers an empty string."
 msgstr ""
 
+#, fuzzy
+msgid "The log of the FOG server has the cause."
+msgstr "このイメージがサーバー上で使用しているディスク容量です。"
+
 msgid "The logical sector size of the disk this image was captured from."
 msgstr "このイメージをキャプチャしたディスクの論理セクターサイズです。"
 
@@ -25455,6 +25879,10 @@ msgstr "HTTPS 経由のネットワークブートを強制"
 #, fuzzy
 msgid "The master node serves images over HTTPS."
 msgstr "HTTPS 経由のネットワークブートを強制"
+
+#, fuzzy
+msgid "The master nodes of the storage group could not be read."
+msgstr "このストレージグループに割り当てられたストレージノードがありません"
 
 #, fuzzy
 msgid "The menu item to clone does not exist."
@@ -25691,6 +26119,9 @@ msgid "The new files are missing. The folder %1$s can be the only copy. Do not d
 msgstr ""
 
 msgid "The new groups are in no site. You cannot see them until an administrator puts them in a site that you are in."
+msgstr ""
+
+msgid "The new host stays, because FOG could not remove it safely. Check it in the host list."
 msgstr ""
 
 #, fuzzy
@@ -26726,6 +27157,10 @@ msgstr ""
 msgid "The scripts were imported."
 msgstr "スクリプトをインポートしました。"
 
+#, fuzzy
+msgid "The search base is not inside the domain of this host."
+msgstr "この項目は対象ホストの有効なレコードではありません。"
+
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr ""
 
@@ -26748,6 +27183,9 @@ msgstr "このモジュールには設定可能な項目がありません。"
 
 msgid "The selected items are removed for good. This cannot be undone."
 msgstr "選択した項目は完全に削除されます。この操作は元に戻せません。"
+
+msgid "The selected items go to Deleted Menu Items. You can restore them from there."
+msgstr ""
 
 msgid "The selected items go to Recently Deleted. You can restore them from there."
 msgstr ""
@@ -27139,14 +27577,6 @@ msgstr "アーカイブにリンクが含まれています。"
 msgid "The software package needs an enabled uninstall snapin."
 msgstr "固定した項目にはバージョンの指定が必要です。"
 
-#, fuzzy
-msgid "The software package picker could not be loaded."
-msgstr "アーカイブを読み取れませんでした。"
-
-#, fuzzy
-msgid "The software removal could not be scheduled."
-msgstr "アーカイブを読み取れませんでした。"
-
 msgid "The sort values are too long to make a cursor for this page."
 msgstr ""
 
@@ -27460,6 +27890,10 @@ msgstr "以下の項目は旧クライアントでのみ使用されます。"
 msgid "The storage folder uses the reserved NFS pool alias path."
 msgstr ""
 
+#, fuzzy
+msgid "The storage group has more than one master node, so FOG does not check a new capture. Keep only the master node that has the current copy."
+msgstr "グループに有効なマスターノードがありません"
+
 msgid "The storage group needs a local master with a snapin directory."
 msgstr ""
 
@@ -27657,6 +28091,9 @@ msgstr "ファイルまたはパスにアクセスできません"
 msgid "The storage node mount table could not be read for the move."
 msgstr "アーカイブを読み取れませんでした。"
 
+msgid "The storage node of this task cannot be used. An administrator finds the reason in the error log of the FOG server."
+msgstr ""
+
 #, fuzzy
 msgid "The storage node or its storage pools changed while FOG chose a storage pool. Try again."
 msgstr "ファイルを配信できるストレージノードがありません。"
@@ -27756,6 +28193,10 @@ msgstr ""
 msgid "The stored copy of this version is damaged. It cannot be restored."
 msgstr "保存されたこのバージョンのコピーは破損しており、復元できません。"
 
+#, fuzzy
+msgid "The stored directory settings of this host cannot be read."
+msgstr "存在せず、作成することもできません"
+
 msgid "The subnet of the FOG interface is not known."
 msgstr ""
 
@@ -27803,6 +28244,18 @@ msgstr "ファイルまたはパスにアクセスできません"
 msgid "The task cannot run there, because the computer does not start FOS. Use the boot menu or the USB stick. For HTTPS netboot with a private CA, only the USB stick works, and only when this server has the folder %s. See \"HTTPS netboot with a certificate from a private CA\" below."
 msgstr ""
 
+msgid "The task does not start: the FOG server could not read its database. This computer tries again at its next network boot."
+msgstr ""
+
+msgid "The task does not start: the MAC address of this host is ignored for imaging. Turn off Ignore Imaging for it in FOG, or add another one."
+msgstr ""
+
+msgid "The task does not start: the MAC address of this host waits for approval. Approve it in FOG."
+msgstr ""
+
+msgid "The task does not start: this host has no MAC address that FOG can use. Add one to the host in FOG."
+msgstr ""
+
 #, fuzzy
 msgid "The task is not an imaging task, or its image is not valid."
 msgstr "イメージが有効ではありません"
@@ -27812,6 +28265,13 @@ msgid "The task this machine started is no longer active."
 msgstr "これ以上参加できません"
 
 msgid "The task type ids that need an init image."
+msgstr ""
+
+#, fuzzy
+msgid "The task types could not be read, so nothing was saved. Try again."
+msgstr "トークンを保護できなかったため、何も保存されませんでした。"
+
+msgid "The task types could not be read, so they cannot be changed now. The role keeps the ones it has. Load the page again."
 msgstr ""
 
 msgid "The tasks made, one entry each. Location names the task when exactly one was made."
@@ -28025,6 +28485,13 @@ msgstr ""
 msgid "The waiting copy of generation %1$d of image ID %2$d on %3$s is there again: its history entry is pending again"
 msgstr ""
 
+#, fuzzy
+msgid "The wake on lan requests could not be sent"
+msgstr "証明書署名要求を生成できませんでした"
+
+msgid "The wake request did not go to every storage node, so a computer can stay off. An administrator finds the reason in the error log of the FOG server."
+msgstr ""
+
 msgid "The web address is the source server's FOG web root. FOG reads the key of its web certificate and shows its pin. You compare that pin with \"TLS pin for remote FOG servers\" on the Certificates page of the source, then confirm it. Only then can you save a token. The storage group must have its master node on this machine."
 msgstr ""
 
@@ -28091,6 +28558,16 @@ msgstr "ルール値"
 
 msgid "Theme"
 msgstr "テーマ"
+
+msgid "Then capture this computer again. If the computer started from the FOS USB kit or U-Boot, cancel the task and create it again."
+msgstr ""
+
+#, fuzzy
+msgid "Then the capture starts. A restart of this computer does not help."
+msgstr "ファイルが存在しません"
+
+msgid "Then the capture starts. Or restart the computer. If this message comes back, cancel the task and create it again."
+msgstr ""
 
 msgid "There are"
 msgstr "あります"
@@ -28338,6 +28815,9 @@ msgstr "以下の項目は旧クライアントでのみ使用されます。"
 msgid "This address is outside the subnet of the FOG interface."
 msgstr ""
 
+msgid "This agent can join the computer to a directory, so its MAC addresses must name one host first. Correct the MAC addresses of the hosts. FOG then finds the host when the agent asks again."
+msgstr ""
+
 msgid "This boot cannot prepare firmware verification."
 msgstr ""
 
@@ -28379,6 +28859,10 @@ msgstr "このクライアントには既に予約があります。"
 msgid "This client holds too many live tokens. Retry after the time in the Retry-After header."
 msgstr ""
 
+#, fuzzy
+msgid "This computer"
+msgstr "完了しました"
+
 #, php-format
 msgid "This computer did not report the firmware device %s. This deployment requires it with at least version %s."
 msgstr ""
@@ -28402,8 +28886,15 @@ msgstr "ユーザーを選択してください"
 msgid "This computer sent no valid network address."
 msgstr "ファイルが存在しません"
 
+msgid "This computer started with a storage node that cannot be used now. Restart the computer. If this message comes back, cancel the task and create it again. The fault log of the FOG server names the node and the reason."
+msgstr ""
+
 #, php-format
-msgid "This computer started with storage node %s, which cannot take the capture now. Restart the computer. If this message comes back, cancel the task and create it again."
+msgid "This computer started with storage node %1$s, but the capture goes to storage node %2$s, which has another disk. Both are master nodes of the storage group. Restart the computer. If this message comes back, keep only one master node in the storage group."
+msgstr ""
+
+#, php-format
+msgid "This computer started with storage node %1$s, but the capture goes to storage node %2$s. Restart the computer. If this message comes back, cancel the task and create it again."
 msgstr ""
 
 msgid "This copy brings back access mappings. Restoring it needs the full administrator permission."
@@ -28652,6 +29143,9 @@ msgstr "このホストにはキャンセルできる実行中のタスクがあ
 msgid "This host already has an active task: %1$s (%2$s), created %3$s. Wait for it to end, or cancel it under Tasks, Active Tasks."
 msgstr ""
 
+msgid "This host cannot be selected for the request. The hosts or their MAC addresses can have changed. Open \"Select host\" again."
+msgstr ""
+
 #, php-format
 msgid "This host failed imaging %1$s: %2$s"
 msgstr "このホストのイメージ %1$s の処理に失敗しました: %2$s"
@@ -28689,6 +29183,9 @@ msgid "This host has none of the selected schedules."
 msgstr "ホストは既に存在しません"
 
 msgid "This host is Exclusive, so a package it no longer gets is uninstalled."
+msgstr ""
+
+msgid "This host is pending. An approval for this host accepts the host too."
 msgstr ""
 
 #, php-format
@@ -29149,6 +29646,21 @@ msgid "This releases the account. After that, the next person who signs in with 
 msgstr ""
 
 #, fuzzy
+msgid "This request has a host already"
+msgstr "このサーバーはマスターノードではありません"
+
+#, fuzzy
+msgid "This request has a host now. Load the page again and check it."
+msgstr "レコードを書き込めませんでした。"
+
+msgid "This request names another host now. Load the page again and check it."
+msgstr ""
+
+#, fuzzy
+msgid "This request no longer waits. Load the page again."
+msgstr "ホストは既に存在しません"
+
+#, fuzzy
 msgid "This reservation does not exist."
 msgstr "ファイルが存在しません"
 
@@ -29424,6 +29936,9 @@ msgstr ""
 msgid "This software package is unavailable or disabled."
 msgstr "署名サービスを利用できないため、変更はありませんでした。"
 
+msgid "This storage group has more than one master node. FOG does not know which one has the newest files. So it copies an image or a snapin only to a node that has none, and replaces nothing. Keep only one master node. First make sure that it has the newest copy of each image and snapin, because the other nodes get their files from it. The replication log names the items that differ."
+msgstr ""
+
 #, fuzzy
 msgid "This storage group is not associated. Nothing was changed."
 msgstr "レコードを書き込めませんでした。"
@@ -29454,6 +29969,10 @@ msgstr ""
 #, fuzzy
 msgid "This storage node has no node key. Set one on the page of the storage node."
 msgstr "グループに有効なマスターノードがありません"
+
+#, fuzzy
+msgid "This storage node is disabled, so it cannot become the master node. Enable it first. Nothing was changed."
+msgstr "レコードを書き込めませんでした。"
 
 #, fuzzy
 msgid "This storage node is disabled. FOG does not check its image stores."
@@ -29632,6 +30151,9 @@ msgstr ""
 msgid "To change the name, password, type, API fields or `disabled` of another account, the caller must hold every permission and site of that account. The sign-in source, and the name of an account that has one, need full access. A token with a scope list can change these fields of its own account only when the list covers the whole account. Otherwise the answer is 403 and nothing is written. No caller can disable their own account."
 msgstr ""
 
+msgid "To choose it, use \"Make master\" on the Storage Nodes tab, or turn off \"Storage Node Master\" on the page of each other master node."
+msgstr ""
+
 msgid "To give the account a FOG password again, use Return To Local Login on the General tab and then set a new password."
 msgstr ""
 
@@ -29655,7 +30177,7 @@ msgid "To the top"
 msgstr "トークン。"
 
 #, php-format
-msgid "To turn on automatic updates, run %s as root on the FOG server. The channel is stable, patches or beta."
+msgid "To turn on automatic updates, run %s as root on the FOG server. The channel is stable, patches, beta or rc."
 msgstr ""
 
 msgid "Toggle Dropdown"
@@ -30077,6 +30599,10 @@ msgstr "このストレージグループを読み込めませんでした。"
 
 msgid "Unable to load this storage node."
 msgstr "このストレージノードを読み込めませんでした。"
+
+#, fuzzy
+msgid "Unable to look up the generation of an older kept copy of the image. Nothing was moved."
+msgstr "ネストされたグループの階層数を設定できません。"
 
 msgid "Unable to move the captured image into place"
 msgstr "キャプチャしたイメージを所定の場所へ移動できません"
@@ -31406,6 +31932,9 @@ msgstr ""
 msgid "What a person reads when the folder overlaps another folder of the same machine. It names the folders only when the user can see both storage nodes. Otherwise null."
 msgstr ""
 
+msgid "What can cause this?"
+msgstr ""
+
 msgid "What is left of the limit, as `\"<name>\";r=<remaining>;t=<seconds until the window resets>`."
 msgstr ""
 
@@ -32243,6 +32772,10 @@ msgstr "後"
 msgid "agent"
 msgstr "エージェント"
 
+#, fuzzy
+msgid "agent certificate issuance is not configured"
+msgstr "取得元のピンは確認されていません。"
+
 msgid "ago"
 msgstr "前"
 
@@ -32252,6 +32785,14 @@ msgstr "グループ「%2$s」の全 %1$d 台のホスト"
 
 msgid "an unnamed image"
 msgstr "名前のないイメージ"
+
+#. translators: this comes after a list of names.
+#. %d is how many more storage groups there are.
+#. Both forms are the same in English.
+#, fuzzy, php-format
+msgid "and %d more"
+msgid_plural "and %d more"
+msgstr[0] "%d 件のモジュール"
 
 msgid "another machine holds this address; clearing it"
 msgstr "別のマシンがこのアドレスを使用しているため、クリアします"
@@ -32276,7 +32817,8 @@ msgstr "任意のバージョン"
 msgid "appear in every user's filter picker"
 msgstr ""
 
-msgid "approve signs the CSR, binds the certificate to the host and takes the host out of pending; deny records the refusal. Either way the agent learns the outcome on its next poll. Audited as agent.enroll."
+#, fuzzy
+msgid "approve signs the CSR, binds the certificate to the host and takes the host out of pending; deny records the refusal. Either way the agent learns the outcome on its next poll. An enrollment with no host needs hostID to be approved. Audited as agent.enroll."
 msgstr "approve は CSR に署名し、証明書をホストに紐付けて保留状態を解除します。deny は拒否を記録します。いずれの場合も、エージェントは次回のポーリングで結果を受け取ります。監査ログには agent.enroll として記録されます。"
 
 msgid "architecture not recorded"
@@ -32650,6 +33192,9 @@ msgstr "ホスト「%s」"
 
 msgid "host no longer exists"
 msgstr "ホストは既に存在しません"
+
+msgid "hostID must be the ID of a host"
+msgstr ""
 
 msgid "hosts"
 msgstr "ホスト"
@@ -33507,6 +34052,10 @@ msgstr "Web サーバーが外部コマンドを実行できない可能性が�
 msgid "the write failed"
 msgstr "データベースの保存に失敗しました"
 
+#, fuzzy
+msgid "there is no data to write"
+msgstr "レプリケーションする項目はありません"
+
 #, php-format
 msgid "this %s"
 msgstr "この %s"
@@ -33800,6 +34349,10 @@ msgstr "%s は保持対象として指定されています。先に保持設定
 #~ msgid "A module already exists with this name!"
 #~ msgstr "この名前のモジュールは既に存在します！"
 
+#, fuzzy
+#~ msgid "A saved image in Recently Deleted cannot be read"
+#~ msgstr "ファイルまたはパスにアクセスできません"
+
 #~ msgid "A snapin name is required!"
 #~ msgstr "スナップイン名は必須です！"
 
@@ -33967,9 +34520,6 @@ msgstr "%s は保持対象として指定されています。先に保持設定
 #, fuzzy
 #~ msgid "Approve Sign-in Link"
 #~ msgstr "保留中のエージェントを承認"
-
-#~ msgid "Approve this host?"
-#~ msgstr "このホストを承認しますか？"
 
 #~ msgid "Approved"
 #~ msgstr "承認済み"
@@ -35341,10 +35891,6 @@ msgstr "%s は保持対象として指定されています。先に保持設定
 #~ msgid "Manufacturer Delete Success"
 #~ msgstr "削除しました"
 
-#, fuzzy, php-format
-#~ msgid "Master node: %s (%s)"
-#~ msgstr "マスターノード"
-
 #~ msgid "Membership"
 #~ msgstr "メンバーシップ"
 
@@ -36348,11 +36894,22 @@ msgstr "%s は保持対象として指定されています。先に保持設定
 #~ msgid "The clients will checkin with the server from time"
 #~ msgstr "クライアントは一定時間ごとにサーバーへチェックインします"
 
+#, fuzzy, php-format
+#~ msgid "The copy of %s in Recently Deleted cannot be read"
+#~ msgstr "ファイルまたはパスにアクセスできません"
+
 #~ msgid "The created task."
 #~ msgstr "作成されたタスク。"
 
 #~ msgid "The desired state."
 #~ msgstr "目標状態。"
+
+#~ msgid "The enrollment is no longer pending."
+#~ msgstr "この登録要求は既に保留中ではありません。"
+
+#, fuzzy
+#~ msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
+#~ msgstr "承認・拒否の判断待ちとなっているすべての登録要求を、CSR を除いて返します。「保留中のエージェント」ページで使用される情報です。"
 
 #, fuzzy
 #~ msgid "The firmware model policy is ambiguous."
@@ -36423,6 +36980,14 @@ msgstr "%s は保持対象として指定されています。先に保持設定
 #, fuzzy
 #~ msgid "The snapin pick could not be saved."
 #~ msgstr "%s を削除できませんでした。"
+
+#, fuzzy
+#~ msgid "The software package picker could not be loaded."
+#~ msgstr "アーカイブを読み取れませんでした。"
+
+#, fuzzy
+#~ msgid "The software removal could not be scheduled."
+#~ msgstr "アーカイブを読み取れませんでした。"
 
 #~ msgid "The task finishes on the client with nobody at the keyboard"
 #~ msgstr "端末の前に操作する人がいなくても、タスクはクライアント側で完了します"

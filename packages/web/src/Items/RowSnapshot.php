@@ -156,10 +156,7 @@ class RowSnapshot extends FOGBase
         if (!empty($snapshot['pluginRows'])) {
             $root = $snapshot['root'];
             $map = self::_pluginConstraints();
-            $installed = SchemaReconciler::constraintSnapshot();
-            if (null === $installed) {
-                throw new \PDOException('Unable to read installed plugin constraints');
-            }
+            $installed = self::_keysForRestore();
             self::_restoreCascades($root['table'], $root['row'], $snapshot['pluginRows'], $map, $installed, $report);
         }
         self::restoreExtra($type, $id, $snapshot);
@@ -186,6 +183,33 @@ class RowSnapshot extends FOGBase
                 throw new \RuntimeException(_('A plugin is unavailable to restore saved data.'), 409);
             }
         }
+    }
+
+    /**
+     * The installed foreign keys, for a restore (#4520).
+     *
+     * @throws \PDOException     when the server asks to run the transaction
+     *                           again: RecycleBin::changeObject() does so
+     * @throws \RuntimeException 409 when the keys cannot be read
+     *
+     * @return array SchemaReconciler::constraintSnapshot()
+     */
+    private static function _keysForRestore(): array
+    {
+        try {
+            $installed = SchemaReconciler::constraintSnapshot();
+            if (null !== $installed) {
+                return $installed;
+            }
+            $cause = self::$DB->error ?: 'no rows';
+        } catch (\PDOException $e) {
+            if (PDODB::askedToRestart($e)) {
+                throw $e;
+            }
+            $cause = $e->getMessage();
+        }
+        self::logFault('The foreign keys could not be read for a restore: ' . $cause);
+        throw new \RuntimeException(_('The database could not be read. Nothing was restored.'), 409);
     }
 
     /** Enabled relationships from the shared manifest, indexed by FK name. */
@@ -734,7 +758,7 @@ class RowSnapshot extends FOGBase
                     continue;
                 }
                 $currentKey = RecyclePolicy::pluginPointBackKey($pluginKeys[$child]);
-                $installed = $installed ?? SchemaReconciler::constraintSnapshot() ?? [];
+                $installed = $installed ?? self::_keysForRestore();
                 if (null === $currentKey || $currentKey !== ($affected['key'] ?? null)
                     || !self::_pointBackInstalled([
                         'child' => $child,
@@ -1353,7 +1377,13 @@ class RowSnapshot extends FOGBase
                     continue;
                 }
                 self::_lockPluginTable($child);
-                $pluginKey = RecyclePolicy::pluginPointBackKey(RecyclePolicy::pluginKeys($child) ?? []);
+                $pluginKeys = RecyclePolicy::pluginKeys($child);
+                if (null === $pluginKeys) {
+                    // Not "no usable key": the copy would lack these links,
+                    // and nobody would know (#4516).
+                    throw new \PDOException('Unable to read installed plugin constraints');
+                }
+                $pluginKey = RecyclePolicy::pluginPointBackKey($pluginKeys);
                 $key = null === $pluginKey ? [] : [$pluginKey['column']];
             }
             if (1 !== count($key)) {

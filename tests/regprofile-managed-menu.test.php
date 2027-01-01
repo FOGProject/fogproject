@@ -189,7 +189,7 @@ $db->responder = function ($sql, $params) use ($db, $world) {
             $world->profiles[$id] = [
                 'rpID' => $id, 'rpName' => '', 'rpSlug' => '', 'rpDesc' => '',
                 'rpMask' => '', 'rpNextNumber' => 0, 'rpImageID' => null,
-                'rpProductKey' => 0, 'rpDeploy' => 0, 'rpEnabled' => 1,
+                'rpProductKey' => 0, 'rpDeploy' => 0, 'rpShutdown' => 0, 'rpEnabled' => 1,
                 'rpManageMenu' => 1, 'rpMenuID' => null,
                 'rpCreatedTime' => '2026-01-01 00:00:00', 'rpCreatedBy' => 'x'
             ];
@@ -512,7 +512,7 @@ $reset();
 $world->profiles[3] = [
     'rpID' => 3, 'rpName' => 'Old', 'rpSlug' => 'old', 'rpDesc' => '',
     'rpMask' => 'OLD-***', 'rpNextNumber' => 4, 'rpImageID' => null,
-    'rpProductKey' => 0, 'rpDeploy' => 0, 'rpEnabled' => 0,
+    'rpProductKey' => 0, 'rpDeploy' => 0, 'rpShutdown' => 0, 'rpEnabled' => 0,
     'rpManageMenu' => 1, 'rpMenuID' => null,
     'rpCreatedTime' => '2026-01-01 00:00:00', 'rpCreatedBy' => 'x'
 ];
@@ -631,7 +631,7 @@ $reset();
 $world->profiles[3] = [
     'rpID' => 3, 'rpName' => 'Old', 'rpSlug' => 'old', 'rpDesc' => '',
     'rpMask' => 'OLD-***', 'rpNextNumber' => 4, 'rpImageID' => null,
-    'rpProductKey' => 0, 'rpDeploy' => 0, 'rpEnabled' => 1,
+    'rpProductKey' => 0, 'rpDeploy' => 0, 'rpShutdown' => 0, 'rpEnabled' => 1,
     'rpManageMenu' => 1, 'rpMenuID' => 20,
     'rpCreatedTime' => '2026-01-01 00:00:00', 'rpCreatedBy' => 'x'
 ];

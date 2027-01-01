@@ -756,6 +756,8 @@ const TABLE = [
     // Checks and stores the progress FOS posts to /fos/v1/task/progress.
     // Task machinery: it writes the task's progress columns.
     'FosProgress' => 'TaskHandling',
+    // Checks and stores the screen FOS posts to /fos/v1/task/screen.
+    'FosScreen' => 'TaskHandling',
     'Timer' => 'Util',
     'FOGCron' => 'Util',
     'FOGLogPaths' => 'Util',
@@ -821,6 +823,9 @@ const TABLE = [
     // The refusal of a capture of a protected image. No class it extends is
     // placed by RULES.
     'ImageProtected' => 'Exception',
+    // The tie of several hosts for the MAC addresses of a computer. No class it
+    // extends is placed by RULES.
+    'MacTie' => 'Exception',
     'SnapinSaveException' => 'Exception',
     'SnapinFileProtected' => 'Exception',
     'UploadException' => 'Exception',

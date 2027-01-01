@@ -121,6 +121,10 @@ class InventoryFacts extends FOGBase
             || !$Inventory->isValid()
         ) {
             $Inventory = (new Inventory())->set('hostID', $hostID);
+        } else {
+            // As in service/inventory.php: the save compares with the row
+            // that load() reads (#4546).
+            $Inventory->load()->reported();
         }
         $changed = [];
         foreach (self::FIELDS as $field) {
@@ -142,23 +146,26 @@ class InventoryFacts extends FOGBase
         if (empty($changed)) {
             return;
         }
-        // The model of the host, from the strings now stored (#2651). Only
-        // after a save that worked. forHost() never throws and never changes
-        // a host whose model a person chose.
-        if ($saved) {
-            HardwareModelAssignment::forHost(
-                $hostID,
-                [
-                    'sysman' => (string)$Inventory->get('sysman'),
-                    'sysproduct' => (string)$Inventory->get('sysproduct'),
-                    'sysversion' => (string)$Inventory->get('sysversion'),
-                    'mbproductname' => (string)$Inventory->get('mbproductname'),
-                    'sysserial' => (string)$Inventory->get('sysserial'),
-                    'caseasset' => (string)$Inventory->get('caseasset'),
-                ],
-                Principal::AUTH_SOURCE
-            );
+        if (!$saved) {
+            // save() logged it. State::facts() asks again when a query
+            // failed (#4554).
+            return;
         }
+        // The model of the host, from the strings now stored (#2651).
+        // forHost() never throws and never changes a host whose model a
+        // person chose.
+        HardwareModelAssignment::forHost(
+            $hostID,
+            [
+                'sysman' => (string)$Inventory->get('sysman'),
+                'sysproduct' => (string)$Inventory->get('sysproduct'),
+                'sysversion' => (string)$Inventory->get('sysversion'),
+                'mbproductname' => (string)$Inventory->get('mbproductname'),
+                'sysserial' => (string)$Inventory->get('sysserial'),
+                'caseasset' => (string)$Inventory->get('caseasset'),
+            ],
+            Principal::AUTH_SOURCE
+        );
         // One renderable line on the host, so a disk swap or a BIOS update
         // shows up where an admin already looks for what changed. The
         // field names, not the values: an inventory row is a page of

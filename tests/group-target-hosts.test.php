@@ -30,6 +30,9 @@
  * clearAES() and addImage() also run with a scope that really is the
  * empty array (a site that holds no host at all).
  *
+ * A group delete that fails after its hosts were deleted says how many hosts
+ * are gone (#4520). A failure with no deleted host answers as before.
+ *
  * The scope is the real one: a user in site 7, answered by the fake
  * database to SiteScope's own queries. Each section sets which hosts the
  * site holds in $world['members'] (hosts 1 and 2 unless it says otherwise).
@@ -57,6 +60,7 @@ $calls = [];
 $world = [
     'siteCount' => 0,
     'members' => [1, 2],
+    'groupMembers' => [1, 2, 3, 4],
 ];
 
 $db->responder = function ($sql, $params) use (&$calls, &$world) {
@@ -134,10 +138,9 @@ $db->responder = function ($sql, $params) use (&$calls, &$world) {
             ];
         }
         if (false !== strpos($sql, 'FROM `groupMembers`')) {
-            return [
-                ['gmHostID' => 1], ['gmHostID' => 2],
-                ['gmHostID' => 3], ['gmHostID' => 4]
-            ];
+            return array_map(static function ($id) {
+                return ['gmHostID' => $id];
+            }, $world['groupMembers']);
         }
         if (false !== strpos($sql, 'FROM `tasks`')
             && false !== strpos($sql, '`taskHostID` IN')
@@ -320,15 +323,17 @@ function printDeleteCalls()
  * @param string $reachable comma list of the host ids the user can reach
  * @param string $andHosts  the posted andHosts value
  * @param string $perms     comma list of the user's permissions
+ * @param array  $fail      see failDelete(); [] when nothing fails
  *
  * @return array [body, status code, host id lists deleted, group deletes]
  */
-function runDeleteChild($mode, $reachable, $andHosts, $perms)
+function runDeleteChild($mode, $reachable, $andHosts, $perms, array $fail = [])
 {
     $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__)
         . ' ' . escapeshellarg($mode) . ' ' . escapeshellarg($reachable)
         . ' ' . escapeshellarg($andHosts)
-        . ' ' . escapeshellarg($perms) . ' 2>&1';
+        . ' ' . escapeshellarg($perms)
+        . ' ' . escapeshellarg((string)json_encode($fail)) . ' 2>&1';
     $out = (string)shell_exec($cmd);
     preg_match('/CODE=(\d+)/', $out, $code);
     preg_match('/GROUPS=(\d+)/', $out, $grp);
@@ -341,11 +346,63 @@ function runDeleteChild($mode, $reachable, $andHosts, $perms)
     ];
 }
 
+/**
+ * Makes the database refuse one DELETE of a delete child (#4520).
+ *
+ * argv[5] is JSON: 'table' names the table whose DELETE is refused, 'groups'
+ * the posted group ids and 'members' the hosts of each group.
+ *
+ * @return int[] the posted group ids
+ */
+function failDelete()
+{
+    global $argv, $db, $world;
+    $fail = (array)json_decode((string)($argv[5] ?? ''), true);
+    $world['groupMembers'] = $fail['members'] ?? $world['groupMembers'];
+    $groups = $fail['groups'] ?? [9];
+    $table = $fail['table'] ?? null;
+    $inner = $db->responder;
+    $db->responder = static function ($sql, $params) use ($inner, $db, $groups, $table) {
+        // PDODB clears the last error at each statement; the fake does not.
+        $db->error = null !== $table && 0 === strpos($sql, 'DELETE FROM `' . $table . '`')
+            ? 'synthetic refusal'
+            : false;
+        // Route::ids() lists the group ids it is about to delete: that read
+        // wants a list of rows, where the saved-group responder gives one row.
+        if (0 === strpos($sql, 'SELECT `groupID` FROM `groups`')) {
+            return array_map(static function ($id) {
+                return ['groupID' => $id];
+            }, $groups);
+        }
+        $answer = $inner($sql, $params);
+        // The saved group is 9. A second one has its own id.
+        if (isset($answer['groupID']) && in_array((int)reset($params), $groups, true)) {
+            $answer['groupID'] = (int)reset($params);
+        }
+        return $answer;
+    };
+    return $groups;
+}
+
+/**
+ * The JSON answer of a delete child.
+ *
+ * @param string $out all it printed
+ *
+ * @return array the decoded answer, empty when there is none
+ */
+function deleteAnswer($out)
+{
+    preg_match('/^\{.*\}$/m', $out, $json);
+    return (array)json_decode($json[0] ?? '', true);
+}
+
 // --- child mode: FOGPage::deletemulti() on groups ----------------------------
 
 // deletemulti() ends in jsonSend(), which exits, so it runs in a child too.
 // argv[2] is the comma list of host ids the user can reach, argv[3] the
 // posted andHosts value, argv[4] the comma list of the user's permissions.
+// argv[5] says what fails: see failDelete().
 // The child prints through printDeleteCalls().
 if ('deletemulti' === ($argv[1] ?? '')) {
     $GLOBALS['saved_group'] = true;
@@ -354,13 +411,14 @@ if ('deletemulti' === ($argv[1] ?? '')) {
         '_permCache',
         [3 => explode(',', (string)($argv[4] ?? ''))]
     );
-    // Group 9 is in the user's site too: deletemulti() gates the group ids
-    // first. 9 is no host member of the group, so it never becomes a target.
+    $posted = failDelete();
+    // The groups are in the user's site too: deletemulti() gates the group ids
+    // first. None is a host member of a group, so none becomes a target.
     $world['members'] = array_merge(
         array_values(array_filter(
             array_map('intval', explode(',', (string)($argv[2] ?? '')))
         )),
-        [9]
+        $posted
     );
     sites(true);
     // filter_input_array() reads the SAPI request, which is empty under the
@@ -368,19 +426,10 @@ if ('deletemulti' === ($argv[1] ?? '')) {
     eval(
         'namespace FOG\Base;'
         . 'function filter_input_array($type, $def = 0, $add = true) {'
-        . ' return ["remitems" => [9]]; }'
+        . ' return ["remitems" => $_POST["remitems"]]; }'
     );
-    // Route::ids() lists the group ids it is about to delete: that read
-    // wants a list of rows, where the saved-group responder gives one row.
-    $inner = $db->responder;
-    $db->responder = function ($sql, $params) use ($inner) {
-        if (0 === strpos($sql, 'SELECT `groupID` FROM `groups`')) {
-            return [['groupID' => 9]];
-        }
-        return $inner($sql, $params);
-    };
     $_SERVER['REQUEST_METHOD'] = 'POST';
-    $_POST = ['remitems' => [9], 'andHosts' => (string)($argv[3] ?? '0')];
+    $_POST = ['remitems' => $posted, 'andHosts' => (string)($argv[3] ?? '0')];
     $page = new GroupManagement();
     register_shutdown_function('printDeleteCalls');
     FogTestHarness::markVerdict();
@@ -403,14 +452,7 @@ if ('deletegroup' === ($argv[1] ?? '')) {
         array_map('intval', explode(',', (string)($argv[2] ?? '')))
     ));
     sites(true);
-    // Route::ids() lists the group ids it is about to delete, as above.
-    $inner = $db->responder;
-    $db->responder = function ($sql, $params) use ($inner) {
-        if (0 === strpos($sql, 'SELECT `groupID` FROM `groups`')) {
-            return [['groupID' => 9]];
-        }
-        return $inner($sql, $params);
-    };
+    failDelete();
     // delete() refuses anything but a POST, and a POST needs a CSRF token.
     $_SERVER['REQUEST_METHOD'] = 'POST';
     $_SESSION['_csrf_token'] = 'test-token';
@@ -889,6 +931,62 @@ $t->check(
     'delete with andHosts and both permissions writes no DENIED row',
     1 === preg_match('/^DENIED=0$/m', $body)
 );
+
+// --- a group delete that fails after its hosts were deleted (#4520) --------
+
+$noGroup = ['table' => 'groups'];
+$generic = 'An internal error occurred. Give the reference to your administrator.';
+$today = [
+    'deletemulti' => [406, ['error' => $generic, 'title' => 'Internal error', 'code' => 'server.database']],
+    'deletegroup' => [500, ['error' => 'Failed to remove: lab', 'title' => 'Delete Fail']]
+];
+$cases = [
+    ['deletemulti', '1', $noGroup, ['1,2,3,4'], '4 hosts were deleted, but the group was not. '],
+    ['deletemulti', '1', $noGroup + ['members' => [1]], ['1'], '1 host was deleted, but the group was not. '],
+    ['deletemulti', '1', $noGroup + ['groups' => [9, 10]], ['1,2,3,4'], '4 hosts were deleted, but the groups were not. '],
+    ['deletemulti', '1', $noGroup + ['groups' => [9, 10], 'members' => [1]], ['1'],
+        '1 host was deleted, but the groups were not. '],
+    // One group that is posted twice is one group.
+    ['deletemulti', '1', $noGroup + ['groups' => [9, 9]], ['1,2,3,4'], '4 hosts were deleted, but the group was not. '],
+    ['deletegroup', '1', $noGroup, ['1,2,3,4'], '4 hosts were deleted, but the group was not. '],
+    ['deletegroup', '1', $noGroup + ['members' => [1]], ['1'], '1 host was deleted, but the group was not. '],
+    // No host was deleted, so the answer is the one of any failed delete.
+    ['deletemulti', '0', $noGroup, [], ''],
+    ['deletegroup', '0', $noGroup, [], ''],
+    ['deletemulti', '1', $noGroup + ['members' => []], [], ''],
+    ['deletegroup', '1', $noGroup + ['members' => []], [], '']
+];
+foreach ($cases as list($mode, $andHosts, $fail, $hosts, $note)) {
+    list($body, $code, $hostDeletes) = runDeleteChild($mode, '1,2,3,4', $andHosts, $both, $fail);
+    list($wantedCode, $wanted) = $today[$mode];
+    $answer = deleteAnswer($body);
+    $wanted['error'] = $note . $wanted['error'];
+    if ('deletemulti' === $mode) {
+        // The problem members that Problem::build() adds.
+        $wanted += [
+            'type' => \FOG\Router\Problem::TYPE_BASE . 'server.database', 'status' => 406,
+            'detail' => $wanted['error'], 'instance' => $answer['instance'] ?? 'none'
+        ];
+    } else {
+        // The cause is in the log, so the text has its reference (#4627).
+        $wanted += ['code' => 'server.internal', 'instance' => $answer['instance'] ?? 'none'];
+    }
+    ksort($answer);
+    ksort($wanted);
+    $t->check(
+        $mode . ' with andHosts=' . $andHosts . ' and ' . json_encode($fail) . ' answers "' . $note . '" and the rest as before ('
+        . $code . ' ' . json_encode($answer) . ')',
+        $wantedCode === $code && $wanted === $answer && $hosts === $hostDeletes
+    );
+}
+// The host delete itself fails: no host is gone, and no group is touched.
+foreach (['deletemulti', 'deletegroup'] as $mode) {
+    list($body, $code, , $groupDeletes) = runDeleteChild($mode, '1,2,3,4', '1', $both, ['table' => 'hosts']);
+    $t->check(
+        $mode . ': a failed host delete does not say that hosts were deleted (' . $code . ')',
+        406 === $code && 0 === $groupDeletes && $generic === (deleteAnswer($body)['error'] ?? null)
+    );
+}
 
 // --- a scope that really is empty ------------------------------------------
 

@@ -454,7 +454,7 @@ $expect(
         'netchip' => 'SNP', 'platform' => 'efi', 'arch' => 'x86_64', 'buildarch' => 'x86_64',
         'manufacturer' => 'Acme Inc.', 'sysversion' => 'V14',
     ]),
-    ["\n#!ipxe\nimgfree <CMDLINE> && goto fognetdriver ||\n", '}/secureboot/ipxe.efi fog-netdriver ||', "\nFAULTS=[]\n"]
+    ["\n#!ipxe\necho A message about a missing image CMDLINE is normal here.\nimgfree <CMDLINE> && goto fognetdriver ||\n", '}/secureboot/ipxe.efi fog-netdriver ||', "\nFAULTS=[]\n"]
 );
 $masked = $pdo->query(
     "SELECT CONCAT(`hwmDescription`, `hwmCreatedBy`, `hwfCreatedBy`) FROM `$nodeDb`.`hardwareModels`"

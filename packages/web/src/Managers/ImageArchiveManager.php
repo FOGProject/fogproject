@@ -17,6 +17,7 @@ use FOG\Base\FOGManagerController;
 use FOG\Exception\DeployRefused;
 use FOG\Items\Architecture;
 use FOG\Items\Image;
+use FOG\Items\RecycleBin;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
 use FOG\Util\ImagingEngine;
@@ -1142,7 +1143,7 @@ class ImageArchiveManager extends FOGManagerController
             return ['keep' => $keep, 'pending' => $pending];
         }
         $st = self::$DB->link()->prepare(
-            "SELECT `doType`, `doSnapshot` FROM `deletedObjects` WHERE `doType` = 'image'"
+            "SELECT `doID`, `doType`, `doName`, `doDeletedAt`, `doSnapshot` FROM `deletedObjects` WHERE `doType` = 'image'"
             . " AND `doSnapshot` LIKE '%\"imageArchive\"%'"
         );
         $st->execute();
@@ -1153,7 +1154,10 @@ class ImageArchiveManager extends FOGManagerController
             }
             $snapshot = json_decode((string)$entry['doSnapshot'], true);
             if (!is_array($snapshot)) {
-                throw new \RuntimeException(_('A saved image in Recently Deleted cannot be read'));
+                throw new \RuntimeException(sprintf(
+                    _('A saved image in Recently Deleted cannot be read: %s. To end this, open Recently Deleted and delete that entry for good.'),
+                    RecycleBin::entryLabel($entry)
+                ));
             }
             foreach ((array)($snapshot['tables']['imageArchive'] ?? []) as $row) {
                 // As brokenPaths(), of any node: a restore brings the row back.
@@ -1449,8 +1453,10 @@ class ImageArchiveManager extends FOGManagerController
         $paths = [];
         $settled = [];
         $st = self::$DB->link()->query(
-            'SELECT `imageID`, `imagePath`, NULL AS `doType`, NULL AS `doSnapshot` FROM `images`'
-            . " UNION ALL SELECT 0, '', `doType`, `doSnapshot` FROM `deletedObjects` WHERE `doType` = 'image'"
+            'SELECT `imageID`, `imagePath`, NULL AS `doID`, NULL AS `doType`, NULL AS `doName`, NULL AS `doDeletedAt`,'
+            . ' NULL AS `doSnapshot` FROM `images`'
+            . " UNION ALL SELECT 0, '', `doID`, `doType`, `doName`, `doDeletedAt`, `doSnapshot`"
+            . " FROM `deletedObjects` WHERE `doType` = 'image'"
         );
         foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
             if (null !== $row['doType']) {
@@ -1458,10 +1464,14 @@ class ImageArchiveManager extends FOGManagerController
                 if ('image' !== $row['doType']) {
                     continue;
                 }
-                $snapshot = json_decode((string)$row['doSnapshot'], true);
+                $saved = $row;
+                $snapshot = json_decode((string)$saved['doSnapshot'], true);
                 $row = $snapshot['root']['row'] ?? null;
                 if (!isset($row['imageID'], $row['imagePath'])) {
-                    throw new \RuntimeException(_('A saved image in Recently Deleted cannot be read'));
+                    throw new \RuntimeException(sprintf(
+                        _('A saved image in Recently Deleted cannot be read: %s. To end this, open Recently Deleted and delete that entry for good.'),
+                        RecycleBin::entryLabel($saved)
+                    ));
                 }
                 foreach ((array)($snapshot['tables']['imageArchive'] ?? []) as $entry) {
                     if ('pending' !== ($entry['iaState'] ?? 'pending')) {

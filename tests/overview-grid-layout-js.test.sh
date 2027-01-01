@@ -352,7 +352,7 @@ async function groupPage(containerWidth, mode) {
     const logs = () => w.held.find(r => r.url.includes('sub=getTaskLogs'));
     w.Common = {node: 'task'};
     // buildLogs() calls it: the heading of a group by Host is not under test.
-    w.eval('(function($) { function nameUnregisteredGroup() {}' + source.slice(from, source.indexOf('\n  }', from) + 4)
+    w.eval('(function($) { function nameUnregisteredGroup() {} function pauseButton() { return {text: "Pause"}; }' + source.slice(from, source.indexOf('\n  }', from) + 4)
         + '\nwindow.logs = buildLogs();})(jQuery);');
     await until('the request of Task Logs', logs);
     reply(w, logs(), [{

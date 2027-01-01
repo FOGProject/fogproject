@@ -106,7 +106,7 @@ class NodeCreds extends FOGBase
         // Only an empty column: two first requests agree on one value.
         $db->prepare(
             "UPDATE `nfsGroupMembers` SET `ngmKey` = ? WHERE `ngmID` = ? AND (`ngmKey` IS NULL OR `ngmKey` = '')"
-        )->execute([StoredSecret::seal($candidate), $id]);
+        )->execute([StoredSecret::seal($candidate, 'nfsGroupMembers.ngmKey'), $id]);
         return (string)$read();
     }
 

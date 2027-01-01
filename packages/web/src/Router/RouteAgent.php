@@ -18,10 +18,12 @@ namespace FOG\Router;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Base\FOGManagerController;
 use FOG\Items\Host;
 use FOG\Net\FirmwareCache;
 use FOG\Net\ReportToken;
 use FOG\TaskHandling\FosProgress;
+use FOG\TaskHandling\FosScreen;
 use FOG\Util\UpdateInformation;
 use FOG\Util\SharedSettings;
 
@@ -44,6 +46,24 @@ final class RouteAgent extends FOGBase
     const MAX_FEATURES = 256;
     const MAX_MACS = 3000;
     const MAX_WARNINGS = 256;
+    /**
+     * The longest identity text of an agent's request that is read in full.
+     *
+     * The text of a real agent is far shorter. The column takes 64 KB.
+     */
+    const ENROLLMENT_TEXT = 16384;
+    /**
+     * The most values, and the most levels, of an identity that the Pending
+     * Agents list shows in full. A real agent sends far fewer.
+     */
+    const ENROLLMENT_VALUES = 512;
+    const ENROLLMENT_DEPTH = 8;
+    /**
+     * About how many bytes of memory all identities in one list may use
+     * before the rest are cut. 10000 usual ones fit. The cut ones may use as
+     * much again before the rest of them lose their MACs.
+     */
+    const ENROLLMENT_LIST = 33554432;
 
     /**
      * The JSON body of an agent, with its long lists cut.
@@ -172,12 +192,76 @@ final class RouteAgent extends FOGBase
      */
     public static function fosTaskProgress()
     {
+        $body = RouteRequest::_jsonBody();
+        $Task = self::_fosTask($body);
+        $refuse = function (int $status, string $code, string $reason) {
+            return RouteProblem::coded($status, $code, $reason);
+        };
+        if (!($Task->isDeploy() || $Task->isCapture())) {
+            throw $refuse(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', 'The task is not an imaging task');
+        }
+        if (!$Task->getImage()->isValid()) {
+            throw $refuse(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', 'Invalid image');
+        }
+        $report = FosProgress::parse($body);
+        if (is_string($report)) {
+            throw $refuse(HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY, 'validation.failed', $report);
+        }
+        FosProgress::apply($Task, $report);
+
+        return ['status' => 'ok'];
+    }
+    /**
+     * POST /fos/v1/task/screen: the text screen of FOS (#4012).
+     *
+     * The body is JSON: mac, fogreporttoken and the fields FosScreen::parse()
+     * reads. A debug task is refused: its shell can show anything.
+     *
+     * Answers 200 {"status":"ok","next_s":<seconds>}, or a Problem: 401
+     * auth.unauthenticated, 409 request.conflict (a debug task) or 422
+     * validation.failed.
+     *
+     * @return array
+     */
+    public static function fosTaskScreen()
+    {
+        $body = RouteRequest::_jsonBody();
+        $Task = self::_fosTask($body);
+        if ($Task->isDebug()) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_CONFLICT,
+                'request.conflict',
+                'A debug task does not send its screen'
+            );
+        }
+        $screen = FosScreen::parse($body);
+        if (is_string($screen)) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
+                'validation.failed',
+                $screen
+            );
+        }
+
+        return ['status' => 'ok', 'next_s' => FosScreen::store((int)$Task->get('id'), $screen)];
+    }
+    /**
+     * The task of the host that a /fos/v1 body names. The body must carry the
+     * report token of that task (#2549).
+     *
+     * @param array $body the decoded JSON body
+     *
+     * @throws RouteProblem 401 for an unknown host, no task or a bad token
+     *
+     * @return \FOG\Items\Task
+     */
+    private static function _fosTask(array $body)
+    {
         // A machine entry point, declared as service/progress.php declares
         // it: the caller is FOS, which has no user.
         if (!defined('FOG_MACHINE_REQUEST')) {
             define('FOG_MACHINE_REQUEST', true);
         }
-        $body = RouteRequest::_jsonBody();
         $refuse = function (int $status, string $code, string $reason) {
             return RouteProblem::coded($status, $code, $reason);
         };
@@ -192,20 +276,7 @@ final class RouteAgent extends FOGBase
         if ('' !== $reason) {
             throw $refuse(HTTPResponseCodes::HTTP_UNAUTHORIZED, 'auth.unauthenticated', $reason);
         }
-        $Task = self::$Host->get('task');
-        if (!($Task->isDeploy() || $Task->isCapture())) {
-            throw $refuse(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', 'The task is not an imaging task');
-        }
-        if (!$Task->getImage()->isValid()) {
-            throw $refuse(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', 'Invalid image');
-        }
-        $report = FosProgress::parse($body);
-        if (is_string($report)) {
-            throw $refuse(HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY, 'validation.failed', $report);
-        }
-        FosProgress::apply($Task, $report);
-
-        return ['status' => 'ok'];
+        return self::$Host->get('task');
     }
     /**
      * fog-agent's poll: "I am here, this version; anything for me?"
@@ -498,77 +569,224 @@ final class RouteAgent extends FOGBase
      * identity, the hostname and where the request came from, not on the
      * key bytes.
      *
-     * A request bound to a host outside the caller's sites is left out, as
-     * agentEnrollmentDecide() refuses it. A request with no host stays: no
-     * site owns it yet.
+     * A request that is not of the caller's sites is left out, as
+     * agentEnrollmentDecide() refuses it (RouteQuery::_enrollmentScopeWhere()).
+     *
+     * A CSR and an identity can each fill 64 KB, and the enroll route is
+     * public. So the rows are read in blocks, and an identity that is larger
+     * than a real agent sends is cut (_cutIdentity()).
+     *
+     * @throws \RuntimeException When a read fails.
+     *
+     * @return \Generator lists of up to 100 rows
+     */
+    public static function pendingEnrollments()
+    {
+        $classVars = RouteRead::_classVars('agentenrollment');
+        $table = $classVars['databaseTable'];
+        $where = RouteQuery::_ownerScopeWhere('agentenrollment', $classVars, $table);
+        if (null === $where) {
+            $ids = Route::getIds('agentenrollment', ['state' => 'pending']);
+        } else {
+            // A failed read gives no row, so nothing is shown.
+            $ids = array_column(RouteRead::_rowsOrNull(
+                sprintf(
+                    "SELECT `%s` AS `id` FROM `%s` WHERE `%s` = 'pending' AND %s",
+                    $classVars['databaseFields']['id'],
+                    $table,
+                    $classVars['databaseFields']['state'],
+                    $where
+                )
+            ) ?? [], 'id');
+        }
+        $ids = array_map('intval', $ids);
+        sort($ids);
+        $room = $cutRoom = self::ENROLLMENT_LIST;
+        // The oldest rows. HostManagement::pendingAgents() says when more wait.
+        foreach (array_chunk(array_slice($ids, 0, FOGManagerController::MAX_ROWS), 100) as $some) {
+            $pending = Route::getList('agentenrollment', ['id' => $some, 'state' => 'pending'], 'AND', 'id');
+            $rows = [];
+            // Position in $rows => the MACs of an identity conflict.
+            $conflicts = [];
+            foreach ($pending as $row) {
+                $row = (array)$row;
+                $text = (string)($row['identity'] ?? '');
+                $identity = json_decode($text, true);
+                $identity = is_array($identity) ? $identity : [];
+                $conflicts[count($rows)] = self::_conflictMacs((string)($row['reason'] ?? ''), $identity);
+                $rows[] = [
+                    'id' => (int)($row['id'] ?? 0),
+                    'hostID' => (int)($row['hostID'] ?? 0),
+                    'conflictHosts' => [],
+                    'hostname' => (string)($row['hostname'] ?? ''),
+                    'os' => (string)($row['os'] ?? ''),
+                    'arch' => (string)($row['arch'] ?? ''),
+                    'agentVersion' => (string)($row['agentVersion'] ?? ''),
+                    'remoteIP' => (string)($row['remoteIP'] ?? ''),
+                    'reason' => (string)($row['reason'] ?? ''),
+                    'fingerprint' => (string)($row['fingerprint'] ?? ''),
+                    'identity' => self::_listedIdentity($text, $identity, $room, $cutRoom),
+                    'created' => (string)($row['created'] ?? ''),
+                    'updated' => (string)($row['updated'] ?? '')
+                ];
+            }
+            foreach (self::_enrollmentConflictHosts($conflicts) as $at => $hosts) {
+                // The Host column shows the bound host.
+                unset($hosts[$rows[$at]['hostID']]);
+                $rows[$at]['conflictHosts'] = array_values($hosts);
+            }
+            unset($pending);
+            yield $rows;
+        }
+    }
+    /**
+     * The identity of one request as a list shows it: in full while there is
+     * room in the list, else cut. v1, v2 and the page use it.
+     *
+     * @param string $text     the stored identity text
+     * @param array  $identity the same, decoded
+     * @param int    $room     bytes left for full identities, ENROLLMENT_LIST
+     *                         at the start of a list
+     * @param int    $cutRoom  bytes left for cut ones, the same
      *
      * @return array
      */
-    public static function agentEnrollments()
+    public static function _listedIdentity($text, array $identity, &$room, &$cutRoom)
     {
-        $pending = array_map(
-            function ($row) {
-                return (array)$row;
-            },
-            (array)Route::getList('agentenrollment', ['state' => 'pending'], 'AND', 'id')
-        );
-        $visible = array_flip(
-            RouteEntityWrite::_visibleMembers('host', array_map('intval', array_column($pending, 'hostID')))
-        );
-        $rows = [];
-        foreach ($pending as $row) {
-            $hostID = (int)($row['hostID'] ?? 0);
-            if ($hostID > 0 && !isset($visible[$hostID])) {
-                continue;
-            }
-            $identity = json_decode((string)($row['identity'] ?? ''), true);
-            $rows[] = [
-                'id' => (int)($row['id'] ?? 0),
-                'hostID' => (int)($row['hostID'] ?? 0),
-                'conflictHosts' => self::_enrollmentConflictHosts($row, $identity),
-                'hostname' => (string)($row['hostname'] ?? ''),
-                'os' => (string)($row['os'] ?? ''),
-                'arch' => (string)($row['arch'] ?? ''),
-                'agentVersion' => (string)($row['agentVersion'] ?? ''),
-                'remoteIP' => (string)($row['remoteIP'] ?? ''),
-                'reason' => (string)($row['reason'] ?? ''),
-                'fingerprint' => (string)($row['fingerprint'] ?? ''),
-                'identity' => is_array($identity) ? $identity : [],
-                'created' => (string)($row['created'] ?? ''),
-                'updated' => (string)($row['updated'] ?? '')
-            ];
+        $size = self::_identitySize($text, $identity);
+        if ($size <= $room) {
+            $room -= $size;
+            return $identity;
         }
-        return ['data' => $rows, 'msg' => _('success')];
+        $identity = self::_cutIdentity($identity);
+        $size = self::_identitySize((string)json_encode($identity), $identity);
+        if ($size > $cutRoom) {
+            // The MACs are the largest part of a cut identity.
+            unset($identity['macs']);
+        } else {
+            $cutRoom -= $size;
+        }
+        return $identity;
     }
     /**
-     * The other hosts an identity-conflict request names by MAC (forum
-     * 18319), so the admin can see who the conflict is with before a
-     * decision. The bound host is left out: the Host column shows it. So is
-     * a host outside the caller's sites.
+     * About how many bytes a decoded identity uses in the admin's list.
      *
-     * @param array      $row      the enrollment row
-     * @param array|null $identity the decoded identity the agent sent
+     * @param string $text     the identity text
+     * @param array  $identity the same, decoded
      *
-     * @return array of [id => int, name => string]
+     * @return int PHP_INT_MAX for one that no real agent sends
      */
-    public static function _enrollmentConflictHosts(array $row, $identity)
+    private static function _identitySize($text, array $identity)
     {
-        if (\FOG\Agent\Enrollment::REASON_CONFLICT !== (string)($row['reason'] ?? '')) {
-            return [];
+        if (strlen($text) > self::ENROLLMENT_TEXT) {
+            return PHP_INT_MAX;
         }
-        $macs = is_array($identity) ? ($identity['macs'] ?? []) : [];
-        $bound = (int)($row['hostID'] ?? 0);
-        $hosts = [];
-        $ids = RouteEntityWrite::_visibleMembers(
-            'host',
-            (array)\FOG\Agent\MachineIdentity::macHostIDs($macs)
-        );
-        foreach ($ids as $id) {
-            if ($id !== $bound) {
-                $hosts[] = ['id' => $id, 'name' => (string)(new Host($id))->get('name')];
+        $values = $arrays = $depth = 0;
+        // One level of the identity at a time.
+        for ($level = [$identity]; count($level) > 0; $level = $next) {
+            $next = [];
+            $arrays += count($level);
+            foreach ($level as $array) {
+                $values += count($array);
+                foreach ($array as $value) {
+                    if (is_array($value)) {
+                        $next[] = $value;
+                    }
+                }
+            }
+            if (++$depth > self::ENROLLMENT_DEPTH || $values > self::ENROLLMENT_VALUES) {
+                return PHP_INT_MAX;
             }
         }
-        return $hosts;
+        // PHP uses up to 376 bytes for a small array, and 48 for a short text.
+        return strlen($text) + 400 * $arrays + 48 * $values;
+    }
+    /**
+     * The part of a very large identity that the admin's list shows: the
+     * fields that enrollment reads, each cut. The limits are in bytes, because
+     * one character can use four. A MAC is 17 bytes. Control characters go,
+     * because one can use six bytes in the answer.
+     *
+     * @param array $identity the decoded identity the agent sent
+     *
+     * @return array
+     */
+    private static function _cutIdentity(array $identity)
+    {
+        $short = [];
+        foreach (array_merge(array_keys(\FOG\Agent\Enrollment::IDENTITY_MAP), ['macs']) as $key) {
+            if (isset($identity[$key])) {
+                $isMac = 'macs' === $key;
+                $most = $isMac ? \FOG\Agent\MachineIdentity::MAX_MACS : \FOG\Base\SmbiosIdentity::MEMORY_INSTANCES;
+                $cut = static function ($value) use ($isMac) {
+                    return is_string($value)
+                        ? (string)preg_replace('/[\x00-\x1f]/', '', mb_strcut($value, 0, $isMac ? 17 : 64))
+                        : '';
+                };
+                // A list the agent sent as an object has keys of any length.
+                $short[$key] = is_array($identity[$key])
+                    ? array_map($cut, array_values(array_slice($identity[$key], 0, $most)))
+                    : $cut($identity[$key]);
+            }
+        }
+        return $short;
+    }
+    /**
+     * The MACs of one stored request that waits as an identity conflict.
+     *
+     * @param string $reason   why the request waits
+     * @param array  $identity the decoded identity the agent sent
+     *
+     * @return array normalized, and none for another reason or a list that
+     *               resolve() refuses
+     */
+    public static function _conflictMacs($reason, array $identity)
+    {
+        return \FOG\Agent\Enrollment::REASON_CONFLICT === $reason
+            ? (array)\FOG\Agent\MachineIdentity::validMacs($identity['macs'] ?? [])
+            : [];
+    }
+    /**
+     * The hosts that identity-conflict requests name by MAC (forum 18319), so
+     * the admin can see who the conflict is with before a decision. A host
+     * outside the caller's sites is left out, and so is a MAC that waits for
+     * approval.
+     *
+     * One query for all of them: anyone can send a request with many MACs.
+     *
+     * @param array $requests key => the MACs of one request, normalized
+     *
+     * @throws \RuntimeException When the read fails.
+     *
+     * @return array key => host id => [id => int, name => string], in the
+     *               order of the MACs
+     */
+    public static function _enrollmentConflictHosts(array $requests)
+    {
+        $macs = [];
+        foreach ($requests as $sent) {
+            $macs += array_flip($sent);
+        }
+        if (count($macs) < 1) {
+            return [];
+        }
+        $held = \FOG\Agent\MachineIdentity::macOwners(array_keys($macs));
+        if (null === $held) {
+            throw new \RuntimeException(
+                'the hosts of the MAC addresses could not be read',
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+            );
+        }
+        $seen = array_flip(RouteEntityWrite::_visibleMembers('host', array_column($held, 'id')));
+        $named = [];
+        foreach ($requests as $key => $sent) {
+            foreach ($sent as $mac) {
+                if (isset($held[$mac], $seen[$held[$mac]['id']])) {
+                    $named[$key][$held[$mac]['id']] = $held[$mac];
+                }
+            }
+        }
+        return $named;
     }
     /**
      * Approve or deny one pending fog-agent enrollment.
@@ -576,6 +794,10 @@ final class RouteAgent extends FOGBase
      * Approving signs the stored request and binds the key to the host; the
      * agent collects the certificate on its next poll. Denying pins the key
      * as refused so its repeats are answered without re-deciding.
+     *
+     * An approval can name a host in the body field `hostID`, for a request
+     * that has none (#4510). Enrollment::approve() checks that host. A denial
+     * reads no body.
      *
      * @param int    $id     the enrollment row
      * @param string $action approve or deny
@@ -593,15 +815,37 @@ final class RouteAgent extends FOGBase
             );
         }
         $by = (string)self::$FOGUser->get('name');
+        $select = 'approve' === (string)$action
+            ? (RouteRequest::_jsonBody()['hostID'] ?? null)
+            : null;
+        if (null !== $select && !RouteJoining::_isWholeId($select)) {
+            throw new RouteProblem(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                json_encode(['error' => _('hostID must be the ID of a host')])
+            );
+        }
         // An enrollment is bound to a host: one out of the caller's sites is
         // not theirs to decide (site scope). 404, as delete(). A plugin can
-        // also hide the enrollment itself (#4153).
+        // also hide the enrollment itself (#4153). One with no host follows
+        // the rule of the list (#4519).
         try {
             RouteEntityWrite::_assertReferencesInScope('agentenrollment', [$id]);
             RouteEntityWrite::_assertReferencesInScope(
                 'host',
                 RouteTasking::rowHostIDs('agentenrollment', [$id])
             );
+            $classVars = RouteRead::_classVars('agentenrollment');
+            $where = RouteQuery::_ownerScopeWhere(
+                'agentenrollment',
+                $classVars,
+                $classVars['databaseTable'],
+                true
+            );
+            if (null !== $where
+                && !RouteQuery::_rowsMatch('agentenrollment', RouteEntityWrite::_positiveIds([$id]), $where)
+            ) {
+                throw new \RuntimeException('no such enrollment', HTTPResponseCodes::HTTP_NOT_FOUND);
+            }
         } catch (\Exception $e) {
             // One answer for a hidden and a missing enrollment.
             if (HTTPResponseCodes::HTTP_NOT_FOUND === (int)$e->getCode()) {
@@ -611,7 +855,7 @@ final class RouteAgent extends FOGBase
         }
         try {
             $Row = 'approve' === (string)$action
-                ? \FOG\Agent\Enrollment::approve((int)$id, $by)
+                ? \FOG\Agent\Enrollment::approve((int)$id, $by, null, null === $select ? null : (int)$select)
                 : \FOG\Agent\Enrollment::deny((int)$id, $by);
         } catch (\RuntimeException $e) {
             throw RouteProblem::runtime($e);

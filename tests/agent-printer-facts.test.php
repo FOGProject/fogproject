@@ -280,6 +280,7 @@ for ($i = 0; $i <= \FOG\Agent\PrinterFacts::MAX_PRINTERS; $i++) {
 $two = [['hpName' => 'Accounts'], ['hpName' => 'Reception']];
 
 $log = null;
+FogTestHarness::holdStorageEpochRead();
 $lines = FogTestHarness::errorLogOf(function () use ($db, $queues, $two, &$log) {
     list($log) = pfReport($db, ['subsystem' => 'cups', 'installed' => $queues], $two);
 });

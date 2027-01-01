@@ -361,9 +361,9 @@ const load = async (html, options = {}) => {
       sent.options.success.call(sent.options.context, data, 'success', { status: 200 });
     }
   };
-  p.refuse = (part, status, error) => {
+  p.refuse = (part, status, error, more) => {
     const sent = take(part);
-    const answer = { status, statusText: status ? 'error' : 'abort', responseJSON: error && { error } };
+    const answer = { status, statusText: status ? 'error' : 'abort', responseJSON: error && { error, ...more } };
     sent.request.reject(answer);
     sent.options.error.call(sent.options.context, answer, 'error');
   };
@@ -984,6 +984,10 @@ const load = async (html, options = {}) => {
     [hint(12), p.to(pickersOf).length, p.notes]);
   p.answer(pickersOf, choices(false));
   check('with no choice Remove is off', ['0 of 3 selected programs have a package. The others stay.', true], [countText(), p.button(confirmRemove)[0]]);
+
+  await openAll([]);
+  p.refuse(pickersOf, 500, 'Internal <b>.', { code: 'server.internal', instance: 'urn:fog:request:0123abcd' });
+  check('an internal error shows its reference (#4617)', 'Internal <b>.\nReference: 0123abcd', hint(11));
 
   await openAll([choices(true)]);
   p.$(removeModal).modal('hide');

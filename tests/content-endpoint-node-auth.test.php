@@ -340,8 +340,18 @@ $r = $ask($q);
 $t->check('503: no send path', 503 === $r['status']);
 $_SERVER['FOG_SEND_HEADER'] = 'X-Accel-Redirect';
 $_SERVER['FOG_SEND_ROOT'] = $store . '/imgA';
+$faultsBefore = count($faultLines());
 $r = $ask($q);
 $t->check('503: the send root is not the master image path', 503 === $r['status']);
+$ask($q);
+$line = implode("\n", array_slice($faultLines(), $faultsBefore));
+$t->check(
+    'the fault log names both folders and the fix, once: ' . $line,
+    1 === substr_count($line, 'STORAGE_image_share_path in /opt/fog/.fogsettings')
+    && 1 === substr_count($line, 'Then run the FOG installer again on this storage node')
+    && false !== strpos($line, "the folder $store of") && false !== strpos($line, "the folder $store/imgA.")
+);
+$t->check('the answer does not name a folder', false === strpos($r['body'], $store));
 $r = $ask(['op' => 'list'] + $q);
 $t->check('404: an unknown op is rejected before resolving a pool', 404 === $r['status']);
 $_SERVER['FOG_SEND_ROOT'] = $store;

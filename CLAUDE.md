@@ -23,48 +23,73 @@ FOG Project is an open-source network imaging and endpoint management system. It
 
 ## Feature development order
 
-**Pick the base by what the change can break** (Tom, 2026-12-17):
+**First check: is a release candidate open?** One is open when the newest `rc-*`
+branch is not in `master` yet. The branch name alone is not proof, because an
+`rc-*` branch stays for a while after its release:
 
-| Change | Base | Why |
+```
+rc=$(git branch -r --list 'origin/rc-*' --sort=-version:refname | head -1 | tr -d ' ')
+[ -n "$rc" ] && ! git merge-base --is-ancestor "$rc" origin/master && echo "$rc is open"
+```
+
+**Then pick the base** (Tom, 2027-01-01). `1.Z` is the version of the candidate:
+for `rc-1.9.0` it is `working-1.9`.
+
+| Change | No candidate open | A candidate is open |
 |---|---|---|
-| A bug fix, a security fix, a minor enhancement | `dev-branch` | Most users run `stable`. `dev-branch` feeds `stable`, so it carries only what cannot break the current line |
-| A feature, a major change, a new subsystem | the current `working-*` | The Beta line, tested before it becomes the next release |
+| A bug fix or a minor enhancement that cannot break anything | `dev-branch` | `working-1.Z` |
+| A severe fix: a security bug, data loss, or FOG cannot install, boot or image | `dev-branch` | `dev-branch`, when it has the bug. Else `working-1.Z` |
+| A fix for code that exists only on a `working-*` branch | the oldest `working-*` that has the code | the same |
+| A feature, a major change, a new subsystem | the newest `working-*` | the `working-*` after `1.Z`. Until that branch exists: a draft against `working-1.Z`, with the milestone of the later release. It does not merge before the new branch exists |
 
-The current Beta line is the newest `working-*` branch:
-`git branch -r --list 'origin/working-*' --sort=-version:refname | head -1`.
-FOGUpdater uses the same rule (#2043).
+What each branch is:
 
-`dev-branch` is the patch line for the release on `stable`. It is not tied to
-one version. `stable` is a store of `dev-branch`, so more people test the
-fixes.
+| Branch | No candidate open | A candidate is open |
+|---|---|---|
+| `master` | The last full release | the same |
+| `stable` | The release with its fixes. Fed from `dev-branch` on the 11th | the same |
+| `dev-branch` | The patch line of the release on `stable` | Severe fixes only |
+| `working-1.Z` | The Beta: the next release | The patch line of the candidate |
+| `rc-1.Z.0` | | The last released candidate. It changes only when the maintainer starts the next one |
+| the `working-*` after `1.Z` | | The Beta, when it exists |
 
-**Fixes flow forward by a merge-up.** `dev-branch` is merged into `working-*`
-with one pull request (`dev-branch` → `working-*`) after fixes land, so the
-Beta line has every fix without a second pull request for each one. This is
-the maintenance-branch model Git (`maint` → `master`) and Mercurial (`stable`
-→ `default`) use. Named schema steps (ADR 0064) are what make it safe: two
-lines can each add steps without a number collision. Never merge `working-*`
-into `dev-branch`: that would ship Beta features to `stable`.
+So `working-1.Z` is to `rc-1.Z.0` what `dev-branch` is to `stable`. The Beta is
+always the newest `working-*` branch, and the updater finds it by that rule
+(#2043). Creating a new `working-*` branch therefore moves every Beta server to
+it: only the maintainer does that.
 
-Where a bug fix goes, and whether a merge-up follows:
+**Fixes flow forward by a merge-up, never by a second pull request.** Fix a bug
+once, on the branch that the table names. A merge carries it to the later
+branches:
 
-| Where the bug is found | First check | Fix on | Merge-up |
-|---|---|---|---|
-| `working-*` | Is the same code on `dev-branch`? (`git show origin/dev-branch:<file>`) Yes | `dev-branch` | yes |
-| `working-*` | Same check: No, the code exists only on `working-*` | `working-*` | no |
-| `dev-branch` | Does `working-*` still have the bug? Yes | `dev-branch` | yes |
-| `dev-branch` | Same check: No, `working-*` already changed that code | `dev-branch` | no |
+| Merge-up | When |
+|---|---|
+| `dev-branch` → the next `working-*` | After fixes land on `dev-branch`. While a candidate is open, that is only after a severe fix |
+| `working-1.Z` → the `working-*` after it | After each candidate, and sooner when the later branch needs a fix |
 
-The merge-up is part of the fix: whoever merges the fix opens the
-`dev-branch` → `working-*` pull request next, not "later". Do not open a second
-pull request of the fix branch into `working-*`. The only exception is a bug
-that blocks the Beta line itself (it cannot build, install or pass CI) while a
-merge-up cannot run. Wanting to test the fix on `working-*` sooner is not that
-exception. In the last row of the table, the next merge-up still carries the
-commit; if it conflicts, keep `working-*`'s version.
+This is the maintenance-branch model Git (`maint` → `master`) and Mercurial
+(`stable` → `default`) use. Named schema steps (ADR 0064) are what make it safe:
+two lines can each add steps without a number collision. Never merge a later
+branch into an earlier one: that would ship Beta features to `stable`.
 
-A milestone names the release a change ships in, not its base: a bug fix on a
-future release's milestone still goes to `dev-branch`.
+The merge-up is part of the fix: whoever merges the fix opens it next, not
+"later". When the later branch already changed that code and does not have the
+bug, the merge-up still carries the commit. If it conflicts, keep the version of
+the later branch.
+
+The one exception to "once" is a bug that blocks a `working-*` branch itself (it
+cannot build, install or pass CI) while a merge-up cannot run. Wanting to test a
+fix on that branch sooner is not that exception.
+
+**When the candidate becomes the release,** `master`, `stable` and `dev-branch`
+move to it, and the left column applies again. `working-1.Z` is deleted.
+`rc-1.Z.0` moves to the release commit and stays for a while: a server with
+automatic updates on `rc` fails each night when the branch is gone (#4491).
+
+A milestone names the release a change ships in, not its base.
+
+The page for users and contributors is fog-docs
+`docs/development/release-flow.md`. Change both together.
 
 ### History
 
@@ -275,12 +300,12 @@ The ruleset gates a branch, so landing work there is not a plain `git push`:
   rehearsal RED, because the required-context list is the only thing the merge
   queue consults, and the stale baseline it left behind then failed every
   branch that came after it.
-- **the price is two runs per pull request.** The required contexts have to
-  be reported against the merge-group ref as well, so `tests.yml` triggers on
-  both `pull_request` and `merge_group`. The path filter applies to both
-  runs. When pull requests are merged one at a time onto a quiet base — the
-  normal case here — the queue run tests a tree byte-identical to the one the
-  pull request already tested.
+- **the queue does not test a tree twice.** The required contexts have to be
+  reported against the merge-group ref as well, so `tests.yml` triggers on
+  both `pull_request` and `merge_group`. When nothing else merged in between,
+  the queue entry has the tree and the base of the run that passed. Then the
+  queue runs only the documentation tests, and every check still reports. The
+  proof is `tested_by_pr()` in the `changes` job. Without it, everything runs.
 - **a path filter picks the checks that run.** The `changes` job
   in `.github/workflows/tests.yml` reads the diff (the pull request's
   base...head, or the queue entry's base...head) and holds every filter in
@@ -817,7 +842,7 @@ button stand out — pick the one that matches what kind of action it is.
 |---|---|---|
 | Create / Update / Add / commit the card | `btn btn-primary float-end` | **right** |
 | Destructive (Delete, Remove selected, Cancel task) | `btn btn-danger float-start` | **left** |
-| Breaks something that works now (Rotate secret, Apply rules now) | `btn btn-warning float-start` | **left**, after the destructive button. A button of its own, never in a menu |
+| Breaks something that works now, or can overload a server (Rotate secret, Apply rules now, Force start selected) | `btn btn-warning float-start` | **left**, after the destructive button. A button of its own, never in a menu |
 | Acts on the ticked rows of a table (Enable, Approve, Edit selected) | `btn btn-secondary float-start` | **left**, after the amber one |
 | Cancel / dismiss in a modal | `btn btn-outline-secondary float-start` | left |
 | Genuinely different operation (Resume, Pause, Reset token beside its field) | `btn btn-success` / `btn-warning` | per case |

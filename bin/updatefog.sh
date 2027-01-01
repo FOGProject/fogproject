@@ -83,8 +83,8 @@ usage() {
     echo -e "\t               \t\t(e.g. to test a PR/feature branch). One-off: does"
     echo -e "\t               \t\tnot change the tracked channel for future runs"
     echo -e "\t      --git-path\tOverride the git checkout path this server records"
-    echo -e "\t      --auto-update[=channel]\tOpt in to unattended updates (stable, patches or"
-    echo -e "\t               \t\tbeta; default the tracked channel). Forwarded to"
+    echo -e "\t      --auto-update[=channel]\tOpt in to unattended updates (stable, patches, beta"
+    echo -e "\t               \t\tor rc; default the tracked channel). Forwarded to"
     echo -e "\t               \t\tinstallfog.sh, which installs the systemd timer"
     echo -e "\t      --no-auto-update\tTurn unattended updates off. Forwarded likewise"
     echo -e "\t      --unattended\tWhat fog-update.service runs. Takes its channel and"
@@ -163,9 +163,9 @@ while :; do
             ;;
         --auto-update)
             case "${2:-on}" in
-                on | stable | patches | beta) sautoupdate="${2:-on}" ;;
+                on | stable | patches | beta | rc) sautoupdate="${2:-on}" ;;
                 *)
-                    echo "Error: --auto-update requires one of: stable, patches, beta"
+                    echo "Error: --auto-update requires one of: stable, patches, beta, rc"
                     exit 1
                     ;;
             esac
@@ -458,9 +458,9 @@ loadUpdateConf() {
         esac
     done < "$file"
     case $updateConfChannel in
-        stable | patches | beta) ;;
+        stable | patches | beta | rc) ;;
         *)
-            updateSay "${file}: channel must be one of stable, patches, beta."
+            updateSay "${file}: channel must be one of stable, patches, beta, rc."
             return 1
             ;;
     esac

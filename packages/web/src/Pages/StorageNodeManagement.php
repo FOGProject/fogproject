@@ -19,6 +19,7 @@ use FOG\Base\FOGPage;
 use FOG\Boot\FosTlsPin;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\EditConflict;
+use FOG\Exception\ServerFault;
 use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
 use FOG\Items\StorageGroup;
@@ -801,31 +802,16 @@ class StorageNodeManagement extends FOGPage
                 ->set('sshport', $sshPort)
                 ->set('ftpport', $ftpPort)
                 ->set('graphcolor', $graphcolor);
+            // An enabled master takes the flag from the others of the group.
+            $StorageNode->replaceMaster();
             if (!self::savePlainInsert($StorageNode, _('Add storage node failed!'))) {
                 $serverFault = true;
                 throw new \Exception(_('Add storage node failed!'));
             }
-            if ($StorageNode->get('isMaster')) {
-                $find = [
-                    'isMaster' => 1,
-                    'storagegroupID' => $StorageNode->get('storagegroupID')
-                ];
-                $masternodes = Route::getIds(
-                    'storagenode',
-                    $find
-                );
-                (new StorageNodeManager())
-                    ->update(
-                        [
-                            'id' => array_diff(
-                                (array)$masternodes,
-                                (array)$StorageNode->get('id')
-                            )
-                        ],
-                        '',
-                        ['isMaster' => 0]
-                    );
-            }
+            $warning = implode("\n\n", array_filter([
+                (string)$warning,
+                StorageNode::replacedMastersText($StorageNode->getReplacedMasters())
+            ]));
             $code = HTTPResponseCodes::HTTP_CREATED;
             $hook = 'STORAGENODE_ADD_SUCCESS';
             $msg = json_encode(
@@ -1781,13 +1767,6 @@ class StorageNodeManagement extends FOGPage
         if (null !== $refusal) {
             throw new \Exception($refusal);
         }
-        $addressRefusal = StorageNode::addressRefusal(
-            $ip,
-            $this->obj->get('id')
-        );
-        if (null !== $addressRefusal) {
-            throw new \Exception($addressRefusal);
-        }
         // Before the connection checks: a refusal needs no network.
         $imagingBudget = self::_postImagingBudget();
         $posted = clone $this->obj;
@@ -1796,6 +1775,15 @@ class StorageNodeManagement extends FOGPage
             ->set('user', $user)
             ->set('pass', $pass)
             ->assertAssignable();
+        // For full access only: the message names the other node (#4688).
+        // Without it, save() stores no new address: assertAssignable() refuses
+        // it, or the posted baseline says that it did not change.
+        $addressRefusal = Authorization::can('*')
+            ? StorageNode::addressRefusal($ip, $this->obj->get('id'))
+            : null;
+        if (null !== $addressRefusal) {
+            throw new \Exception($addressRefusal);
+        }
         // An old page can post an old address that save() then skips. Without
         // full access, only the stored node is contacted.
         $stored = new StorageNode($this->obj->get('id'));
@@ -1938,39 +1926,9 @@ class StorageNodeManagement extends FOGPage
             ->set('sshport', $sshPort)
             ->set('ftpport', $ftpPort)
             ->set('graphcolor', $graphcolor);
+        // A node that becomes an enabled master takes the flag from the others.
+        $this->obj->replaceMaster();
         return $warning;
-    }
-    /**
-     * Make this node the only master of its group.
-     *
-     * Runs after a successful save, as Ipxe's _makeSoleDefault() does
-     * (GH-1830). Demoting the other masters before the save left the group
-     * with no master when the save was then refused (an edit conflict) or
-     * failed.
-     *
-     * @return void
-     */
-    private function _makeSoleMaster()
-    {
-        $find = [
-            'isMaster' => 1,
-            'storagegroupID' => $this->obj->get('storagegroupID')
-        ];
-        $masternodes = Route::getIds(
-            'storagenode',
-            $find
-        );
-        (new StorageNodeManager())
-            ->update(
-                [
-                    'id' => array_diff(
-                        (array)$masternodes,
-                        (array)$this->obj->get('id')
-                    )
-                ],
-                '',
-                ['isMaster' => 0]
-            );
     }
     /**
      * Viewing the Storage Node's Version information.
@@ -2309,8 +2267,9 @@ class StorageNodeManagement extends FOGPage
             // refuse it rather than overwrite that row's interface.
             throw new \Exception(_('This storage node already has that address'));
         }
+        // A failed write, not a refusal: handleEditPost() answers 500 (#4640).
         if (!$addressSaved) {
-            throw new \Exception(_('Failed to add the address'));
+            throw new ServerFault(_('Failed to add the address'));
         }
     }
     /**
@@ -2365,9 +2324,10 @@ class StorageNodeManagement extends FOGPage
             }
         ];
 
-        // Storage pools (#3995). StoragePools::listing() refuses the others.
+        // Storage pools (#3995). StoragePools::listing() refuses the others. It
+        // refuses a node that is opened to repair an empty setting too (#4571).
         $id = (int)$this->obj->get('id');
-        if ($id > 0 && Authorization::can('storagenode.view') && Authorization::objectInScope('storagenode', $id)) {
+        if ($id > 0 && $this->obj->isValid() && Authorization::can('storagenode.view') && Authorization::objectInScope('storagenode', $id)) {
             $tabData[] = [
                 'name' => _('Storage Pools'),
                 'id' => 'storagenode-pools',
@@ -2437,7 +2397,8 @@ class StorageNodeManagement extends FOGPage
             $refusal = [
                 '' => '',
                 NodeShares::OUT_OF_SCOPE => _('You cannot turn these shares on or off, because you do not have access to every storage node of this machine.'),
-                NodeShares::CHANGED => _('This node changed since its last report. Wait for the next report.')
+                NodeShares::CHANGED => _('This node changed since its last report. Wait for the next report.'),
+                NodeShares::UNREADABLE => _('The database could not be read, so these shares cannot be turned on or off now. Load the page again.')
             ][NodeShares::refusal($home)[0]];
         }
         $maySwitch = '' === $refusal;
@@ -2591,6 +2552,12 @@ class StorageNodeManagement extends FOGPage
                 throw new \Exception(
                     _('You do not have permission to perform this action.'),
                     HTTPResponseCodes::HTTP_FORBIDDEN
+                );
+            }
+            if (NodeShares::UNREADABLE === $refusal) {
+                throw new \Exception(
+                    _('The database could not be read, so these shares cannot be turned on or off now. Load the page again.'),
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
                 );
             }
             if (NodeShares::CHANGED === $refusal) {
@@ -3541,16 +3508,12 @@ class StorageNodeManagement extends FOGPage
             _('Storage Node Update Fail'),
             function (&$serverFault) {
                 global $tab;
+                $warning = $pathNote = '';
+                $pathBefore = rtrim((string)(new StorageNode($this->obj->get('id')))->get('path'), '/');
                 switch ($tab) {
                     case 'storagenode-general':
                         // Only the General tab returns a warning.
-                        $warning = $this->storagenodeGeneralPost();
-                        if ($warning) {
-                            // Text, not HTML: see addPost() (#2870).
-                            $warning .= "\n\n";
-                            $warning .= _('Storage Node updated successfully');
-                            $this->editPostWarning = $warning;
-                        }
+                        $warning = (string)$this->storagenodeGeneralPost();
                         break;
                     case 'storagenode-addresses':
                         $this->storagenodeAddressesPost();
@@ -3565,12 +3528,24 @@ class StorageNodeManagement extends FOGPage
                 if ('storagenode-general' === $tab) {
                     $this->_recordNodeKeyChange();
                 }
-                // After the save, so a refused or failed save leaves the
-                // group's master alone (the GH-1830 pattern).
-                if ('storagenode-general' === $tab
-                    && $this->obj->get('isMaster')
+                // Read again: a save from an old page does not store its path.
+                $after = new StorageNode($this->obj->get('id'));
+                if (!$after->get('isExternal')
+                    && rtrim((string)$after->get('path'), '/') !== $pathBefore
                 ) {
-                    $this->_makeSoleMaster();
+                    // The web server of the node sends image files only from
+                    // the path that the installer wrote (#4714).
+                    $pathNote = _('The image path changed. On this storage node, set STORAGE_image_share_path in /opt/fog/.fogsettings to the new path, and then run the FOG installer again. Until then, its web server does not send image files from the new path, and other storage nodes cannot pull images from it over HTTPS.');
+                }
+                $warnings = array_filter([
+                    $warning,
+                    $pathNote,
+                    StorageNode::replacedMastersText($this->obj->getReplacedMasters())
+                ]);
+                if ($warnings) {
+                    // Text, not HTML: see addPost() (#2870).
+                    $warnings[] = _('Storage Node updated successfully');
+                    $this->editPostWarning = implode("\n\n", $warnings);
                 }
             },
             _('Storage Node Update Warning')

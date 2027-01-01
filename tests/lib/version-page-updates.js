@@ -75,6 +75,8 @@ function page(catalogs, copyWorks, setup) {
             }
         } else if (/updateinfo\.php$/.test(options.url)) {
             request.resolve(data.updates);
+        } else if (options.data && options.data.sub === 'getVersionInformation') {
+            request.resolve({status: 'ok', versions: data.peers[options.data.id].versions});
         } else if (/kernelvers\.php$/.test(options.url)) {
             options.success.call(options.context, JSON.stringify(data.node));
         }
@@ -128,12 +130,12 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
         }).get()];
     };
     check('with no status text there is no Status column', JSON.stringify(table(p))
-        === JSON.stringify([['Channel', 'Available FOG version', 'Update command'], [3, 3, 3]]));
+        === JSON.stringify([['Channel', 'Available FOG version', 'Update command'], [3, 3, 3, 3]]));
     const answered = data.updates;
     data.updates = {rows: answered.rows.map((row, i) => Object.assign({}, row, {status: i === 1 ? 'No answer' : ''}))};
     const silent = page({});
     check('one status text shows the Status column for each row', JSON.stringify(table(silent))
-        === JSON.stringify([['Channel', 'Available FOG version', 'Status', 'Update command'], [4, 4, 4]])
+        === JSON.stringify([['Channel', 'Available FOG version', 'Status', 'Update command'], [4, 4, 4, 4]])
         && silent.$('#fog-update-information tbody tr').eq(1).children().eq(2).text() === 'No answer');
     data.updates = answered;
 
@@ -282,6 +284,16 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
     beforeDraw.layout();
     same('an answer before the first draw', cells(beforeDraw, 'bzImage').slice(1), want);
     same('no error in the page', [p, waiting, long, beforeDraw].map(state => state.errors), [[], [], [], []]);
+
+    // ----------------------------------------- the updates of a remote server
+    const html = data.html;
+    data.html += '<table id="fog-peer-versions" data-unavailable="None" data-no-update="None newer"><tbody>'
+        + data.peers.map((peer, i) => '<tr data-peer-id="' + i + '"><td class="peer-updates"></td></tr>').join('')
+        + '</tbody></table>';
+    const remote = page({});
+    data.html = html;
+    data.peers.forEach((peer, i) => same('the updates for a server on ' + peer.versions.version,
+        remote.$('[data-peer-id="' + i + '"] .peer-updates').text(), peer.shown));
 
     // ------------------------------------------------- the storage node table
     const panel = p.$('.kernvers');

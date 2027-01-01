@@ -350,7 +350,7 @@ usage() {
     echo -e "\t      --auto-update[=channel]\tOpt in to unattended updates: a root-side systemd"
     echo -e "\t                       \t\ttimer (fog-update.timer, 03:00 plus up to 1h) runs"
     echo -e "\t                       \t\tupdatefog.sh --unattended from /etc/fog/update.conf."
-    echo -e "\t                       \t\tchannel is stable, patches or beta; omit it to follow"
+    echo -e "\t                       \t\tchannel is stable, patches, beta or rc; omit it to follow"
     echo -e "\t                       \t\tthe tracked channel. Off by default, recorded in"
     echo -e "\t                       \t\t.fogsettings. Needs systemd"
     echo -e "\t      --no-auto-update\t\tTurn unattended updates off and disable the timer"
@@ -1024,7 +1024,7 @@ while :; do
             elif validAutoUpdateChannel "$(normalizeChannel "${2}" 2>/dev/null)"; then
                 sAutoUpdate="$(normalizeChannel "${2}")"
             else
-                echo "$1 requires one of: stable, patches, beta"
+                echo "$1 requires one of: stable, patches, beta, rc"
                 usage
                 exit 3
             fi
@@ -1546,6 +1546,7 @@ fi
 # wins over the recorded one -- and only when given, so a plain re-run never
 # silently retargets a server that already chose a channel. config.sh has
 # already derived a default from the checked-out branch for a first install.
+recordedUpdateChannel="${FOG_update_channel}"
 [[ -n ${sFOG_update_channel} ]] && FOG_update_channel=${sFOG_update_channel}
 # After --channel, so a bare --auto-update follows the channel just given.
 resolveAutoUpdate || { usage; exit 3; }

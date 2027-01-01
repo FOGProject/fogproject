@@ -412,6 +412,7 @@ final class SiteBootFiles extends FOGBase
             return null !== $family
                 && self::_usable(self::_info($node), $host, $family, 'https');
         } catch (\Throwable $e) {
+            // Not proven able, so no https boot is pointed at this node.
             return false;
         }
     }

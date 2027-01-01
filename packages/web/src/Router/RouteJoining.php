@@ -209,7 +209,7 @@ final class RouteJoining extends FOGBase
             && count(Host::parseMacList((array)$vars->macs)) > 0
             && count($classes->data) > 1
         ) {
-            throw new DuplicateKey('hostMAC', 'hmMAC', ['hmMAC'], ['macs']);
+            throw DuplicateKey::hostMac('macs');
         }
         // A rename or a description change of sites the caller may not
         // manage is refused once, for every site the loop below will save,
@@ -231,7 +231,7 @@ final class RouteJoining extends FOGBase
             $copy = self::getClass($classname, $row->id);
             // A row deleted since _joinRows() answers 404 before anything is
             // written (#2929).
-            RouteTasking::_requireFound($copy);
+            RouteTasking::_requireFound($copy, true);
             RouteEntityWrite::_assertEditReferences(
                 $copy,
                 $classname,
@@ -253,14 +253,16 @@ final class RouteJoining extends FOGBase
         // object first, in edit()'s order: a refusal on the second object
         // must not leave the first saved (#2313). The save loop repeats the
         // task-type gate; it can no longer refuse there.
-        // The #2384 refusals (a scheduled task, a grant) run here too, for
-        // the classes they apply to, so they are not met after the first
-        // object is saved.
+        // The #2384 refusals (a scheduled task, a grant) and the deploy
+        // policy of a multicast session (#4643) run here too, for the
+        // classes they apply to, so they are not met after the first object
+        // is saved.
         if (in_array(
             $classname,
             [
                 'task',
                 'scheduledtask',
+                'multicastsession',
                 'group',
                 'bundleitem',
                 'groupbundleassociation',
@@ -276,7 +278,7 @@ final class RouteJoining extends FOGBase
         ) {
             foreach ($classes->data as $row) {
                 $copy = self::getClass($classname, $row->id);
-                RouteTasking::_requireFound($copy);
+                RouteTasking::_requireFound($copy, true);
                 if ('group' === $classname) {
                     // The body's hosts in memory, so the members are the
                     // ones the group will hold.
@@ -298,9 +300,11 @@ final class RouteJoining extends FOGBase
                 RouteEntityWrite::_assertTaskTypeOf($copy, $classname);
                 $policyBefore = RouteEntityWrite::_firmwarePolicyBefore($copy, $classname);
                 $captureBefore = RouteEntityWrite::_captureKey($copy, $classname);
+                $sessionBefore = RouteEntityWrite::_sessionKey($copy, $classname);
                 RouteEntityWrite::_applyEditFields($copy, $classname, $classVars, $vars);
                 RouteEntityWrite::_assertTaskTypeOf($copy, $classname);
                 RouteEntityWrite::_assertCaptureAllowed($copy, $classname, $captureBefore);
+                RouteEntityWrite::_assertSessionVerified($copy, $classname, $sessionBefore);
                 RouteEntityWrite::_assertFirmwarePolicyOf($copy, $classname, $policyBefore);
                 RouteEntityWrite::_assertScheduledMulticastOneGroup($copy, $classname);
                 RouteEntityWrite::_assertScheduledEditInScope(
@@ -353,7 +357,7 @@ final class RouteJoining extends FOGBase
                         // that holds the body's unique value. Answer 404
                         // instead; transaction() rolls back every row, as
                         // for the refusals below (#2929).
-                        RouteTasking::_requireFound($c);
+                        RouteTasking::_requireFound($c, true);
                         // Mirrors edit(), so one object behaves the same
                         // through PUT /{class}/join as through
                         // PUT /{class}/{id}. GH-1950.
@@ -370,6 +374,7 @@ final class RouteJoining extends FOGBase
                         );
                         RouteEntityWrite::_assertTaskTypeOf($c, $classname);
                         RouteEntityWrite::_assertFirmwarePolicyOf($c, $classname, $policyBefore);
+                        RouteEntityWrite::_assertNodeComplete($c);
                         self::_applyJoiningAssociations(
                             $c,
                             $classname,
