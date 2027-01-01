@@ -77,6 +77,7 @@ class ImageStoreManagement extends FOGPage
             _('Image Stores'),
             '<p>'
             . _('FOG finds the image stores by itself. Storage nodes that use one folder, such as a share of a NAS, lead to one store.')
+            . ' ' . _('To add a store, add a storage node or a storage pool. A store leaves this list when no storage node leads to it. Its files stay.')
             . '</p><div id="imagestores-list">' . self::_list() . '</div>'
         );
         echo Authorization::can('storagenode.edit') ? self::_renameModal() : '';

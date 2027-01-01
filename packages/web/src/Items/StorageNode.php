@@ -91,6 +91,7 @@ class StorageNode extends FOGController
         'snapinpath',
         'sslpath',
         'ip',
+        'replicationIP',
         'webroot',
         'user',
         'pass',
@@ -263,7 +264,13 @@ class StorageNode extends FOGController
         // only with serveHttps = 1 and a pin.
         'acceptUpload' => 'ngmAcceptUpload',
         // 1 marks a NAS or other storage that runs no FOG software (#3257).
-        'isExternal' => 'ngmIsExternal'
+        'isExternal' => 'ngmIsExternal',
+        // The address of this node on a separate network for image copies, one
+        // IP literal. '' uses the normal network (ADR 0076).
+        'replicationIP' => 'ngmReplicationIP',
+        // 1 lets the pull of this node use the normal network when no
+        // connection can be made on the replication network.
+        'replicationFallback' => 'ngmReplicationFallback'
     ];
     /**
      * The required fields.
@@ -488,13 +495,15 @@ class StorageNode extends FOGController
      * asks the nodes, so it runs before any row is locked.
      *
      * @throws \Exception as assertAssignable() and _assertOnlyMaster(); code
-     *                    409 for such a folder or such a store
+     *                    409 for such a folder or such a store; code 400 for
+     *                    a replication address that is refused
      *
      * @return bool|object
      */
     public function save()
     {
         $this->assertAssignable();
+        $this->_settleReplicationAddress();
         // Before the checks that ask the nodes, and for each way to save.
         $this->_assertOnlyMaster();
         $nodeID = (int)$this->get('id');
@@ -1123,6 +1132,110 @@ class StorageNode extends FOGController
         }
 
         return null;
+    }
+    /**
+     * Why this save may not store its replication address (ADR 0076).
+     *
+     * Only a save that changes the address is checked, with the other fields as
+     * that save leaves them. So a node whose stored address is no longer valid
+     * still takes a change of another field, and the installer can move the
+     * records of one machine one at a time.
+     *
+     * Two records with one registered address are one machine, and may share
+     * the address. The message never names the other node: this reads every
+     * node, and the user may not be allowed to see it.
+     *
+     * @throws \PDOException when the nodes cannot be read
+     *
+     * @return string|null The message, or null when the address can be stored.
+     */
+    public function replicationAddressRefusal(): ?string
+    {
+        if (!$this->isDirty('replicationIP') || $this->editUntouched('replicationIP')) {
+            return null;
+        }
+        $address = self::canonicalIP($this->get('replicationIP'));
+        if ('' === $address || $address === self::canonicalIP($this->original['replicationIP'] ?? '')) {
+            return null;
+        }
+        if (!NodeAddress::isFamily(NodeAddress::familyOf($address))) {
+            return _('The replication address must be an IPv4 or IPv6 address, not a hostname');
+        }
+        $refusal = NodeAddress::refusal($address);
+        if ('' !== $refusal) {
+            return $refusal;
+        }
+        $plain = static function ($host): string {
+            return strtolower(self::canonicalIP($host));
+        };
+        // save() keeps the stored address when this edit did not change it.
+        $own = $plain($this->editUntouched('ip') ? $this->original['ip'] : $this->get('ip'));
+        if ($own === $address) {
+            return _('The replication address must not be the address that this storage node is registered with.');
+        }
+        $others = self::$DB->link()->prepare(
+            'SELECT `ngmHostname`, `ngmReplicationIP`, `naAddress` FROM `nfsGroupMembers`'
+            . ' LEFT JOIN `nodeAddresses` ON `naStorageNodeID` = `ngmID` WHERE `ngmID` <> ?'
+        );
+        $others->execute([(int)$this->get('id')]);
+        foreach ($others->fetchAll(\PDO::FETCH_NUM) as $row) {
+            $row = array_map($plain, $row);
+            if ($row[0] !== $own && in_array($address, $row, true)) {
+                return _('Another storage node already uses this address.');
+            }
+        }
+        return null;
+    }
+    /**
+     * Refuses a replication address that replicationAddressRefusal() refuses,
+     * and stores the others in the one spelling of canonicalIP().
+     *
+     * @throws \Exception code 400
+     *
+     * @return void
+     */
+    private function _settleReplicationAddress(): void
+    {
+        $refusal = $this->replicationAddressRefusal();
+        if (null !== $refusal) {
+            throw new \Exception($refusal, HTTPResponseCodes::HTTP_BAD_REQUEST);
+        }
+        if ($this->isDirty('replicationIP') && !$this->editUntouched('replicationIP')) {
+            $this->set('replicationIP', self::canonicalIP($this->get('replicationIP')));
+        }
+    }
+    /**
+     * The replication settings of storage nodes, for a pull (ADR 0076).
+     *
+     * A read of its own: groupMasterRow() and its callers work on a database
+     * that does not have these columns yet. A node whose stored address is not
+     * an IP address has none.
+     *
+     * @param int[] $nodeIDs The nodes.
+     *
+     * @return array node ID => ['ip' => the address or '', 'fallback' => bool];
+     *               [] when the columns are not there or the read fails
+     */
+    public static function replicationSettings(array $nodeIDs): array
+    {
+        if (DatabaseManager::getColumns('nfsGroupMembers', 'ngmReplicationIP') < 1) {
+            return [];
+        }
+        // A query that fails goes to the fault log and gives no rows.
+        $rows = ContentToken::rows(
+            'SELECT `ngmID`, `ngmReplicationIP`, `ngmReplicationFallback` FROM `nfsGroupMembers`'
+            . ' WHERE `ngmID` IN (' . implode(',', array_map('intval', $nodeIDs)) . ')',
+            []
+        );
+        $settings = [];
+        foreach ($rows as $row) {
+            $address = self::canonicalIP($row['ngmReplicationIP']);
+            $settings[(int)$row['ngmID']] = [
+                'ip' => NodeAddress::isFamily(NodeAddress::familyOf($address)) ? $address : '',
+                'fallback' => 1 === (int)$row['ngmReplicationFallback']
+            ];
+        }
+        return $settings;
     }
     /**
      * The storage nodes that the signed-in user may see.

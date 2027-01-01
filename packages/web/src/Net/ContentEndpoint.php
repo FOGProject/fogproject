@@ -625,13 +625,35 @@ class ContentEndpoint extends FOGBase
         return null;
     }
     /**
+     * Whether an address is the replication address of a node (ADR 0076).
+     *
+     * Only for a pull that the node signed with its own key. All nodes know the
+     * shared secret, so with that one the registered address alone tells the
+     * nodes apart.
+     *
+     * @param int    $nodeID the node that signed the request
+     * @param string $source the source address, a valid IP address
+     * @param array  $io     the seams
+     *
+     * @return bool
+     */
+    private static function _isReplicationAddress(int $nodeID, string $source, array $io): bool
+    {
+        $address = trim((string)(($io['rows'](
+            'SELECT `ngmReplicationIP` FROM `nfsGroupMembers` WHERE `ngmID` = :id',
+            [':id' => $nodeID]
+        )[0] ?? [])['ngmReplicationIP'] ?? ''));
+
+        return false !== filter_var($address, FILTER_VALIDATE_IP) && inet_pton($address) === inet_pton($source);
+    }
+    /**
      * Answer one node request: a storage node pulls an image of its group
      * from the group's master (ADR 0046, step 2).
      *
      * The credential is an EC signature of the puller (X-FOG-Node-Sig, ADR
      * 0063), checked with the public key in nodeIdentities, and a source
-     * address that must be the named node's registered address. The signed
-     * text holds the request (op, imageid, nodeid, path, node id) and the
+     * address that must be the named node's registered address, or its
+     * replication address (_isReplicationAddress()). The signed text holds the request (op, imageid, nodeid, path, node id) and the
      * time, which limits replay to MAX_SKEW seconds (see nodeText()). A
      * puller with no enrolled key can still use the old HMAC keyed with
      * FOG_STORAGENODE_MYSQLPASS, on the main server only; a node install
@@ -738,7 +760,8 @@ class ContentEndpoint extends FOGBase
             return self::_text(403, 'forbidden');
         }
         if (!filter_var($source, FILTER_VALIDATE_IP)
-            || inet_pton($registered) !== inet_pton($source)
+            || (inet_pton($registered) !== inet_pton($source)
+            && ($replica || '' === $pem || !self::_isReplicationAddress((int)$id, $source, $io)))
         ) {
             return self::_text(403, 'forbidden');
         }
