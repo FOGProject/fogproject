@@ -230,8 +230,8 @@ check('a refusal keeps the dialog open, with the reason as text',
     [1, 'Uses the <b>WIM</b> file.', 0, false, 0]);
 p.click('#syncpath-addgroup-send');
 check('the next try clears the reason', p.error(), '');
-p.posts[1].cb({status: 500}, {code: 'server.internal', error: 'No database.', instance: 'urn:fog:request:ab12'});
-check('an internal error shows its reference', p.error(), 'No database.\nReference: ab12');
+p.posts[1].cb({status: 500}, {code: 'server.internal', error: 'No database.', instance: 'urn:fog:request:ab12ab12ab12ab12ab12ab12ab12ab12'});
+check('an internal error shows its reference', p.error(), 'No database.\nReference: ab12ab12ab12ab12ab12ab12ab12ab12');
 p.click('#syncpath-addgroup-send');
 p.posts[2].cb({status: 404}, {error: 'No image exists with ID 1'});
 check('the item was deleted: the reason, and the list loads again', [p.error(), p.lists()], ['No image exists with ID 1', 1]);

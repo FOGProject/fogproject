@@ -53,8 +53,8 @@ const open = () => {
 
 let page = open();
 page.ready();
-page.requests[0].answer.reject({ responseJSON: { error: 'Internal <b>&amp;</b>.', code: 'server.internal', instance: 'urn:fog:request:0123abcd' } });
-check('an internal error shows its reference, and its text as it is (#4617)', 'Internal <b>&amp;</b>.\nReference: 0123abcd', page.text());
+page.requests[0].answer.reject({ responseJSON: { error: 'Internal <b>&amp;</b>.', code: 'server.internal', instance: 'urn:fog:request:0123abcd0123abcd0123abcd0123abcd' } });
+check('an internal error shows its reference, and its text as it is (#4617)', 'Internal <b>&amp;</b>.\nReference: 0123abcd0123abcd0123abcd0123abcd', page.text());
 
 page = open();
 page.ready();

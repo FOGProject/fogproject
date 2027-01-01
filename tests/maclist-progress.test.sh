@@ -205,8 +205,8 @@ async function dialog(id, post, success, failure) {
 
     // An internal error: the dialog itself has the reference (#4556).
     p.confirm();
-    p.answer(500, {title: 'x', error: 'Failed.', code: 'server.internal', instance: 'urn:fog:request:0a1b'});
-    page.check(id + ', an internal error: the reason has the reference', 'Failed.\nReference: 0a1b', p.reason());
+    p.answer(500, {title: 'x', error: 'Failed.', code: 'server.internal', instance: 'urn:fog:request:0a1b0a1b0a1b0a1b0a1b0a1b0a1b0a1b'});
+    page.check(id + ', an internal error: the reason has the reference', 'Failed.\nReference: 0a1b0a1b0a1b0a1b0a1b0a1b0a1b0a1b', p.reason());
 
     // The next try works.
     p.toasts.length = 0;

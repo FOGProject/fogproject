@@ -219,8 +219,8 @@ same('an error of the preview is text', [evil, false], [dialog().error, node('#i
 same('and it shows its toast', [{ error: evil }], toasts);
 load();
 open();
-fail(0, { code: 'server.internal', error: 'Quote instance.', detail: 'Quote instance.', instance: 'urn:fog:request:ab12' });
-same('an internal error shows the text for a page and the reference', 'Quote the reference.\nReference: ab12', dialog().error);
+fail(0, { code: 'server.internal', error: 'Quote instance.', detail: 'Quote instance.', instance: 'urn:fog:request:ab12ab12ab12ab12ab12ab12ab12ab12' });
+same('an internal error shows the text for a page and the reference', 'Quote the reference.\nReference: ab12ab12ab12ab12ab12ab12ab12ab12', dialog().error);
 
 load();
 open();

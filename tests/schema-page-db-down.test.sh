@@ -149,10 +149,10 @@ check('a running database stops the checks', timers.length === 0);
 
 // An internal error has a reference, which finds it in the log (#4617).
 ajaxOpts.error({ status: 500, responseJSON: {
-    error: 'Internal.', code: 'server.internal', instance: 'urn:fog:request:0123abcd',
+    error: 'Internal.', code: 'server.internal', instance: 'urn:fog:request:0123abcd0123abcd0123abcd0123abcd',
 } });
 check('an internal error shows its reference',
-    el('#dberror').text() === 'Internal.\nReference: 0123abcd');
+    el('#dberror').text() === 'Internal.\nReference: 0123abcd0123abcd0123abcd0123abcd');
 
 process.exit(failed ? 1 : 0);
 EOF

@@ -986,8 +986,8 @@ const load = async (html, options = {}) => {
   check('with no choice Remove is off', ['0 of 3 selected programs have a package. The others stay.', true], [countText(), p.button(confirmRemove)[0]]);
 
   await openAll([]);
-  p.refuse(pickersOf, 500, 'Internal <b>.', { code: 'server.internal', instance: 'urn:fog:request:0123abcd' });
-  check('an internal error shows its reference (#4617)', 'Internal <b>.\nReference: 0123abcd', hint(11));
+  p.refuse(pickersOf, 500, 'Internal <b>.', { code: 'server.internal', instance: 'urn:fog:request:0123abcd0123abcd0123abcd0123abcd' });
+  check('an internal error shows its reference (#4617)', 'Internal <b>.\nReference: 0123abcd0123abcd0123abcd0123abcd', hint(11));
 
   await openAll([choices(true)]);
   p.$(removeModal).modal('hide');
