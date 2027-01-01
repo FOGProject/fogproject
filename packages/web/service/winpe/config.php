@@ -20,8 +20,9 @@ use FOG\Boot\WinpeConfig;
  * for what it licenses and why the distinction matters.
  *
  * No login: the reply is the web address and TLS pin every tasked host's
- * boot script already prints. The one input is the boot token of a computer
- * with no host record. It is posted, and it only comes back in the reply.
+ * boot script already prints. The inputs are the MAC of the host and the ID
+ * of its task (#4563), or the boot token of a computer with no host record.
+ * They are posted, and they only come back in the reply.
  * See FOG\Boot\WinpeConfig.
  */
 define('FOG_MACHINE_REQUEST', true);

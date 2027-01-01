@@ -58,6 +58,8 @@ final class FileHashFakes
         eval(
             'namespace FOG\\Managers;'
             . 'class FileHashManager {'
+            // The end of a push cycle; this fake holds no row back.
+            . '  public function flushStores() { return true; }'
             . '  public static function storablePath($path): bool {'
             . '    return 1 === preg_match("//u", (string)$path);'
             . '  }'

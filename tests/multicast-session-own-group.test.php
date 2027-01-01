@@ -19,6 +19,7 @@
  */
 
 use FOG\Items\MulticastSession;
+use FOG\Items\User;
 use FOG\Service\MulticastTask;
 
 require __DIR__ . '/lib/fog-test-harness.php';
@@ -157,6 +158,37 @@ try {
 }
 check('require: a retry whose session master has no verified copy is refused (got: ' . $error . ')', false !== strpos($error, 'on master node node6 is not verified (Not Verified)') && false !== strpos($error, 'multicast session'), $fails, $checks);
 check('require: the refused retry writes nothing and cancels nothing', [] === insertedRows('multicastSessions') && [] === $GLOBALS['updates'], $fails, $checks);
+// The user may not see node 6 (#4647): the same refusal without the names,
+// and the names in the fault log. There is no log directory, so that is PHP's.
+$oldUser = FogTestHarness::getStatic('FOGBase', 'FOGUser');
+FogTestHarness::setStatic('FOGBase', 'FOGUser', (new User())->set('id', 2)->set('name', 'limited'));
+FogTestHarness::setStatic('Authorization', '_permCache', [2 => ['task.*']]);
+FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+    'OBJECT_SCOPE_CHECK',
+    static function ($arguments) {
+        if (2 === $arguments['userID'] && 'storagenode' === $arguments['node'] && 6 === $arguments['id']) {
+            $arguments['allowed'] = false;
+        }
+    }
+);
+$log = tempnam(sys_get_temp_dir(), 'msog');
+$oldLog = ini_set('error_log', $log);
+$GLOBALS['mcSessions'] = sessionRows(4);
+$inserts = [];
+$updates = [];
+$hidden = '';
+try {
+    (new PlannedSession(90))->retryHosts([1, 2], 'tester');
+} catch (\Exception $e) {
+    $hidden = $e->getMessage();
+}
+ini_set('error_log', (string)$oldLog);
+FogTestHarness::setStatic('FOGBase', 'FOGUser', $oldUser);
+$logged = (string)file_get_contents($log);
+unlink($log);
+check('require: a retry with a hidden session master names nothing (got: ' . $hidden . ')', 'The image is not verified on the master node of the storage group; the multicast session is refused (policy Require Verified)' === $hidden, $fails, $checks);
+check('require: the fault log has the names (got: ' . $logged . ')', '' !== $error && false !== strpos($logged, $error), $fails, $checks);
+check('require: that refused retry writes nothing and cancels nothing', [] === insertedRows('multicastSessions') && [] === $GLOBALS['updates'], $fails, $checks);
 // Node 6 verified for generation 3: the retry goes ahead.
 $GLOBALS['verifiedRows'] = [6 => 3];
 $GLOBALS['mcSessions'] = sessionRows(4);

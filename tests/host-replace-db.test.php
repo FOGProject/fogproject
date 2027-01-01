@@ -692,12 +692,13 @@ namespace {
     $f = $base();
     $macs = $macsOf($preview($f));
     $body = $request(['action' => 'commit', 'expectmacs' => $macs, 'doimage' => '1'] + $f);
-    $task = $rows('SELECT `taskCreateBy`, `taskStateID`, `taskTypeID`, `taskName` FROM `tasks` WHERE `taskHostID` = 1');
+    $task = $rows('SELECT `taskCreateBy`, `taskStateID`, `taskTypeID`, `taskName`, `taskShutdown` FROM `tasks` WHERE `taskHostID` = 1');
     $t->check(
         '(l) replaced and a deploy task made by the account: ' . $body,
         "#!ok\nDone, with imaging" === $body
         && 1 === count($task) && 'replacer' === $task[0]['taskCreateBy'] && '1' === $task[0]['taskTypeID']
     );
+    $t->check('(l) the task has no shutdown (#4609)', 0 === (int)($task[0]['taskShutdown'] ?? 1));
     $t->check(
         '(l) the task is named Replace Host Deploy - replhost, not AutoRegTask: ' . ($task[0]['taskName'] ?? ''),
         0 === strpos((string)($task[0]['taskName'] ?? ''), 'Replace Host Deploy - replhost ')

@@ -91,6 +91,8 @@ let leaving = false;
 $.pageLoading = () => leaving;
 // As fog.common.js does it.
 $.escapeHtml = str => (str ? String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') : '');
+const common = fs.readFileSync('packages/web/management/js/fog/fog.common.js', 'utf8');
+new Function('$', common.slice(common.indexOf('$.apiErrorText = '), common.indexOf('$.notifyFromAPI = ')))($);
 $.notifyFromAPI = res => { toasts.push(res); };
 // The reloads that keep the message (#3922), also counted in reloads.
 let kept = 0;

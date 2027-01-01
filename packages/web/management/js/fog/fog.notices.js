@@ -84,11 +84,27 @@
       .on('click', onClick);
   }
 
-  // Every text goes in with .text(): a plugin may add a notice.
+  // The line of names: a link for each, and the text after them.
+  function nameLine(notice) {
+    var line = $('<div></div>');
+    notice.names.forEach(function(name, at) {
+      line.append(at ? ', ' : '').append(
+        $('<a class="callout-link fw-bold"></a>').attr('href', name.url).text(name.text)
+      );
+    });
+    if (notice.more) {
+      // A text node: .append() reads a string with markup as HTML.
+      line.append(document.createTextNode(' ' + notice.more));
+    }
+    return line;
+  }
+
+  // Every text goes in as text: a plugin may add a notice.
   function build(notice) {
     var bar = $(BAR),
       body = $('<div class="flex-grow-1 text-break"></div>')
         .append($('<h4></h4>').text(notice.title))
+        .append(notice.names && notice.names.length ? nameLine(notice) : null)
         .append($('<span></span>').text(notice.text)),
       menu = $('<div class="dropdown-menu dropdown-menu-end"></div>')
         .append(menuItem(bar.data('week'), function() {

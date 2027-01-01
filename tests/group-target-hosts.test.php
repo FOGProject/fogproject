@@ -935,7 +935,7 @@ $t->check(
 // --- a group delete that fails after its hosts were deleted (#4520) --------
 
 $noGroup = ['table' => 'groups'];
-$generic = 'An internal error occurred. Quote the reference in instance to the administrator.';
+$generic = 'An internal error occurred. Give the reference to your administrator.';
 $today = [
     'deletemulti' => [406, ['error' => $generic, 'title' => 'Internal error', 'code' => 'server.database']],
     'deletegroup' => [500, ['error' => 'Failed to remove: lab', 'title' => 'Delete Fail']]
@@ -967,6 +967,9 @@ foreach ($cases as list($mode, $andHosts, $fail, $hosts, $note)) {
             'type' => \FOG\Router\Problem::TYPE_BASE . 'server.database', 'status' => 406,
             'detail' => $wanted['error'], 'instance' => $answer['instance'] ?? 'none'
         ];
+    } else {
+        // The cause is in the log, so the text has its reference (#4627).
+        $wanted += ['code' => 'server.internal', 'instance' => $answer['instance'] ?? 'none'];
     }
     ksort($answer);
     ksort($wanted);

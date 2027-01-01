@@ -2970,7 +2970,7 @@ class MulticastSession extends FOGController
         }
         // Under Require Verified the master needs a verified copy (#2429),
         // refused before anything is canceled.
-        DeployPolicy::assertNodeVerified($Image, $StorageNode, true);
+        DeployPolicy::assertSessionVerified($Image, $StorageNode);
         StoragePaths::assertMulticast($Image, (int)$StorageGroup->get('id'));
         // Read before anything is canceled too (#3535).
         $siteID = $this->_retrySite($hostIDs);

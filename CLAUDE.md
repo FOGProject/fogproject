@@ -275,12 +275,12 @@ The ruleset gates a branch, so landing work there is not a plain `git push`:
   rehearsal RED, because the required-context list is the only thing the merge
   queue consults, and the stale baseline it left behind then failed every
   branch that came after it.
-- **the price is two runs per pull request.** The required contexts have to
-  be reported against the merge-group ref as well, so `tests.yml` triggers on
-  both `pull_request` and `merge_group`. The path filter applies to both
-  runs. When pull requests are merged one at a time onto a quiet base — the
-  normal case here — the queue run tests a tree byte-identical to the one the
-  pull request already tested.
+- **the queue does not test a tree twice.** The required contexts have to be
+  reported against the merge-group ref as well, so `tests.yml` triggers on
+  both `pull_request` and `merge_group`. When nothing else merged in between,
+  the queue entry has the tree and the base of the run that passed. Then the
+  queue runs only the documentation tests, and every check still reports. The
+  proof is `tested_by_pr()` in the `changes` job. Without it, everything runs.
 - **a path filter picks the checks that run.** The `changes` job
   in `.github/workflows/tests.yml` reads the diff (the pull request's
   base...head, or the queue entry's base...head) and holds every filter in
@@ -817,7 +817,7 @@ button stand out — pick the one that matches what kind of action it is.
 |---|---|---|
 | Create / Update / Add / commit the card | `btn btn-primary float-end` | **right** |
 | Destructive (Delete, Remove selected, Cancel task) | `btn btn-danger float-start` | **left** |
-| Breaks something that works now (Rotate secret, Apply rules now) | `btn btn-warning float-start` | **left**, after the destructive button. A button of its own, never in a menu |
+| Breaks something that works now, or can overload a server (Rotate secret, Apply rules now, Force start selected) | `btn btn-warning float-start` | **left**, after the destructive button. A button of its own, never in a menu |
 | Acts on the ticked rows of a table (Enable, Approve, Edit selected) | `btn btn-secondary float-start` | **left**, after the amber one |
 | Cancel / dismiss in a modal | `btn btn-outline-secondary float-start` | left |
 | Genuinely different operation (Resume, Pause, Reset token beside its field) | `btn btn-success` / `btn-warning` | per case |

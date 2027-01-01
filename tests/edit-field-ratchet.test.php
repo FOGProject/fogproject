@@ -2176,7 +2176,7 @@ foreach ($classes as $class => $model) {
         // Slice 4b.
         'Group' => ['name', 'description', 'order', 'expectedHosts', 'autoSpeedSplit'],
         'RegProfile' => ['name', 'slug', 'description', 'mask', 'imageID', 'productKey',
-            'deploy', 'enabled', 'manageMenu'],
+            'deploy', 'shutdown', 'enabled', 'manageMenu'],
         'Software' => ['name', 'description', 'backend', 'package', 'version', 'state',
             'source', 'args', 'timeout', 'returnCodes', 'isEnabled', 'stopSnapins', 'cache'],
         // Slice 4c. returnlocal is declared authsource, and the render needs

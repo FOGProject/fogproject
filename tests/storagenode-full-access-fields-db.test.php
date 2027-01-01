@@ -62,7 +62,7 @@ $reset = static function () use ($pdo, $insert, $columns) {
     $pdo->exec('DELETE FROM `auditLog`');
     $insert->execute(array_merge([1], array_values($columns)));
     $insert->execute(
-        array_merge([2], array_values(['ngmMemberName' => 'node2', 'ngmHostname' => '192.0.2.2'] + $columns))
+        array_merge([2], array_values(array_merge($columns, ['ngmMemberName' => 'node2', 'ngmHostname' => '192.0.2.2'])))
     );
 };
 $rows = static function () use ($pdo) {
@@ -91,6 +91,25 @@ $t->check(
     'POST by a limited user is 403, stores nothing and is audited, got ' . $r['status'],
     403 === $r['status'] && $before === $rows() && 1 === $denied()
 );
+// 192.0.2.2 is the address of node 2. Only full access learns that it is used
+// (#4688).
+foreach ([$limited => 403, '*' => 409] as $perms => $status) {
+    foreach (['POST' => 'storagenode', 'PUT' => 'storagenode/1'] as $method => $path) {
+        $body = 'POST' === $method ? ['ip' => '192.0.2.2'] + $new : ['ip' => '192.0.2.2', 'pass' => 'stored'];
+        $r = $call($method, $path, $body, $perms);
+        $t->check(
+            "$method with the address of another node by '$perms' is $status, got " . $r['status'],
+            $status === $r['status'] && $before === $rows()
+        );
+    }
+}
+// Another error in the body does not tell it either.
+foreach (['192.0.2.2', '192.0.2.99'] as $ip) {
+    $r = $call('POST', 'storagenode', ['name' => 'new', 'ip' => $ip], $limited);
+    $t->check("POST of only a name and $ip by a limited user is 400, got " . $r['status'], 400 === $r['status']);
+    $r = $call('PUT', 'storagenode/1', ['ip' => $ip, 'pass' => 'stored', 'tlsPin' => 'x'], $limited);
+    $t->check("PUT of $ip and a field of the server by a limited user is 403, got " . $r['status'], 403 === $r['status']);
+}
 $r = $call('POST', 'storagenode', $new, '*');
 $t->check(
     'POST with full access is stored, got ' . $r['status'] . ' ' . substr($r['body'], 0, 200),
@@ -130,6 +149,18 @@ $t->check(
     'the bulk edit of a path is 403, changes no node and keeps its audit row, got ' . $r['status'],
     403 === $r['status'] && $before === $rows() && 1 === $denied()
 );
+// The access answer goes before the one for an empty setting (#4571).
+$reset();
+$before = $rows();
+$r = $call('PUT', 'storagenode/1', ['path' => '/other', 'ftppath' => ''], $limited);
+$t->check(
+    'a refused path beside an emptied setting is 403 and audited, got ' . $r['status'],
+    403 === $r['status'] && $before === $rows() && 1 === $denied()
+);
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmPass` = '' WHERE `ngmID` = 1");
+$r = $call('PUT', 'storagenode/1', ['description' => 'x'], $limited);
+$t->check('a limited user cannot repair a broken node: 403, got ' . $r['status'], 403 === $r['status']);
+$reset();
 $free = [
     'name' => 'renamed', 'description' => 'text', 'bandwidth' => 5, 'maxClients' => 3,
     'isEnabled' => 0, 'isGraphEnabled' => 0

@@ -1156,7 +1156,7 @@ foreach ([
     $pdo->exec('DROP TRIGGER `iec_no`');
     $t->check(
         "$what is not stored: the change fails with no detail: " . json_encode($got),
-        '500 An internal error occurred. Quote the reference in instance to the administrator.' === $got
+        '500 An internal error occurred. Give the reference to your administrator.' === $got
     );
     $t->check("$what is not stored: nothing is changed", $before === $world());
     $t->check("$what is not stored: the next change works", is_array($change('wim', $token)));

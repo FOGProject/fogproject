@@ -163,13 +163,14 @@ abstract class BootMenuBase extends FOGBase
      *
      * The primary MAC, or else the first additional one. Only a MAC that
      * service/hostinfo.php and the check-in accept: approved, not ignored for
-     * imaging, and not in the pending MAC filter.
+     * imaging, and not in the pending MAC filter. The agent's poll gives this
+     * MAC to a WinPE that the agent stages (Agent\State, #4563).
      *
      * @param Host $Host the host
      *
      * @return string the MAC, or '' when the host has none to use
      */
-    protected static function taskMac(Host $Host)
+    public static function taskMac(Host $Host)
     {
         $Mac = $Host->get('mac');
         $mac = (string)$Mac;
@@ -222,8 +223,8 @@ abstract class BootMenuBase extends FOGBase
     /**
      * The renderer for a task-specific WinPE boot, when supported.
      *
-     * Its arguments are bool $verificationPending = false and, for a task
-     * with no host, string $token = '' (IpxeBootMenu, #3576).
+     * Its arguments are bool $verificationPending = false and array $post =
+     * [], the fields that name the task to WinPE (IpxeBootMenu).
      *
      * @return callable|null
      */
@@ -287,13 +288,15 @@ abstract class BootMenuBase extends FOGBase
         if ('' !== $reason) {
             return $reason;
         }
-        // The host, the task and the image.
+        // The host, the task and the image. Then the MAC by which WinPE asks
+        // for the task: by its network cards it could get the task of another
+        // host (#4563).
         return ImagingEngine::hostTaskRefusal(
             $Task,
             $TaskType,
             $Image,
             self::$Host
-        );
+        ) ?: self::_taskMacRefusal(self::$Host);
     }
 
     /**
@@ -463,7 +466,11 @@ abstract class BootMenuBase extends FOGBase
                         true,
                         (string)self::$Host->get('name')
                     );
-                    $winpe();
+                    // The host and the task that this boot is for (#4563).
+                    $winpe(false, [
+                        WinpeConfig::MAC_FIELD => strtolower(self::taskMac(self::$Host)),
+                        WinpeConfig::TASK_FIELD => (string)(int)$Task->get('id'),
+                    ]);
                     return;
                 }
             }

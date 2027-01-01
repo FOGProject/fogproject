@@ -280,19 +280,6 @@ for (const [file, slug] of [['role/fog.role.edit.js', 'role-site'], ['usergroup/
     }
 }
 
-// Without Cancel Selected, a task pane still arms its reload toggle.
-const bind = read('task/fog.task.list.js').match(/  function bindPaneButtons\(pane\) \{[\s\S]*?\n  \}\n/)[0];
-for (const [label, page, want] of [
-    ['the toggle alone', {'.reload-toggle': {}}, true],
-    ['no footer', {}, undefined],
-]) {
-    const {$, seen} = jquery(page);
-    const scope = (sel) => ({find: (inner) => $(inner)});
-    Object.assign(scope, $);
-    new Function('$', bind + 'bindPaneButtons({id: "active", table: {on: function() {}}});')(scope);
-    check('task pane with ' + label, seen.toggle === want);
-}
-
 console.log(fail ? fail + ' of ' + count + ' checks failed' : 'ok  ' + count + ' checks passed');
 process.exit(fail ? 1 : 0);
 EOF

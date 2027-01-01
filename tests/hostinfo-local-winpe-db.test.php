@@ -556,11 +556,11 @@ foreach ([
 // --- a second deploy in one boot (#3148) ---------------------------------------
 $reset(TaskType::DEPLOY, 2);
 $report = ReportToken::forTask(new Task(9), true);
-$content = static function () use ($pdo, $request, $report): array {
+$content = static function (array $more = []) use ($pdo, $request, $report): array {
     // Each request uses up the host token.
     $pdo->prepare('UPDATE hosts SET hostInfoKey = ?, hostInfoLock = 1, hostInfoLockTime = ?')
         ->execute([hash('sha256', HOSTTOKEN), time()]);
-    $reply = $request(['mac' => MAC, 'hosttoken' => HOSTTOKEN, 'taskinfo' => '1', 'content' => '1',
+    $reply = $request($more + ['mac' => MAC, 'hosttoken' => HOSTTOKEN, 'taskinfo' => '1', 'content' => '1',
         'firmwarecontent' => '1', 'fogreporttoken' => $report]);
     return [$reply['status'], 1 === preg_match("/export fogcontenttoken='[^']+'/", $reply['body'])];
 };
@@ -577,5 +577,22 @@ FirmwareObservation::prepare(9, 1, $report);
 $t->check('the next deploy in that boot gets none before its own admission', [409, false] === $content());
 $admit();
 $t->check('and gets it after that', [200, true] === $content());
+// A second active deploy of the host sorts first (#4587).
+$pdo->exec(
+    'INSERT INTO tasks (taskID, taskName, taskHostID, taskImageID, taskTypeID, taskStateID, taskNFSGroupID, '
+    . "taskNFSMemberID) VALUES (12, 'a', 1, 2, 1, $progress, 1, 1)"
+);
+$second = static function () use ($pdo): array {
+    return (array)$pdo->query('SELECT * FROM tasks WHERE taskID = 12')->fetch(\PDO::FETCH_ASSOC);
+};
+$other = $second();
+foreach (['no number' => [], 'its number' => ['taskid' => '9']] as $label => $more) {
+    $got = $content($more);
+    $t->check("two deploys, $label: the content of the task of the token " . json_encode($got), [200, true] === $got);
+}
+$before = $task();
+$got = $content(['taskid' => '12']);
+$t->check('the number of one task and the token of the other: 409 ' . json_encode($got), [409, false] === $got);
+$t->check('no answer changes the second task, and the 409 changes none', $other === $second() && $before === $task());
 
 $t->finish();
