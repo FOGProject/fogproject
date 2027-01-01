@@ -67,7 +67,7 @@ foreach ([
         . "(1, 'Deploy', 'i', 'type=down', 'fog', 'both'), (2, 'Capture', 'i', 'type=up', 'fog', 'host'), "
         . "(8, 'Multi-Cast', 'i', 'type=down mc=yes', 'fog', 'both'), (10, 'Inventory', 'i', 'mode=inventory', 'fog', 'both'), "
         . "(12, 'All Snapins', 'i', '', 'fog', 'both'), (13, 'Single Snapin', 'i', '', 'fog', 'both'), "
-        . "(18, 'Fast Wipe', 'i', 'mode=wipe wipemode=fast', 'fog', 'both'), (30, 'Firmware Update', 'i', 'mode=fwupdate', 'fog', 'both')",
+        . "(14, 'Wake-Up', 'i', '', 'fog', 'both'), (18, 'Fast Wipe', 'i', 'mode=wipe wipemode=fast', 'fog', 'both'), (30, 'Firmware Update', 'i', 'mode=fwupdate', 'fog', 'both')",
     "INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageOSID`, `imageTypeID`, `imagePartitionTypeID`, `imageEnabled`) VALUES (950, 'red', 'red', 1, 1, 1, '1')",
     "INSERT INTO `hosts` (`hostID`, `hostName`, `hostImage`, `hostPending`) VALUES (911, 'one', 950, '0')",
     "INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (911, '00:11:22:33:44:01', '1')",
@@ -138,6 +138,7 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
             'a queued snapin task' => [[12, 1]],
             'a checked-in snapin task' => [[13, 2]],
             'a running snapin task' => [[12, 3]],
+            'a running wake-up' => [[14, 3]],
         ] as $what => $rows) {
             $seed($rows);
             $r = $start($base, $type);
@@ -145,6 +146,30 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
             $t->check("$base: a $new replaces $what, got " . $tasks() . ": {$r['status']} {$r['body']}", $r['status'] < 300 && $want === $tasks());
         }
     }
+    // A `type` in the request does not hide the running task.
+    $seed([[18, 3]]);
+    $before = $world();
+    $r = wsafeRequest(__FILE__, $db, 'POST', "$base/host/911/task?type=up", (string)json_encode(['taskTypeID' => 1, 'wol' => 0]));
+    $t->check("$base: ?type=up and a running wipe: {$r['status']} {$r['body']}", 400 === $r['status'] && $inTheWay === $error($r));
+    $t->check("$base: ?type=up and a running wipe: nothing is written, got " . $tasks(), $before === $world());
+
+    // The waiting wipe starts after the first check, before the cancel.
+    $seed([[18, 1]]);
+    $r = apiRouteRun(
+        __FILE__,
+        'POST',
+        "$base/host/911/task",
+        (string)json_encode(['taskTypeID' => 1, 'wol' => 0]),
+        true,
+        [
+            'SNAP_RACE_MATCH' => '/FROM `imageGroupAssoc`/',
+            'SNAP_RACE_SQL' => 'UPDATE `tasks` SET `taskStateID` = 3 WHERE `taskTypeID` = 18',
+            'SNAP_RACE_OWN_CONN' => '1'
+        ] + wsafeEnv($db, [])
+    );
+    $t->check("$base: a wipe that starts meanwhile: {$r['status']} {$r['body']}", 400 === $r['status'] && $inTheWay === $error($r));
+    $t->check("$base: a wipe that starts meanwhile goes on, got " . $tasks(), '18:3' === $tasks());
+
     // Only an imaging task is refused.
     $seed([[18, 3]]);
     $r = $start($base, 10);

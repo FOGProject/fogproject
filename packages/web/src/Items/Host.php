@@ -1260,10 +1260,17 @@ class Host extends FOGController
      */
     private function _runningFosTask(): ?Task
     {
-        foreach ($this->activeTaskIDs() as $id) {
+        // Not activeTaskIDs(): a `type` in the request narrows that list.
+        $ids = (array)Route::getIds(
+            'task',
+            [
+                'hostID' => $this->get('id'),
+                'stateID' => self::getProgressState()
+            ]
+        );
+        foreach ($ids as $id) {
             $Task = new Task($id);
-            if (self::getProgressState() == $Task->get('stateID')
-                && !$Task->isSnapinTasking()
+            if (!$Task->isSnapinTasking()
                 && TaskType::WAKE_UP !== (int)$Task->get('typeID')
             ) {
                 return $Task;
@@ -2464,6 +2471,10 @@ class Host extends FOGController
                         return $Session;
                     }
                 );
+            }
+            // It can have started since the check above (#4696).
+            if ($staleTask && $this->_runningFosTask()) {
+                throw new DeployRefused(_('Host is already a member of an active task'));
             }
             // A Deploy starts clean; a capture does only when asked to. Cancel
             // the snapins an earlier task left queued, and drop the cached job
