@@ -365,8 +365,8 @@ class StorageGroup extends FOGController
      * DeployRefused, so the API answers 400 (#4704).
      *
      * The pick itself keeps the plain exception: the boot and check-in paths
-     * catch DeployRefused for the deploy policy only. A server fault is not a
-     * plain exception and passes through.
+     * catch DeployRefused for the deploy policy only. A server fault passes
+     * through: it is not a plain exception, or its text is a database error.
      *
      * @param StorageGroup $group The group.
      *
@@ -380,7 +380,9 @@ class StorageGroup extends FOGController
             return $group->getMasterStorageNode();
         } catch (\Exception $e) {
             // class-name consumer: compared with a built-in class.
-            if ('Exception' !== get_class($e)) {
+            if ('Exception' !== get_class($e)
+                || false !== strpos($e->getMessage(), 'SQLSTATE')
+            ) {
                 throw $e;
             }
             throw new DeployRefused($e->getMessage(), (int)$e->getCode(), $e);

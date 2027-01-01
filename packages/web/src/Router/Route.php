@@ -15109,6 +15109,8 @@ class Route extends FOGBase
             self::_sendCaught($e);
             return;
         }
+        // A failed read can look like a refusal: no hosts, no image (#4704).
+        $failedQueries = PDODB::$failedQueries;
         try {
             $deploySnapins = false;
             $snapinAbortOnFailure = false;
@@ -15216,9 +15218,18 @@ class Route extends FOGBase
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         } catch (ImageProtected | DeployRefused $e) {
-            // The image may not be captured, or the policy Require Verified
-            // refuses the deploy. Nothing was created. Only a group gets
-            // here: Host::createImagePackage() sends its own 400.
+            // The image may not be captured, or the task is refused. Nothing
+            // was created. Only a group gets here:
+            // Host::createImagePackage() sends its own 400.
+            // A query that failed meanwhile makes the reason doubtful: that
+            // is a server fault, answered as the last catch does (#4704).
+            if ($failedQueries !== PDODB::$failedQueries) {
+                Problem::logInternal($e, 'task create');
+                self::setErrorMessage(
+                    $e->getMessage(),
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                );
+            }
             self::setErrorMessage(
                 $e->getMessage(),
                 HTTPResponseCodes::HTTP_BAD_REQUEST

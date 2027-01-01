@@ -29,6 +29,15 @@ if ('1' === (string)getenv('SNAP_CHILD')) {
         if ('' === $hook) {
             return;
         }
+        if ('node' === $hook) {
+            FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+                'MASTER_STORAGE_NODE',
+                static function () {
+                    throw new \Exception('SQLSTATE[HY000]: secret_column');
+                }
+            );
+            return;
+        }
         FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
             'HOST_NEW_SETTINGS',
             static function ($args) use ($hook) {
@@ -71,6 +80,13 @@ $pdo->exec("INSERT INTO `snapins` (`sID`, `sName`, `sEnabled`) VALUES (6, 's6', 
 
 // Puts the world back, then runs the statements of the case.
 $reset = static function (array $before) use ($pdo) {
+    // A case renames a table away to make its read fail.
+    foreach (['images', 'groupMembers'] as $table) {
+        if ($pdo->query("SHOW TABLES LIKE '{$table}Gone'")->fetchColumn()) {
+            $pdo->exec("DROP VIEW IF EXISTS `$table`");
+            $pdo->exec("RENAME TABLE `{$table}Gone` TO `$table`");
+        }
+    }
     foreach ([
         'tasks', 'snapinTasks', 'snapinJobs', 'multicastSessions', 'multicastSessionsAssoc',
         'images', 'imageGroupAssoc', 'nfsGroupMembers'
@@ -131,6 +147,15 @@ $refusals = [
         1, 8, [], 'Image is not replicated to this storage group', 'move'
     ],
 ];
+// The read of the image fails, and no other: the host count of the group also
+// joins `images`, and does not read imageEnabled.
+$columns = [];
+foreach ($pdo->query('SHOW COLUMNS FROM `images`')->fetchAll(\PDO::FETCH_COLUMN) as $column) {
+    $columns[] = 'imageEnabled' === $column
+        ? '`imageID` + 18446744073709551615 AS `imageEnabled`'
+        : "`$column`";
+}
+$brokenImages = 'CREATE ALGORITHM = MERGE VIEW `images` AS SELECT ' . implode(', ', $columns) . ' FROM `imagesGone`';
 // name => [task type, statements, TARGET_HOOK]
 $faults = [
     'the task rows are refused' => [
@@ -142,6 +167,10 @@ $faults = [
         ''
     ],
     'a database error in the choice of a target' => [8, [], 'fault'],
+    // Each of these reads looks like a refusal when it fails.
+    'a failed image read' => [1, ['RENAME TABLE `images` TO `imagesGone`', $brokenImages], ''],
+    'a failed member read' => [1, ['RENAME TABLE `groupMembers` TO `groupMembersGone`'], ''],
+    'a database error from a master node listener' => [1, [], 'node'],
 ];
 $post = static function ($prefix, $group, $type, $hook) use ($db) {
     return wsafeRequest(
@@ -173,7 +202,12 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
             "$prefix, $name: 500 (got " . $r['status'] . ' ' . substr($r['body'], 0, 300) . ')',
             500 === $r['status']
         );
-        $t->check("$prefix, $name: no SQL in the answer", false === strpos($r['body'], 'secret_column'));
+        $t->check(
+            "$prefix, $name: the general text, no SQL: " . substr($r['body'], 0, 400),
+            0 === strpos((string)(json_decode($r['body'], true)['code'] ?? ''), 'server.')
+            && false === strpos($r['body'], 'SQLSTATE')
+            && false === strpos($r['body'], 'secret_column')
+        );
     }
     $reset([]);
     $r = $post($prefix, 1, 1, '');
