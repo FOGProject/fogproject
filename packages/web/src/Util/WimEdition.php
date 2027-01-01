@@ -143,9 +143,13 @@ class WimEdition extends FOGBase
      */
     public static function filesRefusal($Image): string
     {
-        return sprintf(
-            _('Image %s uses the WIM file of another image, so only a unicast deploy can use it.'),
-            (string)$Image->get('name')
+        return DeployPolicy::scopedText(
+            sprintf(
+                _('Image %s uses the WIM file of another image, so only a unicast deploy can use it.'),
+                (string)$Image->get('name')
+            ),
+            _('The image uses the WIM file of another image, so only a unicast deploy can use it.'),
+            ['image' => (int)$Image->get('id')]
         );
     }
     /**

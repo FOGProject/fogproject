@@ -1494,7 +1494,7 @@ class Group extends FOGController
         foreach ($found as $groupID => $suggestion) {
             $entry = [
                 'groupID' => (int)$groupID,
-                'group' => (string)$buckets[$groupID]['group']->get('name'),
+                'group' => self::_shownGroupName($buckets[$groupID]['group']),
                 'hosts' => [],
                 // one, average and last in seconds, or null (#2469).
                 'predicted' => $suggestion['predicted']
@@ -1529,6 +1529,27 @@ class Group extends FOGController
         );
     }
     /**
+     * The name of a storage group for the user who gets a refusal (#4673).
+     *
+     * A user who may not see the group gets its ID, which keeps two hidden
+     * groups apart. The name goes to the fault log.
+     *
+     * @param object $StorageGroup The storage group.
+     *
+     * @return string
+     */
+    private static function _shownGroupName($StorageGroup): string
+    {
+        $id = (int)$StorageGroup->get('id');
+        $name = (string)$StorageGroup->get('name');
+        if (Authorization::objectInScope('storagegroup', $id)) {
+            return $name;
+        }
+        $unnamed = sprintf(_('Storage group %d'), $id);
+        self::logFault("$unnamed: $name");
+        return $unnamed;
+    }
+    /**
      * The groups and host counts of a set of buckets, as a list and as text.
      *
      * @param array $buckets The result of _multicastBuckets().
@@ -1540,7 +1561,7 @@ class Group extends FOGController
         $parts = [];
         $list = [];
         foreach ($buckets as $groupID => $bucket) {
-            $name = (string)$bucket['group']->get('name');
+            $name = self::_shownGroupName($bucket['group']);
             $count = count($bucket['hostIDs']);
             $list[] = [
                 'groupID' => (int)$groupID,

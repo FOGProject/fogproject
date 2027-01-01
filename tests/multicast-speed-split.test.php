@@ -270,6 +270,14 @@ check('nothing is canceled', [] === $GLOBALS['updates'], $fails, $checks);
 $buckets = $e instanceof MulticastSpeedSplitSuggested ? $e->getBuckets() : [];
 $b0 = $buckets[0] ?? ['groupID' => 0, 'group' => '', 'hosts' => []];
 check('one bucket, its group named', 1 === count($buckets) && 'Building 1' === $b0['group'] && 3 === $b0['groupID'], $fails, $checks);
+// #4673: a user who may not see the storage group gets its number only.
+$hooks = FogTestHarness::getStatic('FOGBase', 'HookManager');
+$hooks->register('OBJECT_SCOPE_CHECK', static function ($arguments) {
+    $arguments['allowed'] = 'storagegroup' !== $arguments['node'];
+});
+$hidden = speedDeploy([1, 2, 3, 4], 'ask')[1];
+unset($hooks->data['OBJECT_SCOPE_CHECK']);
+check('a hidden storage group has no name', $hidden instanceof MulticastSpeedSplitSuggested && ['Storage group 3'] === array_column($hidden->getBuckets(), 'group'), $fails, $checks);
 $hosts = $b0['hosts'];
 check('each host by id and name', [1, 2, 3, 4] === array_column($hosts, 'id') && ['host1', 'host2', 'host3', 'host4'] === array_column($hosts, 'name'), $fails, $checks);
 check('the medians, failing and slow flags', 2.4 * GB === ($hosts[2]['median'] ?? 0) && [false, false, true, false] === array_column($hosts, 'slow') && [false, false, false, false] === array_column($hosts, 'failing'), $fails, $checks);
