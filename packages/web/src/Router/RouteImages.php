@@ -20,6 +20,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Exception\DeployRefused;
 use FOG\Items\BootPin;
 use FOG\Items\Image;
 use FOG\Items\StorageNode;
@@ -523,10 +524,10 @@ final class RouteImages extends FOGBase
         return $body;
     }
     /**
-     * Where the files of one image are, where they can go, and the move that
-     * runs now (#3128). It reads the database only.
+     * The post-download scripts assigned to one image (#4608), read or replaced.
      *
-     * @param int $id the image
+     * @param int  $id      the image
+     * @param bool $replace true for the PUT
      *
      * @return array
      */
@@ -558,7 +559,7 @@ final class RouteImages extends FOGBase
             } catch (RouteProblem $error) {
                 // A scope refusal keeps its own code.
                 throw $error;
-            } catch (\RuntimeException $error) {
+            } catch (\RuntimeException | DeployRefused $error) {
                 $status = (int)$error->getCode();
                 $codes = [
                     403 => 'auth.forbidden',
@@ -585,7 +586,10 @@ final class RouteImages extends FOGBase
     }
 
     /**
-     * Returns the storage nodes and the current pool move for an image.
+     * Where the files of one image are, where they can go, and the move that
+     * runs now (#3128). It reads the database only.
+     *
+     * @param int $id the image
      *
      * @return array
      */
