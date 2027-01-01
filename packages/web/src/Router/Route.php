@@ -3154,10 +3154,6 @@ class Route extends FOGBase
     public static function agentEnrollmentDecide($id, $action)
     {
         self::$data = self::_handle(static function () use ($id, $action) {
-            if ('allow-again' === $action && !ApiVersion::typed()) {
-                throw new \RuntimeException('no such enrollment action', 404);
-            }
-
             return RouteAgent::agentEnrollmentDecide($id, $action);
         });
     }

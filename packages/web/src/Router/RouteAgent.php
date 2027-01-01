@@ -832,7 +832,9 @@ final class RouteAgent extends FOGBase
     {
         // Before the scope check: its answer would tell a hidden row from a
         // missing one.
-        if (!in_array((string)$action, ['approve', 'deny', 'allow-again'], true)) {
+        // The unversioned routes are frozen, so allow-again is unknown there.
+        $actions = ApiVersion::typed() ? ['approve', 'deny', 'allow-again'] : ['approve', 'deny'];
+        if (!in_array((string)$action, $actions, true)) {
             throw new RouteProblem(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
                 json_encode(['error' => _('unknown action')])

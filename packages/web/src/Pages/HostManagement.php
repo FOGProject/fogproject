@@ -1597,7 +1597,7 @@ class HostManagement extends FOGPage
             '<p>' . _('Return these enrollments to Pending? Each agent will need approval before FOG issues a certificate.')
                 . '</p><ul id="allowAgainRequests"></ul>',
             self::makeButton('confirmAllowAgain', _('Allow Again'), 'btn btn-primary float-end', 'type="button"')
-                . self::makeButton('cancelAllowAgain', _('Cancel'), 'btn btn-outline-secondary', 'type="button" data-bs-dismiss="modal"'),
+                . self::makeButton('cancelAllowAgain', _('Cancel'), 'btn btn-outline-secondary float-start', 'type="button" data-bs-dismiss="modal"'),
             '',
             'default'
         );
@@ -1637,10 +1637,10 @@ class HostManagement extends FOGPage
         echo '</h4>';
         echo '</div>';
         echo '<div class="card-body">';
-        echo '<nav class="mb-3" aria-label="' . \Initiator::e(_('Enrollment status')) . '">';
+        echo '<nav class="nav nav-tabs mb-3" aria-label="' . \Initiator::e(_('Enrollment status')) . '">';
         foreach (['pending' => _('Pending'), 'denied' => _('Denied')] as $value => $label) {
             $active = $denied === ('denied' === $value);
-            echo '<a class="btn me-2 ' . ($active ? 'btn-primary' : 'btn-outline-secondary')
+            echo '<a class="nav-link' . ($active ? ' active' : '')
                 . '" href="?node=host&amp;sub=pendingAgents&amp;state=' . $value . '"'
                 . ($active ? ' aria-current="page"' : '') . '>' . \Initiator::e($label) . '</a>';
         }

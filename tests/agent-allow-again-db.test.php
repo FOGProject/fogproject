@@ -101,6 +101,8 @@ $pdo->exec('DROP TRIGGER refuse_reopen_audit');
 $t->check('audit failure rolls back the state and the version', $row()['aeState'] === 'denied' && $version() === $oldVersion);
 
 RouteRequest::useBody((object)['decisionVersion' => $oldVersion]);
+// As the router does for /api/v1.
+\FOG\Router\Problem::setStrict(true);
 $action = RouteAgent::agentEnrollmentDecide($id, 'allow-again');
 $t->check('the v1 action returns the native decision response', $action['state'] === 'pending' && $action['id'] === $id);
 $reopened = $row();
