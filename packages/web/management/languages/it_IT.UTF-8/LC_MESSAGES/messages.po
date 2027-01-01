@@ -174,6 +174,10 @@ msgid_plural "%1$d images use the WIM file of image %2$s. Delete them first."
 msgstr[0] ""
 msgstr[1] ""
 
+#, fuzzy, php-format
+msgid "%1$d item(s) deleted permanently. FOG could not delete %2$d item(s). The FOG error log has the cause."
+msgstr "Impossibile leggere il file temporaneo"
+
 #, php-format
 msgid "%1$d large file was compared by size only, because %2$s runs no FOG service."
 msgid_plural "%1$d large files were compared by size only, because %2$s runs no FOG service."
@@ -680,6 +684,18 @@ msgid "%d host outside your sites uses this image."
 msgid_plural "%d hosts outside your sites use this image."
 msgstr[0] "Un host già esiste con questo nome!"
 msgstr[1] "Un host già esiste con questo nome!"
+
+#, fuzzy, php-format
+msgid "%d host was deleted, but the group was not."
+msgid_plural "%d hosts were deleted, but the group was not."
+msgstr[0] "Nessun snapins associato a questo gruppo come master"
+msgstr[1] "Nessun snapins associato a questo gruppo come master"
+
+#, fuzzy, php-format
+msgid "%d host was deleted, but the groups were not."
+msgid_plural "%d hosts were deleted, but the groups were not."
+msgstr[0] "Nessun snapins associato a questo gruppo come master"
+msgstr[1] "Nessun snapins associato a questo gruppo come master"
 
 #, php-format
 msgid "%d host(s) are assigned an image they cannot run"
@@ -1575,6 +1591,10 @@ msgstr "Un'impostazione LDAP esiste già con questo nome!"
 msgid "A MAC address appears more than once for the selected host."
 msgstr ""
 
+#, fuzzy
+msgid "A MAC address could not be stored."
+msgstr "Impossibile leggere il file temporaneo"
+
 msgid "A MAC address for IPv4, a DUID for IPv6, as hex bytes joined by \":\" or \"-\"."
 msgstr ""
 
@@ -2122,6 +2142,10 @@ msgstr ""
 msgid "A part of the folder on this node could not be read"
 msgstr "Impossibile leggere il file temporaneo"
 
+#, fuzzy
+msgid "A part of the work could not be undone, so nothing was saved. The fault log has the details."
+msgstr "Impossibile leggere il file temporaneo"
+
 msgid "A partial update: only the fields sent change. A new URL is checked again by the URL guard. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
 msgstr ""
 
@@ -2311,9 +2335,9 @@ msgstr "L'indirizzo MAC è già in uso da un altro host"
 msgid "A saved MAC address is already in use."
 msgstr "L'indirizzo MAC è già in uso da un altro host"
 
-#, fuzzy
-msgid "A saved image in Recently Deleted cannot be read"
-msgstr "Impossibile raggiungere il file o il percorso"
+#, php-format
+msgid "A saved image in Recently Deleted cannot be read: %s. To end this, open Recently Deleted and delete that entry for good."
+msgstr ""
 
 #, fuzzy
 msgid "A saved plugin relationship is unavailable."
@@ -3451,6 +3475,10 @@ msgstr "Se le credenziali sono corrette"
 msgid "Agent seat removed"
 msgstr "API Utente Token"
 
+#, fuzzy
+msgid "Agent seat removed by an admin"
+msgstr "API Utente Token"
+
 msgid "Agent updates are off, and no host or minimum version needs a release"
 msgstr ""
 
@@ -3826,6 +3854,10 @@ msgid "An administrator must configure agent approval pairing."
 msgstr ""
 
 #, fuzzy
+msgid "An administrator must correct the MAC addresses."
+msgstr "Ultima versione"
+
+#, fuzzy
 msgid "An alias already uses this name."
 msgstr "Un'immagine esiste già con questo nome!"
 
@@ -4016,6 +4048,9 @@ msgstr ""
 #, fuzzy
 msgid "An integer, a string or an object."
 msgstr "Listener deve essere un array o un oggetto"
+
+msgid "An internal error occurred. Give the reference to your administrator."
+msgstr ""
 
 msgid "An internal error occurred. Quote the reference in instance to the administrator."
 msgstr ""
@@ -4401,6 +4436,10 @@ msgstr "Host in sospeso"
 #, fuzzy
 msgid "Approve all matching"
 msgstr "Approva"
+
+#, fuzzy
+msgid "Approve for this host"
+msgstr "Approvare MAC selezionati"
 
 msgid "Approve or deny an agent enrollment"
 msgstr ""
@@ -6523,6 +6562,9 @@ msgstr ""
 msgid "Compare the pin with the node, then confirm it."
 msgstr ""
 
+msgid "Compare the values, and select the host only if it is the right one. FOG shows only the hosts that you can reach. If the right host is not here, ask a person who can reach all hosts."
+msgstr ""
+
 msgid "Compare this pin with \"TLS pin for remote FOG servers\" on the Certificates page of the source server. Type the pin from the source below."
 msgstr ""
 
@@ -7983,6 +8025,10 @@ msgstr "Cancellare i file"
 #, fuzzy
 msgid "Delete MAC Listings"
 msgstr "Elimina gli host all'interno"
+
+#, fuzzy
+msgid "Delete Partly Done"
+msgstr "Versione client"
 
 msgid "Delete Success"
 msgstr "Eliminato con successo"
@@ -9573,6 +9619,13 @@ msgstr ""
 msgid "FOG cannot tell whether this is one folder or a copy. Check that both disks are mounted."
 msgstr ""
 
+#, fuzzy
+msgid "FOG cannot tell which host this computer is."
+msgstr "Impossibile leggere il file tmp."
+
+msgid "FOG cannot tell which host this computer is. Compare the values, and select the host."
+msgstr ""
+
 msgid "FOG cannot tell which upload is the new capture. It keeps the previous image. Cancel this task and create a new one."
 msgstr ""
 
@@ -9622,6 +9675,9 @@ msgstr ""
 
 #, php-format
 msgid "FOG could not check whether two storage groups use one image store: %s"
+msgstr ""
+
+msgid "FOG could not check which hosts have these MAC addresses. Please try again."
 msgstr ""
 
 #, php-format
@@ -9818,6 +9874,9 @@ msgstr "Non ci sono snapins su questo server"
 msgid "FOG has no filesystem UUID for this pool. Remove this pool, and add it again."
 msgstr ""
 
+msgid "FOG has no host for this computer. Correct the MAC addresses of its host, or register the computer."
+msgstr ""
+
 msgid "FOG has no network settings for this server. Re-run the installer."
 msgstr ""
 
@@ -9942,6 +10001,10 @@ msgstr ""
 msgid "FOG sends all email through this command. It is sendmail_path in php.ini. Change it there."
 msgstr ""
 
+#, php-format
+msgid "FOG sent the boot files at %s. FOS has not reported back."
+msgstr ""
+
 msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
 msgstr ""
 
@@ -9964,6 +10027,10 @@ msgstr ""
 
 msgid "FOG shows no command for this folder. It belongs to another account, and FOG cannot see what is in it. Use a new or empty folder."
 msgstr ""
+
+#, fuzzy
+msgid "FOG shows only the hosts that you can reach."
+msgstr "Un host già esiste con questo nome!"
 
 msgid "FOG signs in to the node and checks the folder. The folder must be there, and the storage account must own it. FOG reads the filesystem UUID itself. The new pool is on, and it is not the default, except the folder of the node when the node has no default. Run the FOG installer on the node to export the folder. Needs full access: a user, and the scopes of a token, that hold `*`."
 msgstr ""
@@ -10559,6 +10626,9 @@ msgstr "Trovare tutte le immagini associate"
 msgid "Finding any snapins associated"
 msgstr "Individuazione di eventuali snaps associati"
 
+msgid "Fingerprint of the memory modules"
+msgstr ""
+
 msgid "Finish or cancel the live firmware task before releasing the host."
 msgstr ""
 
@@ -10734,6 +10804,9 @@ msgid "For a network/SMB share use its path, e.g."
 msgstr ""
 
 msgid "For a site that hosts are pinned to by hand, leave the network, prefix, range, router, DNS servers and lease time empty."
+msgstr ""
+
+msgid "For approve: the host of an enrollment that has none because its MAC addresses belong to several hosts. It must be one of these hosts, or the one host that matches now. deny ignores it."
 msgstr ""
 
 msgid "For copies of one directory, enter several addresses with commas between them. If one does not answer, FOG asks the next one."
@@ -11830,6 +11903,14 @@ msgstr ""
 msgid "Host has queued snapins. Let them finish, or cancel them, before a capture."
 msgstr ""
 
+#, fuzzy
+msgid "Host in FOG"
+msgstr "Host AD OU"
+
+#, fuzzy
+msgid "Host in FOG:"
+msgstr "Host AD OU"
+
 msgid "Host is not valid"
 msgstr "Host non è valido"
 
@@ -12053,6 +12134,10 @@ msgstr ""
 
 msgid "ID"
 msgstr "ID"
+
+#, fuzzy, php-format
+msgid "ID %1$s, deleted %2$s"
+msgstr "Questo host esiste già"
 
 #, php-format
 msgid "ID %d"
@@ -13578,6 +13663,10 @@ msgid "Item restored."
 msgstr "Modello stampante"
 
 #, fuzzy
+msgid "Its MAC addresses belong to more than one host."
+msgstr "L'indirizzo MAC è già in uso da un altro host"
+
+#, fuzzy
 msgid "Its files on the storage host, or its record, could not be removed."
 msgstr "Impossibile leggere il file temporaneo"
 
@@ -14686,6 +14775,9 @@ msgstr "Indirizzo MAC"
 msgid "MAC addresses"
 msgstr "Indirizzo MAC"
 
+msgid "MAC also on:"
+msgstr ""
+
 msgid "MAC or DUID"
 msgstr ""
 
@@ -14931,6 +15023,9 @@ msgstr "Maestro Node"
 #, fuzzy
 msgid "Master node"
 msgstr "Maestro Node"
+
+msgid "Matches"
+msgstr ""
 
 msgid "Matches grouped by class. Each other key is a class name that holds its matching rows. A key that a plugin adds with the API_UNISEARCH_RESULTS hook is not described here."
 msgstr ""
@@ -15553,6 +15648,10 @@ msgid "New"
 msgstr "Nuovo"
 
 #, fuzzy
+msgid "New OS on a host that already has an agent"
+msgstr "Nessun host disponibile per task"
+
+#, fuzzy
 msgid "New image"
 msgstr "Immagine"
 
@@ -15958,6 +16057,19 @@ msgstr "Metodo non esiste"
 msgid "No hardware model matches this computer."
 msgstr "Metodo non esiste"
 
+msgid "No host can be offered for this computer. Correct the MAC addresses of its host, or register the computer. FOG then finds the host when the agent asks again."
+msgstr ""
+
+msgid "No host can be offered: no approved host matches, and each MAC address of this computer is pending, belongs to a pending host, or is in the pending MAC filter. Approve or delete the pending host or the pending MAC address. FOG then finds the host when the agent asks again."
+msgstr ""
+
+msgid "No host can be offered: the serial numbers and the UUID of this computer fit several hosts, or another host than its MAC address. Correct the inventory or the MAC address of these hosts. FOG then finds the host when the agent asks again."
+msgstr ""
+
+#, php-format
+msgid "No host can be offered: this computer reported more than %d MAC addresses. Remove the network adapters that it does not need, and enroll the agent again with a new key."
+msgstr ""
+
 #, fuzzy
 msgid "No host can be retried."
 msgstr "Nessun host disponibile per task"
@@ -15970,12 +16082,22 @@ msgid "No host in this group can run Secure Boot enrollment. Every member last r
 msgstr ""
 
 #, fuzzy
+msgid "No host is chosen yet"
+msgstr "Aggiunta host non riuscita!"
+
+msgid "No host is chosen yet. Use \"Select host\" to choose one."
+msgstr ""
+
+#, fuzzy
 msgid "No host is offline."
 msgstr "Aggiunta host non riuscita!"
 
 #, fuzzy
 msgid "No host is targeted by this entry."
 msgstr "Nessun snapins associato a questo gruppo come master"
+
+msgid "No host matches this computer now. FOG makes a pending host for it when the agent asks again. Then approve this request."
+msgstr ""
 
 msgid "No hosts are assigned an image"
 msgstr ""
@@ -17197,6 +17319,10 @@ msgstr ""
 msgid "Nothing was changed. The request does not name the items."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Nothing was deleted. FOG could not delete %d item(s). The FOG error log has the cause."
+msgstr "Impossibile leggere il file temporaneo"
+
 msgid "Nothing was deleted. The items may already be gone."
 msgstr ""
 
@@ -17474,6 +17600,9 @@ msgstr ""
 msgid "One field a request failed on."
 msgstr "immagine aggiornata"
 
+msgid "One host matches this computer now. Compare the values, and select the host if it is the right one."
+msgstr ""
+
 msgid "One is imported. It is the \"Imported root\" row in the table above."
 msgstr ""
 
@@ -17555,6 +17684,9 @@ msgid "Only a host or a group can start a task"
 msgstr ""
 
 msgid "Only a move that failed can start again."
+msgstr ""
+
+msgid "Only a request with the reason identity-conflict can get a host here"
 msgstr ""
 
 msgid "Only a sign-in links an account to a directory."
@@ -17672,6 +17804,10 @@ msgid "Only needed for HTTPS netboot behind a PRIVATE CA, and it costs a 10-25 m
 msgstr ""
 
 msgid "Only the client_credentials grant is supported."
+msgstr ""
+
+#, php-format
+msgid "Only the oldest %s requests are shown. Deny the ones that you do not know to see the rest."
 msgstr ""
 
 msgid "Only the sender can pause an endpoint."
@@ -19540,6 +19676,9 @@ msgstr "Aggiornamento della stampante non è riuscito!"
 msgid "Registration profile updated!"
 msgstr "Controllo accessi"
 
+msgid "Registration stopped: another host has the MAC address of this computer."
+msgstr ""
+
 #, fuzzy
 msgid "Registry value"
 msgstr "Deistruzione fallita"
@@ -19558,6 +19697,10 @@ msgstr ""
 #, php-format
 msgid "Relay: %1$d. Direct: %2$d. Site only: %3$d."
 msgstr ""
+
+#, fuzzy
+msgid "Release Candidate"
+msgstr "Ultima versione"
 
 #, fuzzy
 msgid "Release Reservation"
@@ -19796,6 +19939,10 @@ msgstr ""
 msgid "Removed On"
 msgstr "Rimosso"
 
+#, fuzzy
+msgid "Removed a new host that could not be completed"
+msgstr "Impossibile leggere il file temporaneo"
+
 #. translators: %1$d row count, %2$s group name,
 #. %3$s per-table breakdown
 #, php-format
@@ -19965,6 +20112,10 @@ msgstr "Rimozione fallita"
 
 msgid "Reports"
 msgstr "Rapporti"
+
+#, fuzzy, php-format
+msgid "Request %d"
+msgstr "Creato da"
 
 #, php-format
 msgid "Request %d (%s %s) is %s. It was made %s."
@@ -20225,7 +20376,7 @@ msgid "Restore this version"
 msgstr "Versione client"
 
 #, php-format
-msgid "Restore this version of %s? The script on the storage node is replaced, and any unsaved changes in the editor are lost."
+msgid "Restore this version of %s? The script on the FOG server is replaced, and any unsaved changes in the editor are lost."
 msgstr ""
 
 msgid "Restored"
@@ -21353,6 +21504,10 @@ msgstr "Attività pianificate create con successo"
 msgid "Select at least one storage node."
 msgstr "Attività pianificate create con successo"
 
+#, fuzzy
+msgid "Select host"
+msgstr "Aggiungi stampanti selezionate"
+
 msgid "Select hosts to apply Snapin assignments."
 msgstr ""
 
@@ -21459,6 +21614,10 @@ msgstr "Impossibile creare Host"
 #, fuzzy
 msgid "Select one printer"
 msgstr "Crea nuovo %s"
+
+#, fuzzy
+msgid "Select one request only"
+msgstr "Selezionare un tipo di cron"
 
 #, fuzzy
 msgid "Select one row"
@@ -23916,6 +24075,15 @@ msgstr ""
 msgid "Task completed; the task log row was not written"
 msgstr ""
 
+msgid "Task ended; its end was not announced"
+msgstr ""
+
+msgid "Task ended; the U-Boot files of the host were not removed"
+msgstr ""
+
+msgid "Task ended; the firmware result is not in fosreports.log"
+msgstr ""
+
 #, fuzzy
 msgid "Task failed"
 msgstr "Caricamento non riuscito"
@@ -24426,6 +24594,9 @@ msgid "The LDAP server or the link was removed."
 msgstr "che è vuoto"
 
 msgid "The Location plugin was not installed and active, so no location was converted."
+msgstr ""
+
+msgid "The MAC addresses, the serial numbers and the UUID of this computer do not name this host alone. Correct them on the hosts, and approve the request again."
 msgstr ""
 
 msgid "The MAC is being assigned. Retry in a moment."
@@ -25147,6 +25318,9 @@ msgstr ""
 msgid "The computer is not in Setup Mode"
 msgstr "Metodo non esiste"
 
+msgid "The computer reported no MAC address, so FOG has no host for it. Check its network adapter, and enroll the agent again with a new key."
+msgstr ""
+
 #, fuzzy
 msgid "The computer reported this at the capture."
 msgstr "Interfaccia"
@@ -25193,9 +25367,9 @@ msgstr ""
 msgid "The copy is not there, or its files changed."
 msgstr "Impossibile raggiungere il file o il percorso"
 
-#, fuzzy, php-format
-msgid "The copy of %s in Recently Deleted cannot be read"
-msgstr "Impossibile raggiungere il file o il percorso"
+#, php-format
+msgid "The copy of %s in Recently Deleted cannot be read. To end this, open Recently Deleted and delete that entry for good."
+msgstr ""
 
 #, fuzzy
 msgid "The copy still runs, or the storage node does not say whether it runs."
@@ -25258,6 +25432,17 @@ msgstr "Impossibile leggere il file temporaneo"
 
 #, fuzzy
 msgid "The database could not be read"
+msgstr "Impossibile leggere il file temporaneo"
+
+msgid "The database could not be read, so these shares cannot be turned on or off now. Load the page again."
+msgstr ""
+
+#, fuzzy
+msgid "The database could not be read."
+msgstr "Impossibile leggere il file temporaneo"
+
+#, fuzzy
+msgid "The database could not be read. Nothing was restored."
 msgstr "Impossibile leggere il file temporaneo"
 
 #, fuzzy
@@ -25381,6 +25566,25 @@ msgid "The directory \"%s\" exists and the web server can read it."
 msgstr "L'immagine è protetta e non può essere cancellato"
 
 #, fuzzy
+msgid "The directory server address is not valid."
+msgstr "La funzione non esiste"
+
+#, fuzzy
+msgid "The directory server answered the search with an error."
+msgstr "L'immagine è protetta e non può essere cancellato"
+
+#, fuzzy
+msgid "The directory server did not answer, or it refused the sign-in."
+msgstr "Impossibile leggere il file temporaneo"
+
+#, fuzzy
+msgid "The directory server does not serve the domain of this host."
+msgstr "non è più in esecuzione"
+
+msgid "The directory server is not set in FOG Configuration."
+msgstr ""
+
+#, fuzzy
 msgid "The disabled setting must be 0 or 1."
 msgstr "è stato cancellato"
 
@@ -25449,15 +25653,18 @@ msgstr ""
 msgid "The engine is changed."
 msgstr "immagini"
 
-#, fuzzy
-msgid "The enrollment is no longer pending."
-msgstr "non è più in esecuzione"
+msgid "The enrollment is no longer pending, it has no host, or hostID cannot be selected for it."
+msgstr ""
 
 msgid "The enrollment material is off for this installation, or there is no signing key. So the installer made no platform keys."
 msgstr ""
 
-msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
+msgid "The enrollments of the hosts in the caller's sites that still wait for a decision, without the CSR. One with no host is listed when a host in those sites, and no host outside them, has one of its MAC addresses. A caller with no site limit gets all of them. An identity that is much larger than an agent sends is cut to the fields that name the machine. A usual one is cut too when the identities before it fill the size limit of the list. When many are cut, the last of them have no MAC addresses. Nothing in a row says that its identity is cut. What the Pending Agents page reads."
 msgstr ""
+
+#, fuzzy
+msgid "The error log of the FOG server names the hosts."
+msgstr "Non ci sono snapins su questo server"
 
 msgid "The event id, as in `X-FOG-Delivery`."
 msgstr ""
@@ -26028,6 +26235,10 @@ msgstr "Nessuna Imagine valida definita per questo host"
 
 #, fuzzy
 msgid "The host no longer uses the selected image"
+msgstr "non è più in esecuzione"
+
+#, fuzzy
+msgid "The host of this request no longer exists. Load the page again."
 msgstr "non è più in esecuzione"
 
 #, fuzzy
@@ -26688,6 +26899,9 @@ msgstr ""
 msgid "The key of the source server does not match the confirmed pin."
 msgstr ""
 
+msgid "The key of this agent belongs to another host. Remove the agent from that host first."
+msgstr ""
+
 msgid "The key will be assigned to registered hosts when a"
 msgstr "La chiave verrà assegnata agli host registrati quando una"
 
@@ -26833,6 +27047,10 @@ msgstr ""
 
 msgid "The log files a storage node reports. A node that is offline answers an empty string."
 msgstr ""
+
+#, fuzzy
+msgid "The log of the FOG server has the cause."
+msgstr "Non ci sono snapins su questo server"
 
 msgid "The logical sector size of the disk this image was captured from."
 msgstr ""
@@ -27192,6 +27410,9 @@ msgid "The new files are missing. The folder %1$s can be the only copy. Do not d
 msgstr ""
 
 msgid "The new groups are in no site. You cannot see them until an administrator puts them in a site that you are in."
+msgstr ""
+
+msgid "The new host stays, because FOG could not remove it safely. Check it in the host list."
 msgstr ""
 
 #, fuzzy
@@ -28237,6 +28458,10 @@ msgstr ""
 msgid "The scripts were imported."
 msgstr "Nessun file è stato caricato"
 
+#, fuzzy
+msgid "The search base is not inside the domain of this host."
+msgstr "Nessun compito attivo trovato per Host"
+
 msgid "The seat's OS, such as windows or linux. Empty for a seat that has no OS recorded."
 msgstr ""
 
@@ -28261,6 +28486,9 @@ msgstr "Nessuna Imagine valida definita per questo host"
 #, fuzzy
 msgid "The selected items are removed for good. This cannot be undone."
 msgstr "Impossibile leggere il file temporaneo"
+
+msgid "The selected items go to Deleted Menu Items. You can restore them from there."
+msgstr ""
 
 msgid "The selected items go to Recently Deleted. You can restore them from there."
 msgstr ""
@@ -29272,6 +29500,10 @@ msgstr ""
 msgid "The stored copy of this version is damaged. It cannot be restored."
 msgstr "L'immagine è protetta e non può essere cancellato"
 
+#, fuzzy
+msgid "The stored directory settings of this host cannot be read."
+msgstr "L'immagine è protetta e non può essere cancellato"
+
 msgid "The subnet of the FOG interface is not known."
 msgstr ""
 
@@ -29319,6 +29551,18 @@ msgstr "Impossibile raggiungere il file o il percorso"
 msgid "The task cannot run there, because the computer does not start FOS. Use the boot menu or the USB stick. For HTTPS netboot with a private CA, only the USB stick works, and only when this server has the folder %s. See \"HTTPS netboot with a certificate from a private CA\" below."
 msgstr ""
 
+msgid "The task does not start: the FOG server could not read its database. This computer tries again at its next network boot."
+msgstr ""
+
+msgid "The task does not start: the MAC address of this host is ignored for imaging. Turn off Ignore Imaging for it in FOG, or add another one."
+msgstr ""
+
+msgid "The task does not start: the MAC address of this host waits for approval. Approve it in FOG."
+msgstr ""
+
+msgid "The task does not start: this host has no MAC address that FOG can use. Add one to the host in FOG."
+msgstr ""
+
 #, fuzzy
 msgid "The task is not an imaging task, or its image is not valid."
 msgstr "L'immagine non è abilitato"
@@ -29328,6 +29572,13 @@ msgid "The task this machine started is no longer active."
 msgstr "non è più in esecuzione"
 
 msgid "The task type ids that need an init image."
+msgstr ""
+
+#, fuzzy
+msgid "The task types could not be read, so nothing was saved. Try again."
+msgstr "Impossibile leggere il file temporaneo"
+
+msgid "The task types could not be read, so they cannot be changed now. The role keeps the ones it has. Load the page again."
 msgstr ""
 
 msgid "The tasks made, one entry each. Location names the task when exactly one was made."
@@ -29861,6 +30112,9 @@ msgstr ""
 msgid "This address is outside the subnet of the FOG interface."
 msgstr ""
 
+msgid "This agent can join the computer to a directory, so its MAC addresses must name one host first. Correct the MAC addresses of the hosts. FOG then finds the host when the agent asks again."
+msgstr ""
+
 msgid "This boot cannot prepare firmware verification."
 msgstr ""
 
@@ -29903,6 +30157,10 @@ msgstr "Un host già esiste con questo nome!"
 
 msgid "This client holds too many live tokens. Retry after the time in the Retry-After header."
 msgstr ""
+
+#, fuzzy
+msgid "This computer"
+msgstr "è stato completato"
 
 #, php-format
 msgid "This computer did not report the firmware device %s. This deployment requires it with at least version %s."
@@ -30178,6 +30436,9 @@ msgstr ""
 msgid "This host already has an active task: %1$s (%2$s), created %3$s. Wait for it to end, or cancel it under Tasks, Active Tasks."
 msgstr ""
 
+msgid "This host cannot be selected for the request. The hosts or their MAC addresses can have changed. Open \"Select host\" again."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "This host failed imaging %1$s: %2$s"
 msgstr "Questo host esiste già"
@@ -30214,6 +30475,9 @@ msgid "This host has none of the selected schedules."
 msgstr "non è più in esecuzione"
 
 msgid "This host is Exclusive, so a package it no longer gets is uninstalled."
+msgstr ""
+
+msgid "This host is pending. An approval for this host accepts the host too."
 msgstr ""
 
 #, php-format
@@ -30670,6 +30934,21 @@ msgstr ""
 
 msgid "This releases the account. After that, the next person who signs in with this username can get this account, with its roles. The API tokens of the account stay valid."
 msgstr ""
+
+#, fuzzy
+msgid "This request has a host already"
+msgstr " | Questo non è il nodo master"
+
+#, fuzzy
+msgid "This request has a host now. Load the page again and check it."
+msgstr "Impossibile leggere il file temporaneo"
+
+msgid "This request names another host now. Load the page again and check it."
+msgstr ""
+
+#, fuzzy
+msgid "This request no longer waits. Load the page again."
+msgstr "non è più in esecuzione"
 
 #, fuzzy
 msgid "This reservation does not exist."
@@ -31174,7 +31453,7 @@ msgid "To the top"
 msgstr "Conte CPU"
 
 #, php-format
-msgid "To turn on automatic updates, run %s as root on the FOG server. The channel is stable, patches or beta."
+msgid "To turn on automatic updates, run %s as root on the FOG server. The channel is stable, patches, beta or rc."
 msgstr ""
 
 msgid "Toggle Dropdown"
@@ -31622,6 +31901,10 @@ msgstr "Impossibile aprire il file per la lettura"
 
 #, fuzzy
 msgid "Unable to load this storage node."
+msgstr "Impossibile aprire il file per la lettura"
+
+#, fuzzy
+msgid "Unable to look up the generation of an older kept copy of the image. Nothing was moved."
 msgstr "Impossibile aprire il file per la lettura"
 
 #, fuzzy
@@ -33029,6 +33312,9 @@ msgstr ""
 msgid "What a person reads when the folder overlaps another folder of the same machine. It names the folders only when the user can see both storage nodes. Otherwise null."
 msgstr ""
 
+msgid "What can cause this?"
+msgstr ""
+
 msgid "What is left of the limit, as `\"<name>\";r=<remaining>;t=<seconds until the window resets>`."
 msgstr ""
 
@@ -33901,6 +34187,10 @@ msgstr ""
 msgid "agent"
 msgstr ""
 
+#, fuzzy
+msgid "agent certificate issuance is not configured"
+msgstr "Non ci sono snapins su questo server"
+
 msgid "ago"
 msgstr "fa"
 
@@ -33936,7 +34226,7 @@ msgstr "versione"
 msgid "appear in every user's filter picker"
 msgstr ""
 
-msgid "approve signs the CSR, binds the certificate to the host and takes the host out of pending; deny records the refusal. Either way the agent learns the outcome on its next poll. Audited as agent.enroll."
+msgid "approve signs the CSR, binds the certificate to the host and takes the host out of pending; deny records the refusal. Either way the agent learns the outcome on its next poll. An enrollment with no host needs hostID to be approved. Audited as agent.enroll."
 msgstr ""
 
 #, fuzzy
@@ -34336,6 +34626,9 @@ msgstr "hosts"
 #, fuzzy
 msgid "host no longer exists"
 msgstr "non è più in esecuzione"
+
+msgid "hostID must be the ID of a host"
+msgstr ""
 
 msgid "hosts"
 msgstr "hosts"
@@ -35221,6 +35514,10 @@ msgstr ""
 msgid "the write failed"
 msgstr "Salvataggio del database non riuscito"
 
+#, fuzzy
+msgid "there is no data to write"
+msgstr "Non c'è nulla da replicare"
+
 #, fuzzy, php-format
 msgid "this %s"
 msgstr "è richiesto"
@@ -35508,6 +35805,10 @@ msgstr ""
 #, fuzzy
 #~ msgid "A rule already exists with that type-value pair!"
 #~ msgstr "Esiste già un ruolo con questo nome!"
+
+#, fuzzy
+#~ msgid "A saved image in Recently Deleted cannot be read"
+#~ msgstr "Impossibile raggiungere il file o il percorso"
 
 #, fuzzy
 #~ msgid "A snapin was created."
@@ -37025,9 +37326,17 @@ msgstr ""
 #~ msgid "The capture storage node is not an enabled master node"
 #~ msgstr "Aggiornamento Gruppo di archiviazione fallito"
 
+#, fuzzy, php-format
+#~ msgid "The copy of %s in Recently Deleted cannot be read"
+#~ msgstr "Impossibile raggiungere il file o il percorso"
+
 #, fuzzy
 #~ msgid "The created task."
 #~ msgstr "Impossibile creare un'attività"
+
+#, fuzzy
+#~ msgid "The enrollment is no longer pending."
+#~ msgstr "non è più in esecuzione"
 
 #, fuzzy
 #~ msgid "The firmware model policy is ambiguous."

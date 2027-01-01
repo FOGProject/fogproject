@@ -36,6 +36,10 @@
  *    back to a new account that has the old user ID, or a second time.
  *  - A provider has so many accounts that its copy does not fit, or needs
  *    more memory than a request has, and its delete is refused.
+ *  - The keys of a plugin table cannot be read during a delete. The copy then
+ *    lacks the links, and nobody is told (#4516).
+ *  - The foreign keys cannot be read during a restore. The answer then says
+ *    that the relationship changed, or nothing at all (#4520).
  *  - A user and their provider are restored at the same time. InnoDB ends
  *    one of the two, and it answers 500, or its audit row, history row or
  *    webhook event is written twice.
@@ -164,6 +168,15 @@ function pluginTypesFixtureHooks()
 
 if ('1' === getenv('SNAP_CHILD')) {
     define('FOG_PLUGIN_DIR', (string)getenv('BIN_PLUGIN_DIR'));
+    if ('api' === getenv('BIN_ACTION')) {
+        // The real router, with the fixture plugin (#4516).
+        function apiRouteRigHook()
+        {
+            pluginTypesFixtureHooks();
+        }
+        apiRouteChild();
+        exit;
+    }
     FogTestHarness::boot('recycle-bin-plugin-types');
     apiRouteBindRealDb((string)getenv('SNAP_REAL_DB'));
     FogTestHarness::setStatic('FOGBase', 'FOGCore', new FOGCore());
@@ -231,6 +244,23 @@ if ('1' === getenv('SNAP_CHILD')) {
         $class = '\\FOG\\Plugins\\LDAP\\Items\\' . getenv('BIN_CLASS');
         $result = (new $class((int)getenv('BIN_ID')))->destroy();
         echo json_encode(['destroyed' => false !== $result]);
+        exit;
+    }
+    if (in_array($action, ['pagedelete', 'pagedeletemulti'], true)) {
+        // The page's own handler; the sign-in and CSRF gate is not under test.
+        $page = new class extends \FOG\Pages\StorageNodeManagement {
+            public function __construct()
+            {
+                $this->node = 'storagenode';
+                $this->childClass = 'StorageNode';
+                $this->obj = new \FOG\Items\StorageNode((int)getenv('BIN_ID'));
+            }
+            public static function checkAuthAndCSRF()
+            {
+            }
+        };
+        $GLOBALS['node'] = 'storagenode';
+        'pagedelete' === $action ? $page->delete() : $page->deletemulti();
         exit;
     }
     if ('deletemass' === $action) {
@@ -677,21 +707,24 @@ $delete = static function ($class, $id) use ($call) {
 $restore = static function ($class, $id, array $env = []) use ($call, $entry) {
     return $call('restore', $env, 'remitems[]=' . $entry($class, $id));
 };
-// A restore that meets a rival write. The rival stops when it waits two
-// seconds for a lock, and then it wrote nothing: the restore is right to
-// succeed, but the race did not happen. $rival counts the row of the rival.
-// Without it, delete the restored object and race again.
-$raceRestore = static function ($class, $id, array $env, $rival) use ($restore, $delete, $count) {
-    $tries = 0;
-    do {
+// A restore that meets a rival write in $table. InnoDB keeps the key of a
+// deleted row until its purge, which is late on a busy server. The restore
+// locks that old key, and the rival waits for the lock until it gives up. The
+// copy of the table takes only live rows, so the rival has nothing to wait for
+// (#4598). When the rival still wrote nothing, the answer says nothing about
+// FOG: delete the restored object and race again, and never return that answer.
+$raceRestore = static function ($class, $id, array $env, $table) use ($restore, $delete, $pdo) {
+    for ($try = 1; $try <= 5; $try++) {
+        $pdo->exec("ALTER TABLE `$table` FORCE, ALGORITHM=COPY");
         $r = $restore($class, $id, $env);
-        $lost = 200 === $r['status'] && 0 === $count($rival);
-        if ($lost) {
-            echo "the rival of $class $id wrote nothing, try " . ++$tries . "\n";
-            $delete($class, $id);
+        if (isset($r['headers']['x-snap-raced']) && !isset($r['headers']['x-snap-rival-lost'])) {
+            return $r;
         }
-    } while ($lost && $tries < 5);
-    return $r;
+        echo "the rival of $class $id wrote nothing, try $try\n";
+        $delete($class, $id);
+    }
+    throw new \RuntimeException("The race of $class $id did not happen, so it was not tested. Last answer: "
+        . $r['status'] . ' ' . $r['body']);
 };
 $genericConflict = 'A live record conflicts with this snapshot.';
 $pdo->exec("INSERT INTO sites (siteID,siteName) VALUES (10,'Caller site'),(20,'Other site')");
@@ -758,7 +791,7 @@ $r = $raceRestore('ldap', 850, [
     'SNAP_RACE_MATCH' => '/^INSERT INTO `LDAPServers` /',
     'SNAP_RACE_SQL' => "INSERT INTO LDAPServers (lsID,lsName) VALUES (852,'race-holder')",
     'SNAP_RACE_OWN_CONN' => '1'
-], 'SELECT COUNT(*) FROM LDAPServers WHERE lsID=852');
+], 'LDAPServers');
 $status('#3310: a racing 1062 at the INSERT returns HTTP 409', 409, $r);
 $t->check('#3310: the race preserves the competing row and the unchanged archive',
     ['error' => $genericConflict] === json_decode($r['body'], true) && $beforeRace === $snapshot('ldap', 850)
@@ -787,6 +820,24 @@ $pdo->exec('ALTER TABLE location MODIFY lID INT NOT NULL');
 $pdo->exec('RENAME TABLE location TO missingLocation');
 $status('#3310: missing plugin table gives a conflict', 409, $restore('storagenode', 871));
 $pdo->exec('RENAME TABLE missingLocation TO location');
+// The key itself changed: that is a conflict, with its own text.
+$pdo->exec('ALTER TABLE location DROP FOREIGN KEY fk_location_lStorageNodeID');
+$r = $restore('storagenode', 871);
+$status('#4520: a plugin relationship that really changed refuses the restore', 409, $r);
+$t->check('#4520: and says so',
+    ['error' => 'The plugin relationship in the saved copy has changed.'] === json_decode($r['body'], true));
+$pdo->exec('ALTER TABLE location ADD CONSTRAINT fk_location_lStorageNodeID FOREIGN KEY (lStorageNodeID)'
+    . ' REFERENCES nfsGroupMembers (ngmID) ON DELETE SET NULL');
+// A failed read of the foreign keys is no change of them (#4520).
+$keysMatch = ['SNAP_RACE_MATCH' => '/REFERENTIAL_CONSTRAINTS/'];
+$r = $restore('storagenode', 871, $keysMatch + ['SNAP_RACE_SQL' => 'SELECT * FROM fixture_missing_metadata_table']);
+$status('#4520: a failed read of the foreign keys refuses the restore', 409, $r);
+$t->check('#4520: the answer says that the database could not be read',
+    ['error' => 'The database could not be read. Nothing was restored.'] === json_decode($r['body'], true));
+$t->check('#4520: nothing is restored, and the entry stays',
+    $beforeDrift === $snapshot('storagenode', 871)
+    && 0 === $count('SELECT COUNT(*) FROM nfsGroupMembers WHERE ngmID=871')
+    && 4 === $count('SELECT COUNT(*) FROM location WHERE lStorageNodeID IS NULL'));
 $pdo->exec('DELETE FROM location WHERE lID=874');
 $pdo->exec('UPDATE location SET lStorageNodeID=872 WHERE lID=875');
 $status('#3310: storagenode.create alone cannot restore the node', 403,
@@ -801,6 +852,15 @@ $t->check('#3310: restore points back the Location row that its scope hook hides
 $t->check('#3310: restore leaves deleted and reassigned Location rows alone',
     0 === $count('SELECT COUNT(*) FROM location WHERE lID=874')
     && 1 === $count('SELECT COUNT(*) FROM location WHERE lID=875 AND lStorageNodeID=872'));
+
+// InnoDB ends the restore at that read. It runs again, and works.
+$status('#4520: archive the node again for the deadlock', 200, $delete('storagenode', 871));
+$status('#4520: a deadlock at the read of the foreign keys is tried again', 200, $restore('storagenode', 871, $keysMatch + [
+    'SNAP_RACE_SQL' => "SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO = 1213, MESSAGE_TEXT = 'try restarting transaction'"
+]));
+$t->check('#4520: the second run restores the node and its link',
+    1 === $count('SELECT COUNT(*) FROM nfsGroupMembers WHERE ngmID=871')
+    && 1 === $count('SELECT COUNT(*) FROM location WHERE lID=873 AND lStorageNodeID=871'));
 
 $status('#3310: archive the node again for the metadata fallback', 200, $delete('storagenode', 871));
 $status('#3310: the metadata error skips point-back while the root restores', 200, $restore('storagenode', 871, $metadataFailure));
@@ -823,6 +883,54 @@ $status('#3310: D10 does not extend to composite primary keys', 200, $restore('s
 $t->check('#3310: the unsupported row is not pointed back',
     1 === $count('SELECT COUNT(*) FROM location WHERE lID=873 AND lStorageNodeID IS NULL'));
 
+// A delete that cannot read the keys of the plugin table would keep a copy
+// without its links. It must stop, and nothing may change (#4516).
+$pdo->exec('ALTER TABLE location DROP PRIMARY KEY, DROP COLUMN lPart, ADD PRIMARY KEY (lID)');
+$rowsNow = static function () use ($pdo) {
+    $rows = [];
+    foreach (['nfsGroupMembers', 'location', 'deletedObjects'] as $table) {
+        $rows[$table] = $pdo->query("SELECT * FROM `$table` ORDER BY 1")->fetchAll(\PDO::FETCH_ASSOC);
+    }
+    return $rows;
+};
+$pdo->exec('UPDATE apiTokens SET atScopes=NULL');
+$api = static function ($uri) use ($db, $plugRoot, $metadataFailure) {
+    return wsafeRequest(__FILE__, $db, 'DELETE', $uri, '', [
+        'BIN_ACTION' => 'api',
+        'BIN_PLUGIN_DIR' => $plugRoot,
+        'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER
+    ] + $metadataFailure, false);
+};
+// Each path has a node and a link of its own: a delete that goes on fails there
+// only, and does not make the next path answer 404.
+$nodeID = 880;
+foreach ([
+    'the page, one node' => [500, 'Failed to remove: plugin-keys-own', static function ($id) use ($call, $metadataFailure) {
+        return $call('pagedelete', ['BIN_ID' => (string)$id] + $metadataFailure);
+    }],
+    'the page, selected nodes' => [406, 'server.database', static function ($id) use ($call, $metadataFailure) {
+        return $call('pagedeletemulti', ['BIN_ID' => (string)$id] + $metadataFailure, "remitems[]=$id&remitems[]=872");
+    }],
+    'the unversioned API' => [406, 'server.database', static function ($id) use ($api) {
+        return $api('/fog/storagenode/' . $id);
+    }],
+    'the v1 API' => [500, 'server.database', static function ($id) use ($api) {
+        return $api('/fog/api/v1/storagenode/' . $id);
+    }],
+    'the v2 API' => [500, 'server.database', static function ($id) use ($api) {
+        return $api('/fog/api/v2/storage-nodes/' . $id);
+    }]
+] as $path => list($code, $text, $run)) {
+    $pdo->exec('INSERT INTO nfsGroupMembers (ngmID,ngmMemberName,ngmGroupID,ngmRootPath,ngmFTPPath,ngmHostname,ngmUser) VALUES'
+        . " (" . ++$nodeID . ",'plugin-keys-own$nodeID',870,'/images','/images','node-$nodeID.example.test','fixture')");
+    $pdo->exec("INSERT INTO location (lID,lStorageNodeID) VALUES ($nodeID,$nodeID)");
+    $before = $rowsNow();
+    $r = $run($nodeID);
+    $status("#4516: $path: a failed read of the plugin keys stops the delete", $code, $r);
+    $t->check("#4516: $path: the answer is an error of the server", false !== strpos($r['body'], $text));
+    $t->check("#4516: $path: the node, its links and Recently Deleted are unchanged", $before === $rowsNow());
+}
+
 // MariaDB 11.6+ refuses a locking read of a row that changed after a plain
 // read in the same transaction (error 1020). The scope check of the live LDAP
 // server reads first. A rival then takes the group's global key just before
@@ -837,7 +945,7 @@ $r = $raceRestore('ldapgroup', 890, $createOnly + [
     'SNAP_RACE_MATCH' => '/^SELECT \\* FROM `LDAPGroups` WHERE .* LIMIT 1 FOR UPDATE$/',
     'SNAP_RACE_SQL' => "INSERT INTO LDAPGroups (lgID,lgServerID,lgName,lgGlobal) VALUES (891,895,'race-rival','race-global')",
     'SNAP_RACE_OWN_CONN' => '1'
-], 'SELECT COUNT(*) FROM LDAPGroups WHERE lgID=891');
+], 'LDAPGroups');
 $status('#3310: a key taken after a plain read in the restore answers 409', 409, $r);
 $t->check('#3310: the read-then-lock race keeps the entry and the rival row',
     $entry('ldapgroup', 890) > 0 && 0 === $count('SELECT COUNT(*) FROM LDAPGroups WHERE lgID=890')

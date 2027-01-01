@@ -403,6 +403,8 @@ class DirectoryPlacementIntent extends FOGBase
             try {
                 $destination = (string)(self::_payload($row)['destination']['dn'] ?? '');
             } catch (\RuntimeException $e) {
+                // The request still needs a review, so it stays in the list. Only
+                // the destination text is missing.
                 $destination = '';
             }
             $out[] = ['guid' => self::_uuid($row['dpiGUID']), 'status' => (string)$row['dpiStatus'],

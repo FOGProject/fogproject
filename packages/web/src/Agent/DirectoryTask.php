@@ -157,7 +157,7 @@ class DirectoryTask extends \FOG\Base\FOGBase
      * @param array $observation the agent's observation
      * @param bool  $lock        whether to lock the task rows (inside a claim)
      *
-     * @return array see decision()
+     * @return array see decision(), and unread when nothing could be read
      */
     public static function read(Host $host, array $state, array $observation, $lock = false)
     {
@@ -170,7 +170,7 @@ class DirectoryTask extends \FOG\Base\FOGBase
             $imagingTypes = TaskType::imagingIDs(TaskType::OR_THROW);
             $customSince = array_diff($deployTypes, TaskType::DEPLOYTASKS) ? self::_customSince() : 0;
         } catch (\RuntimeException $e) {
-            return ['status' => 'unknown', 'task_id' => 0];
+            return ['status' => 'unknown', 'task_id' => 0, 'unread' => true];
         }
         $db = self::$DB->link();
         $rows = [];

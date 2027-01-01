@@ -20,6 +20,7 @@ use FOG\Base\FOGBase;
 use FOG\Base\SmbiosIdentity;
 use FOG\Exception\ArchivePreparing;
 use FOG\Exception\DeployRefused;
+use FOG\Exception\MacTie;
 use FOG\Items\Architecture;
 use FOG\Items\BootPin;
 use FOG\Items\HardwareModel;
@@ -841,11 +842,24 @@ class IpxeBootMenu extends BootMenuBase
     /**
      * Initializes the boot menu class
      *
+     * @param MacTie|null $tie the tie that the lookup of the MAC addresses
+     *                         ended in, with no host in self::$Host
+     *
      * @return void
      */
-    public function __construct()
+    public function __construct(?MacTie $tie = null)
     {
         parent::__construct();
+        // Before every other rule, so what follows sees one host or none.
+        $asked = null !== $tie;
+        if ($asked) {
+            $hostID = HostManager::settleMacTie($tie, self::_requestedIdentity(), 'boot');
+            if (0 !== $hostID) {
+                // Null is a new computer: no host, as for an unknown MAC.
+                self::$Host = new Host((int)$hostID);
+                $tie = null;
+            }
+        }
         // Before anything else uses it: the machine has just told us
         // what it is, and this is the only moment FOG ever hears it.
         // Identity first -- the two records below write onto the host.
@@ -853,10 +867,14 @@ class IpxeBootMenu extends BootMenuBase
         // MAC. When it has no such work, the firmware may name a registered
         // computer that uses the same adapter. Nothing is recorded on a
         // temporary host.
-        if (null === self::_maintenanceMode()
+        if (null === $tie
+            && null === self::_maintenanceMode()
             && !(self::$Host->isMaintenanceOnly() && self::$Host->hasMaintenanceWork())
         ) {
-            self::_applySmbiosIdentity();
+            // A tie has already asked the hardware, by its own rules.
+            if (!$asked) {
+                self::_applySmbiosIdentity();
+            }
             if (!self::$Host->isMaintenanceOnly()) {
                 self::_recordHostArch();
                 self::_recordSecureBootState();
@@ -1286,6 +1304,9 @@ class IpxeBootMenu extends BootMenuBase
          * storage-ip is built under the condition.
          */
         $this->_parseMe($Send);
+        if (null !== $tie) {
+            $this->_printMacTie();
+        }
         // The kernel line's web= and fogpin= only (#2906): a storage node that
         // renders this menu over http gives FOS https and the main server's
         // stored pin for the web host. _web, boot-url and fog-ip stay as is.
@@ -1428,8 +1449,11 @@ class IpxeBootMenu extends BootMenuBase
      *    firmware driver again, and would load itself forever. The word
      *    fog-netdriver is the command line of the second iPXE, which has it as
      *    the image <CMDLINE>. imgfree succeeds only when that image exists.
+     *    Else it prints "no such image", and iPXE has no silent test. So the
+     *    line before it says that the message is normal (#4575).
      *  - The image is freed on the good path too: iPXE gives every loaded
-     *    image to the kernel as an initrd.
+     *    image to the kernel as an initrd. With no name, imgfree frees every
+     *    image and prints nothing.
      *  - Never a shim: it loads the file that DHCP named, so it starts
      *    snponly.efi again, forever. ipxe.efi alone loads with Secure Boot on,
      *    because the first shim is still active.
@@ -1447,11 +1471,12 @@ class IpxeBootMenu extends BootMenuBase
             if ('' === $file || !self::_wantsNetworkDriver()) {
                 return false;
             }
-            $lines = ['#!ipxe', 'imgfree <CMDLINE> ||'];
+            $lines = ['#!ipxe', 'imgfree ||'];
             // The firmware driver. Another name is a driver of iPXE.
             if (in_array(self::requestParam('netchip'), ['SNP', 'NII', 'MNP'], true)) {
                 $lines = [
                     '#!ipxe',
+                    'echo A message about a missing image CMDLINE is normal here.',
                     'imgfree <CMDLINE> && goto fognetdriver ||',
                     'isset ${next-server} || goto fognetdriver',
                     'echo Loading ipxe.efi for this hardware model...',
@@ -1981,7 +2006,7 @@ class IpxeBootMenu extends BootMenuBase
     /**
      * Prints the refusal of a deploy by the image deploy policy (#2429)
      *
-     * Says why, for fifteen seconds, then shows the default menu. Unlike
+     * Says why, for fifteen seconds, then shows the default menu. Like
      * _printImageIgnored() it is followed by a return in getTasking(), so no
      * kernel line goes out after it.
      *
@@ -2005,6 +2030,26 @@ class IpxeBootMenu extends BootMenuBase
             false
         );
         $this->printDefault();
+    }
+
+    /**
+     * Tells a computer that FOG cannot tell which host it is (#4506).
+     *
+     * No menu and no task: both could be those of another computer. It then
+     * leaves FOG by the exit type of the server, as the default menu entry
+     * does. Without that, a computer that boots from the network first never
+     * reaches its own disk until an administrator corrects the MACs.
+     *
+     * @return void
+     */
+    private function _printMacTie()
+    {
+        $lines = [];
+        foreach (MacTie::publicText() as $line) {
+            $lines[] = 'echo ' . self::_setSafe($line);
+        }
+        $this->_say('mactie', $lines, 15, false);
+        $this->noMenu();
     }
 
     /**
@@ -4930,7 +4975,7 @@ class IpxeBootMenu extends BootMenuBase
     private function _debugAccess()
     {
         $Send['debugaccess'] = array_merge(
-            $this->_kernelLines("$this->_kernel isdebug=yes"),
+            $this->_kernelLines("$this->_kernel isdebug=yes irqpoll"),
             [$this->_initrdLine(), "boot"]
         );
         $this->_parseMe($Send);
@@ -5489,7 +5534,7 @@ class IpxeBootMenu extends BootMenuBase
                 $image = ClientCapture::draftImage(
                     (string)IpxeForm::param('captureName', ''),
                     (string)IpxeForm::param('captureDescription', ''),
-                    (int)self::requestParam('captureOS', 0),
+                    0,
                     $group,
                     $user
                 );
@@ -5508,7 +5553,9 @@ class IpxeBootMenu extends BootMenuBase
                 ($selection['image'] ? _('Existing image') : _('New image')) . ' ' . $selection['name'],
                 _('Image path') . ' ' . $selection['path'],
                 _('Description') . ' ' . $selection['description'],
-                _('Operating system') . ' ' . (new \FOG\Items\OS($selection['os']))->get('name'),
+                _('Operating system') . ' ' . ($selection['os']
+                    ? (new \FOG\Items\OS($selection['os']))->get('name')
+                    : _('Detect from the selected disk')),
                 _('Image type') . ' ' . (new \FOG\Items\ImageType($selection['type']))->get('name'),
                 _('Storage group') . ' ' . (new StorageGroup($selection['group']))->get('name'),
             ], $token, 'confirm', $selection['image'] ? _('Continue to overwrite confirmation') : _('Start capture'));
@@ -5564,21 +5611,11 @@ class IpxeBootMenu extends BootMenuBase
             'item cancel ' . self::_setSafe(_('Cancel')),
             'choose captureGroup || goto captureleave',
             'iseq ${captureGroup} cancel && goto captureleave ||',
-            'menu ' . self::_setSafe(_('Operating system (required by this FOS version)')),
-        ]);
-        foreach ((array)Route::getList('os', [], 'AND', 'name') as $os) {
-            $lines[] = 'item ' . (int)$os->id . ' ' . self::_setSafe($os->name);
-        }
-        $lines = array_merge($lines, [
-            'item cancel ' . self::_setSafe(_('Cancel')),
-            'choose captureOS || goto captureleave',
-            'iseq ${captureOS} cancel && goto captureleave ||',
         ], $this->_capturePost([
             'param captureMenu prepare',
             'param captureName ${captureName}',
             'isset ${captureDescription} && param captureDescription ${captureDescription} ||',
             'param captureGroup ${captureGroup}',
-            'param captureOS ${captureOS}',
         ]));
         $this->_parseMe(['capturenew' => $this->_captureLeave($lines)]);
     }
@@ -6336,8 +6373,9 @@ class IpxeBootMenu extends BootMenuBase
                     $Send = self::fastmerge(
                         $Send,
                         array_merge(
+                            // irqpoll as every task has it (#4588).
                             $this->_kernelLines(
-                                "$this->_kernel $this->_loglevel $type"
+                                "$this->_kernel $this->_loglevel $type irqpoll"
                             ),
                             [$this->_initrdLine(), 'boot || goto MENU']
                         )
@@ -6776,11 +6814,7 @@ class IpxeBootMenu extends BootMenuBase
             return true;
         }
         $ids = self::_requestedIdentity();
-        $firmware = in_array(
-            strtolower(trim((string)self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))),
-            SmbiosIdentity::MODES,
-            true
-        );
+        $firmware = 'off' !== SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
         // resolveHostBySmbios() never answers a pending host.
         if ($firmware
             && strlen(implode('', $ids))
@@ -8330,6 +8364,10 @@ class IpxeBootMenu extends BootMenuBase
      * When the firmware is silent, ambiguous, or the two agree, nothing
      * happens in any mode -- the MAC fallback is the whole safety net.
      *
+     * MACs that tie between hosts name no host to fall back to. The
+     * constructor settles that first, with HostManager::settleMacTie(), and
+     * `log` then takes a match on a tied host as the answer (#4506).
+     *
      * This runs HERE, on the iPXE boot path, and not in getHostItem(), the
      * chokepoint every caller shares, on purpose. Only iPXE sends these
      * values in the clear: the four fields, and the memory serials as
@@ -8346,10 +8384,8 @@ class IpxeBootMenu extends BootMenuBase
     private static function _applySmbiosIdentity()
     {
         $smbios = self::_requestedIdentity();
-        $mode = strtolower(
-            trim((string)self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))
-        );
-        if (!in_array($mode, SmbiosIdentity::MODES, true)) {
+        $mode = SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
+        if ('off' === $mode) {
             return;
         }
         if (!strlen(implode('', $smbios))) {
@@ -8423,14 +8459,16 @@ class IpxeBootMenu extends BootMenuBase
      * has not filled, and the reason a CSV-imported host becomes
      * SMBIOS-findable after its first boot rather than its first image.
      *
-     * The UUID keeps its long-standing rule: a well-formed value that
-     * differs from the stored one replaces it (a motherboard swap). Aisle
+     * A different UUID replaces a usable stored one (a motherboard swap)
+     * only when a serial that both sides know is equal (#4585). Without such
+     * a serial the next FOS inventory brings the new UUID. Aisle
      * 019: it is validated on EVERY write, because an unauthenticated
      * boot.php POST used to be able to store arbitrary HTML that the
      * Inventory report rendered raw, and a bare `mac=` POST blanked a good
-     * value. A malformed or missing UUID leaves the stored one alone.
+     * value. A malformed, missing or placeholder UUID leaves the stored one
+     * alone.
      *
-     * A changed memory fingerprint replaces the stored one, like the UUID,
+     * A changed memory fingerprint replaces the stored one by the same rule,
      * because memory is replaced and upgraded (#2329). It must be a SHA-1 in
      * lowercase hex, and an empty one never clears a stored one.
      *
@@ -8445,12 +8483,22 @@ class IpxeBootMenu extends BootMenuBase
      * (SmbiosIdentity::contradicts(), system serial first), the machine
      * is not this host -- a USB adapter moved between laptops resolves by
      * its MAC to the host it was last on (forum 18319). Nothing is written,
-     * neither the UUID nor a gap, and one line goes to the error log.
+     * neither the UUID nor a gap, and one line goes to the error log. The
+     * same holds when the row has a usable UUID or serial and neither the
+     * UUID nor a serial agrees (SmbiosIdentity::sameMachine(), #4585).
+     *
+     * A pending host gets nothing. No login stands behind this request, and
+     * an agent that matches the stored identity of a pending host can be
+     * approved with no admin (#4509). The first boot after an admin approves
+     * the host fills the row.
      *
      * @return void
      */
     private static function _recordBootIdentifiers()
     {
+        if (self::$Host->get('pending')) {
+            return;
+        }
         $reported = array_map(
             [SmbiosIdentity::class, 'canonicalize'],
             self::_requestedIdentity()
@@ -8505,11 +8553,11 @@ class IpxeBootMenu extends BootMenuBase
         // it is written. A board swap that kept the service tag still
         // updates the UUID; one that changed the system serial too waits for
         // the next FOS inventory, which is the authority for the serials.
-        $storedSerials = [];
-        foreach (SmbiosIdentity::SERIALS as $field) {
-            $storedSerials[$field] = $Inventory->get($field);
+        $known = [];
+        foreach (SmbiosIdentity::FIELDS as $field) {
+            $known[$field] = $Inventory->get($field);
         }
-        $clash = SmbiosIdentity::contradicts($storedSerials, $reported);
+        $clash = SmbiosIdentity::contradicts($known, $reported);
         if ($clash !== null) {
             error_log(
                 sprintf(
@@ -8529,15 +8577,42 @@ class IpxeBootMenu extends BootMenuBase
             );
             return;
         }
-        if ($uuidOk
-            && $Inventory->get('sysuuid') != $reported['sysuuid']
+        // Neither the UUID nor a serial agrees: it can be another machine on a
+        // shared adapter whose serials are placeholders (#4585).
+        $same = SmbiosIdentity::sameMachine($known, $reported);
+        if (false === $same) {
+            error_log(
+                sprintf(
+                    'FOG host identity: host "%s" (id %d) sysuuid is "%s" in '
+                    . 'inventory and iPXE reports "%s"; no usable UUID or '
+                    . 'serial shows the same machine, nothing recorded',
+                    self::$Host->get('name'),
+                    $hostID,
+                    SmbiosIdentity::canonicalize($known['sysuuid']),
+                    $reported['sysuuid'] === '' || $textOk($reported['sysuuid'])
+                        ? $reported['sysuuid']
+                        : '(not printable)'
+                )
+            );
+            return;
+        }
+        $usable = SmbiosIdentity::storable($reported);
+        // The usable stored values that only an equal serial lets us replace.
+        $keep = SmbiosIdentity::storable($known);
+        if (isset($usable['sysuuid'])
+            && strcasecmp(
+                SmbiosIdentity::canonicalize($known['sysuuid']),
+                $reported['sysuuid']
+            ) !== 0
+            && (!isset($keep['sysuuid']) || $same)
         ) {
             $write['sysuuid'] = $reported['sysuuid'];
         }
         // The memory fingerprint is a changed set of modules, and memory is
         // replaced and upgraded, so a different fingerprint replaces the
         // stored one, as the UUID does. An empty one never clears it (#2329).
-        if (isset(SmbiosIdentity::storable(['memserials' => $reported['memserials']])['memserials'])
+        if (isset($usable['memserials'])
+            && (!isset($keep['memserials']) || $same)
             && strcasecmp(
                 SmbiosIdentity::canonicalize($Inventory->get('memserials')),
                 $reported['memserials']
@@ -8563,8 +8638,12 @@ class IpxeBootMenu extends BootMenuBase
             }
             $stored = SmbiosIdentity::canonicalize($Inventory->get($field));
             if ($stored === '') {
-                $write[$field] = $value;
-            } elseif (strcasecmp($stored, $value) !== 0) {
+                // No placeholder: the main server refuses the whole report of
+                // a storage node that holds one.
+                if (isset($usable[$field])) {
+                    $write[$field] = $value;
+                }
+            } elseif (!SmbiosIdentity::same($stored, $value)) {
                 error_log(
                     sprintf(
                         'FOG host identity: host "%s" (id %d) %s is "%s" in '
@@ -8578,9 +8657,17 @@ class IpxeBootMenu extends BootMenuBase
                 );
             }
         }
-        // A storage node writes nothing (#2988, ADR 0062).
+        // A storage node writes nothing (#2988, ADR 0062). It sends the UUID and
+        // the serials that agree too: the main server checks the same rule
+        // (#4585). Here a UUID that $write does not hold is the stored one.
+        $proof = $same ? [] : array_intersect_key($usable, ['sysuuid' => true]);
+        foreach (SmbiosIdentity::SERIALS as $field) {
+            if (isset($usable[$field]) && SmbiosIdentity::same($known[$field], $usable[$field])) {
+                $proof[$field] = $usable[$field];
+            }
+        }
         if (!empty($write) && NodeWrites::route(
-            ['op' => 'hostIdentity', 'host' => $hostID, 'create' => false, 'values' => $write]
+            ['op' => 'hostIdentity', 'host' => $hostID, 'create' => false, 'values' => $write + $proof]
         )) {
             $Inventory->getManager()->update(
                 ['hostID' => $hostID],

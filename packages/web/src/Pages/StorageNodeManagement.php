@@ -2437,7 +2437,8 @@ class StorageNodeManagement extends FOGPage
             $refusal = [
                 '' => '',
                 NodeShares::OUT_OF_SCOPE => _('You cannot turn these shares on or off, because you do not have access to every storage node of this machine.'),
-                NodeShares::CHANGED => _('This node changed since its last report. Wait for the next report.')
+                NodeShares::CHANGED => _('This node changed since its last report. Wait for the next report.'),
+                NodeShares::UNREADABLE => _('The database could not be read, so these shares cannot be turned on or off now. Load the page again.')
             ][NodeShares::refusal($home)[0]];
         }
         $maySwitch = '' === $refusal;
@@ -2591,6 +2592,12 @@ class StorageNodeManagement extends FOGPage
                 throw new \Exception(
                     _('You do not have permission to perform this action.'),
                     HTTPResponseCodes::HTTP_FORBIDDEN
+                );
+            }
+            if (NodeShares::UNREADABLE === $refusal) {
+                throw new \Exception(
+                    _('The database could not be read, so these shares cannot be turned on or off now. Load the page again.'),
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
                 );
             }
             if (NodeShares::CHANGED === $refusal) {

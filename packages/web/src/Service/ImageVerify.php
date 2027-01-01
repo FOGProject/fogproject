@@ -930,6 +930,8 @@ class ImageVerify extends FOGService
         try {
             $item = SyncPathRules::normalize((string)$path);
         } catch (\InvalidArgumentException $e) {
+            // The replicator refuses this item by the same rule and logs it,
+            // so nothing compares these files.
             return 0;
         }
         if ($item !== (string)$path
@@ -3477,6 +3479,8 @@ class ImageVerify extends FOGService
             try {
                 $store = StoragePaths::archiveStore($owner, $poolID, true, true);
             } catch (\RuntimeException $error) {
+                // No copy goes to a pool that cannot be used now. The rows
+                // stay pending, and the next pass asks again.
                 continue;
             }
             $root = $store['ftppath'];
@@ -3498,6 +3502,8 @@ class ImageVerify extends FOGService
                 try {
                     $source = StoragePaths::archiveStore($row['nodeID'], $row['poolID'], true, true);
                 } catch (\RuntimeException $error) {
+                    // Where the copy waits is not known now, so the row stays
+                    // pending as it is. The next pass asks again.
                     continue;
                 }
                 if ($source['poolID'] === $row['poolID']) {

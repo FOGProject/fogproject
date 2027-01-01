@@ -109,7 +109,7 @@ class SecureBootFacts extends FOGBase
         // client-supplied observation is two lies for the price of one, and
         // the question the column answers -- how stale is this -- is only
         // meaningful in the server's own time base.
-        (new HostManager())->update(
+        $stored = (new HostManager())->update(
             ['id' => $hostID],
             '',
             [
@@ -122,6 +122,10 @@ class SecureBootFacts extends FOGBase
                     ->format('Y-m-d H:i:s')
             ]
         );
+        if (!$stored) {
+            // update() logged it, and State::facts() asks again (#4554).
+            return;
+        }
 
         // Renderable, and naming both ends of the move: "enforcing" alone
         // does not tell an admin that this host just stopped being a valid

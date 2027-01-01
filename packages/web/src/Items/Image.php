@@ -44,6 +44,16 @@ use FOG\Util\WimEdition;
  */
 class Image extends FOGController
 {
+    /** @return mixed */
+    public function get($key = '')
+    {
+        $value = parent::get($key);
+        if ('' === $key && is_array($value)) {
+            unset($value['detectOS'], $value['detectedOS']);
+        }
+        return $value;
+    }
+
     /**
      * The image formats the image pages offer: 0 (Partclone Gzip) to
      * 6 (Partclone Zstd Split 200MiB). The REST routes and the pages refuse
@@ -150,7 +160,9 @@ class Image extends FOGController
         // Whether a deploy turns Fast Startup off in the deployed Windows: 0
         // or 1. For both engines (#3790, #4014). The name keeps "wim" because
         // the API has it. Last, so no grid column position moves.
-        'wimFastStartupOff' => 'imageWimFastStartupOff'
+        'wimFastStartupOff' => 'imageWimFastStartupOff',
+        'detectOS' => 'imageDetectOS',
+        'detectedOS' => 'imageDetectedOS'
     ];
     /**
      * The required fields
@@ -160,8 +172,10 @@ class Image extends FOGController
     protected $databaseFieldsRequired = [
         'name',
         'path',
-        'imageTypeID',
-        'osID'
+        'imageTypeID'
+    ];
+    protected $databaseFieldsRequiredWhen = [
+        'osID' => ['detectOS' => ['not' => [1, '1', true]]]
     ];
     /**
      * Additional fields
@@ -785,6 +799,15 @@ class Image extends FOGController
      */
     public function save()
     {
+        if ($this->detectsOS()) {
+            if (ImagingEngine::WIM === $this->get('engine')) {
+                throw new \InvalidArgumentException(_('A WIM image requires an explicit operating system.'), 400);
+            }
+            if (!(int)$this->get('osID') && !(int)$this->get('id')) {
+                $this->set('dataState', ImagingEngine::DATA_AWAITING);
+                $this->set('osID', null);
+            }
+        }
         if (array_key_exists('engine', $this->dirty)) {
             $engine = $this->data['engine'];
             ImagingEngine::assertValue($engine);
@@ -1094,6 +1117,14 @@ class Image extends FOGController
             }
         }
         return $this->load();
+    }
+
+    /**
+     * Whether a new capture must resolve the operating system from its source.
+     */
+    public function detectsOS(): bool
+    {
+        return 1 === (int)$this->get('detectOS');
     }
     /**
      * Refuses a capture of a protected image: it would replace the files.

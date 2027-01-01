@@ -351,6 +351,8 @@ Route::$rows = [
     'inventory' => [],
     'ipxe' => [],
     'multicastsessionassociation' => [],
+    // No additional MAC: only the one of the host itself.
+    'macaddressassociation' => [],
 ];
 
 /*
@@ -1059,7 +1061,11 @@ if (!empty($scenario['renderOnly'])) {
     echo $menuClass::buildForHost(FOGBase::$Host, true, true)['content'];
     exit(0);
 }
-$menu = new $menuClass(true, !empty($scenario['tftp']));
+// Only the U-Boot menu takes the output and TFTP arguments. The iPXE menu
+// takes a MAC tie, and here is none.
+$menu = 'UbootBootMenu' === basename($classFile, '.php')
+    ? new $menuClass(true, !empty($scenario['tftp']))
+    : new $menuClass();
 $falseTasking = (array)($scenario['falseTasking'] ?? []);
 if ($falseTasking) {
     // Built through StubTask rather than `new Image` directly: Image is

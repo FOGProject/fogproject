@@ -258,6 +258,7 @@ class FOGCore extends FOGBase
         ) = self::getSetting($getSettings);
         self::$defaultscreen = $view;
         self::$fogpingactive = $hostLookup;
+        self::$timeZoneUnread = self::isTimeZoneUnread($tzInfo);
         $GLOBALS['TimeZone'] = $tzInfo ?? (ini_get('date.timezone') ?: 'UTC');
         ini_set('max_input_vars', 10000);
         $memorySet = preg_replace('#M#', '', ini_get('memory_limit'));

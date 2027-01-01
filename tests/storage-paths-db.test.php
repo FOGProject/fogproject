@@ -606,6 +606,9 @@ try {
         false !== strpos($e->getMessage(), 'protected capture')
         && false !== strpos($e->getMessage(), 'Recently Deleted')
         && 1 === (int)$pdo->query("SELECT COUNT(*) FROM storageNodePaths WHERE snpID = $deletedPool")->fetchColumn());
+    $t->check('and the text says how to end it (#4528): ' . $e->getMessage(),
+        'The copy of protected capture in Recently Deleted cannot be read. To end this, open Recently Deleted and delete that entry for good.' === $e->getMessage()
+        && 409 === $e->getCode());
 }
 
 $t->finish();

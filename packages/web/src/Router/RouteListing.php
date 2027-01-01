@@ -613,8 +613,8 @@ final class RouteListing extends FOGBase
             }
             $ids[] = $row['id'];
         }
-        // An empty id list is NOT an unbounded query: filter() turns an
-        // empty array into `id = ''`, which matches no row. Worth
+        // An empty id list is NOT an unbounded query: _buildSql() turns an
+        // empty array into `1=0`, which matches no row. Worth
         // knowing, because the alternative reading of an empty IN list
         // is "return the whole table".
         $data = RouteRead::listem($scope, $classname, ['id' => $ids]);

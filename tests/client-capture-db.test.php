@@ -156,7 +156,7 @@ $checks->check('the receipt is retained after completion',
         'fingerprint' => ClientCapture::fingerprint(new Image(2)),
     ]);
 
-$newImage = ClientCapture::draftImage('Fresh image', 'R&D + "test"', 50, 1, $user);
+$newImage = ClientCapture::draftImage('Fresh image', 'R&D + "test"', 0, 1, $user);
 $token = ClientCapture::prepare(new Host(1), $user, ClientCapture::selection($newImage, 1));
 $checks->check('a new-image summary has no side effects', $count('images') === 2);
 $database = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
@@ -186,6 +186,8 @@ $checks->check('new image, description and capture task commit together exactly 
     && (int)($result['task'] ?? 0) > 0 && $count('images') === 3 && $count('tasks') === 2
     && ClientCapture::confirm(new Host(1), $user, $token, 'confirm') === $result
     && $pdo->query("SELECT imageDesc FROM images WHERE imageName = 'Fresh image'")->fetchColumn() === 'R&D + "test"'
+    && (int)$pdo->query("SELECT imageDetectOS FROM images WHERE imageName = 'Fresh image'")->fetchColumn() === 1
+    && $pdo->query("SELECT imageOSID FROM images WHERE imageName = 'Fresh image'")->fetchColumn() === null
     && $hostID() === 1);
 $pdo->exec('UPDATE tasks SET taskStateID = ' . (int)TaskState::getCompleteState());
 foreach (['Fresh image', 'Fresh + image'] as $name) {

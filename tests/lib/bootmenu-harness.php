@@ -160,6 +160,19 @@ class StubModel
 }
 
 /**
+ * Database stub: nothing here has a database, so no query fails.
+ */
+class PDODB
+{
+    /**
+     * The count of failed queries, as the real class declares it.
+     *
+     * @var int
+     */
+    public static $failedQueries = 0;
+}
+
+/**
  * MAC list stub. IpxeBootMenu stringifies this when logging the request.
  */
 class StubMac extends StubModel
@@ -181,6 +194,15 @@ class StubMac extends StubModel
     public function isImageIgnored()
     {
         return (bool)$this->get('ignored');
+    }
+    /**
+     * Whether the MAC waits for approval, read only on the tasking path.
+     *
+     * @return bool
+     */
+    public function isPending()
+    {
+        return (bool)$this->get('pending');
     }
 }
 
@@ -300,11 +322,13 @@ class Task extends StubTask
 class TaskType extends StubModel
 {
     /**
-     * The ids verifyCreds() names, as the real model declares them.
+     * The ids verifyCreds() and getTasking() name, as the real model declares
+     * them.
      */
     const DEPLOY = 1;
     const CAPTURE = 2;
     const DEBUG = 3;
+    const MEMTEST = 4;
     const MULTICAST = 8;
     const DEPLOY_NO_SNAPINS = 17;
     const FIRMWARE_INVENTORY = 29;
@@ -448,6 +472,13 @@ class BootMenuImageStub extends StubModel
         $OS = $this->getOS();
         return $OS->isValid() ? $OS->get('family') : '';
     }
+
+    /** Mirrors Image::detectsOS() for automatic capture fixtures. */
+    public function detectsOS(): bool
+    {
+        return 1 === (int)$this->get('detectOS');
+    }
+
     /**
      * Returns the image type (mps, mpa, n).
      *

@@ -17,6 +17,7 @@ use FOG\Assign\Resolver;
 use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
 use FOG\Boot\WinpeConfig;
+use FOG\Db\PDODB;
 use FOG\Items\Host;
 use FOG\Items\HostFactState;
 use FOG\Items\Image;
@@ -847,7 +848,13 @@ class State extends FOGBase
                 // sends the same content, so the row's report time moves past
                 // the Deploy (Directory Membership "Reported").
                 if ($stale || $hash !== $stored) {
+                    $failed = PDODB::$failedQueries;
                     $class::report($Host, $block);
+                    if ($failed !== PDODB::$failedQueries) {
+                        // Not stored: keep the old hash and ask again (#4554).
+                        $answer['want_' . $kind] = true;
+                        continue;
+                    }
                     self::_setFactHash($hostID, $key, $hash);
                     $stored = $hash;
                 } else {

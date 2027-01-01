@@ -59,7 +59,7 @@ final class ClientCapture extends FOGBase
         $path = trim((string)preg_replace('/[^a-zA-Z0-9_-]+/', '-', $name), '-_');
         if ('' === $path || !preg_match('/\A[^\p{C}]{1,40}\z/u', $name)
             || !preg_match('/\A[^\p{C}]{0,255}\z/u', $description)
-            || !(new OS($osID))->isValid() || !(new StorageGroup($groupID))->isValid()
+            || ($osID !== 0 && !(new OS($osID))->isValid()) || !(new StorageGroup($groupID))->isValid()
         ) {
             throw new \RuntimeException(_('Enter a valid image name, description, operating system and storage group.'));
         }
@@ -68,7 +68,8 @@ final class ClientCapture extends FOGBase
             ->set('description', $description)
             ->set('path', $path)
             ->set('createdBy', $user->get('name'))
-            ->set('osID', $osID)
+            ->set('osID', $osID ?: null)
+            ->set('detectOS', $osID === 0 ? 1 : 0)
             ->set('imageTypeID', 1)
             ->set('imagePartitionTypeID', 1)
             ->set('isEnabled', 1)
@@ -87,6 +88,7 @@ final class ClientCapture extends FOGBase
             'description' => (string)$image->get('description'),
             'path' => (string)$image->get('path'),
             'os' => (int)$image->get('osID'),
+            'detectOS' => $image->detectsOS(),
             'type' => (int)$image->get('imageTypeID'),
             'partitionType' => (int)$image->get('imagePartitionTypeID'),
             'format' => (int)$image->get('format'),
@@ -243,6 +245,9 @@ final class ClientCapture extends FOGBase
             [],
             [':task' => $taskID]
         )->fetch();
-        return ['user' => (int)$row->get('ccUser'), 'fingerprint' => (string)$row->get('ccSelection')];
+        return [
+            'user' => (int)$row->get('ccUser'),
+            'fingerprint' => (string)$row->get('ccSelection'),
+        ];
     }
 }

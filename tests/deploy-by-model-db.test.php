@@ -816,7 +816,7 @@ $first = $registered + $drawn + ['platform' => 'efi', 'arch' => 'x86_64', 'build
 $out = $child(['--menu', $db, dmForm($first + ['netchip' => 'SNP'])]);
 $t->check(
     'the first request loads ipxe.efi and starts no task' . $tail($out),
-    0 === strpos($out, "#!ipxe\nimgfree <CMDLINE> && goto fognetdriver ||\n")
+    0 === strpos($out, "#!ipxe\necho A message about a missing image CMDLINE is normal here.\nimgfree <CMDLINE> && goto fognetdriver ||\n")
     && false !== strpos($out, "\nchain --autofree tftp://\${next-server}/ipxe.efi fog-netdriver ||\n")
     && false === strpos($out, "\nkernel ")
 );
