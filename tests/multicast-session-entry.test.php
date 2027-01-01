@@ -120,7 +120,7 @@ $t->check(
 // The Tasks tab: Create session is the one primary button, rightmost.
 foreach (
     [
-        'may create' => [['task.view', 'image.task', 'tasktype.8'], true],
+        'may create' => [['task.view', 'task.task', 'image.task', 'tasktype.8'], true],
         'no image.task' => [['task.view', 'task.task', 'tasktype.8'], false],
         'no task type 8' => [['task.view', 'image.task', 'tasktype.1'], false]
     ] as $who => list($perms, $want)
@@ -128,11 +128,11 @@ foreach (
     $as('task', 'activemulticast', $perms);
     $html = $call($bare(TaskManagement::class), '_paneButtons', ['activemulticast', 'multicast']);
     $t->check("Tasks, $who: Create session", $want === (false !== strpos($html, 'id="task-session-create"')));
-    $t->check("Tasks, $who: one primary button", 1 === substr_count($html, 'btn-primary'));
+    $t->check("Tasks, $who: Create session is the only primary button", (int)$want === substr_count($html, 'btn-primary'));
     if ($want) {
         $t->check(
-            'Create session is primary, right, and emitted before the reload toggle',
-            1 === preg_match('#id="task-session-create" class="btn btn-primary float-end".*id="reload-toggle-multicast" class="btn btn-secondary float-end#s', $html)
+            'Create session is primary, right, and emitted before Request PIN',
+            1 === preg_match('#id="task-session-create" class="btn btn-primary float-end".*id="request-pin-multicast" class="btn btn-secondary request-pin float-end#s', $html)
         );
     }
 }

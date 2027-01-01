@@ -277,12 +277,18 @@ foreach (
     ] as $sub => $suffix
 ) {
     $rows[] = ['task', $sub, 'TaskManagement', '_paneButtons', [$sub, $suffix], 'id="cancel-selected-' . $suffix . '"', ['task.task'], ['task.view']];
-    $as('task', $sub, ['task.view']);
-    $t->check(
-        "task $sub: a viewer keeps the reload toggle",
-        $has($render('TaskManagement', '_paneButtons', [$sub, $suffix]), 'reload-toggle-' . $suffix)
-    );
 }
+// Pause is in the toolbar of each list, and it needs no right. The page holds
+// its words. The tabs are a list, and the first one is open.
+$as('task', 'active', ['task.view']);
+$html = $render('TaskManagement', '_tabbed', ['active']);
+$t->check('a viewer can pause', 1 === substr_count($html, 'data-pause="Pause" data-continue="Continue"'));
+$t->check(
+    'the tasks are a list with Active Tasks open',
+    false === strpos($html, 'nav-tabs')
+    && 1 === preg_match('/<a class="list-group-item[^"]* active" href="#active"[^>]*aria-selected="true"/', $html)
+    && 1 === substr_count($html, 'aria-selected="true"')
+);
 // The shutdown buttons change deploy and capture tasks, so one of those types
 // is enough to show them.
 foreach (['no', 'yes'] as $answer) {
@@ -320,7 +326,9 @@ foreach ($rows as list($node, $sub, $class, $method, $args, $mark, $shown, $hidd
         $html = $render($class, $method, $args, $props);
         $t->check(
             "$node $sub, " . implode(' ', $perms) . ": $mark",
-            '' !== $html && $want === (false !== strpos($html, $mark))
+            // A viewer has no button at all below a task list.
+            ('' !== $html || '_paneButtons' === $method)
+            && $want === (false !== strpos($html, $mark))
         );
     }
 }

@@ -46,11 +46,9 @@
             + value
             + '" aria-valuemin="0" aria-valuemax="100" style="width:'
             + value
-            + '%">'
-            + value
-            + '%'
+            + '%"></div>'
             + '</div>'
-            + '</div>';
+            + '<span class="fog-task-percent">' + value + '%</span>';
     }
 
     // Sets a tile's number and its warning color. The tile is a card that
