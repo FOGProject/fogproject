@@ -817,7 +817,7 @@ button stand out — pick the one that matches what kind of action it is.
 |---|---|---|
 | Create / Update / Add / commit the card | `btn btn-primary float-end` | **right** |
 | Destructive (Delete, Remove selected, Cancel task) | `btn btn-danger float-start` | **left** |
-| Breaks something that works now (Rotate secret, Apply rules now) | `btn btn-warning float-start` | **left**, after the destructive button. A button of its own, never in a menu |
+| Breaks something that works now, or can overload a server (Rotate secret, Apply rules now, Force start selected) | `btn btn-warning float-start` | **left**, after the destructive button. A button of its own, never in a menu |
 | Acts on the ticked rows of a table (Enable, Approve, Edit selected) | `btn btn-secondary float-start` | **left**, after the amber one |
 | Cancel / dismiss in a modal | `btn btn-outline-secondary float-start` | left |
 | Genuinely different operation (Resume, Pause, Reset token beside its field) | `btn btn-success` / `btn-warning` | per case |

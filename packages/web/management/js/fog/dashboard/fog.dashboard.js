@@ -543,8 +543,8 @@
           + parseInt(r.hostid, 10) + '">' + $.escapeHtml(r.hostname) + '</a>';
       var pct = Math.max(0, Math.min(100, parseInt(r.pct, 10) || 0));
       var progress = r.dataTotal
-        ? '<div class="progress"><div class="progress-bar" style="width:'
-          + pct + '%">' + pct + '%</div></div>'
+        ? '<div class="fog-progress"><div class="progress"><div class="progress-bar" style="width:'
+          + pct + '%"></div></div><span>' + pct + '%</span></div>'
         : '';
       return '<tr><td>' + host + '</td><td>'
         + $.escapeHtml(r.tasktypename || '') + '</td><td>'

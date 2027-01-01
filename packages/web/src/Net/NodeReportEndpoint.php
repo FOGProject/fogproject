@@ -745,6 +745,9 @@ class NodeReportEndpoint extends FOGBase
         if ($source < 1 || false === $master) {
             return NodeReportOps::no('no node of this key is the master of the source group of the image');
         }
+        if (ImageSource::hasManyMasters($image)) {
+            return NodeReportOps::no('the source group of the image has more than one master');
+        }
         if (ImageSource::isLanding($image)) {
             return NodeReportOps::no('the newest copy is not in place yet');
         }

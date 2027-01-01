@@ -449,7 +449,7 @@
     get('compareSharedSettings&id=' + encodeURIComponent(id), function(err, response) {
       button.prop('disabled', false);
       if (err) {
-        panel.find('.remoteserver-settings-message').text(response && response.error);
+        panel.find('.remoteserver-settings-message').text(response && $.apiErrorText(response));
         return;
       }
       drawSettings(panel, response);
@@ -476,7 +476,7 @@
       if (!response) {
         return;
       }
-      panel.find('.remoteserver-settings-message').text(err ? response.error : response.msg);
+      panel.find('.remoteserver-settings-message').text(err ? $.apiErrorText(response) : response.msg);
       panel.find('tbody tr').each(function() {
         var result = (response.results || {})[$(this).attr('data-key')];
         if (typeof result === 'string') {
@@ -1010,7 +1010,7 @@
         dataType: 'json'
       }).done(callback).fail(function(xhr) {
         plan = null;
-        report.empty().append($('<p class="text-danger">').text(xhr.responseJSON && xhr.responseJSON.error || t('host-snapins-preview')));
+        report.empty().append($('<p class="text-danger">').text(xhr.responseJSON && $.apiErrorText(xhr.responseJSON) || t('host-snapins-preview')));
       }).always(function() {
         hosts.prop('disabled', false);
         preview.prop('disabled', !hosts.val());

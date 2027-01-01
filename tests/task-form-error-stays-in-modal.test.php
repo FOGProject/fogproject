@@ -99,8 +99,8 @@ $t->check(
     false !== strpos($helper, "\$('#task-modal .modal-dialog').setLoading(false);")
 );
 $t->check(
-    "it reads the server's error field",
-    false !== strpos($helper, 'jqXHR.responseJSON.error')
+    "it reads the server's error, with its reference",
+    false !== strpos($helper, '$.apiErrorText(jqXHR.responseJSON)')
 );
 $t->check(
     'it writes the reason into the form holder, escaped',

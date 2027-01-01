@@ -42,6 +42,7 @@ use FOG\Net\NodeIdentity;
 use FOG\Router\ApiVersion;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Idempotency;
+use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
 use FOG\TaskHandling\BootToken;
@@ -1985,6 +1986,56 @@ class Host extends FOGController
      */
     protected function loadTask()
     {
+        $taskIDs = $this->activeTaskIDs();
+        $this->set('task', array_shift($taskIDs));
+    }
+    /**
+     * Makes one active task the current task of this host.
+     *
+     * A host can have two active tasks, and loadTask() takes the first one. A
+     * client that names its task works on that one, and everything that reads
+     * get('task') after this does too (#4576). The ID is compared with the
+     * IDs of this host only, so it reaches no task of another host.
+     *
+     * @param string $id the ID as the client posted it
+     *
+     * @return bool false when it is no active task of this host
+     */
+    public function useTask($id)
+    {
+        if (!in_array((string)$id, array_map('strval', $this->activeTaskIDs()), true)) {
+            return false;
+        }
+        $this->set('task', (int)$id);
+        return $this->get('task')->isValid();
+    }
+    /**
+     * Makes the active task that holds a report token the current task of this
+     * host (#4576). The token is the secret of one task, so it names the task.
+     *
+     * @param string $hash the sha256 of the token that the client posted
+     *
+     * @return bool false when no active task of this host holds it
+     */
+    public function useTaskOfReportHash($hash)
+    {
+        foreach ($this->activeTaskIDs() as $id) {
+            $stored = (string)(new Task($id))->get('reportTokenHash');
+            // An empty hash means that the task was given no token.
+            if ('' !== $stored && hash_equals($stored, (string)$hash)) {
+                return $this->useTask($id);
+            }
+        }
+        return false;
+    }
+    /**
+     * The active tasks of this host. A posted type of up or down leaves only
+     * the captures or the deploys.
+     *
+     * @return array
+     */
+    public function activeTaskIDs()
+    {
         $find['hostID'] = $this->get('id');
         $find['stateID'] = self::fastmerge(
             self::getQueuedStates(),
@@ -2006,13 +2057,10 @@ class Host extends FOGController
                 $find['typeID'] = TaskType::deployIDs();
             }
         }
-        $taskID = Route::getIds(
+        return (array)Route::getIds(
             'task',
             $find
         );
-        $taskID = array_shift($taskID);
-        $this->set('task', $taskID);
-        unset($find);
     }
     /**
      * Loads the optimal storage node
@@ -2872,10 +2920,6 @@ class Host extends FOGController
                     ->format('Y-m-d H:i:s');
         }
         $isBootMenu = 1 === preg_match('#/service/ipxe/boot.php#', (string)self::$scriptname);
-        // Read here, because a join by name finds its session below. Only the
-        // boot menu knows the session itself, or creates one on its own page.
-        $menuJoin = $sessionjoin instanceof MulticastSession
-            || ($sessionjoin && $isBootMenu);
         // A throw that sets this also has the code 500, or is a ServerFault,
         // for isRefusal().
         $serverFault = false;
@@ -3708,13 +3752,14 @@ class Host extends FOGController
                 try {
                     $this->wakeOnLAN();
                 } catch (\Throwable $e) {
-                    // The host has its task, and it is awake: it asked for
-                    // this at the boot menu, by a join or a new session. Any
-                    // other caller still gets the error.
-                    if (!$menuJoin) {
+                    // A Wake-up is only the wake: end its row and report it.
+                    if ($TaskType->id == 14) {
+                        (new TaskManager())->failTaskRows($Task->get('id'));
                         throw $e;
                     }
-                    self::logFault($e->getMessage());
+                    // Any other task is made and stays queued (#4571). With
+                    // the task scheduler on, each pass wakes its host again.
+                    self::wakeFailed('Task ' . (int)$Task->get('id') . ' was created,', $e);
                 }
             }
             if ($TaskType->id == 14) {
@@ -3797,12 +3842,24 @@ class Host extends FOGController
             if ($busy && !headers_sent()) {
                 header('Retry-After: 1');
             }
+            // The API answers a server fault with its documented error body. The
+            // log then holds the cause with the reference of that body.
+            if (Route::$apiRequest && HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $errcode) {
+                if (Problem::genericText() !== $message) {
+                    Problem::logInternal($e, 'task create');
+                }
+                Route::sendResponse($errcode, Problem::internalBody('server.internal'));
+            }
             http_response_code($errcode);
+            // The generic text asks for a reference, and jsonSend() is not used
+            // here.
             $answer = (string)json_encode(
                 [
                     'error' => $message,
                     'title' => $title
-                ]
+                ] + (Problem::genericText() === $message
+                    ? ['code' => 'server.internal', 'instance' => Problem::instance()]
+                    : [])
             );
             // This answer does not pass Route::sendResponse(), which would do
             // both. An open transaction would take the stored answer with it.
@@ -3861,7 +3918,13 @@ class Host extends FOGController
         );
         UbootTftpSync::materialize($this);
         if ($wol) {
-            $this->wakeOnLAN();
+            try {
+                $this->wakeOnLAN();
+            } catch (\Throwable $e) {
+                // The task is made and stays queued, as in
+                // createImagePackage() (#4571).
+                self::wakeFailed('The archived multicast task was created,', $e);
+            }
         }
         return $made;
     }
@@ -4074,8 +4137,8 @@ class Host extends FOGController
             if ($options['wol']) {
                 try {
                     $host->wakeOnLAN();
-                } catch (\Exception $error) {
-                    self::logFault($error->getMessage());
+                } catch (\Throwable $error) {
+                    self::wakeFailed('The archived deploy tasks were created,', $error);
                 }
             }
         }

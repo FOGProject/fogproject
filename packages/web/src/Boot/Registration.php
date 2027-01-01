@@ -18,7 +18,9 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Auth\LoginRateLimit;
 use FOG\Base\FOGBase;
+use FOG\Base\FOGPage;
 use FOG\Base\SmbiosIdentity;
+use FOG\Db\PDODB;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\MacTie;
 use FOG\Items\BootPin;
@@ -117,6 +119,10 @@ class Registration extends FOGBase
         if (!self::getSetting('FOG_REGISTRATION_ENABLED')) {
             return;
         }
+        if (!$check) {
+            // No host until one is made or found below.
+            self::_nameHost('none');
+        }
         $completion = filter_input(INPUT_POST, 'regcomplete');
         if (!$check && '1' === filter_input(INPUT_POST, 'regsbnonce')) {
             header('Cache-Control: no-store');
@@ -140,7 +146,7 @@ class Registration extends FOGBase
                     // new one with a generated MAC on shared adapters.
                     $this->MACs = $tie->macs;
                 } else {
-                    $answer = $this->_macTieAnswer($tie);
+                    $answer = $this->_macTieAnswer($tie, (bool)$check);
                     if ('' !== $answer) {
                         throw new \Exception($answer);
                     }
@@ -228,22 +234,75 @@ class Registration extends FOGBase
         }
     }
     /**
+     * Tells FOS by which MAC it asks for the task of this registration (#4550).
+     *
+     * FOS can go on into the task in the same boot. With the MACs of its
+     * network cards it could get the task of another host, the owner of a
+     * shared adapter. 'none' means that FOS restarts, and the boot menu then
+     * selects the host. It is a header, because FOS prints the lines of the
+     * body, and reads only the headers that it knows.
+     *
+     * @param string $mac the MAC, or 'none'
+     *
+     * @return void
+     */
+    private static function _nameHost($mac)
+    {
+        if (!headers_sent()) {
+            header('X-FOG-Host-MAC: ' . $mac);
+        }
+    }
+    /**
+     * Names a host which had its record before this request.
+     *
+     * Only by an approved MAC that the caller sent: any other would tell a
+     * stranger a MAC of the host. Not when the boot menu would select another
+     * host by its hardware.
+     *
+     * @param int    $hostID   the host, 0 for none
+     * @param array  $sent     the MACs that the caller sent
+     * @param string $mode     the FOG_HOST_IDENTIFY_SMBIOS setting
+     * @param int    $smbiosID host the firmware resolved to, 0 for none
+     *
+     * @return void
+     */
+    private static function _nameKnownHost($hostID, array $sent, $mode, $smbiosID)
+    {
+        if ($hostID < 1
+            || ($smbiosID > 0 && $smbiosID !== $hostID && SmbiosIdentity::enforces($mode))
+        ) {
+            return;
+        }
+        $sent = array_map('strtolower', $sent);
+        $own = array_map('strtolower', (array)Route::getIds(
+            'macaddressassociation',
+            ['hostID' => $hostID, 'mac' => $sent, 'pending' => [0, '']],
+            'mac'
+        ));
+        $own = array_values(array_intersect($sent, $own));
+        if ($own) {
+            self::_nameHost($own[0]);
+        }
+    }
+    /**
      * The answer to a computer whose MAC addresses tie between hosts (#4506).
      *
      * A refusal, so no host is made and no MAC moves. When the hardware
      * identity settles the tie, it is the answer that a known MAC gets. In
      * enforce and register mode that host then gets the free MACs, when the
-     * first MAC is one of them: the attach of regExists().
+     * first MAC is one of them: the attach of regExists(). FOS is told by
+     * which MAC to ask for that host, as for a known MAC (#4550).
      *
      * Empty when the computer is a new one on shared adapters. It then
      * registers with $tie->free, or with a generated MAC when that is empty.
      * The MACs that hosts have stay with them.
      *
-     * @param MacTie $tie the tie
+     * @param MacTie $tie   the tie
+     * @param bool   $check whether this only checks, and names no host to FOS
      *
      * @return string
      */
-    private function _macTieAnswer(MacTie $tie): string
+    private function _macTieAnswer(MacTie $tie, bool $check): string
     {
         $smbios = self::smbiosFromRequest();
         $hostID = HostManager::settleMacTie($tie, $smbios, 'registration');
@@ -256,6 +315,9 @@ class Registration extends FOGBase
                 $this->MACs = $tie->free;
                 $this->PriMAC = array_shift($this->MACs);
                 $this->_smbiosOutcome($mode, $smbios, $hostID, 0);
+            }
+            if (!$check) {
+                self::_nameKnownHost($hostID, $tie->macs, $mode, $hostID);
             }
             return sprintf(
                 _('This machine already registered as %s'),
@@ -338,6 +400,7 @@ class Registration extends FOGBase
 
         // Resolve through registration's MAC and SMBIOS rules without calling
         // regExists(), which can attach a previously unknown adapter.
+        $failedReads = PDODB::$failedQueries;
         $smbios = self::smbiosFromRequest();
         $macHosts = MachineIdentity::macHostIDs([$this->PriMAC]);
         $mode = SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
@@ -345,10 +408,14 @@ class Registration extends FOGBase
             ? (int) HostManager::resolveHostBySmbios($smbios)
             : 0;
         $hostID = count($macHosts ?? []) === 1 ? (int) reset($macHosts) : 0;
-        if ($hostID && MachineIdentity::serialClash($hostID, $smbios) !== null) {
+        if ($hostID && MachineIdentity::hardwareClash($hostID, $smbios, $mode) !== null) {
             $hostID = $mode === 'register' ? $smbiosID : 0;
         }
-        if ($hostID !== $expectedID || ($smbiosID && $smbiosID !== $hostID)) {
+        // A failed read does not throw. It looks like a host that nothing
+        // contradicts.
+        if ($failedReads !== PDODB::$failedQueries
+            || $hostID !== $expectedID || ($smbiosID && $smbiosID !== $hostID)
+        ) {
             return '##refused';
         }
 
@@ -428,6 +495,7 @@ class Registration extends FOGBase
         // it before the MAC costs one indexed query and lets a disagreement
         // be logged whichever way the MAC goes; SmbiosIdentity::
         // registrationAction() says what the answer is worth.
+        $failedReads = PDODB::$failedQueries;
         $mode = SmbiosIdentity::mode(self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
         $smbios = self::smbiosFromRequest();
         $smbiosID = 0;
@@ -449,9 +517,10 @@ class Registration extends FOGBase
             if (self::$Host->isValid()) {
                 $macID = (int)self::$Host->get('id');
                 // Register mode only: does this machine contradict the
-                // MAC host's stored serial (a shared USB adapter)?
+                // MAC host's stored hardware (a shared USB adapter)? The
+                // boot menu asks the same question.
                 $contradicted = $mode === 'register'
-                    && null !== MachineIdentity::serialClash($macID, $smbios);
+                    && null !== MachineIdentity::hardwareClash($macID, $smbios, $mode);
                 $action = $this->_smbiosOutcome(
                     $mode,
                     $smbios,
@@ -459,6 +528,11 @@ class Registration extends FOGBase
                     $macID,
                     $contradicted
                 );
+                // A failed read can hide the host that the firmware names, and
+                // 'new' would then make a second host of this machine.
+                if ($action === 'new' && $failedReads !== PDODB::$failedQueries) {
+                    throw new \Exception(_('Invalid Host'));
+                }
                 // 'new': not the MAC host, so it registers like a machine
                 // the MAC never found.
                 if ($action !== 'new') {
@@ -478,6 +552,17 @@ class Registration extends FOGBase
                 );
             }
         } catch (\Exception $e) {
+            // A failed read can hide that the hardware is of another host.
+            if (!$check && $failedReads === PDODB::$failedQueries) {
+                /** @var Host|null $host */
+                $host = self::$Host;
+                self::_nameKnownHost(
+                    $host ? (int)$host->get('id') : 0,
+                    array_merge([(string)$this->PriMAC], (array)$this->MACs),
+                    $mode,
+                    $smbiosID
+                );
+            }
             echo $e->getMessage();
             return true;
         }
@@ -527,8 +612,8 @@ class Registration extends FOGBase
      * and left with a record. The MACs are known to belong to no host at
      * this point, or the MAC lookup would have found one.
      *
-     * Register mode adds two outcomes for a machine whose serial
-     * contradicts the MAC host's (a shared USB adapter, forum 18319).
+     * Register mode adds two outcomes for a machine whose hardware
+     * contradicts the MAC host (a shared USB adapter, forum 18319).
      * 'other' makes the host the firmware named self::$Host, so the
      * answer is "already registered" as that host. 'new' picks the MACs
      * the new host registers with (_useSyntheticMac()) and empties self::$Host,
@@ -538,7 +623,7 @@ class Registration extends FOGBase
      * @param array  $smbios       the fields as sent
      * @param int    $smbiosID     host the firmware resolved to, 0 for none
      * @param int    $macID        host the MACs resolved to, 0 for none
-     * @param bool   $contradicted the serial contradicts the MAC host's
+     * @param bool   $contradicted the hardware contradicts the MAC host
      *
      * @throws \Exception when 'new' cannot generate a unique MAC
      *
@@ -568,9 +653,9 @@ class Registration extends FOGBase
         $macs = array_merge([$this->PriMAC], (array)$this->MACs);
         $outcomes = [
             'attach' => 'MACs attached to it, registration answered as existing',
-            'other' => 'serial contradicts the MAC host; answered as the '
+            'other' => 'hardware contradicts the MAC host; answered as the '
                 . 'SMBIOS host, MAC kept',
-            'new' => 'serial contradicts the MAC host; registering a new '
+            'new' => 'hardware contradicts the MAC host; registering a new '
                 . 'host without its MACs'
         ];
         error_log(
@@ -695,6 +780,9 @@ class Registration extends FOGBase
             self::$Host->removeHalfMade();
             throw $e;
         }
+        // This request made the host, so its caller may read the MAC, also a
+        // generated one.
+        self::_nameHost($this->PriMAC);
     }
     /**
      * What the person at the computer reads when a registration ends.
@@ -709,7 +797,7 @@ class Registration extends FOGBase
      */
     private static function _failureText(\Exception $e)
     {
-        $text = $e->getMessage();
+        $text = FOGPage::errorSentence($e);
         if ($e instanceof DuplicateKey && $e->isHostMac()) {
             Audit::markOutcome(Audit::FAILED, 'primary MAC in use');
             $text = _('Registration stopped: another host has the MAC address of this computer.');
@@ -1097,11 +1185,12 @@ class Registration extends FOGBase
      * quickreg or full reg.
      *
      * @param $quickReg bool Is this from quick registration
+     * @param $shutdown bool Whether the task ends with a shutdown (#4609)
      *
      * @throws Exception
      * @return void
      */
-    private static function _deployHost($quickReg = false)
+    private static function _deployHost($quickReg = false, $shutdown = false)
     {
         $registrant = self::_registrant();
         if (!$registrant->isValid() && !$quickReg) {
@@ -1132,7 +1221,7 @@ class Registration extends FOGBase
         $creator = $registrant->isValid()
             ? $registrant->get('name')
             : Audit::MACHINE_ACTOR;
-        self::queueDeploy(self::$Host, $creator);
+        self::queueDeploy(self::$Host, $creator, 'AutoRegTask', $shutdown);
     }
     /**
      * Queue the deploy task of a host that was just registered or replaced.
@@ -1144,6 +1233,8 @@ class Registration extends FOGBase
      * @param Host   $Host     the host to image
      * @param string $username the task's creator
      * @param string $taskName the task's name, before the host and the time
+     * @param bool   $shutdown whether the task ends with a shutdown, for a
+     *                         registration profile that says so (#4609)
      *
      * @throws \Exception always; the message is the outcome
      * @return void
@@ -1151,7 +1242,8 @@ class Registration extends FOGBase
     public static function queueDeploy(
         Host $Host,
         $username,
-        $taskName = 'AutoRegTask'
+        $taskName = 'AutoRegTask',
+        $shutdown = false
     ) {
         if (!$Host->get('token')) {
             $Host->getManager()->update(
@@ -1191,7 +1283,7 @@ class Registration extends FOGBase
         $task = $Host->createImagePackage(
             $tasktype,
             $taskName,
-            false,
+            $shutdown,
             false,
             true,
             false,
@@ -1494,7 +1586,11 @@ class Registration extends FOGBase
                         _('Done, without imaging!')
                     );
                 }
-                self::_deployHost(true);
+                // Only this task: the host and its later tasks do not change.
+                self::_deployHost(
+                    true,
+                    null !== $profile && (bool)$profile->get('shutdown')
+                );
             } catch (\Exception $e) {
                 echo $e->getMessage();
             }

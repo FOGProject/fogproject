@@ -468,6 +468,65 @@ final class SmbiosIdentity
         return null;
     }
     /**
+     * Whether a machine that only its MAC ties to a host is that host (#4585).
+     *
+     * A shared adapter brings the UUID of another machine, and so does a new
+     * mainboard. Only a serial that both sides know tells the two apart, by
+     * the rules of contradicts(). Without one, only an equal UUID, or a row
+     * that names no machine yet, lets the caller fill a gap. Case and byte
+     * order (_uuidByteSwap()) are no difference.
+     *
+     * @param array $stored   field => value from the host's inventory
+     * @param array $reported field => value the machine sent
+     *
+     * @return bool|null true: a serial agrees. false: it can be another
+     *                   machine, so store nothing. null: only fill a gap
+     */
+    public static function sameMachine(array $stored, array $reported)
+    {
+        if (null !== self::contradicts($stored, $reported)) {
+            return false;
+        }
+        $serials = array_intersect_key(self::usable($stored), array_flip(self::SERIALS));
+        if (array_intersect_key($serials, self::usable($reported))) {
+            return true;
+        }
+        $old = self::storable($stored)['sysuuid'] ?? '';
+        $new = self::storable($reported)['sysuuid'] ?? '';
+        if ($old === '') {
+            // A serial names the machine of this row, and nothing agrees.
+            return $serials ? false : null;
+        }
+        return strcasecmp($old, $new) === 0
+            || strcasecmp(self::_uuidByteSwap($old), $new) === 0
+            ? null
+            : false;
+    }
+    /**
+     * Whether register mode takes a machine that only its MAC ties to a host
+     * for another machine (#4642).
+     *
+     * sameMachine() says false, and the machine reported a usable UUID. So
+     * the two UUIDs differ, or a serial differs, or the row names a machine
+     * by a serial that this one does not have. A machine with no usable UUID
+     * gives no such proof: only a serial that differs speaks against it.
+     *
+     * Limit: sameMachine() takes a UUID in the other byte order for the same
+     * one, but the resolver (same()) does not. So a machine whose boot loader
+     * and FOS report two byte orders is not found by its UUID. No such machine
+     * is known.
+     *
+     * @param array $stored   field => value from the host's inventory
+     * @param array $reported field => value the machine sent
+     *
+     * @return bool
+     */
+    public static function otherUuidMachine(array $stored, array $reported)
+    {
+        return false === self::sameMachine($stored, $reported)
+            && isset(self::storable($reported)['sysuuid']);
+    }
+    /**
      * Whether a stored host is provably another machine than the reporting
      * one, for the memory fingerprint (#2329): its system serial or its board
      * serial differs from the reported one, both usable.
@@ -571,8 +630,10 @@ final class SmbiosIdentity
      *
      * Register mode adds two outcomes for a MAC that the machine does not
      * own. Example: a USB adapter shared between laptops (forum 18319).
-     * They apply only when the MAC found a host and the reported serial
-     * contradicts the stored serial of that host (contradicts()):
+     * They apply only when the MAC found a host and the reported hardware
+     * contradicts that host (MachineIdentity::hardwareClash()): a serial
+     * differs, or no serial can be compared and the UUID shows another
+     * machine (#4642).
      *
      *   'other'  the firmware found a different host. The machine is that
      *            host. The answer is "already registered" as that host.
@@ -585,8 +646,8 @@ final class SmbiosIdentity
      *                             lowercased
      * @param int    $macID        host the MACs resolved to, 0 for none
      * @param int    $smbiosID     host the firmware resolved to, 0 for none
-     * @param bool   $contradicted the reported serial contradicts the MAC
-     *                             host's stored serial
+     * @param bool   $contradicted the reported hardware contradicts the
+     *                             MAC host
      *
      * @return string 'none', 'log', 'attach', 'other' or 'new'
      */

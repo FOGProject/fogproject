@@ -51,7 +51,8 @@
       ).fail(function(xhr) {
         // Without this the log of the server picked before stays on the page.
         // A refused permission answers {error: ...}, the script itself a text.
-        var reason = xhr.responseJSON && xhr.responseJSON.error || xhr.responseJSON;
+        var answer = xhr.responseJSON,
+          reason = answer && answer.error && $.apiErrorText(answer) || answer;
         logdata = '<pre>' + $.escapeHtml(reason || xhr.responseText || xhr.statusText) + '</pre>';
       }).always(function() {
         if (request !== logRequest) { return; }

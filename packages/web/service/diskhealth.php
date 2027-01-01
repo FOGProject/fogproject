@@ -87,6 +87,8 @@ try {
 
     FOGCore::getHostItem(false, false, true, false, false, $in['mac']);
     $Host = FOGBase::$Host;
+    // The task checks are about the task that holds the token (#4576).
+    ReportToken::selectTaskForPost($Host);
 
     $row = [];
     // The third answer is the per-task cap: the rows already stored.

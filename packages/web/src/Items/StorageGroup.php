@@ -16,6 +16,7 @@ namespace FOG\Items;
 use FOG\Base\FOGController;
 use FOG\Db\PDODB;
 use FOG\Exception\DeployRefused;
+use FOG\Exception\ServerFault;
 use FOG\Managers\StorageNodeManager;
 use FOG\Net\NetworkScopes;
 use FOG\Router\HTTPResponseCodes;
@@ -293,7 +294,18 @@ class StorageGroup extends FOGController
         if (count($ids) < 1) {
             return null;
         }
-        $chosen = min($ids);
+        // A node that does not load is chosen only when no other does (#4571).
+        $usable = array_filter(
+            $ids,
+            function ($id) {
+                return StorageNode::usable($id);
+            }
+        );
+        if (count($usable) < 1) {
+            // The caller refuses it. _refusal() logs why.
+            return min($ids);
+        }
+        $chosen = min($usable);
         // error_log, not self::error(). The latter writes only when its
         // logging setting is switched on, and returns without printing
         // anything at all on an ajax request -- which is how tasking runs.
@@ -314,6 +326,28 @@ class StorageGroup extends FOGController
         );
 
         return $chosen;
+    }
+    /**
+     * The refusal for a node pick that ended without a usable node (#4571).
+     *
+     * The text can reach a computer that boots, and a user who may not see the
+     * node. So the name of the node and its problem go to the fault log only.
+     *
+     * @param mixed  $node    The node that was picked, if any.
+     * @param string $default The text when no node is to blame.
+     *
+     * @return \Exception
+     */
+    private static function _refusal($node, $default)
+    {
+        $why = $node instanceof StorageNode ? $node->unusableReason() : null;
+        if (null === $why) {
+            return new \Exception($default);
+        }
+        self::noteUnusableNode((int)$node->get('id'), $why);
+        return new \Exception(
+            _('The storage node of this task cannot be used. An administrator finds the reason in the error log of the FOG server.')
+        );
     }
     /**
      * The node ids a deploy can choose from: the enabled nodes, or every
@@ -354,12 +388,12 @@ class StorageGroup extends FOGController
         // $StorageNodes stays the paginated envelope on purpose: it is handed
         // to MASTER_STORAGE_NODE below by reference, so its shape is surface a
         // third-party plugin may already read. Only the per-row fetch moves --
-        // getItem() answers null for a node deleted between the list and the
-        // fetch, where indiv() ended the response outright. Refs ADR 0011.
+        // storageNodeItem() answers null for a node that is gone or does not
+        // load, so the next one gets its turn. Refs ADR 0011, #4571.
         $masterIds = [];
         foreach ($StorageNodes->data as $StorageNode) {
             $masterIds[] = (int)$StorageNode->id;
-            $StorageNode = Route::getItem('storagenode', $StorageNode->id);
+            $StorageNode = self::storageNodeItem($StorageNode->id);
             if (!$StorageNode || !$StorageNode->online) {
                 continue;
             }
@@ -392,7 +426,7 @@ class StorageGroup extends FOGController
             ]
         );
         if (empty($StorageNode) || !$StorageNode->isValid()) {
-            throw new \Exception(_('No master nodes available'));
+            throw self::_refusal($StorageNode, _('No master nodes available'));
         }
         return $StorageNode;
     }
@@ -456,7 +490,7 @@ class StorageGroup extends FOGController
         // Envelope kept, per the note in getMasterStorageNode(): this one is
         // handed to OPTIMAL_STORAGE_NODE by reference.
         foreach ($StorageNodes->data as &$StorageNode) {
-            $StorageNode = Route::getItem('storagenode', $StorageNode->id);
+            $StorageNode = self::storageNodeItem($StorageNode->id);
             if (!$StorageNode || !$StorageNode->online) {
                 continue;
             }
@@ -499,7 +533,7 @@ class StorageGroup extends FOGController
             ]
         );
         if (empty($StorageNode) || !$StorageNode->isValid()) {
-            throw new \Exception(_('No nodes available'));
+            throw self::_refusal($StorageNode, _('No nodes available'));
         }
         if (null === $imageID && null === $sourceNodes) {
             $StorageNode->isGroupPick = true;
@@ -542,7 +576,7 @@ class StorageGroup extends FOGController
         if ($nodeID < 1) {
             return null;
         }
-        $item = Route::getItem('storagenode', $nodeID);
+        $item = self::storageNodeItem($nodeID);
         $online = $item && !empty($item->online);
         // nodeEligible() is the whole rule (id, membership, online); this
         // method only reads its inputs.
@@ -732,6 +766,23 @@ class StorageGroup extends FOGController
         return $best;
     }
     /**
+     * The masters that the last addNode() made normal nodes: node ID => name
+     * (#4582). Private, because the older API answers print each public field.
+     *
+     * @var string[]
+     */
+    private $_madeNormal = [];
+    /**
+     * The masters that the last addNode() made normal nodes. The page tells the
+     * user.
+     *
+     * @return string[] node ID => name
+     */
+    public function getMadeNormal(): array
+    {
+        return $this->_madeNormal;
+    }
+    /**
      * Locks this group, its nodes and the given nodes until the COMMIT. A write
      * that decides from these rows runs after the write of another request, and
      * sees what that one wrote.
@@ -740,33 +791,32 @@ class StorageGroup extends FOGController
      *
      * @throws \PDOException
      *
-     * @return array node ID => whether it is in this group
+     * @return array node ID => a row of StorageNode::ROLE_COLUMNS
      */
     private function _lockNodes(array $nodeIDs): array
     {
         $id = (int)$this->get('id');
         RowSnapshot::rows('SELECT `ngID` FROM `nfsGroups` WHERE `ngID` = :id FOR UPDATE', [':id' => $id]);
-        $nodes = [];
-        foreach (RowSnapshot::rows(
-            'SELECT `ngmID`, `ngmGroupID` FROM `nfsGroupMembers` WHERE `ngmGroupID` = :id'
+        return array_column(RowSnapshot::rows(
+            'SELECT `ngmID`, ' . StorageNode::ROLE_COLUMNS . ' FROM `nfsGroupMembers` WHERE `ngmGroupID` = :id'
             . ' OR `ngmID` IN (' . implode(',', self::positiveIntIds($nodeIDs) ?: [0]) . ')'
             . ' ORDER BY `ngmID` FOR UPDATE',
             [':id' => $id]
-        ) as $row) {
-            $nodes[(int)$row['ngmID']] = (int)$row['ngmGroupID'] === $id;
-        }
-        return $nodes;
+        ), null, 'ngmID');
     }
     /**
      * Adds nodes to this storage group, which moves them out of their own.
      *
      * A moved node arrives as a normal member, so the group never gets a second
      * master, or a first one that nobody chose. One node alone that moves into an
-     * empty group keeps its flag: there is nothing that it can replace.
+     * empty group keeps its flag: there is nothing that it can replace. A node
+     * that the user may not see does not move.
+     *
+     * getMadeNormal() then names the masters that are normal nodes now (#4582).
      *
      * @param array $addArray the nodes to add
      *
-     * @throws \PDOException
+     * @throws \PDOException|ServerFault nothing is changed
      * @throws \RuntimeException code 409 when a node uses the image store of a
      *                           node of another storage group (#4177). A caller
      *                           that opens a transaction asks
@@ -781,14 +831,25 @@ class StorageGroup extends FOGController
             throw new \RuntimeException($refusal, HTTPResponseCodes::HTTP_CONFLICT);
         }
         self::$DB->retryTransaction(function () use ($addArray): void {
+            // A second run after a deadlock starts again.
+            $this->_madeNormal = [];
             $nodes = $this->_lockNodes((array)$addArray);
-            $moved = array_keys($nodes, false, true);
+            $arriving = array_filter($nodes, function (array $node): bool {
+                return (int)$node['group'] !== (int)$this->get('id');
+            });
+            $moved = $arriving ? StorageNode::visibleNodes(array_keys($arriving)) : [];
             if (!$moved) {
                 return;
             }
             $write = ['storagegroupID' => $this->get('id')];
-            if (count($nodes) > 1) {
+            if (count($nodes) > count($arriving) || count($moved) > 1) {
                 $write['isMaster'] = '0';
+                foreach (array_intersect_key($arriving, array_flip($moved)) as $nodeID => $node) {
+                    if (1 === (int)$node['master'] && 1 === (int)$node['enabled']) {
+                        $this->_madeNormal[$nodeID] = (string)$node['name'];
+                    }
+                }
+                natcasesort($this->_madeNormal);
             }
             (new StorageNodeManager())->update(['id' => $moved], '', $write);
         });
@@ -804,35 +865,65 @@ class StorageGroup extends FOGController
         return $this;
     }
     /**
-     * Makes one node the only master of this group.
+     * Makes one node the only master of this group (#4582).
      *
      * @param string $nodeID the node as posted; '' leaves the group with no master
      *
      * @throws \InvalidArgumentException code 400 for a node that is not in this
-     *                                   group; nothing is changed then
-     * @throws \PDOException
+     *                                   group, is hidden from the user, or is
+     *                                   disabled; nothing is changed
+     * @throws \Exception                code 409 when the user may not see a
+     *                                   master that would lose the flag; nothing
+     *                                   is changed
+     * @throws \PDOException|ServerFault nothing is changed
      *
-     * @return void
+     * @return string[] the nodes that are not a master any more, node ID => name
      */
-    public function setMasterNode(string $nodeID): void
+    public function setMasterNode(string $nodeID): array
     {
-        self::$DB->retryTransaction(function () use ($nodeID): void {
-            $members = array_keys($this->_lockNodes([(int)$nodeID]), true, true);
-            if ('' !== $nodeID && !in_array($nodeID, array_map('strval', $members), true)) {
-                throw new \InvalidArgumentException(
-                    _('This storage node is not in this storage group. Nothing was changed.'),
-                    HTTPResponseCodes::HTTP_BAD_REQUEST
-                );
+        return self::$DB->retryTransaction(function () use ($nodeID): array {
+            $members = array_filter($this->_lockNodes([(int)$nodeID]), function (array $node): bool {
+                return (int)$node['group'] === (int)$this->get('id');
+            });
+            $others = [];
+            foreach ($members as $id => $node) {
+                if ((string)$id !== $nodeID && 1 === (int)$node['master']) {
+                    $others[$id] = $node;
+                }
             }
             $manager = new StorageNodeManager();
-            $manager->update(
-                ['storagegroupID' => $this->get('id'), 'isMaster' => '1'],
-                '',
-                ['isMaster' => '0']
-            );
             if ('' !== $nodeID) {
-                $manager->update(['id' => $nodeID], '', ['isMaster' => '1']);
+                if (!in_array($nodeID, array_map('strval', array_keys($members)), true)
+                    || !StorageNode::visibleNodes([(int)$nodeID])
+                ) {
+                    throw new \InvalidArgumentException(
+                        _('This storage node is not in this storage group. Nothing was changed.'),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    );
+                }
+                $isMaster = 1 === (int)$members[$nodeID]['master'];
+                if ($isMaster && !$others) {
+                    return [];
+                }
+                // The group would have no working master. Its older copies would
+                // replace newer ones when someone enables the node later.
+                if (1 !== (int)$members[$nodeID]['enabled']) {
+                    throw new \InvalidArgumentException(
+                        _('This storage node is disabled, so it cannot become the master node. Enable it first. Nothing was changed.'),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    );
+                }
+                if (!$isMaster) {
+                    $manager->update(['id' => $nodeID], '', ['isMaster' => '1']);
+                    // The same post can move the node and make it the master.
+                    unset($this->_madeNormal[(int)$nodeID]);
+                }
             }
+            $replaced = StorageNode::replaceableMasters($others);
+            if ($replaced) {
+                $manager->update(['id' => array_keys($replaced)], '', ['isMaster' => '0']);
+            }
+            return $replaced;
         });
     }
     /**

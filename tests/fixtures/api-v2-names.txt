@@ -690,6 +690,7 @@ regprofile.manageMenu manageMenu
 regprofile.menuID menuId
 regprofile.createdTime createdTime
 regprofile.createdBy createdBy
+regprofile.shutdown shutdown
 setting.id id
 setting.name name
 setting.description description

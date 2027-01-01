@@ -19,6 +19,7 @@ use FOG\Auth\Authorization;
 use FOG\Boot\WakeOnLan;
 use FOG\Client\RegisterClient;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\MacTie;
 use FOG\Items\BootFile;
 use FOG\Items\BootPin;
 use FOG\Items\Group;
@@ -651,7 +652,7 @@ abstract class FOGPage extends FOGBase
             $childClass = self::qualify($this->childClass);
             $this->obj = new $childClass($id);
             if (isset($id)) {
-                if ($id === 0 || !is_numeric($id) || !$this->obj->isValid()) {
+                if ($id === 0 || !is_numeric($id) || !$this->obj->canOpen()) {
                     unset($this->obj);
                     self::objectNotFound($this->node, $id);
                 }
@@ -3707,7 +3708,7 @@ abstract class FOGPage extends FOGBase
             }
             echo '</table>';
         } catch (\Exception $e) {
-            return $e->getMessage();
+            return \Initiator::e(self::errorSentence($e));
         }
         return ob_get_clean()
             . $actionbox
@@ -4014,7 +4015,7 @@ abstract class FOGPage extends FOGBase
         } catch (\Exception $e) {
             $msg = json_encode(
                 [
-                    'error' => $note . $e->getMessage(),
+                    'error' => '' === $note ? $e->getMessage() : $note . self::errorSentence($e),
                     'title' => _('Remove Fail')
                 ]
             );
@@ -5464,7 +5465,26 @@ abstract class FOGPage extends FOGBase
         }
         // Handles adding additional system macs for us.
         ob_start();
-        (new RegisterClient())->json();
+        try {
+            (new RegisterClient())->json();
+        } catch (\Exception $e) {
+            // The client reads no body with an HTTP error, so the status
+            // stays 200, with a word that it knows (#4547): an invalid host,
+            // an invalid MAC address or a database error.
+            ob_end_clean();
+            $error = 'db';
+            if ($e instanceof MacTie) {
+                $error = 'ih';
+            } elseif ('#!im' === $e->getMessage()) {
+                $error = 'im';
+            } else {
+                self::logFault('FOG: client check-in failed: ' . $e->getMessage());
+            }
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_SUCCESS,
+                json_encode(['error' => $error])
+            );
+        }
         ob_end_clean();
         try {
             // The legacy client has no module for `software`: the agent
@@ -5572,7 +5592,7 @@ abstract class FOGPage extends FOGBase
                 $array
             );
         } catch (\Exception $e) {
-            echo $e->getMessage();
+            echo $e instanceof \PDOException ? self::errorSentence($e) : $e->getMessage();
         }
         exit;
     }
@@ -5761,7 +5781,7 @@ abstract class FOGPage extends FOGBase
             $code = self::failureCode($e, $serverFault);
             $msg = json_encode(
                 [
-                    'error' => $note . $e->getMessage(),
+                    'error' => '' === $note ? $e->getMessage() : $note . self::errorSentence($e),
                     'title' => _('Delete Fail')
                 ]
             );
@@ -6561,7 +6581,7 @@ abstract class FOGPage extends FOGBase
                 $warnings[] = sprintf(
                     _('Could not apply %s: %s'),
                     $label,
-                    $e->getMessage()
+                    self::errorSentence($e)
                 );
             }
         }
@@ -8155,7 +8175,7 @@ abstract class FOGPage extends FOGBase
                     // Names the clashing fields, never the value (#2756).
                     $rowError = $e->sentence();
                 } catch (\Exception $e) {
-                    $rowError = $e->getMessage();
+                    $rowError = self::errorSentence($e);
                 }
                 if (null !== $rowError) {
                     // In the transaction of a caller that can only roll back
@@ -8695,10 +8715,12 @@ abstract class FOGPage extends FOGBase
      *                            baselined error for saying so.
      * @param string     $open    The id of the tab to open. The first tab opens
      *                            when this is '' or names no tab.
+     * @param string     $list    The title of a list. With it, the tabs are a
+     *                            list on the left, as on an Overview page.
      *
      * @return string
      */
-    public static function tabFields($tabData, $obj = -1, $open = '')
+    public static function tabFields($tabData, $obj = -1, $open = '', $list = '')
     {
         // Allow commonized tab data hooks.
         global $node;
@@ -8756,10 +8778,42 @@ abstract class FOGPage extends FOGBase
                 $activeId = $open;
             }
         }
+        if ('' !== $list) {
+            // A group of tabs (the plugins) has no menu here: its tabs are
+            // items of the list too.
+            $items = [];
+            foreach ($tabData as $entry) {
+                $items = array_merge($items, $entry['tabs']['tabData'] ?? [$entry]);
+            }
+            $activeId = $activeId ?: ($items[0]['id'] ?? '');
+            echo '<div class="row row-gap-3 fog-tab-list">';
+            echo '<div class="col-lg-auto">';
+            echo '<div class="card card-primary card-outline">';
+            echo '<div class="card-header"><h4 class="card-title">'
+                . \Initiator::e($list) . '</h4></div>';
+            echo '<div class="card-body p-2">';
+            echo '<div class="list-group list-group-flush" role="tablist" aria-orientation="vertical">';
+            foreach ($items as $item) {
+                $isActive = ($activeId === $item['id']);
+                echo '<a class="list-group-item list-group-item-action d-flex'
+                    . ' justify-content-between align-items-center gap-3'
+                    . ($isActive ? ' active' : '')
+                    . '" href="#' . $item['id']
+                    . '" data-bs-toggle="tab" role="tab" aria-selected="'
+                    . ($isActive ? 'true' : 'false') . '">'
+                    . $item['name'] . '</a>';
+            }
+            echo '</div></div></div></div>';
+            echo '<div class="col-lg">';
+        }
         echo '<div class="card card-primary card-outline">';
-        echo '<div class="card-header p-0 border-bottom-0">';
-        echo '<ul class="nav nav-tabs" role="tablist">';
-        foreach ($tabData as &$entry) {
+        // The list is in place of this row.
+        $row = '' === $list ? $tabData : [];
+        echo '' === $list
+            ? '<div class="card-header p-0 border-bottom-0">'
+                . '<ul class="nav nav-tabs" role="tablist">'
+            : '';
+        foreach ($row as &$entry) {
             if (isset($entry['tabs'])) {
                 $name = $entry['tabs']['name'];
                 echo '<li class="nav-item dropdown">';
@@ -8811,8 +8865,7 @@ abstract class FOGPage extends FOGBase
             }
             unset($entry);
         }
-        echo '</ul>';
-        echo '</div>';
+        echo '' === $list ? '</ul></div>' : '';
         echo '<div class="card-body">';
         echo '<div class="tab-content">';
         foreach ($tabData as &$entry) {
@@ -8854,6 +8907,7 @@ abstract class FOGPage extends FOGBase
         echo '</div>';
         echo '</div>';
         echo '</div>';
+        echo '' === $list ? '' : '</div></div>';
         // #2693: what this page showed, as keyed hashes, for the edit POST
         // to send back. Never a value: the fields include tokens and
         // passwords. fog.common.js adds it to a sub=edit POST for this node

@@ -129,7 +129,7 @@ $ways = [
     },
     'API' => static function ($user, $select, array $more = [], $id = 3) use ($pdo) {
         $got = siteWalkRun(__FILE__, $pdo, $user, $more + [
-            'kind' => 'route', 'cgi' => true, 'method' => 'agentEnrollmentDecide', 'args' => [$id, 'approve'],
+            'kind' => 'route', 'api' => true, 'cgi' => true, 'method' => 'agentEnrollmentDecide', 'args' => [$id, 'approve'],
             'body' => json_encode((object)(null === $select ? [] : ['hostID' => $select])),
         ]);
 

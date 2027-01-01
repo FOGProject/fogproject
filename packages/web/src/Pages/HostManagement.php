@@ -1949,7 +1949,7 @@ class HostManagement extends FOGPage
         // The one server fault whose text the admin needs and may see.
         return \FOG\Agent\Enrollment::NOT_CONFIGURED === $e->getMessage()
             ? _('agent certificate issuance is not configured')
-            : _('An internal error occurred. Give the reference to your administrator.');
+            : Problem::genericText();
     }
     /**
      * The bare half of removeAgentSeatAjax(). FOGPageManager appends the
@@ -4911,9 +4911,11 @@ class HostManagement extends FOGPage
         }
         // save(), not a manager update, so the approval is in the audit trail.
         if (!$this->obj->set('sec_vouched', 1)->save()) {
-            HTTPResponseCodes::breakHead(
+            // jsonSend() adds the reference to this 500 (#4640).
+            header('Content-type: application/json');
+            self::jsonSend(
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
-                json_encode([
+                (string)json_encode([
                     'error' => _('The approval could not be saved.'),
                     'title' => _('Approve FOG Client Fail')
                 ])
@@ -7942,8 +7944,9 @@ class HostManagement extends FOGPage
             $code = (int)$e->getCode();
             $body = ['error' => $e->getMessage()];
         } catch (\Exception $e) {
+            Problem::logInternal($e, 'software removal picker');
             $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
-            $body = ['error' => _('The software package picker could not be loaded.')];
+            $body = ['error' => Problem::genericText()];
         }
         $this->jsonSend($code, json_encode($body, JSON_INVALID_UTF8_SUBSTITUTE));
     }
@@ -7991,8 +7994,9 @@ class HostManagement extends FOGPage
             $code = (int)$e->getCode();
             $body = ['error' => $e->getMessage()];
         } catch (\Exception $e) {
+            Problem::logInternal($e, 'software removal');
             $code = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
-            $body = ['error' => _('The software removal could not be scheduled.')];
+            $body = ['error' => Problem::genericText()];
         }
         $this->jsonSend($code, json_encode($body));
     }
@@ -10275,13 +10279,17 @@ class HostManagement extends FOGPage
                 } else {
                     $Group->addHost($hosts);
                 }
-                if (!$Group->save()) {
-                    throw new \Exception(
-                        sprintf(
-                            _('Could not update the group "%s"'),
-                            $Group->get('name')
-                        )
-                    );
+                // save() throws on a refused write of the hosts (#4640).
+                $failText = sprintf(
+                    _('Could not update the group "%s"'),
+                    $Group->get('name')
+                );
+                try {
+                    if (!$Group->save()) {
+                        throw new ServerFault($failText);
+                    }
+                } catch (\Exception $e) {
+                    throw self::pageWriteFault($e, $failText, 'group hosts');
                 }
                 $touched[] = $Group->get('name');
             }
@@ -11223,7 +11231,7 @@ class HostManagement extends FOGPage
                             _('Power action sent to %d host(s)'),
                             count($hosts)
                         )
-                    ]
+                    ] + self::wakeWarning()
                 )
             );
         } catch (\Exception $e) {
@@ -11730,7 +11738,7 @@ class HostManagement extends FOGPage
                         count($hosts)
                     ),
                     'title' => _('Create Task Success')
-                ] + WimReadiness::taskWarning($imageIDs, $TaskType->isCapture())
+                ] + self::wakeWarning(WimReadiness::taskWarning($imageIDs, $TaskType->isCapture()))
             );
         } catch (MulticastSplitRequired $e) {
             // The selection spans storage groups and nothing was created.
@@ -12242,12 +12250,14 @@ class HostManagement extends FOGPage
                 [
                     'msg' => _('Create tasking succeeded'),
                     'title' => _('Create Task Success')
-                ] + WimReadiness::taskWarning(
-                    // An archived generation is Partclone and runs in FOS.
-                    $TaskType->isImagingTask && null === $archiveGeneration
-                        ? [(int)$this->obj->get('imageID')]
-                        : [],
-                    (bool)$TaskType->isCapture
+                ] + self::wakeWarning(
+                    WimReadiness::taskWarning(
+                        // An archived generation is Partclone and runs in FOS.
+                        $TaskType->isImagingTask && null === $archiveGeneration
+                            ? [(int)$this->obj->get('imageID')]
+                            : [],
+                        (bool)$TaskType->isCapture
+                    )
                 )
             );
         } catch (\Exception $e) {

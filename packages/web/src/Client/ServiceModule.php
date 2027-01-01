@@ -40,6 +40,9 @@ class ServiceModule extends FOGClient
     {
         try {
             $this->send();
+        } catch (\PDOException $e) {
+            // FOGClient logs a failed read and sends no text of the driver.
+            throw $e;
         } catch (\Exception $e) {
             $this->send = $e->getMessage();
         }

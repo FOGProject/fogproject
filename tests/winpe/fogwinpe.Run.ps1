@@ -7,7 +7,8 @@
 #   -Boot      the fog.ini boot= value, '' for a PXE boot
 #   -Type      the task type hostinfo.php names: down or up
 #   -CheckIn   the Pre_Stage1.php answers, in order: go, none (no active
-#              task, with X-FOG-Task: none) or wait (no header)
+#              task, with X-FOG-Task: none), wait (no header) or fail (HTTP
+#              406 with X-FOG-Task: none, a failed read on the server)
 #   -NoDisk    WinPE has no storage cmdlets
 #   -NoContent hostinfo.php offers no HTTPS transfer
 #   -ShowInfo  also note the taskinfo value of the hostinfo.php request
@@ -15,16 +16,23 @@
 #              the first request of a run
 #   -NoRegistry  each registry write fails
 #   -BootToken   the fog.ini fogtoken= value (#3576)
-#   -TaskInfo    the winpe/taskinfo.php answer: ok, refuse (403) or notype
-#              (200 with a text)
+#   -TaskInfo    the winpe/taskinfo.php or hostinfo.php answer: ok, refuse (403)
+#              or notype (200 with a text)
 #   -ShowFields  note each form with its fields, in the order they are sent. A
 #              fogtoken that is the one of fog.ini shows as <boot token>, and
 #              a progress status as its text.
+#   -HostMac, -HostTask  the fog.ini fogmac= and fogtaskid= values (#4563).
+#              The default is the ones that the boot menu gives: none for a
+#              local boot and with a boot token
+#   -NoHost    fog.ini names no host and no task
+#   -Owner     hostinfo.php: the task that waits for the owner of the shared
+#              adapter 02:00:00:00:00:01, wim (task 8) or partclone (refused).
+#              The network card of this computer has that MAC
+#   -ReplyTask the fogtaskid of the hostinfo.php answer
 #   -Finish    the transfer ends well, and the script checks out. A deploy also
 #              sends one progress report and one warning
 #   -CheckOut  the Post_Stage2.php or Post_Stage3.php answers with -Finish, in
-#              order: done (##), none (no active task, with X-FOG-Task: none)
-#              or wait (no header)
+#              order: done (##), or none, wait or fail as with -CheckIn
 #
 # FOGWINPE_SCRIPT names the script.
 
@@ -43,7 +51,12 @@ param(
     [string]$TaskInfo = 'ok',
     [switch]$ShowFields,
     [switch]$Finish,
-    [string]$CheckOut = 'done'
+    [string]$CheckOut = 'done',
+    [string]$HostMac = '02:00:00:00:00:0a',
+    [string]$HostTask = '9',
+    [switch]$NoHost,
+    [string]$Owner = '',
+    [string]$ReplyTask = '9'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -54,6 +67,11 @@ $env:SystemRoot = Join-Path $Root 'win'
 $ini = "[fog]`r`nweb=https://192.0.2.10/fog/`r`npin=$('A' * 43)=`r`nprotocol=$script:FogProtocol`r`n"
 if ('' -ne $Boot) { $ini += "boot=$Boot`r`n" }
 if ('' -ne $BootToken) { $ini += "fogtoken=$BootToken`r`n" }
+$named = $PSBoundParameters.ContainsKey('HostMac') -or $PSBoundParameters.ContainsKey('HostTask')
+if (-not $NoHost -and ($named -or ('' -eq $Boot -and '' -eq $BootToken))) {
+    if ('' -ne $HostMac) { $ini += "fogmac=$HostMac`r`n" }
+    if ('' -ne $HostTask) { $ini += "fogtaskid=$HostTask`r`n" }
+}
 # The script's path has backslashes. Test-Path reads them as separators; on
 # Linux [IO.File] reads them as part of the name. So the file is in both.
 $null = New-Item -ItemType Directory -Force -Path (Join-Path $env:SystemRoot 'System32')
@@ -100,7 +118,7 @@ function wpeutil.exe { Note "wpeutil $args" }
 # hostinfo.php's or taskinfo.php's reply, read by the real Get-FogTaskInfo.
 function Get-InfoReply {
     param([switch]$Hostless)
-    $info = [ordered]@{ type = $Type; imagename = 'i'; imgid = '1'; fogtaskid = '9' }
+    $info = [ordered]@{ type = $Type; imagename = 'i'; imgid = '1'; fogtaskid = $ReplyTask }
     $keys = 'fogcontenturl', 'fogcontentpin', 'fogcontenttoken', 'fogcontentmanifest'
     if (-not $Hostless) {
         $info['hostname'] = 'h'
@@ -111,6 +129,14 @@ function Get-InfoReply {
         foreach ($k in $keys) { $info[$k] = 'x' }
     }
     return (@($info.Keys | ForEach-Object { "[[ -z `$$_ ]] && export $_='$($info[$_])'" }) -join "`n") + "`n"
+}
+# The answers of the check-in and the checkout other than the good one.
+function Get-NoTaskReply {
+    param([string]$Answer)
+    if ('fail' -eq $Answer) { return @{ Status = 406; Body = 'A failed read'; Task = 'none' } }
+    $task = ''
+    if ('none' -eq $Answer) { $task = 'none' }
+    return @{ Status = 200; Body = 'No Active Task found for Host'; Task = $task }
 }
 function Invoke-FogForm {
     param([string]$Path, [System.Collections.IDictionary]$Fields)
@@ -127,9 +153,11 @@ function Invoke-FogForm {
         }
         Note "form $Path $($shown -join '&')"
     }
-    if ('service/winpe/taskinfo.php' -eq $Path) {
+    if ('service/winpe/taskinfo.php' -eq $Path -or 'service/hostinfo.php' -eq $Path) {
         if ('refuse' -eq $TaskInfo) { return @{ Status = 403; Body = 'The refusal of the server.'; Task = '' } }
         if ('notype' -eq $TaskInfo) { return @{ Status = 200; Body = 'No type here.'; Task = '' } }
+    }
+    if ('service/winpe/taskinfo.php' -eq $Path) {
         return @{ Status = 200; Body = Get-InfoReply -Hostless; Task = '' }
     }
     if ('service/progress.php' -eq $Path) {
@@ -144,6 +172,11 @@ function Invoke-FogForm {
     }
     if ('service/hostinfo.php' -eq $Path) {
         if ($ShowInfo) { Note "hostinfo taskinfo=$($Fields['taskinfo'])" }
+        # The server finds the host by the MACs that the script posts.
+        if ('' -ne $Owner -and [string]$Fields['mac'] -match '02:00:00:00:00:01') {
+            if ('partclone' -eq $Owner) { return @{ Status = 200; Body = 'This image runs in FOS.'; Task = '' } }
+            $ReplyTask = '8'
+        }
         return @{ Status = 200; Body = Get-InfoReply; Task = '' }
     }
     $id = ''
@@ -160,9 +193,7 @@ function Invoke-FogForm {
         if ('done' -eq $answer) {
             return @{ Status = 200; Body = '##'; Shutdown = ''; Task = '' }
         }
-        $task = ''
-        if ('none' -eq $answer) { $task = 'none' }
-        return @{ Status = 200; Body = 'No Active Task found for Host'; Task = $task }
+        return Get-NoTaskReply $answer
     }
     if ('service/Pre_Stage1.php' -ne $Path) {
         throw "the run posted $Path"
@@ -176,9 +207,7 @@ function Invoke-FogForm {
     if ('go' -eq $answer) {
         return @{ Status = 200; Body = '##@GO'; Task = '' }
     }
-    $task = ''
-    if ('none' -eq $answer) { $task = 'none' }
-    return @{ Status = 200; Body = 'No Active Task found for Host'; Task = $task }
+    return Get-NoTaskReply $answer
 }
 # The transfer itself is not run: it fails at once, after the check-in, or
 # with -Finish it ends well.

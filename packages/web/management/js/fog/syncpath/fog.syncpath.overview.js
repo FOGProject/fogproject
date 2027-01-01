@@ -453,7 +453,7 @@
                     if (err) {
                         // The dialog stays open with the reason.
                         if (current) {
-                            addError.text((data && data.error) || '');
+                            addError.text((data && $.apiErrorText(data)) || '');
                         }
                         // The item is gone, so the list is old.
                         if (err.status === 404) {
@@ -616,7 +616,7 @@
                 }
                 if (current && err) {
                     // The dialog stays open with the reason.
-                    syncError.text((data && data.error) || '');
+                    syncError.text((data && $.apiErrorText(data)) || '');
                     if (changed) {
                         // The plan is old, so nothing of it can be sent again.
                         syncStale = true;

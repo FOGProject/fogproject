@@ -17,53 +17,73 @@
     active: {
       id: 'active',
       poll: true,
-      paused: false,
       table: null,
       build: buildActive
     },
     multicast: {
       id: 'multicast',
       poll: true,
-      paused: false,
       table: null,
       build: buildMulticast
     },
     snapins: {
       id: 'snapins',
       poll: true,
-      paused: false,
       table: null,
       build: buildSnapins
     },
     scheduled: {
       id: 'scheduled',
       poll: true,
-      paused: false,
       table: null,
       build: buildScheduled
     },
     deletions: {
       id: 'deletions',
       poll: true,
-      paused: false,
       table: null,
       build: buildDeletions
     },
     recent: {
       id: 'recent',
       poll: false,
-      paused: false,
       table: null,
       build: buildRecent
     },
     logs: {
       id: 'logs',
       poll: false,
-      paused: false,
       table: null,
       build: buildLogs
     }
   };
+
+  // Pause is in the toolbar of each list, after Refresh. It stops the automatic
+  // refresh of every list and of the counts. Refresh still works then.
+  var paused = false;
+  function pauseText() {
+    return '<i class="fas fa-' + (paused ? 'play' : 'pause') + '"></i> '
+      + $.escapeHtml($(initialTabEl).data(paused ? 'continue' : 'pause'));
+  }
+  function pauseButton() {
+    return {
+      name: 'taskPause',
+      text: pauseText,
+      titleAttr: $(initialTabEl).data('pause-hint'),
+      action: function() {
+        paused = !paused;
+        $.each(panes, function(id, pane) {
+          if (pane.table) {
+            pane.table.button('taskPause:name').text(pauseText());
+          }
+        });
+        if (!paused) {
+          updateBadges();
+          activatePane(visiblePaneId());
+        }
+      }
+    };
+  }
 
   function paneOnSelect(pane) {
     return function(selected) {
@@ -115,9 +135,11 @@
   // The striped progress bar for the Active Tasks column. The percent text
   // wins; the numeric pct is the fallback when it is empty. The multicast
   // session page (fog.task.multicastSession.js) keeps its own copy.
-  // fog-task-progress puts the bar inline, ahead of the transfer text.
+  // fog-task-progress puts the bar inline, ahead of its percentage.
   // The grid clips each row to one line (.fog-table-clip).
   // A bar on a second line lost its percentage (forum 18357).
+  // The percentage is after the bar, not in it: the filled part of a small
+  // value is too narrow for it, and it has the blue of a selected row.
   function taskProgressBar(percentText, pct) {
     var value = percentText ? parseInt(percentText) : parseInt(pct);
     return '<div class="progress progress-md active fog-task-progress">'
@@ -125,11 +147,9 @@
       + value
       + '" aria-valuemin="0" aria-valuemax="100" style="width:'
       + value
-      + '%">'
-      + value
-      + '%'
+      + '%"></div>'
       + '</div>'
-      + '</div>';
+      + '<span class="fog-task-percent">' + value + '%</span>';
   }
 
   // The Force start selected button exists only for a user who may task
@@ -181,6 +201,7 @@
       e.stopPropagation();
     });
     return $('#active-tasks-table').registerTable(paneOnSelect(pane), {
+      extraButtons: [pauseButton()],
       // Infinite-scroll (Scroller) for UI consistency with the other lists, but
       // with deferRender explicitly OFF for this table only. It polls every 5s and
       // frequently transitions to zero rows (task canceled/completed); with
@@ -204,8 +225,13 @@
         {data: 'checkInTime'},
         {data: 'tasktypename'},
         {data: 'taskstatename'},
-        {data: 'percent'}
+        {data: 'percent'},
+        {data: 'timeRemaining'},
+        {data: 'dataCopied'},
+        {data: 'bpm'}
       ],
+      // The last three are new in 1.9.
+      addedColumns: {at: 9, count: 3, width: 'percent'},
       rowId: 'id',
       // Responsive hides the column with the highest responsivePriority first.
       // A column with no value gets 10000. So every column sets one here.
@@ -306,21 +332,48 @@
             if (!row.dataTotal) {
               return warning;
             }
-            // The bar comes first, so the ellipsis cuts the text, not it.
-            return taskProgressBar(data, row.pct)
-              + $.escapeHtml(row.timeElapsed)
-              + ' / '
-              + $.escapeHtml(row.timeRemaining)
-              + ' '
-              + $.escapeHtml(row.dataCopied)
-              + ' of '
-              + $.escapeHtml(row.dataTotal)
-              + ' ('
-              + $.escapeHtml(row.bpm)
-              + '/min)'
-              + (warning ? '<br>' + warning : '');
+            return taskProgressBar(data, row.pct) + warning;
           },
           targets: 8
+        },
+        {
+          // These three fold before Task Type and after Storage Node. The search
+          // box leaves them out: "12" is in almost every time and size.
+          responsivePriority: 3.1,
+          className: 'fog-task-left-col',
+          searchable: false,
+          render: function(data, type, row) {
+            if (type !== 'display') {
+              return data || '';
+            }
+            return row.dataTotal
+              ? $.escapeHtml(row.timeElapsed) + ' / ' + $.escapeHtml(row.timeRemaining)
+              : '';
+          },
+          targets: 9
+        },
+        {
+          // A size is stored as text such as "1.57 GiB", which does not sort.
+          responsivePriority: 3.3,
+          className: 'fog-task-copied-col',
+          searchable: false,
+          orderable: false,
+          render: function(data, type, row) {
+            return row.dataTotal
+              ? $.escapeHtml(row.dataCopied) + ' of ' + $.escapeHtml(row.dataTotal)
+              : '';
+          },
+          targets: 10
+        },
+        {
+          responsivePriority: 3.2,
+          className: 'fog-task-speed-col',
+          searchable: false,
+          orderable: false,
+          render: function(data, type, row) {
+            return row.dataTotal ? $.escapeHtml(row.bpm) + '/min' : '';
+          },
+          targets: 11
         }
       ],
       serverSide: true,
@@ -405,6 +458,7 @@
     return $('#active-multicast-table').registerTable(paneOnSelect(pane), {
       // Several sessions can be canceled at once; Request PIN needs exactly one.
       select: {style: 'multi+shift'},
+      extraButtons: [pauseButton()],
       order: [
         [0, 'asc']
       ],
@@ -610,6 +664,7 @@
 
   function buildSnapins(pane) {
     return $('#active-snapintasks-table').registerTable(paneOnSelect(pane), {
+      extraButtons: [pauseButton()],
       order: [
         [0, 'asc'],
         [2, 'desc']
@@ -666,6 +721,7 @@
 
   function buildScheduled(pane) {
     return $('#scheduled-task-table').registerTable(paneOnSelect(pane), {
+      extraButtons: [pauseButton()],
       columns: [
         {data: 'hostLink'},
         {data: 'taskTypeName'},
@@ -684,6 +740,7 @@
 
   function buildDeletions(pane) {
     return $('#scheduled-deletion-table').registerTable(paneOnSelect(pane), {
+      extraButtons: [pauseButton()],
       columns: [
         {data: 'storagegroupLink'},
         {data: 'path'},
@@ -734,6 +791,7 @@
     // action, Run this task again, sits below the rows and acts on the single
     // selected row (rule R2). No polling.
     var table = $('#recent-tasks-table').registerTable(onRecentSelect, {
+      extraButtons: [pauseButton()],
       select: {style: 'single'},
       order: [
         [5, 'desc'],
@@ -825,6 +883,7 @@
     // the icons come from the same taskStates/taskTypes rows the other panes
     // draw from, so a Failed row is marked the same way everywhere.
     return $('#task-logs-table').registerTable(null, {
+      extraButtons: [pauseButton()],
       order: [
         [0, 'desc']
       ],
@@ -1004,17 +1063,12 @@
   });
 
   // ---------------------------------------------------------------
-  // PER-PANE ACTION BUTTONS (cancel / reload toggle)
+  // PER-PANE ACTION BUTTONS
   //
-  // Bound once, at the pane's first activation. The reload toggle only stops
-  // the shared tick for this pane; other panes keep their own state.
+  // Bound once, at the pane's first activation.
   function bindPaneButtons(pane) {
     var $pane = $('#' + pane.id),
       cancelSelected = $pane.find('.cancel-selected');
-    // Not Cancel Selected: a user who may not cancel gets the toggle alone.
-    if (!$pane.find('.reload-toggle').length) {
-      return; // Recent has no action footer.
-    }
     cancelSelected.prop('disabled', true);
     // Force start selected and Request PIN follow the selection too, and the
     // 5s poll can change a task's state under a selected row, so they are
@@ -1022,15 +1076,6 @@
     $pane.find('.force-start-selected, .request-pin').prop('disabled', true);
     pane.table.on('draw', function() {
       syncPaneAction(pane, pane.table.rows({selected: true}));
-    });
-    $.registerReloadToggle($pane.find('.reload-toggle'), {
-      onPause: function() {
-        pane.paused = true;
-      },
-      onResume: function() {
-        pane.paused = false;
-        pane.table.ajax.reload(null, false);
-      }
     });
     // Shutdown after deploy for the selected tasks (#2286), on the active
     // pane only. Each button carries the value it sets in data-shutdown.
@@ -1081,7 +1126,7 @@
         pane.table.search(Common.search).draw();
       }
       bindPaneButtons(pane);
-    } else if (!pane.paused) {
+    } else if (!paused) {
       pane.table.ajax.reload(null, false);
     }
   }
@@ -1096,19 +1141,18 @@
     return null;
   }
 
-  // The card wrapping both the nav-tabs and the panes. Scoping the listener
-  // (and the nav queries) here keeps them clear of any other tab markup and
+  // The row that holds the list of tabs and the panes. Scoping the listener
+  // (and the link queries) here keeps them clear of any other tab markup and
   // lets the handler die with the element on an AJAX page swap.
-  var card = document.getElementById('active');
-  card = card && card.closest ? card.closest('.card') : null;
-  var tabScope = card || document;
+  var activePane = document.getElementById('active'),
+    tabScope = (activePane && activePane.closest('.fog-tab-list')) || document;
 
   function navLinkFor(id) {
-    return tabScope.querySelector('.nav-tabs a.nav-link[href="#' + id + '"]');
+    return tabScope.querySelector('a[role="tab"][href="#' + id + '"]');
   }
 
   // The tab shim only bridges modal events to jQuery, so listen natively.
-  // Bootstrap fires shown.bs.tab on the nav link; it bubbles to the card.
+  // Bootstrap fires shown.bs.tab on the link; it bubbles to the row.
   tabScope.addEventListener('shown.bs.tab', function(e) {
     if (!document.body.contains(initialTabEl)) {
       return;
@@ -1155,10 +1199,12 @@
     if (!document.body.contains(initialTabEl)) {
       return;
     }
-    updateBadges();
-    var pane = panes[visiblePaneId()];
-    if (pane && pane.table && pane.poll && !pane.paused) {
-      pane.table.ajax.reload(null, false);
+    if (!paused) {
+      updateBadges();
+      var pane = panes[visiblePaneId()];
+      if (pane && pane.table && pane.poll) {
+        pane.table.ajax.reload(null, false);
+      }
     }
     setTimeout(tick, POLL_MS);
   }
@@ -1200,6 +1246,7 @@
     // Show Modal loading
     $('.task-name').text('Loading...');
     $('#task-form-holder').html("Loading, please wait...");
+    $.setTaskingSend();
     $('#task-modal .modal-dialog').setLoading(true);
     taskModal.modal('show'); // NOTE: If you remove modal loading UI, you will need to put this after the HTML is added.
     // END: Show modal loading
@@ -1231,7 +1278,7 @@
           Common.iCheck('#task-form-holder input');
           $.wireTaskSchedule($(hostDeployForm));
 
-          $('#tasking-send').on('click', function(e) {
+          $.setTaskingSend(function(e) {
             e.stopImmediatePropagation();
             $(hostDeployForm).processForm(function(err) {
               if (err) {
@@ -1272,7 +1319,7 @@
     target = navLinkFor(initialTabEl.value);
   }
   if (!target) {
-    target = tabScope.querySelector('.nav-tabs a.nav-link.active');
+    target = tabScope.querySelector('a[role="tab"].active');
   }
   if (target) {
     if (target.classList.contains('active')) {

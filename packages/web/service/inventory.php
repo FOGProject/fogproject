@@ -69,6 +69,9 @@ try {
     // generated MAC. The inventory that FOS posts next must find the same
     // host, so it uses the same rules (#4522).
     //
+    // Each read below counts, the placeholder list of the site too: the memory
+    // serials are the first to read it.
+    $failedQueries = PDODB::$failedQueries;
     // The memory serials, one per line (#2329). FOS base64-encodes them. They
     // are read raw here, as Registration does: the fingerprint needs the true
     // bytes, and decodeItem() can change them. It is computed once.
@@ -91,7 +94,6 @@ try {
             ? (string)$memSerials
             : (string)FOGCore::requestParam($field, '');
     }
-    $failedQueries = PDODB::$failedQueries;
     $smbiosMode = SmbiosIdentity::mode(FOGCore::getSetting('FOG_HOST_IDENTIFY_SMBIOS'));
     // The host of the post is decided here only. Every check below runs on it.
     try {
@@ -106,19 +108,25 @@ try {
         }
         // Two cases go by the hardware, as at registration:
         // - Register mode (forum 18319): the MAC of a shared USB adapter
-        //   belongs to another host, and the reported serial contradicts the
-        //   serial of that host.
+        //   belongs to another host, and the reported hardware contradicts
+        //   that host. With no serial to compare, a UUID of another machine
+        //   does too (#4642).
         // - Enforce and register mode: no host has a MAC of the computer.
         $macID = (int)FOGCore::$Host->get('id');
         $clash = 'register' === $smbiosMode
-            ? MachineIdentity::serialClash($macID, $posted)
+            ? MachineIdentity::hardwareClash($macID, $posted, $smbiosMode)
             : null;
         if (null !== $clash
             || ($macID < 1 && SmbiosIdentity::enforces($smbiosMode))
         ) {
             $hostID = (int)HostManager::resolveHostBySmbios($posted);
-            // A copied UUID names a host that this computer is not.
-            if (null !== MachineIdentity::serialClash($hostID, $posted)) {
+            // A copied UUID names a host that this computer is not. When only
+            // the UUID contradicts the MAC host, it moves the post only to
+            // the host that register mode made for this firmware (#4642).
+            if (null !== MachineIdentity::serialClash($hostID, $posted)
+                || ('sysuuid' === $clash
+                && !MachineIdentity::madeForFirmware($hostID, $posted))
+            ) {
                 $hostID = 0;
             }
             if (null !== $clash || $hostID > 0) {
@@ -216,10 +224,37 @@ try {
             throw new \Exception($reason);
         }
     }
-    // Most failed reads do not throw. They look like no host, no task or no
-    // reservation, so nothing is written after one.
+    $same = null;
+    if ($inWindow) {
+        $known = [];
+        foreach (SmbiosIdentity::FIELDS as $field) {
+            $known[$field] = FOGCore::$Host->get('inventory')->get($field);
+        }
+        $same = SmbiosIdentity::sameMachine($known, $posted);
+    }
+    // Most failed reads do not throw. They look like no host, no task, no
+    // reservation or no stored identity, so nothing is written after one.
     if ($failedQueries !== PDODB::$failedQueries) {
         throw new \Exception(_('Invalid Host'));
+    }
+    // A post with no token shows no task, only a MAC. So in the window it never
+    // replaces the inventory of another machine, whatever the mode (#4585). A
+    // post with the token of the task does: it brings a new mainboard. A UUID
+    // can be a copied one, so it only refuses here, and moves no post.
+    if (false === $same) {
+        error_log(
+            sprintf(
+                'FOG host identity (inventory, %s): host "%s" (id %d) has another '
+                . 'UUID or serial than the firmware, and the post has no token; '
+                . 'nothing stored',
+                $smbiosMode,
+                FOGCore::$Host->get('name'),
+                (int)FOGCore::$Host->get('id')
+            )
+        );
+        throw new \Exception(
+            _('This machine is not the host its MAC belongs to')
+        );
     }
     // Before the fields are set, so the auditChange rows carry what moved.
     // On a re-inventory that is the whole point: a swapped disk, a changed
@@ -245,6 +280,23 @@ try {
         // the row that load() reads. Without it, each posted field is a change
         // from nothing, and gets an audit row (#4546).
         $Inventory->load()->reported();
+    }
+    // Register mode (#4642). A computer that can be another one
+    // (sameMachine() is false) writes no identity field: an empty field or a
+    // memory fingerprint that it fills would make it the host on every adapter.
+    // One with nothing usable to say must not replace a usable identity.
+    $keepStored = [];
+    if ('register' === $smbiosMode) {
+        $stored = [];
+        foreach (SmbiosIdentity::FIELDS as $field) {
+            $stored[$field] = $Inventory->get($field);
+        }
+        $keepStored = false === SmbiosIdentity::sameMachine($stored, $posted)
+            ? array_flip(SmbiosIdentity::FIELDS)
+            : array_diff_key(
+                array_intersect_key(SmbiosIdentity::storable($stored), SmbiosIdentity::PRIMARY),
+                SmbiosIdentity::storable($posted)
+            );
     }
     // Explicit allowlist of fields a client is permitted to write. Server
     // managed fields (id, hostID, createdTime, deleteDate) are intentionally
@@ -290,7 +342,7 @@ try {
     $reported = false;
     $reportedValues = [];
     foreach ($allowedFields as $field) {
-        if (!FOGCore::hasRequestParam($field)) {
+        if (!FOGCore::hasRequestParam($field) || isset($keepStored[$field])) {
             continue;
         }
         $value = FOGCore::requestParam($field);

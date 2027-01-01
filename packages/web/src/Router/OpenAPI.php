@@ -3823,6 +3823,12 @@ class OpenAPI extends FOGBase
                         . 'profile owns, or null. The server maintains it: a '
                         . 'PUT or a create that sends it is accepted but the '
                         . 'value is ignored.'
+                ],
+                'shutdown' => [
+                    'description' => 'Shutdown after deployment. The computer '
+                        . 'powers off when the deploy task that this profile '
+                        . 'makes is complete. It has no effect when deploy is '
+                        . 'off. The host and its later tasks do not change.'
                 ]
             ],
             // The column is a varchar, so its type names no values (#3697).
@@ -6586,9 +6592,9 @@ class OpenAPI extends FOGBase
             . 'is not refused.');
     }
     /**
-     * The sentence a storage node write adds for an address another node
-     * holds (#2965). It starts with a space, to follow the text before it,
-     * and is empty for every other class.
+     * The sentences a storage node write adds for an address another node
+     * holds (#2965) and for a second master (#4582). They start with a
+     * space, to follow the text before them, and are empty for every other class.
      *
      * @param string $class The class the operation belongs to.
      *
@@ -6602,7 +6608,8 @@ class OpenAPI extends FOGBase
         return ' ' . _('An `ip` that another storage node already uses '
             . '(compared without case or surrounding spaces) answers '
             . '`resource.duplicate`, with `ip` in `errors`. A node keeps '
-            . 'its own address on update.');
+            . 'its own address on update.')
+            . ' ' . _('A write that gives a storage group a second enabled master node answers `request.conflict`.');
     }
     /**
      * The sentence a storage node write adds for an image store that a node of
@@ -8019,7 +8026,18 @@ class OpenAPI extends FOGBase
                                                                 'properties' => [
                                                                     'web' => ['type' => 'string'],
                                                                     'pin' => ['type' => 'string'],
-                                                                    'protocol' => ['type' => 'string']
+                                                                    'protocol' => ['type' => 'string'],
+                                                                    'fogmac' => [
+                                                                        'type' => 'string',
+                                                                        'description' => _('The MAC address by '
+                                                                            . 'which WinPE asks for the task of '
+                                                                            . 'this host.')
+                                                                    ],
+                                                                    'fogtaskid' => [
+                                                                        'type' => 'string',
+                                                                        'description' => _('The ID of the task '
+                                                                            . 'that WinPE runs.')
+                                                                    ]
                                                                 ]
                                                             ]
                                                         ]

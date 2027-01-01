@@ -30,7 +30,20 @@ require __DIR__ . '/lib/fog-test-harness.php';
  */
 function function_exists($name)
 {
-    return 'ssh2_connect' === $name || \function_exists($name);
+    return in_array($name, ['ssh2_connect', 'ssh2_set_timeout'], true) || \function_exists($name);
+}
+
+/**
+ * Stub for the ssh2 extension: records the limit of the calls after connect.
+ *
+ * @param mixed $link    ignored
+ * @param int   $seconds the limit
+ *
+ * @return void
+ */
+function ssh2_set_timeout($link, $seconds)
+{
+    $GLOBALS['fctCalls'] = $seconds;
 }
 
 /**
@@ -73,6 +86,7 @@ class FctSsh extends FOGSSH
     public function login($username = null, $password = null)
     {
         $GLOBALS['fctAtLogin'] = \ini_get('default_socket_timeout');
+        $GLOBALS['fctCallsAtLogin'] = $GLOBALS['fctCalls'] ?? null;
         return $this;
     }
 }
@@ -132,6 +146,11 @@ foreach ($cases as $outcome => $connects) {
 }
 
 $GLOBALS['fctOutcome'] = 'success';
+$t->check('no limit for the calls after it, unless the caller sets one', !isset($GLOBALS['fctCalls']));
+$ssh = new FctSsh();
+$ssh->__set('calltimeout', 10);
+$ssh->connect('node.invalid', 22);
+$t->check('a limit for the calls is set before the sign-in', 10 === $GLOBALS['fctCallsAtLogin']);
 $ssh = new FctSsh();
 $ssh->__set('timeout', 7);
 $ssh->connect('node.invalid', 22);

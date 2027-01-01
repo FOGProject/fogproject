@@ -52,5 +52,8 @@ if (filter_has_var(INPUT_POST, 'firmware_result')) {
     http_response_code($status);
     exit(200 === $status ? '##' : 'Firmware checkout was refused');
 }
+// As in Post_Stage3.php, for a client that names its task (#4576).
+TaskQueue::ackIfAlreadyComplete();
+TaskQueue::$signalNoTask = true;
 (new TaskQueue())
     ->checkout();

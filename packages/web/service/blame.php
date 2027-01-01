@@ -32,4 +32,6 @@ use FOG\Audit\Blame;
 define('FOG_MACHINE_REQUEST', true);
 
 require '../commons/base.inc.php';
+// A client that names another task than the current one changes nothing (#4576).
+Blame::$signalNoTask = true;
 new Blame();

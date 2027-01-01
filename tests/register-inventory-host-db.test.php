@@ -34,6 +34,10 @@ if ('' !== $file) {
     FogTestHarness::fakeDb();
     apiRouteBindRealDb((string)getenv('SNAP_REAL_DB'));
     FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
+    // As LoadGlobals does it.
+    \FOG\Base\SmbiosIdentity::ignoreFrom(static function () {
+        return (string)\FOG\Base\FOGBase::getSetting('FOG_HOST_IDENTIFY_SMBIOS_IGNORE');
+    });
     if ('' !== (string)getenv('REG_INV_FAIL')) {
         // Only the n-th statement that matches fails, as a real query error.
         // Without the cache, each setting is a read of its own.
@@ -166,7 +170,7 @@ $register = static function (array $macs, array $hw) use ($send, $join, $b64, $m
     ]));
 };
 // fog.inventory: $mac is still the value that fog.auto.reg put in base64.
-$inventory = static function (array $macs, array $hw, string $token = '', array $env = []) use ($send, $join, $b64, $memory): array {
+$inventory = static function (array $macs, array $hw, string $token = '', array $env = [], bool $withMemory = true) use ($send, $join, $b64, $memory): array {
     $fields = ['mac' => $b64(implode('|', $macs))];
     foreach (
         [
@@ -180,7 +184,7 @@ $inventory = static function (array $macs, array $hw, string $token = '', array 
     ) {
         $fields[$name] = $b64($value);
     }
-    $fields += ['memserials' => $memory, 'gpuvendors' => $b64('Intel'), 'gpuproducts' => $b64('UHD'), 'sbstate' => 'user'];
+    $fields += ($withMemory ? ['memserials' => $memory] : []) + ['gpuvendors' => $b64('Intel'), 'gpuproducts' => $b64('UHD'), 'sbstate' => 'user'];
     if ('' !== $token) {
         $fields['fogreporttoken'] = $token;
     }
@@ -282,7 +286,7 @@ foreach ([0 => 'additional MACs', 1 => 'primary MACs'] as $primary => $kind) {
             $r = $inventory([NIC, DOCK], $hardware[$match]);
             if ($id < 1) {
                 $isRefused($label, $r, $before);
-                $t->check("$label: the answer of before" . $show($r), 0 === strpos($r['body'], $primary ? 'Unable to determine the suspected true host' : 'Invalid Host'));
+                $t->check("$label: the answer of before" . $show($r), 0 === strpos($r['body'], $primary ? 'FOG cannot tell which host this computer is.' : 'Invalid Host'));
                 continue;
             }
             $isStored($label, $r, $id);
@@ -398,9 +402,39 @@ $isRefused('one shared adapter, its owner was just replaced, the hardware names 
 $reset('register', [], 1);
 $replaced->execute([$now(), 3]);
 $isStored('one shared adapter, the host of the hardware was just replaced', $inventory([NIC], $other), 3);
-foreach (['log', 'enforce'] as $mode) {
+// The MAC decides the host, and a post with no token must be from its computer
+// (#4585).
+foreach (['off', 'log', 'enforce'] as $mode) {
     $reset($mode, [1], 1);
-    $isStored("$mode, one shared adapter: the MAC decides, as before", $inventory([NIC], $other), 1);
+    $r = $inventory([NIC], $other);
+    $isRefused("$mode, one shared adapter of a fresh host: another computer, no token", $r, $dump());
+    $t->check("$mode, one shared adapter: one line in the log names the host" . $show($r), 1 === preg_match_all('/FOG host identity \(inventory, .*zz-nic.*nothing stored/', $r['log']));
+    $reset($mode, [1], 1);
+    $isStored("$mode, one shared adapter of a fresh host: its own computer, no token", $inventory([NIC], $nic), 1);
+    $reset($mode, [], 1);
+    $task(1, REPORT_TOKEN);
+    $isStored("$mode, one shared adapter: with the token of the task, the MAC decides as before", $inventory([NIC], $other, REPORT_TOKEN), 1);
+}
+// settleMacTie() names a host only when a UUID or a serial agrees and no serial
+// differs, so this check never refuses its answer. Here only one of them
+// agrees.
+foreach (['log', 'enforce', 'register'] as $mode) {
+    foreach (['the serial agrees, the UUID differs' => [$new[0], $nic[1]], 'the UUID agrees, no serial' => [$nic[0], 'None']] as $what => $hw) {
+        $reset($mode, [1]);
+        $isStored("$mode, a tie, $what, no token", $inventory([NIC, DOCK], $hw), 1);
+    }
+}
+// The window of a replaced host (#3049): the replace stored the identity of
+// the new computer, or left it empty when the firmware gave none.
+foreach (['off', 'log', 'enforce', 'register'] as $mode) {
+    foreach (['the new computer' => [$other, true], 'an empty identity' => [['', ''], true], 'the old computer' => [$nic, false]] as $what => [$row, $ok]) {
+        $reset($mode);
+        $replaced->execute([$now(), 3]);
+        $pdo->prepare('UPDATE inventory SET iSystemUUID = ?, iSysserial = ? WHERE iHostID = 3')->execute($row);
+        $r = $inventory([OTHER], $other);
+        $ok ? $isStored("$mode, a replaced host with $what", $r, 3)
+            : $isRefused("$mode, a replaced host with the identity of another computer", $r, $dump());
+    }
 }
 
 // 8. A failed read refuses also when a MAC finds the host.
@@ -428,6 +462,33 @@ foreach (['the MAC of one host' => OTHER, 'one shared adapter' => NIC] as $what 
         $t->check("$what, $mode, the read of the tasks: it did fail" . $show($r), false !== strpos($r['log'], 'zz_failed_read'));
     }
 }
+// The placeholder list of the site is a read too. Without it, two computers
+// with the same placeholder serial look like one.
+$setting->execute(['FOG_HOST_IDENTIFY_SMBIOS_IGNORE', 'SITE-PLACEHOLDER']);
+foreach (['off', 'log', 'enforce', 'register'] as $mode) {
+    foreach ([
+        'is read' => [[], true],
+        'cannot be read' => [$fail(1, '/settingValue/'), true],
+        'cannot be read, no memory serials' => [$fail(1, '/settingValue/'), false],
+    ] as $what => [$env, $withMemory]) {
+        $reset($mode, [1], 1);
+        $pdo->exec("UPDATE inventory SET iSysserial = 'SITE-PLACEHOLDER' WHERE iHostID = 1");
+        $seen = 0;
+        for ($n = 1; $n < ([] === $env ? 2 : 40); $n++) {
+            if ([] !== $env) {
+                $env['REG_INV_FAIL_NTH'] = (string)$n;
+            }
+            $r = $inventory([NIC], [$other[0], 'SITE-PLACEHOLDER'], '', $env, $withMemory);
+            if ([] !== $env && false === strpos($r['log'], 'zz_failed_read')) {
+                break;
+            }
+            $seen++;
+            $isRefused("$mode, the same site placeholder on two computers, the list $what ($n)", $r, $dump());
+        }
+        $t->check("$mode, the list $what: checked", $seen > 0);
+    }
+}
+$setting->execute(['FOG_HOST_IDENTIFY_SMBIOS_IGNORE', '']);
 
 // 9. Whose task and token it is, through the real boot, key and hostinfo
 //    requests. Boot takes the task of the host of the hardware, and puts the
