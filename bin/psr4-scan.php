@@ -757,6 +757,8 @@ const TABLE = [
     'TaskQueue' => 'TaskHandling',
     'CaptureOSAdmission' => 'TaskHandling', // bind an OS choice to its capture task
     'TaskError' => 'TaskHandling',
+    // Admission conflicts and confirmation of native task cancellation.
+    'TaskConflicts' => 'TaskHandling',
     // The boot token of a hostless task (forum 18086, ADR 0044): issues the
     // task from the boot menu and finds it again from every FOS endpoint.
     // Task machinery, beside TaskingElement, which calls it first.

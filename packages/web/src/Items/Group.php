@@ -36,6 +36,7 @@ use FOG\Managers\SnapinJobManager;
 use FOG\Managers\SnapinTaskManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\Route;
+use FOG\TaskHandling\TaskConflicts;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\ImageSource;
@@ -1677,6 +1678,23 @@ class Group extends FOGController
         ];
     }
     /**
+     * The active tasks that keep these hosts out of a group task: the one read
+     * behind the skip, the conflict list and TaskConflicts.
+     *
+     * @param array $hostids The host ids to check.
+     * @param array $typeIDs The task type's init ids.
+     *
+     * @return array A list of arrays: id, hostID, typeID, stateID.
+     */
+    public static function activeTasks($hostids, array $typeIDs): array
+    {
+        return (array)Route::getIds(
+            'task',
+            self::activeTaskFilter($hostids, $typeIDs),
+            ['id', 'hostID', 'typeID', 'stateID']
+        );
+    }
+    /**
      * The task ids a "replace" choice may cancel: the queued ones (#2213).
      *
      * @param array $conflicts The list from getTaskConflicts().
@@ -1715,12 +1733,8 @@ class Group extends FOGController
         }
         // One query for the tasks, then one each for the host, type and
         // state names. The names are looked up by id, not per task.
-        $tasks = Route::getIds(
-            'task',
-            self::activeTaskFilter($hostids, $typeIDs),
-            ['id', 'hostID', 'typeID', 'stateID']
-        );
-        if (count($tasks ?: []) < 1) {
+        $tasks = self::activeTasks($hostids, $typeIDs);
+        if (count($tasks) < 1) {
             return [];
         }
         $names = [];
@@ -1927,6 +1941,13 @@ class Group extends FOGController
      * @param int|null $archiveGeneration the archived generation a multicast
      *                                sends, or null for Current. Any other
      *                                task type refuses it.
+     * @param array|null $onlyHostIDs the members to task, null for each one
+     *                                the user can reach.
+     * @param callable|null $guard    runs the writes of an imaging type, which
+     *                                it gets as a callable, under its own
+     *                                locks (TaskConflicts::admit()). It
+     *                                refuses a busy host, so none is skipped.
+     *                                Null: no lock, and busy hosts are skipped.
      *
      * @throws \FOG\Exception\MulticastSplitRequired When the hosts span
      *                                storage groups and the split is not
@@ -1964,7 +1985,9 @@ class Group extends FOGController
         $speedSplit = 'keep',
         array $slowHostIDs = [],
         $firmwareFirst = false,
-        ?int $archiveGeneration = null
+        ?int $archiveGeneration = null,
+        ?array $onlyHostIDs = null,
+        ?callable $guard = null
     ) {
         if (null !== $archiveGeneration && (!$TaskType->isMulticast || $archiveGeneration < 0)) {
             throw new DeployRefused(_('Select a valid archived generation for multicast'));
@@ -1994,7 +2017,7 @@ class Group extends FOGController
         // Only the members the user can reach are tasked (#2384). The list is
         // read once and passed on: the helpers below take it, they do not
         // read get('hosts') again.
-        $targets = $this->targetHostIDs();
+        $targets = TaskConflicts::targets($this->targetHostIDs(), $onlyHostIDs);
         // Two lists on purpose. $targets is every member the user can reach:
         // the "No hosts to task" check, wake-on-LAN, and the non-imaging
         // arms. $hostids starts as the same list and shrinks to the members
@@ -2017,13 +2040,9 @@ class Group extends FOGController
         // task is one to replace (canceled later, past the checks). Imaging
         // types only: the other arms task every member, so a Wake-Up of a
         // group whose members all hold a task must not be refused (#3583).
-        if ($imagingTypes) {
+        if ($imagingTypes && null === $guard) {
             $busy = [];
-            foreach (Route::getIds(
-                'task',
-                self::activeTaskFilter($hostids, $TaskType->initIDs),
-                ['id', 'hostID']
-            ) as $active) {
+            foreach (self::activeTasks($hostids, $TaskType->initIDs) as $active) {
                 if (!in_array((int)$active['id'], $replaceTaskIDs, true)) {
                     $busy[] = $active['hostID'];
                 }
@@ -2325,22 +2344,32 @@ class Group extends FOGController
                         }
                     }
                 };
-                MulticastSession::withPortLock(static function () use ($archiveGeneration, $createSessions, &$hostids): void {
-                    if (null === $archiveGeneration) {
+                $createSnapins = function () use ($now, $snapinAbortOnFailure, &$remaining): void {
+                    $this->_createSnapinTasking(
+                        $now,
+                        -1,
+                        $snapinAbortOnFailure,
+                        $remaining
+                    );
+                };
+                if (null !== $guard) {
+                    $guard(static function () use ($createSessions, $createSnapins): void {
                         $createSessions();
-                    } else {
-                        self::$DB->transaction(static function () use ($createSessions, &$hostids): void {
-                            Host::lockRows($hostids);
+                        $createSnapins();
+                    });
+                } else {
+                    MulticastSession::withPortLock(static function () use ($archiveGeneration, $createSessions, &$hostids): void {
+                        if (null === $archiveGeneration) {
                             $createSessions();
-                        });
-                    }
-                });
-                $this->_createSnapinTasking(
-                    $now,
-                    -1,
-                    $snapinAbortOnFailure,
-                    $remaining
-                );
+                        } else {
+                            self::$DB->transaction(static function () use ($createSessions, &$hostids): void {
+                                Host::lockRows($hostids);
+                                $createSessions();
+                            });
+                        }
+                    });
+                    $createSnapins();
+                }
             } elseif ($TaskType->isDeploy || $TaskType->isCapture) {
                 // Capture shares the deploy insert: the two differ only by
                 // typeID, which is already a parameter. There used to be no
@@ -2448,108 +2477,129 @@ class Group extends FOGController
                         $rowNodes[$rowImageID] = $StorageNode;
                     }
                 }
-                // Past the one-host check: cancel the leftover snapins of the
-                // hosts being tasked, just before their task rows are written
-                // (forum 18325). The tasks to replace go first, in the same
-                // place (#2213).
-                $hostids = $this->_cancelReplaced(
-                    $hostids,
-                    $TaskType->initIDs,
+                $write = function () use (
+                    $TaskType,
                     $replaceTaskIDs,
-                    $dropped
-                );
-                if ($cancelFirst) {
-                    Host::cancelQueuedSnapins(array_values($hostids));
-                }
-                $hostIDs = array_values($hostids);
-                $hostCount = count($hostIDs);
-                $batchFields = [
-                    'name',
-                    'createdBy',
-                    'hostID',
-                    'isForced',
-                    'stateID',
-                    'typeID',
-                    'storagegroupID',
-                    'storagenodeID',
-                    'wol',
-                    'imageID',
-                    'shutdown',
-                    'isDebug',
-                    'passreset',
-                    'NFSLastMemberID',
-                    'firmwareFirst',
-                    'firmwareBySetting',
-                    'wimIndex',
-                    'wimAppliedBytes',
-                    'wimGeneration',
-                    'wimEditionID'
-                ];
-                // #2457: only a type 1 Deploy keeps the flag. #3147: the
-                // global setting can add it, by image: image id => flags.
-                $fwFirst = [];
-                $batchTask = [];
-                for ($i = 0; $i < $hostCount; ++$i) {
-                    $row = $rowImages[$imageMap[$hostIDs[$i]]];
-                    $rowImageID = $row['imageID'];
-                    $fwFirst[$rowImageID] = $fwFirst[$rowImageID]
-                        ?? FirmwareApproval::flagsFor(
-                            (bool)$firmwareFirst,
-                            (int)$TaskType->id,
-                            $rowImageID,
-                            (bool)$debug
-                        );
-                    $rowNode = $rowNodes[$rowImageID] ?? $StorageNode;
-                    $batchTask[] = [
-                        $taskName,
-                        $username,
-                        $hostIDs[$i],
-                        0,
-                        self::getQueuedState(),
-                        $TaskType->id,
-                        $rowNode->getStorageGroup()->get('id'),
-                        $rowNode->get('id'),
-                        $wol,
-                        $rowImageID,
-                        $shutdown,
-                        $debug,
-                        $passreset,
-                        $rowNode->get('id'),
-                        $fwFirst[$rowImageID]['firmwareFirst'],
-                        $fwFirst[$rowImageID]['firmwareBySetting'],
-                        $row['wimIndex'],
-                        $row['wimAppliedBytes'],
-                        $row['wimGeneration'],
-                        $row['wimEditionID']
-                    ];
-                }
-                if (null !== $capturePoolID && $batchTask) {
-                    // A capture has one host, so one row.
-                    $batchFields[] = 'capturePathID';
-                    $batchTask[0][] = $capturePoolID;
-                }
-                if (count($batchTask ?: []) > 0) {
-                    $stat = (new TaskManager())
-                        ->insertBatch(
-                            $batchFields,
-                            $batchTask
-                        );
-                }
-                unset(
-                    $hostCount,
-                    $batchTask,
-                    $first_id,
-                    $affected_rows,
-                    $ids,
-                    $multicastsessionassocs
-                );
-                if ($TaskType->isSnapinTask) {
-                    $this->_createSnapinTasking(
-                        $now,
-                        $deploySnapins,
-                        $snapinAbortOnFailure,
-                        $hostIDs
+                    $cancelFirst,
+                    $taskName,
+                    $username,
+                    $shutdown,
+                    $debug,
+                    $wol,
+                    $passreset,
+                    $firmwareFirst,
+                    $imageMap,
+                    $rowImages,
+                    $rowNodes,
+                    $StorageNode,
+                    $capturePoolID,
+                    $now,
+                    $deploySnapins,
+                    $snapinAbortOnFailure,
+                    &$hostids,
+                    &$dropped,
+                    &$stat
+                ): void {
+                    // Past the one-host check: cancel the leftover snapins of the
+                    // hosts being tasked, just before their task rows are written
+                    // (forum 18325). The tasks to replace go first, in the same
+                    // place (#2213).
+                    $hostids = $this->_cancelReplaced(
+                        $hostids,
+                        $TaskType->initIDs,
+                        $replaceTaskIDs,
+                        $dropped
                     );
+                    if ($cancelFirst) {
+                        Host::cancelQueuedSnapins(array_values($hostids));
+                    }
+                    $hostIDs = array_values($hostids);
+                    $hostCount = count($hostIDs);
+                    $batchFields = [
+                        'name',
+                        'createdBy',
+                        'hostID',
+                        'isForced',
+                        'stateID',
+                        'typeID',
+                        'storagegroupID',
+                        'storagenodeID',
+                        'wol',
+                        'imageID',
+                        'shutdown',
+                        'isDebug',
+                        'passreset',
+                        'NFSLastMemberID',
+                        'firmwareFirst',
+                        'firmwareBySetting',
+                        'wimIndex',
+                        'wimAppliedBytes',
+                        'wimGeneration',
+                        'wimEditionID'
+                    ];
+                    // #2457: only a type 1 Deploy keeps the flag. #3147: the
+                    // global setting can add it, by image: image id => flags.
+                    $fwFirst = [];
+                    $batchTask = [];
+                    for ($i = 0; $i < $hostCount; ++$i) {
+                        $row = $rowImages[$imageMap[$hostIDs[$i]]];
+                        $rowImageID = $row['imageID'];
+                        $fwFirst[$rowImageID] = $fwFirst[$rowImageID]
+                            ?? FirmwareApproval::flagsFor(
+                                (bool)$firmwareFirst,
+                                (int)$TaskType->id,
+                                $rowImageID,
+                                (bool)$debug
+                            );
+                        $rowNode = $rowNodes[$rowImageID] ?? $StorageNode;
+                        $batchTask[] = [
+                            $taskName,
+                            $username,
+                            $hostIDs[$i],
+                            0,
+                            self::getQueuedState(),
+                            $TaskType->id,
+                            $rowNode->getStorageGroup()->get('id'),
+                            $rowNode->get('id'),
+                            $wol,
+                            $rowImageID,
+                            $shutdown,
+                            $debug,
+                            $passreset,
+                            $rowNode->get('id'),
+                            $fwFirst[$rowImageID]['firmwareFirst'],
+                            $fwFirst[$rowImageID]['firmwareBySetting'],
+                            $row['wimIndex'],
+                            $row['wimAppliedBytes'],
+                            $row['wimGeneration'],
+                            $row['wimEditionID']
+                        ];
+                    }
+                    if (null !== $capturePoolID && $batchTask) {
+                        // A capture has one host, so one row.
+                        $batchFields[] = 'capturePathID';
+                        $batchTask[0][] = $capturePoolID;
+                    }
+                    if (count($batchTask ?: []) > 0) {
+                        $stat = (new TaskManager())
+                            ->insertBatch(
+                                $batchFields,
+                                $batchTask
+                            );
+                    }
+                    if ($TaskType->isSnapinTask) {
+                        $this->_createSnapinTasking(
+                            $now,
+                            $deploySnapins,
+                            $snapinAbortOnFailure,
+                            $hostIDs
+                        );
+                    }
+                };
+                if (null === $guard) {
+                    $write();
+                } else {
+                    $guard($write);
                 }
             }
         } elseif ($TaskType->isSnapinTasking) {
@@ -2743,11 +2793,7 @@ class Group extends FOGController
             return $hostids;
         }
         $queued = (int)self::getQueuedState();
-        $active = Route::getIds(
-            'task',
-            self::activeTaskFilter($hostids, $typeIDs),
-            ['id', 'hostID', 'stateID']
-        );
+        $active = self::activeTasks($hostids, $typeIDs);
         foreach ($active as $task) {
             $cancelable = in_array((int)$task['id'], $replaceTaskIDs, true)
                 && (int)$task['stateID'] === $queued;

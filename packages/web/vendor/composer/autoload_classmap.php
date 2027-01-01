@@ -638,6 +638,7 @@ return array(
     'FOG\\TaskHandling\\FosProgress' => $baseDir . '/src/TaskHandling/FosProgress.php',
     'FOG\\TaskHandling\\FosScreen' => $baseDir . '/src/TaskHandling/FosScreen.php',
     'FOG\\TaskHandling\\MaintenanceInventory' => $baseDir . '/src/TaskHandling/MaintenanceInventory.php',
+    'FOG\\TaskHandling\\TaskConflicts' => $baseDir . '/src/TaskHandling/TaskConflicts.php',
     'FOG\\TaskHandling\\TaskError' => $baseDir . '/src/TaskHandling/TaskError.php',
     'FOG\\TaskHandling\\TaskQueue' => $baseDir . '/src/TaskHandling/TaskQueue.php',
     'FOG\\TaskHandling\\TaskingElement' => $baseDir . '/src/TaskHandling/TaskingElement.php',

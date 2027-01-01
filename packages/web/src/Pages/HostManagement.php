@@ -15,6 +15,8 @@
 
 namespace FOG\Pages;
 
+use FOG\Router\RouteProblem;
+use FOG\TaskHandling\TaskConflicts;
 use FOG\Agent\DirectoryPlacementIntent;
 use FOG\Agent\DirectoryRejoin;
 use FOG\Agent\Enrollment;
@@ -11673,8 +11675,22 @@ class HostManagement extends FOGPage
             // Opt-in for a capture: createImagePackage() cancels the hosts'
             // queued snapins once the task is certain, so the capture is not
             // refused over them (forum 18325).
+            $reportConflicts = '1' === filter_input(INPUT_POST, 'reportTaskConflicts');
+            // The answer "Leave out all busy hosts" of the conflict dialog.
+            $isExclude = $reportConflicts && 'exclude' === filter_input(INPUT_POST, 'conflicts');
+            if ($isExclude && null === $generation) {
+                // The ordinary create skips the busy hosts itself.
+                $reportConflicts = false;
+            } elseif ($isExclude) {
+                // An archived deploy has no such skip: it is one task for each host.
+                $hosts = TaskConflicts::freeHosts($Selection->targetHostIDs(), $tasktype);
+                if (!$hosts) {
+                    throw new \Exception(_('No hosts available to task'));
+                }
+                $Selection->set('hosts', $hosts);
+            }
             if (null !== $generation) {
-                Host::createArchivedBulkDeployments($hosts, $imageID, $generation, $tasktype, [
+                $createTask = static fn (?callable $guard = null) => Host::createArchivedBulkDeployments($hosts, $imageID, $generation, $tasktype, [
                     'name' => sprintf('%s Task', $TaskType->get('name')),
                     'username' => self::$FOGUser->get('name'),
                     'shutdown' => $enableShutdown,
@@ -11683,47 +11699,77 @@ class HostManagement extends FOGPage
                     'snapinAbort' => $snapinAbortOnFailure,
                     'wol' => $wol,
                     'firmwareFirst' => $firmwareFirst,
-                ]);
+                ], $guard);
             } else {
-                $Selection->createImagePackage(
-                    $tasktype,
-                    sprintf('%s Task', $TaskType->get('name')),
-                    $enableShutdown,
+                $createTask = static function (?callable $guard = null) use (
+                    $Selection,
+                    $TaskType,
                     $enableDebug,
+                    $enableShutdown,
                     $enableSnapins,
-                    true,
-                    self::$FOGUser->get('name'),
-                    $passreset,
-                    false,
-                    $wol,
-                    false,
-                    $snapinAbortOnFailure,
-                    0,
-                    0,
-                    isset($_POST['cancelSnapins']),
                     $family,
+                    $firmwareFirst,
                     $imageID,
-                    [],
-                    $leftOutIDs,
-                    // The admin's answer to the 409 below: one multicast
-                    // session for each storage group (#2313).
-                    '1' === (string)filter_input(
-                        INPUT_POST,
-                        'splitByStorageGroup'
-                    ),
-                    // Asks, then re-posted with the storage group confirmation
-                    // above.
-                    $speedSplit,
+                    $passreset,
+                    $reportConflicts,
                     $slowHostIDs,
-                    $firmwareFirst
-                );
+                    $snapinAbortOnFailure,
+                    $speedSplit,
+                    $tasktype,
+                    $wol,
+                    &$leftOutIDs
+                ): void {
+                    $Selection->createImagePackage(
+                        $tasktype,
+                        sprintf('%s Task', $TaskType->get('name')),
+                        $enableShutdown,
+                        $enableDebug,
+                        $enableSnapins,
+                        true,
+                        self::$FOGUser->get('name'),
+                        $passreset,
+                        false,
+                        $wol,
+                        false,
+                        $snapinAbortOnFailure,
+                        0,
+                        0,
+                        isset($_POST['cancelSnapins']),
+                        $family,
+                        $imageID,
+                        [],
+                        $leftOutIDs,
+                        // The admin's answer to the 409 below: one multicast
+                        // session for each storage group (#2313).
+                        '1' === (string)filter_input(
+                            INPUT_POST,
+                            'splitByStorageGroup'
+                        ),
+                        // Asks, then re-posted with the storage group confirmation
+                        // above.
+                        $speedSplit,
+                        $slowHostIDs,
+                        $firmwareFirst,
+                        null,
+                        $reportConflicts ? $Selection->targetHostIDs() : null,
+                        $guard
+                    );
+                };
+            }
+            if ($reportConflicts) {
+                // An archived deploy is one task of its own for each host.
+                TaskConflicts::admit($Selection->targetHostIDs(), $tasktype, null === $generation, $createTask);
+            } else {
+                $createTask();
             }
 
             $code = HTTPResponseCodes::HTTP_CREATED;
             $hook = 'HOST_DEPLOY_SUCCESS';
             $msg = json_encode(
                 [
-                    'msg' => sprintf(
+                    // No number after "leave out": it tells how many busy
+                    // hosts there are, also those that the user may not see.
+                    'msg' => $isExclude ? _('Tasking created for the hosts that were free') : sprintf(
                         // ngettext, not _(): a single-host tasking is by
                         // far the commonest thing this method does, and it
                         // used to answer "Tasking created for 1 hosts".
@@ -11740,6 +11786,10 @@ class HostManagement extends FOGPage
                     'title' => _('Create Task Success')
                 ] + self::wakeWarning(WimReadiness::taskWarning($imageIDs, $TaskType->isCapture()))
             );
+        } catch (RouteProblem $e) {
+            $code = $e->getCode();
+            $hook = 'HOST_DEPLOY_FAIL';
+            $msg = TaskConflicts::webReply($e, false, count($hosts) > 1);
         } catch (MulticastSplitRequired $e) {
             // The selection spans storage groups and nothing was created.
             // 409 with the groups, so the browser asks and posts again with
@@ -12182,7 +12232,7 @@ class HostManagement extends FOGPage
 
             // Actually create tasking
             if ($scheduleType == 'instant') {
-                $createTask = fn () => $this->obj->createImagePackage(
+                $createTask = fn (?callable $guard = null) => $this->obj->createImagePackage(
                     $TaskType,
                     $taskName,
                     $enableShutdown,
@@ -12203,10 +12253,15 @@ class HostManagement extends FOGPage
                     0,
                     $diskSelect,
                     $firmwareFirst,
-                    $archiveGeneration
+                    $archiveGeneration,
+                    $guard
                 );
                 if (null !== $archiveGeneration && $TaskType->isMulticast) {
-                    $this->obj->createArchivedMulticast($createTask, (bool)$wol);
+                    $package = $createTask;
+                    $createTask = fn (?callable $guard = null) => $this->obj->createArchivedMulticast($package, (bool)$wol, $guard);
+                }
+                if ('1' === filter_input(INPUT_POST, 'reportTaskConflicts')) {
+                    TaskConflicts::admit([(int)$this->obj->get('id')], $TaskType, false, $createTask);
                 } else {
                     $createTask();
                 }
@@ -12260,6 +12315,10 @@ class HostManagement extends FOGPage
                     )
                 )
             );
+        } catch (RouteProblem $e) {
+            $code = $e->getCode();
+            $hook = 'HOST_DEPLOY_FAIL';
+            $msg = TaskConflicts::webReply($e);
         } catch (\Exception $e) {
             // Before the status: a server fault sets $serverFault here.
             $error = self::taskFailureText($e, $serverFault);

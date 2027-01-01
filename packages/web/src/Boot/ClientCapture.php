@@ -220,7 +220,7 @@ final class ClientCapture extends FOGBase
             $host->createImagePackage(
                 $type, _('Capture Image'), false, false, false, false, $user->get('name'),
                 '', false, false, false, false, 0, 0, false, NodeAddress::FAMILY_AUTO,
-                0, 0, false, false, null, $imageID
+                0, 0, false, false, null, null, $imageID
             );
             $task = $host->get('task');
             $taskID = (int)$task->get('id');

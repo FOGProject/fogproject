@@ -44,6 +44,8 @@ storage_pool.conflict
 storage_pool.invalid
 storage_pool.not_found
 storagenode.unavailable
+task.active_conflict
+task.confirmation_changed
 upstream.unavailable
 validation.failed
 validation.invalid
