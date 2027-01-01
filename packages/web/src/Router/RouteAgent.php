@@ -623,9 +623,10 @@ final class RouteAgent extends FOGBase
             foreach ($pending as $row) {
                 $row = (array)$row;
                 if (AgentEnrollment::STATE_DENIED === $state
-                    && (!Authorization::objectInScope('agentenrollment', (int)$row['id'])
+                    && (
+                        !Authorization::objectInScope('agentenrollment', (int)$row['id'])
                     || ((int)$row['hostID'] > 0 && !Authorization::objectInScope('host', (int)$row['hostID']))
-                )) {
+                    )) {
                     continue;
                 }
                 $text = (string)($row['identity'] ?? '');

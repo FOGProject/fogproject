@@ -1649,7 +1649,9 @@ class HostManagement extends FOGPage
             echo '<div class="alert alert-warning">';
             echo \Initiator::e(
                 sprintf(
-                    _('Only the oldest %s requests in this view are shown.'),
+                    $denied
+                        ? _('Only the oldest %s requests in this view are shown.')
+                        : _('Only the oldest %s requests are shown. Deny the ones that you do not know to see the rest.'),
                     number_format(FOGManagerController::MAX_ROWS)
                 )
             );
