@@ -99,6 +99,31 @@ foreach ([$limited => 403, '*' => 400] as $perms => $status) {
         $status === $r['status'] && $before === $rows()
     );
 }
+// 192.0.2.2 is the address of node 2. Only full access learns that it is used
+// (#4688).
+foreach ([$limited => 403, '*' => 409] as $perms => $status) {
+    foreach (['POST' => 'storagenode', 'PUT' => 'storagenode/1'] as $method => $path) {
+        $body = 'POST' === $method ? ['ip' => '192.0.2.2'] + $new : ['ip' => '192.0.2.2', 'pass' => 'stored'];
+        $r = $call($method, $path, $body, $perms);
+        $t->check(
+            "$method with the address of another node by '$perms' is $status, got " . $r['status'],
+            $status === $r['status'] && $before === $rows()
+        );
+    }
+}
+// Another error in the body does not tell it either.
+foreach (['192.0.2.2', '192.0.2.99'] as $ip) {
+    $r = $call('POST', 'storagenode', ['name' => 'new', 'ip' => $ip], $limited);
+    $t->check("POST of only a name and $ip by a limited user is 400, got " . $r['status'], 400 === $r['status']);
+    $r = $call('PUT', 'storagenode/1', ['ip' => $ip, 'pass' => 'stored', 'tlsPin' => 'x'], $limited);
+    $t->check("PUT of $ip and a field of the server by a limited user is 403, got " . $r['status'], 403 === $r['status']);
+    $r = $call('POST', 'storagenode', ['name' => 'new', 'replicationIP' => $ip], $limited);
+    $t->check("POST of only a name and the replication address $ip by a limited user tells nothing, got " . $r['status'], 400 === $r['status']
+        && false === strpos($r['body'], 'already uses'));
+    $r = $call('PUT', 'storagenode/1', ['replicationIP' => $ip, 'pass' => 'stored', 'tlsPin' => 'x'], $limited);
+    $t->check("PUT of the replication address $ip and a field of the server by a limited user names that field only, got " . $r['status'],
+        400 === $r['status'] && ['tlsPin'] === array_column(json_decode($r['body'], true)['errors'] ?? [], 'field'));
+}
 $r = $call('POST', 'storagenode', $new, '*');
 $t->check(
     'POST with full access is stored, got ' . $r['status'] . ' ' . substr($r['body'], 0, 200),
