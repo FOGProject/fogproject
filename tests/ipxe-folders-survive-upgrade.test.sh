@@ -405,6 +405,48 @@ for path in full node; do
     [[ $(grep -c "Your saved copy stays in" <<< "$out") -eq 2 && $out == *"stays in $saved/dang\\ ling"* ]]
     check "one line for each says where it is" $?
 
+    # --- FOG's own folder for the signed firmware helper (#4475) -------------
+    # The installer withholds an old helper on purpose, so it must not come back.
+    # This update has no new helper.
+    reset "only the firmware helper of FOG"
+    mkdir -p "$ipxe/firmware" "$saved/firmware"
+    echo helper | tee "$ipxe/firmware/fwupdx64.efi" "$ipxe/firmware/.fwupd-efi.Ab12Cd34" \
+        > "$saved/firmware/fwupdx64.efi"
+    run
+    good && absent "$ipxe/firmware" && [[ $out != *"saved copy"* ]]
+    check "the old helper does not come back, and nothing is said (exit $rc)" $?
+    absent "$saved/firmware"
+    check "the copy of an earlier run is deleted" $?
+
+    reset "the admin has files beside the firmware helper"
+    mkfolder "$ipxe/firmware" mine
+    echo helper > "$ipxe/firmware/fwupdx64.efi"
+    run
+    good && holds "$ipxe/firmware" mine && absent "$ipxe/firmware/fwupdx64.efi"
+    check "the files come back without the helper (exit $rc)" $?
+
+    reset "a saved folder with the helper is closed to writing"
+    mkfolder "$saved/firmware" mine
+    echo helper > "$saved/firmware/fwupdx64.efi"
+    chmod 0555 "$saved/firmware"
+    run
+    good && holds "$ipxe/firmware" mine && absent "$ipxe/firmware/fwupdx64.efi"
+    check "the files come back without the helper (exit $rc)" $?
+
+    reset "the admin has a folder with the name of the firmware helper"
+    mkfolder "$ipxe/firmware/fwupdx64.efi" mine
+    run
+    good && holds "$ipxe/firmware/fwupdx64.efi" mine
+    check "it comes back (exit $rc)" $?
+
+    reset "the firmware folder cannot be read"
+    mkdir -p "$ipxe/firmware"
+    echo helper > "$ipxe/firmware/fwupdx64.efi"
+    failcp=svc
+    run
+    [[ $rc -eq 0 && $out == *"some optional files could not be backed up"* ]] && marked
+    check "it counts as a folder of the admin (exit $rc)" $?
+
     # --- a server without such a folder --------------------------------------
     reset "no folder"
     run

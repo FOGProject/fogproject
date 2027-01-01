@@ -259,6 +259,10 @@ function pdhChild()
             )
         );
     });
+    if (!empty($state['gate'])) {
+        // The gate writes the audit header that the handler then marks.
+        FOG\Auth\Authorization::requirePagePermission('postdownload', 'save');
+    }
     $page = new FOG\Pages\PostDownloadManagement();
     $page->{(string)getenv('PDH_SUB')}();
 }
@@ -274,9 +278,9 @@ if (false !== getenv('PDH_STATE') && '' !== (string)getenv('PDH_STATE')) {
  * @param string $method GET or POST
  * @param string $sub    the method of the page to call
  * @param array  $params the request values
- * @param array  $state  files, rows, nextId, failInsert, failAudit, unread (a
- *                       table that cannot be read), unreadHistory (no read of
- *                       the revisions works)
+ * @param array  $state  files, rows, nextId, failInsert, failAudit, gate,
+ *                       unread (a table that cannot be read), unreadHistory
+ *                       (no read of the revisions works)
  * @param bool   $csrf   send the token
  *
  * @return array status, body (decoded), files, rows, log, audit
@@ -424,6 +428,27 @@ $res = pdhReq('POST', 'savePost', ['root' => 'postdownload', 'name' => 'a.sh', '
 $t->check(
     'a revision that cannot be stored does not turn a written save into an error',
     202 === $res['status'] && "echo kept\n" === $res['files'][$dir . '/a.sh']
+);
+// read() refuses a file one byte over the limit; write() compares its hash
+// and saves over it, so the version before the save is in no history.
+$big = str_repeat('#', FOG\Util\StorageScripts::MAX_BYTES + 1);
+$res = pdhReq('POST', 'savePost', ['root' => 'postdownload', 'name' => 'a.sh', 'group' => '2', 'hash' => $H($big), 'content' => "echo small\n"], ['files' => [$dir . '/a.sh' => $big], 'gate' => true]);
+$rows = $of($res, 'a.sh', 2);
+$t->check(
+    'a save whose baseline could not be read is written, with the save row only',
+    202 === $res['status'] && "echo small\n" === $res['files'][$dir . '/a.sh']
+        && 1 === count($rows) && 'save' === $rows[0]['ssrAction']
+);
+$t->check(
+    'and its audit row says that the history was not recorded',
+    false !== strpos((string)json_encode($res['audit']), 'history not recorded')
+);
+$res = pdhReq('POST', 'savePost', ['root' => 'postdownload', 'name' => 'a.sh', 'group' => '2', 'hash' => $H($old), 'content' => "echo new\n"], ['files' => $files, 'gate' => true]);
+$auditText = (string)json_encode($res['audit']);
+$t->check(
+    'the audit row of a save with its baseline names the save and has no such note',
+    202 === $res['status'] && false !== strpos($auditText, 'a.sh: sha256')
+        && false === strpos($auditText, 'history not recorded')
 );
 
 // The newest 50 stay.
@@ -684,9 +709,9 @@ $t->check(
 $t->check(
     'Restore is the primary button on the right, the delete buttons are danger on the left, Close is outline on the left',
     1 === preg_match('/btn btn-primary float-end postdownload-restore/', $html)
-        && 1 === preg_match('/btn btn-danger float-start me-2 postdownload-purge-one/', $html)
+        && 1 === preg_match('/btn btn-danger float-start postdownload-purge-one/', $html)
         && 1 === preg_match('/btn btn-danger float-start postdownload-purge-all/', $html)
-        && 1 === preg_match('/btn btn-outline-secondary float-start me-2 postdownload-history-close/', $html)
+        && 1 === preg_match('/btn btn-outline-secondary float-start postdownload-history-close/', $html)
 );
 $res = pdhReq('GET', 'index', [], ['files' => $files, 'perms' => ['postdownload.view']]);
 $html = $res['raw'];

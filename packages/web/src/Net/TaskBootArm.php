@@ -252,6 +252,7 @@ class TaskBootArm extends FOGBase
         try {
             $owner = (string)($io['row']($taskId)['taskBootIP'] ?? '');
         } catch (\Throwable $e) {
+            // Only a detail for the log line. The release is already decided.
             return null;
         }
         return '' !== $owner && $owner !== $ip ? self::_clean($owner) : null;

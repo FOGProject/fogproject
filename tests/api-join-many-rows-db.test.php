@@ -6,7 +6,8 @@
  * 202, and about 2,500 ids ran out of memory. Now it reads the ids alone:
  *
  *   - ?start=, ?length=, ?sort= and ?filter= of the request change nothing;
- *   - 3,000 ids all write, with the memory limit of a FOG server;
+ *   - the most ids that a request may have (Route::EXPAND_MAX_ITEMS) all
+ *     write, with the memory limit of a FOG server, and one more writes none;
  *   - an id named twice is one row.
  *
  * Drives the real router against a real per-run database, on both prefixes.
@@ -32,7 +33,8 @@ $db = wsafeSetup();
 $pdo = wsafePdo($db);
 // The fixture rows name only the columns the route reads.
 $pdo->exec("SET SESSION sql_mode = ''");
-$ids = range(5001, 8000);
+$limit = \FOG\Router\Route::EXPAND_MAX_ITEMS;
+$ids = range(5001, 5001 + $limit);
 foreach (['hosts' => ['hostID', 'hostName'], 'inventory' => ['iID', 'iHostID']] as $table => $columns) {
     foreach (array_chunk($ids, 500) as $chunk) {
         $pdo->exec(sprintf(
@@ -65,9 +67,12 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
     $mac = '/fog' === $prefix ? '00:11:22:33:44:01' : '00:11:22:33:44:02';
     $r = wsafeRequest(__FILE__, $db, 'PUT', "$prefix/host/join", json_encode(['ids' => array_merge([5001], range(90001, 91005), [5001]), 'macs' => [$mac]]));
     $t->check("$prefix an id named twice is one row: {$r['status']} " . substr((string)$r['body'], 0, 200), 202 === $r['status']);
-    $r = $put('', $ids, $prefix . 'all');
+    $r = $put('', array_slice($ids, 0, $limit), $prefix . 'all');
     $n = $written($prefix . 'all');
-    $t->check("$prefix 3,000 ids all write: {$r['status']} wrote $n " . substr((string)$r['body'], 0, 200), 202 === $r['status'] && 3000 === $n);
+    $t->check("$prefix $limit ids all write: {$r['status']} wrote $n " . substr((string)$r['body'], 0, 200), 202 === $r['status'] && $limit === $n);
+    $r = $put('', $ids, $prefix . 'over');
+    $n = $written($prefix . 'over');
+    $t->check("$prefix one more writes none: {$r['status']} wrote $n", ('/fog' === $prefix ? 400 : 422) === $r['status'] && 0 === $n);
 }
 
 $t->finish();

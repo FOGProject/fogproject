@@ -17,32 +17,38 @@
     // SUMMARY PANE
 
     var overviewTable = null,
+        recentTable = null,
         overviewPowerBtn = null;
 
     // The old pane's DataTable is destroyed before its markup goes, so a
     // group switch does not leave an instance and its listeners behind.
     function dropPaneTable() {
-        if (overviewTable) {
-            overviewTable.destroy();
-            overviewTable = null;
+        var hosts = overviewTable,
+            recent = recentTable;
+        overviewTable = recentTable = null;
+        if (hosts) {
+            $.fogOverview.destroyGrid(hosts);
+        }
+        if (recent) {
+            $.fogOverview.destroyGrid(recent);
         }
     }
 
     // The striped progress bar of the Active Tasks list, copied from
     // fog.task.list.js on purpose: a group-side copy avoids a dependency
     // between two page scripts. The value is already an integer.
+    // fog-task-progress puts the bar inline: infinite scroll needs one height
+    // for all rows. The bar comes first, so the one-line cut takes the text.
     function overviewProgressBar(pct) {
         var value = parseInt(pct, 10) || 0;
-        return '<div class="progress progress-md active">'
+        return '<div class="progress progress-md active fog-task-progress">'
             + '<div class="progress-bar progress-bar-success progress-bar-striped" role="progressbar" aria-valuenow="'
             + value
             + '" aria-valuemin="0" aria-valuemax="100" style="width:'
             + value
-            + '%">'
-            + value
-            + '%'
+            + '%"></div>'
             + '</div>'
-            + '</div>';
+            + '<span class="fog-task-percent">' + value + '%</span>';
     }
 
     // Sets a tile's number and its warning color. The tile is a card that
@@ -57,30 +63,19 @@
             .toggleClass('card-primary', !warn);
     }
 
-    // The hosts table. Client-side: the rows come with the JSON. Built once
-    // per pane; refreshes replace the rows and keep the sort, search and page.
-    function overviewHostsTable(i18n) {
-        if (overviewTable) {
-            return overviewTable;
-        }
+    function overviewHostsTable(i18n, id) {
         var pingBadge = {
             online: 'text-bg-success',
             offline: 'text-bg-danger',
             unknown: 'text-bg-secondary'
         };
-        overviewTable = $('#group-overview-hosts').registerTable(null, {
-            data: [],
-            // Classic paging: the pane is filled after the page loads, and
-            // a short member list does not need Scroller.
-            scroller: false,
-            // The grid is not a selection list.
-            select: false,
+        return $.fogOverview.registerGrid('#group-overview-hosts', 'group', 'getOverviewMemberGrid', id, {
             columns: [
                 {data: 'name'},
-                {data: 'mac'},
-                {data: 'ip'},
+                $.escapedColumn('mac'),
+                $.escapedColumn('ip'),
                 {data: 'ping'},
-                {data: 'image'},
+                $.escapedColumn('image'),
                 {data: 'task'},
                 {data: 'deployed'},
                 {data: 'disk'}
@@ -99,18 +94,17 @@
                 },
                 {
                     targets: 3,
-                    render: function(data, type) {
+                    render: function(data, type, row) {
                         // Ping off: nothing to show, so a dash.
-                        if (data === 'off') {
+                        if (row.pingKey === 'off') {
                             return type === 'display'
                                 ? '<span class="text-muted">&mdash;</span>' : '';
                         }
-                        var label = String(i18n[data] || data);
                         if (type !== 'display') {
-                            return label;
+                            return data;
                         }
-                        return '<span class="badge ' + pingBadge[data] + '">'
-                            + $.escapeHtml(label) + '</span>';
+                        return '<span class="badge ' + pingBadge[row.pingKey] + '">'
+                            + $.escapeHtml(data) + '</span>';
                     }
                 },
                 {
@@ -128,7 +122,7 @@
                         var html = $.escapeHtml(text);
                         // Only a running imaging task has a percent.
                         if (data.progress !== null && data.progress !== undefined) {
-                            html += overviewProgressBar(data.progress);
+                            html = overviewProgressBar(data.progress) + html;
                         }
                         return html;
                     }
@@ -150,22 +144,21 @@
                     targets: 7,
                     render: function(data, type, row) {
                         var badge = {
-                                failing: ['text-bg-danger', i18n.diskFailing],
-                                hot: ['text-bg-warning', i18n.diskHot],
-                                passed: ['text-bg-success', i18n.diskPassed],
-                                unknown: ['text-bg-secondary', i18n.diskUnknown]
-                            }[data];
+                                failing: 'text-bg-danger',
+                                hot: 'text-bg-warning',
+                                passed: 'text-bg-success',
+                                unknown: 'text-bg-secondary'
+                            }[row.diskKey];
                         if (!badge) {
                             return '';
                         }
                         if (type !== 'display') {
-                            return String(badge[1] || '');
+                            return data;
                         }
                         return '<a href="../management/index.php?node=host'
                             + '&sub=edit&id=' + parseInt(row.id, 10)
                             + '#host-diskhealth"><span class="badge '
-                            + badge[0] + '">'
-                            + $.escapeHtml(String(badge[1] || ''))
+                            + badge + '">' + $.escapeHtml(data)
                             + '</span></a>';
                     }
                 }
@@ -173,7 +166,6 @@
             rowId: 'id',
             language: {emptyTable: i18n.noHosts || ''}
         });
-        return overviewTable;
     }
 
     function renderGroupOverview(d) {
@@ -269,30 +261,25 @@
         });
         $('#group-overview-profiles').html(profiles || none);
 
-        // 4. Hosts. clear().rows.add().draw(false) keeps the user's sort,
-        // search and page. registerTable() loads the saved table state from
-        // the server, so DataTables builds the table after registerTable()
-        // returns. A draw before that throws (there is no tbody yet), so the
-        // rows go in through ready(), which waits for the build.
-        var hostsTable = overviewHostsTable(i18n);
-        hostsTable.ready(function() {
-            hostsTable.clear().rows.add(d.hosts).draw(false);
-        });
-
-        // 5. Recent tasks.
-        var recent = '';
-        $.each(d.recent, function(i, r) {
-            recent += '<tr><td>' + $.escapeHtml(r.time) + '</td><td>'
-                + $.escapeHtml(r.host) + '</td><td>' + $.escapeHtml(r.type)
-                + '</td><td>' + $.escapeHtml(r.image) + '</td><td>'
-                + $.escapeHtml(String(i18n[r.state] || r.state))
-                + '</td></tr>';
-        });
-        if (recent === '') {
-            recent = '<tr><td colspan="5" class="text-muted">'
-                + $.escapeHtml(i18n.noDeploys || '') + '</td></tr>';
+        var id = $('#group-overview-card').data('group-id');
+        // The recent tasks load with the pane. The poll leaves them alone:
+        // the grid's own Refresh button reloads them.
+        if (overviewTable) {
+            $.fogOverview.reloadGrid(overviewTable);
+        } else {
+            overviewTable = overviewHostsTable(i18n, id);
+            recentTable = $.fogOverview.registerGrid('#group-overview-recent', 'group', 'getOverviewRecentGrid', id, {
+                order: [[0, 'desc']],
+                columns: [
+                    $.escapedColumn('time'),
+                    $.escapedColumn('host'),
+                    $.escapedColumn('type'),
+                    $.escapedColumn('image'),
+                    $.escapedColumn('state')
+                ],
+                language: {emptyTable: i18n.noDeploys || ''}
+            });
         }
-        $('#group-overview-recent tbody').html(recent);
 
         // 6. Agent versions of the members.
         $.fogRenderAgentVersions(
@@ -370,6 +357,7 @@
         $.ajax({
             url: '../management/index.php?node=group&sub=getOverview&id=' + id,
             dataType: 'json',
+            data: {overviewGrid: 1},
             success: function(d) {
                 // Dropped when the user has moved to another group.
                 if (id === overview.selectedId()) {

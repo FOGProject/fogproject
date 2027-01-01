@@ -308,7 +308,7 @@ class DeployPolicy extends FOGBase
     {
         return sprintf(
             _('Image %s has no verified copy on any node in storage group %s (policy Require Verified)'),
-            (new Image((int)$imageID))->get('name'),
+            WimEdition::shownName((int)$imageID),
             $groupName
         ) . self::_whyUnchecked((int)$imageID);
     }
@@ -350,10 +350,10 @@ class DeployPolicy extends FOGBase
                 self::scopedText(
                     sprintf(
                         _('Image %s has no verified copy on any storage node (policy Require Verified)'),
-                        $Image->get('name')
+                        WimEdition::shownName($imageID, (string)$Image->get('name'))
                     ) . self::_whyUnchecked($imageID),
                     _('The image has no verified copy on any storage node (policy Require Verified)'),
-                    ['image' => $imageID]
+                    ['image' => WimEdition::shownID($imageID)]
                 )
             );
         }
@@ -391,7 +391,7 @@ class DeployPolicy extends FOGBase
         self::$_warned[$scope] = true;
         $line = sprintf(
             _('Image %s on node %s is not verified (%s); deploying anyway (policy Warn)'),
-            $Image->get('name'),
+            WimEdition::shownName((int)$Image->get('id'), (string)$Image->get('name')),
             $StorageNode->get('name'),
             $label
         );
@@ -524,7 +524,7 @@ class DeployPolicy extends FOGBase
                     $e->getMessage(),
                     $unnamed,
                     [
-                        'image' => $Image->get('id'),
+                        'image' => WimEdition::shownID((int)$Image->get('id')),
                         'storagenode' => $StorageNode->get('id')
                     ]
                 )
@@ -562,17 +562,19 @@ class DeployPolicy extends FOGBase
      */
     private static function _refusal($Image, $StorageNode, $label, $isMulticast)
     {
+        // The image that the person picked (#3571).
+        $name = WimEdition::shownName((int)$Image->get('id'), (string)$Image->get('name'));
         return new DeployRefused(
             ($isMulticast
                 ? sprintf(
                     _('Image %s on master node %s is not verified (%s); the multicast session is refused (policy Require Verified)'),
-                    $Image->get('name'),
+                    $name,
                     $StorageNode->get('name'),
                     $label
                 )
                 : sprintf(
                     _('Image %s on node %s is not verified (%s); the deploy is refused (policy Require Verified)'),
-                    $Image->get('name'),
+                    $name,
                     $StorageNode->get('name'),
                     $label
                 )) . self::_whyUnchecked((int)$Image->get('id'))

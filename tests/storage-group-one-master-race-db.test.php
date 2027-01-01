@@ -98,9 +98,15 @@ $finish = static function (array $child) {
 // An API request as [method, URI, body, content type].
 $api = static function (array $request) use ($db, $start) {
     list($method, $uri, $body, $type) = $request;
+    $auth = 0 === strpos($uri, '/fog/api/v2/')
+        ? ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER]
+        : [
+            'HTTP_FOG_API_TOKEN' => base64_encode('servertoken'),
+            'HTTP_FOG_USER_TOKEN' => base64_encode('usertoken'),
+        ];
     return $start(
         array_merge([problemCgiBinary(), '-q', '-d', 'display_errors=0'], problemCgiCacheOptions()),
-        wsafeEnv($db) + [
+        wsafeEnv($db) + $auth + [
             'SNAP_CHILD' => '1',
             'REDIRECT_STATUS' => '200',
             'SCRIPT_FILENAME' => __FILE__,
@@ -109,9 +115,7 @@ $api = static function (array $request) use ($db, $start) {
             'REQUEST_URI' => $uri,
             'CONTENT_TYPE' => $type,
             'CONTENT_LENGTH' => (string)strlen($body),
-            'HTTP_FOG_API_TOKEN' => base64_encode('servertoken'),
-            'HTTP_FOG_USER_TOKEN' => base64_encode('usertoken'),
-            // API v1 takes the token pair over HTTPS only.
+            // API v1 and v2 take a token over HTTPS only.
             'HTTPS' => 'on',
             'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
         ],
@@ -123,9 +127,12 @@ $answer = static function ($out) {
     $status = preg_match('/^Status: (\d+)/mi', $parts[0], $m) ? (int)$m[1] : 200;
     return [$status, (string)($parts[1] ?? '')];
 };
+// A save waits for a row lock. v2 also locks the object it writes, so the
+// second PATCH of one node waits for that lock instead.
 $waiting = $pdo->prepare(
-    'SELECT COUNT(*) FROM information_schema.INNODB_TRX t JOIN information_schema.PROCESSLIST p'
-    . " ON p.ID = t.trx_mysql_thread_id WHERE p.DB = ? AND t.trx_state = 'LOCK WAIT'"
+    'SELECT (SELECT COUNT(*) FROM information_schema.INNODB_TRX t JOIN information_schema.PROCESSLIST p'
+    . " ON p.ID = t.trx_mysql_thread_id WHERE p.DB = :row AND t.trx_state = 'LOCK WAIT')"
+    . " + (SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE DB = :object AND STATE = 'User lock')"
 );
 /*
  * Holds the lock of $lock, starts each child when the one before it waits for
@@ -143,7 +150,7 @@ $race = static function ($lock, array $children) use ($db, $waiting, $finish) {
         do {
             // INNODB_TRX is a cache that the server fills again after 0.1 s.
             usleep(150000);
-            $waiting->execute([$db]);
+            $waiting->execute(['row' => $db, 'object' => $db]);
             $count = (int)$waiting->fetchColumn();
         } while ($count < $i + 1 && proc_get_status($running[$i][0])['running'] && microtime(true) < $until);
         $blocked = $blocked && $count >= $i + 1;
@@ -234,6 +241,36 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
         $new("$prefix/storagenode", 2)
     ]);
 }
+
+// v2 takes a bearer token, and changes a node with PATCH.
+$patch = static function ($id, array $body) {
+    return ['PATCH', "/fog/api/v2/storage-nodes/$id", json_encode($body), 'application/json'];
+};
+$created = static function ($n) {
+    return ['POST', '/fog/api/v2/storage-nodes', json_encode([
+        'name' => "new$n", 'ip' => "192.0.2.9$n", 'storageGroupId' => 1, 'path' => '/images', 'ftpPath' => '/images',
+        'user' => 'u', 'pass' => 'p', 'isEnabled' => true, 'isMaster' => true
+    ]), 'application/json'];
+};
+$seed([1 => [1, 0, 1], 2 => [1, 0, 1]]);
+$pair('v2 two nodes get the flag', [$patch(1, ['isMaster' => true]), $patch(2, ['isMaster' => true])]);
+$seed([1 => [1, 1, 0], 2 => [1, 1, 0]]);
+$pair('v2 two disabled masters are enabled', [$patch(1, ['isEnabled' => true]), $patch(2, ['isEnabled' => true])]);
+$seed([1 => [2, 1, 1], 2 => [3, 1, 1]]);
+$pair('v2 two masters move into one group', [$patch(1, ['storageGroupId' => 1]), $patch(2, ['storageGroupId' => 1])]);
+$move = $patch(1, ['storageGroupId' => 2]);
+$flag = $patch(1, ['isMaster' => true]);
+$enable = $patch(1, ['isEnabled' => true]);
+foreach (['move, then flag' => [$move, $flag], 'flag, then move' => [$flag, $move]] as $order => $requests) {
+    $seed([1 => [1, 0, 1], 2 => [2, 1, 1]]);
+    $pair("v2 one node: $order", $requests, 2);
+}
+foreach (['enable, then flag' => [$enable, $flag], 'flag, then enable' => [$flag, $enable]] as $order => $requests) {
+    $seed([1 => [1, 0, 0], 2 => [1, 1, 1]]);
+    $pair("v2 one node: $order", $requests);
+}
+$seed([]);
+$pair('v2 two creates with no node', [$created(1), $created(2)]);
 
 // An import has no transaction of its own, so save() runs the row again.
 $seed([]);

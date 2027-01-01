@@ -23,7 +23,8 @@
  * question `systemctl status` can answer.
  *
  * Like FOGPluginRunner and unlike the other seven this runs as the web user,
- * not root: it needs a database connection and nothing else. The User=/Group=
+ * not root: it needs a database connection and the script store (#4185), which
+ * the web user can write, and nothing else. The User=/Group=
  * lines in the unit file are what enforce that, and installInitScript() fills
  * them in.
  *

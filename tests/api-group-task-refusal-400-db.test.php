@@ -7,8 +7,9 @@
  * POST /group/{id}/task answered 500 "An internal error occurred". A server
  * fault still answers 500.
  *
- * Drives the real router against a real per-run database, on both URL
- * prefixes. The web form's answer is in task-form-server-fault-db.test.php.
+ * Drives the real router against a real per-run database, on the unversioned,
+ * v1 and v2 URL prefixes. On v2 a refusal is a 422. The web form's answer is
+ * in task-form-server-fault-db.test.php.
  *
  * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/api-group-task-refusal-400-db.test.php
  * Exit status 0 = pass or skip, 1 = fail.
@@ -41,6 +42,11 @@ if ('1' === (string)getenv('SNAP_CHILD')) {
         FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
             'HOST_NEW_SETTINGS',
             static function ($args) use ($hook) {
+                if ('query' === $hook) {
+                    // A query that fails, and the request goes on.
+                    FogTestHarness::getStatic('FOGBase', 'DB')->query('SELECT `nope` FROM `nope`');
+                    return;
+                }
                 if ('fault' === $hook) {
                     throw new \Exception('SQLSTATE[HY000]: secret_column');
                 }
@@ -173,26 +179,36 @@ $faults = [
     'a database error from a master node listener' => [1, [], 'node'],
 ];
 $post = static function ($prefix, $group, $type, $hook) use ($db) {
+    $v2 = '/fog/api/v2' === $prefix;
+    $env = '' === $hook ? [] : ['TARGET_HOOK' => $hook];
+    // v2 takes a bearer token over HTTPS, and has its own route and names.
     return wsafeRequest(
         __FILE__,
         $db,
         'POST',
-        "$prefix/group/$group/task",
-        '{"taskTypeID":' . $type . ',"wol":0}',
-        '' === $hook ? [] : ['TARGET_HOOK' => $hook]
+        $v2 ? "$prefix/groups/$group/tasks" : "$prefix/group/$group/task",
+        $v2 ? '{"taskTypeId":' . $type . ',"wol":false}' : '{"taskTypeID":' . $type . ',"wol":0}',
+        $env + ($v2 ? ['HTTPS' => 'on', 'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER] : []),
+        !$v2
     );
 };
-foreach (['/fog', '/fog/api/v1'] as $prefix) {
+foreach (['/fog', '/fog/api/v1', '/fog/api/v2'] as $prefix) {
+    $v2 = '/fog/api/v2' === $prefix;
+    // A refusal is a 422 on v2, and its reason is the problem's detail.
+    $refused = $v2 ? 422 : 400;
     foreach ($refusals as $name => list($group, $type, $before, $reason, $hook)) {
         $reset($before);
         $had = [$count('tasks'), $count('multicastSessions')];
         $r = $post($prefix, $group, $type, $hook);
         $body = json_decode($r['body'], true);
         $t->check(
-            "$prefix, $name: 400 (got " . $r['status'] . ' ' . substr($r['body'], 0, 300) . ')',
-            400 === $r['status']
+            "$prefix, $name: $refused (got " . $r['status'] . ' ' . substr($r['body'], 0, 300) . ')',
+            $refused === $r['status']
         );
-        $t->check("$prefix, $name: the reason", false !== strpos((string)($body['error'] ?? ''), $reason));
+        $t->check(
+            "$prefix, $name: the reason",
+            false !== strpos((string)($body[$v2 ? 'detail' : 'error'] ?? ''), $reason)
+        );
         $t->check("$prefix, $name: nothing made", $had === [$count('tasks'), $count('multicastSessions')]);
     }
     foreach ($faults as $name => list($type, $before, $hook)) {
@@ -209,11 +225,21 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
             && false === strpos($r['body'], 'secret_column')
         );
     }
+    // A busy port lock stays a 503 to retry, also after a failed query.
+    $reset([]);
+    $pdo->query("SELECT GET_LOCK('fog_mc_port', 5)")->fetchAll();
+    $r = $post($prefix, 1, 8, 'query');
+    $pdo->query("SELECT RELEASE_LOCK('fog_mc_port')")->fetchAll();
+    $t->check(
+        "$prefix, a busy port lock after a failed query: 503 with Retry-After (got " . $r['status'] . ' '
+        . substr($r['body'], 0, 300) . ')',
+        503 === $r['status'] && '1' === (string)($r['headers']['retry-after'] ?? '')
+        && 'server.busy' === (json_decode($r['body'], true)['code'] ?? '')
+    );
     $reset([]);
     $r = $post($prefix, 1, 1, '');
     $t->check(
         "$prefix: the same group task works with nothing in the way: " . $r['status'] . ' ' . substr($r['body'], 0, 300),
-        ('/fog' === $prefix ? 200 : 201) === $r['status'] && 2 === $count('tasks')
-    );
+        ('/fog' === $prefix ? 200 : 201) === $r['status'] && 2 === $count('tasks')    );
 }
 $t->finish();

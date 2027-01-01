@@ -6,7 +6,7 @@
  * The ratchet (edit-field-ratchet.test.php) proves each edit input carries a
  * declaration. It cannot prove a declaration is TRUE. This test proves it
  * against a real server, through the real page, one ELEMENT at a time, with
- * the four boxes checked (and a stored menu entry) and unchecked:
+ * the five boxes checked (and a stored menu entry) and unchecked:
  *
  * - the General form as rendered writes nothing;
  * - each declared element, changed alone, writes exactly its column. Four
@@ -60,7 +60,7 @@ $cfg = [
     'idCol' => 'rpID',
     'names' => [
         'regprofile', 'slug', 'description', 'mask', 'nextnumber', 'nextnumbershown',
-        'imageID', 'productKey', 'deploy', 'enabled', 'manageMenu'
+        'imageID', 'productKey', 'deploy', 'shutdown', 'enabled', 'manageMenu'
     ],
     // The mask needs its star, the slug its pattern, the counter a number.
     'known' => [
@@ -85,7 +85,7 @@ $cfg = [
     'conflictInput' => 'description',
     // The profile owns its menu entry, so the conflict test can see it kept.
     'conflictChecked' => true,
-    // true: the four boxes are ticked, image 1 is set and the profile owns its
+    // true: the five boxes are ticked, image 1 is set and the profile owns its
     // menu entry (as a save leaves it). false: none of these.
     'seed' => function (\PDO $pdo, $checked) {
         efdClear($pdo, ['regProfiles', 'regProfileGroups', 'images', 'pxeMenu']);
@@ -95,9 +95,9 @@ $cfg = [
         );
         $pdo->exec(
             'INSERT INTO `regProfiles` (`rpID`, `rpName`, `rpSlug`, `rpDesc`, `rpMask`, `rpNextNumber`,'
-            . ' `rpImageID`, `rpProductKey`, `rpDeploy`, `rpEnabled`, `rpManageMenu`, `rpMenuID`) VALUES'
+            . ' `rpImageID`, `rpProductKey`, `rpDeploy`, `rpShutdown`, `rpEnabled`, `rpManageMenu`, `rpMenuID`) VALUES'
             . " (1, 'efprofile', 'efprofile', 'original description', 'EF-***', 7, "
-            . ($checked ? '1, 1, 1, 1, 1, 1' : 'NULL, 0, 0, 0, 0, NULL') . ')'
+            . ($checked ? '1, 1, 1, 1, 1, 1, 1' : 'NULL, 0, 0, 0, 0, 0, NULL') . ')'
         );
         if ($checked) {
             // The entry a save would have made for this profile.

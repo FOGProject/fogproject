@@ -1,6 +1,6 @@
 <?php
 /**
- * Route::_jsonBody() has one size limit, for a plain and a compressed body.
+ * RouteRequest::_jsonBody() has one size limit, for a plain and a compressed body.
  *
  * The CLI fills no php://input, so this file swaps the php:// stream wrapper
  * for one that serves a string and counts the bytes that are read.
@@ -12,6 +12,7 @@
  */
 
 use FOG\Router\Route;
+use FOG\Router\RouteRequest;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 
@@ -61,12 +62,10 @@ $read = static function ($body, $encoding = '') {
     JsonBodyInput::$body = $body;
     JsonBodyInput::$read = 0;
     $_SERVER['HTTP_CONTENT_ENCODING'] = $encoding;
-    $ref = new \ReflectionMethod(Route::class, '_jsonBody');
-    $ref->setAccessible(true);
     stream_wrapper_unregister('php');
     stream_wrapper_register('php', JsonBodyInput::class);
     try {
-        return $ref->invoke(null);
+        return RouteRequest::_jsonBody();
     } finally {
         stream_wrapper_restore('php');
     }

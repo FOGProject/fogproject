@@ -86,6 +86,93 @@ function namedUseDatabase(\PDO $pdo, string $db): void
 }
 
 /**
+ * What a database holds, table by table, for a comparison (#3329): each
+ * table's definition without the AUTO_INCREMENT counter, and its checksum.
+ *
+ * @param \PDO   $pdo The connection.
+ * @param string $db  The database name.
+ *
+ * @return array Table name => definition and checksum.
+ */
+function namedTableStates(\PDO $pdo, string $db): array
+{
+    $out = [];
+    $tables = $pdo->query(
+        "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$db' AND TABLE_TYPE = 'BASE TABLE'"
+    )->fetchAll(\PDO::FETCH_COLUMN);
+    foreach ($tables as $table) {
+        $create = (string)$pdo->query("SHOW CREATE TABLE `$db`.`$table`")->fetch(\PDO::FETCH_NUM)[1];
+        $create = preg_replace('/ AUTO_INCREMENT=\d+/', '', $create);
+        $sum = $pdo->query("CHECKSUM TABLE `$db`.`$table`")->fetch(\PDO::FETCH_ASSOC)['Checksum'];
+        $out[$table] = $create . '|' . $sum;
+    }
+    return $out;
+}
+
+/**
+ * Make the database $work an exact copy of $base, copying only the tables
+ * that differ (#3329).
+ *
+ * A copy of every table (CREATE TABLE ... LIKE, INSERT ... SELECT, DROP
+ * DATABASE) costs about 1 s per copy on MySQL 8, and the named step tests
+ * make one per step. The first call copies every table. Each later call reads
+ * $work as it is, compares each table with the first copy, and copies back
+ * only a table that a step changed, added or dropped. The comparison reads
+ * what the step did, so it cannot miss a table that a parse of the
+ * statements would. The one thing it does not compare is the AUTO_INCREMENT
+ * counter. $base must not change between calls.
+ *
+ * @param \PDO       $pdo       The connection.
+ * @param string     $base      The database to copy.
+ * @param string     $work      The database to bring to the state of $base.
+ *                              It is created when missing.
+ * @param array|null $baseState Null on the first call; the function sets it.
+ *                              Pass the same variable on every later call.
+ * @param-out array $baseState
+ *
+ * @return void
+ */
+function namedSyncDatabase(\PDO $pdo, string $base, string $work, ?array &$baseState = null): void
+{
+    $pdo->exec("CREATE DATABASE IF NOT EXISTS `$work`");
+    if (null === $baseState) {
+        // The first call: an empty database, so every table is copied. The
+        // reference is what the copy holds, not what $base holds, because
+        // CREATE TABLE ... LIKE leaves out the foreign keys of $base.
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+        foreach (namedTableStates($pdo, $work) as $table => $state) {
+            $pdo->exec("DROP TABLE `$work`.`$table`");
+        }
+        $tables = $pdo->query(
+            "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$base' AND TABLE_TYPE = 'BASE TABLE'"
+        )->fetchAll(\PDO::FETCH_COLUMN);
+        foreach ($tables as $table) {
+            $pdo->exec("CREATE TABLE `$work`.`$table` LIKE `$base`.`$table`");
+            $pdo->exec("INSERT INTO `$work`.`$table` SELECT * FROM `$base`.`$table`");
+        }
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+        $baseState = namedTableStates($pdo, $work);
+        return;
+    }
+    $have = namedTableStates($pdo, $work);
+    $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+    foreach ($have as $table => $state) {
+        if (!isset($baseState[$table])) {
+            $pdo->exec("DROP TABLE `$work`.`$table`");
+        }
+    }
+    foreach ($baseState as $table => $state) {
+        if (($have[$table] ?? null) === $state) {
+            continue;
+        }
+        $pdo->exec("DROP TABLE IF EXISTS `$work`.`$table`");
+        $pdo->exec("CREATE TABLE `$work`.`$table` LIKE `$base`.`$table`");
+        $pdo->exec("INSERT INTO `$work`.`$table` SELECT * FROM `$base`.`$table`");
+    }
+    $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+}
+
+/**
  * Holds the error text SchemaUpdaterPage::_runStatement() writes.
  */
 class NamedErrorSink

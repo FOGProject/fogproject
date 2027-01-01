@@ -21,7 +21,7 @@
  *   User::logout() names $this while masked     -> logout after a close red
  *   no session check in begin(), or in end()    -> that case red
  *   a '' answer kept in $_realName or $_maskName -> the names case red
- *   _actor() falls through to $FOGUser          -> the names case red
+ *   actor() falls through to $FOGUser          -> the names case red
  *
  * Usage: php tests/session-identity-after-close.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -82,7 +82,7 @@ if ('' !== $case) {
             return [];
         }
         $columns = ['uPass', 'uCreateDate', 'uCreateBy', 'uType', 'uDisplay',
-            'uAllowAPI', 'uAPIToken', 'uAuthSource', 'uDisabled', 'uAPIOnly'];
+            'uAllowAPI', 'uAPIToken', 'uAuthSource', 'uDisabled', 'uAPIOnly', 'uAPIOffBy'];
         return ['uId' => $id, 'uName' => $names[$id]] + array_fill_keys($columns, 0);
     };
     // The same, but each read of the users table fails.

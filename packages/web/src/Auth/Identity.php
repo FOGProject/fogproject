@@ -37,7 +37,7 @@ use FOG\Items\User;
  * LoadGlobals binds $GLOBALS['currentUser'] from the mask, and FOGBase binds
  * self::$FOGUser as a REFERENCE to that global (fogbase.php _init), so ONE
  * assignment moves permissions, SiteScope, displayTimeZone(), displayTheme(),
- * the sidebar and the menu together. Audit::_actor() reads the same
+ * the sidebar and the menu together. Audit::actor() reads the same
  * reference, so the same one assignment would have silently rewritten
  * alCreatedBy to the impersonated user -- an audit trail naming somebody who
  * did not act is worse than no audit trail at all, because it destroys
@@ -357,6 +357,13 @@ class Identity extends FOGBase
                 foreach ((array)($registry[$node] ?? []) as $declared) {
                     $out[$node . '.' . $declared] = true;
                 }
+                // No task types to expand to: they could not be read. The
+                // wildcard would vanish and its holder would look smaller, so
+                // keep it, and the subset tests refuse (#4504). Asked of this
+                // registry, because a new read can work where that one failed.
+                if ('tasktype' === $node && empty($registry[$node])) {
+                    $out[$perm] = true;
+                }
                 continue;
             }
             $out[$perm] = true;
@@ -604,6 +611,21 @@ class Identity extends FOGBase
         if ($target->isValid() && $target->isAPIOnly()) {
             return 'target is an API-only account and cannot hold a session';
         }
+        /*
+         * A disabled account has no way in (#3158 U5a), and impersonation
+         * is one: becoming the account would act as it. A disabled
+         * administrator may not start or keep a span either. LoadGlobals
+         * already drops that session, so this is the engine's own answer,
+         * not the only one. bind() asks on every request, so a disable ends
+         * an open span on the next click, from either side.
+         */
+        if ($target->isValid() && $target->isDisabled()) {
+            return 'target account is disabled';
+        }
+        $real = new User($realID);
+        if ($real->isValid() && $real->isDisabled()) {
+            return 'impersonator account is disabled';
+        }
         $why = self::permissionRefusal($realID, $targetID);
         if ('' !== $why) {
             return $why;
@@ -726,7 +748,7 @@ class Identity extends FOGBase
         // span it belonged to, and the very next thing the ordinary exit
         // path does -- User::logout() -- reads its own name for the logout
         // row and records the TARGET as having ended a session they never
-        // had. Same class of mistake as _actor() reading the mask, arriving
+        // had. Same class of mistake as actor() reading the mask, arriving
         // by a different door.
         $realID = self::realUserID();
         if ($realID > 0) {

@@ -502,6 +502,19 @@ if (false === strpos($added, '[truncated]')) {
     $failures[] = 'an over-long fault line was cut without saying so';
 }
 
+// ---------------------------------------------------------------------
+// 10. logFaultOnce() finds the line that logFault() wrote, also when a
+//     value is hidden in it (#4377).
+// ---------------------------------------------------------------------
+$before = strlen(fogLogContents());
+$repeated = "Copy waits: Duplicate entry 'TEST-ONLY' for key 'icwID'";
+FOGBase::logFaultOnce($repeated);
+FOGBase::logFaultOnce($repeated);
+$added = substr(fogLogContents(), $before);
+if (1 !== substr_count($added, "Duplicate entry '...' for key 'icwID'")) {
+    $failures[] = 'logFaultOnce() must write a line with a hidden value once';
+}
+
 if (count($failures)) {
     fwrite(STDERR, 'FAIL (' . count($failures) . "):\n");
     foreach ($failures as $f) {
