@@ -132,7 +132,7 @@ class SnapinClient extends FOGClient
             ];
         }
         $Task = TaskOrder::snapinParent($SnapinJob, $Task);
-        if (!$SnapinJob->isValid()) {
+        if (!TaskOrder::mayHandOffSnapinJob($SnapinJob)) {
             return [
                 'error' => 'ns'
             ];
@@ -184,14 +184,15 @@ class SnapinClient extends FOGClient
             static function () use ($SnapinTaskManager, $SnapinJob): ?bool {
                 $host = new Host((int)self::$Host->get('id'));
                 $task = TaskOrder::next($host);
+                $job = $host->get('snapinjob');
                 if (($task->isValid() && !$task->isSnapinTasking())
-                    || (int)$host->get('snapinjob')->get('id') !== (int)$SnapinJob->get('id')
+                    || (int)$job->get('id') !== (int)$SnapinJob->get('id')
+                    || !TaskOrder::mayHandOffSnapinJob($job)
                 ) {
                     return false;
                 }
-                $state = TaskOrder::jobStarted($host->get('snapinjob'))
-                    ? (int)$host->get('snapinjob')->get('stateID') : self::getCheckedInState();
-                return $SnapinTaskManager->advance(TaskOrder::snapinParent($SnapinJob, $task), $SnapinJob, $state);
+                $state = TaskOrder::jobStarted($job) ? (int)$job->get('stateID') : self::getCheckedInState();
+                return $SnapinTaskManager->advance(TaskOrder::snapinParent($job, $task), $job, $state);
             }
         );
         if (true !== $live) {

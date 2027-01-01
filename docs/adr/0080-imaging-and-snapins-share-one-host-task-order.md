@@ -46,6 +46,9 @@ New snapin jobs record their native parent task. Canceling a deployment can
 therefore cancel that deployment's jobs while preserving separately queued
 snapins. Existing jobs with no parent keep their compatibility handling. A
 named schema step adds the nullable link, without backfilling ambiguous jobs.
+If the database saves the cancellation of a task and the cancellation of its
+job fails, neither client may take that job. A retry resolves the same linked
+job by task ID.
 
 Selection and the identity of an existing task are separate. A task ID or
 report token keeps its existing scope. FOS check-in can wait when the shared

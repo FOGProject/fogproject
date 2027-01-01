@@ -776,7 +776,19 @@ class Task extends TaskType
             : [];
         $ended = $this->endOnce(self::getCancelledState(), Outbox::TASK_CANCELED);
         if (true !== $ended) {
-            return null === $ended ? false : $this;
+            if (null === $ended) {
+                return false;
+            }
+            $jobIDs = $jobs[(int)$this->get('hostID')][(int)$this->get('id')] ?? [];
+            if ($jobIDs) {
+                $this->load();
+                if ((int)$this->get('stateID') === (int)self::getCancelledState()
+                    && !$SnapinTaskManager->cancelJobs($jobIDs)
+                ) {
+                    return false;
+                }
+            }
+            return $this;
         }
         // Recorded only if the save actually happened, so the log cannot
         // claim a transition the database never took. Before this, canceling
@@ -813,7 +825,7 @@ class Task extends TaskType
                 $jobIDs = [];
             }
         }
-        $SnapinTaskManager->cancelJobs($jobIDs);
+        $jobsCanceled = $SnapinTaskManager->cancelJobs($jobIDs);
         if ($hasJob) {
             // For the listeners below.
             $SnapinJob->load();
@@ -844,7 +856,7 @@ class Task extends TaskType
             $work();
         }
 
-        return $this;
+        return $jobsCanceled ? $this : false;
     }
     /**
      * The firmwareFirst flag as 0 or 1, or null for a value that is neither.

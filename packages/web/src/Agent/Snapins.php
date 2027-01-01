@@ -133,7 +133,7 @@ class Snapins extends FOGBase
             return [];
         }
         $SnapinJob = $Host->get('snapinjob');
-        if (!$SnapinJob->isValid()) {
+        if (!TaskOrder::mayHandOffSnapinJob($SnapinJob)) {
             return [];
         }
         $rows = Route::getList(
@@ -564,7 +564,7 @@ class Snapins extends FOGBase
             $task = TaskOrder::next($host);
             $job = $host->get('snapinjob');
             if (($task->isValid() && !$task->isSnapinTasking())
-                || !$job->isValid()
+                || !TaskOrder::mayHandOffSnapinJob($job)
                 || (int)$job->get('id') !== (int)$SnapinTask->get('jobID')
             ) {
                 return false;

@@ -164,6 +164,28 @@ final class TaskOrder extends FOGBase
         ], true);
     }
 
+    /** Checks the exact parent again before handing a job to a client. */
+    public static function mayHandOffSnapinJob(SnapinJob $job): bool
+    {
+        if (!$job->isValid()) {
+            return false;
+        }
+        $id = (int)$job->get('taskID');
+        if ($id < 1) {
+            return true;
+        }
+        return PDODB::readOrFail(static function () use ($id, $job): bool {
+            $task = new Task($id);
+            if (!$task->isValid() || (int)$task->get('hostID') !== (int)$job->get('hostID')) {
+                return false;
+            }
+            $state = (int)$task->get('stateID');
+            return $task->isSnapinTasking()
+                ? in_array($state, TaskState::getLiveStates(), true)
+                : $state === (int)TaskState::getCompleteState();
+        });
+    }
+
     /**
      * Gets the snapin-only task of this job for its native state updates.
      * Deploy-owned jobs never finish a standalone snapin beside them.

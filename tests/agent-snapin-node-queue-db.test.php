@@ -238,8 +238,22 @@ foreach ($cases as $label => [$tasks, $jobState, $rebootID, $snapinReady]) {
     $t->check(
         "$label: Legacy reboot response and unchanged snapin task ID",
         (null === $rebootID ? ['error' => 'nj'] : ['job' => 'ok']) === $jobAnswer
-        && ($snapinReady ? 1 === (int)($snapinAnswer['snapins'][0]['jobtaskid'] ?? 0) : ['error' => 'it'] === $snapinAnswer)
+        && ($snapinReady
+            ? is_array($snapinAnswer) && 1 === (int)($snapinAnswer['snapins'][0]['jobtaskid'] ?? 0)
+            : ['error' => 'it'] === $snapinAnswer)
     );
 }
+
+// A canceled parent can still have a live job after a failed job update.
+// The job must never be shipped to the pre-deployment OS on either path.
+$pdo->exec('DELETE FROM tasks');
+$insertTask->execute(array_replace($deploy, [2 => 5]));
+$pdo->exec('UPDATE snapinJobs SET sjTaskID = 83, sjStateID = 1 WHERE sjID = 5');
+$pdo->exec('UPDATE snapinTasks SET stState = 1 WHERE stID = 1');
+$state = State::desired($agentHost());
+FOGBase::$Host = $host();
+$t->check('a leftover job of a canceled deploy is withheld from the Agent', [] === ($state['snapins'] ?? null));
+$t->check('a leftover job of a canceled deploy is withheld from the Legacy Client', ['error' => 'ns'] === $legacy->json());
+$t->check('the refused client polls left the child queued', 1 === (int)$pdo->query('SELECT stState FROM snapinTasks WHERE stID = 1')->fetchColumn());
 
 $t->finish();
