@@ -625,7 +625,7 @@ class ReportManagement extends FOGPage
      *
      * @return string escaped
      */
-    private static function _exactValue($value)
+    protected static function _exactValue($value)
     {
         return strtr(
             htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),

@@ -208,7 +208,7 @@ class Hardware_Compliance extends ReportManagement
             \Initiator::e($label),
             $type,
             \Initiator::e($name),
-            \Initiator::e($value),
+            self::_exactValue($value),
             'number' === $type ? ' min="1" max="3650"' : ''
         );
     }
@@ -490,7 +490,7 @@ class Hardware_Compliance extends ReportManagement
         self::select($key . '[op]', _('Operator'), self::operationLabels(), $rule['op']);
         echo '<label class="form-label">' . \Initiator::e(_('Expected value'))
             . '<textarea class="form-control" rows="2" name="' . $key . '[values]">'
-            . \Initiator::e(implode("\n", $rule['values'])) . '</textarea></label>'
+            . self::_exactValue(implode("\n", $rule['values'])) . '</textarea></label>'
             . '<button type="button" class="btn btn-secondary" data-remove-rule>' . \Initiator::e(_('Remove rule'))
             . '</button></div>';
     }
