@@ -799,7 +799,7 @@ final class RouteAgent extends FOGBase
         if ('allow-again' === $action) {
             $body = RouteRequest::_jsonBody();
             $version = $body['decisionVersion'] ?? null;
-            if (!is_array($body) || array_keys($body) !== ['decisionVersion'] || !Enrollment::validDecisionVersion($version)) {
+            if (array_keys($body) !== ['decisionVersion'] || !Enrollment::validDecisionVersion($version)) {
                 throw RouteProblem::runtime(new \RuntimeException('decisionVersion is required', 400));
             }
         }

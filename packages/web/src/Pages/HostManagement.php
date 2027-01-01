@@ -1913,7 +1913,6 @@ class HostManagement extends FOGPage
             })) !== count($pending)
         )) {
             $this->jsonSend(400, json_encode(['error' => _('Select denied enrollments and load their current decisions.'), 'title' => $errt]));
-            return;
         }
         $failed = [];
         $faults = 0;
@@ -10931,7 +10930,6 @@ class HostManagement extends FOGPage
         $state = $_GET['state'] ?? AgentEnrollment::STATE_PENDING;
         if (!in_array($state, [AgentEnrollment::STATE_PENDING, AgentEnrollment::STATE_DENIED], true)) {
             $this->jsonSend(400, json_encode(['error' => _('Invalid enrollment state.')]));
-            return;
         }
         $namedBlocks = static function () use ($state) {
             $names = [];
