@@ -87,15 +87,13 @@ const CONTRACT_ALLOWED = [
 
 /**
  * Routes registered for the unversioned prefix that /api/v1 refuses on
- * purpose: the Route constructor answers 404 for every /api/v1/agent/* path.
+ * purpose: Agent token management keeps its unversioned paths.
  * The v1 document leaves them out; the unversioned document lists them.
  */
 const CONTRACT_V1_REFUSED = [
-    'GET agentenrollments' => true,
     'GET agenttokens' => true,
     'POST agenttokenmint' => true,
     'DELETE agenttokenrevoke' => true,
-    'POST agentenrollmentdecide' => true,
 ];
 
 /**

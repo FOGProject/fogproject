@@ -327,14 +327,16 @@ foreach ([
 ] as $sql) {
     $pdo->exec($sql);
 }
-// The agent routes have no /api/v1 form.
+// The same enrollment administration is available on the unversioned and v1 prefixes.
 foreach ([1 => [21], 2 => [21, 22, 23]] as $who => $want) {
-    $r = $ask(['GET', 'agent/enrollments', '', null], '/fog/', '', $who);
-    $ids = array_column((array)(json_decode($r['body'], true)['data'] ?? []), 'id');
-    $t->check(
-        "user $who lists the agent requests " . json_encode($want) . ", got {$r['status']} " . json_encode($ids),
-        $want === array_map('intval', $ids)
-    );
+    foreach (['/fog/', '/fog/api/v1/'] as $prefix) {
+        $r = $ask(['GET', 'agent/enrollments', '', null], $prefix, '', $who);
+        $ids = array_column((array)(json_decode($r['body'], true)['data'] ?? []), 'id');
+        $t->check(
+            "user $who lists the agent requests at $prefix: " . json_encode($want) . ", got {$r['status']} " . json_encode($ids),
+            $want === array_map('intval', $ids)
+        );
+    }
 }
 foreach (['approve', 'deny'] as $what) {
     $before = $state();

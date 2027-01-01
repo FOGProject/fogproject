@@ -4076,11 +4076,9 @@ class OpenAPI extends FOGBase
             }
         }
         if (self::$_v1) {
-            // The router answers 404 for every /api/v1/agent/* path (Route
-            // constructor: the agent channel has its own version), so v1 never
-            // served the agent token and enrollment lists, nor the enrollment
-            // decision. The unversioned document keeps them.
-            foreach (['/agent/enrollments', '/agent/tokens', '/agent/token', '/agent/token/{id}', '/agent/enrollment/{id}/{action}'] as $agentPath) {
+            // Enrollment administration is available on both REST prefixes.
+            // Agent tokens keep their unversioned format and paths.
+            foreach (['/agent/tokens', '/agent/token', '/agent/token/{id}'] as $agentPath) {
                 unset($paths[$agentPath]);
             }
         } else {
