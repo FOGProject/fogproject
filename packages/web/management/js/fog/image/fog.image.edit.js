@@ -25,6 +25,9 @@
                 form.find('[role=status]').text($.apiErrorText(response));
                 return;
             }
+            $.notifyFromAPI(response);
+            // The reload opens the tab that the address names.
+            history.replaceState(history.state, '', '#image-scripts');
             $.reloadKeepingToasts();
         }).fail(function(xhr) {
             form.find('[role=status]').text($.apiErrorText(xhr.responseJSON || {}) || xhr.statusText);

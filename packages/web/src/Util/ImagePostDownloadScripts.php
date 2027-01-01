@@ -183,6 +183,7 @@ final class ImagePostDownloadScripts extends FOGBase
             $unused = array_column(array_filter($view['groups'], static function (array $group): bool {
                 return $group['unused'];
             }), 'id');
+            $groupNames = array_column($view['groups'], 'name', 'id');
             $held = [];
             foreach ($view['assignments'] as $entry) {
                 if (in_array($entry['ownerGroupId'], $stale, true)) {
@@ -201,7 +202,7 @@ final class ImagePostDownloadScripts extends FOGBase
                 $enabled = $row['enabled'] ?? null;
                 if (in_array($owner, $unused, true)) {
                     throw new \RuntimeException(
-                        sprintf(_('This image does not use storage group %d. Remove its assignments.'), $owner),
+                        sprintf(_('This image does not use the storage group %s. Remove its assignments.'), $groupNames[$owner]),
                         422
                     );
                 }
@@ -214,7 +215,7 @@ final class ImagePostDownloadScripts extends FOGBase
                 }
                 if (in_array($owner, $stale, true) && ($enabled || !isset($held[$owner][$name]))) {
                     throw new \RuntimeException(
-                        sprintf(_('Storage group %d now uses the scripts of another storage group. Remove its assignments or leave them disabled.'), $owner),
+                        sprintf(_('The storage group %s now uses the scripts of another storage group. Remove its assignments or leave them disabled.'), $groupNames[$owner]),
                         409
                     );
                 }

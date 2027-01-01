@@ -225,7 +225,7 @@ $e = $thrown(static function () use ($replace, $row) {
 });
 $t->check(
     'a row of an unused group cannot be kept, and the refusal says so',
-    $e && 422 === $e->getCode() && false !== strpos($e->getMessage(), 'does not use storage group 3')
+    $e && 422 === $e->getCode() && false !== strpos($e->getMessage(), 'storage group spare')
 );
 $replace([]);
 $t->check('a row of an unused group can be removed', [] === $rows(1));
