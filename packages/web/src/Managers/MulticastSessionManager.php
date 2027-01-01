@@ -120,6 +120,8 @@ class MulticastSessionManager extends FOGManagerController
             );
             $saved = false;
         }
+        // The hosts of the tasks this call ended, after the locks (#4701).
+        (new TaskManager())->resetHostTokens($fileHosts);
         UbootTftpSync::removeMany($fileHosts);
         return $saved;
     }

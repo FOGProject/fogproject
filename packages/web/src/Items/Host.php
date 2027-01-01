@@ -2259,6 +2259,8 @@ class Host extends FOGController
                 '',
                 ['stateID' => self::getCancelledState()]
             );
+        // A canceled task here can be one that FOS ran (#4701).
+        (new TaskManager())->resetHostTokens($fileHosts);
         // The host keeps $MyTask, so its U-Boot file is written again.
         UbootTftpSync::removeMany($fileHosts);
     }
@@ -2320,7 +2322,7 @@ class Host extends FOGController
     public static function assertNoQueuedSnapinsForCapture(array $hostIDs)
     {
         if (count(self::queuedSnapinHosts($hostIDs)) > 0) {
-            throw new \Exception(
+            throw new DeployRefused(
                 _('Host has queued snapins. Let them finish, or cancel them, before a capture.')
             );
         }
@@ -2650,7 +2652,7 @@ class Host extends FOGController
         }
         if (!$StorageGroup->isValid()) {
             $message = _('The image storage group assigned is not valid');
-            throw null === $archiveGeneration ? new \Exception($message) : new DeployRefused($message);
+            throw new DeployRefused($message);
         }
         if ($hookGroup && !($isCapture || $archivedMulticast)) {
             $inGroup = Route::getIds(
@@ -2674,15 +2676,15 @@ class Host extends FOGController
                         'storagegroup' => $StorageGroup->get('id')
                     ]
                 );
-                throw null === $archiveGeneration ? new \Exception($message) : new DeployRefused($message);
+                throw new DeployRefused($message);
             }
         }
         if ($masterNode) {
             // The group's master serves the session, whichever node the hook
             // named. The message is the one the group deploy always gave.
-            $StorageNode = $StorageGroup->getMasterStorageNode();
+            $StorageNode = StorageGroup::masterNodeForTask($StorageGroup);
             if (!$StorageNode->isValid()) {
-                throw new \Exception(_('Unable to find master Storage Node'));
+                throw new DeployRefused(_('Unable to find master Storage Node'));
             }
             // Under Require Verified the session's master needs a verified
             // copy (#2429); the sender reads the image from it.

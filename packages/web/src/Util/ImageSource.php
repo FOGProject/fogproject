@@ -16,6 +16,7 @@ declare(strict_types=1);
 namespace FOG\Util;
 
 use FOG\Base\FOGBase;
+use FOG\Exception\DeployRefused;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
@@ -974,7 +975,7 @@ class ImageSource extends FOGBase
     ): void {
         $other = self::_activeCaptureRow($imageID, $excludeHostID);
         if (null !== $other) {
-            throw new \Exception(
+            throw new DeployRefused(
                 DeployPolicy::scopedText(
                     sprintf(
                         _('Image %1$s already has a capture task (host %2$s). Cancel it first.'),

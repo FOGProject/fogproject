@@ -2047,7 +2047,7 @@ class Group extends FOGController
         $hostids = $targets;
         $hostCount = count($targets);
         if ($hostCount < 1) {
-            throw new \Exception(_('No hosts to task'));
+            throw new DeployRefused(_('No hosts to task'));
         }
         // The admin marks slow hosts from the hosts of this deploy only. An
         // id outside it refuses the deploy before anything is written. A
@@ -2075,7 +2075,7 @@ class Group extends FOGController
             }
             $hostids = array_diff($hostids, $busy);
             if (count($hostids ?: []) < 1) {
-                throw new \Exception(_('No hosts available to task'));
+                throw new DeployRefused(_('No hosts available to task'));
             }
         }
         // A host with a queued snapin task is not excluded above, because its
@@ -2109,7 +2109,7 @@ class Group extends FOGController
                 $Image = new Image($lowestImageID);
             }
             if (!$Image->isValid()) {
-                throw new \Exception(_('Image is not valid'));
+                throw new DeployRefused(_('Image is not valid'));
             }
             // With no image picked, every task row gets its own host's image
             // and insertBatch() skips Task::save(), so the lowest image above
@@ -2131,7 +2131,7 @@ class Group extends FOGController
                 $Image = WimEdition::forTask($Image)['image'];
             }
             if (!$Image->get('isEnabled')) {
-                throw new \Exception(_('Image is not enabled'));
+                throw new DeployRefused(_('Image is not enabled'));
             }
             if ($TaskType->isCapture && 1 === count($hostids)) {
                 // A location decides here as it does for one host, so the
@@ -2142,11 +2142,11 @@ class Group extends FOGController
             } else {
                 $StorageGroup = $Image->getStorageGroup();
                 if (!$StorageGroup->isValid()) {
-                    throw new \Exception(_('The image storage group assigned is not valid'));
+                    throw new DeployRefused(_('The image storage group assigned is not valid'));
                 }
-                $StorageNode = $StorageGroup->getMasterStorageNode();
+                $StorageNode = StorageGroup::masterNodeForTask($StorageGroup);
                 if (!$StorageNode->isValid()) {
-                    throw new \Exception(_('Unable to find master Storage Node'));
+                    throw new DeployRefused(_('Unable to find master Storage Node'));
                 }
             }
             if ($TaskType->isMulticast) {
@@ -2404,7 +2404,7 @@ class Group extends FOGController
                 // ->name, not ->get('name'): both callers hand this method
                 // the tasktype getter's object, not a TaskType.
                 if ($TaskType->isCapture && count($hostids ?: []) > 1) {
-                    throw new \Exception(
+                    throw new DeployRefused(
                         sprintf(
                             _('%s can only be run on one host at a time'),
                             $TaskType->name
@@ -2682,7 +2682,7 @@ class Group extends FOGController
                         }
                     }
                     if (count($eligible) < 1) {
-                        throw new \Exception(
+                        throw new DeployRefused(
                             _(
                                 'No host in this group can run Secure Boot '
                                 . 'enrollment. Every member last reported a '
@@ -2807,7 +2807,7 @@ class Group extends FOGController
         }
         $hostids = array_diff($hostids, array_keys($dropped));
         if (count($hostids) < 1) {
-            throw new \Exception(_('No hosts available to task'));
+            throw new DeployRefused(_('No hosts available to task'));
         }
         if ($cancelIDs && !(new TaskManager())->cancel($cancelIDs)) {
             throw new ServerFault(_('Unable to update task'));
