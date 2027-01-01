@@ -37,7 +37,8 @@ trait CurrentRowFake
             'requested' => (int)($this->row['requested'] ?? 0),
             'lastSuccessGeneration' => (int)($this->row['lastSuccessGeneration'] ?? 0),
             'repairAt' => $this->row['repairAt'] ?? null,
-            'repairAttempts' => $this->row['repairAttempts'] ?? 0
+            'repairAttempts' => $this->row['repairAttempts'] ?? 0,
+            'readAt' => $this->row['readAt'] ?? null
         ];
     }
 

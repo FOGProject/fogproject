@@ -40,6 +40,13 @@ possibly one store. Nothing in FOG is the store itself.
   the nodes, the folder of one image can be a link, or a mount of its own. Then the two stores are
   one and the two images are not. A link or a mount deeper inside that folder is not seen: FOG makes
   no such folders. Each image needs its own proof, and FOG keeps no answer.
+- **A node that pulls asks its master for the live file.** The node makes the file, and asks with
+  `op=probe` of `service/content.php`. The request is signed with the key of the node, as the pull is.
+  The old shared secret never counts there, and the question finds no file but a probe file.
+- **With the proof, a node that pulls takes over the verified mark of its master.** They are the same
+  files, so the mark keeps the time at which the master read them. A node on which a check found
+  problems keeps them. The limit above applies to the mark too: a link or a mount deeper inside the
+  folder is not seen. Image Verify on the node finds such a copy later.
 - **A folder without an attachment follows the rules of 1.9.** This is the whole upgrade. An
   admin does nothing, and a folder that FOG cannot prove today is treated as today.
 - **An attachment that is there can only add a reason to keep files.** ADR 0071 stays as it is.
@@ -116,13 +123,13 @@ Each step ships alone, and leaves a server that works.
 |---|---|---|
 | 1. The store records and the proven attachments | Nothing | this record |
 | 2. The Image Stores page: names, and which nodes reach a store. The API resource | A new page | 1 |
-| 3. Copies skip a node that is attached to the store of the source. Done: the send from the main server. To follow: the send from a storage node, and the pull over HTTPS | Less work on a shared NAS | 1 |
+| 3. Copies skip a node that is attached to the store of the source. Done: the send from the main server and from a storage node, and the pull over HTTPS | Less work on a shared NAS | 1 |
 | 4. Deletes, sizes, checks and chunk indexes run once for each store, also when one of its nodes is off | Less work, and the files of a store are handled while one of its nodes is off | 1 |
 | 5. Free space on the store, and "attach to an existing store" when a folder is added | One setting for each disk | 2 |
 | 6. The network for replication | One optional address for each node, and the fallback | none of them |
 
-A storage node cannot read `imageStorePlaces` or `imageStores`. Step 3 and step 4 need a view
-without secrets for it (ADR 0063).
+A storage node reads `imageStorePlaces` through a view without the store IDs (ADR 0063): it compares
+the attachments only. It cannot read `imageStores`.
 
 ## Rejected
 

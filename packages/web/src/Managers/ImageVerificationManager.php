@@ -190,14 +190,15 @@ class ImageVerificationManager extends FOGManagerController
      *
      * @return array|null state, generation, requested (0, or a constant of
      *                    ImageIntegrity), lastSuccessGeneration, repairAt (null when no repair
-     *                    window was opened) and repairAttempts; null when
-     *                    there is no row
+     *                    window was opened), repairAttempts and readAt (null
+     *                    when it is not known when the files were read); null
+     *                    when there is no row
      */
     public function currentRow($imageID, $nodeID)
     {
         $st = self::$DB->link()->prepare(
             'SELECT `ivState`, `ivGeneration`, `ivRequested`, `ivRepairAt`,'
-            . ' `ivRepairAttempts`, `ivLastSuccessGeneration`'
+            . ' `ivRepairAttempts`, `ivLastSuccessGeneration`, `ivReadAt`'
             . ' FROM `imageVerifications`'
             . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
         );
@@ -212,7 +213,8 @@ class ImageVerificationManager extends FOGManagerController
             'requested' => (int)$row['ivRequested'],
             'lastSuccessGeneration' => (int)$row['ivLastSuccessGeneration'],
             'repairAt' => $row['ivRepairAt'],
-            'repairAttempts' => (int)$row['ivRepairAttempts']
+            'repairAttempts' => (int)$row['ivRepairAttempts'],
+            'readAt' => $row['ivReadAt']
         ];
     }
     /**
@@ -901,6 +903,28 @@ class ImageVerificationManager extends FOGManagerController
     {
         return '(`ivGeneration` = ' . $generation . " AND `ivState` <> '" . ImageIntegrity::VERIFIED . "'"
             . " AND IFNULL(`ivFailures`, '" . self::REFUSED . "') NOT IN ('" . self::REFUSED . "', '" . self::STOPPED . "'))";
+    }
+    /**
+     * Has a check found problems in the copy of an image on a node
+     * (problemsSql())? Unlike sourceFailed(), a pull that only stopped and a
+     * refusal do not count.
+     *
+     * @param int $imageID    The image.
+     * @param int $nodeID     The storage node.
+     * @param int $generation The image's generation now.
+     *
+     * @return bool
+     */
+    public function hasProblems(int $imageID, int $nodeID, int $generation): bool
+    {
+        $st = self::$DB->link()->prepare(
+            'SELECT 1 FROM `imageVerifications` WHERE `ivImageID` = ? AND `ivNodeID` = ?'
+            . ' AND ' . self::problemsSql('?')
+        );
+        $st->execute([$imageID, $nodeID, $generation]);
+        $found = $st->fetchColumn();
+        $st->closeCursor();
+        return false !== $found;
     }
     /**
      * Is the row of an image on a node that of markRefused()?

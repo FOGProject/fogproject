@@ -5,7 +5,8 @@
  * NULL for a folder that FOG did not prove. FOG\Util\StoreAttachments writes
  * both. This step writes no rows: it cannot reach the nodes.
  *
- * No grant and no view: a storage node cannot read the table.
+ * A storage node cannot read imageStores. It reads imageStorePlaces without
+ * the IDs (NodeReadSchema).
  */
 return [
     'id' => 'gh4248-image-store-records',
