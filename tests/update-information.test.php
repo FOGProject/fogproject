@@ -196,7 +196,7 @@ $t->check(
 $remote = UpdateInformation::peerVersions('{"version":"1.9.0-beta.4","channel":"Beta","hasBuild":true,"files":[{"name":"init.xz","role":"init","version":false,"release":"1.9"},{"name":"noise","role":"payload"}]}');
 $t->check(
     'a peer without a commit shows the label alone',
-    $remote['label'] === '1.9.0-Beta' && $remote['build'] === ['commit' => '', 'date' => '']
+    $remote['label'] === '1.9.0-RC-Patches' && $remote['build'] === ['commit' => '', 'date' => '']
 );
 $withCommit = UpdateInformation::peerVersions(json_encode([
     'version' => '1.8.1.879', 'channel' => 'Patches', 'commit' => $sha, 'commitTime' => '1798135617',

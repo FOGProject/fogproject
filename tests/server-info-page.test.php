@@ -250,7 +250,7 @@ $same(
     'full: the left column',
     [
         'Storage Node' => 'node1',
-        'FOG Version' => '1.9.0-Beta · 2023-11-14 · Commit ' . substr($commit, 0, 10),
+        'FOG Version' => '1.9.0-RC-Patches · 2023-11-14 · Commit ' . substr($commit, 0, 10),
         'Hostname' => 'stor1',
         'IP' => '192.0.2.1',
         'Kernel' => '6.12.1',
