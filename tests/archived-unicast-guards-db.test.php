@@ -746,6 +746,7 @@ $busy = $report();
 $checks->check("the conflict report refuses a bulk deploy over busy hosts (got: $busy)", 409 === $busy && $bulkTasks === $bulkTaskCount());
 $db->exec('UPDATE tasks SET taskStateID = 5 WHERE taskHostID IN (101, 102)');
 // Plugins choose a node here, so it must be settled before the rows are locked.
+/** @var \ArrayObject<int, bool> $chosen */
 $chosen = new \ArrayObject();
 FogTestHarness::getStatic('FOGBase', 'HookManager')->register('HOST_NEW_SETTINGS', static function () use ($chosen): void {
     $chosen[] = (bool)FogTestHarness::getStatic(PDODB::class, '_txOpen');
