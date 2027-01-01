@@ -360,10 +360,14 @@ final class RouteAuth extends FOGBase
             // Versioned requests get the ADR 0049 status rules and
             // application/problem+json.
             Problem::setStrict(true);
-            // The agent channel has its own version (/agent/v1/) and does
-            // not nest under the REST one. Answered before any agent or
-            // auth logic runs, so the prefix is never a way to reach it.
-            if (0 === strpos($requripath, $webrootbase . 'agent/')) {
+            // Only enrollment administration belongs under REST v1. The
+            // device protocol never nests here, and token management keeps
+            // its existing unversioned paths.
+            $relative = (string)substr($requripath, strlen($webrootbase));
+            if (0 === strpos($relative, 'agent/')
+                && 'agent/enrollments' !== rtrim($relative, '/')
+                && 1 !== preg_match('~^agent/enrollment/[0-9]+/(?:approve|deny|allow-again)/?$~D', $relative)
+            ) {
                 RouteResponse::sendResponse(
                     HTTPResponseCodes::HTTP_NOT_FOUND,
                     Problem::notFound('')

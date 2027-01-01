@@ -133,6 +133,12 @@ final class V2Entity extends FOGBase
      * first one. NULL reads as ''.
      */
     const NAMED = [
+        'agentenrollment' => [
+            'state' => [
+                'pending' => ['pending'],
+                'denied' => ['denied'],
+            ],
+        ],
         'image' => [
             'format' => [
                 'partclone-gzip' => ['0', ''],
