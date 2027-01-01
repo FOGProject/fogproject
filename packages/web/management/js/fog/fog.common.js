@@ -6120,7 +6120,9 @@ $.apiErrorText = function(res) {
   }
   if (typeof text === 'string' && typeof res.instance === 'string'
         && res.instance.length === 48 && /^urn:fog:request:[a-f0-9]{32}$/.test(res.instance)) {
-    text += '\n' + ($('#errorReferenceText').val() || 'Reference') + ': ' + res.instance.slice('urn:fog:request:'.length);
+    var label = $('#errorReferenceText').val();
+    text += '\n' + (typeof label === 'string' && label ? label : 'Reference')
+      + ': ' + res.instance.slice('urn:fog:request:'.length);
   }
   return text;
 };
