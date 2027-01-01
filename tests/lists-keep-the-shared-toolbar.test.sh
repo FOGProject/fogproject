@@ -71,10 +71,10 @@ node - "$WORK/page.html" <<'NODEEOF'
 const fs = require('node:fs');
 const path = require('node:path');
 const fog = require('./tests/lib/fog-page.js');
-const { check, finish } = fog;
+const { check, finish, until } = fog;
 const scripts = 'packages/web/management/js/fog/';
 const toolbar = ['Filter', 'Saved filters', 'Column search', 'Column Visibility'];
-const settle = (ms) => new Promise((done) => setTimeout(done, ms || 30));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // A page with its script. `saved` is the layout that the server holds.
 const open = (html, address, script, saved) => {
@@ -103,28 +103,40 @@ const open = (html, address, script, saved) => {
   const buttons = () => win.$(page.table.table().container()).find('.dt-buttons button').toArray();
   page.buttons = () => buttons().map((b) => win.$(b).text().trim());
   page.button = (name) => buttons().find((b) => win.$(b).text().trim() === name);
+  // Waits until the table shows these rows. `rows` is what the check reads.
+  page.shows = async (rows, want) => {
+    await until(() => same(rows(), want));
+    // A fixed wait, so that a late error, or a late draw that loses the filter,
+    // fails the check. A busy machine cannot make a check fail here: the rows
+    // are there already, and a late timer only hides such a fault.
+    await new Promise((done) => setTimeout(done, 500));
+  };
   // Makes one rule, as a user does it.
   page.filter = async (column, condition, value) => {
-    page.button('Filter').click();
-    await settle();
-    win.$('.dtsb-add')[0].click();
-    await settle();
-    const pick = (list, text) => {
-      const option = win.$(list + ' option').toArray().find((o) => win.$(o).text() === text);
-      win.$(list).val(option ? option.value : null).trigger('change');
-      // The Filter button takes the old value field away after 50 ms.
-      return settle(120);
+    const button = page.button('Filter');
+    if (!button) {
+      check('the Filter button for ' + column + ', ' + condition + ' ' + value, 'Filter', page.buttons());
+      return;
+    }
+    // This opens the panel with one empty rule.
+    button.click();
+    const pick = async (list, text) => {
+      const option = () => win.$(list + ' option').toArray().find((o) => win.$(o).text() === text);
+      await until(option);
+      win.$(list).val(option() ? option().value : null).trigger('change');
     };
     await pick('.dtsb-data', column);
     await pick('.dtsb-condition', condition);
+    // The panel adds the new value field at once, and takes the old one away
+    // with a timer. The old one is a disabled list, and that timer can be late.
+    const fields = () => win.$('.dtsb-value');
+    await until(() => fields().length === 1 && !fields().prop('disabled'));
     // Equals offers the values of the column. The other conditions have a text field.
-    if (win.$('select.dtsb-value').length) {
+    if (fields().is('select')) {
       await pick('.dtsb-value', value);
     } else {
-      win.$('.dtsb-value').val(value).trigger('input');
+      fields().val(value).trigger('input');
     }
-    // The filter waits for the end of the typing.
-    await settle(500);
   };
   return page;
 };
@@ -169,7 +181,7 @@ const openFiles = (role, saved) => {
 
   // ---------------------------------------------------------- the Images card
   let p = openImages();
-  await settle();
+  await fog.ready(p.win);
   check('Images: the toolbar', toolbar, p.buttons());
   check('Images: Column search is off', true, p.$(p.button('Column search')).is('.disabled, :disabled'));
   check('Images: every image, by name', ['<b>x</b>', 'lab', 'R&D'], p.names());
@@ -181,10 +193,9 @@ const openFiles = (role, saved) => {
     ['Captured', 'Starts With', '2026-12-24', ['<b>x</b>', 'lab']],
   ].map(async ([column, condition, value, want]) => {
     const one = openImages();
-    await settle();
-    if (one.button('Filter')) {
-      await one.filter(column, condition, value);
-    }
+    await fog.ready(one.win);
+    await one.filter(column, condition, value);
+    await one.shows(one.names, want);
     check('Images: a filter on ' + column + ', ' + condition + ' ' + value, [want, []], [one.names(), one.errors]);
   }));
   // Not a fixed wait: a table saves and shows a layout only when it is ready.
@@ -202,26 +213,27 @@ const openFiles = (role, saved) => {
   await Promise.all(['kernel', 'initrd'].map(async (role) => {
     let p = openFiles(role);
     p.last().request.resolve(answer([row('one', 'x86_64', 'December 3, 2026'), row('one', 'arm64', 'December 3, 2026')]));
-    await settle();
+    await fog.ready(p.win);
     // Their columns have a key, so a person can group them (#4303).
     check(role + ': the toolbar', toolbar.concat('Group by'), p.buttons());
     const old = openFiles(role, JSON.stringify({ time: Date.now(), fogDateSort: 1, order: [[0, 'asc']],
       fogOrder: [[{ _: 'date', sort: 'created', type: 'created' }, 'asc']] }));
-    await settle();
-    old.last().request.resolve(answer([row('one', 'x86_64', 'December 3, 2026')]));
-    await settle();
+    // The page asks for its rows when it has the layout.
+    await until(() => old.requests.length);
+    check(role + ': a page with a saved layout asks for its rows', 1, old.requests.length);
+    old.last()?.request.resolve(answer([row('one', 'x86_64', 'December 3, 2026')]));
+    await fog.ready(old.win);
     check(role + ': a layout from before the Date column had a name keeps its sort', [[4, 'asc']], old.table.order());
     check(role + ': Column search is off', true, p.$(p.button('Column search')).is('.disabled, :disabled'));
-    if (p.button('Filter')) {
-      await p.filter('Architecture', 'Equals', 'arm64');
-    }
+    await p.filter('Architecture', 'Equals', 'arm64');
+    await p.shows(p.files, ['one arm64']);
     check(role + ': a filter on Architecture', ['one arm64'], p.files());
 
     p.$('#fos-update-channel').val('all').trigger('change');
     check(role + ': another channel asks again', [2, 'all'], [p.requests.length, p.last().options.data.fosChannel]);
     p.last().request.resolve(answer([row('two', 'x86_64', 'December 9, 2026'), row('two', 'arm64', 'December 9, 2026'),
       row('one', 'arm64', 'December 3, 2026')]));
-    await settle(500);
+    await p.shows(p.files, ['two arm64', 'one arm64']);
     check(role + ': the filter stays on the new rows, the newest first, with no error', [['two arm64', 'one arm64'], []], [p.files(), p.errors]);
 
     // The download of a ticked row, with the filter on.
@@ -238,10 +250,9 @@ const openFiles = (role, saved) => {
 
     p = openFiles(role);
     p.last().request.resolve(answer([row('two', 'x86_64', 'December 9, 2026'), row('one', 'x86_64', 'December 3, 2026')]));
-    await settle();
-    if (p.button('Filter')) {
-      await p.filter('Date', 'Equals', 'December 3, 2026');
-    }
+    await fog.ready(p.win);
+    await p.filter('Date', 'Equals', 'December 3, 2026');
+    await p.shows(p.files, ['one x86_64']);
     check(role + ': a filter on Date matches the text of the cell', [['one x86_64'], []], [p.files(), p.errors]);
   }));
 

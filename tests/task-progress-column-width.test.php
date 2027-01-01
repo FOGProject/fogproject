@@ -1,14 +1,11 @@
 <?php
 /**
- * The Progress column of the active tasks has room for its text (#3973).
+ * The Progress column of the active tasks has room for the bar and its
+ * percentage (#3973). fog.task.list.js puts a class on the column, and the
+ * compiled fog-default-ui.min.css gives that class a minimum width.
  *
- * At a window 1500 pixels wide the cell was cut after the bar, so the times
- * and the speed were hidden. fog.task.list.js puts a class on the column, and
- * the compiled fog-default-ui.min.css gives that class a minimum width.
- *
- * This reads the source. In Chromium at 1500 pixels the cell needs 465 pixels
- * for "00:12:34 / 00:05:10 12.34 GiB of 45.67 GiB (7.89 GiB/min)", at 14 pixels
- * a letter and with the bar.
+ * This reads the source. In Chromium the cell needs 160 pixels for the bar and
+ * "100%".
  *
  * Usage: php tests/task-progress-column-width.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -50,16 +47,17 @@ $width = preg_match('/(?:^|;)min-width:([\d.]+)rem ?!important(?:;|$)/', $body, 
     ? (float)$m[1] * 16
     : 0;
 $check(
-    $width >= 480,
-    "its minimum width holds the bar and the text, got {$width} pixels"
+    $width >= 160,
+    "its minimum width holds the bar and the percentage, got {$width} pixels"
 );
 $check(
-    $width <= 640,
+    $width <= 240,
     "and leaves room for the other columns at 1500 pixels, got {$width} pixels"
 );
 // The columns that a person looks for keep their text (#3987): the host, the
-// status and the two times.
-foreach (['fog-task-host-col' => 1, 'fog-task-status-col' => 1, 'fog-task-time-col' => 2] as $name => $columns) {
+// status, the two times, and the time, size and speed of the copy.
+foreach (['fog-task-host-col' => 1, 'fog-task-status-col' => 1, 'fog-task-time-col' => 2,
+    'fog-task-left-col' => 1, 'fog-task-copied-col' => 1, 'fog-task-speed-col' => 1] as $name => $columns) {
     $check(
         $columns === substr_count($active, "className: '$name'")
         && 1 === preg_match('/\.' . $name . '\{min-width:[\d.]+rem ?!important\}/', $min),

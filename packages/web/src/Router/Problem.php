@@ -82,6 +82,19 @@ class Problem
      */
     private static $_logged = [];
     /**
+     * The messages of the 5xx answers that the router threw, as keys.
+     *
+     * @var array
+     */
+    private static $_thrown = [];
+    /**
+     * The cause of the last failed save, '' for none. It is not in the log
+     * yet: see logCause() (#4627).
+     *
+     * @var string
+     */
+    private static $_saveNote = '';
+    /**
      * The class of the object the last scope refusal named.
      *
      * @var string
@@ -236,10 +249,81 @@ class Problem
         self::$_traceId = null;
         self::$_traceSource = '';
         self::$_logged = [];
+        self::$_thrown = [];
+        self::$_saveNote = '';
         self::$_scopeClass = '';
         self::$strict = false;
         self::$agentRoute = false;
         ApiVersion::setV2(false);
+    }
+    /**
+     * Notes an answer that the router throws and does not send. A page often
+     * has only the message, so the status is kept here (#4556). A daemon runs
+     * for a long time and shows no page, so it keeps none.
+     *
+     * @param int    $status  The status of the answer.
+     * @param string $message The message of the exception.
+     *
+     * @return void
+     */
+    public static function noteThrown(int $status, string $message): void
+    {
+        if ($status >= 500 && 'cli' !== PHP_SAPI) {
+            self::$_thrown[$message] = true;
+        }
+    }
+    /**
+     * Whether the router threw this message for a 5xx answer.
+     *
+     * @param string $message The message of the exception.
+     *
+     * @return bool
+     */
+    public static function isThrownFault(string $message): bool
+    {
+        return isset(self::$_thrown[$message]);
+    }
+    /**
+     * Writes a text to the server log, when it is not there yet.
+     *
+     * @param string $text The full text of the failure.
+     *
+     * @return void
+     */
+    public static function logOnce(string $text): void
+    {
+        if (!isset(self::$_logged[$text])) {
+            self::logInternal($text);
+        }
+    }
+    /**
+     * Keeps the cause of a failed save, for logCause() (#4627).
+     *
+     * @param string $text The cause, without values. '' clears it.
+     *
+     * @return void
+     */
+    public static function noteFailedSave(string $text): void
+    {
+        self::$_saveNote = $text;
+    }
+    /**
+     * Writes the cause of a failed save that is not in the log yet, and says
+     * whether the log has a cause under the ID of this request.
+     *
+     * The cause of a failed save goes to the log here, and not when the save
+     * fails: a page or a daemon can handle that failure. It is written also
+     * when the log has an older entry, which is not the cause.
+     *
+     * @return bool
+     */
+    public static function logCause(): bool
+    {
+        if ('' !== self::$_saveNote) {
+            self::logInternal(self::$_saveNote, 'save');
+        }
+
+        return [] !== self::$_logged;
     }
     /**
      * Reads a request header from the server table.
@@ -291,11 +375,19 @@ class Problem
     /**
      * The text every redacted 5xx carries.
      *
+     * An API answer names its own field `instance`, and that text is frozen
+     * (ADR 0050). Any other answer is for a person: the page shows the
+     * reference below the text ($.apiErrorText(), #4556). This is the only
+     * place that picks one, so no page has a copy of its own.
+     *
      * @return string
      */
     public static function genericText()
     {
-        return _('An internal error occurred. Quote the reference in instance to the administrator.');
+        // Only a Route that was made sets the mark, so do not load the class.
+        return class_exists(Route::class, false) && Route::$apiRequest
+            ? _('An internal error occurred. Quote the reference in instance to the administrator.')
+            : _('An internal error occurred. Give the reference to your administrator.');
     }
     /**
      * The JSON a call site sends for an internal failure.
@@ -391,6 +483,8 @@ class Problem
         if ('cli' === PHP_SAPI) {
             self::$_requestId = null;
         }
+        // This entry is newer than a failed save, so it is the cause.
+        self::$_saveNote = '';
         self::$_logged[$what instanceof \Throwable ? $what->getMessage() : (string)$what] = true;
         $method = self::_server('REQUEST_METHOD');
         $path = (string)strtok(self::_server('REQUEST_URI'), '?');

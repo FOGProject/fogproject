@@ -695,7 +695,7 @@
             function(err, answer) {
                 if (mySeq === wimSeq || always) {
                     if (err && answer) {
-                        wimError(answer.error || '');
+                        wimError(answer.error && $.apiErrorText(answer) || '');
                     }
                     done(err || !answer ? null : answer);
                 }
@@ -892,7 +892,7 @@
                 if (failed) {
                     failed();
                 } else if (mySeq === engineSeq) {
-                    engineShow({error: (answer && answer.error) || engineI18n.failed});
+                    engineShow({error: (answer && $.apiErrorText(answer)) || engineI18n.failed});
                 }
             }
         );

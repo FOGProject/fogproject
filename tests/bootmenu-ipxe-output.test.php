@@ -677,7 +677,11 @@ $winpeBoot = [
     // #3029 U2: the three files the WinPE script needs, as `initrd -n <name> <url> <name>`.
     'initrd -n fogwinpe.ps1 https://10.0.0.1/fog/service/winpe/fogwinpe.ps1 fogwinpe.ps1 || goto winpetaskfailed',
     'initrd -n winpeshl.ini https://10.0.0.1/fog/service/winpe/winpeshl.ini winpeshl.ini || goto winpetaskfailed',
-    'initrd -n fog.ini https://10.0.0.1/fog/service/winpe/config.php fog.ini || goto winpetaskfailed',
+    // The host and the task that this boot is for (#4563).
+    'params || goto winpetaskfailed',
+    'param fogmac 00:11:22:33:44:55 || goto winpetaskfailed',
+    'param fogtaskid 1 || goto winpetaskfailed',
+    'initrd -n fog.ini https://10.0.0.1/fog/service/winpe/config.php##params fog.ini || goto winpetaskfailed',
     'boot || goto winpetaskfailed',
     '#harness-task-node 1',
     '#harness-task-group 1',

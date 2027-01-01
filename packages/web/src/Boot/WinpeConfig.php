@@ -29,19 +29,26 @@ use FOG\Util\ImagingEngine;
  *     pin=<base64 SHA-256 of the SubjectPublicKeyInfo>
  *     protocol=1
  *     ip=<the address this request arrived on>
+ *     fogmac=<the MAC of the host, as this request posted it>
+ *     fogtaskid=<the ID of the task, as this request posted it>
  *     fogtoken=<the boot token this request posted>
  *
  * web and pin come from FosTlsPin::kernelWeb(), the function that builds
  * FOS's web= and fogpin= kernel arguments, so the two cannot drift. Every
- * tasked host's boot script already prints both in clear, and the file
- * holds no host or task data. ip= is the address iPXE just
- * connected to (see body()).
+ * tasked host's boot script already prints both in clear. ip= is the address
+ * iPXE just connected to (see body()).
  *
- * fogtoken= is the one input (#3576). A computer with no host record has a
- * boot token for its task (BootToken), and fog.ini is the only file the
- * server makes for each boot, so iPXE posts the token here and gets it back
- * in the file. The token is not looked up and not logged: a caller learns
- * nothing that it did not send. service/winpe/taskinfo.php checks it.
+ * The other lines are what iPXE posts from the boot script, because fog.ini
+ * is the only file the server makes for each boot. Nothing is looked up and
+ * nothing is logged: a caller learns nothing that it did not send.
+ *
+ * fogmac= and fogtaskid= name the host and the task that the boot script is
+ * for (#4563). WinPE asks for that task only. By its network cards it could
+ * get the task of another host, the owner of a shared adapter.
+ *
+ * fogtoken= is the boot token (BootToken) of the task of a computer with no
+ * host record (#3576). service/winpe/taskinfo.php checks it. That file names
+ * no host.
  *
  * Fails closed: when no https address with a pin can be given (no key, a
  * pin read that fails, two node rows with two pins), the answer is a 503
@@ -56,6 +63,19 @@ use FOG\Util\ImagingEngine;
  */
 final class WinpeConfig
 {
+    /**
+     * The POST field and the fog.ini key of the MAC of the host (#4563).
+     *
+     * @var string
+     */
+    const MAC_FIELD = 'fogmac';
+    /**
+     * The POST field and the fog.ini key of the task ID, by the name that
+     * service/hostinfo.php answers it with (#4563).
+     *
+     * @var string
+     */
+    const TASK_FIELD = 'fogtaskid';
     /**
      * The web= address the boot menu gives FOS before kernelWeb(): the
      * request scheme, the web host and the web root, as IpxeBootMenu builds
@@ -167,7 +187,9 @@ final class WinpeConfig
      * server. No ip= line when there is no valid address.
      *
      * fogtoken= is last, and only for a value postedToken() accepts. A
-     * refused body never has it.
+     * refused body never has it. fogmac= and fogtaskid= are there only
+     * together, only for values that postedTask() accepts, and never with a
+     * token.
      *
      * @param string $web   the web address the boot menu would give FOS
      * @param array  $io    kernelWeb() seams: isLocal, localPin, nodePins
@@ -175,11 +197,17 @@ final class WinpeConfig
      *                      form
      * @param string $token the boot token the request posted, postedToken()'s
      *                      form
+     * @param array  $task  the MAC and the task ID the request posted
      *
      * @return array [int status, string body]
      */
-    public static function body(string $web, array $io = [], string $addr = '', string $token = ''): array
-    {
+    public static function body(
+        string $web,
+        array $io = [],
+        string $addr = '',
+        string $token = '',
+        array $task = []
+    ): array {
         // LF line ends: every machine reply passes Initiator::sanitizeOutput(),
         // which keeps one whitespace character of a run, so a CRLF would
         // arrive as LF anyway. PowerShell reads either.
@@ -189,6 +217,12 @@ final class WinpeConfig
         }
         $ip = self::address($addr);
         $token = self::postedToken($token);
+        $lines = '';
+        if ('' !== $token) {
+            $lines = "fogtoken=$token\n";
+        } elseif ($task = self::postedTask($task[0] ?? null, $task[1] ?? null)) {
+            $lines = self::MAC_FIELD . "=$task[0]\n" . self::TASK_FIELD . "=$task[1]\n";
+        }
         return [
             200,
             "[fog]\n"
@@ -196,8 +230,25 @@ final class WinpeConfig
             . "pin={$values['pin']}\n"
             . "protocol={$values['protocol']}\n"
             . ('' === $ip ? '' : "ip=$ip\n")
-            . ('' === $token ? '' : "fogtoken=$token\n"),
+            . $lines,
         ];
+    }
+
+    /**
+     * The posted MAC and task ID, or [] when one of them is not exactly what
+     * the boot script writes. So WinPE never has half of the two.
+     *
+     * @param mixed $mac    the posted MAC
+     * @param mixed $taskID the posted task ID
+     *
+     * @return array [string MAC, string task ID], or []
+     */
+    public static function postedTask($mac, $taskID): array
+    {
+        return is_string($mac) && 1 === preg_match('/\A[0-9a-f]{2}(:[0-9a-f]{2}){5}\z/', $mac)
+            && is_string($taskID) && 1 === preg_match('/\A[1-9][0-9]{0,9}\z/', $taskID)
+            ? [$mac, $taskID]
+            : [];
     }
 
     /**
@@ -217,9 +268,10 @@ final class WinpeConfig
     }
 
     /**
-     * Answers service/winpe/config.php. The boot token of a POST is the only
-     * request value it reads. Not BootToken::posted(): that reads the URL
-     * too, and a token must never be in one.
+     * Answers service/winpe/config.php. The boot token, the MAC and the task
+     * ID of a POST are the only request values it reads. Not
+     * BootToken::posted(): that reads the URL too, and a token must never be
+     * in one.
      *
      * @return void
      */
@@ -231,7 +283,8 @@ final class WinpeConfig
             self::requestWeb(),
             [],
             (string)($_SERVER['SERVER_ADDR'] ?? ''),
-            self::postedToken(filter_input(INPUT_POST, 'fogtoken'))
+            self::postedToken(filter_input(INPUT_POST, 'fogtoken')),
+            [filter_input(INPUT_POST, self::MAC_FIELD), filter_input(INPUT_POST, self::TASK_FIELD)]
         );
         http_response_code($code);
         header('Content-Type: text/plain; charset=utf-8');

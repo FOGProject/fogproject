@@ -12,6 +12,7 @@
  *  - a hidden node, a GET and a POST without the token are refused;
  *  - poolstate takes no path, and reads the node once for two requests;
  *  - a pool that another user removed is a 404;
+ *  - a table that cannot be read is a 500, and the server log has the cause;
  *  - a minimum is saved in bytes, and one that is no number is refused;
  *  - no value with a tag gets into the page as a tag, and a path or an account
  *    that the installer does not accept gets into no command.
@@ -549,6 +550,54 @@ foreach (['pooledit' => ['enabled' => '0'], 'poolremove' => []] as $name => $mor
     list($status, $answer) = $post($name, ['pool' => '2'] + $more);
     $is("$name of a pool that another user removed", [404, true], [$status, $has((string)($answer['error'] ?? ''), 'not found')]);
 }
+// ---- a table that cannot be read (#4630) ----------------------------------------
+// The stub replaces jsonSend(), which adds the reference. The log entry is here.
+$logged = static function (callable $work) use ($dir): array {
+    $was = (string)ini_set('error_log', $dir . '/log');
+    try {
+        $answer = $work();
+    } finally {
+        ini_set('error_log', $was);
+        $log = (string)@file_get_contents($dir . '/log');
+        @unlink($dir . '/log');
+    }
+    return [$answer, $log];
+};
+$plain = 'The database reported an error. The fault log has the details.';
+foreach (['poolstate', 'poolremove'] as $name) {
+    $pdo->exec('RENAME TABLE `storageNodePaths` TO `storageNodePathsAway`');
+    try {
+        list($answer, $log) = $logged(static function () use ($post, $name): array {
+            return $post($name, ['pool' => '2']);
+        });
+    } finally {
+        $pdo->exec('RENAME TABLE `storageNodePathsAway` TO `storageNodePaths`');
+    }
+    $is("$name with no table: a 500 with a plain text", [500, $plain], [$answer[0], $answer[1]['error'] ?? null]);
+    $t->check(
+        "$name with no table: one entry of the server log has the cause: $log",
+        1 === substr_count($log, 'FOG API ') && 1 === preg_match('/FOG API [0-9a-f]{32}\b.* sendFail: .*storageNodePaths/', $log)
+    );
+}
+/** Gives sendFail() this exception. */
+$fail = static function (\Exception $e) use ($newPage, $logged): array {
+    return $logged(static function () use ($newPage, $e): array {
+        try {
+            FogTestHarness::callStatic(get_class($newPage()), 'sendFail', [$e, 'Fail']);
+        } catch (EfdSent $sent) {
+            return [(int)$sent->status, $sent->body];
+        }
+        return [0, []];
+    });
+};
+list($answer, $log) = $fail(new \Exception("SQLSTATE[23000]: Duplicate entry 'secret' for key 'x'\nSQL: INSERT\nParams: secret"));
+$is('a plain exception with the text of the driver does not reach the page', [500, ['error' => $plain, 'title' => 'Fail']], $answer);
+$t->check(
+    "its log entry has the cause on one line, without the values: $log",
+    1 === preg_match("/ sendFail: SQLSTATE\\[23000\\]: Duplicate entry '\\.\\.\\.' for key 'x'$/m", $log) && !$has($log, 'secret')
+);
+list($answer, $log) = $fail(new \Exception('The pool was not found.', 404));
+$is('a refusal keeps its status and text, and writes no entry', [404, 'The pool was not found.', ''], [$answer[0], $answer[1]['error'] ?? null, $log]);
 $is('each change has its audit row', ['added' => 1, 'removed' => 1], array_map('intval', $pdo->query(
     "SELECT SUBSTRING_INDEX(`alType`, '.', -1), COUNT(*) FROM `auditLog`"
     . " WHERE `alType` IN ('storagenode.pool.added', 'storagenode.pool.removed') AND `alOutcome` = 'allowed' GROUP BY 1 ORDER BY 1"
@@ -576,5 +625,25 @@ foreach (['fog project', 'fog;id', '$(id)', '-R'] as $account) {
     $pdo->prepare('UPDATE `nfsGroupMembers` SET `ngmUser` = ? WHERE `ngmID` = 1')->execute([$account]);
     $t->check("the account '$account' gets into no command", !$has($view($render())['commands'], '<pre'));
 }
+
+// ---- a node with an empty required setting --------------------------------------
+// Its page opens, so that a person can repair it (#4571). StoragePools refuses
+// such a node, so the page has no Storage Pools tab, and the rest must render.
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmPass` = '' WHERE `ngmID` = 1");
+$pdo->exec("INSERT INTO `nodeShares` (`nshNodeID`, `nshName`, `nshKind`, `nshAccess`, `nshPath`, `nshWho`, `nshState`, `nshRev`, `nshReported`, `nshMachine`)"
+    . " VALUES (1, 'share1', 'nfs', 'read-only', '/share1', '{}', 'on', 'r', NOW(), '')");
+efdRequest('storagenode', '', []);
+$GLOBALS['id'] = 1;
+$_SERVER['REQUEST_METHOD'] = 'GET';
+ob_start();
+$got = '';
+try {
+    $newPage()->edit();
+} catch (\Throwable $e) {
+    $got = $e->getMessage();
+}
+$html = (string)ob_get_clean();
+$t->check("the page of a node with no password renders: $got", '' === $got && $has($html, 'id="storagenode-general"', 'id="storagenode-shares"', 'share1'));
+$t->check('and has no Storage Pools tab', !$has($html, 'id="storagenode-pools"'));
 
 $t->finish();

@@ -91,4 +91,29 @@ $t->check('return is not a warning', [] === $r['warnings']);
 $r = ShellScriptCheck::check("exitcode=1\nexit_code=2\n");
 $t->check('a name that starts with exit is not a warning', [] === $r['warnings']);
 
+// An exit in a subshell ends only the subshell (#4602).
+$exits = static function (string $script): array {
+    $r = ShellScriptCheck::check($script);
+    return [] === $r['errors'] ? array_column($r['warnings'], 'line') : ['syntax error'];
+};
+foreach ([
+    'the whole script' => ["#!/bin/bash\n(\n    if true; then\n        exit 0\n    fi\n    exit 0\n)\n", []],
+    'a comment after the parenthesis' => ["( # work\n  exit 1\n) || true\n", []],
+    'a command substitution' => ["out=$(\n  exit 1\n)\n", []],
+    'a quoted command substitution' => ["out=\"$(\n  exit 1\n)\"\n", []],
+    'a subshell inside a subshell' => ["(\n  (\n    exit 1\n  )\n  exit 2\n)\n", []],
+    'an array and a case inside' => ["(\n  a=(\n    x\n  )\n  case x in\n    x)\n      exit 1\n      ;;\n  esac\n)\n", []],
+    'before and after a subshell' => ["exit 1\n(\n  exit 2\n)\nexit 3\n", [1, 5]],
+    'a brace group is no subshell' => ["{\n  exit 1\n}\n", [2]],
+    'an array is no subshell' => ["a=(\n  x\n)\nexit 1\n", [4]],
+    'the parenthesis closes after a command' => ["out=$(\n    blkid x)\nif [ -z \"\$out\" ]; then\n    exit 1\nfi\nlist=(\n    a\n)\n", [4]],
+    'the parenthesis closes at another indentation' => ["(\n    cd /ntfs\n  )\nexit 1\n(\n  true\n)\n", [4]],
+    'a tab opens and spaces close' => ["f() {\n\t(\n\t\ttrue\n        )\n\texit 1\n\ta=(\n\t\tx\n\t)\n}\n", [5]],
+    'a parenthesis in a here-document, then an array' => ["cat <<E\n(\nE\nexit 1\na=(\n  x\n)\n", [4]],
+    'a parenthesis in a here-document, never closed' => ["cat <<E\n(\nE\nexit 1\n", [4]],
+] as $name => [$script, $want]) {
+    $got = $exits($script);
+    $t->check("exit, $name: warns on " . json_encode($want) . ', got ' . json_encode($got), $want === $got);
+}
+
 $t->finish();

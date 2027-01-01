@@ -2427,7 +2427,7 @@ class IpxeManagement extends FOGPage
                 if (!($e instanceof \InvalidArgumentException)) {
                     $serverFault = true;
                 }
-                throw new \Exception($where . $e->getMessage());
+                throw new \Exception($where . self::errorSentence($e));
             }
             $warnings = array_merge($plan['warnings'], $gotos);
             $lines = [

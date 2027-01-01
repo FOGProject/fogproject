@@ -1,14 +1,15 @@
 <?php
 /**
- * service/winpe/config.php returns the boot token that a request posted, and
- * nothing else of the request (#3576).
+ * service/winpe/config.php returns the boot token (#3576), or the MAC and the
+ * task ID (#4563), that a request posted, and nothing else of the request.
  *
  * iPXE posts the boot token of an unregistered computer, and the file that it
- * injects into WinPE has the token in it. The endpoint has no login, so the
+ * injects into WinPE has the token in it. For a registered host it posts the
+ * MAC of the host and the ID of its task. The endpoint has no login, so the
  * test runs the real file under php-cgi and compares whole bodies:
  *
- *  - who asks: the token is not looked up, so a caller gets back only what it
- *    sent, and the PHP error log does not have it;
+ *  - who asks: nothing is looked up, so a caller gets back only what it sent,
+ *    and the PHP error log does not have the token;
  *  - fails open: a 503 has no token;
  *  - edge input: each value that is not exactly 64 lowercase hex characters,
  *    a token in the URL or in a cookie, and a GET give the file of a request
@@ -99,7 +100,7 @@ $today = "[fog]\nweb=https://192.0.2.10/fog/\npin=" . PIN . "\nprotocol=1\nip=19
 
 $reply = $send('', ['REQUEST_METHOD' => 'GET']);
 $t->check(
-    'a GET, as iPXE sends it for a registered host: the file of today: ' . $reply['raw'] . $reply['log'],
+    'a GET, as an iPXE script from before #4563 sends it: the file of today: ' . $reply['raw'] . $reply['log'],
     200 === $reply['status'] && $today === $reply['body']
 );
 
@@ -152,5 +153,39 @@ $t->check(
     503 === $reply['status'] && "error=no https address with a TLS pin\n" === $reply['body']
     && false === strpos($reply['raw'] . $reply['log'], $token)
 );
+
+// ----- the MAC of the host and its task ID (#4563)
+
+$named = 'fogmac=02:00:00:00:00:0a&fogtaskid=17';
+$reply = $send($named);
+$t->check(
+    'a posted MAC and task ID: the file of today and two lines: ' . $reply['body'],
+    200 === $reply['status'] && $today . "fogmac=02:00:00:00:00:0a\nfogtaskid=17\n" === $reply['body']
+);
+$reply = $send("$named&fogtoken=$token");
+$t->check(
+    'with a boot token: only the token, which names no host: ' . $reply['body'],
+    200 === $reply['status'] && $today . "fogtoken=$token\n" === $reply['body']
+);
+foreach ([
+    'no task ID' => 'fogmac=02:00:00:00:00:0a',
+    'no MAC' => 'fogtaskid=17',
+    'an empty MAC' => 'fogmac=&fogtaskid=17',
+    'two MACs' => 'fogmac=02:00:00:00:00:0a|02:00:00:00:00:0b&fogtaskid=17',
+    'an uppercase MAC' => 'fogmac=02:00:00:00:00:0A&fogtaskid=17',
+    'a second line' => 'fogmac=02:00:00:00:00:0a%0Apin%3Dx&fogtaskid=17',
+    'a line end after the task ID' => 'fogmac=02:00:00:00:00:0a&fogtaskid=17%0A',
+    'task 0' => 'fogmac=02:00:00:00:00:0a&fogtaskid=0',
+    'a task ID that is no number' => 'fogmac=02:00:00:00:00:0a&fogtaskid=1x',
+    'arrays' => 'fogmac[]=02:00:00:00:00:0a&fogtaskid[]=17',
+] as $label => $body) {
+    $reply = $send($body);
+    $t->check(
+        "MAC and task ID, $label: the file of today: " . $reply['body'],
+        200 === $reply['status'] && $today === $reply['body']
+    );
+}
+$reply = $send('', ['QUERY_STRING' => $named]);
+$t->check('a MAC and a task ID in the URL: the file of today: ' . $reply['body'], $today === $reply['body']);
 
 $t->finish();

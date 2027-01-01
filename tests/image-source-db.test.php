@@ -57,6 +57,7 @@ require __DIR__ . '/lib/portable-create.php';
 FogTestHarness::boot('image-source-db');
 $pdo = namedDbOpen();
 
+use FOG\Db\NodeReadSchema;
 use FOG\Items\Image;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
@@ -346,6 +347,68 @@ $t->check(
 );
 $t->check('14m2: an image with no row: no push', !ImageSource::pushAllowed(98, 3, 0));
 
+// --- two masters in the source group (#4582) -------------------------------
+$pdo->exec('UPDATE `images` SET `imageGeneration` = 5 WHERE `imageID` = 1');
+$to = static function (int $group) {
+    return (object)['storagegroupID' => $group, 'ip' => "10.0.0.$group", 'ftppath' => '/images'];
+};
+$t->check('15: no capture since the compare began: the copy starts', ImageSource::fillAllowed(1, $to(1), 'img1', 5));
+$t->check('15b: a capture landed since then, or the image is gone', !ImageSource::fillAllowed(1, $to(1), 'img1', 4) && !ImageSource::fillAllowed(99, $to(1), 'img99', 0));
+$newTask(1, 11, TaskType::CAPTURE, $queued);
+$t->check('15c: a capture is pending into group 1: only that group waits', !ImageSource::fillAllowed(1, $to(1), 'img1', 5) && ImageSource::fillAllowed(1, $to(2), 'img1', 5));
+$pdo->exec('DELETE FROM `tasks`');
+// The checkout holds the lock from before the task is Complete until the new
+// generation is saved. In between nothing is pending and the generation is old.
+$checkout = new \PDO(getenv('FOG_TEST_DSN') . ';dbname=' . $pdo->query('SELECT DATABASE()')->fetchColumn(), (string)getenv('FOG_TEST_USER'), (string)getenv('FOG_TEST_PASS'));
+$name = $checkout->quote('fog_landing_' . md5($pdo->query('SELECT DATABASE()')->fetchColumn() . '|image|1'));
+$held = $checkout->query("SELECT GET_LOCK($name, 0)")->fetchColumn();
+$t->check('15g: a capture lands now: the copy does not start', '1' === (string)$held && !ImageSource::fillAllowed(1, $to(1), 'img1', 5));
+$checkout->query("SELECT RELEASE_LOCK($name)")->fetchColumn();
+$t->check('15h: the lock is free again, also for the next checkout', ImageSource::fillAllowed(1, $to(1), 'img1', 5) && '1' === (string)$checkout->query("SELECT GET_LOCK($name, 0)")->fetchColumn());
+// The replicator of a storage node is on the node database (ADR 0063). It asks
+// for the lock of the checkout, which is on the main database.
+$main = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
+$nodeDb = NodeReadSchema::nodeDb($main);
+$pdo->exec("CREATE DATABASE `$nodeDb`");
+register_shutdown_function(static function () use ($pdo, $nodeDb) {
+    $pdo->exec("DROP DATABASE IF EXISTS `$nodeDb`");
+});
+foreach (['tasks', 'nfsGroupMembers', 'images'] as $table) {
+    $pdo->exec("CREATE VIEW `$nodeDb`.`$table` AS SELECT * FROM `$main`.`$table`");
+}
+$pdo->exec("USE `$nodeDb`");
+$refused = !ImageSource::fillAllowed(1, $to(1), 'img1', 5);
+$checkout->query("SELECT RELEASE_LOCK($name)")->fetchColumn();
+$allowed = ImageSource::fillAllowed(1, $to(1), 'img1', 5);
+$pdo->exec("USE `$main`");
+$t->check('15j: from a storage node: the copy waits while a capture lands, and then starts', $refused && $allowed);
+unset($checkout);
+// A read that fails is not "none pending".
+$pdo->exec('RENAME TABLE `tasks` TO `tasks_gone`');
+foreach (['pendingCaptureGroupIDs' => [1], 'pushAllowed' => [1, 2, 1], 'fillAllowed' => [1, $to(1), 'img1', 5]] as $method => $args) {
+    $got = 'answered';
+    try {
+        call_user_func_array([ImageSource::class, $method], $args);
+    } catch (\Throwable $e) {
+        $got = 'threw';
+    }
+    $t->check("15i: $method() throws when the tasks cannot be read", 'threw' === $got);
+}
+$pdo->exec('RENAME TABLE `tasks_gone` TO `tasks`');
+$many = static function (int $image) {
+    try {
+        return ImageSource::hasManyMasters($image);
+    } catch (\RuntimeException $e) {
+        return 'not known';
+    }
+};
+$t->check('15d: one enabled master', false === $many(1));
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = '1' WHERE `ngmID` = 12");
+$t->check('15e: two enabled masters', true === $many(1));
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = '0' WHERE `ngmID` IN (11, 12)");
+$t->check('15f: no enabled master, or no group: not known, so not "one"', 'not known' === $many(1) && 'not known' === $many(99));
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = '1' WHERE `ngmID` = 11");
+
 // --- assertLandable --------------------------------------------------------
 // A node as StorageNode answers get(), read from the table. A real
 // StorageNode load joins tables this test does not build.
@@ -593,6 +656,12 @@ $ready();
 $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '0' WHERE `ngmID` = 11");
 $t->check('19g: the primary group has no enabled master: kept', $kept());
 $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '1' WHERE `ngmID` = 11");
+$ready();
+$row(12);
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = '1' WHERE `ngmID` = 12");
+$t->check('19h: two enabled masters in the primary group, each copy verified: kept (#4582)', $kept());
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = '0' WHERE `ngmID` = 12");
+$t->check('19i: one of them is a normal node now: handed back', [10 => 'img10'] === ImageSource::handBackVerified());
 $ready();
 $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsMasterNode` = '1' WHERE `ngmID` = 12");
 $t->check('19h: a second enabled master of the primary group is not verified: kept', $kept());

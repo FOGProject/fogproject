@@ -60,6 +60,7 @@ const node = selector => nodes[selector] || (nodes[selector] = {
     prop(name, on) { this.disabled = on; return this; },
     on(event, run) { this.runs[event] = run; return this; },
     modal(what) { shown = 'show' === what; return this; },
+    val: () => ('#internalErrorText' === selector ? 'Quote the reference.' : ''),
     data: name => ('i18n' === name ? i18n : undefined)
 });
 const $ = selector => node(selector);
@@ -68,6 +69,8 @@ $.map = (list, run) => list.map(run);
 $.extend = Object.assign;
 // As fog.common.js does it.
 $.escapeHtml = str => (str ? String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') : '');
+const common = fs.readFileSync('packages/web/management/js/fog/fog.common.js', 'utf8');
+new Function('$', common.slice(common.indexOf('$.apiErrorText = '), common.indexOf('$.notifyFromAPI = ')))($);
 $.notifyFromAPI = res => { toasts.push(res); };
 $.reloadKeepingToasts = () => { reloads++; };
 // $.apiCall shows a toast for each answer, $.ajax shows none.
@@ -214,6 +217,10 @@ open();
 fail(0, { error: evil });
 same('an error of the preview is text', [evil, false], [dialog().error, node('#image-engine-error').markup]);
 same('and it shows its toast', [{ error: evil }], toasts);
+load();
+open();
+fail(0, { code: 'server.internal', error: 'Quote instance.', detail: 'Quote instance.', instance: 'urn:fog:request:ab12' });
+same('an internal error shows the text for a page and the reference', 'Quote the reference.\nReference: ab12', dialog().error);
 
 load();
 open();

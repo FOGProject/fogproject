@@ -14,7 +14,9 @@
  *     and the fog.ini values; so does a deploy with a target-disk menu;
  *   - a script file changed on disk is seen by the next call; a missing or
  *     empty one, a web address with no https and a missing pin leave no key;
- *   - a MAC ignored for imaging leaves no key;
+ *   - the fog.ini values name this host and its task (#4563), by the MAC that
+ *     the boot menu uses, and never by one of another host. A host with no
+ *     such MAC gets no key;
  *   - a task in progress leaves no key, and one that only checked in keeps it;
  *   - the key stays while one node of the image's groups (a master, for a
  *     capture) passes the transport check, and goes when none does; a node
@@ -76,7 +78,17 @@ foreach ([
     $pdo->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('FOG_CLIENT_{$name}_ENABLED', '1')");
 }
 $pdo->exec("INSERT INTO modules (id, name, short_name) VALUES (1, 'Task Reboot', 'taskreboot')");
-$pdo->exec("INSERT INTO hosts (hostID, hostName) VALUES (1, 'seat')");
+// Host 2 owns the shared adapter that the seat can use.
+$pdo->exec("INSERT INTO hosts (hostID, hostName) VALUES (1, 'seat'), (2, 'owner')");
+$macs = static function (string $rows) use ($pdo): void {
+    $pdo->exec('DELETE FROM hostMAC');
+    $pdo->exec(
+        'INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary, hmPending, hmIgnoreImaging) '
+        . "VALUES (2, '02:46:00:00:33:01', 1, 0, 0)" . ('' === $rows ? '' : ", $rows")
+    );
+};
+$primary = "(1, '02:46:00:00:33:88', 1, 0, 0)";
+$macs($primary);
 $pdo->exec('INSERT INTO moduleStatusByHost (msHostID, msModuleID, msState) VALUES (1, 1, 1)');
 $types = [
     'deploy' => TaskType::DEPLOY,
@@ -162,7 +174,13 @@ $desired = static function (string $os = 'windows'): array {
     return $state;
 };
 $web = dirname(__DIR__) . '/packages/web/';
-$config = ['web' => 'https://192.0.2.10/fog/', 'pin' => $pin, 'protocol' => '1'];
+$config = [
+    'web' => 'https://192.0.2.10/fog/',
+    'pin' => $pin,
+    'protocol' => '1',
+    'fogmac' => '02:46:00:00:33:88',
+    'fogtaskid' => '9'
+];
 $block = static function (array $files) use ($web, $config): array {
     $out = [];
     foreach (['bcd' => 'bcd', 'sdi' => 'boot.sdi', 'wim' => 'boot.wim'] as $key => $name) {
@@ -370,12 +388,36 @@ $pdo->prepare('UPDATE nfsGroupMembers SET ngmTlsPin = ?')->execute([$pin]);
 $t->check('http to a pinned node: the https form', $block($new) === ($desired()['task']['winpe'] ?? null));
 FogTestHarness::setStatic('FOGBase', 'httpproto', 'https');
 
-// --- a MAC that is ignored for imaging --------------------------------------------
-$pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary, hmIgnoreImaging) VALUES (1, '02:46:00:00:33:88', 1, '')");
-$t->check('premise: a MAC that is not ignored keeps the key', $block($new) === ($desired()['task']['winpe'] ?? null));
-$pdo->exec("UPDATE hostMAC SET hmIgnoreImaging = '1'");
-$t->check('an ignored MAC: no winpe key, the task block stays', $bare($desired()));
-$pdo->exec("UPDATE hostMAC SET hmIgnoreImaging = ''");
+// --- the host and the task that WinPE asks for (#4563) ----------------------------
+$named = static function () use ($desired): array {
+    $config = $desired()['task']['winpe']['config'] ?? [];
+    return [$config['fogmac'] ?? null, $config['fogtaskid'] ?? null];
+};
+$t->check('the primary MAC names the host: ' . json_encode($named()), ['02:46:00:00:33:88', '9'] === $named());
+$before = $desired()['revision'];
+$macs("(1, '02:46:00:00:33:AB', 1, 0, 0)");
+$t->check('the MAC is in lowercase: ' . json_encode($named()), ['02:46:00:00:33:ab', '9'] === $named());
+$t->check('another MAC moves the state revision', $before !== $desired()['revision']);
+$more = "(1, '02:46:00:00:33:99', 0, 0, 0)";
+foreach ([
+    'no primary MAC' => $more,
+    'a primary MAC that waits for approval' => "(1, '02:46:00:00:33:88', 1, 1, 0), $more"
+] as $label => $rows) {
+    $macs($rows);
+    $t->check("$label: the additional one names the host: " . json_encode($named()), ['02:46:00:00:33:99', '9'] === $named());
+}
+foreach ([
+    'no MAC' => '',
+    'only a MAC that waits for approval' => "(1, '02:46:00:00:33:88', 1, 1, 0)",
+    'only an additional MAC that is ignored for imaging' => "(1, '02:46:00:00:33:99', 0, 0, 1)",
+    // The boot menu refuses each WIM task for this one.
+    'a primary MAC that is ignored for imaging' => "(1, '02:46:00:00:33:88', 1, 0, 1), $more"
+] as $label => $rows) {
+    $macs($rows);
+    $t->check("$label: no winpe key, the task block stays", $bare($desired()));
+}
+$macs($primary);
+$t->check('premise: the key is back with the MAC', $block($new) === ($desired()['task']['winpe'] ?? null));
 
 // --- a plugin that chooses the node, and a load that changes ----------------------
 // hostinfo.php runs the hook and weighs the load when the script asks. The

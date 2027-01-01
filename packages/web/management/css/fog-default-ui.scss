@@ -2366,25 +2366,78 @@ div.dts div.dt-scroll-body:has(tr.child) {
 }
 
 // The Active Tasks Progress cell (fog.task.list.js taskProgressBar()).
-// The bar sits inline, ahead of the transfer text.
-// So the one-line clip above cuts the text, not the bar (forum 18357).
-// 5rem holds the "100%" label.
+// The bar sits inline, ahead of its percentage, on the one line of the row.
+// The percentage is after the bar. AdminLTE sets margin 0 on every bar in a
+// table cell, so the gap is on the text and not on the bar.
 .fog-task-progress {
   display: inline-flex;
   width: 5rem;
-  margin-right: 0.5rem;
-  vertical-align: middle;
+  vertical-align: -0.2em;
+}
+.fog-task-percent {
+  display: inline-block;
+  min-width: 2.75rem;
+  margin: 0 0.5rem;
 }
 
-// The Progress column holds the bar and all of
-// "00:12:34 / 00:05:10 12.34 GiB of 45.67 GiB (7.89 GiB/min)" (#3973).
+// Tabs as a list on the left. The list has a fixed width: the counts come
+// later, and a list that grows then would cut off the table beside it. The
+// buttons of the table are closer together, so that they stay in one row.
+.fog-tab-list > .col-lg {
+  min-width: 0;
+}
+@media (min-width: 992px) {
+  .fog-tab-list > .col-lg-auto {
+    width: 16.5rem;
+  }
+  .fog-tab-list .dt-buttons > .btn {
+    flex: 0 0 auto;
+    padding-right: 0.5rem;
+    padding-left: 0.5rem;
+  }
+}
+@media (min-width: 992px) and (max-width: 1599.98px) {
+  .fog-tab-list .dt-buttons > .btn {
+    padding-right: 0.28rem;
+    padding-left: 0.28rem;
+  }
+}
+@media (max-width: 767.98px) {
+  .fog-task-progress {
+    width: 4rem;
+  }
+  .fog-task-percent {
+    margin-right: 0;
+  }
+}
+
+// A bar that fills its cell, with its percentage at the end of the line.
+.fog-progress {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+
+  .progress {
+    flex: 1;
+  }
+}
+
+// The Progress column holds the bar and its percentage. The next three hold
+// "00:12:34 / 00:05:10", "123.45 GiB of 456.78 GiB" and "12.34 GiB/min". They
+// are empty when the list is measured, before the first deploy starts to copy.
 // !important: fogFastResizeAuto() sets min-width 0 on the cells it measures.
-// The width stops the column from taking more than that when there is room.
-// A saved width still wins. A phone has no room for it.
 @media (min-width: 768px) {
   .fog-task-progress-col {
-    width: 30rem;
-    min-width: 30rem !important;
+    min-width: 10.5rem !important;
+  }
+  .fog-task-left-col {
+    min-width: 9.25rem !important;
+  }
+  .fog-task-copied-col {
+    min-width: 12rem !important;
+  }
+  .fog-task-speed-col {
+    min-width: 7rem !important;
   }
 }
 
@@ -2410,7 +2463,7 @@ div.dts div.dt-scroll-body:has(tr.child) {
     min-width: 8.5rem !important;
   }
   .fog-task-time-col {
-    min-width: 12rem !important;
+    min-width: 13.75rem !important;
   }
 }
 
@@ -2420,6 +2473,18 @@ div.dts div.dt-scroll-body:has(tr.child) {
   .fog-syncpath-name-col {
     width: 16rem;
     min-width: 16rem !important;
+  }
+}
+
+// Room for the sort arrow in every list. The compact cells above set 0.5rem,
+// which wins over the 30px of DataTables, so the arrow was drawn over the end of
+// the heading. It asks for the arrow and not for the class of a sortable
+// heading: makeColumnsResizable() measures the columns before that class is there.
+.app-main .table:not(.table-sm) > thead > tr > th:has(.dt-column-order) {
+  padding-right: 1.5rem;
+
+  .dt-column-order {
+    right: 0.5rem;
   }
 }
 

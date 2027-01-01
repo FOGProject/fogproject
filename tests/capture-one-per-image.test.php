@@ -37,6 +37,7 @@ use FOG\Items\Host;
 use FOG\Items\Task;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
+use FOG\Items\User;
 use FOG\Router\Route;
 
 require __DIR__ . '/lib/fog-test-harness.php';
@@ -63,6 +64,9 @@ class AlwaysOnline
     }
 }
 FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new AlwaysOnline());
+// A user with full access: the refusal names only what the user may see.
+FogTestHarness::setStatic('FOGBase', 'FOGUser', (new User())->set('id', 1)->set('name', 'admin'));
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 
 $fails = [];
 $checks = 0;

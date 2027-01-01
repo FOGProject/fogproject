@@ -17,6 +17,8 @@ if (!jsdom) {
 process.exitCode = 1;
 
 const wait = ms => new Promise(done => setTimeout(done, ms));
+// Waits until a state is there, and gives up after about 5 seconds. The check
+// that follows then fails, with what the page shows.
 const until = async isDone => {
     for (let i = 0; i < 500 && !isDone(); i++) {
         await wait(10);
@@ -25,6 +27,7 @@ const until = async isDone => {
 
 module.exports = {
     base,
+    until,
     // options.address: what follows index.php. options.tables: load DataTables
     // and its style sheet.
     open: (body, options = {}) => {

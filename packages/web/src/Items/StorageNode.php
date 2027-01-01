@@ -19,10 +19,13 @@ use FOG\Boot\FosTlsPin;
 use FOG\Db\DatabaseManager;
 use FOG\Db\NodeReadSchema;
 use FOG\Db\PDODB;
+use FOG\Exception\ServerFault;
+use FOG\Managers\StorageNodeManager;
 use FOG\Net\ContentToken;
 use FOG\Net\FOGURLRequests;
 use FOG\Net\NetworkScopes;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Service\FOGService;
 use FOG\Service\NodeWrites;
@@ -93,6 +96,73 @@ class StorageNode extends FOGController
         'pass',
         'key'
     ];
+    /**
+     * What lockRoles() reads of each node.
+     *
+     * @var string
+     */
+    const ROLE_COLUMNS = '`ngmMemberName` AS `name`, `ngmGroupID` AS `group`,'
+        . ' `ngmIsMasterNode` AS `master`, `ngmIsEnabled` AS `enabled`';
+    /**
+     * Whether a save that makes this node the master takes the flag from the
+     * other nodes of the group, as the node pages do. The save then does not
+     * refuse a second master (#4582). Private, because the older API answers
+     * print each public field.
+     *
+     * @var bool
+     */
+    private $_replacesMaster = false;
+    /**
+     * The masters that the last save made normal nodes, node ID => name.
+     *
+     * @var string[]
+     */
+    private $_replacedMasters = [];
+    /**
+     * Says that a save can take the master flag from the other nodes.
+     *
+     * @return void
+     */
+    public function replaceMaster(): void
+    {
+        $this->_replacesMaster = true;
+    }
+    /**
+     * The masters that the last save made normal nodes. The page tells the user.
+     *
+     * @return string[] node ID => name
+     */
+    public function getReplacedMasters(): array
+    {
+        return $this->_replacedMasters;
+    }
+    /**
+     * Tells the user which nodes are not a master any more (#4582).
+     *
+     * It names only the nodes that the user may see.
+     *
+     * @param string[] $nodes node ID => name
+     *
+     * @return string '' for no node
+     */
+    public static function replacedMastersText(array $nodes): string
+    {
+        if (!$nodes) {
+            return '';
+        }
+        $names = [];
+        foreach ($nodes as $id => $name) {
+            if (Authorization::objectInScope('storagenode', (int)$id)) {
+                $names[] = $name;
+            }
+        }
+        return $names
+            ? sprintf(
+                _('No longer a master node, because a storage group can have only one: %s.'),
+                implode(', ', $names)
+            )
+            : _('Another storage node of this storage group is no longer a master node, because a storage group can have only one.');
+    }
     /**
      * The fields that say which folders the node has, and on which machine.
      *
@@ -291,6 +361,118 @@ class StorageNode extends FOGController
         }
     }
     /**
+     * A node with an empty required setting opens too. Its page is the place
+     * to fill that setting in (#4571).
+     *
+     * @return bool
+     */
+    public function canOpen(): bool
+    {
+        return $this->wasFound();
+    }
+    /**
+     * Whether a node can be used (#4571). Unlike isValid(), a failed read is
+     * an error here and not "no".
+     *
+     * @param int         $id  The storage node id.
+     * @param string|null $why Set to unusableReason(), null for a node that
+     *                         can be used or is gone.
+     *
+     * @throws ServerFault When the node could not be read.
+     *
+     * @return bool
+     */
+    public static function usable($id, &$why = null): bool
+    {
+        $node = new self($id);
+        $why = $node->unusableReason();
+        if ($node->isValid()) {
+            return true;
+        }
+        if (null === $why && count(Route::getIds('storagenode', ['id' => (int)$id])) > 0) {
+            throw self::readFailed($id);
+        }
+        return false;
+    }
+    /**
+     * The error for a node whose row is there and could not be read (#4571).
+     *
+     * A fault of the server. The error log has the node and the cause, with the
+     * reference that a page and the API show. A computer that boots, and a
+     * service, show no reference, so they get a plain sentence.
+     *
+     * @param int             $id       The storage node id.
+     * @param \Throwable|null $previous What the read threw.
+     *
+     * @return ServerFault
+     */
+    public static function readFailed($id, ?\Throwable $previous = null): ServerFault
+    {
+        Problem::logInternal(
+            $previous ?? 'the read gave no cause',
+            sprintf('Storage node %d could not be read from the database', $id)
+        );
+        $hasReference = Route::$apiRequest
+            || 1 === preg_match('#/management/index\.php$#D', (string)self::$scriptname);
+        return new ServerFault(
+            $hasReference
+                ? Problem::genericText()
+                : _('A storage node could not be read from the database. The error log of the FOG server names it.'),
+            HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+            $previous
+        );
+    }
+    /**
+     * The required settings that are empty.
+     *
+     * @return string[] The field names.
+     */
+    public function emptySettings(): array
+    {
+        $empty = [];
+        foreach ($this->databaseFieldsRequired as $field) {
+            // A storage node never sees the password. See isValid().
+            if ('pass' === $field && NodeWrites::active()) {
+                continue;
+            }
+            if ('' === trim((string)$this->get($field))) {
+                $empty[] = $field;
+            }
+        }
+        return $empty;
+    }
+    /**
+     * Why FOG cannot use this node (#4571): the required settings that are
+     * empty, by the names the node page uses. Never a value.
+     *
+     * @return string|null Null when the node is valid or its row was not read.
+     */
+    public function unusableReason()
+    {
+        if (!$this->wasFound() || $this->isValid()) {
+            return null;
+        }
+        $labels = [
+            'ip' => _('Storage Node IP'),
+            'path' => _('Storage Node Image Path'),
+            'ftppath' => _('Storage Node FTP Path'),
+            'user' => _('Node Service Account'),
+            'pass' => _('Node Service Account Password')
+        ];
+        $empty = [];
+        foreach ($this->emptySettings() as $field) {
+            $empty[] = $labels[$field] ?? $field;
+        }
+        return sprintf(
+            /* translators: %1$s is a storage node name, %2$d its ID, %3$s a
+               list of setting names */
+            _('Storage node %1$s (ID %2$d) cannot be used. These settings are empty or cannot be read: %3$s. Set them on the page of the node.'),
+            addcslashes((string)$this->get('name'), "\0..\37\177"),
+            (int)$this->get('id'),
+            implode(', ', $empty)
+        );
+    }
+    /**
      * Stores the node. The check is here, so the page, the REST routes, the
      * bulk edit and the import all pass it.
      *
@@ -305,18 +487,22 @@ class StorageNode extends FOGController
      * Two storage groups may not use one image store either (#4177). That check
      * asks the nodes, so it runs before any row is locked.
      *
-     * @throws \Exception as assertAssignable(); code 409 for such a folder or
-     *                    such a store
+     * @throws \Exception as assertAssignable() and _assertOnlyMaster(); code
+     *                    409 for such a folder or such a store
      *
      * @return bool|object
      */
     public function save()
     {
         $this->assertAssignable();
+        // Before the checks that ask the nodes, and for each way to save.
+        $this->_assertOnlyMaster();
         $nodeID = (int)$this->get('id');
         $this->_assertNoStoreClash($nodeID);
-        $isPlaced = $nodeID < 1 || [] !== array_filter(self::PLACE_FIELDS, [$this, 'isDirty']);
-        if (!$isPlaced || !DatabaseManager::tableColumns('storageNodePaths')) {
+        $this->_replacedMasters = [];
+        $isPlaced = ($nodeID < 1 || [] !== array_filter(self::PLACE_FIELDS, [$this, 'isDirty']))
+            && DatabaseManager::tableColumns('storageNodePaths');
+        if (!$isPlaced && !$this->_replacesMaster) {
             return parent::save();
         }
 
@@ -325,8 +511,15 @@ class StorageNode extends FOGController
         $state = [$this->data, $this->original, $this->dirty, $this->editWritten];
         $saved = null;
         try {
-            StoragePaths::lookUpNames((string)$this->get('ip'));
-            return self::$DB->transaction(function () use ($nodeID, &$saved) {
+            if ($isPlaced) {
+                StoragePaths::lookUpNames((string)$this->get('ip'));
+            }
+            // All or nothing: the group never keeps two masters, or none.
+            return self::$DB->transaction(function () use ($nodeID, $isPlaced, &$saved) {
+                if (!$isPlaced) {
+                    $saved = $this->_saveAndReplaceMaster();
+                    return $saved;
+                }
                 $places = StoragePaths::lockPlaces();
                 // The columns of PLACE_FIELDS.
                 $paths = self::$DB->link()->prepare(
@@ -336,7 +529,7 @@ class StorageNode extends FOGController
                 $paths->execute([$nodeID]);
                 $before = $paths->fetch(\PDO::FETCH_ASSOC);
                 $paths->closeCursor();
-                $saved = parent::save();
+                $saved = $this->_replacesMaster ? $this->_saveAndReplaceMaster() : parent::save();
                 if (!$saved) {
                     throw new \RuntimeException(_('The storage node could not be saved'));
                 }
@@ -357,14 +550,18 @@ class StorageNode extends FOGController
                 return $saved;
             });
         } catch (\Throwable $e) {
+            $this->_replacedMasters = [];
             [$this->data, $this->original, $this->dirty, $this->editWritten] = $state;
             // Inside a caller's transaction the caller's work is gone too, so
             // the error is the caller's, which runs it again (#3437).
             if (PDODB::askedToRestart($e) && self::$DB->hasActiveTransaction()) {
                 throw $e;
             }
-            if ($e instanceof \PDOException) {
+            // A ServerFault is the failed read of visibleNodes().
+            if ($e instanceof \PDOException || $e instanceof ServerFault) {
                 self::logFault($e->getMessage());
+                // For the reference on a page's 500 (#4627).
+                Problem::noteFailedSave(self::faultText($e->getMessage()));
                 return false;
             }
             if (false === $saved) {
@@ -372,6 +569,140 @@ class StorageNode extends FOGController
             }
             throw $e;
         }
+    }
+    /**
+     * Locks each node until the COMMIT, in ID order, and reads its role. All of
+     * them, because a node can move to another group. Call it in a transaction.
+     *
+     * @throws \PDOException
+     *
+     * @return array node ID => a row of ROLE_COLUMNS
+     */
+    public static function lockRoles(): array
+    {
+        // Not on link(): fetch() sees an error after the first row (#4671).
+        $rows = self::$DB->query(
+            'SELECT `ngmID`, ' . self::ROLE_COLUMNS . ' FROM `nfsGroupMembers` ORDER BY `ngmID` FOR UPDATE'
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $nodes = [];
+        foreach ((array)$rows as $row) {
+            $id = (int)$row['ngmID'];
+            unset($row['ngmID']);
+            $nodes[$id] = $row;
+        }
+        return $nodes;
+    }
+    /**
+     * The given nodes that the user of this request may see. A plugin can hide
+     * nodes from a user, and lockRoles() reads each row.
+     *
+     * Call it in a transaction: a failed query throws there, and gives an empty
+     * list elsewhere.
+     *
+     * @param int[] $nodeIDs the node IDs
+     *
+     * @throws ServerFault when the nodes cannot be read
+     *
+     * @return int[]
+     */
+    public static function visibleNodes(array $nodeIDs): array
+    {
+        $visible = [];
+        try {
+            // asValue(): a failure throws here. It does not end the request.
+            Route::asValue(static function () use ($nodeIDs, &$visible) {
+                $visible = Route::getIds('storagenode', ['id' => $nodeIDs]);
+            });
+        } catch (\Exception $e) {
+            throw new ServerFault(Problem::genericText(), 0, $e);
+        }
+        return array_map('intval', (array)$visible);
+    }
+    /**
+     * Which of these masters can lose the flag. Nobody changes a node that they
+     * may not see. So an enabled one that is hidden refuses the change, and a
+     * disabled one keeps its flag: it does not count as a master.
+     *
+     * @param array $masters rows of lockRoles()
+     *
+     * @throws \Exception   code 409 for a hidden enabled master
+     * @throws ServerFault  when the nodes cannot be read
+     *
+     * @return string[] node ID => name
+     */
+    public static function replaceableMasters(array $masters): array
+    {
+        if (!$masters) {
+            return [];
+        }
+        $visible = self::visibleNodes(array_keys($masters));
+        $names = [];
+        foreach ($masters as $id => $node) {
+            if (in_array($id, $visible, true)) {
+                $names[$id] = (string)$node['name'];
+            } elseif (1 === (int)$node['enabled']) {
+                throw self::_hiddenMaster();
+            }
+        }
+        return $names;
+    }
+    /**
+     * The refusal for a master that the user may not see.
+     *
+     * @return \Exception
+     */
+    private static function _hiddenMaster(): \Exception
+    {
+        return new \Exception(
+            _('Another storage node is the master node of this storage group, and a storage group can have only one.'),
+            HTTPResponseCodes::HTTP_CONFLICT
+        );
+    }
+    /**
+     * Stores the node. When the save makes it an enabled master of its group,
+     * takes the flag from the other nodes of that group (#4582).
+     *
+     * A node that was an enabled master of the group already changes no other
+     * node. So a save of another field does not choose between two masters: the
+     * replication would then replace and delete files from the one it chose.
+     *
+     * The rows decide, not the form. They stay locked until the COMMIT, so two
+     * saves at the same time run one after the other.
+     *
+     * @throws \PDOException|ServerFault
+     * @throws \Exception as replaceableMasters()
+     *
+     * @return bool|object
+     */
+    private function _saveAndReplaceMaster()
+    {
+        // The group that a node is an enabled master of, or 0.
+        $masterOf = static function (array $node): int {
+            return $node && 1 === (int)$node['master'] && 1 === (int)$node['enabled'] ? (int)$node['group'] : 0;
+        };
+        $before = self::lockRoles()[(int)$this->get('id')] ?? [];
+        $saved = parent::save();
+        if (!$saved) {
+            return $saved;
+        }
+        $id = (int)$this->get('id');
+        $nodes = self::lockRoles();
+        $group = $masterOf($nodes[$id] ?? []);
+        if (!$group || $group === $masterOf($before)) {
+            return $saved;
+        }
+        $this->_replacedMasters = self::replaceableMasters(array_filter(
+            $nodes,
+            static function (array $node, int $other) use ($id, $group): bool {
+                return $other !== $id && $group === (int)$node['group'] && 1 === (int)$node['master'];
+            },
+            ARRAY_FILTER_USE_BOTH
+        ));
+        if ($this->_replacedMasters) {
+            (new StorageNodeManager())
+                ->update(['id' => array_keys($this->_replacedMasters)], '', ['isMaster' => '0']);
+        }
+        return $saved;
     }
     /**
      * Refuses a save that gives one image store to two storage groups.
@@ -399,6 +730,46 @@ class StorageNode extends FOGController
         if (null !== $refusal) {
             throw new \RuntimeException($refusal, HTTPResponseCodes::HTTP_CONFLICT);
         }
+    }
+    /**
+     * Refuses a save that gives a storage group a second enabled master (#4582).
+     *
+     * Two masters replace each other's images. A node that is one of two
+     * enabled masters of this group already can still be saved.
+     *
+     * @throws \Exception code 409
+     *
+     * @return void
+     */
+    private function _assertOnlyMaster(): void
+    {
+        if ($this->_replacesMaster
+            || 1 !== (int)$this->get('isMaster')
+            || 1 !== (int)$this->get('isEnabled')
+        ) {
+            return;
+        }
+        $masters = self::$DB->link()->prepare(
+            'SELECT `ngmID`, `ngmMemberName` FROM `nfsGroupMembers` WHERE `ngmGroupID` = ?'
+            . " AND `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' ORDER BY `ngmMemberName`"
+        );
+        $masters->execute([(int)$this->get('storagegroupID')]);
+        $masters = $masters->fetchAll(\PDO::FETCH_KEY_PAIR);
+        if (!$masters || isset($masters[(int)$this->get('id')])) {
+            return;
+        }
+        $id = (int)key($masters);
+        // The caller may not be allowed to see the other node.
+        if (!Authorization::objectInScope('storagenode', $id)) {
+            throw self::_hiddenMaster();
+        }
+        throw new \Exception(
+            sprintf(
+                _('Storage node %s is the master node of this storage group, and a storage group can have only one. Turn off "Storage Node Master" for that node first.'),
+                $masters[$id]
+            ),
+            HTTPResponseCodes::HTTP_CONFLICT
+        );
     }
     /**
      * Refuses a node the caller may not store.
@@ -1959,6 +2330,19 @@ class StorageNode extends FOGController
             $files();
             $image();
         };
+    }
+    /**
+     * Takes the lock for the check whether two nodes are one disk (#4571).
+     *
+     * @param int $one  The ID of one node.
+     * @param int $two  The ID of the other node.
+     * @param int $wait Seconds to wait for it.
+     *
+     * @return callable|null as _lock()
+     */
+    public static function lockDiskCheck(int $one, int $two, int $wait): ?callable
+    {
+        return self::_lock('samedisk|' . min($one, $two) . '|' . max($one, $two), $wait, true);
     }
     /**
      * Would lockImageFiles() find one of its locks busy now? It takes no lock.

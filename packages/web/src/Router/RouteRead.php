@@ -2249,7 +2249,7 @@ final class RouteRead extends FOGBase
             if ($class instanceof Host && $class->isMaintenanceOnly()) {
                 $class = new Host();
             }
-            RouteTasking::_requireFound($class);
+            RouteTasking::_requireFound($class, $ownerScope);
             // A row on another site's host or group reads as missing (#2719).
             if ($ownerScope) {
                 RouteQuery::_assertReadRowInScope(

@@ -42,6 +42,7 @@ use FOG\Net\NodeIdentity;
 use FOG\Router\ApiVersion;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Idempotency;
+use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
 use FOG\TaskHandling\BootToken;
@@ -1985,7 +1986,7 @@ class Host extends FOGController
      */
     protected function loadTask()
     {
-        $taskIDs = $this->_activeTaskIDs();
+        $taskIDs = $this->activeTaskIDs();
         $this->set('task', array_shift($taskIDs));
     }
     /**
@@ -2002,7 +2003,7 @@ class Host extends FOGController
      */
     public function useTask($id)
     {
-        if (!in_array((string)$id, array_map('strval', $this->_activeTaskIDs()), true)) {
+        if (!in_array((string)$id, array_map('strval', $this->activeTaskIDs()), true)) {
             return false;
         }
         $this->set('task', (int)$id);
@@ -2018,7 +2019,7 @@ class Host extends FOGController
      */
     public function useTaskOfReportHash($hash)
     {
-        foreach ($this->_activeTaskIDs() as $id) {
+        foreach ($this->activeTaskIDs() as $id) {
             $stored = (string)(new Task($id))->get('reportTokenHash');
             // An empty hash means that the task was given no token.
             if ('' !== $stored && hash_equals($stored, (string)$hash)) {
@@ -2033,7 +2034,7 @@ class Host extends FOGController
      *
      * @return array
      */
-    private function _activeTaskIDs()
+    public function activeTaskIDs()
     {
         $find['hostID'] = $this->get('id');
         $find['stateID'] = self::fastmerge(
@@ -2546,7 +2547,8 @@ class Host extends FOGController
      * a new image has no association to find yet.
      *
      * This method reads and fires a hook. It does not check permissions and
-     * writes nothing.
+     * writes nothing to the database. A refusal that hides a name writes it
+     * to the fault log: see DeployPolicy::scopedText().
      *
      * @param Image  $Image      The image the task carries.
      * @param object $TaskType   The task type, as Route::getItem('tasktype')
@@ -2618,11 +2620,18 @@ class Host extends FOGController
                 ]
             );
             if (count($inGroup ?: []) < 1) {
-                $message = sprintf(
-                    '%s: %s -> %s',
-                    _('Image is not replicated to this storage group'),
-                    WimEdition::shownName((int)$Image->get('id'), (string)$Image->get('name')),
-                    $StorageGroup->get('name')
+                $message = DeployPolicy::scopedText(
+                    sprintf(
+                        '%s: %s -> %s',
+                        _('Image is not replicated to this storage group'),
+                        WimEdition::shownName((int)$Image->get('id'), (string)$Image->get('name')),
+                        $StorageGroup->get('name')
+                    ),
+                    _('The image is not replicated to the storage group that this task would use'),
+                    [
+                        'image' => WimEdition::shownID((int)$Image->get('id')),
+                        'storagegroup' => $StorageGroup->get('id')
+                    ]
                 );
                 throw null === $archiveGeneration ? new \Exception($message) : new DeployRefused($message);
             }
@@ -2637,7 +2646,7 @@ class Host extends FOGController
             // Under Require Verified the session's master needs a verified
             // copy (#2429); the sender reads the image from it.
             if (!$isCapture && !$archivedMulticast) {
-                DeployPolicy::assertNodeVerified($Image, $StorageNode, true);
+                DeployPolicy::assertSessionVerified($Image, $StorageNode);
             }
             return ['group' => $StorageGroup, 'node' => $StorageNode, 'limit' => $limit];
         }
@@ -2671,8 +2680,22 @@ class Host extends FOGController
             }
         } elseif (!$isCapture && null === $sourceNodes) {
             // A node a listener chose has not been through the pick above.
-            $StorageNode = StorageGroup::repick($StorageNode, (int)$Image->get('id'));
-            DeployPolicy::assertNodeVerified($Image, $StorageNode);
+            $picked = $StorageNode;
+            try {
+                $StorageNode = StorageGroup::repick($picked, (int)$Image->get('id'));
+            } catch (DeployRefused $e) {
+                throw new DeployRefused(
+                    DeployPolicy::scopedText(
+                        $e->getMessage(),
+                        _('The image has no verified copy in the storage group that this deploy would use (policy Require Verified)'),
+                        [
+                            'image' => WimEdition::shownID((int)$Image->get('id')),
+                            'storagegroup' => $picked->get('storagegroupID')
+                        ]
+                    )
+                );
+            }
+            DeployPolicy::assertTaskVerified($Image, $StorageNode);
         }
         if (null !== $sourceNodes && !self::_canServeArchive($StorageNode, $sourceNodes)) {
             if (!in_array((int)$StorageNode->get('id'), $sourceNodes, true)) {
@@ -2741,7 +2764,8 @@ class Host extends FOGController
      * @param Image  $Image    The image that holds the files.
      * @param object $TaskType The task type.
      *
-     * @throws DeployRefused code 400, and it names the host
+     * @throws DeployRefused code 400, and it names the host when the user may
+     *                       see it
      *
      * @return void
      */
@@ -2750,7 +2774,15 @@ class Host extends FOGController
         try {
             StoragePaths::assertDeployableFrom($Image, ...self::_deployLimit(...$this->_listenerTarget($TaskType)));
         } catch (DeployRefused $e) {
-            throw new DeployRefused(sprintf('%s: %s', $this->get('name'), $e->getMessage()), $e->getCode(), $e);
+            throw new DeployRefused(
+                DeployPolicy::scopedText(
+                    sprintf('%s: %s', $this->get('name'), $e->getMessage()),
+                    $e->getMessage(),
+                    ['host' => $this->get('id')]
+                ),
+                $e->getCode(),
+                $e
+            );
         }
     }
     /**
@@ -2921,10 +2953,6 @@ class Host extends FOGController
                     ->format('Y-m-d H:i:s');
         }
         $isBootMenu = 1 === preg_match('#/service/ipxe/boot.php#', (string)self::$scriptname);
-        // Read here, because a join by name finds its session below. Only the
-        // boot menu knows the session itself, or creates one on its own page.
-        $menuJoin = $sessionjoin instanceof MulticastSession
-            || ($sessionjoin && $isBootMenu);
         // A throw that sets this also has the code 500, or is a ServerFault,
         // for isRefusal().
         $serverFault = false;
@@ -3766,13 +3794,14 @@ class Host extends FOGController
                 try {
                     $this->wakeOnLAN();
                 } catch (\Throwable $e) {
-                    // The host has its task, and it is awake: it asked for
-                    // this at the boot menu, by a join or a new session. Any
-                    // other caller still gets the error.
-                    if (!$menuJoin) {
+                    // A Wake-up is only the wake: end its row and report it.
+                    if ($TaskType->id == 14) {
+                        (new TaskManager())->failTaskRows($Task->get('id'));
                         throw $e;
                     }
-                    self::logFault($e->getMessage());
+                    // Any other task is made and stays queued (#4571). With
+                    // the task scheduler on, each pass wakes its host again.
+                    self::wakeFailed('Task ' . (int)$Task->get('id') . ' was created,', $e);
                 }
             }
             if ($TaskType->id == 14) {
@@ -3855,12 +3884,24 @@ class Host extends FOGController
             if ($busy && !headers_sent()) {
                 header('Retry-After: 1');
             }
+            // The API answers a server fault with its documented error body. The
+            // log then holds the cause with the reference of that body.
+            if (Route::$apiRequest && HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $errcode) {
+                if (Problem::genericText() !== $message) {
+                    Problem::logInternal($e, 'task create');
+                }
+                Route::sendResponse($errcode, Problem::internalBody('server.internal'));
+            }
             http_response_code($errcode);
+            // The generic text asks for a reference, and jsonSend() is not used
+            // here.
             $answer = (string)json_encode(
                 [
                     'error' => $message,
                     'title' => $title
-                ]
+                ] + (Problem::genericText() === $message
+                    ? ['code' => 'server.internal', 'instance' => Problem::instance()]
+                    : [])
             );
             // This answer does not pass Route::sendResponse(), which would do
             // both. An open transaction would take the stored answer with it.
@@ -3919,7 +3960,13 @@ class Host extends FOGController
         );
         UbootTftpSync::materialize($this);
         if ($wol) {
-            $this->wakeOnLAN();
+            try {
+                $this->wakeOnLAN();
+            } catch (\Throwable $e) {
+                // The task is made and stays queued, as in
+                // createImagePackage() (#4571).
+                self::wakeFailed('The archived multicast task was created,', $e);
+            }
         }
         return $made;
     }
@@ -4132,8 +4179,8 @@ class Host extends FOGController
             if ($options['wol']) {
                 try {
                     $host->wakeOnLAN();
-                } catch (\Exception $error) {
-                    self::logFault($error->getMessage());
+                } catch (\Throwable $error) {
+                    self::wakeFailed('The archived deploy tasks were created,', $error);
                 }
             }
         }
