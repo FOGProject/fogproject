@@ -162,7 +162,6 @@ class ImagePullNodeSource implements ImagePullSource
         }
         $answer = $this->_send($op, $path, $onBody, $extra, $this->_replication);
         if ([] === $this->_replication
-            || !$this->_mayFallBack
             || $answer['connected']
             || !in_array(
                 $answer['errno'],
@@ -170,6 +169,11 @@ class ImagePullNodeSource implements ImagePullSource
                 true
             )
         ) {
+            return $answer;
+        }
+        if (!$this->_mayFallBack) {
+            // The failure of the image names the network, not only an address.
+            $answer['error'] = sprintf(_('no connection on the replication network: %s'), $answer['error']);
             return $answer;
         }
         ($this->_seams['log'])(

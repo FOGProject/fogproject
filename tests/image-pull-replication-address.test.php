@@ -330,6 +330,10 @@ foreach ([7 => 'cannot connect', 45 => 'cannot bind', 28 => 'a connect timeout']
     );
     $pass($both(0), ['192.168.50.1' => $fault($errno, false)]);
     $t->check("fallback off, $what ($errno): no second request", [$replication] === $used());
+    $t->check(
+        "fallback off, $what ($errno): the failure names the replication network",
+        1 === count(preg_grep('/no connection on the replication network: /', ReplicationPull::$messages))
+    );
 }
 
 $log = $pass($both(1), ['192.168.50.1' => $fault(7, false)], [10, 11]);

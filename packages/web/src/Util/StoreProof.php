@@ -245,11 +245,11 @@ final class StoreProof extends FOGBase
             // This service runs for weeks, and a node can get another name.
             StoreNodes::refresh();
             if (null === $isWritten) {
-                $format = _('The folder %1$s of the storage node %2$s and the folder %3$s of the storage node %4$s are one image store. But FOG could not finish the check whether both nodes have the same folder of an image: %4$s gave no usable answer, or a command of the storage account on %2$s did not end. So FOG compares and copies the files as before, and checks again in the next pass. Check that %4$s can be reached and has the same FOG version, and that the image folders on %2$s can be read.');
+                $format = _('The folder %1$s of the storage node %2$s and the folder %3$s of the storage node %4$s are one image store. But FOG could not finish the check whether both nodes have the same folder of an image: %4$s gave no usable answer, or a command of the storage account on %2$s did not end. So FOG does not treat the two folders as one, and checks again in the next pass. Check that %4$s can be reached and has the same FOG version, that the image folders on %2$s can be read, and the fault log of the web server on %4$s.');
             } else {
                 $format = $isWritten
-                    ? _('The folder %1$s of the storage node %2$s and the folder %3$s of the storage node %4$s are one image store. But a file that FOG made in the folder of an image on %2$s was not seen in that folder on %4$s. So FOG compares and copies the files as before. Check that %4$s can be reached, and whether an image folder on one of the nodes is a link or a mount of its own.')
-                    : _('The folder %1$s of the storage node %2$s and the folder %3$s of the storage node %4$s are one image store. But FOG could not write a file into the folder of an image on %2$s, so it cannot prove that both nodes have the same folder. So FOG compares and copies the files as before. Check that the storage account can write into the image folders on %2$s.');
+                    ? _('The folder %1$s of the storage node %2$s and the folder %3$s of the storage node %4$s are one image store. But a file that FOG made in the folder of an image on %2$s was not seen in that folder on %4$s. So FOG does not treat the two folders as one. Check that %4$s can be reached, and whether an image folder on one of the nodes is a link or a mount of its own.')
+                    : _('The folder %1$s of the storage node %2$s and the folder %3$s of the storage node %4$s are one image store. But FOG could not write a file into the folder of an image on %2$s, so it cannot prove that both nodes have the same folder. So FOG does not treat the two folders as one. Check that the storage account can write into the image folders on %2$s.');
             }
             $text = sprintf(
                 $format,
