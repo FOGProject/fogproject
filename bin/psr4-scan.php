@@ -224,6 +224,8 @@ const TABLE = [
     'StoreIdPass' => 'Util',
     // Attaches the folders of the nodes to the image store records (#4248).
     'StoreAttachments' => 'Util',
+    // Proves with a live file that two nodes have one image folder (#4248).
+    'StoreProof' => 'Util',
     // The rules to list and to name those records (#4248).
     'ImageStores' => 'Util',
     // Refuses one image store in two storage groups, at a save (#4177).

@@ -114,6 +114,37 @@ final class StorePlaces extends FOGBase
     }
 
     /**
+     * Whether two folders are attached to one store (StoreAttachments). It is no
+     * proof for now: see StoreProof.
+     *
+     * @param int    $nodeA   the first node
+     * @param string $folderA the FTP path of its folder
+     * @param int    $nodeB   the second node
+     * @param string $folderB the FTP path of its folder
+     *
+     * @return bool false on a storage node, which cannot read the table, and
+     *              when the database gives no answer, such as before the schema
+     *              step
+     */
+    public static function isAttachedTogether(int $nodeA, string $folderA, int $nodeB, string $folderB): bool
+    {
+        if (NodeWrites::active()) {
+            return false;
+        }
+        try {
+            $statement = self::$DB->link()->prepare(
+                'SELECT 1 FROM `imageStorePlaces` AS `a` JOIN `imageStorePlaces` AS `b`'
+                . ' ON `b`.`ispAttachedStoreID` = `a`.`ispAttachedStoreID`'
+                . ' WHERE `a`.`ispNodeID` = ? AND `a`.`ispPathDigest` = ? AND `b`.`ispNodeID` = ? AND `b`.`ispPathDigest` = ?'
+            );
+            $statement->execute([$nodeA, self::_hash($folderA), $nodeB, self::_hash($folderB)]);
+            return [] !== $statement->fetchAll(\PDO::FETCH_NUM);
+        } catch (\PDOException $e) {
+            return false;
+        }
+    }
+
+    /**
      * The IDs that FOG read before.
      *
      * @return array<int, array<string, string>> node ID => spelled() => ID

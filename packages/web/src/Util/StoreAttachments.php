@@ -29,7 +29,8 @@ use FOG\Service\NodeWrites;
  * An attachment says that the two folders were one store at the moment of the
  * attachment. A disk can change later behind the same path and the same ID. So
  * a reader must prove it again with a live probe file before it skips a copy or
- * a job because of an attachment.
+ * a job because of an attachment. StoreProof is the one way to do that for a
+ * copy.
  *
  * An attachment stays while its node is off, disabled or hangs, and while the
  * folder does not show its ID. Only another ID on record clears it
