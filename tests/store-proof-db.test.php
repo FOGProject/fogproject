@@ -258,31 +258,68 @@ foreach ([$probe => $probe, "sub/$probe" => "sub/$probe", "$probe/x" => $probe, 
 $forget();
 $attach($both);
 /** Asks as a pull does: [the answer, the commands that ran]. */
-$askPull = static function (?array $asAccount = null) use ($work, $log, $account): array {
+$askPull = static function (?array $asAccount = null, string $there = 'mount') use ($work, $log, $account): array {
     StoreProofFtp::$asked = [];
     file_put_contents($log, '');
-    $answer = StoreProof::isSame(
+    $answer = StoreProof::ask(
         new StoreProofFtp(),
         1,
         "$work/nas",
         "$work/nas/win11",
         2,
-        "$work/mount",
-        "$work/mount/win11",
+        "$work/$there",
+        "$work/$there/win11",
         $asAccount ?? $account,
-        ['PATH' => '/usr/bin:/bin', 'LOG' => $log],
-        false
+        ['PATH' => '/usr/bin:/bin', 'LOG' => $log]
     );
     return [$answer, file_get_contents($log)];
 };
+$all = "find\ntouch\nfind\nrm\n";
 chmod("$work/nas/win11", 0500);
 $got = $askPull();
-$t->check('a pull: the storage account makes the file and removes it: ' . json_encode($got), [true, "find\ntouch\nrm\n"] === $got
+$t->check('a pull: the storage account makes the file and removes it: ' . json_encode($got), [StoreProof::SEEN, $all] === $got
     && 1 === count(StoreProofFtp::$asked) && [] === $left() && 0 === $logged());
+if (0 !== posix_geteuid()) {
+    // As root on a share with root_squash: only the account can look inside.
+    $hidden = ['/bin/sh', '-c', 'chmod 0700 "$0"; "$@"; echo "$1" >> "$LOG"; chmod 0000 "$0"', "$work/nas/win11"];
+    StoreProofFtp::$onAsk = static function () use ($work): void {
+        chmod("$work/nas/win11", 0700);
+    };
+    chmod("$work/nas/win11", 0000);
+    $got = $askPull($hidden);
+    $t->check('a pull: the service cannot see into the folder, and the target is asked: ' . json_encode($got), [StoreProof::SEEN, $all] === $got);
+    StoreProofFtp::$onAsk = null;
+}
 chmod("$work/nas/win11", 0700);
 $still(true);
-$t->check('a pull: no when only the service can write there', [false, ''] === $askPull(['/bin/false']) && $still()
+$t->check('a pull: only the service can write there', [StoreProof::UNWRITTEN, ''] === $askPull(['/bin/false']) && $still()
     && [] === StoreProofFtp::$asked && 1 === $logged(UNWRITTEN));
+$forget();
+$t->check('a pull: another folder is not seen', StoreProof::UNSEEN === $askPull(['/usr/bin/env'], 'apart')[0] && 2 === count(StoreProofFtp::$asked)
+    && 0 === $logged());
+foreach ([StoreProof::REFUSED => new \DomainException('no'), StoreProof::UNKNOWN => new \RuntimeException('busy')] as $want => $error) {
+    $forget();
+    StoreProofFtp::$onAsk = static function () use ($error): void {
+        throw $error;
+    };
+    $t->check("a pull: $want is told apart, after one question", $want === $askPull(['/usr/bin/env'])[0] && 1 === count(StoreProofFtp::$asked)
+        && [] === $left() && 1 === $logged(UNENDED));
+    StoreProofFtp::$onAsk = null;
+}
+$forget();
+$attach([[1, "$work/nas", null], [2, "$work/mount", null]]);
+$t->check('a pull: it asks with no attachment too, and logs nothing about a store', StoreProof::SEEN === $askPull(['/usr/bin/env'])[0]
+    && StoreProof::UNWRITTEN === $askPull(['/bin/false'])[0] && 0 === $logged());
+$isApart = static function () use ($work): bool {
+    return StorePlaces::isAttachedApart(1, "$work/nas", 2, "$work/mount");
+};
+foreach ([[null, null, false], [1, null, false], [null, 2, false], [1, 1, false], [1, 2, true]] as list($a, $b, $want)) {
+    $attach([[1, "$work/nas", $a], [2, "$work/mount", $b]]);
+    $t->check('two stores on record: ' . json_encode([$a, $b, $want]), $want === $isApart());
+}
+$attach([[1, "$work/nas", 1]]);
+$t->check('and no record is no other store', !$isApart());
+$attach($both);
 $old = StoreId::probeName();
 $new = StoreId::probeName();
 $leave([$old => 7200, $new => 600, '.fogstore-x' => 7200, 'd1.img' => 7200]);
@@ -294,7 +331,7 @@ $got = $askPull()[0];
 unlink("$work/nas/win11");
 chmod("$work/nas/real", 0700);
 rename("$work/nas/real", "$work/nas/win11");
-$t->check('a pull: an old probe file goes, also when the folder of the image is a link', $got && $names($new, '.fogstore-x', 'd1.img', 'sub')
+$t->check('a pull: an old probe file goes, also when the folder of the image is a link', StoreProof::SEEN === $got && $names($new, '.fogstore-x', 'd1.img', 'sub')
     && is_file("$work/nas/win11/sub/$old"));
 unlink("$work/nas/win11/sub/$old");
 unlink("$work/nas/win11/.fogstore-x");
@@ -304,11 +341,11 @@ unlink("$work/nas/win11/$new");
 $hangs = static function (string $command): array {
     return ['/bin/sh', '-c', 'echo "$1" >> "$LOG"; "$@"; [ "$1" != "$0" ] || exec sleep 60', $command];
 };
-foreach (['find' => "find\n", 'touch' => "find\ntouch\nrm\n", 'rm' => "find\ntouch\nrm\n"] as $command => $ran) {
+foreach (['find' => "find\n", 'touch' => "find\ntouch\nrm\n", 'rm' => $all] as $command => $ran) {
     $forget();
     $got = $askPull($hangs($command));
     // The file is there after touch. No look at it follows: it could hang too.
-    $t->check("a pull: no when $command does not end: " . json_encode($got), [false, $ran] === $got
+    $t->check("a pull: not known when $command does not end: " . json_encode($got), [StoreProof::UNKNOWN, $ran] === $got
         && ('rm' === $command ? 1 : 0) === count(StoreProofFtp::$asked) && [] === $left() && 1 === $logged(UNENDED) && 1 === $logged());
 }
 $forget();

@@ -40,6 +40,12 @@ class ReplicationPull extends ImagePull
     public static $imageIDs = [10];
     public static $messages = [];
 
+    // Another disk than the master. The question needs a database: see
+    // tests/image-pull-same-store-db.test.php.
+    protected function askMaster($target, \FOG\Service\ImagePullSource $src, int $imageID, string $folder): array
+    {
+        return [\FOG\Util\StoreProof::UNSEEN, ''];
+    }
     protected function copySpaceRefusal($node, int $imageID): ?array
     {
         return null;
@@ -112,8 +118,8 @@ class ReplicationWorld
 {
     /** @var bool whether the two columns are there */
     public static $hasColumns = true;
-    /** @var bool whether the read of the settings fails */
-    public static $failsRead = false;
+    /** @var string which read fails: columns, settings or none ('') */
+    public static $failsRead = '';
     /** @var int how often the settings were read */
     public static $reads = 0;
     /** @var array node ID => [replication address, fallback] */
@@ -151,15 +157,22 @@ register_shutdown_function(static function () use ($empty, $work, $reserved) {
 $db = FogTestHarness::fakeDb();
 // No other image is in the database.
 $db->pdo->rowCount = 0;
-$db->responder = static function ($sql, $params) {
+$db->responder = static function ($sql, $params) use ($db) {
+    // As PDODB: each query clears the error of the one before.
+    $db->error = false;
     if (false !== strpos($sql, 'information_schema') && false !== strpos($sql, 'ngmReplicationIP')) {
         // get() of the fake gives a list, and (int) of it is 0 only when it is empty.
+        if ('columns' === ReplicationWorld::$failsRead) {
+            $db->error = 'server has gone away';
+            return false;
+        }
         return ReplicationWorld::$hasColumns ? [['total' => 1]] : [];
     }
     if (false !== strpos($sql, '`ngmReplicationIP`')) {
         ReplicationWorld::$reads++;
         // PDODB does not throw: a query that fails has no rows, which is false.
-        if (ReplicationWorld::$failsRead || !ReplicationWorld::$hasColumns) {
+        if ('settings' === ReplicationWorld::$failsRead || !ReplicationWorld::$hasColumns) {
+            $db->error = 'server has gone away';
             return false;
         }
         $rows = [];
@@ -267,10 +280,20 @@ $log = $pass([5 => ['192.168.50.1', 1], 7 => ['192.168.50.2', 1]]);
 $t->check('no columns: the requests are as before', $same() && $pulled($log) && 1 === count($log));
 $t->check('no columns: no statement names them', 0 === ReplicationWorld::$reads);
 ReplicationWorld::$hasColumns = true;
-ReplicationWorld::$failsRead = true;
-$log = $pass([5 => ['192.168.50.1', 1], 7 => ['192.168.50.2', 1]]);
-$t->check('a read that fails: the requests are as before', $same() && $pulled($log) && 1 === count($log) && 1 === ReplicationWorld::$reads);
-ReplicationWorld::$failsRead = false;
+// Nobody knows then whether this node may use the normal network (#4248).
+foreach (['columns', 'settings'] as $fails) {
+    ReplicationWorld::$failsRead = $fails;
+    ReplicationPull::$messages = [];
+    $log = $pass([5 => ['192.168.50.1', 1], 7 => ['192.168.50.2', 0]]);
+    $t->check("the read of the $fails fails: no request on any network", [] === ReplicationWorld::$requests && !$pulled($log));
+    $t->check(
+        "the read of the $fails fails: the pull fails with the reason: " . implode(' | ', ReplicationPull::$messages),
+        1 === count(preg_grep('/replication settings of the storage nodes could not be read/', ReplicationPull::$messages))
+    );
+}
+ReplicationWorld::$failsRead = '';
+$log = $pass([5 => ['', 0], 7 => ['', 0]]);
+$t->check('the next pass reads the settings again and pulls', $pulled($log));
 
 $log = $pass([5 => ['192.168.50.1', 0], 7 => ['192.168.50.2', 0]]);
 $t->check('both addresses: the image is pulled, and nothing else is logged', $pulled($log) && 1 === count($log));
@@ -408,6 +431,19 @@ foreach ($unused as $what => list($nodes, $text)) {
     $t->check("$what: one second before the day is over gives none", 0 === $lines($pass($nodes)));
     ReplicationPull::$clock += 1;
     $t->check("$what: 24 hours later there is a second line", 1 === $lines($pass($nodes)));
+}
+
+// The fallback is off: the node may not use the normal network for this either.
+foreach ($unused as $what => list($nodes, $text)) {
+    $nodes[7][1] = 0;
+    ReplicationPull::$messages = [];
+    $log = $pass($nodes);
+    $t->check("$what, fallback off: no request on any network", [] === ReplicationWorld::$requests && !$pulled($log));
+    $said = implode(' | ', ReplicationPull::$messages);
+    $t->check(
+        "$what, fallback off: the pull fails with the reason: $said",
+        false !== strpos($said, $text) && false !== strpos($said, 'The fallback to the normal network is off')
+    );
 }
 
 // ---------------------------------------------------------------------------

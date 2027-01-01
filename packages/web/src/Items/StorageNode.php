@@ -1316,12 +1316,17 @@ class StorageNode extends FOGController
      *
      * @param int[] $nodeIDs The nodes.
      *
-     * @return array node ID => ['ip' => the address or '', 'fallback' => bool];
-     *               [] when the columns are not there or the read fails
+     * @return array|null node ID => ['ip' => the address or '', 'fallback' => bool];
+     *                    [] when the columns are not there; null when the
+     *                    database gave no answer, so nobody knows the settings
      */
-    public static function replicationSettings(array $nodeIDs): array
+    public static function replicationSettings(array $nodeIDs): ?array
     {
-        if (DatabaseManager::getColumns('nfsGroupMembers', 'ngmReplicationIP') < 1) {
+        $hasColumns = DatabaseManager::getColumns('nfsGroupMembers', 'ngmReplicationIP') > 0;
+        if (!empty(self::$DB->error)) {
+            return null;
+        }
+        if (!$hasColumns) {
             return [];
         }
         // A query that fails goes to the fault log and gives no rows.
@@ -1330,6 +1335,9 @@ class StorageNode extends FOGController
             . ' WHERE `ngmID` IN (' . implode(',', array_map('intval', $nodeIDs)) . ')',
             []
         );
+        if (!empty(self::$DB->error)) {
+            return null;
+        }
         $settings = [];
         foreach ($rows as $row) {
             $address = self::canonicalIP($row['ngmReplicationIP']);
