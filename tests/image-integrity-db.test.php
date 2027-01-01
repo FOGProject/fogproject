@@ -1457,17 +1457,18 @@ $fake2 = new RealLinkDb();
 $fake2->real = $pdo2;
 \FOG\Service\VerifySlots::$lockFn = null;
 FogTestHarness::setStatic('FOGBase', 'DB', $fake);
+$slotOf = 'fog_imageverify_slot_' . md5($fake->dbName()) . '_';
 $slotA = \FOG\Service\VerifySlots::acquire(1);
 FogTestHarness::setStatic('FOGBase', 'DB', $fake2);
 $slotB = \FOG\Service\VerifySlots::acquire(1);
 $t->check(
     'N=1: the first connection gets slot 1, the second connection gets null',
-    'fog_imageverify_slot_1' === $slotA && null === $slotB
+    $slotOf . '1' === $slotA && null === $slotB
 );
 $slotB2 = \FOG\Service\VerifySlots::acquire(2);
 $t->check(
     'N=2: the second connection gets slot 2 while the first holds slot 1',
-    'fog_imageverify_slot_2' === $slotB2
+    $slotOf . '2' === $slotB2
 );
 \FOG\Service\VerifySlots::release($slotB2);
 FogTestHarness::setStatic('FOGBase', 'DB', $fake);
@@ -1476,10 +1477,10 @@ FogTestHarness::setStatic('FOGBase', 'DB', $fake2);
 $slotB3 = \FOG\Service\VerifySlots::acquire(1);
 $t->check(
     'after the first connection releases, the second connection gets slot 1',
-    'fog_imageverify_slot_1' === $slotB3
+    $slotOf . '1' === $slotB3
 );
 \FOG\Service\VerifySlots::release($slotB3);
-$free = $pdo->query("SELECT IS_FREE_LOCK('fog_imageverify_slot_1')")->fetchColumn();
+$free = $pdo->query("SELECT IS_FREE_LOCK('" . $slotOf . "1')")->fetchColumn();
 $t->check('release leaves no lock held', 1 === (int)$free);
 FogTestHarness::setStatic('FOGBase', 'DB', $fake);
 
