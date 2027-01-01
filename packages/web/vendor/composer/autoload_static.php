@@ -118,6 +118,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Base\\System' => __DIR__ . '/../..' . '/src/Base/System.php',
         'FOG\\Base\\WimReadinessPage' => __DIR__ . '/../..' . '/src/Base/WimReadinessPage.php',
         'FOG\\Boot\\BootMenuBase' => __DIR__ . '/../..' . '/src/Boot/BootMenuBase.php',
+        'FOG\\Boot\\ClientCapture' => __DIR__ . '/../..' . '/src/Boot/ClientCapture.php',
         'FOG\\Boot\\FosTlsPin' => __DIR__ . '/../..' . '/src/Boot/FosTlsPin.php',
         'FOG\\Boot\\HostReplace' => __DIR__ . '/../..' . '/src/Boot/HostReplace.php',
         'FOG\\Boot\\IpxeBootMenu' => __DIR__ . '/../..' . '/src/Boot/IpxeBootMenu.php',

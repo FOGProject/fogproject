@@ -193,6 +193,12 @@ $storageRequired = [
     // An item with a password row and no hash would be open to the empty
     // string, so the column stays bare on purpose (#2254).
     'pxemenupasswords' => ['pmphash' => true],
+    // ClientCapture::prepare() writes all five fields together. A receipt
+    // must identify the confirmation, host, user, selection and expiry.
+    'clientcapturerequests' => [
+        'cctoken' => true, 'cchost' => true, 'ccuser' => true,
+        'ccselection' => true, 'ccexpires' => true,
+    ],
     // Another raw-SQL store, not a model: Schema::recordSteps() writes it with
     // one INSERT ... ON DUPLICATE KEY UPDATE that always names the step and
     // the hash. A row without either is meaningless, so both stay bare.

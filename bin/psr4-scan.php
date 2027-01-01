@@ -610,6 +610,7 @@ const TABLE = [
     'NetworkProfileDbWriter' => 'Net',
     'NetworkAuditRows' => 'Net',
     'BootMenuBase' => 'Boot',
+    'ClientCapture' => 'Boot', // registered-host capture confirmation and receipts
     'IpxeBootMenu' => 'Boot',
     'UbootBootMenu' => 'Boot',
     // Extends \Exception, not FOGBase or FOGController -- a catchable

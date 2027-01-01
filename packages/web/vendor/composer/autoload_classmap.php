@@ -81,6 +81,7 @@ return array(
     'FOG\\Base\\System' => $baseDir . '/src/Base/System.php',
     'FOG\\Base\\WimReadinessPage' => $baseDir . '/src/Base/WimReadinessPage.php',
     'FOG\\Boot\\BootMenuBase' => $baseDir . '/src/Boot/BootMenuBase.php',
+    'FOG\\Boot\\ClientCapture' => $baseDir . '/src/Boot/ClientCapture.php',
     'FOG\\Boot\\FosTlsPin' => $baseDir . '/src/Boot/FosTlsPin.php',
     'FOG\\Boot\\HostReplace' => $baseDir . '/src/Boot/HostReplace.php',
     'FOG\\Boot\\IpxeBootMenu' => $baseDir . '/src/Boot/IpxeBootMenu.php',
