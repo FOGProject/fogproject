@@ -177,10 +177,13 @@ class TaskManager extends FOGManagerController
             }
         }
         $snapins = new SnapinTaskManager();
+        $movedHosts = array_fill_keys($hostIDs, true);
         foreach ($taskids as $id) {
             $task = new Task((int)$id);
             $hostID = (int)$task->get('hostID');
-            if (!$hostID || !$task->isDeploy() || ($jobsOfTasks[$hostID][(int)$id] ?? [])) {
+            // A retry can recover exact associations. It cannot infer an
+            // old unbound job after the task already left the live queue.
+            if (!isset($movedHosts[$hostID]) || !$task->isDeploy() || ($jobsOfTasks[$hostID][(int)$id] ?? [])) {
                 continue;
             }
             $job = $task->getHost()->get('snapinjob');

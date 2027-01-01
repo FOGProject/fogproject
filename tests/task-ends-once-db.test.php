@@ -601,12 +601,20 @@ foreach ([
     $id = $seed();
     $other->exec("UPDATE tasks SET taskTypeID = 1 WHERE taskID = $id");
     $snapin = $second($id, 12);
+    $other->exec("UPDATE snapinJobs SET sjTaskID = $id WHERE sjID = $id");
+    $other->exec("INSERT INTO snapinJobs (sjID, sjHostID, sjTaskID, sjStateID) VALUES ($snapin, $id, $snapin, 1)");
     $token = $lock($id);
     $done = $cancel($id);
     $got = $tokenOf($id);
     $t->check(
-        "$name of a deploy with a snapin task resets the token" . $say([array_slice($got, 1), $ended($snapin)[0]]),
-        $done && 5 === $ended($snapin)[0] && $token !== $got[0] && [0, 0] === [$got[1], $got[2]]
+        "$name of a deploy with a later snapin task resets the token and leaves the snapin queued"
+        . $say([array_slice($got, 1), $ended($snapin)[0]]),
+        $done && 1 === $ended($snapin)[0] && $token !== $got[0] && [0, 0] === [$got[1], $got[2]]
+    );
+    $t->check(
+        "$name ends exactly the job belonging to that deploy",
+        5 === (int)$other->query("SELECT sjStateID FROM snapinJobs WHERE sjID = $id")->fetchColumn()
+        && 1 === (int)$other->query("SELECT sjStateID FROM snapinJobs WHERE sjID = $snapin")->fetchColumn()
     );
 }
 
@@ -797,6 +805,16 @@ $left = array_map('intval', $other->query(
 $t->check(
     'it takes the task out of its session, and leaves the snapin job and the host' . $say($left),
     [0, 1, 0] === $left && [2, 1] === $session($id)
+);
+
+$id = $seed();
+$other->exec("UPDATE tasks SET taskStateID = 5 WHERE taskID = $id");
+$other->exec("UPDATE snapinJobs SET sjTaskID = $id WHERE sjID = $id");
+$t->check('a previously canceled task can retry cancellation of its exact linked job', (new TaskManager())->cancel([$id]));
+$t->check(
+    'the retry ends the exact job without touching the host token',
+    5 === (int)$other->query("SELECT sjStateID FROM snapinJobs WHERE sjID = $id")->fetchColumn()
+    && '' === (string)$other->query("SELECT hostInfoKey FROM hosts WHERE hostID = $id")->fetchColumn()
 );
 
 // The reaper: a task canceled after its SELECT stays canceled.
