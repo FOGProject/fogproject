@@ -225,11 +225,21 @@ foreach (['/fog', '/fog/api/v1', '/fog/api/v2'] as $prefix) {
             && false === strpos($r['body'], 'secret_column')
         );
     }
-    // A busy port lock stays a 503 to retry, also after a failed query.
+    // The lock of another FOG database on this server does not count here.
     $reset([]);
     $pdo->query("SELECT GET_LOCK('fog_mc_port', 5)")->fetchAll();
-    $r = $post($prefix, 1, 8, 'query');
+    $r = $post($prefix, 1, 8, '');
     $pdo->query("SELECT RELEASE_LOCK('fog_mc_port')")->fetchAll();
+    $t->check(
+        "$prefix, a port lock that is not of this database: the multicast starts (got " . $r['status'] . ' '
+        . substr($r['body'], 0, 300) . ')',
+        $r['status'] >= 200 && $r['status'] < 300
+    );
+    // A busy port lock stays a 503 to retry, also after a failed query.
+    $reset([]);
+    $pdo->query("SELECT GET_LOCK(CONCAT('fog_mc_port_', MD5(DATABASE())), 5)")->fetchAll();
+    $r = $post($prefix, 1, 8, 'query');
+    $pdo->query("SELECT RELEASE_LOCK(CONCAT('fog_mc_port_', MD5(DATABASE())))")->fetchAll();
     $t->check(
         "$prefix, a busy port lock after a failed query: 503 with Retry-After (got " . $r['status'] . ' '
         . substr($r['body'], 0, 300) . ')',
