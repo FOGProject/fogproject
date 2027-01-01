@@ -62,7 +62,7 @@ $reset = static function () use ($pdo, $insert, $columns) {
     $pdo->exec('DELETE FROM `auditLog`');
     $insert->execute(array_merge([1], array_values($columns)));
     $insert->execute(
-        array_merge([2], array_values(['ngmMemberName' => 'node2', 'ngmHostname' => '192.0.2.2'] + $columns))
+        array_merge([2], array_values(array_merge($columns, ['ngmMemberName' => 'node2', 'ngmHostname' => '192.0.2.2'])))
     );
 };
 $rows = static function () use ($pdo) {
@@ -91,6 +91,18 @@ $t->check(
     'POST by a limited user is 403, stores nothing and is audited, got ' . $r['status'],
     403 === $r['status'] && $before === $rows() && 1 === $denied()
 );
+// 192.0.2.2 is the address of node 2. Only full access learns that it is used
+// (#4688).
+foreach ([$limited => 403, '*' => 409] as $perms => $status) {
+    foreach (['POST' => 'storagenode', 'PUT' => 'storagenode/1'] as $method => $path) {
+        $body = 'POST' === $method ? ['ip' => '192.0.2.2'] + $new : ['ip' => '192.0.2.2', 'pass' => 'stored'];
+        $r = $call($method, $path, $body, $perms);
+        $t->check(
+            "$method with the address of another node by '$perms' is $status, got " . $r['status'],
+            $status === $r['status'] && $before === $rows()
+        );
+    }
+}
 $r = $call('POST', 'storagenode', $new, '*');
 $t->check(
     'POST with full access is stored, got ' . $r['status'] . ' ' . substr($r['body'], 0, 200),
