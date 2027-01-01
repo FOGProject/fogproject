@@ -217,4 +217,19 @@ $t->check(
         })
 );
 
+// A read of rows that fails after its first row throws, not a part of the list (#4671).
+$rows = new \ReflectionMethod(Intent::class, '_rows');
+if (PHP_VERSION_ID < 80100) {
+    $rows->setAccessible(true);
+}
+$second = (int)$pdo->query('SELECT hostID FROM hosts ORDER BY hostID LIMIT 1,1')->fetchColumn();
+$code = 0;
+try {
+    $rows->invoke(null, $pdo, 'SELECT h.hostID, IF(h.hostID = ' . $second . ', (SELECT x.hostID FROM hosts x WHERE x.hostID <> h.hostID), 0) AS b'
+        . ' FROM hosts h ORDER BY h.hostID');
+} catch (\PDOException $e) {
+    $code = (int)($e->errorInfo[1] ?? 0);
+}
+$t->check("a read of rows that fails after its first row throws (got $code)", 1242 === $code);
+
 $t->finish();
