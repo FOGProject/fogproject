@@ -3112,7 +3112,7 @@ class Route extends FOGBase
      */
     public static function agentEnrollments()
     {
-        $state = self::queryParam('state') ?? 'pending';
+        $state = ApiVersion::typed() ? (self::queryParam('state') ?? 'pending') : 'pending';
         if (!in_array($state, ['pending', 'denied'], true)) {
             self::sendResponse(400, json_encode(['error' => _('Invalid enrollment state.')]));
             return;
@@ -3129,12 +3129,16 @@ class Route extends FOGBase
      * Route keeps this public entry point (ADR 0066).
      *
      * @param int    $id     the enrollment row
-     * @param string $action approve or deny
+     * @param string $action approve, deny, or allow-again on the versioned API
      * @return void
      */
     public static function agentEnrollmentDecide($id, $action)
     {
         self::$data = self::_handle(static function () use ($id, $action) {
+            if ('allow-again' === $action && !ApiVersion::typed()) {
+                throw new \RuntimeException('no such enrollment action', 404);
+            }
+
             return RouteAgent::agentEnrollmentDecide($id, $action);
         });
     }
