@@ -190,7 +190,9 @@ class RecycleBinManagement extends FOGPage
             }
         } catch (\Exception $e) {
             Problem::logInternal($e, 'recently deleted list');
-            $this->_jsonExit(500, ['error' => Problem::genericText()]);
+            header('Content-Type: application/json');
+            $body = (string)json_encode(['error' => Problem::genericText()]);
+            self::jsonSend(500, self::formatErrorResponse($body, 500, $e));
         }
         $this->_jsonExit(200, ['data' => $rows]);
     }
@@ -269,7 +271,9 @@ class RecycleBinManagement extends FOGPage
                 'recycle bin'
             );
             self::error('Recycle bin: ' . self::stripQueryDebug($e->getMessage()));
-            $this->_jsonExit(500, ['error' => _('The recycle bin operation failed.')]);
+            header('Content-Type: application/json');
+            $body = (string)json_encode(['error' => _('The recycle bin operation failed.')]);
+            self::jsonSend(500, self::formatErrorResponse($body, 500, $e));
         }
         // One whole sentence per type and reason: a sentence built from
         // translated fragments cannot be translated.

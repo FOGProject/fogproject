@@ -19393,9 +19393,8 @@ msgstr ""
 msgid "Redirect URI"
 msgstr ""
 
-#, fuzzy
 msgid "Reference"
-msgstr "Einstellungen"
+msgstr "Referenz"
 
 msgid "Refresh"
 msgstr "Aktualisieren"

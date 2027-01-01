@@ -653,7 +653,7 @@ function stpNote()
 function stpAnswer500(array $body)
 {
     return json_decode(
-        FogTestHarness::callStatic('FOGPagePost', '_withReference', [json_encode($body), 500]),
+        \FOG\Base\FOGPage::formatErrorResponse((string)json_encode($body), 500),
         true
     );
 }
@@ -718,7 +718,7 @@ $entries = stpEntries(function () use ($pdo, $t) {
     Problem::logInternal('other');
     stpFailedSave($pdo);
     $t->check('older entry: the log has a cause', Problem::logCause());
-    $t->check('older entry: it still has one', Problem::logCause());
+    $t->check('older entry: the save note was consumed', !Problem::logCause());
 });
 $t->check(
     'older entry: the note is written once, after it [' . implode(' | ', $entries) . ']',
@@ -729,10 +729,13 @@ $entries = stpEntries(function () use ($pdo, $t) {
     stpFailedSave($pdo);
     $held = stpNote();
     Problem::logInternal('newer');
-    $t->check('newer entry: the note is gone', '' !== $held && '' === stpNote());
-    $t->check('newer entry: the log has a cause', Problem::logCause());
+    $t->check('newer entry: the note still names the failed save', '' !== $held && $held === stpNote());
+    $t->check('newer entry: the failed save is logged', Problem::logCause());
 });
-$t->check('newer entry: it is the only one', 1 === count($entries) && ': newer' === substr($entries[0], -7));
+$t->check(
+    'newer entry: both failures are recorded',
+    2 === count($entries) && ': newer' === substr($entries[0], -7) && false !== strpos($entries[1], ': save: ')
+);
 
 $entries = stpEntries(function () use ($pdo, $t, $page) {
     stpFailedSave($pdo);

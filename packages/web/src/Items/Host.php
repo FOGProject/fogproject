@@ -19,6 +19,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
+use FOG\Base\FOGPage;
 use FOG\Boot\FosTlsPin;
 use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
@@ -3803,6 +3804,10 @@ class Host extends FOGController
                 }
             }
         } catch (\Exception $e) {
+            // Record the failed write before cancellation can do another save.
+            if (!$isBootMenu && !Route::$apiRequest && 'cli' !== PHP_SAPI && $serverFault) {
+                Problem::logCause();
+            }
             // A multicast task that did not get its session would sit queued,
             // refuse its host at check-in and block the next task (#3458).
             // Before the session goes: the cancel ends what it finds. A
@@ -3882,16 +3887,18 @@ class Host extends FOGController
                 Route::sendResponse($errcode, Problem::internalBody('server.internal'));
             }
             http_response_code($errcode);
-            // The generic text asks for a reference, and jsonSend() is not used
-            // here.
             $answer = (string)json_encode(
                 [
                     'error' => $message,
                     'title' => $title
-                ] + (Problem::genericText() === $message
+                ] + (Route::$apiRequest && Problem::genericText() === $message
                     ? ['code' => 'server.internal', 'instance' => Problem::instance()]
-                    : [])
+                    : []),
+                Route::$apiRequest ? 0 : JSON_INVALID_UTF8_SUBSTITUTE
             );
+            if (!Route::$apiRequest) {
+                $answer = FOGPage::formatErrorResponse($answer, $errcode, $e);
+            }
             // This answer does not pass Route::sendResponse(), which would do
             // both. An open transaction would take the stored answer with it.
             if (Idempotency::owns()) {

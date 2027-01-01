@@ -234,10 +234,12 @@ $fault = static function ($what, array $reply, $text, $cause = 'pwf-refused') us
         "$what: server.internal and an instance ($seen)",
         'server.internal' === ($json['code'] ?? null) && 32 === strlen($id)
     );
+    $matched = array_filter($lines, static function ($line) use ($id, $cause) {
+        return 0 === strpos($line, 'FOG API ' . $id . ' ') && false !== strpos($line, $cause);
+    });
     $checks->check(
-        "$what: one log entry, with that id and the cause (" . implode(' || ', $lines) . ')',
-        1 === count($lines) && '' !== $id && false !== strpos($lines[0], $id)
-            && false !== strpos($lines[0], $cause)
+        "$what: the actual cause has that id (" . implode(' || ', $lines) . ')',
+        1 === preg_match('/^[a-f0-9]{32}$/D', $id) && [] !== $matched
     );
     $checks->check("$what: no driver text in the answer ($seen)", !preg_match(
         '/SQLSTATE|pwf-refused|INSERT|UPDATE |DELETE FROM|groupMembers|siteRoleGrants|globalSettings|nodeAddresses/',

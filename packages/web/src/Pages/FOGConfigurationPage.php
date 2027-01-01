@@ -4513,8 +4513,10 @@ class FOGConfigurationPage extends FOGPage
                 [
                     'error' => $e->getMessage(),
                     'title' => _('Settings Update Fail')
-                ]
+                ],
+                JSON_INVALID_UTF8_SUBSTITUTE
             );
+            $msg = self::formatErrorResponse((string)$msg, $code, $e);
         }
         $this->jsonSend($code, $msg);
     }

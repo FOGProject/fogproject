@@ -10355,8 +10355,10 @@ class HostManagement extends FOGPage
                     'title' => $remove
                         ? _('Remove Hosts from Groups Fail')
                         : _('Add Hosts to Group Fail')
-                ]
+                ],
+                JSON_INVALID_UTF8_SUBSTITUTE
             );
+            $msg = self::formatErrorResponse((string)$msg, $code, $e);
         }
         $this->jsonSend($code, $msg);
     }
@@ -11781,7 +11783,8 @@ class HostManagement extends FOGPage
                 'msg' => &$msg,
                 'serverFault' => &$serverFault
             ],
-            $hook
+            $hook,
+            $e ?? null
         );
     }
     /**
@@ -12285,7 +12288,8 @@ class HostManagement extends FOGPage
                 'msg' => &$msg,
                 'serverFault' => &$serverFault
             ],
-            $hook
+            $hook,
+            $e ?? null
         );
     }
     /**
