@@ -99,8 +99,9 @@ Installation guide: <https://docs.fogproject.org/en/latest/installation/server/>
 | Channel | Branch | What it holds |
 |---|---|---|
 | `stable` | [`stable`](https://github.com/FOGProject/fogproject/tree/stable) | The latest release. `master` holds the same release, without the patches that follow it |
-| `patches` | [`dev-branch`](https://github.com/FOGProject/fogproject/tree/dev-branch) | Bug fixes, security fixes and small features for the current release. They go to `stable` with the next release |
+| `patches` | [`dev-branch`](https://github.com/FOGProject/fogproject/tree/dev-branch) | Bug fixes, security fixes and small features for the current release. They go to `stable` with the next release. While a release candidate is out, only severe fixes |
 | `beta` | [`working-1.9`](https://github.com/FOGProject/fogproject/tree/working-1.9) | The next release, in development. The updater picks the newest `working-*` branch |
+| `rc` | [`rc-*`](https://github.com/FOGProject/fogproject/branches/all?query=rc-) | The release candidate, when one is out. The updater picks the newest `rc-*` branch |
 
 The channel is the value of `FOG_update_channel` in `.fogsettings`, or the value of
 `bin/updatefog.sh --channel`. Your server reports the same word in `FOG_CHANNEL`. The
@@ -157,5 +158,5 @@ Git and no code.
 
 ## Development
 
-Base your branch and your pull request on `dev-branch`. Work for the next release goes
-to the newest `working-*` branch. See [CONTRIBUTING.md](CONTRIBUTING.md).
+The base of your pull request depends on your change, and on whether a release candidate
+is out. See the table in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-branches).
