@@ -332,7 +332,7 @@
             if (!row.dataTotal) {
               return warning;
             }
-            return taskProgressBar(data, row.pct) + warning;
+            return taskProgressBar(data, row.pct) + (warning ? '<br>' + warning : '');
           },
           targets: 8
         },
