@@ -2358,6 +2358,9 @@ msgstr ""
 msgid "A scheduled task can only use the Auto multicast IP family"
 msgstr ""
 
+msgid "A scheduled task runs on every host of the group. To leave hosts out, start the task now."
+msgstr ""
+
 msgid "A scheduled time is required"
 msgstr "Un horaire précis est requis."
 
@@ -4762,6 +4765,9 @@ msgstr "Associations"
 msgid "Assuming this is the intended host to resolve the MAC conflict"
 msgstr "Cet hôte est supposé être celui qui doit être conservé pour résoudre le conflit d’adresse MAC."
 
+msgid "At least one host must stay in the task"
+msgstr ""
+
 #, php-format
 msgid "At most %d rows, without the header row."
 msgstr ""
@@ -5432,6 +5438,10 @@ msgid "Cancel queued snapins first"
 msgstr ""
 
 #, fuzzy
+msgid "Cancel selected tasks"
+msgstr "Annuler les tâches sélectionnées"
+
+#, fuzzy
 msgid "Cancel session"
 msgstr "Version du châssis"
 
@@ -5461,6 +5471,9 @@ msgstr ""
 msgid "Cancel this multicast session? Every host in it is canceled."
 msgstr ""
 
+msgid "Cancel this queued task before it starts?"
+msgstr ""
+
 msgid "Cancel this task and create a new one."
 msgstr ""
 
@@ -5469,6 +5482,10 @@ msgstr "Annulé"
 
 msgid "Canceled due to new tasking."
 msgstr "Annulée en raison de la création d’une nouvelle tâche."
+
+#, php-format
+msgid "Canceled tasks: %d. Review the form and submit it again."
+msgstr ""
 
 msgid "Cannot Run"
 msgstr "Exécution impossible"
@@ -6554,6 +6571,10 @@ msgstr ""
 #, fuzzy
 msgid "Confirm new pin"
 msgstr "Action d'alimentation inconnue"
+
+#, fuzzy
+msgid "Confirm one exact task to cancel."
+msgstr "L'hôte n'a aucune tâche active à annuler."
 
 #, fuzzy
 msgid "Confirm pin"
@@ -13677,6 +13698,14 @@ msgstr "Laisser vide sauf si ce nœud est son propre serveur FOG"
 msgid "Leave it out when the web UI uses a public or corporate certificate the host already trusts."
 msgstr "Omettez cette option lorsque l'interface utilisateur Web utilise un certificat public ou d'entreprise auquel l'hôte fait déjà confiance."
 
+#, fuzzy
+msgid "Leave out all busy hosts"
+msgstr "Activer sur tous les hôtes"
+
+#, fuzzy
+msgid "Leave selected hosts out"
+msgstr "Hôtes sélectionnés et approuvés !"
+
 msgid "Leave them out"
 msgstr ""
 
@@ -17416,6 +17445,9 @@ msgstr "Cet élément ne fait pas partie des lignes actives de cet hôte."
 msgid "Other storage nodes are not shown"
 msgstr "L’approbation n’a pas pu être enregistrée."
 
+msgid "Other tasks that you cannot see are also in the way."
+msgstr ""
+
 msgid "Outbound webhooks: endpoints that FOG sends signed task events to, and their deliveries."
 msgstr ""
 
@@ -19196,6 +19228,9 @@ msgstr ""
 msgid "Remove the selected rules? Hosts keep their model until the rules run again."
 msgstr ""
 
+msgid "Remove this queued computer from its multicast session? The session can end if this is its last participant."
+msgstr ""
+
 #, fuzzy
 msgid "Remove {0} selected"
 msgstr "Supprimer la sélection"
@@ -19428,6 +19463,10 @@ msgstr "Demandé"
 
 #, fuzzy
 msgid "Requested By"
+msgstr "Demandé"
+
+#, fuzzy
+msgid "Requested task"
 msgstr "Demandé"
 
 msgid "Requested, awaiting a pull"
@@ -19720,6 +19759,10 @@ msgstr "Déploiement d'imprimantes"
 
 msgid "Retry incomplete hosts"
 msgstr ""
+
+#, fuzzy
+msgid "Retry task creation"
+msgstr "Enregistrement de l'hôte"
 
 msgid "Retry? FOG deletes the files that are still in the folders confirmed at the start, also files that came back."
 msgstr ""
@@ -20875,8 +20918,20 @@ msgid "Select the secret and copy it by hand."
 msgstr ""
 
 #, fuzzy
+msgid "Select the task to cancel it."
+msgstr "Tâches sélectionnées annulées !"
+
+#, fuzzy
+msgid "Select the tasks to cancel, or the hosts to leave out."
+msgstr "Aucune tâche active à annuler pour ce groupe"
+
+#, fuzzy
 msgid "Select two or more hosts"
 msgstr "Échec de la suppression des hôtes"
+
+#, fuzzy
+msgid "Select valid host IDs."
+msgstr "Imprimante"
 
 msgid "Selectable on"
 msgstr "Sélectionnable sur"
@@ -20898,6 +20953,12 @@ msgstr "Racine supprimée"
 
 msgid "Selected tasks canceled!"
 msgstr "Tâches sélectionnées annulées !"
+
+msgid "Selecting group hosts requires reportTaskConflicts."
+msgstr ""
+
+msgid "Selection updated. Review the form and submit it again."
+msgstr ""
 
 msgid "Self-signed"
 msgstr "Auto-signé"
@@ -20933,6 +20994,9 @@ msgstr "Aucun nœud de stockage valide trouvé"
 #, fuzzy
 msgid "Send automaticStoragePool or storagePoolId, not both."
 msgstr "Aucun nœud de stockage valide trouvé"
+
+msgid "Send conflicts or reportTaskConflicts, not both."
+msgstr ""
 
 msgid "Send one of these fields: imageId, multicastSessionId."
 msgstr ""
@@ -23056,6 +23120,10 @@ msgstr "Échec de l'annulation de la tâche"
 msgid "Task Cancel Success"
 msgstr "Annulation de la tâche réussie"
 
+#, fuzzy
+msgid "Task Conflict"
+msgstr "Confirmer"
+
 msgid "Task History"
 msgstr "Historique des tâches"
 
@@ -23209,6 +23277,10 @@ msgstr "La tâche n'est pas active et ne peut pas être annulée."
 msgid "Task not created as there are no associated Tasks"
 msgstr "La tâche n'a pas été créée car il n'y a aucune tâche associée."
 
+#, fuzzy
+msgid "Task not found"
+msgstr "Utilisateur introuvable"
+
 msgid "Task sent to"
 msgstr "Tâche envoyée à"
 
@@ -23250,6 +23322,10 @@ msgid "Tasking created for %d host"
 msgid_plural "Tasking created for %d hosts"
 msgstr[0] "Tâche créée pour %d hôte"
 msgstr[1] "Tâche créée pour %d hôtes"
+
+#, fuzzy
+msgid "Tasking created for the hosts that were free"
+msgstr "Tâche créée pour %d hôte"
 
 msgid "Tasks"
 msgstr "les tâches"
@@ -27352,6 +27428,9 @@ msgstr "Le corps de la requête est invalide."
 msgid "The request was refused"
 msgstr "Le certificat a été refusé."
 
+msgid "The requested task conflicts with existing work."
+msgstr ""
+
 #, fuzzy
 msgid "The requesting user was disabled or deleted."
 msgstr "Le site sélectionné n'existe plus."
@@ -27659,6 +27738,10 @@ msgstr "L'archive contient un lien."
 #, fuzzy
 msgid "The selected host is outside the visible export or destination scope."
 msgstr "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
+
+#, fuzzy
+msgid "The selected hosts are unavailable. Review the selection and try again."
+msgstr "La clé du client FOG a changé depuis le chargement de cette page. Veuillez recharger la page et vérifier à nouveau."
 
 #, fuzzy
 msgid "The selected items are removed for good. This cannot be undone."
@@ -28730,6 +28813,10 @@ msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 msgid "The task cannot run there, because the computer does not start FOS. Use the boot menu or the USB stick. For HTTPS netboot with a private CA, only the USB stick works, and only when this server has the folder %s. See \"HTTPS netboot with a certificate from a private CA\" below."
 msgstr ""
 
+#, fuzzy
+msgid "The task changed. Refresh its details and confirm again."
+msgstr "La clé du client FOG a changé depuis le chargement de cette page. Veuillez recharger la page et vérifier à nouveau."
+
 msgid "The task does not start: the FOG server could not read its database. This computer tries again at its next network boot."
 msgstr ""
 
@@ -29362,6 +29449,12 @@ msgstr ""
 #, fuzzy
 msgid "This computer has already joined the multicast session."
 msgstr "Échec de la création de la tâche multicast"
+
+msgid "This computer is being imaged. Its disk may be unusable if the task is canceled."
+msgstr ""
+
+msgid "This computer is capturing an image. Stopping now can leave the capture incomplete."
+msgstr ""
 
 msgid "This computer is reserved for firmware maintenance. Register it when the reservation ends."
 msgstr ""
@@ -30431,6 +30524,9 @@ msgstr ""
 msgid "This software package is unavailable or disabled."
 msgstr "Le signataire est indisponible ; rien n'a changé."
 
+msgid "This stops this computer’s multicast task. Its disk may be unusable. The session can end if this is its last participant."
+msgstr ""
+
 msgid "This storage group has more than one master node. FOG does not know which one has the newest files. So it copies an image or a snapin only to a node that has none, and replaces nothing. Keep only one master node. First make sure that it has the newest copy of each image and snapin, because the other nodes get their files from it. The replication log names the items that differ."
 msgstr ""
 
@@ -30520,6 +30616,9 @@ msgstr ""
 msgid "This task deploys one edition of a WIM file. Its type cannot change to %s."
 msgstr ""
 
+msgid "This task involves firmware. Canceling cannot undo or safely interrupt firmware writes already in progress."
+msgstr ""
+
 msgid "This task is a Partclone image; it boots FOS, not WinPE."
 msgstr ""
 
@@ -30533,6 +30632,9 @@ msgstr "Cette session a déjà démarré."
 #, fuzzy
 msgid "This task is not waiting to start."
 msgstr "Ce module ne comporte aucun paramètre à configurer."
+
+msgid "This task may already be running. Cancel it?"
+msgstr ""
 
 msgid "This tells the client to force reboots for host name changing and AD Joining."
 msgstr "Cela indique au client de forcer les redémarrages pour le changement de nom d'hôte et l'intégration à Active Directory."
@@ -36734,9 +36836,6 @@ msgstr "%s est marqué pour conservation. Désactivez d’abord cette protection
 #, fuzzy
 #~ msgid "User Site Updated!"
 #~ msgstr "Service de mise à jour!"
-
-#~ msgid "User not found"
-#~ msgstr "Utilisateur introuvable"
 
 #, fuzzy
 #~ msgid "WIM (WinPE imaging unavailable)"

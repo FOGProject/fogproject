@@ -720,6 +720,12 @@ class Idempotency extends FOGBase
         self::$_row = null;
         try {
             $pdo = self::$DB->link();
+            // These answers contain a current, caller-scoped task snapshot.
+            // Recompute it on a later request with the same key.
+            if (409 === (int)$status && 'task.active_conflict' === (json_decode((string)$body, true)['code'] ?? null)) {
+                self::_forget($id);
+                return;
+            }
             $refusals = [
                 HTTPResponseCodes::HTTP_UNAUTHORIZED,
                 HTTPResponseCodes::HTTP_FORBIDDEN,

@@ -1617,6 +1617,7 @@ $.taskFormFailed = function(jqXHR, taskName) {
 //      None, at each open: Create goes off, and the last form's handler with it.
 $.setTaskingSend = function(handler) {
   var sendBtn = $('#tasking-send').off('click.fogTaskingSend');
+  $.resetTaskRetry(sendBtn);
   if (handler) {
     sendBtn.on('click.fogTaskingSend', handler);
   }
@@ -1699,6 +1700,235 @@ $(document).off('change.scopeMatrix').on(
       .not('[data-locked]').prop('checked', this.checked);
   }
 );
+// The dialog for a new task that is refused over tasks in the way (#4015).
+// The task form stays open under it. Nothing here creates a task, except the
+// choices for all busy hosts that opts.resubmit() sends.
+//
+// xhr    the error $.apiCall passed to its callback.
+// form   the task form.
+// submit the button that posts it. It reads "Retry task creation" until
+//        $.resetTaskRetry().
+// opts   selectHosts(ids, note): optional, keeps these hosts in the form. The
+//        note says how many, and comes only after a choice of the user.
+//        resubmit(choice): optional. Posts again with `conflicts` set to
+//        'exclude' or 'replace'. The server says which of the two it takes.
+//
+// Returns false when xhr is not that refusal. Host and task names are admin
+// data: they only ever go in with .text().
+$.taskConflictActions = function(xhr, form, submit, opts) {
+  var problem = xhr && xhr.responseJSON;
+  if (!problem || xhr.status !== 409 || problem.code !== 'task.active_conflict') {
+    return false;
+  }
+  opts = opts || {};
+  var labels = problem.labels,
+    conflicts = problem.conflicts || [],
+    hosts = problem.targetHostIds || [],
+    canLeaveOut = !!opts.selectHosts && hosts.length > 0 && conflicts.length > 0,
+    canCancel = conflicts.some(function(c) { return c.actions.cancel; }),
+    canExcludeAll = !!opts.resubmit && !!problem.canExcludeAll,
+    canReplaceAll = !!opts.resubmit && !!problem.canReplaceAll;
+  if (submit.data('fogTaskLabel') === undefined) {
+    submit.data('fogTaskLabel', submit.text());
+  }
+  submit.text(labels.retry);
+  if (canLeaveOut) {
+    opts.selectHosts(hosts);
+  }
+  // With nothing to show or to choose, the message of the refusal is enough.
+  if (!conflicts.length && !canExcludeAll) {
+    return true;
+  }
+  var modal = $(
+    '<div class="modal fade" id="task-blocked-modal" tabindex="-1" aria-labelledby="task-blocked-title">'
+      + '<div class="modal-dialog modal-lg"><div class="modal-content">'
+      + '<div class="modal-header"><h4 class="modal-title" id="task-blocked-title"></h4></div>'
+      + '<div class="modal-body"></div><div class="modal-footer"></div>'
+      + '</div></div></div>'
+  ).appendTo('body');
+  modal.find('.modal-title').text(problem.title);
+  var body = modal.find('.modal-body'),
+    footer = modal.find('.modal-footer'),
+    list = $('<table id="task-blocked-table" class="display table table-bordered table-striped" data-fog-list>'),
+    actions = $('<div class="btn-actionbox clearfix">').attr('data-select-hint', labels.selectFirst),
+    busy = false,
+    rowActions;
+  function button(id, css, text, parent, click) {
+    return $('<button type="button">').attr('id', id).addClass('btn ' + css).text(text)
+      .appendTo(parent).on('click', click);
+  }
+  function selectHosts(ids) {
+    opts.selectHosts(ids, labels.kept.replace('%d', ids.length));
+    $.notifyFromAPI({title: problem.title, msg: labels.selection});
+    $.hideModal(modal);
+  }
+  $('<p>').text(problem.error).appendTo(body);
+  if (problem.requestedTask) {
+    $('<p>').text(labels.requested + ': ' + problem.requestedTask.typeLabel).appendTo(body);
+  }
+  if (problem.otherConflicts || !conflicts.length) {
+    $('<p id="task-blocked-others">').text(labels.others).appendTo(body);
+  }
+  function selected() {
+    return $.fn.dataTable.isDataTable(list)
+      ? list.DataTable().rows({selected: true, search: 'applied'}).nodes().toArray() : [];
+  }
+  function conflictOf(tr) {
+    return $(tr).data('conflict');
+  }
+  function keptHosts() {
+    var out = selected().map(function(tr) { return conflictOf(tr).host.id; });
+    return hosts.filter(function(id) { return out.indexOf(id) === -1; });
+  }
+  function setBusy(on) {
+    busy = on;
+    actions.add(footer).children('button').not('#task-blocked-cancel,#task-blocked-leave-out').prop('disabled', on);
+    rowActions.sync();
+  }
+  function cancelSelected() {
+    var rows = selected();
+    if (!window.confirm(rows.map(function(tr) {
+      var c = conflictOf(tr);
+      return c.host.name + ' · #' + c.existingTask.id + '\n' + c.actions.cancelWarning;
+    }).join('\n\n'))) {
+      return;
+    }
+    setBusy(true);
+    // One request for each task: a confirmation covers one task only.
+    $.postForRows({
+      url: '../management/index.php?node=task&sub=active',
+      rows: rows,
+      body: function(tr) {
+        return {
+          tasks: [conflictOf(tr).existingTask.id],
+          cancelconfirm: 1,
+          cancelConfirmation: conflictOf(tr).actions.cancelConfirmation
+        };
+      },
+      texts: $('#task-blocked-cancel', actions),
+      name: function(tr) {
+        return conflictOf(tr).host.name;
+      },
+      each: function(tr, reason) {
+        if (reason === '') {
+          list.DataTable().row(tr).remove().draw(false);
+        }
+      },
+      done: function(refused) {
+        // A refused task changed, so the list is old. A retry shows a new one.
+        if (refused.length || !list.DataTable().rows().count()) {
+          $.hideModal(modal);
+          return;
+        }
+        setBusy(false);
+        // The button that had the focus is off now. Without this, Esc is lost.
+        modal.trigger('focus');
+      }
+    });
+  }
+  if (conflicts.length) {
+    if (canCancel || canLeaveOut) {
+      $('<p>').text(canLeaveOut ? labels.pick : labels.pickCancel).appendTo(body);
+      list.attr('data-fog-select', '');
+    }
+    var head = $('<tr>').appendTo($('<thead>').appendTo(list)),
+      rows = $('<tbody>').appendTo(list);
+    [labels.host, labels.task, labels.type, labels.state, labels.created].forEach(function(text) {
+      $('<th>').text(text).appendTo(head);
+    });
+    conflicts.forEach(function(conflict) {
+      var task = conflict.existingTask;
+      $('<tr>').data('conflict', conflict).append(
+        $('<td>').text(conflict.host.name),
+        $('<td>').attr({'data-order': task.id, 'data-search': '#' + task.id}).append(
+          $('<a target="_blank" rel="noopener">').attr(
+            'href', '../management/index.php?node=task&sub=active&taskId=' + encodeURIComponent(task.id)
+          ).text('#' + task.id)
+        ),
+        $('<td>').text(task.typeLabel),
+        $('<td>').text(task.stateLabel),
+        $('<td>').attr('data-order', task.createdAt || '')
+          .text(task.createdAt ? new Date(task.createdAt).toLocaleString() : '')
+      ).appendTo(rows);
+    });
+    list.appendTo(body);
+  }
+  actions.appendTo(body);
+  var rowButtons = [];
+  if (canCancel) {
+    rowButtons.push({
+      button: button('task-blocked-cancel', 'btn-danger float-start', labels.cancel, actions, cancelSelected).attr({
+        'data-run-title': labels.cancel,
+        'data-run-done': labels.canceled,
+        'data-no-answer': labels.noAnswer
+      }),
+      takes: function(tr) { return conflictOf(tr).actions.cancel; }
+    });
+  }
+  if (canReplaceAll) {
+    button('task-blocked-replace-all', 'btn-warning float-start', labels.replaceAll, actions, function() {
+      opts.resubmit('replace');
+      $.hideModal(modal);
+    });
+  }
+  if (canLeaveOut) {
+    rowButtons.push({
+      button: button('task-blocked-leave-out', 'btn-secondary float-start', labels.leaveOut, actions, function() {
+        selectHosts(keptHosts());
+      }),
+      takes: function() { return keptHosts().length > 0; },
+      hint: labels.onlyHosts
+    });
+  }
+  button('task-blocked-close', 'btn-outline-secondary float-start', labels.close, footer, function() {
+    $.hideModal(modal);
+  });
+  if (canExcludeAll) {
+    button('task-blocked-exclude-all', 'btn-primary float-end', labels.excludeAll, footer, function() {
+      opts.resubmit('exclude');
+      $.hideModal(modal);
+    });
+  } else if (canLeaveOut) {
+    var free = hosts.filter(function(id) {
+      return !conflicts.some(function(c) { return c.host.id === id; });
+    });
+    button('task-blocked-exclude-all', 'btn-primary float-end', labels.excludeAll, footer, function() {
+      selectHosts(free);
+    }).prop('disabled', !free.length);
+  }
+  fogStartLists(body);
+  rowActions = $.registerRowActions(list, rowButtons, function() {
+    return busy;
+  });
+  // It opens above the task modal, as $.groupTaskConflicts() does.
+  modal.on('show.bs.modal', function() {
+    modal.css('z-index', 1065);
+  }).on('shown.bs.modal', function() {
+    $('.modal-backdrop').last().css('z-index', 1060);
+    // The columns got their widths while the dialog was hidden.
+    if ($.fn.dataTable.isDataTable(list)) {
+      list.DataTable().columns.adjust();
+    }
+  }).one('hidden.bs.modal', function() {
+    $.restoreModalBelow(modal);
+    if ($.fn.dataTable.isDataTable(list)) {
+      list.DataTable().destroy();
+    }
+    modal.remove();
+    if (form.is(':visible')) {
+      submit.trigger('focus');
+    }
+  }).modal('show');
+  return true;
+};
+// Gives the button of a task form its own text back. For a form that closes
+// and for the next form that loads.
+$.resetTaskRetry = function(submit) {
+  if (submit.data('fogTaskLabel') !== undefined) {
+    submit.text(submit.data('fogTaskLabel')).removeData('fogTaskLabel');
+  }
+};
+
 // A group task skips member hosts that already hold an active task. The
 // server answers such a post with 409 and the list of those hosts (#2213);
 // this shows the list and lets the admin choose.
@@ -2212,6 +2442,7 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
         // END: Hide modal loading
 
         var groupDeployForm = '#group-deploy-form';
+        $('<input type="hidden" name="reportTaskConflicts" value="1">').appendTo(groupDeployForm);
         if (groupIDs) {
           $('<input type="hidden" name="groupIDs">').val(groupIDs)
             .appendTo($(groupDeployForm));
@@ -2219,6 +2450,11 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
         $.bindMulticastGeneration($(groupDeployForm));
         Common.iCheck('#task-form-holder input');
         $.wireTaskSchedule($(groupDeployForm));
+        // The hosts kept in the conflict dialog are for a task that starts
+        // now. A schedule runs on the whole group.
+        $(groupDeployForm).on('change', 'input[name="scheduleType"]', function() {
+          $('input[name="targetHostIds"],#task-kept-hosts', $(groupDeployForm)).remove();
+        });
 
         $.setTaskingSend(function(e) {
           e.stopImmediatePropagation();
@@ -2255,10 +2491,22 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
           var send = function() {
             $(groupDeployForm).processForm(function(err) {
               if (err) {
-                if ($.groupTaskConflicts(err, function(choice) {
-                  answer('conflicts', choice);
-                  send();
-                }, clearAnswers)) {
+                if ($.taskConflictActions(err, $(groupDeployForm), $('#tasking-send'), {
+                  selectHosts: function(ids, note) {
+                    answer('targetHostIds', JSON.stringify(ids));
+                    if (note) {
+                      // The form says that every host gets the task.
+                      $('#task-kept-hosts').remove();
+                      $('<div class="alert alert-info" id="task-kept-hosts">').text(note)
+                        .prependTo(groupDeployForm);
+                    }
+                  },
+                  resubmit: function(choice) {
+                    answer('conflicts', choice);
+                    send();
+                  }
+                })) {
+                  clearAnswers();
                   return;
                 }
                 if ($.groupTaskSplit(err, function() {
@@ -2289,6 +2537,7 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
         taskModal.off('hide.bs.modal.fogGroupTaskForm').on('hide.bs.modal.fogGroupTaskForm', function(e) {
           $(groupDeployForm).remove();
           $('#task-form-holder').empty();
+          $.resetTaskRetry($('#tasking-send'));
         });
       },
       error: function(jqXHR, textStatus, errorThrown) {
