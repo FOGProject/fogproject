@@ -361,14 +361,34 @@ foreach ($two as $case => [$typeID, $before, $answer, $after, $others]) {
             $fresh([83 => ['taskHostID' => 2] + $tasks[83], 85 => $tasks[84]] + $tasks);
             $quiet("$what, but 83 is of another host", $case, ['taskid' => '83'], REFUSED, 'progress' === $case ? null : 'none');
         }
-        // No number: the first one by name, as before.
+        // The compatibility lookup still finds the first named row. A deploy
+        // cannot start that row if the shared order selects another task.
         $fresh([
             83 => ['taskStateID' => $before, 'taskTypeID' => $typeID, 'taskName' => 'z'],
             84 => ['taskStateID' => $before, 'taskTypeID' => $typeID, 'taskName' => 'm']
         ]);
         $waiting = $row(83);
-        $send($case);
+        $otherWaiting = $row(84);
+        $got = $send($case);
         $t->check("$case, two active tasks, no taskid: 83 does not change", $waiting === $row(83));
+        if ('checkin of a deploy' === $case) {
+            $t->check(
+                "$case, no taskid: a non-selected compatibility lookup waits without mutating 84" . $seen($got),
+                0 === strpos($got['body'], '##@WAIT ') && null === $got['task'] && $otherWaiting === $row(84)
+            );
+            $got = $send($case, ['taskid' => '84']);
+            $t->check(
+                "$case, explicitly naming a non-selected deploy does not start it" . $seen($got),
+                0 === strpos($got['body'], '##@WAIT ') && null === $got['task'] && $otherWaiting === $row(84)
+            );
+            $got = $send($case, ['taskid' => '83']);
+            $t->check(
+                "$case, the selected handoff starts by its exact ID" . $seen($got),
+                $answer === $got['body'] && $after == array_intersect_key($row(83), $after)
+                && $otherWaiting === $row(84)
+            );
+            continue;
+        }
         $t->check(
             "$case, two active tasks, no taskid: it works on the first one",
             $after == array_intersect_key($row(84), $after)

@@ -1968,6 +1968,7 @@ class Group extends FOGController
         ?int $archiveGeneration = null
     ) {
         $targets = $this->targetHostIDs();
+        $leftOutHostIDs = [];
         $args = [
             $TaskType, $taskName, $shutdown, $debug, $deploySnapins, $isGroupTask, $username,
             $passreset, $sessionjoin, $wol, $bypassbitlocker, $snapinAbortOnFailure,

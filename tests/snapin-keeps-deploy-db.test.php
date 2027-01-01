@@ -1,10 +1,11 @@
 <?php
 /**
- * A Single Snapin task on a host with another task leaves that task alone.
+ * A Single Snapin submission on a host with another task leaves that task alone.
  *
  * Host::createImagePackage() relabels a queued Single Snapin task when a
  * second snapin is added. It did that to every task of the host, so a queued
  * Deploy became an All Snapins task and the host never got its image (#3524).
+ * An imaging task and later submissions now have separate job ownership (#4596).
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  *
@@ -56,7 +57,10 @@ $run = static function ($uri, $type, $state) use ($pdo, $db) {
         implode(',', $pdo->query("SELECT CONCAT(`taskTypeID`, ':', `taskStateID`) FROM `tasks` ORDER BY `taskID`")->fetchAll(\PDO::FETCH_COLUMN)),
         implode(',', $pdo->query('SELECT `stSnapinID` FROM `snapinTasks` WHERE `stState` = 1 ORDER BY `stID`')->fetchAll(\PDO::FETCH_COLUMN)),
         (int)$pdo->query('SELECT COUNT(*) FROM `snapinJobs`')->fetchColumn(),
-        implode(' | ', $seen)
+        implode(' | ', $seen),
+        $pdo->query(
+            'SELECT `taskTypeID` FROM `snapinJobs` JOIN `tasks` ON `sjTaskID` = `taskID` ORDER BY `sjID`'
+        )->fetchAll(\PDO::FETCH_COLUMN)
     ];
 };
 foreach (['/fog/host/1/task', '/fog/api/v1/host/1/task'] as $uri) {
@@ -66,15 +70,22 @@ foreach (['/fog/host/1/task', '/fog/api/v1/host/1/task'] as $uri) {
         'a queued Capture' => [2, 1],
         'a queued Inventory' => [10, 1]
     ] as $name => list($type, $state)) {
-        list($tasks, $snapins, $jobs, $seen) = $run($uri, $type, $state);
+        list($tasks, $snapins, $jobs, $seen, $parents) = $run($uri, $type, $state);
+        $imaging = in_array($type, [1, 2], true);
         $t->check(
             "$uri: $name stays as it is, got $tasks ($seen)",
-            "$type:$state" === $tasks
+            ($imaging ? "$type:$state,13:1,13:1" : "$type:$state") === $tasks
         );
         $t->check(
-            "$uri: beside $name both snapins are queued in one job, got $snapins in $jobs ($seen)",
-            '6,7' === $snapins && 1 === $jobs
+            "$uri: beside $name both snapins stay queued, got $snapins in $jobs jobs ($seen)",
+            '6,7' === $snapins && ($imaging ? 2 : 1) === $jobs
         );
+        if ($imaging) {
+            $t->check(
+                "$uri: each later job belongs to its snapin task, beside $name",
+                [13, 13] === array_map('intval', $parents)
+            );
+        }
     }
     // The relabeling itself stays: one snapin is a Single Snapin task, a
     // second one makes it All Snapins.
