@@ -1487,7 +1487,7 @@ class Host extends FOGController
     public static function assertNoQueuedSnapinsForCapture(array $hostIDs)
     {
         if (count(self::queuedSnapinHosts($hostIDs)) > 0) {
-            throw new \Exception(
+            throw new DeployRefused(
                 _('Host has queued snapins. Let them finish, or cancel them, before a capture.')
             );
         }
@@ -1811,7 +1811,7 @@ class Host extends FOGController
             $StorageGroup = $Image->getStorageGroup();
         }
         if (!$StorageGroup->isValid()) {
-            throw new \Exception(_('The image storage group assigned is not valid'));
+            throw new DeployRefused(_('The image storage group assigned is not valid'));
         }
         if ($hookGroup && !$isCapture) {
             $inGroup = Route::getIds(
@@ -1822,7 +1822,7 @@ class Host extends FOGController
                 ]
             );
             if (count($inGroup ?: []) < 1) {
-                throw new \Exception(
+                throw new DeployRefused(
                     DeployPolicy::scopedText(
                         sprintf(
                             '%s: %s -> %s',
@@ -1842,9 +1842,9 @@ class Host extends FOGController
         if ($masterNode) {
             // The group's master serves the session, whichever node the hook
             // named. The message is the one the group deploy always gave.
-            $StorageNode = $StorageGroup->getMasterStorageNode();
+            $StorageNode = StorageGroup::masterNodeForTask($StorageGroup);
             if (!$StorageNode->isValid()) {
-                throw new \Exception(_('Unable to find master Storage Node'));
+                throw new DeployRefused(_('Unable to find master Storage Node'));
             }
             // Under Require Verified the session's master needs a verified
             // copy (#2429); the sender reads the image from it.
