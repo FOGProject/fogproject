@@ -180,6 +180,7 @@ class Authorization extends FOGBase
         // the `inventory` node onto `host`. Same reasoning (ADR 0030
         // decision 4).
         'hardware_report' => 'host',
+        'hardware_compliance' => 'host.view',
         // Installed Software reads `hostSoftware` (design 0006), which is
         // host data -- the same table the host's own Installed Software tab
         // reads, gated on host.view. Same reasoning.

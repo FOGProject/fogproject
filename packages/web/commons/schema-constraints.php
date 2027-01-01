@@ -778,4 +778,11 @@ return [
     // move. The table is new, so there is nothing to sweep.
     ['child' => 'imageMoveJobs', 'column' => 'imjImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 45],
     ['child' => 'imageMoveJobs', 'column' => 'imjNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 45],
+    // Compliance assignments follow native target deletion. Revisions stay
+    // with the independent profile and never reference a host observation.
+    ['child' => 'hardwareComplianceGroups', 'column' => 'hcaTargetID', 'parent' => 'groups', 'pcolumn' => 'groupID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 46],
+    ['child' => 'hardwareComplianceModels', 'column' => 'hcaTargetID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 46],
+    ['child' => 'hardwareComplianceGroups', 'column' => 'hcaProfileID', 'parent' => 'hardwareComplianceProfiles', 'pcolumn' => 'hcpID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 46],
+    ['child' => 'hardwareComplianceModels', 'column' => 'hcaProfileID', 'parent' => 'hardwareComplianceProfiles', 'pcolumn' => 'hcpID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 46],
+    ['child' => 'hardwareComplianceRevisions', 'column' => 'hcrProfileID', 'parent' => 'hardwareComplianceProfiles', 'pcolumn' => 'hcpID', 'class' => 'satellite', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 46],
 ];

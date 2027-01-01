@@ -601,6 +601,37 @@ return [
                 'gswaState' => 'varchar(8) DEFAULT NULL',
             ],
         ],
+        'hardwareComplianceGroups' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareComplianceGroups` ( `hcaTargetID` int(11) NOT NULL, `hcaProfileID` int(11) NOT NULL, PRIMARY KEY (`hcaTargetID`,`hcaProfileID`), KEY `hcaProfileID` (`hcaProfileID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'hcaTargetID' => 'int(11) NOT NULL',
+                'hcaProfileID' => 'int(11) NOT NULL',
+            ],
+        ],
+        'hardwareComplianceModels' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareComplianceModels` ( `hcaTargetID` int(11) NOT NULL, `hcaProfileID` int(11) NOT NULL, PRIMARY KEY (`hcaTargetID`,`hcaProfileID`), KEY `hcaProfileID` (`hcaProfileID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'hcaTargetID' => 'int(11) NOT NULL',
+                'hcaProfileID' => 'int(11) NOT NULL',
+            ],
+        ],
+        'hardwareComplianceProfiles' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareComplianceProfiles` ( `hcpID` int(11) NOT NULL AUTO_INCREMENT, `hcpName` varchar(180) NOT NULL, `hcpRevision` int(11) NOT NULL, PRIMARY KEY (`hcpID`), UNIQUE KEY `hcpName` (`hcpName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'hcpID' => 'int(11) NOT NULL',
+                'hcpName' => 'varchar(180) NOT NULL',
+                'hcpRevision' => 'int(11) NOT NULL',
+            ],
+        ],
+        'hardwareComplianceRevisions' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareComplianceRevisions` ( `hcrProfileID` int(11) NOT NULL, `hcrRevision` int(11) NOT NULL, `hcrRules` longtext NOT NULL, `hcrCreated` datetime NOT NULL, PRIMARY KEY (`hcrProfileID`,`hcrRevision`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'hcrProfileID' => 'int(11) NOT NULL',
+                'hcrRevision' => 'int(11) NOT NULL',
+                'hcrRules' => 'longtext NOT NULL',
+                'hcrCreated' => 'datetime NOT NULL',
+            ],
+        ],
         'hardwareManufacturerAliases' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `hardwareManufacturerAliases` ( `hwaID` int(11) NOT NULL AUTO_INCREMENT, `hwaManufacturerID` int(11) NOT NULL, `hwaAlias` varchar(250) NOT NULL, PRIMARY KEY (`hwaID`), UNIQUE KEY `hwaAlias` (`hwaAlias`), KEY `hwaManufacturerID` (`hwaManufacturerID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
