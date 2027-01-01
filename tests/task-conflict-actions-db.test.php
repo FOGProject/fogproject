@@ -331,6 +331,15 @@ $t->check("a deploy of a group is refused over a task that the group would skip 
 [$status] = $post('/hosts/2/tasks', $of(1));
 $t->check("a deploy of one host takes the place of that task, as today ($status)", 201 === $status && 5 === $state(32));
 $db->exec('DELETE FROM tasks');
+$task(35, 2, 10, 3);
+[$status, $answer] = $post('/hosts/2/tasks', $of(1));
+$t->check("but not the place of a task that runs in FOS, and the answer names it ($status) " . json_encode($answer), 409 === $status
+    && 35 === ($answer['conflicts'][0]['existingTask']['id'] ?? null) && 3 === $state(35) && 1 === $taskCount());
+$db->exec('DELETE FROM tasks');
+$task(36, 2, 12, 3);
+[$status] = $post('/hosts/2/tasks', $of(1));
+$t->check("a running snapin task does not count as one ($status)", 201 === $status && 5 === $state(36));
+$db->exec('DELETE FROM tasks');
 $task(33, 2, 12);
 [$status] = $post('/hosts/2/tasks', $of(1));
 $t->check("a deploy cancels a queued snapin task of its host, as today ($status)", 201 === $status && 5 === $state(33));

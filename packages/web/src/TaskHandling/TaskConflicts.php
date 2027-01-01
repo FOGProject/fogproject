@@ -36,7 +36,8 @@ final class TaskConflicts extends FOGBase
      * create would refuse or skip one of them over a task in the way.
      *
      * The rule is the native one. A single host is refused over an imaging
-     * task only: a deploy cancels its queued snapin task, as always. A group
+     * task, and over a task that runs in FOS now, such as a wipe (#4696). A
+     * deploy cancels its queued snapin task, as always. A group
      * skips a host by Group::activeTaskFilter(). A type that is not imaging
      * runs beside any task (#3583, #3524), so nothing is checked for it.
      *
@@ -101,6 +102,9 @@ final class TaskConflicts extends FOGBase
         // task counts, so that the dialog never misses the one that images the disk.
         $tasks = Group::activeTasks($hostIds, $isGroup ? (array)$type->initIDs : []);
         $ids = self::positiveIntIds(array_column($tasks, 'id'));
+        if (!$isGroup) {
+            $ids = array_values(array_unique(array_merge($ids, Host::runningFosTaskIDs($hostIds))));
+        }
         return $ids ? self::rows('taskID IN (' . implode(',', $ids) . ')') : [];
     }
 
