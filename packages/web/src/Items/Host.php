@@ -2067,6 +2067,36 @@ class Host extends FOGController
         );
     }
     /**
+     * The task that runs on this host in FOS now (#4696).
+     *
+     * A cancel does not stop it: the computer goes on with the wipe or the
+     * firmware update. Every active task is read, because the running one can
+     * be the second one. A checked-in task still waits, for example for the
+     * firmware window. A snapin task and a Wake-up do not run in FOS.
+     *
+     * @return Task|null
+     */
+    private function _runningFosTask(): ?Task
+    {
+        // Not activeTaskIDs(): a `type` in the request narrows that list.
+        $ids = (array)Route::getIds(
+            'task',
+            [
+                'hostID' => $this->get('id'),
+                'stateID' => self::getProgressState()
+            ]
+        );
+        foreach ($ids as $id) {
+            $Task = new Task($id);
+            if (!$Task->isSnapinTasking()
+                && TaskType::WAKE_UP !== (int)$Task->get('typeID')
+            ) {
+                return $Task;
+            }
+        }
+        return null;
+    }
+    /**
      * Loads the optimal storage node
      *
      * @return void
@@ -3065,7 +3095,12 @@ class Host extends FOGController
                     );
                 }
             }
+            // A task running in FOS cannot be replaced (#4696).
+            if ($TaskType->isImagingTask && ($running = $this->_runningFosTask())) {
+                throw new DeployRefused(self::activeTaskMessage($running));
+            }
             $activeImaging = new Task();
+            $staleTask = null;
             if ($TaskType->isImagingTask || $TaskType->isSnapinTasking) {
                 foreach (TaskOrder::liveTasks($this) as $active) {
                     if ($active->isDeploy() || $active->isCapture()) {
@@ -3077,6 +3112,13 @@ class Host extends FOGController
             if ($TaskType->isImagingTask) {
                 if ($activeImaging->isValid()) {
                     throw new DeployRefused(self::activeTaskMessage($activeImaging));
+                }
+                // Preserve native replacement of other waiting task types.
+                // Earlier snapins are handled by the queued-only cancel below.
+                if ($Task->isValid() && !$Task->isSnapinTasking()
+                    && !$Task->getTaskType()->isImagingTask()
+                ) {
+                    $staleTask = $Task;
                 }
                 $Task = new Task();
             }
@@ -3614,10 +3656,21 @@ class Host extends FOGController
             // above (InTask, image, storage node, multicast session) must not
             // have canceled anything.
             $cancelPrior = function () use (
+                $staleTask,
                 $TaskType,
                 $cancelSnapins,
                 &$serverFault
             ): void {
+                if ($staleTask) {
+                    // A task can start while imaging admission is checked (#4696).
+                    if ($running = $this->_runningFosTask()) {
+                        throw new DeployRefused(self::activeTaskMessage($running));
+                    }
+                    if (!$staleTask->cancel()) {
+                        $serverFault = true;
+                        throw new ServerFault(_('Unable to update task'));
+                    }
+                }
                 if ($TaskType->isDeploy || ($TaskType->isCapture && $cancelSnapins)) {
                     self::cancelQueuedSnapins([(int)$this->get('id')], $serverFault);
                     $this->set('snapinjob', new SnapinJob());

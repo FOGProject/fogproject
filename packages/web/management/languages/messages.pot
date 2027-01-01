@@ -6224,6 +6224,9 @@ msgstr ""
 msgid "Contains"
 msgstr ""
 
+msgid "Continue"
+msgstr ""
+
 msgid "Converged"
 msgstr ""
 
@@ -7913,6 +7916,9 @@ msgid "Effective: %1$s. The global setting is %2$s; the stricter of the two appl
 msgstr ""
 
 msgid "Either half may be sent, or both. ABSENT IS NOT EMPTY: a body with no \"shares\" key leaves the share list alone, while one carrying empty lists means \"shared with nobody\" and clears it. The whole list is replaced rather than added to: inside \"shares\", a missing users, groups or roles clears that list, so send back the ids that the GET gave to keep them. A share with a user or group outside your sites always stays, and you cannot add one. Sharing needs no permission -- it can only add one named entry to the picker of somebody you could already name -- but editing a GLOBAL filter requires savedfilter.edit."
+msgstr ""
+
+msgid "Elapsed / Left"
 msgstr ""
 
 msgid "Email"
@@ -16215,7 +16221,13 @@ msgstr ""
 msgid "Pattern"
 msgstr ""
 
+msgid "Pause"
+msgstr ""
+
 msgid "Pause Reload"
+msgstr ""
+
+msgid "Pause or continue the automatic refresh of all the task lists"
 msgstr ""
 
 msgid "Paused"
@@ -20752,6 +20764,10 @@ msgid "Storage group"
 msgstr ""
 
 #, php-format
+msgid "Storage group %d"
+msgstr ""
+
+#, php-format
 msgid "Storage group %s:"
 msgstr ""
 
@@ -23037,6 +23053,9 @@ msgstr ""
 msgid "The folder of the image cannot be moved."
 msgstr ""
 
+msgid "The folder of the image contains the folder of another image, so a capture would remove the files of that image. Change the image path to a folder of its own."
+msgstr ""
+
 msgid "The folder of the image has a link or a special file."
 msgstr ""
 
@@ -23047,6 +23066,12 @@ msgid "The folder of the image has no files in its storage pool."
 msgstr ""
 
 msgid "The folder of the image has no files, or it has a link, a special file or a name that FOG cannot move."
+msgstr ""
+
+msgid "The folder of the image is, holds or is part of the image store of a storage node, so a capture would remove files that this store needs. Change the image path to a folder of its own. Nothing was moved or deleted."
+msgstr ""
+
+msgid "The folder of the image is, or contains, the folder of another image in the image store of another storage node record of the same machine, so a capture would remove the files of that image. Change the image path to a folder of its own. Nothing was moved or deleted."
 msgstr ""
 
 msgid "The folder or the file changed after Read file. Click Read file again, then select the index."
@@ -23408,7 +23433,16 @@ msgstr ""
 msgid "The image OS does not exist."
 msgstr ""
 
+msgid "The image already has a capture task on another host. That task must end or be canceled first."
+msgstr ""
+
 msgid "The image assignment could not be saved."
+msgstr ""
+
+msgid "The image cannot be deployed now. FOG moves its files to another storage pool, and no other storage node that this deploy can use can serve it. Try again when the move is done."
+msgstr ""
+
+msgid "The image cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node that this deploy can use can serve it."
 msgstr ""
 
 msgid "The image cannot move now, or it moves already. `error` says why. Nothing changed."
@@ -23465,6 +23499,12 @@ msgstr ""
 msgid "The image has no path or no image type."
 msgstr ""
 
+msgid "The image has no verified copy in the storage group that this deploy would use (policy Require Verified)"
+msgstr ""
+
+msgid "The image has no verified copy on any storage node (policy Require Verified)"
+msgstr ""
+
 msgid "The image id as a string in a list, an empty string when the session has none. A single GET of a session that has an image replaces it with the embedded image object; the id is then in imageID."
 msgstr ""
 
@@ -23486,7 +23526,13 @@ msgstr ""
 msgid "The image is not enabled."
 msgstr ""
 
+msgid "The image is not replicated to the storage group that this task would use"
+msgstr ""
+
 msgid "The image is not verified on the master node of the storage group; the multicast session is refused (policy Require Verified)"
+msgstr ""
+
+msgid "The image is not verified on the storage node that this deploy would use; the deploy is refused (policy Require Verified)"
 msgstr ""
 
 #, php-format
@@ -23633,6 +23679,9 @@ msgid "The image that holds the WIM file of %s is missing or not enabled."
 msgstr ""
 
 msgid "The image that was deployed, also when it uses the WIM file of another image."
+msgstr ""
+
+msgid "The image uses the WIM file of another image, so only a unicast deploy can use it."
 msgstr ""
 
 msgid "The image verification schedule is due"
