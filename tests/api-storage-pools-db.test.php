@@ -194,10 +194,13 @@ foreach ($apis as $label => $api) {
     ]]] === $got);
 
     [$status, $pool] = $ask($api, 'POST', '3/pools', ['path' => '/data/images', 'minFree' => $size]);
-    $t->check("$label, add answers the pool: $status " . json_encode($pool), 201 === $status && $poolKeys === array_keys($pool)
+    $t->check("$label, add answers the pool: $status " . json_encode($pool), 201 === $status && array_merge($poolKeys, ['notice']) === array_keys($pool)
+        // With no image store there is nothing to say about one.
+        && null === $pool['notice']
         && [$lastID(), 3, '/data/images', '/data/images', false, 'abcd-1234', false, true, $size, 0, 0] === array_slice(array_values($pool), 0, 11)
         && array_keys($noState) === array_keys($pool['state']) && is_int($pool['state']['at']) && 'unknown' !== $pool['state']['key']);
     $id = (int)($pool['id'] ?? 0);
+    unset($pool['notice']);
 
     [$status, $got, $starts] = $ask($api, 'GET', '3/pools');
     $t->check("$label, the list signs in nowhere, and gives the state of the last read: $status", 200 === $status && 0 === $starts

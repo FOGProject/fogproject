@@ -137,11 +137,9 @@ const CFW_SKIP = [
     'GET /agent/v1/payload/{capability}/{id}' => 'Out of scope (ADR 0050 / brief): the agent channel.',
 ];
 /**
- * Skipped on the unversioned prefix only. The v1 document does not list the
- * /agent/ management routes: the router answers 404 for every /api/v1/agent/*
- * path (Route::__construct(), the agent channel has its own version). All of
- * them are walked now (enrollments, tokens, token mint, token revoke, deny and
- * an unknown action), so the list is empty.
+ * Skipped on the unversioned prefix only. Its /agent/ management routes
+ * (enrollments, tokens, token mint, token revoke, deny and an unknown action)
+ * are all walked, so the list is empty.
  */
 const CFW_SKIP_UNVERSIONED = [];
 /**
@@ -149,7 +147,7 @@ const CFW_SKIP_UNVERSIONED = [];
  * as walked; the walk checks it was.
  */
 const CFW_PARTLY_WALKED = [
-    'POST /agent/enrollment/{id}/{action}' => 'The approve action is not walked: it issues a certificate (agent scope). Deny and an unknown action are.',
+    'POST /agent/enrollment/{id}/{action}' => 'The approve action is not walked: it issues a certificate (agent scope). Deny, an unknown action and, on v1, allow-again are.',
 ];
 /**
  * Walked operations that never answer 2xx in this rig, with the reason. Their
@@ -620,6 +618,11 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
     if ('image' === $class) {
         $body['path'] = $name;
     }
+    // The template is a fixture node, and two nodes cannot have one replication
+    // address (ADR 0076).
+    if ('storagenode' === $class) {
+        $body['replicationIP'] = '198.51.100.200';
+    }
     if (array_key_exists('slug', $body)) {
         $body['slug'] = $name;
     }
@@ -783,7 +786,7 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
 
 /** The fixed routes. The follow-up reads of the create-once secrets come first. */
 $oauthDirect = [];  // label => the answer of a request the document has no operation for
-$fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hook, $doc, $iso, $allow, &$canaries, &$gapSkips, &$probes, &$oauthDirect) {
+$fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hook, $doc, $iso, $cfg, $allow, &$canaries, &$gapSkips, &$probes, &$oauthDirect) {
     // The server's own network statistics, from the fake interface the parent
     // made (the child points RouteSystem::$_sysClassNet at it).
     $r = yield from $walk('GET', '/bandwidth/{dev}', '/bandwidth/cfwnet0');
@@ -883,10 +886,9 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
         }
     }
 
-    // The agent management routes: unversioned only (the v1 router answers 404
-    // for /agent/*, and the v1 document does not list them).
+    // The agent token routes: unversioned only (the v1 router answers 404
+    // for them, and the v1 document does not list them).
     if (isset($doc['paths']['/agent/tokens'])) {
-        yield from $walk('GET', '/agent/enrollments', '/agent/enrollments');
         yield from $walk('GET', '/agent/tokens', '/agent/tokens');
         $r = yield from $walk('POST', '/agent/token', '/agent/token', ['name' => 'cfwtoken', 'uses' => 1, 'expires' => gmdate('Y-m-d H:i:s', time() + 3600)]);
         $secret = is_object($r['json']) ? (string)($r['json']->token ?? '') : '';
@@ -898,13 +900,31 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
         }
         yield from $walk('GET', '/agent/tokens', '/agent/tokens');
         yield from $walk('DELETE', '/agent/token/{id}', "/agent/token/$minted");
-        // Deny a pending enrollment, deny it again (not pending: 409) and an
-        // unknown action (404). Approve is not walked: it issues a certificate.
-        $enrollments = $rowIds('agentEnrollment');
-        yield from $walk('POST', '/agent/enrollment/{id}/{action}', "/agent/enrollment/{$enrollments[0]}/deny");
-        yield from $walk('POST', '/agent/enrollment/{id}/{action}', "/agent/enrollment/{$enrollments[0]}/deny");
-        yield from $walk('POST', '/agent/enrollment/{id}/{action}', "/agent/enrollment/{$enrollments[1]}/cfwunknown");
-        yield from $walk('GET', '/agent/enrollments', '/agent/enrollments');
+    }
+    // The enrollment routes, on both prefixes. Deny a pending enrollment, deny
+    // it again (not pending: 409) and an unknown action (404). Approve is not
+    // walked: it issues a certificate.
+    yield from $walk('GET', '/agent/enrollments', '/agent/enrollments');
+    $enrollments = $rowIds('agentEnrollment');
+    yield from $walk('POST', '/agent/enrollment/{id}/{action}', "/agent/enrollment/{$enrollments[0]}/deny");
+    yield from $walk('POST', '/agent/enrollment/{id}/{action}', "/agent/enrollment/{$enrollments[0]}/deny");
+    yield from $walk('POST', '/agent/enrollment/{id}/{action}', "/agent/enrollment/{$enrollments[1]}/cfwunknown");
+    yield from $walk('GET', '/agent/enrollments', '/agent/enrollments');
+    // v1 only: the denied list, and allow-again with the version it gives.
+    // The second one is stale: 409.
+    if ($cfg['versioned']) {
+        $r = yield from $walk('GET', '/agent/enrollments', '/agent/enrollments?state=denied');
+        $versions = [];
+        foreach ((array)($r['json']->data ?? []) as $row) {
+            $versions[(int)$row->id] = (string)$row->decisionVersion;
+        }
+        $body = ['decisionVersion' => $versions[$enrollments[0]] ?? ''];
+        foreach ([200, 409] as $want) {
+            $r = yield from $walk('POST', '/agent/enrollment/{id}/{action}', "/agent/enrollment/{$enrollments[0]}/allow-again", $body);
+            if ($want !== $r['status']) {
+                $find('POST /agent/enrollment/{id}/{action}', "allow-again answered {$r['status']}, not $want");
+            }
+        }
     }
     // Remove an agent seat of a host (the host channel, not /agent/v1/*): a
     // seat row made here, then a seat that is not there (404), and no os (400).
@@ -987,6 +1007,22 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
     yield from $walk('DELETE', '/storagenode/{id}/pools/{poolID}', "/storagenode/$poolNode/pools/$firstPool");
     yield from $walk('DELETE', '/storagenode/{id}/pools/{poolID}', "/storagenode/$poolNode/pools/$secondPool");
     yield from $walk('DELETE', '/storagenode/{id}/pools/{poolID}', "/storagenode/$poolNode/pools/$secondPool");
+    // The image stores (#4248): one with a folder of that node. A name, one that
+    // is not valid (400), and a store that is not there (404).
+    $pdo->exec("INSERT INTO `imageStores` (`istName`, `istStoreID`, `istCreatedTime`) VALUES ('', REPEAT('c', 32), NOW())");
+    $imageStore = (int)$pdo->lastInsertId();
+    $pdo->prepare(
+        'INSERT INTO `imageStorePlaces` (`ispNodeID`, `ispPath`, `ispPathDigest`, `ispStoreID`, `ispCheckedTime`, `ispAttachedStoreID`)'
+        . " VALUES (?, '/cfwstore', REPEAT('c', 64), REPEAT('c', 32), NOW(), ?)"
+    )->execute([$poolNode, $imageStore]);
+    yield from $walk('GET', '/imagestore', '/imagestore');
+    yield from $walk('GET', '/imagestore/{id}', "/imagestore/$imageStore");
+    yield from $walk('GET', '/imagestore/{id}', '/imagestore/999999');
+    yield from $walk('PATCH', '/imagestore/{id}', "/imagestore/$imageStore", ['name' => 'Main NAS']);
+    // No folder of it is a storage pool (400).
+    yield from $walk('PATCH', '/imagestore/{id}', "/imagestore/$imageStore", ['minFree' => 7]);
+    yield from $walk('PATCH', '/imagestore/{id}', "/imagestore/$imageStore", ['name' => 5]);
+    yield from $walk('PATCH', '/imagestore/{id}', '/imagestore/999999', ['name' => 'Main NAS']);
     yield from $walk('GET', '/webhook/{id}', "/webhook/$hook");
     yield from $walk('GET', '/webhook', '/webhook');
     yield from $walk('GET', '/webhook/{id}/deliveries', "/webhook/$hook/deliveries");
@@ -1265,7 +1301,7 @@ foreach (array_keys($skipList) as $entry) {
 }
 $t->check('every skip entry names an operation the document has (stale: ' . implode('; ', $staleSkips) . ')', !count($staleSkips));
 $partly = array_diff(array_keys(CFW_PARTLY_WALKED), array_keys($seen));
-$t->check('every partly walked operation was walked' . ($cfg['versioned'] ? ' (the unversioned prefix only)' : '') . ' (not walked: ' . implode('; ', $cfg['versioned'] ? [] : $partly) . ')', $cfg['versioned'] || !count($partly));
+$t->check('every partly walked operation was walked (not walked: ' . implode('; ', $partly) . ')', !count($partly));
 $gap = array_intersect_key($operations, array_flip(array_keys($gapSkips)));
 $neither = array_diff_key($operations, $seen, $skipped, $gapSkips);
 $t->check(count($neither) . ' operations are neither walked nor skipped: ' . implode('; ', array_slice(array_keys($neither), 0, 12)), !count($neither));
@@ -1274,17 +1310,18 @@ $t->check('no skipped operation is also walked: ' . implode('; ', array_keys($bo
 $unknown = array_diff_key($seen, $operations);
 $t->check('every walked operation is in the document: ' . implode('; ', array_keys($unknown)), !count($unknown));
 $t->check('the skip count is ' . $skipPin . ' (it is ' . count($skipped) . '; lower the pin with the list, never raise it)', $skipPin === count($skipped));
-// The v1 router answers 404 for every logical path that starts with agent/
-// (Route::__construct()), so the v1 document must not list one. These paths
-// are still listed and still refused: the agent channel's own documentation
-// (the /agent/v1/* paths only: the management routes under /agent/ are not
-// listed on v1 any more). Reported, not changed (agent scope); the set may
-// only shrink.
+// The v1 router answers 404 for a logical path that starts with agent/
+// (Route::__construct()), except the two enrollment routes. These paths are
+// listed and refused: the agent channel's own documentation (/agent/v1/*).
+// Reported, not changed (agent scope); the set may only shrink.
 if ($cfg['versioned']) {
-    $refusedPaths = array_values(array_filter(array_keys($doc['paths']), static function ($p) {
+    $agentPaths = array_values(array_filter(array_keys($doc['paths']), static function ($p) {
         return 0 === strpos($p, '/agent/');
     }));
-    sort($refusedPaths);
+    sort($agentPaths);
+    $served = ['/agent/enrollment/{id}/{action}', '/agent/enrollments'];
+    $t->check('the v1 document lists the two enrollment routes', $served === array_values(array_intersect($agentPaths, $served)));
+    $refusedPaths = array_values(array_diff($agentPaths, $served));
     $knownRefused = [
         '/agent/v1/directory/rejoin/start', '/agent/v1/enroll',
         '/agent/v1/identity/check', '/agent/v1/payload/{capability}/{id}', '/agent/v1/poll',

@@ -606,6 +606,9 @@ $expected = [
     // The store ID of a folder of a node (gh4177-image-stores). `work` and
     // CASCADE.
     'imageStorePlaces.ispNodeID',
+    // The image store that a folder leads to (gh4248-image-store-records).
+    // `work` and SET NULL: the folder stays when the store record goes.
+    'imageStorePlaces.ispAttachedStoreID',
     // The last Sync now of an item on a node (gh3848-sync-now). `work`. The
     // row goes with the item and the node, and it loses a deleted source.
     'syncNow.snItemID',

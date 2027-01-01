@@ -503,6 +503,9 @@ function cfxOverrides($table)
         ],
         'nfsGroupMembers' => [
             'ngmHostname' => $ip,
+            'ngmReplicationIP' => static function ($k) {
+                return '198.51.100.' . (10 + $k);
+            },
             'ngmMemberName' => static function ($k) {
                 return 'cfnode' . $k;
             },

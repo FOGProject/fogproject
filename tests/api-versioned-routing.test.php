@@ -99,6 +99,16 @@ $t->check('v1 agent/v1/enroll is 404, the public enroll exception is not reachab
 $off = $run('POST', '/fog/api/v1/agent/v1/enroll', '{}', false, ['SNAP_API_ENABLED' => '0']);
 $t->check('v1 agent/v1/enroll with the API off is still 404', 404 === $off['status'] && 'route.not_found' === $code($off));
 
+$agentList = $run('GET', '/fog/api/v1/agent/enrollments?state=denied');
+$t->check('v1 enrollment administration needs API authentication', 401 === $agentList['status']
+    && 'auth.unauthenticated' === $code($agentList));
+$allow = $run('POST', '/fog/api/v1/agent/enrollment/42/allow-again', '{"decisionVersion":"42:"}');
+$t->check('v1 Allow Again needs API authentication', 401 === $allow['status']
+    && 'auth.unauthenticated' === $code($allow));
+$agentTokens = $run('GET', '/fog/api/v1/agent/tokens');
+$t->check('v1 does not expose the unversioned Agent token routes', 404 === $agentTokens['status']
+    && 'route.not_found' === $code($agentTokens));
+
 // Look-alike prefixes are not versioned.
 foreach (['/fog/api/v1x/os', '/fog/api/v10/os', '/fog/api/v1os'] as $uri) {
     $r = $run('GET', $uri, '', true);

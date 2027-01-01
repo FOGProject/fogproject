@@ -7,8 +7,8 @@ A later change that converts a page updates its rows here.
 
 The audit reads core as it is on `working-1.9` at `79e5c9fa73`, and fog-plugins
 at `3093455c40`, both from 2026-12-22. It lists 175 core fields and 24
-plugin fields. `cleanBootEntries` (#3567) and `wimRecovery` (#3578) are newer
-than that commit.
+plugin fields. `cleanBootEntries` (#3567), `wimRecovery` (#3578),
+`replicationIP` and `replicationFallback` (#4248) are newer than that commit.
 The last column of the plugin rows is as of FOGProject/fog-plugins#87.
 
 ## Method
@@ -130,6 +130,8 @@ What the columns mean:
 | fogproject | Storage Node add / edit | `pass` | ip, user, sshport or ftpport changed | yes | yes | no: the rule cannot express "changed", and a stored password must not become required |
 | fogproject | Storage Node add / edit | `acceptUpload` | serveHttps checked (and a TLS pin exists) | no | no | yes |
 | fogproject | Storage Node add / edit | `pullHttps` | isMaster unchecked | no | no | yes |
+| fogproject | Storage Node edit | `replicationIP` | isExternal unchecked | no | no | yes |
+| fogproject | Storage Node edit | `replicationFallback` | isExternal unchecked, isMaster unchecked, pullHttps checked and replicationIP non-empty | no | no | yes |
 | fogproject | Network, DHCP Scope modal | `interface` | kind = direct (hidden for relay, and refused by the server) | yes | yes | yes |
 | fogproject | Network, DHCP Scope modal | `router` | family = v4 (hidden for v6, and refused by the server) | no | no | yes |
 | fogproject | Network, DNS record modal | `value6` | type = host; required only when value is empty | yes | yes | yes |

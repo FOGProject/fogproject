@@ -98,6 +98,13 @@ final class StoreId extends FOGBase
      */
     const PROBE = '.fogstore-';
     /**
+     * The whole name of a probe file, for PCRE and for the regex of lftp. A
+     * check, a pull and a copy of an image leave the file out.
+     *
+     * @var string
+     */
+    const PROBE_PATTERN = '[.]fogstore-[0-9a-f]{32}';
+    /**
      * Seconds that one call can wait for a node (FOGSSH::within()). A disk that
      * sleeps can take 30 to start.
      *

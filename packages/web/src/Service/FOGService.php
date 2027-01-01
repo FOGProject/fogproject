@@ -39,6 +39,7 @@ use FOG\Util\ImageSource;
 use FOG\Util\ServiceLog;
 use FOG\Util\StoragePaths;
 use FOG\Util\StoragePools;
+use FOG\Util\StoreProof;
 use FOG\Util\SyncPathRules;
 
 /**
@@ -1683,6 +1684,14 @@ abstract class FOGService extends FOGBase
             $recordTargets('refused', $refusal);
             return;
         }
+        // How a command starts that runs as the storage account.
+        $asAccount = [
+            $setpriv,
+            '--reuid=' . $runAs['uid'],
+            '--regid=' . $runAs['gid'],
+            '--init-groups',
+            '--'
+        ];
         // The key of the once-only "no trusted source" row (#2429, ADR 0021):
         // an image on this node. Built for every item; only the Image
         // guards below use it.
@@ -1984,6 +1993,50 @@ abstract class FOGService extends FOGBase
             )
             : 0;
         $generationAtCompare = (int)$Obj->get('generation');
+        // The copy on the primary master is the copy on this node: the branch
+        // gives the source back (#2961). One conditional UPDATE; a moved
+        // generation or a pending capture keeps the branch as the source. A
+        // storage node writes nothing (ADR 0062): the main server decides
+        // (ImageSource::handBackVerified()). $hold: one of the two groups has
+        // more than one master.
+        $handBack = function (bool $hold) use (
+            $branchHubGroupID,
+            $imageIDForPush,
+            $myStorageGroupID,
+            $generationAtCompare,
+            $shownName
+        ): void {
+            if ($branchHubGroupID > 0 && $hold) {
+                self::outall(
+                    ' | ' . sprintf(
+                        _('%1$s: a storage group has more than one master node, so the primary group does not become the source again'),
+                        $shownName
+                    )
+                );
+            } elseif ($branchHubGroupID > 0
+                && static::onStorageNodeInstall()
+            ) {
+                self::outall(
+                    ' | ' . sprintf(
+                        _('%1$s: the primary group becomes the source again when Image Verify has verified the copies on both group masters'),
+                        $shownName
+                    )
+                );
+            } elseif ($branchHubGroupID > 0
+                && ImageSource::handBack(
+                    $imageIDForPush,
+                    (int)$myStorageGroupID,
+                    $generationAtCompare
+                )
+            ) {
+                self::outall(
+                    ' * ' . sprintf(
+                        _('%1$s: the primary group holds the newest copy again'),
+                        $shownName
+                    )
+                );
+            }
+        };
         $sourceManifest = null;
         // A landing flag (2) that never confirmed stays the source and never
         // hands back, so the image is not copied to the other groups. Say so
@@ -2913,6 +2966,38 @@ abstract class FOGService extends FOGBase
                     );
                     continue;
                 }
+                // The target shows the files of this node: there is nothing to
+                // copy, and a compare could delete a file that is also the
+                // source (#4248). Without the proof the pass goes on.
+                if ('Image' === $objType && !$incomplete && StoreProof::isSame(
+                    self::$FOGFTP,
+                    (int)$myStorageNodeID,
+                    (string)$sourcePlacement['ftppath'],
+                    (string)$path,
+                    (int)$StorageNode->id,
+                    (string)$destination['ftppath'],
+                    $remItem,
+                    $asAccount,
+                    static::_runAsEnv($runAs)
+                )) {
+                    if ($pushBlocked($StorageNode, $nodename, $destination)) {
+                        continue;
+                    }
+                    $keepWait((int)$StorageNode->id, null);
+                    if ($isOwnMaster) {
+                        $copies[(int)$StorageNode->id] = 'same';
+                    }
+                    self::outall(
+                        ' | ' . sprintf(
+                            _('%1$s: %2$s uses the same image store as this node, so nothing is copied'),
+                            $shownName,
+                            addcslashes((string)$nodename, "\0..\37\177")
+                        )
+                    );
+                    $recordState($StorageNode->id, 'insync');
+                    $handBack($hold);
+                    continue;
+                }
                 try {
                     $remotefilescheck = self::$FOGFTP->listrecursive(
                         $remItem,
@@ -3829,42 +3914,8 @@ abstract class FOGService extends FOGBase
                     $recordState($StorageNode->id, 'insync');
                     // Every file of the primary master's copy is confirmed
                     // equal by a whole-file hash, nothing is missing or
-                    // extra, and no transfer runs or started: the branch
-                    // gives the source back (#2961). One conditional
-                    // UPDATE; a moved generation or a pending capture
-                    // keeps the branch as the source.
-                    // A storage node writes nothing (ADR 0062): the main
-                    // server decides (ImageSource::handBackVerified()).
-                    if ($branchHubGroupID > 0 && $hold) {
-                        self::outall(
-                            ' | ' . sprintf(
-                                _('%1$s: a storage group has more than one master node, so the primary group does not become the source again'),
-                                $shownName
-                            )
-                        );
-                    } elseif ($branchHubGroupID > 0
-                        && static::onStorageNodeInstall()
-                    ) {
-                        self::outall(
-                            ' | ' . sprintf(
-                                _('%1$s: the primary group becomes the source again when Image Verify has verified the copies on both group masters'),
-                                $shownName
-                            )
-                        );
-                    } elseif ($branchHubGroupID > 0
-                        && ImageSource::handBack(
-                            $imageIDForPush,
-                            (int)$myStorageGroupID,
-                            $generationAtCompare
-                        )
-                    ) {
-                        self::outall(
-                            ' * ' . sprintf(
-                                _('%1$s: the primary group holds the newest copy again'),
-                                $shownName
-                            )
-                        );
-                    }
+                    // extra, and no transfer runs or started.
+                    $handBack($hold);
                 } else {
                     // Only an unconfirmed file or a source that could not be
                     // read in full gets here with no transfer: a file could
@@ -3945,6 +3996,10 @@ abstract class FOGService extends FOGBase
                 // A store can be in the folder of an image. A copy of its ID
                 // would name another folder (#4177).
                 $idFiles = str_replace('.', '[.]', \FOG\Util\StoreId::FILE . '|' . \FOG\Util\StoreId::COPY);
+                if ('Image' === $objType) {
+                    // The probe file of StoreProof, which is in an image only.
+                    $idFiles .= '|' . \FOG\Util\StoreId::PROBE_PATTERN;
+                }
                 $script .= '--exclude ' . self::_lftpQuote('(^|/)(' . $idFiles . ')/?$') . ' ';
                 // lftp removes a target file that is larger than the source
                 // file before it opens the source (#3475). So it gets the
@@ -4041,14 +4096,7 @@ abstract class FOGService extends FOGBase
             // setpriv execs in place, so the tracked pid is still lftp's.
             // The account and setpriv are checked at the top of this method,
             // before any remote delete: there is no fallback to root.
-            $cmd = [
-                $setpriv,
-                '--reuid=' . $runAs['uid'],
-                '--regid=' . $runAs['gid'],
-                '--init-groups',
-                '--',
-                'lftp'
-            ];
+            $cmd = array_merge($asAccount, ['lftp']);
             // The log shows the commands lftp reads from stdin, with the
             // password redacted. The text in $stdin is never logged.
             self::outall(
