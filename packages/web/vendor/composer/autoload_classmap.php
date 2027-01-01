@@ -692,6 +692,7 @@ return array(
     'FOG\\Util\\StoragePaths' => $baseDir . '/src/Util/StoragePaths.php',
     'FOG\\Util\\StoragePools' => $baseDir . '/src/Util/StoragePools.php',
     'FOG\\Util\\StorageScripts' => $baseDir . '/src/Util/StorageScripts.php',
+    'FOG\\Util\\StoreAttachments' => $baseDir . '/src/Util/StoreAttachments.php',
     'FOG\\Util\\StoreClash' => $baseDir . '/src/Util/StoreClash.php',
     'FOG\\Util\\StoreId' => $baseDir . '/src/Util/StoreId.php',
     'FOG\\Util\\StoreIdPass' => $baseDir . '/src/Util/StoreIdPass.php',

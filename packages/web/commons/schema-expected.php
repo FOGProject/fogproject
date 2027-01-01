@@ -1194,7 +1194,7 @@ return [
             ],
         ],
         'imageStorePlaces' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `imageStorePlaces` ( `ispID` int(11) NOT NULL AUTO_INCREMENT, `ispNodeID` int(11) NOT NULL, `ispPath` longtext NOT NULL, `ispPathDigest` char(64) NOT NULL, `ispStoreID` char(32) NOT NULL, `ispCheckedTime` datetime NOT NULL, PRIMARY KEY (`ispID`), UNIQUE KEY `ispNodePath` (`ispNodeID`,`ispPathDigest`), KEY `ispStoreID` (`ispStoreID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageStorePlaces` ( `ispID` int(11) NOT NULL AUTO_INCREMENT, `ispNodeID` int(11) NOT NULL, `ispPath` longtext NOT NULL, `ispPathDigest` char(64) NOT NULL, `ispStoreID` char(32) NOT NULL, `ispCheckedTime` datetime NOT NULL, `ispAttachedStoreID` int(11) DEFAULT NULL, PRIMARY KEY (`ispID`), UNIQUE KEY `ispNodePath` (`ispNodeID`,`ispPathDigest`), KEY `ispStoreID` (`ispStoreID`), KEY `ispAttachedStoreID` (`ispAttachedStoreID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'ispID' => 'int(11) NOT NULL',
                 'ispNodeID' => 'int(11) NOT NULL',
@@ -1202,6 +1202,16 @@ return [
                 'ispPathDigest' => 'char(64) NOT NULL',
                 'ispStoreID' => 'char(32) NOT NULL',
                 'ispCheckedTime' => 'datetime NOT NULL',
+                'ispAttachedStoreID' => 'int(11) DEFAULT NULL',
+            ],
+        ],
+        'imageStores' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageStores` ( `istID` int(11) NOT NULL AUTO_INCREMENT, `istName` varchar(250) NOT NULL, `istStoreID` char(32) NOT NULL, `istCreatedTime` datetime NOT NULL, PRIMARY KEY (`istID`), UNIQUE KEY `istStoreID` (`istStoreID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'istID' => 'int(11) NOT NULL',
+                'istName' => 'varchar(250) NOT NULL',
+                'istStoreID' => 'char(32) NOT NULL',
+                'istCreatedTime' => 'datetime NOT NULL',
             ],
         ],
         'imageTypes' => [

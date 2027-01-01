@@ -222,6 +222,8 @@ const TABLE = [
     'StoreNodes' => 'Util',
     // The pass of FOGFileDeleter that gives each image store its ID (#4177).
     'StoreIdPass' => 'Util',
+    // Attaches the folders of the nodes to the image store records (#4248).
+    'StoreAttachments' => 'Util',
     // Refuses one image store in two storage groups, at a save (#4177).
     'StoreClash' => 'Util',
     // What the storage node page shows of its image stores (#4177).
