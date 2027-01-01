@@ -193,10 +193,10 @@ $t->check(
     'the command of the candidate channel is one that updatefog.sh takes',
     UpdateInformation::updateCommand($candidate) === './updatefog.sh --channel rc --fos-channel latest -y'
 );
-$remote = UpdateInformation::peerVersions('{"version":"1.9.0-beta.4","channel":"Beta","hasBuild":true,"files":[{"name":"init.xz","role":"init","version":false,"release":"1.9"},{"name":"noise","role":"payload"}]}');
+$remote = UpdateInformation::peerVersions('{"version":"1.99.0-beta.4","channel":"Beta","hasBuild":true,"files":[{"name":"init.xz","role":"init","version":false,"release":"1.9"},{"name":"noise","role":"payload"}]}');
 $t->check(
     'a peer without a commit shows the label alone',
-    $remote['label'] === '1.9.0-Beta' && $remote['build'] === ['commit' => '', 'date' => '']
+    $remote['label'] === '1.99.0-Beta' && $remote['build'] === ['commit' => '', 'date' => '']
 );
 $withCommit = UpdateInformation::peerVersions(json_encode([
     'version' => '1.8.1.879', 'channel' => 'Patches', 'commit' => $sha, 'commitTime' => '1798135617',
@@ -207,7 +207,7 @@ $t->check(
 );
 $t->check(
     'peer versions share the comparison key and discard invalid inventory fields',
-    $remote !== null && $remote['key'] === UpdateInformation::comparisonKey('1.9.0-beta.4', 'Beta')
+    $remote !== null && $remote['key'] === UpdateInformation::comparisonKey('1.99.0-beta.4', 'Beta')
     && $remote['files'] === [['name' => 'init.xz', 'version' => '', 'release' => '1.9']]
 );
 $remote = UpdateInformation::peerVersions('{"version":"1.8.1","channel":"Stable","hasBuild":false}');
