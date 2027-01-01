@@ -862,12 +862,14 @@ class WimEdition extends FOGBase
     {
         $ownerID = (int)$Owner->get('id');
         $ids = $editionID > 0 ? [$ownerID, $editionID] : [$ownerID];
-        $rows = self::$DB->link()->prepare(
+        // Not on link(): fetch() sees an error after the first row (#4671).
+        $rows = self::$DB->query(
             'SELECT `imageID`, `imageGeneration`, `imageDataState` FROM `images` WHERE `imageID` IN ('
-            . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY `imageID` FOR UPDATE'
-        );
-        $rows->execute($ids);
-        $stored = array_column($rows->fetchAll(\PDO::FETCH_ASSOC), null, 'imageID')[$ownerID] ?? null;
+            . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY `imageID` FOR UPDATE',
+            [],
+            array_combine(range(1, count($ids)), $ids)
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $stored = array_column((array)$rows, null, 'imageID')[$ownerID] ?? null;
         $refusal = null === $stored ? '' : ImagingEngine::stateRefusal($stored['imageDataState']);
         if ('' !== $refusal) {
             throw self::_refuse($refusal);
