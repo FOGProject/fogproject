@@ -97,8 +97,9 @@ class TaskManager extends FOGManagerController
      * Cancels the specified tasks.
      *
      * Only a task that this call moved gets its host token reset (see
-     * resetHostTokens()) and its snapin job canceled. A task that ended first, by its checkout for
-     * example, keeps both, and its place in its session (#3436).
+     * resetHostTokens()) and its snapin job canceled. A task that ended first,
+     * by its checkout for example, keeps both, and its place in its session
+     * (#3436).
      *
      * A snapin-only task takes its job with it, if no other task needs it
      * (SnapinTaskManager::jobsOfTasks()). A deploy takes every open snapin
