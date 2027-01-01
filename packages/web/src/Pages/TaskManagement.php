@@ -616,7 +616,8 @@ class TaskManagement extends FOGPage
      * The last screen that FOS sent for a task, as JSON (#4012).
      *
      * The task comes as "taskid": see forcestartPost(). A task that this user
-     * cannot see does not exist, and a task that ended shows no screen.
+     * cannot see does not exist. For a task that ended, "text" says when its
+     * last screen was sent.
      *
      * @return void
      */
@@ -624,10 +625,13 @@ class TaskManagement extends FOGPage
     {
         header('Content-type: application/json');
         $id = (int)filter_input(INPUT_GET, 'taskid', FILTER_VALIDATE_INT);
-        $found = Authorization::objectInScope('task', $id)
-            ? (array)Route::getIds('task', ['id' => [$id], 'stateID' => self::_activeStateIDs()])
-            : [];
-        $screen = $found ? FosScreen::view($id) : null;
+        $screen = Authorization::objectInScope('task', $id) ? FosScreen::view($id) : null;
+        if (!empty($screen['ended'])) {
+            $screen['text'] = sprintf(
+                _('This is the last screen of the task, sent at %s.'),
+                self::formatTime('@' . (time() - $screen['age']), self::displayFormat('datetime'))
+            );
+        }
         $this->jsonSend(
             null === $screen ? HTTPResponseCodes::HTTP_NOT_FOUND : HTTPResponseCodes::HTTP_SUCCESS,
             json_encode($screen ?? ['error' => _('There is no screen for this task.')])
@@ -2453,18 +2457,22 @@ class TaskManagement extends FOGPage
             [$tasksSqlStr, $tasksFilterStr] = Host::assetGridQueries($tasksSqlStr, $tasksFilterStr);
             $columns = array_merge($columns, $assetColumns);
         }
-        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
-            FOGManagerController::complex(
-                $pass_vars,
-                'tasks',
-                'taskID',
-                $columns,
-                $tasksSqlStr,
-                $tasksFilterStr,
-                $tasksTotalStr,
-                $where
-            )
-        ));
+        $output = FOGManagerController::complex(
+            $pass_vars,
+            'tasks',
+            'taskID',
+            $columns,
+            $tasksSqlStr,
+            $tasksFilterStr,
+            $tasksTotalStr,
+            $where
+        );
+        $screens = FosScreen::present(array_column($output['data'], 'id'));
+        foreach ($output['data'] as &$row) {
+            $row['hasScreen'] = isset($screens[(int)$row['id']]);
+        }
+        unset($row);
+        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($output));
     }
     /**
      * The shared column set for the joined tasks queries.

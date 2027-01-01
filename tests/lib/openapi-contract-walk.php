@@ -1089,6 +1089,8 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
             'taskImageID' => $progImage,
             'taskTypeID' => 1,
             'taskStateID' => 3,
+            // A debug task sends no screen.
+            'taskIsDebug' => 0,
             'taskReportTokenHash' => hash('sha256', $progToken),
         ]) : 0;
         if (!$progTask) {

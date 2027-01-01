@@ -196,9 +196,11 @@
   // ---------------------------------------------------------------
   // THE SCREEN OF FOS (#4012)
   //
-  // An icon in the Status cell. The mouse on it shows a small copy of the
-  // screen of the computer; a click opens it large. The server sends text and
-  // colors, and each piece goes in as a text node, never as HTML.
+  // An icon in the Status cell of Active Tasks and the State cell of Recent.
+  // The mouse on it shows a small copy of the screen of the computer; a click
+  // opens it large. The server sends text and colors, and each piece goes in
+  // as a text node, never as HTML. The screen of an ended task is asked for
+  // once.
   var screenModal = $('#fos-screen-modal'),
     screenTip = null,
     screenShown = null,
@@ -265,7 +267,11 @@
         }
         drawScreen(shown.box, data);
         if (shown.age) {
-          shown.age.text(shown.age.data('text').replace('%s', data.age));
+          shown.age.text(data.ended ? data.text : shown.age.data('text').replace('%s', data.age));
+        }
+        // The screen of an ended task does not change.
+        if (data.ended) {
+          screenShown = null;
         }
       },
       error: function(jqXHR) {
@@ -323,7 +329,7 @@
       pollScreen();
     });
     // The click must not select the row.
-    $('#active-tasks-table').on('click', '.fos-screen-link', function(e) {
+    $('#active-tasks-table, #recent-tasks-table').on('click', '.fos-screen-link', function(e) {
       e.preventDefault();
       e.stopPropagation();
       hideScreenTip();
@@ -341,10 +347,10 @@
       screenShown = null;
     });
   }
+  wireScreens();
 
   function buildActive(pane) {
     nameUnregisteredGroup(pane);
-    wireScreens();
     // A click on the link opens the page only. Select listens on the container
     // of the table, so the click must stop here.
     $('#active-tasks-table').on('click', '.no-report-link', function(e) {
@@ -998,7 +1004,8 @@
         {
           render: function(data, type, row) {
             return $.escapeHtml(data || '')
-              + ' <i class="fas fa-' + $.escapeHtml(row.taskstateicon || '') + '"></i> ';
+              + ' <i class="fas fa-' + $.escapeHtml(row.taskstateicon || '') + '"></i> '
+              + screenLink(row);
           },
           targets: 4
         },

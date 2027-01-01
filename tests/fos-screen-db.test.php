@@ -120,10 +120,35 @@ $t->check('a post at once after it is answered', 3 === $put(1, 'third'));
 $t->check('and is not stored', 'second' === $text($view(1)));
 $pdo->exec('UPDATE `taskScreens` SET `tscViewTime` = 0');
 $t->check('15 seconds while nobody does', 15 === $put(1, 'x'));
-$pdo->exec('UPDATE `tasks` SET `taskStateID` = 4 WHERE `taskID` = 1');
-$t->check('a task that ended shows no screen', !isset($view(1)['lines']));
+$t->check('an active task has not ended', false === ($view(1)['ended'] ?? null));
+$t->check('and the read counts as a look', 0 < (int)$pdo->query('SELECT `tscViewTime` FROM `taskScreens` WHERE `tscTaskID` = 1')->fetchColumn());
+
+// ------------------------------------------------------- the task that ended
+
+$pdo->exec('UPDATE `tasks` SET `taskStateID` = 4 WHERE `taskID` IN (1, 2)');
+$pdo->exec('UPDATE `taskScreens` SET `tscViewTime` = 0');
+$reply = $view(1, 2, ['task.view', 'host.view']);
+$t->check(
+    'a user of the site reads the last screen of an ended task',
+    'second' === $text($reply) && true === ($reply['ended'] ?? null) && '' !== (string)($reply['text'] ?? '')
+);
+$t->check('a user of another site does not', !isset($view(2, 2, ['task.view', 'host.view'])['lines']));
+$t->check(
+    'a read of an ended task is no look',
+    [0, 0] === array_map('intval', $pdo->query('SELECT `tscViewTime` FROM `taskScreens` ORDER BY `tscTaskID`')->fetchAll(\PDO::FETCH_COLUMN))
+);
+$age = static function (int $id, int $days) use ($pdo): void {
+    $pdo->exec('UPDATE `taskScreens` SET `tscTime` = ' . (time() - $days * 86400) . " WHERE `tscTaskID` = $id");
+};
+$age(1, 6);
+$age(2, 6);
 FosScreen::purge();
-$t->check('and only its row is deleted', [2] === $stored());
+$t->check('the screen of an ended task is kept for 6 days', [1, 2] === $stored());
+$age(1, 8);
+$age(2, 8);
+$pdo->exec('UPDATE `tasks` SET `taskStateID` = 3 WHERE `taskID` = 2');
+FosScreen::purge();
+$t->check('after 8 days it is deleted, and an active task keeps its screen', [2] === $stored());
 
 // ------------------------------------------------------------- who may send
 

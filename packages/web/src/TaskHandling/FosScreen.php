@@ -53,6 +53,10 @@ final class FosScreen extends FOGBase
      * A post sooner than this after the last one is not stored.
      */
     const MIN_SECONDS = 2;
+    /**
+     * How long the last screen of a task that ended is kept: 7 days.
+     */
+    const KEEP_SECONDS = 604800;
 
     /**
      * The screen in a body, checked.
@@ -113,19 +117,20 @@ final class FosScreen extends FOGBase
         return $next;
     }
     /**
-     * Deletes the screens of the tasks that ended. FOGTaskScheduler calls it
-     * on each pass. It reads first and deletes by the key, so that it holds no
-     * lock that a computer or a task waits for.
+     * Deletes the screens of the tasks that ended, when the screen is older
+     * than KEEP_SECONDS. FOGTaskScheduler calls it on each pass. It reads
+     * first and deletes by the key, so that it holds no lock that a computer
+     * or a task waits for.
      *
      * @return void
      */
     public static function purge(): void
     {
         $link = self::$DB->link();
-        $active = array_map('intval', array_merge(self::getQueuedStates(), [self::getProgressState()]));
         $ended = $link->query(
             'SELECT `tscTaskID` FROM `taskScreens` INNER JOIN `tasks` ON `taskID` = `tscTaskID`'
-            . ' WHERE `taskStateID` NOT IN (' . implode(',', $active) . ')'
+            . ' WHERE `taskStateID` NOT IN (' . implode(',', self::_activeStates()) . ')'
+            . ' AND `tscTime` < ' . (time() - self::KEEP_SECONDS)
         )->fetchAll(\PDO::FETCH_COLUMN);
         if ($ended) {
             $link->exec(
@@ -134,26 +139,32 @@ final class FosScreen extends FOGBase
         }
     }
     /**
-     * The last screen of a task, for the browser. It also records that a
-     * person looks, so that FOS sends faster. The caller checks the access.
+     * The last screen of a task, for the browser and the API. For a task that
+     * is active it also records that a person looks, so that FOS sends faster.
+     * The caller checks the access.
      *
      * @param int $taskID the task
      *
-     * @return array|null rows, cols, age in seconds and lines. Each line is a
-     *                    list of [text, color]. Null when there is no screen
+     * @return array|null rows, cols, age in seconds, ended and lines. Each
+     *                    line is a list of [text, color]. Null when there is
+     *                    no screen
      */
     public static function view(int $taskID): ?array
     {
         $link = self::$DB->link();
         $now = time();
-        $link->prepare('UPDATE `taskScreens` SET `tscViewTime` = ? WHERE `tscTaskID` = ?')->execute([$now, $taskID]);
         $get = $link->prepare(
-            'SELECT `tscRows`, `tscCols`, `tscData`, `tscTime` FROM `taskScreens` WHERE `tscTaskID` = ?'
+            'SELECT `tscRows`, `tscCols`, `tscData`, `tscTime`, `taskStateID` FROM `taskScreens`'
+            . ' INNER JOIN `tasks` ON `taskID` = `tscTaskID` WHERE `tscTaskID` = ?'
         );
         $get->execute([$taskID]);
         $row = $get->fetch(\PDO::FETCH_ASSOC);
         if (!$row) {
             return null;
+        }
+        $ended = !in_array((int)$row['taskStateID'], self::_activeStates(), true);
+        if (!$ended) {
+            $link->prepare('UPDATE `taskScreens` SET `tscViewTime` = ? WHERE `tscTaskID` = ?')->execute([$now, $taskID]);
         }
         $cells = self::_cells((string)$row['tscData'], (int)$row['tscRows'], (int)$row['tscCols']);
         if (null === $cells) {
@@ -163,6 +174,7 @@ final class FosScreen extends FOGBase
             'rows' => (int)$row['tscRows'],
             'cols' => (int)$row['tscCols'],
             'age' => max(0, $now - (int)$row['tscTime']),
+            'ended' => $ended,
             'lines' => array_map([__CLASS__, '_runs'], str_split($cells, 2 * (int)$row['tscCols']))
         ];
     }
@@ -183,6 +195,15 @@ final class FosScreen extends FOGBase
             . implode(',', array_map('intval', $taskIDs)) . ')'
         );
         return array_fill_keys(array_map('intval', $rows->fetchAll(\PDO::FETCH_COLUMN)), true);
+    }
+    /**
+     * The states of a task that has not ended.
+     *
+     * @return int[]
+     */
+    private static function _activeStates(): array
+    {
+        return array_map('intval', array_merge(self::getQueuedStates(), [self::getProgressState()]));
     }
     /**
      * The bytes of a screen, or null when the data is not one.

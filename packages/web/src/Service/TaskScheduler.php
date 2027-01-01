@@ -643,13 +643,13 @@ class TaskScheduler extends FOGService
         // Not in _commonOutput(): its switch turns scheduled tasks off, and a
         // wish to turn a share off must still reach the node.
         $this->_startShareWorker();
-        // Not in it either: the screen of a task that ended is not kept (#4012).
+        $this->_commonOutput();
+        // Not in it either: an old screen of an ended task is deleted (#4012).
         try {
             FosScreen::purge();
         } catch (\Throwable $e) {
             self::outall(' * ' . _('Could not delete the screens of ended tasks') . ': ' . $e->getMessage());
         }
-        $this->_commonOutput();
         parent::serviceRun();
     }
     /**
