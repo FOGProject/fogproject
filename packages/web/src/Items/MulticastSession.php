@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
 use FOG\Boot\UbootTftpSync;
+use FOG\Exception\DeployRefused;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\ServerFault;
 use FOG\Managers\MulticastSessionAssociationManager;
@@ -598,7 +599,7 @@ class MulticastSession extends FOGController
     {
         $max = (int)self::getSetting('FOG_MULTICAST_MAX_SESSIONS');
         if ($max > 0 && self::activeCount() + max(1, (int)$sessions) > $max) {
-            throw new \Exception(
+            throw new DeployRefused(
                 sprintf(
                     // FOG_MULTICAST_MAX_SESSIONS of 1 is a normal setting on
                     // a small server, and it is the one value this sentence
@@ -694,7 +695,7 @@ class MulticastSession extends FOGController
                 return $port;
             }
         }
-        throw new \Exception(
+        throw new DeployRefused(
             _('Every configured multicast port is already in use')
         );
     }
