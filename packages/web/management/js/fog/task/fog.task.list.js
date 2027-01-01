@@ -1007,10 +1007,12 @@
               + ' <i class="fas fa-' + $.escapeHtml(row.taskstateicon || '') + '"></i> '
               + screenLink(row);
           },
+          className: 'fog-task-status-col',
           targets: 4
         },
         {
           responsivePriority: 0,
+          className: 'fog-task-time-col',
           targets: 5
         }
       ],
