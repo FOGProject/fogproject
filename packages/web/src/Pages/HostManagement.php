@@ -12375,25 +12375,31 @@ class HostManagement extends FOGPage
                     )
                 )
             );
-        } catch (RouteProblem $e) {
-            $code = $e->getCode();
-            $hook = 'HOST_DEPLOY_FAIL';
-            $msg = TaskConflicts::webReply($e);
         } catch (\Exception $e) {
-            // Before the status: a server fault sets $serverFault here.
-            $error = self::taskFailureText($e, $serverFault);
-            // 403 for a task type the role may not start.
-            $code = self::failureCode($e, $serverFault);
-            if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
-                $code = MulticastSession::busyStatus();
-            }
             $hook = 'HOST_DEPLOY_FAIL';
-            $msg = json_encode(
-                [
-                    'error' => $error,
-                    'title' => _('Create Task Fail')
-                ]
-            );
+            // Router reads also throw RouteProblem for a database failure.
+            if ($e instanceof RouteProblem && !in_array(
+                json_decode((string)$e->body(), true)['code'] ?? '',
+                ['server.database', 'server.internal'],
+                true
+            )) {
+                $code = $e->getCode();
+                $msg = TaskConflicts::webReply($e);
+            } else {
+                // Before the status: a server fault sets $serverFault here.
+                $error = self::taskFailureText($e, $serverFault);
+                // 403 for a task type the role may not start.
+                $code = self::failureCode($e, $serverFault);
+                if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
+                    $code = MulticastSession::busyStatus();
+                }
+                $msg = json_encode(
+                    [
+                        'error' => $error,
+                        'title' => _('Create Task Fail')
+                    ]
+                );
+            }
         }
 
         $this->jsonHookResponse(
