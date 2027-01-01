@@ -1061,6 +1061,31 @@ mkdir($root . '/.fog-pull/10', 0700, true);
 chmod($root . '/.fog-pull', 0700);
 list($code, $lines) = $runChild($job);
 $t->check('the child: an existing 0700 temporary folder of this uid is used', ['listed' => 1] === end($lines));
+// Storage where no folder can be made, such as a read-only share (#4725). Root
+// can write everywhere.
+$noFolder = ['failed' => 'The temporary folder cannot be made: Permission denied'];
+foreach (0 === posix_geteuid() ? [] : [
+    'nothing to change: the image is right' => ['zzzz', [], ['done' => true]],
+    'a file is needed: the reason is named' => ['old!', [], $noFolder],
+    'a file is too much: the reason is named' => ['zzzz', ['more.img'], $noFolder],
+] as $label => list($content, $more, $want)) {
+    $fresh();
+    exec('rm -rf ' . escapeshellarg($root . '/.fog-pull'));
+    is_dir($root . '/img') || mkdir($root . '/img', 0755, true);
+    file_put_contents($root . '/img/z.img', $content);
+    foreach ($more as $name) {
+        file_put_contents($root . '/img/' . $name, 'x');
+    }
+    chmod($root, 0555);
+    list($code, $lines) = $runChild($job, json_encode(['move' => true]) . "\n");
+    chmod($root, 0755);
+    $last = end($lines);
+    $t->check(
+        "the child, no temporary folder can be made, $label: " . json_encode($last),
+        $want === $last
+    );
+    $t->check("$label: the file stays", md5($content) === md5_file($root . '/img/z.img'));
+}
 
 // The daemon and the child check a path with the same rule, and name the
 // temporary folder the same.
