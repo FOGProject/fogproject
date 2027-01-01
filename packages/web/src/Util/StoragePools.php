@@ -352,7 +352,7 @@ class StoragePools extends FOGBase
         $isRead = false;
         $archives = '';
         try {
-            return self::$DB->retryTransaction(static function () use ($nodeID, $poolID, $node, $record, $ssh, &$deleted, &$isRead, &$archives): ?string {
+            $notice = self::$DB->retryTransaction(static function () use ($nodeID, $poolID, $node, $record, $ssh, &$deleted, &$isRead, &$archives): ?string {
                 $pool = StoragePaths::removePool($nodeID, $poolID, static function () use ($record, $ssh, &$deleted, &$isRead, &$archives): void {
                     if (null === $record) {
                         return;
@@ -376,6 +376,11 @@ class StoragePools extends FOGBase
                     $pool['path'] . '/' . UploadToken::STAGING
                 )) . $archives;
             });
+            if (null !== $record) {
+                // So a pool that is added here later is compared again (#4248).
+                StorePlaces::remove($nodeID, (string)$record['ftppath']);
+            }
+            return $notice;
         } catch (\Throwable $e) {
             // The pool stays, but these files are gone.
             if ($deleted) {

@@ -145,6 +145,12 @@ $is('a copied disk: the pool is added, and the answer says that it is another fo
 ], $add(3,'nas/copied'));
 $is('it is not attached', ['2 mount/images' => 5, '3 nas/copied' => null], $attached());
 
+// A pool that was removed leaves no attachment for the next folder there.
+$start();
+$add(3,'nas/images');
+StoragePools::remove(3, (int)$pdo->query('SELECT `snpID` FROM `storageNodePaths` WHERE `snpNodeID` = 3')->fetchColumn());
+$is('a pool is removed: its folder is attached no more', ['2 mount/images' => 5], $attached());
+
 // ---- no answer --------------------------------------------------------------------
 $start();
 StoreIdSsh::$refuse = ['10.9.0.3'];

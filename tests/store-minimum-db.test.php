@@ -198,6 +198,11 @@ $is('the next pass writes nothing', 1, (static function () use ($audits): int {
     return count($audits());
 })());
 $reset(3, 40, 7, 9);
+$reset(3, 40, 7, 9);
+$is('before that pass, the largest one again reaches each pool: the store', ['saved', [40, 40, 7, 9]], [$store(40), $minimums()]);
+$reset(3, 40, 7, 9);
+$is('and a pool', ['saved', [40, 40, 7, 9]], [$pool(1, ONE, 40), $minimums()]);
+$reset(3, 40, 7, 9);
 $is('before that pass the store shows the largest one', 40, ImageStores::one(STORE)['minFree']);
 
 // ---- who may ----------------------------------------------------------------------

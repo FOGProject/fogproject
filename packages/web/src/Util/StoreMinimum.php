@@ -97,7 +97,8 @@ final class StoreMinimum extends FOGBase
      * @throws \Exception code 403 for a user who cannot see each node of the
      *                    store, 400 for a store with no pool
      *
-     * @return int the minimum that the store had. The same one writes nothing
+     * @return int the minimum that the store had. The same one needs no check of
+     *             the nodes: it takes nothing away
      */
     public static function set(int $storeID, int $bytes, array $before = []): int
     {
@@ -108,6 +109,8 @@ final class StoreMinimum extends FOGBase
         }
         $old = self::_most(['pools' => $pools]);
         if ($bytes === $old) {
+            // A smaller one is from before this rule.
+            self::align($storeID);
             return $old;
         }
         foreach ($store['nodes'] as $nodeID) {
