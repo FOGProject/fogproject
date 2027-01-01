@@ -360,7 +360,7 @@ $t->check(
     $sharedID->isPublic() && $sharedID->isStatic()
 );
 
-$guard = strpos($form, 'if ($TaskType->isMulticast()) {');
+$guard = strpos($form, 'if ($TaskType->isMulticast() || $roomID) {');
 $select = strpos($form, "ImageManagement::multicastImageSelect(");
 $merge = false === $guard
     ? false
@@ -368,7 +368,7 @@ $merge = false === $guard
 $after = strpos($form, "\$buttons = '';");
 $t->check(
     'deployMulti() builds the image select once, and merges it into the '
-    . 'fields, inside the Multi-Cast guard',
+    . 'fields for Multi-Cast or a Waiting Room deployment',
     false !== $guard
     && false !== $select
     && false !== $merge

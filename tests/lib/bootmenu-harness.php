@@ -310,6 +310,10 @@ class StubTask extends StubModel
  */
 class Task extends StubTask
 {
+    public function waitingHardware(): array
+    {
+        return [];
+    }
 }
 
 /**

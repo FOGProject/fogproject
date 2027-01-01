@@ -655,7 +655,7 @@ $callSites = [
             // The save is the condition of the state-row write, and the
             // removal follows that block unconditionally. A task that had
             // already ended returns first (#3436).
-            '#\$ended = \$Task->endOnce\(\$failed, Outbox::TASK_FAILED\);'
+            '#\$ended = \$Task->endOnce\(\$failed, Outbox::TASK_FAILED, \[\], static function \(\) use \(\$Task\): void \{[\s\S]*?\n        \}\);'
             . '\s*if \(false === \$ended\) \{\s*return false;\s*\}'
             . '\s*if \(\$ended\) \{'
             . '\s*TaskLog::recordState\(\$Task\);\s*\}\s*'

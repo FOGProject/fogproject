@@ -73,6 +73,7 @@ use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Router\RouteAgent;
 use FOG\Router\RouteQuery;
+use FOG\TaskHandling\WaitingRoom;
 use FOG\Util\FOGCron;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\HardwareModelAssignment;
@@ -11326,6 +11327,17 @@ class HostManagement extends FOGPage
                 );
             }
             $this->assertSelectionTaskable($TaskType, $count);
+            $roomID = (int)filter_input(INPUT_GET, 'waitingRoom', FILTER_VALIDATE_INT);
+            if ($roomID) {
+                $room = WaitingRoom::room($roomID);
+                if (!WaitingRoom::enabled() || !$room || $room['activeSite'] === null
+                    || (int)$room['endsAt'] <= time()
+                    || !WaitingRoom::allowsType((int)$type)
+                    || !WaitingRoom::siteAllowed((int)$room['siteID'], (int)self::$FOGUser->get('id'))) {
+                    throw new \RuntimeException(_('This Waiting Room is not available.'));
+                }
+                Authorization::assertTaskType((int)$type, 'host');
+            }
 
             $this->title = $TaskType->get('name');
 
@@ -11367,8 +11379,11 @@ class HostManagement extends FOGPage
                 }
             }
             $fields = $this->taskingOptionFields($type, $labelClass, $formHosts);
-            if ($TaskType->isMulticast()) {
-                $imageSelect = ImageManagement::multicastImageSelect($defaultID);
+            if ($TaskType->isMulticast() || $roomID) {
+                $imageSelect = $TaskType->isMulticast()
+                    ? ImageManagement::multicastImageSelect($defaultID)
+                    : (new ImageManager())->buildSelectBox($defaultID, 'image', 'name',
+                        Route::getIds('image', ['isEnabled' => 1]) ?: [0]);
                 $fields = self::fastmerge(
                     [
                         self::makeLabel(
@@ -11389,6 +11404,10 @@ class HostManagement extends FOGPage
                     ],
                     $fields
                 );
+                if ($roomID) {
+                    $fields[self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))]
+                        = ImageManagement::multicastGenerationSelect();
+                }
             } elseif ($TaskType->isDeploy() && '' !== $defaultID && Authorization::objectInScope('image', $defaultID)) {
                 $fields[self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))]
                     = self::generationWhen(self::selectForm('archiveGeneration', self::archiveChoices($defaultID), 'current', true))
@@ -11417,6 +11436,9 @@ class HostManagement extends FOGPage
                 true
             );
             echo $rendered;
+            if ($roomID) {
+                echo '<input type="hidden" name="waitingRoom" value="' . $roomID . '">';
+            }
             echo $buttons;
             echo '</form>';
             $msg = json_encode(
@@ -11537,13 +11559,18 @@ class HostManagement extends FOGPage
                 );
             }
             Authorization::assertTaskType($TaskType->get('id'), 'host');
+            $roomID = (int)filter_input(INPUT_POST, 'waitingRoom', FILTER_VALIDATE_INT);
+            if ($roomID && (!WaitingRoom::enabled() || !WaitingRoom::allowsType((int)$type))) {
+                throw new \RuntimeException(_('Invalid Waiting Room deployment selection.'));
+            }
             // Update firmware first needs the deploy permission above and
             // tasktype.30 (#2457). Refused before any task is created.
             $firmwareFirst = $this->_assertFirmwareFirstAllowed('host');
             $this->assertSelectionTaskable($TaskType, count($hosts));
             $generation = self::archiveGenerationFor(
                 self::requestParam('archiveGeneration', 'current'),
-                $TaskType->isDeploy() && !$TaskType->isMulticast()
+                $TaskType->isDeploy() && !$TaskType->isMulticast(),
+                $roomID && $TaskType->isMulticast()
             );
             $submittedCount = count($hosts);
 
@@ -11568,7 +11595,17 @@ class HostManagement extends FOGPage
             $imageID = 0;
             // The images of the hosts that a unicast imaging task uses.
             $imageIDs = [];
-            if (null !== $generation) {
+            if ($roomID) {
+                $imageID = (int)filter_input(INPUT_POST, 'image', FILTER_VALIDATE_INT);
+                if ($imageID < 1 || count($hosts) !== $submittedCount) {
+                    throw new \RuntimeException(_('Select an image and registered hosts in this Waiting Room.'));
+                }
+                Authorization::requirePageObjectScope('image', $imageID);
+                $imageIDs = [$imageID];
+                if (WimEdition::isUnicastDeploy($TaskType)) {
+                    WimEdition::requirePageMayDeploy($imageIDs);
+                }
+            } elseif (null !== $generation) {
                 $imageID = (int)filter_input(INPUT_POST, 'archiveImageID', FILTER_VALIDATE_INT);
                 if ($imageID < 1 || count($hosts) !== $submittedCount
                     || $imageID !== GroupManagement::sharedMemberImageID($hosts)
@@ -11673,18 +11710,24 @@ class HostManagement extends FOGPage
             // Opt-in for a capture: createImagePackage() cancels the hosts'
             // queued snapins once the task is certain, so the capture is not
             // refused over them (forum 18325).
-            if (null !== $generation) {
-                Host::createArchivedBulkDeployments($hosts, $imageID, $generation, $tasktype, [
-                    'name' => sprintf('%s Task', $TaskType->get('name')),
-                    'username' => self::$FOGUser->get('name'),
-                    'shutdown' => $enableShutdown,
-                    'debug' => $enableDebug,
-                    'snapins' => $enableSnapins,
-                    'snapinAbort' => $snapinAbortOnFailure,
-                    'wol' => $wol,
-                    'firmwareFirst' => $firmwareFirst,
-                ]);
-            } else {
+            $queue = function () use (
+                $generation, $hosts, $imageID, $tasktype, $TaskType, $enableShutdown, $enableDebug,
+                $enableSnapins, $snapinAbortOnFailure, $wol, $firmwareFirst, $Selection, $passreset,
+                $family, &$leftOutIDs, $speedSplit, $slowHostIDs
+            ): void {
+                if (null !== $generation && !$TaskType->isMulticast()) {
+                    Host::createArchivedBulkDeployments($hosts, $imageID, $generation, $tasktype, [
+                        'name' => sprintf('%s Task', $TaskType->get('name')),
+                        'username' => self::$FOGUser->get('name'),
+                        'shutdown' => $enableShutdown,
+                        'debug' => $enableDebug,
+                        'snapins' => $enableSnapins,
+                        'snapinAbort' => $snapinAbortOnFailure,
+                        'wol' => $wol,
+                        'firmwareFirst' => $firmwareFirst,
+                    ]);
+                    return;
+                }
                 $Selection->createImagePackage(
                     $tasktype,
                     sprintf('%s Task', $TaskType->get('name')),
@@ -11715,8 +11758,14 @@ class HostManagement extends FOGPage
                     // above.
                     $speedSplit,
                     $slowHostIDs,
-                    $firmwareFirst
+                    $firmwareFirst,
+                    $generation
                 );
+            };
+            if ($roomID) {
+                WaitingRoom::assign($roomID, $hosts, (int)$type, (int)self::$FOGUser->get('id'), $queue);
+            } else {
+                $queue();
             }
 
             $code = HTTPResponseCodes::HTTP_CREATED;

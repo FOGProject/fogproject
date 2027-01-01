@@ -636,6 +636,7 @@ return array(
     'FOG\\TaskHandling\\TaskError' => $baseDir . '/src/TaskHandling/TaskError.php',
     'FOG\\TaskHandling\\TaskQueue' => $baseDir . '/src/TaskHandling/TaskQueue.php',
     'FOG\\TaskHandling\\TaskingElement' => $baseDir . '/src/TaskHandling/TaskingElement.php',
+    'FOG\\TaskHandling\\WaitingRoom' => $baseDir . '/src/TaskHandling/WaitingRoom.php',
     'FOG\\Util\\ArchiveOperationSnapshot' => $baseDir . '/src/Util/ArchiveOperationSnapshot.php',
     'FOG\\Util\\ArchiveUnicast' => $baseDir . '/src/Util/ArchiveUnicast.php',
     'FOG\\Util\\Attention' => $baseDir . '/src/Util/Attention.php',

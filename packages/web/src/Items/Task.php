@@ -649,6 +649,29 @@ class Task extends TaskType
             $wire
         );
     }
+
+    /**
+     * The boot hardware snapshot travels with the model, outside API fields.
+     *
+     * @var array<string, string>
+     */
+    private $waitingHardware = [];
+
+    public function setQuery(&$queryData)
+    {
+        $this->waitingHardware = array_filter([
+            'sysuuid' => (string)($queryData['taskWaitingUuid'] ?? ''),
+            'sysserial' => (string)($queryData['taskWaitingSerial'] ?? ''),
+        ], static function (string $value): bool {
+            return $value !== '';
+        });
+        return parent::setQuery($queryData);
+    }
+
+    public function waitingHardware(): array
+    {
+        return $this->waitingHardware;
+    }
     /**
      * Saves fields of this task, unless it has ended (#3436).
      *

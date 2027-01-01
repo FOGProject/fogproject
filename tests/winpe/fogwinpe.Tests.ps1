@@ -791,12 +791,33 @@ $want = @(
     "form service/Pre_Stage1.php $mac&type=down&engine=wim&winpever=1&taskid=9"
     'deploy checkedin=True'
     'json fos/v1/task/progress mac,fogreporttoken,bytes_done,bytes_total,rate_bps,elapsed_s,remaining_s,percent'
-    "form service/taskerror.php $mac&type=warning&script=fogwinpe&text=a warning&taskid=9"
+    "form service/taskerror.php $mac&type=warning&script=fogwinpe&text=a warning&fogreporttoken=r&taskid=9"
     "form service/Post_Stage3.php $mac&type=down&engine=wim&winpever=1&taskid=9"
     'wpeutil reboot'
 ) -join '; '
 Check "no boot token: the requests of a registered host [$got]" ($want -ceq $got)
 Check 'no boot token: the log names the host' $script:RunLog.Contains('Task: deploy of image i for host h')
+
+& {
+    function Get-CimInstance {
+        [CmdletBinding()]
+        param([string]$ClassName)
+        if ($ClassName -eq 'Win32_ComputerSystemProduct') {
+            [pscustomobject]@{
+                UUID = 'e89fba3d-67fd-4a70-9959-0c577a9f9342'
+                IdentifyingNumber = 'WR-VM-SERIAL'
+            }
+        }
+    }
+    $script:FogTaskHardware = $null
+    $fields = [ordered]@{ mac = '02:00:00:00:00:0a' }
+    Add-FogTaskHardware $fields
+    Check 'hardware proof: include the available SMBIOS UUID and serial' (
+        $fields.waiting_uuid -ceq 'e89fba3d-67fd-4a70-9959-0c577a9f9342' -and
+        $fields.waiting_serial -ceq 'WR-VM-SERIAL'
+    )
+    $script:FogTaskHardware = $null
+}
 
 # ----- the task of the host that fog.ini names, and of no other (#4563)
 
@@ -841,8 +862,8 @@ $refused = 'script=fogwinpe&text=The server refused this task: The refusal of th
 foreach ($case in @(
         @('refused before the server names the task: the one of fog.ini', "mac=02:00:00:00:00:0a&type=error&$refused&taskid=9", @('-TaskInfo', 'refuse')),
         @('refused, a local boot that no one gave a task: no task ID', "mac=02:00:00:00:00:01&type=warning&$refused", @('-Boot', 'local', '-TaskInfo', 'refuse')),
-        @('failed after the check-in: the task of the server', 'mac=02:00:00:00:00:0a&type=error&script=fogwinpe&text=stopped in the deploy&taskid=9', @()),
-        @('failed after the check-in, a local boot: the task of the server', 'mac=02:00:00:00:00:01&type=error&script=fogwinpe&text=stopped in the deploy&taskid=7', @('-Boot', 'local', '-ReplyTask', '7')))) {
+        @('failed after the check-in: the task of the server', 'mac=02:00:00:00:00:0a&type=error&script=fogwinpe&text=stopped in the deploy&fogreporttoken=r&taskid=9', @()),
+        @('failed after the check-in, a local boot: the task of the server', 'mac=02:00:00:00:00:01&type=error&script=fogwinpe&text=stopped in the deploy&fogreporttoken=r&taskid=7', @('-Boot', 'local', '-ReplyTask', '7')))) {
     $got = Invoke-Run (@('-ShowFields') + $case[2])
     $sent = @($got -split '; ' -clike 'form service/taskerror.php *') -join '; '
     Check "report, $($case[0]) [$sent]" ("form service/taskerror.php $($case[1])" -ceq $sent)

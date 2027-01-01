@@ -19,6 +19,7 @@ use FOG\Boot\UbootTftpSync;
 use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
+use FOG\Net\ReportToken;
 use FOG\Service\NodeWrites;
 use FOG\Util\FirmwareAfterDeploy;
 use FOG\Util\WimEdition;
@@ -203,6 +204,13 @@ class TaskError extends FOGBase
                         self::_flatten($text)
                     )
                 );
+            }
+            // A refused Waiting Room boot has never received a report token
+            // for the pending deployment and cannot fail it by reporting.
+            $report = ReportToken::posted();
+            $refusal = WaitingRoom::reportRefusal($Task, $report);
+            if ($refusal !== '') {
+                throw new \RuntimeException($refusal);
             }
             // "<MAC> (unregistered)" for a hostless task, the host name
             // otherwise.
@@ -502,7 +510,12 @@ class TaskError extends FOGBase
         // The save and the task.failed webhook event are one transaction
         // (ADR 0051 section 6), for every task type: the event is the task
         // outcome, not the imaging notification.
-        $ended = $Task->endOnce($failed, Outbox::TASK_FAILED);
+        $ended = $Task->endOnce($failed, Outbox::TASK_FAILED, [], static function () use ($Task): void {
+            $refusal = WaitingRoom::reportRefusal($Task, ReportToken::posted());
+            if ($refusal !== '') {
+                throw new \RuntimeException($refusal);
+            }
+        });
         if (false === $ended) {
             return false;
         }

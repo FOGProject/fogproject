@@ -714,6 +714,48 @@ foreach ([
     ];
 }
 $checks = [
+    'Waiting Room is hidden on an unconfigured Core' => [
+        'scenario' => [
+            'request' => ['arch' => 'x86_64', 'platform' => 'bios'],
+            'extraItems' => ['fog.waitingroom' => 2],
+        ],
+        'refuteLine' => ['param waitingRoom 1', 'Fatal error'],
+    ],
+    'Waiting Room chains to admission before deciding whether to ask for a login' => [
+        'scenario' => [
+            'request' => ['arch' => 'x86_64', 'platform' => 'efi'],
+            'settings' => ['FOG_WAITING_ROOM_ENABLED' => '1'],
+            'extraItems' => ['fog.waitingroom' => 2],
+        ],
+        'expectLine' => ['param waitingRoom 1', ':waitingroom-chain'],
+        'refuteLine' => ['waitingtoken=', 'Fatal error'],
+    ],
+    'unregistered Waiting Room clients receive the registration hint' => [
+        'scenario' => [
+            'request' => ['arch' => 'x86_64', 'platform' => 'bios', 'waitingRoom' => '1'],
+            'settings' => ['FOG_WAITING_ROOM_ENABLED' => '1'],
+        ],
+        'expectLine' => ['Use the native FOG registration menu', 'param waitingRoomReturn 1'],
+        'refuteLine' => ['waitingtoken=', 'Fatal error'],
+    ],
+    'the enabled Waiting Room can be the configured automatic menu choice' => [
+        'scenario' => [
+            'request' => ['arch' => 'x86_64', 'platform' => 'bios'],
+            'settings' => ['FOG_WAITING_ROOM_ENABLED' => '1'],
+            'menuRows' => [['id' => 900, 'name' => 'fog.waitingroom', 'default' => '1']],
+        ],
+        'expectLine' => ['choose --default fog.waitingroom', 'param waitingRoom 1'],
+        'refuteLine' => ['Fatal error'],
+    ],
+    'a rejected automatic Waiting Room boot returns to the native menu' => [
+        'scenario' => [
+            'request' => ['arch' => 'x86_64', 'platform' => 'bios', 'waitingRoomReturn' => '1'],
+            'settings' => ['FOG_WAITING_ROOM_ENABLED' => '1'],
+            'menuRows' => [['id' => 900, 'name' => 'fog.waitingroom', 'default' => '1']],
+        ],
+        'expectLine' => ['choose --default fog.local', 'param waitingRoom 1'],
+        'refuteLine' => ['choose --default fog.waitingroom', 'Fatal error'],
+    ],
     'a stored WIM task refuses the FOS chain' => [
         'scenario' => $wimDeploy,
         'expectLine' => [$httpsBoot],

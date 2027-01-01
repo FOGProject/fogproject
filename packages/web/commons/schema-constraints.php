@@ -778,4 +778,9 @@ return [
     // move. The table is new, so there is nothing to sweep.
     ['child' => 'imageMoveJobs', 'column' => 'imjImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 45],
     ['child' => 'imageMoveJobs', 'column' => 'imjNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 45],
+    // Presence expires with the room. Keep its references separate from the
+    // lifecycle of sites, hosts and the native tasks it observes.
+    ['child' => 'waitingRooms', 'column' => 'siteID', 'parent' => 'sites', 'pcolumn' => 'siteID', 'class' => 'config', 'action' => 'none', 'sentinel' => 0],
+    ['child' => 'waitingRoomSessions', 'column' => 'hostID', 'parent' => 'hosts', 'pcolumn' => 'hostID', 'class' => 'work', 'action' => 'none'],
+    ['child' => 'waitingRoomSessions', 'column' => 'taskID', 'parent' => 'tasks', 'pcolumn' => 'taskID', 'class' => 'work', 'action' => 'none', 'sentinel' => 0],
 ];

@@ -673,6 +673,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\TaskHandling\\TaskError' => __DIR__ . '/../..' . '/src/TaskHandling/TaskError.php',
         'FOG\\TaskHandling\\TaskQueue' => __DIR__ . '/../..' . '/src/TaskHandling/TaskQueue.php',
         'FOG\\TaskHandling\\TaskingElement' => __DIR__ . '/../..' . '/src/TaskHandling/TaskingElement.php',
+        'FOG\\TaskHandling\\WaitingRoom' => __DIR__ . '/../..' . '/src/TaskHandling/WaitingRoom.php',
         'FOG\\Util\\ArchiveOperationSnapshot' => __DIR__ . '/../..' . '/src/Util/ArchiveOperationSnapshot.php',
         'FOG\\Util\\ArchiveUnicast' => __DIR__ . '/../..' . '/src/Util/ArchiveUnicast.php',
         'FOG\\Util\\Attention' => __DIR__ . '/../..' . '/src/Util/Attention.php',

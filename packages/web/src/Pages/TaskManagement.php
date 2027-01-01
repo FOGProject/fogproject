@@ -23,6 +23,7 @@ use FOG\Items\Host;
 use FOG\Items\HostImagingRate;
 use FOG\Items\HostNetworkNeighbor;
 use FOG\Items\MulticastSession;
+use FOG\Items\Site;
 use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
@@ -41,6 +42,7 @@ use FOG\Managers\TaskTypeManager;
 use FOG\Managers\UserManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\TaskHandling\WaitingRoom;
 use FOG\Util\ImagingEngine;
 use FOG\Util\WimEdition;
 
@@ -132,6 +134,150 @@ class TaskManagement extends FOGPage
     public function activemulticast()
     {
         $this->_tabbed('multicast');
+    }
+
+    public function waitingroom()
+    {
+        $this->title = _('Waiting Room');
+        if (!WaitingRoom::enabled()) {
+            echo '<p>' . \Initiator::e(_('Enable the Waiting Room in FOG Boot Settings.')) . '</p>';
+            return;
+        }
+        $user = (int)self::$FOGUser->get('id');
+        $canDeploy = WaitingRoom::canDeploy($user);
+        $url = '../management/index.php?node=task&amp;sub=waitingroom';
+        echo '<div id="waiting-room">';
+        if ($canDeploy) {
+            $this->_waitingRoomOpenForm($url, $user);
+        }
+        echo '<p><a href="' . $url . '">' . \Initiator::e(_('Refresh')) . '</a></p>';
+        $rooms = WaitingRoom::rooms();
+        $now = time();
+        foreach ($rooms as $room) {
+            $site = (int)$room['siteID'];
+            if (!WaitingRoom::siteAllowed($site, $user)) {
+                continue;
+            }
+            $roomID = (int)$room['id'];
+            $name = $site ? (new Site($site))->get('name') : _('All hosts');
+            echo '<section class="card card-body mb-3 waiting-room-queue" data-room="' . $roomID . '"'
+                . ' data-selection-hint="' . \Initiator::e(_('Select at least one host for Unicast or two for Multicast.')) . '">';
+            echo '<h3>' . \Initiator::e($name) . '</h3>';
+            echo '<p>' . \Initiator::e(sprintf(_('Open until %s UTC'), gmdate('Y-m-d H:i:s', (int)$room['endsAt'])))
+                . ' · ' . \Initiator::e((int)$room['signIn'] ? _('Sign-in required') : _('Sign-in off')) . '</p>';
+            if ($canDeploy) {
+                echo self::makeFormTag('waiting-room-action mb-3', 'waiting-close-' . $roomID, $url);
+                echo '<input type="hidden" name="closeRoom" value="' . $roomID . '">';
+                echo '<button class="btn btn-outline-secondary" type="submit">' . \Initiator::e(_('Close room')) . '</button></form>';
+            }
+            echo '<div class="table-responsive"><table class="table"><thead><tr>';
+            foreach ([_('Select'), _('Host'), _('Model'), _('Serial number'), _('MAC'),
+                _('Waiting since (UTC)'), _('Last contact (UTC)'), _('Status')] as $label) {
+                echo '<th>' . \Initiator::e($label) . '</th>';
+            }
+            echo '</tr></thead><tbody>';
+            foreach (WaitingRoom::sessions($roomID) as $session) {
+                $host = (int)$session['hostID'];
+                if (!Authorization::can('host.view', $user) || !Authorization::objectInScope('host', $host, $user)) {
+                    continue;
+                }
+                $status = (int)$session['staleAt'] > $now ? _('Waiting') : _('No contact');
+                if ((int)$session['conflicted']) {
+                    $status .= ' · ' . _('Competing host claim refused');
+                }
+                echo '<tr><td>';
+                if ($canDeploy && WaitingRoom::selectable($session, $now)) {
+                    echo '<input type="checkbox" name="host" value="' . $host
+                        . '" aria-label="' . \Initiator::e($session['hostName']) . '">';
+                }
+                echo '</td><td class="waiting-host-name">' . \Initiator::e($session['hostName']) . '</td>';
+                foreach ([$session['model'] ?: _('Unknown'), $session['serialNumber'] ?: _('Unknown'),
+                    $session['bootMac'], gmdate('H:i:s', (int)$session['joinedAt']),
+                    gmdate('H:i:s', (int)$session['lastSeen']), $status] as $value) {
+                    echo '<td>' . \Initiator::e($value) . '</td>';
+                }
+                echo '</tr>';
+            }
+            echo '</tbody></table></div>';
+            if ($canDeploy) {
+                echo '<div><button type="button" class="btn btn-primary waiting-room-deploy" value="'
+                    . TaskType::DEPLOY . '">' . \Initiator::e(_('Unicast')) . '</button>';
+                if (Authorization::canTaskType(TaskType::MULTICAST, $user)) {
+                    echo ' <button type="button" class="btn btn-secondary waiting-room-deploy" value="'
+                        . TaskType::MULTICAST . '">' . \Initiator::e(_('Multicast')) . '</button>';
+                }
+                echo '</div>';
+            }
+            echo '</section>';
+        }
+        echo '<div id="waiting-room-deploy-options" aria-live="polite" data-confirm="'
+            . \Initiator::e(_('Confirm deployment')) . '"></div></div>';
+    }
+
+    private function _waitingRoomOpenForm(string $url, int $user): void
+    {
+        $sites = [];
+        if (SiteScope::sitesInUse()) {
+            foreach (Route::getList('site') as $site) {
+                if (WaitingRoom::siteAllowed((int)$site->id, $user)) {
+                    $sites[(int)$site->id] = $site->name;
+                }
+            }
+            if (!$sites) {
+                return;
+            }
+        }
+        echo self::makeFormTag('waiting-room-action mb-3', 'waiting-room-open', $url);
+        if ($sites) {
+            echo '<label for="waiting-room-site">' . \Initiator::e(_('Site')) . '</label>';
+            echo '<select class="form-select" name="site" id="waiting-room-site" required>';
+            foreach ($sites as $id => $label) {
+                echo '<option value="' . $id . '">' . \Initiator::e($label) . '</option>';
+            }
+            echo '</select>';
+        }
+        echo '<label for="waiting-room-duration">' . \Initiator::e(_('Open for (minutes)')) . '</label>';
+        echo '<input class="form-control" type="number" min="1" max="' . WaitingRoom::MAX_MINUTES
+            . '" id="waiting-room-duration" name="duration" value="' . WaitingRoom::DEFAULT_MINUTES . '" required>';
+        if (Authorization::isUnrestricted($user)) {
+            echo '<input type="hidden" name="signIn" value="0">';
+            echo '<label><input type="checkbox" name="signIn" value="1" checked> '
+                . \Initiator::e(_('Require a sign-in at the computer')) . '</label>';
+            echo '<p class="form-text">' . \Initiator::e(_(
+                'When sign-in is off, a computer that copies a registered host’s MAC and hardware identity can join and receive a deployment if selected.'
+            )) . '</p>';
+        } else {
+            echo '<input type="hidden" name="signIn" value="1">';
+        }
+        echo '<button type="submit" class="btn btn-primary">' . \Initiator::e(_('Open Waiting Room')) . '</button></form>';
+    }
+
+    public function waitingroomPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-Type: application/json');
+        $user = (int)self::$FOGUser->get('id');
+        try {
+            $close = (int)filter_input(INPUT_POST, 'closeRoom', FILTER_VALIDATE_INT);
+            if ($close > 0) {
+                WaitingRoom::close($close, $user);
+                $message = _('Waiting Room closed.');
+            } else {
+                WaitingRoom::open(
+                    (int)filter_input(INPUT_POST, 'site', FILTER_VALIDATE_INT),
+                    (int)filter_input(INPUT_POST, 'duration', FILTER_VALIDATE_INT),
+                    '0' !== filter_input(INPUT_POST, 'signIn'),
+                    $user
+                );
+                $message = _('Waiting Room opened.');
+            }
+            $this->jsonSend(200, json_encode(['msg' => $message, 'title' => _('Waiting Room')]));
+        } catch (\Throwable $error) {
+            $serverFault = false;
+            $message = self::taskFailureText($error, $serverFault);
+            $code = self::failureCode($error, $serverFault);
+            $this->jsonSend($code, json_encode(['error' => $message, 'title' => _('Waiting Room')]));
+        }
     }
     /**
      * Legacy deep link: pre-select the snapins tab.

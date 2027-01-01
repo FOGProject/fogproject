@@ -79,6 +79,7 @@ const WIDENED = [
     'web/src/TaskHandling/TaskingElement.php' => [1, false, 'FOS check-in and error endpoints, main server (web=)'],
     'web/src/TaskHandling/BootToken.php' => [6, true, 'issue() routes as bootToken; issueArchive() creates and logs the hostless archive task on the main server after the authenticated PXE hop'],
     'web/src/TaskHandling/MaintenanceInventory.php' => [4, false, 'admission, proof rotation, grants and terminal readback or expiry are main server only'],
+    'web/src/TaskHandling/WaitingRoom.php' => [5, false, 'room creation, admission, heartbeat and task assignment are main server only'],
     // Not routed, and the node's web server does not run them: the agent, FOS
     // and the web UI name the main server (web= and the agent address; the
     // node's kernel line points FOS at the main server, FosTlsPin).

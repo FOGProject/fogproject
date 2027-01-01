@@ -599,6 +599,11 @@ class TaskQueue extends TaskingElement
         $phase = '';
         $report = '';
         $firmwareRefusal = '';
+        $hardwareRefusal = WaitingRoom::taskRefusal($this->Task);
+        if ($hardwareRefusal !== '') {
+            echo '##@FAIL ' . \Initiator::e($hardwareRefusal);
+            return;
+        }
         try {
             // FOS or the FOG WinPE script (#3029): a WIM task checks in only
             // for the WinPE runner, a Partclone task only for FOS.

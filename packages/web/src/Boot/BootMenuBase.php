@@ -13,6 +13,8 @@
 
 namespace FOG\Boot;
 
+use FOG\TaskHandling\WaitingRoom;
+
 use FOG\Base\FOGBase;
 use FOG\Db\PDODB;
 use FOG\Exception\ArchivePreparing;
@@ -129,6 +131,11 @@ abstract class BootMenuBase extends FOGBase
      * @return void
      */
     abstract protected function _printDeployRefused($reason);
+
+    protected function waitingRoomHardware(): array
+    {
+        return [];
+    }
 
     /**
      * Show waiting for preparation. Boot formats that can rechain may retry.
@@ -316,6 +323,11 @@ abstract class BootMenuBase extends FOGBase
         if (!$Task->isValid() || $Task->isSnapinTasking()) {
             $this->printDefault();
         } else {
+            $hardwareRefusal = WaitingRoom::taskRefusal($Task, $this->waitingRoomHardware());
+            if ($hardwareRefusal !== '') {
+                $this->_printDeployRefused($hardwareRefusal);
+                return;
+            }
             // No task for an ignored primary MAC: return before the node is
             // recorded and the task is armed.
             if (self::$Host->get('mac')->isImageIgnored()) {

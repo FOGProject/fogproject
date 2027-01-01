@@ -182,6 +182,14 @@ $intentRequiredColumns = [
     'dpipayload', 'dpihash', 'dpiupdated',
 ];
 $storageRequired = [
+    // WaitingRoom uses explicit SQL for an opening deadline, a scoped token
+    // and its clock, and the admission-rate bucket. None can be omitted.
+    'waitingrooms' => array_fill_keys(['createdby', 'endsat'], true),
+    'waitingroomsessions' => array_fill_keys(
+        ['bootmac', 'uuid', 'serialnumber', 'tokenhash', 'joinedat', 'lastseen', 'staleat'],
+        true
+    ),
+    'waitingroomjoinrate' => array_fill_keys(['bucket', 'sourceaddress', 'attempts'], true),
     'directoryplacementintent' => array_fill_keys($intentRequiredColumns, true),
     // Another raw-SQL store, not a model: BootPin::recordFailure() writes it
     // with one INSERT ... ON DUPLICATE KEY UPDATE that always names the key.

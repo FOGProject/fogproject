@@ -48,6 +48,7 @@ require_once dirname(__DIR__, 2) . '/packages/web/src/Util/FirmwareApproval.php'
 // firmware CAB may come from.
 require_once dirname(__DIR__, 2) . '/packages/web/src/Net/FirmwareCache.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/TaskHandling/MaintenanceInventory.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/TaskHandling/WaitingRoom.php';
 // The menu background (#4175). It asks the real FOGPage for the identity.
 require_once dirname(__DIR__, 2) . '/packages/web/src/Base/FOGPageRender.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Base/FOGPagePost.php';
@@ -220,6 +221,7 @@ FOGBase::$settings = array_merge(
         'FOG_NONREG_DEVICE' => '',
         'FOG_PIGZ_COMP' => '6',
         'FOG_NO_MENU' => '0',
+        'FOG_WAITING_ROOM_ENABLED' => '0',
         // #198: ships in log mode; every scenario sends no SMBIOS values,
         // so the decision returns early and the MAC stays the identity.
         'FOG_HOST_IDENTIFY_SMBIOS' => 'log',

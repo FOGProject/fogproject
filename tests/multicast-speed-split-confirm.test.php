@@ -191,7 +191,7 @@ $t->check('that catch comes before the generic one', (int)strpos($deploy, 'catch
 $multi = (string)substr($host, (int)strpos($host, 'function deployMultiPost'));
 $multi = (string)substr($multi, 0, (int)strpos($multi, 'public function deploy()'));
 $t->check('deployMultiPost reads the answer', false !== strpos($multi, '[$speedSplit, $slowHostIDs] = self::speedSplitAnswer();'));
-$t->check('deployMultiPost passes it to createImagePackage, before the firmware first flag', 1 === preg_match('/\'splitByStorageGroup\'\s+\),\s+(?:\/\/[^\n]*\n\s+)*\$speedSplit,\s+\$slowHostIDs,\s+\$firmwareFirst\s+\);/', $multi));
+$t->check('deployMultiPost passes it to createImagePackage, before firmware and image generation', 1 === preg_match('/\'splitByStorageGroup\'\s+\),\s+(?:\/\/[^\n]*\n\s+)*\$speedSplit,\s+\$slowHostIDs,\s+\$firmwareFirst,\s+\$generation\s+\);/', $multi));
 $t->check('deployMultiPost answers 409 for the speed split', 1 === preg_match('/catch \(MulticastSpeedSplitSuggested \$e\) \{[^}]*\$code = HTTPResponseCodes::HTTP_CONFLICT;[^}]*\$msg = self::multicastSpeedSplitBody\(\$e\);/s', $multi));
 $t->check('that catch comes before the generic one', (int)strpos($multi, 'catch (MulticastSpeedSplitSuggested') < (int)strpos($multi, 'catch (\Exception $e)'));
 $t->check('both pages use the one builder and the one reader', 1 === substr_count($render, 'function multicastSpeedSplitBody') && 1 === substr_count($render, 'function speedSplitAnswer'));

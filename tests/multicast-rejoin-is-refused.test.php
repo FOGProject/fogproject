@@ -265,6 +265,11 @@ class Task
     /** @var bool Whether taskCheckIn() ran. */
     public $checkedIn = false;
 
+    public function waitingHardware(): array
+    {
+        return [];
+    }
+
     /**
      * Reads a field.
      *
@@ -732,6 +737,7 @@ require_once dirname(__DIR__) . '/packages/web/src/Util/FirmwareHold.php';
 require_once dirname(__DIR__) . '/packages/web/src/Util/ArchiveUnicast.php';
 require_once dirname(__DIR__) . '/packages/web/src/TaskHandling/TaskingElement.php';
 require_once dirname(__DIR__) . '/packages/web/src/TaskHandling/TaskQueue.php';
+require_once dirname(__DIR__) . '/packages/web/src/TaskHandling/WaitingRoom.php';
 
 /**
  * Drives checkIn() without the tasking constructor behind it.
