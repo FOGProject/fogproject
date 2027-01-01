@@ -46,6 +46,15 @@ $check('no build number', strpos($html, '879') === false, true);
 $check('an unfilled archive placeholder', VersionLabel::html('1.8.1', 'Stable', '$Format:%H$', '$Format:%ct$'), '1.8.1');
 $check('a hostile node', VersionLabel::html('<b>', '', '"><script>', '1'), '&lt;b&gt;');
 
+// A release candidate writes its version into System.php. CANDIDATE_RELEASE must
+// name the same release, or its working-* branch still reads Beta.
+$candidate = (new ReflectionClassConstant(VersionLabel::class, 'CANDIDATE_RELEASE'))->getValue();
+$system = (string)file_get_contents(__DIR__ . '/../packages/web/src/Base/System.php');
+$check('System.php has a version', preg_match("/define\('FOG_VERSION', '([^']+)'\);/", $system, $found), 1);
+if (preg_match('/\A([0-9]+\.[0-9]+\.[0-9]+)-RC-[0-9]+\z/', $found[1] ?? '', $rc)) {
+    $check('CANDIDATE_RELEASE in src/Util/VersionLabel.php, on a release candidate', $candidate, $rc[1]);
+}
+
 if ($failed) {
     exit(1);
 }
