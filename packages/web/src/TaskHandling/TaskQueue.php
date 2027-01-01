@@ -104,6 +104,11 @@ class TaskQueue extends TaskingElement
         ) {
             return 403;
         }
+        $history = filter_input(INPUT_POST, 'firmware_history');
+        $components = is_string($history) ? \FOG\Util\FirmwareUpdateHistory::parse($history, false) : null;
+        if (filter_has_var(INPUT_POST, 'firmware_history') && $components === null) {
+            return 422;
+        }
         $state = (int)($refused ? TaskState::getFailedState() : TaskState::getCompleteState());
         $current = (int)$task->get('stateID');
         if ($current !== $state && $current !== (int)TaskState::getProgressState()) {
@@ -113,12 +118,15 @@ class TaskQueue extends TaskingElement
             $wire = $refused ? Outbox::TASK_FAILED : Outbox::TASK_COMPLETED;
             $fields = $refused ? [] : ['pct' => 100, 'percent' => 100];
             $type = $refused ? TaskLog::TYPE_ERROR : TaskLog::TYPE_WARNING;
-            $ended = $task->endOnce($state, $wire, $fields, static function () use ($task, $token, $result, $text, $type): void {
+            $ended = $task->endOnce($state, $wire, $fields, static function () use ($task, $token, $result, $text, $type, $components): void {
                 if ('' !== ReportToken::refusalForHash((string)$task->get('reportTokenHash'), $token)
                     || !TaskLog::recordState($task, 'complete' === $result ? $text : '')
                     || ('complete' !== $result && !TaskError::_logRow($task, $type, $text))
                 ) {
                     throw new \PDOException('Could not record the firmware checkout.');
+                }
+                if ($components !== null) {
+                    \FOG\Util\FirmwareUpdateHistory::save((int)$task->get('id'), (int)$task->get('hostID'), $components);
                 }
             });
             if (null === $ended) {
@@ -165,6 +173,9 @@ class TaskQueue extends TaskingElement
                     UbootTftpSync::remove($task->getHost());
                 });
             }
+        }
+        if ($components !== null && !\FOG\Util\FirmwareUpdateHistory::matches($id, $components)) {
+            return 409;
         }
         if (!$refused) {
             self::_sendShutdownHeader($task);

@@ -802,7 +802,7 @@ class FirmwareApproval extends FOGBase
             . '`inventory`.`iSysman`, `inventory`.`iSysproduct`, '
             . '`' . Host::ASSET_COLUMNS['hardwareModel'] . '`, '
             . '`hardwareModels`.`hwmFirmwarePolicy`, '
-            . '`hostFirmware`.`hfName`, `hostFirmware`.`hfVendor`, '
+            . '`hostFirmware`.`hfDeviceID`, `hostFirmware`.`hfName`, `hostFirmware`.`hfVendor`, '
             . '`hostFirmware`.`hfVersion`, `hostFirmware`.`hfDate`, '
             . '`firmwareOffer`.`foGuids`, `firmwareOffer`.`foVersion` '
             . self::HOST_DEVICE_FROM
@@ -830,6 +830,7 @@ class FirmwareApproval extends FOGBase
                 // with none.
                 'hardwareModel' => (string)($row[Host::ASSET_COLUMNS['hardwareModel']] ?? ''),
                 'device' => (string)$row['hfName'],
+                'deviceID' => (string)($row['hfDeviceID'] ?? ''),
                 'vendor' => (string)$row['hfVendor'],
                 'installed' => (string)$row['hfVersion'],
                 'offered' => $offered,
@@ -851,7 +852,7 @@ class FirmwareApproval extends FOGBase
                 )]
             ];
         }
-        return $out;
+        return FirmwareDiscovery::decorate($out);
     }
     /**
      * The Host devices grid, with filtering and ordering before pagination.
@@ -865,7 +866,7 @@ class FirmwareApproval extends FOGBase
     {
         $columns = self::_gridColumns([
             'id', 'hostID', 'host', 'manufacturer', 'model',
-            'hardwareModel', 'device', 'vendor', 'installed', 'offered',
+            'hardwareModel', 'device', 'deviceID', 'vendor', 'installed', 'offered',
             'decision',
         ]);
         $columns[] = self::REPORTED_COLUMN;
@@ -898,14 +899,14 @@ class FirmwareApproval extends FOGBase
         // as well as the data. The row id breaks ties between offered releases.
         $from = "(SELECT CONCAT(`hfID`, ':', COALESCE(`foID`, 0)) AS `id`, "
             . '`hfHostID` AS `hostID`, ' . self::_hostSelect() . ', '
-            . "`hfName` AS `device`, `hfVendor` AS `vendor`, `hfVersion` AS `installed`, "
+            . "`hfDeviceID` AS `deviceID`, `hfName` AS `device`, `hfVendor` AS `vendor`, `hfVersion` AS `installed`, "
             . "COALESCE(`foVersion`, '') AS `offered`, $decision AS `decision`, "
             . "`hfDate` AS `date`$assetSelect"
             . self::HOST_DEVICE_FROM
             . ([] === $where ? '' : ' WHERE ' . implode(' AND ', $where))
             . ') AS `%s`';
 
-        return FOGManagerController::complex(
+        $data = FOGManagerController::complex(
             $request,
             'firmwareDevices',
             'id',
@@ -917,6 +918,8 @@ class FirmwareApproval extends FOGBase
             null,
             $oneHost ? 'device' : 'host'
         );
+        $data['data'] = FirmwareDiscovery::decorate($data['data']);
+        return $data;
     }
     /**
      * The By host grid: one row for each host, with its device counts.
@@ -998,7 +1001,7 @@ class FirmwareApproval extends FOGBase
             . (null === $scope ? '' : ' AND (' . str_replace('%', '%%', $scope) . ')')
             . ') AS `%s`';
 
-        return FOGManagerController::complex(
+        $data = FOGManagerController::complex(
             $request,
             'firmwareHosts',
             'id',
@@ -1010,6 +1013,20 @@ class FirmwareApproval extends FOGBase
             null,
             'host'
         );
+        $unreported = [];
+        foreach ($data['data'] as $row) {
+            if ((int)$row['devices'] === 0) {
+                $unreported[] = ['hostID' => $row['hostID'], 'deviceID' => ''];
+            }
+        }
+        $status = array_column(FirmwareDiscovery::decorate($unreported), 'status', 'hostID');
+        foreach ($data['data'] as &$row) {
+            $label = $status[$row['hostID']] ?? '';
+            if ($label !== '' && $label !== _('Discovery unknown')) {
+                $row['updatesText'] = $label;
+            }
+        }
+        return $data;
     }
     /**
      * The text of the Updates cell of one host.

@@ -61,7 +61,14 @@ try {
         $sha = (string)filter_input(INPUT_POST, 'sha256');
         $version = (string)filter_input(INPUT_POST, 'version');
         $action = (string)filter_input(INPUT_POST, 'action');
-        if ($action === '') {
+        if ($action === 'inventory-metadata') {
+            $fh = $cache->openInventoryMetadata(
+                $mac,
+                $file,
+                \FOG\Net\ReportToken::posted(),
+                (int)filter_input(INPUT_POST, 'taskid', FILTER_VALIDATE_INT)
+            );
+        } elseif ($action === '') {
             $fh = $cache->openMaintenanceMetadata($mac, $file, $proof, $sha, $version);
         } elseif ($action === 'policy') {
             $task = MaintenanceInventory::requestTask($mac, $proof);

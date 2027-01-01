@@ -8161,6 +8161,9 @@ class HostManagement extends FOGPage
                 (string)$Inv->get('biosdate')
             ))
             . '</p>';
+        echo '<p>' . \Initiator::e(\FOG\Util\FirmwareDiscovery::cachedCatalogLabel()) . ' · '
+            . '<a href="?node=firmware&amp;historyHost=' . (int)$this->obj->get('id') . '#firmware-tab-history">'
+            . \Initiator::e(_('Firmware update history')) . '</a></p>';
         $this->renderHistoryTab(
             [
                 _('Device'),
@@ -8169,10 +8172,11 @@ class HostManagement extends FOGPage
                 _('Plugin'),
                 _('Updatable'),
                 _('GUIDs'),
+                _('Status'),
                 _('Last seen')
             ],
             [
-                [], [], [], [], [], [], []
+                [], [], [], [], [], [], [], []
             ],
             _('Host Firmware'),
             'host-firmware-table'
@@ -12680,6 +12684,7 @@ class HostManagement extends FOGPage
         $hostID = (int)$this->obj->get('id');
         $columns = [
             ['db' => 'hfID', 'dt' => 'id'],
+            ['db' => 'hfDeviceID', 'dt' => 'deviceID'],
             ['db' => 'hfName', 'dt' => 'name'],
             ['db' => 'hfVendor', 'dt' => 'vendor'],
             ['db' => 'hfVersion', 'dt' => 'version'],
@@ -12710,7 +12715,12 @@ class HostManagement extends FOGPage
             sprintf('`hostFirmware`.`hfHostID` = %d', $hostID),
             'name'
         );
+        $firmwareStatus = [];
+        foreach (FirmwareApproval::hostDeviceRows('`hostFirmware`.`hfHostID` = ' . $hostID) as $device) {
+            $firmwareStatus[$device['deviceID']][$device['status']] = true;
+        }
         foreach ($data['data'] as &$row) {
+            $row['status'] = implode(' / ', array_keys($firmwareStatus[$row['deviceID']] ?? []));
             $row['updatable'] = HostFirmware::updatableLabel($row['updatable']);
             $row['guids'] = str_replace(
                 "\n",

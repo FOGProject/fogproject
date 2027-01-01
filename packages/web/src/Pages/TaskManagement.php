@@ -1874,11 +1874,13 @@ class TaskManagement extends FOGPage
             'state' => _('State changes'),
             'all' => _('All')
         ];
+        $firmwareTask = filter_input(INPUT_GET, 'firmwareTask', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $selectedType = $firmwareTask ? 'all' : 'reports';
         foreach ($types as $value => $label) {
             echo '<input type="radio" class="btn-check" name="log-type-filter"'
                 . ' id="log-type-' . $value . '" value="' . $value . '"'
                 . ' autocomplete="off"'
-                . ($value == 'reports' ? ' checked' : '')
+                . ($value === $selectedType ? ' checked' : '')
                 . '/>';
             echo '<label class="btn btn-outline-primary" for="log-type-'
                 . $value
@@ -2047,6 +2049,10 @@ class TaskManagement extends FOGPage
         $where = '';
         if (count($types) > 0) {
             $where = "`logType` IN ('" . implode("','", $types) . "')";
+        }
+        if (isset($pass_vars['firmwareTask'])) {
+            $firmwareTask = filter_var($pass_vars['firmwareTask'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $where .= ($where === '' ? '' : ' AND ') . ($firmwareTask ? '`logTaskID` = ' . $firmwareTask : '1 = 0');
         }
 
         $assets = Host::assetGridColumns($pass_vars);

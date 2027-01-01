@@ -594,9 +594,9 @@ $t->check('the grid script registers the firmware table', '' !== $block);
 preg_match_all("/\\\$\.escapedColumn\('(\w+)'\)/", $block, $cols);
 $t->check(
     'the grid has one escaped column for each header, in order, and no raw render',
-    ['name', 'vendor', 'version', 'plugin', 'updatable', 'guids', 'date'] === $cols[1]
+    ['name', 'vendor', 'version', 'plugin', 'updatable', 'guids', 'status', 'date'] === $cols[1]
         && false === strpos($block, 'render:')
-        && 7 === substr_count($block, '$.')
+        && 8 === substr_count($block, '$.escapedColumn')
 );
 $t->check(
     'the grid asks getFirmware and shows the translated empty state',

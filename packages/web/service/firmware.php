@@ -19,6 +19,8 @@ use FOG\Net\ReportToken;
 use FOG\TaskHandling\BootToken;
 use FOG\TaskHandling\MaintenanceInventory;
 use FOG\Util\FirmwareObservation;
+use FOG\Util\FirmwareDiscovery;
+use FOG\Util\FirmwareUpdateHistory;
 
 /**
  * FOS reports the firmware inventory of a host.
@@ -103,6 +105,11 @@ try {
     $body = strlen($raw) > HostFirmware::MAX_RAW
         ? false
         : base64_decode(str_replace(' ', '+', $raw), true);
+    $staged = filter_input(INPUT_POST, 'firmware_history');
+    $payload = $body === false ? null : json_decode($body, true);
+    if (filter_has_var(INPUT_POST, 'firmware_history') || isset($payload['Discovery'])) {
+        $status = 403;
+    }
 
     $mac = (string)filter_input(INPUT_POST, 'mac');
     FOGCore::getHostItem(
@@ -140,6 +147,33 @@ try {
             $body
         );
         $status = $observed ? 200 : 409;
+        return;
+    }
+
+    if (filter_has_var(INPUT_POST, 'firmware_history')) {
+        $status = 500;
+        $rows = is_string($staged) ? FirmwareUpdateHistory::parse($staged, true) : null;
+        $status = $rows === null ? 422 : FirmwareUpdateHistory::stage(
+            $Host,
+            (int)filter_input(INPUT_POST, 'taskid', FILTER_VALIDATE_INT),
+            ReportToken::posted(),
+            $rows
+        );
+        return;
+    }
+
+    if (isset($payload['Discovery'])) {
+        if (!is_array($payload['Discovery'])) {
+            $status = 422;
+            return;
+        }
+        $status = 500;
+        $status = FirmwareDiscovery::report(
+            $Host,
+            (int)filter_input(INPUT_POST, 'taskid', FILTER_VALIDATE_INT),
+            ReportToken::posted(),
+            $payload
+        );
         return;
     }
 

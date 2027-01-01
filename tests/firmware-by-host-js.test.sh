@@ -139,9 +139,10 @@ const types = {host: 'string', manufacturer: 'string', model: 'string', hardware
   biosVendor: 'string', biosVersion: 'string', biosDate: 'string', devices: 'num', updates: 'num', updatesText: false, date: 'date', policy: 'string',
   device: 'string', vendor: 'string', installed: 'string', offered: 'string'};
 const devices = [
-  {device: evil, vendor: '<b>v</b>', installed: '1.0', offered: '1.1', decision: 'approved',
+  {device: evil, hostID: 12, deviceID: 'a'.repeat(40),
+    vendor: '<b>v</b>', installed: '1.0', offered: '1.1', decision: 'approved', status: '<b>Discovery</b>',
     date: '2026-12-01 10:00:00', date__display: 'Dec 1, 10 AM'},
-  {device: 'TPM', vendor: 'Infineon', installed: '7.1', offered: '', decision: '',
+  {device: 'TPM', vendor: 'Infineon', installed: '7.1', offered: '', decision: '', status: 'Discovery unknown',
     date: '2026-12-01 10:00:00', date__display: 'Dec 1, 10 AM'}
 ];
 // Every list request, and the reads of one host that wait for an answer.
@@ -165,6 +166,8 @@ $.ajaxTransport('+*', function(opts) {
       }
       if ('getFirmwareList' === sub) {
         answer = {data: [], readiness: '', offline: false};
+      } else if ('getFirmwareHistory' === sub) {
+        answer = {draw: +sent.get('draw'), recordsTotal: 0, recordsFiltered: 0, data: []};
       } else if ('getHostFirmwareList' === sub || 'getHostDeviceList' === sub) {
         lists.push({sub: sub, sent: sent});
         const data = 'getHostFirmwareList' === sub ? hosts : [];
@@ -208,9 +211,9 @@ const until = async function(cond) {
   const drawn = head('firmware-by-host');
   const hiddenDrawn = $('#firmware-by-host thead th.noVis').map(function() { return $(this).text(); }).get();
   const allDrawn = head('firmware-hosts');
-  check('the card has two tabs, By host first and open',
+  check('the card has three tabs, By host first and open',
     $('.nav-tabs .nav-link').map(function() { return $(this).attr('href'); }).get().join()
-      === '#firmware-tab-by-host,#firmware-tab-devices'
+      === '#firmware-tab-by-host,#firmware-tab-devices,#firmware-tab-history'
     && $('#firmware-tab-by-host.active.show #firmware-by-host').length === 1
     && $('#firmware-tab-devices:not(.active) #firmware-hosts').length === 1);
   check('the checkbox is above the tabs, one time',
@@ -231,8 +234,8 @@ const until = async function(cond) {
     drawn.join());
   check('the All devices table keeps its columns',
     columns(of('getHostDeviceList')[0].sent).map(function(c) { return c.data; }).join()
-      === 'host,manufacturer,model,hardwareModel,device,vendor,installed,offered,decision,date,policy,otherTag1,otherTag2'
-    && allDrawn.length === 13);
+      === 'host,manufacturer,model,hardwareModel,device,vendor,installed,offered,decision,status,date,policy,otherTag1,otherTag2'
+    && allDrawn.length === 14);
 
   const shown = function() {
     return $('#firmware-by-host thead tr:first th').map(function() { return $(this).text(); }).get().join();
@@ -318,16 +321,20 @@ const until = async function(cond) {
   opened[0].reply(200, {data: devices});
   await until(function() { return body.find('table').length > 0; });
   check('the devices are one row each', body.find('tbody tr').length === 2);
-  check('under six headings',
+  check('under the device, status and history headings',
     body.find('th').map(function() { return $(this).text(); }).get().join()
-      === 'Device,Vendor,Installed,Offered,Decision,Reported');
+      === 'Device,Vendor,Installed,Offered,Decision,Status,Reported,Update history');
   check('with the values of the server', body.find('tbody tr').last().children().map(function() {
     return $(this).text();
-  }).get().join('|') === 'TPM|Infineon|7.1|||Dec 1, 10 AM');
+  }).get().join('|') === 'TPM|Infineon|7.1|||Discovery unknown|Dec 1, 10 AM|');
   check('a device name with markup is text',
     body.find('tbody td').first().text() === evil && body.find('script, b').length === 0);
-  check('the date is in the format of the viewer', body.find('tbody tr').first().find('td').last().text()
+  check('the date is in the format of the viewer', body.find('tbody tr').first().find('td').eq(6).text()
     === 'Dec 1, 10 AM');
+  check('the status is escaped and the history link selects the component',
+    body.find('tbody tr').first().find('td').eq(5).text() === '<b>Discovery</b>'
+    && body.find('tbody a').attr('href')
+      === '?node=firmware&historyHost=12&historyDevice=' + 'a'.repeat(40) + '#firmware-tab-history');
   check('a host name with markup is text', $('#firmware-by-host script').length === 0);
   check('Close closes it', await close());
 

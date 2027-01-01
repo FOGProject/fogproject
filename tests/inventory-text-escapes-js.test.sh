@@ -57,12 +57,13 @@ const page = (body, script, row, fields, which) => {
 page('<div id="hardwaremodel-unassigned"></div>', 'hardwaremodel/fog.hardwaremodel.unassigned.js',
   { id: 1 }, ['name', 'sysman', 'sysproduct', 'sysversion', 'mbproductname']);
 const firmware = '<form id="firmware-form"></form><table id="dataTable"></table><table id="firmware-hosts"></table>'
-  + '<table id="firmware-by-host"></table>';
-// The releases are table 0, the devices table 1, and By host is the last.
+  + '<table id="firmware-by-host"></table><table id="firmware-update-history"></table>';
 page(firmware, 'firmware/fog.firmware.list.js', { hostID: 1 },
   ['host', 'manufacturer', 'model', 'hardwareModel', 'device'], 1);
 page(firmware, 'firmware/fog.firmware.list.js', { hostID: 1, devices: 2 },
-  ['host', 'manufacturer', 'model', 'hardwareModel', 'biosVendor', 'biosVersion']);
+  ['host', 'manufacturer', 'model', 'hardwareModel', 'biosVendor', 'biosVersion'], 2);
+page(firmware, 'firmware/fog.firmware.list.js', { hostID: 1 },
+  ['host', 'component', 'previousVersion', 'targetVersion', 'checkedVersion', 'reason']);
 
 const row = { id: 1, affectedCount: 1 };
 ['createdTime', 'createdBy', 'ip', 'authSource', 'type', 'outcome', 'subjectLabel',

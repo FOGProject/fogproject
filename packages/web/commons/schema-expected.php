@@ -480,6 +480,19 @@ return [
                 'fdDate' => 'datetime DEFAULT NULL',
             ],
         ],
+        'firmwareDiscovery' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `firmwareDiscovery` ( `hostID` int(11) NOT NULL, `attemptTime` bigint(20) NOT NULL, `result` varchar(16) NOT NULL, `reason` varchar(255) NOT NULL, `checkedTime` bigint(20) DEFAULT NULL, `catalogTime` bigint(20) DEFAULT NULL, `catalogHash` char(64) DEFAULT NULL, `coverage` longtext DEFAULT NULL, PRIMARY KEY (`hostID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'hostID' => 'int(11) NOT NULL',
+                'attemptTime' => 'bigint(20) NOT NULL',
+                'result' => 'varchar(16) NOT NULL',
+                'reason' => 'varchar(255) NOT NULL',
+                'checkedTime' => 'bigint(20) DEFAULT NULL',
+                'catalogTime' => 'bigint(20) DEFAULT NULL',
+                'catalogHash' => 'char(64) DEFAULT NULL',
+                'coverage' => 'longtext DEFAULT NULL',
+            ],
+        ],
         'firmwareOffer' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `firmwareOffer` ( `foID` int(11) NOT NULL AUTO_INCREMENT, `foHostID` int(11) NOT NULL, `foDeviceID` varchar(64) NOT NULL, `foGuids` text DEFAULT NULL, `foName` varchar(255) NOT NULL DEFAULT \'\', `foVendor` varchar(255) NOT NULL DEFAULT \'\', `foPlugin` varchar(64) NOT NULL DEFAULT \'\', `foVersion` varchar(128) NOT NULL DEFAULT \'\', `foCab` varchar(255) NOT NULL DEFAULT \'\', `foSha256` varchar(64) NOT NULL DEFAULT \'\', `foDate` datetime DEFAULT NULL, PRIMARY KEY (`foID`), KEY `foHostID` (`foHostID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
@@ -494,6 +507,23 @@ return [
                 'foCab' => 'varchar(255) NOT NULL DEFAULT \'\'',
                 'foSha256' => 'varchar(64) NOT NULL DEFAULT \'\'',
                 'foDate' => 'datetime DEFAULT NULL',
+            ],
+        ],
+        'firmwareUpdateResult' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `firmwareUpdateResult` ( `id` bigint(20) NOT NULL AUTO_INCREMENT, `taskID` int(11) NOT NULL, `hostID` int(11) NOT NULL, `deviceID` char(40) NOT NULL, `component` varchar(128) NOT NULL, `previousVersion` varchar(128) NOT NULL, `targetVersion` varchar(128) NOT NULL, `checkedVersion` varchar(128) NOT NULL, `result` varchar(16) NOT NULL, `reason` varchar(255) NOT NULL, `observedAt` bigint(20) DEFAULT NULL, `endedAt` datetime DEFAULT NULL, PRIMARY KEY (`id`), UNIQUE KEY `taskDevice` (`taskID`,`deviceID`), KEY `hostDevice` (`hostID`,`deviceID`,`id`), KEY `retention` (`endedAt`,`id`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'id' => 'bigint(20) NOT NULL',
+                'taskID' => 'int(11) NOT NULL',
+                'hostID' => 'int(11) NOT NULL',
+                'deviceID' => 'char(40) NOT NULL',
+                'component' => 'varchar(128) NOT NULL',
+                'previousVersion' => 'varchar(128) NOT NULL',
+                'targetVersion' => 'varchar(128) NOT NULL',
+                'checkedVersion' => 'varchar(128) NOT NULL',
+                'result' => 'varchar(16) NOT NULL',
+                'reason' => 'varchar(255) NOT NULL',
+                'observedAt' => 'bigint(20) DEFAULT NULL',
+                'endedAt' => 'datetime DEFAULT NULL',
             ],
         ],
         'fosSecrets' => [

@@ -183,6 +183,15 @@ $intentRequiredColumns = [
 ];
 $storageRequired = [
     'directoryplacementintent' => array_fill_keys($intentRequiredColumns, true),
+    // Both firmware evidence stores use explicit INSERT column lists. Each
+    // discovery attempt includes its time and outcome. Each selected release
+    // includes its device, versions and outcome. A missing readback and an
+    // absent reason are supplied explicitly as empty strings.
+    'firmwarediscovery' => ['attempttime' => true, 'result' => true, 'reason' => true],
+    'firmwareupdateresult' => [
+        'deviceid' => true, 'component' => true, 'previousversion' => true,
+        'targetversion' => true, 'checkedversion' => true, 'result' => true, 'reason' => true,
+    ],
     // Another raw-SQL store, not a model: BootPin::recordFailure() writes it
     // with one INSERT ... ON DUPLICATE KEY UPDATE that always names the key.
     // The key is the lockout identity ("ip:...", "mac:...", "all"); a row

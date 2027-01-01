@@ -202,6 +202,72 @@ $parts = function (string $dir) {
 $spy->state = $updating();
 $spy->free = 10 * SoftwareCache::MIN_FREE_BYTES;
 
+if (($argv[1] ?? '') === '--inventory-worker') {
+    $workerDir = $argv[2];
+    $failure = ($argv[3] ?? '') === 'fail';
+    $spy->state = $updating(['type' => TaskType::FIRMWARE_INVENTORY,
+        'reportTokenHash' => hash('sha256', str_repeat('a', 64))]);
+    $worker = new FirmwareCache($workerDir, static function (string $url, string $dest) use ($workerDir, $failure): int {
+        file_put_contents($workerDir . '/downloads', basename($url) . "\n", FILE_APPEND | LOCK_EX);
+        usleep(100000);
+        if ($failure) {
+            return 503;
+        }
+        file_put_contents($dest, 'synthetic catalog');
+        return 200;
+    }, $freeBytes, 1024);
+    $file = $worker->openInventoryMetadata(FWC_MAC, FirmwareCache::METADATA[0], str_repeat('a', 64), 7);
+    $t->check('the Inventory worker gets the expected metadata response', is_resource($file) !== $failure);
+    if (is_resource($file)) {
+        fclose($file);
+    }
+    $t->finish();
+    exit;
+}
+
+$inventoryChecks = function () use ($spy, $updating, $freshDir, $cacheFor, $t, $calls): void {
+    $spy->state = $updating(['type' => TaskType::FIRMWARE_INVENTORY,
+        'reportTokenHash' => hash('sha256', str_repeat('a', 64))]);
+    $dir = $freshDir();
+    $cache = $cacheFor($dir);
+    $token = str_repeat('a', 64);
+    $spy->calls = [];
+    $t->check('Inventory metadata refuses another task, a wrong token, CABs and the legacy GET',
+        $cache->openInventoryMetadata(FWC_MAC, FirmwareCache::METADATA[0], $token, 8) === null
+        && $cache->openInventoryMetadata(FWC_MAC, FirmwareCache::METADATA[0], str_repeat('b', 64), 7) === null
+        && $cache->openInventoryMetadata(FWC_MAC, 'sample.cab', $token, 7) === null
+        && $cache->resolve(FWC_MAC, FirmwareCache::METADATA[0], '') === null
+        && $calls() === []);
+    foreach ([
+        '' => FirmwareCache::METADATA,
+        'fail' => [FirmwareCache::METADATA[0]],
+    ] as $mode => $expected) {
+        $dir = $freshDir();
+        $workers = [];
+        foreach (range(1, 4) as $index) {
+            $log = $dir . '/inventory-' . $index . '.log';
+            $workers[] = proc_open([PHP_BINARY, __FILE__, '--inventory-worker', $dir, $mode], [
+                0 => ['file', '/dev/null', 'r'],
+                1 => ['file', $log, 'a'],
+                2 => ['file', $log, 'a'],
+            ], $pipes);
+        }
+        $exits = [];
+        foreach ($workers as $worker) {
+            $exits[] = is_resource($worker) ? proc_close($worker) : 1;
+        }
+        $t->check($mode === ''
+            ? 'four simultaneous Inventory reads start exactly one catalog-pair download'
+            : 'four simultaneous Inventory reads share the failed refresh backoff',
+            $exits === [0, 0, 0, 0] && @file($dir . '/downloads', FILE_IGNORE_NEW_LINES) === $expected);
+    }
+};
+if (($argv[1] ?? '') === '--inventory-only') {
+    $inventoryChecks();
+    $t->finish();
+    exit;
+}
+
 // The fault log FOGBase::logFault() writes, under the harness's log
 // directory. The directory is the installer's in production, so it is made
 // here.
@@ -1142,5 +1208,7 @@ $t->check('prefetch downloads only approved cache misses', $calls() === [Firmwar
 $t->check('prefetch repairs the invalid CAB and keeps a bad download out', $cache->cabState('download.cab', $hash) === 'available' && $cache->cabState('failed.cab', $hash) === 'missing');
 $t->check('the next prefetch reuses valid CABs and shares the CAB retry window', $cache->fetchApproved($approved) === ['fetched' => 0, 'available' => 2, 'failed' => 1, 'offline' => 0] && count($calls()) === 2);
 $t->check('FOS shares the retry window after a failed prefetch', $cache->resolve(FWC_MAC, 'failed.cab', $hash) === null && count($calls()) === 2);
+
+$inventoryChecks();
 
 $t->finish();

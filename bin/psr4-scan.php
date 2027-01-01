@@ -239,6 +239,9 @@ const TABLE = [
     // Firmware minimum comparison and model-level report evaluation.
     'FirmwareCompliance' => 'Util',
     'FirmwareObservation' => 'Util',
+    // Both helpers project firmware evidence and use FOGBase for database access.
+    'FirmwareDiscovery' => 'Util',
+    'FirmwareUpdateHistory' => 'Util',
     // The firmware update that follows a deploy (#3147). It sits beside
     // FirmwareApproval, whose setting it reads.
     'FirmwareAfterDeploy' => 'Util',
