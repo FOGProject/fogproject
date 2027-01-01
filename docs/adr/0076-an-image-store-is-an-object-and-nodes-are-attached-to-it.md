@@ -89,11 +89,18 @@ deploy and a capture do what 1.9 does, and a delete keeps the files.
 
 ### A network for replication
 
-- A relationship between two stores can have a source address and a target address. Both are
-  empty by default, and then the operating system chooses, as today.
-- The first version covers the pull over HTTPS only.
-- A fallback to the normal network is a setting of its own, off by default. It covers only a
-  connection that fails. A refused sign-in, a wrong certificate or a failed check never falls back.
+- **A node has one optional replication address,** its own address on that network. It is empty by
+  default, and then the operating system chooses, as today. The address is on the node and not on a
+  pair of stores: an address belongs to a machine, and so this needs no store record.
+- The first version covers the pull over HTTPS in a storage group only. The pull uses the network
+  when both nodes have an address of the same family: it connects to the address of the master, from
+  the address of the node that pulls.
+- A fallback to the normal network is a setting of the node that pulls, off by default. It covers only
+  a connection that fails. A refused sign-in, a wrong certificate or a failed check never falls back.
+- **The master must accept the second address of a node.** In 1.9 it refuses a pull that does not come
+  from the registered address (ADR 0046). The address in the record of that same node counts too, only
+  for a pull that the node signed with its own key. The old shared secret never counts there. This is a
+  change of a trust check, so the maintainer approves it before it is built.
 
 ## Steps
 
@@ -106,7 +113,7 @@ Each step ships alone, and leaves a server that works.
 | 3. Copies skip a node that is attached to the store of the source | Less work on a shared NAS | 1 |
 | 4. Deletes, sizes, checks and chunk indexes run once for each store, also when one of its nodes is off | Less work, and the files of a store are handled while one of its nodes is off | 1 |
 | 5. Free space on the store, and "attach to an existing store" when a folder is added | One setting for each disk | 2 |
-| 6. The network for replication | Two optional addresses and the fallback | none of them |
+| 6. The network for replication | One optional address for each node, and the fallback | none of them |
 
 A storage node cannot read `imageStorePlaces` or `imageStores`. Step 3 and step 4 need a view
 without secrets for it (ADR 0063).
