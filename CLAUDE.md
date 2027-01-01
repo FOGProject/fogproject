@@ -272,12 +272,12 @@ The ruleset gates a branch, so landing work there is not a plain `git push`:
   rehearsal RED, because the required-context list is the only thing the merge
   queue consults, and the stale baseline it left behind then failed every
   branch that came after it.
-- **the price is two runs per pull request.** The required contexts have to
-  be reported against the merge-group ref as well, so `tests.yml` triggers on
-  both `pull_request` and `merge_group`. The path filter applies to both
-  runs. When pull requests are merged one at a time onto a quiet base — the
-  normal case here — the queue run tests a tree byte-identical to the one the
-  pull request already tested.
+- **the queue does not test a tree twice.** The required contexts have to be
+  reported against the merge-group ref as well, so `tests.yml` triggers on
+  both `pull_request` and `merge_group`. When nothing else merged in between,
+  the queue entry has the tree and the base of the run that passed. Then the
+  queue runs only the documentation tests, and every check still reports. The
+  proof is `tested_by_pr()` in the `changes` job. Without it, everything runs.
 - **a path filter picks the checks that run.** The `changes` job
   in `.github/workflows/tests.yml` reads the diff (the pull request's
   base...head, or the queue entry's base...head) and holds every filter in
