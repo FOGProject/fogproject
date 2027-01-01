@@ -11677,7 +11677,7 @@ class HostManagement extends FOGPage
             // refused over them (forum 18325).
             $reportConflicts = '1' === filter_input(INPUT_POST, 'reportTaskConflicts');
             if (null !== $generation) {
-                $createTask = fn () => Host::createArchivedBulkDeployments($hosts, $imageID, $generation, $tasktype, [
+                $createTask = static fn (?callable $guard = null) => Host::createArchivedBulkDeployments($hosts, $imageID, $generation, $tasktype, [
                     'name' => sprintf('%s Task', $TaskType->get('name')),
                     'username' => self::$FOGUser->get('name'),
                     'shutdown' => $enableShutdown,
@@ -11686,48 +11686,66 @@ class HostManagement extends FOGPage
                     'snapinAbort' => $snapinAbortOnFailure,
                     'wol' => $wol,
                     'firmwareFirst' => $firmwareFirst,
-                ]);
+                ], $guard);
             } else {
-                $packageArgs = [
-                    $tasktype,
-                    sprintf('%s Task', $TaskType->get('name')),
-                    $enableShutdown,
+                $createTask = static function (?callable $guard = null) use (
+                    $Selection,
+                    $TaskType,
                     $enableDebug,
+                    $enableShutdown,
                     $enableSnapins,
-                    true,
-                    self::$FOGUser->get('name'),
-                    $passreset,
-                    false,
-                    $wol,
-                    false,
-                    $snapinAbortOnFailure,
-                    0,
-                    0,
-                    isset($_POST['cancelSnapins']),
                     $family,
+                    $firmwareFirst,
                     $imageID,
-                    [],
-                    &$leftOutIDs,
-                    // The admin's answer to the 409 below: one multicast
-                    // session for each storage group (#2313).
-                    '1' === (string)filter_input(
-                        INPUT_POST,
-                        'splitByStorageGroup'
-                    ),
-                    // Asks, then re-posted with the storage group confirmation
-                    // above.
-                    $speedSplit,
+                    $passreset,
+                    $reportConflicts,
                     $slowHostIDs,
-                    $firmwareFirst
-                ];
-                if ($reportConflicts) {
-                    $packageArgs[] = null;
-                    $packageArgs[] = $Selection->targetHostIDs();
-                }
-                $createTask = fn () => $Selection->createImagePackage(...$packageArgs);
+                    $snapinAbortOnFailure,
+                    $speedSplit,
+                    $tasktype,
+                    $wol,
+                    &$leftOutIDs
+                ): void {
+                    $Selection->createImagePackage(
+                        $tasktype,
+                        sprintf('%s Task', $TaskType->get('name')),
+                        $enableShutdown,
+                        $enableDebug,
+                        $enableSnapins,
+                        true,
+                        self::$FOGUser->get('name'),
+                        $passreset,
+                        false,
+                        $wol,
+                        false,
+                        $snapinAbortOnFailure,
+                        0,
+                        0,
+                        isset($_POST['cancelSnapins']),
+                        $family,
+                        $imageID,
+                        [],
+                        $leftOutIDs,
+                        // The admin's answer to the 409 below: one multicast
+                        // session for each storage group (#2313).
+                        '1' === (string)filter_input(
+                            INPUT_POST,
+                            'splitByStorageGroup'
+                        ),
+                        // Asks, then re-posted with the storage group confirmation
+                        // above.
+                        $speedSplit,
+                        $slowHostIDs,
+                        $firmwareFirst,
+                        null,
+                        $reportConflicts ? $Selection->targetHostIDs() : null,
+                        $guard
+                    );
+                };
             }
             if ($reportConflicts) {
-                TaskConflicts::admit($Selection->targetHostIDs(), $tasktype, $createTask);
+                // An archived deploy is one task of its own for each host.
+                TaskConflicts::admit($Selection->targetHostIDs(), $tasktype, null === $generation, $createTask);
             } else {
                 $createTask();
             }
@@ -12199,7 +12217,7 @@ class HostManagement extends FOGPage
 
             // Actually create tasking
             if ($scheduleType == 'instant') {
-                $createTask = fn () => $this->obj->createImagePackage(
+                $createTask = fn (?callable $guard = null) => $this->obj->createImagePackage(
                     $TaskType,
                     $taskName,
                     $enableShutdown,
@@ -12220,14 +12238,19 @@ class HostManagement extends FOGPage
                     0,
                     $diskSelect,
                     $firmwareFirst,
-                    $archiveGeneration
+                    $archiveGeneration,
+                    $guard
                 );
                 if (null !== $archiveGeneration && $TaskType->isMulticast) {
                     $package = $createTask;
-                    $createTask = fn () => $this->obj->createArchivedMulticast($package, (bool)$wol);
+                    $createTask = fn (?callable $guard = null) => $this->obj->createArchivedMulticast(
+                        fn () => $package($guard),
+                        (bool)$wol,
+                        null !== $guard
+                    );
                 }
                 if ('1' === filter_input(INPUT_POST, 'reportTaskConflicts')) {
-                    TaskConflicts::admit([(int)$this->obj->get('id')], $TaskType, $createTask);
+                    TaskConflicts::admit([(int)$this->obj->get('id')], $TaskType, false, $createTask);
                 } else {
                     $createTask();
                 }

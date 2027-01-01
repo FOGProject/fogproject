@@ -309,9 +309,7 @@ final class RouteTasking extends FOGBase
                 $packageArgs[] = 0;
                 $packageArgs[] = false;
                 $packageArgs[] = $firmwareFirst;
-                if (null !== $generation) {
-                    $packageArgs[] = $generation;
-                }
+                $packageArgs[] = $generation;
             }
             if ($class instanceof Group) {
                 // Group only: slot 18 is $replaceTaskIDs on a Group but
@@ -329,24 +327,29 @@ final class RouteTasking extends FOGBase
                 $packageArgs[] = $firmwareFirst;
                 // Slot 24: null is Current.
                 $packageArgs[] = $generation;
-                if ($reportConflicts) {
-                    $packageArgs[] = $targets;
-                }
+                // Slot 25: the hosts that were checked. Null is each member.
+                $packageArgs[] = $reportConflicts ? $targets : null;
             }
             // A host may already hold a task, and a snapin task converts it
             // and makes none. Read its id before the call to tell the two.
             $had = self::heldTaskID($class);
-            $create = fn () => $class->createImagePackage(...$packageArgs);
+            $create = static function (?callable $guard = null) use ($class, $packageArgs) {
+                // The last slot of both.
+                $packageArgs[] = $guard;
+                return $class->createImagePackage(...$packageArgs);
+            };
             if (null !== $generation && $class instanceof Host && $TaskType->isMulticast) {
                 $package = $create;
-                $create = fn () => $class->createArchivedMulticast($package, !empty($task->wol ?? 1));
+                $create = static fn (?callable $guard = null) => $class->createArchivedMulticast(
+                    static fn () => $package($guard),
+                    !empty($task->wol ?? 1),
+                    null !== $guard
+                );
             }
             $made = $reportConflicts
-                ? TaskConflicts::admit($targets, $TaskType, $create)
+                ? TaskConflicts::admit($targets, $TaskType, $class instanceof Group, $create)
                 : $create();
             return ['target' => $class, 'made' => $made, 'had' => $had];
-        } catch (RouteProblem $e) {
-            throw $e;
         } catch (MulticastSplitRequired $e) {
             // The hosts span storage groups and the body did not confirm.
             // Nothing was created. A 400 that names the groups, so an API
@@ -367,6 +370,9 @@ final class RouteTasking extends FOGBase
             // 422 on v2.
             throw self::_groupImageRefusal($e);
         } catch (\Exception $e) {
+            if ($reportConflicts && $e instanceof RouteProblem) {
+                throw $e;
+            }
             // An archived refusal is a 400. Host::createImagePackage() gives
             // its own that code; a group's can have none.
             if (null !== $generation && DeployRefused::isRefusal($e)) {
@@ -946,7 +952,7 @@ final class RouteTasking extends FOGBase
         }
     }
     /**
-     * Cancels the exact task from a reviewed conflict.
+     * Cancels the exact task from a reviewed conflict, as the v2 cancel does.
      *
      * @param int    $id           Task id.
      * @param string $confirmation Revision shown to the operator.
@@ -955,7 +961,11 @@ final class RouteTasking extends FOGBase
      */
     public static function cancelConfirmed(int $id, string $confirmation): void
     {
-        TaskConflicts::cancel($id, $confirmation, static fn () => self::cancel('Task', $id));
+        try {
+            TaskConflicts::cancel($id, $confirmation, static fn () => self::cancel('Task', $id));
+        } catch (\Exception $e) {
+            throw RouteProblem::caughtFor($e, 'task');
+        }
     }
     /**
      * Refuses a cancel the named resource is not in a state to accept.

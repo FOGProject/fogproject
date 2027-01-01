@@ -14,6 +14,8 @@ namespace FOG\TaskHandling;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Db\PDODB;
+use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\MulticastSession;
 use FOG\Items\TaskState;
@@ -30,54 +32,100 @@ final class TaskConflicts extends FOGBase
     const CHANGED = 'task.confirmation_changed';
 
     /**
-     * Checks the exact target set before any native create-side effects.
+     * Creates a task for a set of hosts, or refuses the set when the native
+     * create would refuse or skip one of them over a task in the way.
      *
-     * @param int[]    $hostIds Authorized targets.
-     * @param object   $type    Native task type projection.
-     * @param callable $create  Native create with the same targets.
+     * The rule is the native one. A single host is refused over an imaging
+     * task only: a deploy cancels its queued snapin task, as always. A group
+     * skips a host by Group::activeTaskFilter(). A type that is not imaging
+     * runs beside any task (#3583, #3524), so nothing is checked for it.
      *
-     * @return mixed
+     * $create gets a guard for its writes. The guard locks the hosts, checks
+     * again and writes, so that no storage node is asked, no plugin decides
+     * and no host is woken while the rows or the port lock are held.
+     *
+     * @param int[]    $hostIds The hosts, which the caller may task.
+     * @param object   $type    The type, as Route::getItem('tasktype') gives it.
+     * @param bool     $isGroup Whether Group::createImagePackage() creates.
+     * @param callable $create  Creates the task. Gets the guard, or null.
+     *
+     * @throws RouteProblem The refusal: 400 with no host, 409 with the tasks
+     * @throws \Exception   What $create threw
+     *
+     * @return mixed what $create returned
      */
-    public static function admit(array $hostIds, $type, callable $create)
+    public static function admit(array $hostIds, $type, bool $isGroup, callable $create)
     {
         $hostIds = self::positiveIntIds($hostIds);
         if (!$hostIds) {
             throw RouteProblem::message(_('No hosts available to task'), 400);
         }
-        // Wake-on-LAN is an independent action. It can coexist with a task.
-        if (TaskType::WAKE_UP === (int)$type->id) {
-            return $create();
+        if (!$type->isImagingTask) {
+            return $create(null);
         }
-        $work = static function () use ($hostIds, $type, $create) {
-            return self::$DB->transaction(static function () use ($hostIds, $type, $create) {
-                Host::lockRows($hostIds);
-                $live = array_map('intval', array_merge(self::getQueuedStates(), [(int)self::getProgressState()]));
-                $busy = self::rows(
-                    'taskHostID IN (' . implode(',', $hostIds) . ') AND taskStateID IN (' . implode(',', $live) . ')',
-                    true,
-                    true
-                );
-                if ($busy) {
-                    $details = self::details($busy);
-                    $visibleTargets = Authorization::can('host.view')
-                        ? array_filter($hostIds, static fn ($id) => V2Scope::has('host', $id)) : [];
-                    throw RouteProblem::message(
-                        _('The requested task conflicts with existing work.'),
-                        409,
-                        ['code' => self::CONFLICT] + ($details ? [
-                            'requestedTask' => ['typeId' => (int)$type->id, 'typeLabel' => (string)$type->name],
-                            'conflicts' => $details
-                        ] + (count($visibleTargets) === count($hostIds) ? [
-                            'targetHostIds' => $hostIds
-                        ] : []) : []),
-                        ['Cache-Control: no-store']
-                    );
-                }
-                return $create();
-            });
-        };
-        // Native multicast paths acquire the port lock before host rows.
-        return $type->isMulticast ? MulticastSession::withPortLock($work) : $work();
+        $busy = self::busy($hostIds, $type, $isGroup);
+        if ($busy) {
+            throw self::conflict($busy, $hostIds, $type);
+        }
+        return $create(static function (callable $write) use ($hostIds, $type, $isGroup): void {
+            $busy = [];
+            $work = static function () use ($hostIds, $type, $isGroup, $write, &$busy): void {
+                self::$DB->transaction(static function () use ($hostIds, $type, $isGroup, $write, &$busy): void {
+                    Host::lockRows($hostIds);
+                    $busy = self::busy($hostIds, $type, $isGroup, true);
+                    if (!$busy) {
+                        $write();
+                    }
+                });
+            };
+            // The port lock comes before the host rows, as everywhere.
+            if ($type->isMulticast) {
+                MulticastSession::withPortLock($work);
+            } else {
+                $work();
+            }
+            if ($busy) {
+                throw self::conflict($busy, $hostIds, $type);
+            }
+        });
+    }
+
+    /** @return array The tasks that the native create refuses or skips a host over. */
+    private static function busy(array $hostIds, $type, bool $isGroup, bool $lock = false): array
+    {
+        $columns = ['hostID' => 'taskHostID', 'stateID' => 'taskStateID', 'typeID' => 'taskTypeID'];
+        $where = [];
+        foreach (Group::activeTaskFilter($hostIds, $isGroup ? (array)$type->initIDs : []) as $key => $ids) {
+            $where[] = $columns[$key] . ' IN (' . implode(',', array_map('intval', $ids)) . ')';
+        }
+        return self::rows(implode(' AND ', $where), $lock, true);
+    }
+
+    private static function conflict(array $busy, array $hostIds, $type): RouteProblem
+    {
+        $details = self::details($busy);
+        $visibleTargets = Authorization::can('host.view')
+            ? array_filter($hostIds, static fn ($id) => V2Scope::has('host', $id)) : [];
+        $extra = [];
+        if ($details) {
+            $extra = [
+                'requestedTask' => ['typeId' => (int)$type->id, 'typeLabel' => (string)$type->name],
+                'conflicts' => $details
+            ];
+            // No count, ID or name of a task the caller may not see.
+            if (count($details) < count($busy)) {
+                $extra['otherConflicts'] = true;
+            }
+            if (count($visibleTargets) === count($hostIds)) {
+                $extra['targetHostIds'] = $hostIds;
+            }
+        }
+        return RouteProblem::message(
+            _('The requested task conflicts with existing work.'),
+            409,
+            ['code' => self::CONFLICT] + $extra,
+            ['Cache-Control: no-store']
+        );
     }
 
     /**
@@ -107,20 +155,41 @@ final class TaskConflicts extends FOGBase
     /**
      * Adds the labels used by the shared management-page conflict dialog.
      *
+     * @param RouteProblem $problem The refusal.
+     * @param bool         $isGroup Whether the group form asked. It can leave
+     *                              out or replace all busy hosts at once.
+     *
      * @return string
      */
-    public static function webReply(RouteProblem $problem): string
+    public static function webReply(RouteProblem $problem, bool $isGroup = false): string
     {
-        return (string)json_encode((array)$problem->payload() + [
+        $payload = (array)$problem->payload();
+        if (self::CONFLICT !== ($payload['code'] ?? '')) {
+            return (string)json_encode(['error' => $problem->text(), 'title' => _('Create Task Fail')]);
+        }
+        $conflicts = $payload['conflicts'] ?? [];
+        // A hidden task can be a queued one, so the choice stays then.
+        $isReplaceable = !$conflicts || isset($payload['otherConflicts']);
+        foreach ($conflicts as $conflict) {
+            $isReplaceable = $isReplaceable
+                || (int)self::getQueuedState() === $conflict['existingTask']['stateId'];
+        }
+        return (string)json_encode($payload + [
             'title' => _('Task Conflict'),
+            'canExcludeAll' => $isGroup,
+            'canReplaceAll' => $isGroup && $isReplaceable && Authorization::can('task.task'),
             'labels' => [
                 'requested' => _('Requested task'),
                 'view' => _('View active task'),
-                'cancel' => _('Cancel existing task'),
+                'pick' => _('Select the tasks to cancel, or the hosts to leave out.'),
+                'pickCancel' => _('Select the task to cancel it.'),
+                'cancel' => _('Cancel selected tasks'),
+                'leaveOut' => _('Leave selected hosts out'),
                 'close' => _('Close'),
                 'retry' => _('Retry task creation'),
-                'exclude' => _('Leave this host out'),
-                'remaining' => _('Use the remaining hosts'),
+                'excludeAll' => _('Leave out all busy hosts'),
+                'replaceAll' => _('Cancel their queued tasks and include them'),
+                'others' => _('Other tasks that you cannot see are also in the way.'),
                 'canceled' => _('Task canceled. Review the form and submit it again.'),
                 'selection' => _('Selection updated. Review the form and submit it again.')
             ]
@@ -128,11 +197,15 @@ final class TaskConflicts extends FOGBase
     }
 
     /**
-     * Rechecks an explicit confirmation under the native lifecycle locks.
+     * Cancels one task, if it is still what the operator confirmed.
      *
      * @param int      $id           Exact task to cancel.
      * @param string   $confirmation Revision shown to the operator.
-     * @param callable $cancel       Native exact-task cancel.
+     * @param callable $cancel       Native cancel of this task. It throws when
+     *                               the cancel did not finish, and can run
+     *                               again after a deadlock.
+     *
+     * @throws RouteProblem 404, or 409 when the task changed
      *
      * @return void
      */
@@ -142,23 +215,37 @@ final class TaskConflicts extends FOGBase
         if (!self::visible($id)) {
             throw RouteProblem::message(_('Task not found'), 404);
         }
-        self::$DB->transaction(static function () use ($id, $confirmation, $cancel): void {
-            $before = self::rows('taskID = ' . $id)[0] ?? null;
-            if ($before) {
-                Host::lockRows([(int)$before['hostId']]);
+        // Before the transaction: a plain read in it makes MariaDB refuse a
+        // row that changed since (error 1020).
+        $hostId = (int)(self::rows('taskID = ' . $id)[0]['hostId'] ?? 0);
+        try {
+            $isSame = self::$DB->retryTransaction(static function () use ($id, $hostId, $confirmation, $cancel): bool {
+                Host::lockRows([$hostId]);
+                $current = self::rows('taskID = ' . $id, true)[0] ?? null;
+                if (!$current || !hash_equals(self::revision($current, true), $confirmation) || !self::visible($id)) {
+                    return false;
+                }
+                try {
+                    $cancel();
+                } catch (\Throwable $e) {
+                    // The native cancel reports a deadlock as its own failure.
+                    throw PDODB::lostTransaction() ?? $e;
+                }
+                return true;
+            });
+        } catch (\PDOException $e) {
+            if (!PDODB::askedToRestart($e)) {
+                throw $e;
             }
-            $current = self::rows('taskID = ' . $id, true)[0] ?? null;
-            if (!$current || !self::visible($id)
-                || !hash_equals(self::revision($current, true), $confirmation)
-            ) {
-                throw RouteProblem::message(
-                    _('The task changed. Refresh its details and confirm again.'),
-                    409,
-                    ['code' => self::CHANGED]
-                );
-            }
-            $cancel();
-        });
+            $isSame = false;
+        }
+        if (!$isSame) {
+            throw RouteProblem::message(
+                _('The task changed. Refresh its details and confirm again.'),
+                409,
+                ['code' => self::CHANGED]
+            );
+        }
     }
 
     /** @return array Task revisions, without credentials or boot tokens. */

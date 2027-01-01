@@ -13,8 +13,9 @@
 
 namespace FOG\Pages;
 
+use FOG\Exception\ServerFault;
 use FOG\Router\RouteProblem;
-use FOG\Router\RouteTasking;
+use FOG\TaskHandling\TaskConflicts;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGManagerController;
@@ -3433,7 +3434,13 @@ class TaskManagement extends FOGPage
                 if (!is_string($confirmation) || 1 !== count((array)$tasks)) {
                     throw RouteProblem::message(_('Confirm one exact task to cancel.'), 400);
                 }
-                RouteTasking::cancelConfirmed((int)reset($tasks), $confirmation);
+                $taskID = (int)reset($tasks);
+                TaskConflicts::cancel($taskID, $confirmation, static function () use ($taskID): void {
+                    // The cancel of this page: it also resets the host token.
+                    if (!(new TaskManager())->cancel([$taskID])) {
+                        throw new ServerFault(_('The cancel did not finish. Try again.'));
+                    }
+                });
             } elseif (!(new TaskManager())->cancel($tasks)) {
                 $serverFault = true;
                 throw new \Exception(_('The cancel did not finish. Try again.'));
@@ -3447,13 +3454,20 @@ class TaskManagement extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
+            $error = $e instanceof RouteProblem ? $e->text() : $e->getMessage();
+            if ($e instanceof \PDOException) {
+                // The text of a database error holds the SQL.
+                self::logFault('Task not canceled: ' . $error);
+                $error = _('The cancel did not finish. Try again.');
+            }
+            $serverFault = $serverFault || $e instanceof ServerFault || $e instanceof \PDOException;
             $code = $e instanceof RouteProblem ? $e->getCode() : (
                 $serverFault ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR : HTTPResponseCodes::HTTP_BAD_REQUEST
             );
             $hook = 'TASK_CANCEL_FAIL';
             $msg = json_encode(
                 [
-                    'error' => $e instanceof RouteProblem ? $e->text() : $e->getMessage(),
+                    'error' => $error,
                     'title' => _('Task Cancel Fail')
                 ]
             );

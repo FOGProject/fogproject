@@ -973,6 +973,7 @@ final class V2OpenAPI extends FOGBase
             $out['409']['description'] .= ' With `reportTaskConflicts: true`, a task conflict returns '
                 . '`task.active_conflict` without creating tasks. When visible, `conflicts` contains entries with '
                 . '`host`, `existingTask` and `actions`. `requestedTask` names the requested type. '
+                . '`otherConflicts: true` says that tasks which the caller cannot see are in the way too. '
                 . '`targetHostIds` is present when the caller can see the full authorized selection. '
                 . 'Confirm cancellation before sending any `actions.cancelConfirmation` on the exact-task cancel call.';
         }
