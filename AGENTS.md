@@ -12,10 +12,11 @@ in the pull request body.
 ## Before you write code
 
 - **Pick the base branch from the table in `CLAUDE.md`, "Feature development
-  order".** A bug fix, a security fix or a minor enhancement goes to
-  `dev-branch`. A feature goes to the current `working-*` branch. A bug in code
-  that exists only on `working-*` is fixed on `working-*`. Never open a second
-  pull request of the same fix into `working-*`.
+  order".** First check if a release candidate is open: that decides where a fix
+  goes. With no candidate, a fix goes to `dev-branch`. With one, it goes to the
+  `working-*` branch of the candidate, and only a severe fix goes to
+  `dev-branch`. A feature goes to the `working-*` branch of a later release.
+  Never open a second pull request of the same fix into another branch.
 - **Read the issue and its comments.** The maintainer often decides the design
   in a comment. Do not reopen a decision that a comment already made.
 - **Plan first when the change is risky.** Risky means: authentication, a
@@ -88,9 +89,8 @@ in the pull request body.
   same job fails the same way on the base.
 - **Fix each review finding about behavior.** Fix a wording finding in the same
   round, or drop it with a reason.
-- **Do not merge.** A maintainer merges. After a fix merges to `dev-branch`,
-  the maintainer opens the merge-up pull request (`dev-branch` into
-  `working-*`).
+- **Do not merge.** A maintainer merges. After a fix merges, the
+  maintainer opens the merge-up pull request into the later branch.
 
 ## Security
 
