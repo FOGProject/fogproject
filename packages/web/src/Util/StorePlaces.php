@@ -21,7 +21,8 @@ use FOG\Service\NodeWrites;
 /**
  * The imageStorePlaces table: which ID FOG read in which folder of which node.
  * A record is the evidence that a store was there, also while its disk is not
- * mounted. Only the main server reads and writes the table.
+ * mounted. Only the main server writes the table. A storage node reads it
+ * without the IDs (NodeReadSchema), so it can ask isAttachedTogether() only.
  *
  * @category StorePlaces
  * @package  FOGProject
@@ -74,8 +75,8 @@ final class StorePlaces extends FOGBase
      *
      * @param string $id the ID
      *
-     * @throws \LogicException on a storage node, which cannot read the table:
-     *                         an empty answer would read as "nobody has it"
+     * @throws \LogicException on a storage node, which cannot read the IDs: an
+     *                         empty answer would read as "nobody has it"
      *
      * @return array[] each ['node' => int, 'path' => string]
      */
@@ -122,15 +123,12 @@ final class StorePlaces extends FOGBase
      * @param int    $nodeB   the second node
      * @param string $folderB the FTP path of its folder
      *
-     * @return bool false on a storage node, which cannot read the table, and
-     *              when the database gives no answer, such as before the schema
-     *              step
+     * @return bool false when the database gives no answer, such as before the
+     *              schema step, or on a storage node that has no view of the
+     *              table yet
      */
     public static function isAttachedTogether(int $nodeA, string $folderA, int $nodeB, string $folderB): bool
     {
-        if (NodeWrites::active()) {
-            return false;
-        }
         try {
             $statement = self::$DB->link()->prepare(
                 'SELECT 1 FROM `imageStorePlaces` AS `a` JOIN `imageStorePlaces` AS `b`'
@@ -147,10 +145,15 @@ final class StorePlaces extends FOGBase
     /**
      * The IDs that FOG read before.
      *
+     * @throws \LogicException on a storage node, as places()
+     *
      * @return array<int, array<string, string>> node ID => spelled() => ID
      */
     public static function recorded(): array
     {
+        if (NodeWrites::active()) {
+            throw new \LogicException('Only the main server reads the IDs of the image stores');
+        }
         $recorded = [];
         $rows = self::$DB->link()->query('SELECT `ispNodeID`, `ispPath`, `ispStoreID` FROM `imageStorePlaces`');
         foreach ($rows->fetchAll(\PDO::FETCH_NUM) as list($nodeID, $folder, $id)) {

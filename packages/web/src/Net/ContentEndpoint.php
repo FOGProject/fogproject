@@ -36,6 +36,7 @@ use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePaths;
+use FOG\Util\StoreId;
 
 /**
  * Serves one image to the task that holds its read token (ADR 0046, step 1).
@@ -668,11 +669,14 @@ class ContentEndpoint extends FOGBase
      *  - 503 the nodeid record is not this machine, or the web server has no
      *    send path;
      *  - 404 an unknown operation;
+     *  - 403 op=probe from a node with no enrolled key;
      *  - 403 an image id that is not a number;
      *  - 404 no such image;
      *  - 403 the node does not pull this image (StorageNode::pullEligible());
      *  - 503 FOG changes the engine of the image, or its selected storage
      *    pool cannot be read or has no send path (_readablePool());
+     *  - for op=probe, 400 a path that is not the name of a probe file, else
+     *    200 (_probe());
      *  - then the task path's rules: the manifest of the current generation,
      *    or a file it names.
      *
@@ -787,9 +791,13 @@ class ContentEndpoint extends FOGBase
             return self::_text(503, 'unavailable');
         }
         // op=index is for a node only (the chunk index of a file, ADR 0046);
-        // the Bearer path above does not list it.
-        if (!in_array($op, ['manifest', 'file', 'index'], true)) {
+        // the Bearer path above does not list it. So is op=probe.
+        if (!in_array($op, ['manifest', 'file', 'index', 'probe'], true)) {
             return self::_text(404, 'not found');
+        }
+        // Every node knows the old shared secret, so it does not say who asks.
+        if ('probe' === $op && '' === $pem) {
+            return self::_text(403, 'forbidden');
         }
         if (1 !== preg_match(self::ID_PATTERN, $imageID)) {
             return self::_text(403, 'forbidden');
@@ -809,6 +817,9 @@ class ContentEndpoint extends FOGBase
         $poolRoot = self::_readablePool((int)$imageID, (int)$nodeID, $image, $who, $io);
         if (null === $poolRoot) {
             return self::_text(503, 'unavailable');
+        }
+        if ('probe' === $op) {
+            return self::_probe($poolRoot, (string)$image['imagePath'], $path);
         }
         $generation = (int)$image['imageGeneration'];
         if ('manifest' === $op) {
@@ -834,6 +845,28 @@ class ContentEndpoint extends FOGBase
             $io,
             $poolRoot
         );
+    }
+
+    /**
+     * Whether the folder of an image has the probe file that a node made
+     * (StoreProof, ADR 0076). It answers for the name of a probe file only, so
+     * a node cannot ask for another file.
+     *
+     * @param string $root      the root of the image's storage pool
+     * @param string $imagePath the image's folder under it
+     * @param string $name      the name of the file
+     *
+     * @return array
+     */
+    private static function _probe(string $root, string $imagePath, string $name): array
+    {
+        if (!StoreId::isProbeName($name)) {
+            return self::_text(400, 'bad request');
+        }
+        $folder = trim($imagePath, '/');
+        $isSeen = '' !== $folder && !in_array('..', explode('/', $folder), true)
+            && 'file' === self::_kind(self::_lstat(rtrim($root, '/') . "/$folder/$name"));
+        return ['status' => 200, 'type' => 'application/json', 'body' => (string)json_encode(['seen' => $isSeen])];
     }
 
     /**
@@ -1077,7 +1110,7 @@ class ContentEndpoint extends FOGBase
      * The text of a node request that is signed, with the node key
      * (X-FOG-Node-Sig, #2998) or with the old shared secret (nodeMac()).
      *
-     * @param string $op      manifest, file or index
+     * @param string $op      manifest, file, index or probe
      * @param string $imageID the image id
      * @param string $nodeID  the master's record id (the nodeid parameter)
      * @param string $path    the file path, URL-decoded

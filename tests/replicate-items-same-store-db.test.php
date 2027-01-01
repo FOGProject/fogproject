@@ -28,6 +28,8 @@ if (!getenv('FOG_TEST_DSN')) {
 }
 
 use FOG\Base\FOGBase;
+use FOG\Db\NodeReadSchema;
+use FOG\Db\PDODB;
 use FOG\Service\NodeWrites;
 use FOG\Util\StoreId;
 use FOG\Util\StorePlaces;
@@ -299,7 +301,7 @@ $reset();
 Ftp::$broken = true;
 $got = $pass();
 $t->check('exists() throws: the files are compared, and the log has the reason: ' . json_encode($got), ["$root/n2/win11"] === array_slice($got['listed'], 0, 1)
-    && $got['asked'] && false !== strpos($got['log'], 'All files synced') && 1 === $logged('was not seen') && $isWhole());
+    && $got['asked'] && false !== strpos($got['log'], 'All files synced') && 1 === $logged('could not finish the check') && $isWhole());
 if (0 !== posix_geteuid()) {
     $reset();
     chmod("$root/n1/win11", 0500);
@@ -422,10 +424,22 @@ ImageSource::$primary = 1;
 
 // ---- a storage node, a snapin and a sync path ---------------------------------------------------------------------------
 $reset();
+$mainDb = (string)FogTestHarness::getStatic(PDODB::class, '_dbName');
+$nodeDb = NodeReadSchema::nodeDb($mainDb);
+$main = efdConnect($mainDb);
+register_shutdown_function(static function () use ($nodeDb, $main, $creator): void {
+    getmypid() === $creator && $main->exec("DROP DATABASE IF EXISTS `$nodeDb`");
+});
+NodeReadSchema::rebuild($main, $mainDb);
 NodeWrites::useForTest(null, true);
+// The database that a storage node reads: the views, and no other table.
+FogTestHarness::setStatic(PDODB::class, '_link', efdConnect($nodeDb));
+FogTestHarness::setStatic(PDODB::class, '_dbName', $nodeDb);
 $got = $pass();
+FogTestHarness::setStatic(PDODB::class, '_link', $pdo);
+FogTestHarness::setStatic(PDODB::class, '_dbName', $mainDb);
 NodeWrites::useForTest(null, false);
-$t->check('a storage node that is a master compares the files', !$got['asked'] && ["$root/n2/win11"] === array_slice($got['listed'], 0, 1) && $isWhole() && 0 === $logged("\n"));
+$t->check('a storage node that is a master skips the copy too, with its own database: ' . json_encode($got), $isSkipped($got) && $isWhole() && 0 === $logged("\n"));
 foreach (['Snapin' => ['file' => 'd1.img'], 'SyncPath' => []] as $kind => $fields) {
     $reset();
     $got = $pass(['item' => [$kind, $fields]]);

@@ -25,6 +25,7 @@ use FOG\Util\ImageIntegrity;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePaths;
 use FOG\Util\StoragePools;
+use FOG\Util\StoreProof;
 use FOG\Util\WimFile;
 use FOG\Util\WimImport;
 
@@ -39,12 +40,17 @@ use FOG\Util\WimImport;
  * to the master's service/content.php, and decides. A child,
  * FOGSyncReplicator/imagepull.php, runs as the storage account through
  * setpriv and is the only process that opens a path under the node's
- * ftppath. The protocol between the two is in imagepull.php.
+ * ftppath. The protocol between the two is in imagepull.php. For a node on
+ * the image store of its master, StoreProof also makes and removes a probe
+ * file in the image folder, with commands of the storage account.
  *
  * Results. A pull that checks every file of the manifest records Verified at
  * the manifest's generation. A failure records Failed, unless the image is no
  * longer eligible: then nothing is written, and the next cycle takes the image
- * by whichever path is then eligible. A pull is not retried over FTP.
+ * by whichever path is then eligible. A pull is not retried over FTP. A pull
+ * whose folder is the one of the master reads no file: it takes the Verified
+ * result of the master, with its read time, when there is one to take
+ * (_takeVerified()).
  *
  * Time. The pass stops starting images and file frames PULL_PASS_SECONDS
  * after it began. The image in progress is paused: it writes no row, its
@@ -679,6 +685,11 @@ class ImagePull extends FOGBase
             // A large image takes several passes: do not show an old reason.
             $this->showRefused($imageID, (int)$target->id, $generation, null);
         }
+        // Before the child runs: it removes a link in the folder while it
+        // makes its list, and that can be a file of the master (#4248).
+        if ($this->isSameStore($target, $src, $imageID, $folder)) {
+            return $this->_endAsSameStore($target, $src, $imageID, $name, $started);
+        }
         // The manifest.
         $body = '';
         $tooBig = false;
@@ -995,6 +1006,10 @@ class ImagePull extends FOGBase
                 return $this->_stopped($name);
             }
             $changes = (int)($msg['ready']['staged'] ?? 0) > 0 || (int)($msg['ready']['extra'] ?? 0) > 0;
+            // Again: the first no can come from a master that was busy.
+            if ($changes && $this->isSameStore($target, $src, $imageID, $folder)) {
+                return $this->_endAsSameStore($target, $src, $imageID, $name, $started);
+            }
             // Again, directly before the files change: the pull can take
             // hours, and an image can be deleted or restored in that time.
             // Before beforeMove(): that records that the files move.
@@ -1074,6 +1089,27 @@ class ImagePull extends FOGBase
                 $kept
             )
         );
+        return 'done';
+    }
+    /**
+     * Ends a pull whose image folder is the one of the master (#4248). Nothing
+     * in it changes, and there is nothing to go on with.
+     *
+     * @param object          $target  The target record.
+     * @param ImagePullSource $src     The source.
+     * @param int             $imageID The image.
+     * @param string          $name    The image name, for the log.
+     * @param int             $started When the image started.
+     *
+     * @return string done
+     */
+    private function _endAsSameStore($target, ImagePullSource $src, int $imageID, string $name, int $started): string
+    {
+        $this->_endChild();
+        $this->_line(sprintf(_('Image %1$s: this node uses the same image store as its master, so nothing is pulled'), $name));
+        if ($src instanceof ImagePullNodeSource && $src->eligible()) {
+            $this->_takeVerified($imageID, (int)$target->id, $src->masterID(), $started);
+        }
         return 'done';
     }
     /**
@@ -1451,13 +1487,125 @@ class ImagePull extends FOGBase
                 $rows->markRefused($imageID, $nodeID, $why);
             }
         } catch (\Throwable $e) {
-            $this->_line(
-                sprintf(
-                    _('Could not record the sync state of node %1$d: %2$s'),
-                    $nodeID,
-                    addcslashes($e->getMessage(), "\0..\37\177")
-                )
-            );
+            $this->_logNotRecorded($nodeID, $e);
+        }
+    }
+    /**
+     * Logs that the result of an image on a node could not be written.
+     *
+     * @param int        $nodeID The node.
+     * @param \Throwable $e      Why.
+     *
+     * @return void
+     */
+    private function _logNotRecorded(int $nodeID, \Throwable $e): void
+    {
+        $this->_line(
+            sprintf(
+                _('Could not record the sync state of node %1$d: %2$s'),
+                $nodeID,
+                addcslashes($e->getMessage(), "\0..\37\177")
+            )
+        );
+    }
+    /**
+     * Whether the folder of an image on this node is the one of its master, on
+     * one image store (StoreProof, ADR 0076). Every doubt is a no.
+     *
+     * @param object          $target  The record that pulls.
+     * @param ImagePullSource $src     The source. Only a master can be asked.
+     * @param int             $imageID The image.
+     * @param string          $folder  The folder of the image on this node.
+     *
+     * @return bool
+     */
+    protected function isSameStore($target, ImagePullSource $src, int $imageID, string $folder): bool
+    {
+        if (!$src instanceof ImagePullNodeSource || !is_dir($folder)) {
+            return false;
+        }
+        try {
+            $image = new Image($imageID);
+            $store = StoragePaths::placement($image, new StorageNode((int)$target->id), true)['ftppath'];
+            // This machine cannot check a mount of the master.
+            $there = StoragePaths::placement($image, new StorageNode($src->masterID()), false)['ftppath'];
+        } catch (\Throwable $e) {
+            return false;
+        }
+        $session = new class($src) {
+            /** @var ImagePullNodeSource */
+            private $_src;
+
+            public function __construct(ImagePullNodeSource $src)
+            {
+                $this->_src = $src;
+            }
+
+            /**
+             * Whether the master has the probe file in its folder of the image.
+             *
+             * @throws \RuntimeException when the master does not say it: it is
+             *                           busy, older or cannot be reached
+             */
+            public function exists(string $file): bool
+            {
+                $body = '';
+                $answer = $this->_src->request('probe', basename($file), static function ($chunk, $status) use (&$body): bool {
+                    $body .= $chunk;
+                    return 200 === $status && strlen($body) <= 1024;
+                });
+                $said = strlen($body) <= 1024 ? json_decode($body, true) : null;
+                $isSeen = is_array($said) ? ($said['seen'] ?? null) : null;
+                if (200 !== $answer['status'] || '' !== $answer['error'] || !is_bool($isSeen)) {
+                    throw new \RuntimeException('the master gave no answer about the probe file');
+                }
+                return $isSeen;
+            }
+        };
+        return StoreProof::isSame(
+            $session,
+            (int)$target->id,
+            $store,
+            $folder,
+            $src->masterID(),
+            $there,
+            rtrim($there, '/') . '/' . trim((string)$image->get('path'), '/'),
+            $this->_asAccount(),
+            $this->_env,
+            false
+        );
+    }
+    /**
+     * Records the Verified result of the master for this node, which has the
+     * same files. A node with the problems of a check keeps them, and a result
+     * whose read time is not known is not taken: it would look fresh.
+     *
+     * A failed write is only logged, as in showRefused().
+     *
+     * @param int $imageID  The image.
+     * @param int $nodeID   The record that pulls.
+     * @param int $masterID The record of its master.
+     * @param int $started  When the image started.
+     *
+     * @return void
+     */
+    private function _takeVerified(int $imageID, int $nodeID, int $masterID, int $started): void
+    {
+        try {
+            // Read again: a pull can take hours.
+            $generation = (int)($this->imageRow($imageID)['generation'] ?? 0);
+            $rows = new ImageVerificationManager();
+            $readAt = (string)($rows->currentRow($imageID, $masterID)['readAt'] ?? '');
+            if ('' === $readAt
+                || !FOGService::copyConfirmed($imageID, $masterID, $generation)
+                || FOGService::copyConfirmed($imageID, $nodeID, $generation)
+                || $rows->hasProblems($imageID, $nodeID, $generation)
+            ) {
+                return;
+            }
+            $this->record($imageID, $nodeID, self::verifiedValues($generation, $started, $this->now(), $readAt));
+        } catch (\Throwable $e) {
+            $this->_logNotRecorded($nodeID, $e);
         }
     }
     /**
@@ -1633,14 +1781,21 @@ class ImagePull extends FOGBase
      */
     protected function childCommand(): array
     {
+        return array_merge($this->_asAccount(), [PHP_BINARY, (string)$this->_script]);
+    }
+    /**
+     * The start of a command that runs as the storage account.
+     *
+     * @return string[]
+     */
+    private function _asAccount(): array
+    {
         return [
             (string)$this->_setpriv,
             '--reuid=' . (int)$this->_runAs['uid'],
             '--regid=' . (int)$this->_runAs['gid'],
             '--init-groups',
-            '--',
-            PHP_BINARY,
-            (string)$this->_script
+            '--'
         ];
     }
     /**

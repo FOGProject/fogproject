@@ -8,7 +8,7 @@
  *  - a new install ends with the same two tables;
  *  - a second run changes nothing;
  *  - a folder stays, without a store, when its store row is deleted;
- *  - an ID has one store, and a storage node cannot read either table.
+ *  - an ID has one store, and a storage node cannot read the stores.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: namedDbOpen() names it with getmypid().
@@ -140,9 +140,6 @@ $got = $rows();
 $t->check('a deleted store row clears the attachment, and the folder stays: ' . json_encode($got), 2 === count($got) && [null, null] === array_column($got, 2));
 // Read through reflection, so the list is a plain array to the analyzer.
 $readable = (array)(new \ReflectionClass(\FOG\Db\NodeReadSchema::class))->getConstants()['TABLES'];
-$t->check('a storage node cannot read either table', isset($readable['nfsGroupMembers']) && [] === array_intersect_key(
-    $readable,
-    ['imageStores' => 1, 'imageStorePlaces' => 1]
-));
+$t->check('a storage node cannot read the stores', isset($readable['nfsGroupMembers']) && !isset($readable['imageStores']));
 
 $t->finish();

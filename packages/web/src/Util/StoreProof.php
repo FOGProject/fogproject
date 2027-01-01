@@ -62,8 +62,8 @@ final class StoreProof extends FOGBase
      * Whether the folder of an image on this machine is the folder of the image
      * on a target, on one image store. It throws nothing.
      *
-     * @param object   $session   the open FTP session of the target. Only its
-     *                            exists() is used
+     * @param object   $session   the open FTP session of the target, or what asks
+     *                            it in a pull. Only its exists() is used
      * @param int      $nodeA     this node
      * @param string   $storeA    the FTP folder of its store, for the record
      * @param string   $folderA   the folder of the image on this machine
@@ -73,6 +73,10 @@ final class StoreProof extends FOGBase
      * @param string[] $asAccount the start of a command that runs as the storage
      *                            account, up to "--"
      * @param array    $env       the environment of that command
+     * @param bool     $asRoot    false in a pull: root opens nothing below the
+     *                            storage folder there, so the storage account
+     *                            does all of it. When one of its commands hangs,
+     *                            that is a no
      *
      * @return bool true only when the file was seen on the target
      */
@@ -85,7 +89,8 @@ final class StoreProof extends FOGBase
         string $storeB,
         string $folderB,
         array $asAccount,
-        array $env
+        array $env,
+        bool $asRoot = true
     ): bool {
         $isWritten = false;
         try {
@@ -96,18 +101,19 @@ final class StoreProof extends FOGBase
             return false;
         }
         try {
-            self::_removeOld($folderA, $asAccount, $env);
+            self::_removeOld($folderA, $asAccount, $env, $asRoot);
             $name = StoreId::probeName();
             try {
-                $isWritten = self::_make("$folderA/$name", $asAccount, $env);
+                $isWritten = self::_make("$folderA/$name", $asAccount, $env, $asRoot);
                 if ($isWritten && self::_isSeen($session, '/' . trim($folderB, '/') . '/' . $name)) {
                     return true;
                 }
             } finally {
-                self::_remove("$folderA/$name", $asAccount, $env);
+                self::_remove("$folderA/$name", $asAccount, $env, $asRoot);
             }
         } catch (\Throwable $e) {
-            // No proof. The log line below has the step that failed.
+            // No proof, and it is not known what the target has.
+            $isWritten = null;
         }
         self::_log($isWritten, $nodeA, $storeA, $nodeB, $storeB);
         return false;
@@ -118,15 +124,23 @@ final class StoreProof extends FOGBase
      *
      * @return void
      */
-    private static function _removeOld(string $folder, array $asAccount, array $env): void
+    private static function _removeOld(string $folder, array $asAccount, array $env, bool $asRoot): void
     {
+        if (!$asRoot) {
+            // The slash: find enters a folder that is a link only with it.
+            self::_run(array_merge($asAccount, [
+                'find', "$folder/", '-maxdepth', '1', '-type', 'f', '-name', StoreId::PROBE . '*',
+                '-mmin', '+' . intdiv(self::OLD, 60), '-delete'
+            ]), $env, true);
+            return;
+        }
         foreach (@scandir($folder) ?: [] as $name) {
             if (!StoreId::isProbeName($name)) {
                 continue;
             }
             $stat = @lstat("$folder/$name");
             if (false !== $stat && $stat['mtime'] < time() - self::OLD) {
-                self::_remove("$folder/$name", $asAccount, $env);
+                self::_remove("$folder/$name", $asAccount, $env, $asRoot);
             }
         }
     }
@@ -138,14 +152,14 @@ final class StoreProof extends FOGBase
      * @return bool whether the file is there. The exit status of the command
      *              proves nothing: the daemon can reap the child first
      */
-    private static function _make(string $file, array $asAccount, array $env): bool
+    private static function _make(string $file, array $asAccount, array $env, bool $asRoot): bool
     {
-        $stream = @fopen($file, 'x');
+        $stream = $asRoot ? @fopen($file, 'x') : false;
         if (false !== $stream) {
             fclose($stream);
             return true;
         }
-        self::_run(array_merge($asAccount, ['touch', $file]), $env);
+        self::_run(array_merge($asAccount, ['touch', $file]), $env, !$asRoot);
         clearstatcache();
         return false !== @lstat($file);
     }
@@ -157,10 +171,10 @@ final class StoreProof extends FOGBase
      *
      * @return void
      */
-    private static function _remove(string $file, array $asAccount, array $env): void
+    private static function _remove(string $file, array $asAccount, array $env, bool $asRoot): void
     {
-        if (!@unlink($file)) {
-            self::_run(array_merge($asAccount, ['rm', '-f', $file]), $env);
+        if (!$asRoot || !@unlink($file)) {
+            self::_run(array_merge($asAccount, ['rm', '-f', $file]), $env, !$asRoot);
         }
     }
 
@@ -169,10 +183,14 @@ final class StoreProof extends FOGBase
      *
      * @param string[] $command the command and its arguments
      * @param array    $env     its environment
+     * @param bool     $mustEnd whether a command that does not end is an error:
+     *                          the next look at the folder would hang too
+     *
+     * @throws \RuntimeException when it must end and does not
      *
      * @return void
      */
-    private static function _run(array $command, array $env): void
+    private static function _run(array $command, array $env, bool $mustEnd): void
     {
         $null = ['file', '/dev/null', 'r+'];
         $proc = @proc_open($command, [$null, $null, $null], $pipes, '/', $env);
@@ -185,6 +203,9 @@ final class StoreProof extends FOGBase
                 // No proc_close(): it waits for a child that hangs on a share,
                 // and that one ends at no signal.
                 proc_terminate($proc, 9);
+                if ($mustEnd) {
+                    throw new \RuntimeException('a command of the storage account did not end');
+                }
                 return;
             }
             usleep(5000);
@@ -193,7 +214,8 @@ final class StoreProof extends FOGBase
 
     /**
      * Whether the target has the file. A NAS client can show a new file late, so
-     * a no is asked again once.
+     * a no is asked again once. The session of a pull throws when it gets no
+     * answer, and is not asked again. An FTP session says no then.
      *
      * @param string $file the file with one slash in front: exists() compares
      *                     the whole text
@@ -212,19 +234,25 @@ final class StoreProof extends FOGBase
     /**
      * Logs once a day, for two stores and a reason, that there is no proof.
      *
-     * @param bool $isWritten whether the file was made, so it was not seen
+     * @param bool|null $isWritten whether the file was made, so it was not seen.
+     *                             Null for a check that did not end
      *
      * @return void
      */
-    private static function _log(bool $isWritten, int $nodeA, string $storeA, int $nodeB, string $storeB): void
+    private static function _log(?bool $isWritten, int $nodeA, string $storeA, int $nodeB, string $storeB): void
     {
         try {
             // This service runs for weeks, and a node can get another name.
             StoreNodes::refresh();
+            if (null === $isWritten) {
+                $format = _('The folder %1$s of the storage node %2$s and the folder %3$s of the storage node %4$s are one image store. But FOG could not finish the check whether both nodes have the same folder of an image: %4$s gave no usable answer, or a command of the storage account on %2$s did not end. So FOG compares and copies the files as before, and checks again in the next pass. Check that %4$s can be reached and has the same FOG version, and that the image folders on %2$s can be read.');
+            } else {
+                $format = $isWritten
+                    ? _('The folder %1$s of the storage node %2$s and the folder %3$s of the storage node %4$s are one image store. But a file that FOG made in the folder of an image on %2$s was not seen in that folder on %4$s. So FOG compares and copies the files as before. Check that %4$s can be reached, and whether an image folder on one of the nodes is a link or a mount of its own.')
+                    : _('The folder %1$s of the storage node %2$s and the folder %3$s of the storage node %4$s are one image store. But FOG could not write a file into the folder of an image on %2$s, so it cannot prove that both nodes have the same folder. So FOG compares and copies the files as before. Check that the storage account can write into the image folders on %2$s.');
+            }
             $text = sprintf(
-                $isWritten
-                    ? _('The folder %1$s of the storage node %2$s and the folder %3$s of the storage node %4$s are one image store. But a file that FOG made in the folder of an image on %2$s was not seen in that folder on %4$s. So FOG compares and copies the files as before. Check whether an image folder on one of the nodes is a link or a mount of its own.')
-                    : _('The folder %1$s of the storage node %2$s and the folder %3$s of the storage node %4$s are one image store. But FOG could not write a file into the folder of an image on %2$s, so it cannot prove that both nodes have the same folder. So FOG compares and copies the files as before. Check that the storage account can write into the image folders on %2$s.'),
+                $format,
                 $storeA,
                 StoreNodes::name($nodeA),
                 $storeB,

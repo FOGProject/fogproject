@@ -499,6 +499,58 @@ rename($idxDir . '-real', $idxDir);
 $r = $ask(['path' => 'd1.img'] + $qi);
 $t->check('404: op=index for a manifest file that has no index', 404 === $r['status'] && [] === $lines);
 
+// op=probe (#4248, ADR 0076): whether the folder of the image has the probe
+// file that the node made. Only the key of the node asks it.
+$probe = \FOG\Util\StoreId::probeName();
+$probeFile = "$store/imgA/$probe";
+$qp = ['op' => 'probe', 'imageid' => '10', 'nodeid' => '5', 'path' => $probe];
+$keys = [7 => $public, 11 => $public];
+$asks = static function (array $over = [], array $io2 = [], string $id = '7', string $addr = '10.0.0.7') use ($ask, $signed, $qp): array {
+    return $ask($over + $qp, $signed($over + $qp, $id, $addr), $io2);
+};
+$said = static function (bool $isSeen): array {
+    return ['status' => 200, 'type' => 'application/json', 'body' => $isSeen ? '{"seen":true}' : '{"seen":false}'];
+};
+$t->check('200: op=probe with no file: not seen', $said(false) === $asks());
+touch($probeFile);
+$t->check('200: op=probe with the file: seen', $said(true) === $asks() && [] === $lines);
+unlink($probeFile);
+$t->check('200: op=probe after it is gone: not seen', $said(false) === $asks());
+mkdir($probeFile);
+$t->check('200: op=probe for a folder with that name: not seen', $said(false) === $asks());
+rmdir($probeFile);
+symlink("$store/imgA/d1.img", $probeFile);
+$t->check('200: op=probe for a link with that name: not seen', $said(false) === $asks());
+unlink($probeFile);
+touch($probeFile);
+touch("$store/$probe");
+foreach (['', '/', 'imgA/../imgA', '..'] as $path) {
+    $images[10]['imagePath'] = $path;
+    $t->check("200: op=probe for the image path '$path': not seen", $said(false) === $asks());
+}
+$images[10]['imagePath'] = '/imgA/';
+$t->check('200: op=probe for an image path with slashes', $said(true) === $asks());
+$images[10]['imagePath'] = 'imgA';
+unlink("$store/$probe");
+foreach (['d1.img', "sub/$probe", "../imgA/$probe", "/$probe", $probe . '0', '.fogstore-x', ''] as $path) {
+    $t->check("400: op=probe for the path '$path'", 400 === $asks(['path' => $path])['status']);
+}
+$t->check('401: op=probe with a wrong signature', 401 === $ask($qp, ['sig' => base64_encode('x')] + $signed($qp, '7', '10.0.0.7'))['status']);
+$t->check('401: op=probe with the signature of another path', 401 === $ask($qp, $signed(['path' => 'd1.img'] + $qp, '7', '10.0.0.7'))['status']);
+$t->check('401: op=probe with the shared secret, from a node with a key', 401 === $ask($qp)['status']);
+$t->check('403: op=probe from another address', 403 === $asks([], [], '7', '10.0.0.70')['status']);
+$t->check('403: op=probe from a node of another group', 403 === $asks([], [], '11', '10.0.0.11')['status']);
+$pulls['7|10'] = false;
+$t->check('403: op=probe for an image that the node does not pull', 403 === $asks()['status']);
+$pulls['7|10'] = true;
+$t->check('503: op=probe for a pool that cannot be read', 503 === $asks([], ['readPool' => static function (): string {
+    throw new \RuntimeException('the pool is off');
+}])['status']);
+$keys = [];
+$t->check('403: op=probe with the shared secret, from a node with no key', 403 === $ask($qp)['status']);
+$t->check('404: a Bearer request for op=probe is an unknown operation', 404 === $ask($qp, [], [], $token)['status']);
+unlink($probeFile);
+
 // A Bearer request keeps the step 1 behavior, node headers or not.
 $r = $ask(['op' => 'manifest', 'imageid' => '10'], [], [], $token);
 $t->check('200: a Bearer request with node headers is a task request', 200 === $r['status']);

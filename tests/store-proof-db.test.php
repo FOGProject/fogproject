@@ -24,11 +24,14 @@ if (!getenv('FOG_TEST_DSN')) {
 }
 
 use FOG\Base\FOGBase;
+use FOG\Db\NodeReadSchema;
+use FOG\Db\PDODB;
 use FOG\Items\Image;
 use FOG\Service\NodeWrites;
 use FOG\Util\StoreId;
 use FOG\Util\StorePlaces;
 use FOG\Util\StoreProof;
+use FOG\Util\StoreUser;
 
 require_once __DIR__ . '/lib/edit-field-db.php';
 $pdo = efdBoot('store-proof');
@@ -135,6 +138,7 @@ $still = static function (bool $start = false) use ($work): bool {
     return 1700000000 === filemtime("$work/nas/win11");
 };
 const UNSEEN = 'was not seen in that folder on node2';
+const UNENDED = 'could not finish the check whether both nodes have the same folder';
 const UNWRITTEN = 'could not write a file into the folder of an image on node1';
 
 // ---- the record ------------------------------------------------------------------------------------
@@ -201,7 +205,8 @@ $forget();
 StoreProofFtp::$onAsk = static function (): void {
     throw new \RuntimeException('the session is closed');
 };
-$t->check('an exception of the session: no, the file is gone and the log has the reason', !$ask() && [] === $left() && 1 === $logged(UNSEEN));
+$t->check('an exception of the session: no, after one question, the file is gone and the log says that there was no answer', !$ask()
+    && 1 === count(StoreProofFtp::$asked) && [] === $left() && 1 === $logged(UNENDED) && 1 === $logged());
 StoreProofFtp::$onAsk = null;
 $forget();
 $t->check('a folder that is not there: no, with no exception', !$ask('mount', null, 'gone') && 1 === $logged(UNWRITTEN));
@@ -249,29 +254,97 @@ foreach ([$probe => $probe, "sub/$probe" => "sub/$probe", "$probe/x" => $probe, 
     $t->check("the part of $name that is not the image's: " . json_encode($part), $part === Image::insideFolder((string)$name, []));
 }
 
-// ---- a storage node, and a database without the records -------------------------------------------------------
+// ---- a pull: root opens nothing in the folder ----------------------------------------------------------------
 $forget();
 $attach($both);
-// Not $DB: FOGBase can hold a reference to that global.
-$real = FogTestHarness::getStatic('FOGBase', 'DB');
-$spy = new class() {
-    /** @var int */
-    public $count = 0;
-
-    public function __call($name, $arguments)
-    {
-        $this->count++;
-        throw new \LogicException("$name() was called");
-    }
+/** Asks as a pull does: [the answer, the commands that ran]. */
+$askPull = static function (?array $asAccount = null) use ($work, $log, $account): array {
+    StoreProofFtp::$asked = [];
+    file_put_contents($log, '');
+    $answer = StoreProof::isSame(
+        new StoreProofFtp(),
+        1,
+        "$work/nas",
+        "$work/nas/win11",
+        2,
+        "$work/mount",
+        "$work/mount/win11",
+        $asAccount ?? $account,
+        ['PATH' => '/usr/bin:/bin', 'LOG' => $log],
+        false
+    );
+    return [$answer, file_get_contents($log)];
 };
-NodeWrites::useForTest(null, true);
-FogTestHarness::setStatic('FOGBase', 'DB', $spy);
+chmod("$work/nas/win11", 0500);
+$got = $askPull();
+$t->check('a pull: the storage account makes the file and removes it: ' . json_encode($got), [true, "find\ntouch\nrm\n"] === $got
+    && 1 === count(StoreProofFtp::$asked) && [] === $left() && 0 === $logged());
+chmod("$work/nas/win11", 0700);
 $still(true);
-$got = [$isTogether(), $ask()];
-FogTestHarness::setStatic('FOGBase', 'DB', $real);
+$t->check('a pull: no when only the service can write there', [false, ''] === $askPull(['/bin/false']) && $still()
+    && [] === StoreProofFtp::$asked && 1 === $logged(UNWRITTEN));
+$old = StoreId::probeName();
+$new = StoreId::probeName();
+$leave([$old => 7200, $new => 600, 'd1.img' => 7200]);
+mkdir("$work/nas/win11/sub", 0700);
+touch("$work/nas/win11/sub/$old", time() - 7200);
+rename("$work/nas/win11", "$work/nas/real");
+symlink("$work/nas/real", "$work/nas/win11");
+$got = $askPull()[0];
+unlink("$work/nas/win11");
+chmod("$work/nas/real", 0700);
+rename("$work/nas/real", "$work/nas/win11");
+$t->check('a pull: an old probe file goes, also when the folder of the image is a link', $got && $names($new, 'd1.img', 'sub')
+    && is_file("$work/nas/win11/sub/$old"));
+unlink("$work/nas/win11/sub/$old");
+rmdir("$work/nas/win11/sub");
+unlink("$work/nas/win11/$new");
+/** An account whose command does its work and then hangs, for one command. */
+$hangs = static function (string $command): array {
+    return ['/bin/sh', '-c', 'echo "$1" >> "$LOG"; "$@"; [ "$1" != "$0" ] || exec sleep 60', $command];
+};
+foreach (['find' => "find\n", 'touch' => "find\ntouch\nrm\n", 'rm' => "find\ntouch\nrm\n"] as $command => $ran) {
+    $forget();
+    $got = $askPull($hangs($command));
+    // The file is there after touch. No look at it follows: it could hang too.
+    $t->check("a pull: no when $command does not end: " . json_encode($got), [false, $ran] === $got
+        && ('rm' === $command ? 1 : 0) === count(StoreProofFtp::$asked) && [] === $left() && 1 === $logged(UNENDED) && 1 === $logged());
+}
+$forget();
+
+// ---- a storage node, and a database without the records -------------------------------------------------------
+$mainDb = (string)FogTestHarness::getStatic(PDODB::class, '_dbName');
+$nodeDb = NodeReadSchema::nodeDb($mainDb);
+$main = efdConnect($mainDb);
+register_shutdown_function(static function () use ($nodeDb, $main, $creator): void {
+    getmypid() === $creator && $main->exec("DROP DATABASE IF EXISTS `$nodeDb`");
+});
+NodeReadSchema::rebuild($main, $mainDb);
+NodeWrites::useForTest(null, true);
+FogTestHarness::setStatic(PDODB::class, '_link', efdConnect($nodeDb));
+FogTestHarness::setStatic(PDODB::class, '_dbName', $nodeDb);
+$t->check('on a storage node, with its own database, it is yes too', $isTogether() && $ask() && [] === $left() && 0 === $logged());
+// The view has no IDs. An empty one must never read as "nobody uses the folder",
+// which a delete asks first.
+$binNeeds = [];
+foreach ([
+    'recorded()' => static function (): array {
+        return StorePlaces::recorded();
+    },
+    'the check before a delete' => static function () use ($work, &$binNeeds): ?array {
+        return StoreUser::folderUser(1, '10.9.0.1', 22, "$work/nas", 'win11', 0, $binNeeds);
+    }
+] as $label => $read) {
+    try {
+        $got = json_encode($read());
+    } catch (\LogicException $e) {
+        $got = $e->getMessage();
+    }
+    $t->check("a storage node has no answer for $label: $got", 'Only the main server reads the IDs of the image stores' === $got);
+}
+FogTestHarness::setStatic(PDODB::class, '_link', $pdo);
+FogTestHarness::setStatic(PDODB::class, '_dbName', $mainDb);
 NodeWrites::useForTest(null, false);
-$t->check('on a storage node: no, with no query, no probe file and no log line', [false, false] === $got && 0 === $spy->count && $still() && 0 === $logged());
-$t->check('and on the main server it is still yes', $ask());
 $pdo->exec('ALTER TABLE `imageStorePlaces` DROP COLUMN `ispAttachedStoreID`');
 $still(true);
 $t->check('no column: no, and nothing else', !$isTogether() && !$ask() && $still() && 0 === $logged());

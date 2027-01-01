@@ -131,6 +131,15 @@ class ImagePullNodeSource implements ImagePullSource
         $this->_seams = $seams;
     }
     /**
+     * The record of the group's master.
+     *
+     * @return int
+     */
+    public function masterID(): int
+    {
+        return (int)$this->_master['ngmID'];
+    }
+    /**
      * One signed request to the master's content.php, on the replication
      * network when both nodes have an address of one family there.
      *
@@ -139,7 +148,7 @@ class ImagePullNodeSource implements ImagePullSource
      * image does. An answer of the master, a wrong certificate and a cut
      * never fall back.
      *
-     * @param string   $op     manifest, file or index.
+     * @param string   $op     manifest, file, index or probe.
      * @param string   $path   The file path; '' for the manifest.
      * @param callable $onBody fn(string $chunk, int $status): bool.
      * @param array    $extra  More curl options, such as CURLOPT_RANGE.
@@ -240,7 +249,7 @@ class ImagePullNodeSource implements ImagePullSource
      * Sends one request over one network. The MAC is made just before the
      * request is sent.
      *
-     * @param string   $op          manifest, file or index.
+     * @param string   $op          manifest, file, index or probe.
      * @param string   $path        The file path; '' for the manifest.
      * @param callable $onBody      fn(string $chunk, int $status): bool.
      * @param array    $extra       More curl options, such as CURLOPT_RANGE.
