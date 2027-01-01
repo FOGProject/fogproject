@@ -73,6 +73,9 @@ $minimum = $profile([$rule('fos_ram', 'min', ['32000'])]);
 $maximum = $profile([$rule('fos_ram', 'max', ['16000'])]);
 $tests->check('contradictory assignments are configuration issues', 'policy_conflict' === Rules::policyIssue([$minimum, $maximum]));
 $tests->check('conflicting policy is Unknown', 'Unknown' === $state([$minimum, $maximum], []));
+$conflict = Rules::evaluate([$minimum, $maximum], [], 'policy_conflict');
+$tests->check('configuration errors describe both incompatible operands', [[32000], [16000]] === array_column($conflict['rows'], 'values')
+    && ['policy_conflict', 'policy_conflict'] === array_column($conflict['rows'], 'reason'));
 $tests->check('a feasible alternative avoids a false conflict', '' === Rules::policyIssue([
     $minimum, $profile([$rule('fos_ram', 'max', ['16000'])], [$rule('bios', 'eq', ['Firm v2'])])
 ]));

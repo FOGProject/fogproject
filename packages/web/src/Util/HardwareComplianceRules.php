@@ -225,7 +225,7 @@ final class HardwareComplianceRules
         if (!$profiles) {
             return ['state' => 'Not applicable', 'reason' => 'no_profile', 'rows' => []];
         }
-        if ('' !== $issue) {
+        if ('policy_check_incomplete' === $issue) {
             return ['state' => 'Unknown', 'reason' => $issue, 'rows' => []];
         }
         $results = [];
@@ -238,7 +238,7 @@ final class HardwareComplianceRules
                     $fact = $facts[$rule['metric']] ?? ['reason' => 'missing_observation', 'value' => null, 'time' => ''];
                     $value = $fact['value'];
                     $state = 'Unknown';
-                    $reason = $fact['reason'];
+                    $reason = '' === $issue ? $fact['reason'] : $issue;
                     if ('' === $reason && 'secure_boot' === $rule['metric']
                         && SecureBootState::NONEFI === $value
                         && in_array(SecureBootState::ENFORCING, $rule['values'], true)
@@ -273,7 +273,11 @@ final class HardwareComplianceRules
                 $rows = array_merge($rows, $alternative['rows']);
             }
         }
-        return ['state' => self::combine($results, false), 'reason' => '', 'rows' => $rows];
+        return [
+            'state' => '' === $issue ? self::combine($results, false) : 'Unknown',
+            'reason' => $issue,
+            'rows' => $rows
+        ];
     }
 
     /**

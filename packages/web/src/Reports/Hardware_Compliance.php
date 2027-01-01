@@ -53,7 +53,7 @@ class Hardware_Compliance extends ReportManagement
         }
         echo '<h2>' . \Initiator::e($this->title) . '</h2>';
         echo '<p>' . \Initiator::e(_('This report evaluates visible assignments. FOS usable RAM can be lower than installed RAM. Historical imaging link speed describes the link during imaging.')) . '</p>';
-        echo '<p><a href="' . \Initiator::e(self::url(['view' => 'profiles', 'group' => $filters['group']])) . '">'
+        echo '<p><a href="' . \Initiator::e(self::url(['view' => 'profiles', 'group' => $filters['group'], 'age' => $filters['age']])) . '">'
             . \Initiator::e(_('Hardware compliance profiles')) . '</a></p>';
         $this->filterForm($filters);
         echo '<p><a class="btn btn-primary" href="' . \Initiator::e(self::url($filters + ['format' => 'csv'])) . '">'
@@ -135,6 +135,12 @@ class Hardware_Compliance extends ReportManagement
             'metric' => self::input(INPUT_GET, 'metric'),
             'reason' => self::input(INPUT_GET, 'reason')
         ];
+        foreach (['group', 'model', 'profile'] as $key) {
+            $raw = self::input(INPUT_GET, $key);
+            if (!$filters[$key] && '' !== $raw && '0' !== $raw) {
+                throw new \InvalidArgumentException(_('Invalid hardware compliance target.'), 400);
+            }
+        }
         foreach ([
             'state' => HardwareComplianceRules::STATES,
             'metric' => array_keys(HardwareComplianceRules::labels()),
@@ -315,7 +321,7 @@ class Hardware_Compliance extends ReportManagement
             throw new \RuntimeException(_('A referenced object does not exist.'), 404);
         }
         echo '<h2>' . \Initiator::e(_('Hardware compliance profiles')) . '</h2>';
-        echo '<p><a href="' . \Initiator::e(self::url(['group' => $filters['group']])) . '">'
+        echo '<p><a href="' . \Initiator::e(self::url(['group' => $filters['group'], 'age' => $filters['age']])) . '">'
             . \Initiator::e(_('Hardware Compliance')) . '</a></p>';
         self::getForm(['view' => 'profiles', 'group' => $filters['group'], 'age' => $filters['age']]);
         self::select('profile', _('Profile'), array_column($profiles, 'name', 'id'), (string)$id, _('Select a profile'));
@@ -331,7 +337,7 @@ class Hardware_Compliance extends ReportManagement
             return;
         }
         if ($id) {
-            echo '<p><a href="' . \Initiator::e(self::url(['view' => 'profiles', 'group' => $filters['group']]))
+            echo '<p><a href="' . \Initiator::e(self::url(['view' => 'profiles', 'group' => $filters['group'], 'age' => $filters['age']]))
                 . '">' . \Initiator::e(_('New profile')) . '</a></p>';
         }
         $reference = self::integer(INPUT_GET, 'reference');
