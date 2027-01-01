@@ -556,7 +556,7 @@ trait FOGPagePost
                 Problem::logOnce($database, 'page');
                 $safe = $error !== $database->getMessage()
                     && ($cause instanceof ServerFault || $error !== $cause->getMessage());
-                $code = $cause instanceof ServerFault && 500 === $status ? 'server.internal' : 'server.database';
+                $code = 500 === $status ? 'server.internal' : 'server.database';
                 return [$safe ? $error : Problem::genericText(), $code];
             }
             if ($cause instanceof \Error) {
