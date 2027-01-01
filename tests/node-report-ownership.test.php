@@ -516,6 +516,11 @@ $pdo->exec('INSERT INTO `tasks` (`taskID`, `taskStateID`, `taskTypeID`, `taskIma
 $r = $bl('A', 10, 6, $base);
 $t->check('a baseline while a capture runs is refused', false === $r['ok'] && 0 === $nfiles(10, 6));
 $pdo->exec('DELETE FROM `tasks`');
+// Two enabled masters in the source group: none records a manifest (#4582).
+$pdo->exec("INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmIsMasterNode`, `ngmIsEnabled`, `ngmRootPath`, `ngmFTPPath`, `ngmHostname`, `ngmUser`, `ngmPass`) SELECT 900, 'node900', `ngmGroupID`, '1', '1', '/x', '/x', 'x', 'x', 'x' FROM `nfsGroupMembers` WHERE `ngmID` = 1");
+$r = $bl('A', 10, 6, $base);
+$t->check('a baseline while the source group has two masters is refused', false === $r['ok'] && 0 === $nfiles(10, 6));
+$pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 900');
 $r = $bl('A', 10, 6, $base);
 $t->check('a first baseline of the current generation works', true === $r['ok'] && true === $r['changed'] && 2 === $nfiles(10, 6));
 $r = $bl('A', 10, 6, $base);
@@ -672,4 +677,31 @@ $t->check('an old or differently placed worker cannot mark a managed archive dep
     && 'preparing' === ownVal($pdo, 'SELECT idsState FROM imageDeploySources WHERE idsID = 192'));
 $t->check('the archived deployment accepts a report only for the recorded store',
     true === ownOne('A', $poolOutcome + ['poolID' => 101])['changed']);
+// ---- a fault in an operation (#4504) ----------------------------------------
+// The node reads the same "refused" as for an operation that it may not do.
+// Only the log of the main server says that something is broken.
+$pdo->exec('UPDATE `images` SET `imageGeneration` = 60 WHERE `imageID` = 10');
+$secretName = 'not-for-the-log/' . bin2hex(random_bytes(8));
+$secretFiles = [$secretName => ['size' => 10, 'sha256' => $sha('1')]];
+foreach (['images' => 'the loop', 'imageManifestFiles' => 'the transaction of a baseline'] as $table => $where) {
+    $pdo->exec("RENAME TABLE `$table` TO `ownAway`");
+    $r = [];
+    $log = FogTestHarness::errorLogOf(static function () use (&$r, $bl, $secretFiles) {
+        $r = $bl('A', 10, 60, $secretFiles);
+    });
+    $pdo->exec("RENAME TABLE `ownAway` TO `$table`");
+    $t->check("a fault in $where answers refused, as before: " . json_encode($r), ['ok' => false, 'changed' => false, 'error' => 'refused'] === $r);
+    $line = implode("\n", preg_grep('/^Node report: /', $log));
+    $t->check(
+        "a fault in $where is logged with the operation, the node and the cause: $line",
+        1 === preg_match('/the operation baseline of storage node [0-9,]+ failed: .*' . $table . '/', $line)
+    );
+    $t->check('and the line has nothing from the body', '' !== $line && false === strpos(implode("\n", $log), $secretName));
+}
+$log = FogTestHarness::errorLogOf(static function () use ($bl, $base) {
+    $bl('B', 10, 60, $base);
+    ownOne('A', ['op' => 'no such operation']);
+});
+$t->check('an operation that is refused on purpose writes no line: ' . json_encode($log), [] === preg_grep('/^Node report: /', $log));
+
 $t->finish();

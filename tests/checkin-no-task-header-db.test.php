@@ -248,8 +248,17 @@ $t->check(
 );
 
 // A failed read looks like "no rows" to the lookup. The task can still be
-// there, so the reply must not say that it is gone. (A failed read of hostMAC
-// answers status 500, and FOS does not count that one.)
+// there, so the reply must not say that it is gone. A failed read of hostMAC
+// ends the request with an error status, and it has no header either (#4563).
+foreach (['Pre_Stage1.php', 'mc_checkin.php'] as $page) {
+    $pdo->exec('RENAME TABLE `hostMAC` TO `hostMAC_away`');
+    $reply = $send(MAC, [], $page);
+    $pdo->exec('RENAME TABLE `hostMAC_away` TO `hostMAC`');
+    $t->check(
+        "$page, hostMAC cannot be read: an error status and no header: " . $reply['status'],
+        !isset($reply['headers']['x-fog-task']) && 400 <= $reply['status']
+    );
+}
 $table = 'tasks';
 foreach ([[], ['fogtoken' => str_repeat('f', 64)]] as $more) {
     $pdo->exec("RENAME TABLE `$table` TO `{$table}_away`");

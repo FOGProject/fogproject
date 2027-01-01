@@ -28,6 +28,7 @@ use FOG\Items\Setting;
 use FOG\Items\Site;
 use FOG\Items\StorageNode;
 use FOG\Items\User;
+use FOG\Managers\GroupManager;
 use FOG\Managers\UserManager;
 use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
@@ -158,9 +159,11 @@ class RemoteServerManagement extends FOGPage
     {
         $this->title = _('Remote FOG Servers');
         $labelClass = 'col-sm-3 col-form-label';
-        $groups = [];
+        $groups = $unusable = [];
         foreach ((array)Route::getIds('storagegroup') as $groupID) {
-            if (null !== self::_seenMaster((int)$groupID)) {
+            if (null === self::_seenMaster((int)$groupID, $why)) {
+                $unusable[] = $why;
+            } else {
                 $names = Route::getIds('storagegroup', ['id' => $groupID], 'name');
                 $groups[(int)$groupID] = (string)array_shift($names);
             }
@@ -208,6 +211,12 @@ class RemoteServerManagement extends FOGPage
                 )
                 . '</div>';
         }
+        // Why a storage group is not in the list (#4571).
+        foreach (array_filter($unusable) as $why) {
+            echo '<div class="alert alert-warning remoteserver-node-unusable" role="alert">'
+                . \Initiator::e($why)
+                . '</div>';
+        }
         if (self::mayPost('remoteserver', 'addserver')) {
             $this->_addServerCard($fields);
         }
@@ -237,6 +246,11 @@ class RemoteServerManagement extends FOGPage
                     'schedule-snapinPending' => _('Snapin assignments to review'),
                     'schedule-snapinWithheld' => _('Hosts with Snapin assignments not shared'),
                     'schedule-snapins-unsupported' => _('The source does not offer host Snapin assignments.'),
+                    'schedule-printers' => _('Host printer assignments'),
+                    'schedule-printerChanges' => _('Printer assignments added'),
+                    'schedule-printerPending' => _('Printer assignments to review'),
+                    'schedule-printerWithheld' => _('Hosts with printer assignments not shared'),
+                    'schedule-printers-unsupported' => _('The source does not offer host printer assignments.'),
                     'apply-image-assignments' => _('Apply host image assignments'),
                     'apply-host-settings' => _('Apply host deployment settings'),
                     'apply-host-settings-help' => _('Kernel, kernel arguments, primary disk, init, exit types, AD domain and OU. The source can change what these computers boot.'),
@@ -767,6 +781,9 @@ class RemoteServerManagement extends FOGPage
         }
         try {
             $row = self::_serverRow($id);
+        } catch (\PDOException $e) {
+            // A fault is not an absent row.
+            $this->_jsonExit(500, ['status' => self::databaseFault('remote server versions', $e)]);
         } catch (\Exception $e) {
             $this->_jsonExit(404, ['status' => _('No such server.')]);
         }
@@ -1791,8 +1808,8 @@ class RemoteServerManagement extends FOGPage
                     HTTPResponseCodes::HTTP_FORBIDDEN
                 );
             }
-            if (null === self::_seenMaster($groupID)) {
-                throw RemoteImagePick::noMaster();
+            if (null === self::_seenMaster($groupID, $why)) {
+                throw RemoteImagePick::noMaster($why);
             }
             $user = (int)self::$FOGUser->get('id');
             // An image that is linked now counts as handled when it is
@@ -2200,9 +2217,9 @@ class RemoteServerManagement extends FOGPage
             $row = self::_serverRow((int)self::requestParam('id', 0));
             $token = self::_readyToken($row);
             // Before the source is asked: a pick puts an image in this group.
-            $master = self::_seenMaster((int)$row['rsStorageGroupID']);
+            $master = self::_seenMaster((int)$row['rsStorageGroupID'], $why);
             if (null === $master) {
-                throw RemoteImagePick::noMaster();
+                throw RemoteImagePick::noMaster($why);
             }
             $remoteID = (int)self::requestParam('remoteid', 0);
             $name = trim((string)self::requestParam('name', ''));
@@ -2464,14 +2481,19 @@ class RemoteServerManagement extends FOGPage
                 }
             }
             $groupID = self::_seenGroup((int)$row['rsStorageGroupID']);
-            $master = self::_seenMaster($groupID);
+            $master = self::_seenMaster($groupID, $why);
             if (null === $master) {
                 $add(
                     'fail',
                     'here',
-                    _('The master node of the storage group is not on this machine.'),
-                    _('Pick a storage group whose master node is this server, or make this server its master.'),
-                    '?node=storagegroup&sub=edit&id=' . $groupID
+                    $why ?? _('The master node of the storage group is not on this machine.'),
+                    // $why names the settings to set on the node's own page.
+                    null !== $why
+                        ? _('Fill in the settings that this check names on the page of the node, then run the check again.')
+                        : _('Pick a storage group whose master node is this server, or make this server its master.'),
+                    null !== $why
+                        ? '?node=storagenode&sub=list'
+                        : '?node=storagegroup&sub=edit&id=' . $groupID
                 );
             } else {
                 $root = ImagePull::rootOf($master);
@@ -2696,12 +2718,9 @@ class RemoteServerManagement extends FOGPage
         try {
             $row = self::_serverRow((int)self::requestParam('id', 0));
             self::_refuseWithout('storagenode.edit');
-            $master = self::_seenMaster((int)$row['rsStorageGroupID']);
+            $master = self::_seenMaster((int)$row['rsStorageGroupID'], $why);
             if (null === $master) {
-                throw new \Exception(
-                    _('The master node of the storage group is not on this machine.'),
-                    HTTPResponseCodes::HTTP_CONFLICT
-                );
+                throw RemoteImagePick::noMaster($why);
             }
             if (1 === (int)$master->serveHttps) {
                 self::_sendDone(
@@ -3478,12 +3497,7 @@ class RemoteServerManagement extends FOGPage
                 $token = self::_readyToken($row);
                 $read = static fn (string $path): string =>
                     self::_request($row, $token, $path, 'GET', 200, self::EXPORT_MAX, 'host.view');
-                $records = RemoteHostAssignments::fetch(
-                    $read,
-                    $server,
-                    'printer',
-                    _('The verified source does not offer host printer assignments.')
-                );
+                $records = RemoteHostPrinterApply::fetch($read, $server);
                 if ($host === 0) {
                     return ['hosts' => RemoteHostAssignments::hosts($records)];
                 }
@@ -3673,6 +3687,7 @@ class RemoteServerManagement extends FOGPage
                     'hosts' => '1' === (string)self::requestParam('hosts', ''),
                     'imageAssignments' => '1' === (string)self::requestParam('imageAssignments', ''),
                     'snapinAssignments' => '1' === (string)self::requestParam('snapinAssignments', ''),
+                    'printerAssignments' => '1' === (string)self::requestParam('printerAssignments', ''),
                     'hostSettings' => '1' === (string)self::requestParam('hostSettings', ''),
                     'groups' => '1' === (string)self::requestParam('groups', ''),
                     'groupIds' => array_map(static fn (string $id) => filter_var($id, FILTER_VALIDATE_INT), $groups),
@@ -3782,7 +3797,9 @@ class RemoteServerManagement extends FOGPage
             // that the host import then refuses as a duplicate.
             $groups[0] = $relink($groups[0], ['hosts' => []] + $siteSet);
             // Both imports or neither: a refused host import (a site rule)
-            // must not leave the group behind.
+            // must not leave the group behind, and a group that was not
+            // stored must not leave its hosts. A host row that fails alone
+            // does not stop the others.
             $messages = self::$DB->transaction(
                 function () use ($groups, $hosts) {
                     $messages = [];
@@ -3816,8 +3833,14 @@ class RemoteServerManagement extends FOGPage
                         }
                         // Each import's answer starts with its counts
                         // (#3165), so say which import they belong to.
-                        $messages[] = ('group' === $class ? _('Groups') : _('Hosts'))
+                        $message = ('group' === $class ? _('Groups') : _('Hosts'))
                             . ': ' . (string)($answer['msg'] ?? $answer['warning'] ?? '');
+                        // The group row failed, and no group with its name was
+                        // here before: the hosts have nothing to join (#4508).
+                        if ('group' === $class && !(new GroupManager())->exists($rows[0]['name'])) {
+                            throw new \Exception($message, HTTPResponseCodes::HTTP_BAD_REQUEST);
+                        }
+                        $messages[] = $message;
                     }
                     return $messages;
                 }
@@ -4213,9 +4236,9 @@ class RemoteServerManagement extends FOGPage
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
-        if ($checkGroup && null === self::_seenMaster($groupID)) {
+        if ($checkGroup && null === self::_seenMaster($groupID, $why)) {
             throw new \Exception(
-                _('The master node of this storage group is not on this machine.'),
+                $why ?? _('The master node of this storage group is not on this machine.'),
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }
@@ -4223,13 +4246,14 @@ class RemoteServerManagement extends FOGPage
     /**
      * RemoteImagePick::seenMaster(): the master node that this user can see.
      *
-     * @param int $groupID The storage group.
+     * @param int         $groupID The storage group.
+     * @param string|null $why     as RemoteImagePick::seenMaster()
      *
      * @return object|null
      */
-    private static function _seenMaster(int $groupID)
+    private static function _seenMaster(int $groupID, ?string &$why = null)
     {
-        return RemoteImagePick::seenMaster($groupID);
+        return RemoteImagePick::seenMaster($groupID, $why);
     }
     /**
      * The storage group, or 0 when the user cannot see it: a server whose group

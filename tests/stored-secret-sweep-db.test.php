@@ -300,4 +300,38 @@ $t->check(
 file_put_contents($keyFile, $keyBody);
 $reset();
 
+// #4504: the sweep says what it left plain. The key goes after the check that
+// it is there.
+file_put_contents($keyFile, bin2hex(random_bytes(32)) . "\n");
+$pdo->exec("UPDATE hosts SET hostProductKey = 'KEY-LEFT-PLAIN' WHERE hostID = " . $h1);
+$reset();
+StoredSecret::usable();
+unlink($keyFile);
+$log = implode("\n", FogTestHarness::errorLogOf(static function () use ($cols, $pdo, $cls) {
+    $cols->invoke(null, $pdo, 'hosts', 'hostID', 'hostProductKey');
+    $canary = new \ReflectionMethod($cls, '_createCanary');
+    $canary->setAccessible(true);
+    $canary->invoke(null, $pdo);
+}));
+$t->check('a value that did not encrypt is logged with its column: ' . $log, false !== strpos($log, 'A secret of hosts.hostProductKey was not sealed'));
+$t->check(
+    'the check value has its own line: it is no secret, and nothing was stored',
+    false !== strpos($log, 'FOG_STORED_SECRET_CHECK, the value that tests stored.key, was not stored')
+    && false === strpos($log, 'A secret of FOG_STORED_SECRET_CHECK')
+);
+$t->check('and the line never has the value', false === strpos($log, 'KEY-LEFT-PLAIN')
+    && 'KEY-LEFT-PLAIN' === (string)$raw('SELECT hostProductKey FROM hosts WHERE hostID = ?', [$h1]));
+$pdo->exec('RENAME TABLE `plugins` TO `pluginsAway`');
+$targets = new \ReflectionMethod($cls, '_pluginTargets');
+$targets->setAccessible(true);
+$log = implode("\n", FogTestHarness::errorLogOf(static function () use ($targets, $pdo) {
+    $targets->invoke(null, $pdo);
+}));
+$pdo->exec('RENAME TABLE `pluginsAway` TO `plugins`');
+$t->check('a plugin list that cannot be read is logged: ' . $log, false !== strpos($log, 'The stored secrets of plugins were not sealed'));
+$log = FogTestHarness::errorLogOf(static function () use ($targets, $pdo) {
+    $targets->invoke(null, $pdo);
+});
+$t->check('one that can be read is not', [] === $log);
+
 $t->finish();

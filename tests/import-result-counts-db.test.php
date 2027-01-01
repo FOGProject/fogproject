@@ -183,4 +183,18 @@ $t->check(
         && false !== strpos($text, "Warnings:\nRow #2: after the save")
 );
 
+// The database refuses the row of an association: the text of the driver
+// names the database and the table (#4556).
+$pdo->exec("INSERT IGNORE INTO `snapins` (`sName`) VALUES ('cnt3165snapin')");
+FogTestHarness::setStatic('FOGPage', 'associationMaps', []);
+$pdo->exec('RENAME TABLE `snapinAssoc` TO `snapinAssocAway`');
+$body = $import("primac,name,associations\n02:00:00:00:66:41,cnt3165t,snapins:cnt3165snapin\n");
+$pdo->exec('RENAME TABLE `snapinAssocAway` TO `snapinAssoc`');
+$text = (string)($body['warning'] ?? '');
+$t->check(
+    'a refused association shows the sentence and the reference, got ' . json_encode($body),
+    1 === preg_match('/Row #2: .*An internal error occurred\. .* Reference: [0-9a-f]{32}/', $text)
+        && 0 === preg_match('/SQLSTATE|snapinAssoc|Failed to query/', $text)
+);
+
 $t->finish();

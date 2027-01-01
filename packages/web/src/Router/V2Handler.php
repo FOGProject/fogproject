@@ -54,6 +54,7 @@ final class V2Handler extends FOGBase
         'patch',
         'startTask',
         'removeAgentSeat',
+        'approve',
         'setFirmwareMinimum',
         'uploadSnapinFiles',
         'importWim',
@@ -166,7 +167,8 @@ final class V2Handler extends FOGBase
      * @param array     $route An entry of V2Routes::all().
      * @param int       $id    The id the path names, or 0.
      *
-     * @return array [status, body or null, header lines]
+     * @return array [status, body or null, header lines]. A body is an array,
+     *               or a stream that holds the JSON.
      */
     public static function handle(ReadScope $scope, array $route, $id)
     {
@@ -254,8 +256,10 @@ final class V2Handler extends FOGBase
 
                 return V2LiveList::answer($route, $id, $query, $node);
             case 'approve':
+                // The body is optional: an approval needs no host as a rule.
+                return V2Service::decide($id, 'approve', self::_noBody() ? null : RouteRequest::_requestObject());
             case 'deny':
-                return V2Service::decide($id, $route['op']);
+                return V2Service::decide($id, 'deny');
             case 'create':
                 if ($route['secret']) {
                     return V2Service::issue($class, RouteRequest::_requestObject());
@@ -317,6 +321,18 @@ final class V2Handler extends FOGBase
         }
     }
     /**
+     * Whether the request has no body.
+     *
+     * PHP gives php://input no bytes of a multipart form. That form is a body
+     * that is no object, and _requestObject() refuses the empty text.
+     *
+     * @return bool
+     */
+    private static function _noBody()
+    {
+        return '' === trim(RouteRequest::_rawRequestBody()) && empty($_POST) && empty($_FILES);
+    }
+    /**
      * Refuses the body of an operation that takes none: 400 when it is not an
      * object, 422 for each field. No body and an empty object are the same.
      *
@@ -326,9 +342,7 @@ final class V2Handler extends FOGBase
      */
     private static function _refuseBody()
     {
-        // PHP gives php://input no bytes of a multipart form. That form is no
-        // object, and _requestObject() refuses the empty text.
-        if ('' === trim(RouteRequest::_rawRequestBody()) && empty($_POST) && empty($_FILES)) {
+        if (self::_noBody()) {
             return;
         }
         $errors = [];
@@ -364,14 +378,15 @@ final class V2Handler extends FOGBase
      * first: a wait for the lock would show that a hidden object exists. The
      * caller loads the object again under the lock.
      *
-     * @param string $class The lowercased class.
-     * @param int    $id    The id.
+     * @param string $class  The lowercased class.
+     * @param int    $id     The id.
+     * @param bool   $toOpen as _load()
      *
      * @return string The lock name, for ETag::unlock().
      */
-    private static function _lock($class, $id)
+    private static function _lock($class, $id, bool $toOpen = false)
     {
-        self::_load($class, $id);
+        self::_load($class, $id, $toOpen);
 
         return ETag::lock(RouteRead::_classVars($class)['databaseTable'], $id);
     }
@@ -460,15 +475,17 @@ final class V2Handler extends FOGBase
     /**
      * Loads an object the caller may see, or refuses with 404.
      *
-     * @param string $class The lowercased class.
-     * @param int    $id    The id.
+     * @param string $class  The lowercased class.
+     * @param int    $id     The id.
+     * @param bool   $toOpen The request edits this object: see
+     *                       RouteTasking::_requireFound().
      *
      * @return object
      */
-    private static function _load($class, $id)
+    private static function _load($class, $id, bool $toOpen = false)
     {
         $entity = RouteRead::_newEntity($class, $id);
-        RouteTasking::_requireFound($entity);
+        RouteTasking::_requireFound($entity, $toOpen);
         self::_assertVisible($class, $entity, $id);
 
         return $entity;
@@ -561,29 +578,32 @@ final class V2Handler extends FOGBase
         // One snapshot, so each tag is the one of the row beside it. It can
         // run again (#3799): the first use of a hook event writes its name,
         // and the database can refuse that write.
-        list($page, $rows) = self::$DB->retryTransaction(static function () use ($scope, $class, $only, $tagged) {
+        list($page, $body) = self::$DB->retryTransaction(static function () use ($scope, $class, $only, $tagged, $limit) {
             // listem() takes the route's own read from the scope once, so
             // each run reads with a copy.
             $page = RouteRead::listem(clone $scope, $class);
             $stored = (array)$page['data'];
+            $rest = [
+                'page' => [
+                    'limit' => (int)$limit,
+                    'returned' => count($stored),
+                    'total' => (int)$page['recordsFiltered'],
+                    'nextCursor' => $page['nextCursor'],
+                    'prevCursor' => $page['prevCursor'],
+                ],
+                'links' => [
+                    'next' => $page['nextUrl'],
+                    'prev' => $page['prevUrl'],
+                ],
+            ];
+            if ('agentenrollment' === $class) {
+                // Anyone can make these rows large (#4560).
+                return [$page, HTTPResponseCodes::spoolRows(V2Service::enrollments($stored, $only), $rest, V2Router::JSON)];
+            }
             $tags = $tagged ? V2Entity::tags($class, array_column($stored, 'id')) : [];
 
-            return [$page, V2Entity::rows($class, $stored, $only, $tags)];
+            return [$page, ['data' => V2Entity::rows($class, $stored, $only, $tags)] + $rest];
         });
-        $body = [
-            'data' => $rows,
-            'page' => [
-                'limit' => (int)$limit,
-                'returned' => count((array)$page['data']),
-                'total' => (int)$page['recordsFiltered'],
-                'nextCursor' => $page['nextCursor'],
-                'prevCursor' => $page['prevCursor'],
-            ],
-            'links' => [
-                'next' => $page['nextUrl'],
-                'prev' => $page['prevUrl'],
-            ],
-        ];
         RouteResponse::emitLinkHeader($page);
 
         return [HTTPResponseCodes::HTTP_SUCCESS, $body, []];
@@ -616,7 +636,7 @@ final class V2Handler extends FOGBase
         // Two writes of one object run one after the other: the body check,
         // the write and the answer are one step. The edit service takes the
         // same lock again for If-Match, which the database counts.
-        $lock = self::_lock($class, $id);
+        $lock = self::_lock($class, $id, true);
         try {
             return self::_updateLocked($scope, $class, $id, $replace);
         } finally {
@@ -636,7 +656,7 @@ final class V2Handler extends FOGBase
     private static function _updateLocked(ReadScope $scope, $class, $id, $replace)
     {
         $given = RouteRequest::_requestObject();
-        $before = self::_load($class, $id);
+        $before = self::_load($class, $id, true);
         // The tag in the body is a second place for If-Match (Google AIP-154).
         $conditional = '' !== RouteEntityWrite::_ifMatch();
         if (V2Routes::hasTag($class) && is_string($given->{V2Entity::TAG_FIELD} ?? null)) {

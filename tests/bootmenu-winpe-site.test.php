@@ -184,7 +184,8 @@ $check(
         . "initrd $tls/ipxe/winpe/5/boot.wim boot.wim$fail\n"
         . "initrd -n fogwinpe.ps1 $tls/winpe/fogwinpe.ps1 fogwinpe.ps1$fail\n"
         . "initrd -n winpeshl.ini $tls/winpe/winpeshl.ini winpeshl.ini$fail\n"
-        . "initrd -n fog.ini $tls/winpe/config.php fog.ini$fail\n"
+        . "params$fail\nparam fogmac 00:11:22:33:44:55$fail\nparam fogtaskid 1$fail\n"
+        . "initrd -n fog.ini $tls/winpe/config.php##params fog.ini$fail\n"
         . "boot$fail\n"
     )
     && false === strpos($out, $NODE)

@@ -41,6 +41,7 @@ use FOG\Managers\TaskTypeManager;
 use FOG\Managers\UserManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\ImagingEngine;
 use FOG\Util\WimEdition;
 
 /**
@@ -303,7 +304,7 @@ class TaskManagement extends FOGPage
             'TASK_TABS',
             ['tabData' => &$tabData]
         );
-        echo self::tabFields($tabData, false);
+        echo self::tabFields($tabData, false, '', _('Tasks'));
         // Create is this modal's commit action, so it is the primary and sits
         // right; the dismiss sits left. Matches the multicast session modal on
         // imagemanagement, which is the reference for this pane shape.
@@ -359,10 +360,17 @@ class TaskManagement extends FOGPage
             . $initialTab
             . '" data-unregistered-heading="'
             . \Initiator::e(_('Unregistered hosts'))
+            . '" data-no-report-link="'
+            . \Initiator::e(_('What can cause this?'))
+            . '" data-pause="' . \Initiator::e(_('Pause'))
+            . '" data-continue="' . \Initiator::e(_('Continue'))
+            . '" data-pause-hint="' . \Initiator::e(
+                _('Pause or continue the automatic refresh of all the task lists')
+            )
             . '"/>';
     }
     /**
-     * The cancel/pause/resume footer buttons for one pane.
+     * The footer buttons for one pane.
      *
      * Ids are suffixed so all panes can coexist in one page; the JS
      * binds by class and reads the POST endpoint off the action prop.
@@ -387,59 +395,52 @@ class TaskManagement extends FOGPage
                 $props
             );
         }
-        // Create session, on the multicast pane only. Emitted before the
-        // toggle: in this block container the first float-end lands rightmost.
-        $create = 'activemulticast' === $sub
-            && ImageManagement::mayCreateSession();
-        if ($create) {
-            $buttons .= self::makeButton(
-                'task-session-create',
-                _('Create session'),
-                'btn btn-primary float-end',
-                'type="button"'
-            );
-        }
-        // One self-relabeling toggle, not a pause/resume pair -- pausing the
-        // auto-refresh destroys nothing so it never belonged on the left with
-        // Cancel Selected, and only ever one of the two was pressable. It
-        // takes primary unless Create session holds it.
-        $buttons .= self::makeReloadToggle(
-            'reload-toggle-' . $suffix,
-            $create ? 'btn btn-secondary float-end' : 'btn btn-primary float-end'
-        );
         // Force start (restored from 1.5) for the selected tasks that wait
-        // for a slot. A supporting button, so secondary. The JS keeps it off
-        // until a selected task can be forced. forcestartPost() checks the
+        // for a slot. Amber: it can overload a storage node. The JS keeps it
+        // off until a selected task can be forced. forcestartPost() checks the
         // type of each task, so one type it takes is enough to show it.
         if ('active' === $sub && self::_mayTaskAny(self::FORCEABLE_TYPES)) {
             $buttons .= self::makeButton(
                 'force-start-selected-' . $suffix,
                 _('Force start selected'),
-                'btn btn-secondary force-start-selected float-end',
+                'btn btn-warning force-start-selected float-start',
                 ' type="button" disabled="disabled"'
             );
         }
-        // Shutdown after deploy for the selected unicast tasks (#2286). Two
-        // supporting buttons, so both are secondary: the reload toggle
-        // stays the one primary. In this block container the first float-end
-        // button lands rightmost, so they follow the toggle. The types are the
-        // ones TaskManager::setShutdown() changes.
+        // Shutdown after deploy for the selected unicast tasks (#2286), one
+        // button with a menu. The types are the ones
+        // TaskManager::setShutdown() changes.
         if ('active' === $sub
             && self::_mayTaskAny(TaskType::imagingIDs())
         ) {
-            $shutdownProps = ' method="post" action="'
+            $shutdownProps = 'method="post" action="'
                 . '../management/index.php?node=task&sub=taskshutdown" ';
-            $buttons .= self::makeButton(
-                'shutdown-no-selected-' . $suffix,
-                _('Reboot After Deploy'),
-                'btn btn-secondary shutdown-selected float-end',
-                $shutdownProps . 'data-shutdown="0"'
+            $buttons .= self::makeActionGroup(
+                [
+                    [
+                        'id' => 'shutdown-yes-selected-' . $suffix,
+                        'text' => _('Shutdown After Deploy'),
+                        'class' => 'shutdown-selected',
+                        'props' => $shutdownProps . 'data-shutdown="1"'
+                    ],
+                    [
+                        'id' => 'shutdown-no-selected-' . $suffix,
+                        'text' => _('Reboot After Deploy'),
+                        'class' => 'shutdown-selected',
+                        'props' => $shutdownProps . 'data-shutdown="0"'
+                    ]
+                ],
+                'left'
             );
+        }
+        // Create session, on the multicast pane only. Emitted before Request
+        // PIN: in this block container the first float-end lands rightmost.
+        if ('activemulticast' === $sub && ImageManagement::mayCreateSession()) {
             $buttons .= self::makeButton(
-                'shutdown-yes-selected-' . $suffix,
-                _('Shutdown After Deploy'),
-                'btn btn-secondary shutdown-selected float-end',
-                $shutdownProps . 'data-shutdown="1"'
+                'task-session-create',
+                _('Create session'),
+                'btn btn-primary float-end',
+                'type="button"'
             );
         }
         // Request PIN (#2213) for the one selected multicast session. A PIN
@@ -471,19 +472,12 @@ class TaskManagement extends FOGPage
             _('Last Check In'),
             _('Task Type'),
             _('Status'),
-            _('Progress')
+            _('Progress'),
+            _('Elapsed / Left'),
+            _('Copied'),
+            _('Speed')
         ];
-        $this->attributes = [
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
-            []
-        ];
+        $this->attributes = array_fill(0, count($this->headerData), []);
         if (Authorization::can('host.view')) {
             $this->appendHostAssetHeaders();
         }
@@ -766,12 +760,13 @@ class TaskManagement extends FOGPage
         // session is only as far along as its slowest running client.
         $percent = (int)$progress['percent'];
         echo '<h5 class="mt-3">' . \Initiator::e(_('Overall progress')) . '</h5>';
-        echo '<div class="progress progress-md">'
+        echo '<div class="fog-progress"><div class="progress progress-md">'
             . '<div id="multicast-session-bar" class="progress-bar '
             . 'progress-bar-success progress-bar-striped" '
             . 'role="progressbar" aria-valuenow="' . $percent . '" '
             . 'aria-valuemin="0" aria-valuemax="100" style="width:'
-            . $percent . '%">' . $percent . '%</div></div>';
+            . $percent . '%"></div></div>'
+            . '<span id="multicast-session-percent">' . $percent . '%</span></div>';
         echo '<p class="mt-2 mb-0"><span id="multicast-session-complete">'
             . \Initiator::e(
                 sprintf(
@@ -1533,8 +1528,7 @@ class TaskManagement extends FOGPage
                     )
                 )
             );
-            // An empty id list must never reach a filter: it could match
-            // all rows. Nothing selected has nothing to retry.
+            // Nothing selected has nothing to retry.
             if (count($hostIDs) < 1) {
                 throw new \Exception(
                     _('None of the selected hosts can be retried.'),
@@ -2181,18 +2175,83 @@ class TaskManagement extends FOGPage
             [$tasksSqlStr, $tasksFilterStr] = Host::assetGridQueries($tasksSqlStr, $tasksFilterStr);
             $columns = array_merge($columns, $assetColumns);
         }
-        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
-            FOGManagerController::complex(
-                $pass_vars,
-                'tasks',
-                'taskID',
-                $columns,
-                $tasksSqlStr,
-                $tasksFilterStr,
-                $tasksTotalStr,
-                $where
-            )
-        ));
+        $output = FOGManagerController::complex(
+            $pass_vars,
+            'tasks',
+            'taskID',
+            $columns,
+            $tasksSqlStr,
+            $tasksFilterStr,
+            $tasksTotalStr,
+            $where
+        );
+        $hints = self::_noReportHints(array_column($output['data'], 'id'), time());
+        foreach ($output['data'] as &$row) {
+            $row['noReport'] = $hints[(int)$row['id']] ?? '';
+        }
+        unset($row);
+        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($output));
+    }
+    /**
+     * The hint for each task whose computer got its boot files and whose FOS
+     * did not report back within five minutes (#4487).
+     *
+     * FOS asks service/hostinfo.php when it starts, and that fills the report
+     * token hash. The hash is only in the WHERE here: as a column of the table,
+     * a request could sort or filter by it. A task with no host has no hint,
+     * because its FOS does not always ask. Memtest and WinPE run no FOS. The
+     * WinPE rule is the one in BootMenuBase: a restore of an archived
+     * generation, generation 0 included, boots FOS.
+     *
+     * Known limits:
+     * - FOS reported once, and the next boot of the same task goes black: no
+     *   hint, because the hash of the first boot stays.
+     * - The next boot comes from another address: the hint shows the time of
+     *   the first boot.
+     * - FOS is older and does not ask for the report token: the hint can show
+     *   while a task waits in the queue.
+     *
+     * @param array $taskIDs The tasks to look at.
+     * @param int   $now     The current Unix time.
+     *
+     * @return string[] task ID => the translated sentence
+     */
+    private static function _noReportHints(array $taskIDs, int $now): array
+    {
+        if (!$taskIDs) {
+            return [];
+        }
+        $winpeTypes = array_diff(TaskType::imagingIDs(), TaskType::multicastIDs());
+        // <=>, not =: a task with no image has no engine, and NULL would drop it.
+        $rows = self::$DB->query(
+            'SELECT `tasks`.`taskID`, `tasks`.`taskBootTime` FROM `tasks` '
+            . 'LEFT JOIN `images` ON `images`.`imageID` = `tasks`.`taskImageID` '
+            . 'WHERE `tasks`.`taskID` IN (' . implode(',', array_map('intval', $taskIDs)) . ') '
+            . 'AND `tasks`.`taskHostID` > 0 '
+            . 'AND `tasks`.`taskStateID` = :queued '
+            . 'AND `tasks`.`taskBootTime` > 0 '
+            . 'AND `tasks`.`taskBootTime` < :before '
+            . "AND `tasks`.`taskReportTokenHash` = '' "
+            . 'AND `tasks`.`taskTypeID` <> :memtest '
+            . 'AND NOT (`tasks`.`taskTypeID` IN (' . implode(',', array_map('intval', $winpeTypes)) . ') '
+            . 'AND `tasks`.`taskArchiveGeneration` IS NULL '
+            . 'AND `images`.`imageEngine` <=> :wim)',
+            [],
+            [
+                ':queued' => (int)self::getQueuedState(),
+                ':before' => $now - 300,
+                ':memtest' => TaskType::MEMTEST,
+                ':wim' => ImagingEngine::WIM
+            ]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $hints = [];
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            $hints[(int)$row['taskID']] = sprintf(
+                _('FOG sent the boot files at %s. FOS has not reported back.'),
+                self::formatTime('@' . $row['taskBootTime'], self::displayFormat('datetime'))
+            );
+        }
+        return $hints;
     }
     /**
      * Get recently completed/canceled tasks.
@@ -2868,7 +2927,7 @@ class TaskManagement extends FOGPage
         $taskIDs = array_values(
             array_unique(array_merge($assocTaskIDs, $linkedTaskIDs))
         );
-        // An empty id list must never reach a filter: it could match all rows.
+        // With no task id the query is not needed.
         $tasks = count($taskIDs) > 0
             ? (array)Route::getList('task', ['id' => $taskIDs])
             : [];

@@ -539,6 +539,20 @@ class RecycleBin extends FOGBase
     }
 
     /**
+     * What a message calls an entry. On a storage node the name is empty: the
+     * database view hides it (NodeReadSchema::MASK).
+     *
+     * @param array $entry its `doID`, `doName` and `doDeletedAt`
+     *
+     * @return string
+     */
+    public static function entryLabel(array $entry): string
+    {
+        $name = (string)$entry['doName'];
+        return '' !== $name ? $name : sprintf(_('ID %1$s, deleted %2$s'), $entry['doID'], $entry['doDeletedAt']);
+    }
+
+    /**
      * Brings $needs up to date with the entries of a type. It reads every
      * entry's key, and the place of the new ones only. The keys are compared,
      * not the highest one: two deletes can commit in the other order than
@@ -602,7 +616,7 @@ class RecycleBin extends FOGBase
         $entries = [];
         foreach (array_chunk(array_diff_key($now, $needs), 500) as $ids) {
             $places = self::$DB->link()->prepare(
-                'SELECT `doID`, `doType`, `doObjectID`, `doName`, `doFilePath`, `doFileGroups`,'
+                'SELECT `doID`, `doType`, `doObjectID`, `doName`, `doDeletedAt`, `doFilePath`, `doFileGroups`,'
                 . ' `doFilePath` IS NOT NULL AND JSON_VALID(`doFileGroups`) AS `placed`'
                 . ' FROM `deletedObjects` WHERE `doID` IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
             );
@@ -634,7 +648,10 @@ class RecycleBin extends FOGBase
             if (null === $place) {
                 if (!$skipLost) {
                     throw new \RuntimeException(
-                        sprintf(_('The copy of %s in Recently Deleted cannot be read'), $entry['doName'])
+                        sprintf(
+                            _('The copy of %s in Recently Deleted cannot be read. To end this, open Recently Deleted and delete that entry for good.'),
+                            self::entryLabel(['doID' => $id] + $entry)
+                        )
                     );
                 }
                 if (!isset($logged[$key])) {
@@ -858,16 +875,11 @@ class RecycleBin extends FOGBase
             if (!$row || $type !== $row['doType']) {
                 throw new \RuntimeException(_('That item is no longer in Recently Deleted.'), 404);
             }
-            try {
-                $snapshot = json_decode((string)$row['doSnapshot'], true, 512, JSON_THROW_ON_ERROR);
-            } catch (\JsonException $e) {
-                $snapshot = null;
-            }
-            if (!is_array($snapshot)) {
-                if ($restore) {
-                    throw new \RuntimeException(_('The saved copy cannot be read.'), 409);
-                }
-                $snapshot = [];
+            // A purge goes on without the copy: membershipSites() answers for
+            // one that cannot be read.
+            $snapshot = RecyclePolicy::readCopy($row['doSnapshot']);
+            if ($restore && null === $snapshot) {
+                throw new \RuntimeException(_('The saved copy cannot be read.'), 409);
             }
             $objectID = (int)$row['doObjectID'];
             $sites = RecyclePolicy::membershipSites($entry['node'], $snapshot);
@@ -893,6 +905,12 @@ class RecycleBin extends FOGBase
                 if ('image' === $type) {
                     // No move can run for an image that was deleted (#3128).
                     self::$DB->query('UPDATE `imageOnNode` SET `ionMoving` = 0 WHERE `ionImageID` = :id', [], [':id' => $objectID]);
+                    // Create and edit refuse a folder that another image
+                    // uses. A restore does not, so it says so (#4461).
+                    $path = (string)($snapshot['root']['row']['imagePath'] ?? '');
+                    if (null !== Image::pathOverlap($path, $objectID)) {
+                        $report['sharedFolder'] = $path;
+                    }
                 } elseif ('storagenode' === $type) {
                     // Nor on a storage node that was deleted.
                     self::$DB->query('UPDATE `imageOnNode` SET `ionMoving` = 0 WHERE `ionNodeID` = :id', [], [':id' => $objectID]);
@@ -1064,11 +1082,16 @@ class RecycleBin extends FOGBase
             if (!$row) {
                 throw new \RuntimeException(_('That host is no longer in Recently Deleted.'), 404);
             }
-            $snapshot = json_decode((string)$row['doSnapshot'], true, 512, JSON_THROW_ON_ERROR);
-            if (!is_array($snapshot) || !HostSnapshot::inScope($snapshot)) {
+            $hostID = (int)$row['doObjectID'];
+            // As in changeGeneric(), also for a copy that cannot be read (#4511).
+            $snapshot = RecyclePolicy::readCopy($row['doSnapshot']);
+            if ($restore && null === $snapshot) {
+                throw new \RuntimeException(_('The saved copy cannot be read.'), 409);
+            }
+            $sites = RecyclePolicy::membershipSites(self::TYPE_HOST, $snapshot);
+            if (!Authorization::archivedObjectInScope(self::TYPE_HOST, $hostID, $sites)) {
                 throw new \RuntimeException(_('The saved host is outside your sites.'), 403);
             }
-            $hostID = (int)$row['doObjectID'];
             $report = PrinterSnapshot::emptyReport();
             if ($restore) {
                 $report = HostSnapshot::restore($hostID, (string)$row['doName'], $snapshot);
@@ -1280,8 +1303,8 @@ class RecycleBin extends FOGBase
             if ($type !== $row['doType']) {
                 continue;
             }
-            $snapshot = $sited || $plugin ? (array)json_decode((string)$row['doSnapshot'], true) : [];
-            $sites = $sited ? RecyclePolicy::membershipSites($entry['node'], $snapshot) : [];
+            $snapshot = $sited || $plugin ? RecyclePolicy::readCopy($row['doSnapshot']) : [];
+            $sites = RecyclePolicy::membershipSites($entry['node'], $snapshot);
             if (!RecyclePolicy::archivedInScope($entry, (int)$row['doObjectID'], $sites)) {
                 continue;
             }
@@ -1573,6 +1596,12 @@ class RecycleBin extends FOGBase
                 return self::_restoreMenu((int)$doID);
             });
         } catch (\Throwable $e) {
+            // A refusal of RowSnapshot has a text for the user. Any other
+            // error can hold a statement, so only the log gets it.
+            if (409 === $e->getCode() && !$e instanceof \PDOException) {
+                return ['ok' => false, 'message' => $e->getMessage(), 'id' => 0];
+            }
+            self::logFault(sprintf('Deleted menu item %d could not be restored: %s', (int)$doID, $e->getMessage()));
             return ['ok' => false, 'message' => _('The database refused the write. Nothing was restored.'), 'id' => 0];
         }
     }
@@ -1802,7 +1831,8 @@ class RecycleBin extends FOGBase
      *
      * @param int $doID The deletedObjects.doID.
      *
-     * @return bool False when the snapshot is not there or the delete failed.
+     * @return bool|null False when the snapshot is not there, null when the
+     *                   delete failed and the snapshot stays (logged).
      */
     public static function purge($doID)
     {
@@ -1832,7 +1862,10 @@ class RecycleBin extends FOGBase
                 return true;
             });
         } catch (\Throwable $e) {
-            return false;
+            self::logFault(
+                sprintf('Deleted menu item %d could not be deleted for good: %s', (int)$doID, $e->getMessage())
+            );
+            return null;
         }
     }
     /**

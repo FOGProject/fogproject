@@ -23,6 +23,7 @@ use FOG\Managers\RemoteImageManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
+use FOG\Util\DeployPolicy;
 use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImageMoveJob;
@@ -1162,6 +1163,12 @@ class Image extends FOGController
                             $this->get('name')
                         );
                     }
+                    // The user may not see this image itself (#4673).
+                    $text = DeployPolicy::scopedText(
+                        $text,
+                        _('The folder of the image contains the folder of another image, so a capture would remove the files of that image. Change the image path to a folder of its own.'),
+                        ['image' => (int)$this->get('id')]
+                    );
                     throw new ImageProtected($text, HTTPResponseCodes::HTTP_BAD_REQUEST);
                 }
             }
@@ -1642,6 +1649,17 @@ class Image extends FOGController
                 );
             }
         }
+        // The user may not see this image itself (#4673). The text about a
+        // deleted image has its own rule: _deletedText().
+        if (!$other['deleted']) {
+            $text = DeployPolicy::scopedText(
+                $text,
+                isset($other['store'])
+                    ? _('The folder of the image is, holds or is part of the image store of a storage node, so a capture would remove files that this store needs. Change the image path to a folder of its own. Nothing was moved or deleted.')
+                    : _('The folder of the image is, or contains, the folder of another image in the image store of another storage node record of the same machine, so a capture would remove the files of that image. Change the image path to a folder of its own. Nothing was moved or deleted.'),
+                ['image' => (int)$this->get('id')]
+            );
+        }
         throw new ImageProtected($text, HTTPResponseCodes::HTTP_BAD_REQUEST);
     }
     /**
@@ -1760,7 +1778,8 @@ class Image extends FOGController
      * capture lands, it can be the only old copy of that image.
      *
      * The two ID files of an image store that is in the folder (StoreId) are
-     * FOG's: a copy would name another folder, and the store needs its own.
+     * FOG's: a copy would name another folder, and the store needs its own. A
+     * probe file (StoreProof) is there for a moment only.
      *
      * @param array $folders see insideFolder()
      *
@@ -1771,7 +1790,8 @@ class Image extends FOGController
         $patterns = [
             '([^\/]+\/)*?[^\/]+' . self::keptPattern(true),
             '([^\/]+\/)*?' . preg_quote(\FOG\Util\StoreId::FILE, '/'),
-            '([^\/]+\/)*?' . preg_quote(\FOG\Util\StoreId::COPY, '/')
+            '([^\/]+\/)*?' . preg_quote(\FOG\Util\StoreId::COPY, '/'),
+            '([^\/]+\/)*?' . \FOG\Util\StoreId::PROBE_PATTERN
         ];
         foreach ($folders as $folder) {
             $patterns[] = preg_quote(StorageNode::plainPath((string)$folder), '/') . '(' . self::keptPattern() . ')?';

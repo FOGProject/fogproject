@@ -47,5 +47,13 @@ if ($proof !== '' && ($status = MaintenanceInventory::checkoutUnwritten($mac, $p
 if ($proof !== '' && MaintenanceInventory::requestTask($mac, $proof, (int)TaskState::getCompleteState())) {
     exit('##');
 }
+if (filter_has_var(INPUT_POST, 'firmware_result')) {
+    $status = TaskQueue::checkoutFirmwareUpdate($refused);
+    http_response_code($status);
+    exit(200 === $status ? '##' : 'Firmware checkout was refused');
+}
+// As in Post_Stage3.php, for a client that names its task (#4576).
+TaskQueue::ackIfAlreadyComplete();
+TaskQueue::$signalNoTask = true;
 (new TaskQueue())
     ->checkout();

@@ -16,6 +16,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Items\RecycleBin;
 use FOG\Items\RecyclePolicy;
+use FOG\Router\Problem;
 
 /**
  * Lists and manages authorized recycle bin entries.
@@ -188,7 +189,8 @@ class RecycleBinManagement extends FOGPage
                 }
             }
         } catch (\Exception $e) {
-            $this->_jsonExit(500, ['error' => _('Unable to read Recently Deleted.')]);
+            Problem::logInternal($e, 'recently deleted list');
+            $this->_jsonExit(500, ['error' => Problem::genericText()]);
         }
         $this->_jsonExit(200, ['data' => $rows]);
     }
@@ -261,6 +263,11 @@ class RecycleBinManagement extends FOGPage
             if (in_array($status, [403, 404, 409], true) && !$e instanceof \PDOException) {
                 $this->_jsonExit($status, ['error' => $e->getMessage()]);
             }
+            // The reference of the answer finds this entry (#4630).
+            Problem::logInternal(
+                self::isDatabaseError($e) ? self::faultText($e->getMessage()) : $e,
+                'recycle bin'
+            );
             self::error('Recycle bin: ' . self::stripQueryDebug($e->getMessage()));
             $this->_jsonExit(500, ['error' => _('The recycle bin operation failed.')]);
         }
@@ -384,6 +391,18 @@ class RecycleBinManagement extends FOGPage
         ];
         if (isset($canceledText[$report['canceledWork'] ?? ''])) {
             $skipped[] = $canceledText[$report['canceledWork']];
+        }
+        // The other image is not named: the caller may not see it (#4461).
+        // FOG refuses a capture only of the outer one of two nested folders.
+        if (isset($report['sharedFolder'])) {
+            $skipped[] = sprintf(
+                _(
+                    'The folder %s overlaps the folder of another image. '
+                    . 'A capture of one of the two images can replace the files of the other, or FOG refuses the capture. '
+                    . 'Change the path of one of the two images.'
+                ),
+                $report['sharedFolder']
+            );
         }
         // A user (#3158 unit 5b, D8): turned off, with no way in. One
         // sentence per type, as for the yielded flag below.

@@ -123,6 +123,27 @@ foreach ($sbFiles as $f) {
 if (!defined('FOG_WEB_DIR')) {
     define('FOG_WEB_DIR', rtrim($base, '/'));
 }
+/*
+ * 'fognetwork' is the .fognetwork file as key => value, and 'modelTables' the
+ * hardware model rows by table (#4477). The match and the catalog are the
+ * real ones.
+ */
+if (isset($scenario['fognetwork'])) {
+    $networkFile = '';
+    foreach ((array)$scenario['fognetwork'] as $key => $value) {
+        $networkFile .= "$key='$value'\n";
+    }
+    file_put_contents($base . '.fognetwork', $networkFile);
+    define('FOG_BASE_DIR', rtrim($base, '/'));
+    foreach ([
+        'Net/NetworkServices', 'Util/HardwareModelMatcher', 'Base/FOGController',
+        'Items/HardwareModelRule', 'Util/HardwareModelAssignment',
+    ] as $file) {
+        require_once dirname(__DIR__, 2) . "/packages/web/src/$file.php";
+    }
+}
+\FOG\ModelCatalogLink::$tables = (array)($scenario['modelTables'] ?? []);
+\FOG\ModelCatalogLink::$throws = !empty($scenario['modelReadThrows']);
 
 /*
  * Several IpxeBootMenu paths end in exit(), so the only reliable place to clean
@@ -133,6 +154,7 @@ register_shutdown_function(
         foreach (glob($base . 'service/secureboot/*') ?: [] as $file) {
             @unlink($file);
         }
+        @unlink($base . '.fognetwork');
         foreach (['service/secureboot', 'service', ''] as $dir) {
             @rmdir($base . $dir);
         }
@@ -323,6 +345,8 @@ Route::$rows = [
     'inventory' => [],
     'ipxe' => [],
     'multicastsessionassociation' => [],
+    // No additional MAC: only the one of the host itself.
+    'macaddressassociation' => [],
 ];
 
 /*
@@ -913,6 +937,11 @@ register_shutdown_function(
                 ]
             ), "\n";
         }
+        // The logged faults and the hardware model reads (#4477), opt-in too.
+        if (!empty($scenario['printFaults'])) {
+            echo '#faults ', json_encode(\FOG\ModelCatalogLink::$faults), "\n";
+            echo '#model-reads ', json_encode(\FOG\ModelCatalogLink::$reads), "\n";
+        }
         // The tasks the menu asked the host to create (#2457, phase 5),
         // opt-in so no other scenario's bytes change.
         if (!empty($scenario['printTasks'])) {
@@ -1025,7 +1054,11 @@ if (!empty($scenario['renderOnly'])) {
     echo $menuClass::buildForHost(FOGBase::$Host, true, true)['content'];
     exit(0);
 }
-$menu = new $menuClass(true, !empty($scenario['tftp']));
+// Only the U-Boot menu takes the output and TFTP arguments. The iPXE menu
+// takes a MAC tie, and here is none.
+$menu = 'UbootBootMenu' === basename($classFile, '.php')
+    ? new $menuClass(true, !empty($scenario['tftp']))
+    : new $menuClass();
 $falseTasking = (array)($scenario['falseTasking'] ?? []);
 if ($falseTasking) {
     // Built through StubTask rather than `new Image` directly: Image is

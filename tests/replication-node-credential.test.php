@@ -265,6 +265,7 @@ class Svc
     public static $onNode = false;
     public static function onStorageNodeInstall() { return self::$onNode; }
 
+    public static function storageNodeItem($id, &$why = null) { return Route::getItem('storagenode', $id); }
     public static function outall($s) { self::$out[] = $s; }
     public static function shortName($o) { return 'Snapin'; }
     public static function byteconvert($v) { return 0; }
@@ -328,6 +329,10 @@ class Svc
     protected function mayChangeTarget() { return true; }
     // How a copy ended (#4439) is tested in tests/replicator-repair.test.php.
     protected static $imageCopies = [];
+    // The copy of a snapin and its state row (#4453) are tested in
+    // tests/sync-copy-result.test.php.
+    private static $_syncCopies = [];
+    private static function _recordSyncState($k, $i, $n, $s, $m) {}
 HARNESS;
 
 $harness .= "\n" . $method . "\n}\n";

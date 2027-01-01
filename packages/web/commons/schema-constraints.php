@@ -749,6 +749,11 @@ return [
     // Recently Deleted does not keep them: FOG reads the folder again. The
     // table is new, so there is nothing to sweep.
     ['child' => 'imageStorePlaces', 'column' => 'ispNodeID', 'parent' => 'nfsGroupMembers', 'pcolumn' => 'ngmID', 'class' => 'work', 'action' => 'CASCADE', 'enabled' => true, 'group' => 42],
+    // The image store that this folder is proven to lead to
+    // (gh4248-image-store-records, #4248). SET NULL: a folder without a store
+    // record is a folder that FOG did not prove, and the next pass attaches it
+    // again. The column is new and NULL, so there is nothing to sweep.
+    ['child' => 'imageStorePlaces', 'column' => 'ispAttachedStoreID', 'parent' => 'imageStores', 'pcolumn' => 'istID', 'class' => 'work', 'action' => 'SET NULL', 'enabled' => true, 'group' => 46],
     // The last Sync now of a sync item on a storage node (gh3848-sync-now,
     // #3848). `work`, so Recently Deleted does not keep them: a restored item
     // or node must not start an old copy. A row with no source node does

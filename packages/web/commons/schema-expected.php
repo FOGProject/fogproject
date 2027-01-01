@@ -659,7 +659,7 @@ return [
             ],
         ],
         'hardwareModels' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModels` ( `hwmID` int(11) NOT NULL AUTO_INCREMENT, `hwmName` varchar(250) NOT NULL, `hwmDescription` longtext NOT NULL DEFAULT \'\', `hwmCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), `hwmCreatedBy` varchar(50) NOT NULL DEFAULT \'\', `hwmFirmwarePolicy` varchar(20) NOT NULL DEFAULT \'\', `hwmShutdown` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`hwmID`), UNIQUE KEY `hwmName` (`hwmName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModels` ( `hwmID` int(11) NOT NULL AUTO_INCREMENT, `hwmName` varchar(250) NOT NULL, `hwmDescription` longtext NOT NULL DEFAULT \'\', `hwmCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), `hwmCreatedBy` varchar(50) NOT NULL DEFAULT \'\', `hwmFirmwarePolicy` varchar(20) NOT NULL DEFAULT \'\', `hwmShutdown` tinyint(1) NOT NULL DEFAULT 0, `hwmIpxeDriver` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`hwmID`), UNIQUE KEY `hwmName` (`hwmName`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'hwmID' => 'int(11) NOT NULL',
                 'hwmName' => 'varchar(250) NOT NULL',
@@ -668,6 +668,7 @@ return [
                 'hwmCreatedBy' => 'varchar(50) NOT NULL DEFAULT \'\'',
                 'hwmFirmwarePolicy' => 'varchar(20) NOT NULL DEFAULT \'\'',
                 'hwmShutdown' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'hwmIpxeDriver' => 'tinyint(1) NOT NULL DEFAULT 0',
             ],
         ],
         'history' => [
@@ -1193,7 +1194,7 @@ return [
             ],
         ],
         'imageStorePlaces' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `imageStorePlaces` ( `ispID` int(11) NOT NULL AUTO_INCREMENT, `ispNodeID` int(11) NOT NULL, `ispPath` longtext NOT NULL, `ispPathDigest` char(64) NOT NULL, `ispStoreID` char(32) NOT NULL, `ispCheckedTime` datetime NOT NULL, PRIMARY KEY (`ispID`), UNIQUE KEY `ispNodePath` (`ispNodeID`,`ispPathDigest`), KEY `ispStoreID` (`ispStoreID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageStorePlaces` ( `ispID` int(11) NOT NULL AUTO_INCREMENT, `ispNodeID` int(11) NOT NULL, `ispPath` longtext NOT NULL, `ispPathDigest` char(64) NOT NULL, `ispStoreID` char(32) NOT NULL, `ispCheckedTime` datetime NOT NULL, `ispAttachedStoreID` int(11) DEFAULT NULL, PRIMARY KEY (`ispID`), UNIQUE KEY `ispNodePath` (`ispNodeID`,`ispPathDigest`), KEY `ispStoreID` (`ispStoreID`), KEY `ispAttachedStoreID` (`ispAttachedStoreID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'ispID' => 'int(11) NOT NULL',
                 'ispNodeID' => 'int(11) NOT NULL',
@@ -1201,6 +1202,16 @@ return [
                 'ispPathDigest' => 'char(64) NOT NULL',
                 'ispStoreID' => 'char(32) NOT NULL',
                 'ispCheckedTime' => 'datetime NOT NULL',
+                'ispAttachedStoreID' => 'int(11) DEFAULT NULL',
+            ],
+        ],
+        'imageStores' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `imageStores` ( `istID` int(11) NOT NULL AUTO_INCREMENT, `istName` varchar(250) NOT NULL, `istStoreID` char(32) NOT NULL, `istCreatedTime` datetime NOT NULL, PRIMARY KEY (`istID`), UNIQUE KEY `istStoreID` (`istStoreID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'istID' => 'int(11) NOT NULL',
+                'istName' => 'varchar(250) NOT NULL',
+                'istStoreID' => 'char(32) NOT NULL',
+                'istCreatedTime' => 'datetime NOT NULL',
             ],
         ],
         'imageTypes' => [
@@ -1502,7 +1513,7 @@ return [
             ],
         ],
         'nfsGroupMembers' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `nfsGroupMembers` ( `ngmID` int(11) NOT NULL AUTO_INCREMENT, `ngmMemberName` varchar(250) NOT NULL DEFAULT \'\', `ngmMemberDescription` longtext NOT NULL DEFAULT \'\', `ngmIsMasterNode` char(1) NOT NULL DEFAULT \'\', `ngmGroupID` int(11) NOT NULL, `ngmRootPath` longtext NOT NULL, `ngmSSLPath` longtext NOT NULL DEFAULT \'\', `ngmFTPPath` longtext NOT NULL, `ngmMaxBitrate` varchar(25) DEFAULT NULL, `ngmHelloInterval` varchar(8) DEFAULT NULL, `ngmGraphColor` varchar(6) DEFAULT NULL, `ngmSnapinPath` longtext NOT NULL DEFAULT \'\', `ngmIsEnabled` char(1) NOT NULL DEFAULT \'\', `ngmHostname` varchar(250) NOT NULL, `ngmMaxClients` int(11) NOT NULL DEFAULT 0, `ngmBandwidthLimit` int(20) NOT NULL DEFAULT 0, `ngmUser` varchar(250) NOT NULL, `ngmPass` text NOT NULL DEFAULT \'\', `ngmKey` text NOT NULL DEFAULT \'\', `ngmInterface` varchar(25) NOT NULL DEFAULT \'\', `ngmGraphEnabled` tinyint(1) NOT NULL DEFAULT 1, `ngmWebroot` longtext NOT NULL DEFAULT \'\', `ngmSshPort` int(11) NOT NULL DEFAULT 0, `ngmFtpPort` int(11) NOT NULL DEFAULT 0, `ngmImagingBudget` int(11) NOT NULL DEFAULT 0, `ngmSyncCycleStart` datetime DEFAULT NULL, `ngmSyncCycleEnd` datetime DEFAULT NULL, `ngmTlsPin` varchar(64) NOT NULL DEFAULT \'\', `ngmServeHttps` tinyint(1) NOT NULL DEFAULT 1, `ngmPullHttps` tinyint(1) NOT NULL DEFAULT 0, `ngmAcceptUpload` tinyint(1) NOT NULL DEFAULT 0, `ngmIsExternal` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`ngmID`), UNIQUE KEY `ngmMemberName` (`ngmMemberName`), UNIQUE KEY `ngmMemberName_2` (`ngmMemberName`), KEY `new_index` (`ngmMemberName`), KEY `new_index2` (`ngmIsMasterNode`), KEY `new_index3` (`ngmGroupID`), KEY `new_index4` (`ngmIsEnabled`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `nfsGroupMembers` ( `ngmID` int(11) NOT NULL AUTO_INCREMENT, `ngmMemberName` varchar(250) NOT NULL DEFAULT \'\', `ngmMemberDescription` longtext NOT NULL DEFAULT \'\', `ngmIsMasterNode` char(1) NOT NULL DEFAULT \'\', `ngmGroupID` int(11) NOT NULL, `ngmRootPath` longtext NOT NULL, `ngmSSLPath` longtext NOT NULL DEFAULT \'\', `ngmFTPPath` longtext NOT NULL, `ngmMaxBitrate` varchar(25) DEFAULT NULL, `ngmHelloInterval` varchar(8) DEFAULT NULL, `ngmGraphColor` varchar(6) DEFAULT NULL, `ngmSnapinPath` longtext NOT NULL DEFAULT \'\', `ngmIsEnabled` char(1) NOT NULL DEFAULT \'\', `ngmHostname` varchar(250) NOT NULL, `ngmMaxClients` int(11) NOT NULL DEFAULT 0, `ngmBandwidthLimit` int(20) NOT NULL DEFAULT 0, `ngmUser` varchar(250) NOT NULL, `ngmPass` text NOT NULL DEFAULT \'\', `ngmKey` text NOT NULL DEFAULT \'\', `ngmInterface` varchar(25) NOT NULL DEFAULT \'\', `ngmGraphEnabled` tinyint(1) NOT NULL DEFAULT 1, `ngmWebroot` longtext NOT NULL DEFAULT \'\', `ngmSshPort` int(11) NOT NULL DEFAULT 0, `ngmFtpPort` int(11) NOT NULL DEFAULT 0, `ngmImagingBudget` int(11) NOT NULL DEFAULT 0, `ngmSyncCycleStart` datetime DEFAULT NULL, `ngmSyncCycleEnd` datetime DEFAULT NULL, `ngmTlsPin` varchar(64) NOT NULL DEFAULT \'\', `ngmServeHttps` tinyint(1) NOT NULL DEFAULT 1, `ngmPullHttps` tinyint(1) NOT NULL DEFAULT 0, `ngmAcceptUpload` tinyint(1) NOT NULL DEFAULT 0, `ngmIsExternal` tinyint(1) NOT NULL DEFAULT 0, `ngmReplicationIP` varchar(45) NOT NULL DEFAULT \'\', `ngmReplicationFallback` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`ngmID`), UNIQUE KEY `ngmMemberName` (`ngmMemberName`), UNIQUE KEY `ngmMemberName_2` (`ngmMemberName`), KEY `new_index` (`ngmMemberName`), KEY `new_index2` (`ngmIsMasterNode`), KEY `new_index3` (`ngmGroupID`), KEY `new_index4` (`ngmIsEnabled`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'ngmID' => 'int(11) NOT NULL',
                 'ngmMemberName' => 'varchar(250) NOT NULL DEFAULT \'\'',
@@ -1536,6 +1547,8 @@ return [
                 'ngmPullHttps' => 'tinyint(1) NOT NULL DEFAULT 0',
                 'ngmAcceptUpload' => 'tinyint(1) NOT NULL DEFAULT 0',
                 'ngmIsExternal' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'ngmReplicationIP' => 'varchar(45) NOT NULL DEFAULT \'\'',
+                'ngmReplicationFallback' => 'tinyint(1) NOT NULL DEFAULT 0',
             ],
         ],
         'nfsGroups' => [
@@ -1763,7 +1776,7 @@ return [
             ],
         ],
         'regProfiles' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `regProfiles` ( `rpID` int(10) unsigned NOT NULL AUTO_INCREMENT, `rpName` varchar(250) NOT NULL, `rpSlug` varchar(64) NOT NULL, `rpDesc` longtext NOT NULL DEFAULT \'\', `rpMask` varchar(250) NOT NULL, `rpNextNumber` int(10) unsigned NOT NULL DEFAULT 0, `rpImageID` int(11) DEFAULT NULL, `rpProductKey` tinyint(1) NOT NULL DEFAULT 0, `rpDeploy` tinyint(1) NOT NULL DEFAULT 0, `rpEnabled` tinyint(1) NOT NULL DEFAULT 1, `rpCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), `rpCreatedBy` varchar(50) NOT NULL DEFAULT \'\', `rpManageMenu` tinyint(1) NOT NULL DEFAULT 1, `rpMenuID` mediumint(9) DEFAULT NULL, PRIMARY KEY (`rpID`), UNIQUE KEY `rpSlug` (`rpSlug`), KEY `rpImageID` (`rpImageID`), KEY `rpMenuID` (`rpMenuID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `regProfiles` ( `rpID` int(10) unsigned NOT NULL AUTO_INCREMENT, `rpName` varchar(250) NOT NULL, `rpSlug` varchar(64) NOT NULL, `rpDesc` longtext NOT NULL DEFAULT \'\', `rpMask` varchar(250) NOT NULL, `rpNextNumber` int(10) unsigned NOT NULL DEFAULT 0, `rpImageID` int(11) DEFAULT NULL, `rpProductKey` tinyint(1) NOT NULL DEFAULT 0, `rpDeploy` tinyint(1) NOT NULL DEFAULT 0, `rpEnabled` tinyint(1) NOT NULL DEFAULT 1, `rpCreatedTime` timestamp NOT NULL DEFAULT current_timestamp(), `rpCreatedBy` varchar(50) NOT NULL DEFAULT \'\', `rpManageMenu` tinyint(1) NOT NULL DEFAULT 1, `rpMenuID` mediumint(9) DEFAULT NULL, `rpShutdown` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`rpID`), UNIQUE KEY `rpSlug` (`rpSlug`), KEY `rpImageID` (`rpImageID`), KEY `rpMenuID` (`rpMenuID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'rpID' => 'int(10) unsigned NOT NULL',
                 'rpName' => 'varchar(250) NOT NULL',
@@ -1779,6 +1792,7 @@ return [
                 'rpCreatedBy' => 'varchar(50) NOT NULL DEFAULT \'\'',
                 'rpManageMenu' => 'tinyint(1) NOT NULL DEFAULT 1',
                 'rpMenuID' => 'mediumint(9) DEFAULT NULL',
+                'rpShutdown' => 'tinyint(1) NOT NULL DEFAULT 0',
             ],
         ],
         'remoteApplyObjects' => [

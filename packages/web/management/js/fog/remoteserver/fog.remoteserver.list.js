@@ -163,7 +163,8 @@
       }
     });
     ['created', 'updated', 'conflicts', 'pending', 'missing', 'unshared',
-      'snapinChanges', 'snapinPending', 'snapinWithheld'].forEach(function(key) {
+      'snapinChanges', 'snapinPending', 'snapinWithheld', 'printerChanges', 'printerPending',
+      'printerWithheld'].forEach(function(key) {
       if (config.summary && Object.prototype.hasOwnProperty.call(config.summary, key)) {
         status.push(e(t('schedule-' + key)) + ' ' + e(config.summary[key]));
       }
@@ -187,6 +188,8 @@
         ? '<p>' + e(t('schedule-settings-unsupported')) + '</p>' : '')
       + (config.summary && config.summary.snapinAssignmentsUnsupported
         ? '<p>' + e(t('schedule-snapins-unsupported')) + '</p>' : '')
+      + (config.summary && config.summary.printerAssignmentsUnsupported
+        ? '<p>' + e(t('schedule-printers-unsupported')) + '</p>' : '')
       + (!config.ready ? '<p>' + e(t('schedule-first')) + '</p>' : '')
       + '<form class="remoteserver-schedule clearfix">'
       + '<label class="form-check"><input class="form-check-input" type="checkbox" name="enabled" value="1"'
@@ -203,6 +206,8 @@
       + '<p class="form-text">' + e(t('apply-host-settings-help')) + '</p>'
       + '<label class="form-check"><input class="form-check-input" type="checkbox" name="snapinAssignments" value="1"'
       + (config.snapinAssignments ? ' checked' : '') + '> ' + e(t('schedule-snapins')) + '</label>'
+      + '<label class="form-check"><input class="form-check-input" type="checkbox" name="printerAssignments" value="1"'
+      + (config.printerAssignments ? ' checked' : '') + '> ' + e(t('schedule-printers')) + '</label>'
       + '<label class="form-check"><input class="form-check-input" type="checkbox" name="groups" value="1"'
       + (config.groups ? ' checked' : '') + '> ' + e(t('schedule-groups')) + '</label>'
       + '<label class="d-block">' + e(t('schedule-group-ids'))
@@ -444,7 +449,7 @@
     get('compareSharedSettings&id=' + encodeURIComponent(id), function(err, response) {
       button.prop('disabled', false);
       if (err) {
-        panel.find('.remoteserver-settings-message').text(response && response.error);
+        panel.find('.remoteserver-settings-message').text(response && $.apiErrorText(response));
         return;
       }
       drawSettings(panel, response);
@@ -471,7 +476,7 @@
       if (!response) {
         return;
       }
-      panel.find('.remoteserver-settings-message').text(err ? response.error : response.msg);
+      panel.find('.remoteserver-settings-message').text(err ? $.apiErrorText(response) : response.msg);
       panel.find('tbody tr').each(function() {
         var result = (response.results || {})[$(this).attr('data-key')];
         if (typeof result === 'string') {
@@ -1005,7 +1010,7 @@
         dataType: 'json'
       }).done(callback).fail(function(xhr) {
         plan = null;
-        report.empty().append($('<p class="text-danger">').text(xhr.responseJSON && xhr.responseJSON.error || t('host-snapins-preview')));
+        report.empty().append($('<p class="text-danger">').text(xhr.responseJSON && $.apiErrorText(xhr.responseJSON) || t('host-snapins-preview')));
       }).always(function() {
         hosts.prop('disabled', false);
         preview.prop('disabled', !hosts.val());

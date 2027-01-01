@@ -19,6 +19,7 @@ use FOG\Auth\Authorization;
 use FOG\Boot\WakeOnLan;
 use FOG\Client\RegisterClient;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\MacTie;
 use FOG\Items\BootFile;
 use FOG\Items\BootPin;
 use FOG\Items\Group;
@@ -42,6 +43,7 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Router\RouteEntityDelete;
+use FOG\Router\RouteResponse;
 use FOG\Service\BootFileProbe;
 use FOG\Service\NodeWrites;
 use FOG\Util\PasswordPolicy;
@@ -650,7 +652,7 @@ abstract class FOGPage extends FOGBase
             $childClass = self::qualify($this->childClass);
             $this->obj = new $childClass($id);
             if (isset($id)) {
-                if ($id === 0 || !is_numeric($id) || !$this->obj->isValid()) {
+                if ($id === 0 || !is_numeric($id) || !$this->obj->canOpen()) {
                     unset($this->obj);
                     self::objectNotFound($this->node, $id);
                 }
@@ -760,6 +762,13 @@ abstract class FOGPage extends FOGBase
             'storagenode' => [
                 _('Storage Nodes'),
                 'fas fa-server'
+            ],
+            // The stores that the folders of the nodes lead to (#4248).
+            // `imagestores` is plural for the reason given against apitokens
+            // below, and shows on storagenode.view (Authorization::NODE_ALIASES).
+            'imagestores' => [
+                _('Image Stores'),
+                'far fa-hard-drive'
             ],
             // Sits with the storage entries because it decides what the
             // storage groups copy.
@@ -1376,7 +1385,7 @@ abstract class FOGPage extends FOGBase
                 'key' => 'infrastructure',
                 'label' => _('Infrastructure'),
                 'nodes' => [
-                    'storagegroup', 'storagenode', 'syncpath',
+                    'storagegroup', 'storagenode', 'imagestores', 'syncpath',
                     'remoteserver', 'network',
                 ],
             ],
@@ -1826,8 +1835,8 @@ abstract class FOGPage extends FOGBase
                 // One page: the list and the add card share it (ADR 0055).
                 return ['list' => _('List Remote FOG Servers')];
             case 'ipxe':
-                return ['list' => _('List All Ipxe Menus'),
-                        'add' => _('Create New Ipxe Menu')];
+                return ['list' => _('List All iPXE Menus'),
+                        'add' => _('Create New iPXE Menu')];
             case 'winpe':
                 // Overview first, as for images and snapins (#3842). winpe.view.
                 return ['overview' => _('Overview'),
@@ -2086,6 +2095,7 @@ abstract class FOGPage extends FOGBase
                 // Secure Boot and Boot PINs left the about list the same way.
             case 'secureboot':
             case 'bootpins':
+            case 'imagestores':
             case 'recyclebin':
                 $menu = [];
                 break;
@@ -3365,7 +3375,8 @@ abstract class FOGPage extends FOGBase
             // ("Hardwaremanufacturer") says the whole title itself.
             method_exists($this, 'createModalTitle') ?
             $this->createModalTitle() :
-            _('Create New') . ' ' . ucfirst(_($node)),
+            (self::_nodeMenuStrings($node)['add']
+                ?? _('Create New') . ' ' . ucfirst(_($node))),
             $add,
             self::makeButton(
                 'closecreateModal',
@@ -3581,10 +3592,16 @@ abstract class FOGPage extends FOGBase
                         // Confirmation, not a password: the confirm button
                         // names how many items go, and that is the check.
                         // A type Recently Deleted keeps can be restored (#3158).
+                        // Menu items have a list of their own (#4518), and
+                        // its node is not a type name of the bin.
                         '<p>' . (
-                            isset(RecycleBin::types()[$node])
-                                ? _('The selected items go to Recently Deleted. You can restore them from there.')
-                                : _('This cannot be undone.')
+                            'ipxe' === $node
+                                ? _('The selected items go to Deleted Menu Items. You can restore them from there.')
+                                : (
+                                    isset(RecycleBin::types()[$node])
+                                        ? _('The selected items go to Recently Deleted. You can restore them from there.')
+                                        : _('This cannot be undone.')
+                                )
                         ) . '</p>'
                         . (
                             in_array($node, ['snapin', 'image', 'group']) ?
@@ -3699,7 +3716,7 @@ abstract class FOGPage extends FOGBase
             }
             echo '</table>';
         } catch (\Exception $e) {
-            return $e->getMessage();
+            return \Initiator::e(self::errorSentence($e));
         }
         return ob_get_clean()
             . $actionbox
@@ -3837,7 +3854,7 @@ abstract class FOGPage extends FOGBase
      * Deletes the given hosts, for a group delete with "and hosts" checked.
      *
      * Shared by deletePost() and deletemulti(). An empty list deletes
-     * nothing, because an empty id filter would match every host.
+     * nothing and is no failure: deletemass() would answer it with a 404.
      *
      * Both callers reach this before they delete anything, so the
      * host.delete check here refuses the whole request (#2550).
@@ -3883,6 +3900,52 @@ abstract class FOGPage extends FOGBase
         }
     }
     /**
+     * The start of the error text when a group delete fails after its hosts
+     * were deleted (#4520).
+     *
+     * @param int $hosts  how many hosts the request deleted
+     * @param int $groups how many groups it was to delete
+     *
+     * @return string the sentence and a space, or '' when no host was deleted
+     */
+    private static function _hostsDeletedNote(int $hosts, int $groups): string
+    {
+        if ($hosts < 1) {
+            return '';
+        }
+        $text = $groups > 1
+            ? ngettext('%d host was deleted, but the groups were not.', '%d hosts were deleted, but the groups were not.', $hosts)
+            : ngettext('%d host was deleted, but the group was not.', '%d hosts were deleted, but the group was not.', $hosts);
+        return sprintf($text, $hosts) . ' ';
+    }
+    /**
+     * Runs a group delete whose hosts are deleted already, and puts the note
+     * before the error text when it fails.
+     *
+     * Route::deletemass() answers a failure itself and ends the request, so
+     * deletemulti() cannot catch it.
+     *
+     * @param callable $delete calls Route::deletemass() for the groups
+     * @param string   $note   what _hostsDeletedNote() gave
+     *
+     * @throws \Exception a failure that has no answer of the router
+     *
+     * @return void
+     */
+    private static function _deleteGroupsNoted(callable $delete, string $note): void
+    {
+        try {
+            Route::asValue($delete);
+        } catch (\Exception $e) {
+            $body = json_decode($e->getMessage(), true);
+            if (!is_array($body) || !isset($body['error'])) {
+                throw $e;
+            }
+            $body['error'] = $note . $body['error'];
+            RouteResponse::sendResponse($e->getCode(), json_encode($body, JSON_INVALID_UTF8_SUBSTITUTE));
+        }
+    }
+    /**
      * Actually performs the deletion of selected items.
      *
      * @return void
@@ -3911,6 +3974,7 @@ abstract class FOGPage extends FOGBase
             ['removing' => &$remitems]
         );
         $serverFault = false;
+        $note = '';
         try {
             $where = ['id' => $remitems];
             // A protected image or snapin is refused before any write.
@@ -3925,15 +3989,18 @@ abstract class FOGPage extends FOGBase
             // Same scope rule as deletePost() (#2384): targetHostIDs().
             if ($andhosts && 'group' === strtolower($this->childClass)) {
                 $targets = [];
+                $groups = [];
                 foreach ((array)$remitems as $gid) {
                     $group = new Group($gid);
                     if (!$group->isValid()) {
                         continue;
                     }
+                    $groups[(int)$group->get('id')] = true;
                     $targets = array_merge($targets, $group->targetHostIDs());
                 }
                 $ids = array_values(array_unique($targets));
                 $this->_deleteHostsByID($ids, $serverFault, (array)$remitems);
+                $note = self::_hostsDeletedNote(count($ids), count($groups));
             }
             $childClass = $this->childClass;
             $delete = static function () use ($childClass, $where) {
@@ -3941,6 +4008,8 @@ abstract class FOGPage extends FOGBase
             };
             if ($andfiles) {
                 RouteEntityDelete::withFileDelete($delete);
+            } elseif ('' !== $note) {
+                self::_deleteGroupsNoted($delete, $note);
             } else {
                 $delete();
             }
@@ -3954,7 +4023,7 @@ abstract class FOGPage extends FOGBase
         } catch (\Exception $e) {
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => '' === $note ? $e->getMessage() : $note . self::errorSentence($e),
                     'title' => _('Remove Fail')
                 ]
             );
@@ -5404,7 +5473,26 @@ abstract class FOGPage extends FOGBase
         }
         // Handles adding additional system macs for us.
         ob_start();
-        (new RegisterClient())->json();
+        try {
+            (new RegisterClient())->json();
+        } catch (\Exception $e) {
+            // The client reads no body with an HTTP error, so the status
+            // stays 200, with a word that it knows (#4547): an invalid host,
+            // an invalid MAC address or a database error.
+            ob_end_clean();
+            $error = 'db';
+            if ($e instanceof MacTie) {
+                $error = 'ih';
+            } elseif ('#!im' === $e->getMessage()) {
+                $error = 'im';
+            } else {
+                self::logFault('FOG: client check-in failed: ' . $e->getMessage());
+            }
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_SUCCESS,
+                json_encode(['error' => $error])
+            );
+        }
         ob_end_clean();
         try {
             // The legacy client has no module for `software`: the agent
@@ -5512,7 +5600,7 @@ abstract class FOGPage extends FOGBase
                 $array
             );
         } catch (\Exception $e) {
-            echo $e->getMessage();
+            echo $e instanceof \PDOException ? self::errorSentence($e) : $e->getMessage();
         }
         exit;
     }
@@ -5549,9 +5637,9 @@ abstract class FOGPage extends FOGBase
             $hosts = (new Group($groupid))
                 ->targetHostIDs();
         }
-        // An empty id filter would match every host, so a user who reaches
-        // no member resets nothing. The reply is the same either way, so
-        // the page's modal still gets its JSON.
+        // A user who reaches no member resets nothing, so there is nothing to
+        // send. The reply is the same either way, so the page's modal still
+        // gets its JSON.
         if ($hosts) {
             (new HostManager())
                 ->update(
@@ -5642,6 +5730,7 @@ abstract class FOGPage extends FOGBase
         );
 
         $serverFault = false;
+        $note = '';
         try {
             if ($this->obj->get('protected')) {
                 throw new \Exception(_('Unable to remove protected items'));
@@ -5652,12 +5741,13 @@ abstract class FOGPage extends FOGBase
                 // field either way, so bare isset() read its "no" as yes.
                 if (isset($_POST['andHosts']) && $_POST['andHosts'] == 1) {
                     // Only the members the user can reach are deleted (#2384).
-                    // An empty id filter would match every host.
+                    $targets = $this->obj->targetHostIDs();
                     $this->_deleteHostsByID(
-                        $this->obj->targetHostIDs(),
+                        $targets,
                         $serverFault,
                         [$this->obj->get('id')]
                     );
+                    $note = self::_hostsDeletedNote(count($targets), 1);
                 }
             }
             $andFile = false;
@@ -5699,7 +5789,7 @@ abstract class FOGPage extends FOGBase
             $code = self::failureCode($e, $serverFault);
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => '' === $note ? $e->getMessage() : $note . self::errorSentence($e),
                     'title' => _('Delete Fail')
                 ]
             );
@@ -6499,7 +6589,7 @@ abstract class FOGPage extends FOGBase
                 $warnings[] = sprintf(
                     _('Could not apply %s: %s'),
                     $label,
-                    $e->getMessage()
+                    self::errorSentence($e)
                 );
             }
         }
@@ -7202,6 +7292,8 @@ abstract class FOGPage extends FOGBase
     /**
      * Saves a new item and puts it in a site, both or neither (#3414). An
      * item stored without its site is hidden from the user who imported it.
+     * Also in a transaction of the caller, which can go on after a failed row
+     * and commit (a remote pull, #4508).
      *
      * @param object $item   the new, unsaved item
      * @param string $node   host, group or user
@@ -7214,7 +7306,7 @@ abstract class FOGPage extends FOGBase
     protected static function saveInSite($item, $node, $siteID): bool
     {
         try {
-            return self::$DB->transaction(
+            return self::$DB->savepointTransaction(
                 static function () use ($item, $node, $siteID) {
                     if (!$item->save()) {
                         throw new \Exception(_('The row could not be saved'));
@@ -7341,6 +7433,20 @@ abstract class FOGPage extends FOGBase
         return (string)(new StorageGroup($sgid))->get('name');
     }
     /**
+     * Throws what ended the transaction of the caller, if it is lost.
+     *
+     * @throws \PDOException when it cannot commit any more
+     *
+     * @return void
+     */
+    private static function _throwIfTransactionLost()
+    {
+        $lost = self::$DB->lostTransaction();
+        if (null !== $lost) {
+            throw $lost;
+        }
+    }
+    /**
      * The group that importDefaultStorageGroup() gives: the lowest one in the
      * list of the user.
      *
@@ -7364,6 +7470,8 @@ abstract class FOGPage extends FOGBase
      * @param string $text   The file contents.
      * @param bool   $isJson True for a JSON document, false for a CSV.
      * @param bool   $remote True when the caller pulled the document from a peer.
+     *
+     * @throws \PDOException when the transaction of the caller cannot commit
      *
      * @return array [int $httpStatus, array $body], the body holding
      *               msg|warning|error and title.
@@ -7930,6 +8038,9 @@ abstract class FOGPage extends FOGBase
                         // An extra MAC another host owns fails the row, as an
                         // owned primary does; addMAC() would move it.
                         $Item->assertMacsFree((array)$macs, 'macs');
+                        // A MAC that another request stores after these
+                        // checks stays with its host too (#4508).
+                        $Item->keepMacOwners();
                     }
                     if ($isHost || $isGroup) {
                         $Item->markImportedOrigin($remote);
@@ -7943,7 +8054,6 @@ abstract class FOGPage extends FOGBase
                         0;
                     $rowSite = $namedSite ?: $importDefaultSite;
                     if ($rowSite > 0 ? self::saveInSite($Item, $siteNode, $rowSite) : $Item->save()) {
-                        $rowSaved = true;
                         $Item->load();
                         // Only after the save, for the same reason as every
                         // other addMAC() caller: it writes the hostMAC rows
@@ -7952,11 +8062,18 @@ abstract class FOGPage extends FOGBase
                         // carrying more than one mac failed the insertBatch
                         // foreign-key guard and aborted the import.
                         if ($isHost && count($macs ?: [])) {
-                            $added = $Item->addUnreservedMacs($macs);
-                            if (count($added) < count($macs)) {
-                                $rowWarnings[] = _('A MAC address is already in use and was not added');
+                            try {
+                                if ($Item->addUnreservedMacsOrRefuse((array)$macs)) {
+                                    $rowWarnings[] = _('A MAC address is already in use and was not added');
+                                }
+                            } catch (\Exception $e) {
+                                // The row fails as a whole, as it does for
+                                // an owned MAC before the save (#4508).
+                                $Item->removeHalfMade();
+                                throw $e;
                             }
                         }
+                        $rowSaved = true;
                         // Apply any associations (lenient: warn and skip
                         // unresolved references rather than failing the row).
                         // The item already has an id at this point.
@@ -8032,9 +8149,10 @@ abstract class FOGPage extends FOGBase
                         $numSuccess++;
                     } elseif ((int)$Item->get('id') > 0) {
                         // The item's row is written, but a later part of the
-                        // save failed: Host::save() writes the host, then
-                        // returns false when its primary MAC write fails. The
-                        // item is here, so it counts as imported (#3165).
+                        // save failed. The item is here, so it counts as
+                        // imported (#3165). A host whose primary MAC does not
+                        // store is here only when another request uses it:
+                        // else it is removed, with id 0 (#4508).
                         // The steps after a full save (associations, the
                         // default site) did not run, so say what to do.
                         $numSuccess++;
@@ -8065,9 +8183,17 @@ abstract class FOGPage extends FOGBase
                     // Names the clashing fields, never the value (#2756).
                     $rowError = $e->sentence();
                 } catch (\Exception $e) {
-                    $rowError = $e->getMessage();
+                    $rowError = self::errorSentence($e);
                 }
                 if (null !== $rowError) {
+                    // In the transaction of a caller that can only roll back
+                    // now, no later row can be stored (#4508).
+                    self::_throwIfTransactionLost();
+                    if ($Item instanceof Host && $Item->isKeptHalfMade()) {
+                        // The new host is in the database all the same.
+                        $rowSaved = true;
+                        $rowError .= ' ' . $Item->keptHalfMadeText();
+                    }
                     $line = sprintf(
                         "%s #%s: %s\n",
                         _('Row'),
@@ -8150,6 +8276,8 @@ abstract class FOGPage extends FOGBase
                 $body['warning'] = $siteNotes;
             }
         } catch (\Exception $e) {
+            // Not a refusal: the transaction of the caller is gone (#4508).
+            self::_throwIfTransactionLost();
             // Every refusal in this import is the caller's: 400.
             list($code, $body) = self::importFailure($e, false);
             $hook = 'IMPORT_FAILED';
@@ -8595,10 +8723,12 @@ abstract class FOGPage extends FOGBase
      *                            baselined error for saying so.
      * @param string     $open    The id of the tab to open. The first tab opens
      *                            when this is '' or names no tab.
+     * @param string     $list    The title of a list. With it, the tabs are a
+     *                            list on the left, as on an Overview page.
      *
      * @return string
      */
-    public static function tabFields($tabData, $obj = -1, $open = '')
+    public static function tabFields($tabData, $obj = -1, $open = '', $list = '')
     {
         // Allow commonized tab data hooks.
         global $node;
@@ -8656,10 +8786,42 @@ abstract class FOGPage extends FOGBase
                 $activeId = $open;
             }
         }
+        if ('' !== $list) {
+            // A group of tabs (the plugins) has no menu here: its tabs are
+            // items of the list too.
+            $items = [];
+            foreach ($tabData as $entry) {
+                $items = array_merge($items, $entry['tabs']['tabData'] ?? [$entry]);
+            }
+            $activeId = $activeId ?: ($items[0]['id'] ?? '');
+            echo '<div class="row row-gap-3 fog-tab-list">';
+            echo '<div class="col-lg-auto">';
+            echo '<div class="card card-primary card-outline">';
+            echo '<div class="card-header"><h4 class="card-title">'
+                . \Initiator::e($list) . '</h4></div>';
+            echo '<div class="card-body p-2">';
+            echo '<div class="list-group list-group-flush" role="tablist" aria-orientation="vertical">';
+            foreach ($items as $item) {
+                $isActive = ($activeId === $item['id']);
+                echo '<a class="list-group-item list-group-item-action d-flex'
+                    . ' justify-content-between align-items-center gap-3'
+                    . ($isActive ? ' active' : '')
+                    . '" href="#' . $item['id']
+                    . '" data-bs-toggle="tab" role="tab" aria-selected="'
+                    . ($isActive ? 'true' : 'false') . '">'
+                    . $item['name'] . '</a>';
+            }
+            echo '</div></div></div></div>';
+            echo '<div class="col-lg">';
+        }
         echo '<div class="card card-primary card-outline">';
-        echo '<div class="card-header p-0 border-bottom-0">';
-        echo '<ul class="nav nav-tabs" role="tablist">';
-        foreach ($tabData as &$entry) {
+        // The list is in place of this row.
+        $row = '' === $list ? $tabData : [];
+        echo '' === $list
+            ? '<div class="card-header p-0 border-bottom-0">'
+                . '<ul class="nav nav-tabs" role="tablist">'
+            : '';
+        foreach ($row as &$entry) {
             if (isset($entry['tabs'])) {
                 $name = $entry['tabs']['name'];
                 echo '<li class="nav-item dropdown">';
@@ -8711,8 +8873,7 @@ abstract class FOGPage extends FOGBase
             }
             unset($entry);
         }
-        echo '</ul>';
-        echo '</div>';
+        echo '' === $list ? '</ul></div>' : '';
         echo '<div class="card-body">';
         echo '<div class="tab-content">';
         foreach ($tabData as &$entry) {
@@ -8754,6 +8915,7 @@ abstract class FOGPage extends FOGBase
         echo '</div>';
         echo '</div>';
         echo '</div>';
+        echo '' === $list ? '' : '</div></div>';
         // #2693: what this page showed, as keyed hashes, for the edit POST
         // to send back. Never a value: the fields include tokens and
         // passwords. fog.common.js adds it to a sub=edit POST for this node
@@ -9668,22 +9830,52 @@ abstract class FOGPage extends FOGBase
             return false;
         }
         /**
-         * The copy first, then the flag.
-         *
-         * The copy is what actually protects the file, so a flag written
-         * without one would promise something nothing delivers -- and on the
-         * next upgrade the file would be gone with the record still saying
-         * it was kept. Unpinning goes the same way round for the same
-         * reason: remove the copy, then say it is no longer kept.
+         * The copy is what protects the file, so the record says "kept" only
+         * while the copy is there. Keep places the copy and then writes the
+         * record. Stop keeping writes the record and then removes the copy.
+         * When the second step fails, the first one is undone.
          */
-        if (!self::_bootFileKeepCopy($name, $keep)) {
+        if (!$keep) {
+            if (!self::_bootFileRecordPinned($name, false)) {
+                return false;
+            }
+            if (!self::_bootFileKeepCopy($name, false)) {
+                self::_bootFileRecordPinned($name, true);
+                return false;
+            }
+            return true;
+        }
+        $hadCopy = is_file((string)self::_bootFileKeepTarget($name));
+        if (!self::_bootFileKeepCopy($name, true)) {
             return false;
         }
+        if (!self::_bootFileRecordPinned($name, true)) {
+            if (!$hadCopy) {
+                self::_bootFileKeepCopy($name, false);
+            }
+            return false;
+        }
+
+        return true;
+    }
+    /**
+     * Writes whether a boot file is kept to its record.
+     *
+     * @param string $name filename in the boot directory
+     * @param bool   $keep the value to store
+     *
+     * @return bool whether the record was written
+     */
+    private static function _bootFileRecordPinned($name, $keep)
+    {
         try {
             $row = self::_bootFileRow($name) ?: new BootFile();
             $row->set('name', $name)
                 ->set('pinned', $keep ? 1 : 0);
-            $row->save();
+            // A failed write makes save() answer false. Only a refusal throws.
+            if (!$row->save()) {
+                return false;
+            }
             if (null !== self::$_bootFileRows) {
                 self::$_bootFileRows[$name] = $row;
             }
@@ -9732,9 +9924,8 @@ abstract class FOGPage extends FOGBase
             // source checkout has no boot directory to protect either.
             return true;
         }
-        $keepDir = FOG_BASE_DIR . DS . 'customizations' . DS
-            . 'kernel-backups' . DS . 'keep';
-        $target = $keepDir . DS . $name;
+        $target = self::_bootFileKeepTarget($name);
+        $keepDir = dirname($target);
         if (!$keep) {
             if (!is_file($target)) {
                 return true;
@@ -9758,7 +9949,43 @@ abstract class FOGPage extends FOGBase
             return true;
         }
 
-        return @copy($source, $target);
+        /**
+         * Under another name first: a copy that stops half way must not
+         * replace a good one, and an upgrade restores what it finds here.
+         * The upgrade skips a name that starts with a dot.
+         */
+        foreach ((array)glob($keepDir . DS . '.keep-*') as $old) {
+            // Left by a process that was killed. A newer one may be in use.
+            if ((int)@filemtime($old) < time() - 3600) {
+                @unlink($old);
+            }
+        }
+        $part = $keepDir . DS . '.keep-' . bin2hex(random_bytes(8));
+        if (@copy($source, $part)
+            && self::_sameFile($source, $part)
+            && @rename($part, $target)
+        ) {
+            return true;
+        }
+        @unlink($part);
+
+        return false;
+    }
+    /**
+     * The path of the copy of a kept boot file.
+     *
+     * @param string $name filename in the boot directory
+     *
+     * @return string|null null when there is no customizations tree
+     */
+    private static function _bootFileKeepTarget($name)
+    {
+        if (!defined('FOG_BASE_DIR')) {
+            return null;
+        }
+
+        return FOG_BASE_DIR . DS . 'customizations' . DS
+            . 'kernel-backups' . DS . 'keep' . DS . $name;
     }
     /**
      * Whether two paths hold the same bytes.

@@ -123,6 +123,7 @@ $t = new FogChecks();
 foreach ([
     'Stable' => './updatefog.sh --channel stable --fos-channel release -y',
     'Patches' => './updatefog.sh --channel patches --fos-channel latest -y',
+    'Release Candidate' => './updatefog.sh --channel rc --fos-channel latest -y',
     'Beta' => './updatefog.sh --channel beta --fos-channel latest -y',
 ] as $channel => $command) {
     $t->check(
@@ -312,9 +313,13 @@ if ('' === $nodeBin) {
     $t->finish();
 }
 $rows = [];
-foreach (['Stable', 'Patches', 'Beta'] as $channel) {
+$published = [
+    'Stable' => '1.8.1.30', 'Patches' => '1.8.1.85', 'Release Candidate' => '1.9.0-RC-2', 'Beta' => '1.9.0-beta.7',
+];
+foreach ($published as $channel => $version) {
     $rows[] = [
-        'channel' => $channel, 'key' => null, 'version' => '1.8.1', 'commit' => '', 'status' => '',
+        'channel' => $channel, 'version' => $version,
+        'key' => \FOG\Util\UpdateInformation::comparisonKey($version, $channel), 'commit' => '', 'status' => '',
         'command' => \FOG\Util\UpdateInformation::updateCommand($channel),
     ];
 }
@@ -338,6 +343,20 @@ $catalog = static function ($tag, $kernelVersion, $buildroot, $created) {
         'companions' => \FOG\Router\RouteSystem::kernelOrInitJson([$release], 'initrd', true),
     ];
 };
+// Remote servers, by the updates that the page must name for each (#4491).
+$peers = [];
+foreach ([
+    ['1.9.0-RC-1', 'Release Candidate', '1.9.0-RC-2'],
+    ['1.9.0-RC-2', 'Release Candidate', 'None newer'],
+    ['1.7.0-RC-1', 'Release Candidate', '1.8.1.301.8.1.851.9.0-RC-2'],
+    ['1.8.1.2', 'Stable', '1.8.1.301.8.1.85'],
+    ['1.8.1.85', 'Patches', 'None newer'],
+    ['1.9.0-beta.5', 'Beta', '1.9.0-beta.7'],
+] as [$version, $channel, $shown]) {
+    $peers[] = ['shown' => $shown, 'versions' => \FOG\Util\UpdateInformation::peerVersions((string)json_encode(
+        ['version' => $version, 'channel' => $channel, 'hasBuild' => true]
+    ))];
+}
 $file = (string)tempnam(sys_get_temp_dir(), 'versionpage');
 file_put_contents($file, json_encode([
     'html' => $render('_localVersionPanel') . $fos
@@ -345,6 +364,7 @@ file_put_contents($file, json_encode([
         . '<textarea id="fog-update-log">the log</textarea><span id="fog-update-log-copy-status"></span>'
         . '<button id="fog-update-log-copy" data-copied="Copied." data-copy-failed="Failed."></button>',
     'updates' => ['rows' => $rows],
+    'peers' => $peers,
     'node' => $node,
     'backups' => $backups,
     'files' => array_keys($files),

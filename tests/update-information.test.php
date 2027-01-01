@@ -49,6 +49,8 @@ $channelFixture = static function (array $overrides = []): callable {
         '/compare/1.8.1...dev-branch?per_page=1' => '{"ahead_by":85,"behind_by":0}',
         '/compare/master...dev-branch?per_page=1' => '{"ahead_by":91,"behind_by":0}',
         '/git/matching-refs/heads/working-' => '[{"ref":"refs/heads/working-1.10"},{"ref":"refs/heads/working-1.9"}]',
+        '/git/matching-refs/heads/rc-' => '[{"ref":"refs/heads/rc-1.9.0"},{"ref":"refs/heads/rc-1.10.0-test"},{"ref":"refs/heads/rc-1.8.10"}]',
+        '/rc-1.9.0/packages/web/src/Base/System.php' => "define('FOG_VERSION', '1.9.0-RC-2');",
         '/compare/' . UpdateInformation::BETA_BASE . '...working-1.10?per_page=1' => '{"ahead_by":122,"behind_by":3}',
     ];
     return static function (string $url) use ($responses): ?string {
@@ -65,6 +67,7 @@ $t->check(
     UpdateInformation::channelVersions($channelFixture()) === [
         'Stable' => '1.8.1.30',
         'Patches' => '1.8.1.85',
+        'Release Candidate' => '1.9.0-RC-2',
         'Beta' => '1.10.0-beta.122',
     ]
 );
@@ -82,12 +85,14 @@ $commits = UpdateInformation::channelCommits(static function () use ($sha): stri
         ['ref' => 'refs/heads/working-1.10', 'object' => ['sha' => strrev($sha)]],
         ['ref' => 'refs/heads/working-1.9', 'object' => ['sha' => $sha]],
         ['ref' => 'refs/heads/working-1.11-hotfix', 'object' => ['sha' => $sha]],
+        ['ref' => 'refs/heads/rc-1.9.2', 'object' => ['sha' => $sha]],
+        ['ref' => 'refs/heads/rc-1.9.10', 'object' => ['sha' => strrev($sha)]],
         ['ref' => 'refs/heads/stable', 'object' => ['sha' => '"><script>']],
     ]);
 });
 $t->check(
-    'names the head of dev-branch and of the newest working-X.Y, and drops a bad commit',
-    $commits === ['Patches' => $sha, 'Beta' => strrev($sha)]
+    'names the head of dev-branch and of the newest working-X.Y and rc-X.Y.Z, and drops a bad commit',
+    $commits === ['Patches' => $sha, 'Release Candidate' => strrev($sha), 'Beta' => strrev($sha)]
 );
 $t->check(
     'a failed branch lookup names no commit',
@@ -137,6 +142,7 @@ $t->check(
     UpdateInformation::channelVersions(static function () { return null; }) === [
         'Stable' => '',
         'Patches' => '',
+        'Release Candidate' => '',
         'Beta' => '',
     ]
 );
@@ -149,6 +155,43 @@ $t->check(
     UpdateInformation::compareChannel('1.9.0-beta.2', 'Beta', '1.8.1.30', 'Stable') === null
     && UpdateInformation::compareChannel('1.8.1.2', 'Stable', '1.9.0-beta.2', 'Beta') === null
     && UpdateInformation::compareChannel('1.8.1.2', 'Development', '1.8.1.30', 'Stable') === null
+);
+$candidate = 'Release Candidate';
+$t->check(
+    'no rc branch, or one that holds the final release, publishes no candidate (#4491)',
+    UpdateInformation::channelVersions($channelFixture([
+        '/git/matching-refs/heads/rc-' => '[]',
+    ]))[$candidate] === null
+    && UpdateInformation::channelVersions($channelFixture([
+        '/rc-1.9.0/packages/web/src/Base/System.php' => "define('FOG_VERSION', '1.9.0');",
+    ]))[$candidate] === null
+);
+$t->check(
+    'a candidate whose version cannot be read is unavailable',
+    UpdateInformation::channelVersions($channelFixture([
+        '/rc-1.9.0/packages/web/src/Base/System.php' => null,
+    ]))[$candidate] === ''
+);
+foreach ([
+    ['1.9.0-RC-2', $candidate, '1.9.0-RC-10', $candidate, -1, 'a newer candidate is an update'],
+    ['1.9.0-RC-2', $candidate, '1.9.0-RC-2', $candidate, 0, 'the same candidate is not'],
+    ['1.9.0-RC-2', $candidate, '1.9.0', 'Stable', -1, 'the final release is an update'],
+    ['1.9.0-RC-2', $candidate, '1.9.0.4', 'Patches', -1, 'so is a patch of it'],
+    ['1.9.0-RC-2', $candidate, '1.8.1.1299', 'Stable', 1, 'an older release is not'],
+    ['1.9.0', $candidate, '1.9.0.4', 'Stable', -1, 'the rc branch after the release'],
+    ['1.8.1.1299', 'Stable', '1.9.0-RC-2', $candidate, null, 'a candidate is not offered to Stable'],
+    ['1.8.1.1410', 'Patches', '1.9.0-RC-2', $candidate, null, 'nor to Patches'],
+    ['1.9.0-beta.7000', 'Beta', '1.9.0-RC-2', $candidate, null, 'nor to Beta'],
+    ['1.8.1.9', 'Stable', '1.8.1.30', 'Stable', -1, 'releases still sort by number'],
+] as [$installed, $from, $available, $to, $expected, $what]) {
+    $t->check(
+        "$installed against $available: $what",
+        UpdateInformation::compareChannel($installed, $from, $available, $to) === $expected
+    );
+}
+$t->check(
+    'the command of the candidate channel is one that updatefog.sh takes',
+    UpdateInformation::updateCommand($candidate) === './updatefog.sh --channel rc --fos-channel latest -y'
 );
 $remote = UpdateInformation::peerVersions('{"version":"1.9.0-beta.4","channel":"Beta","hasBuild":true,"files":[{"name":"init.xz","role":"init","version":false,"release":"1.9"},{"name":"noise","role":"payload"}]}');
 $t->check(

@@ -114,6 +114,10 @@ class DeployModelOnline
  */
 function dmChildBoot($database)
 {
+    // The folder of the .fognetwork file that a case writes (#4477).
+    if ('' !== (string)getenv('DM_BASE_DIR')) {
+        define('FOG_BASE_DIR', (string)getenv('DM_BASE_DIR'));
+    }
     FogTestHarness::boot('deploy-by-model');
     apiRouteBindRealDb($database);
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new DeployModelOnline());
@@ -791,6 +795,44 @@ $t->check('flag off: the task has no flag, got "' . $taskFlag() . '"', '' === $t
 $fos = $fosEnd($out);
 $t->check('flag off: the completion sends no header' . $tail($fos), false !== strpos($fos, 'HEADERS=[]'));
 
+// --- The network driver of iPXE (#4477) -----------------------------------------
+// The first request of a boot leaves the task of a registered host as it is.
+$baseDir = sys_get_temp_dir() . '/fog-deploy-model-base-' . getmypid();
+mkdir($baseDir);
+file_put_contents($baseDir . '/.fognetwork', "NET_boot_uefi64='snponly.efi'\n");
+putenv('DM_BASE_DIR=' . $baseDir);
+$pdo->exec('UPDATE `hardwareModels` SET `hwmIpxeDriver` = 1 WHERE `hwmID` = 1');
+$pdo->exec('UPDATE `hosts` SET `hostHardwareModelID` = 1 WHERE `hostID` = 911');
+$pdo->exec('DELETE FROM `tasks`');
+$pdo->exec(
+    'INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskImageID`, `taskStateID`, `taskTypeID`, `taskNFSGroupID`, `taskNFSMemberID`) '
+    . "VALUES (980, 'queued', 911, 950, 1, 1, 960, 961)"
+);
+$taskRow = static function () use ($pdo) {
+    return json_encode($pdo->query('SELECT * FROM `tasks`')->fetchAll(\PDO::FETCH_ASSOC));
+};
+$before = $taskRow();
+$first = $registered + $drawn + ['platform' => 'efi', 'arch' => 'x86_64', 'buildarch' => 'x86_64'];
+$out = $child(['--menu', $db, dmForm($first + ['netchip' => 'SNP'])]);
+$t->check(
+    'the first request loads ipxe.efi and starts no task' . $tail($out),
+    0 === strpos($out, "#!ipxe\necho A message about a missing image CMDLINE is normal here.\nimgfree <CMDLINE> && goto fognetdriver ||\n")
+    && false !== strpos($out, "\nchain --autofree tftp://\${next-server}/ipxe.efi fog-netdriver ||\n")
+    && false === strpos($out, "\nkernel ")
+);
+$t->check('the first request leaves the task as it is, got ' . $taskRow(), $before === $taskRow());
+$out = $child(['--menu', $db, dmForm($first)]);
+$t->check('control: the next request boots the task' . $tail($out), false !== strpos($out, "\nkernel "));
+$t->check('control: and changes its row', $before !== $taskRow());
+$pdo->exec('DELETE FROM `tasks`');
+$pdo->exec('UPDATE `hosts` SET `hostHardwareModelID` = NULL WHERE `hostID` = 911');
+$pdo->exec('UPDATE `hardwareModels` SET `hwmIpxeDriver` = 0');
+putenv('DM_BASE_DIR');
+unlink($baseDir . '/.fognetwork');
+// FOG makes this one at its boot.
+@rmdir($baseDir . '/sessions');
+rmdir($baseDir);
+
 // --- STEP ----------------------------------------------------------------------
 $row = static function ($name) use ($pdo) {
     $q = $pdo->prepare('SELECT `pxeID`, `pxeParentID`, `pxeSubmenu` FROM `pxeMenu` WHERE `pxeName` = ?');
@@ -1187,33 +1229,37 @@ $save = static function ($method, $tab, array $post, $id) {
     }
     return [0, []];
 };
-$saved = static function ($name) use ($pdo) {
-    $q = $pdo->prepare('SELECT `hwmShutdown` FROM `hardwareModels` WHERE `hwmName` = ?');
+$saved = static function ($name, $column) use ($pdo) {
+    $q = $pdo->prepare("SELECT `$column` FROM `hardwareModels` WHERE `hwmName` = ?");
     $q->execute([$name]);
     $value = $q->fetchColumn();
     return false === $value ? null : (int)$value;
 };
-foreach (['ticked' => [['shutdown' => ''], 1], 'not ticked' => [[], 0]] as $label => list($box, $want)) {
-    list($status, $body) = $save('addPost', '', ['hardwaremodel' => "New $label", 'description' => ''] + $box, null);
-    $t->check(
-        "page: a create with the box $label stores $want, got " . json_encode([$status, $body, $saved("New $label")]),
-        201 === $status && $want === $saved("New $label")
-    );
+// The network driver of iPXE (#4477) is a box of the same kind.
+foreach (['shutdown' => 'hwmShutdown', 'ipxeDriver' => 'hwmIpxeDriver'] as $field => $column) {
+    foreach (['ticked' => [[$field => ''], 1], 'not ticked' => [[], 0]] as $label => list($box, $want)) {
+        list($status, $body) = $save('addPost', '', ['hardwaremodel' => "New $label", 'description' => ''] + $box, null);
+        $t->check(
+            "page: a create with $field $label stores $want, got " . json_encode([$status, $body, $saved("New $label", $column)]),
+            201 === $status && $want === $saved("New $label", $column)
+        );
+    }
+    $newID = (int)$pdo->query("SELECT `hwmID` FROM `hardwareModels` WHERE `hwmName` = 'New not ticked'")->fetchColumn();
+    foreach (['ticked' => [[$field => 'on'], 1], 'unticked' => [[], 0]] as $label => list($box, $want)) {
+        list($status, $body) = $save(
+            'editPost',
+            'hardwaremodel-general',
+            ['hardwaremodel' => 'New not ticked', 'description' => ''] + $box,
+            $newID
+        );
+        $t->check(
+            "page: the General tab with $field $label stores $want, got "
+            . json_encode([$status, $body, $saved('New not ticked', $column)]),
+            202 === $status && $want === $saved('New not ticked', $column)
+        );
+    }
+    $pdo->exec("DELETE FROM `hardwareModels` WHERE `hwmName` LIKE 'New %'");
 }
-$newID = (int)$pdo->query("SELECT `hwmID` FROM `hardwareModels` WHERE `hwmName` = 'New not ticked'")->fetchColumn();
-foreach (['ticked' => [['shutdown' => 'on'], 1], 'unticked' => [[], 0]] as $label => list($box, $want)) {
-    list($status, $body) = $save(
-        'editPost',
-        'hardwaremodel-general',
-        ['hardwaremodel' => 'New not ticked', 'description' => ''] + $box,
-        $newID
-    );
-    $t->check(
-        "page: the General tab with the box $label stores $want, got " . json_encode([$status, $body, $saved('New not ticked')]),
-        202 === $status && $want === $saved('New not ticked')
-    );
-}
-$pdo->exec("DELETE FROM `hardwareModels` WHERE `hwmName` LIKE 'New %'");
 
 // --- WRITES: the rule and alias page subs -------------------------------------
 /** The manufacturer page with the same stubs. */

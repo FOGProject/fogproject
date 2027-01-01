@@ -139,8 +139,9 @@ const PINNED = [
     // The two ipxe pages are re-pinned for the WinPE media select (#2914),
     // the only change: a select with a (none) option and its help text; and
     // again for the ids and names in its options, which the fake rows did not
-    // carry before (#3293).
-    'ipxe add' => '493e8c4f91e08bebe8b88627beda1272c884bfc7:6376:0',
+    // carry before (#3293). The add page once more for its title, which now
+    // says iPXE (#4465).
+    'ipxe add' => '55c2f03de16120888ca9ab90aa81d18ba1a233e3:6376:0',
     'ipxe addModal' => '8ace96e71300cec904bb4ad2f1bbb1eeb1318e8b:6045:0',
     // Both create views now include the External storage checkbox (#3257).
     'storagenode add' => '50d276e375361efa6992043c90040cd9b0ea60f5:8149:0',
@@ -163,8 +164,9 @@ const PINNED = [
     // already opt out.
     'group add' => '515e930a9a0c82fc69d336a0b03e8d62061f30e2:1618:0',
     'group addModal' => '0873cd284e010bd1e446d844ff5aa3555d5ccc59:1289:0',
-    'regprofile add' => '4a6cbc214eab8b24987e69513fc57bfe5b523bfe:3898:0',
-    'regprofile addModal' => 'fdfa7c878dd7bbc00ad5b288ee204dd3762a8dea:3544:0',
+    // Re-pinned for the "Shutdown after deployment" row (#4609), the only change.
+    'regprofile add' => '72c08bdcf33da87ce82f69ccdd948f125f9f891e:4333:0',
+    'regprofile addModal' => 'd851706199fdd72a87044cc3ce21cd3f0bf2d49e:3979:0',
     // The software pins were retaken after #2804 added the snapin inputs
     // (install and uninstall snapin, detection type and value, revision).
     // Their create markup carries no data-fog attribute.

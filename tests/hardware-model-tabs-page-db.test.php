@@ -133,6 +133,16 @@ $before = static function ($html, $first, $second) {
     return false !== $a && false !== $b && $a < $b;
 };
 
+// --- General tab: the network driver of iPXE (#4477) -----------------------------
+$pdo->exec('UPDATE `hardwareModels` SET `hwmIpxeDriver` = 1 WHERE `hwmID` = 2');
+foreach ([1 => 0, 2 => 1] as $id => $on) {
+    list(, , $html) = $run('hardwaremodelGeneral', $id);
+    preg_match('/<input[^>]* name="ipxeDriver"[^>]*>/', $html, $box);
+    $t->check(
+        "the General tab shows the box with the stored value $on, got " . json_encode($box),
+        1 === count($box) && $on === preg_match('/\schecked\b/', $box[0])
+    );
+}
 // --- General tab: the firmware minimums (#4208) ----------------------------------
 $pdo->exec(
     'INSERT INTO `hardwareModelFirmwareMinimums` (`hfmModelID`, `hfmGuid`, `hfmVersion`, `hfmVersionFormat`) VALUES '

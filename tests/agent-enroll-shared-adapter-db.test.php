@@ -19,7 +19,10 @@
  *   - an unregistered machine's conflict becomes a pending host once the
  *     stray MAC is removed, also still a conflict;
  *   - a request with no MAC is stored with no host, and a token is not
- *     spent on it.
+ *     spent on it;
+ *   - register mode (#4642): a request that only its MAC ties to the host,
+ *     with another UUID and no usable serial, is a conflict on both paths
+ *     (case 8), also a request that waits from before the mode (case 9).
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  *
@@ -208,5 +211,69 @@ $t->check(
     'legacy: the token is not spent on a conflict',
     5 === $tokenUses()
 );
+
+// 8. Register mode (#4642): only the MAC names the host, the agent has no
+//    usable serial, and its UUID is not the stored one. Both paths make it a
+//    conflict, so the token never approves it. Without register mode, or with
+//    the stored UUID, it is a first binding as before.
+$host(41, 'zz-owner', '02:18:31:9a:00:41', 'O-SERIAL-1', '18319000-0000-4000-8000-000000000041');
+$foreign = '18319000-0000-4000-8000-000000000049';
+foreach (['register' => 'identity-conflict', 'enforce' => 'known-host-no-agent'] as $mode => $reason) {
+    $pdo->exec("UPDATE globalSettings SET settingValue = '$mode' WHERE settingKey = 'FOG_HOST_IDENTIFY_SMBIOS'");
+    FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+    foreach (['directory identity' => true, 'legacy' => false] as $path => $feature) {
+        list($poll, $fp) = enrollClient("foreign-$mode-$path", $identity('To Be Set By OEM', ['02:18:31:9a:00:41'], $foreign), $feature);
+        $poll();
+        $t->check("$mode, $path: another UUID and no serial: $reason", [41, $reason] === enrollRow($pdo, $fp));
+        list($poll, $fp) = enrollClient("own-$mode-$path", $identity('To Be Set By OEM', ['02:18:31:9a:00:41'], '18319000-0000-4000-8000-000000000041'), $feature);
+        $poll();
+        $t->check("$mode, $path: the stored UUID is a first binding", [41, 'known-host-no-agent'] === enrollRow($pdo, $fp));
+    }
+}
+
+// 9. A request that waits from before register mode was turned on. The token
+//    must not approve it now.
+$pdo->exec("UPDATE globalSettings SET settingValue = 'enforce' WHERE settingKey = 'FOG_HOST_IDENTIFY_SMBIOS'");
+FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+$waiting = [];
+foreach (['directory identity' => true, 'legacy' => false] as $path => $feature) {
+    list($poll, $fp) = enrollClient("waiting-$path", $identity('To Be Set By OEM', ['02:18:31:9a:00:41'], $foreign), $feature, $token);
+    // The token is refused while it has no use left, so the request waits.
+    $pdo->exec('UPDATE agentEnrollToken SET atUses = 0');
+    $poll();
+    $t->check("$path: the request waits for host 41 before register mode", [41, 'known-host-no-agent'] === enrollRow($pdo, $fp));
+    $waiting[$path] = [$poll, $fp];
+}
+$pdo->exec('UPDATE agentEnrollToken SET atUses = 5');
+$pdo->exec("UPDATE globalSettings SET settingValue = 'register' WHERE settingKey = 'FOG_HOST_IDENTIFY_SMBIOS'");
+FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+foreach ($waiting as $path => list($poll, $fp)) {
+    $t->check("register, $path: the token does not approve the waiting request", '202 pending identity-conflict' === $poll());
+    $t->check("register, $path: the request is a conflict on host 41", [41, 'identity-conflict'] === enrollRow($pdo, $fp));
+}
+$t->check('register: no use of the token is spent', 5 === $tokenUses());
+
+// 10. A copied UUID and no serial. M is a pending host on its own MAC. S is
+//     the host that register mode made for that UUID. M's agent, with a new
+//     key and a token, is never approved as S.
+$shared = '18319000-0000-4000-8000-000000000055';
+$madeFor = '02:' . implode(':', str_split(substr(md5($shared), 0, 10), 2));
+$host(51, 'zz-s', $madeFor, 'To Be Set By OEM', $shared);
+$host(52, 'zz-m', '02:18:31:9a:00:52', 'To Be Set By OEM', $shared);
+$pdo->exec('UPDATE hosts SET hostPending = 1 WHERE hostID = 52');
+foreach (['register', 'enforce'] as $mode) {
+    $pdo->exec("UPDATE globalSettings SET settingValue = '$mode' WHERE settingKey = 'FOG_HOST_IDENTIFY_SMBIOS'");
+    FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+    foreach (['directory identity' => true, 'legacy' => false] as $path => $feature) {
+        list($poll, $fp) = enrollClient("copied-$mode-$path", $identity('To Be Set By OEM', ['02:18:31:9a:00:52'], $shared), $feature, $token);
+        $first = $poll();
+        $again = $poll();
+        $t->check(
+            "$mode, $path: the pending computer is not approved as the other [$first / $again]",
+            0 === strpos($again, '202 ') && 51 !== enrollRow($pdo, $fp)[0]
+        );
+    }
+}
+$t->check('10: no use of the token is spent', 5 === $tokenUses());
 
 $t->finish();

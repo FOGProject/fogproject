@@ -312,6 +312,10 @@ $storageRequired = [
         'isppath' => true, 'isppathdigest' => true, 'ispstoreid' => true,
         'ispcheckedtime' => true
     ],
+    // Another raw-SQL store, not a model: StoreAttachments writes it with one
+    // INSERT that always names these columns (#4248). A store without its ID
+    // would match no folder. So they stay bare on purpose.
+    'imagestores' => ['istname' => true, 'iststoreid' => true, 'istcreatedtime' => true],
     // Another raw-SQL store, not a model: ImageCopyWaitManager::store() writes
     // it with one INSERT that always names these columns (#4190). A wait
     // without its times has no age, and one without its reason says nothing.

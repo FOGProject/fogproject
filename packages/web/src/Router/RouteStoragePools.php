@@ -17,6 +17,7 @@ namespace FOG\Router;
 
 use FOG\Base\FOGBase;
 use FOG\Util\StoragePools;
+use FOG\Util\StoreAttachments;
 
 /**
  * The storage pool routes: list, read, add, change and remove.
@@ -83,7 +84,7 @@ final class RouteStoragePools extends FOGBase
      *
      * @param int $nodeID The node.
      *
-     * @return array<string, mixed> the pool, as pools() gives it
+     * @return array<string, mixed> the pool, as pools() gives it, and `notice`
      */
     public static function create(int $nodeID): array
     {
@@ -97,9 +98,11 @@ final class RouteStoragePools extends FOGBase
         }
         return self::_call(static function () use ($nodeID, $body, $isShared): array {
             $poolID = StoragePools::add($nodeID, $body['path'], $body['minFree'] ?? 0, $isShared);
+            // Before the list: it can change the minimum of the pool.
+            $notice = StoreAttachments::attachPool($nodeID, $poolID);
             foreach (StoragePools::listing($nodeID) as $pool) {
                 if ($poolID === $pool['id']) {
-                    return $pool;
+                    return $pool + ['notice' => $notice];
                 }
             }
             // Another request removed it in the meantime.

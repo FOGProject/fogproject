@@ -70,6 +70,10 @@ class FOGSSH
         // Seconds ssh2_connect() waits for the TCP connection; the port
         // test uses the same 30.
         'timeout' => 30,
+        // Seconds the login and each later call may wait for an answer, 0 for
+        // no limit. ssh2_connect() itself takes none for its key exchange. The
+        // session stays in use after a late answer, unlike with 'limit'.
+        'calltimeout' => 0,
         'usekey' => true,
         // Seconds that one call can wait for the server, 0 for no end. Only
         // for a session that reads small files (StoreNodes): the unlink of a
@@ -645,6 +649,10 @@ class FOGSSH
                 trigger_error(_('SSH Connection Failed'), E_USER_NOTICE);
                 $this->ssherror($this->data);
             }
+            if ($this->data['calltimeout'] > 0 && function_exists('ssh2_set_timeout')) {
+                // An old version of the extension does not have it.
+                ssh2_set_timeout($this->_link, (int)$this->data['calltimeout']);
+            }
             // Known limit: nothing ends ssh2_connect() above when the server
             // sends nothing, nor the sign-in when ext-ssh2 cannot limit a call.
             // For a node that hung before, StoreNodes asks greets() first.
@@ -832,7 +840,122 @@ class FOGSSH
     {
         $this->sftp();
         $sftp_wrap = "ssh2.sftp://{$this->_sftp}{$path}";
+        // PHP keeps the last good stat, and a rename or an unlink on the node
+        // does not clear it, so a file that moved would still be there.
+        clearstatcache();
         return @is_dir($sftp_wrap) || @file_exists($sftp_wrap);
+    }
+    /**
+     * Removes a file that FOG made on a node, and says why when it stays.
+     *
+     * It never throws, so the caller keeps its own answer.
+     *
+     * @param object $ssh  the open session
+     * @param string $path the absolute path on the node
+     *
+     * @return string|null null when the file is removed or gone, else the cause
+     */
+    public static function whyStillThere(object $ssh, string $path): ?string
+    {
+        $why = 'the removal answered false';
+        try {
+            if ($ssh->unlinkFile($path)) {
+                return null;
+            }
+        } catch (\Throwable $e) {
+            $why = $e->getMessage();
+        }
+        return self::knownGone($ssh, $path) ? null : $why;
+    }
+    /**
+     * Whether a file is known to be gone. A failed lookup means not known.
+     *
+     * @param object $ssh  the open session
+     * @param string $path the absolute path on the node
+     *
+     * @return bool
+     */
+    public static function knownGone(object $ssh, string $path): bool
+    {
+        try {
+            return $ssh->isGone($path);
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+    /**
+     * The words of a log line about a file that stays on a node. It "remains"
+     * only when the node shows it, else it "can remain".
+     *
+     * @param object $ssh  the open session
+     * @param string $path the absolute path on the node
+     *
+     * @return string the words with the path
+     */
+    public static function remainsText(object $ssh, string $path): string
+    {
+        try {
+            if ($ssh->exists($path)) {
+                return 'it remains at ' . $path;
+            }
+        } catch (\Throwable $e) {
+            // Not confirmed.
+        }
+        return 'it can remain at ' . $path;
+    }
+    /**
+     * Moves a file aside. When the node reports a failure but the file can be
+     * at $aside, $undo gets the cause, so the caller can put the file back.
+     *
+     * @param object   $ssh   the open session
+     * @param string   $dest  the name the file has
+     * @param string   $aside the name to move it to
+     * @param callable $undo  takes the cause
+     *
+     * @throws \Throwable what the rename throws, after $undo
+     *
+     * @return bool whether the node said that the file moved
+     */
+    public static function moveAside(object $ssh, string $dest, string $aside, callable $undo): bool
+    {
+        $thrown = null;
+        try {
+            if ($ssh->sftp_rename($dest, $aside)) {
+                return true;
+            }
+        } catch (\Throwable $e) {
+            $thrown = $e;
+        }
+        if (!self::knownGone($ssh, $aside)) {
+            $undo(null === $thrown ? 'the move aside answered false' : $thrown->getMessage());
+        }
+        if (null !== $thrown) {
+            throw $thrown;
+        }
+        return false;
+    }
+    /**
+     * Whether a file that was moved aside can go back to its name: only when
+     * nothing is there. It never throws.
+     *
+     * @param object $ssh  the open session
+     * @param string $dest the name the file had
+     *
+     * @return string|null null when it can go back, else the reason it stays
+     */
+    public static function whyNotBack(object $ssh, string $dest): ?string
+    {
+        if (self::knownGone($ssh, $dest)) {
+            return null;
+        }
+        try {
+            if ($ssh->exists($dest)) {
+                return 'a file is there';
+            }
+        } catch (\Throwable $e) {
+            // Not known, so the file stays where it is.
+        }
+        return 'FOG cannot tell whether a file is there';
     }
     /**
      * Whether a path is a folder. exists() is true for a file too.

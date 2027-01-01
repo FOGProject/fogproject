@@ -40,6 +40,20 @@ use FOG\Base\FOGPage;
 use FOG\Pages\ReportManagement;
 use FOG\Reports\Fleet_Report;
 
+// exportAll() ends in exit, so it runs in a child of this file.
+if ('1' === (string)getenv('REPORT_EXPORT_CHILD')) {
+    $report = new class () extends \FOG\Reports\Hardware_Report {
+        public function __construct()
+        {
+        }
+        public function reportRows()
+        {
+            return ['data' => [['hostLink' => '<a href="x">(1) - pc</a>', 'sysserial' => 'A<b>9']]];
+        }
+    };
+    $report->exportAll();
+}
+
 $t = new FogChecks();
 $web = dirname(__DIR__) . '/packages/web';
 
@@ -133,6 +147,18 @@ $t->check(
 $t->check(
     'a value that merely CONTAINS a bracket is not mangled',
     '5 < 10' === $cell->invoke(null, '5 < 10')
+);
+$t->check(
+    'a stored value keeps text that looks like a tag',
+    'A<b>9' === $cell->invoke(null, 'A<b>9', false)
+    && "'=<b>1" === $cell->invoke(null, '=<b>1', false)
+);
+$csv = (string)shell_exec(
+    'REPORT_EXPORT_CHILD=1 ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' </dev/null 2>/dev/null'
+);
+$t->check(
+    'the hardware report strips the host link and keeps the serial (#4546), got ' . json_encode($csv),
+    false !== strpos($csv, '"(1) - pc",A<b>9')
 );
 $t->check(
     'a null cell is an empty string, not the word null',

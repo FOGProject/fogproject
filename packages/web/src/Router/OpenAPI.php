@@ -24,6 +24,7 @@ use FOG\Util\FirmwareApproval;
 use FOG\Util\HardwareModelMatcher;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImageStores;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePools;
 use FOG\Util\StoredSecret;
@@ -2073,6 +2074,10 @@ class OpenAPI extends FOGBase
                 'name' => 'webhook',
                 'description' => _('Outbound webhooks: endpoints that FOG '
                     . 'sends signed task events to, and their deliveries.')
+            ],
+            [
+                'name' => 'imagestore',
+                'description' => _('The image stores that the folders of the storage nodes lead to.')
             ]
         ];
         if (self::$_v1) {
@@ -3621,6 +3626,16 @@ class OpenAPI extends FOGBase
                         . 'Deploy by Hardware Model on the boot menu only, '
                         . 'not to the tasks of registered hosts. A value '
                         . 'other than on or off is refused with a 400.'
+                ],
+                // Use the network driver of iPXE (#4477), typed the same way.
+                'ipxedriver' => [
+                    'description' => 'Use the network driver of iPXE. The '
+                        . 'boot menu loads ipxe.efi before it goes on, for a '
+                        . 'computer whose screen stays black after init.xz at '
+                        . 'a network boot. UEFI computers only. It applies to '
+                        . 'registered and unregistered computers of the '
+                        . 'model. A value other than on or off is refused '
+                        . 'with a 400.'
                 ]
             ],
             // The imaging engine of an image (#3029). The column is a plain
@@ -3813,6 +3828,12 @@ class OpenAPI extends FOGBase
                         . 'profile owns, or null. The server maintains it: a '
                         . 'PUT or a create that sends it is accepted but the '
                         . 'value is ignored.'
+                ],
+                'shutdown' => [
+                    'description' => 'Shutdown after deployment. The computer '
+                        . 'powers off when the deploy task that this profile '
+                        . 'makes is complete. It has no effect when deploy is '
+                        . 'off. The host and its later tasks do not change.'
                 ]
             ],
             // The column is a varchar, so its type names no values (#3697).
@@ -4544,6 +4565,7 @@ class OpenAPI extends FOGBase
                             . 'Nothing is read or written.')
                         . self::_badReferenceNote($class)
                         . self::_storageNodeMoveNote($class)
+                        . self::_replicationAddressNote($class)
                         . self::_imagePoolMoveNote($class)
                         . self::_protectedCaptureNote($class)
                     )
@@ -5025,6 +5047,9 @@ class OpenAPI extends FOGBase
             'storagepoolcreate' => 'CreatePool',
             'storagepoolupdate' => 'UpdatePool',
             'storagepooldelete' => 'DeletePool',
+            'imagestores' => 'List',
+            'imagestore' => 'Get',
+            'imagestorerename' => 'Rename',
             'networkleaseimport' => 'Import',
             'bootpinrevoke' => 'Revoke',
             // The image transfer routes (ADR 0055).
@@ -5118,6 +5143,9 @@ class OpenAPI extends FOGBase
             'storagepoolcreate' => 'Storagenode',
             'storagepoolupdate' => 'Storagenode',
             'storagepooldelete' => 'Storagenode',
+            'imagestores' => 'Imagestore',
+            'imagestore' => 'Imagestore',
+            'imagestorerename' => 'Imagestore',
             'networkleaseimport' => 'Network',
             'bootpinrevoke' => 'Bootpin',
             'imagetransferlist' => 'Imagetransfer',
@@ -6196,6 +6224,7 @@ class OpenAPI extends FOGBase
             . self::_badReferenceNote($class, true)
             . self::_passwordRuleNote($class)
             . self::_regProfileFormatNote($class)
+            . self::_replicationAddressNote($class)
             . self::_protectedCaptureNote($class);
     }
 
@@ -6213,6 +6242,7 @@ class OpenAPI extends FOGBase
             . self::_passwordRuleNote($class)
             . self::_regProfileFormatNote($class)
             . self::_storageNodeMoveNote($class)
+            . self::_replicationAddressNote($class)
             . self::_imagePoolMoveNote($class)
             . self::_protectedCaptureNote($class);
     }
@@ -6378,7 +6408,7 @@ class OpenAPI extends FOGBase
         }
         if ('storagenode' === $class) {
             return ' ' . _('Only a caller with full access can create a storage node, or change its '
-                . 'path, ftppath, snapinpath, sslpath, ip, webroot, user, pass or key. '
+                . 'path, ftppath, snapinpath, sslpath, ip, replicationIP, webroot, user, pass or key. '
                 . 'Otherwise the answer is 403 and nothing is written. '
                 . 'A snapinpath that is the FOG web folder or a folder that FOG uses for its own files (programs, sessions, cache, PKI and others), a folder in one, or a folder above one, is refused for every caller.');
         }
@@ -6447,6 +6477,25 @@ class OpenAPI extends FOGBase
         return ' ' . _('An edit that changes ip, user, sshport or ftpport '
             . 'and carries no new non-empty pass is refused, as on the edit '
             . 'page. The stored password never goes to a changed target.');
+    }
+
+    /**
+     * The extra 400 cause of a create or an edit of a storage node (#4248).
+     * It starts with a space, to follow the text before it.
+     *
+     * @param string $class The class the operation writes.
+     *
+     * @return string
+     */
+    private static function _replicationAddressNote($class)
+    {
+        if ('storagenode' !== $class) {
+            return '';
+        }
+        return ' ' . _('A new replicationIP that is not an IPv4 or IPv6 address, '
+            . 'or that no storage node can use, such as a loopback or link-local address, is refused. '
+            . 'So is the ip of the node, and an address that a node with another ip uses. '
+            . 'An empty replicationIP is accepted.');
     }
 
     /**
@@ -6576,9 +6625,9 @@ class OpenAPI extends FOGBase
             . 'is not refused.');
     }
     /**
-     * The sentence a storage node write adds for an address another node
-     * holds (#2965). It starts with a space, to follow the text before it,
-     * and is empty for every other class.
+     * The sentences a storage node write adds for an address another node
+     * holds (#2965) and for a second master (#4582). They start with a
+     * space, to follow the text before them, and are empty for every other class.
      *
      * @param string $class The class the operation belongs to.
      *
@@ -6592,7 +6641,8 @@ class OpenAPI extends FOGBase
         return ' ' . _('An `ip` that another storage node already uses '
             . '(compared without case or surrounding spaces) answers '
             . '`resource.duplicate`, with `ip` in `errors`. A node keeps '
-            . 'its own address on update.');
+            . 'its own address on update.')
+            . ' ' . _('A write that gives a storage group a second enabled master node answers `request.conflict`.');
     }
     /**
      * The sentence a storage node write adds for an image store that a node of
@@ -7954,7 +8004,18 @@ class OpenAPI extends FOGBase
                                                                 'properties' => [
                                                                     'web' => ['type' => 'string'],
                                                                     'pin' => ['type' => 'string'],
-                                                                    'protocol' => ['type' => 'string']
+                                                                    'protocol' => ['type' => 'string'],
+                                                                    'fogmac' => [
+                                                                        'type' => 'string',
+                                                                        'description' => _('The MAC address by '
+                                                                            . 'which WinPE asks for the task of '
+                                                                            . 'this host.')
+                                                                    ],
+                                                                    'fogtaskid' => [
+                                                                        'type' => 'string',
+                                                                        'description' => _('The ID of the task '
+                                                                            . 'that WinPE runs.')
+                                                                    ]
                                                                 ]
                                                             ]
                                                         ]
@@ -8284,9 +8345,19 @@ class OpenAPI extends FOGBase
                     '',
                     'agentenrollments',
                     _('Pending agent enrollments'),
-                    _('The enrollments of the hosts in the caller\'s sites, and '
-                        . 'those with no host, that still wait for a decision, '
-                        . 'without the CSR. What the Pending Agents page reads.'),
+                    _('The enrollments of the hosts in the caller\'s sites that '
+                        . 'still wait for a decision, without the CSR. One with '
+                        . 'no host is listed when a host in those sites, and no '
+                        . 'host outside them, has one of its MAC addresses. A '
+                        . 'caller with no site limit gets all of them. An '
+                        . 'identity that is much larger than an agent sends '
+                        . 'is cut to the fields that name the machine. A usual '
+                        . 'one is cut too when the identities before it fill '
+                        . 'the size limit of the list. When many are cut, the '
+                        . 'last of them have no MAC addresses. '
+                        . 'Nothing in a row says '
+                        . 'that its identity is cut. What the Pending Agents '
+                        . 'page reads.'),
                     $json(
                         [
                             'type' => 'object',
@@ -9288,14 +9359,15 @@ class OpenAPI extends FOGBase
                     _('approve signs the CSR, binds the certificate to the '
                         . 'host and takes the host out of pending; deny '
                         . 'records the refusal. Either way the agent learns '
-                        . 'the outcome on its next poll. Audited as '
+                        . 'the outcome on its next poll. An enrollment with no '
+                        . 'host needs hostID to be approved. Audited as '
                         . 'agent.enroll.'),
                     [
                         '200' => ['description' => _('Decided.')],
                         '404' => ['description' => _('No such enrollment, or no such action.')],
                         '503' => ['description' => _('The signer is unavailable; nothing changed.')]
                     ] + self::_conflictResponse(
-                        _('The enrollment is no longer pending.')
+                        _('The enrollment is no longer pending, it has no host, or hostID cannot be selected for it.')
                     ),
                     [
                         self::_idParameter(),
@@ -9305,6 +9377,20 @@ class OpenAPI extends FOGBase
                             'required' => true,
                             'schema' => ['type' => 'string', 'enum' => ['approve', 'deny']]
                         ]
+                    ],
+                    [
+                        'required' => false,
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'properties' => [
+                                'hostID' => [
+                                    'type' => 'integer',
+                                    'description' => _('For approve: the host of an enrollment that has none because '
+                                        . 'its MAC addresses belong to several hosts. It must be one of these hosts, '
+                                        . 'or the one host that matches now. deny ignores it.')
+                                ]
+                            ]
+                        ]]]
                     ]
                 )
             ],
@@ -10275,7 +10361,7 @@ class OpenAPI extends FOGBase
                 'post' => self::_pluginInstallOp()
             ]
         ] + self::_webhookPaths() + self::_imageTransferPaths() + self::_snapinTransferPaths()
-            + self::_storagePoolPaths() + self::_printerCatalogPaths();
+            + self::_storagePoolPaths() + self::_imageStorePaths() + self::_printerCatalogPaths();
     }
 
     /**
@@ -10334,9 +10420,17 @@ class OpenAPI extends FOGBase
                     _('FOG signs in to the node and checks the folder. The folder must be there, and the storage account '
                         . 'must own it. FOG reads the filesystem UUID itself. The new pool is on, and it is not the default, '
                         . 'except the folder of the node when the node has no default. Run the FOG installer on the node '
-                        . 'to export the folder. Needs full access: a user, and the scopes of a token, that hold `*`.'),
+                        . 'to export the folder. When the folder is part of an image store that FOG knows, FOG attaches it to that store at once. '
+                        . 'Needs full access: a user, and the scopes of a token, that hold `*`.'),
                     [
-                        '201' => ['description' => _('The new pool.'), 'content' => $json($pool)]
+                        '201' => [
+                            'description' => _('The new pool.'),
+                            'content' => $json(array_replace_recursive($pool, ['properties' => ['notice' => [
+                                'type' => 'string',
+                                'nullable' => true,
+                                'description' => _('Whether FOG attached the folder to an image store, or why not. Null when no other folder of that store is known.')
+                            ]]]))
+                        ]
                     ] + self::_errorResponse(
                         '400',
                         _('`storage_pool.invalid`: the body has an unknown key or a bad value, or this folder can never be a pool.')
@@ -10387,7 +10481,8 @@ class OpenAPI extends FOGBase
                     'storagepoolupdate',
                     _('Change a storage pool'),
                     _('Changes the minimum, the switch or the default. All the changes are saved, or none. '
-                        . 'Send at least one key. Needs storagenode.edit.'),
+                        . 'Send at least one key. Needs storagenode.edit. When the folder is part of an image store, the minimum goes to each '
+                        . 'pool of that store. Then a caller who cannot see each storage node of the store gets a 403 for another minimum.'),
                     [
                         '200' => [
                             'description' => _('The changed pool.'),
@@ -10436,6 +10531,114 @@ class OpenAPI extends FOGBase
                             . 'Nothing changed.')
                     ),
                     [$id, $poolID]
+                )
+            ]
+        ];
+    }
+
+    /**
+     * The image stores (#4248).
+     *
+     * @return array
+     */
+    private static function _imageStorePaths()
+    {
+        $json = static function (array $schema) {
+            return ['application/json' => ['schema' => $schema]];
+        };
+        $store = [
+            'type' => 'object',
+            'properties' => [
+                'id' => ['type' => 'integer'],
+                'name' => [
+                    'type' => 'string',
+                    'description' => _('The name that a person set. Without one it is the storage node and the path of the first folder in `folders`.')
+                ],
+                'named' => [
+                    'type' => 'boolean',
+                    'description' => _('True when a person set the name.')
+                ],
+                'minFree' => [
+                    'type' => 'integer',
+                    'format' => 'int64',
+                    'minimum' => 0,
+                    'description' => _('The minimum of free bytes, 0 for none. Each storage pool of the store has it.')
+                ],
+                'folders' => [
+                    'type' => 'array',
+                    'description' => _('The folders that lead to the store, of the storage nodes that the caller can see.'),
+                    'items' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'nodeID' => ['type' => 'integer'],
+                            'nodeName' => ['type' => 'string'],
+                            'nodeEnabled' => ['type' => 'boolean'],
+                            'path' => ['type' => 'string']
+                        ]
+                    ]
+                ]
+            ]
+        ];
+        $row = ['200' => ['description' => _('The image store.'), 'content' => $json($store)]];
+        $noStore = self::_errorResponse('404', _('`image_store.not_found`: no such image store.'));
+        $id = self::_idParameter();
+        return [
+            '/imagestore' => [
+                'get' => self::_op(
+                    '',
+                    'imagestores',
+                    _('List the image stores'),
+                    _('An image store is one set of image files. Folders of several storage nodes, such as a share of a NAS, can lead to one store. '
+                        . 'FOG finds the stores itself. The list has the stores that a storage node of the caller leads to. Needs storagenode.view.'),
+                    [
+                        '200' => [
+                            'description' => _('The image stores, in the order of their names.'),
+                            'content' => $json([
+                                'type' => 'object',
+                                'properties' => ['stores' => ['type' => 'array', 'items' => $store]]
+                            ])
+                        ]
+                    ]
+                )
+            ],
+            '/imagestore/{id}' => [
+                'get' => self::_op(
+                    '',
+                    'imagestore',
+                    _('Read an image store'),
+                    _('Needs storagenode.view.'),
+                    $row + $noStore,
+                    [$id]
+                ),
+                'patch' => self::_op(
+                    '',
+                    'imagestorerename',
+                    _('Change an image store'),
+                    _('Changes the name, the minimum of free space, or both. All the changes are saved, or none. Send at least one key. '
+                        . 'The name is only a label, and every user sees it. Needs storagenode.view and storagenode.edit. '
+                        . 'A caller who cannot see each storage node of the store gets a 403 for another minimum.'),
+                    $row + self::_errorResponse(
+                        '400',
+                        _('`image_store.invalid`: the body is empty, or has an unknown key or a bad value, '
+                            . 'or no folder of the store is a storage pool, so FOG cannot keep a minimum. Nothing changed.')
+                    ) + $noStore,
+                    [$id],
+                    [
+                        'required' => true,
+                        'content' => $json([
+                            'type' => 'object',
+                            'properties' => [
+                                'name' => [
+                                    'type' => 'string',
+                                    'maxLength' => ImageStores::NAME_LENGTH,
+                                    'description' => _('One line of text, with no emoji. FOG removes the spaces around it. '
+                                        . 'An empty text, or the automatic name, brings the automatic name back.'),
+                                    'example' => 'Main NAS'
+                                ],
+                                'minFree' => $store['properties']['minFree']
+                            ]
+                        ])
+                    ]
                 )
             ]
         ];

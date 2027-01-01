@@ -16,6 +16,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGPage;
+use FOG\Base\SmbiosIdentity;
 use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\Image;
@@ -553,10 +554,13 @@ final class RemoteApply extends FOGBase
         $sourceSerial = (string)($remoteInventory[$fields['iSysserial']] ?? '');
         $localUuid = (string)($inventory['iSystemUUID'] ?? '');
         $localSerial = (string)($inventory['iSysserial'] ?? '');
+        // Either server can hold the HTML-escaped form of an earlier version
+        // (#4546), and same() escapes only its second value (#4567).
+        $sameSerial = SmbiosIdentity::same($sourceSerial, $localSerial) || SmbiosIdentity::same($localSerial, $sourceSerial);
         return [[
             'source' => ['name' => $sourceName, 'macs' => array_keys($sourceMacs), 'uuid' => $sourceUuid, 'serial' => $sourceSerial],
             'local' => ['name' => $localName, 'macs' => array_keys($localMacs), 'uuid' => $localUuid, 'serial' => $localSerial],
-            'warning' => strcasecmp(trim($sourceUuid), trim($localUuid)) !== 0 || trim($sourceSerial) !== trim($localSerial),
+            'warning' => strcasecmp(trim($sourceUuid), trim($localUuid)) !== 0 || !$sameSerial,
         ], $shared];
     }
 
@@ -811,6 +815,10 @@ final class RemoteApply extends FOGBase
             $needed[] = 'host.edit';
             $needed[] = 'snapin.view';
         }
+        if (!empty($config['printerAssignments'])) {
+            $needed[] = 'host.edit';
+            $needed[] = 'printer.view';
+        }
         if (!empty($config['hostSettings'])) {
             $needed[] = 'host.edit';
         }
@@ -823,7 +831,7 @@ final class RemoteApply extends FOGBase
             if ($audit ? Authorization::refuses($permission) : !Authorization::can($permission)) {
                 throw new \RuntimeException(_('You do not have permission to apply these records.'), 403);
             }
-            if ($config['site'] > 0 && !in_array($permission, ['remoteserver.edit', 'image.view', 'snapin.view'], true)) {
+            if ($config['site'] > 0 && !in_array($permission, ['remoteserver.edit', 'image.view', 'snapin.view', 'printer.view'], true)) {
                 if ($audit) {
                     Site::assertCanManage([$config['site']], $permission);
                 } elseif (!Site::mayManage($config['site'])) {
@@ -1432,6 +1440,8 @@ final class RemoteApply extends FOGBase
         } catch (\PDOException $error) {
             throw $error;
         } catch (\RuntimeException $error) {
+            // The storage pool cannot be used now. The caller assigns nothing
+            // and reports the image as waiting; the next apply asks again.
             return false;
         }
         return true;
@@ -1697,8 +1707,8 @@ final class RemoteApply extends FOGBase
     private static function markMissing(string $server, array $export, array &$summary, bool $observations = false): int
     {
         $bindings = self::query(
-            'SELECT raoType,raoSourceID,raoLocalID,raoMissing FROM remoteApplyObjects WHERE raoServerID = ? AND raoType <> ?',
-            [$server, RemoteHostSnapinApply::MEMORY]
+            'SELECT raoType,raoSourceID,raoLocalID,raoMissing FROM remoteApplyObjects WHERE raoServerID = ? AND raoType NOT IN (?, ?)',
+            [$server, RemoteHostSnapinApply::MEMORY, RemoteHostPrinterApply::MEMORY]
         )->fetchAll(\PDO::FETCH_ASSOC);
         $changed = 0;
         foreach ($bindings as $old) {

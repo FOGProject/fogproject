@@ -70,7 +70,7 @@ is "$(p --auto-update)" "A=on N=" "bare --auto-update means: follow the tracked 
 is "$(p --auto-update=beta)" "A=beta N=" "--auto-update=beta"
 is "$(p --auto-update=staging)" "A=patches N=" "a retired spelling folds to patches"
 is "$(p --no-auto-update)" "A= N=1" "--no-auto-update"
-is "$(pe --auto-update=rc)" "3" "rc is not an allowed auto-update channel"
+is "$(p --auto-update=rc)" "A=rc N=" "--auto-update=rc (#4491)"
 is "$(pe --auto-update=bogus)" "3" "an unknown channel is refused"
 
 echo "== resolveAutoUpdate =="
@@ -85,8 +85,25 @@ PATH="$WORK/bin:$PATH"
   resolveAutoUpdate >/dev/null; [[ $FOG_auto_update == patches ]] ) \
     && ok "bare --auto-update takes the tracked channel" || bad "bare --auto-update did not take the tracked channel"
 ( sAutoUpdate=on sNoAutoUpdate="" FOG_update_channel=rc FOG_auto_update=""
-  resolveAutoUpdate >/dev/null; [[ $? -eq 3 && -z $FOG_auto_update ]] ) \
-    && ok "bare --auto-update on the rc channel is refused" || bad "rc tracked channel was accepted"
+  resolveAutoUpdate >/dev/null; [[ $FOG_auto_update == rc ]] ) \
+    && ok "bare --auto-update follows the rc channel" || bad "rc tracked channel was refused"
+( sAutoUpdate="" sNoAutoUpdate="" sFOG_update_channel=patches recordedUpdateChannel=staging FOG_auto_update=stable
+  resolveAutoUpdate >/dev/null; [[ $FOG_auto_update == stable ]] ) \
+    && ok "--channel with the recorded channel keeps the channel of the timer" || bad "the timer lost its own channel"
+lines=$(sed -n '/^recordedUpdateChannel=/,/^resolveAutoUpdate/p' "$INSTALLER")
+( FOG_update_channel=beta sFOG_update_channel=rc sAutoUpdate="" sNoAutoUpdate="" FOG_auto_update=beta
+  eval "$lines" >/dev/null; [[ $FOG_auto_update == rc && $FOG_update_channel == rc ]] ) \
+    && ok "installfog.sh reads the recorded channel before it changes it" || bad "installfog.sh lost the recorded channel"
+( sAutoUpdate="" sNoAutoUpdate="" sFOG_update_channel=rc recordedUpdateChannel=beta FOG_auto_update=beta
+  out=$(resolveAutoUpdate); resolveAutoUpdate >/dev/null
+  [[ $FOG_auto_update == rc && $out == *"follow the rc channel"* ]] ) \
+    && ok "--channel moves the unattended updates with it (#4491)" || bad "the timer kept the old channel"
+( sAutoUpdate="" sNoAutoUpdate="" sFOG_update_channel=rc FOG_auto_update=""
+  resolveAutoUpdate >/dev/null; [[ -z $FOG_auto_update ]] ) \
+    && ok "--channel does not turn unattended updates on" || bad "--channel turned unattended updates on"
+( sAutoUpdate=stable sNoAutoUpdate="" sFOG_update_channel=rc FOG_auto_update=beta
+  resolveAutoUpdate >/dev/null; [[ $FOG_auto_update == stable ]] ) \
+    && ok "a named --auto-update channel wins over --channel" || bad "--channel replaced the named channel"
 ( sAutoUpdate="" sNoAutoUpdate=1 FOG_auto_update=stable
   resolveAutoUpdate >/dev/null; [[ -z $FOG_auto_update ]] ) \
     && ok "--no-auto-update clears the setting" || bad "--no-auto-update left the setting"
@@ -115,7 +132,7 @@ echo "== rendering =="
 
 is "$(renderUpdateConf stable latest 1 | grep -v '^#')" $'channel=stable\nfos_channel=latest\nenabled=1' "update.conf holds exactly channel, fos_channel, enabled"
 is "$(renderUpdateConf beta "" 1 | grep '^fos_channel')" "fos_channel=release" "an empty FOS channel means release"
-for c in rc dev "stable;reboot" "" "stable
+for c in dev "stable;reboot" "" "stable
 enabled=1"; do
     renderUpdateConf "$c" release 1 >/dev/null 2>&1 && bad "channel '$c' was accepted" || ok "channel '$(echo "$c" | head -c 20 | tr '\n' ' ')' refused"
 done
@@ -222,7 +239,9 @@ load() { ( eval "$body"; loadUpdateConf "$WORK/update.conf" "$(id -u)" >/dev/nul
 conf "channel=stable" "fos_channel=latest" "enabled=1"
 is "$(load)" "0 [stable] [latest] [1]" "a valid update.conf loads"
 conf "channel=rc" "enabled=1"
-[[ $(load) == 1* ]] && ok "a channel outside the allowlist is refused" || bad "rc accepted from update.conf"
+is "$(load)" "0 [rc] [] [1]" "the rc channel loads (#4491)"
+conf "channel=dev" "enabled=1"
+[[ $(load) == 1* ]] && ok "a channel outside the allowlist is refused" || bad "dev accepted from update.conf"
 conf "channel=stable" "enabled=1" 'extra=$(touch x)'
 [[ $(load) == 1* ]] && ok "an unknown key is refused" || bad "unknown key accepted"
 conf "channel=stable" "enabled=1" 'fos_channel=$(id)'
@@ -246,6 +265,68 @@ is "$(atc 0)" "0" "no active task: the run proceeds"
 is "$(atc 3)" "3" "active tasks are counted"
 atc fail >/dev/null 2>&1 && bad "a database failure counted as zero tasks" || ok "an unanswerable database is not read as zero tasks"
 grep -q "skipped" <(sed -n '/^if \[\[ -n \$unattended \]\]; then$/,/^fi$/p' "$UPDATER") && ok "updatefog.sh skips on active tasks" || bad "no skip path"
+
+# A storage node asks the views first. This client signs in only SQL_USER with
+# the password in MYSQL_PWD, wants the option NEED_OPT when that is set, knows
+# three queries, and answers by the database, its last argument: ANSWERS holds
+# "database=count", "database.host=" and "database.root=" words.
+cat > "$WORK/bin/nodesql" <<'SQL'
+#!/bin/sh
+user="" query="" opt="" db=""
+for a in "$@"; do
+    case $a in
+        --user=*) user=${a#--user=} ;;
+        --execute=*) query=${a#--execute=} ;;
+        --ssl-mode=* | --skip-ssl) opt=$a ;;
+        -p* | --password*) echo "password-on-the-command-line" >> "$ASKED"; exit 1 ;;
+        -*) ;;
+        *) db=$a ;;
+    esac
+done
+[ "$MYSQL_PWD" = p ] && [ "$user" = "$SQL_USER" ] || exit 1
+if [ -n "$NEED_OPT" ] && [ "$opt" != "$NEED_OPT" ]; then
+    [ "$query" = "SELECT 1" ] || echo "refused:$db" >> "$ASKED"
+    exit 1
+fi
+[ "$query" = "SELECT 1" ] && exit 0
+case $query in
+    "SELECT COUNT(*) FROM tasks WHERE taskStateID IN (0,1,2,3)") key=$db ;;
+    "SELECT settingValue FROM globalSettings WHERE settingKey='FOG_WEB_HOST'") key=$db.host ;;
+    "SELECT settingValue FROM globalSettings WHERE settingKey='FOG_WEB_ROOT'") key=$db.root ;;
+    *) echo "unknown-query" >> "$ASKED"; exit 1 ;;
+esac
+echo "$db${opt:+:$opt}" >> "$ASKED"
+for pair in $ANSWERS; do
+    [ "${pair%%=*}" = "$key" ] && { echo "${pair#*=}"; exit 0; }
+done
+exit 1
+SQL
+chmod +x "$WORK/bin/nodesql"
+# The real TLS detection of the installer.
+tlsfn=$(sed -n '/^detectMysqlSslOption() {$/,/^}$/p' "$FUNCS")
+[[ -n $tlsfn ]] || bad "could not extract detectMysqlSslOption"
+# $1: DB_user, $2: DB_name, $3: the answers, $4: the option the server wants,
+# $5: mysqlsslopt at the start. Prints "status count|databases asked".
+ask() {
+    : > "$WORK/asked"
+    ( eval "$body"; eval "$tlsfn"
+      sqlclient="$WORK/bin/nodesql" DB_user="$1" DB_name="$2" DB_password=p error_log="$WORK/log" mysqlsslopt="$5"
+      export ASKED="$WORK/asked" ANSWERS="$3" SQL_USER="$1" NEED_OPT="$4"
+      n=$(activeTaskCount); echo "$? $n|$(paste -sd ' ' "$ASKED")" )
+}
+is "$(ask fogstorage fog "fog_node=2 fog=5")" "0 2|fog_node" "a node asks fog_node first"
+is "$(ask fogstorage fog "fog=5")" "0 5|fog_node fog" "a node falls back to fog when fog_node fails"
+is "$(ask fogstorage fog "")" "1 |fog_node fog fog_node:--ssl-mode=DISABLED fog:--ssl-mode=DISABLED" "a node with no database that answers fails, with the TLS option too"
+is "$(ask fogstorage fog "fog_node=x fog=5")" "1 |fog_node" "an answer that is not a number is a failure"
+is "$(ask fogmaster fog "fog_node=2 fog=5")" "0 5|fog" "a normal server asks fog"
+is "$(ask fogmaster fog "fog_node=2")" "1 |fog fog:--ssl-mode=DISABLED" "and never asks fog_node"
+is "$(ask fogstorage imaging "imaging_node=4 fog_node=2")" "0 4|imaging_node" "a node with its own DB_name"
+is "$(ask fogstorage "" "fog_node=2")" "0 2|fog_node" "no DB_name means fog"
+is "$(ask fogstorage fog "fog_node=2" --skip-ssl)" "0 2|refused:fog_node refused:fog fog_node:--skip-ssl" "a server without TLS is asked again with the option that works"
+is "$(ask fogstorage fog "fog_node=2" --ssl-mode=DISABLED)" "0 2|refused:fog_node refused:fog fog_node:--ssl-mode=DISABLED" "also with the MySQL spelling"
+is "$(ask fogmaster fog "fog=1" --skip-ssl --skip-ssl)" "0 1|fog:--skip-ssl" "an option that is set already is used from the start"
+is "$(ask fogstorage fog "" --skip-ssl)" "1 |refused:fog_node refused:fog fog_node:--skip-ssl fog:--skip-ssl" "no answer with the option either fails"
+is "$(ask fogstorage fog "fog_node=2" --nope)" "1 |refused:fog_node refused:fog" "no option that connects fails"
 
 mkdir -p "$WORK/checkout/packages/web/src/Base"
 echo "define('FOG_VERSION', '9.9.9');" > "$WORK/checkout/packages/web/src/Base/System.php"
@@ -437,6 +518,19 @@ is "$(field result) $(field last_success_ended) $(field last_success_version)" "
 is "$(tail -n 2 "$ulog")" " * 2 imaging task(s) active; skipping this run.
 Result: skipped (2 imaging task(s) active)." "the log is replaced, and says why the run was skipped"
 
+# A run that the lock refuses ends before the configuration is loaded.
+cp "$co/lib/common/installlock.sh" "$WORK/installlock.saved"
+echo 'takeInstallLock() { echo " * Another run is busy."; return 1; }' > "$co/lib/common/installlock.sh"
+is "$(e2e)" "0" "a run that the lock refuses exits 0"
+is "$(field result) $(field channel)" "skipped patches" "its status names the channel of update.conf"
+conf "channel=patches" "enabled=9"
+is "$(e2e) $(field result) [$(field channel)]" "0 skipped []" "an update.conf that does not load leaves the channel empty"
+is "$(sed 's/started .*/started/' "$ulog")" " * Unattended update started
+ * Another run is busy.
+Result: skipped (another FOG installation or update is running)." "and adds no line to the log"
+conf "channel=patches" "fos_channel=release" "enabled=1"
+cp "$WORK/installlock.saved" "$co/lib/common/installlock.sh"
+
 conf "channel=patches" "enabled=9"
 is "$(e2e)" "1" "a refused update.conf fails the run"
 is "$(sed -n 2p "$ulog")" " * $WORK/update.conf: enabled must be 0 or 1." "the log says what was refused"
@@ -528,6 +622,24 @@ is "$(nn 'version=1.9.1')" "0" "a branch that only reads as a release compares w
 is "$(nn 'version=1.9.1 sfoschannel=release')" "1" "unless the release channel is chosen"
 git -C "$WORK/nn" checkout -q -B master
 is "$(nn 'version=1.9.1')" "1" "master is a release"
+
+# A storage node gets these two files from the main server, with no tag.
+files() { echo x > "$WORK/web/service/ipxe/bzImage"; echo x > "$WORK/web/service/ipxe/init.xz"; }
+untagged() { reset_nn; files; rm -f "$WORK/web/service/ipxe/"*.tag; }
+untagged
+is "$(nn 'FOG_install_type=S')" "0" "node: a file from the main server is current"
+is "$(nn 'FOG_install_type=s')" "0" "node: also with a small s"
+is "$(nn 'FOG_install_type=N')" "1" "server: a file with no tag installs"
+is "$(nn 'FOG_install_type=S; command() { [[ $2 == attr ]] && return 1; builtin command "$@"; }; attr() { return 127; }')" "1" "node: without the attr command it installs"
+: > "$WORK/web/service/ipxe/init.xz"
+is "$(nn 'FOG_install_type=S')" "1" "node: an empty file installs"
+rm -f "$WORK/web/service/ipxe/init.xz"
+is "$(nn 'FOG_install_type=S')" "1" "node: a missing file installs"
+reset_nn
+files
+stamp 20261101
+is "$(nn 'FOG_install_type=S')" "1" "node: a tag that differs still installs"
+rm -f "$WORK/web/service/ipxe/bzImage" "$WORK/web/service/ipxe/init.xz"
 
 echo "== the record of a finished install =="
 
@@ -645,7 +757,7 @@ byHand() {
 }
 byHand 2
 grep -qxF "$warnCount" "$WORK/e2e.out" && ok "active tasks are named, also with --yes" || bad "no warning: $(cat "$WORK/e2e.out")"
-[[ $rc -eq 0 && -e $WORK/installer-ran ]] && ok "and the update runs, also with nothing new" || bad "the update did not run ($rc)"
+[[ $rc -eq 0 && -e $WORK/installer-ran ]] && ok "and the update runs: .fogsettings has no channel, so --channel is new" || bad "the update did not run ($rc)"
 byHand fail
 grep -qxF "$warnRead" "$WORK/e2e.out" && ok "a count that cannot be read is said" || bad "no message: $(cat "$WORK/e2e.out")"
 [[ $rc -eq 0 && -e $WORK/installer-ran ]] && ok "and the update runs" || bad "the update did not run ($rc)"
@@ -662,6 +774,168 @@ askAt=$(grep -n 'Continue with this update? (Y/N)' "$UPDATER" | cut -d: -f1)
   writeUpdateLog failure "" "" )
 is "$(awk 'length > 300' "$WORK/e2e/big.txt" | wc -l) $(( $(stat -c %s "$WORK/e2e/big.txt") <= 262144 ))" "0 1" "a line has at most 300 characters, the file at most 256 KB"
 [[ $(tail -n 1 "$WORK/e2e/big.txt") == "Result: failure"* ]] && ok "the end is kept" || bad "the end was cut"
+
+echo "== a storage node, the whole script =="
+
+# A checkout with no version cannot be compared, so the node waits.
+is "$( eval "$body"; mainServerVersion() { echo 1.0.0; }; FOG_git_path="$WORK/none" webdirdest="" error_log="$WORK/log"
+    nodeMustWait >/dev/null; echo "$? $updateResult|$updateDetail" )" \
+    "0 skipped|could not compare with the version of the main server" "a version that cannot be compared waits"
+
+# $1: the version of the node, $2: of the main server. Prints "wait" or "go".
+mustWait() {
+    mkdir -p "$WORK/cmp/packages/web/src/Base"
+    echo "define('FOG_VERSION', '$1');" > "$WORK/cmp/packages/web/src/Base/System.php"
+    ( eval "$body"; mainServerVersion() { echo "$theirs"; }; theirs="$2" FOG_git_path="$WORK/cmp" error_log="$WORK/log"
+      if nodeMustWait > "$WORK/cmp/said"; then echo wait; else echo go; fi )
+}
+is "$(mustWait 1.8.1.1299 1.8.1)" "go" "a main server with no build count is the same release"
+is "$(mustWait 1.8.2.5 1.8.1)" "wait" "but an older release than 1.8.2.5"
+grep -qF "which is older than 1.8.2.5." "$WORK/cmp/said" && ok "and the message names the whole version" || bad "message: $(cat "$WORK/cmp/said")"
+is "$(mustWait 1.9.0-beta.5 1.8.1)" "wait" "and than a beta of a later release"
+is "$(mustWait 1.8.1.5 1.8.1.2)" "wait" "a main server with a build count compares in full"
+is "$(mustWait 1.8.1.5 1.8.1.5)" "go" "and the same build goes on"
+
+# curl logs each question to the main server, and answers FAKE_MAIN.
+mkdir -p "$WORK/nodestubs"
+cp "$WORK/stubs/attr" "$WORK/nodestubs/attr"
+cat > "$WORK/nodestubs/curl" <<SH
+#!/bin/sh
+for url; do :; done
+case \$url in
+    *getversion.php)
+        echo "\$*" >> "$WORK/asked-main"
+        # FAKE_HTTPS: a curl exit status, or the body that https answers.
+        case \$url in
+            https:*)
+                case \$FAKE_HTTPS in
+                    "") ;;
+                    [0-9] | [0-9][0-9]) exit "\$FAKE_HTTPS" ;;
+                    *) printf '%s' "\$FAKE_HTTPS"; exit 0 ;;
+                esac
+                ;;
+        esac
+        [ "\$FAKE_MAIN" = fail ] && exit 22
+        printf '%s' "\$FAKE_MAIN"
+        exit 0
+        ;;
+esac
+printf '{"tag_name":"%s"}\n' "\$FAKE_FOS"
+SH
+chmod +x "$WORK/nodestubs/curl"
+# The real generator counts commits. A server's checkout has no hooks, so only
+# a run of it brings version.php up to date.
+mkdir -p "$origin/.githooks/lib"
+cat > "$origin/.githooks/lib/write-version-file.sh" <<'SH'
+#!/bin/sh
+mkdir -p packages/web/commons && cp packages/web/src/Base/System.php packages/web/commons/version.php
+SH
+chmod +x "$origin/.githooks/lib/write-version-file.sh"
+printf 'packages/web/commons/version.php\n' >> "$origin/.gitignore"
+nodestub="cp ../packages/web/src/Base/System.php $WORK/web/commons/version.php
+$stub"
+echo 0 > "$WORK/installer-exit"
+echo "define('FOG_VERSION', '1.8.1.5');" > "$WORK/web/commons/version.php"
+mkdir -p "$co/packages/web/commons"
+echo "define('FOG_VERSION', '1.8.1.5');" > "$co/packages/web/commons/version.php"
+
+# A main server never asks, and names the version of its checkout.
+rm -f "$WORK/asked-main"
+release 1.8.1.6 "$nodestub"
+echo "define('FOG_VERSION', '7.7.7');" > "$WORK/web/commons/version.php"
+rc=$(PATH="$WORK/nodestubs:$PATH" FAKE_MAIN=1.0.0 FAKE_FOS=20261201 e2e)
+is "$rc $(field result) $(cat "$WORK/asked-main" 2>/dev/null)" "0 success " "a main server does not ask for a version"
+is "$(field version_before)" "1.8.1.5" "nor take the version from the web tree"
+
+printf "FOG_install_type='S'\nDB_user='fogstorage'\nDB_password='p'\nsqlclient='%s/bin/nodesql'\n" "$WORK" >> "$fogdir/.fogsettings"
+host="fog_node.host=main.example" root="fog_node.root=/fog/"
+# $1: the main server's answer, $2: its FOG_WEB_HOST, $3: FAKE_HTTPS. $tasks is
+# the number of active tasks.
+tasks=0
+nodeNight() {
+    rm -f "$WORK/installer-ran" "$WORK/asked-main" "$WORK/asked"
+    printf '"20261201"\n' > "$WORK/tag-next"
+    rc=$(PATH="$WORK/nodestubs:$PATH" FAKE_FOS=20261201 FAKE_MAIN="$1" FAKE_HTTPS="$3" ASKED="$WORK/asked" \
+        SQL_USER=fogstorage NEED_OPT="" ANSWERS="fog_node=$tasks fog_node.host=${2:-main.example} $root" e2e)
+    ran=no
+    [[ -e $WORK/installer-ran ]] && ran=yes
+}
+asked() { sed 's/.* //' "$WORK/asked-main" 2>/dev/null | paste -sd ' '; }
+
+release 1.8.2 "$nodestub"
+nodeNight 1.8.1.6
+is "$rc $ran" "0 no" "node, main older: nothing is installed"
+is "$(field result)|$(field detail)" "skipped|the main server runs an older version" "and the status says why"
+is "$(field version_before) $(field version_after)" "1.8.1.6 1.8.1.6" "with the installed version, not the checkout"
+grep -qxF " * The main FOG server runs 1.8.1.6, which is older than 1.8.2. This storage node updates after it." "$ulog" \
+    && ok "the update log names both versions" || bad "no line in the update log: $(cat "$ulog")"
+is "$(asked)" "https://main.example/fog/service/getversion.php" "it asks the main server over https"
+opts=$(cat "$WORK/asked-main")
+[[ $opts == "-q "*" -k "*"--noproxy * --connect-timeout 1 --max-time 1 "* ]] \
+    && ok "with the node's TLS way and the curl limits" || bad "curl options: $opts"
+tasks=2
+nodeNight 1.8.2
+tasks=0
+is "$ran $(field result) $(field version_before) $(field version_after)" "no skipped 1.8.1.6 1.8.1.6" \
+    "the next night with a task names the installed version, not the checkout"
+nodeNight 1.8.2
+is "$rc $ran $(field result)" "0 yes success" "node, main same, the next night: it installs"
+is "$(field version_before) $(field version_after)" "1.8.1.6 1.8.2" "and the status names both installed versions"
+is "$(tail -n 1 "$ulog")" "Result: success. FOG 1.8.1.6 -> 1.8.2." "as the last line of the update log does"
+grep -qxF " * Channel patches (dev-branch), installed version 1.8.1.6" "$ulog" \
+    && ok "and the line before the update" || bad "installed version in the log: $(cat "$ulog")"
+release 1.8.3.1 "$nodestub"
+nodeNight 1.8.4
+is "$rc $ran $(field result)" "0 yes success" "node, main newer: it installs"
+# Nothing new: the main server is not asked, and version.php is written again
+# before the FOS release is chosen from the version.
+for answer in fail 1.0.0; do
+    echo "define('FOG_VERSION', '0.0.1');" > "$co/packages/web/commons/version.php"
+    nodeNight "$answer"
+    is "$ran $(field result)|$(field detail)|$(asked)" "no success|already up to date|" "node with nothing new, main '$answer': up to date"
+    is "$(field version_after)" "1.8.3.1" "with the version of the checkout written again"
+done
+release 1.8.5 "$nodestub"
+for answer in fail "" "<html>301</html>" "1.8.5 x" "1234567890.1234567890.1234567890.12345678"; do
+    nodeNight "$answer"
+    is "$rc $ran $(field result)|$(field detail)|$(field version_after)" "0 no skipped|could not read the version of the main server|1.8.3.1" \
+        "node, main answers '$answer': it waits"
+done
+grep -qxF " * Could not read the version of the main FOG server; skipping this run." "$ulog" \
+    && ok "the update log says so" || bad "no line in the update log: $(cat "$ulog")"
+for bad in NULL 'a/b' 'u@evil'; do
+    nodeNight 1.8.5 "$bad"
+    is "$ran|$(field detail)|$(asked)" "no|could not read the version of the main server|" "node, FOG_WEB_HOST '$bad' is not asked"
+done
+nodeNight 1.8.1 fd00::5
+is "$(asked)" "https://[fd00::5]/fog/service/getversion.php" "an IPv6 host is put in brackets"
+root="fog_node.root=/"
+nodeNight 1.8.1
+is "$(asked)" "https://main.example/service/getversion.php" "a web root of / adds no folder"
+root="fog_node.root=/fog/"
+both() { echo "https://$1/fog/service/getversion.php http://$1/fog/service/getversion.php"; }
+older="no|the main server runs an older version"
+nodeNight 1.8.1 "" 7
+is "$(asked)|$ran|$(field detail)" "$(both main.example)|$older" "http is asked when https does not connect"
+nodeNight 1.8.1 main:8080 35
+is "$(asked)|$ran|$(field detail)" "$(both main:8080)|$older" "and when the port serves plain http only"
+nodeNight 1.8.1 "" 22
+is "$(asked)|$ran|$(field detail)" "$(both main.example)|$older" "and when https answers with an error"
+nodeNight 1.8.1 "" "<html>another program</html>"
+is "$(asked)|$ran|$(field detail)" "$(both main.example)|$older" "and when https answers something that is no version"
+nodeNight 1.8.1 "[fd00::5]:8080"
+is "$(asked)|$(field detail)" "https://[fd00::5]:8080/fog/service/getversion.php|the main server runs an older version" "an IPv6 host with a port is asked"
+release 1.9.0-beta.5 "$nodestub"
+nodeNight 1.9.0
+is "$ran $(field result)" "yes success" "node on 1.9.0-beta.5, main on 1.9.0: it installs"
+release 1.9.0 "$nodestub"
+nodeNight 1.9.0-beta.5
+is "$ran $(field result)|$(field detail)" "no skipped|the main server runs an older version" "node on 1.9.0, main on 1.9.0-beta.5: it waits"
+rm -f "$WORK/asked-main"
+( cd "$co/bin" && unset FOG_UPDATE_RELAUNCHED FOG_UPDATE_ORIGIN FOG_UPDATE_COPY \
+    && PATH="$WORK/nodestubs:$PATH" FAKE_MAIN=1.0.0 ASKED="$WORK/asked" SQL_USER=fogstorage NEED_OPT="" ANSWERS="fog_node=0 $host $root" \
+        fogprogramdir="$fogdir" TMPDIR="$WORK/e2etmp" bash updatefog.sh --yes --channel patches ) > "$WORK/e2e.out" 2>&1
+is "$? $(cat "$WORK/asked-main" 2>/dev/null)" "0 " "a run by hand on a node does not ask"
 
 # --unattended takes no other input.
 ret=$(cd "$WORK" && bash "$UPDATER" --unattended --channel beta 2>&1; echo "rc=$?")

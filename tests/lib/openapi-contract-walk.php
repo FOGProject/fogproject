@@ -620,6 +620,11 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
     if ('image' === $class) {
         $body['path'] = $name;
     }
+    // The template is a fixture node, and two nodes cannot have one replication
+    // address (ADR 0076).
+    if ('storagenode' === $class) {
+        $body['replicationIP'] = '198.51.100.200';
+    }
     if (array_key_exists('slug', $body)) {
         $body['slug'] = $name;
     }
@@ -987,6 +992,22 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
     yield from $walk('DELETE', '/storagenode/{id}/pools/{poolID}', "/storagenode/$poolNode/pools/$firstPool");
     yield from $walk('DELETE', '/storagenode/{id}/pools/{poolID}', "/storagenode/$poolNode/pools/$secondPool");
     yield from $walk('DELETE', '/storagenode/{id}/pools/{poolID}', "/storagenode/$poolNode/pools/$secondPool");
+    // The image stores (#4248): one with a folder of that node. A name, one that
+    // is not valid (400), and a store that is not there (404).
+    $pdo->exec("INSERT INTO `imageStores` (`istName`, `istStoreID`, `istCreatedTime`) VALUES ('', REPEAT('c', 32), NOW())");
+    $imageStore = (int)$pdo->lastInsertId();
+    $pdo->prepare(
+        'INSERT INTO `imageStorePlaces` (`ispNodeID`, `ispPath`, `ispPathDigest`, `ispStoreID`, `ispCheckedTime`, `ispAttachedStoreID`)'
+        . " VALUES (?, '/cfwstore', REPEAT('c', 64), REPEAT('c', 32), NOW(), ?)"
+    )->execute([$poolNode, $imageStore]);
+    yield from $walk('GET', '/imagestore', '/imagestore');
+    yield from $walk('GET', '/imagestore/{id}', "/imagestore/$imageStore");
+    yield from $walk('GET', '/imagestore/{id}', '/imagestore/999999');
+    yield from $walk('PATCH', '/imagestore/{id}', "/imagestore/$imageStore", ['name' => 'Main NAS']);
+    // No folder of it is a storage pool (400).
+    yield from $walk('PATCH', '/imagestore/{id}', "/imagestore/$imageStore", ['minFree' => 7]);
+    yield from $walk('PATCH', '/imagestore/{id}', "/imagestore/$imageStore", ['name' => 5]);
+    yield from $walk('PATCH', '/imagestore/{id}', '/imagestore/999999', ['name' => 'Main NAS']);
     yield from $walk('GET', '/webhook/{id}', "/webhook/$hook");
     yield from $walk('GET', '/webhook', '/webhook');
     yield from $walk('GET', '/webhook/{id}/deliveries', "/webhook/$hook/deliveries");

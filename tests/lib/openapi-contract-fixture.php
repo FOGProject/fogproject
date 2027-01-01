@@ -503,6 +503,9 @@ function cfxOverrides($table)
         ],
         'nfsGroupMembers' => [
             'ngmHostname' => $ip,
+            'ngmReplicationIP' => static function ($k) {
+                return '198.51.100.' . (10 + $k);
+            },
             'ngmMemberName' => static function ($k) {
                 return 'cfnode' . $k;
             },
@@ -608,6 +611,10 @@ function cfxOverrides($table)
             },
             // On or off (#3584); a filler number is refused with 400.
             'hwmShutdown' => static function ($k) {
+                return $k % 2;
+            },
+            // The same (#4477).
+            'hwmIpxeDriver' => static function ($k) {
                 return $k % 2;
             },
         ],

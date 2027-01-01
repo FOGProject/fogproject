@@ -81,6 +81,7 @@ class NodeReadSchema
         'imageGroupAssoc' => 'The groups an image belongs to',
         'storageNodePaths' => 'Node-local storage pools and configured defaults',
         'imageOnNode' => 'Per-node placement of images and active moves',
+        'imageStorePlaces' => 'Which folders are attached to one image store: a copy between two of them is skipped',
         'imageManifestFiles' => 'The manifest content.php serves and verify checks',
         'imageVerifications' => 'The verify rows of an image on a node',
         'imageCopyWaits' => 'The waits of the replicator: it reads a row before it reports a change',
@@ -141,6 +142,10 @@ class NodeReadSchema
         'regProfiles' => 'The registration profiles a network scope names (the boot menu hides the entry of one)',
         'hardwareModelImageAssoc' => 'The boot menu offers Deploy by Hardware Model only while a model has an enabled image',
         'hardwareModelFirmwareMinimums' => 'The boot menu refuses a WIM deploy to a model with a firmware minimum',
+        'hardwareModels' => 'The boot menu loads ipxe.efi first for a model that asks for it',
+        'hardwareModelRules' => 'The rules that find the model of a computer at its boot',
+        'hardwareManufacturers' => 'The manufacturer a model rule names',
+        'hardwareManufacturerAliases' => 'The other names of that manufacturer',
     ];
     /**
      * The columns returned as '', by table. SECRET_PATTERN adds to these.
@@ -161,12 +166,18 @@ class NodeReadSchema
             'hostADPass', 'hostADPassLegacy', 'hostProductKey', 'hostPubKey',
             'hostSecToken', 'hostSecTokenPrev', 'hostInfoKey'
         ],
+        // The ID in the file of a store. A node compares the attachments only.
+        'imageStorePlaces' => ['ispStoreID'],
         // The main server evaluates the report and its bound credential.
         'tasks' => ['taskFirmwareVerification'],
         // Not doFilePath and doFileGroups: a copy to a node asks where the
         // files of an entry are (#3834). Without the groups, an entry reads
         // as one of the lowest storage group, and its files are replaced.
         'deletedObjects' => ['doName', 'doDeletedBy'],
+        // Who and why: the match of a computer needs neither. Not
+        // hwmFirmwarePolicy: '' reads as "use the setting", which is looser.
+        'hardwareModels' => ['hwmDescription', 'hwmCreatedBy'],
+        'hardwareManufacturers' => ['hwfCreatedBy'],
     ];
     /**
      * A column SECRET_PATTERN matches that the node needs as it is, and why.
@@ -191,6 +202,7 @@ class NodeReadSchema
         'regProfiles.rpProductKey' => 'A flag: the profile asks for a product key, not a key',
         'pxeMenu.pxeHotKeyEnable' => 'A flag: the menu item has a hot key',
         'pxeMenu.pxeKeySequence' => 'The hot key of a menu item, not a secret',
+        'hardwareModelRules.hwrConditionsKey' => 'The hash of the conditions of a rule. It shows that a list got lost',
     ];
     /**
      * The keys of globalSettings a node sees. A key that holds a secret is
@@ -271,7 +283,7 @@ class NodeReadSchema
         'FOG_TFTP_FTP_PASSWORD' => 'The login of the boot file server. The main server writes the U-Boot files',
         'FOG_TFTP_FTP_USERNAME' => 'As FOG_TFTP_FTP_PASSWORD',
         'FOG_TFTP_ROOT_DIR' => 'As FOG_TFTP_FTP_PASSWORD',
-        'FOG_FIRMWARE_APPROVAL' => 'A node reads no model policy, so the setting alone could loosen it. Absent means required',
+        'FOG_FIRMWARE_APPROVAL' => 'Absent means required, the strict value. A model policy only tightens it',
         'FOG_FIRMWARE_WITH_DEPLOY' => 'Read when a task is created or edited, on the main server. A node does neither',
         'FOG_NFS_FTP_PASSWORD' => 'A stored login. StoredSecret names it to seal it, on the main server',
         'FOG_AD_DEFAULT_PASSWORD' => 'As FOG_NFS_FTP_PASSWORD',

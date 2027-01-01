@@ -510,14 +510,18 @@ $overrides = [
     // The same for the site scope pin (#2959): a generated id names no scope.
     'Host' => ['hardwareModelID' => '', 'siteScopeID' => ''],
     // The firmware policy is one of four values (ADR 0057); a filler is a 400.
-    // Shut down after deploy is on or off (#3584); a filler is a 400 too.
-    'HardwareModel' => ['firmwarePolicy' => '', 'shutdown' => 0],
+    // Shut down after deploy is on or off (#3584); a filler is a 400 too. The
+    // network driver of iPXE (#4477) is the same.
+    'HardwareModel' => ['firmwarePolicy' => '', 'shutdown' => 0, 'ipxeDriver' => 0],
     'Image' => ['engine' => 'partclone', 'wimCompress' => 'max', 'wimRecovery' => 0, 'wimFastStartupOff' => 0],
     'SoftwareAssociation' => ['state' => 'present'],
     'RegProfile' => ['mask' => 'pc-*', 'imageID' => ''],
     'Role' => ['allowednetworks' => ''],
     'RolePermission' => ['name' => 'host.view'],
     'Software' => ['backend' => 'winget'],
+    // The replication address is an IP address or empty (ADR 0076); a filler is
+    // a 400.
+    'StorageNode' => ['replicationIP' => ''],
     'SyncPath' => ['deleteOnTarget' => 0],
 ];
 // A unique key the model cannot reach: a column that is not one of its

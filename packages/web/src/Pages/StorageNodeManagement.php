@@ -19,6 +19,7 @@ use FOG\Base\FOGPage;
 use FOG\Boot\FosTlsPin;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\EditConflict;
+use FOG\Exception\ServerFault;
 use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
 use FOG\Items\StorageGroup;
@@ -36,6 +37,7 @@ use FOG\Service\RemotePull;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\StoragePaths;
 use FOG\Util\StoragePools;
+use FOG\Util\StoreAttachments;
 use FOG\Util\StoreStates;
 use FOG\Util\VersionLabel;
 
@@ -50,13 +52,6 @@ use FOG\Util\VersionLabel;
  */
 class StorageNodeManagement extends FOGPage
 {
-    /**
-     * The units of the minimum free space of a storage pool, in bytes. The
-     * steps are of 1024, as in formatByteSize().
-     *
-     * @var array<string, int>
-     */
-    const POOL_UNITS = ['GB' => 1024 ** 3, 'TB' => 1024 ** 4];
     /**
      * The node this works off of.
      *
@@ -801,31 +796,16 @@ class StorageNodeManagement extends FOGPage
                 ->set('sshport', $sshPort)
                 ->set('ftpport', $ftpPort)
                 ->set('graphcolor', $graphcolor);
+            // An enabled master takes the flag from the others of the group.
+            $StorageNode->replaceMaster();
             if (!self::savePlainInsert($StorageNode, _('Add storage node failed!'))) {
                 $serverFault = true;
                 throw new \Exception(_('Add storage node failed!'));
             }
-            if ($StorageNode->get('isMaster')) {
-                $find = [
-                    'isMaster' => 1,
-                    'storagegroupID' => $StorageNode->get('storagegroupID')
-                ];
-                $masternodes = Route::getIds(
-                    'storagenode',
-                    $find
-                );
-                (new StorageNodeManager())
-                    ->update(
-                        [
-                            'id' => array_diff(
-                                (array)$masternodes,
-                                (array)$StorageNode->get('id')
-                            )
-                        ],
-                        '',
-                        ['isMaster' => 0]
-                    );
-            }
+            $warning = implode("\n\n", array_filter([
+                (string)$warning,
+                StorageNode::replacedMastersText($StorageNode->getReplacedMasters())
+            ]));
             $code = HTTPResponseCodes::HTTP_CREATED;
             $hook = 'STORAGENODE_ADD_SUCCESS';
             $msg = json_encode(
@@ -1004,6 +984,18 @@ class StorageNodeManagement extends FOGPage
             $acceptUpload = ' checked';
         } else {
             $acceptUpload = '';
+        }
+        $replicationIP = (
+            filter_input(INPUT_POST, 'replicationIP') ?:
+            $this->obj->get('replicationIP')
+        );
+        // POST only, like serveHttps.
+        $replicationFallback = null !== filter_input(INPUT_POST, 'replicationFallback') ?:
+            $this->obj->get('replicationFallback');
+        if ($replicationFallback) {
+            $replicationFallback = ' checked';
+        } else {
+            $replicationFallback = '';
         }
         if ($isgren) {
             $isgren = ' checked';
@@ -1311,6 +1303,52 @@ class StorageNodeManagement extends FOGPage
                 -1,
                 $pullHttps . self::fogField('pullHttps')
                 . self::fieldWhen(['isMaster' => 'unchecked'])
+            ),
+            // Also on the master: the pull uses the network only when both
+            // nodes have an address (ADR 0076).
+            self::makeLabel(
+                $labelClass,
+                'replicationIP',
+                _('Replication Address')
+            ) => self::makeInput(
+                'form-control storagenodereplicationip-input',
+                'replicationIP',
+                '',
+                'text',
+                'replicationIP',
+                $replicationIP,
+                false,
+                false,
+                -1,
+                -1,
+                self::fogField('replicationIP')
+                . self::fieldWhen(['isExternal' => 'unchecked'])
+            )
+            . '<div class="form-text">'
+            . _('The address of this node on a separate network for image copies. The master of its storage group must have one too. Leave it empty to use the normal network.')
+            . '</div>',
+            self::makeLabel(
+                $labelClass,
+                'replicationFallback',
+                _('Use the normal network when the replication network fails')
+            ) => self::makeInput(
+                'storagenodereplicationfallback-input',
+                'replicationFallback',
+                '',
+                'checkbox',
+                'replicationFallback',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                $replicationFallback . self::fogField('replicationFallback')
+                . self::fieldWhen([
+                    'isExternal' => 'unchecked',
+                    'isMaster' => 'unchecked',
+                    'pullHttps' => 'checked',
+                    'replicationIP' => ['not' => ['']]
+                ])
             ),
             // Shown so an admin can see whether the node can be offered
             // HTTPS at all. Disabled, so the browser never posts it: only
@@ -1781,21 +1819,31 @@ class StorageNodeManagement extends FOGPage
         if (null !== $refusal) {
             throw new \Exception($refusal);
         }
-        $addressRefusal = StorageNode::addressRefusal(
-            $ip,
-            $this->obj->get('id')
-        );
-        if (null !== $addressRefusal) {
-            throw new \Exception($addressRefusal);
-        }
         // Before the connection checks: a refusal needs no network.
         $imagingBudget = self::_postImagingBudget();
+        $replicationIP = trim(
+            (string)filter_input(INPUT_POST, 'replicationIP')
+        );
         $posted = clone $this->obj;
         $posted
             ->set('ip', $ip)
             ->set('user', $user)
             ->set('pass', $pass)
+            ->set('replicationIP', $replicationIP)
             ->assertAssignable();
+        // For full access only: the message names the other node (#4688).
+        // Without it, save() stores no new address: assertAssignable() refuses
+        // it, or the posted baseline says that it did not change.
+        $addressRefusal = Authorization::can('*')
+            ? StorageNode::addressRefusal($ip, $this->obj->get('id'))
+            : null;
+        if (null !== $addressRefusal) {
+            throw new \Exception($addressRefusal);
+        }
+        $replicationRefusal = $posted->replicationAddressRefusal();
+        if (null !== $replicationRefusal) {
+            throw new \Exception($replicationRefusal);
+        }
         // An old page can post an old address that save() then skips. Without
         // full access, only the stored node is contacted.
         $stored = new StorageNode($this->obj->get('id'));
@@ -1825,6 +1873,7 @@ class StorageNodeManagement extends FOGPage
         $serveHttps = (int)(null !== filter_input(INPUT_POST, 'serveHttps'));
         $pullHttps = (int)(null !== filter_input(INPUT_POST, 'pullHttps'));
         $acceptUpload = (int)(null !== filter_input(INPUT_POST, 'acceptUpload'));
+        $replicationFallback = (int)(null !== filter_input(INPUT_POST, 'replicationFallback'));
         $graphcolor = trim(
             (string)filter_input(INPUT_POST, 'graphcolor')
         );
@@ -1929,6 +1978,8 @@ class StorageNodeManagement extends FOGPage
             ->set('serveHttps', $serveHttps)
             ->set('pullHttps', $pullHttps)
             ->set('acceptUpload', $acceptUpload)
+            ->set('replicationIP', $replicationIP)
+            ->set('replicationFallback', $replicationFallback)
             ->set('isEnabled', $isen)
             ->set('user', $user)
             ->set('pass', $pass)
@@ -1938,39 +1989,9 @@ class StorageNodeManagement extends FOGPage
             ->set('sshport', $sshPort)
             ->set('ftpport', $ftpPort)
             ->set('graphcolor', $graphcolor);
+        // A node that becomes an enabled master takes the flag from the others.
+        $this->obj->replaceMaster();
         return $warning;
-    }
-    /**
-     * Make this node the only master of its group.
-     *
-     * Runs after a successful save, as Ipxe's _makeSoleDefault() does
-     * (GH-1830). Demoting the other masters before the save left the group
-     * with no master when the save was then refused (an edit conflict) or
-     * failed.
-     *
-     * @return void
-     */
-    private function _makeSoleMaster()
-    {
-        $find = [
-            'isMaster' => 1,
-            'storagegroupID' => $this->obj->get('storagegroupID')
-        ];
-        $masternodes = Route::getIds(
-            'storagenode',
-            $find
-        );
-        (new StorageNodeManager())
-            ->update(
-                [
-                    'id' => array_diff(
-                        (array)$masternodes,
-                        (array)$this->obj->get('id')
-                    )
-                ],
-                '',
-                ['isMaster' => 0]
-            );
     }
     /**
      * Viewing the Storage Node's Version information.
@@ -2309,8 +2330,9 @@ class StorageNodeManagement extends FOGPage
             // refuse it rather than overwrite that row's interface.
             throw new \Exception(_('This storage node already has that address'));
         }
+        // A failed write, not a refusal: handleEditPost() answers 500 (#4640).
         if (!$addressSaved) {
-            throw new \Exception(_('Failed to add the address'));
+            throw new ServerFault(_('Failed to add the address'));
         }
     }
     /**
@@ -2365,9 +2387,10 @@ class StorageNodeManagement extends FOGPage
             }
         ];
 
-        // Storage pools (#3995). StoragePools::listing() refuses the others.
+        // Storage pools (#3995). StoragePools::listing() refuses the others. It
+        // refuses a node that is opened to repair an empty setting too (#4571).
         $id = (int)$this->obj->get('id');
-        if ($id > 0 && Authorization::can('storagenode.view') && Authorization::objectInScope('storagenode', $id)) {
+        if ($id > 0 && $this->obj->isValid() && Authorization::can('storagenode.view') && Authorization::objectInScope('storagenode', $id)) {
             $tabData[] = [
                 'name' => _('Storage Pools'),
                 'id' => 'storagenode-pools',
@@ -2437,7 +2460,8 @@ class StorageNodeManagement extends FOGPage
             $refusal = [
                 '' => '',
                 NodeShares::OUT_OF_SCOPE => _('You cannot turn these shares on or off, because you do not have access to every storage node of this machine.'),
-                NodeShares::CHANGED => _('This node changed since its last report. Wait for the next report.')
+                NodeShares::CHANGED => _('This node changed since its last report. Wait for the next report.'),
+                NodeShares::UNREADABLE => _('The database could not be read, so these shares cannot be turned on or off now. Load the page again.')
             ][NodeShares::refusal($home)[0]];
         }
         $maySwitch = '' === $refusal;
@@ -2591,6 +2615,12 @@ class StorageNodeManagement extends FOGPage
                 throw new \Exception(
                     _('You do not have permission to perform this action.'),
                     HTTPResponseCodes::HTTP_FORBIDDEN
+                );
+            }
+            if (NodeShares::UNREADABLE === $refusal) {
+                throw new \Exception(
+                    _('The database could not be read, so these shares cannot be turned on or off now. Load the page again.'),
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
                 );
             }
             if (NodeShares::CHANGED === $refusal) {
@@ -2919,18 +2949,13 @@ class StorageNodeManagement extends FOGPage
         if (!$mayEdit) {
             return $row;
         }
-        $unit = $pool['minFree'] < self::POOL_UNITS['TB'] ? 'GB' : 'TB';
         return $row + [
             'edit' => [
                 'path' => $pool['path'],
                 'own' => $pool['own'],
                 'enabled' => $pool['enabled'],
-                'default' => $pool['default'],
-                // The script posts it only when the user changes it, so the
-                // rounding changes no minimum.
-                'minFree' => $pool['minFree'] < 1 ? '' : (string)round($pool['minFree'] / self::POOL_UNITS[$unit], 3),
-                'unit' => $unit
-            ]
+                'default' => $pool['default']
+            ] + self::minFreeFields($pool['minFree'])
         ];
     }
     /**
@@ -3090,41 +3115,6 @@ class StorageNodeManagement extends FOGPage
         );
     }
     /**
-     * The number and the unit of a minimum of free space.
-     *
-     * @param string $prefix The start of the IDs and the names.
-     *
-     * @return string
-     */
-    private static function _poolMinFreeInput(string $prefix): string
-    {
-        $options = '';
-        foreach (array_keys(self::POOL_UNITS) as $unit) {
-            $options .= '<option value="' . $unit . '">' . $unit . '</option>';
-        }
-        // Not type="number": a browser gives '' for a text that is no number,
-        // and '' is no minimum.
-        return '<div class="input-group">'
-            . self::makeInput(
-                'form-control',
-                $prefix . 'minfree',
-                '',
-                'text',
-                $prefix . 'minfree',
-                '',
-                false,
-                false,
-                -1,
-                -1,
-                'inputmode="decimal"' . self::fogNoField()
-            )
-            . '<select class="form-select" id="' . $prefix . 'unit" name="' . $prefix . 'unit" aria-label="'
-            . \Initiator::e(_('Unit')) . '"' . self::fogNoField() . '>' . $options . '</select>'
-            . '</div><div class="form-text">'
-            . _('With less free space than this, FOG refuses new captures and copies. Empty is no minimum. The units go in steps of 1024, so 50 GB here is 50 GiB in the table.')
-            . '</div>';
-    }
-    /**
      * A checkbox with its label.
      *
      * @param string $id    The ID and the name.
@@ -3192,7 +3182,7 @@ class StorageNodeManagement extends FOGPage
                     . '</div><div class="form-text">'
                     . _('The full path of a folder on this node. Check it first, then add it.')
                     . '</div>',
-                self::makeLabel($labelClass, 'pooladdminfree', _('Minimum free space')) => self::_poolMinFreeInput('pooladd')
+                self::makeLabel($labelClass, 'pooladdminfree', _('Minimum free space')) => self::minFreeInput('pooladd')
             ])
             . '<div aria-live="polite">'
             . '<dl class="mb-0 d-none" id="storagenode-pool-facts">' . $facts . '</dl>'
@@ -3220,7 +3210,8 @@ class StorageNodeManagement extends FOGPage
             _('Edit storage pool'),
             '<p class="text-break"><strong id="storagenode-pool-path"></strong></p>'
             . self::formFields([
-                self::makeLabel('col-sm-3 col-form-label', 'pooleditminfree', _('Minimum free space')) => self::_poolMinFreeInput('pooledit')
+                self::makeLabel('col-sm-3 col-form-label', 'pooleditminfree', _('Minimum free space')) => self::minFreeInput('pooledit')
+                    . '<div class="form-text">' . _('When this folder is part of an image store, the minimum counts for each storage pool of that store.') . '</div>'
             ])
             . '<div class="form-check">' . self::_poolCheckbox('poolenabled', _('Enabled')) . '</div>'
             // The script hides it for the own folder of the node: that one stays
@@ -3333,13 +3324,17 @@ class StorageNodeManagement extends FOGPage
     public function pooladdPost()
     {
         $this->_poolSub(_('Storage Pool Add Fail'), false, static function (int $id): array {
-            StoragePools::add(
+            $poolID = StoragePools::add(
                 $id,
                 self::_postedPoolPath(),
-                self::_postedMinFree(),
+                self::postedMinFree(),
                 '1' === self::rawRequestParam('poolshared')
             );
-            return ['title' => _('Storage Pool Add Success'), 'msg' => _('Storage pool added.')];
+            return array_filter([
+                'title' => _('Storage Pool Add Success'),
+                'msg' => _('Storage pool added.'),
+                'warning' => StoreAttachments::attachPool($id, $poolID)
+            ]);
         });
     }
     /**
@@ -3362,7 +3357,7 @@ class StorageNodeManagement extends FOGPage
         $this->_poolSub(_('Storage Pool Update Fail'), false, static function (int $id): array {
             $changes = [];
             if (null !== self::rawRequestParam('minfree')) {
-                $changes['minFree'] = self::_postedMinFree();
+                $changes['minFree'] = self::postedMinFree();
             }
             // Any other text goes on as it is, and edit() refuses it.
             foreach (['enabled', 'default'] as $key) {
@@ -3498,32 +3493,6 @@ class StorageNodeManagement extends FOGPage
         return trim((string)self::rawRequestParam('poolpath', ''));
     }
     /**
-     * The minimum of free space that was posted, in bytes. Empty is 0.
-     *
-     * @throws \RuntimeException code 400
-     *
-     * @return int
-     */
-    private static function _postedMinFree(): int
-    {
-        $number = trim((string)self::rawRequestParam('minfree', ''));
-        if ('' === $number) {
-            return 0;
-        }
-        $unit = self::POOL_UNITS[(string)self::rawRequestParam('unit', '')] ?? null;
-        $bytes = null !== $unit && 1 === preg_match('/\A\d{1,15}(?:\.\d{1,15})?\z/', $number)
-            ? round((float)$number * $unit)
-            : INF;
-        // (float)PHP_INT_MAX is one more than the largest integer.
-        if ($bytes >= (float)PHP_INT_MAX) {
-            throw new \RuntimeException(
-                _('Enter the minimum free space as a number, for example 50 or 1.5. The largest one is 8388607 TB.'),
-                HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
-        }
-        return (int)$bytes;
-    }
-    /**
      * Actually store the edits.
      *
      * @return void
@@ -3541,16 +3510,12 @@ class StorageNodeManagement extends FOGPage
             _('Storage Node Update Fail'),
             function (&$serverFault) {
                 global $tab;
+                $warning = $pathNote = '';
+                $pathBefore = rtrim((string)(new StorageNode($this->obj->get('id')))->get('path'), '/');
                 switch ($tab) {
                     case 'storagenode-general':
                         // Only the General tab returns a warning.
-                        $warning = $this->storagenodeGeneralPost();
-                        if ($warning) {
-                            // Text, not HTML: see addPost() (#2870).
-                            $warning .= "\n\n";
-                            $warning .= _('Storage Node updated successfully');
-                            $this->editPostWarning = $warning;
-                        }
+                        $warning = (string)$this->storagenodeGeneralPost();
                         break;
                     case 'storagenode-addresses':
                         $this->storagenodeAddressesPost();
@@ -3565,12 +3530,24 @@ class StorageNodeManagement extends FOGPage
                 if ('storagenode-general' === $tab) {
                     $this->_recordNodeKeyChange();
                 }
-                // After the save, so a refused or failed save leaves the
-                // group's master alone (the GH-1830 pattern).
-                if ('storagenode-general' === $tab
-                    && $this->obj->get('isMaster')
+                // Read again: a save from an old page does not store its path.
+                $after = new StorageNode($this->obj->get('id'));
+                if (!$after->get('isExternal')
+                    && rtrim((string)$after->get('path'), '/') !== $pathBefore
                 ) {
-                    $this->_makeSoleMaster();
+                    // The web server of the node sends image files only from
+                    // the path that the installer wrote (#4714).
+                    $pathNote = _('The image path changed. On this storage node, set STORAGE_image_share_path in /opt/fog/.fogsettings to the new path, and then run the FOG installer again. Until then, its web server does not send image files from the new path, and other storage nodes cannot pull images from it over HTTPS.');
+                }
+                $warnings = array_filter([
+                    $warning,
+                    $pathNote,
+                    StorageNode::replacedMastersText($this->obj->getReplacedMasters())
+                ]);
+                if ($warnings) {
+                    // Text, not HTML: see addPost() (#2870).
+                    $warnings[] = _('Storage Node updated successfully');
+                    $this->editPostWarning = implode("\n\n", $warnings);
                 }
             },
             _('Storage Node Update Warning')

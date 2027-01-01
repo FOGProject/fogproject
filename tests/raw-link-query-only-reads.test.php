@@ -33,8 +33,8 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 $t = new FogChecks();
 $call = '/(?:link\(\)|\$(?!DB\b|this\b)\w+)->query\(\s*+(?![\'"]\s*(?:SELECT|SHOW)\b)/i';
 $known = [
-    // currentDb(): USE.
-    'Db/PDODB.php' => 1,
+    // currentDb(): USE. The zone of a connection: EPOCH_ROW_SQL, a SELECT.
+    'Db/PDODB.php' => 2,
     // Two SELECT texts in a loop.
     'Items/Image.php' => 1,
     // sprintf('SELECT ...').

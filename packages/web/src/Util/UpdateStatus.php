@@ -99,7 +99,7 @@ class UpdateStatus
     {
         $allowed = [
             'enabled' => ['0', '1'],
-            'channel' => ['stable', 'patches', 'beta'],
+            'channel' => ['stable', 'patches', 'beta', 'rc'],
             'fos_channel' => ['release', 'latest'],
         ];
         $none = ['enabled' => '', 'channel' => '', 'fos_channel' => ''];
@@ -195,7 +195,12 @@ class UpdateStatus
     {
         $conf = $this->conf();
         $status = $this->status();
-        $channels = ['stable' => _('Stable'), 'patches' => _('Patches'), 'beta' => _('Beta')];
+        $channels = [
+            'stable' => _('Stable'),
+            'patches' => _('Patches'),
+            'beta' => _('Beta'),
+            'rc' => _('Release Candidate'),
+        ];
         $fosChannels = ['release' => _('FOS Release'), 'latest' => _('Latest')];
         $states = ['0' => _('Off'), '1' => _('On')];
         // The timer is persistent, so a missed run is not lost. The schedule
@@ -234,7 +239,7 @@ class UpdateStatus
         $html .= '</tbody></table></div>';
         if ('1' !== $conf['enabled']) {
             $html .= '<p>' . sprintf(
-                _('To turn on automatic updates, run %s as root on the FOG server. The channel is stable, patches or beta.'),
+                _('To turn on automatic updates, run %s as root on the FOG server. The channel is stable, patches, beta or rc.'),
                 '<code>installfog.sh --auto-update=&lt;channel&gt;</code>'
             ) . '</p>';
         }

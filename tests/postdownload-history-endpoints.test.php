@@ -155,7 +155,12 @@ function pdhChild()
     $sqlLog = [];
     $store->install(
         $db,
-        function ($sql, $params) use ($assoc, &$auditParams, &$sqlLog) {
+        function ($sql, $params) use ($assoc, $state, &$auditParams, &$sqlLog) {
+            if (!empty($state['unread']) && false !== strpos($sql, $state['unread'])) {
+                // As PDODB answers for a failed read.
+                FOG\Db\PDODB::$failedQueries++;
+                return [];
+            }
             if (false !== strpos($sql, 'syncPathGroupAssoc')) {
                 if (0 !== strpos($sql, 'SELECT')) {
                     return null;
@@ -211,6 +216,17 @@ function pdhChild()
             return null;
         }
     );
+    if (!empty($state['unreadHistory'])) {
+        $answer = $db->responder;
+        $db->responder = function ($sql, $params) use ($answer) {
+            if (1 === preg_match('/^SELECT .* FROM `storageScriptRevisions`/s', $sql)) {
+                // As PDODB answers for a failed read.
+                FOG\Db\PDODB::$failedQueries++;
+                return [];
+            }
+            return $answer($sql, $params);
+        };
+    }
     // The revision statements are logged by the fake in $db->log, in order.
     $db->nextInsertId = empty($state['failAudit']) ? 1 : 0;
 
@@ -243,6 +259,10 @@ function pdhChild()
             )
         );
     });
+    if (!empty($state['gate'])) {
+        // The gate writes the audit header that the handler then marks.
+        FOG\Auth\Authorization::requirePagePermission('postdownload', 'save');
+    }
     $page = new FOG\Pages\PostDownloadManagement();
     $page->{(string)getenv('PDH_SUB')}();
 }
@@ -258,7 +278,9 @@ if (false !== getenv('PDH_STATE') && '' !== (string)getenv('PDH_STATE')) {
  * @param string $method GET or POST
  * @param string $sub    the method of the page to call
  * @param array  $params the request values
- * @param array  $state  files, rows, nextId, failInsert, failAudit
+ * @param array  $state  files, rows, nextId, failInsert, failAudit, gate,
+ *                       unread (a table that cannot be read), unreadHistory
+ *                       (no read of the revisions works)
  * @param bool   $csrf   send the token
  *
  * @return array status, body (decoded), files, rows, log, audit
@@ -361,6 +383,15 @@ $of = function ($res, $name, $group, $root = 'postdownload') {
 $old = "#!/bin/bash\necho old\n";
 $files = [$dir . '/a.sh' => $old, $dir . '/fog.postdownload' => "#!/bin/bash\n"];
 
+// The group rule could not be read (#4530): no save, not even to a group that
+// the rule allows.
+$res = pdhReq('POST', 'savePost', ['root' => 'postdownload', 'name' => 'a.sh', 'group' => '2', 'hash' => $H($old), 'content' => "echo new\n"], ['files' => $files, 'unread' => 'syncPathGroupAssoc']);
+$t->check(
+    'a save is 503 with an error, and writes nothing, when the group rule could not be read',
+    503 === $res['status'] && !empty($res['body']['error'])
+        && $old === ($res['files'][$dir . '/a.sh'] ?? null) && [] === $res['rows']
+);
+
 $res = pdhReq('POST', 'savePost', ['root' => 'postdownload', 'name' => 'a.sh', 'group' => '2', 'hash' => $H($old), 'content' => "echo new\r\n"], ['files' => $files]);
 $rows = $of($res, 'a.sh', 2);
 $t->check('save answers 202 (' . ($res['raw'] ?? '') . ')', 202 === $res['status']);
@@ -397,6 +428,27 @@ $res = pdhReq('POST', 'savePost', ['root' => 'postdownload', 'name' => 'a.sh', '
 $t->check(
     'a revision that cannot be stored does not turn a written save into an error',
     202 === $res['status'] && "echo kept\n" === $res['files'][$dir . '/a.sh']
+);
+// read() refuses a file one byte over the limit; write() compares its hash
+// and saves over it, so the version before the save is in no history.
+$big = str_repeat('#', FOG\Util\StorageScripts::MAX_BYTES + 1);
+$res = pdhReq('POST', 'savePost', ['root' => 'postdownload', 'name' => 'a.sh', 'group' => '2', 'hash' => $H($big), 'content' => "echo small\n"], ['files' => [$dir . '/a.sh' => $big], 'gate' => true]);
+$rows = $of($res, 'a.sh', 2);
+$t->check(
+    'a save whose baseline could not be read is written, with the save row only',
+    202 === $res['status'] && "echo small\n" === $res['files'][$dir . '/a.sh']
+        && 1 === count($rows) && 'save' === $rows[0]['ssrAction']
+);
+$t->check(
+    'and its audit row says that the history was not recorded',
+    false !== strpos((string)json_encode($res['audit']), 'history not recorded')
+);
+$res = pdhReq('POST', 'savePost', ['root' => 'postdownload', 'name' => 'a.sh', 'group' => '2', 'hash' => $H($old), 'content' => "echo new\n"], ['files' => $files, 'gate' => true]);
+$auditText = (string)json_encode($res['audit']);
+$t->check(
+    'the audit row of a save with its baseline names the save and has no such note',
+    202 === $res['status'] && false !== strpos($auditText, 'a.sh: sha256')
+        && false === strpos($auditText, 'history not recorded')
 );
 
 // The newest 50 stay.
@@ -613,6 +665,31 @@ $res = pdhReq('POST', 'purgehistoryPost', ['id' => '1', 'group' => '2'], ['rows'
 $t->check('purge without the CSRF token is 403 and deletes nothing', 403 === $res['status'] && 5 === count($res['rows']));
 $res = pdhReq('GET', 'purgehistory', ['id' => '1', 'group' => '2'], ['rows' => $prows, 'nextId' => 6]);
 $t->check('purgehistory by GET is 405 and deletes nothing', 405 === $res['status'] && 5 === count($res['rows']));
+
+// ---------------------------------------------------------------------------
+// A failed read of the history is 503. "No history" would tell an admin that
+// a stored secret is gone.
+// ---------------------------------------------------------------------------
+$script = ['root' => 'postdownload', 'name' => 'a.sh', 'group' => '2'];
+foreach ([
+    'gethistory' => ['GET', $script],
+    'getrevision' => ['GET', ['id' => '1', 'group' => '2']],
+    'restorescriptPost' => ['POST', ['id' => '1', 'group' => '2', 'hash' => $H($old)]],
+    'purgehistoryPost' => ['POST', $script + ['all' => '1']],
+    'savePost' => ['POST', $script + ['hash' => $H($old), 'content' => "echo new\n"]],
+] as $sub => [$method, $params]) {
+    $res = pdhReq(
+        $method,
+        $sub,
+        $params,
+        ['files' => $files, 'rows' => $prows, 'nextId' => 6, 'unreadHistory' => true]
+    );
+    $t->check(
+        "$sub is 503 with an error, and changes nothing, when the history could not be read",
+        503 === $res['status'] && !empty($res['body']['error']) && !isset($res['body']['revisions'])
+            && $prows === $res['rows'] && $old === ($res['files'][$dir . '/a.sh'] ?? null)
+    );
+}
 
 // ---------------------------------------------------------------------------
 // The page: the History card for every viewer, the write buttons for edit only.

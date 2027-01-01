@@ -119,6 +119,9 @@ final class ReplicateItemsHarness
             . FogTestHarness::liftMethod($service, '_imageCopyOver')
             . FogTestHarness::liftMethod($service, '_forgetFailedCopy')
             . FogTestHarness::liftMethod($service, 'cleanupProcList')
+            // How the last copy of a sync item or a snapin ended (#4453).
+            . FogTestHarness::liftMethod($service, '_takeSyncCopy')
+            . FogTestHarness::liftMethod($service, '_recordSyncState')
             . FogTestHarness::liftMethod($service, '_verifyPassSeconds')
             // The audit rows of the replicator (#2429, ADR 0021).
             . FogTestHarness::liftMethod($service, 'auditRepairStarted')
@@ -129,6 +132,11 @@ final class ReplicateItemsHarness
             . FogTestHarness::liftMethod($service, '_lftpQuote')
             . FogTestHarness::liftMethod($service, '_transferLogName')
             . FogTestHarness::liftMethod($service, 'runAsRefusal')
+            // The environment of the commands of StoreProof (#4248).
+            . FogTestHarness::liftMethod($service, '_runAsEnv')
+            . FogTestHarness::liftMethod($base, 'storageNodeItem')
+            . FogTestHarness::liftMethod($base, 'noteUnusableNode')
+            . ' private static $_unusableNodes = [];'
             . FogTestHarness::liftMethod($base, 'fastmerge')
             . FogTestHarness::liftMethod($base, 'getFilesize')
             . FogTestHarness::liftMethod($base, 'getHash')
@@ -168,6 +176,7 @@ final class ReplicateItemsHarness
             . "use FOG\\Service\\ImagePull;\n"
             . "use FOG\\Service\\NodeWrites;\n"
             . "use FOG\\Util\\ImageArchiveStore;\n"
+            . "use FOG\\Util\\StoreProof;\n"
             . "use FOG\\Util\\SyncPathRules;\n";
         // FOGTest\ftp_chdir() and ftp_pwd() call chdirStub() and pwdStub()
         // on the link, so the real realDir() runs on the stub.
@@ -216,6 +225,7 @@ final class ReplicateItemsHarness
             // The real rule of an open repair (#4439).
             . "    const OPEN_REPAIR_STATES = " . var_export(\FOG\Managers\ImageVerificationManager::OPEN_REPAIR_STATES, true) . ";\n"
             . FogTestHarness::liftMethod($root . '/Managers/ImageVerificationManager.php', 'isOpenRepair')
+            . FogTestHarness::liftMethod($root . '/Managers/ImageVerificationManager.php', 'isRepairOpen')
             . "    public static \$repairing = [];\n"
             . "    public static \$attempts = [];\n"
             // "imageID|nodeID" => true for a row of an older generation: the
@@ -345,13 +355,26 @@ final class ReplicateItemsHarness
             . "    public static \$stuck = [];\n"
             . "    public static function stuckLanding(int \$i) { return self::\$stuck[\$i] ?? null; }\n"
             . "    public static function handBack(int \$i, int \$g, int \$gen) { self::\$handBacks[] = [\$i, \$g, \$gen]; return self::\$handBackResult && empty(self::\$landing[\$i]); }\n"
-            . "    public static function pendingCaptureGroupIDs(\$imageID) { return self::\$pending[\$imageID] ?? []; }\n"
+            // \$broken: the pending captures cannot be read. A closure turns it
+            // on in front of pushAllowed() (#4582).
+            . "    public static \$broken = false;\n"
+            . "    public static function pendingCaptureGroupIDs(\$imageID) { if (self::\$broken) { throw new \\RuntimeException('tasks table is gone'); } return self::\$pending[\$imageID] ?? []; }\n"
             . "    public static function pushAllowed(int \$imageID, int \$target, int \$from) {\n"
             . "        self::\$asked[] = [\$imageID, \$target, \$from];\n"
+            . "        if (self::\$onFill) { (self::\$onFill)(); }\n"
+            . "        self::pendingCaptureGroupIDs(\$imageID);\n"
             . "        if (self::\$queue) { return array_shift(self::\$queue); }\n"
             . "        if (\$from !== (self::\$source[\$imageID] ?? \$from)) { return false; }\n"
             . "        if (self::sendsToHubOnly(\$imageID, \$from, \$target)) { return false; }\n"
             . "        return !in_array(\$target, self::\$pending[\$imageID] ?? [], true);\n"
+            . "    }\n"
+            // \$onFill runs in front of the answer: a test queues or lands a
+            // capture there (#4582). \$generation is the one in the database.
+            . "    public static \$onFill = null;\n"
+            . "    public static \$generation = 3;\n"
+            . "    public static function fillAllowed(int \$i, \$node, string \$path, int \$gen) {\n"
+            . "        if (self::\$onFill) { (self::\$onFill)(); }\n"
+            . "        return !in_array((int)\$node->storagegroupID, self::pendingCaptureGroupIDs(\$i), true) && \$gen === self::\$generation;\n"
             . "    }\n"
             . "}\n"
             // A node with no cached login reads the node row.
@@ -473,6 +496,11 @@ final class ReplicateItemsHarness
             // How each image copy ended (FOGService::\$imageCopies, #4439).
             // Empty it for a restart of the daemon.
             . "    public static \$imageCopies = [];\n"
+            // The newest copy of each sync item and snapin, and the statuses
+            // that the guard kept (FOGService, #4453).
+            . "    private static \$_syncCopies = [];\n"
+            . "    private \$_endStatuses = [];\n"
+            . "    private \$_masterCopies = [];\n"
             // A "process" is a string tag. It runs until a test gives it an
             // exit code here: tag => code (-1 for one that is not known), or
             // tag => ['signaled' => true, 'exitcode' => code].

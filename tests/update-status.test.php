@@ -272,7 +272,10 @@ foreach ([
         $t->check("$key " . json_encode(substr($value, 0, 24)) . ' is dropped', '' === $status->status()[$key]);
     }
 }
-$write("channel=rc\nfos_channel=newest\nenabled=yes\n", $goodJson, $goodLog);
+$write("channel=rc\nfos_channel=latest\nenabled=1\n", $goodJson, $goodLog);
+$t->check('the candidate channel is shown (#4491)', 'rc' === $status->conf()['channel']
+    && strpos($status->panel(), 'Release Candidate') !== false);
+$write("channel=dev\nfos_channel=newest\nenabled=yes\n", $goodJson, $goodLog);
 $t->check('channels and switches outside the fixed lists are dropped', $none === $status->conf());
 
 $tag = '<script>alert(1)</script>"\'><img src=x onerror=alert(1)>';

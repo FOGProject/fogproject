@@ -25,7 +25,12 @@ if (session_status() === PHP_SESSION_ACTIVE) {
     session_write_close();
 }
 
-$labels = ['Stable' => _('Stable'), 'Patches' => _('Patches'), 'Beta' => _('Beta')];
+$labels = [
+    'Stable' => _('Stable'),
+    'Patches' => _('Patches'),
+    'Release Candidate' => _('Release Candidate'),
+    'Beta' => _('Beta'),
+];
 $rows = [];
 // Without the generated file System.php has only the release base, even on
 // a development checkout. There is no reliable installed build to compare.
@@ -58,7 +63,8 @@ foreach ($versions as $channel => $version) {
             : null;
         // A null comparison has two causes. A build or version that does not
         // parse is unavailable. Two parsed versions of different families
-        // (release against beta) are not comparable, and show no status.
+        // (release against beta) are not comparable, and show no status. A
+        // release candidate is no update for a server that is not on one.
         if ($comparison === null) {
             if (!$installedBuild
                 || UpdateInformation::comparisonKey(FOG_VERSION, FOG_CHANNEL) === null

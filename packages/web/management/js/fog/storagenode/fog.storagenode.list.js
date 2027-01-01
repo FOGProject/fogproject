@@ -44,6 +44,8 @@
                 },
                 targets: 3
             }
-        ]
+        ],
+        // The node is 'storagenode' (#4518).
+        noun: 'storage node'
     });
 })(jQuery);

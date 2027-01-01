@@ -46,7 +46,11 @@ final class RemoteHostSnapinApply extends FOGBase
     public static function fetch(callable $read, string $server, bool $optional = false): ?array
     {
         return RemoteHostAssignments::fetch(
-            $read, $server, 'snapin', _('The verified source does not offer host Snapin assignments.'), $optional
+            $read,
+            $server,
+            'snapin',
+            _('The verified source does not offer host Snapin assignments.'),
+            $optional
         );
     }
 
@@ -62,7 +66,7 @@ final class RemoteHostSnapinApply extends FOGBase
 
     /**
      * How many hosts that are bound to $server here, and that this user may
-     * see, came without their Snapin list.
+     * see, came without their assignment list. The printer schedule uses it too.
      */
     public static function withheld(array $records, string $server): int
     {

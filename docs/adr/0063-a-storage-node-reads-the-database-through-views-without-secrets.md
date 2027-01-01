@@ -90,7 +90,9 @@ the scheduler, the status page and `content.php`.
   node failed.
 - **D12. The views cover the boot menu.** The tables of the PXE boot menu
   (`pxeMenu`, `pxeMenuPasswords`, `pxeMenuScopes`, `regProfiles`, since #3584
-  `hardwareModelImageAssoc`, and since #3148 `hardwareModelFirmwareMinimums`)
+  `hardwareModelImageAssoc`, since #3148 `hardwareModelFirmwareMinimums`, and
+  since #4477 `hardwareModels`, `hardwareModelRules`, `hardwareManufacturers`
+  and `hardwareManufacturerAliases`, without the descriptions and the creators)
   and the MAC vendor table `oui` have views. `pxeMenuPasswords` returns `pmpHash` as an empty
   string: a node knows which items have a password and never verifies one.
   `pxeMenu` returns `pxeParams` as an empty string for an item that has a
