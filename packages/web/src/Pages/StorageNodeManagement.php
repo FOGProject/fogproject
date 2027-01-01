@@ -1767,13 +1767,6 @@ class StorageNodeManagement extends FOGPage
         if (null !== $refusal) {
             throw new \Exception($refusal);
         }
-        $addressRefusal = StorageNode::addressRefusal(
-            $ip,
-            $this->obj->get('id')
-        );
-        if (null !== $addressRefusal) {
-            throw new \Exception($addressRefusal);
-        }
         // Before the connection checks: a refusal needs no network.
         $imagingBudget = self::_postImagingBudget();
         $posted = clone $this->obj;
@@ -1782,6 +1775,15 @@ class StorageNodeManagement extends FOGPage
             ->set('user', $user)
             ->set('pass', $pass)
             ->assertAssignable();
+        // For full access only: the message names the other node (#4688).
+        // Without it, save() stores no new address: assertAssignable() refuses
+        // it, or the posted baseline says that it did not change.
+        $addressRefusal = Authorization::can('*')
+            ? StorageNode::addressRefusal($ip, $this->obj->get('id'))
+            : null;
+        if (null !== $addressRefusal) {
+            throw new \Exception($addressRefusal);
+        }
         // An old page can post an old address that save() then skips. Without
         // full access, only the stored node is contacted.
         $stored = new StorageNode($this->obj->get('id'));
@@ -3506,7 +3508,8 @@ class StorageNodeManagement extends FOGPage
             _('Storage Node Update Fail'),
             function (&$serverFault) {
                 global $tab;
-                $warning = '';
+                $warning = $pathNote = '';
+                $pathBefore = rtrim((string)(new StorageNode($this->obj->get('id')))->get('path'), '/');
                 switch ($tab) {
                     case 'storagenode-general':
                         // Only the General tab returns a warning.
@@ -3525,8 +3528,18 @@ class StorageNodeManagement extends FOGPage
                 if ('storagenode-general' === $tab) {
                     $this->_recordNodeKeyChange();
                 }
+                // Read again: a save from an old page does not store its path.
+                $after = new StorageNode($this->obj->get('id'));
+                if (!$after->get('isExternal')
+                    && rtrim((string)$after->get('path'), '/') !== $pathBefore
+                ) {
+                    // The web server of the node sends image files only from
+                    // the path that the installer wrote (#4714).
+                    $pathNote = _('The image path changed. On this storage node, set STORAGE_image_share_path in /opt/fog/.fogsettings to the new path, and then run the FOG installer again. Until then, its web server does not send image files from the new path, and other storage nodes cannot pull images from it over HTTPS.');
+                }
                 $warnings = array_filter([
                     $warning,
+                    $pathNote,
                     StorageNode::replacedMastersText($this->obj->getReplacedMasters())
                 ]);
                 if ($warnings) {

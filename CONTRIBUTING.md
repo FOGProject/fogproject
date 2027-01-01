@@ -230,10 +230,24 @@ fogproject/
 
 We use [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 
- - **`dev-branch`** is the latest development branch. **All pull requests should
-   target `dev-branch`** unless a maintainer explicitly directs you elsewhere.
- - **`working-1.6`** is frozen. Do not base work on it.
- - **`stable`** tracks the current released line.
+ - **`stable`** is the current release. Do not send pull requests to it.
+ - **`dev-branch`** holds the fixes for the current release.
+ - **`working-*`** holds the next release, for example `working-1.9` for 1.9.
+ - **`rc-*`** is a release candidate. Do not send pull requests to it.
+
+Where your pull request goes depends on one question: is a release candidate out?
+The [releases page](https://github.com/FOGProject/fogproject/releases) shows it: a
+pre-release such as `1.9.0-RC-2` is out, and `1.9.0` is not.
+
+| Your change | No release candidate | A release candidate is out |
+|---|---|---|
+| A bug fix or a small improvement | `dev-branch` | the `working-*` branch of the candidate: `working-1.9` for `1.9.0-RC-2` |
+| A security bug, data loss, or FOG cannot install, boot or image | `dev-branch` | `dev-branch` |
+| A new feature | the newest `working-*` branch | ask in the issue first |
+
+Report a security bug privately first: see [SECURITY.md](SECURITY.md). The
+[Release Flow](https://docs.fogproject.org/en/latest/development/release-flow/)
+page explains the branches.
 
 If you're unsure which branch to base your work on, ask on the forums or in your
 issue before you start — it saves rework.
@@ -352,16 +366,17 @@ To get a local development environment running:
 1. Stand up a test FOG server (a throwaway VM is ideal — never develop against
    production).
 2. **Fork** the repository and clone your fork.
-3. Create a topic branch off `dev-branch`:
-   `git checkout dev-branch && git checkout -b my-fix dev-branch`.
+3. Create a topic branch off the base branch for your change (see
+   [Versions and branches](#versions-and-branches)). For example:
+   `git checkout -b my-fix origin/working-1.9`.
 4. Make your changes and test them against your running FOG server.
 5. Push to your fork and open a pull request (see below).
 
 ### Pull Requests
 
-1. **Target `dev-branch`.** Always open your pull request against the latest
-   development branch (currently `dev-branch`) unless a maintainer tells you
-   otherwise.
+1. **Target the right branch.** Open your pull request against the branch that
+   the table in [Versions and branches](#versions-and-branches) names, unless a
+   maintainer tells you otherwise.
 
 2. **One logical change per PR.** Keep pull requests focused — it makes review
    far easier and faster. Open separate PRs for unrelated changes.

@@ -2063,6 +2063,36 @@ class Host extends FOGController
         );
     }
     /**
+     * The task that runs on this host in FOS now (#4696).
+     *
+     * A cancel does not stop it: the computer goes on with the wipe or the
+     * firmware update. Every active task is read, because the running one can
+     * be the second one. A checked-in task still waits, for example for the
+     * firmware window. A snapin task and a Wake-up do not run in FOS.
+     *
+     * @return Task|null
+     */
+    private function _runningFosTask(): ?Task
+    {
+        // Not activeTaskIDs(): a `type` in the request narrows that list.
+        $ids = (array)Route::getIds(
+            'task',
+            [
+                'hostID' => $this->get('id'),
+                'stateID' => self::getProgressState()
+            ]
+        );
+        foreach ($ids as $id) {
+            $Task = new Task($id);
+            if (!$Task->isSnapinTasking()
+                && TaskType::WAKE_UP !== (int)$Task->get('typeID')
+            ) {
+                return $Task;
+            }
+        }
+        return null;
+    }
+    /**
      * Loads the optimal storage node
      *
      * @return void
@@ -2225,6 +2255,8 @@ class Host extends FOGController
                 '',
                 ['stateID' => self::getCancelledState()]
             );
+        // A canceled task here can be one that FOS ran (#4701).
+        (new TaskManager())->resetHostTokens($fileHosts);
         // The host keeps $MyTask, so its U-Boot file is written again.
         UbootTftpSync::removeMany($fileHosts);
     }
@@ -2269,7 +2301,7 @@ class Host extends FOGController
     public static function assertNoQueuedSnapinsForCapture(array $hostIDs)
     {
         if (count(self::queuedSnapinHosts($hostIDs)) > 0) {
-            throw new \Exception(
+            throw new DeployRefused(
                 _('Host has queued snapins. Let them finish, or cancel them, before a capture.')
             );
         }
@@ -2547,7 +2579,8 @@ class Host extends FOGController
      * a new image has no association to find yet.
      *
      * This method reads and fires a hook. It does not check permissions and
-     * writes nothing.
+     * writes nothing to the database. A refusal that hides a name writes it
+     * to the fault log: see DeployPolicy::scopedText().
      *
      * @param Image  $Image      The image the task carries.
      * @param object $TaskType   The task type, as Route::getItem('tasktype')
@@ -2608,7 +2641,7 @@ class Host extends FOGController
         }
         if (!$StorageGroup->isValid()) {
             $message = _('The image storage group assigned is not valid');
-            throw null === $archiveGeneration ? new \Exception($message) : new DeployRefused($message);
+            throw new DeployRefused($message);
         }
         if ($hookGroup && !($isCapture || $archivedMulticast)) {
             $inGroup = Route::getIds(
@@ -2619,26 +2652,33 @@ class Host extends FOGController
                 ]
             );
             if (count($inGroup ?: []) < 1) {
-                $message = sprintf(
-                    '%s: %s -> %s',
-                    _('Image is not replicated to this storage group'),
-                    WimEdition::shownName((int)$Image->get('id'), (string)$Image->get('name')),
-                    $StorageGroup->get('name')
+                $message = DeployPolicy::scopedText(
+                    sprintf(
+                        '%s: %s -> %s',
+                        _('Image is not replicated to this storage group'),
+                        WimEdition::shownName((int)$Image->get('id'), (string)$Image->get('name')),
+                        $StorageGroup->get('name')
+                    ),
+                    _('The image is not replicated to the storage group that this task would use'),
+                    [
+                        'image' => WimEdition::shownID((int)$Image->get('id')),
+                        'storagegroup' => $StorageGroup->get('id')
+                    ]
                 );
-                throw null === $archiveGeneration ? new \Exception($message) : new DeployRefused($message);
+                throw new DeployRefused($message);
             }
         }
         if ($masterNode) {
             // The group's master serves the session, whichever node the hook
             // named. The message is the one the group deploy always gave.
-            $StorageNode = $StorageGroup->getMasterStorageNode();
+            $StorageNode = StorageGroup::masterNodeForTask($StorageGroup);
             if (!$StorageNode->isValid()) {
-                throw new \Exception(_('Unable to find master Storage Node'));
+                throw new DeployRefused(_('Unable to find master Storage Node'));
             }
             // Under Require Verified the session's master needs a verified
             // copy (#2429); the sender reads the image from it.
             if (!$isCapture && !$archivedMulticast) {
-                DeployPolicy::assertNodeVerified($Image, $StorageNode, true);
+                DeployPolicy::assertSessionVerified($Image, $StorageNode);
             }
             return ['group' => $StorageGroup, 'node' => $StorageNode, 'limit' => $limit];
         }
@@ -2672,8 +2712,22 @@ class Host extends FOGController
             }
         } elseif (!$isCapture && null === $sourceNodes) {
             // A node a listener chose has not been through the pick above.
-            $StorageNode = StorageGroup::repick($StorageNode, (int)$Image->get('id'));
-            DeployPolicy::assertNodeVerified($Image, $StorageNode);
+            $picked = $StorageNode;
+            try {
+                $StorageNode = StorageGroup::repick($picked, (int)$Image->get('id'));
+            } catch (DeployRefused $e) {
+                throw new DeployRefused(
+                    DeployPolicy::scopedText(
+                        $e->getMessage(),
+                        _('The image has no verified copy in the storage group that this deploy would use (policy Require Verified)'),
+                        [
+                            'image' => WimEdition::shownID((int)$Image->get('id')),
+                            'storagegroup' => $picked->get('storagegroupID')
+                        ]
+                    )
+                );
+            }
+            DeployPolicy::assertTaskVerified($Image, $StorageNode);
         }
         if (null !== $sourceNodes && !self::_canServeArchive($StorageNode, $sourceNodes)) {
             if (!in_array((int)$StorageNode->get('id'), $sourceNodes, true)) {
@@ -2742,7 +2796,8 @@ class Host extends FOGController
      * @param Image  $Image    The image that holds the files.
      * @param object $TaskType The task type.
      *
-     * @throws DeployRefused code 400, and it names the host
+     * @throws DeployRefused code 400, and it names the host when the user may
+     *                       see it
      *
      * @return void
      */
@@ -2751,7 +2806,15 @@ class Host extends FOGController
         try {
             StoragePaths::assertDeployableFrom($Image, ...self::_deployLimit(...$this->_listenerTarget($TaskType)));
         } catch (DeployRefused $e) {
-            throw new DeployRefused(sprintf('%s: %s', $this->get('name'), $e->getMessage()), $e->getCode(), $e);
+            throw new DeployRefused(
+                DeployPolicy::scopedText(
+                    sprintf('%s: %s', $this->get('name'), $e->getMessage()),
+                    $e->getMessage(),
+                    ['host' => $this->get('id')]
+                ),
+                $e->getCode(),
+                $e
+            );
         }
     }
     /**
@@ -2995,7 +3058,11 @@ class Host extends FOGController
                     );
                 }
             }
-            // A non-imaging active task (e.g. a queued snapin task) must not
+            // A task that runs in FOS is never replaced (#4696).
+            if ($TaskType->isImagingTask && ($running = $this->_runningFosTask())) {
+                throw new DeployRefused(self::activeTaskMessage($running));
+            }
+            // A non-imaging active task that waits, or a snapin task, must not
             // block a new imaging task. Cancel it and reset $Task so the host
             // is treated as having no active task, letting the imaging task be
             // created below. The decision is made here, but the cancel waits
@@ -3532,6 +3599,10 @@ class Host extends FOGController
                         return $Session;
                     }
                 );
+            }
+            // It can have started since the check above (#4696).
+            if ($staleTask && ($running = $this->_runningFosTask())) {
+                throw new DeployRefused(self::activeTaskMessage($running));
             }
             // A Deploy starts clean; a capture does only when asked to. Cancel
             // the snapins an earlier task left queued, and drop the cached job

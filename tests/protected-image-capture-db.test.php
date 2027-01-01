@@ -572,32 +572,39 @@ $cases = [
         '400 The folder of image img1 contains the folder of image img2, so a capture of img1 would remove the files of img2. '
         . 'Change the image path of img1 to a folder of its own.',
         '400 The folder of image img1 contains the folder of another image, so a capture of img1 would remove the files of that image. '
-        . 'Change the image path of img1 to a folder of its own.'
+        . 'Change the image path of img1 to a folder of its own.',
+        '400 The folder of the image contains the folder of another image, so a capture would remove the files of that image. '
+        . 'Change the image path to a folder of its own.'
     ],
     'another store record' => [
         $other,
         '400 The folder of image img1 is, or contains, the folder of image img2 in the image store of another storage node record '
         . 'of the same machine, so a capture of img1 would remove the files of img2. Change the image path of img1 to a folder of its own. Nothing was moved or deleted.',
         '400 The folder of image img1 is, or contains, the folder of another image in the image store of another storage node record '
-        . 'of the same machine, so a capture of img1 would remove the files of that image. Change the image path of img1 to a folder of its own. Nothing was moved or deleted.'
+        . 'of the same machine, so a capture of img1 would remove the files of that image. Change the image path of img1 to a folder of its own. Nothing was moved or deleted.',
+        '400 The folder of the image is, or contains, the folder of another image in the image store of another storage node record '
+        . 'of the same machine, so a capture would remove the files of that image. Change the image path to a folder of its own. Nothing was moved or deleted.'
     ]
 ];
-foreach ($cases as $where => list($arrange, $full, $unnamed)) {
+foreach ($cases as $where => list($arrange, $full, $unnamed, $nameless)) {
     $arrange();
     foreach ([
-        'an administrator' => [1, [], true],
-        'a user without image.view' => [2, [], false],
-        'a site-limited user, the image in its site' => [3, [2], true],
-        'a site-limited user, the image outside it' => [3, [1], false]
-    ] as $who => list($user, RefusalScope::$images, $named)) {
+        'an administrator' => [1, [], $full],
+        'a user without image.view' => [2, [], $unnamed],
+        'a site-limited user, both images in its site' => [3, [1, 2], $full],
+        'a site-limited user, the other image outside it' => [3, [1], $unnamed],
+        // #4673: the image that the host captures is hidden.
+        'a site-limited user, the captured image outside it' => [3, [2], $nameless],
+        'a site-limited user, no image in its site' => [3, [], $nameless]
+    ] as $who => list($user, RefusalScope::$images, $expected)) {
         refusalSignIn($user);
         refusalLog();
         $got = $why();
         $logged = refusalLog();
-        $t->check("$where, $who ($got)", ($named ? $full : $unnamed) === $got);
+        $t->check("$where, $who ($got)", $expected === $got);
         $t->check(
             "$where, $who: the log has the full text only when the answer does not ($logged)",
-            $named === (false === strpos($logged, substr($full, 4)))
+            ($full === $expected) === (false === strpos($logged, substr($full, 4)))
         );
     }
 }

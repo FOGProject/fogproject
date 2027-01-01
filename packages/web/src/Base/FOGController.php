@@ -1632,6 +1632,8 @@ abstract class FOGController extends FOGBase
         // Before the try: the refusal is the caller's to answer, not a
         // failed write to log.
         $this->assertRequiredWhen();
+        // The server's code for the failed write. 0 when no write failed.
+        $failCode = 0;
         try {
             $insertKeys = [];
             $insertValKeys = [];
@@ -2274,8 +2276,13 @@ abstract class FOGController extends FOGBase
              * line rather than replacing that one. Which class and table
              * carry it are in the message because the reader of this file has
              * only the message: there is no row to join back to.
+             *
+             * Not for a missing table on a new install, before the schema
+             * runs: PDODB logs none either (#3487, #4715).
              */
-            self::logFault($msg);
+            if (1146 !== $failCode || !PDODB::hasNoTables()) {
+                self::logFault($msg);
+            }
             if ($noted) {
                 Problem::noteFailedSave(self::faultText($msg));
             }

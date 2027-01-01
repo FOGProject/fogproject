@@ -227,6 +227,12 @@ foreach ([
 $disabled = ["UPDATE images SET imageEnabled = '0'"];
 $refusals = [
     'group, disabled image' => ['group', 1, $group, $disabled, 'Image is not enabled', 400],
+    // The web answer of a refusal the API answers with 400 too (#4704).
+    'group, every host has a task' => [
+        'group', 1, ['scheduleType' => 'instant', 'image' => '1', 'conflicts' => 'exclude'],
+        ['INSERT INTO tasks (taskID, taskHostID, taskStateID, taskTypeID) VALUES (3, 1, 1, 1), (4, 2, 1, 1)'],
+        'No hosts available to task', 400
+    ],
     'bulk, disabled image' => ['bulk', 1, $bulk, $disabled, 'Image is not enabled', 400],
     'group, no image picked' => ['group', 1, ['scheduleType' => 'instant'], [], 'Select an image to deploy', 400],
     'retry, nothing selected' => ['retry', 8, ['sessionid' => '1'], [], 'None of the selected hosts can be retried.', 409],
