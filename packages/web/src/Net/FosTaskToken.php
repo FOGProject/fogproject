@@ -20,7 +20,7 @@ use FOG\TaskHandling\BootToken;
  *
  * Two tokens count, and either one is enough:
  *
- *  - the report token of the active task of the host that the MAC resolved
+ *  - the report token of an active task of the host that the MAC resolved
  *    to (ReportToken::refusal(), unchanged);
  *  - the boot token of an active hostless task for that MAC
  *    (BootToken::taskFor(), unchanged).

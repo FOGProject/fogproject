@@ -910,8 +910,7 @@ final class RouteEntityDelete extends FOGBase
     }
     /**
      * The 409 for a foreign key refusal of a DELETE: the sentence that
-     * names what still refers to the record. The raw fallback goes into the
-     * response body, so without PDODB's debug tail and the bound values.
+     * names what still refers to the record.
      *
      * @param string $error the server's refusal text
      * @param string $table the table of the deleted rows
@@ -920,11 +919,14 @@ final class RouteEntityDelete extends FOGBase
      */
     private static function _refusal($error, $table)
     {
-        return new \Exception(
-            ConstraintViolation::explain($error, ConstraintViolation::label($table))
-                ?? self::stripQueryDebug($error),
-            HTTPResponseCodes::HTTP_CONFLICT
-        );
+        $explained = ConstraintViolation::explain($error, ConstraintViolation::label($table));
+        if (null === $explained) {
+            // A constraint of a plugin, or one made by hand. The text of
+            // the driver names the tables, so it goes to the log.
+            Problem::logInternal(self::stripQueryDebug($error), 'delete refused');
+            $explained = _('Cannot delete this record because another record still refers to it. Reassign or remove it first.');
+        }
+        return new \Exception($explained, HTTPResponseCodes::HTTP_CONFLICT);
     }
     /**
      * Issues the DELETE itself, and turns a refusal into a 409.
@@ -1699,6 +1701,55 @@ final class RouteEntityDelete extends FOGBase
                 Authorization::unlockAdminGuard();
             }
         }
+    }
+    /**
+     * The rest of deletemass() for a host whose row is gone already (#4508).
+     *
+     * Host::removeHalfMade() deletes the row under a lock. Then this sends
+     * host.deleted, because the save of the host sent host.created. It fires
+     * the events of a host delete, and deletes what a server without the
+     * foreign keys still has of the host. The DESTROY_HOST listener gets the
+     * object with the fields it holds; its rows are gone.
+     *
+     * Nothing goes to Recently Deleted: the nested deletes never archive.
+     *
+     * A host whose row is still there, or cannot be read, keeps everything.
+     *
+     * @param Host  $Host     The host, with its id.
+     * @param array $audience EntityEvents::audienceBefore() of the host.
+     *
+     * @throws \Exception when a delete fails or a listener throws
+     *
+     * @return void
+     */
+    public static function hostRemoved(Host $Host, array $audience = [])
+    {
+        $itemIDs = [(int)$Host->get('id')];
+        $rows = self::$DB->query(
+            'SELECT COUNT(*) AS `n` FROM `hosts` WHERE `hostID` = :id',
+            [],
+            [':id' => $itemIDs[0]]
+        )->fetch()->get('n');
+        if (!is_numeric($rows) || (int)$rows > 0) {
+            self::logFault(
+                sprintf('Host %d is not deleted, so its rows stay', $itemIDs[0])
+            );
+            return;
+        }
+        EntityEvents::deleted('host', $itemIDs, $audience);
+        Route::asValue(static function () use ($itemIDs, &$Host) {
+            self::$_deleteDepth++;
+            try {
+                self::$HookManager->processEvent('DESTROY_HOST', ['Host' => &$Host]);
+                self::_runDeleteCascade(
+                    'host',
+                    $itemIDs,
+                    self::_withSiteCleanup(self::_cascadeMapFor('host', $itemIDs), 'host', $itemIDs)
+                );
+            } finally {
+                self::$_deleteDepth--;
+            }
+        });
     }
     /**
      * Lets listeners extend the association cleanup, then deletes those rows.

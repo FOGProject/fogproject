@@ -282,7 +282,7 @@ final class V2Routes extends FOGBase
         ],
         '/agent-enrollments/{id}/actions/approve' => [
             'class' => 'agentenrollment', 'route' => 'agentenrollmentdecide', 'op' => 'approve',
-            'why' => 'It signs the request of the agent and binds its key to the host. The answer is a 409 when the request is not pending or names no host.',
+            'why' => 'It signs the request of the agent and binds its key to the host. `hostId` selects the host of a request that has none. The answer is a 409 when the request is not pending, when it has no host and the body names none, or when that host cannot be selected.',
         ],
         '/agent-enrollments/{id}/actions/deny' => [
             'class' => 'agentenrollment', 'route' => 'agentenrollmentdecide', 'op' => 'deny',
@@ -525,6 +525,10 @@ final class V2Routes extends FOGBase
                 }
                 if ('image' === $class) {
                     $routes[] = self::_entry('GET', $one . '/pools', 'imagepools', $class, 'getPools', $group);
+                }
+                // The screen of FOS (#4012): a read of the task, so v2 only.
+                if ('task' === $class) {
+                    $routes[] = self::_entry('GET', $one . '/screen', 'indiv', $class, 'getScreen', $group);
                 }
                 if ('hardwaremodel' === $class) {
                     $minimums = $one . '/firmware-minimums';

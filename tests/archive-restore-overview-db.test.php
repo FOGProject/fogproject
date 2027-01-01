@@ -127,6 +127,7 @@ $t->check('Object scopes cover source and target images, nodes and groups before
 $selectCount = static function () use ($db): int {
     return (int)$db->query("SHOW SESSION STATUS LIKE 'Com_select'")->fetchColumn(1);
 };
+FogTestHarness::holdStorageEpochRead();
 $before = $selectCount();
 ImageArchiveOverview::snapshot();
 ImageRestoreOverview::snapshot();

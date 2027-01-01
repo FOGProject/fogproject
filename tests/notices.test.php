@@ -101,7 +101,11 @@ $t->check('danger comes first, then the order of the table', $all === array_colu
 $byKey = array_column($list, null, 'key');
 $t->check(
     'each notice has exactly the fields',
-    ['key', 'stamp', 'level', 'title', 'text', 'link'] === array_keys($list[0])
+    ['key', 'stamp', 'level', 'title', 'names', 'more', 'text', 'link'] === array_keys($list[0])
+);
+$t->check(
+    'these four name nothing',
+    [[], [], [], []] === array_column($list, 'names') && ['', '', '', ''] === array_column($list, 'more')
 );
 $t->check('the title carries the count', '2 plugins need a database update' === $byKey['plugin-update']['title']);
 $t->check(
@@ -267,6 +271,11 @@ $t->check(
 );
 $got = $fromPlugin([['title' => '<script>alert(1)</script>'] + $notice]);
 $t->check('a title with markup arrives as it is, for the page to show as text', '<script>alert(1)</script>' === ($got[0]['title'] ?? null));
+$got = $fromPlugin([['names' => [['text' => 'N', 'url' => 'javascript:alert(1)']], 'more' => 'and 2 more'] + $notice]);
+$t->check(
+    'names and more of a plugin are ignored, and its notice shows',
+    1 === count($got) && [] === $got[0]['names'] && '' === $got[0]['more'] && 'B' === $got[0]['text']
+);
 $prefs = [3 => ['notice.plugin.demo.expired' => json_encode(['stamp' => 's', 'until' => null])]];
 $t->check('the choice of the user hides the notice of a plugin', [] === $fromPlugin([$notice]));
 $prefs = [];

@@ -17,6 +17,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\FileDeleteQueue;
+use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\MulticastSession;
 use FOG\Items\SnapinJob;
@@ -243,6 +244,7 @@ class Route extends FOGBase
         'agentrenew' => 'agent channel (/agent/v1), its own protocol',
         'agentresult' => 'agent channel (/agent/v1), its own protocol',
         'fostaskprogress' => 'FOS channel (/fos/v1), its own protocol',
+        'fostaskscreen' => 'FOS channel (/fos/v1), its own protocol',
     ];
     /**
      * The logical request path, with the webroot and no query: the path
@@ -2037,6 +2039,7 @@ class Route extends FOGBase
         // FOS imaging progress as numbers. Public in the router, gated by
         // the report token in the handler (FosProgress).
         self::_registerRoute($r, 'POST', '/fos/v1/task/progress', [__CLASS__, 'fosTaskProgress'], 'fostaskprogress');
+        self::_registerRoute($r, 'POST', '/fos/v1/task/screen', [__CLASS__, 'fosTaskScreen'], 'fostaskscreen');
         self::_registerRoute($r, 'GET', '/agent/enrollments', [__CLASS__, 'agentEnrollments'], 'agentenrollments');
         self::_registerRoute($r, 'POST', '/agent/enrollment/[i:id]/[*:action]', [__CLASS__, 'agentEnrollmentDecide'], 'agentenrollmentdecide');
         // Revokes one of a host's agent seats. The OS is in the JSON body,
@@ -3063,6 +3066,18 @@ class Route extends FOGBase
         self::_sendAgent([HTTPResponseCodes::HTTP_SUCCESS, $answer]);
     }
     /**
+     * The handler of RouteAgent::fosTaskScreen() (ADR 0066).
+     *
+     * @return void
+     */
+    public static function fosTaskScreen()
+    {
+        $answer = self::_handle(static function () {
+            return RouteAgent::fosTaskScreen();
+        });
+        self::_sendAgent([HTTPResponseCodes::HTTP_SUCCESS, $answer]);
+    }
+    /**
      * The handler of RouteAgent::agentPoll() (ADR 0066).
      *
      * @return void
@@ -3104,14 +3119,19 @@ class Route extends FOGBase
         self::_sendAgent(RouteAgent::agentRenew());
     }
     /**
-     * Forwards to RouteAgent::agentEnrollments().
-     * Route keeps this public entry point (ADR 0066).
+     * The handler of RouteAgent::pendingEnrollments() (ADR 0066). The answer
+     * is made in blocks, as the rows are read, and it ends the request.
      *
      * @return void
      */
     public static function agentEnrollments()
     {
-        self::$data = RouteAgent::agentEnrollments();
+        // Not printer(): it needs the whole list in memory, and none of its
+        // steps apply here (no secret fields, ?fields=, v1 shape, Link).
+        HTTPResponseCodes::breakHead(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            HTTPResponseCodes::spoolRows(RouteAgent::pendingEnrollments())
+        );
     }
     /**
      * Forwards to RouteAgent::agentEnrollmentDecide().
@@ -5102,6 +5122,20 @@ class Route extends FOGBase
         return self::_handle(static function () use ($class, $whereItems, $operator, $orderby, $archiveTopLevel) {
             return RouteEntityDelete::deletemass($class, $whereItems, $operator, $orderby, $archiveTopLevel);
         });
+    }
+
+    /**
+     * Forwards to RouteEntityDelete::hostRemoved().
+     *
+     * @param Host  $Host     The host, with its id.
+     * @param array $audience EntityEvents::audienceBefore() of the host.
+     * @return void
+     *
+     * @route-split-forwarder
+     */
+    public static function hostRemoved(Host $Host, array $audience = [])
+    {
+        RouteEntityDelete::hostRemoved($Host, $audience);
     }
 
     /**

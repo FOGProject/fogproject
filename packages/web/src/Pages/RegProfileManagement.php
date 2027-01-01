@@ -64,6 +64,7 @@ class RegProfileManagement extends FOGPage
     const FLAG_FIELDS = [
         'productKey' => 'productKey',
         'deploy' => 'deploy',
+        'shutdown' => 'shutdown',
         'enabled' => 'enabled',
         'manageMenu' => 'manageMenu'
     ];
@@ -155,7 +156,7 @@ class RegProfileManagement extends FOGPage
             '',
             self::fogFieldIf(!$isNew, 'imageID')
         );
-        $checkbox = function ($id, $on) use ($isNew) {
+        $checkbox = function ($id, $on, $when = '') use ($isNew) {
             return self::makeInput(
                 'regprofile' . strtolower($id) . '-input',
                 $id,
@@ -167,7 +168,7 @@ class RegProfileManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                ($on ? ' checked' : '') . self::fogFieldIf(!$isNew, $id)
+                ($on ? ' checked' : '') . self::fogFieldIf(!$isNew, $id) . $when
             );
         };
         $fields = [
@@ -300,6 +301,21 @@ class RegProfileManagement extends FOGPage
                 'deploy',
                 _('Deploy after registration')
             ) => $checkbox('deploy', $v['deploy']),
+            self::makeLabel(
+                $labelClass,
+                'shutdown',
+                _('Shutdown after deployment')
+            ) => $checkbox(
+                'shutdown',
+                $v['shutdown'],
+                self::fieldWhen(['deploy' => ['checked']])
+            )
+            . '<p class="form-text">'
+            . _(
+                'The computer powers off when this deployment is complete. '
+                . 'Later tasks of the host do not change.'
+            )
+            . '</p>',
             self::makeLabel(
                 $labelClass,
                 'enabled',

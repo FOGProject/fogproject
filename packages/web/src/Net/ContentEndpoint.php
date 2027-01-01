@@ -1018,7 +1018,19 @@ class ContentEndpoint extends FOGBase
             self::logFault(sprintf('FOG content: %s: %s', $who, $error->getMessage()));
             return null;
         }
-        return ContentSender::available($root) ? $root : null;
+        if (ContentSender::available($root)) {
+            return $root;
+        }
+        // Only here: the node that asks gets a 503 with no reason (#4714).
+        self::logFaultOnce(
+            sprintf(
+                _('FOG cannot send image files from the folder %1$s of this storage node: its web server is set up for the folder %2$s. For the image path of the node, set STORAGE_image_share_path in /opt/fog/.fogsettings first. Then run the FOG installer again on this storage node.'),
+                (string)$root,
+                '' === ContentSender::root() ? _('(none)') : ContentSender::root()
+            ),
+            86400
+        );
+        return null;
     }
     /**
      * The X-FOG-Node-Mac of a node request. The node signs with it and the

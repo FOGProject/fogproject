@@ -726,7 +726,7 @@
                 if (err) {
                     refused.push(pool);
                     item.addClass('text-danger').text(
-                        pool.edit.path + ': ' + (answer && answer.error || poolsCard.data('noAnswer'))
+                        pool.edit.path + ': ' + (answer && answer.error && $.apiErrorText(answer) || poolsCard.data('noAnswer'))
                     );
                 } else {
                     item.remove();

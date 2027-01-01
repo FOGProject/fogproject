@@ -125,15 +125,13 @@
             {
                 render: function(data, type, row) {
                     data = parseInt(data);
-                    return '<div class="progress progress-md active">'
+                    return '<div class="fog-progress"><div class="progress progress-md active">'
                         + '<div class="progress-bar progress-bar-success progress-bar-striped" role="progressbar" aria-valuenow="'
                         + data
                         + '" aria-valuemin="0" aria-valuemax="100" style="width:'
                         + data
-                        + '%">'
-                        + data
-                        + '%</div>'
-                        + '</div>';
+                        + '%"></div></div>'
+                        + '<span>' + data + '%</span></div>';
                 },
                 targets: 3
             }

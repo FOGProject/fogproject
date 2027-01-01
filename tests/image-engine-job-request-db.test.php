@@ -58,7 +58,7 @@ $t = new FogChecks();
 
 const CHANGED = '409 The image or a storage node changed after the preview. Open the preview again.';
 const NO_DATA = '409 This image has no data now. Open the preview again.';
-const FAILS = '500 An internal error occurred. Quote the reference in instance to the administrator.';
+const FAILS = '500 An internal error occurred. Give the reference to your administrator.';
 const RESERVED = 'FOG keeps the folder of this image for itself, so it does not delete it. Move the files to another folder on each storage node, and change the path of the image first.';
 const NOT_STOPPED = '409 This change is not stopped.';
 const HTTPS = 'A WIM image needs HTTPS: turn on "Serve images over HTTPS" on its storage nodes, and "Accept captures over HTTPS" on the node that takes the capture.';

@@ -5,8 +5,9 @@
  * iPXE injects the reply into WinPE as X:\Windows\System32\fog.ini. It holds
  * the web address and the TLS pin the FOS kernel line carries as web= and
  * fogpin=, from the same FosTlsPin::kernelWeb(), and the script protocol.
- * The endpoint needs no login. Its one input is the boot token that it returns
- * (#3576, tests/winpe-config-token.test.php), so the checks are:
+ * The endpoint needs no login. Its inputs are the boot token (#3576), or the
+ * MAC and the task ID (#4563), that it returns
+ * (tests/winpe-config-token.test.php), so the checks are:
  *
  *  - the body is an INI [fog] section with exactly web, pin and protocol,
  *    plus ip= when the request arrived on an IP address (#3029 U4: WinPE
@@ -18,7 +19,7 @@
  *    no web and no pin, never an empty pin; two node rows with two pins are
  *    a 503 too;
  *  - edge input: a web address with a control character is a 503; the
- *    posted boot token is the only request value it reads; it declares
+ *    posted boot token, MAC and task ID are all it reads; it declares
  *    FOG_MACHINE_REQUEST and sends no-store;
  *  - the web address formula is the boot menu's, for every web root shape.
  *
@@ -215,7 +216,14 @@ $t->check(
     'WinpeConfig reads the posted boot token, once, through postedToken()',
     1 === substr_count($classSrc, "self::postedToken(filter_input(INPUT_POST, 'fogtoken'))")
 );
-$rest = str_replace("filter_input(INPUT_POST, 'fogtoken')", '', $classSrc);
+// The MAC of the host and its task ID (#4563), only through postedTask().
+$named = 'filter_input(INPUT_POST, self::MAC_FIELD), filter_input(INPUT_POST, self::TASK_FIELD)';
+$t->check(
+    'WinpeConfig reads the posted MAC and task ID, once, and body() writes them only through postedTask()',
+    1 === substr_count($classSrc, "[$named]")
+    && 1 === substr_count($classSrc, 'elseif ($task = self::postedTask($task[0] ?? null, $task[1] ?? null))')
+);
+$rest = str_replace(["filter_input(INPUT_POST, 'fogtoken')", $named], '', $classSrc);
 foreach (['requestParam', '$_GET', '$_POST', '$_REQUEST', '$_COOKIE', 'filter_input', 'INPUT_', 'php://input'] as $input) {
     $t->check("WinpeConfig reads no other request value ($input)", '' !== $classSrc && false === strpos($rest, $input));
 }

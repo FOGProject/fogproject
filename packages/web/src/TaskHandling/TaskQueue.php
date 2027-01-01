@@ -197,6 +197,9 @@ class TaskQueue extends TaskingElement
      * Canceled state - not Complete - so real cancellations still fall
      * through and error exactly as before.
      *
+     * A client that posts taskid= is answered for that task and no other: it
+     * must be a Complete task of this host, however long ago it checked in.
+     *
      * Must be static: it is called before TaskQueue is constructed, because
      * the constructor (TaskingElement) echoes the "No Active Task" error and
      * exits before checkout() can ever run.
@@ -209,7 +212,10 @@ class TaskQueue extends TaskingElement
         if (!$type) {
             $type = trim((string)filter_input(INPUT_GET, 'type'));
         }
-        if ($type !== 'up' && $type !== 'down') {
+        $asked = (string)self::requestParam('taskid', '');
+        // Post_Wipe.php has no type, so there only a named task is looked for.
+        $imaging = $type === 'up' || $type === 'down';
+        if (!$imaging && '' === $asked) {
             return;
         }
         // The token variant, for a hostless deploy: the newest Complete task
@@ -225,7 +231,7 @@ class TaskQueue extends TaskingElement
                 return;
             }
             $done = 'down' === $type
-                ? BootToken::completedTask(self::$postedMacs, $token)
+                ? BootToken::completedTask(self::$postedMacs, $token, $asked)
                 : null;
             // The computer can be registered by now. Its own firmware task
             // must not change how this deploy ends.
@@ -246,7 +252,10 @@ class TaskQueue extends TaskingElement
             // The constructor of TaskingElement answers the error, as above.
             return;
         }
-        if (!self::$Host->isValid()) {
+        // A temporary maintenance host was found by its MAC only here. Its
+        // answers need the boot proof. MaintenanceInventory::requireProof()
+        // checks it next, in the constructor of TaskingElement.
+        if (!self::$Host->isValid() || self::$Host->isMaintenanceOnly()) {
             return;
         }
         // Only pre-acknowledge when the host has NO live in-progress task.
@@ -255,20 +264,25 @@ class TaskQueue extends TaskingElement
         // present (e.g. a same-day re-image of the host), bail and let the
         // real checkout() run, or it would be skipped and the image never
         // moved out of dev/.
-        if (self::$Host->get('task')->isValid()) {
+        // A client that names its task is answered for that task alone, also
+        // while a newer one waits (#4576).
+        $newer = self::$Host->get('task')->isValid();
+        if ($newer && '' === $asked) {
             return;
         }
-        $typeIDs = ($type === 'up')
-            ? TaskType::captureIDs()
-            : TaskType::deployIDs();
-        $taskIDs = Route::getIds(
-            'task',
-            [
-                'hostID' => self::$Host->get('id'),
-                'typeID' => $typeIDs,
-                'stateID' => self::getCompleteState(),
-            ]
-        );
+        $find = [
+            'hostID' => self::$Host->get('id'),
+            'stateID' => self::getCompleteState(),
+        ];
+        if ($imaging) {
+            $find['typeID'] = ($type === 'up')
+                ? TaskType::captureIDs()
+                : TaskType::deployIDs();
+        }
+        $taskIDs = Route::getIds('task', $find);
+        if ('' !== $asked) {
+            $taskIDs = array_intersect(array_map('strval', $taskIDs ?: []), [$asked]);
+        }
         // Latest completed task wins; ids increase over time.
         $taskID = (int)@max($taskIDs ?: [0]);
         if ($taskID < 1) {
@@ -278,26 +292,35 @@ class TaskQueue extends TaskingElement
         if (!$Task->isValid()) {
             return;
         }
-        // Asked of validDate() rather than compared to a literal. It is
-        // falsy for '', for NULL and for BOTH spellings of the zero date,
-        // which an upgraded server carries until schema step 344 has run --
-        // the reason this was two comparisons and not one.
-        $checkin = trim((string)$Task->get('checkInTime'));
-        if (!self::validDate($checkin)) {
-            return;
+        // A named task cannot be mistaken for another one, so it needs no bound.
+        if ('' === $asked) {
+            // Asked of validDate() rather than compared to a literal. It is
+            // falsy for '', for NULL and for BOTH spellings of the zero date,
+            // which an upgraded server carries until schema step 344 has run --
+            // the reason this was two comparisons and not one.
+            $checkin = trim((string)$Task->get('checkInTime'));
+            if (!self::validDate($checkin)) {
+                return;
+            }
+            try {
+                $elapsed = self::niceDate()->getTimestamp()
+                    - self::niceDate($checkin)->getTimestamp();
+            } catch (\Exception $e) {
+                // The age of the task is not known, so it may be a stale one.
+                // The constructor of TaskingElement answers instead.
+                return;
+            }
+            // Bound to one day so a stale prior task of the same type can't be
+            // mistaken for the one that just completed.
+            if ($elapsed < 0 || $elapsed > 86400) {
+                return;
+            }
         }
-        try {
-            $elapsed = self::niceDate()->getTimestamp()
-                - self::niceDate($checkin)->getTimestamp();
-        } catch (\Exception $e) {
-            // The age of the task is not known, so it may be a stale one.
-            // The constructor of TaskingElement answers instead.
-            return;
-        }
-        // Bound to one day so a stale prior task of the same type can't be
-        // mistaken for the one that just completed.
-        if ($elapsed < 0 || $elapsed > 86400) {
-            return;
+        // With a newer task waiting, the end of the old one is not the last word
+        // about this machine: its kernel line decides, as with an older server.
+        if ($newer) {
+            echo '##';
+            exit;
         }
         self::_sendShutdownHeader($Task);
         echo '##';
@@ -756,13 +779,15 @@ class TaskQueue extends TaskingElement
             // The node that takes the upload, as at the checkout. Asked before the
             // upload, and before taskCheckIn(), so the task keeps its state while
             // the computer waits for an administrator (#4429).
+            $CaptureNode = $BootNode = null;
             if ($this->imagingTask && $this->Task->isCapture()) {
                 // A capture into a storage pool stays on the node of that pool.
                 if ((int)$this->Task->get('capturePathID') > 0) {
                     $this->StorageNode = $this->Task->pinnedCaptureNode();
                 }
-                ImageSource::assertLandable($this->StorageNode);
-                $this->_assertBootNodeTakesCapture();
+                $CaptureNode = $this->StorageNode;
+                ImageSource::assertLandable($CaptureNode);
+                $BootNode = $this->_otherBootNode($CaptureNode);
             }
             // The prepare step put this unicast task in progress, so it holds its
             // slot. Checked in again, it would go behind the next host.
@@ -894,6 +919,11 @@ class TaskQueue extends TaskingElement
                 // Before FOS uploads: the checkout would refuse it at the end.
                 if ($this->Task->isCapture()) {
                     StoragePaths::assertCaptureStore($this->Image, $this->StorageNode, (int)$this->Task->get('capturePathID'));
+                    // Only now: a computer that waits for a slot asks each 5
+                    // seconds, and this signs in to two nodes (#4571).
+                    if ($CaptureNode && $BootNode) {
+                        $this->_assertSameDisk($CaptureNode, $BootNode, false);
+                    }
                     // The sizes of an earlier boot of this task go. The image
                     // keeps its size until the checkout (#4188).
                     if (!ContentToken::exec(
@@ -904,6 +934,15 @@ class TaskQueue extends TaskingElement
                     }
                 }
                 $fields['storagenodeID'] = $this->StorageNode->get('id');
+                // A capture keeps the node of its boot, also when a plugin's
+                // TASK_NODE names another: FOS uploads to the boot node, and
+                // the checkout asks for it (#4571).
+                if ($this->Task->isCapture()) {
+                    $BootNode = new StorageNode((int)$this->Task->get('storagenodeID'));
+                    if ($BootNode->isValid()) {
+                        $fields['storagenodeID'] = $BootNode->get('id');
+                    }
+                }
                 $this->Task->set('storagenodeID', $fields['storagenodeID']);
                 // The Warn line (#2429). Here, where the task starts, so a
                 // host that waits in the queue does not write one on every
@@ -1186,34 +1225,243 @@ class TaskQueue extends TaskingElement
         return null;
     }
     /**
-     * Refuses a capture whose upload would go to a node that is not a master.
+     * The boot node of a capture, when it is not the node of the checkout.
      *
-     * FOS uploads to the node that PXE boot recorded, and the checkout looks
-     * for the upload on the master. When an administrator makes another node
-     * the master after the boot, the upload needs a new boot (#4429). A boot
-     * from the FOS USB kit or a U-Boot file keeps the recorded node, so there
-     * it needs a new task. Two records of one machine share the files.
+     * FOS uploads to the node that PXE boot recorded. The checkout takes the
+     * first master of the group that is online. The two can differ when another
+     * node became the master after the boot (#4429), or when the group has a
+     * second master (#4571). This reads the database only.
+     *
+     * @param StorageNode $Node     The node of the checkout.
+     * @param bool        $uploaded Whether FOS has uploaded, so at the checkout.
+     *
+     * @throws \Exception when the boot node cannot be used
+     *
+     * @return StorageNode|null Null when there is no other node to check.
+     */
+    private function _otherBootNode(StorageNode $Node, bool $uploaded = false): ?StorageNode
+    {
+        $BootNode = new StorageNode((int)$this->Task->get('storagenodeID'));
+        $path = static function ($node): string {
+            return rtrim((string)$node->get('path'), '/');
+        };
+        if ((int)$BootNode->get('id') === (int)$Node->get('id')
+            || ((string)$BootNode->get('ip') === (string)$Node->get('ip')
+            && $path($BootNode) === $path($Node))
+        ) {
+            return null;
+        }
+        if (StorageNode::usable((int)$BootNode->get('id'), $why)) {
+            return $BootNode;
+        }
+        if (null === $why) {
+            // No node was recorded, or it is deleted.
+            return null;
+        }
+        // This computer gets no name of a broken node. The log has it.
+        self::noteUnusableNode((int)$BootNode->get('id'), $why);
+        throw new \Exception(
+            $uploaded
+                ? _('The image was not saved, because the storage node that has the upload cannot be used now. Repair that node, then capture this computer again. If the computer started from the FOS USB kit or U-Boot, cancel the task and create it again. The fault log of the FOG server names the node and the reason.')
+                : _('This computer started with a storage node that cannot be used now. Restart the computer. If this message comes back, cancel the task and create it again. The fault log of the FOG server names the node and the reason.')
+        );
+    }
+    /**
+     * Refuses a capture when its boot node and the node of the checkout are not
+     * one disk (#4571).
+     *
+     * Two records can be one disk, for example one server with two addresses.
+     * Then the checkout finds the upload. With two disks the capture is refused:
+     * the folder of the checkout's node can hold an older upload of this
+     * computer.
+     *
+     * One computer at a time asks for a pair of nodes. sshd drops logins when
+     * many come at once, and a refused computer asks again each 5 seconds.
+     *
+     * @param StorageNode $Node     The node of the checkout.
+     * @param StorageNode $BootNode The node that FOS uploads to.
+     * @param bool        $uploaded Whether FOS has uploaded, so at the checkout.
      *
      * @throws \Exception
      *
      * @return void
      */
-    private function _assertBootNodeTakesCapture(): void
+    private function _assertSameDisk(StorageNode $Node, StorageNode $BootNode, bool $uploaded): void
     {
-        $BootNode = new StorageNode((int)$this->Task->get('storagenodeID'));
-        if (!$BootNode->isValid()
-            || (int)$BootNode->get('id') === (int)$this->StorageNode->get('id')
-            || (1 === (int)$BootNode->get('isEnabled') && 1 === (int)$BootNode->get('isMaster'))
-            || (string)$BootNode->get('ip') === (string)$this->StorageNode->get('ip')
-        ) {
+        $release = StorageNode::lockDiskCheck(
+            (int)$Node->get('id'),
+            (int)$BootNode->get('id'),
+            $uploaded ? 10 : 1
+        );
+        if (null === $release) {
+            throw new \Exception(_('FOG checks the storage nodes for another capture now. This computer asks again in a few seconds.'));
+        }
+        $failed = [];
+        try {
+            $shared = $this->_sharesUploads($Node, $BootNode, $failed);
+        } finally {
+            $release();
+        }
+        if ($shared) {
             return;
         }
+        // As a refused deploy: it holds no slot and no place in the line.
+        if (!$uploaded
+            && false === $this->Task->saveLive(['stateID' => self::getQueuedState()])
+        ) {
+            throw $this->_taskEnded();
+        }
+        if (null === $shared) {
+            throw new \Exception($this->_diskCheckText($failed, $uploaded, $BootNode));
+        }
+        if ($uploaded) {
+            $text = _('The image was not saved. The upload is on storage node %1$s, but the capture goes to storage node %2$s, which has another disk. Restart the computer to capture it again. If the computer started from the FOS USB kit or U-Boot, cancel the task and create it again.');
+        } elseif (1 === (int)$BootNode->get('isEnabled') && 1 === (int)$BootNode->get('isMaster')) {
+            // A site of a network scope can give this node at each boot, so a
+            // restart alone does not always help.
+            $text = _('This computer started with storage node %1$s, but the capture goes to storage node %2$s, which has another disk. Both are master nodes of the storage group. Restart the computer. If this message comes back, keep only one master node in the storage group.');
+        } else {
+            $text = _('This computer started with storage node %1$s, but the capture goes to storage node %2$s. Restart the computer. If this message comes back, cancel the task and create it again.');
+        }
         throw new \Exception(
-            sprintf(
-                _('This computer started with storage node %s, which cannot take the capture now. Restart the computer. If this message comes back, cancel the task and create it again.'),
-                $BootNode->get('name')
-            )
+            sprintf($text, $BootNode->get('name'), $Node->get('name'))
         );
+    }
+    /**
+     * What a person does when FOG cannot tell whether two nodes are one disk.
+     *
+     * Two or three whole sentences in a row. FOS asks again without an end at
+     * the check-in, so there the capture starts as soon as the check works.
+     *
+     * @param array       $failed   step and node of _sharesUploads()
+     * @param bool        $uploaded Whether FOS has uploaded, so at the checkout.
+     * @param StorageNode $BootNode The node that the computer started with.
+     *
+     * @return string
+     */
+    private function _diskCheckText(array $failed, bool $uploaded, StorageNode $BootNode): string
+    {
+        $texts = [
+            'answer' => _('Storage node %s does not answer over SSH. Repair that node.'),
+            'login' => _('FOG cannot sign in to storage node %s over SSH. Correct the Node Service Account or its password on the page of that node.'),
+            'hostkey' => _('FOG does not accept the SSH host key of storage node %s. Check that key on the page of that node.'),
+            'folder' => _('FOG cannot use the folder dev of storage node %s over SSH. Repair that folder.')
+        ];
+        $reason = sprintf($texts[$failed['step']], $failed['node']->get('name'));
+        if ($uploaded) {
+            return _('The image was not saved.') . ' ' . $reason . ' '
+                . _('Then capture this computer again. If the computer started from the FOS USB kit or U-Boot, cancel the task and create it again.');
+        }
+        if ('answer' === $failed['step'] || $BootNode === $failed['node']) {
+            // The next boot can take another node: one that answers, or the
+            // node of the checkout, and then no check is necessary.
+            return $reason . ' '
+                . _('Then the capture starts. Or restart the computer. If this message comes back, cancel the task and create it again.');
+        }
+        return $reason . ' ' . _('Then the capture starts. A restart of this computer does not help.');
+    }
+    /**
+     * Whether another node has the capture folder of the checkout's node, so
+     * both are one disk (#4571).
+     *
+     * An empty folder with a random name is made through one node and looked
+     * for through the other. The settings of the two records cannot tell: one
+     * disk can have two addresses and two paths.
+     *
+     * @param StorageNode $Node     The node of the checkout.
+     * @param StorageNode $BootNode The other node.
+     * @param array       $failed   When it is not known, the step ('answer',
+     *                              'hostkey', 'login' or 'folder') and the node
+     *                              of it.
+     *
+     * @return bool|null Null when it is not known. The fault log says why.
+     */
+    private function _sharesUploads(StorageNode $Node, StorageNode $BootNode, array &$failed): ?bool
+    {
+        $mark = sprintf('/dev/.fog-same-disk-%s', bin2hex(random_bytes(16)));
+        $made = rtrim((string)$Node->get('ftppath'), '/') . $mark;
+        $seen = rtrim((string)$BootNode->get('ftppath'), '/') . $mark;
+        // Sessions of their own, so the time limit is for this check only.
+        $here = clone self::$FOGSSH;
+        $there = clone self::$FOGSSH;
+        $here->calltimeout = $there->calltimeout = 10;
+        $isAsked = false;
+        $isMade = false;
+        $log = static function ($node, string $what): void {
+            self::logFault(
+                sprintf(
+                    'Storage node %s (ID %d): %s',
+                    addcslashes((string)$node->get('name'), "\0..\37\177"),
+                    (int)$node->get('id'),
+                    $what
+                )
+            );
+        };
+        $fail = static function (string $step, $node, string $what) use (&$failed, $log) {
+            $failed = ['step' => $step, 'node' => $node];
+            $log($node, $what . ' FOG cannot tell whether two storage nodes have the same disk, so it refuses a capture.');
+            return null;
+        };
+        // What runs now, for an exception.
+        $now = [$BootNode, 'the SSH session'];
+        try {
+            foreach ([[$BootNode, $there, false], [$Node, $here, true]] as list($one, $ssh, $own)) {
+                $now = [$one, 'the SSH session'];
+                // The probe is short. A connection to a dead address waits longer.
+                if (!$one->get('online')) {
+                    return $fail('answer', $one, 'it does not answer over SSH.');
+                }
+                if (!$this->_openSession($one, $ssh, $own)) {
+                    if ('hostkey' === $ssh->lastFailure()) {
+                        return $fail('hostkey', $one, $ssh->hostKeyRefusal());
+                    }
+                    return 'login' === $ssh->lastFailure()
+                        ? $fail('login', $one, 'the SSH login with its Node Service Account failed.')
+                        : $fail('answer', $one, 'the SSH connection failed.');
+                }
+                // The extension calls a password login that got no answer in time
+                // a success. The file session then does not open.
+                try {
+                    $ssh->sftp();
+                } catch (\Throwable $e) {
+                    return $fail('answer', $one, 'the SSH login got no answer in time, or SFTP is off.');
+                }
+            }
+            $now = [$Node, "to make the folder $made"];
+            $isAsked = true;
+            $isMade = (bool)@$here->sftp_mkdir($made, 0755);
+            if (!$isMade) {
+                return $fail('folder', $Node, "the folder $made could not be made.");
+            }
+            $now = [$BootNode, "to look for the folder $seen"];
+            if (false !== @$there->sftp_lstat($seen)) {
+                return true;
+            }
+            if ($there->isGone($seen)) {
+                return false;
+            }
+            return $fail('folder', $BootNode, "it is not known whether the folder $seen is there.");
+        } catch (\Throwable $e) {
+            // The message of an SSH error has the user name of the node.
+            return $fail('folder', $now[0], $now[1] . ' failed (' . self::shortName($e) . ').');
+        } finally {
+            if ($isAsked) {
+                // A call that gave up after the time limit can still make the
+                // folder. The node handles the calls of one session in order,
+                // so this one comes after it.
+                try {
+                    $isGone = (bool)@$here->sftp_rmdir($made)
+                        || (!$isMade && $here->isGone($made));
+                } catch (\Throwable $e) {
+                    $isGone = false;
+                }
+                if (!$isGone) {
+                    $log($Node, "the empty folder $made could not be removed. If it is there, remove it by hand.");
+                }
+            }
+            $there->disconnect();
+            $here->disconnect();
+        }
     }
     /**
      * Under Require Verified, refuses a node with no verified copy (#2429).
@@ -2706,23 +2954,7 @@ class TaskQueue extends TaskingElement
      */
     private function _connectNode()
     {
-        $sshUser = $this->StorageNode->get('user');
-        $sshPass = $this->StorageNode->get('pass');
-        // A storage node reads no password from the database (#2998, ADR
-        // 0063): its own storage account is in its config (TFTP_FTP_*).
-        if (NodeWrites::active()
-            && defined('TFTP_FTP_USERNAME')
-            && defined('TFTP_FTP_PASSWORD')
-            && '' !== (string)TFTP_FTP_PASSWORD
-        ) {
-            $sshUser = (string)TFTP_FTP_USERNAME;
-            $sshPass = (string)TFTP_FTP_PASSWORD;
-        }
-        self::$FOGSSH->username = $sshUser;
-        self::$FOGSSH->password = $sshPass;
-        self::$FOGSSH->host = $this->StorageNode->get('ip');
-        // The node's own ssh port, not only FOG_SSH_PORT (forum 18303).
-        if (!self::$FOGSSH->connect('', $this->StorageNode->sshPort())) {
+        if (!$this->_openSession($this->StorageNode, self::$FOGSSH, true)) {
             // The answer goes to the computer that images, so the refusal, which
             // has the address of the node, goes to the log only.
             $text = _('Unable to connect to ssh during move upload');
@@ -2736,6 +2968,37 @@ class TaskQueue extends TaskingElement
             );
             throw new \Exception($text);
         }
+    }
+    /**
+     * Opens an SSH session to a storage node, with the login of its record.
+     *
+     * @param StorageNode $node The node.
+     * @param object      $ssh  The session.
+     * @param bool        $own  Whether it is the node of the capture. Only that
+     *                          one gets the storage account of this server.
+     *
+     * @return bool
+     */
+    private function _openSession($node, $ssh, bool $own): bool
+    {
+        $sshUser = $node->get('user');
+        $sshPass = $node->get('pass');
+        // A storage node reads no password from the database (#2998, ADR
+        // 0063): its own storage account is in its config (TFTP_FTP_*).
+        if ($own
+            && NodeWrites::active()
+            && defined('TFTP_FTP_USERNAME')
+            && defined('TFTP_FTP_PASSWORD')
+            && '' !== (string)TFTP_FTP_PASSWORD
+        ) {
+            $sshUser = (string)TFTP_FTP_USERNAME;
+            $sshPass = (string)TFTP_FTP_PASSWORD;
+        }
+        $ssh->username = $sshUser;
+        $ssh->password = $sshPass;
+        $ssh->host = $node->get('ip');
+        // The node's own ssh port, not only FOG_SSH_PORT (forum 18303).
+        return (bool)$ssh->connect('', $node->sshPort());
     }
     /**
      * Function moves the images from dev into root when upload
@@ -3362,6 +3625,10 @@ class TaskQueue extends TaskingElement
                     $this->StorageNode = $this->_askStore([$this->Task, 'pinnedCaptureNode']);
                 }
                 ImageSource::assertLandable($this->StorageNode);
+                $BootNode = $this->_otherBootNode($this->StorageNode, true);
+                if ($BootNode) {
+                    $this->_assertSameDisk($this->StorageNode, $BootNode, true);
+                }
                 // Held until the end of this method (#3532).
                 $endLanding = $this->_lockLanding();
                 $this->_reloadImage();

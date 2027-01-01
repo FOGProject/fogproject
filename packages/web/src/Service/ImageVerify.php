@@ -543,6 +543,9 @@ class ImageVerify extends FOGService
      *                                            WIM image needs an import or
      *                                            the image.json of a capture
      *                                            (WimImport::isUnknown()).
+     * @param string                   $noManifest Why no node records a
+     *                                            manifest, for the message;
+     *                                            '' when one does.
      *
      * @return array state, failures (the compare() list), message; readAt
      *               (the oldest file read time, Verified only); built => true
@@ -564,7 +567,8 @@ class ImageVerify extends FOGService
         $baseline = false,
         array $nested = [],
         ?array $imported = null,
-        string $engine = ImagingEngine::PARTCLONE
+        string $engine = ImagingEngine::PARTCLONE,
+        string $noManifest = ''
     ) {
         // realpath('') is the current directory.
         $realRoot = '' === trim((string)$root) ? false : realpath((string)$root);
@@ -738,7 +742,7 @@ class ImageVerify extends FOGService
                 'state' => ImageIntegrity::NOT_VERIFIED,
                 'failures' => [],
                 'message' => count($actual) > 0
-                    ? _('There is no manifest yet.')
+                    ? ('' === $noManifest ? _('There is no manifest yet.') : $noManifest)
                     : _('The image folder holds no files.')
             ];
         }
@@ -822,17 +826,27 @@ class ImageVerify extends FOGService
      * a test of the look can stand in for the DNS and the node table, as it
      * can for _verifyImage().
      *
+     * @throws \Exception When this machine is a node, but none of its records
+     *                    can be used.
+     *
      * @return array the node objects
      */
     protected function _myNodes()
     {
         $nodes = [];
+        $unusable = [];
         foreach (self::ownNodeIDs() as $id) {
-            $StorageNode = Route::getItem('storagenode', $id);
+            $StorageNode = self::storageNodeItem($id, $why);
             if (!$StorageNode) {
+                if (null !== $why) {
+                    $unusable[] = $why;
+                }
                 continue;
             }
             $nodes[] = $StorageNode;
+        }
+        if (count($nodes) < 1 && count($unusable) > 0) {
+            throw new \Exception(' | ' . implode(' ', $unusable));
         }
         return $nodes;
     }
@@ -4999,6 +5013,19 @@ class ImageVerify extends FOGService
                             && 1 === (int)$StorageNode->isMaster
                             && ImageSource::isSource((int)$StorageNode->storagegroupID, $imageID)
                             && !ImageSource::isLanding($imageID);
+                        // With two masters FOG does not know which one has
+                        // the newest copy, so none records a manifest
+                        // (#4582).
+                        try {
+                            $isShared = ImageSource::hasManyMasters($imageID);
+                        } catch (\RuntimeException $e) {
+                            // Only a node that records needs the answer. A
+                            // group with no master is still compared.
+                            if ($canBuild) {
+                                throw $e;
+                            }
+                            $isShared = false;
+                        }
                         $written = null;
                         $recorded = self::serveImage(
                             new ImageVerificationManager(),
@@ -5009,7 +5036,7 @@ class ImageVerify extends FOGService
                             $generation,
                             $placement['folder'],
                             $placement['root'],
-                            $canBuild,
+                            $canBuild && !$isShared,
                             $lockCurrent,
                             $tick,
                             (string)$StorageNode->name,
@@ -5018,7 +5045,10 @@ class ImageVerify extends FOGService
                                 ? (new ImageArchiveManager())->importedWimFile($imageID, $generation)
                                 : null,
                             $placement['engine'],
-                            $written
+                            $written,
+                            $isShared
+                                ? _('Not checked: the storage group has more than one master node. Keep only the one that has the newest copy.')
+                                : ''
                         );
                         // Only what this pass wrote: the row can still hold
                         // the Verified result of another pool.
@@ -5209,6 +5239,7 @@ class ImageVerify extends FOGService
      * @param string|null   $written       Set to the state that this pass
      *                                     wrote; null when it wrote none, or
      *                                     the main server did not accept it.
+     * @param string        $noManifest    See verifyFolder().
      *
      * @return bool True when a row was written
      */
@@ -5228,7 +5259,8 @@ class ImageVerify extends FOGService
         array $nested = [],
         ?array $imported = null,
         string $engine = ImagingEngine::PARTCLONE,
-        ?string &$written = null
+        ?string &$written = null,
+        string $noManifest = ''
     ) {
         $written = null;
         // The clock of the database, taken before the flag is read: a
@@ -5261,7 +5293,8 @@ class ImageVerify extends FOGService
                 ImageIntegrity::REQUESTED === $flag,
                 $nested,
                 $imported,
-                $engine
+                $engine,
+                $noManifest
             );
         }
         // The manifest was written, whatever becomes of the result below, so

@@ -44,13 +44,14 @@ FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
  * @param array     $owned the MACs another host owns
  * @param string    $name  the host name
  *
- * @return array [response body, host INSERTs, hostMAC INSERTs]
+ * @return array [response body, host INSERTs, INSERTs of the extra MAC]
  */
 function importRow($db, $cell, array $owned, $name)
 {
     $hostInserts = 0;
     $macInserts = 0;
-    $db->responder = function ($sql, $params) use (&$hostInserts, &$macInserts, $owned) {
+    $extra = explode('|', $cell)[1];
+    $db->responder = function ($sql, $params) use (&$hostInserts, &$macInserts, $owned, $extra) {
         if (0 === stripos(ltrim($sql), 'SELECT `hmMAC` FROM `hostMAC`')
             && false !== strpos($sql, '`hmHostID` <> :id')
         ) {
@@ -65,7 +66,7 @@ function importRow($db, $cell, array $owned, $name)
         if (preg_match('/^\s*INSERT\s+INTO\s+`hosts`/i', $sql)) {
             ++$hostInserts;
         }
-        if (preg_match('/^\s*INSERT\s+INTO\s+`hostMAC`\s+\(`hmHostID`,`hmMAC`\)/i', $sql)) {
+        if (preg_match('/^\s*INSERT\s+INTO\s+`hostMAC`/i', $sql) && in_array($extra, $params, true)) {
             ++$macInserts;
         }
         return null;
@@ -100,6 +101,6 @@ $t->check(
     false !== strpos((string)($body['warning'] ?? ''), 'The value of macs is already in use')
 );
 $t->check('no host row is written (got ' . $hosts . ')', 0 === $hosts);
-$t->check('no hostMAC row is written (got ' . $macs . ')', 0 === $macs);
+$t->check('the extra MAC is not written (got ' . $macs . ')', 0 === $macs);
 
 $t->finish();

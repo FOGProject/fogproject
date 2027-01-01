@@ -336,6 +336,24 @@ be corrected later:
 - The Remote FOG puller refused an export with a field it did not know. It leaves
   such a field out now.
 
+## Amended 2027-01-01 — the API of the notification plugins moves into core in 1.10
+
+Approved by the maintainer on 2027-01-01, before 1.9.0 is on `stable`.
+
+Notifications become a part of core in FOG 1.10 (#4058), and the plugins `slack`,
+`ntfy` and `pushbullet` are retired. Their API is not removed. Core presents it at
+`/notification-channels` of v2, and no plugin does. So these addresses stop in 1.10:
+
+- `/ext/slack-accounts`, `/ext/ntfy-topics` and `/ext/pushbullet-accounts` of v2;
+- the classes `slack`, `ntfy` and `pushbullet` of v1 and of the unversioned routes.
+
+The change policy sends the removal of a route to a v3. This is an exception for
+these three plugins only. The documentation of 1.9 announces it, so a script has one
+release to prepare.
+
+Rejected: routes at the old addresses that read and write the new channels. They
+would stay for the life of v2, for a resource that a script seldom changes.
+
 ## Amended 2026-12-29 — v2 can be corrected until 1.9.0 is on `stable`, and a list of ids has a limit
 
 Approved by the maintainer on 2026-12-29.
@@ -637,9 +655,11 @@ that shows a stored PIN again and `/oauth/token` are not in that decision.
 - **The bodies differ from v1 in three points.** `expires` is `expiresTime`, with a zone in
   both directions. `uses` of a token is null for no limit, and the -1 of v1 is
   refused. A field of a body that is wrong is a 422 with its name.
-- **`GET /agent-enrollments` shows less than v1.** A request whose host is
-  outside the sites of the caller is not shown and not counted. A request with
-  no host is shown. `conflictHosts` leaves out a host the caller may not see.
+- **`GET /agent-enrollments` shows what v1 shows.** A request whose host is
+  outside the sites of the caller is not shown and not counted. One with no
+  host is shown when a host in those sites, and no host outside them, has one of
+  its MAC addresses (#4519). `conflictHosts` leaves out a host the caller may
+  not see.
 - An id in a body that the caller may not see is the 422 of an id that is not
   there. The text is the same.
 

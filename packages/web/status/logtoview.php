@@ -28,6 +28,12 @@ use FOG\Util\FOGLogPaths;
  * @link     https://fogproject.org
  */
 require_once '../commons/base.inc.php';
+// A database fault was a 500 with an empty body (#4630).
+set_exception_handler(
+    static function (\Throwable $e) {
+        FOGPage::answerUncaught($e);
+    }
+);
 ignore_user_abort(true);
 set_time_limit(0);
 header('Content-Type: text/event-stream');

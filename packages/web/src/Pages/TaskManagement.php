@@ -41,6 +41,7 @@ use FOG\Managers\TaskTypeManager;
 use FOG\Managers\UserManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\TaskHandling\FosScreen;
 use FOG\Util\ImagingEngine;
 use FOG\Util\WimEdition;
 
@@ -304,7 +305,7 @@ class TaskManagement extends FOGPage
             'TASK_TABS',
             ['tabData' => &$tabData]
         );
-        echo self::tabFields($tabData, false);
+        echo self::tabFields($tabData, false, '', _('Tasks'));
         // Create is this modal's commit action, so it is the primary and sits
         // right; the dismiss sits left. Matches the multicast session modal on
         // imagemanagement, which is the reference for this pane shape.
@@ -332,6 +333,7 @@ class TaskManagement extends FOGPage
         if (self::_mayTaskMulticast()) {
             echo $this->_bootPinModal();
         }
+        echo $this->_fosScreenModal();
         if (ImageManagement::mayCreateSession()) {
             echo ImageManagement::sessionCreateDialog();
         }
@@ -362,10 +364,17 @@ class TaskManagement extends FOGPage
             . \Initiator::e(_('Unregistered hosts'))
             . '" data-no-report-link="'
             . \Initiator::e(_('What can cause this?'))
+            . '" data-screen-label="'
+            . \Initiator::e(_('Show the screen of this computer'))
+            . '" data-pause="' . \Initiator::e(_('Pause'))
+            . '" data-continue="' . \Initiator::e(_('Continue'))
+            . '" data-pause-hint="' . \Initiator::e(
+                _('Pause or continue the automatic refresh of all the task lists')
+            )
             . '"/>';
     }
     /**
-     * The cancel/pause/resume footer buttons for one pane.
+     * The footer buttons for one pane.
      *
      * Ids are suffixed so all panes can coexist in one page; the JS
      * binds by class and reads the POST endpoint off the action prop.
@@ -390,59 +399,52 @@ class TaskManagement extends FOGPage
                 $props
             );
         }
-        // Create session, on the multicast pane only. Emitted before the
-        // toggle: in this block container the first float-end lands rightmost.
-        $create = 'activemulticast' === $sub
-            && ImageManagement::mayCreateSession();
-        if ($create) {
-            $buttons .= self::makeButton(
-                'task-session-create',
-                _('Create session'),
-                'btn btn-primary float-end',
-                'type="button"'
-            );
-        }
-        // One self-relabeling toggle, not a pause/resume pair -- pausing the
-        // auto-refresh destroys nothing so it never belonged on the left with
-        // Cancel Selected, and only ever one of the two was pressable. It
-        // takes primary unless Create session holds it.
-        $buttons .= self::makeReloadToggle(
-            'reload-toggle-' . $suffix,
-            $create ? 'btn btn-secondary float-end' : 'btn btn-primary float-end'
-        );
         // Force start (restored from 1.5) for the selected tasks that wait
-        // for a slot. A supporting button, so secondary. The JS keeps it off
-        // until a selected task can be forced. forcestartPost() checks the
+        // for a slot. Amber: it can overload a storage node. The JS keeps it
+        // off until a selected task can be forced. forcestartPost() checks the
         // type of each task, so one type it takes is enough to show it.
         if ('active' === $sub && self::_mayTaskAny(self::FORCEABLE_TYPES)) {
             $buttons .= self::makeButton(
                 'force-start-selected-' . $suffix,
                 _('Force start selected'),
-                'btn btn-secondary force-start-selected float-end',
+                'btn btn-warning force-start-selected float-start',
                 ' type="button" disabled="disabled"'
             );
         }
-        // Shutdown after deploy for the selected unicast tasks (#2286). Two
-        // supporting buttons, so both are secondary: the reload toggle
-        // stays the one primary. In this block container the first float-end
-        // button lands rightmost, so they follow the toggle. The types are the
-        // ones TaskManager::setShutdown() changes.
+        // Shutdown after deploy for the selected unicast tasks (#2286), one
+        // button with a menu. The types are the ones
+        // TaskManager::setShutdown() changes.
         if ('active' === $sub
             && self::_mayTaskAny(TaskType::imagingIDs())
         ) {
-            $shutdownProps = ' method="post" action="'
+            $shutdownProps = 'method="post" action="'
                 . '../management/index.php?node=task&sub=taskshutdown" ';
-            $buttons .= self::makeButton(
-                'shutdown-no-selected-' . $suffix,
-                _('Reboot After Deploy'),
-                'btn btn-secondary shutdown-selected float-end',
-                $shutdownProps . 'data-shutdown="0"'
+            $buttons .= self::makeActionGroup(
+                [
+                    [
+                        'id' => 'shutdown-yes-selected-' . $suffix,
+                        'text' => _('Shutdown After Deploy'),
+                        'class' => 'shutdown-selected',
+                        'props' => $shutdownProps . 'data-shutdown="1"'
+                    ],
+                    [
+                        'id' => 'shutdown-no-selected-' . $suffix,
+                        'text' => _('Reboot After Deploy'),
+                        'class' => 'shutdown-selected',
+                        'props' => $shutdownProps . 'data-shutdown="0"'
+                    ]
+                ],
+                'left'
             );
+        }
+        // Create session, on the multicast pane only. Emitted before Request
+        // PIN: in this block container the first float-end lands rightmost.
+        if ('activemulticast' === $sub && ImageManagement::mayCreateSession()) {
             $buttons .= self::makeButton(
-                'shutdown-yes-selected-' . $suffix,
-                _('Shutdown After Deploy'),
-                'btn btn-secondary shutdown-selected float-end',
-                $shutdownProps . 'data-shutdown="1"'
+                'task-session-create',
+                _('Create session'),
+                'btn btn-primary float-end',
+                'type="button"'
             );
         }
         // Request PIN (#2213) for the one selected multicast session. A PIN
@@ -474,19 +476,12 @@ class TaskManagement extends FOGPage
             _('Last Check In'),
             _('Task Type'),
             _('Status'),
-            _('Progress')
+            _('Progress'),
+            _('Elapsed / Left'),
+            _('Copied'),
+            _('Speed')
         ];
-        $this->attributes = [
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
-            [],
-            []
-        ];
+        $this->attributes = array_fill(0, count($this->headerData), []);
         if (Authorization::can('host.view')) {
             $this->appendHostAssetHeaders();
         }
@@ -590,6 +585,56 @@ class TaskManagement extends FOGPage
             ),
             '',
             'success'
+        );
+    }
+    /**
+     * The dialog that shows the screen of FOS for one task (#4012).
+     *
+     * Outside the tab pane, as _bootPinModal() is. fog.task.list.js fills it.
+     *
+     * @return string
+     */
+    private function _fosScreenModal()
+    {
+        return self::makeModal(
+            'fos-screen-modal',
+            '<h4 class="card-title">' . _('Screen of')
+            . ' <span class="fos-screen-host"></span></h4>',
+            '<div class="fos-screen-box"></div>'
+            . '<p class="fos-screen-age small text-body-secondary mt-2 mb-0" data-text="'
+            . \Initiator::e(_('Seconds since the last screen: %s')) . '" data-none="'
+            . \Initiator::e(_('There is no screen for this task.')) . '"></p>',
+            self::makeButton(
+                'fos-screen-close',
+                _('Close'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+        );
+    }
+    /**
+     * The last screen that FOS sent for a task, as JSON (#4012).
+     *
+     * The task comes as "taskid": see forcestartPost(). A task that this user
+     * cannot see does not exist. For a task that ended, "text" says when its
+     * last screen was sent.
+     *
+     * @return void
+     */
+    public function fosscreen()
+    {
+        header('Content-type: application/json');
+        $id = (int)filter_input(INPUT_GET, 'taskid', FILTER_VALIDATE_INT);
+        $screen = Authorization::objectInScope('task', $id) ? FosScreen::view($id) : null;
+        if (!empty($screen['ended'])) {
+            $screen['text'] = sprintf(
+                _('This is the last screen of the task, sent at %s.'),
+                self::formatTime('@' . (time() - $screen['age']), self::displayFormat('datetime'))
+            );
+        }
+        $this->jsonSend(
+            null === $screen ? HTTPResponseCodes::HTTP_NOT_FOUND : HTTPResponseCodes::HTTP_SUCCESS,
+            json_encode($screen ?? ['error' => _('There is no screen for this task.')])
         );
     }
     /**
@@ -769,12 +814,13 @@ class TaskManagement extends FOGPage
         // session is only as far along as its slowest running client.
         $percent = (int)$progress['percent'];
         echo '<h5 class="mt-3">' . \Initiator::e(_('Overall progress')) . '</h5>';
-        echo '<div class="progress progress-md">'
+        echo '<div class="fog-progress"><div class="progress progress-md">'
             . '<div id="multicast-session-bar" class="progress-bar '
             . 'progress-bar-success progress-bar-striped" '
             . 'role="progressbar" aria-valuenow="' . $percent . '" '
             . 'aria-valuemin="0" aria-valuemax="100" style="width:'
-            . $percent . '%">' . $percent . '%</div></div>';
+            . $percent . '%"></div></div>'
+            . '<span id="multicast-session-percent">' . $percent . '%</span></div>';
         echo '<p class="mt-2 mb-0"><span id="multicast-session-complete">'
             . \Initiator::e(
                 sprintf(
@@ -2198,6 +2244,7 @@ class TaskManagement extends FOGPage
             $row['noReport'] = $hints[(int)$row['id']] ?? '';
         }
         unset($row);
+        $output['data'] = self::_withScreens($output['data']);
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($output));
     }
     /**
@@ -2409,18 +2456,33 @@ class TaskManagement extends FOGPage
             [$tasksSqlStr, $tasksFilterStr] = Host::assetGridQueries($tasksSqlStr, $tasksFilterStr);
             $columns = array_merge($columns, $assetColumns);
         }
-        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
-            FOGManagerController::complex(
-                $pass_vars,
-                'tasks',
-                'taskID',
-                $columns,
-                $tasksSqlStr,
-                $tasksFilterStr,
-                $tasksTotalStr,
-                $where
-            )
-        ));
+        $output = FOGManagerController::complex(
+            $pass_vars,
+            'tasks',
+            'taskID',
+            $columns,
+            $tasksSqlStr,
+            $tasksFilterStr,
+            $tasksTotalStr,
+            $where
+        );
+        $output['data'] = self::_withScreens($output['data']);
+        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($output));
+    }
+    /**
+     * Marks the rows of the tasks that have a stored screen of FOS.
+     *
+     * @param array $rows The rows of a task list.
+     *
+     * @return array
+     */
+    private static function _withScreens(array $rows): array
+    {
+        $screens = FosScreen::present(array_column($rows, 'id'));
+        foreach ($rows as &$row) {
+            $row['hasScreen'] = isset($screens[(int)$row['id']]);
+        }
+        return $rows;
     }
     /**
      * The shared column set for the joined tasks queries.

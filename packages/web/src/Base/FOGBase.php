@@ -22,6 +22,7 @@ use FOG\Auth\LoginRateLimit;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Db\SchemaReconciler;
+use FOG\Exception\MacTie;
 use FOG\Exception\ServerFault;
 use FOG\Items\History;
 use FOG\Items\Host;
@@ -30,6 +31,7 @@ use FOG\Items\NodeAddress;
 use FOG\Items\Plugin;
 use FOG\Items\Schema;
 use FOG\Items\Setting;
+use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
 use FOG\Items\User;
 use FOG\Managers\HostManager;
@@ -38,6 +40,7 @@ use FOG\Managers\SettingManager;
 use FOG\Managers\UserPrefManager;
 use FOG\Net\NetworkScopes;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Util\OwnedFile;
 use FOG\Util\ServiceLog;
@@ -54,6 +57,25 @@ use FOG\Util\StoredSecret;
  */
 abstract class FOGBase
 {
+    /**
+     * The storage nodes that noteUnusableNode() named: id => why.
+     *
+     * @var string[]
+     */
+    private static $_unusableNodes = [];
+    /**
+     * Whether a wake request failed or left out a node. See wakeWarning().
+     *
+     * @var bool
+     */
+    private static $_wakeIncomplete = false;
+    /**
+     * The classes that startClassFromFiles() tried to start in this process, by
+     * name in lower case, as PHP compares class names.
+     *
+     * @var array<string, bool>
+     */
+    private static $_triedClasses = [];
     /**
      * Locale
      *
@@ -241,6 +263,29 @@ abstract class FOGBase
      * @var object
      */
     protected static $TimeZone;
+    /**
+     * Whether the read of FOG_TZ_INFO failed. $TimeZone is then the zone of
+     * PHP, until _readTimeZoneAgain() can read the setting.
+     *
+     * @var bool
+     */
+    protected static $timeZoneUnread = false;
+    /**
+     * The pause between two tries of a read that failed. See readIsDue().
+     *
+     * Short enough that a service has the right zone soon after the database
+     * is back, and long enough that a page with a thousand dates asks once.
+     *
+     * @var int
+     */
+    const READ_PAUSE_SECONDS = 5;
+    /**
+     * When each value of readIsDue() may be read again, on the clock of
+     * hrtime().
+     *
+     * @var array<string, int>
+     */
+    private static $_nextRead = [];
     /**
      * The zone datetimes are SHOWN in, resolved once per request.
      *
@@ -1243,7 +1288,13 @@ abstract class FOGBase
         // and these addresses are then the only record of who called.
         self::$requestMacs = $macs;
         // Get the host element based on the mac address
-        (new HostManager())->getHostByMacAddresses($macs, $anyTie);
+        try {
+            (new HostManager())->getHostByMacAddresses($macs, $anyTie);
+        } catch (MacTie $tie) {
+            // Most callers print the message, and the computer is not signed
+            // in. The lookup has written the hosts to the error log.
+            throw $tie->hideHosts();
+        }
         // If no macs are returned and the host is not required,
         // throw message that it's an invalid mac.
         if (count($macs ?: []) < 1 && $hostnotrequired === false) {
@@ -1348,7 +1399,7 @@ abstract class FOGBase
         if (null === $enabled
             && !self::settingHasNoRow('FOG_PLUGINSYS_ENABLED')
         ) {
-            return self::_tableIsMissing() ? [] : null;
+            return self::tableIsMissing() ? [] : null;
         }
         if (!$enabled) {
             return [];
@@ -1371,7 +1422,7 @@ abstract class FOGBase
             'name'
         );
         if (!empty(self::$DB->error)) {
-            return self::_tableIsMissing() ? [] : null;
+            return self::tableIsMissing() ? [] : null;
         }
         $plugins = array_map('strtolower', $plugins);
         if (!\Initiator::isRootProcess()) {
@@ -1399,7 +1450,7 @@ abstract class FOGBase
      *
      * @return bool
      */
-    private static function _tableIsMissing(): bool
+    public static function tableIsMissing(): bool
     {
         return !empty(self::$DB->error)
             && 1146 === (int)self::$DB->errorCode;
@@ -1872,18 +1923,7 @@ abstract class FOGBase
              * operator actually needs is the part before the tail: the
              * driver, the SQLSTATE and the message.
              */
-            $raw = self::stripQueryDebug((string) $message);
-            // One line per fault, so `tail -f` on this file is readable and
-            // a multi-line message cannot be mistaken for several faults.
-            $flat = preg_replace('#\s+#', ' ', $raw);
-            // Never let a message become an empty one. preg_replace returns
-            // null when it gives up, and a (string) cast of that is '', which
-            // the guard below would then throw away -- losing the one record
-            // this method exists to keep. The pattern carries no /u, so it
-            // works bytewise and invalid UTF-8 cannot trip it; this covers
-            // whatever else might.
-            // Hidden on the one line, so that a value cannot span two (#4377).
-            $line = trim(self::maskQueryValues(null === $flat ? $raw : $flat));
+            $line = trim(self::faultText((string) $message));
             if ('' === $line) {
                 return;
             }
@@ -2021,6 +2061,52 @@ abstract class FOGBase
         return $raw;
     }
     /**
+     * An error text as a log may have it: no debug tail, one line, and no value
+     * that a database error quotes.
+     *
+     * @param string $message the error text, possibly PDODB's
+     *
+     * @return string
+     */
+    public static function faultText(string $message): string
+    {
+        $raw = self::stripQueryDebug($message);
+        // One line per fault, so `tail -f` on the fault log is readable and
+        // a multi-line message cannot be mistaken for several faults.
+        $flat = preg_replace('#\s+#', ' ', $raw);
+        // Never let a message become an empty one. preg_replace returns
+        // null when it gives up, and a (string) cast of that is '', which
+        // would lose the one record of the fault. The pattern carries no
+        // /u, so it works bytewise and invalid UTF-8 cannot trip it; this
+        // covers whatever else might.
+        // Hidden on the one line, so that a value cannot span two (#4377).
+        return self::maskQueryValues(null === $flat ? $raw : $flat);
+    }
+    /**
+     * The exception for a statement that the database refused.
+     *
+     * PDODB::query() does not throw outside a transaction, so a caller that
+     * must stop throws this. It has the type and the server's error code that
+     * PDODB throws inside one. A page knows it as a failure, and does not show
+     * its text (#4556).
+     *
+     * @param string $context Optional text to put before the error.
+     *
+     * @return \PDOException
+     */
+    protected static function statementRefused(string $context = ''): \PDOException
+    {
+        // Without PDODB's debug tail, which prints every bound value.
+        $fault = new \PDOException($context . self::stripQueryDebug((string)self::$DB->error));
+        $info = self::$DB->lastErrorInfo ?? null;
+        if ($info) {
+            $fault->errorInfo = (array)$info;
+        }
+        Problem::noteThrown(HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR, $fault->getMessage());
+
+        return $fault;
+    }
+    /**
      * The error text for a task that was not created (#3459).
      *
      * A refusal keeps its own text. A server fault sets $serverFault and goes
@@ -2035,9 +2121,9 @@ abstract class FOGBase
     public static function taskFailureText(\Throwable $e, &$serverFault): string
     {
         $message = $e->getMessage();
-        // insertBatch() and the assignment reads throw the database error as
-        // a plain exception, and a failed list read throws the API's JSON
-        // error, so the text is the only mark.
+        // A failed list read throws the API's JSON error, and a plugin can
+        // throw the database error as a plain exception, so the text is a
+        // mark too.
         $database = $e instanceof \PDOException
             || false !== strpos($message, 'SQLSTATE')
             || false !== strpos($message, '"code":"server.');
@@ -2612,13 +2698,98 @@ abstract class FOGBase
         return array_combine(array_keys($services), $serviceEn);
     }
     /**
-     * Sets the date.
+     * Whether a value that is kept for the process may be read now.
      *
-     * @param mixed $date The date stamp, defaults to now if not set
-     * @param bool  $utc  Whether to use utc timezone or not
+     * A read that failed is not kept, so it is asked again. The zones are
+     * asked for on nearly every date, and a database that is down must not
+     * cost one query for each date. So there is one try in each
+     * READ_PAUSE_SECONDS until readIsDone().
      *
-     * @return \DateTime
+     * The pause starts before the read: a failed query is logged, and the log
+     * line holds a date, which asks here again.
+     *
+     * A date is also asked for between an INSERT and its insertId(). The read
+     * then waits for a later date, because it would set insertId() to 0.
+     *
+     * @param string $what         The name of the value.
+     * @param bool   $hasNoStandIn Whether nothing right can answer in its
+     *                             place. Its first read then never waits.
+     *
+     * @return bool
      */
+    protected static function readIsDue($what, $hasNoStandIn = false): bool
+    {
+        // Not time(): that clock can be set back.
+        $now = hrtime(true);
+        if ($now < (self::$_nextRead[$what] ?? $now)) {
+            return false;
+        }
+        $mayWait = !$hasNoStandIn || isset(self::$_nextRead[$what]);
+        if ($mayWait && PDODB::insertIdIsPending()) {
+            return false;
+        }
+        self::pauseRead($what, self::READ_PAUSE_SECONDS);
+        return true;
+    }
+    /**
+     * Makes readIsDue() answer false for a time.
+     *
+     * @param string $what    The name of the value.
+     * @param int    $seconds How long.
+     *
+     * @return void
+     */
+    protected static function pauseRead($what, $seconds)
+    {
+        self::$_nextRead[$what] = hrtime(true) + $seconds * 1000000000;
+    }
+    /**
+     * Ends the pause of readIsDue(): the read worked.
+     *
+     * @param string $what The name of the value.
+     *
+     * @return void
+     */
+    protected static function readIsDone($what)
+    {
+        unset(self::$_nextRead[$what]);
+    }
+    /**
+     * Reads FOG_TZ_INFO again when setEnv() could not read it.
+     *
+     * A service calls setEnv() once. Without this, one failed read there kept
+     * the zone of PHP in place of the install's until a restart, and every
+     * cron schedule ran at the wrong hour (#4529).
+     *
+     * @return void
+     */
+    private static function _readTimeZoneAgain()
+    {
+        if (!self::$timeZoneUnread || !self::readIsDue('FOG_TZ_INFO')) {
+            return;
+        }
+        $zone = self::getSetting('FOG_TZ_INFO');
+        if (self::isTimeZoneUnread($zone)) {
+            return;
+        }
+        self::readIsDone('FOG_TZ_INFO');
+        self::$timeZoneUnread = false;
+        self::$TimeZone = $zone ?? self::$TimeZone;
+    }
+    /**
+     * Whether getSetting('FOG_TZ_INFO') failed. No row, and no table yet, are
+     * answers.
+     *
+     * @param string|null $zone What getSetting() gave.
+     *
+     * @return bool
+     */
+    protected static function isTimeZoneUnread($zone): bool
+    {
+        return null === $zone
+            && !self::settingHasNoRow('FOG_TZ_INFO')
+            && !self::tableIsMissing();
+    }
     /**
      * The zone stored datetimes are written in and interpreted as.
      *
@@ -2644,6 +2815,7 @@ abstract class FOGBase
         if (class_exists(StorageEpoch::class) && StorageEpoch::active()) {
             return new \DateTimeZone('UTC');
         }
+        self::_readTimeZoneAgain();
         if (empty(self::$TimeZone)) {
             return new \DateTimeZone('UTC');
         }
@@ -2671,6 +2843,7 @@ abstract class FOGBase
         // FOG_TZ_INFO. Before the boundary this is also the storage zone, so
         // nothing moves; after it, this is all it ever means -- the zone an
         // install shows dates in for anyone who has not chosen their own.
+        self::_readTimeZoneAgain();
         if (empty(self::$TimeZone)) {
             return self::storageTimeZone();
         }
@@ -2718,15 +2891,25 @@ abstract class FOGBase
         if (empty(self::$TimeZone) || !$user || !$user->isValid()) {
             return $storage;
         }
-        self::$_displayTimeZone = $storage;
+        // Nor is an answer kept that a failed read gave (#4529).
+        if (self::$timeZoneUnread || !self::readIsDue('displayTimeZone', true)) {
+            return $storage;
+        }
+        $pref = '';
         try {
             $pref = (new UserPrefManager())
                 ->fetch((int)$user->get('id'), self::TIMEZONE_PREF);
+            $isRead = empty(self::$DB->error);
         } catch (\Exception $e) {
+            $isRead = false;
+        }
+        if (!$isRead) {
             // A preference store that cannot be read is not a reason to stop
             // rendering dates; the install-wide default still applies.
-            return self::$_displayTimeZone;
+            return $storage;
         }
+        self::readIsDone('displayTimeZone');
+        self::$_displayTimeZone = $storage;
         if ('' === trim((string)$pref)) {
             return self::$_displayTimeZone;
         }
@@ -2755,6 +2938,7 @@ abstract class FOGBase
      */
     public static function forgetDisplayPreferences()
     {
+        self::readIsDone('displayTimeZone');
         self::$_displayTimeZone = null;
         self::$_displayTimeFormat = null;
         self::$_displayTheme = null;
@@ -5449,6 +5633,24 @@ abstract class FOGBase
      */
     public static function stripAndDecodeItem($val)
     {
+        return \Initiator::e(self::decodeItem($val));
+    }
+    /**
+     * Decodes a single value as stripAndDecodeItem() does, without the HTML
+     * escaping. For a value that is stored or compared, such as a serial
+     * number (#4546). The caller escapes it at output.
+     *
+     * In a value sent plain, a byte that is not UTF-8 becomes U+FFFD, as
+     * \Initiator::e() makes it: the database refuses the whole row for such a
+     * byte. A base64 value that decodes to such a byte stays base64 text,
+     * because a plain serial such as ABCD1234 is valid base64 too.
+     *
+     * @param mixed $val the value to decode
+     *
+     * @return string
+     */
+    public static function decodeItem($val)
+    {
         $val = (string) ($val ?? '');
         $tmp = str_replace(' ', '+', $val);
         $tmp = base64_decode($tmp);
@@ -5456,8 +5658,16 @@ abstract class FOGBase
         if (mb_detect_encoding($tmp, 'utf-8', true)) {
             $val = $tmp;
         }
+        $val = trim($val);
+        if (!mb_check_encoding($val, 'UTF-8')) {
+            // The escape replaces the bytes, and the decode undoes the rest.
+            $val = htmlspecialchars_decode(
+                htmlspecialchars($val, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+                ENT_QUOTES
+            );
+        }
 
-        return \Initiator::e(trim($val));
+        return $val;
     }
     /**
      * Strips and decodes a mac, or a '|' separated list of macs.
@@ -5723,6 +5933,95 @@ abstract class FOGBase
         return is_numeric($size) ? $size : 0;
     }
     /**
+     * One storage node for code that works on several nodes (#4571).
+     *
+     * Route::getItem() throws "No such route." for a node with an empty
+     * required setting, so one such node ended the work for every other one.
+     * Here that node answers null, and noteUnusableNode() names it in the
+     * fault log. A failed database read still throws.
+     *
+     * @param int         $id  The storage node id.
+     * @param string|null $why Set to the problem when the node exists but
+     *                         cannot be used, else null.
+     *
+     * @throws \RuntimeException|ServerFault When the node could not be read.
+     *
+     * @return object|null The node, or null when it is gone or unusable.
+     */
+    protected static function storageNodeItem($id, &$why = null)
+    {
+        $why = null;
+        try {
+            $item = Route::getItem('storagenode', $id);
+            unset(self::$_unusableNodes[$id]);
+            return $item;
+        } catch (\RuntimeException $e) {
+            if (HTTPResponseCodes::HTTP_NOT_FOUND !== $e->getCode()) {
+                throw $e;
+            }
+        }
+        $why = (new StorageNode($id))->unusableReason();
+        if (null === $why) {
+            // getItem() saw the row and then could not load it, and this read
+            // found no empty setting: a read failed, or the node was deleted
+            // or changed between the two.
+            throw StorageNode::readFailed($id, $e);
+        }
+        self::noteUnusableNode($id, $why);
+        return null;
+    }
+    /**
+     * Writes why a storage node cannot be used to the fault log (#4571).
+     *
+     * Once in a process, until the node loads again or its problem changes.
+     * So a service writes one line, and each web request writes its own.
+     *
+     * @param int    $id  The storage node id.
+     * @param string $why StorageNode::unusableReason().
+     *
+     * @return void
+     */
+    protected static function noteUnusableNode($id, $why)
+    {
+        if ((self::$_unusableNodes[$id] ?? null) === $why) {
+            return;
+        }
+        self::$_unusableNodes[$id] = $why;
+        self::logFault($why);
+    }
+    /**
+     * Notes a wake request that failed while its task was made (#4571).
+     *
+     * @param string     $what What was made, for the log.
+     * @param \Throwable $e    The failure.
+     *
+     * @return void
+     */
+    protected static function wakeFailed($what, \Throwable $e)
+    {
+        self::$_wakeIncomplete = true;
+        self::logFault($what . ' but the wake request failed: ' . $e->getMessage());
+    }
+    /**
+     * The `warning` of a page answer after a wake request of this web request
+     * that failed or left out a storage node (#4571). notifyFromAPI() shows it
+     * under the `msg`.
+     *
+     * @param array $other Another `warning` of the same answer, with its
+     *                     `link` if it has one (WimReadiness::taskWarning()).
+     *                     Its text goes first, beside its link.
+     *
+     * @return array $other alone when every node could be asked.
+     */
+    protected static function wakeWarning(array $other = []): array
+    {
+        if (!self::$_wakeIncomplete) {
+            return $other;
+        }
+        $text = _('The wake request did not go to every storage node, so a computer can stay off. An administrator finds the reason in the error log of the FOG server.');
+        return ['warning' => isset($other['warning']) ? $other['warning'] . ' ' . $text : $text] + $other;
+    }
+    /**
      * Perform enmass wake on lan.
      *
      * @param array $macs The macs to send
@@ -5760,9 +6059,12 @@ abstract class FOGBase
             ['isEnabled' => 1]
         );
         foreach ($StorageNodes as &$StorageNode) {
-            // getItem(), not indiv(): a node deleted between the list and the
-            // fetch answers null here rather than ending the response.
-            $StorageNode = Route::getItem('storagenode', $StorageNode->id);
+            // A node that does not load is logged and skipped, so the other
+            // nodes still get the request (#4571).
+            $StorageNode = self::storageNodeItem($StorageNode->id, $why);
+            if (null !== $why) {
+                self::$_wakeIncomplete = true;
+            }
             if (!$StorageNode || !$StorageNode->online) {
                 continue;
             }
@@ -6081,11 +6383,12 @@ abstract class FOGBase
     {
         foreach ($files as &$file) {
             // Derives the FQCN from the path -- FOG\Hooks\<Class> for core,
-            // FOG\Plugins\<Segment>\<Bucket>\<Class> for a plugin. That is
-            // also the short circuit below: neither answers to a bare
-            // basename now that the global aliases are gone (ADR 0013 sec 2).
+            // FOG\Plugins\<Segment>\<Bucket>\<Class> for a plugin.
             $className = self::classFromDiscoveredFile($file);
-            if (class_exists($className, false)) {
+            // Not class_exists(): a class can be loaded and not started.
+            // EventManager::load() loads each core class to read its $active,
+            // so that test skipped exactly the active ones (#4614).
+            if (isset(self::$_triedClasses[strtolower($className)])) {
                 continue;
             }
             // The file list is a TTL-cached snapshot (Initiator::
@@ -6135,7 +6438,7 @@ abstract class FOGBase
             // throws here -- the whole boot dies -- and the same reasoning
             // applies, so it is reported rather than fatal.
             try {
-                self::getClass($className);
+                $class = new \ReflectionClass($className);
             } catch (\ReflectionException $e) {
                 error_log(
                     sprintf(
@@ -6146,9 +6449,54 @@ abstract class FOGBase
                         $e->getMessage()
                     )
                 );
+                continue;
+            }
+            // Shared code for the listeners beside it: nothing to start.
+            if ($class->isAbstract() || $class->isInterface() || $class->isTrait()) {
+                continue;
+            }
+            self::$_triedClasses[strtolower($className)] = true;
+            $hooks = self::$HookManager->data;
+            $events = self::$EventManager->data;
+            try {
+                self::getClass($className);
+            } catch (\Throwable $e) {
+                // A plugin can hold back what a user may see, so FOG does not
+                // go on without its listener. A core listener is one that the
+                // administrator turned on: a fault in it must not end every
+                // page.
+                if ('' !== \Initiator::pluginFqcnFor($file)) {
+                    throw $e;
+                }
+                // What it registered before the fault would still be called.
+                self::$HookManager->data = $hooks;
+                self::$EventManager->data = $events;
+                self::logSkippedListener($className, $e);
             }
             unset($file);
         }
+    }
+    /**
+     * Logs a core hook or event that FOG goes on without.
+     *
+     * @param string     $className the listener's class
+     * @param \Throwable $e         the fault that stopped it
+     *
+     * @return void
+     */
+    protected static function logSkippedListener(string $className, \Throwable $e): void
+    {
+        error_log(
+            sprintf(
+                'FOG startClassFromFiles: %s did not start'
+                . ' (%s: %s, %s:%d); skipping it.',
+                $className,
+                self::shortName($e),
+                $e->getMessage(),
+                $e->getFile(),
+                $e->getLine()
+            )
+        );
     }
     /**
      * Every core class file in one src/ bucket.

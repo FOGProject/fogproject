@@ -85,7 +85,7 @@ function cut(start, end) {
 const helpers = cut('$.escapeHtml = function(', '\n}\n') + cut('$.getSelectedIds = function(', '\n};\n')
     + cut('$.itemSwitch = function(', '\n};\n') + cut('function fogMenuToggle(', '\n}\n') + cut('$.registerItemSwitch = function(', '\n};\n')
     + cut('$.registerCreateModal = function(', '\n};\n') + cut('$.registerListPage = function(', '\n};\n')
-    + cut('var TOAST_CARRY_KEY = ', '\n};\n');
+    + cut('var TOAST_CARRY_KEY = ', '\n};\n') + cut('$.apiErrorText = function(', '\n};\n');
 
 const i18n = {master: 'Master', member: 'Member', noRows: 'None.', states: {insync: 'In sync'}, notChecked: 'Not checked', cycle: '%s', noCycle: '-'};
 const attr = value => JSON.stringify(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
@@ -230,12 +230,15 @@ check('a refusal keeps the dialog open, with the reason as text',
     [1, 'Uses the <b>WIM</b> file.', 0, false, 0]);
 p.click('#syncpath-addgroup-send');
 check('the next try clears the reason', p.error(), '');
-p.posts[1].cb({status: 404}, {error: 'No image exists with ID 1'});
+p.posts[1].cb({status: 500}, {code: 'server.internal', error: 'No database.', instance: 'urn:fog:request:ab12'});
+check('an internal error shows its reference', p.error(), 'No database.\nReference: ab12');
+p.click('#syncpath-addgroup-send');
+p.posts[2].cb({status: 404}, {error: 'No image exists with ID 1'});
 check('the item was deleted: the reason, and the list loads again', [p.error(), p.lists()], ['No image exists with ID 1', 1]);
 p.click('#syncpath-addgroup-send');
 p.gets.length = 0;
 p.modals.length = 0;
-p.posts[2].cb(null, {});
+p.posts[3].cb(null, {});
 check('saved: the dialog closes, and the item opens', [p.modals, p.panes(), p.lists()], [['hide syncpath-addgroup-modal'], ['image:1'], 1]);
 
 // ----- the selection changes while the add runs

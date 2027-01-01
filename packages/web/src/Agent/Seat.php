@@ -328,6 +328,9 @@ class Seat extends FOGBase
 
         self::$DB->query('START TRANSACTION');
         try {
+            // The host first, as an approval locks it, so the two cannot
+            // deadlock.
+            self::_rows('SELECT `hostID` FROM `hosts` WHERE `hostID` = :h FOR UPDATE', ['h' => $hostID]);
             // The one read of the seat, locked. The delete below names this
             // key, so a key bound in between is never removed under the old
             // key's audit row.
