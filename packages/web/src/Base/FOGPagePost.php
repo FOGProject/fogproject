@@ -109,7 +109,7 @@ trait FOGPagePost
         if ($e instanceof ServerFault) {
             return $e;
         }
-        $router = self::_routerError($e->getMessage());
+        $router = self::_routerError($e->getMessage(), $e);
         if (null !== $router && '' === $router[1]) {
             return $e;
         }
@@ -543,7 +543,7 @@ trait FOGPagePost
      */
     private static function _pageError(string $error, int $status, ?\Throwable $cause): array
     {
-        $router = self::_routerError($error);
+        $router = self::_routerError($error, $cause);
         if (null !== $router) {
             return [$router[0], $router[1]];
         }
@@ -563,7 +563,7 @@ trait FOGPagePost
                 Problem::logOnce($cause, 'page');
                 return [Problem::genericText(), 'server.internal'];
             }
-            $router = self::_routerError($cause->getMessage());
+            $router = self::_routerError($cause->getMessage(), $cause);
             if (null !== $router) {
                 return [$error, $router[1]];
             }
@@ -587,13 +587,17 @@ trait FOGPagePost
      * Only a message recorded by the router supplies its status and code.
      * Raw peer and temporary failure details are replaced with safe text.
      *
-     * @param string $message The message of the exception.
+     * @param string          $message The message of the exception.
+     * @param \Throwable|null $cause   The exception, when still available.
      *
      * @return array{string, string, int}|null Sentence, local fault code, status.
      */
-    private static function _routerError($message)
+    private static function _routerError($message, ?\Throwable $cause = null)
     {
         $thrown = Problem::thrownError($message);
+        if (null === $thrown && $cause instanceof RouteProblem && $message === $cause->getMessage()) {
+            $thrown = [(int)$cause->getCode(), ''];
+        }
         if (null === $thrown) {
             return null;
         }
@@ -665,7 +669,7 @@ trait FOGPagePost
             continue;
         }
         header_remove('Content-Disposition');
-        $router = self::_routerError($e->getMessage());
+        $router = self::_routerError($e->getMessage(), $e);
         $status = (int)$e->getCode();
         if (null !== $router && '' === $router[1]) {
             list($error, $problem, $status) = $router;
@@ -1652,7 +1656,7 @@ trait FOGPagePost
                 Problem::logInternal($e, 'siteTabPost');
                 throw new ServerFault(Problem::genericText(), 0, $e);
             }
-            $router = self::_routerError($e->getMessage());
+            $router = self::_routerError($e->getMessage(), $e);
             if (null !== $router) {
                 $class = '' !== $router[1] ? ServerFault::class : \Exception::class;
                 throw new $class($router[0], 0, $e);

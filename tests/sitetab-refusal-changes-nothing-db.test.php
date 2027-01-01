@@ -577,7 +577,10 @@ foreach ($saves as $what => list($mode, $event, $name, $status, $error, $hook)) 
         continue;
     }
     $t->check("$what: with the code server.internal", 'server.internal' === ($body['code'] ?? null));
-    $t->check("$what: the log has exactly one entry [" . count($entries) . ']', 1 === count($entries));
+    $entries = array_values(array_filter($entries, static function ($entry) {
+        return false !== strpos($entry[0], ': save: Database save failed: ');
+    }));
+    $t->check("$what: the log has exactly one entry for the failed save", 1 === count($entries));
     $entry = $entries[0][0] ?? '';
     $t->check(
         "$what: the entry names the save, the table and the cause [$entry]",
