@@ -85,8 +85,10 @@ final class V2Handler extends FOGBase
         'imageID' => ['integer'],
         'conflicts' => ['string'],
         'splitByStorageGroup' => ['boolean'],
+        'reportTaskConflicts' => ['boolean'],
+        'targetHostIds' => ['array'],
     ];
-    const GROUP_TASK = ['imageID', 'conflicts', 'splitByStorageGroup'];
+    const GROUP_TASK = ['imageID', 'conflicts', 'splitByStorageGroup', 'targetHostIds'];
 
     /** @return array Task start fields applicable to this target. */
     public static function taskFields(string $class): array
@@ -306,7 +308,12 @@ final class V2Handler extends FOGBase
                 return self::_startTask($scope, $class, $id);
             case 'cancel':
                 self::_load($class, $id);
-                RouteTasking::cancel($class, $id);
+                $confirmation = 'task' === $class ? ($_SERVER['HTTP_FOG_TASK_CONFIRMATION'] ?? null) : null;
+                if (null === $confirmation) {
+                    RouteTasking::cancel($class, $id);
+                } else {
+                    RouteTasking::cancelConfirmed((int)$id, (string)$confirmation);
+                }
 
                 return [HTTPResponseCodes::HTTP_NO_CONTENT, null, []];
             case 'serverInformation':

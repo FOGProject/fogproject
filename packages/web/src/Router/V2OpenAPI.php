@@ -464,6 +464,9 @@ final class V2OpenAPI extends FOGBase
         } elseif ('POST' === $route['method']) {
             $parameters[] = 'IdempotencyKey';
         }
+        if ('cancel' === $op && 'task' === $class) {
+            $parameters[] = 'TaskConfirmation';
+        }
         $parameters = array_map(
             static function ($parameter) {
                 return ['$ref' => '#/components/parameters/' . $parameter];
@@ -975,6 +978,14 @@ final class V2OpenAPI extends FOGBase
                 'description' => $texts[$status],
                 'content' => ['application/problem+json' => ['schema' => ['$ref' => '#/components/schemas/Problem']]],
             ];
+        }
+        if ('startTask' === $op) {
+            $out['409']['description'] .= ' With `reportTaskConflicts: true`, a task conflict returns '
+                . '`task.active_conflict` without creating tasks. When visible, `conflicts` contains entries with '
+                . '`host`, `existingTask` and `actions`. `requestedTask` names the requested type. '
+                . '`otherConflicts: true` says that tasks which the caller cannot see are in the way too. '
+                . '`targetHostIds` is present when the caller can see the full authorized selection. '
+                . 'Confirm cancellation before sending any `actions.cancelConfirmation` on the exact-task cancel call.';
         }
         ksort($out);
         foreach (array_keys($out) as $status) {
@@ -1793,8 +1804,13 @@ final class V2OpenAPI extends FOGBase
                 . 'A multicast needs a capture manifest '
                 . 'for it, and always starts a new session. Omit for Current.',
             'imageID' => 'The image every host receives.',
-            'conflicts' => 'For a host that has a queued task: exclude the host, or replace the task.',
+            'conflicts' => 'For a host that has a queued task: exclude the host, or replace the task. '
+                . 'With `reportTaskConflicts: true` the request answers 400.',
             'splitByStorageGroup' => 'Multicast only: start one session for each storage group.',
+            'reportTaskConflicts' => 'Opt in to a task.active_conflict problem with authorized task details. '
+                . 'A conflict stops creation for the entire target set.'
+                . ('group' === $class ? ' It cannot go with `conflicts`: the request then answers 400.' : ''),
+            'targetHostIds' => 'With reportTaskConflicts enabled, use exactly these reachable group members.',
         ];
         $properties = [];
         foreach (V2Handler::taskFields($class) as $key => $types) {
@@ -1814,6 +1830,10 @@ final class V2OpenAPI extends FOGBase
             if ('generation' === $key) {
                 $schema['minimum'] = 0;
                 $schema['maximum'] = 2147483647;
+            }
+            if ('targetHostIds' === $key) {
+                $schema['items'] = ['type' => 'integer', 'minimum' => 1];
+                $schema['minItems'] = 1;
             }
             if (isset($texts[$key])) {
                 $schema['description'] = $texts[$key];
@@ -2480,6 +2500,10 @@ final class V2OpenAPI extends FOGBase
             ),
             'IfMatch' => $header('If-Match', 'The `etag` field of the version to change, as it is in the body. Another version answers 412, and so does a weak tag. A web server can change the ETag header when it compresses an answer, so do not send that one.'),
             'IfNoneMatch' => $header('If-None-Match', 'The ETag a client holds. The same version answers 304.'),
+            'TaskConfirmation' => $header(
+                'FOG-Task-Confirmation',
+                'The cancelConfirmation from the reviewed task conflict. A changed task answers 409 and must be confirmed again.'
+            ),
         ];
     }
     /**

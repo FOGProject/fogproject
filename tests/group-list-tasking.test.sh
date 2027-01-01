@@ -227,12 +227,12 @@ check('two groups fetch the set form with their ids',
 // The ticks change behind the open form: the post keeps the ones it opened on.
 ticked = ['7'];
 let asked = false;
-$.groupTaskConflicts = function(err, choose) {
+$.taskConflictActions = function(err, form, button, opts) {
   if (asked) {
     return false;
   }
   asked = true;
-  choose('exclude');
+  opts.resubmit('exclude');
   return true;
 };
 answers = [{status: 409, body: {error: 'x'}}];
