@@ -301,6 +301,7 @@ PATCH /tasks/{id} Task_Patch
 PATCH /user-groups/{id} UserGroup_Patch
 PATCH /users/{id} User_Patch
 PATCH /webhooks/{id} Webhook_Patch
+POST /agent-enrollments/{id}/actions/allow-again AgentEnrollment_AllowAgain
 POST /agent-enrollments/{id}/actions/approve AgentEnrollment_Approve
 POST /agent-enrollments/{id}/actions/deny AgentEnrollment_Deny
 POST /agent-tokens AgentToken_Create

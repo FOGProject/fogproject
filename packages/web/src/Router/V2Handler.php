@@ -57,6 +57,7 @@ final class V2Handler extends FOGBase
         'startTask',
         'removeAgentSeat',
         'approve',
+        'allowAgain',
         'setFirmwareMinimum',
         'uploadSnapinFiles',
         'importWim',
@@ -274,6 +275,9 @@ final class V2Handler extends FOGBase
                 return V2Service::decide($id, 'approve', self::_noBody() ? null : RouteRequest::_requestObject());
             case 'deny':
                 return V2Service::decide($id, 'deny');
+            case 'allowAgain':
+                self::_refuseMatch();
+                return V2Service::decide($id, 'allow-again', RouteRequest::_requestObject());
             case 'create':
                 if ($route['secret']) {
                     return V2Service::issue($class, RouteRequest::_requestObject());
@@ -583,11 +587,17 @@ final class V2Handler extends FOGBase
         $limit = self::_limit($query);
         $only = self::_fieldList($class, $query);
         $filter = self::_filter($class, $query['filter'] ?? []);
+        $enrollmentState = 'pending';
+        if ('agentenrollment' === $class) {
+            $enrollmentState = $filter['state']['in'][0]
+                ?? (('pending' === ($filter['state']['notIn'][0] ?? null)) ? 'denied' : 'pending');
+        }
         $scope->useV2List([
             'filter' => $filter,
             'sort' => self::_sort($class, $query),
             'cursor' => self::_text($query, 'cursor'),
             'bind' => self::cursorBind($filter, $only),
+            'enrollmentState' => $enrollmentState,
             'limit' => (int)$limit,
         ]);
         $tagged = V2Routes::hasTag($class) && (null === $only || in_array(V2Entity::TAG_FIELD, $only, true));

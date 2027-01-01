@@ -807,4 +807,7 @@ agentenrollment.fingerprint fingerprint
 agentenrollment.identity identity
 agentenrollment.created created
 agentenrollment.updated updated
+agentenrollment.state state
+agentenrollment.decided decided
+agentenrollment.decisionVersion decisionVersion
 agentenrollment.conflictHosts conflictHosts

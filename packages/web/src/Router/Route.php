@@ -3131,11 +3131,16 @@ class Route extends FOGBase
      */
     public static function agentEnrollments()
     {
+        $state = ApiVersion::typed() ? (self::queryParam('state') ?? 'pending') : 'pending';
+        if (!in_array($state, ['pending', 'denied'], true)) {
+            self::sendResponse(400, json_encode(['error' => _('Invalid enrollment state.')]));
+            return;
+        }
         // Not printer(): it needs the whole list in memory, and none of its
         // steps apply here (no secret fields, ?fields=, v1 shape, Link).
         HTTPResponseCodes::breakHead(
             HTTPResponseCodes::HTTP_SUCCESS,
-            HTTPResponseCodes::spoolRows(RouteAgent::pendingEnrollments())
+            HTTPResponseCodes::spoolRows(RouteAgent::pendingEnrollments($state))
         );
     }
     /**
@@ -3143,7 +3148,7 @@ class Route extends FOGBase
      * Route keeps this public entry point (ADR 0066).
      *
      * @param int    $id     the enrollment row
-     * @param string $action approve or deny
+     * @param string $action approve, deny, or allow-again on the versioned API
      * @return void
      */
     public static function agentEnrollmentDecide($id, $action)

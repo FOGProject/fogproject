@@ -584,6 +584,7 @@ final class V2OpenAPI extends FOGBase
             'startTask' => $name . 'TaskStart',
             'removeAgentSeat' => 'AgentSeatRemoval',
             'approve' => 'AgentEnrollmentApproval',
+            'allowAgain' => 'AgentEnrollmentReopening',
             'setFirmwareMinimum' => 'FirmwareMinimumChange',
             'importWim' => 'ImageWimImport',
             'createWimEdition' => 'ImageWimEditionCreate',
@@ -735,6 +736,7 @@ final class V2OpenAPI extends FOGBase
             'rotateSecret' => 'Make a new signing secret for a webhook.',
             'approve' => 'Approve the sign-up of an agent.',
             'deny' => 'Deny the sign-up of an agent.',
+            'allowAgain' => 'Return a denied agent enrollment to Pending for manual approval.',
             'removeAgentSeat' => 'Remove the agent of one operating system from a host.',
             'getFirmwareMinimums' => 'List the firmware minimum versions for a hardware model.',
             'setFirmwareMinimum' => 'Set or remove the minimum version for one device GUID.',
@@ -834,6 +836,7 @@ final class V2OpenAPI extends FOGBase
                 break;
             case 'approve':
             case 'deny':
+            case 'allowAgain':
                 $out = ['200' => ['description' => 'The decision.', 'content' => $ref('AgentEnrollmentDecision')]];
                 array_push($errors, '400', '404', '409');
                 break;
@@ -2047,13 +2050,22 @@ final class V2OpenAPI extends FOGBase
                 ],
                 []
             ),
+            'AgentEnrollmentReopening' => self::_object(
+                [
+                    'decisionVersion' => [
+                        'type' => 'string',
+                        'description' => 'The decision version returned for this denied enrollment.',
+                    ],
+                ],
+                ['decisionVersion']
+            ),
             'AgentEnrollmentDecision' => self::_object(
                 [
                     'id' => ['type' => 'integer', 'description' => 'The id of the request.'],
                     'hostId' => ['type' => 'integer', 'nullable' => true, 'description' => 'The host of the agent.'],
                     'state' => [
                         'type' => 'string',
-                        'description' => '`issued` after an approval, or `denied`. GET /agent-enrollments shows the request no more.',
+                        'description' => '`issued` after approval, `denied` after denial, or `pending` after reopening.',
                     ],
                 ],
                 ['id', 'hostId', 'state']
