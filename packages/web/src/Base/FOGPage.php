@@ -20,6 +20,7 @@ use FOG\Boot\WakeOnLan;
 use FOG\Client\RegisterClient;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\MacTie;
+use FOG\Exception\ServerFault;
 use FOG\Items\BootFile;
 use FOG\Items\BootPin;
 use FOG\Items\Group;
@@ -5758,7 +5759,7 @@ abstract class FOGPage extends FOGBase
             $destroyed = $andFile ? RouteEntityDelete::withFileDelete($destroy) : $destroy();
             if (!$destroyed) {
                 $serverFault = true;
-                throw new \Exception(
+                throw new ServerFault(
                     _('Failed to remove')
                     . ': '
                     // Not escaped: the toast writes the message as text.
@@ -5776,12 +5777,15 @@ abstract class FOGPage extends FOGBase
                 ]
             );
         } catch (\Exception $e) {
+            $error = '' === $note || $e instanceof ServerFault
+                ? $e->getMessage()
+                : self::errorSentence($e);
             $hook = "{$ucnode}_DELETE_FAIL";
             // 403 for "and hosts" without host.delete (#2550).
             $code = self::failureCode($e, $serverFault);
             $msg = json_encode(
                 [
-                    'error' => '' === $note ? $e->getMessage() : $note . self::errorSentence($e),
+                    'error' => $note . $error,
                     'title' => _('Delete Fail')
                 ]
             );
@@ -5794,7 +5798,8 @@ abstract class FOGPage extends FOGBase
                 'msg' => &$msg,
                 'serverFault' => &$serverFault
             ],
-            $hook
+            $hook,
+            $e ?? null
         );
     }
     /**
