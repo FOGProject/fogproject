@@ -882,6 +882,14 @@ $real = FogTestHarness::getStatic('FOGBase', 'FOGURLRequests');
 FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', $probe);
 list($status, $error) = efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost(['ip' => '192.0.2.9', 'pass' => 'typed'] + $form));
 $t->check("limited user: a new address is a 403 and is not contacted [$status $error, {$probes()} probes]", 403 === $status && 0 === $probes());
+// The refusal is the same when another node uses the address (#4688).
+$pdo->exec(
+    'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmHostname`, `ngmRootPath`, `ngmFTPPath`, `ngmUser`, `ngmPass`)'
+    . " VALUES (77, 'othernode', 1, '192.0.2.77', '/images', '/images', 'u', 'p')"
+);
+list($status, $error) = efdPost(EfnPage::class, 'storagenode', 'storagenode-general', efdBrowserPost(['ip' => '192.0.2.77', 'pass' => 'typed'] + $form));
+$t->check("limited user: the address of another node is a 403 that does not name it [$status $error]", 403 === $status && false === strpos($error, 'othernode'));
+$pdo->exec('DELETE FROM `nfsGroupMembers` WHERE `ngmID` = 77');
 // A posted baseline that matches the posted address makes save() skip it. The
 // address is still not contacted. The stored one is.
 $base = efdBaseline(EfnPage::class, 'storagenode');
