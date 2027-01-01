@@ -9,7 +9,6 @@ namespace FOG\Util;
 
 use FOG\Base\SmbiosIdentity;
 use FOG\Boot\SecureBootState;
-use InvalidArgumentException;
 
 /**
  * Typed Phase 1 rules and policy evaluation. No task or inventory writes.
@@ -97,7 +96,7 @@ final class HardwareComplianceRules
     public static function validate($alternatives): array
     {
         if (!is_array($alternatives) || !$alternatives || count($alternatives) > 8) {
-            throw new InvalidArgumentException(_('A profile needs one to eight alternatives.'));
+            throw new \InvalidArgumentException(_('A profile needs one to eight alternatives.'));
         }
         $result = [];
         foreach ($alternatives as $alternative) {
@@ -105,7 +104,7 @@ final class HardwareComplianceRules
                 || !is_array($alternative['rules'] ?? null)
                 || !$alternative['rules'] || count($alternative['rules']) > 16
             ) {
-                throw new InvalidArgumentException(_('Each alternative needs a name and one to sixteen rules.'));
+                throw new \InvalidArgumentException(_('Each alternative needs a name and one to sixteen rules.'));
             }
             $name = self::name($alternative['name']);
             $rules = [];
@@ -116,13 +115,13 @@ final class HardwareComplianceRules
                     || !is_array($rule['values'] ?? null) || !$rule['values']
                     || count($rule['values']) > ('in' === $rule['op'] ? 32 : 1)
                 ) {
-                    throw new InvalidArgumentException(_('A rule has an invalid field, operator or value count.'));
+                    throw new \InvalidArgumentException(_('A rule has an invalid field, operator or value count.'));
                 }
                 $values = [];
                 foreach ($rule['values'] as $value) {
                     $value = self::normalize($rule['metric'], $value);
                     if (null === $value) {
-                        throw new InvalidArgumentException(_('A rule value is invalid for its field.'));
+                        throw new \InvalidArgumentException(_('A rule value is invalid for its field.'));
                     }
                     $values[] = $value;
                 }
@@ -133,7 +132,7 @@ final class HardwareComplianceRules
                 ];
             }
             if (null === self::intersect([], $rules)) {
-                throw new InvalidArgumentException(_('An alternative contains contradictory rules.'));
+                throw new \InvalidArgumentException(_('An alternative contains contradictory rules.'));
             }
             $result[] = ['name' => $name, 'rules' => $rules];
         }
@@ -144,7 +143,7 @@ final class HardwareComplianceRules
     {
         $name = trim($name);
         if ('' === $name || strlen($name) > 180 || 1 !== preg_match('/^[^\p{C}\x{10000}-\x{10FFFF}]+$/u', $name)) {
-            throw new InvalidArgumentException(_('Enter a name of at most 180 bytes.'));
+            throw new \InvalidArgumentException(_('Enter a name of at most 180 bytes.'));
         }
         return $name;
     }

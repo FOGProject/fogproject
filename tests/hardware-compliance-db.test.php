@@ -16,6 +16,22 @@ $pdo->exec("INSERT INTO hardwareModels (hwmID, hwmName) VALUES (1, 'Expected mod
 $pdo->exec("INSERT INTO hosts (hostID, hostName, hostHardwareModelID) VALUES
     (1, 'reference', 1), (2, 'different', 1), (3, 'hidden-host', 1), (4, 'missing', NULL)");
 $pdo->exec('INSERT INTO groupMembers (gmGroupID, gmHostID) VALUES (10,1),(10,2),(10,4),(11,3),(12,1),(12,3)');
+$tables = ['hardwareComplianceGroups', 'hardwareComplianceModels', 'hardwareComplianceRevisions', 'hardwareComplianceProfiles'];
+foreach ($tables as $table) {
+    $pdo->exec("DROP TABLE `$table`");
+}
+$step = require dirname(__DIR__) . '/packages/web/commons/schema-named/gh4670-hardware-compliance.php';
+for ($run = 0; $run < 2; $run++) {
+    foreach ($step['run']() as $operation) {
+        if (is_string($operation)) {
+            $pdo->exec(portableCreate($pdo, $operation));
+        } else {
+            $tests->check('compliance foreign key application succeeds', true === $operation());
+        }
+    }
+}
+$tests->check('migration preserves existing hosts and membership', 4 === (int)$pdo->query('SELECT COUNT(*) FROM hosts')->fetchColumn()
+    && 6 === (int)$pdo->query('SELECT COUNT(*) FROM groupMembers')->fetchColumn());
 $insert = $pdo->prepare('INSERT INTO inventory (iHostID, iSysproduct, iCpuversion, iMem) VALUES (?, ?, ?, ?)');
 foreach ([1 => 'Model AB', 2 => 'Model BC', 3 => 'Model AB', 4 => 'Model AB'] as $id => $product) {
     $insert->execute([$id, $product, 'Processor Alpha', 'MemTotal: 16252928 kB']);
@@ -52,6 +68,10 @@ $tests->check('filters use evaluated status and reason', ['missing'] === array_c
     $filters,
     ['state' => 'Unknown', 'reason' => 'stale_observation']
 )), 'host'));
+$tests->check('metric and reason must describe the same report row', [] === HardwareCompliance::report(array_replace(
+    $filters,
+    ['metric' => 'product', 'reason' => 'stale_observation']
+)));
 $suggestions = array_column(HardwareCompliance::reference(10, 1, 30), null, 'metric');
 $tests->check('reference proposes valid observed values and link minimum', ['product', 'cpu', 'fos_ram', 'link'] === array_keys($suggestions)
     && [1000] === $suggestions['link']['values'] && 'min' === $suggestions['link']['op']);
@@ -79,6 +99,13 @@ $runtime = array_column(HardwareCompliance::report($filters), null, 'host');
 $tests->check('existing conflicts explain the visible sources', 'policy_conflict' === $runtime['reference']['reason']
     && in_array('Different model (Group / Classroom)', $runtime['reference']['profiles'], true));
 $pdo->exec('DELETE FROM hardwareComplianceGroups WHERE hcaProfileID = ' . $conflict);
+$pdo->exec("INSERT INTO `groups` (groupID, groupName) VALUES (13, 'Disposable')");
+HardwareCompliance::assign($id, 'group', 13, true);
+$pdo->exec('DELETE FROM `groups` WHERE groupID = 13');
+$tests->check('deleting a native group removes its link but retains the profile', [10] === array_map(
+    'intval',
+    array_column(HardwareCompliance::attachments($id), 'id')
+));
 $pdo->exec("UPDATE inventory SET iSysproduct = 'Model changed manually' WHERE iHostID = 1");
 $tests->check('a manual edit cannot inherit native observation time', !in_array('product', array_column(HardwareCompliance::reference(10, 1, 30), 'metric'), true));
 
