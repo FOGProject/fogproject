@@ -287,6 +287,7 @@ $names = array_merge($names, ['GroupConflicts', 'ImageVerificationFailures', 'Im
     'ImageCaptureFactsInput', 'ImageCaptureFactsDiskInput', 'ImageCaptureFactsDiskPartitionInput',
     'ImageWimFile', 'ImageWimEdition', 'ImageWimImport', 'ImageWimImported', 'ImageWimEditionCreate', 'ImageWimEditionCreated',
     'FirmwareMinimum', 'FirmwareMinimumChange', 'FirmwareMinimumList',
+    'TaskScreen',
     'ImageEnginePreview', 'ImageEngineRefusal', 'ImageEngineChange', 'ImageEngineChanged',
     'ImageEngineDelete', 'ImageEngineJob', 'ImageEngineJobAnswer', 'ImageEngineCanceled',
     'ImagePools', 'ImagePoolNode', 'ImagePoolCurrent', 'ImagePool', 'ImagePoolMove', 'ImagePoolJob', 'ImagePoolFolder', 'ImagePoolJobAnswer', 'ImagePoolCanceled']);

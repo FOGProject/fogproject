@@ -8347,6 +8347,47 @@ class OpenAPI extends FOGBase
                     ]
                 ) + ['security' => []]
             ],
+            '/fos/v1/task/screen' => [
+                'post' => self::_op(
+                    '',
+                    'fostaskscreen',
+                    _('FOS text screen'),
+                    _('Posted by FOS while a task runs, so that the task list '
+                        . 'can show the screen of the computer. No token or '
+                        . 'session applies: the body carries the MAC of a '
+                        . 'registered host and the report token of its task. '
+                        . 'The server keeps the last screen only.'),
+                    [
+                        '200' => [
+                            'description' => _('The screen was stored.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'status' => ['type' => 'string', 'enum' => ['ok']],
+                                    'next_s' => ['type' => 'integer', 'description' => _('The seconds to wait before the next post.')]
+                                ]
+                            ]]]
+                        ],
+                        '401' => ['description' => _('Unknown host, no active task, or a missing or wrong report token.')],
+                        '409' => ['description' => _('The task is a debug task.')],
+                        '422' => ['description' => _('A field is missing or out of range. The reason names it.')]
+                    ],
+                    [],
+                    [
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'required' => ['mac', 'fogreporttoken', 'rows', 'cols', 'screen'],
+                            'properties' => [
+                                'mac' => ['type' => 'string'],
+                                'fogreporttoken' => ['type' => 'string', 'writeOnly' => true, 'description' => _('The report token of the host\'s task: 64 lowercase hex characters.')],
+                                'rows' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 300],
+                                'cols' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 600],
+                                'screen' => ['type' => 'string', 'maxLength' => 262144, 'description' => _('Base64 of gzip data with two bytes for each position: the character and its color.')]
+                            ]
+                        ]]]
+                    ]
+                ) + ['security' => []]
+            ],
             '/agent/enrollments' => [
                 'get' => self::_op(
                     '',

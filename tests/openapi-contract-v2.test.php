@@ -741,7 +741,20 @@ $logs = (static function () use ($send, $names, $note, $down) {
         $note("$path: a node that does not answer answered " . $off['status'] . ' ' . $off['body']);
     }
 })();
-$keepJobs = [$tasks(), $actions(), $secrets(), $firmwareMinimums, $logs];
+// The screen of a task is a read that no list has (#4012). The seed's row is no
+// screen, so give task 1 one.
+$screen = (static function () use ($send, $pdo, $note) {
+    $put = $pdo->prepare('REPLACE INTO `taskScreens` (`tscTaskID`, `tscRows`, `tscCols`, `tscData`, `tscTime`, `tscViewTime`) VALUES (1, 1, 2, ?, ?, 0)');
+    $put->bindValue(1, gzencode("o\x07k\x07"), \PDO::PARAM_LOB);
+    $put->bindValue(2, time(), \PDO::PARAM_INT);
+    $put->execute();
+    $r = yield from $send('GET', '/tasks/{id}/screen', 1);
+    if (200 !== $r['status'] || [[['ok', 7]]] !== ($r['array']['lines'] ?? null)) {
+        $note('the screen of a task answered ' . $r['status'] . ' ' . $r['body']);
+    }
+    yield from $send('GET', '/tasks/{id}/screen', 999999);
+})();
+$keepJobs = [$tasks(), $actions(), $secrets(), $firmwareMinimums, $logs, $screen];
 $writeJobs = [];
 foreach ($doc['paths'] as $template => $item) {
     // Before the writes, and beside the reads: none of these changes a row.

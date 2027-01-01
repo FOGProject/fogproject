@@ -23,6 +23,7 @@ use FOG\Items\Host;
 use FOG\Net\FirmwareCache;
 use FOG\Net\ReportToken;
 use FOG\TaskHandling\FosProgress;
+use FOG\TaskHandling\FosScreen;
 use FOG\TaskHandling\TaskHealth;
 use FOG\Util\UpdateInformation;
 use FOG\Util\SharedSettings;
@@ -194,27 +195,11 @@ final class RouteAgent extends FOGBase
      */
     public static function fosTaskProgress()
     {
-        // A machine entry point, declared as service/progress.php declares
-        // it: the caller is FOS, which has no user.
-        if (!defined('FOG_MACHINE_REQUEST')) {
-            define('FOG_MACHINE_REQUEST', true);
-        }
         $body = RouteRequest::_jsonBody();
+        $Task = self::_fosTask($body);
         $refuse = function (int $status, string $code, string $reason) {
             return RouteProblem::coded($status, $code, $reason);
         };
-        $mac = is_string($body['mac'] ?? null) ? $body['mac'] : '';
-        $token = is_string($body['fogreporttoken'] ?? null) ? $body['fogreporttoken'] : '';
-        try {
-            self::getHostItem(false, false, false, false, false, $mac);
-        } catch (\Exception $e) {
-            throw $refuse(HTTPResponseCodes::HTTP_UNAUTHORIZED, 'auth.unauthenticated', 'Unknown host');
-        }
-        $reason = ReportToken::refusal(self::$Host, $token);
-        if ('' !== $reason) {
-            throw $refuse(HTTPResponseCodes::HTTP_UNAUTHORIZED, 'auth.unauthenticated', $reason);
-        }
-        $Task = self::$Host->get('task');
         if (!($Task->isDeploy() || $Task->isCapture())) {
             throw $refuse(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', 'The task is not an imaging task');
         }
@@ -238,12 +223,79 @@ final class RouteAgent extends FOGBase
             }
         }
         if (null !== $event) {
-            TaskHealth::record($Task, $token, $event, $report, (int)($_SERVER['REQUEST_TIME'] ?? time()));
+            TaskHealth::record($Task, $body['fogreporttoken'], $event, $report, (int)($_SERVER['REQUEST_TIME'] ?? time()));
         } elseif (null !== $report) {
             FosProgress::apply($Task, $report);
         }
 
         return ['status' => 'ok'];
+    }
+    /**
+     * POST /fos/v1/task/screen: the text screen of FOS (#4012).
+     *
+     * The body is JSON: mac, fogreporttoken and the fields FosScreen::parse()
+     * reads. A debug task is refused: its shell can show anything.
+     *
+     * Answers 200 {"status":"ok","next_s":<seconds>}, or a Problem: 401
+     * auth.unauthenticated, 409 request.conflict (a debug task) or 422
+     * validation.failed.
+     *
+     * @return array
+     */
+    public static function fosTaskScreen()
+    {
+        $body = RouteRequest::_jsonBody();
+        $Task = self::_fosTask($body);
+        if ($Task->isDebug()) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_CONFLICT,
+                'request.conflict',
+                'A debug task does not send its screen'
+            );
+        }
+        $screen = FosScreen::parse($body);
+        if (is_string($screen)) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
+                'validation.failed',
+                $screen
+            );
+        }
+
+        return ['status' => 'ok', 'next_s' => FosScreen::store((int)$Task->get('id'), $screen)];
+    }
+    /**
+     * The task of the host that a /fos/v1 body names. The body must carry the
+     * report token of that task (#2549).
+     *
+     * @param array $body the decoded JSON body
+     *
+     * @throws RouteProblem 401 for an unknown host, no task or a bad token
+     *
+     * @return \FOG\Items\Task
+     */
+    private static function _fosTask(array $body)
+    {
+        // A machine entry point, declared as service/progress.php declares
+        // it: the caller is FOS, which has no user.
+        if (!defined('FOG_MACHINE_REQUEST')) {
+            define('FOG_MACHINE_REQUEST', true);
+        }
+        $refuse = function (int $status, string $code, string $reason) {
+            return RouteProblem::coded($status, $code, $reason);
+        };
+        $mac = is_string($body['mac'] ?? null) ? $body['mac'] : '';
+        $token = is_string($body['fogreporttoken'] ?? null) ? $body['fogreporttoken'] : '';
+        try {
+            self::getHostItem(false, false, false, false, false, $mac);
+        } catch (\Exception $e) {
+            throw $refuse(HTTPResponseCodes::HTTP_UNAUTHORIZED, 'auth.unauthenticated', 'Unknown host');
+        }
+        $reason = ReportToken::refusal(self::$Host, $token);
+        if ('' !== $reason) {
+            throw $refuse(HTTPResponseCodes::HTTP_UNAUTHORIZED, 'auth.unauthenticated', $reason);
+        }
+        return self::$Host->get('task');
     }
     /**
      * fog-agent's poll: "I am here, this version; anything for me?"

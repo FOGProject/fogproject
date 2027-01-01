@@ -88,6 +88,7 @@ const WIDENED = [
     'web/service/perftest.php' => [1, false, 'FOS report endpoint, main server (web=)'],
     'web/service/progress.php' => [2, false, 'FOS report endpoint, main server (web=)'],
     'web/src/TaskHandling/FosProgress.php' => [2, false, 'FOS progress route (/fos/v1/task/progress), main server (web=)'],
+    'web/src/TaskHandling/FosScreen.php' => [4, false, 'FOS screen route (/fos/v1/task/screen) and the task page, main server (web=). purge() stops on a node'],
     'web/src/TaskHandling/TaskHealth.php' => [1, false, 'FOS progress route (/fos/v1/task/progress), main server (web=)'],
     'web/service/secureboot.report.php' => [2, false, 'FOS report endpoint, main server (web=)'],
     'web/src/TaskHandling/TaskError.php' => [4, false, 'FOS check-in and error endpoints, main server (web=)'],

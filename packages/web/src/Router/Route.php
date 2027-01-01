@@ -244,6 +244,7 @@ class Route extends FOGBase
         'agentrenew' => 'agent channel (/agent/v1), its own protocol',
         'agentresult' => 'agent channel (/agent/v1), its own protocol',
         'fostaskprogress' => 'FOS channel (/fos/v1), its own protocol',
+        'fostaskscreen' => 'FOS channel (/fos/v1), its own protocol',
     ];
     /**
      * The logical request path, with the webroot and no query: the path
@@ -2040,6 +2041,7 @@ class Route extends FOGBase
         // FOS imaging progress as numbers. Public in the router, gated by
         // the report token in the handler (FosProgress).
         self::_registerRoute($r, 'POST', '/fos/v1/task/progress', [__CLASS__, 'fosTaskProgress'], 'fostaskprogress');
+        self::_registerRoute($r, 'POST', '/fos/v1/task/screen', [__CLASS__, 'fosTaskScreen'], 'fostaskscreen');
         self::_registerRoute($r, 'GET', '/agent/enrollments', [__CLASS__, 'agentEnrollments'], 'agentenrollments');
         self::_registerRoute($r, 'POST', '/agent/enrollment/[i:id]/[*:action]', [__CLASS__, 'agentEnrollmentDecide'], 'agentenrollmentdecide');
         // Revokes one of a host's agent seats. The OS is in the JSON body,
@@ -3062,6 +3064,18 @@ class Route extends FOGBase
     {
         $answer = self::_handle(static function () {
             return RouteAgent::fosTaskProgress();
+        });
+        self::_sendAgent([HTTPResponseCodes::HTTP_SUCCESS, $answer]);
+    }
+    /**
+     * The handler of RouteAgent::fosTaskScreen() (ADR 0066).
+     *
+     * @return void
+     */
+    public static function fosTaskScreen()
+    {
+        $answer = self::_handle(static function () {
+            return RouteAgent::fosTaskScreen();
         });
         self::_sendAgent([HTTPResponseCodes::HTTP_SUCCESS, $answer]);
     }

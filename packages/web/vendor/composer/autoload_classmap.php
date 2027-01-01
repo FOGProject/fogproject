@@ -632,6 +632,7 @@ return array(
     'FOG\\Service\\WebhookSender' => $baseDir . '/src/Service/WebhookSender.php',
     'FOG\\TaskHandling\\BootToken' => $baseDir . '/src/TaskHandling/BootToken.php',
     'FOG\\TaskHandling\\FosProgress' => $baseDir . '/src/TaskHandling/FosProgress.php',
+    'FOG\\TaskHandling\\FosScreen' => $baseDir . '/src/TaskHandling/FosScreen.php',
     'FOG\\TaskHandling\\MaintenanceInventory' => $baseDir . '/src/TaskHandling/MaintenanceInventory.php',
     'FOG\\TaskHandling\\TaskError' => $baseDir . '/src/TaskHandling/TaskError.php',
     'FOG\\TaskHandling\\TaskHealth' => $baseDir . '/src/TaskHandling/TaskHealth.php',

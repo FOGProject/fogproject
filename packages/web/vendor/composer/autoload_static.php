@@ -669,6 +669,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Service\\WebhookSender' => __DIR__ . '/../..' . '/src/Service/WebhookSender.php',
         'FOG\\TaskHandling\\BootToken' => __DIR__ . '/../..' . '/src/TaskHandling/BootToken.php',
         'FOG\\TaskHandling\\FosProgress' => __DIR__ . '/../..' . '/src/TaskHandling/FosProgress.php',
+        'FOG\\TaskHandling\\FosScreen' => __DIR__ . '/../..' . '/src/TaskHandling/FosScreen.php',
         'FOG\\TaskHandling\\MaintenanceInventory' => __DIR__ . '/../..' . '/src/TaskHandling/MaintenanceInventory.php',
         'FOG\\TaskHandling\\TaskError' => __DIR__ . '/../..' . '/src/TaskHandling/TaskError.php',
         'FOG\\TaskHandling\\TaskHealth' => __DIR__ . '/../..' . '/src/TaskHandling/TaskHealth.php',

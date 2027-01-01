@@ -18,6 +18,7 @@ use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
 use FOG\Items\BootPin;
 use FOG\Items\HostFirmware;
+use FOG\TaskHandling\FosScreen;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\StoredSecret;
@@ -632,6 +633,7 @@ final class V2OpenAPI extends FOGBase
             'openapi' => 'The server makes the document for each request, so it has the resources of the installed plugins too.',
             'serverInformation' => 'A fact that the server does not know is null.',
             'getFirmwareMinimums' => 'Each entry has the GUID of a device, the lowest version that is accepted, and the format of that version.',
+            'getScreen' => 'Answers the last text screen that FOS sent for the task. A read of an active task counts as a person who looks, so FOS sends faster. The last screen of a task that ended is deleted 7 days after FOS sent it. A task with no screen answers 404, as a missing task does.',
             'getPools' => 'Answers each storage node of the image that the caller can see, with the storage pool that has the files now and the other storage pools of that node. `job` is the move that runs now. The server asks no storage node.',
             'list' => 'Answers one page of the objects that the caller can see, and `page.nextCursor` gives the next page.',
             'get' => 'Answers the object with its `etag`, or a 304 with no body when `If-None-Match` holds the current one.',
@@ -722,6 +724,7 @@ final class V2OpenAPI extends FOGBase
             'retryEngineChange' => 'Try the stopped imaging engine change of an image again.',
             'cancelEngineChange' => 'Cancel the imaging engine change of an image.',
             'getPools' => 'Get where the files of an image are, and where they can go.',
+            'getScreen' => 'Get the last screen of a task.',
             'moveToPool' => 'Move the files of an image to another storage pool.',
             'retryPoolMove' => 'Start the stopped move of an image again.',
             'cancelPoolMove' => 'Cancel the move of an image.',
@@ -903,6 +906,10 @@ final class V2OpenAPI extends FOGBase
             case 'cancelEngineChange':
                 $out = ['200' => ['description' => 'The change is canceled.', 'content' => $ref('ImageEngineCanceled')]];
                 array_push($errors, '400', '404', '409');
+                break;
+            case 'getScreen':
+                $out = ['200' => ['description' => 'The screen.', 'content' => $ref('TaskScreen')]];
+                $errors[] = '404';
                 break;
             case 'getPools':
                 $out = ['200' => ['description' => 'The storage nodes of the image, and the move.', 'content' => $ref('ImagePools')]];
@@ -1966,6 +1973,28 @@ final class V2OpenAPI extends FOGBase
                     ],
                 ],
                 ['tasks']
+            ),
+            'TaskScreen' => self::_object(
+                [
+                    'rows' => ['type' => 'integer', 'minimum' => 1, 'maximum' => FosScreen::MAX_ROWS],
+                    'cols' => ['type' => 'integer', 'minimum' => 1, 'maximum' => FosScreen::MAX_COLS],
+                    'age' => ['type' => 'integer', 'minimum' => 0, 'description' => 'The seconds since FOS sent the screen.'],
+                    'ended' => ['type' => 'boolean', 'description' => 'True when the task ended, so this is its last screen.'],
+                    'lines' => [
+                        'type' => 'array',
+                        'description' => 'One list for each row. Each entry is a run of one color: the text, then the color as a VGA attribute from 0 to 127.',
+                        'items' => [
+                            'type' => 'array',
+                            'items' => [
+                                'type' => 'array',
+                                'items' => ['oneOf' => [['type' => 'string'], ['type' => 'integer']]],
+                                'minItems' => 2,
+                                'maxItems' => 2,
+                            ],
+                        ],
+                    ],
+                ],
+                ['rows', 'cols', 'age', 'ended', 'lines']
             ),
             'FirmwareMinimumChange' => self::_object([
                 'guid' => ['type' => 'string', 'format' => 'uuid'],
