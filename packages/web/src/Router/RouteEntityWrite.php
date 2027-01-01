@@ -3544,6 +3544,8 @@ final class RouteEntityWrite extends FOGBase
      *
      * The same rule as the pages (StorageNode::addressRefusal()), answered
      * 409 like a name that is already taken. A body with no `ip` sets none.
+     * The full access rule of the model goes first, for a free address too: the
+     * answer must not tell that another node uses the address (#4688).
      *
      * @param object $class     The loaded object, or the new one on a create.
      * @param string $classname The lowercased class name.
@@ -3556,6 +3558,7 @@ final class RouteEntityWrite extends FOGBase
         if ('storagenode' !== $classname || !isset($vars->ip)) {
             return;
         }
+        (clone $class)->set('ip', (string)$vars->ip)->assertAssignable();
         $error = StorageNode::addressRefusal(
             (string)$vars->ip,
             (int)$class->get('id')
@@ -4679,7 +4682,6 @@ final class RouteEntityWrite extends FOGBase
 
         self::_assertCreateName($classname, $vars);
         self::_assertUserPassword($classname, $vars);
-        self::_assertStorageNodeAddress($class, $classname, $vars);
         // Before any key compare (#2708).
         self::_assertGrantIdsWhole($classname, $vars);
         $problems = self::_applyCreateFields($class, $classname, $classVars, $vars);
@@ -4706,6 +4708,9 @@ final class RouteEntityWrite extends FOGBase
         self::_assertGroupBundleGrantInScope($class, $classname);
         self::_applyCreateAssociations($class, $classname, $vars);
         self::_assertCreateRequired($class, $classname, $classVars);
+        // After the missing fields, which every caller may read. The address is
+        // for full access only (#4688).
+        self::_assertStorageNodeAddress($class, $classname, $vars);
         self::_assertSessionVerified($class, $classname, []);
         if ('filedeletequeue' === $classname) {
             $class->assertObjectDeletable();
