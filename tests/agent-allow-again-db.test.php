@@ -40,7 +40,6 @@ if ('worker' === ($argv[1] ?? '')) {
         echo 'decision=' . $error->getCode() . "\n";
     }
     FogTestHarness::verdict(0);
-    exit(0);
 }
 
 $pdo = efdBoot('allowagain');
@@ -158,7 +157,7 @@ try {
     foreach (['allow-again', 'allow-again', 'approve', 'deny'] as $action) {
         $process = proc_open(
             [PHP_BINARY, '-d', 'sys_temp_dir=' . sys_get_temp_dir(), __FILE__, 'worker', $database, (string)$id, $reviewed, $action],
-            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => STDERR],
             $pipes
         );
         if (!is_resource($process)) {
