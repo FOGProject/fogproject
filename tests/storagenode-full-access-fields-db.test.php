@@ -103,6 +103,13 @@ foreach ([$limited => 403, '*' => 409] as $perms => $status) {
         );
     }
 }
+// Another error in the body does not tell it either.
+foreach (['192.0.2.2', '192.0.2.99'] as $ip) {
+    $r = $call('POST', 'storagenode', ['name' => 'new', 'ip' => $ip], $limited);
+    $t->check("POST of only a name and $ip by a limited user is 400, got " . $r['status'], 400 === $r['status']);
+    $r = $call('PUT', 'storagenode/1', ['ip' => $ip, 'pass' => 'stored', 'tlsPin' => 'x'], $limited);
+    $t->check("PUT of $ip and a field of the server by a limited user is 403, got " . $r['status'], 403 === $r['status']);
+}
 $r = $call('POST', 'storagenode', $new, '*');
 $t->check(
     'POST with full access is stored, got ' . $r['status'] . ' ' . substr($r['body'], 0, 200),
