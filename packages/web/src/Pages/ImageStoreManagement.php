@@ -92,7 +92,8 @@ class ImageStoreManagement extends FOGPage
         self::methodNotAllowed();
     }
     /**
-     * Names one image store. The answer has the new list.
+     * Changes the name of one image store, its minimum of free space, or both.
+     * Only a value that was posted is changed. The answer has the new list.
      *
      * @return void
      */
@@ -102,20 +103,24 @@ class ImageStoreManagement extends FOGPage
         static::checkAuthAndCSRF();
         header('Content-type: application/json');
         try {
+            $changes = [];
             // Raw: ImageStores refuses a control character, which the clean-up
             // at boot removes.
             $name = self::rawRequestParam('name');
-            if (!is_string($name)) {
-                throw new \RuntimeException(_('Send the name as a text.'), HTTPResponseCodes::HTTP_BAD_REQUEST);
+            if (is_string($name)) {
+                $changes['name'] = $name;
             }
-            ImageStores::rename((int)self::rawRequestParam('id', 0), $name);
+            if (null !== self::rawRequestParam('minfree')) {
+                $changes['minFree'] = self::postedMinFree();
+            }
+            ImageStores::edit((int)self::rawRequestParam('id', 0), $changes);
             $body = [
-                'title' => _('Image Store Rename Success'),
-                'msg' => _('The name of the image store is saved.'),
+                'title' => _('Image Store Update Success'),
+                'msg' => _('The image store is saved.'),
                 'list' => self::_list()
             ];
         } catch (\Exception $e) {
-            self::sendFail($e, _('Image Store Rename Fail'));
+            self::sendFail($e, _('Image Store Update Fail'));
         }
         static::jsonSend(HTTPResponseCodes::HTTP_ACCEPTED, (string)json_encode($body));
     }
@@ -134,17 +139,22 @@ class ImageStoreManagement extends FOGPage
         $mayEdit = Authorization::can('storagenode.edit');
         $rows = '';
         foreach ($stores as $store) {
+            $minimum = self::minFreeFields($store['minFree']);
             $rows .= '<tr' . ($mayEdit ? self::dataAttributes([
                 'id' => $store['id'],
                 'name' => $store['named'] ? $store['name'] : '',
-                'automatic' => ImageStores::automaticName($store)
+                'automatic' => ImageStores::automaticName($store),
+                'minfree' => $minimum['minFree'],
+                'unit' => $minimum['unit']
             ]) : '') . '><td class="text-break">' . \Initiator::e($store['name']) . '</td><td class="text-break">'
-                . implode('<br>', array_map([self::class, '_folder'], $store['folders'])) . '</td></tr>';
+                . implode('<br>', array_map([self::class, '_folder'], $store['folders'])) . '</td>'
+                . '<td data-order="' . $store['minFree'] . '">'
+                . ($store['minFree'] < 1 ? _('None') : self::formatByteSize($store['minFree'])) . '</td></tr>';
         }
-        return self::listTable('imagestores-table', [_('Name'), _('Folders')], $rows, $mayEdit)
+        return self::listTable('imagestores-table', [_('Name'), _('Folders'), _('Minimum free space')], $rows, $mayEdit)
             . ($mayEdit ? self::actionBox(self::makeButton(
                 'imagestore-rename',
-                _('Rename'),
+                _('Edit'),
                 'btn btn-secondary float-start',
                 'type="button" disabled="disabled"' . self::dataAttributes(['many' => _('Select only one row')])
             )) : '');
@@ -164,7 +174,7 @@ class ImageStoreManagement extends FOGPage
             . ' ' . \Initiator::e($folder['path']);
     }
     /**
-     * The dialog of the Rename button. Its script fills it.
+     * The dialog of the Edit button. Its script fills it.
      *
      * @return string
      */
@@ -172,10 +182,13 @@ class ImageStoreManagement extends FOGPage
     {
         return self::makeModal(
             'imagestore-rename-modal',
-            '<h4 class="modal-title">' . _('Rename Image Store') . '</h4>',
+            '<h4 class="modal-title">' . _('Edit Image Store') . '</h4>',
             '<label class="form-label" for="imagestore-name">' . _('Name') . '</label>'
             . '<input type="text" class="form-control" id="imagestore-name" autocomplete="off" aria-describedby="imagestore-name-help"/>'
             . '<div class="form-text" id="imagestore-name-help">' . _('Leave it empty to use the automatic name.') . '</div>'
+            . '<label class="form-label mt-3" for="imagestoreminfree">' . _('Minimum free space') . '</label>'
+            . self::minFreeInput('imagestore')
+            . '<div class="form-text">' . _('It counts for each storage pool of this image store.') . '</div>'
             . '<p class="text-danger text-break mt-2 mb-0" id="imagestore-refusal" role="alert"></p>',
             self::makeButton(
                 'imagestore-cancel',

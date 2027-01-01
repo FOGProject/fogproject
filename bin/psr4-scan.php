@@ -226,8 +226,10 @@ const TABLE = [
     'StoreAttachments' => 'Util',
     // Proves with a live file that two nodes have one image folder (#4248).
     'StoreProof' => 'Util',
-    // The rules to list and to name those records (#4248).
+    // The rules to list and to change those records (#4248).
     'ImageStores' => 'Util',
+    // One minimum of free space for all storage pools of an image store (#4248).
+    'StoreMinimum' => 'Util',
     // Refuses one image store in two storage groups, at a save (#4177).
     'StoreClash' => 'Util',
     // What the storage node page shows of its image stores (#4177).

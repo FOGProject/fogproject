@@ -2,7 +2,7 @@
 /**
  * A rename of an image store while another request changes its folders (#4248).
  *
- * THE RISK. ImageStores::rename() may only name a store that the user can see,
+ * THE RISK. ImageStores::edit() may only name a store that the user can see,
  * and it must not store the automatic name. Both depend on the folders. A rename
  * that read them before it had the lock of the store would name a store that the
  * user lost a moment ago, or would store a name that is the automatic one now.
@@ -34,7 +34,7 @@ if ('--rename' === ($argv[1] ?? '')) {
     FogTestHarness::boot('image-stores-race-db');
     efdBind(efdConnect($argv[2]), $argv[2]);
     try {
-        $answer = ImageStores::rename(5, $argv[3]);
+        $answer = ImageStores::edit(5, ['name' => $argv[3]]);
         fwrite(STDOUT, 'name ' . $answer['name'] . "\n");
     } catch (\Exception $e) {
         fwrite(STDOUT, 'refused ' . $e->getCode() . "\n");

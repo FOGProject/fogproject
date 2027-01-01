@@ -438,7 +438,8 @@ foreach (['the table and the column are' => true, 'only the column is' => false]
 // On purpose a stop for the next step of ADR 0076: a new reader must prove an
 // attachment again with a live probe file before it skips a copy or a job. Add
 // the file here when it does. ImageStores only shows and names the records: it
-// decides nothing about a copy or a job.
+// decides nothing about a copy or a job. StoreMinimum gives the pools of a store
+// one minimum: with a wrong attachment, that only refuses a capture sooner.
 $web = dirname(__DIR__) . '/packages/web';
 $readers = [];
 foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($web, \FilesystemIterator::SKIP_DOTS)) as $file) {
@@ -451,7 +452,7 @@ foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($web, \F
 }
 sort($readers);
 $t->check('no other file reads the records: ' . json_encode($readers), [
-    'src/Util/ImageStores.php', 'src/Util/StoreAttachments.php', 'src/Util/StorePlaces.php'
+    'src/Util/ImageStores.php', 'src/Util/StoreAttachments.php', 'src/Util/StoreMinimum.php', 'src/Util/StorePlaces.php'
 ] === $readers);
 
 $t->finish();
