@@ -91,6 +91,14 @@ $t->check(
     'POST by a limited user is 403, stores nothing and is audited, got ' . $r['status'],
     403 === $r['status'] && $before === $rows() && 1 === $denied()
 );
+// 192.0.2.2 is the address of node 2. Only full access learns that it is used.
+foreach ([$limited => 403, '*' => 400] as $perms => $status) {
+    $r = $call('POST', 'storagenode', ['replicationIP' => '192.0.2.2'] + $new, $perms);
+    $t->check(
+        "POST with the address of another node by '$perms' is $status, got " . $r['status'],
+        $status === $r['status'] && $before === $rows()
+    );
+}
 // 192.0.2.2 is the address of node 2. Only full access learns that it is used
 // (#4688).
 foreach ([$limited => 403, '*' => 409] as $perms => $status) {
@@ -109,6 +117,12 @@ foreach (['192.0.2.2', '192.0.2.99'] as $ip) {
     $t->check("POST of only a name and $ip by a limited user is 400, got " . $r['status'], 400 === $r['status']);
     $r = $call('PUT', 'storagenode/1', ['ip' => $ip, 'pass' => 'stored', 'tlsPin' => 'x'], $limited);
     $t->check("PUT of $ip and a field of the server by a limited user is 403, got " . $r['status'], 403 === $r['status']);
+    $r = $call('POST', 'storagenode', ['name' => 'new', 'replicationIP' => $ip], $limited);
+    $t->check("POST of only a name and the replication address $ip by a limited user tells nothing, got " . $r['status'], 400 === $r['status']
+        && false === strpos($r['body'], 'already uses'));
+    $r = $call('PUT', 'storagenode/1', ['replicationIP' => $ip, 'pass' => 'stored', 'tlsPin' => 'x'], $limited);
+    $t->check("PUT of the replication address $ip and a field of the server by a limited user names that field only, got " . $r['status'],
+        400 === $r['status'] && ['tlsPin'] === array_column(json_decode($r['body'], true)['errors'] ?? [], 'field'));
 }
 $r = $call('POST', 'storagenode', $new, '*');
 $t->check(
@@ -122,6 +136,7 @@ $edits = [
     ['snapinpath' => '/other'],
     ['sslpath' => '/other'],
     ['webroot' => '/other'],
+    ['replicationIP' => '198.51.100.7'],
     ['ip' => '192.0.2.7', 'pass' => 'stored'],
     ['user' => 'root', 'pass' => 'stored'],
     ['pass' => 'other'],

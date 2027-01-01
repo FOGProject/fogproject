@@ -36,6 +36,7 @@ use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePaths;
+use FOG\Util\StoreId;
 
 /**
  * Serves one image to the task that holds its read token (ADR 0046, step 1).
@@ -625,13 +626,35 @@ class ContentEndpoint extends FOGBase
         return null;
     }
     /**
+     * Whether an address is the replication address of a node (ADR 0076).
+     *
+     * Only for a pull that the node signed with its own key. All nodes know the
+     * shared secret, so with that one the registered address alone tells the
+     * nodes apart.
+     *
+     * @param int    $nodeID the node that signed the request
+     * @param string $source the source address, a valid IP address
+     * @param array  $io     the seams
+     *
+     * @return bool
+     */
+    private static function _isReplicationAddress(int $nodeID, string $source, array $io): bool
+    {
+        $address = trim((string)(($io['rows'](
+            'SELECT `ngmReplicationIP` FROM `nfsGroupMembers` WHERE `ngmID` = :id',
+            [':id' => $nodeID]
+        )[0] ?? [])['ngmReplicationIP'] ?? ''));
+
+        return false !== filter_var($address, FILTER_VALIDATE_IP) && inet_pton($address) === inet_pton($source);
+    }
+    /**
      * Answer one node request: a storage node pulls an image of its group
      * from the group's master (ADR 0046, step 2).
      *
      * The credential is an EC signature of the puller (X-FOG-Node-Sig, ADR
      * 0063), checked with the public key in nodeIdentities, and a source
-     * address that must be the named node's registered address. The signed
-     * text holds the request (op, imageid, nodeid, path, node id) and the
+     * address that must be the named node's registered address, or its
+     * replication address (_isReplicationAddress()). The signed text holds the request (op, imageid, nodeid, path, node id) and the
      * time, which limits replay to MAX_SKEW seconds (see nodeText()). A
      * puller with no enrolled key can still use the old HMAC keyed with
      * FOG_STORAGENODE_MYSQLPASS, on the main server only; a node install
@@ -646,11 +669,14 @@ class ContentEndpoint extends FOGBase
      *  - 503 the nodeid record is not this machine, or the web server has no
      *    send path;
      *  - 404 an unknown operation;
+     *  - 403 op=probe from a node with no enrolled key;
      *  - 403 an image id that is not a number;
      *  - 404 no such image;
      *  - 403 the node does not pull this image (StorageNode::pullEligible());
      *  - 503 FOG changes the engine of the image, or its selected storage
      *    pool cannot be read or has no send path (_readablePool());
+     *  - for op=probe, 400 a path that is not the name of a probe file, else
+     *    200 (_probe());
      *  - then the task path's rules: the manifest of the current generation,
      *    or a file it names.
      *
@@ -738,7 +764,8 @@ class ContentEndpoint extends FOGBase
             return self::_text(403, 'forbidden');
         }
         if (!filter_var($source, FILTER_VALIDATE_IP)
-            || inet_pton($registered) !== inet_pton($source)
+            || (inet_pton($registered) !== inet_pton($source)
+            && ($replica || '' === $pem || !self::_isReplicationAddress((int)$id, $source, $io)))
         ) {
             return self::_text(403, 'forbidden');
         }
@@ -764,9 +791,13 @@ class ContentEndpoint extends FOGBase
             return self::_text(503, 'unavailable');
         }
         // op=index is for a node only (the chunk index of a file, ADR 0046);
-        // the Bearer path above does not list it.
-        if (!in_array($op, ['manifest', 'file', 'index'], true)) {
+        // the Bearer path above does not list it. So is op=probe.
+        if (!in_array($op, ['manifest', 'file', 'index', 'probe'], true)) {
             return self::_text(404, 'not found');
+        }
+        // Every node knows the old shared secret, so it does not say who asks.
+        if ('probe' === $op && '' === $pem) {
+            return self::_text(403, 'forbidden');
         }
         if (1 !== preg_match(self::ID_PATTERN, $imageID)) {
             return self::_text(403, 'forbidden');
@@ -786,6 +817,9 @@ class ContentEndpoint extends FOGBase
         $poolRoot = self::_readablePool((int)$imageID, (int)$nodeID, $image, $who, $io);
         if (null === $poolRoot) {
             return self::_text(503, 'unavailable');
+        }
+        if ('probe' === $op) {
+            return self::_probe($poolRoot, (string)$image['imagePath'], $path);
         }
         $generation = (int)$image['imageGeneration'];
         if ('manifest' === $op) {
@@ -811,6 +845,45 @@ class ContentEndpoint extends FOGBase
             $io,
             $poolRoot
         );
+    }
+
+    /**
+     * Whether the folder of an image, or a folder above it in the pool, has the
+     * probe file that a node made (StoreProof, ADR 0076). It answers for the
+     * name of a probe file only, so a node cannot ask for another file. It says
+     * "not seen" only from a folder that it can read: the node deletes files
+     * after that answer, and a master that lost its mount knows nothing about
+     * them.
+     *
+     * @param string $root      the root of the image's storage pool
+     * @param string $imagePath the image's folder under it
+     * @param string $name      the name of the file
+     *
+     * @return array
+     */
+    private static function _probe(string $root, string $imagePath, string $name): array
+    {
+        if (!StoreId::isProbeName($name)) {
+            return self::_text(400, 'bad request');
+        }
+        $folder = trim($imagePath, '/');
+        $full = rtrim($root, '/') . "/$folder";
+        clearstatcache(true, $full);
+        // is_executable(): without it, no file in the folder can be looked up.
+        if ('' === $folder || in_array('..', explode('/', $folder), true)
+            || !is_dir($full) || !is_readable($full) || !is_executable($full)
+        ) {
+            return self::_text(503, 'unavailable');
+        }
+        // Also in the folders above: the node makes the file there before it
+        // replaces a link on the way to the image folder.
+        $isSeen = false;
+        $at = rtrim($root, '/');
+        foreach (array_merge([''], explode('/', $folder)) as $part) {
+            $at .= '' === $part ? '' : "/$part";
+            $isSeen = $isSeen || 'file' === self::_kind(self::_lstat("$at/$name"));
+        }
+        return ['status' => 200, 'type' => 'application/json', 'body' => (string)json_encode(['seen' => $isSeen])];
     }
 
     /**
@@ -1018,7 +1091,19 @@ class ContentEndpoint extends FOGBase
             self::logFault(sprintf('FOG content: %s: %s', $who, $error->getMessage()));
             return null;
         }
-        return ContentSender::available($root) ? $root : null;
+        if (ContentSender::available($root)) {
+            return $root;
+        }
+        // Only here: the node that asks gets a 503 with no reason (#4714).
+        self::logFaultOnce(
+            sprintf(
+                _('FOG cannot send image files from the folder %1$s of this storage node: its web server is set up for the folder %2$s. For the image path of the node, set STORAGE_image_share_path in /opt/fog/.fogsettings first. Then run the FOG installer again on this storage node.'),
+                (string)$root,
+                '' === ContentSender::root() ? _('(none)') : ContentSender::root()
+            ),
+            86400
+        );
+        return null;
     }
     /**
      * The X-FOG-Node-Mac of a node request. The node signs with it and the
@@ -1054,7 +1139,7 @@ class ContentEndpoint extends FOGBase
      * The text of a node request that is signed, with the node key
      * (X-FOG-Node-Sig, #2998) or with the old shared secret (nodeMac()).
      *
-     * @param string $op      manifest, file or index
+     * @param string $op      manifest, file, index or probe
      * @param string $imageID the image id
      * @param string $nodeID  the master's record id (the nodeid parameter)
      * @param string $path    the file path, URL-decoded

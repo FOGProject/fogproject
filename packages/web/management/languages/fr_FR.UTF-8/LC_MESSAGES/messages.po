@@ -6716,6 +6716,9 @@ msgstr ""
 msgid "Contains"
 msgstr ""
 
+msgid "Continue"
+msgstr ""
+
 msgid "Converged"
 msgstr "Convergé"
 
@@ -8573,6 +8576,9 @@ msgstr ""
 #, fuzzy
 msgid "Either half may be sent, or both. ABSENT IS NOT EMPTY: a body with no \"shares\" key leaves the share list alone, while one carrying empty lists means \"shared with nobody\" and clears it. The whole list is replaced rather than added to: inside \"shares\", a missing users, groups or roles clears that list, so send back the ids that the GET gave to keep them. A share with a user or group outside your sites always stays, and you cannot add one. Sharing needs no permission -- it can only add one named entry to the picker of somebody you could already name -- but editing a GLOBAL filter requires savedfilter.edit."
 msgstr "On peut envoyer soit la moitié, soit les deux. L'absence de clé « shares » n'implique pas une liste vide : un corps de message sans clé « shares » laisse la liste de partage inchangée, tandis qu'un corps contenant des listes vides signifie « partagé avec personne » et la liste est effacée. La liste entière est remplacée au lieu d'être complétée. Le partage ne nécessite aucune autorisation ; il permet uniquement d'ajouter une entrée nommée à la liste des personnes que vous avez déjà pu nommer. En revanche, la modification d'un filtre global requiert la fonction savedfilter.edit."
+
+msgid "Elapsed / Left"
+msgstr ""
 
 msgid "Email"
 msgstr "Adresse e-mail"
@@ -17614,8 +17620,15 @@ msgstr "Chemin non autorisé"
 msgid "Pattern"
 msgstr ""
 
+#, fuzzy
+msgid "Pause"
+msgstr "Utilisateur"
+
 msgid "Pause Reload"
 msgstr "Suspendre l'actualisation"
+
+msgid "Pause or continue the automatic refresh of all the task lists"
+msgstr ""
 
 #, fuzzy
 msgid "Paused"
@@ -22631,6 +22644,10 @@ msgid "Storage group"
 msgstr "Groupe de stockage"
 
 #, fuzzy, php-format
+msgid "Storage group %d"
+msgstr "Groupe de stockage"
+
+#, fuzzy, php-format
 msgid "Storage group %s:"
 msgstr "Groupe de stockage"
 
@@ -25164,6 +25181,9 @@ msgstr "L’approbation n’a pas pu être enregistrée."
 msgid "The folder of the image cannot be moved."
 msgstr "Le fichier est illisible."
 
+msgid "The folder of the image contains the folder of another image, so a capture would remove the files of that image. Change the image path to a folder of its own."
+msgstr ""
+
 #, fuzzy
 msgid "The folder of the image has a link or a special file."
 msgstr "Il n'y a pas de %s sur ce serveur"
@@ -25176,6 +25196,12 @@ msgid "The folder of the image has no files in its storage pool."
 msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 
 msgid "The folder of the image has no files, or it has a link, a special file or a name that FOG cannot move."
+msgstr ""
+
+msgid "The folder of the image is, holds or is part of the image store of a storage node, so a capture would remove files that this store needs. Change the image path to a folder of its own. Nothing was moved or deleted."
+msgstr ""
+
+msgid "The folder of the image is, or contains, the folder of another image in the image store of another storage node record of the same machine, so a capture would remove the files of that image. Change the image path to a folder of its own. Nothing was moved or deleted."
 msgstr ""
 
 #, fuzzy
@@ -25582,9 +25608,18 @@ msgstr "L'autorité de certification racine importée a été supprimée."
 msgid "The image OS does not exist."
 msgstr "Le fichier n'existe pas."
 
+msgid "The image already has a capture task on another host. That task must end or be canceled first."
+msgstr ""
+
 #, fuzzy
 msgid "The image assignment could not be saved."
 msgstr "L’approbation n’a pas pu être enregistrée."
+
+msgid "The image cannot be deployed now. FOG moves its files to another storage pool, and no other storage node that this deploy can use can serve it. Try again when the move is done."
+msgstr ""
+
+msgid "The image cannot be deployed. Its storage pool is turned off or its disk is not mounted, and no other storage node that this deploy can use can serve it."
+msgstr ""
 
 #, fuzzy
 msgid "The image cannot move now, or it moves already. `error` says why. Nothing changed."
@@ -25652,6 +25687,13 @@ msgstr "Le signataire est indisponible ; rien n'a changé."
 msgid "The image has no path or no image type."
 msgstr "Cet élément ne fait pas partie des lignes actives de cet hôte."
 
+msgid "The image has no verified copy in the storage group that this deploy would use (policy Require Verified)"
+msgstr ""
+
+#, fuzzy
+msgid "The image has no verified copy on any storage node (policy Require Verified)"
+msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
+
 #, fuzzy
 msgid "The image id as a string in a list, an empty string when the session has none. A single GET of a session that has an image replaces it with the embedded image object; the id is then in imageID."
 msgstr "L'identifiant de l'image figure dans une liste. Une simple requête GET le remplace par l'objet image intégré ; l'identifiant se trouve alors dans imageID."
@@ -25677,7 +25719,14 @@ msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 msgid "The image is not enabled."
 msgstr "L'image n'est pas activée."
 
+#, fuzzy
+msgid "The image is not replicated to the storage group that this task would use"
+msgstr "L'image n'est pas répliquée sur ce groupe de stockage."
+
 msgid "The image is not verified on the master node of the storage group; the multicast session is refused (policy Require Verified)"
+msgstr ""
+
+msgid "The image is not verified on the storage node that this deploy would use; the deploy is refused (policy Require Verified)"
 msgstr ""
 
 #, fuzzy, php-format
@@ -25840,6 +25889,10 @@ msgstr "Cet élément ne fait pas partie des lignes actives de cet hôte."
 
 #, fuzzy
 msgid "The image that was deployed, also when it uses the WIM file of another image."
+msgstr "Cet élément ne fait pas partie des lignes actives de cet hôte."
+
+#, fuzzy
+msgid "The image uses the WIM file of another image, so only a unicast deploy can use it."
 msgstr "Cet élément ne fait pas partie des lignes actives de cet hôte."
 
 #, fuzzy

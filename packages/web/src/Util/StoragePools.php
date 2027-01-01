@@ -100,6 +100,13 @@ class StoragePools extends FOGBase
      */
     const LOG_EVERY = 3600;
     /**
+     * The units of a minimum of free space on a page, in bytes. The steps are of
+     * 1024, as in formatByteSize().
+     *
+     * @var array<string, int>
+     */
+    const UNITS = ['GB' => 1024 ** 3, 'TB' => 1024 ** 4];
+    /**
      * When a copy to a pool was last refused with a line: node ID and pool ID
      * => unix time. In memory only.
      *
@@ -227,7 +234,7 @@ class StoragePools extends FOGBase
     public static function add(int $nodeID, string $path, $minFree, bool $sharedFilesystem = false): int
     {
         $node = self::_node($nodeID, '*');
-        $minFree = self::_minFree($minFree);
+        $minFree = self::minFree($minFree);
         $looked = self::_look($node, $path, $sharedFilesystem);
         foreach ($looked['problems'] as $problem) {
             throw new \RuntimeException($problem['text'], $problem['code']);
@@ -246,7 +253,9 @@ class StoragePools extends FOGBase
 
     /**
      * Change the minimum, the switch or the default of a pool. All the changes
-     * are saved, or none.
+     * are saved, or none. A new minimum goes to every pool that is attached to
+     * the same image store (StoreMinimum), and a user who cannot see each node of
+     * that store is refused with a 403.
      *
      * @param int   $nodeID  The node.
      * @param int   $poolID  The pool.
@@ -260,7 +269,7 @@ class StoragePools extends FOGBase
         $node = self::_node($nodeID, 'storagenode.edit');
         foreach ($changes as $key => $value) {
             if ('minFree' === $key) {
-                $changes[$key] = self::_minFree($value);
+                $changes[$key] = self::minFree($value);
             } elseif ('enabled' === $key && !is_bool($value)) {
                 throw new \RuntimeException(_('The value of enabled must be true or false.'), HTTPResponseCodes::HTTP_BAD_REQUEST);
             } elseif ('default' === $key && true !== $value) {
@@ -275,7 +284,11 @@ class StoragePools extends FOGBase
                 );
             }
         }
-        self::$DB->retryTransaction(static function () use ($nodeID, $poolID, $node, $changes): void {
+        $storeID = isset($changes['minFree']) ? StoreMinimum::storeOf($poolID) : null;
+        self::$DB->retryTransaction(static function () use ($nodeID, $poolID, $node, $changes, $storeID): void {
+            if (null !== $storeID) {
+                StoreMinimum::lock($storeID);
+            }
             $changed = StoragePaths::changePool($nodeID, $poolID, $changes);
             if (!$changed) {
                 return;
@@ -283,6 +296,18 @@ class StoragePools extends FOGBase
             $texts = [];
             foreach ($changed as $key => [$old, $new]) {
                 $texts[] = sprintf('%s %d -> %d', $key, $old, $new);
+            }
+            if (isset($changed['minFree'])) {
+                if ($storeID !== StoreMinimum::storeOf($poolID, true)) {
+                    throw new \RuntimeException(
+                        _('The image store of this folder changed in the meantime. Try again.'),
+                        HTTPResponseCodes::HTTP_CONFLICT
+                    );
+                }
+                if (null !== $storeID) {
+                    StoreMinimum::set($storeID, $changed['minFree'][1], [$poolID => $changed['minFree'][0]]);
+                    $texts[] = sprintf('minFree for each pool of image store %d', $storeID);
+                }
             }
             self::_audit(
                 Audit::STORAGENODE_POOL_CHANGED,
@@ -327,7 +352,7 @@ class StoragePools extends FOGBase
         $isRead = false;
         $archives = '';
         try {
-            return self::$DB->retryTransaction(static function () use ($nodeID, $poolID, $node, $record, $ssh, &$deleted, &$isRead, &$archives): ?string {
+            $notice = self::$DB->retryTransaction(static function () use ($nodeID, $poolID, $node, $record, $ssh, &$deleted, &$isRead, &$archives): ?string {
                 $pool = StoragePaths::removePool($nodeID, $poolID, static function () use ($record, $ssh, &$deleted, &$isRead, &$archives): void {
                     if (null === $record) {
                         return;
@@ -351,6 +376,11 @@ class StoragePools extends FOGBase
                     $pool['path'] . '/' . UploadToken::STAGING
                 )) . $archives;
             });
+            if (null !== $record) {
+                // So a pool that is added here later is compared again (#4248).
+                StorePlaces::remove($nodeID, (string)$record['ftppath']);
+            }
+            return $notice;
         } catch (\Throwable $e) {
             // The pool stays, but these files are gone.
             if ($deleted) {
@@ -1492,8 +1522,10 @@ class StoragePools extends FOGBase
      * A minimum of free bytes. '' or 1.5 is refused, not read as another number.
      *
      * @param mixed $value
+     *
+     * @throws \RuntimeException code 400
      */
-    private static function _minFree($value): int
+    public static function minFree($value): int
     {
         $bytes = is_int($value) || is_string($value)
             ? filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]])

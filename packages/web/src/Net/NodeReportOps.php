@@ -73,6 +73,10 @@ use FOG\Util\SyncNow;
  *    node sends a code of ImageCopyWaitManager::reasonText().
  *  - verify{record,scheduled,demote,clearRequested}: what a node read from its
  *    own files, so nodes of N only.
+ *  - verify{inherit}: that a node of N uses the files of its master (#4248).
+ *    The master must be that of its own storage group. The node sends ids, a
+ *    generation, a duration and a time. The main server reads both rows and
+ *    decides (ImageVerificationManager::takeVerified()).
  *  - hashStore(rows): fileHashes rows of a node T (target rule with no item).
  *  - hashForget(node, pathHash, kind, item): one of those rows (target rule).
  *    kind and item are optional. For the last part of the rule the stored
@@ -1086,6 +1090,41 @@ class NodeReportOps extends FOGBase
                         $values['generation'] ?? 0,
                         $problems,
                         $items[0] ?? null,
+                        $image,
+                        (string)(new Image($image))->get('name'),
+                        $node,
+                        (string)(new StorageNode($node))->get('name')
+                    );
+                }
+                return self::_wrote($wrote);
+            case 'inherit':
+                $master = self::int($op['master'] ?? null, 1);
+                $generation = self::int($op['generation'] ?? null);
+                $duration = self::int($op['duration'] ?? null);
+                $since = self::_time($op['since'] ?? null);
+                if (!self::_only($op, ['op', 'kind', 'image', 'node', 'master', 'generation', 'duration', 'since'])
+                    || null === $master || null === $generation || null === $duration || null === $since
+                ) {
+                    return self::no();
+                }
+                // Only from the master of the node's own storage group.
+                $st = self::$DB->link()->prepare('SELECT `ngmGroupID` FROM `nfsGroupMembers` WHERE `ngmID` = ?');
+                $st->execute([$node]);
+                $group = $st->fetchColumn();
+                $st->closeCursor();
+                if (false === $group || $master === $node || $master !== StorageNode::groupMasterID((int)$group)) {
+                    return self::no();
+                }
+                $before = $manager->currentRow($image, $node);
+                $wrote = $manager->takeVerified($image, $node, $master, $generation, $duration, $since);
+                if ((int)$wrote > 0) {
+                    // As for a record: the main server writes the row (#3443).
+                    ImageVerify::auditResult(
+                        $before,
+                        ImageIntegrity::VERIFIED,
+                        $generation,
+                        0,
+                        null,
                         $image,
                         (string)(new Image($image))->get('name'),
                         $node,
