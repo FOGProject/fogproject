@@ -72,9 +72,9 @@ $seed = static function (array $nodes) use ($pdo) {
         );
     }
 };
-$masters = static function () use ($pdo) {
+$masters = static function ($group = 1) use ($pdo) {
     return $pdo->query(
-        'SELECT `ngmMemberName` FROM `nfsGroupMembers` WHERE `ngmGroupID` = 1 AND `ngmIsMasterNode` = '
+        "SELECT `ngmMemberName` FROM `nfsGroupMembers` WHERE `ngmGroupID` = $group AND `ngmIsMasterNode` = "
         . "'1' AND `ngmIsEnabled` = '1' ORDER BY `ngmID`"
     )->fetchAll(\PDO::FETCH_COLUMN);
 };
@@ -155,7 +155,7 @@ $all = 'SELECT * FROM `nfsGroupMembers` FOR UPDATE';
 $refusal = 'is the master node of this storage group';
 
 // Two API requests. One is done, the other gets 409.
-$pair = static function ($what, array $requests) use ($t, $race, $all, $api, $answer, $masters, $refusal) {
+$pair = static function ($what, array $requests, $group = 1) use ($t, $race, $all, $api, $answer, $masters, $refusal) {
     list($blocked, $outs) = $race($all, array_map(static function (array $request) use ($api) {
         return static function () use ($api, $request) {
             return $api($request);
@@ -175,7 +175,7 @@ $pair = static function ($what, array $requests) use ($t, $race, $all, $api, $an
         "$what: one is done, one is 409: $says",
         $status[0] >= 200 && $status[0] < 300 && 409 === $status[1] && false !== strpos($loser, $refusal)
     );
-    $t->check("$what: one master: " . implode(',', $masters()), 1 === count($masters()));
+    $t->check("$what: one master: " . implode(',', $masters($group)), 1 === count($masters($group)));
 };
 $put = static function ($uri, array $body) {
     return ['PUT', $uri, json_encode($body), 'application/json'];
@@ -212,6 +212,20 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
         $put("$prefix/storagenode/join", ['ids' => [1], 'isMaster' => 1]),
         $put("$prefix/storagenode/join", ['ids' => [2], 'isMaster' => 1])
     ]);
+    // Two requests change one node. Each one read it before the other saved,
+    // and each one alone gives no group a second master. The first to start
+    // gets the lock first.
+    $move = $put("$prefix/storagenode/1", ['storagegroupID' => 2]);
+    $flag = $put("$prefix/storagenode/1", ['isMaster' => 1]);
+    $enable = $put("$prefix/storagenode/1", ['isEnabled' => 1]);
+    foreach (['move, then flag' => [$move, $flag], 'flag, then move' => [$flag, $move]] as $order => $requests) {
+        $seed([1 => [1, 0, 1], 2 => [2, 1, 1]]);
+        $pair("$prefix one node: $order", $requests, 2);
+    }
+    foreach (['enable, then flag' => [$enable, $flag], 'flag, then enable' => [$flag, $enable]] as $order => $requests) {
+        $seed([1 => [1, 0, 0], 2 => [1, 1, 1]]);
+        $pair("$prefix one node: $order", $requests);
+    }
     // With no node, both saves get the lock of the empty table, and their
     // inserts deadlock. The one that the server stops runs again.
     $seed([]);

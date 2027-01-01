@@ -440,7 +440,7 @@ class StorageNode extends FOGController
     {
         $this->assertAssignable();
         $this->_replacedMasters = [];
-        if (!$this->_replacesMaster && !$this->_addsMaster()) {
+        if (!$this->_replacesMaster && !$this->_mayAddMaster()) {
             $this->_assertOnlyMaster();
             return parent::save();
         }
@@ -469,21 +469,53 @@ class StorageNode extends FOGController
         }
     }
     /**
-     * Whether this save makes the node an enabled master of a group. A node
-     * that was one of this group when it was read writes none of the three
-     * columns that say so.
+     * Whether this save can give a group a second master. A stored node: it
+     * turns the master or the enabled box on, or it moves the node. What this
+     * object read of the other two can be old, so it does not count. A new
+     * node: it is an enabled master.
      *
      * @return bool
      */
-    private function _addsMaster(): bool
+    private function _mayAddMaster(): bool
     {
-        if (1 !== (int)$this->get('isMaster') || 1 !== (int)$this->get('isEnabled')) {
-            return false;
+        if (!$this->found) {
+            return 1 === (int)$this->get('isMaster') && 1 === (int)$this->get('isEnabled');
         }
-        $read = $this->found ? $this->original : [];
-        return 1 !== (int)($read['isMaster'] ?? 0)
-            || 1 !== (int)($read['isEnabled'] ?? 0)
-            || (int)($read['storagegroupID'] ?? 0) !== (int)$this->get('storagegroupID');
+        $pending = $this->_pendingRole();
+        return isset($pending['storagegroupID'])
+            || 1 === ($pending['isMaster'] ?? 0)
+            || 1 === ($pending['isEnabled'] ?? 0);
+    }
+    /**
+     * The master, enabled and group values that this save writes, as
+     * FOGController::save() chooses them: for a stored node, set by the
+     * caller and not what the node held when it was read.
+     *
+     * @return array field => value
+     */
+    private function _pendingRole(): array
+    {
+        $pending = [];
+        foreach (['isMaster', 'isEnabled', 'storagegroupID'] as $key) {
+            if (!$this->found) {
+                if (array_key_exists($key, $this->data)) {
+                    $pending[$key] = (int)$this->get($key);
+                }
+                continue;
+            }
+            if (!$this->isDirty($key) || $this->editUntouched($key)) {
+                continue;
+            }
+            $value = $this->get($key);
+            $value = is_bool($value) ? (int)$value : $value;
+            if (array_key_exists($key, $this->original)
+                && trim((string)$value) === trim((string)$this->original[$key])
+            ) {
+                continue;
+            }
+            $pending[$key] = (int)$value;
+        }
+        return $pending;
     }
     /**
      * Locks each node until the COMMIT, in ID order, and reads its role. All of
@@ -628,7 +660,9 @@ class StorageNode extends FOGController
      *
      * @param array|null $nodes rows of lockRoles(), or null to read the masters
      *                          with no lock. A transaction can hold an old view,
-     *                          so a locked save must give the locked rows.
+     *                          so a locked save must give the locked rows. Its
+     *                          result is then the locked row of this node with
+     *                          the values that the save writes.
      *
      * @throws \Exception code 409
      *
@@ -636,10 +670,26 @@ class StorageNode extends FOGController
      */
     private function _assertOnlyMaster(?array $nodes = null): void
     {
-        if ($this->_replacesMaster
-            || 1 !== (int)$this->get('isMaster')
-            || 1 !== (int)$this->get('isEnabled')
-        ) {
+        if ($this->_replacesMaster) {
+            return;
+        }
+        $role = [
+            'isMaster' => (int)$this->get('isMaster'),
+            'isEnabled' => (int)$this->get('isEnabled'),
+            'storagegroupID' => (int)$this->get('storagegroupID')
+        ];
+        $row = $nodes[(int)$this->get('id')] ?? null;
+        if ($row) {
+            $role = array_merge(
+                [
+                    'isMaster' => (int)$row['master'],
+                    'isEnabled' => (int)$row['enabled'],
+                    'storagegroupID' => (int)$row['group']
+                ],
+                $this->_pendingRole()
+            );
+        }
+        if (1 !== $role['isMaster'] || 1 !== $role['isEnabled']) {
             return;
         }
         if (null === $nodes) {
@@ -647,12 +697,12 @@ class StorageNode extends FOGController
                 'SELECT `ngmID`, `ngmMemberName` FROM `nfsGroupMembers` WHERE `ngmGroupID` = ?'
                 . " AND `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' ORDER BY `ngmMemberName`"
             );
-            $masters->execute([(int)$this->get('storagegroupID')]);
+            $masters->execute([$role['storagegroupID']]);
             $masters = $masters->fetchAll(\PDO::FETCH_KEY_PAIR);
         } else {
             $masters = [];
             foreach ($nodes as $id => $node) {
-                if ((int)$this->get('storagegroupID') === (int)$node['group']
+                if ($role['storagegroupID'] === (int)$node['group']
                     && 1 === (int)$node['master']
                     && 1 === (int)$node['enabled']
                 ) {
