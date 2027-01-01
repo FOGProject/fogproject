@@ -41,6 +41,7 @@ use FOG\Managers\TaskTypeManager;
 use FOG\Managers\UserManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\TaskHandling\TaskOrder;
 use FOG\Util\ImagingEngine;
 use FOG\Util\WimEdition;
 
@@ -2186,8 +2187,20 @@ class TaskManagement extends FOGPage
             $where
         );
         $hints = self::_noReportHints(array_column($output['data'], 'id'), time());
+        $plan = [];
         foreach ($output['data'] as &$row) {
+            $task = new Task((int)$row['id']);
+            $hostID = (int)$task->get('hostID');
             $row['noReport'] = $hints[(int)$row['id']] ?? '';
+            $row['taskWait'] = '';
+            if ($hostID > 0) {
+                if (!isset($plan[$hostID])) {
+                    $host = new Host($hostID);
+                    $plan[$hostID] = [TaskOrder::next($host), $host->get('snapinjob')];
+                }
+                [$next, $job] = $plan[$hostID];
+                $row['taskWait'] = TaskOrder::waitingReason($task, $next, $job);
+            }
         }
         unset($row);
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($output));

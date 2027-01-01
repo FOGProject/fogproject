@@ -61,6 +61,18 @@ use FOG\StubHookManager;
 use FOG\StubHost;
 use FOG\StubTask;
 
+// Boot rendering consumes an already resolved native task in this fixture.
+// The task-order test exercises the selector separately.
+class_alias(
+    get_class(new class {
+        public static function next($host)
+        {
+            return $host->get('task');
+        }
+    }),
+    'FOG\\TaskHandling\\TaskOrder'
+);
+
 $scenario = json_decode($argv[1] ?? '{}', true);
 $classFile = $argv[2] ?? '';
 

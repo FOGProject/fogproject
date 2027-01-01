@@ -2079,13 +2079,14 @@ return [
             ],
         ],
         'snapinJobs' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `snapinJobs` ( `sjID` int(11) NOT NULL AUTO_INCREMENT, `sjHostID` int(11) NOT NULL, `sjStateID` int(11) NOT NULL, `sjAbortOnFail` tinyint(1) NOT NULL DEFAULT 0, `sjCreateTime` timestamp NOT NULL DEFAULT current_timestamp(), PRIMARY KEY (`sjID`), KEY `new_index` (`sjHostID`), KEY `idx_sjCreateTime` (`sjCreateTime`), KEY `fk_snapinJobs_sjStateID` (`sjStateID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `snapinJobs` ( `sjID` int(11) NOT NULL AUTO_INCREMENT, `sjHostID` int(11) NOT NULL, `sjStateID` int(11) NOT NULL, `sjAbortOnFail` tinyint(1) NOT NULL DEFAULT 0, `sjCreateTime` timestamp NOT NULL DEFAULT current_timestamp(), `sjTaskID` int(10) unsigned DEFAULT NULL, PRIMARY KEY (`sjID`), KEY `new_index` (`sjHostID`), KEY `idx_sjCreateTime` (`sjCreateTime`), KEY `fk_snapinJobs_sjStateID` (`sjStateID`), KEY `sjTaskID` (`sjTaskID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'sjID' => 'int(11) NOT NULL',
                 'sjHostID' => 'int(11) NOT NULL',
                 'sjStateID' => 'int(11) NOT NULL',
                 'sjAbortOnFail' => 'tinyint(1) NOT NULL DEFAULT 0',
                 'sjCreateTime' => 'timestamp NOT NULL DEFAULT current_timestamp()',
+                'sjTaskID' => 'int(10) unsigned DEFAULT NULL',
             ],
         ],
         'snapins' => [

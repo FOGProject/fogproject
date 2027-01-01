@@ -313,7 +313,9 @@
             return row.taskstatename
               + ' <i class="fas fa-' + row.taskstateicon + '"></i>'
               + forced + ' '
-              + noReportLine(row);
+              + noReportLine(row)
+              + (row.taskWait ? '<div class="text-body-secondary small">'
+                + $.escapeHtml(row.taskWait) + '</div>' : '');
           },
           targets: 7
         },

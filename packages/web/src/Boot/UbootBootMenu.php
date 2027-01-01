@@ -13,6 +13,8 @@
 
 namespace FOG\Boot;
 
+use FOG\TaskHandling\TaskOrder;
+
 use FOG\Items\Host;
 use FOG\Items\StorageNode;
 use FOG\Net\SiteBootFiles;
@@ -322,7 +324,7 @@ class UbootBootMenu extends BootMenuBase
         );
 
         try {
-            if (self::$Host->isValid() && self::$Host->get('task')->isValid()) {
+            if (self::$Host->isValid() && TaskOrder::next(self::$Host)->isValid()) {
                 $this->getTasking();
             } else {
                 $this->printDefault();

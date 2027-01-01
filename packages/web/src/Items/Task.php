@@ -13,6 +13,8 @@
 
 namespace FOG\Items;
 
+use FOG\TaskHandling\TaskOrder;
+
 use FOG\Boot\FosTlsPin;
 use FOG\Boot\UbootTftpSync;
 use FOG\Db\PDODB;
@@ -754,10 +756,20 @@ class Task extends TaskType
      */
     public function cancel()
     {
+        $hostID = $this->isDeploy() || $this->isCapture() || $this->isSnapinTasking()
+            ? (int)$this->get('hostID') : 0;
+        return TaskOrder::withHosts([$hostID], fn () => $this->_cancelSelected());
+    }
+
+    /**
+     * Cancels this task under the same lock as client handoff.
+     */
+    private function _cancelSelected()
+    {
         $SnapinTaskManager = new SnapinTaskManager();
         $paired = in_array($this->get('typeID'), TaskType::SNAPINTASKS);
         // Before the task ends: its place is among the active ones.
-        $jobs = $paired
+        $jobs = $paired || $this->isDeploy()
             ? $SnapinTaskManager->jobsOfTasks([$this->get('id')])
             : [];
         $ended = $this->endOnce(self::getCancelledState(), Outbox::TASK_CANCELED);
@@ -776,10 +788,11 @@ class Task extends TaskType
             ->get('snapinjob');
         $hasJob = $SnapinJob instanceof SnapinJob && $SnapinJob->isValid();
         $jobIDs = [];
-        if ($paired) {
+        if ($paired || $this->isDeploy()) {
             $jobIDs = $jobs[(int)$this->get('hostID')][(int)$this->get('id')] ?? [];
-        } elseif ($hasJob && $this->isDeploy()) {
-            $jobIDs = [$SnapinJob->get('id')];
+        }
+        if (!$jobIDs && $hasJob && $this->isDeploy() && !(int)$SnapinJob->get('taskID')) {
+            $jobIDs = $SnapinTaskManager->legacyDeployJob($this, $SnapinJob) ? [$SnapinJob->get('id')] : [];
             // A snapin-only task that has no job then. First, so that the job
             // stays open while its task could not be canceled (#3409). The
             // U-Boot file is the one of this host, which goes last, below.

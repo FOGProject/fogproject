@@ -25,6 +25,7 @@ use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Router\Route;
+use FOG\TaskHandling\TaskOrder;
 use FOG\TaskHandling\BootToken;
 use FOG\Webhook\Outbox;
 
@@ -118,8 +119,8 @@ class TaskManager extends FOGManagerController
      * example, keeps both, and its place in its session (#3436).
      *
      * A snapin-only task takes its job with it, if no other task needs it
-     * (SnapinTaskManager::jobsOfTasks()). A deploy takes every open snapin
-     * job of its host, and the snapin-only tasks with them. A task of another
+     * (SnapinTaskManager::jobsOfTasks()). A deploy takes its own snapin job.
+     * A task of another
      * type has no snapins, and leaves those of the host alone.
      *
      * @param array $taskids The tasks to cancel.
@@ -130,10 +131,24 @@ class TaskManager extends FOGManagerController
      */
     public function cancel($taskids)
     {
+        $hostIDs = [];
+        foreach (self::positiveIntIds($taskids) as $id) {
+            $task = new Task($id);
+            if ($task->isDeploy() || $task->isCapture() || $task->isSnapinTasking()) {
+                $hostIDs[] = (int)$task->get('hostID');
+            }
+        }
+        return TaskOrder::withHosts($hostIDs, fn () => $this->_cancelSelected($taskids));
+    }
+
+    /**
+     * Cancels the selected tasks under the same lock as client handoff.
+     */
+    private function _cancelSelected($taskids)
+    {
         $notComplete = self::_liveStates();
         // Both before a task ends: a place is among the active ones.
         $jobsOfTasks = (new SnapinTaskManager())->jobsOfTasks($taskids);
-        $allJobHosts = $this->_hostsOfDeploys($taskids);
         // A task that could not be canceled keeps its snapin job and its
         // session, so the next cancel finds all of them (#3409).
         // $hostIDs takes the hosts of the tasks this call moved. A hostless
@@ -179,33 +194,28 @@ class TaskManager extends FOGManagerController
                 Outbox::notSaved($e, $fault);
             }
         }
-        $allJobHosts = array_values(array_intersect($hostIDs, $allJobHosts));
-        // The jobs at the places of the snapin-only tasks.
+        // Cancellation follows the associations of the exact stopped tasks.
         $pairedJobs = [];
         $isCanceled = array_flip($taskids);
-        foreach (array_diff($hostIDs, $allJobHosts) as $hostID) {
+        foreach ($hostIDs as $hostID) {
             foreach (array_intersect_key($jobsOfTasks[$hostID] ?? [], $isCanceled) as $jobIDs) {
                 foreach ($jobIDs as $jobID) {
                     $pairedJobs[] = $jobID;
                 }
             }
         }
-        $findWhere = [
-            'hostID' => $allJobHosts,
-            'stateID' => $notComplete
-        ];
-        $SnapinJobIDs = Route::getIds(
-            'snapinjob',
-            $findWhere
-        );
-        $findWhere = [
-            'stateID' => $notComplete,
-            'jobID' => $SnapinJobIDs
-        ];
-        $SnapinTaskIDs = Route::getIds(
-            'snapintask',
-            $findWhere
-        );
+        $snapins = new SnapinTaskManager();
+        foreach ($taskids as $id) {
+            $task = new Task((int)$id);
+            $hostID = (int)$task->get('hostID');
+            if (!$hostID || !$task->isDeploy() || ($jobsOfTasks[$hostID][(int)$id] ?? [])) {
+                continue;
+            }
+            $job = $task->getHost()->get('snapinjob');
+            if ($job->isValid() && !(int)$job->get('taskID') && $snapins->legacyDeployJob($task, $job)) {
+                $pairedJobs[] = (int)$job->get('id');
+            }
+        }
         $findWhere = ['taskID' => $taskids];
         $MulticastSessionAssocIDs = Route::getIds(
             'multicastsessionassociation',
@@ -244,15 +254,7 @@ class TaskManager extends FOGManagerController
                 ['id' => $MulticastSessionAssocIDs]
             );
         }
-        if (count($SnapinTaskIDs ?: [])) {
-            (new SnapinTaskManager())->cancel($SnapinTaskIDs);
-        }
-        $done = (new SnapinTaskManager())->cancelJobs($pairedJobs);
-        // The result of the job cancel covers the snapin tasks above: it
-        // tries again what that one could not do.
-        if (count($SnapinJobIDs ?: [])) {
-            $done = (new SnapinJobManager())->cancel($SnapinJobIDs) && $done;
-        }
+        $done = $snapins->cancelJobs(array_unique($pairedJobs));
         // Decided per session. One count across every session meant a bulk
         // cancel that emptied one session but not another canceled neither.
         // A session that keeps hosts, or still expects machines to join by
@@ -433,28 +435,6 @@ class TaskManager extends FOGManagerController
             (array)self::getQueuedStates(),
             (array)self::getProgressState()
         );
-    }
-    /**
-     * The hosts of the live deploys among $taskIDs.
-     * Plain SQL, as _liveSql() is.
-     *
-     * @param mixed $taskIDs The task ids.
-     *
-     * @return int[]
-     */
-    private function _hostsOfDeploys($taskIDs)
-    {
-        $taskIDs = self::positiveIntIds($taskIDs);
-        if (count($taskIDs) < 1) {
-            return [];
-        }
-        $rows = self::$DB->query(
-            'SELECT DISTINCT `taskHostID` FROM `tasks`'
-            . ' WHERE `taskID` IN (' . implode(',', $taskIDs) . ')'
-            . ' AND `taskStateID` IN (' . implode(',', self::_liveStates()) . ')'
-            . ' AND `taskTypeID` IN (' . implode(',', TaskType::deployIDs()) . ')'
-        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-        return self::positiveIntIds(array_column((array)$rows, 'taskHostID'));
     }
     /**
      * The canceled tasks among $taskIDs. Plain SQL, as _liveSql() is.

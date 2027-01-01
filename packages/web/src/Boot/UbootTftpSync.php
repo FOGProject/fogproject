@@ -13,6 +13,8 @@
 
 namespace FOG\Boot;
 
+use FOG\TaskHandling\TaskOrder;
+
 use FOG\Base\FOGBase;
 use FOG\Items\Host;
 use FOG\Items\MACAddress;
@@ -118,6 +120,13 @@ class UbootTftpSync extends FOGBase
     private static $_held = null;
 
     /**
+     * Nested task and multicast locks can both defer work in one request.
+     *
+     * @var int
+     */
+    private static $_holdDepth = 0;
+
+    /**
      * Holds the work of materializeMany() and removeMany() until release().
      *
      * For a caller with a database lock: a slow TFTP server must not make
@@ -127,6 +136,7 @@ class UbootTftpSync extends FOGBase
      */
     public static function hold()
     {
+        ++self::$_holdDepth;
         self::$_held = self::$_held ?? [];
     }
 
@@ -138,6 +148,9 @@ class UbootTftpSync extends FOGBase
      */
     public static function release()
     {
+        if (self::$_holdDepth > 0 && --self::$_holdDepth > 0) {
+            return;
+        }
         $hostIDs = (array)self::$_held;
         self::$_held = null;
         self::removeMany($hostIDs);
@@ -315,7 +328,7 @@ class UbootTftpSync extends FOGBase
         if (!$names) {
             return;
         }
-        if ($Host->isValid() && $Host->get('task')->isValid()) {
+        if ($Host->isValid() && TaskOrder::next($Host)->isValid()) {
             // Render-only: the task keeps its recorded node (#2991).
             $built = UbootBootMenu::buildForHost($Host, true, true);
             self::_stageBootFiles(dirname($dir), $built['files']);

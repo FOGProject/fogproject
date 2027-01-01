@@ -596,6 +596,21 @@ class TaskQueue extends TaskingElement
      */
     public function checkIn()
     {
+        $hostID = $this->imagingTask ? (int)$this->Task->get('hostID') : 0;
+        TaskOrder::withHosts([$hostID], function (): void {
+            if (!TaskOrder::mayStartImaging($this->Task)) {
+                echo '##@WAIT ' . _('Another task has the next turn on this host.');
+                return;
+            }
+            $this->_checkInSelectedTask();
+        });
+    }
+
+    /**
+     * Performs the native check-in after host task coordination.
+     */
+    private function _checkInSelectedTask()
+    {
         $phase = '';
         $report = '';
         $firmwareRefusal = '';

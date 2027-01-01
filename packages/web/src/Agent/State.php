@@ -13,6 +13,8 @@
 
 namespace FOG\Agent;
 
+use FOG\TaskHandling\TaskOrder;
+
 use FOG\Assign\Resolver;
 use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
@@ -474,6 +476,7 @@ class State extends FOGBase
     {
         $capabilities = self::capabilities($Host);
         $state = ['capabilities' => $capabilities];
+        $task = array_intersect(['taskreboot', 'snapin'], $capabilities) ? TaskOrder::next($Host) : null;
         if (in_array('hostname', $capabilities, true)) {
             $state['hostname'] = [
                 'name' => (string)$Host->get('name'),
@@ -496,18 +499,17 @@ class State extends FOGBase
             // that needs the machine to boot into FOS. Present only while
             // one waits, so queueing or canceling a task moves the
             // revision and the agent fetches the change on its next poll.
-            $Task = $Host->get('task');
             $state['task'] = null;
-            if ($Task->isValid() && $Task->isInitNeededTasking()) {
+            if (null !== $task && TaskOrder::requestsReboot($task)) {
                 $state['task'] = [
-                    'id' => (int)$Task->get('id'),
-                    'type' => (string)$Task->getTaskTypeText(),
+                    'id' => (int)$task->get('id'),
+                    'type' => (string)$task->getTaskTypeText(),
                     // FOG_TASK_FORCE_REBOOT: reboot for the task even
                     // with users logged in.
                     'force' => (bool)self::getSetting('FOG_TASK_FORCE_REBOOT')
                 ];
                 // Absent, not null, when there is nothing to stage (#3388).
-                $winpe = self::_winpeMedia($Host, $Task);
+                $winpe = self::_winpeMedia($Host, $task);
                 if (null !== $winpe) {
                     $state['task']['winpe'] = $winpe;
                 }
@@ -520,7 +522,8 @@ class State extends FOGBase
             $state['snapins'] = Snapins::queue(
                 $Host,
                 Snapins::nodeSourceRequested($body),
-                $ip
+                $ip,
+                $task
             );
         }
         if (in_array('software', $capabilities, true)) {

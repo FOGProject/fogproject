@@ -13,6 +13,8 @@
 
 namespace FOG\Client;
 
+use FOG\TaskHandling\TaskOrder;
+
 use FOG\Agent\Snapins;
 use FOG\Audit\Audit;
 use FOG\Boot\FosTlsPin;
@@ -122,13 +124,14 @@ class SnapinClient extends FOGClient
     public function json()
     {
         $HostName = self::$Host->get('name');
-        $Task = self::$Host->get('task');
+        $Task = TaskOrder::next(self::$Host);
         $SnapinJob = self::$Host->get('snapinjob');
         if ($Task->isValid() && !$Task->isSnapinTasking()) {
             return [
                 'error' => 'it'
             ];
         }
+        $Task = TaskOrder::snapinParent($SnapinJob, $Task);
         if (!$SnapinJob->isValid()) {
             return [
                 'error' => 'ns'
@@ -176,8 +179,22 @@ class SnapinClient extends FOGClient
         $taskID = $Task->isValid() ? (int)$Task->get('id') : 0;
         // A run that a cancel ended since the load above stays ended, and the
         // client has nothing to run (#3447).
-        $live = $SnapinTaskManager->advance($Task, $SnapinJob, self::getCheckedInState());
-        if (false === $live) {
+        $live = TaskOrder::withHosts(
+            [(int)self::$Host->get('id')],
+            static function () use ($SnapinTaskManager, $SnapinJob): ?bool {
+                $host = new Host((int)self::$Host->get('id'));
+                $task = TaskOrder::next($host);
+                if (($task->isValid() && !$task->isSnapinTasking())
+                    || (int)$host->get('snapinjob')->get('id') !== (int)$SnapinJob->get('id')
+                ) {
+                    return false;
+                }
+                $state = TaskOrder::jobStarted($host->get('snapinjob'))
+                    ? (int)$host->get('snapinjob')->get('stateID') : self::getCheckedInState();
+                return $SnapinTaskManager->advance(TaskOrder::snapinParent($SnapinJob, $task), $SnapinJob, $state);
+            }
+        );
+        if (true !== $live) {
             return ['error' => 'ns'];
         }
         global $sub;

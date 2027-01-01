@@ -13,6 +13,8 @@
 
 namespace FOG\Client;
 
+use FOG\TaskHandling\TaskOrder;
+
 /**
  * Tells the client if there's a task waiting for the host
  *
@@ -37,7 +39,7 @@ class Jobs extends FOGClient
      */
     public function json()
     {
-        $Task = self::$Host->get('task');
+        $Task = TaskOrder::next(self::$Host);
         $script = strtolower(self::$scriptname);
         $script = trim($script);
         $script = basename($script);
@@ -46,7 +48,7 @@ class Jobs extends FOGClient
         } else {
             $field = 'job';
         }
-        if ($Task->isInitNeededTasking()) {
+        if (TaskOrder::requestsReboot($Task)) {
             $field = 'job';
             if ($script === 'jobs.php') {
                 $answer = 'ok';
