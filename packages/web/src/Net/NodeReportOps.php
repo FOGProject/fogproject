@@ -42,6 +42,7 @@ use FOG\Service\ImageVerify;
 use FOG\Service\MulticastSessionWrites;
 use FOG\TaskHandling\BootToken;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImageMoveJob;
 use FOG\Util\ImagingEngine;
 use FOG\Util\SyncNow;
 
@@ -238,6 +239,8 @@ class NodeReportOps extends FOGBase
                 return self::_shares($op, $nodes);
             case 'syncNow':
                 return self::_syncNow($op, $nodes);
+            case 'archiveMove':
+                return self::_archiveMove($op, $nodes);
             case 'sshHostKeys':
                 return self::_only($op, ['op', 'keys'])
                     && NodeSshHostKeys::store($nodes, $fingerprint, $op['keys'] ?? null)
@@ -245,6 +248,28 @@ class NodeReportOps extends FOGBase
                     : self::no();
         }
         return null;
+    }
+
+    /** The signed owner can obtain an assignment or report its outcome. */
+    private static function _archiveMove(array $op, array $nodes): array
+    {
+        $kind = $op['kind'] ?? null;
+        if ('take' === $kind) {
+            $asked = self::_nodeIDs($op['nodes'] ?? null);
+            return self::_only($op, ['op', 'kind', 'nodes']) && $asked && !array_diff($asked, $nodes)
+                ? self::yes(false, ['work' => ImageMoveJob::archiveTake($asked)]) : self::no();
+        }
+        $id = self::int($op['id'] ?? null, 1);
+        $revision = self::int($op['revision'] ?? null, 1);
+        $outcome = $op['outcome'] ?? null;
+        $reason = $op['reason'] ?? '';
+        if ('report' !== $kind || !self::_only($op, ['op', 'kind', 'id', 'revision', 'outcome', 'reason'])
+            || null === $id || null === $revision || !is_string($outcome) || !is_string($reason)
+            || strlen($reason) > 1024 || preg_match('/[\x00-\x1f\x7f]/', $reason)
+        ) {
+            return self::no();
+        }
+        return ImageMoveJob::archiveReport($id, $revision, $outcome, $nodes, $reason) ? self::yes(true) : self::no();
     }
 
     /**

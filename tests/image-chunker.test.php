@@ -1495,13 +1495,16 @@ $t->check(
         && 1 === substr_count($iv, '->_chunkIndexSweep(')
         && 1 === preg_match('/\$this->_checkDeployments\(\$nodes\);\s*(?:\/\/[^\n]*\n\s*)*\$this->_captureSweep\(\$nodes\);\s*foreach \(\$nodes as \$StorageNode\)/', $body('_commonOutput'))
         && 1 === substr_count($iv, '->_captureSweep(')
-        && 10 === substr_count($iv, '->startChunkIndex(')
+        && 11 === substr_count($iv, '->startChunkIndex(')
         && 2 === substr_count($body('_deploymentPass'), '->startChunkIndex(')
         // The claim ahead of the capture hand-off (#2857), called by _archivePass().
         && 1 === substr_count($body('_archiveClaim'), '->startChunkIndex(')
         && 1 === substr_count($body('_chunkIndexNode'), '->startChunkIndex(')
         && 1 === substr_count($body('_chunkIndexSweep'), '->startChunkIndex(')
         && 2 === substr_count($body('_archiveStart'), '->startChunkIndex(')
+        // Archive moves share the slot after managed restores and before the per-store archive work.
+        && 1 === preg_match('/->_managedRestores\(.*->_archiveMovePass\(.*->_archiveStores\(/s', $body('_archivePass'))
+        && 1 === substr_count($body('_archiveMovePass'), '->startChunkIndex(')
         // The restore's Start, Place and the Place again of a `placing` row
         // with no placed list (#2331, S3), called by _archiveStart().
         && 3 === substr_count($body('_restoreStart'), '->startChunkIndex(')

@@ -2907,6 +2907,16 @@
 "required": ["id"],
 "type": "object"
 },
+"ImageArchivePoolChoice": {
+"properties": {
+"name": {"type":"string"},
+"nodeId": {"format":"int64","type":"integer"},
+"source": {"$ref":"#/components/schemas/ImagePool"},
+"targets": {"items":{"$ref":"#/components/schemas/ImagePool"},"type":"array"}
+},
+"required": ["nodeId","name","source","targets"],
+"type": "object"
+},
 "ImageAssociation": {
 "properties": {
 "etag": {"readOnly":true,"type":"string"},
@@ -3386,6 +3396,7 @@
 "createdBy": {"type":["string","null"]},
 "folders": {"items":{"$ref":"#/components/schemas/ImagePoolFolder"},"type":"array"},
 "from": {"$ref":"#/components/schemas/ImagePool"},
+"kind": {"$ref":"#/components/schemas/ImagePoolJobKind"},
 "message": {"type":"string"},
 "needsHelp": {"type":"boolean"},
 "nodeId": {"format":"int64","type":"integer"},
@@ -3403,14 +3414,24 @@
 "required": ["job"],
 "type": "object"
 },
+"ImagePoolJobKind": {
+"enum": ["archives"],
+"type": "string"
+},
 "ImagePoolMove": {
 "additionalProperties": false,
 "properties": {
+"kind": {"$ref":"#/components/schemas/ImagePoolMoveKind","default":"current"},
 "nodeId": {"format":"int64","minimum":1,"type":"integer"},
-"poolId": {"format":"int64","minimum":1,"type":"integer"}
+"poolId": {"format":"int64","minimum":0,"type":"integer"},
+"sourcePoolId": {"format":"int64","minimum":0,"type":"integer"}
 },
 "required": ["nodeId","poolId"],
 "type": "object"
+},
+"ImagePoolMoveKind": {
+"enum": ["current","archives"],
+"type": "string"
 },
 "ImagePoolNode": {
 "properties": {
@@ -3424,6 +3445,7 @@
 },
 "ImagePools": {
 "properties": {
+"archives": {"items":{"$ref":"#/components/schemas/ImageArchivePoolChoice"},"type":"array"},
 "job": {"anyOf":[{"$ref":"#/components/schemas/ImagePoolJob"},{"type":"null"}]},
 "nodes": {"items":{"$ref":"#/components/schemas/ImagePoolNode"},"type":"array"}
 },

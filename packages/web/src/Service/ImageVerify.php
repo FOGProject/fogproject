@@ -29,9 +29,11 @@ use FOG\Util\CaptureLeftovers;
 use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImageMoveJob;
 use FOG\Util\ImageSource;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePaths;
+use FOG\Util\StoragePools;
 use FOG\Util\SyncNow;
 use FOG\Util\SyncPathRules;
 use FOG\Util\Timer;
@@ -206,6 +208,9 @@ class ImageVerify extends FOGService
      * @var array|null
      */
     private $deploymentResult = null;
+
+    /** @var array|null The outcome of the archive move child, until reported. */
+    private $archiveMoveResult = null;
     /**
      * The images whose last chunk-index child failed: node id => image id
      * => true. The choice skips them, so one image that always fails cannot
@@ -1964,6 +1969,11 @@ class ImageVerify extends FOGService
                 ));
             }
         }
+        try {
+            $this->_archiveMovePass($nodes, $archives, $serverDir, $uuid, $machineId);
+        } catch (\Throwable $error) {
+            self::outall(sprintf(' * %s: %s', _('Archive move is waiting'), addcslashes($error->getMessage(), "\0..\37\177")));
+        }
         // The archive is on when the global keep number is above 0 or any
         // image has its own (#2857): one cheap read per pass. With it off
         // nothing below makes a folder.
@@ -2148,6 +2158,122 @@ class ImageVerify extends FOGService
             ];
         }
         return $stores;
+    }
+
+    /** Reconcile an archive result, then give one generation the shared child slot. */
+    private function _archiveMovePass(array $nodes, ImageArchiveManager $archives, string $serverDir, string $uuid, string $machine): void
+    {
+        $local = [];
+        foreach ($nodes as $node) {
+            $local[(int)$node->id] = $node;
+        }
+        if (!$local) {
+            return;
+        }
+        if (null !== $this->archiveMoveResult) {
+            $op = ['op' => 'archiveMove', 'kind' => 'report'] + $this->archiveMoveResult;
+            if (NodeWrites::active()) {
+                NodeWrites::route($op, $answer);
+                if (null === $answer) {
+                    return;
+                }
+            } else {
+                ImageMoveJob::archiveReport($op['id'], $op['revision'], $op['outcome'], array_keys($local), $op['reason']);
+            }
+            $this->archiveMoveResult = null;
+        }
+        if (null !== $this->chunkIndexProc) {
+            return;
+        }
+        if (NodeWrites::active()) {
+            NodeWrites::route(['op' => 'archiveMove', 'kind' => 'take', 'nodes' => array_keys($local)], $answer);
+            $work = NodeWrites::accepted($answer) ? ($answer['work'] ?? null) : null;
+        } else {
+            $work = ImageMoveJob::archiveTake(array_keys($local));
+        }
+        if (!is_array($work) || !isset($local[$work['nodeID']])) {
+            return;
+        }
+        $receipt = ['id' => (int)$work['id'], 'revision' => (int)$work['revision']];
+        try {
+            $nodeID = (int)$work['nodeID'];
+            $stores = StoragePaths::archiveMoveStores($nodeID, (int)$work['source'], (int)$work['target'], true);
+            if ($stores !== ['from' => $work['from'], 'to' => $work['to']]) {
+                throw new \RuntimeException(_('A storage pool changed during the move.'));
+            }
+            foreach ($stores as $store) {
+                $owner = ImageArchiveStore::claimedBy($store['ftppath'], $serverDir, $machine);
+                if (null !== $owner && !ImageArchiveStore::ownerEmpty($store['ftppath'], $serverDir)) {
+                    throw new \RuntimeException(sprintf(_('Archive folder claimed by another FOG server (%s)'), $owner));
+                }
+            }
+            $from = $stores['from']['ftppath'];
+            $to = $stores['to']['ftppath'];
+            $imageID = (int)$work['imageID'];
+            $generation = (int)$work['generation'];
+            $step = $work['step'];
+            if ('inspect' === $step) {
+                $present = ImageArchiveStore::recipeExists($to, $serverDir, $imageID, $generation);
+                $this->archiveMoveResult = $receipt + ['outcome' => $present ? 'present' : 'new', 'reason' => ''];
+                return;
+            }
+            if ('copy' === $step) {
+                $space = StoragePools::spaceRefusal(new StorageNode($nodeID), $stores['to']['poolID']);
+                if (null !== $space) {
+                    throw new \RuntimeException($space);
+                }
+            } elseif ('verify' !== $step) {
+                $other = $stores['retire' === $step ? 'from' : 'to'];
+                $this->_archiveMoveKeep($archives, $other, array_keys($local), $imageID, $generation);
+            }
+            $files = (new ImageManifestFileManager())->forGeneration($imageID, $generation);
+            if (!$files) {
+                // Legacy archives carry the ingest's recorded hashes in .done.
+                // After a retirement was interrupted, its source recipe may be gone.
+                $evidence = 'retire' === $step && !ImageArchiveStore::recipeExists($from, $serverDir, $imageID, $generation)
+                    ? $to : $from;
+                $done = ImageArchiveStore::readDone($evidence, $serverDir, $imageID, $generation);
+                if (null === $done) {
+                    throw new \RuntimeException(_('The archive generation has no recorded manifest'));
+                }
+                $files = ImageArchiveStore::doneManifest($evidence, $serverDir, $imageID, $generation, $done);
+            }
+            $payload = json_encode($files, JSON_THROW_ON_ERROR);
+            if (strlen($payload) > ImageArchiveStore::RESTORE_MAX) {
+                throw new \RuntimeException(_('The archive move manifest is too large'));
+            }
+            if (!$this->startChunkIndex(
+                $from,
+                ['archive-move-' . $step, $serverDir, $uuid, $imageID, $generation, $to, $stores['to']['uuid'] ?? ''],
+                self::_archiveLog($from, $imageID, $generation),
+                $nodeID,
+                0,
+                ['kind' => 'archive-move', 'receipt' => $receipt, 'from' => $from, 'to' => $to],
+                $payload,
+                $stores['from']['uuid']
+            )) {
+                throw new \RuntimeException(_('The archive move child could not start'));
+            }
+        } catch (\RuntimeException | \JsonException $error) {
+            $this->archiveMoveResult = $receipt + ['outcome' => 'failed', 'reason' => self::_archiveMoveReason($error->getMessage())];
+        }
+    }
+
+    /** Recently Deleted entries may keep a recipe through any sharing record. */
+    private function _archiveMoveKeep(ImageArchiveManager $archives, array $store, array $nodes, int $image, int $generation): void
+    {
+        $root = $store['ftppath'];
+        $sharing = array_values(array_unique(array_merge($nodes, $archives->nodeIDsWithPath($root),
+            $archives->nodeIDsWithDisk($root, $store['uuid']))));
+        if (in_array($image . '/' . $generation, $archives->binnedKeep($sharing)['keep'], true)) {
+            throw new \RuntimeException(_('A recently deleted image still needs this archive recipe'));
+        }
+    }
+
+    private static function _archiveMoveReason(string $line): string
+    {
+        $reason = preg_replace('/[\x00-\x1f\x7f]/', ' ', $line) ?? '';
+        return mb_strcut(trim($reason), 0, 1024, 'UTF-8');
     }
 
     /**
@@ -4550,6 +4676,13 @@ class ImageVerify extends FOGService
         proc_close($child['proc']);
         $this->chunkIndexProc = null;
         $job = $child['job'] ?? null;
+        if (is_array($job) && 'archive-move' === $job['kind']) {
+            $ok = 0 === (int)$status['exitcode'];
+            $messages = array_filter(array_map('trim', $lines));
+            $this->archiveMoveResult = $job['receipt'] + ['outcome' => $ok ? 'done' : 'failed',
+                'reason' => $ok ? '' : self::_archiveMoveReason((string)end($messages))];
+            unset($this->archiveSwept[$job['from']], $this->archiveSwept[$job['to']]);
+        }
         if (is_array($job) && 'deploy-prepare' === $job['kind']) {
             $this->deploymentResult = [
                 'id' => $job['id'],

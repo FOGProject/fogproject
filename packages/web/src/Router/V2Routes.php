@@ -266,15 +266,15 @@ final class V2Routes extends FOGBase
         ],
         '/images/{id}/actions/move-to-pool' => [
             'class' => 'image', 'route' => 'imagepoolmove', 'op' => 'moveToPool',
-            'why' => 'FOG copies the files to another storage pool of the same storage node, changes the pool, and then removes the old files, so a write of a field would not do. Until the image is in its new pool, this storage node cannot deploy or capture it. The archived generations stay in the old pool. The answer is a 409 when the image cannot move now, also when it moves already.',
+            'why' => 'FOG copies files to another pool of the same storage node and verifies them before it changes the binding. The default moves Current. Choose `kind: archives` and a `sourcePoolId` to move archived generations separately. The answer is a 409 when this image already has a move or cannot move now.',
         ],
         '/images/{id}/actions/retry-pool-move' => [
             'class' => 'image', 'route' => 'imagepoolretry', 'op' => 'retryPoolMove',
-            'why' => 'It starts a stopped move from the beginning. The answer is a 409 when no move is there, or when it is not stopped.',
+            'why' => 'It starts a stopped move. An archive move resumes from its recorded phase. The answer is a 409 when no move is there, or when it is not stopped.',
         ],
         '/images/{id}/actions/cancel-pool-move' => [
             'class' => 'image', 'route' => 'imagepoolcancel', 'op' => 'cancelPoolMove',
-            'why' => 'The image stays in the pool that it uses now, and FOG deletes no more files. The answer names the folders where files can stay. It is a 409 when no move is there, or when FOG works on the files at this moment.',
+            'why' => 'The image stays in the pool it uses now. A Current move names the folders where files can stay. A canceled archive move may clean up unused destination recipes while preserving its recorded binding. The answer is a 409 when there is no move or when a Current move cannot be interrupted.',
         ],
         '/plugins/{id}/actions/install' => [
             'class' => 'plugin', 'route' => 'pluginInstall', 'op' => 'install',

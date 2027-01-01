@@ -79,6 +79,7 @@ body.
   | drop(id) | the owner is in the set; state `deleting` |
   | stats | every named node is in the set |
   | restoreMove(id, from, to) | the archive's node is in the set; only queued to running, running to queued, running to placing, placing to running |
+  | archiveMove{take, report} (#4436, 1.10) | `take` returns only work assigned by the main server to the signing key's acting set, as `syncNow` does. `report` advances only the assigned job's expected phase and work item. The main server derives the image, pools and generations from its rows. |
   | restoreFail(id) | the archive's node is in the set; the restore is open; the message is cut to 255 |
   | finishPlace(id, files, checked) | the restore is `placing`; the master takes the new image and its generation from its own rows; `manifest` needs the files to equal the source manifest; `ingest` is accepted only when the source has no manifest |
   | baseline(image, gen, files) | a node in the set is the enabled master of the group replication copies the image from (`ImageSource::sourceGroupID()`: the newest copy, else the primary group, else the lowest one); the newest copy is in place; the generation is the current one; no capture runs; it creates a manifest and never replaces one |
@@ -106,6 +107,27 @@ body.
   one. The key stays root-only (0600, in a 0700 folder). A key therefore does
   not mean "a storage node": the check of an archived deployment also asks if
   the record is this machine.
+
+### Archive move
+
+`archiveMove` uses the existing signed transport, timestamp and nonce checks.
+It accepts a work result for the server-assigned job, phase and generation.
+The main server checks ownership on each report. A repeated result for the same
+work is idempotent and a stale or canceled assignment cannot advance a job.
+A node can finish a local copy but cannot write an archive binding or choose a
+pool. An old or unreachable node leaves the job waiting with a reason and the
+operator can cancel it.
+
+The main server locks the image first, then the job and its archive rows. It
+rechecks the recorded source store, archived state, deploy holds and open
+restores before committing the changed bindings with the job phase. Store
+identity uses the existing resolver and the proof rules of
+[ADR 0071](0071-each-image-store-has-an-id-in-a-file-that-fog-owns.md) and the
+[ADR 0076](0076-an-image-store-is-an-object-and-nodes-are-attached-to-it.md).
+Each copy runs in Image Verify's existing shared child slot and claims its
+stores with the native archive ownership check. The signed work exchange keeps
+the SQL view boundary from [ADR 0063](0063-a-storage-node-reads-the-database-through-views-without-secrets.md).
+An access review is required before merge.
 
 ## Known gaps
 

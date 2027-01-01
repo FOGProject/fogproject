@@ -197,6 +197,30 @@ $t->check('the only generation of the server goes, from a disabled pool too; got
     && [] === $chunks($pool) && [] === $w->states());
 $t->check('and a disabled pool gets its numbers', ['1/5' => [0, 0, 0]] === $numbers());
 
+// Rebinding a generation alone gives sweep no authority to retire its old copy (#4436).
+$w = new PoolWorld($pdo, $work);
+$w->node(1, 'own');
+$source = $w->pool(5, 1, 'archive move source');
+$destination = $w->pool(6, 1, 'archive move destination');
+$w->stored(6, 1, 5, 'archived', $source, 'shared');
+$w->stored(7, 1, 5, 'archived', $source, 'shared');
+$w->copy(6, $destination, 'shared');
+$t->check('the fixture has a complete destination recipe',
+    (new ImageArchiveStore($destination, POOLS_SERVER))->ingest(PoolWorld::waiting(6), 10, 6));
+$pdo->exec('UPDATE imageArchive SET iaPathID = 6 WHERE iaID = 6');
+$sourceChunks = $chunks($source);
+$children = $w->passes(4);
+$t->check('changing iaPathID alone leaves the old recipe and its shared chunks intact',
+    [] !== $sweeps($children, $source)
+    && $isStored($source, 6) && $isStored($source, 7) && $sourceChunks === $chunks($source));
+$pdo->exec("INSERT INTO imageRestore (irID, irSourceImageID, irGeneration, irNewImageID, irState) VALUES (1, 10, 6, 20, 'queued')");
+$w->passes(4);
+$t->check('restore reads the rebound archive pool while the old copy is still present',
+    'done' === $pdo->query('SELECT irState FROM imageRestore')->fetchColumn()
+    && str_repeat(hash('sha256', 'generation 6', true), 3000) === @file_get_contents($destination . '/path20/d1p1.img')
+    && str_repeat(hash('sha256', 'shared', true), 3000) === @file_get_contents($destination . '/path20/d1p2.img')
+    && !file_exists($source . '/path20'));
+
 // ---- 2. What keeps files that no live row needs. ---------------------------
 $w = new PoolWorld($pdo, $work);
 $own = $w->node(1, 'own');

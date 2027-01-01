@@ -11,6 +11,7 @@
  *   php chunk-index.php <class file> <ftppath> archive-ingest <server dir> <FOG_UUID> <pending path> <image id> <generation>
  *   php chunk-index.php <class file> <ftppath> archive-sweep <server dir> <FOG_UUID> --keep <image id/generation>... --delete-pending <pending path>... [--delete-restore <restore id>...]
  *   php chunk-index.php <class file> <ftppath> archive-restore <server dir> <FOG_UUID> <image id> <generation> <restore id>   (expected list as JSON on stdin)
+ *   php chunk-index.php <class file> <ftppath> archive-move-copy <server dir> <FOG_UUID> <image id> <generation> <destination> <filesystem UUID or empty string>   (recorded manifest on stdin)
  *   php chunk-index.php <class file> <ftppath> archive-place <server dir> <FOG_UUID> <restore id> <new path>
  *   php chunk-index.php <class file> <ftppath> archive-claim <server dir> <FOG_UUID>
  *   php chunk-index.php <class file> <ftppath> capture-drop <host MAC>   (see CaptureLeftovers)
@@ -94,8 +95,7 @@ $chunker->stopWithParent($startPpid);
 // StoragePaths::filesystemUuid(), which needs a FOG that this script does not
 // load. No shell: the locale here is C, and escapeshellarg() can drop the
 // letters of a path that are not ASCII.
-$poolUuid = getenv('FOG_POOL_UUID');
-if (false !== $poolUuid) {
+$matchesPool = static function (string $root, string $poolUuid): bool {
     $find = @proc_open(
         ['findmnt', '-rn', '-o', 'UUID', '--target', $root],
         [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
@@ -111,10 +111,12 @@ if (false !== $poolUuid) {
     // an empty one for a mount with no UUID. Each line must be the asked disk,
     // as in FOGSSH::matchesCapturePool().
     $lines = array_unique(explode("\n", strtolower((string)preg_replace('/\n\z/', '', $mounted))));
-    if ([''] === $lines || [strtolower($poolUuid)] !== $lines) {
-        fwrite(STDERR, _('The filesystem of the storage pool is not the recorded one') . ': ' . $root . "\n");
-        exit(1);
-    }
+    return '' !== $poolUuid && [strtolower($poolUuid)] === $lines;
+};
+$poolUuid = getenv('FOG_POOL_UUID');
+if (false !== $poolUuid && !$matchesPool($root, $poolUuid)) {
+    fwrite(STDERR, _('The filesystem of the storage pool is not the recorded one') . ': ' . $root . "\n");
+    exit(1);
 }
 // The files that a failed capture left. The service read the tasks just before
 // it started this process; what is on the disk is judged again here.
@@ -191,6 +193,58 @@ if ('sweep' === $command && 4 === count($args)) {
         if (!$current) {
             exit(1);
         }
+    }
+} elseif (null !== $archive
+    && in_array($command, ['archive-move-copy', 'archive-move-verify', 'archive-move-retire', 'archive-move-discard'], true)
+    && 10 === count($args)
+    && ctype_digit((string)$args[6])
+    && ctype_digit((string)$args[7])
+) {
+    $targetRoot = (string)$args[8];
+    $targetUuid = (string)$args[9];
+    if (realpath($root) !== $root || realpath($targetRoot) !== $targetRoot
+        || !is_file($root . '/.mntcheck') || !is_file($targetRoot . '/.mntcheck')
+        || ('' !== $targetUuid && !$matchesPool($targetRoot, $targetUuid))
+    ) {
+        fwrite(STDERR, _('The filesystem of the storage pool is not the recorded one') . "\n");
+        exit(1);
+    }
+    try {
+        $limit = \FOG\Util\ImageArchiveStore::RESTORE_MAX;
+        $payload = (string)stream_get_contents(STDIN, $limit + 1);
+        $expected = strlen($payload) <= $limit ? json_decode($payload, true, 512, JSON_THROW_ON_ERROR) : null;
+        if (!is_array($expected)) {
+            throw new \RuntimeException(_('Nothing to check against'));
+        }
+        $target = new \FOG\Util\ImageArchiveStore($targetRoot, (string)$args[4]);
+        $target->stopWithParent($startPpid);
+        $machine = \FOG\Util\ImageArchiveStore::localMachineId();
+        $hostname = (string)gethostname();
+        if (!$archive->claim((string)$args[5], $machine, $hostname)
+            || !$target->claim((string)$args[5], $machine, $hostname)
+        ) {
+            exit(1);
+        }
+        $image = (int)$args[6];
+        $generation = (int)$args[7];
+        if ('archive-move-copy' === $command) {
+            $archive->copyGeneration($image, $generation, $expected, $target);
+        } elseif ('archive-move-verify' === $command) {
+            $roots = \FOG\Util\ImageArchiveStore::assertDistinctMoveRoots($root, $targetRoot);
+            $target->verifyMovedGeneration($image, $generation, $expected);
+            if ($roots !== \FOG\Util\ImageArchiveStore::assertDistinctMoveRoots($root, $targetRoot)) {
+                throw new \RuntimeException(_('A storage pool changed during the move.'));
+            }
+        } elseif ('archive-move-retire' === $command) {
+            if (!$target->sweepMovedGeneration($image, $generation, $expected, $archive)) {
+                exit(1);
+            }
+        } elseif (!$archive->sweepMovedGeneration($image, $generation, $expected, $target)) {
+            exit(1);
+        }
+    } catch (\RuntimeException | \JsonException $error) {
+        fwrite(STDERR, addcslashes($error->getMessage(), "\x00..\x1f\x7f") . "\n");
+        exit(1);
     }
 } elseif (null !== $archive
     && 'archive-ingest' === $command
@@ -318,6 +372,7 @@ if ('sweep' === $command && 4 === count($args)) {
         . ' | archive-ingest <server dir> <FOG_UUID> <pending path> <image id> <generation>'
         . ' | archive-sweep <server dir> <FOG_UUID> --keep <image id/generation>... --delete-pending <pending path>... [--delete-restore <restore id>...]'
         . ' | archive-restore <server dir> <FOG_UUID> <image id> <generation> <restore id>'
+        . ' | archive-move-copy <server dir> <FOG_UUID> <image id> <generation> <destination> <filesystem UUID or empty string>'
         . ' | archive-deploy-prepare <server dir> <FOG_UUID> <image id> <generation> <source id>'
         . ' | archive-deploy-drop <server dir> <FOG_UUID> <source id>'
         . ' | archive-place <server dir> <FOG_UUID> <restore id> <new path>'

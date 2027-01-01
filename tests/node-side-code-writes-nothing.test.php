@@ -127,7 +127,7 @@ const WIDENED = [
     'web/src/Util/StoreMinimum.php' => [1, false, 'main server only: the image store and storage node pages, the API, and StoreAttachments (#4248)'],
     'web/src/Util/ImageEngineChange.php' => [4, false, 'the image page and the API, main server'],
     'web/src/Util/ImageEngineJob.php' => [10, false, 'the image page, the API and the FOGFileDeleter service, main server'],
-    'web/src/Util/ImageMoveJob.php' => [3, false, 'the image page and the FOGFileDeleter service; each entry refuses a storage node or does nothing there'],
+    'web/src/Util/ImageMoveJob.php' => [4, false, 'main server only: the image page, API, FOGFileDeleter and signed archiveMove dispatch. Storage nodes route archive work and its result through nodereport.php'],
     'web/src/Util/PeerExportOrigin.php' => [1, true, 'admin ownership confirmation, refused when NodeWrites is active'],
     // The fog-client agent API: its server address is the main server.
     'web/src/Agent/DirectoryFacts.php' => [1, false, 'the agent API, main server'],

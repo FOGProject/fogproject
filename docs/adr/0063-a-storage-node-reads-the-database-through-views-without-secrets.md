@@ -184,6 +184,16 @@ the scheduler, the status page and `content.php`.
   fails, the installer prints the reason, and the copies stay unconfirmed until
   a run that works.
 
+### Archive move jobs
+
+For #4436 the node obtains archive move work through the signed `archiveMove`
+operation of [ADR 0059](0059-a-storage-node-reports-archive-results-with-its-own-key.md).
+As with `syncNow`, the server assigns work within the signing key's acting set.
+The result contains only the job identity, phase and inputs needed to do the
+assigned work. A node cannot request the job of an unrelated node. The shared
+SQL views continue to omit `imageMoveJobs`, and the main server alone commits
+the resulting archive bindings.
+
 ## Gaps
 
 A stolen node can still:

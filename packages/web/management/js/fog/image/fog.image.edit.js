@@ -1076,8 +1076,13 @@
     if (move.length) {
         moveTarget.on('change', moveUpdate);
         moveStart.on('click', function() {
-            var pair = moveTarget.val().split(':');
-            moveCall($.apiCall, 'movecurrent', {nodeid: pair[0], poolid: pair[1]});
+            var pair = moveTarget.val().split(':'),
+                data = {nodeid: pair[0], poolid: pair[1]};
+            if (pair.length === 3) {
+                data.movekind = 'archives';
+                data.sourcepoolid = pair[2];
+            }
+            moveCall($.apiCall, 'movecurrent', data);
         });
         moveCancel.on('click', moveAskCancel);
         moveRetry.on('click', function() {

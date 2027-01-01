@@ -324,9 +324,23 @@ foreach (['unversioned' => false, 'v1' => true] as $which => $versioned) {
 $document = V2OpenAPI::document();
 $schemas = $document['components']['schemas'];
 [, $body] = $ask('v2', 'read');
-$t->check('the v2 document has the fields of the read', array_keys($schemas['ImagePools']['properties']) === array_keys($body)
+$t->check('the v2 document has the fields of the read', $schemas['ImagePools']['required'] === array_keys($body)
     && array_keys($schemas['ImagePoolNode']['properties']) === array_keys($body['nodes'][0])
-    && array_keys($schemas['ImagePoolJob']['properties']) === array_keys($body['job'])
+    && $schemas['ImagePoolJob']['required'] === array_keys($body['job'])
     && array_keys($schemas['ImagePoolFolder']['properties']) === array_keys($body['job']['folders'][0]));
+
+$at('');
+$rig->sql("INSERT INTO imageArchive (iaImageID, iaGeneration, iaNodeID, iaState) VALUES (1, 42, 1, 'archived')");
+$archived = ['kind' => 'archives', 'nodeId' => 1, 'poolId' => MoveRig::TO];
+[$status] = $ask('v2', 'move', $archived);
+$t->check('an archive move needs an explicit source pool', 422 === $status);
+[$status] = $ask('v2', 'move', $archived + ['sourcePoolId' => 0], 'view');
+$t->check('an image viewer cannot start an archive move', 403 === $status);
+[$status, $body] = $ask('v2', 'read');
+$t->check('v2 offers a move from the node’s own store', 200 === $status && 0 === ($body['archives'][0]['source']['id'] ?? null));
+[$status, $body] = $ask('v2', 'move', $archived + ['sourcePoolId' => 0]);
+$t->check('v2 starts an archive move without fencing Current', 202 === $status && 'archives' === ($body['job']['kind'] ?? '') && !$m->isFenced());
+[$status, $body] = $ask('v2', 'cancel');
+$t->check('v2 can cancel while the node is silent', 200 === $status && ['folders' => []] === $body && '' === $m->state());
 
 $t->finish();

@@ -2194,6 +2194,7 @@ final class V2OpenAPI extends FOGBase
             'ImagePools' => self::_object(
                 [
                     'nodes' => ['type' => 'array', 'description' => 'The storage nodes of the image that the caller can see.', 'items' => ['$ref' => '#/components/schemas/ImagePoolNode']],
+                    'archives' => ['type' => 'array', 'description' => 'Available archived generation moves.', 'items' => ['$ref' => '#/components/schemas/ImageArchivePoolChoice']],
                     'job' => ['$ref' => '#/components/schemas/ImagePoolJob', 'nullable' => true, 'description' => 'The move that runs now. null when there is none that the caller can see.'],
                 ],
                 ['nodes', 'job']
@@ -2215,19 +2216,30 @@ final class V2OpenAPI extends FOGBase
                 ['id', 'path']
             ),
             'ImagePool' => self::_object(['id' => ['type' => 'integer'], 'path' => $text], ['id', 'path']),
+            'ImageArchivePoolChoice' => self::_object(
+                ['nodeId' => ['type' => 'integer'], 'name' => $text,
+                    'source' => ['$ref' => '#/components/schemas/ImagePool'],
+                    'targets' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/ImagePool']]],
+                ['nodeId', 'name', 'source', 'targets']
+            ),
+            'ImagePoolMoveKind' => ['type' => 'string', 'enum' => ['current', 'archives']],
+            'ImagePoolJobKind' => ['type' => 'string', 'enum' => ['archives']],
             'ImagePoolMove' => self::_object(
                 [
                     'nodeId' => ['type' => 'integer', 'minimum' => 1, 'description' => 'The `id` of a node in the answer of `/images/{id}/pools`.'],
-                    'poolId' => ['type' => 'integer', 'minimum' => 1, 'description' => 'The `id` of one of the `targets` of that node.'],
+                    'poolId' => ['type' => 'integer', 'minimum' => 0, 'description' => 'The `id` of one of the targets for the move. For archives, 0 identifies the node\'s own store.'],
+                    'kind' => ['$ref' => '#/components/schemas/ImagePoolMoveKind', 'default' => 'current'],
+                    'sourcePoolId' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Required for archives. The source pool ID, or 0 for the node\'s own store.'],
                 ],
                 ['nodeId', 'poolId']
             ),
             'ImagePoolJob' => self::_object(
                 [
+                    'kind' => ['$ref' => '#/components/schemas/ImagePoolJobKind', 'description' => 'Present for a move of archived generations.'],
                     'nodeId' => ['type' => 'integer', 'description' => 'The id of the storage node.'],
                     'from' => ['$ref' => '#/components/schemas/ImagePool', 'description' => 'The storage pool that had the files at the start.'],
                     'to' => ['$ref' => '#/components/schemas/ImagePool', 'description' => 'The storage pool that gets the files.'],
-                    'state' => $text + ['description' => '`queued`, `copying`, `staged`, `switched`, `retiring` or `failed`. A client must accept a state it does not know.', 'example' => 'copying'],
+                    'state' => $text + ['description' => '`queued`, `copying`, `staged`, `switched`, `retiring`, `canceled` or `failed`. A client must accept a state it does not know.', 'example' => 'copying'],
                     'message' => $text + ['description' => 'What FOG does now, or why it waits or stopped.'],
                     'needsHelp' => ['type' => 'boolean', 'description' => 'True when the move stopped, or when the new files are missing.'],
                     'folders' => ['type' => 'array', 'description' => 'The folders where files can stay after a cancel.', 'items' => ['$ref' => '#/components/schemas/ImagePoolFolder']],
