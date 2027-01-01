@@ -3112,11 +3112,16 @@ class Route extends FOGBase
      */
     public static function agentEnrollments()
     {
+        $state = self::queryParam('state') ?? 'pending';
+        if (!in_array($state, ['pending', 'denied'], true)) {
+            self::sendResponse(400, json_encode(['error' => _('Invalid enrollment state.')]));
+            return;
+        }
         // Not printer(): it needs the whole list in memory, and none of its
         // steps apply here (no secret fields, ?fields=, v1 shape, Link).
         HTTPResponseCodes::breakHead(
             HTTPResponseCodes::HTTP_SUCCESS,
-            HTTPResponseCodes::spoolRows(RouteAgent::pendingEnrollments())
+            HTTPResponseCodes::spoolRows(RouteAgent::pendingEnrollments($state))
         );
     }
     /**

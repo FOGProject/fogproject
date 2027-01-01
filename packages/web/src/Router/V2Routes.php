@@ -286,7 +286,11 @@ final class V2Routes extends FOGBase
         ],
         '/agent-enrollments/{id}/actions/deny' => [
             'class' => 'agentenrollment', 'route' => 'agentenrollmentdecide', 'op' => 'deny',
-            'why' => 'It refuses the key of the agent, and every later request with that key. The answer is a 409 when the request is not pending.',
+            'why' => 'It refuses enrollment requests with this key while the row is denied. The answer is a 409 when the request is not pending.',
+        ],
+        '/agent-enrollments/{id}/actions/allow-again' => [
+            'class' => 'agentenrollment', 'route' => 'agentenrollmentdecide', 'op' => 'allowAgain',
+            'why' => 'Returns the reviewed denial to Pending for manual approval. The decision version must match the denied row.',
         ],
         '/hosts/{id}/actions/remove-agent-seat' => [
             'class' => 'host', 'route' => 'agentseatremove', 'op' => 'removeAgentSeat',
@@ -363,7 +367,7 @@ final class V2Routes extends FOGBase
             'secret' => ['create'],
         ],
         'agentenrollment' => [
-            // The pending ones only (V2Scope::where()).
+            // Pending by default, with a Denied view (V2Scope::where()).
             'group' => 'agents',
             'path' => 'agent-enrollments',
             'routes' => ['list' => 'agentenrollments'],

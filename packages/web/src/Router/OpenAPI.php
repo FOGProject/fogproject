@@ -8311,7 +8311,7 @@ class OpenAPI extends FOGBase
                 'get' => self::_op(
                     '',
                     'agentenrollments',
-                    _('Pending agent enrollments'),
+                    _('Pending or denied agent enrollments'),
                     _('The enrollments of the hosts in the caller\'s sites that '
                         . 'still wait for a decision, without the CSR. One with '
                         . 'no host is listed when a host in those sites, and no '
@@ -8324,7 +8324,7 @@ class OpenAPI extends FOGBase
                         . 'last of them have no MAC addresses. '
                         . 'Nothing in a row says '
                         . 'that its identity is cut. What the Pending Agents '
-                        . 'page reads.'),
+                        . 'page reads. The denied view includes its decision version and denial time.'),
                     $json(
                         [
                             'type' => 'object',
@@ -8333,8 +8333,13 @@ class OpenAPI extends FOGBase
                                 'msg' => ['type' => 'string']
                             ]
                         ],
-                        _('Pending enrollment rows.')
-                    )
+                        _('Enrollment rows for the selected state.')
+                    ),
+                    [[
+                        'name' => 'state',
+                        'in' => 'query',
+                        'schema' => ['type' => 'string', 'enum' => ['pending', 'denied'], 'default' => 'pending']
+                    ]]
                 )
             ],
             '/agent/tokens' => [
@@ -9322,19 +9327,22 @@ class OpenAPI extends FOGBase
                 'post' => self::_op(
                     '',
                     'agentenrollmentdecide',
-                    _('Approve or deny an agent enrollment'),
+                    _('Decide or reopen an agent enrollment'),
                     _('approve signs the CSR, binds the certificate to the '
                         . 'host and takes the host out of pending; deny '
-                        . 'records the refusal. Either way the agent learns '
+                        . 'records the refusal. allow-again returns a reviewed '
+                        . 'denial to pending for manual approval. The agent learns '
                         . 'the outcome on its next poll. An enrollment with no '
                         . 'host needs hostID to be approved. Audited as '
                         . 'agent.enroll.'),
                     [
                         '200' => ['description' => _('Decided.')],
+                        '400' => ['description' => _('The decision version is missing or malformed.')],
                         '404' => ['description' => _('No such enrollment, or no such action.')],
+                        '500' => ['description' => _('The decision could not be stored.')],
                         '503' => ['description' => _('The signer is unavailable; nothing changed.')]
                     ] + self::_conflictResponse(
-                        _('The enrollment is no longer pending, it has no host, or hostID cannot be selected for it.')
+                        _('The enrollment state or decision version changed, or the host cannot be approved.')
                     ),
                     [
                         self::_idParameter(),
@@ -9342,7 +9350,7 @@ class OpenAPI extends FOGBase
                             'name' => 'action',
                             'in' => 'path',
                             'required' => true,
-                            'schema' => ['type' => 'string', 'enum' => ['approve', 'deny']]
+                            'schema' => ['type' => 'string', 'enum' => ['approve', 'deny', 'allow-again']]
                         ]
                     ],
                     [
@@ -9350,6 +9358,10 @@ class OpenAPI extends FOGBase
                         'content' => ['application/json' => ['schema' => [
                             'type' => 'object',
                             'properties' => [
+                                'decisionVersion' => [
+                                    'type' => 'string',
+                                    'description' => _('Required for allow-again. Use the version from the denied list.')
+                                ],
                                 'hostID' => [
                                     'type' => 'integer',
                                     'description' => _('For approve: the host of an enrollment that has none because '

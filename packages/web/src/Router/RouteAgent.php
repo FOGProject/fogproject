@@ -17,9 +17,11 @@
 namespace FOG\Router;
 
 use FOG\Auth\Authorization;
+use FOG\Agent\Enrollment;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
 use FOG\Items\Host;
+use FOG\Items\AgentEnrollment;
 use FOG\Net\FirmwareCache;
 use FOG\Net\ReportToken;
 use FOG\TaskHandling\FosProgress;
@@ -511,7 +513,7 @@ final class RouteAgent extends FOGBase
         ];
     }
     /**
-     * The pending fog-agent enrollments, for the admin's list.
+     * The pending or denied fog-agent enrollments, for the admin's list.
      *
      * The CSR is left out: it is large and the admin decides on the
      * identity, the hostname and where the request came from, not on the
@@ -524,25 +526,35 @@ final class RouteAgent extends FOGBase
      * public. So the rows are read in blocks, and an identity that is larger
      * than a real agent sends is cut (_cutIdentity()).
      *
+     * @param string $state  The selected enrollment queue.
+     * @param bool   $review Whether the pending web list needs decision versions too.
+     *
      * @throws \RuntimeException When a read fails.
      *
      * @return \Generator lists of up to 100 rows
      */
-    public static function pendingEnrollments()
+    public static function pendingEnrollments(string $state = AgentEnrollment::STATE_PENDING, bool $review = false)
     {
+        if (!in_array($state, [AgentEnrollment::STATE_PENDING, AgentEnrollment::STATE_DENIED], true)) {
+            throw new \RuntimeException('invalid enrollment state', 400);
+        }
         $classVars = RouteRead::_classVars('agentenrollment');
         $table = $classVars['databaseTable'];
         $where = RouteQuery::_ownerScopeWhere('agentenrollment', $classVars, $table);
+        if (AgentEnrollment::STATE_DENIED === $state) {
+            $where = RouteQuery::_andWhere($where, Authorization::scopedObjectWhere('agentenrollment', "`$table`.`aeID`"));
+        }
         if (null === $where) {
-            $ids = Route::getIds('agentenrollment', ['state' => 'pending']);
+            $ids = Route::getIds('agentenrollment', ['state' => $state]);
         } else {
             // A failed read gives no row, so nothing is shown.
             $ids = array_column(RouteRead::_rowsOrNull(
                 sprintf(
-                    "SELECT `%s` AS `id` FROM `%s` WHERE `%s` = 'pending' AND %s",
+                    "SELECT `%s` AS `id` FROM `%s` WHERE `%s` = '%s' AND %s",
                     $classVars['databaseFields']['id'],
                     $table,
                     $classVars['databaseFields']['state'],
+                    $state,
                     $where
                 )
             ) ?? [], 'id');
@@ -552,12 +564,18 @@ final class RouteAgent extends FOGBase
         $room = $cutRoom = self::ENROLLMENT_LIST;
         // The oldest rows. HostManagement::pendingAgents() says when more wait.
         foreach (array_chunk(array_slice($ids, 0, FOGManagerController::MAX_ROWS), 100) as $some) {
-            $pending = Route::getList('agentenrollment', ['id' => $some, 'state' => 'pending'], 'AND', 'id');
+            $pending = Route::getList('agentenrollment', ['id' => $some, 'state' => $state], 'AND', 'id');
             $rows = [];
             // Position in $rows => the MACs of an identity conflict.
             $conflicts = [];
             foreach ($pending as $row) {
                 $row = (array)$row;
+                if (AgentEnrollment::STATE_DENIED === $state
+                    && (!Authorization::objectInScope('agentenrollment', (int)$row['id'])
+                    || ((int)$row['hostID'] > 0 && !Authorization::objectInScope('host', (int)$row['hostID']))
+                )) {
+                    continue;
+                }
                 $text = (string)($row['identity'] ?? '');
                 $identity = json_decode($text, true);
                 $identity = is_array($identity) ? $identity : [];
@@ -573,10 +591,14 @@ final class RouteAgent extends FOGBase
                     'remoteIP' => (string)($row['remoteIP'] ?? ''),
                     'reason' => (string)($row['reason'] ?? ''),
                     'fingerprint' => (string)($row['fingerprint'] ?? ''),
-                    'identity' => self::_listedIdentity($text, $identity, $room, $cutRoom),
+                    'identity' => self::_listedIdentity($text, $identity, $room, $cutRoom, AgentEnrollment::STATE_DENIED === $state),
                     'created' => (string)($row['created'] ?? ''),
                     'updated' => (string)($row['updated'] ?? '')
-                ];
+                ] + ($review || AgentEnrollment::STATE_DENIED === $state ? [
+                    'state' => $state,
+                    'decided' => (string)($row['decided'] ?? ''),
+                    'decisionVersion' => Enrollment::decisionVersion((int)$row['id'], (string)($row['decisionVersion'] ?? ''))
+                ] : []);
             }
             foreach (self::_enrollmentConflictHosts($conflicts) as $at => $hosts) {
                 // The Host column shows the bound host.
@@ -596,13 +618,14 @@ final class RouteAgent extends FOGBase
      * @param int    $room     bytes left for full identities, ENROLLMENT_LIST
      *                         at the start of a list
      * @param int    $cutRoom  bytes left for cut ones, the same
+     * @param bool   $denied   limit denied rows to recognized identity fields
      *
      * @return array
      */
-    public static function _listedIdentity($text, array $identity, &$room, &$cutRoom)
+    public static function _listedIdentity($text, array $identity, &$room, &$cutRoom, bool $denied = false)
     {
         $size = self::_identitySize($text, $identity);
-        if ($size <= $room) {
+        if (!$denied && $size <= $room) {
             $room -= $size;
             return $identity;
         }
@@ -737,7 +760,7 @@ final class RouteAgent extends FOGBase
         return $named;
     }
     /**
-     * Approve or deny one pending fog-agent enrollment.
+     * Approve or deny one pending fog-agent enrollment, or reopen a denial.
      *
      * Approving signs the stored request and binds the key to the host; the
      * agent collects the certificate on its next poll. Denying pins the key
@@ -748,7 +771,7 @@ final class RouteAgent extends FOGBase
      * reads no body.
      *
      * @param int    $id     the enrollment row
-     * @param string $action approve or deny
+     * @param string $action approve, deny or allow-again
      *
      * @return array
      */
@@ -756,7 +779,7 @@ final class RouteAgent extends FOGBase
     {
         // Before the scope check: its answer would tell a hidden row from a
         // missing one.
-        if (!in_array((string)$action, ['approve', 'deny'], true)) {
+        if (!in_array((string)$action, ['approve', 'deny', 'allow-again'], true)) {
             throw new RouteProblem(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
                 json_encode(['error' => _('unknown action')])
@@ -771,6 +794,14 @@ final class RouteAgent extends FOGBase
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 json_encode(['error' => _('hostID must be the ID of a host')])
             );
+        }
+        $version = null;
+        if ('allow-again' === $action) {
+            $body = RouteRequest::_jsonBody();
+            $version = $body['decisionVersion'] ?? null;
+            if (!is_array($body) || array_keys($body) !== ['decisionVersion'] || !Enrollment::validDecisionVersion($version)) {
+                throw RouteProblem::runtime(new \RuntimeException('decisionVersion is required', 400));
+            }
         }
         // An enrollment is bound to a host: one out of the caller's sites is
         // not theirs to decide (site scope). 404, as delete(). A plugin can
@@ -802,9 +833,13 @@ final class RouteAgent extends FOGBase
             throw RouteProblem::caught($e);
         }
         try {
-            $Row = 'approve' === (string)$action
-                ? \FOG\Agent\Enrollment::approve((int)$id, $by, null, null === $select ? null : (int)$select)
-                : \FOG\Agent\Enrollment::deny((int)$id, $by);
+            if ('allow-again' === $action && null !== $version) {
+                $Row = Enrollment::allowAgain((int)$id, $by, $version);
+            } else {
+                $Row = 'approve' === (string)$action
+                    ? Enrollment::approve((int)$id, $by, null, null === $select ? null : (int)$select)
+                    : Enrollment::deny((int)$id, $by);
+            }
         } catch (\RuntimeException $e) {
             throw RouteProblem::runtime($e);
         }

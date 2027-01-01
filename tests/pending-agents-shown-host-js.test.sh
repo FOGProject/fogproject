@@ -34,7 +34,10 @@ const win = open('<form id="agent-pending-form" method="post" action="?node=host
   + '</li></ul></div></div>'
   + '<div class="modal" id="selectHostModal"><div id="selectHostBody"></div>'
   + '<button type="button" id="confirmSelectHost" disabled></button></div>'
-  + '<button type="button" id="confirmApproveModal"></button></form>');
+  + '<button type="button" id="confirmApproveModal"></button>'
+  + '<button type="button" id="allowAgain"></button>'
+  + '<div class="modal" id="allowAgainModal"><ul id="allowAgainRequests"></ul>'
+  + '<button type="button" id="confirmAllowAgain"></button></div></form>');
 const { $ } = win;
 let ticked = [{ id: 7, hostID: 3 }, { id: 8, hostID: 0 }];
 let options = null;
@@ -180,5 +183,29 @@ check('an internal failure shows its reference', 'It failed\nReference: 0123abcd
 $('#selectHost').trigger('click');
 answer({}, { error: 'It failed\nReference: 0123abcd' });
 check('a text with the reference shows it once', 'It failed\nReference: 0123abcd', body.text());
+
+// Allow Again submits the batch the dialog showed, with the version of each
+// denial, and treats all request fields as text.
+const denied = [
+  { id: 11, hostname: bad, hostID: 0, decided: '2027-01-01', decisionVersion: '11:abc' },
+  { id: 12, hostname: 'other', hostID: 4, hostName: 'FOG host', decisionVersion: '12:def' },
+];
+ticked = [];
+onSelect(rows());
+check('Allow Again is disabled without a selection', true, $('#allowAgain').prop('disabled'));
+ticked = denied;
+onSelect(rows());
+check('Allow Again accepts multiple selected requests', false, $('#allowAgain').prop('disabled'));
+before = calls;
+$('#allowAgain').trigger('click');
+check('the confirmation lists the selected requests as text', [2, 0, true],
+  [$('#allowAgainRequests li').length, $('#allowAgainRequests img').length, $('#allowAgainRequests').text().includes(bad)]);
+check('opening the confirmation does not submit', before, calls);
+ticked = [ticked[1]];
+$('#confirmAllowAgain').trigger('click');
+check('the POST carries both reviewed versions', { pending: [11, 12], hosts: { 11: 0, 12: 4 },
+  versions: { 11: '11:abc', 12: '12:def' }, allowagain: 1 }, sent.data);
+answer(null, { msg: 'accepted' });
+check('refresh after Allow Again', 2, reloads);
 finish();
 NODEEOF

@@ -292,6 +292,12 @@ $t->check(
 );
 $t->check('the archived task binding is internal', !isset(V2Entity::fields('task')['archiveGeneration']));
 $t->check('the archived session binding is internal', !isset(V2Entity::fields('multicastsession')['archiveGeneration']));
+$reopen = \FOG\Router\V2OpenAPI::document()['paths']['/agent-enrollments/{id}/actions/allow-again']['post'] ?? [];
+$t->check('the reopening action requires the native scope and reviewed decision version', ($reopen['x-fog-permission'] ?? null) === 'host.edit'
+    && ($reopen['x-fog-token-scope'] ?? null) === 'agent.approve'
+    && ($reopen['requestBody']['required'] ?? null) === true
+    && isset($reopen['responses']['404'], $reopen['responses']['409']));
+$t->check('the v2 enrollment list can filter by state', in_array('state', V2Entity::filterable('agentenrollment'), true));
 
 // ---- the readers of the v1 flag.
 $readers = [];
