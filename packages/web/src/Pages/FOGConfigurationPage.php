@@ -2848,6 +2848,7 @@ class FOGConfigurationPage extends FOGPage
             'FOG_ADVANCED_STATISTICS' => true,
             'FOG_CHANGE_HOSTNAME_EARLY' => true,
             'FOG_DISABLE_CHKDSK' => true,
+            'FOG_WAITING_ROOM_ENABLED' => true,
             'FOG_HOST_LOOKUP' => true,
             'FOG_CAPTUREIGNOREPAGEHIBER' => true,
             'FOG_CAPTURE_AUTO_REPAIR' => true,
@@ -3046,6 +3047,7 @@ class FOGConfigurationPage extends FOGPage
             'FOG_BOOT_PIN_LENGTH' => ['min' => 4, 'max' => 8],
             'FOG_BOOT_PIN_MINUTES' => ['min' => 1, 'max' => PHP_INT_MAX],
             'FOG_BOOT_PIN_MAX_MINUTES' => ['min' => 1, 'max' => PHP_INT_MAX],
+            'FOG_WAITING_ROOM_INTERVAL' => ['min' => 15, 'max' => 60],
             // Deliberately not numeric: this is now a comma separated pool
             // of base ports. MulticastSession::portPool() drops anything
             // udp-sender could not use.

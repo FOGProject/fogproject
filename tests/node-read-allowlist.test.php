@@ -166,6 +166,7 @@ $mainFiles += [
     $web . 'src/Service/BootFileProbe.php' => 'the main server probes the boot files',
     $web . 'src/Boot/Registration.php' => 'FOS endpoints of the main server',
     $web . 'src/TaskHandling/TaskQueue.php' => 'FOS check-in and check-out, main server',
+    $web . 'src/TaskHandling/WaitingRoom.php' => 'presence and heartbeat scheduling run on the main server',
     $web . 'src/Net/FosSecretsEndpoint.php' => 'an endpoint of the main server',
     $web . 'src/Util/DebugSshKeys.php' => 'service/hostinfo.php, main server',
     $web . 'src/Util/PasswordPolicy.php' => 'the password form of the web UI',

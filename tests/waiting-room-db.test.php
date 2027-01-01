@@ -106,7 +106,7 @@ WaitingRoom::assign($anonymousRoom, [10], TaskType::DEPLOY, 1, static function (
     $pdo->exec("INSERT INTO tasks (taskHostID,taskTypeID,taskStateID,taskName) VALUES (10,1,1,'test')");
 });
 $task = new Task((int)$pdo->query('SELECT taskID FROM tasks')->fetchColumn());
-$t->check('task has the native handoff identity', $task->get('waitingUuid') === $uuid);
+$t->check('task has the native handoff identity', $task->waitingHardware() === $ids);
 $t->check('only committed queue tells FOS to reboot', WaitingRoom::poll($anonymous['token'], $mac, 2) === 'reboot');
 $t->check('matching hardware can start', WaitingRoom::taskRefusal($task, $ids) === '');
 $t->check('missing hardware fails closed', WaitingRoom::taskRefusal($task, []) !== '');

@@ -1716,7 +1716,13 @@ boot token, winpe/taskinfo.php alone.
 function Add-FogTaskHardware {
     param([System.Collections.IDictionary]$Fields)
     if ($null -eq $script:FogTaskHardware) {
-        $system = Get-CimInstance Win32_ComputerSystemProduct -ErrorAction SilentlyContinue
+        $system = $null
+        try {
+            $system = Get-CimInstance Win32_ComputerSystemProduct -ErrorAction Stop
+        } catch {
+            # The WMI component is optional in WinPE. A bound task still
+            # requires the server to accept the resulting hardware fields.
+        }
         $script:FogTaskHardware = @{
             waiting_uuid = [string]$system.UUID
             waiting_serial = [string]$system.IdentifyingNumber

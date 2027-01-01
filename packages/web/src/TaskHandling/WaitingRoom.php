@@ -20,6 +20,7 @@ use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\Managers\HostManager;
 use FOG\Net\ReportToken;
+use FOG\Service\NodeWrites;
 
 final class WaitingRoom extends FOGBase
 {
@@ -79,7 +80,7 @@ final class WaitingRoom extends FOGBase
 
     public static function open(int $site, int $minutes, bool $signIn, int $userID): int
     {
-        if (!self::enabled() || !self::canDeploy($userID) || !self::siteAllowed($site, $userID)
+        if (NodeWrites::active() || !self::enabled() || !self::canDeploy($userID) || !self::siteAllowed($site, $userID)
             || (!$signIn && !Authorization::isUnrestricted($userID))
         ) {
             throw new \RuntimeException(_('You cannot open this Waiting Room.'), 403);
@@ -120,6 +121,9 @@ final class WaitingRoom extends FOGBase
 
     public static function close(int $room, int $userID): void
     {
+        if (NodeWrites::active()) {
+            throw new \RuntimeException(_('Waiting Rooms are managed by the main server.'), 403);
+        }
         $row = self::room($room);
         if (!$row || !self::canDeploy($userID) || !self::siteAllowed((int)$row['siteID'], $userID)) {
             throw new \RuntimeException(_('You cannot close this Waiting Room.'), 403);
@@ -134,6 +138,9 @@ final class WaitingRoom extends FOGBase
     /** Retain closed sessions briefly so a last poll can see the room end. */
     public static function prune(): void
     {
+        if (NodeWrites::active()) {
+            return;
+        }
         $now = time();
         self::$DB->query(
             'UPDATE waitingRooms SET activeSite=NULL,closedAt=endsAt WHERE activeSite IS NOT NULL AND endsAt<=:now',
@@ -158,7 +165,7 @@ final class WaitingRoom extends FOGBase
 
     public static function roomForHost(Host $host): ?array
     {
-        if (!$host->isValid() || $host->get('pending') || $host->isMaintenanceOnly()) {
+        if (NodeWrites::active() || !$host->isValid() || $host->get('pending') || $host->isMaintenanceOnly()) {
             return null;
         }
         $sites = self::hostSites((int)$host->get('id'));
@@ -299,7 +306,7 @@ final class WaitingRoom extends FOGBase
     /** The caller can only refresh its own session. An old sequence never renews it. */
     public static function poll(string $token, string $mac, int $sequence): string
     {
-        if ($sequence < 1 || !preg_match('/^[0-9a-f]{64}$/D', $token)
+        if (NodeWrites::active() || $sequence < 1 || !preg_match('/^[0-9a-f]{64}$/D', $token)
             || !preg_match('/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/D', $mac)) {
             return 'invalid';
         }
@@ -367,7 +374,7 @@ final class WaitingRoom extends FOGBase
     public static function assign(int $room, array $hosts, int $type, int $userID, callable $queue): void
     {
         $hosts = array_values(array_unique(array_filter(array_map('intval', $hosts))));
-        if (!self::enabled() || !self::allowsType($type) || !$hosts
+        if (NodeWrites::active() || !self::enabled() || !self::allowsType($type) || !$hosts
             || !Authorization::can('host.task', $userID) || !Authorization::canTaskType($type, $userID)) {
             throw new \RuntimeException(_('Invalid Waiting Room deployment selection.'));
         }
@@ -430,8 +437,7 @@ final class WaitingRoom extends FOGBase
 
     public static function taskRefusal($task, ?array $reported = null): string
     {
-        $expected = array_filter(['sysuuid' => (string)$task->get('waitingUuid'), 'sysserial' => (string)$task->get('waitingSerial')],
-            static function (string $value): bool { return $value !== ''; });
+        $expected = $task instanceof Task ? $task->waitingHardware() : [];
         if (!$expected) {
             return '';
         }
@@ -448,7 +454,7 @@ final class WaitingRoom extends FOGBase
 
     public static function reportRefusal(Task $task, string $token): string
     {
-        if ((string)$task->get('waitingUuid') === '' && (string)$task->get('waitingSerial') === '') {
+        if (!$task->waitingHardware()) {
             return '';
         }
         return ReportToken::refusalForHash((string)$task->get('reportTokenHash'), $token);

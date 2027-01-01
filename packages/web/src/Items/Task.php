@@ -111,8 +111,6 @@ class Task extends TaskType
         'passreset' => 'taskPassreset',
         'isDebug' => 'taskIsDebug',
         'imageID' => 'taskImageID',
-        'waitingUuid' => 'taskWaitingUuid',
-        'waitingSerial' => 'taskWaitingSerial',
         'wol' => 'taskWOL',
         'bypassbitlocker' => 'taskBypassBitlocker',
         'diskselect' => 'taskDiskSelect',
@@ -191,8 +189,6 @@ class Task extends TaskType
     protected $databaseFieldsInsertOnly = [
         'readTokenHash',
         'reportTokenHash',
-        'waitingUuid',
-        'waitingSerial',
         'uploadTokenHash',
         // Only admission pins the store. Pool removal can clear a finished pin.
         'capturePathID',
@@ -652,6 +648,29 @@ class Task extends TaskType
             },
             $wire
         );
+    }
+
+    /**
+     * The boot hardware snapshot travels with the model, outside API fields.
+     *
+     * @var array<string, string>
+     */
+    private $waitingHardware = [];
+
+    public function setQuery(&$queryData)
+    {
+        $this->waitingHardware = array_filter([
+            'sysuuid' => (string)($queryData['taskWaitingUuid'] ?? ''),
+            'sysserial' => (string)($queryData['taskWaitingSerial'] ?? ''),
+        ], static function (string $value): bool {
+            return $value !== '';
+        });
+        return parent::setQuery($queryData);
+    }
+
+    public function waitingHardware(): array
+    {
+        return $this->waitingHardware;
     }
     /**
      * Saves fields of this task, unless it has ended (#3436).

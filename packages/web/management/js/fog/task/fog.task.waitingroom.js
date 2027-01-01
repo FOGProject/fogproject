@@ -10,7 +10,7 @@ $(function() {
         event.preventDefault();
         $(this).processForm(function(error) {
             if (!error) {
-                window.location.reload();
+                $.reloadKeepingToasts();
             }
         });
     });
@@ -58,7 +58,7 @@ $(function() {
                 }
                 form.processForm(function(error) {
                     if (!error) {
-                        window.location.reload();
+                        $.reloadKeepingToasts();
                     } else if ($.groupTaskSplit(error, function() {
                         clearSplit();
                         $('<input>', {type: 'hidden', name: 'splitByStorageGroup', value: '1'}).appendTo(form);

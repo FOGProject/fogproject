@@ -1047,7 +1047,8 @@ class IpxeBootMenu extends BootMenuBase
             // a registered one, so its identity is not stored there either.
             if (!self::$Host->isMaintenanceOnly()
                 && !self::hasRequestParam('waitingRoom')
-                && (!WaitingRoom::enabled() || (int)(WaitingRoom::roomForHost(self::$Host)['signIn'] ?? 1) === 1)
+                && (!WaitingRoom::enabled()
+                    || (!NodeWrites::active() && (int)(WaitingRoom::roomForHost(self::$Host)['signIn'] ?? 1) === 1))
             ) {
                 self::_recordBootIdentifiers();
             }
@@ -1406,7 +1407,9 @@ class IpxeBootMenu extends BootMenuBase
         );
         $this->_ipxeLog();
         if (self::hasRequestParam('waitingRoom')) {
-            if (self::hasRequestParam('username')) {
+            if (NodeWrites::active()) {
+                $this->_parseMe(['waitingRoomMain' => $this->_chainParams(['param waitingRoom 1'], true, true)]);
+            } elseif (self::hasRequestParam('username')) {
                 $this->verifyCreds();
             } else {
                 $this->_waitingRoom();

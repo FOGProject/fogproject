@@ -229,7 +229,7 @@ class TaskError extends FOGBase
             // A task that ended after it was read above is the case of the
             // check above: there is no active task to report on (#3436).
             if (TaskLog::TYPE_ERROR === $type
-                && !self::_markFailed($Task, $report)
+                && !self::_markFailed($Task)
             ) {
                 throw new \Exception(_('No active task found for this host'));
             }
@@ -496,7 +496,7 @@ class TaskError extends FOGBase
      *
      * @return bool False when the task had already ended (#3436).
      */
-    private static function _markFailed($Task, string $report)
+    private static function _markFailed($Task)
     {
         $failed = TaskState::getFailedState();
         if (!(new TaskState($failed))->isValid()) {
@@ -510,8 +510,8 @@ class TaskError extends FOGBase
         // The save and the task.failed webhook event are one transaction
         // (ADR 0051 section 6), for every task type: the event is the task
         // outcome, not the imaging notification.
-        $ended = $Task->endOnce($failed, Outbox::TASK_FAILED, [], static function () use ($Task, $report): void {
-            $refusal = WaitingRoom::reportRefusal($Task, $report);
+        $ended = $Task->endOnce($failed, Outbox::TASK_FAILED, [], static function () use ($Task): void {
+            $refusal = WaitingRoom::reportRefusal($Task, ReportToken::posted());
             if ($refusal !== '') {
                 throw new \RuntimeException($refusal);
             }
