@@ -1708,7 +1708,8 @@ $(document).off('change.scopeMatrix').on(
 // form   the task form.
 // submit the button that posts it. It reads "Retry task creation" until
 //        $.resetTaskRetry().
-// opts   selectHosts(ids): optional, keeps these hosts in the form.
+// opts   selectHosts(ids, note): optional, keeps these hosts in the form. The
+//        note says how many, and comes only after a choice of the user.
 //        resubmit(choice): optional. Posts again with `conflicts` set to
 //        'exclude' or 'replace'. The server says which of the two it takes.
 //
@@ -1757,8 +1758,8 @@ $.taskConflictActions = function(xhr, form, submit, opts) {
       .appendTo(parent).on('click', click);
   }
   function selectHosts(ids) {
-    opts.selectHosts(ids);
-    $.notifyFromAPI({msg: labels.selection});
+    opts.selectHosts(ids, labels.kept.replace('%d', ids.length));
+    $.notifyFromAPI({title: problem.title, msg: labels.selection});
     $.hideModal(modal);
   }
   $('<p>').text(problem.error).appendTo(body);
@@ -1820,6 +1821,8 @@ $.taskConflictActions = function(xhr, form, submit, opts) {
           return;
         }
         setBusy(false);
+        // The button that had the focus is off now. Without this, Esc is lost.
+        modal.trigger('focus');
       }
     });
   }
@@ -2450,7 +2453,7 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
         // The hosts kept in the conflict dialog are for a task that starts
         // now. A schedule runs on the whole group.
         $(groupDeployForm).on('change', 'input[name="scheduleType"]', function() {
-          $('input[name="targetHostIds"]', $(groupDeployForm)).remove();
+          $('input[name="targetHostIds"],#task-kept-hosts', $(groupDeployForm)).remove();
         });
 
         $.setTaskingSend(function(e) {
@@ -2489,8 +2492,14 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
             $(groupDeployForm).processForm(function(err) {
               if (err) {
                 if ($.taskConflictActions(err, $(groupDeployForm), $('#tasking-send'), {
-                  selectHosts: function(ids) {
+                  selectHosts: function(ids, note) {
                     answer('targetHostIds', JSON.stringify(ids));
+                    if (note) {
+                      // The form says that every host gets the task.
+                      $('#task-kept-hosts').remove();
+                      $('<div class="alert alert-info" id="task-kept-hosts">').text(note)
+                        .prependTo(groupDeployForm);
+                    }
                   },
                   resubmit: function(choice) {
                     answer('conflicts', choice);

@@ -42,6 +42,7 @@ const labels = {};
 ['requested', 'host', 'task', 'type', 'state', 'created', 'noAnswer', 'selectFirst', 'onlyHosts', 'pick', 'pickCancel', 'cancel', 'leaveOut', 'close', 'retry', 'excludeAll', 'replaceAll', 'others',
   'canceled', 'selection'].forEach((key) => { labels[key] = 'L-' + key; });
 labels.canceled = '%d canceled';
+labels.kept = '%d kept';
 const refusal = (more) => Object.assign({
   code: 'task.active_conflict', error: 'busy', title: 'Task Conflict', labels,
   requestedTask: { typeId: 1, typeLabel: 'Deploy' }, targetHostIds: [1, 2, 3],
@@ -61,7 +62,8 @@ const load = async (html) => {
   win.Common.iCheck = () => {};
   win.confirm = (text) => { page.asked.push(text); return page.says !== false; };
   $.notify = (title, text, type) => { page.said.push([title, text, type]); };
-  $.notifyFromAPI = () => {};
+  page.toasts = [];
+  $.notifyFromAPI = (data) => { page.toasts.push(data); };
   ['select2', 'inputmask', 'slider', 'datetimepicker', 'cron'].forEach((widget) => {
     $.fn[widget] = function() { return this; };
   });
@@ -109,6 +111,7 @@ const loadList = async () => {
   await page.click($('.queuetaskitem')[0]);
   return page;
 };
+const doc = (page) => page.win.document;
 const off = (page, id) => page.id(id).disabled;
 
 (async () => {
@@ -142,6 +145,8 @@ const off = (page, id) => page.id(id).disabled;
   check('and names one task and its revision', ['10', 'rev-10', '1'],
     ['tasks[]', 'cancelConfirmation', 'cancelconfirm'].map((name) => page.sent[1].get(name)));
   check('the dialog stays open for the other task', [true, 1], [page.isOpen('task-blocked-modal'), page.rows().length]);
+  check('the dialog has the focus again, so Esc closes it', 'task-blocked-modal', doc(page).activeElement.id);
+  check('no note about left out hosts', null, page.id('task-kept-hosts'));
   check('one message says how many', ['L-cancel', '1 canceled', 'success'], page.said[0]);
   await page.pick(0);
   page.answers.push([202, { msg: 'ok' }]);
@@ -173,8 +178,10 @@ const off = (page, id) => page.id(id).disabled;
   await page.pick(0);
   await page.click(page.id('task-blocked-leave-out'));
   check('leaving a host out sends nothing', [1, false], [page.sent.length, page.isOpen('task-blocked-modal')]);
+  check('the message has the title of the dialog', { title: 'Task Conflict', msg: 'L-selection' }, page.toasts.slice(-1)[0]);
+  check('the form says how many hosts are left', '2 kept', page.$('#group-deploy-form #task-kept-hosts').text());
   page.$('input[name="scheduleType"][value="single"]').prop('checked', true).trigger('change');
-  check('another schedule drops the choice of hosts', 0, page.$('input[name="targetHostIds"]').length);
+  check('another schedule drops the choice of hosts', 0, page.$('input[name="targetHostIds"],#task-kept-hosts').length);
 
   for (const [button, choice] of [['task-blocked-exclude-all', 'exclude'], ['task-blocked-replace-all', 'replace']]) {
     page = await load();

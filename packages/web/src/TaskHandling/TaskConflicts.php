@@ -219,6 +219,7 @@ final class TaskConflicts extends FOGBase
                 'replaceAll' => _('Cancel their queued tasks and include them'),
                 'others' => _('Other tasks that you cannot see are also in the way.'),
                 'canceled' => _('Canceled tasks: %d. Review the form and submit it again.'),
+                'kept' => _('Hosts that get this task: %d. The other hosts are left out.'),
                 'selection' => _('Selection updated. Review the form and submit it again.')
             ]
         ]);
