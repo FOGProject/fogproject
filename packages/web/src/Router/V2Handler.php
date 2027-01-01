@@ -13,8 +13,10 @@
 
 namespace FOG\Router;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\Host;
+use FOG\TaskHandling\FosScreen;
 
 /**
  * Reads a v2 request, calls the service and shapes its answer (ADR 0050).
@@ -257,6 +259,16 @@ final class V2Handler extends FOGBase
                 }
 
                 return V2LiveList::answer($route, $id, $query, $node);
+            case 'getScreen':
+                // The router asked for the sites already. It is asked again
+                // here, because this answer shows what a computer shows.
+                $screen = Authorization::objectInScope('task', $id) ? FosScreen::view($id) : null;
+                // A task with no screen answers as one that is not there.
+                if (null === $screen) {
+                    throw new RouteProblem(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound($class));
+                }
+
+                return [HTTPResponseCodes::HTTP_SUCCESS, $screen, []];
             case 'approve':
                 // The body is optional: an approval needs no host as a rule.
                 return V2Service::decide($id, 'approve', self::_noBody() ? null : RouteRequest::_requestObject());

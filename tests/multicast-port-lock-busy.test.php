@@ -116,10 +116,15 @@ class PortLockLink
         $this->got = $got;
     }
 
-    /** The database of FOGBase: withPortLock() only asks it for the link. */
+    /** The database of FOGBase: withPortLock() asks it for the link and its name. */
     public function link()
     {
         return $this;
+    }
+
+    public function dbName()
+    {
+        return 'fogtest';
     }
 
     public function prepare($sql)

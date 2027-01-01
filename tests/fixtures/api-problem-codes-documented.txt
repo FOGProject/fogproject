@@ -16,6 +16,8 @@ auth.unauthenticated
 idempotency.in_progress
 idempotency.key_invalid
 idempotency.key_reused
+image_store.invalid
+image_store.not_found
 imagetransfer.engine_unsupported
 imagetransfer.no_serving_node
 imagetransfer.not_verified
