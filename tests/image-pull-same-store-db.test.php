@@ -35,6 +35,7 @@ use FOG\Managers\ImageVerificationManager;
 use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
 use FOG\Net\NodeIdentity;
+use FOG\Service\FOGService;
 use FOG\Service\ImagePull;
 use FOG\Service\ImagePullRemoteSource;
 use FOG\Service\NodeReportClient;
@@ -269,7 +270,8 @@ $pull = static function (array $files = FILES, ?callable $answer = null) use ($r
             $log .= $line . "\n";
         }
     ))->run([(object)['id' => 2, 'name' => 'node2', 'ip' => '10.9.0.2', 'ftppath' => "$root/n2", 'storagegroupID' => 1]]);
-    clearstatcache();
+    // With true: PHP also keeps where a link led, and would read the old file.
+    clearstatcache(true);
     // Each pass ends with a child that empties the temporary folders.
     $children = count(array_keys(file($commands, FILE_IGNORE_NEW_LINES), basename(PHP_BINARY), true));
     return ['requests' => $requests, 'log' => $log, 'child' => 1 !== $children];
@@ -411,8 +413,10 @@ foreach (ATTACHED + ['two stores' => APART] as $label => $stores) {
     $got = $pull();
     // A NAS shows a new file late, so "not seen" is asked again.
     $asked = count(array_keys($got['requests'], 'probe', true));
-    $t->check("another disk, $label: asked before the manifest and before the move, and the copy of 1.9: " . json_encode($got), 4 === $asked
-        && ['probe', 'probe', 'manifest'] === array_slice($got['requests'], 0, 3) && ['probe', 'probe'] === array_slice($got['requests'], -2)
+    $first = [1, 1] === $stores ? ['probe', 'probe', 'manifest'] : ['manifest'];
+    $t->check("another disk, $label: asked before the move, before the manifest only for one store on record, and the copy of 1.9: " . json_encode($got),
+        count($first) + 1 === $asked
+        && $first === array_slice($got['requests'], 0, count($first)) && ['probe', 'probe'] === array_slice($got['requests'], -2)
         && FILES === $has() && !is_link("$root/n2/win11/d2.img") && ImageIntegrity::VERIFIED === $row()[0] && READ !== $row()[2]
         && (APART !== $stores && [1, 1] === $stores ? 1 : 0) === $logged('was not seen in that folder'));
 }
@@ -428,6 +432,13 @@ $t->check('and no line that the folder takes no file', 0 === $logged());
 $reset(FILES);
 $got = $pull();
 $t->check('nothing to move: no second question', ['probe', 'probe', 'manifest'] === $got['requests'] && FILES === $has());
+foreach (array_slice(ATTACHED, 1) + ['two stores' => APART] as $label => $stores) {
+    $reset(FILES);
+    $attach(...$stores);
+    $got = $pull();
+    $t->check("an unchanged image on another disk, $label: no question at all: " . json_encode($got), ['manifest'] === $got['requests'] && FILES === $has()
+        && ImageIntegrity::VERIFIED === $row()[0]);
+}
 
 // ---- one folder that FOG did not attach yet ------------------------------------------------------------------------
 $newer = ['d1.img' => 'zzzz'] + FILES;
@@ -440,7 +451,9 @@ foreach (ATTACHED + ['two stores' => APART] as $label => $stores) {
     symlink('../kept.img', "$root/n1/win11/d2.img");
     $before = $tree();
     $got = $pull($newer);
-    $t->check("one folder, $label: nothing is deleted, replaced or unlinked: " . json_encode($got), $isSkipped($got) && $before === $tree() && $verified === $row());
+    $isEnd = [1, 1] === $stores ? $isSkipped($got) : 'probe' === end($got['requests']) && 1 === count(array_keys($got['requests'], 'probe', true))
+        && 1 === substr_count($got['log'], SKIPPED);
+    $t->check("one folder, $label: nothing is deleted, replaced or unlinked: " . json_encode($got), $isEnd && $before === $stays() && $verified === $row());
 }
 
 // ---- no usable answer ------------------------------------------------------------------------------------------------
@@ -466,19 +479,18 @@ foreach ($reasons as $label => list($said, $why)) {
                 return $said;
             });
             $t->check("$label, $how, " . (null === $own ? 'one folder' : 'two') . ': nothing changes, and the reason is recorded: ' . json_encode($got), $isFailed($got, $why)
-                && $isFailed($got, 'got no usable answer') && $before === $stays() && 2 === count(array_keys($got['requests'], 'probe', true)));
+                && $isFailed($got, 'got no usable answer') && $before === $stays() && ([1, 1] === $stores ? 2 : 1) === count(array_keys($got['requests'], 'probe', true)));
         }
     }
 }
 $got = $pull($newer, static function (): array {
     return [503, 'unavailable', ''];
 });
-$t->check('the next pass only asks again, and fetches nothing once more: ' . json_encode($got), ['probe', 'manifest', 'probe'] === $got['requests'] && $before === $stays());
+$t->check('the next pass only asks again, and fetches nothing once more: ' . json_encode($got), ['manifest', 'probe'] === $got['requests'] && $before === $stays());
 $got = $pull($newer);
 $t->check('and when the master answers, it goes on with what it has: ' . json_encode($got), !in_array('file', $got['requests'], true) && $newer === $has()
     && ImageIntegrity::VERIFIED === $row()[0]);
 $reset($old);
-$attach(null, null);
 $before = $tree();
 $got = $pull(FILES, static function (int $n): ?array {
     return $n < 3 ? null : [503, 'unavailable', ''];
@@ -496,10 +508,66 @@ foreach ([[503, 'unavailable', ''], [404, 'not found', '']] as $said) {
         $got = $pull(FILES, static function () use ($said): array {
             return $said;
         });
-        $t->check("HTTP $said[0], and $what is a link: it stays, and the pull says so: " . json_encode($got), $isFailed($got, "/n2/$path is a symlink")
-            && $before === $stays() && is_link("$root/n2/$path"));
+        $t->check("HTTP $said[0], and $what is a link: it stays, and the pull says why: " . json_encode($got), $isFailed($got, "HTTP $said[0]")
+            && ('win11' !== $path || $isFailed($got, "/n2/$path is a symlink on the way")) && $before === $stays() && is_link("$root/n2/$path"));
+        $got = $pull();
+        $t->check("$what is a link on another disk: it goes, and what is behind it stays: " . json_encode([$got, $has(), $row()]), FILES === $has()
+            && !is_link("$root/n2/$path") && 'aaaa' === file_get_contents("$root/n2/real" . ('win11' === $path ? '/d1.img' : ''))
+            && ImageIntegrity::VERIFIED === $row()[0]);
     }
 }
+
+// ---- a link above the image folder ---------------------------------------------------------------------------------------
+$pdo->exec("UPDATE `images` SET `imagePath` = 'win/w11' WHERE `imageID` = 10");
+/** What the image folder of the node has now. */
+$below = static function () use ($root): array {
+    $found = [];
+    foreach (array_diff((array)@scandir("$root/n2/win/w11"), ['.', '..', false]) as $name) {
+        $found[$name] = file_get_contents("$root/n2/win/w11/$name");
+    }
+    return $found;
+};
+/** n2/win is a link to n2/real, and the master has the image. $own: the files behind the link, null for no folder. */
+$linked = static function (?array $own) use ($reset, $attach, $put, $root): void {
+    $reset([]);
+    $attach(null, null);
+    $put("$root/n1/win/w11", FILES);
+    $put("$root/n2/real" . (null === $own ? '' : '/w11'), $own ?? []);
+    symlink('real', "$root/n2/win");
+};
+foreach (['a new image' => null, 'an image behind the link' => ['d1.img' => 'old']] as $label => $own) {
+    $linked($own);
+    $got = $pull();
+    $t->check("$label, a link above it on another disk: as in 1.9: " . json_encode($got), FILES === $below() && !is_link("$root/n2/win")
+        && ['manifest', 'file', 'file'] === array_slice($got['requests'], 0, 3) && ImageIntegrity::VERIFIED === $row()[0]
+        && (null === $own ? ['.', '..'] === scandir("$root/n2/real") : 'old' === file_get_contents("$root/n2/real/w11/d1.img")));
+    foreach ([
+        'no answer' => [static function (): array {
+            return [503, 'unavailable', ''];
+        }, 'HTTP 503'],
+        'a full disk' => [null, "could not write a test file into the folder $root/n2"]
+    ] as $how => list($answer, $why)) {
+        $linked($own);
+        $answer || touch("$root/full");
+        $before = $tree();
+        $got = $pull(FILES, $answer);
+        $t->check("$label, a link above it, and $how: nothing changes, nothing is stored behind the link, and the text says why: " . json_encode($got),
+            $isFailed($got, '/n2/win is a symlink on the way') && $isFailed($got, $why) && $before === $stays());
+    }
+}
+// One NAS, and its link leads each machine to a disk of its own: what is behind it is not shared, but the link is.
+$reset();
+$attach(null, null);
+$put("$root/n1/real/w11", FILES);
+symlink('real', "$root/n1/win");
+$before = $tree();
+$got = $pull(FILES, static function (int $n): ?array {
+    return $n < 3 ? [200, '{"seen":false}', ''] : null;
+});
+$t->check('the link is also the one of the master: it stays: ' . json_encode($got), $isFailed($got, 'The master uses the same symlink') && $before === $stays());
+$got = $pull(['d1.img' => 'zzzz'] + FILES);
+$t->check('the link and what is behind it are of the master: the same store: ' . json_encode($got), 1 === substr_count($got['log'], SKIPPED) && $before === $stays());
+$pdo->exec("UPDATE `images` SET `imagePath` = 'win11' WHERE `imageID` = 10");
 
 // ---- a definite refusal, and a file that cannot be written ---------------------------------------------------------------
 $full = static function () use ($root): void {
@@ -514,7 +582,7 @@ foreach ([
     $answer = static function () use ($said): array {
         return $said;
     };
-    $asks = $prepare ? 0 : 2;
+    $asks = $prepare ? 0 : 1;
     foreach (ATTACHED as $how => $stores) {
         $reset();
         $attach(...$stores);
@@ -523,7 +591,7 @@ foreach ([
         $before = $tree();
         $got = $pull($newer, $answer);
         $t->check("$label, $how: nothing changes, and the reason is recorded: " . json_encode($got), $isFailed($got, $why) && $before === $stays()
-            && $asks === count(array_keys($got['requests'], 'probe', true)));
+            && $asks * ([1, 1] === $stores ? 2 : 1) === count(array_keys($got['requests'], 'probe', true)));
     }
     $reset($old);
     $attach(...APART);
@@ -582,7 +650,7 @@ SameStorePull::$answers = [true, static function () use ($put, $root): void {
 $got = $pull(FILES, static function (): array {
     return [503, 'unavailable', ''];
 });
-$t->check('nothing to change, and then a file comes in: it stays: ' . json_encode($got), ['probe', 'manifest'] === $got['requests']
+$t->check('nothing to change, and then a file comes in: it stays: ' . json_encode($got), ['manifest'] === $got['requests']
     && isset($has()['late.img']) && ImageIntegrity::VERIFIED === $row()[0]);
 
 // ---- a no before the manifest, and a yes before the move -------------------------------------------------------------
@@ -595,6 +663,45 @@ $got = $pull(['d1.img' => 'zzzz'] + FILES, static function (int $n): ?array {
 // The pull staged a file there. The sweep of the pass took it away again.
 $t->check('a yes before the move: nothing is moved or deleted: ' . json_encode($got), 2 === count(array_keys($got['requests'], 'probe', true))
     && $got['child'] && 1 === substr_count($got['log'], SKIPPED) && $before === $stays() && $verified === $row());
+
+// ---- the temporary folders on a shared NAS ------------------------------------------------------------------------
+// A storage node install connects as this user (FOGService::isStorageNodeInstall()).
+define('DATABASE_USERNAME', FOGService::STORAGE_NODE_DB_USER);
+/** Puts one staged file for each of these temporary folders, and says which are left. */
+$stage = static function (array $names) use ($root): void {
+    foreach ($names as $name) {
+        is_dir("$root/n2/.fog-pull") || mkdir("$root/n2/.fog-pull", 0700);
+        mkdir("$root/n2/.fog-pull/$name", 0700);
+        // A name that the clean-up of a pull removes, and one that only the sweep does.
+        touch("$root/n2/.fog-pull/$name/x.part");
+        touch("$root/n2/.fog-pull/$name/x.ok");
+    }
+};
+$left = static function () use ($root): array {
+    $found = [];
+    foreach (glob("$root/n2/.fog-pull/*/x.*") as $file) {
+        $found[] = basename(dirname($file)) . '/' . basename($file);
+    }
+    return $found;
+};
+$theirs = ['10.3/x.ok', '10.3/x.part', '10/x.ok', '10/x.part','99/x.ok', '99/x.part'];
+foreach (ATTACHED + ['two stores' => APART] as $label => $stores) {
+    $reset();
+    $attach(...$stores);
+    $stage(['10', '10.3', '99', '99.2']);
+    $got = $pull($newer);
+    $isOwn = APART === $stores;
+    $t->check("one NAS, $label: a pull and the sweep of a node keep the staged files of other machines: " . json_encode($left()),
+        ($isOwn ? ['10.3/x.ok', '10.3/x.part'] : $theirs) === $left() && 1 === substr_count($got['log'], SKIPPED));
+}
+$reset($old);
+$attach(1, 1);
+$stage(['10', '10.3', '99', '99.2']);
+$got = $pull($newer, static function (): array {
+    return [503, 'unavailable', ''];
+});
+$t->check('with no answer too, and its own files wait for the next pass: ' . json_encode($left()), $theirs === $left()
+    && 2 === count(glob("$root/n2/.fog-pull/10.2/*.ok")));
 
 // ---- what cannot be asked -----------------------------------------------------------------------------------------
 $reset($old);

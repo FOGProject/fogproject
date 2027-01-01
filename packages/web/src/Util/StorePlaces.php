@@ -144,6 +144,26 @@ final class StorePlaces extends FOGBase
         return self::_isAttached('<>', $nodeA, $folderA, $nodeB, $folderB);
     }
 
+    /**
+     * Whether a folder is attached to a store that no other node is attached to.
+     *
+     * @return bool false when it is not attached, or the database gives no answer
+     */
+    public static function isAlone(int $nodeID, string $folder): bool
+    {
+        try {
+            $statement = self::$DB->link()->prepare(
+                'SELECT COUNT(DISTINCT `b`.`ispNodeID`) FROM `imageStorePlaces` AS `a` JOIN `imageStorePlaces` AS `b`'
+                . ' ON `b`.`ispAttachedStoreID` = `a`.`ispAttachedStoreID` WHERE `a`.`ispNodeID` = ? AND `a`.`ispPathDigest` = ?'
+            );
+            $statement->execute([$nodeID, self::_hash($folder)]);
+            // The folder itself is the one.
+            return 1 === (int)$statement->fetchColumn();
+        } catch (\PDOException $e) {
+            return false;
+        }
+    }
+
     /** Whether the two attachments are there and compare so ('=' or '<>'). */
     private static function _isAttached(string $compare, int $nodeA, string $folderA, int $nodeB, string $folderB): bool
     {

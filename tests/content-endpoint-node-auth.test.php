@@ -545,6 +545,13 @@ if (0 !== posix_geteuid()) {
 $images[10]['imagePath'] = '/imgA/';
 $t->check('200: op=probe for an image path with slashes', $said(true) === $asks());
 $images[10]['imagePath'] = 'imgA';
+// The node asks so about a link on the way to the image folder.
+unlink($probeFile);
+$t->check('200: op=probe with the file above the image folder, in the pool: seen', $said(true) === $asks());
+rename("$store/$probe", dirname($store) . "/$probe");
+$t->check('200: op=probe with the file above the pool: not seen', $said(false) === $asks());
+rename(dirname($store) . "/$probe", "$store/$probe");
+touch($probeFile);
 unlink("$store/$probe");
 foreach (['d1.img', "sub/$probe", "../imgA/$probe", "/$probe", $probe . '0', '.fogstore-x', ''] as $path) {
     $t->check("400: op=probe for the path '$path'", 400 === $asks(['path' => $path])['status']);

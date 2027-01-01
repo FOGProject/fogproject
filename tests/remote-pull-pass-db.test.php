@@ -1581,7 +1581,7 @@ $world->generation = 2;
 $world->files = $gen2;
 $world->listMore = [['id' => 42, 'name' => 'first', 'generation' => 2, 'size' => 90, 'transferable' => true]];
 $pdo->exec('INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (10, 7, 7)');
-$stage = static function (string $dir, int $id): string {
+$stage = static function (string $dir, string $id): string {
     // The child refuses a temporary folder with another mode.
     @mkdir("$dir/.fog-pull/$id", 0700, true);
     $file = "$dir/.fog-pull/$id/" . hash('sha256', 'A.img') . '.ok';
@@ -1595,8 +1595,8 @@ $verified = static function (int $imageID, int $nodeID) use ($pdo): string {
     $row = rpfRow($pdo, "SELECT ivState, ivGeneration FROM imageVerifications WHERE ivImageID = $imageID AND ivNodeID = $nodeID");
     return ($row['ivState'] ?? '') . ' ' . ($row['ivGeneration'] ?? '');
 };
-$kept = $stage($root, 10);
-$nobody = $stage($root, 99);
+$kept = $stage($root, '10');
+$nobody = $stage($root, '99');
 $poolPuller()->run([]);
 $t->check(
     'remote, a pool that is not there: the link still pulls and shows why (' . $link()['riState'] . ': ' . $link()['riMessage'] . ')',
@@ -1611,7 +1611,7 @@ $t->check(
     is_file($kept) && !file_exists($nobody)
 );
 // The query of the pulling links fails: no sweep at all.
-$nobody = $stage($root, 99);
+$nobody = $stage($root, '99');
 $pdo->exec('RENAME TABLE `remoteImages` TO `remoteImagesGone`');
 $poolPuller()->run([]);
 $pdo->exec('RENAME TABLE `remoteImagesGone` TO `remoteImages`');
@@ -1889,8 +1889,8 @@ $runNode = static function () use ($poolPuller, $pullNode): string {
 };
 $nodeScene();
 $pdo->exec('INSERT INTO `imageOnNode` (`ionImageID`, `ionNodeID`, `ionPathID`) VALUES (10, 8, 8)');
-$kept = $stage($replica, 10);
-$nobody = $stage($replica, 99);
+$kept = $stage($replica, '10.8');
+$nobody = $stage($replica, '99.8');
 $ended = $runNode();
 $t->check(
     'node, a pool that is not there: the Verified copy stays Verified, and the log says why (' . $verified(10, 8) . ')',
@@ -1912,7 +1912,7 @@ $ended = $runNode();
 $t->check(
     'node, the pool goes away before the move: the pass goes on, and the live and staged files stay (' . $ended . ')',
     '' === $ended && 'verified 1' === $verified(10, 8) && $gen1 === rpfLive($replica . '/win11')
-    && 2 === count(glob($replica . '/.fog-pull/10/*.ok') ?: [])
+    && 2 === count(glob($replica . '/.fog-pull/10.8/*.ok') ?: [])
 );
 $t->check('node, the pool goes away before the move: the next image is pulled', 'verified 2' === $verified(12, 8));
 // The same, and the child fails on the files.

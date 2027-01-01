@@ -45,12 +45,19 @@ possibly one store. Nothing in FOG is the store itself.
   The old shared secret never counts there, and the question finds no file but a probe file.
 - **Without a clear answer from the master, a pull changes nothing in the folder of the image.** A
   pull deletes files, and a folder that FOG did not attach yet can be a shared one too. So the node
-  asks for each folder, attached or not: before it makes its list, and again before it changes files.
+  asks for each folder, attached or not, before it changes files. With nothing to change, it does not
+  ask. Only for two folders that are attached to one store it also asks first, before it makes its list.
   "Seen" ends the pull. "Not seen" lets it go on. With no usable answer, or when the pool of the master
   cannot be used, the pull fails with a reason and the next pass asks again. A master says "not seen"
   only from a folder that it can read. When the master refuses the question, or the node cannot write
-  the live file, the pull goes on only if the two folders are attached to two different stores. Before
-  the first "not seen", the pull removes no link. With nothing to change, it needs no answer.
+  the live file, the pull goes on only if the two folders are attached to two different stores.
+- **A pull removes no link before that answer.** A file behind a link is fetched into the temporary
+  folder. A link above the image folder is a name in the folder that holds it. So the node makes the
+  live file there and asks a second time, and the master looks in each folder from the pool down to the
+  image. When the master uses the link too, the pull fails with that reason.
+- **The temporary folder of a pull has the ID of the node in its name** (`.fog-pull/<image>.<node>`).
+  Two machines can have staged files of one image on one NAS. A node removes only its own. It removes
+  one with no node ID only when its folder is the only one that is attached to its store.
 - **The answer of the master does not cover these cases:** the folder is also used by the master of
   another group or by another FOG server; a link or a mount is deeper in the folder of the image; the
   master has an empty local folder below a lost mount, and that folder has the folder of the image too.

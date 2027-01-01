@@ -424,8 +424,9 @@ $snapOf = function (array $files) {
     ksort($out);
     return $out;
 };
+// A job of this test has no node in the name of its folder, and a pass of node 7 has.
 $stagingFiles = function () use ($root) {
-    return array_values(array_diff((array)@scandir($root . '/.fog-pull/10'), ['.', '..']));
+    return array_map('basename', glob($root . '/.fog-pull/{10,10.7}/*', GLOB_BRACE));
 };
 
 // The two generations of the small scene.
@@ -569,7 +570,7 @@ $t->check(
     $snapOf($new) === $live() && [] === array_diff(['pulling', 'verified'], array_column(StagedPull::$records, 'state'))
     && ['pulling', 'verified'] === array_column(StagedPull::$records, 'state')
 );
-$t->check('the pull: .fog-pull/10 is gone', !file_exists($root . '/.fog-pull/10'));
+$t->check('the pull: .fog-pull/10.7 is gone', !file_exists($root . '/.fog-pull/10.7'));
 $bad = [];
 foreach (['a.img', 'b.img', 'sub/c.img'] as $p) {
     clearstatcache();
@@ -810,7 +811,7 @@ $t->check(
         return [$r['op'], $r['path']];
     }, array_values(array_filter(StagedMaster::$requests, function ($r) {
         return 'file' === $r['op'];
-    }))) && $snapOf($new) === $live() && !file_exists($root . '/.fog-pull/10')
+    }))) && $snapOf($new) === $live() && !file_exists($root . '/.fog-pull/10.7')
 );
 $scene($old, $new);
 StagedMaster::$serve['sub/c.img'] = function () {
@@ -818,7 +819,7 @@ StagedMaster::$serve['sub/c.img'] = function () {
 };
 $newPull()->run([$node]);
 $t->check(
-    'the sweep keeps a cut id: .fog-pull/10 still holds the staged file after run()',
+    'the sweep keeps a cut id: .fog-pull/10.7 still holds the staged file after run()',
     2 === count($stagingFiles()) && $snapOf($old) === $live()
 );
 $scene($old, $new);
@@ -829,7 +830,7 @@ $pull = $newPull();
 $keep = $pull->pullNode($node);
 $t->check('a 403 is a failed pull, not a cut: the id is not kept', [] === $keep);
 $pull->run([$node]);
-$t->check('a failed pull: the sweep removes .fog-pull/10 with its staged file', !file_exists($root . '/.fog-pull/10'));
+$t->check('a failed pull: the sweep removes .fog-pull/10.7 with its staged file', !file_exists($root . '/.fog-pull/10.7'));
 
 // ---------------------------------------------------------------------------
 // 10. The folders of other images inside the image folder (#3549).
